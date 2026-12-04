@@ -142,7 +142,7 @@ pub struct StaticStormZone {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RepulsionAccum {
     pub unit: Entity,
-    pub damage: i32,
+    pub damage: Fixed,
     pub last_tick: u32,
 }
 
@@ -1007,7 +1007,7 @@ impl World {
             if blow.source.is_some_and(|src| !self.foes(src, target)) {
                 continue;
             }
-            if self.charge_repulsion(target, blow.amount)
+            if self.charge_repulsion(target, blow.health_lost)
                 && let Some(origin) = self.pos(target)
             {
                 let radius = self.lv_int(
@@ -1022,7 +1022,7 @@ impl World {
         }
     }
 
-    fn charge_repulsion(&mut self, target: Entity, damage: i32) -> bool {
+    fn charge_repulsion(&mut self, target: Entity, damage: Fixed) -> bool {
         let reset_ticks = self.lv_ticks(
             target,
             &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V.damage_reset_interval,
@@ -1040,18 +1040,18 @@ impl World {
             .unwrap_or_else(|| {
                 entries.push(RepulsionAccum {
                     unit: target,
-                    damage: 0,
+                    damage: Fixed::ZERO,
                     last_tick: self.tick,
                 });
                 entries.len() - 1
             });
         let entry = &mut entries[index];
         if self.tick.saturating_sub(entry.last_tick) > reset_ticks {
-            entry.damage = 0;
+            entry.damage = Fixed::ZERO;
         }
         entry.last_tick = self.tick;
-        entry.damage = entry.damage.saturating_add(damage);
-        if entry.damage < threshold {
+        entry.damage += damage;
+        if entry.damage < Fixed::from_int(threshold) {
             return false;
         }
 
@@ -1068,7 +1068,7 @@ impl World {
             return false;
         }
         slot.cooldown = cooldown;
-        self.disruptor.repulsion[index].damage = 0;
+        self.disruptor.repulsion[index].damage = Fixed::ZERO;
         true
     }
 

@@ -218,7 +218,7 @@ impl World {
                     fear,
                     struck: Vec::new(),
                     phase: RequiemPhase::Outward { returns },
-                    healed: 0,
+                    healed: Fixed::ZERO,
                     return_ticks: 0,
                 },
             );
@@ -322,7 +322,7 @@ impl World {
                                         / 100,
                                     travelled: Fixed::ZERO,
                                     aim: target,
-                                    healed: 0,
+                                    healed: Fixed::ZERO,
                                     return_ticks: 0,
                                     ..line
                                 },
@@ -334,11 +334,11 @@ impl World {
                 }
                 RequiemPhase::Returning { .. } => {
                     if arriving || timed_out {
-                        if arriving && line.healed > 0 && self.alive(line.owner) {
+                        if arriving && line.healed > Fixed::ZERO && self.alive(line.owner) {
                             super::restoration::heal_from(
                                 Some(line.owner),
                                 line.owner,
-                                Fixed::from_int(line.healed),
+                                line.healed,
                                 None,
                                 &self.stats,
                                 &mut self.health,

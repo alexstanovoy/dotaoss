@@ -173,6 +173,12 @@ fn leech_seed_manual_and_autocast_land_attack_then_apply_control_and_heal() {
         teach(&mut f, Ab::LEECH_SEED, 4);
         f.world.health.get_mut(f.hero).unwrap().hp -= Fixed::from_int(300);
         let before = f.hp(f.hero);
+        let attacker = *f.world.stats.get(f.hero).unwrap();
+        let armor = f.world.stats.get(f.foe).unwrap().armor;
+        let roll = f.world.clone().roll_damage(attacker.damage_spread, attacker.roll_count);
+        let damage = bota_core::Damage::whole(attacker.damage + roll)
+            .mitigate(DamageKind::Physical, armor, 0);
+        let heal = Fixed::from_int(45) + damage.percent(25).health();
         let target = Target::Unit(wire_id(f.foe));
         let order = if manual {
             Order::Cast {
@@ -212,10 +218,10 @@ fn leech_seed_manual_and_autocast_land_attack_then_apply_control_and_heal() {
             })
             .expect("a real attack lands before the seed");
         let pulse = f.world.treant.leech_pulses.first().unwrap();
-        let heal = 45 + attack * 25 / 100;
+        assert_eq!(attack, damage.ceil());
         assert_eq!(pulse.heal_per_pulse, heal);
         assert_eq!(pulse.pulses_left, 1);
-        assert!(f.hp(f.hero) >= before + Fixed::from_int(heal));
+        assert!(f.hp(f.hero) >= before + heal);
         f.order(
             0,
             Order::Move {
@@ -229,7 +235,7 @@ fn leech_seed_manual_and_autocast_land_attack_then_apply_control_and_heal() {
             no_second_pulse.step();
         }
         let control_hp = no_second_pulse.health.get(f.hero).unwrap().hp;
-        assert_eq!(f.hp(f.hero) - control_hp, Fixed::from_int(heal));
+        assert_eq!(f.hp(f.hero) - control_hp, heal);
         assert!(!f.has_effect(f.foe, Ef::LEECH_SEED));
         assert!(f.world.treant.leech_pulses.is_empty());
     }

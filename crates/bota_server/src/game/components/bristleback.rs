@@ -15,7 +15,7 @@ pub const MAX_HAIRBALLS: usize = 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BristlebackCounter {
     pub owner: Entity,
-    pub rear_damage: i32,
+    pub rear_damage: bota_proto::Fixed,
     pub next_quill_tick: u32,
 }
 

@@ -424,29 +424,19 @@ fn bodyguard_barrier_spends_one_pool_and_refills_from_actual_hero_damage() {
         .push_hit(Some(f.foe), ally, 150, DamageKind::Pure, cast);
     f.step(1);
     assert!(f.hp(ally) < before - Fixed::from_int(45));
-    assert_eq!(f.world.marci.barriers[0].remaining, 0);
+    assert_eq!(f.world.marci.barriers[0].remaining, Fixed::ZERO);
 
     f.world
         .push_hit(Some(ally), f.foe, 50, DamageKind::Pure, cast);
     f.step(1);
-    assert_eq!(f.world.marci.barriers[0].remaining, 0);
+    assert_eq!(f.world.marci.barriers[0].remaining, Fixed::ZERO);
+    let hp = f.hp(f.foe);
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec::plain(f.hero, f.foe));
-    let damage = f
-        .world
-        .advance_trusted(&[])
-        .into_iter()
-        .find_map(|event| match event.kind() {
-            bota_proto::EventKind::Damaged {
-                source: Some(source),
-                target,
-                amount,
-                ..
-            } if source == wire_id(f.hero) && target == wire_id(f.foe) => Some(amount),
-            _ => None,
-        })
-        .expect("Marci's attack damages the enemy hero");
-    assert_eq!(f.world.marci.barriers[0].remaining, 30 * damage);
+    f.world.settle_hit_queue(None);
+    let damage = hp - f.hp(f.foe);
+    assert!(damage > Fixed::ZERO, "Marci's attack damages the enemy hero");
+    assert_eq!(f.world.marci.barriers[0].remaining, damage.scale_pct(30));
 }
 
 #[test]

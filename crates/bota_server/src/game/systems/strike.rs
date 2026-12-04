@@ -11,7 +11,7 @@ use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2
 use crate::game::area_scratch::AreaTargets;
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    Category, Entity, HitEffect, Laid, Landed, Modifier, Orphan, Radius, Rider, RiderKind, Riders,
+    Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, Radius, Rider, RiderKind, Riders,
     Stats, World,
 };
 
@@ -1542,7 +1542,7 @@ impl World {
             && blow.inflictor == Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
         {
             if self.foes(by, on) {
-                self.lifesteal(by, on, blow.stolen, blow.kind);
+                self.lifesteal(by, on, blow.stolen_damage, blow.kind);
             }
             return true;
         }
@@ -1628,7 +1628,7 @@ impl World {
                 self.on_attack_landed_snapfire(by, on, blow.effect);
                 self.on_attack_landed_huskar(by, on, blow.effect);
                 self.on_attack_landed_ancient_apparition(by, on, blow.effect);
-                self.on_attack_landed_overload(by, on, blow.dealt);
+                self.on_attack_landed_overload(by, on, blow.dealt_damage);
                 self.on_attack_landed_doom(by, on, blow.effect);
                 self.on_attack_landed_silencer(by, on, blow.effect);
                 self.on_attack_landed_obsidian_destroyer(by, on, blow.effect);
@@ -1650,7 +1650,7 @@ impl World {
                     && self.team.get(on).is_some()
                     && blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
                 {
-                    self.on_attack_landed_tiny(by, on, blow.dealt);
+                    self.on_attack_landed_tiny(by, on, blow.dealt_damage);
                 }
                 continue;
             }
@@ -1660,8 +1660,8 @@ impl World {
             if blow.riders.serrated_shiv {
                 self.land_serrated_shiv(by, on);
             }
-            self.lifesteal(by, on, blow.stolen, blow.kind);
-            self.apply_attack_heal(by, on, blow.dealt);
+            self.lifesteal(by, on, blow.stolen_damage, blow.kind);
+            self.apply_attack_heal(by, on, blow.dealt_damage.ceil());
             self.on_mortal_strike_landed(by, on, blow);
             self.on_blade_dance_crit_landed(by, blow);
             self.on_attack_landed_legion_commander(by, on, blow);
@@ -1683,7 +1683,7 @@ impl World {
                 self.on_attack_landed_witchcraft(by, on);
                 self.on_attack_landed_slark(by, on);
                 self.on_attack_landed_storm_surge(by, on);
-                self.on_attack_landed_moon_glaives(by, on, blow.dealt);
+                self.on_attack_landed_moon_glaives(by, on, blow.dealt_damage);
                 self.on_attack_landed_lightning_hands(by, on);
                 self.on_attack_landed_antimage(by, on);
                 self.on_attack_landed_greater_bash(by, on);
@@ -1700,21 +1700,21 @@ impl World {
                 self.on_attack_landed_faceless_void(by, on, time_lock_depth);
                 self.on_attack_landed_furion(by, on);
                 self.on_attack_landed_night_stalker(by, on);
-                self.on_attack_landed_warlock(by, on, blow.dealt);
-                self.on_attack_landed_visage(by, on, blow.dealt);
-                self.on_attack_landed_largo(by, on, blow.dealt);
+                self.on_attack_landed_warlock(by, on, blow.dealt_damage.ceil());
+                self.on_attack_landed_visage(by, on, blow.dealt_damage.ceil());
+                self.on_attack_landed_largo(by, on, blow.dealt_damage);
                 self.on_attack_landed_wisp(by, on, blow.inflictor);
                 self.on_attack_landed_ogre_magi(by, on);
-                self.on_attack_landed_monkey_king(by, on, blow.stolen);
+                self.on_attack_landed_monkey_king(by, on, blow.stolen_damage);
                 self.on_attack_landed_abaddon(by, on);
                 self.on_attack_landed_omniknight(by, on, blow.effect);
-                self.on_attack_landed_dawnbreaker(by, on, blow.dealt);
+                self.on_attack_landed_dawnbreaker(by, on, blow.dealt_damage);
                 self.on_attack_landed_dark_seer(by, on);
                 self.on_attack_landed_bloodseeker(by, on);
                 self.on_attack_landed_slardar(by, on);
-                self.on_attack_landed_tiny(by, on, blow.dealt);
+                self.on_attack_landed_tiny(by, on, blow.dealt_damage);
                 self.on_attack_landed_sand_king(by, on);
-                self.on_attack_landed_neutral(by, on, blow.dealt, blow.item_potency);
+                self.on_attack_landed_neutral(by, on, blow.dealt_damage, blow.item_potency);
                 self.on_attack_landed_phantom_lancer(by, on);
                 self.on_attack_landed_naga_siren(by, on);
                 self.on_attack_landed_lycan(by, on, blow);
@@ -1956,15 +1956,32 @@ impl World {
                 creep_pct
             };
             hit.push(other);
-            self.push_splash_hit(
+            self.push_splash_fixed(
                 Some(by),
                 other,
-                blow.dealt * pct / 100,
+                blow.dealt_damage.percent(pct).health(),
                 Some(inflictor),
                 crate::game::Category::Cleave,
             );
         }
         hit
+    }
+
+    pub(super) fn push_splash_fixed(
+        &mut self,
+        source: Option<Entity>,
+        target: Entity,
+        amount: Fixed,
+        inflictor: Option<Inflictor>,
+        category: crate::game::Category,
+    ) {
+        let kind = DamageKind::Physical;
+        let amp = self.outgoing_damage_amp_bp(source, kind);
+        self.hits.push_back(Hit {
+            spell: false,
+            category,
+            ..Hit::spell_fixed(source, inflictor, target, amount, kind, amp)
+        });
     }
 
     /// Whether `by` fights `on` and `on` is a unit its blows leave
@@ -2004,7 +2021,7 @@ impl World {
         })
     }
 
-    fn lifesteal(&mut self, by: Entity, on: Entity, dealt: i32, kind: DamageKind) {
+    fn lifesteal(&mut self, by: Entity, on: Entity, dealt: bota_core::Damage, kind: DamageKind) {
         if kind != DamageKind::Physical {
             return;
         }
@@ -2014,12 +2031,12 @@ impl World {
         if stats.lifesteal_pct <= 0 {
             return;
         }
-        let Some(creep_pct) = self.attack_lifesteal_factor(by, on, dealt) else {
+        let Some(creep_pct) = self.attack_lifesteal_factor(by, on, dealt.ceil()) else {
             return;
         };
         super::restoration::lifesteal(
             by,
-            share_of(dealt, stats.lifesteal_pct, creep_pct),
+            dealt.ratio(i64::from(stats.lifesteal_pct) * i64::from(creep_pct), 10_000).health(),
             &self.stats,
             &mut self.health,
             &mut self.modifiers,
@@ -2091,21 +2108,12 @@ impl World {
             } else {
                 carried.attack_return_creep
             };
-            let pct = if carried.attack_return_pct > 0 && blow.dealt > 0 {
-                (i64::from(blow.dealt) * i64::from(carried.attack_return_pct) / 100)
-                    .clamp(0, i64::from(i32::MAX)) as i32
-            } else {
-                0
-            };
-            let amount = flat.saturating_add(pct);
-            if amount > 0 {
-                self.push_reflected_hit(
-                    Some(victim),
-                    attacker,
-                    amount,
-                    blow.kind,
-                    Some(Inflictor::Item(item)),
-                );
+            let pct = blow.dealt_damage.percent(carried.attack_return_pct);
+            let amount = bota_core::Damage::whole(flat).saturating_add(pct);
+            if amount > bota_core::Damage::ZERO {
+                self.hits.push_back(Hit::reflected_fixed(
+                    Some(victim), attacker, amount.health(), blow.kind, Some(Inflictor::Item(item)),
+                ));
             }
         }
     }
@@ -2149,7 +2157,7 @@ impl World {
     /// non-reflected, non-removal damage back to the attacker as the same damage kind.
     pub(crate) fn return_active_damage(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.reflected || blow.removal || blow.raw_amount <= 0 {
+            if blow.reflected || blow.removal || blow.raw_amount == bota_core::Damage::ZERO {
                 continue;
             }
             let Some(attacker) = blow.source.filter(|&by| self.entities.contains(by)) else {
@@ -2171,9 +2179,8 @@ impl World {
             if return_pct <= 0 {
                 continue;
             }
-            let amount = (i64::from(blow.raw_amount) * i64::from(return_pct) / 100)
-                .clamp(0, i64::from(i32::MAX)) as i32;
-            if amount <= 0 {
+            let amount = blow.raw_amount.percent(return_pct).health();
+            if amount == Fixed::ZERO {
                 continue;
             }
             let inflictor = self.modifiers.get(victim).and_then(|on_it| {
@@ -2188,7 +2195,7 @@ impl World {
                     _ => None,
                 })
             });
-            self.push_reflected_hit(Some(victim), attacker, amount, blow.kind, inflictor);
+            self.hits.push_back(Hit::reflected_fixed(Some(victim), attacker, amount, blow.kind, inflictor));
         }
     }
 
@@ -2240,10 +2247,10 @@ impl World {
             } else {
                 rules::SPELL_LIFESTEAL_CREEP_PCT
             };
-            let lost = blow.amount.min(blow.target_hp_before.to_int());
+            let lost = blow.health_lost.min(blow.target_hp_before);
             super::restoration::lifesteal(
                 by,
-                share_of_bp(lost, total_bp, creep_pct),
+                bota_core::Damage::fixed(lost).ratio(i64::from(total_bp) * i64::from(creep_pct), 1_000_000).health(),
                 &self.stats,
                 &mut self.health,
                 &mut self.modifiers,
@@ -2423,10 +2430,10 @@ impl World {
                 && self.alive(other)
                 && self.pos(other).is_some_and(|at| at.within(blow.at, reach))
             {
-                self.push_splash_hit(
+                self.push_splash_fixed(
                     Some(by),
                     other,
-                    blow.dealt * pct / 100,
+                    blow.dealt_damage.percent(pct).health(),
                     inflictor,
                     crate::game::Category::Plain,
                 );
@@ -2497,31 +2504,5 @@ impl World {
             }
             _ => {}
         }
-    }
-}
-
-/// `pct` percent of `amount`, and `creep_pct` percent of that, a fraction of a point included
-/// (Dota heals the fraction too). Worked out in 64 bits and held to the most health a point can
-/// say, so no sum of carried percentages overflows it.
-fn share_of(amount: i32, pct: i32, creep_pct: i32) -> Fixed {
-    let raw = i64::from(amount)
-        * i64::from(pct)
-        * i64::from(creep_pct)
-        * i64::from(Fixed::from_int(1).raw)
-        / 10_000;
-    Fixed {
-        raw: raw.clamp(0, i64::from(i32::MAX)) as i32,
-    }
-}
-
-/// `bp` basis points (`100 bp = 1%`) of `amount`, and `creep_pct` percent of that.
-fn share_of_bp(amount: i32, bp: i32, creep_pct: i32) -> Fixed {
-    let raw = i64::from(amount)
-        * i64::from(bp)
-        * i64::from(creep_pct)
-        * i64::from(Fixed::from_int(1).raw)
-        / 1_000_000;
-    Fixed {
-        raw: raw.clamp(0, i64::from(i32::MAX)) as i32,
     }
 }

@@ -2,7 +2,7 @@
 //! Katana bleeds, Raptor Dance strikes and Raven's Veil marks still on their way. Contributes
 //! zero bytes to `World`'s state hash when empty.
 
-use bota_proto::Vec2;
+use bota_proto::{Fixed, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
@@ -59,7 +59,7 @@ pub struct Bleed {
     pub owner: Entity,
     pub target: Entity,
     /// Damage the bleed holds; it pays a share of it every second.
-    pub pool: i32,
+    pub pool: Fixed,
     pub seconds: u32,
     pub ticks_left: u32,
     pub next_in: u32,

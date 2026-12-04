@@ -717,7 +717,7 @@ impl World {
             let Some(caster) = blow.source.filter(|&c| self.alive(c)) else {
                 continue;
             };
-            self.heal_life_drain_pugna(caster, caster, Fixed::from_int(blow.amount));
+            self.heal_life_drain_pugna(caster, caster, blow.health_lost);
         }
     }
 

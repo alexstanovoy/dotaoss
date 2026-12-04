@@ -580,11 +580,11 @@ impl World {
         if stacks == 0 {
             return;
         }
-        let damage = self.lv_int(owner, &data.bonus_damage, 0) * stacks * blow.dealt / 100;
-        if damage > 0 {
+        let damage = blow.dealt_damage.percent(self.lv_int(owner, &data.bonus_damage, 0) * stacks).health();
+        if damage > Fixed::ZERO {
             self.hits.push_back(Hit {
                 spell: false,
-                ..Hit::spell(
+                ..Hit::spell_fixed(
                     Some(by),
                     Some(Inflictor::Ability(AbilityId::PACK_HUNTER)),
                     on,
@@ -595,7 +595,7 @@ impl World {
             });
         }
         let heal_pct = self.lv_int(owner, &data.lifesteal, 0);
-        let heal = Fixed::from_ratio(blow.stolen * heal_pct * stacks, 100);
+        let heal = blow.stolen_damage.ratio(i64::from(heal_pct) * i64::from(stacks), 100).health();
         self.heal_from_ability(owner, by, AbilityId::PACK_HUNTER, heal);
     }
 

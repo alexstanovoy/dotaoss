@@ -550,7 +550,7 @@ fn kazurai_bleed_drains_its_pool_and_the_impale_opens_half() {
     assert!(fx.has_effect(fx.foe, Ef::KAZURAI_BLEED));
     let pool = fx.world.kez.bleeds[0].pool;
     assert!(
-        (30..=48).contains(&pool),
+        (Fixed::from_int(30)..=Fixed::from_int(48)).contains(&pool),
         "12% of four paid attacks: {pool}"
     );
     fx.step(31);
@@ -563,7 +563,7 @@ fn kazurai_bleed_drains_its_pool_and_the_impale_opens_half() {
     assert!(fx.world.cast_kazurai_katana(fx.hero, 3, target));
     assert_eq!(
         fx.world.kez.bleeds[0].pool,
-        drained - drained / 2,
+        drained - drained.mul_ratio(1, 2),
         "half opens at once"
     );
     fx.step(30 * 8);

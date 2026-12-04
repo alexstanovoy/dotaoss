@@ -9,7 +9,7 @@ use bota_core::{
     ticks_of_ms,
 };
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
-use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
@@ -45,7 +45,7 @@ pub struct LvlPainCurse {
     pub caster: Entity,
     pub team: bota_proto::Team,
     pub target: Entity,
-    pub damage: i32,
+    pub damage: Fixed,
 }
 
 /// Active Doom runtime state. Empty by default (contributes zero bytes to `StateHash`).
@@ -480,7 +480,7 @@ impl World {
             if blow.removal || (blow.amount <= 0 && !blow.attack) {
                 continue;
             }
-            let damage = blow.amount.max(0);
+            let damage = blow.health_lost;
             if let Some(curse) = self
                 .owned_effects
                 .records
@@ -488,7 +488,7 @@ impl World {
                 .iter_mut()
                 .find(|curse| curse.caster == caster && curse.target == target)
             {
-                curse.damage = curse.damage.saturating_add(damage);
+                curse.damage += damage;
             } else if blow.attack
                 && !blow.reflected
                 && blow.inflictor != Some(Inflictor::Ability(AbilityId::HEADSHOT))
@@ -505,7 +505,7 @@ impl World {
         }
     }
 
-    fn start_lvl_pain_curse(&mut self, caster: Entity, target: Entity, damage: i32) {
+    fn start_lvl_pain_curse(&mut self, caster: Entity, target: Entity, damage: Fixed) {
         let duration = self.lv_ticks(caster, &DOOM_BRINGER_LVL_PAIN_V.damage_debuff_duration, 0);
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(target),
@@ -554,21 +554,21 @@ impl World {
             100
         };
         let bonus = self.lv_int(caster, &data.bonus_damage_pct_base, 0);
-        let damage = (i64::from(curse.damage) * i64::from(bonus * scale) / 10_000) as i32;
-        if damage == 0 {
+        let damage = curse.damage.mul_ratio(bonus * scale, 10_000);
+        if damage == Fixed::ZERO {
             return;
         }
         let radius = (self.lv_int(caster, &data.spread_radius, 0) * scale + 50) / 100;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for enemy in self.enemy_area_targets(caster, center, radius, true) {
-            self.push_spell_hit(
+            self.hits.push_back(crate::game::Hit::spell_fixed(
                 Some(caster),
-                AbilityId::LVL_PAIN,
+                Some(Inflictor::Ability(AbilityId::LVL_PAIN)),
                 enemy,
                 damage,
                 DamageKind::Magical,
                 amp,
-            );
+            ));
         }
     }
 

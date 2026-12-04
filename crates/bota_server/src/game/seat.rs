@@ -178,11 +178,10 @@ pub struct Seat {
     pub last_hits: u16,
     /// Its own units it brought down.
     pub denies: u16,
-    /// Damage its hero has dealt to enemy heroes, after armor and resistance.
-    pub hero_damage: i32,
-    /// Damage its hero has dealt to enemy structures, after armor and
-    /// resistance.
-    pub structure_damage: i32,
+    /// Raw fixed-point damage its hero dealt to enemy heroes after mitigation.
+    pub hero_damage: i64,
+    /// Raw fixed-point damage its hero dealt to enemy structures after mitigation.
+    pub structure_damage: i64,
     /// The scroll its hero reads, or read a moment ago.
     pub teleport: Option<Teleport>,
     /// Its hero as each side last saw it, Radiant's then Dire's: the level

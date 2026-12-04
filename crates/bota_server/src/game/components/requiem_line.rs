@@ -66,7 +66,7 @@ pub struct RequiemLine {
     pub phase: RequiemPhase,
     /// Accumulated heal from non-illusion hits on the returning leg, paid on arrival at owner.
     #[state_hash(ext = 0xB6)]
-    pub healed: i32,
+    pub healed: bota_proto::Fixed,
     /// Ticks spent on the returning leg (bounded by map-wide travel ceiling).
     #[state_hash(ext = 0xB6)]
     pub return_ticks: u32,

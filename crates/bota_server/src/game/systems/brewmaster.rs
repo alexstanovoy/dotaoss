@@ -485,17 +485,17 @@ impl World {
             .retain(|&(at, _)| tick.saturating_sub(at) <= window);
         if let Some((at, damage)) = entry.samples.back_mut().filter(|sample| sample.0 == tick) {
             debug_assert_eq!(*at, tick);
-            *damage = damage.saturating_add(blow.paid_damage());
+            *damage += blow.health_lost;
         } else {
-            entry.samples.push_back((tick, blow.paid_damage()));
+            entry.samples.push_back((tick, blow.health_lost));
         }
         let damage = entry
             .samples
             .iter()
             .map(|&(_, amount)| amount)
-            .fold(0i32, i32::saturating_add);
+            .fold(Fixed::ZERO, std::ops::Add::add);
         let threshold = self.lv_int(hero, &BREWMASTER_LIQUID_COURAGE_V.damage_threshold, 0);
-        if damage >= threshold && tick >= self.brewmaster.courage[at].ready_at {
+        if damage >= Fixed::from_int(threshold) && tick >= self.brewmaster.courage[at].ready_at {
             self.drink_liquid_courage(hero, at);
         }
     }

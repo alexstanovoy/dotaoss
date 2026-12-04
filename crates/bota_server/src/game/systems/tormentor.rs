@@ -431,7 +431,7 @@ impl World {
         let permille = tormentor_reflect_permille(intervals, self.tormentor.falls);
         let radius = rules::units(TORMENTOR_REFLECT_RADIUS);
         for blow in felt {
-            if blow.target != tormentor || blow.removal || blow.reflected || blow.raw_amount <= 0 {
+            if blow.target != tormentor || blow.removal || blow.reflected || blow.raw_amount == bota_core::Damage::ZERO {
                 continue;
             }
             self.activate_tormentor_shining(tormentor);
@@ -444,9 +444,8 @@ impl World {
                 continue;
             }
             let denom = 1000 * (heroes.len().max(1) as i64);
-            let share =
-                ((i64::from(blow.raw_amount) * i64::from(permille) + denom - 1) / denom) as i32;
-            if share <= 0 {
+            let share = blow.raw_amount.ratio(i64::from(permille), denom);
+            if share == bota_core::Damage::ZERO {
                 continue;
             }
             let inflictor = Some(Inflictor::Ability(AbilityId::MINIBOSS_REFLECT));
@@ -454,15 +453,15 @@ impl World {
                 if !self.is_debuff_immune(hero)
                     && !self.stats.get(hero).is_some_and(|s| s.spell_immune)
                 {
-                    self.push_reflected_hit(Some(tormentor), hero, share, blow.kind, inflictor);
+                    self.hits.push_back(Hit::reflected_fixed(Some(tormentor), hero, share.health(), blow.kind, inflictor));
                 }
             }
-            let ill_dmg = share.saturating_mul(TORMENTOR_REFLECT_ILLUSION_MULT);
+            let ill_dmg = share.ratio(i64::from(TORMENTOR_REFLECT_ILLUSION_MULT), 1).health();
             for ill in illusions {
                 if !self.is_debuff_immune(ill)
                     && !self.stats.get(ill).is_some_and(|s| s.spell_immune)
                 {
-                    self.push_reflected_hit(Some(tormentor), ill, ill_dmg, blow.kind, inflictor);
+                    self.hits.push_back(Hit::reflected_fixed(Some(tormentor), ill, ill_dmg, blow.kind, inflictor));
                 }
             }
         }

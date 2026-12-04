@@ -813,7 +813,7 @@ impl World {
     }
 
     pub(crate) fn on_damage_spectre(&mut self, felt: &[Landed]) {
-        for blow in felt.iter().filter(|blow| blow.dispersed > 0) {
+        for blow in felt.iter().filter(|blow| blow.dispersed > bota_core::Damage::ZERO) {
             self.reflect_dispersion(blow);
         }
     }
@@ -833,17 +833,16 @@ impl World {
             let amount = if distance <= inner {
                 blow.dispersed
             } else if distance >= outer {
-                0
+                bota_core::Damage::ZERO
             } else {
-                (i64::from(blow.dispersed) * i64::from((outer - distance).raw)
-                    / i64::from((outer - inner).raw)) as i32
+                blow.dispersed.ratio(i64::from((outer - distance).raw), i64::from((outer - inner).raw))
             };
-            if amount > 0 {
-                let mut hit = Hit::spell(
+            if amount > bota_core::Damage::ZERO {
+                let mut hit = Hit::spell_fixed(
                     Some(victim),
                     Some(Inflictor::Ability(Ab::DISPERSION)),
                     enemy,
-                    amount,
+                    amount.health(),
                     blow.kind,
                     rules::NOMINAL_BP,
                 );

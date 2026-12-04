@@ -67,18 +67,8 @@ const DEMONIC_SUMMONS: [&bota_core::UnitDef; 4] = [
     &bota_core::NECRONOMICON_ARCHER,
 ];
 
-/// Safety Bubble's barrier is kept in hundredths of a hit point, so that Dormant Curio's 162.5
-/// is whole.
-pub(crate) const BUBBLE_SCALE: i32 = 100;
-
-/// The hundredths a Safety Bubble holding `left` of them soaks of a hit of `hit_points`. The
-/// scaling is taken in `i64`, so no hit is too large for it.
-fn bubble_soak(hit_points: i32, left: i32) -> i32 {
-    let wanted = i64::from(hit_points.max(0)) * i64::from(BUBBLE_SCALE);
-    // Never more than `left`, an `i32` itself.
-    wanted.min(i64::from(left.max(0))) as i32
-}
-
+// Read the Curio-scaled capacity in hundredths before converting it to fixed point.
+const BUBBLE_SCALE: i32 = 100;
 // Every runtime list is bounded per owner, so one carrier's volume never evicts another's state.
 
 /// Fallen Sky drops one caster has pending at once; a newer one replaces its oldest.
@@ -106,11 +96,10 @@ macro_rules! neutral_row {
 }
 
 neutral_row! {
-    /// Passive recharging barrier for Safety Bubble, `left` in hundredths of a hit point
-    /// ([`BUBBLE_SCALE`]).
+    /// Passive recharging barrier for Safety Bubble.
     pub struct SafetyBubbleState {
         pub entity: Entity,
-        pub left: i32,
+        pub left: Fixed,
         pub restore_at: u32,
     }
 
@@ -128,7 +117,7 @@ neutral_row! {
         clock: PulseClock,
     }
 
-    /// Delayed damage pool for Prophet's Pendulum.
+    /// Delayed damage pool for Prophet's Pendulum. Amounts are raw fixed-point health.
     pub struct PendulumPool {
         pub entity: Entity,
         pub source: Option<Entity>,
@@ -154,7 +143,7 @@ pub struct DamageAccum {
     pub entity: Entity,
     #[state_hash(ext = 0xEA)]
     pub target: Option<Entity>,
-    pub accum: i32,
+    pub accum: Fixed,
     pub reset_at: u32,
     pub ready_at: u32,
 }
@@ -321,7 +310,7 @@ impl DamageAccum {
     fn add(
         entries: &mut Vec<Self>,
         (entity, target): (Entity, Option<Entity>),
-        amount: i32,
+        amount: Fixed,
         def: &ItemDef,
         now: u32,
         reset_ticks: u32,
@@ -340,7 +329,7 @@ impl DamageAccum {
                 Self {
                     entity,
                     target,
-                    accum: 0,
+                    accum: Fixed::ZERO,
                     reset_at: 0,
                     ready_at: 0,
                 },
@@ -348,14 +337,14 @@ impl DamageAccum {
             );
             entries.last_mut().expect("just pushed")
         };
-        entry.accum = entry.accum.saturating_add(amount);
+        entry.accum += amount;
         entry.reset_at = now + reset_ticks;
-        let threshold = def.value_int("damage_threshold").max(1);
+        let threshold = Fixed::from_int(def.value_int("damage_threshold").max(1));
         if entry.accum < threshold || (cooldown != 0 && now < entry.ready_at) {
             return 0;
         }
-        let procs = (entry.accum / threshold).min(64) as u32;
-        entry.accum %= threshold;
+        let procs = (entry.accum.raw / threshold.raw).min(64) as u32;
+        entry.accum.raw %= threshold.raw;
         if cooldown != 0 {
             entry.ready_at = now + cooldown;
         }
@@ -400,7 +389,7 @@ impl NeutralItemsState {
     fn ensure_safety_bubble(
         &mut self,
         entity: Entity,
-        shield: i32,
+        shield: Fixed,
         now: u32,
     ) -> &mut SafetyBubbleState {
         let index = self
@@ -1236,8 +1225,9 @@ impl World {
 
     /// Takes up to `remaining` off a unit's barriers class by class: magical, physical, then
     /// those against all damage, Safety Bubble's last. What no barrier holds is lost.
-    fn drain_neutral_barriers(&mut self, target: Entity, mut remaining: i32) {
-        use bota_core::BarrierKind;
+    fn drain_neutral_barriers(&mut self, target: Entity, remaining: i32) {
+        use bota_core::{BarrierKind, Damage};
+        let mut remaining = Damage::whole(remaining);
         for class in [
             BarrierKind::Magical,
             BarrierKind::Physical,
@@ -1245,23 +1235,22 @@ impl World {
         ] {
             if let Some(mods) = self.modifiers.get_mut(target) {
                 for held in mods.0.iter_mut().filter(|held| held.ticks_left != Some(0)) {
-                    if remaining <= 0 {
+                    if remaining == Damage::ZERO {
                         break;
                     }
                     if let Some(left) = barrier_of_class(&mut held.kind, class) {
-                        let take = remaining.min((*left).max(0));
-                        *left -= take;
-                        remaining -= take;
+                        let taken = super::super::hitting::soak_capacity(left, &mut held.damage_fraction, remaining);
+                        remaining = remaining.subtract(taken);
                     }
                 }
                 mods.remove_depleted_barriers();
             }
         }
         self.consume_depleted_kit_barriers(target);
-        if remaining > 0
+        if remaining > Damage::ZERO
             && let Some(bubble) = self.neutral_items_rt.safety_bubble_mut(target)
         {
-            bubble.left -= bubble_soak(remaining, bubble.left);
+            bubble.left -= remaining.health().min(bubble.left);
         }
     }
 
@@ -1468,12 +1457,12 @@ impl World {
 
     /// What a carrier's Safety Bubble holds when full, in hundredths of a hit point: its
     /// `shield`, raised by Dormant Curio (125 to 162.5) and the carrier's artifact potency.
-    fn safety_bubble_capacity(&self, carrier: Entity, def: &ItemDef) -> i32 {
-        def.curio_value(
+    fn safety_bubble_capacity(&self, carrier: Entity, def: &ItemDef) -> Fixed {
+        Fixed::from_ratio(def.curio_value(
             "shield",
             def.value_int("shield").max(0) * BUBBLE_SCALE,
             self.neutral_potency_mult(carrier),
-        )
+        ), BUBBLE_SCALE)
     }
 
     /// Unified idle-recharging barriers: Safety Bubble (instant refill after `restore_time`)
@@ -1511,18 +1500,23 @@ impl World {
             let step = (def.value_int("regen").max(0) / rules::TICKS_PER_SECOND as i32).max(1);
             let mods = &mut self.modifiers;
             self.neutral_items_rt.cheese_barriers.retain(|&(e, at)| {
-                let Some(rem) = mods.get_mut(e).and_then(|m| {
+                let Some((remaining, fraction)) = mods.get_mut(e).and_then(|m| {
                     m.0.iter_mut().find_map(|h| match &mut h.kind {
                         ModifierKind::Barrier {
                             effect, remaining, ..
-                        } if *effect == EffectId::ROYALE_WITH_CHEESE_SHIELD => Some(remaining),
+                        } if *effect == EffectId::ROYALE_WITH_CHEESE_SHIELD => {
+                            Some((remaining, &mut h.damage_fraction))
+                        }
                         _ => None,
                     })
                 }) else {
                     return false;
                 };
-                if *rem < cap && now >= at {
-                    *rem = (*rem + step).min(cap);
+                if now >= at {
+                    let capacity = Modifier::damage_amount(*remaining, *fraction);
+                    let restored = capacity.saturating_add(bota_core::Damage::whole(step));
+                    (*remaining, *fraction) =
+                        Modifier::split_damage_amount(restored.min(bota_core::Damage::whole(cap)));
                 }
                 true
             });
@@ -1805,7 +1799,7 @@ impl World {
         &mut self,
         attacker: Entity,
         victim: Entity,
-        dealt: i32,
+        dealt: bota_core::Damage,
         potency: bota_core::ItemPotency,
     ) {
         if !self.foes(attacker, victim) {
@@ -1827,7 +1821,7 @@ impl World {
                 NeutralAttack::ManaDamage => self.proc_witchbane(attacker, victim, def),
             }
         }
-        if dealt > 0
+        if dealt > bota_core::Damage::ZERO
             && let Some(def) = self.equipped_neutral_artifact(victim).and_then(item_def)
             && def.neutral_passive == Some(NeutralPassive::Counterattack)
         {
@@ -1843,7 +1837,7 @@ impl World {
         attacker: Entity,
         victim: Entity,
         def: &ItemDef,
-        dealt: i32,
+        dealt: bota_core::Damage,
     ) {
         let bonus = self.neutral_value(attacker, def, "bonus_damage");
         let splash_radius = def.value_int("splash_radius");
@@ -1852,8 +1846,9 @@ impl World {
         let amp_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
         self.push_item_magic_hit(attacker, GUNPOWDER_GAUNTLETS, victim, bonus, amp_bp);
         let share = |amount: i32| (i64::from(amount.max(0)) * splash_pct / 100) as i32;
-        let (attack_splash, magic_splash) = (share(dealt), share(bonus));
-        if (attack_splash > 0 || magic_splash > 0)
+        let attack_splash = dealt.ratio(splash_pct, 100).health();
+        let magic_splash = share(bonus);
+        if (attack_splash > Fixed::ZERO || magic_splash > 0)
             && let Some(at) = self.pos(victim)
         {
             for foe in self
@@ -1861,8 +1856,8 @@ impl World {
                 .into_iter()
                 .filter(|&foe| foe != victim)
             {
-                if attack_splash > 0 {
-                    self.push_splash_hit(
+                if attack_splash > Fixed::ZERO {
+                    self.push_splash_fixed(
                         Some(attacker),
                         foe,
                         attack_splash,
@@ -2093,7 +2088,7 @@ impl World {
             if self.equipped_neutral_artifact(blow.target) == Some(RATTLECAGE)
                 && blow.source != Some(blow.target)
             {
-                self.accum_rattlecage(blow.target, blow.amount);
+                self.accum_rattlecage(blow.target, blow.health_lost);
             }
             // Conjurer's Catalyst: accumulate spell damage dealt by caster; blast every 150 dmg.
             if blow.spell
@@ -2101,12 +2096,12 @@ impl World {
                 && src != blow.target
                 && self.equipped_neutral_artifact(src) == Some(CONJURERS_CATALYST)
             {
-                self.accum_catalyst(src, blow.target, blow.amount);
+                self.accum_catalyst(src, blow.target, blow.health_lost);
             }
         }
     }
 
-    fn accum_rattlecage(&mut self, victim: Entity, amount: i32) {
+    fn accum_rattlecage(&mut self, victim: Entity, amount: Fixed) {
         let Some(def) = item_def(RATTLECAGE) else {
             return;
         };
@@ -2118,7 +2113,7 @@ impl World {
         }
     }
 
-    fn accum_catalyst(&mut self, caster: Entity, target: Entity, amount: i32) {
+    fn accum_catalyst(&mut self, caster: Entity, target: Entity, amount: Fixed) {
         let Some(def) = item_def(CONJURERS_CATALYST) else {
             return;
         };
@@ -2386,36 +2381,33 @@ impl World {
         illusion: bool,
         target: Entity,
         source: Option<Entity>,
-        mut taken: i32,
+        mut taken: bota_core::Damage,
         removal: bool,
         spared: bool,
         enemy: bool,
         tick: u32,
-    ) -> i32 {
-        if taken <= 0 || removal {
+    ) -> bota_core::Damage {
+        if taken == bota_core::Damage::ZERO || removal {
             return taken;
         }
         match def.id {
             SAFETY_BUBBLE if enemy => {
-                let unarmed = def.curio_value(
+                let unarmed = Fixed::from_ratio(def.curio_value(
                     "shield",
                     def.value_int("shield").max(0) * BUBBLE_SCALE,
                     potency,
-                );
+                ), BUBBLE_SCALE);
                 let entry = rt.ensure_safety_bubble(target, unarmed, tick);
-                let soak = bubble_soak(taken, entry.left);
-                entry.left -= soak;
+                let soak = taken.min(bota_core::Damage::fixed(entry.left));
+                entry.left -= soak.health();
                 entry.restore_at = tick + def.value_ticks("restore_time").max(1);
-                taken -= soak / BUBBLE_SCALE;
+                taken = taken.subtract(soak);
             }
             PROPHETS_PENDULUM if !illusion => {
-                let delay_pct = i64::from(
-                    def.curio_value("delay_pct", def.value_int("delay_pct"), potency)
-                        .clamp(0, 99),
-                );
-                // Under `taken`, an `i32` itself.
-                let delayed = (i64::from(taken) * delay_pct / 100) as i32;
-                if delayed > 0 {
+                let delay_pct = def.curio_value("delay_pct", def.value_int("delay_pct"), potency)
+                    .clamp(0, 99);
+                let delayed = taken.percent(delay_pct).health();
+                if delayed > Fixed::ZERO {
                     let clock = PulseClock::new(
                         tick,
                         def.value_ticks("delay_time").max(1),
@@ -2424,14 +2416,14 @@ impl World {
                     let entry = PendulumPool {
                         entity: target,
                         source,
-                        remaining: delayed,
-                        per_pulse: (delayed / i32::from(clock.pulses_left)).max(1),
+                        remaining: delayed.raw,
+                        per_pulse: (delayed.raw / i32::from(clock.pulses_left)).max(1),
                         spares: spared,
                         clock,
                     };
                     // A carrier at its cap takes the whole hit now: no debt is ever dropped.
                     if rt.book_pendulum(entry) {
-                        taken -= delayed;
+                        taken = taken.subtract(bota_core::Damage::fixed(delayed));
                     }
                 }
             }

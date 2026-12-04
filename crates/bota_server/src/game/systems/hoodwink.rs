@@ -759,7 +759,7 @@ impl World {
         if !self.hoodwink.decoys.is_empty() {
             for blow in felt {
                 if blow.attack
-                    && blow.dealt > 0
+                    && blow.dealt_damage > bota_core::Damage::ZERO
                     && let Some(attacker) = blow.source
                 {
                     self.trigger_hoodwink_decoy(attacker, blow.target);

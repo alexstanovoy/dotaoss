@@ -23,7 +23,7 @@ pub const MAX_PENDING_STONE_FORMS: usize = 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SoulDamageEntry {
     pub owner: Entity,
-    pub amount: i32,
+    pub amount: bota_proto::Fixed,
     pub remaining_ticks: u32,
 }
 

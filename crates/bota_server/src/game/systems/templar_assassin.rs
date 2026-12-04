@@ -615,13 +615,13 @@ impl World {
         } else {
             HitEffect::None
         };
-        let mut basis = blow.dealt;
+        let mut basis = blow.dealt_damage;
         if let HitEffect::Meld { bonus_damage, .. } = meld {
-            basis = basis.saturating_add(bonus_damage);
+            basis = basis.saturating_add(bota_core::Damage::whole(bonus_damage));
         }
         // Build 6997: every victim on the spill line takes the same share.
-        let damage = (i64::from(basis) * i64::from(pct) / 100) as i32;
-        if damage <= 0 {
+        let damage = basis.percent(pct).health();
+        if damage <= bota_proto::Fixed::ZERO {
             return;
         }
         for victim in self.psi_blades_victims(by, on, at, at - from, range, width) {
@@ -639,14 +639,10 @@ impl World {
                     Some(u32::from(debuff_ticks)),
                 );
             }
-            self.push_piercing_spell_hit(
-                Some(by),
-                Ab::PSI_BLADES,
-                victim,
-                damage,
-                Dk::Pure,
-                r::NOMINAL_BP,
-            );
+            self.hits.push_back(crate::game::Hit::spell_fixed(
+                Some(by), Some(bota_proto::Inflictor::Ability(Ab::PSI_BLADES)), victim,
+                damage, Dk::Pure, r::NOMINAL_BP,
+            ).with_pierces_immunity(true));
         }
     }
 

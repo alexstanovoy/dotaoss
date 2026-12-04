@@ -853,7 +853,7 @@ impl World {
             )
             .min(3);
             let percent = self.lv_int(caster, &WISP_TETHER_V.damage_to_heal, level);
-            let amount = tether_share(Fixed::from_int(blow.amount), percent);
+            let amount = tether_share(blow.health_lost, percent);
             self.heal_from_ability(caster, caster, AbilityId::WISP_TETHER, amount);
         }
     }

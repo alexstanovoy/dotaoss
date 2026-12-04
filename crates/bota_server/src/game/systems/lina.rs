@@ -357,7 +357,7 @@ impl World {
             if !blow.spell
                 || blow.removal
                 || blow.reflected
-                || blow.dealt <= 0
+                || blow.dealt_damage == bota_core::Damage::ZERO
                 || blow.inflictor == Some(Inflictor::Ability(AbilityId::SLOW_BURN))
             {
                 continue;
@@ -378,8 +378,9 @@ impl World {
                 let burn_pct = self.lv_int(by, &SLOW_BURN_V.burn_damage_pct, 0);
                 let burn_secs = self.lv_int(by, &SLOW_BURN_V.burn_duration, 0).max(1);
                 let burn_ticks = self.lv_ticks(by, &SLOW_BURN_V.burn_duration, 0);
-                let total_burn = (i64::from(blow.dealt) * i64::from(burn_pct) / 100) as i32;
-                let per_tick = (total_burn / burn_secs).max(1);
+                let per_tick = blow.dealt_damage.ratio(i64::from(burn_pct), i64::from(burn_secs) * 100)
+                    .max(bota_core::Damage::whole(1));
+                let (per_tick, fraction) = crate::game::Modifier::split_damage_amount(per_tick);
                 if let Some(mods) = self.modifiers.get_mut(blow.target) {
                     let existing = mods
                         .0
@@ -395,9 +396,9 @@ impl World {
                         mods.0.remove(pos);
                     }
                 }
-                self.apply_ability_mod(
+                self.put_modifier(
                     blow.target,
-                    ModifierKind::Periodic {
+                    crate::game::Modifier::new(ModifierKind::Periodic {
                         effect: EffectId::LINA_SLOW_BURN,
                         interval_ticks: rules::TICKS_PER_SECOND as u16,
                         amount: per_tick,
@@ -409,8 +410,8 @@ impl World {
                         flags: ModFlags::NONE,
                     },
                     Some(by),
-                    AbilityId::SLOW_BURN,
-                    Some(burn_ticks),
+                    Some(Inflictor::Ability(AbilityId::SLOW_BURN)),
+                    Some(burn_ticks)).with_damage_fraction(fraction),
                 );
             }
         }

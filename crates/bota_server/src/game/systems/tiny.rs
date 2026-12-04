@@ -812,7 +812,7 @@ impl World {
 
     /// On-attack-landed hook for Tree Grab: bonus building damage, directional splash/cleave,
     /// and charge consumption.
-    pub(crate) fn on_attack_landed_tiny(&mut self, attacker: Entity, victim: Entity, dealt: i32) {
+    pub(crate) fn on_attack_landed_tiny(&mut self, attacker: Entity, victim: Entity, dealt: bota_core::Damage) {
         if !self.has_effect(attacker, Ef::TINY_TREE_GRAB) || self.wears_illusion(attacker) {
             return;
         }
@@ -826,9 +826,9 @@ impl World {
             .is_some_and(|&k| kind_def(k).structure)
         {
             let bldg_pct = self.lv_int(attacker, &TINY_TREE_GRAB_V.bonus_damage_buildings, idx);
-            let bonus_dmg = (i64::from(dealt.max(0)) * i64::from(bldg_pct) / 100) as i32;
-            if bonus_dmg > 0 {
-                self.hits.push_back(Hit::spell(
+            let bonus_dmg = dealt.percent(bldg_pct).health();
+            if bonus_dmg > Fixed::ZERO {
+                self.hits.push_back(Hit::spell_fixed(
                     Some(attacker),
                     Some(Inflictor::Ability(Ab::TINY_TREE_GRAB)),
                     victim,
@@ -842,8 +842,8 @@ impl World {
             let splash_pct = self.lv_int(attacker, &TINY_TREE_GRAB_V.splash_pct, idx);
             let splash_range = self.lv_aoe(attacker, &TINY_TREE_GRAB_V.splash_range, idx);
             let splash_width = self.lv_int(attacker, &TINY_TREE_GRAB_V.splash_width, idx);
-            let splash_dmg = (i64::from(dealt.max(0)) * i64::from(splash_pct) / 100) as i32;
-            if splash_dmg > 0 {
+            let splash_dmg = dealt.percent(splash_pct).health();
+            if splash_dmg > Fixed::ZERO {
                 let fallback = self
                     .transform
                     .get(attacker)
@@ -862,7 +862,7 @@ impl World {
                     if other == victim {
                         continue;
                     }
-                    self.hits.push_back(Hit::spell(
+                    self.hits.push_back(Hit::spell_fixed(
                         Some(attacker),
                         Some(Inflictor::Ability(Ab::TINY_TREE_GRAB)),
                         other,

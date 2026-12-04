@@ -102,7 +102,7 @@ impl World {
     /// E — Blade Dance L25 talent (`+40% Blade Dance Lifesteal`): heals Juggernaut on critical hits.
     pub(crate) fn on_blade_dance_crit_landed(&mut self, jugg: Entity, blow: &Landed) {
         if !blow.critical
-            || blow.stolen <= 0
+            || blow.stolen_damage == bota_core::Damage::ZERO
             || self.broken(jugg)
             || self.wears_illusion(jugg)
             || self.carried_level(jugg, Ab::BLADE_DANCE) == 0
@@ -113,12 +113,12 @@ impl World {
         if ls_pct <= 0 {
             return;
         }
-        let heal_amt = (i64::from(blow.stolen) * i64::from(ls_pct) / 100) as i32;
-        if heal_amt > 0 {
+        let heal_amt = blow.stolen_damage.percent(ls_pct).health();
+        if heal_amt > Fixed::ZERO {
             let healed = super::restoration::heal_from(
                 Some(jugg),
                 jugg,
-                Fixed::from_int(heal_amt),
+                heal_amt,
                 None,
                 &self.stats,
                 &mut self.health,

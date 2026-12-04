@@ -28,7 +28,7 @@ pub struct BrawlerStance {
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CourageWindow {
     pub hero: Entity,
-    pub samples: std::collections::VecDeque<(u32, i32)>,
+    pub samples: std::collections::VecDeque<(u32, bota_proto::Fixed)>,
     pub window_until: u32,
     pub ready_at: u32,
 }

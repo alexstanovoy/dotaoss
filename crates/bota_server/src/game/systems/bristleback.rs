@@ -460,7 +460,7 @@ impl World {
                 .max(1);
 
             let should_trigger =
-                self.accumulate_bristleback_damage(victim, blow.amount, threshold, interval);
+                self.accumulate_bristleback_damage(victim, blow.health_lost, threshold, interval);
 
             if should_trigger {
                 let qs_lvl = self.carried_level(victim, Ab::QUILL_SPRAY);
@@ -481,7 +481,7 @@ impl World {
     fn accumulate_bristleback_damage(
         &mut self,
         victim: Entity,
-        amount: i32,
+        amount: bota_proto::Fixed,
         threshold: i32,
         interval: u32,
     ) -> bool {
@@ -491,7 +491,7 @@ impl World {
             }
             self.bristleback.counters.push(BristlebackCounter {
                 owner: victim,
-                rear_damage: 0,
+                rear_damage: bota_proto::Fixed::ZERO,
                 next_quill_tick: 0,
             });
         }
@@ -501,7 +501,8 @@ impl World {
             .iter_mut()
             .find(|c| c.owner == victim)
             .expect("just inserted");
-        entry.rear_damage = entry.rear_damage.saturating_add(amount);
+        entry.rear_damage += amount;
+        let threshold = bota_proto::Fixed::from_int(threshold);
         if entry.rear_damage >= threshold && self.tick >= entry.next_quill_tick {
             entry.rear_damage -= threshold;
             entry.next_quill_tick = self.tick.saturating_add(interval);

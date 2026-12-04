@@ -129,7 +129,7 @@ impl World {
     }
 
     /// Heals the caster of a landed `UseSpec::TargetNuke` hit by `heal_pct`% of post-mitigation,
-    /// non-overkill damage actually dealt (`blow.amount`), emitting `tell_healed`.
+    /// non-overkill damage actually dealt (`blow.health_lost`), emitting `tell_healed`.
     pub(in crate::game::systems) fn heal_target_nuke(&mut self, blow: &Landed) {
         let Some(Inflictor::Item(item)) = blow.inflictor else {
             return;
@@ -150,14 +150,14 @@ impl World {
         {
             return;
         }
-        let requested = (i64::from(blow.amount) * i64::from(heal_pct) / 100) as i32;
-        if requested <= 0 {
+        let requested = blow.health_lost.scale_pct(heal_pct);
+        if requested <= Fixed::ZERO {
             return;
         }
         let healed = crate::game::systems::restoration::heal_from(
             Some(by),
             by,
-            Fixed::from_int(requested),
+            requested,
             Some(item),
             &self.stats,
             &mut self.health,

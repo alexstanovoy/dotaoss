@@ -153,7 +153,7 @@ impl World {
                 EventKind::Damaged {
                     source: blow.source.map(wire_id),
                     target: wire_id(blow.target),
-                    amount: blow.amount,
+                    amount: blow.reported_damage(),
                     kind: blow.kind,
                     inflictor: blow.inflictor,
                     removal: blow.removal,

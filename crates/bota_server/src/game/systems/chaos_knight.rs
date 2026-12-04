@@ -325,7 +325,7 @@ impl World {
     /// `creep_multiplier`.
     pub(crate) fn on_chaos_strike_landed(&mut self, by: Entity, on: Entity, blow: &Landed) {
         if !blow.chaos_strike
-            || blow.stolen <= 0
+            || blow.stolen_damage == bota_core::Damage::ZERO
             || self.broken(by)
             || !self.living_unit(by)
             || self.structure(on)
@@ -356,10 +356,7 @@ impl World {
         } else {
             self.lv(src, &STRIKE_V.creep_multiplier, lvl).0 / 10
         };
-        let heal = Fixed::from_ratio(
-            (i64::from(blow.stolen) * i64::from(ls_pct) * i64::from(creep_pct) / 100) as i32,
-            100,
-        );
+        let heal = blow.stolen_damage.ratio(i64::from(ls_pct) * i64::from(creep_pct), 10_000).health();
         if heal > Fixed::ZERO {
             self.mend_part(by, by, heal);
         }

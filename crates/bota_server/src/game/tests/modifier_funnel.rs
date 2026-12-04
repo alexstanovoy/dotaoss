@@ -514,8 +514,10 @@ fn sample_landed(
         riders: Riders::NONE,
         stolen: 40,
         dealt: 40,
-        raw_amount: 40,
-        dispersed: 0,
+        dealt_damage: bota_core::Damage::whole(40),
+        stolen_damage: bota_core::Damage::whole(40),
+        raw_amount: bota_core::Damage::whole(40),
+        dispersed: bota_core::Damage::ZERO,
         effect: HitEffect::None,
         vendetta: None,
         tidebringer: false,
@@ -571,7 +573,7 @@ fn damage_source_classification_and_positive_hostile_harm_seam() {
     assert!(hit.reflected && hit.spares && hit.no_lifesteal);
 
     let landed = sample_landed(Some(f.foe), f.hero, f.pos(f.hero));
-    assert_eq!(landed.paid_damage(), 40);
+    assert_eq!(landed.reported_damage(), 40);
     assert!(f.world.is_positive_hostile_harm(&landed));
     let reject = |mutate: fn(&mut Landed)| {
         let mut copy = landed;
@@ -775,7 +777,7 @@ fn spiked_carapace_stun_attaches_dormantly_to_an_immune_attacker() {
         .trigger_spiked_carapace(crate::game::CarapaceTrigger {
             wearer: fx.hero,
             attacker: fx.foe,
-            amount: 100,
+            amount: bota_proto::Fixed::from_int(100),
             kind: bota_proto::DamageKind::Magical,
         });
     assert!(fx.has_effect(fx.foe, EffectId::STUNNED));

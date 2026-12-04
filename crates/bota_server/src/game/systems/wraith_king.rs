@@ -349,7 +349,8 @@ impl World {
             let lvl = usize::from(level - 1);
             let delay_ticks = self.lv_ticks(wk, &MORTAL_STRIKE_V.curse_delay, lvl).max(1);
             let dmg_pct = self.lv_int(wk, &MORTAL_STRIKE_V.curse_damage_pct, lvl);
-            let curse_dmg = (i64::from(blow.amount) * i64::from(dmg_pct) / 100).max(1) as i32;
+            let curse_dmg = blow.health_lost.scale_pct(dmg_pct).max(Fixed::ONE);
+            let (curse_dmg, fraction) = crate::game::Modifier::split_damage_amount(bota_core::Damage::fixed(curse_dmg));
             let curse = Mk::Periodic {
                 effect: Ef::MORTAL_STRIKE_CURSE,
                 interval_ticks: delay_ticks.min(u32::from(u16::MAX)) as u16,
@@ -361,7 +362,9 @@ impl World {
                 delta: bota_core::PeriodicStats::ZERO,
                 flags: ModFlags::NONE,
             };
-            self.apply_ability_mod(on, curse, Some(wk), Ab::MORTAL_STRIKE, Some(delay_ticks));
+            self.put_modifier(on, crate::game::Modifier::new(
+                curse, Some(wk), Some(Inflictor::Ability(Ab::MORTAL_STRIKE)), Some(delay_ticks),
+            ).with_damage_fraction(fraction));
         }
     }
 
@@ -391,15 +394,12 @@ impl World {
                     } else {
                         rules::LIFESTEAL_CREEP_PCT
                     };
-                    let heal_amt = (i64::from(blow.amount)
-                        * i64::from(ls_pct)
-                        * i64::from(creep_pct)
-                        / 10_000) as i32;
-                    if heal_amt > 0 {
+                    let heal_amt = bota_core::Damage::fixed(blow.health_lost).ratio(i64::from(ls_pct) * i64::from(creep_pct), 10_000).health();
+                    if heal_amt > Fixed::ZERO {
                         let healed = super::restoration::heal_from(
                             Some(wk),
                             wk,
-                            Fixed::from_int(heal_amt),
+                            heal_amt,
                             None,
                             &self.stats,
                             &mut self.health,

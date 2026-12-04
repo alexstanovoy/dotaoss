@@ -109,7 +109,7 @@ pub struct LeechPulse {
     pub target: Entity,
     pub pos: Vec2,
     pub radius: i32,
-    pub heal_per_pulse: i32,
+    pub heal_per_pulse: Fixed,
     pub max_units: u8,
     pub pulses_left: u8,
     pub interval_ticks: u16,
@@ -273,10 +273,10 @@ impl World {
         caster: Entity,
         center: Vec2,
         radius: i32,
-        amount: i32,
+        amount: Fixed,
         max_units: u8,
     ) {
-        if amount <= 0 || max_units == 0 {
+        if amount <= Fixed::ZERO || max_units == 0 {
             return;
         }
         let mut allies = self.leech_allies_near(caster, center, radius);
@@ -290,7 +290,7 @@ impl World {
             (!is_hero, -missing)
         });
         for ally in allies.into_iter().take(usize::from(max_units)) {
-            self.heal_from_ability(caster, ally, Ab::LEECH_SEED, Fixed::from_int(amount));
+            self.heal_from_ability(caster, ally, Ab::LEECH_SEED, amount);
         }
     }
 
@@ -321,7 +321,7 @@ impl World {
         allies
     }
 
-    fn apply_leech_seed(&mut self, caster: Entity, victim: Entity, lvl: usize, attack: i32) {
+    fn apply_leech_seed(&mut self, caster: Entity, victim: Entity, lvl: usize, attack: Fixed) {
         let Some(center) = self.pos(victim) else {
             return;
         };
@@ -356,7 +356,7 @@ impl World {
             target: victim,
             pos: center,
             radius: self.lv_int(caster, &data.radius, lvl),
-            heal_per_pulse: flat + attack * pct / 100,
+            heal_per_pulse: Fixed::from_int(flat) + attack.scale_pct(pct),
             max_units: self.lv_int(caster, &data.max_heal_units, lvl).clamp(1, 20) as u8,
             pulses_left: pulses - 1,
             interval_ticks: interval,
@@ -386,7 +386,7 @@ impl World {
         if self.item_wave_c.reflecting {
             if self.resolve_unit_spell_target(caster, cast.target, Ab::LEECH_SEED, true) {
                 let attack = self.stats.get(caster).map_or(0, |stats| stats.damage);
-                self.apply_leech_seed(caster, cast.target, lvl, attack);
+                self.apply_leech_seed(caster, cast.target, lvl, Fixed::from_int(attack));
             }
             return true;
         }
@@ -557,8 +557,8 @@ impl World {
         blocks: &mut [LivingArmorBlock],
         modifiers: Option<&mut crate::game::Modifiers>,
         unit: Entity,
-        taken: i32,
-    ) -> i32 {
+        taken: bota_core::Damage,
+    ) -> bota_core::Damage {
         let Some(entry) = blocks
             .iter_mut()
             .find(|b| b.unit == unit && b.block_left > 0)
@@ -572,15 +572,15 @@ impl World {
         }) else {
             return taken;
         };
-        if taken <= 0 || taken < entry.threshold {
+        if taken == bota_core::Damage::ZERO || taken < bota_core::Damage::whole(entry.threshold) {
             return taken;
         }
-        let blocked = taken.min(entry.block_left);
+        let blocked = taken.min(bota_core::Damage::whole(entry.block_left));
         entry.block_left = (entry.block_left - entry.block_loss).max(0);
         if entry.block_left == 0 {
             buff.ticks_left = Some(0);
         }
-        taken - blocked
+        taken.subtract(blocked)
     }
 
     fn remove_living_armor(&mut self, block: LivingArmorBlock) {
@@ -720,7 +720,7 @@ impl World {
         if let crate::game::HitEffect::LeechSeed { level } = blow.effect
             && self.resolve_unit_spell_target(by, on, Ab::LEECH_SEED, false)
         {
-            self.apply_leech_seed(by, on, usize::from(level), blow.amount);
+            self.apply_leech_seed(by, on, usize::from(level), blow.health_lost);
         }
         self.try_super_bloom_splash(by, on, blow);
     }
@@ -779,13 +779,13 @@ impl World {
         let d = &TREANT_OVERGROWTH_V;
         let splash_pct = self.lv_int(by, &d.splash_pct, og_lvl);
         let splash_r = self.lv_int(by, &d.splash_radius, og_lvl);
-        let splash_dmg = (blow.dealt * splash_pct) / 100;
-        if splash_r <= 0 || splash_dmg <= 0 {
+        let splash_dmg = blow.dealt_damage.percent(splash_pct).health();
+        if splash_r <= 0 || splash_dmg <= Fixed::ZERO {
             return;
         }
         for v in self.enemy_area_targets(by, blow.at, splash_r, true) {
             if v != on {
-                self.push_splash_hit(
+                self.push_splash_fixed(
                     Some(by),
                     v,
                     splash_dmg,

@@ -41,8 +41,8 @@ pub struct UnleashState {
 pub struct BodyguardBarrier {
     pub caster: Entity,
     pub ally: Entity,
-    pub remaining: i32,
-    pub capacity: i32,
+    pub remaining: Fixed,
+    pub capacity: Fixed,
     pub replenish_pct: i32,
 }
 
@@ -51,23 +51,20 @@ impl BodyguardBarrier {
         barriers: &mut [Self],
         caster: Option<Entity>,
         target: Entity,
-        damage: i32,
-    ) -> i32 {
+        damage: bota_core::Damage,
+    ) -> bota_core::Damage {
         let Some(barrier) = barriers.iter_mut().find(|barrier| {
             Some(barrier.caster) == caster && [barrier.caster, barrier.ally].contains(&target)
         }) else {
-            return damage;
+            return bota_core::Damage::ZERO;
         };
-        let soaked = damage.min(barrier.remaining / 100);
-        barrier.remaining -= soaked * 100;
-        damage - soaked
+        let soaked = damage.min(bota_core::Damage::fixed(barrier.remaining));
+        barrier.remaining -= soaked.health();
+        soaked
     }
 
-    pub(super) fn replenish(&mut self, damage: i32) {
-        self.remaining = self
-            .remaining
-            .saturating_add(damage.saturating_mul(self.replenish_pct))
-            .min(self.capacity);
+    pub(super) fn replenish(&mut self, damage: Fixed) {
+        self.remaining = (self.remaining + damage.scale_pct(self.replenish_pct)).min(self.capacity);
     }
 }
 
@@ -352,7 +349,7 @@ impl World {
             self.remove_bodyguard_barrier(0);
         }
         let d = &MARCI_BODYGUARD_V;
-        let capacity = self.lv_int(caster, &d.shared_barrier, lvl) * 100;
+        let capacity = Fixed::from_int(self.lv_int(caster, &d.shared_barrier, lvl));
         self.marci.barriers.push(BodyguardBarrier {
             caster,
             ally,

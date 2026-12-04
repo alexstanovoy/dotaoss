@@ -94,10 +94,10 @@ impl World {
             self.apply_static_field(chain.source, next);
         }
         if is_glaive {
-            self.push_splash_hit(
+            self.push_splash_fixed(
                 Some(chain.source),
                 next,
-                chain.damage,
+                bota_proto::Fixed { raw: chain.damage },
                 Some(chain.inflictor),
                 crate::game::Category::Plain,
             );
@@ -122,7 +122,7 @@ impl World {
         chain.struck.push(next);
         chain.at = self.pos(next).unwrap_or(chain.at);
         chain.leaps_left -= 1;
-        chain.damage = chain.damage * chain.keep_pct / 100;
+        chain.damage = (i64::from(chain.damage) * i64::from(chain.keep_pct) / 100) as i32;
         true
     }
 

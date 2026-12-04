@@ -48,7 +48,7 @@ const MAX_CHRONOSPHERES: usize = 8;
 pub struct TimeWalkDamage {
     pub unit: Entity,
     pub tick: u32,
-    pub amount: i32,
+    pub amount: Fixed,
 }
 
 /// An in-flight Time Walk or Reverse Time Walk invulnerable dash.
@@ -185,23 +185,23 @@ impl World {
 
     fn backtrack_time_walk_damage(&mut self, fv: Entity, backtrack_ticks: u32) {
         let cutoff = self.tick.saturating_sub(backtrack_ticks);
-        let mut backtracked = 0i32;
+        let mut backtracked = Fixed::ZERO;
         self.faceless_void.damage_history.retain(|entry| {
             if entry.unit == fv {
                 if entry.tick >= cutoff {
-                    backtracked = backtracked.saturating_add(entry.amount);
+                    backtracked += entry.amount;
                 }
                 false
             } else {
                 true
             }
         });
-        if backtracked > 0
+        if backtracked > Fixed::ZERO
             && !self.has_effect(fv, Ef::ICE_BLAST)
             && let (Some(hp), Some(st)) = (self.health.get_mut(fv), self.stats.get(fv))
         {
             let before = hp.hp;
-            hp.hp = (hp.hp + Fixed::from_int(backtracked)).min(st.max_hp);
+            hp.hp = (hp.hp + backtracked).min(st.max_hp);
             let restored = (hp.hp - before).to_int();
             if restored > 0 {
                 self.tell_healed((fv, Inflictor::Ability(Ab::TIME_WALK)), fv, restored, 0);
@@ -599,7 +599,7 @@ impl World {
             self.faceless_void.damage_history.push(TimeWalkDamage {
                 unit: blow.target,
                 tick: self.tick,
-                amount: blow.amount,
+                amount: blow.health_lost,
             });
         }
     }

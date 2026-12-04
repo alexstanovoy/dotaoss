@@ -2755,7 +2755,7 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
             .find(|b| b.entity == rad)
             .unwrap()
             .left,
-        25 * crate::game::systems::item_runtime::neutral::BUBBLE_SCALE,
+        Fixed::from_int(25),
         "Safety Bubble must have 25 barrier left after soaking 100 of 125"
     );
 

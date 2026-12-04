@@ -774,7 +774,7 @@ impl World {
                 continue;
             }
             // Mjollnir Static Charge proc on buffed target taking >= 5 enemy damage.
-            if blow.amount >= STATIC_CHARGE_MIN_DAMAGE
+            if blow.health_lost >= Fixed::from_int(STATIC_CHARGE_MIN_DAMAGE)
                 && self.alive(blow.target)
                 && let Some(attacker) = blow.source
                 && self.team.get(attacker) != Some(&blow.side)

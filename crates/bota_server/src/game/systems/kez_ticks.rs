@@ -165,11 +165,11 @@ impl World {
                     .div_ceil(bota_core::rules::TICKS_PER_SECOND)
                     + 1;
                 let seconds = i32::try_from(seconds_left).unwrap_or(i32::MAX).max(1);
-                let paid = (bleed.pool + seconds - 1) / seconds;
+                let paid = bleed.pool.mul_ratio(1, seconds);
                 bleed.pool -= paid;
                 self.bleed_hit(bleed.owner, bleed.target, paid);
             }
-            bleed.ticks_left > 0 && bleed.pool > 0
+            bleed.ticks_left > 0 && bleed.pool > Fixed::ZERO
         });
         bleeds.append(&mut self.kez.bleeds);
         self.kez.bleeds = bleeds;
@@ -323,15 +323,15 @@ impl World {
             };
             if blow.inflictor == slash && blow.amount > 0 {
                 let pct = self.raptor_lifesteal_pct(source, blow.target);
-                self.kez_heal(source, blow.amount * pct / 100);
+                self.kez_heal(source, blow.health_lost.scale_pct(pct));
             }
             if blow.amount > 0 && self.alive(blow.target) {
-                self.kez_attack_landed(source, blow.target, blow.amount);
+                self.kez_attack_landed(source, blow.target, blow.health_lost);
             }
         }
     }
 
-    fn kez_attack_landed(&mut self, kez: Entity, target: Entity, amount: i32) {
+    fn kez_attack_landed(&mut self, kez: Entity, target: Entity, amount: Fixed) {
         if !self.foes(kez, target) {
             return;
         }
@@ -362,12 +362,12 @@ impl World {
     }
 
     /// Kazurai Katana: each attack adds a share of its damage to the target's bleed.
-    fn add_bleed(&mut self, kez: Entity, target: Entity, amount: i32) {
+    fn add_bleed(&mut self, kez: Entity, target: Entity, amount: Fixed) {
         let data = &d::KEZ_KAZURAI_KATANA_V;
         let level = usize::from(self.carried_level(kez, Ab::KAZURAI_KATANA).max(1) - 1);
         let pct_milli = self.lv(kez, &data.katana_bleed_attack_damage_pct, level).0;
-        let added = i32::try_from(i64::from(amount) * i64::from(pct_milli) / 100_000).unwrap_or(0);
-        let cap = self.lv_int(kez, &data.max_stacks, level);
+        let added = amount.mul_ratio(pct_milli, 100_000);
+        let cap = Fixed::from_int(self.lv_int(kez, &data.max_stacks, level));
         let lasts = self.lv_ticks(kez, &data.katana_bleed_duration, level);
         let seconds = lasts / bota_core::rules::TICKS_PER_SECOND;
         match self
@@ -403,7 +403,7 @@ impl World {
 
     /// Shodo Sai: an attack on a marked target crits and stuns, spending the mark; others may
     /// be marked.
-    fn shodo_sai_strike(&mut self, kez: Entity, target: Entity, amount: i32) {
+    fn shodo_sai_strike(&mut self, kez: Entity, target: Entity, amount: Fixed) {
         let data = &d::KEZ_SHODO_SAI_V;
         let level = usize::from(self.carried_level(kez, Ab::SHODO_SAI).max(1) - 1);
         if self.has_kez_effect(target, Ef::SHODO_SAI_MARK) {
@@ -437,14 +437,13 @@ impl World {
 
     /// The rest of a critical strike on an attack that already landed: what the crit adds to
     /// the paid damage, dealt as it is, neither mitigated again nor amplified as a spell.
-    fn crit_on_landed_attack(&mut self, kez: Entity, target: Entity, paid: i32, crit_pct: i32) {
-        let extra = i32::try_from(i64::from(paid) * i64::from((crit_pct - 100).max(0)) / 100)
-            .unwrap_or(i32::MAX);
-        if extra <= 0 {
+    fn crit_on_landed_attack(&mut self, kez: Entity, target: Entity, paid: Fixed, crit_pct: i32) {
+        let extra = paid.scale_pct((crit_pct - 100).max(0));
+        if extra <= Fixed::ZERO {
             return;
         }
         let inflictor = Some(bota_proto::Inflictor::Ability(Ab::SHODO_SAI));
-        let mut hit = crate::game::Hit::spell(
+        let mut hit = crate::game::Hit::spell_fixed(
             Some(kez),
             inflictor,
             target,

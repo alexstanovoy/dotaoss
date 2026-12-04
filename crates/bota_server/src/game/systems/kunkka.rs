@@ -122,13 +122,13 @@ pub struct RumPool {
     pub target: Entity,
     pub source: Entity,
     pub absorb_pct: i16,
-    pub stored_damage: i32,
+    pub stored_damage: Fixed,
     pub delay_active: bool,
     pub delay_ticks_left: u32,
     pub next_beat_in: u16,
     pub total_beats: u16,
     pub beats_done: u16,
-    pub delay_total_damage: i32,
+    pub delay_total_damage: Fixed,
 }
 
 /// Match-scoped Kunkka runtime state. Emits zero bytes to `StateHash` when empty.
@@ -688,13 +688,13 @@ impl World {
                 target,
                 source,
                 absorb_pct,
-                stored_damage: 0,
+                stored_damage: Fixed::ZERO,
                 delay_active: false,
                 delay_ticks_left: 0,
                 next_beat_in: 0,
                 total_beats: 0,
                 beats_done: 0,
-                delay_total_damage: 0,
+                delay_total_damage: Fixed::ZERO,
             });
         }
     }
@@ -719,9 +719,7 @@ impl World {
             {
                 let pct = i32::from(pool.absorb_pct).clamp(0, 95);
                 if pct > 0 {
-                    let absorbed =
-                        (i64::from(blow.amount) * i64::from(pct) / i64::from(100 - pct)) as i32;
-                    pool.stored_damage = pool.stored_damage.saturating_add(absorbed.max(1));
+                    pool.stored_damage += blow.health_lost.mul_ratio(pct, 100 - pct);
                 }
             }
             let source = self.classify_damage_source(blow.source, target);
@@ -791,7 +789,7 @@ impl World {
             return;
         };
         let mut pool = self.kunkka.rum_pools.remove(pos);
-        if pool.stored_damage <= 0 {
+        if pool.stored_damage <= Fixed::ZERO {
             return;
         }
         let dur = removed
@@ -1180,12 +1178,12 @@ impl World {
                 let prev = i32::from(pool.beats_done);
                 let next = prev + 1;
                 let total = i32::from(pool.total_beats).max(1);
-                let dmg = (pool.delay_total_damage * next) / total
-                    - (pool.delay_total_damage * prev) / total;
+                let dmg = pool.delay_total_damage.mul_ratio(next, total)
+                    - pool.delay_total_damage.mul_ratio(prev, total);
                 pool.beats_done += 1;
                 pool.next_beat_in = rules::TICKS_PER_SECOND as u16;
-                if dmg > 0 {
-                    let mut hit = Hit::spell(
+                if dmg > Fixed::ZERO {
+                    let mut hit = Hit::spell_fixed(
                         Some(pool.source),
                         Some(Inflictor::Ability(AbilityId::ADMIRALS_RUM)),
                         pool.target,

@@ -162,10 +162,10 @@ impl World {
         &mut self,
         attacker: Entity,
         target: Entity,
-        dealt: i32,
+        dealt: bota_core::Damage,
     ) {
         let lvl = self.carried_level(attacker, AbilityId::MOON_GLAIVE);
-        if lvl == 0 || self.broken(attacker) || dealt <= 0 {
+        if lvl == 0 || self.broken(attacker) || dealt == bota_core::Damage::ZERO {
             return;
         }
         let (Some(at), Some(side)) = (self.pos(target), self.team.get(attacker).copied()) else {
@@ -180,8 +180,8 @@ impl World {
             .lv_int(owner, &LUNA_MOON_GLAIVE_V.damage_reduction_percent, idx)
             .clamp(0, 100);
         let keep_pct = (100 - red_pct).max(0);
-        let first_dmg = (i64::from(dealt) * i64::from(keep_pct) / 100) as i32;
-        if bounces == 0 || first_dmg <= 0 {
+        let first_dmg = dealt.percent(keep_pct).health();
+        if bounces == 0 || first_dmg <= Fixed::ZERO {
             return;
         }
         let reach = rules::units(self.lv_aoe(owner, &LUNA_MOON_GLAIVE_V.range, idx));
@@ -194,7 +194,7 @@ impl World {
                 at,
                 struck: vec![target],
                 leaps_left: bounces,
-                damage: first_dmg,
+                damage: first_dmg.raw,
                 keep_pct,
                 radius: reach,
                 delay: 3,

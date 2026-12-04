@@ -162,9 +162,9 @@ impl World {
             let lvl = usize::from(self.carried_level(ow_caster, Ab::OPEN_WOUNDS).max(1) - 1);
             let heal_pct = self.lv_int(ow_caster, &LIFE_STEALER_OPEN_WOUNDS_V.heal_percent, lvl);
             if heal_pct > 0 {
-                let heal_raw = (i64::from(blow.amount) * i64::from(heal_pct) / 100) as i32;
-                if heal_raw > 0 {
-                    self.mend_part(attacker, attacker, Fixed::from_int(heal_raw));
+                let heal_raw = blow.health_lost.scale_pct(heal_pct);
+                if heal_raw > Fixed::ZERO {
+                    self.mend_part(attacker, attacker, heal_raw);
                 }
             }
         }

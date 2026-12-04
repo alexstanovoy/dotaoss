@@ -6,7 +6,7 @@ use bota_core::heroes::visage::{
     VISAGE_CLOAK_STONE_FORM_V, VISAGE_FAMILIAR_UNITS, VISAGE_SUMMON_FAMILIARS_RECALL_DURATION,
 };
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
-use bota_proto::{AbilityId, AbilitySlot, DamageKind, EffectId, Inflictor, Target, UnitKind, Vec2};
+use bota_proto::{AbilityId, AbilitySlot, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -52,14 +52,14 @@ impl World {
         let max_stacks = self
             .lv_int(caster, &VISAGE_SOUL_ASSUMPTION_V.stack_limit, level)
             .max(0);
-        let total: i32 = self
+        let total = self
             .visage
             .soul_damage
             .iter()
             .filter(|e| e.owner == caster && e.remaining_ticks > 0)
             .map(|e| e.amount)
-            .fold(0i32, i32::saturating_add);
-        (total / limit).min(max_stacks)
+            .fold(Fixed::ZERO, std::ops::Add::add);
+        (total.to_int() / limit).min(max_stacks)
     }
 
     /// Q — Grave Chill: steals enemy MS% & AS, granting them to Visage and nearby Familiars
@@ -677,8 +677,8 @@ impl World {
         for &(owner, opos, rad, dmin, dmax, dur) in carriers {
             if (source == owner
                 && blow.inflictor == Some(Inflictor::Ability(AbilityId::SOUL_ASSUMPTION)))
-                || blow.amount < dmin
-                || blow.amount > dmax
+                || blow.health_lost < Fixed::from_int(dmin)
+                || blow.health_lost > Fixed::from_int(dmax)
                 || !blow.at.within(opos, rules::units(rad))
             {
                 continue;
@@ -700,7 +700,7 @@ impl World {
             }
             self.visage.soul_damage.push(SoulDamageEntry {
                 owner,
-                amount: blow.amount,
+                amount: blow.health_lost,
                 remaining_ticks: dur.max(1),
             });
         }
@@ -734,7 +734,7 @@ impl World {
             .iter()
             .filter(|r| r.owner == blow.target)
             .count();
-        if blow.amount >= min_dmg && lost < max_layers {
+        if blow.health_lost >= Fixed::from_int(min_dmg) && lost < max_layers {
             let rec = self
                 .lv_ticks(blow.target, &VISAGE_GRAVEKEEPERS_CLOAK_V.recovery_time, lvl)
                 .max(1);

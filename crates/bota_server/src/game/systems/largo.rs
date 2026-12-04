@@ -677,7 +677,7 @@ impl World {
                 self.grant_catchy_lick_regen(source, usize::from(rank));
             }
             if hit.spell_amp_eligible() && self.team.get(source) != self.team.get(hit.target) {
-                self.on_spell_damage_largo(source, hit.target, hit.amount, hit.inflictor);
+                self.on_spell_damage_largo(source, hit.target, hit.health_lost, hit.inflictor);
             }
         }
     }
@@ -698,10 +698,10 @@ impl World {
         &mut self,
         attacker: Entity,
         victim: Entity,
-        dealt: i32,
+        dealt: Fixed,
         inflictor: Option<Inflictor>,
     ) {
-        if dealt <= 0 || inflictor == Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)) {
+        if dealt <= Fixed::ZERO || inflictor == Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)) {
             return;
         }
         let Some((caster, level)) = self.modifiers.get(attacker).and_then(|m| {
@@ -726,7 +726,8 @@ impl World {
         let dur_secs = self
             .lv_int(caster, &LARGO_CROAK_OF_GENIUS_V.damage_duration, level)
             .max(1);
-        let per_sec = ((i64::from(dealt) * i64::from(pct) / 100) as i32 / dur_secs).max(1);
+        let per_sec = dealt.mul_ratio(pct, 100 * dur_secs).max(Fixed::ONE);
+        let (per_sec, fraction) = Modifier::split_damage_amount(bota_core::Damage::fixed(per_sec));
         let hp_pct = self.lv_int(caster, &LARGO_CROAK_OF_GENIUS_V.damage_hp_pct, level);
         let duration = dur_secs as u32 * rules::TICKS_PER_SECOND;
         self.put_modifier(
@@ -746,7 +747,7 @@ impl World {
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
                 Some(duration),
-            )
+            ).with_damage_fraction(fraction)
             .with_cached_radius(Some(hp_pct)),
         );
     }
@@ -1001,8 +1002,8 @@ impl World {
         }
     }
 
-    pub(crate) fn on_attack_landed_largo(&mut self, by: Entity, on: Entity, dealt: i32) {
-        if dealt <= 0 || self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward) {
+    pub(crate) fn on_attack_landed_largo(&mut self, by: Entity, on: Entity, dealt: bota_core::Damage) {
+        if dealt == bota_core::Damage::ZERO || self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward) {
             return;
         }
         let Some((caster, level)) = self.modifiers.get(by).and_then(|m| {
@@ -1018,17 +1019,13 @@ impl World {
             return;
         };
         let bonus_pct = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.magic_damage_bonus, level);
-        let extra = (i64::from(dealt) * i64::from(bonus_pct) / 100) as i32;
-        if extra > 0 {
+        let extra = dealt.percent(bonus_pct).health();
+        if extra > Fixed::ZERO {
             let amp = self.outgoing_spell_amp_bp(Some(by), DamageKind::Magical);
-            self.push_spell_hit(
-                Some(by),
-                AbilityId::LARGO_SONG_FIGHT_SONG,
-                on,
-                extra,
-                DamageKind::Magical,
-                amp,
-            );
+            self.hits.push_back(crate::game::Hit::spell_fixed(
+                Some(by), Some(Inflictor::Ability(AbilityId::LARGO_SONG_FIGHT_SONG)), on,
+                extra, DamageKind::Magical, amp,
+            ));
         }
     }
 

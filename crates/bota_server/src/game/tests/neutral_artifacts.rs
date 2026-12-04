@@ -1312,8 +1312,8 @@ fn safety_bubble_absorbs_amplified_damage_on_an_illusion() {
         .left;
     assert_eq!(
         left,
-        (value(bubble, "shield") - damage * incoming / rules::NOMINAL_BP)
-            * crate::game::systems::item_runtime::neutral::BUBBLE_SCALE
+        Fixed::from_int(value(bubble, "shield"))
+            - Fixed::from_int(damage).mul_ratio(incoming, rules::NOMINAL_BP)
     );
 }
 
@@ -1620,7 +1620,7 @@ fn safety_bubble_soaks_a_hit_too_large_to_count_in_hundredths_as_i32() {
             .neutral_items_rt
             .safety_bubbles
             .iter()
-            .any(|entry| entry.entity == hero && entry.left > 0)
+            .any(|entry| entry.entity == hero && entry.left > Fixed::ZERO)
     );
     world.push_hit(Some(enemy), hero, 30_000_000, DamageKind::Pure, None);
     world.step();
@@ -1638,7 +1638,7 @@ fn safety_bubble_with_dormant_curio_holds_one_hundred_sixty_two_and_a_half() {
         .expect("an armed bubble")
         .left;
     assert_eq!(value(item, "shield"), 125);
-    assert_eq!(left, 16_250, "hundredths of a hit point");
+    assert_eq!(left, Fixed::from_ratio(325, 2), "125 × 130%");
 }
 
 #[test]
@@ -2021,7 +2021,7 @@ fn gunpowder_gauntlets_splash_carries_part_of_the_attack_it_rides() {
         hold_still(&mut world, &[hero, foe]);
         let at = world.pos(foe).expect("standing") + Vec2::from_ints(0, 100);
         let near = bystander(&mut world, Team::Dire, at);
-        world.on_attack_landed_neutral(hero, foe, dealt, bota_core::ItemPotency::from_percent(100));
+        world.on_attack_landed_neutral(hero, foe, bota_core::Damage::whole(dealt), bota_core::ItemPotency::from_percent(100));
         let mut dealt_to = Vec::new();
         for _ in 0..2 {
             for event in world.step() {
@@ -2204,7 +2204,7 @@ fn witchbane_cleanse_leaves_a_debuff_immune_enemys_buffs() {
 fn witchbane_attacks_deal_a_share_of_the_targets_maximum_mana_as_magic() {
     let (mut world, hero, foe, item) = armed_duel("item_heavy_blade", false);
     hold_still(&mut world, &[hero, foe]);
-    world.on_attack_landed_neutral(hero, foe, 50, bota_core::ItemPotency::from_percent(100));
+    world.on_attack_landed_neutral(hero, foe, bota_core::Damage::whole(50), bota_core::ItemPotency::from_percent(100));
     let packets = item_packets(&mut world, item, 2);
     assert_eq!(packets.len(), 1, "{packets:?}");
     let (_, amount, kind) = packets[0];
@@ -2302,7 +2302,7 @@ fn vile_phial_poison_beats_on_the_tick_its_debuff_expires() {
     let (mut world, hero, foe, item) = armed_duel("item_vile_phial", false);
     hold_still(&mut world, &[hero, foe]);
     for _ in 0..value(item, "required_hits") {
-        world.on_attack_landed_neutral(hero, foe, 50, bota_core::ItemPotency::from_percent(100));
+        world.on_attack_landed_neutral(hero, foe, bota_core::Damage::whole(50), bota_core::ItemPotency::from_percent(100));
     }
     let packets = item_packets(&mut world, item, 8 * rules::TICKS_PER_SECOND);
     assert_eq!(
@@ -2470,11 +2470,11 @@ fn vile_phial_publishes_counter_before_poison() {
     let (mut world, hero, foe, item) = armed_duel("item_vile_phial", false);
     let hits = value(item, "required_hits");
     let potency = bota_core::ItemPotency::from_percent(100);
-    world.on_attack_landed_neutral(hero, foe, 50, potency);
+    world.on_attack_landed_neutral(hero, foe, bota_core::Damage::whole(50), potency);
     assert!(world.has_effect(foe, EffectId::VILE_PHIAL_COUNTER));
     assert!(!world.has_effect(foe, EffectId::VILE_PHIAL_POISON));
     for _ in 1..hits {
-        world.on_attack_landed_neutral(hero, foe, 50, potency);
+        world.on_attack_landed_neutral(hero, foe, bota_core::Damage::whole(50), potency);
     }
     assert!(!world.has_effect(foe, EffectId::VILE_PHIAL_COUNTER));
     assert!(world.has_effect(foe, EffectId::VILE_PHIAL_POISON));

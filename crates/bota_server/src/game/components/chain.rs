@@ -21,7 +21,7 @@ pub struct Chain {
     pub struck: Vec<Entity>,
     /// Leaps it may still make.
     pub leaps_left: u8,
-    /// Damage the next leap deals.
+    /// Damage the next leap deals. Moon Glaives store raw fixed-point damage.
     pub damage: i32,
     /// Percent of the damage the leap after keeps.
     pub keep_pct: i32,

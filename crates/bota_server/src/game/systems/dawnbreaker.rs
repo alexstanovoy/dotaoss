@@ -357,7 +357,7 @@ impl World {
         &mut self,
         attacker: Entity,
         target: Entity,
-        dealt: i32,
+        dealt: bota_core::Damage,
     ) {
         if self.broken(attacker)
             || self.wears_illusion(attacker)
@@ -403,26 +403,26 @@ impl World {
         }
     }
 
-    fn heal_with_luminosity(&mut self, attacker: Entity, target: Entity, dealt: i32, idx: usize) {
-        if dealt > 0 {
+    fn heal_with_luminosity(&mut self, attacker: Entity, target: Entity, dealt: bota_core::Damage, idx: usize) {
+        if dealt > bota_core::Damage::ZERO {
             let heal_pct = self.lv_int(attacker, &LUMINOSITY_V.heal_pct, idx);
             let creep_pct = self.lv_int(attacker, &LUMINOSITY_V.heal_from_creeps, idx);
             let ally_pct = self.lv_int(attacker, &LUMINOSITY_V.allied_healing_pct, idx);
             let heal_radius = self.lv_int(attacker, &LUMINOSITY_V.heal_radius, idx);
 
-            let mut self_heal = (i64::from(dealt) * i64::from(heal_pct) / 100) as i32;
+            let mut self_heal = dealt.percent(heal_pct);
             if !self.is_hero(target) {
-                self_heal = (i64::from(self_heal) * i64::from(creep_pct) / 100) as i32;
+                self_heal = self_heal.percent(creep_pct);
             }
-            if self_heal > 0 {
+            if self_heal > bota_core::Damage::ZERO {
                 self.heal_from_ability(
                     attacker,
                     attacker,
                     Ab::LUMINOSITY,
-                    Fixed::from_int(self_heal),
+                    self_heal.health(),
                 );
-                let ally_heal = (i64::from(self_heal) * i64::from(ally_pct) / 100) as i32;
-                if ally_heal > 0
+                let ally_heal = self_heal.percent(ally_pct);
+                if ally_heal > bota_core::Damage::ZERO
                     && let Some(pos) = self.pos(attacker)
                 {
                     let allies = self.allies_in_radius(attacker, pos, heal_radius, true);
@@ -434,7 +434,7 @@ impl World {
                             attacker,
                             ally,
                             Ab::LUMINOSITY,
-                            Fixed::from_int(ally_heal),
+                            ally_heal.health(),
                         );
                     }
                 }

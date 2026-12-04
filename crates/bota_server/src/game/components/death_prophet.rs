@@ -2,7 +2,7 @@
 //! Silence projectiles, and charge-based ability slots (Spirit Siphon + Shard Crypt Swarm).
 //! Contributes zero bytes to `World`'s state hash when empty.
 
-use bota_proto::{AbilityId, Team, Vec2};
+use bota_proto::{AbilityId, Fixed, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
@@ -27,7 +27,7 @@ pub struct DpSpirit {
     pub min_damage: i32,
     pub max_damage: i32,
     /// Pending damage (Witchcraft) or heal (finishing Exorcism) upon return to owner.
-    pub pending_heal: i32,
+    pub pending_heal: Fixed,
     /// Remaining lifetime in ticks (used for Witchcraft spirits; 0 = unbounded for Exorcism).
     pub ticks_left: u16,
 }
@@ -74,7 +74,7 @@ pub struct ExorcismState {
     pub level: u8,
     pub spirits_left: u8,
     pub spawn_accum: u8,
-    pub damage_dealt: i32,
+    pub damage_dealt: i64,
     pub ticks_left: u16,
 }
 
@@ -154,7 +154,7 @@ impl DeathProphetState {
             speed: bota_core::rules::EXORCISM_SPIRIT_SPEED,
             min_damage: bota_core::rules::EXORCISM_MIN_DAMAGE[idx],
             max_damage: bota_core::rules::EXORCISM_MAX_DAMAGE[idx],
-            pending_heal: 0,
+            pending_heal: Fixed::ZERO,
             ticks_left: 0,
         });
     }
@@ -186,7 +186,7 @@ impl DeathProphetState {
                 speed: bota_core::rules::WITCHCRAFT_ATTACK_SPIRIT_SPEED,
                 min_damage: dmg,
                 max_damage: dmg,
-                pending_heal: 0,
+                pending_heal: Fixed::ZERO,
                 ticks_left,
             });
         }
@@ -243,8 +243,8 @@ impl DpSpirit {
     }
 
     /// Witchcraft return heal amount (`50%` of pending dealt damage).
-    pub const fn witchcraft_heal(&self) -> i32 {
-        (self.pending_heal as i64 * bota_core::rules::WITCHCRAFT_HEAL_PCT as i64 / 100) as i32
+    pub fn witchcraft_heal(&self) -> i32 {
+        (i64::from(self.pending_heal.to_int()) * bota_core::rules::WITCHCRAFT_HEAL_PCT as i64 / 100) as i32
     }
 
     /// Advances spirit lifetime & max-distance tether; returns `false` if spirit should despawn.
@@ -286,7 +286,7 @@ impl DpSpirit {
     pub fn on_hit(&mut self, structure: bool, roll: impl FnOnce(u32) -> u32) -> i32 {
         let dmg = self.roll_damage(structure, roll);
         if dmg > 0 && !self.exorcism {
-            self.pending_heal = self.pending_heal.saturating_add(dmg);
+            self.pending_heal += Fixed::from_int(dmg);
         }
         self.returning = true;
         self.target = None;
@@ -353,9 +353,9 @@ impl DeathProphetState {
         });
     }
 
-    pub fn add_exorcism_damage(&mut self, owner: Entity, dmg: i32) {
+    pub fn add_exorcism_damage(&mut self, owner: Entity, dmg: Fixed) {
         if let Some(exo) = self.exorcisms.iter_mut().find(|e| e.owner == owner) {
-            exo.damage_dealt = exo.damage_dealt.saturating_add(dmg);
+            exo.damage_dealt = exo.damage_dealt.saturating_add(i64::from(dmg.raw));
         }
     }
 
@@ -373,12 +373,12 @@ impl DeathProphetState {
             .any(|s| s.caster == caster && s.victim == victim)
     }
 
-    pub fn take_exorcism(&mut self, owner: Entity) -> Option<i32> {
-        let mut returning_heal = 0i32;
+    pub fn take_exorcism(&mut self, owner: Entity) -> Option<Fixed> {
+        let mut returning_heal = Fixed::ZERO;
         self.spirits.retain(|s| {
             if s.owner == owner && s.exorcism {
                 if s.finishing {
-                    returning_heal = returning_heal.saturating_add(s.pending_heal);
+                    returning_heal += s.pending_heal;
                 }
                 false
             } else {
@@ -389,9 +389,9 @@ impl DeathProphetState {
             .exorcisms
             .iter()
             .position(|e| e.owner == owner)
-            .map(|i| bota_core::exorcism_end_heal(self.exorcisms.remove(i).damage_dealt));
-        match (active_heal, returning_heal > 0) {
-            (Some(a), _) => Some(a.saturating_add(returning_heal)),
+            .map(|i| Self::exorcism_heal(self.exorcisms.remove(i).damage_dealt));
+        match (active_heal, returning_heal > Fixed::ZERO) {
+            (Some(a), _) => Some(a + returning_heal),
             (None, true) => Some(returning_heal),
             (None, false) => None,
         }
@@ -399,8 +399,13 @@ impl DeathProphetState {
 
     /// Switches surviving Exorcism spirits to returning-heal mode when 40s ends.
     /// Returns immediate fallback heal only if no Exorcism spirits remain.
-    pub fn begin_exorcism_return(&mut self, owner: Entity, total_damage: i32) -> Option<i32> {
-        let total_heal = bota_core::exorcism_end_heal(total_damage);
+    fn exorcism_heal(damage: i64) -> Fixed {
+        let raw = damage.saturating_mul(i64::from(bota_core::rules::EXORCISM_HEAL_PCT)) / 100;
+        Fixed { raw: raw.min(i64::from(i32::MAX)) as i32 }
+    }
+
+    pub fn begin_exorcism_return(&mut self, owner: Entity, total_damage: i64) -> Option<Fixed> {
+        let total_heal = Self::exorcism_heal(total_damage);
         let count = self
             .spirits
             .iter()
@@ -409,15 +414,15 @@ impl DeathProphetState {
         if count == 0 {
             return Some(total_heal);
         }
-        let base = total_heal / count as i32;
-        let rem = total_heal % count as i32;
+        let base = total_heal.raw / count as i32;
+        let rem = total_heal.raw % count as i32;
         let mut idx = 0i32;
         for sp in &mut self.spirits {
             if sp.owner == owner && sp.exorcism && !sp.finishing {
                 sp.finishing = true;
                 sp.returning = true;
                 sp.target = None;
-                sp.pending_heal = base + i32::from(idx < rem);
+                sp.pending_heal = Fixed { raw: base + i32::from(idx < rem) };
                 idx += 1;
             }
         }

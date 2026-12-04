@@ -736,8 +736,8 @@ impl World {
                 } else {
                     self.lv_int(caster, &BANE_BRAIN_SAP_V.shard_secondary_target_heal_pct, 0)
                 };
-                let amount = (i64::from(blow.amount) * i64::from(heal_pct) / 100) as i32;
-                self.heal_from_ability(caster, caster, Ab::BRAIN_SAP, Fixed::from_int(amount));
+                let amount = blow.health_lost.scale_pct(heal_pct);
+                self.heal_from_ability(caster, caster, Ab::BRAIN_SAP, amount);
             }
         }
     }

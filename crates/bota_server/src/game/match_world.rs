@@ -5,7 +5,7 @@ use bota_core::order_halts as is_halt;
 use bota_core::{
     AllyUse, ItemDef, ItemTarget, clamp_to_map, hero_start_for_slot, item_def, map_of, rules,
 };
-use bota_proto::{Aim, MatchStats, Order, RejectReason, SlotId, SlotStats, Target, Team};
+use bota_proto::{Aim, Fixed, MatchStats, Order, RejectReason, SlotId, SlotStats, Target, Team};
 
 use crate::game::{
     ActionPhase, ActionState, Command, Entity, Event, MatchConfig, MatchRng, PendingCast, Seat,
@@ -2022,8 +2022,8 @@ impl World {
                     last_hits: s.last_hits,
                     denies: s.denies,
                     net_worth: s.net_worth,
-                    hero_damage: s.hero_damage,
-                    structure_damage: s.structure_damage,
+                    hero_damage: (s.hero_damage >> Fixed::FRAC_BITS).min(i64::from(i32::MAX)) as i32,
+                    structure_damage: (s.structure_damage >> Fixed::FRAC_BITS).min(i64::from(i32::MAX)) as i32,
                     current_net_worth: self.owned_net_worth(s),
                 })
                 .collect(),

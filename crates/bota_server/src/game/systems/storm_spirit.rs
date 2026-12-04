@@ -352,7 +352,7 @@ impl World {
         &mut self,
         attacker: Entity,
         target: Entity,
-        dealt: i32,
+        dealt: bota_core::Damage,
     ) {
         if self.wears_illusion(attacker)
             || self.structure(target)
@@ -391,17 +391,13 @@ impl World {
                 .filter_map(|e| Some((self.pos(e)?.distance_squared(hit_pos), e)))
                 .collect();
             candidates.sort_by_key(|&(d2, e)| (d2, e.index().0));
-            let bounce_phys = (i64::from(dealt) * i64::from(bounce_pct) / 100) as i32;
+            let bounce_phys = dealt.percent(bounce_pct).health();
             for (_, secondary) in candidates.into_iter().take(bounces as usize) {
-                if bounce_phys > 0 {
-                    self.push_spell_hit(
-                        Some(attacker),
-                        AbilityId::OVERLOAD,
-                        secondary,
-                        bounce_phys,
-                        DamageKind::Physical,
-                        rules::NOMINAL_BP,
-                    );
+                if bounce_phys > Fixed::ZERO {
+                    self.hits.push_back(crate::game::Hit::spell_fixed(
+                        Some(attacker), Some(bota_proto::Inflictor::Ability(AbilityId::OVERLOAD)),
+                        secondary, bounce_phys, DamageKind::Physical, rules::NOMINAL_BP,
+                    ));
                 }
                 if let Some(sec_pos) = self.pos(secondary) {
                     self.trigger_overload_splash(attacker, owner, sec_pos, lvl);

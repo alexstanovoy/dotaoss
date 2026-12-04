@@ -602,17 +602,17 @@ impl World {
             .iter_mut()
             .find(|bleed| bleed.owner == caster && bleed.target == uc.target)
         {
-            let opened = bleed.pool * share / 100;
+            let opened = bleed.pool.scale_pct(share);
             bleed.pool -= opened.min(bleed.pool);
             self.bleed_hit(caster, uc.target, opened);
-            if opened > 0 {
+            if opened > Fixed::ZERO {
                 let mut pct = self.lv_int(caster, &data.lifesteal_pct, level);
                 if !self.is_hero(uc.target) {
                     pct = pct
                         * (100 - self.lv_int(caster, &data.creep_lifesteal_reduction_pct, level))
                         / 100;
                 }
-                self.kez_heal(caster, opened * pct / 100);
+                self.kez_heal(caster, opened.scale_pct(pct));
             }
         }
         true
@@ -881,29 +881,29 @@ impl World {
 
     /// Physical bleed damage from Kazurai Katana. Aghanim's Shard lifesteal applies only on the
     /// active impale burst in [`World::cast_kazurai_katana`].
-    pub(crate) fn bleed_hit(&mut self, owner: Entity, target: Entity, damage: i32) {
-        if damage <= 0 || !self.alive(target) {
+    pub(crate) fn bleed_hit(&mut self, owner: Entity, target: Entity, damage: Fixed) {
+        if damage <= Fixed::ZERO || !self.alive(target) {
             return;
         }
         let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Physical);
-        self.push_spell_hit(
+        self.hits.push_back(crate::game::Hit::spell_fixed(
             Some(owner),
-            Ab::KAZURAI_KATANA,
+            Some(bota_proto::Inflictor::Ability(Ab::KAZURAI_KATANA)),
             target,
             damage,
             DamageKind::Physical,
             amp,
-        );
+        ));
     }
 
-    pub(crate) fn kez_heal(&mut self, unit: Entity, amount: i32) {
-        if amount <= 0 {
+    pub(crate) fn kez_heal(&mut self, unit: Entity, amount: Fixed) {
+        if amount <= Fixed::ZERO {
             return;
         }
         super::restoration::heal_from(
             Some(unit),
             unit,
-            Fixed::from_int(amount),
+            amount,
             None,
             &self.stats,
             &mut self.health,

@@ -7,7 +7,7 @@
 //! - R — Elder Dragon Form (`dragon_knight_elder_dragon_form`)
 
 use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, rules as r};
-use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Inflictor, Target, UnitKind};
+use bota_proto::{Fixed, AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Inflictor, Target, UnitKind};
 
 use crate::engine::Entity;
 use crate::game::{Category, GroundZone, Landed, WaveSpell, World};
@@ -263,13 +263,13 @@ impl World {
         let splash_pct = self.lv_int(by, &d.ranged_splash_damage_pct, eff_lvl);
         let mut affected = self.area_targets_from([on]);
         if !is_structure && splash_r > 0 && splash_pct > 0 {
-            let splash_dmg = (blow.dealt * splash_pct) / 100;
+            let splash_dmg = blow.dealt_damage.percent(splash_pct).health();
             for v in self.enemy_area_targets(by, blow.at, splash_r, true) {
                 if v == on {
                     continue;
                 }
-                if splash_dmg > 0 {
-                    self.push_splash_hit(
+                if splash_dmg > Fixed::ZERO {
+                    self.push_splash_fixed(
                         Some(by),
                         v,
                         splash_dmg,

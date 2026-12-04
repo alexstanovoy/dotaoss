@@ -372,12 +372,12 @@ impl World {
                 .iter()
                 .find(|l| l.caster == caster)
                 .map_or(100, |l| l.heal_pct);
-            let heal_amt = (i64::from(blow.amount) * i64::from(heal_pct) / 100) as i32;
-            if heal_amt > 0 {
+            let heal_amt = blow.health_lost.scale_pct(i32::from(heal_pct));
+            if heal_amt > Fixed::ZERO {
                 let healed = super::restoration::heal_from(
                     Some(caster),
                     caster,
-                    Fixed::from_int(heal_amt),
+                    heal_amt,
                     None,
                     &self.stats,
                     &mut self.health,

@@ -61,7 +61,7 @@ pub struct Landed {
     pub target_hp_before: Fixed,
     /// Health lost after mitigation and absorption.
     pub(crate) health_lost: Fixed,
-    /// Paid damage for gameplay consumers with whole-point storage.
+    /// Ceiling of paid damage for combat events and damage-presence checks.
     pub amount: i32,
     pub kind: DamageKind,
     /// Where it happened.
@@ -89,14 +89,17 @@ pub struct Landed {
     pub item_potency: ItemPotency,
     /// What the attack's item procs let loose where it landed: its own blow only.
     pub riders: Riders,
-    /// Whole points of health lost after mitigation and absorption, for lifesteal.
+    /// Whole lifesteal basis for the legacy Spirit Link consumer.
     pub stolen: i32,
+    /// Lifesteal basis after mitigation and absorption, without the illusion multiplier.
+    pub(crate) stolen_damage: Damage,
     /// The blow as it was dealt, before amplification, armor and
     /// resistance: what a splash takes its share of.
     pub dealt: i32,
+    pub(crate) dealt_damage: Damage,
     /// Amplified outgoing packet sampled by damage return.
-    pub raw_amount: i32,
-    pub dispersed: i32,
+    pub raw_amount: Damage,
+    pub dispersed: Damage,
     /// Attack-carried hit effect (e.g. Poison Attack orb).
     pub effect: HitEffect,
     pub vendetta: Option<crate::game::VendettaStrike>,
@@ -141,9 +144,9 @@ impl DamageSourceClass {
 }
 
 impl Landed {
-    /// Positive health taken after mitigation and absorption.
+    /// The report, suitable for damage-presence checks.
     #[must_use]
-    pub const fn paid_damage(&self) -> i32 {
+    pub const fn reported_damage(&self) -> i32 {
         self.amount
     }
 
@@ -163,7 +166,7 @@ pub(crate) enum HitTrigger {
     AeonDisk(Entity),
     FowlPlay(Entity),
     BorrowedTime(Entity),
-    BorrowedTimeHeal(Entity, i32),
+    BorrowedTimeHeal(Entity, Fixed),
     Carapace(crate::game::CarapaceTrigger),
     Objurgation(Entity),
     SpentBubble(Entity),
@@ -175,7 +178,7 @@ pub(crate) enum HitTrigger {
     BarrierAbsorbed {
         target: Entity,
         effect: EffectId,
-        absorbed: i32,
+        absorbed: Damage,
         reflected: bool,
         depleted: bool,
     },
@@ -418,9 +421,8 @@ pub fn hitting_system<const AMPLIFIED: bool>(mut cx: HitCx<'_>) {
 
 struct HealthLoss {
     lost: Fixed,
-    applied: i32,
-    stolen: i32,
-    raw: i32,
+    stolen: Damage,
+    raw: Damage,
 }
 
 struct HitReductions {
@@ -434,7 +436,7 @@ struct MitigatedHit {
     taken: Damage,
     pre_barrier: Damage,
     non_illusion: Damage,
-    dispersed: i32,
+    dispersed: Damage,
 }
 
 impl Landed {
@@ -443,8 +445,8 @@ impl Landed {
         hp: Fixed,
         at: Vec2,
         side: Team,
-        (dealt, raw_amount): (i32, i32),
-        dispersed: i32,
+        (dealt, raw_amount): (Damage, Damage),
+        dispersed: Damage,
         tidebringer: bool,
     ) -> Self {
         Self {
@@ -468,7 +470,9 @@ impl Landed {
             item_potency: blow.laid.potency,
             riders: blow.riders,
             stolen: 0,
-            dealt,
+            stolen_damage: Damage::ZERO,
+            dealt: dealt.floor(),
+            dealt_damage: dealt,
             raw_amount,
             dispersed,
             effect: blow.effect,
@@ -701,8 +705,8 @@ impl HitCx<'_> {
         let loss = landed_health_loss(blow, hp, taken, Damage::ZERO, true);
         if loss.lost > Fixed::ZERO {
             let mut landed =
-                Landed::from_hit(blow, hp, at, side, (cost.floor(), cost.floor()), 0, false);
-            self.pay_health(&mut landed, loss.lost, loss.lost.to_int(), 0);
+                Landed::from_hit(blow, hp, at, side, (cost, cost), Damage::ZERO, false);
+            self.pay_health(&mut landed, loss.lost, Damage::ZERO);
             self.queue_ice_blast_shatter(landed, stat);
             self.landed.push_back(landed);
         }
@@ -734,7 +738,7 @@ impl HitCx<'_> {
             self.enemy_source(source, blow.target, side) && self.owner.contains(source)
         });
         let (loss, dispersed) = if let Some(count) = stat.hit_count {
-            (self.hit_count_loss(blow, count, stat.max_hp, hp, spared), 0)
+            (self.hit_count_loss(blow, count, stat.max_hp, hp, spared), Damage::ZERO)
         } else {
             let result = self.health_damage::<AMPLIFIED>(
                 &mut blow,
@@ -758,7 +762,7 @@ impl HitCx<'_> {
             hp,
             at,
             side,
-            (stacked.floor(), outgoing.floor()),
+            (stacked, outgoing),
             dispersed,
             tidebringer,
         );
@@ -1536,12 +1540,10 @@ impl HitCx<'_> {
                 spared,
             )
         };
-        let applied = Damage::fixed(lost).ceil();
         HealthLoss {
             lost,
-            applied,
-            stolen: 0,
-            raw: applied,
+            stolen: Damage::ZERO,
+            raw: Damage::fixed(lost),
         }
     }
 
@@ -1671,7 +1673,7 @@ impl HitCx<'_> {
         let carapace = self.carapace_source(*blow, enemy_player);
         let reductions = self.hit_reductions(blow, enemy);
         let dispersed = self.dispersed_damage::<AMPLIFIED>(*blow, stat.spell_immune);
-        let blocked_off = blocked_off.saturating_add(dispersed);
+        let blocked_off = Damage::whole(blocked_off).saturating_add(dispersed);
         let mana_shield = soak_mana_shield::<AMPLIFIED>(
             *blow,
             self.modifiers.get(blow.target),
@@ -1759,7 +1761,7 @@ impl HitCx<'_> {
                 .push(HitTrigger::Carapace(crate::game::CarapaceTrigger {
                     wearer: blow.target,
                     attacker,
-                    amount: taken.floor(),
+                    amount: taken.health(),
                     kind: blow.kind,
                 }));
             return true;
@@ -1776,9 +1778,9 @@ impl HitCx<'_> {
         })
     }
 
-    fn dispersed_damage<const AMPLIFIED: bool>(&self, blow: Hit, spell_immune: bool) -> i32 {
+    fn dispersed_damage<const AMPLIFIED: bool>(&self, blow: Hit, spell_immune: bool) -> Damage {
         if blow.removal || blow.reflected {
-            return 0;
+            return Damage::ZERO;
         }
         let percent = super::spectre::dispersion_pct_of(
             self.abilities.get(blow.target),
@@ -1788,7 +1790,6 @@ impl HitCx<'_> {
         );
         dealt::<AMPLIFIED>(blow, self.modifiers.get(blow.target))
             .percent(percent.into())
-            .floor()
     }
 
     fn soak_special_defenses(
@@ -1801,8 +1802,7 @@ impl HitCx<'_> {
         let enemy = blow
             .source
             .is_none_or(|source| self.team.get(source) != self.team.get(blow.target));
-        let rounded = taken.ceil();
-        let defense = (!borrowed_pre && rounded > 0 && !blow.removal)
+        let defense = (!borrowed_pre && taken > Damage::ZERO && !blow.removal)
             .then(|| self.inventory.get(blow.target).and_then(|bag| bag.neutral))
             .flatten()
             .and_then(|slot| item_def(slot.artifact.id))
@@ -1831,16 +1831,15 @@ impl HitCx<'_> {
                 illusion.contains(blow.target),
                 blow.target,
                 blow.source,
-                rounded,
+                taken,
                 blow.removal,
                 spared,
                 enemy,
                 tick,
             )
         } else {
-            rounded
+            taken
         };
-        let after_armor =
             if !blow.removal && blow.source.is_some_and(|source| owner.contains(source)) {
                 crate::game::World::soak_living_armor(
                     living_armor_blocks,
@@ -1850,8 +1849,7 @@ impl HitCx<'_> {
                 )
             } else {
                 after_neutral
-            };
-        taken.subtract(Damage::whole(rounded - after_armor))
+            }
     }
 
     fn apply_health_loss(
@@ -1864,11 +1862,6 @@ impl HitCx<'_> {
         enemy_player: bool,
     ) {
         let mut lost = loss.lost;
-        let mut applied = if stat.hit_count.is_some() || blow.structure_class_pct().is_some() {
-            loss.applied
-        } else {
-            lost.to_int()
-        };
         let mut negated = false;
         let hp = landed.target_hp_before;
         let passives_broken = self
@@ -1876,7 +1869,7 @@ impl HitCx<'_> {
             .get(landed.target)
             .is_some_and(crate::game::has_break);
         if self.defer_health_loss(blow, landed, stat, &loss, passives_broken) {
-            self.pay_health(landed, Fixed::ZERO, 0, 0);
+            self.pay_health(landed, Fixed::ZERO, Damage::ZERO);
             return;
         }
         if !landed.removal
@@ -1885,7 +1878,6 @@ impl HitCx<'_> {
             && let Some(clamped) = self.aeon_clamp(landed.target, stat.max_hp, hp, lost)
         {
             lost = clamped;
-            applied = lost.to_int();
             negated = true;
         }
         if !landed.removal
@@ -1896,7 +1888,6 @@ impl HitCx<'_> {
             && self.trigger_fowl_play(landed.target, stat.cooldown_rate_bp)
         {
             lost = (hp - Fixed::ONE).max(Fixed::ZERO);
-            applied = lost.to_int();
         }
         if !landed.removal
             && lost > Fixed::ZERO
@@ -1904,14 +1895,13 @@ impl HitCx<'_> {
             && self.trigger_objurgation(landed.target, stat, hp - lost)
         {
             lost = Fixed::ZERO;
-            applied = 0;
             negated = true;
         }
         let stolen =
             if !blow.no_lifesteal && !landed.reflected && stat.hit_count.is_none() && !negated {
                 loss.stolen
             } else {
-                0
+                Damage::ZERO
             };
         if !blow.removal
             && !blow.reflected
@@ -1921,13 +1911,9 @@ impl HitCx<'_> {
                     .source
                     .is_some_and(|source| self.kind.get(source) == Some(&UnitKind::Roshan)))
         {
-            let shared = self.share_fling_damage(blow, lost);
-            if shared > Fixed::ZERO {
-                lost -= shared;
-                applied = lost.to_int();
-            }
+            lost -= self.share_fling_damage(blow, lost);
         }
-        self.pay_health(landed, lost, applied, stolen);
+        self.pay_health(landed, lost, stolen);
         if let HitEffect::ExecuteBelowHealth { percent } = blow.effect
             && !spared
             && !negated
@@ -1952,14 +1938,14 @@ impl HitCx<'_> {
     ) -> bool {
         let (hp, lost) = (landed.target_hp_before, loss.lost);
         if !landed.removal
-            && loss.raw > 0
+            && loss.raw > Damage::ZERO
             && (self.borrowed_time_active(landed.target)
                 || (lost > Fixed::ZERO
                     && !passives_broken
                     && self.trigger_borrowed_time(landed.target, stat, hp, lost)))
         {
             self.triggers
-                .push(HitTrigger::BorrowedTimeHeal(landed.target, loss.raw));
+                .push(HitTrigger::BorrowedTimeHeal(landed.target, loss.raw.health()));
             return true;
         }
         delay_promise_damage(self.modifiers, blow, loss.raw)
@@ -2006,7 +1992,7 @@ impl HitCx<'_> {
         shared
     }
 
-    fn pay_health(&mut self, landed: &mut Landed, lost: Fixed, applied: i32, stolen: i32) {
+    fn pay_health(&mut self, landed: &mut Landed, lost: Fixed, stolen: Damage) {
         let pool = self
             .health
             .get_mut(landed.target)
@@ -2014,8 +2000,9 @@ impl HitCx<'_> {
         pool.hp -= lost;
         landed.fatal = pool.hp <= Fixed::ZERO;
         landed.health_lost = lost;
-        landed.amount = applied;
-        landed.stolen = stolen;
+        landed.amount = Damage::fixed(lost).ceil();
+        landed.stolen = stolen.floor();
+        landed.stolen_damage = stolen;
     }
 
     fn aeon_clamp(
@@ -2218,8 +2205,8 @@ impl HitCx<'_> {
     }
 
     fn finish_hit(&mut self, blow: Hit, stat: &Stats, attacker_amp: i32, landed: Landed) {
-        self.record_paid_damage(blow, landed.side, landed.amount);
-        self.heal_on_hit(blow, landed.amount);
+        self.record_paid_damage(blow, landed.side, landed.health_lost);
+        self.heal_on_hit(blow, landed.health_lost);
         if !landed.fatal && !landed.reflected {
             stack_wild_axes(blow, stat, attacker_amp, self.modifiers);
             if landed.health_lost > Fixed::ZERO || blow.effect.holds() {
@@ -2304,7 +2291,7 @@ impl HitCx<'_> {
         }
     }
 
-    fn record_paid_damage(&mut self, blow: Hit, side: Team, applied: i32) {
+    fn record_paid_damage(&mut self, blow: Hit, side: Team, applied: Fixed) {
         let Self {
             kind,
             team,
@@ -2313,7 +2300,7 @@ impl HitCx<'_> {
             ..
         } = self;
         if blow.attack
-            && applied > 0
+            && applied > Fixed::ZERO
             && !blow.removal
             && kind.get(blow.target) == Some(&UnitKind::Hero)
             && let Some(caster) = blow
@@ -2332,7 +2319,7 @@ impl HitCx<'_> {
             pool.replenish(applied);
         }
         // Record damage taken for end-of-duration burn debuffs (Orchid / Bloodthorn).
-        if applied > 0
+        if applied > Fixed::ZERO
             && !blow.removal
             && let Some(on_it) = modifiers.get_mut(blow.target)
         {
@@ -2350,13 +2337,15 @@ impl HitCx<'_> {
                     && burns
                     && (!blow.spell || blow.inflictor != Some(Inflictor::Item(item)))
                 {
-                    *amount = amount.saturating_add(applied);
+                    let total = Modifier::damage_amount(*amount, held.damage_fraction)
+                        .saturating_add(Damage::fixed(applied));
+                    (*amount, held.damage_fraction) = Modifier::split_damage_amount(total);
                 }
             }
         }
     }
 
-    fn heal_on_hit(&mut self, blow: Hit, applied: i32) {
+    fn heal_on_hit(&mut self, blow: Hit, applied: Fixed) {
         if blow.reflected {
             return;
         }
@@ -2371,19 +2360,18 @@ impl HitCx<'_> {
         // A dismember heals its holder by the bite's full damage, whatever
         // the target's resistance took off (Liquipedia, *Pudge*).
         if blow.effect == HitEffect::Dismember {
-            heal_source(blow.source, blow.amount, health, stats, modifiers);
+            heal_source(blow.source, Fixed::from_int(blow.amount), health, stats, modifiers);
         } else if let HitEffect::Requiem { heal_pct, line, .. } = blow.effect
             && heal_pct > 0
-            && applied > 0
+            && applied > Fixed::ZERO
             && illusion.get(blow.target).is_none()
         {
             // Scepter returning Requiem lines accumulate heal for arrival, or heal immediately if arriving this tick.
-            let healed = (i64::from(applied) * i64::from(heal_pct) / 100)
-                .clamp(0, i64::from(i32::MAX)) as i32;
+            let healed = applied.scale_pct(heal_pct);
             match line {
                 Some(line_entity) => {
                     if let Some(l) = requiem_line.get_mut(line_entity) {
-                        l.healed = l.healed.saturating_add(healed);
+                        l.healed += healed;
                     }
                 }
                 None => heal_source(blow.source, healed, health, stats, modifiers),
@@ -2561,8 +2549,8 @@ fn soak_mana_shield<const AMPLIFIED: bool>(
     mana: &mut Table<crate::game::Mana>,
     level: &Table<crate::game::Level>,
     is_illusion: bool,
-    blocked_off: i32,
-) -> i32 {
+    blocked_off: Damage,
+) -> Damage {
     if !blow.removal
         && let Some(book) = abilities.get(blow.target)
         && book
@@ -2572,7 +2560,7 @@ fn soak_mana_shield<const AMPLIFIED: bool>(
         && let Some(mp) = mana.get_mut(blow.target)
         && mp.mana > Fixed::ZERO
     {
-        let pre_shield = dealt::<AMPLIFIED>(blow, on_it).subtract(Damage::whole(blocked_off));
+        let pre_shield = dealt::<AMPLIFIED>(blow, on_it).subtract(blocked_off);
         let abs_pct = MANA_SHIELD_V.absorption_pct.at(0).int().clamp(0, 100);
         let base_dpm_milli = MANA_SHIELD_V.damage_per_mana.at(0).0;
         let hero_lvl = i32::from(level.get(blow.target).map_or(1, |l| l.0.max(1)));
@@ -2581,20 +2569,14 @@ fn soak_mana_shield<const AMPLIFIED: bool>(
             let ill_pct = MANA_SHIELD_V.illusion_percentage.at(0).int().clamp(1, 100);
             dpm_milli = (dpm_milli * ill_pct / 100).max(1);
         }
-        let wanted = pre_shield.percent(abs_pct).floor();
-        let max_absorb = (i64::from(mp.mana.raw) * i64::from(dpm_milli)
-            / (i64::from(Fixed::ONE.raw) * 1000)) as i32;
-        let absorbed = wanted.min(max_absorb).max(0);
-        if absorbed > 0 {
-            let mana_cost_raw = ((i64::from(absorbed) * i64::from(Fixed::ONE.raw) * 1000
-                + i64::from(dpm_milli)
-                - 1)
-                / i64::from(dpm_milli)) as i32;
-            mp.mana = (mp.mana - Fixed { raw: mana_cost_raw }).max(Fixed::ZERO);
-        }
+        let available = Damage::fixed(mp.mana).ratio(i64::from(dpm_milli), 1000);
+        let absorbed = pre_shield.percent(abs_pct).min(available);
+        let divisor = i64::from(dpm_milli);
+        let cost = (damage_raw(absorbed) * 1000 + divisor - 1) / divisor;
+        mp.mana -= Fixed { raw: cost.min(i64::from(mp.mana.raw)) as i32 };
         absorbed
     } else {
-        0
+        Damage::ZERO
     }
 }
 
@@ -2704,11 +2686,11 @@ fn mitigated_damage<const AMPLIFIED: bool>(
     (blow, shred_source): (Hit, Option<Entity>),
     stat: &Stats,
     on_it: Option<&Modifiers>,
-    blocked_off: i32,
+    blocked_off: Damage,
     ink_cut: i32,
 ) -> (Damage, Damage, bool) {
     let amount = cut_ink_trail(dealt::<AMPLIFIED>(blow, on_it), ink_cut)
-        .subtract(Damage::whole(blocked_off));
+        .subtract(blocked_off);
     let protected = on_it.is_some_and(|on_it| {
         on_it
             .active()
@@ -2821,7 +2803,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     stat: &Stats,
     mut on_it: Option<&mut Modifiers>,
     guard: MagicGuard<'_>,
-    blocked_off: i32,
+    blocked_off: Damage,
     bulwark_red_pct: u8,
     skip_barriers: bool,
     retribution_pct: i32,
@@ -2835,7 +2817,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     triggers: &mut Vec<HitTrigger>,
 ) -> (Damage, Damage, Damage, Option<Entity>) {
     if blow.effect == HitEffect::PendulumRepayment {
-        let exact = Damage::whole(blow.amount.max(0));
+        let exact = Damage::fixed(Fixed { raw: blow.amount });
         return (exact, exact, exact, None);
     }
     let (amount, mut taken, protected) = mitigated_damage::<AMPLIFIED>(
@@ -2912,17 +2894,15 @@ fn landed_health_loss(
         let applied = bite(hp, taken.ceil(), spared);
         return HealthLoss {
             lost: Fixed::from_int(applied),
-            applied,
-            stolen: stolen.ceil(),
-            raw: taken.ceil(),
+            stolen,
+            raw: taken,
         };
     }
     let lost = bite_share(hp, taken.health(), spared);
     HealthLoss {
         lost,
-        applied: Damage::fixed(lost).ceil(),
-        stolen: stolen.floor(),
-        raw: taken.floor(),
+        stolen,
+        raw: taken,
     }
 }
 
@@ -3116,20 +3096,13 @@ fn absorb_barrier(
             effect: EffectId::MARCI_BODYGUARD_BARRIER,
             ..
         } if tier == BarrierKind::All => {
-            let rounded = taken.ceil();
-            let left = super::marci::BodyguardBarrier::absorb(
-                bodyguard,
-                held.source,
-                blow.target,
-                rounded,
-            );
-            Damage::whole(rounded - left)
+            super::marci::BodyguardBarrier::absorb(bodyguard, held.source, blow.target, taken)
         }
         ModifierKind::Spell {
             ability, amount, ..
         } if tier == BarrierKind::Magical && super::bubble::is_bubble(*ability) => {
             let mut remaining = i32::from(*amount);
-            let absorbed = soak_capacity(&mut remaining, taken);
+            let absorbed = soak_capacity(&mut remaining, &mut held.damage_fraction, taken);
             if remaining == 0 && *amount != 0 {
                 triggers.push(HitTrigger::SpentBubble(blow.target));
             }
@@ -3146,7 +3119,7 @@ fn absorb_barrier(
             blow.kind,
             *item,
             *index,
-            amount,
+            (amount, &mut held.damage_fraction),
             &mut held.ticks_left,
         ),
         ModifierKind::Barrier {
@@ -3161,12 +3134,12 @@ fn absorb_barrier(
                 taken
             };
             let absorbed =
-                absorb_capacity_barrier(incoming, *effect, remaining, &mut held.ticks_left);
+                absorb_capacity_barrier(incoming, *effect, (remaining, &mut held.damage_fraction), &mut held.ticks_left);
             if absorbed > Damage::ZERO {
                 triggers.push(HitTrigger::BarrierAbsorbed {
                     target: blow.target,
                     effect: *effect,
-                    absorbed: absorbed.ceil(),
+                    absorbed,
                     reflected: blow.flags().intersects(DamageFlags::REFLECTION),
                     depleted: crate::game::depleted_kit_barrier(held),
                 });
@@ -3175,11 +3148,11 @@ fn absorb_barrier(
         }
         ModifierKind::ItemInvis {
             magic_barrier_left, ..
-        } if tier == BarrierKind::Magical => soak_capacity(magic_barrier_left, taken),
+        } if tier == BarrierKind::Magical => soak_capacity(magic_barrier_left, &mut held.damage_fraction, taken),
         ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. }
             if tier == BarrierKind::All =>
         {
-            soak_capacity(left, taken)
+            soak_capacity(left, &mut held.damage_fraction, taken)
         }
         _ => return taken,
     };
@@ -3189,10 +3162,10 @@ fn absorb_barrier(
 fn absorb_capacity_barrier(
     taken: Damage,
     effect: EffectId,
-    remaining: &mut i32,
+    (remaining, fraction): (&mut i32, &mut u16),
     ticks_left: &mut Option<u32>,
 ) -> Damage {
-    let absorbed = soak_capacity(remaining, taken);
+    let absorbed = soak_capacity(remaining, fraction, taken);
     if *remaining == 0 {
         *ticks_left = Some(0);
     }
@@ -3208,7 +3181,7 @@ fn absorb_item_barrier(
     kind: DamageKind,
     item: bota_proto::ItemId,
     index: u8,
-    amount: &mut i32,
+    (amount, fraction): (&mut i32, &mut u16),
     ticks_left: &mut Option<u32>,
 ) -> Damage {
     let Some(template) = item_def(item).and_then(|def| def.modifiers.get(usize::from(index)))
@@ -3218,17 +3191,17 @@ fn absorb_item_barrier(
     if !template.barrier.is_some_and(|barrier| barrier.kind == kind) {
         return Damage::ZERO;
     }
-    let absorbed = soak_capacity(amount, taken);
+    let absorbed = soak_capacity(amount, fraction, taken);
     if *amount == 0 && template.buff == bota_core::Buff::EMPTY && template.ranged_buff.is_none() {
         *ticks_left = Some(0);
     }
     absorbed
 }
 
-// Barrier capacity is stored in whole points. A fractional final share spends one point.
-fn soak_capacity(remaining: &mut i32, taken: Damage) -> Damage {
-    let absorbed = taken.min(Damage::whole(*remaining));
-    *remaining -= absorbed.ceil();
+pub(super) fn soak_capacity(remaining: &mut i32, fraction: &mut u16, taken: Damage) -> Damage {
+    let capacity = Modifier::damage_amount(*remaining, *fraction);
+    let absorbed = taken.min(capacity);
+    (*remaining, *fraction) = Modifier::split_damage_amount(capacity.subtract(absorbed));
     absorbed
 }
 
@@ -3531,18 +3504,24 @@ fn blocked(taken: Damage, on_it: Option<&Modifiers>) -> Damage {
     taken.subtract(Damage::whole(block))
 }
 
+fn damage_raw(amount: Damage) -> i64 {
+    let whole = amount.floor();
+    let fraction = amount.subtract(Damage::whole(whole)).health();
+    (i64::from(whole) << Fixed::FRAC_BITS) + i64::from(fraction.raw)
+}
+
 fn delay_promise_damage(
     modifiers: &mut crate::game::ModifierTable,
     blow: Hit,
-    amount: i32,
+    amount: Damage,
 ) -> bool {
-    if blow.removal || blow.effect == HitEffect::PromiseSettlement || amount <= 0 {
+    if blow.removal || blow.effect == HitEffect::PromiseSettlement || amount == Damage::ZERO {
         return false;
     }
     let Some(ledger) = modifiers.promise_ledger(blow.target) else {
         return false;
     };
-    let raw = i64::from(amount) << Fixed::FRAC_BITS;
+    let raw = damage_raw(amount);
     if blow.spares {
         ledger.nonlethal_damage = ledger.nonlethal_damage.saturating_add(raw);
     } else {
@@ -3558,16 +3537,16 @@ fn delay_promise_damage(
 /// Mends the source of a blow by the health it took, never past its maximum.
 fn heal_source(
     source: Option<Entity>,
-    amount: i32,
+    amount: Fixed,
     health: &mut Table<Health>,
     stats: &Table<Stats>,
     modifiers: &mut crate::game::ModifierTable,
 ) {
-    if let Some(source) = source.filter(|_| amount > 0) {
+    if let Some(source) = source.filter(|_| amount > Fixed::ZERO) {
         super::restoration::heal_from(
             Some(source),
             source,
-            Fixed::from_int(amount),
+            amount,
             None,
             stats,
             health,
@@ -3638,7 +3617,9 @@ fn stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> Damage {
             .saturating_add(Damage::whole(tide));
     }
     match blow.effect {
-        HitEffect::FractionalDamage | HitEffect::FlingShare => Damage::fixed(Fixed { raw: amount }),
+        HitEffect::FractionalDamage | HitEffect::FlingShare | HitEffect::PromiseSettlement => {
+            Damage::fixed(Fixed { raw: amount })
+        }
         _ => Damage::whole(amount),
     }
 }
@@ -3808,7 +3789,7 @@ mod tests {
         let mut hp = start;
         for beat in 1..=12 {
             let loss = landed_health_loss(hit, hp, taken, Damage::ZERO, false);
-            assert_eq!(loss.applied, 19, "damage reported for beat {beat}");
+            assert_eq!(Damage::fixed(loss.lost).ceil(), 19, "damage reported for beat {beat}");
             hp -= loss.lost;
         }
         assert_eq!(start - hp, Fixed::from_int(219), "total health lost");
@@ -3830,7 +3811,7 @@ mod tests {
         let taken =
             stacked_damage(blow, None).mitigate(DamageKind::Physical, Fixed::from_int(10), 0);
         let loss = landed_health_loss(blow, Fixed::from_int(100), taken, taken, false);
-        assert_eq!(loss.applied, 4, "ceil(7 × 0.7 ÷ 1.6)");
+        assert_eq!(Damage::fixed(loss.lost).ceil(), 4, "ceil(7 × 0.7 ÷ 1.6)");
         assert_eq!(loss.lost, Fixed::from_int(4));
     }
 
@@ -3850,8 +3831,22 @@ mod tests {
         let taken =
             stacked_damage(hit, None).mitigate(DamageKind::Physical, Fixed::from_int(10), 0);
         let loss = landed_health_loss(hit, Fixed::from_int(100), taken, taken, false);
-        assert_eq!(loss.applied, 4);
+        assert_eq!(Damage::fixed(loss.lost).ceil(), 4);
         assert_eq!(hit.effect, HitEffect::Marksmanship);
+    }
+
+    #[test]
+    fn fractional_barrier_spend_keeps_the_capacity_between_hits() {
+        let mut whole = 20;
+        let mut fraction = 0;
+        let hit = Damage::fixed(Fixed::from_ratio(39, 4));
+        assert_eq!(soak_capacity(&mut whole, &mut fraction, hit), hit);
+        assert_eq!(soak_capacity(&mut whole, &mut fraction, hit), hit);
+        assert_eq!(
+            soak_capacity(&mut whole, &mut fraction, Damage::whole(1)),
+            Damage::fixed(Fixed::from_ratio(1, 2)),
+        );
+        assert_eq!((whole, fraction), (0, 0));
     }
 
     #[test]

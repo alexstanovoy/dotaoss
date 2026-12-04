@@ -649,17 +649,11 @@ impl World {
         if net > 0 {
             self.heal_false_promise(target, caster, net);
         } else if net < 0 {
-            let net_damage = |damage: i64| {
-                damage
-                    .saturating_neg()
-                    .saturating_add(i64::from(Fixed::ONE.raw - 1))
-                    >> Fixed::FRAC_BITS
-            };
-            let lethal = net_damage(healing.saturating_sub(ledger.lethal_damage));
+            let lethal = ledger.lethal_damage.saturating_sub(healing);
             let has_lethal_damage = self
                 .health
                 .get(target)
-                .is_some_and(|pool| lethal << Fixed::FRAC_BITS >= i64::from(pool.hp.raw));
+                .is_some_and(|pool| lethal >= i64::from(pool.hp.raw));
             self.hits.push_back(Hit {
                 spell: false,
                 removal: true,
@@ -670,7 +664,7 @@ impl World {
                         .inflictor
                         .or(Some(Inflictor::Ability(AbilityId::FALSE_PROMISE))),
                     target,
-                    net_damage(net).min(i64::from(i32::MAX)) as i32,
+                    net.saturating_neg().min(i64::from(i32::MAX)) as i32,
                     DamageKind::Pure,
                     rules::NOMINAL_BP,
                 )
@@ -776,7 +770,7 @@ impl World {
             .secs()
             .ticks();
         for blow in felt {
-            if blow.amount <= 0 && blow.dealt <= 0 {
+            if blow.amount <= 0 && blow.dealt_damage == bota_core::Damage::ZERO {
                 continue;
             }
             if let Some(deck) = self

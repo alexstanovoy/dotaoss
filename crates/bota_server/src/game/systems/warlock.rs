@@ -115,7 +115,7 @@ impl World {
             if blow.removal
                 || blow.reflected
                 || blow.amount <= 0
-                || blow.raw_amount <= 0
+                || blow.raw_amount == bota_core::Damage::ZERO
                 || blow.inflictor == Some(Inflictor::Ability(AbilityId::FATAL_BONDS))
                 || self.is_debuff_immune(blow.target)
                 || self.stats.get(blow.target).is_some_and(|s| s.spell_immune)
@@ -136,8 +136,8 @@ impl World {
                 else {
                     continue;
                 };
-                let shared = (i64::from(blow.raw_amount) * i64::from(share_pct) / 100) as i32;
-                if shared <= 0 {
+                let shared = blow.raw_amount.percent(i32::from(share_pct)).health();
+                if shared == Fixed::ZERO {
                     continue;
                 }
                 for other in self.entities.iter() {
@@ -155,7 +155,7 @@ impl World {
                         })
                     });
                     if linked {
-                        let mut hit = Hit::spell(
+                        let mut hit = Hit::spell_fixed(
                             Some(caster),
                             Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
                             other,

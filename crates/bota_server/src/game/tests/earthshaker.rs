@@ -34,11 +34,11 @@ fn cooldown_of(world: &World, entity: Entity, slot: u8) -> u32 {
         .map_or(0, |s| s.cooldown)
 }
 
-/// Magical damage a level-one Pudge takes of `raw`, floored as the damage events tell it: 25% base
+/// Magical damage a level-one Pudge takes of `raw`, rounded up for the damage event: 25% base
 /// resistance and 0.125% for each of his 16 intelligence (`MagicalResistance`, `AttributeBaseIntelligence`)
 /// leave 73%.
 fn on_pudge(raw: i32) -> i32 {
-    raw * 73 / 100
+    (raw * 73 + 99) / 100
 }
 
 /// The longest cooldown `slot` shows now and over the next `ticks`: the whole cooldown it starts with.

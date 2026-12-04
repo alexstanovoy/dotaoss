@@ -54,7 +54,7 @@ pub enum RemovalReason {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EchoStompSleep {
-    pub wake_damage_left: i32,
+    pub wake_damage_left: bota_proto::Fixed,
     pub starts_at: u32,
 }
 
@@ -214,6 +214,8 @@ pub struct Modifier {
     /// Packed lifecycle flags (`BREAKABLE`, `PIERCES_IMMUNITY`, `FIXED_DURATION`, `IGNORE_SR`,
     /// `REQUIRES_ACTIVE_ITEM`, `DYNAMIC_ALLEGIANCE`, and 2-bit `TickSchedule`).
     pub flags: ModifierFlags,
+    /// Subtract this fraction from the whole amount for shields and damage ledgers.
+    pub(crate) damage_fraction: u16,
     #[state_hash(skip = "storage handle")]
     pub(crate) extra: Option<NonZeroU32>,
 }
@@ -532,6 +534,7 @@ impl Modifier {
             ticks_left,
             ticks_total: ticks_left,
             flags,
+            damage_fraction: 0,
             extra: None,
         }
     }
@@ -1037,6 +1040,7 @@ impl Modifiers {
                 *since = began;
                 if template.collection_period.is_some() || template.damage_burn_end_pct > 0 {
                     *amount = pending;
+                    modifier.damage_fraction = previous.map_or(0, |held| held.damage_fraction);
                 }
             }
         }
@@ -1743,6 +1747,22 @@ impl StateHash for Modifier {
 }
 
 impl Modifier {
+    pub(crate) fn with_damage_fraction(mut self, fraction: u16) -> Self {
+        self.damage_fraction = fraction;
+        self
+    }
+
+    pub(crate) fn damage_amount(whole: i32, fraction: u16) -> bota_core::Damage {
+        bota_core::Damage::whole(whole)
+            .subtract(bota_core::Damage::fixed(bota_proto::Fixed { raw: i32::from(fraction) }))
+    }
+
+    pub(crate) fn split_damage_amount(amount: bota_core::Damage) -> (i32, u16) {
+        let whole = amount.ceil();
+        let fraction = bota_core::Damage::whole(whole).subtract(amount).health().raw;
+        (whole, fraction as u16)
+    }
+
     fn hash_with_extra(&self, fnv: &mut crate::engine::Fnv, extra: &ModifierExtra, buff: &Buff) {
         if let ModifierKind::StatBuff {
             effect,
@@ -1772,6 +1792,10 @@ impl Modifier {
             fnv.u8(0x5A);
             extra.move_speed_bp.state_hash(fnv);
             extra.echo_stomp_sleep.state_hash(fnv);
+        }
+        if self.damage_fraction != 0 {
+            fnv.u8(0xD5);
+            self.damage_fraction.state_hash(fnv);
         }
         if extra.runtime.is_some() {
             fnv.u8(0x5E);

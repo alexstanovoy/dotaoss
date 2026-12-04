@@ -153,7 +153,7 @@ impl World {
                 && blow.inflictor == Some(Inflictor::Ability(Ab::EXORCISM))
                 && let Some(own) = blow.source
             {
-                self.death_prophet.add_exorcism_damage(own, blow.amount);
+                self.death_prophet.add_exorcism_damage(own, blow.health_lost);
             }
         }
     }
@@ -284,7 +284,7 @@ impl World {
                     let dmg = siphon_beat_damage(lk.dps, lk.max_hp_pct, mhp, beat);
                     if dmg > 0 {
                         self.push_spell_hit(Some(c), Ab::SPIRIT_SIPHON, v, dmg, Dk::Magical, amp);
-                        self.heal_dp_flat(c, dmg);
+                        self.heal_dp_flat(c, Fixed::from_int(dmg));
                     }
                 }
             }
@@ -371,7 +371,7 @@ impl World {
             if sp.returning {
                 if sp.step_to(opos, RETURN_DIST) {
                     if !sp.exorcism {
-                        self.heal_dp_flat(own, sp.witchcraft_heal());
+                        self.heal_dp_flat(own, Fixed::from_int(sp.witchcraft_heal()));
                         continue;
                     }
                     if sp.finishing {
@@ -448,10 +448,10 @@ impl World {
             .map(|(c, _)| c)
     }
 
-    fn heal_dp_flat(&mut self, e: Entity, amt: i32) {
-        if amt > 0 && self.alive(e) {
+    fn heal_dp_flat(&mut self, e: Entity, amt: Fixed) {
+        if amt > Fixed::ZERO && self.alive(e) {
             let (s, h, m) = (&self.stats, &mut self.health, &mut self.modifiers);
-            super::restoration::heal_from(Some(e), e, Fixed::from_int(amt), None, s, h, m);
+            super::restoration::heal_from(Some(e), e, amt, None, s, h, m);
         }
     }
 }

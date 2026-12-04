@@ -323,7 +323,7 @@ impl World {
 
     pub(crate) fn on_damage_shadow_demon(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.raw_amount <= 0 || blow.reflected || blow.removal {
+            if blow.raw_amount == bota_core::Damage::ZERO || blow.reflected || blow.removal {
                 continue;
             }
             let Some(link) = self
@@ -341,14 +341,13 @@ impl World {
             {
                 continue;
             }
-            let amount = (i64::from(blow.raw_amount) * i64::from(link.reflect_pct) / 100)
-                .clamp(0, i64::from(i32::MAX)) as i32;
-            if amount == 0 {
+            let amount = blow.raw_amount.percent(link.reflect_pct).health();
+            if amount == Fixed::ZERO {
                 continue;
             }
             for enemy in self.enemy_area_targets(link.caster, blow.at, link.radius, true) {
                 self.hits.push_back(
-                    Hit::spell(
+                    Hit::spell_fixed(
                         Some(link.caster),
                         Some(Inflictor::Ability(Ab::DISSEMINATE)),
                         enemy,

@@ -886,7 +886,7 @@ impl World {
             caster,
             ally,
             Ab::INK_SWELL,
-            Fixed::from_ratio(blow.amount * heal_bp, r::NOMINAL_BP),
+            blow.health_lost.mul_ratio(heal_bp, r::NOMINAL_BP),
         );
     }
 

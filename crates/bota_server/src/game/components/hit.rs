@@ -114,6 +114,32 @@ impl Hit {
         }
     }
 
+    /// Constructs a packet whose damage already includes a fraction of a point.
+    pub(crate) const fn spell_fixed(
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        amount: bota_proto::Fixed,
+        kind: DamageKind,
+        damage_amp_bp: i32,
+    ) -> Self {
+        Self::spell(source, inflictor, target, amount.raw, kind, damage_amp_bp)
+            .with_effect(HitEffect::FractionalDamage)
+    }
+
+    pub(crate) fn reflected_fixed(
+        source: Option<Entity>,
+        target: Entity,
+        amount: bota_proto::Fixed,
+        kind: DamageKind,
+        inflictor: Option<Inflictor>,
+    ) -> Self {
+        let mut hit = Self::spell_fixed(source, inflictor, target, amount, kind, rules::NOMINAL_BP)
+            .with_reactive();
+        hit.spell = false;
+        hit
+    }
+
     pub(crate) fn pierce(
         source: Option<Entity>,
         target: Entity,

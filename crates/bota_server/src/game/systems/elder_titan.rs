@@ -292,7 +292,7 @@ impl World {
                 )
                 .with_extra(crate::game::ModifierExtra {
                     echo_stomp_sleep: Some(EchoStompSleep {
-                        wake_damage_left: wake_damage,
+                        wake_damage_left: Fixed::from_int(wake_damage),
                         starts_at: self.tick.saturating_add(initial_stun),
                     }),
                     ..Default::default()
@@ -314,21 +314,21 @@ impl World {
             if hit.amount <= 0 || !self.foes(source, hit.target) {
                 continue;
             }
-            if self.damage_echo_stomp_sleep(hit.target, hit.amount) {
+            if self.damage_echo_stomp_sleep(hit.target, hit.health_lost) {
                 self.ensure_stats(hit.target);
             }
         }
     }
 
-    fn damage_echo_stomp_sleep(&mut self, target: Entity, damage: i32) -> bool {
+    fn damage_echo_stomp_sleep(&mut self, target: Entity, damage: Fixed) -> bool {
         let tick = self.tick;
         self.modifiers.retain_with_extra(target, |modifier, extra| {
             if let Some(sleep) = &mut extra.echo_stomp_sleep
                 && modifier.ticks_left != Some(0)
                 && tick >= sleep.starts_at
             {
-                sleep.wake_damage_left = sleep.wake_damage_left.saturating_sub(damage);
-                return sleep.wake_damage_left > 0;
+                sleep.wake_damage_left -= damage;
+                return sleep.wake_damage_left > Fixed::ZERO;
             }
             true
         })

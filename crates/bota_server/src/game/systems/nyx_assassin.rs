@@ -52,7 +52,7 @@ pub struct ScarabHurt {
 pub struct CarapaceTrigger {
     pub wearer: Entity,
     pub attacker: Entity,
-    pub amount: i32,
+    pub amount: Fixed,
     pub kind: Dk,
 }
 
@@ -252,10 +252,9 @@ impl World {
                 lvl,
             )
             .max(1);
-        let reflected_amount = (i64::from(trig.amount) * i64::from(reflect_pct) / 100)
-            .clamp(0, i64::from(i32::MAX)) as i32;
-        if reflected_amount > 0 {
-            let mut hit = Hit::spell(
+        let reflected_amount = trig.amount.scale_pct(reflect_pct);
+        if reflected_amount > Fixed::ZERO {
+            let mut hit = Hit::spell_fixed(
                 Some(trig.wearer),
                 Some(Inflictor::Ability(Ab::SPIKED_CARAPACE)),
                 trig.attacker,

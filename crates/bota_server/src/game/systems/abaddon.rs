@@ -377,7 +377,7 @@ impl World {
         &mut self,
         target: Entity,
         effect: Ef,
-        absorbed: i32,
+        absorbed: bota_core::Damage,
         reflected: bool,
     ) {
         if effect == Ef::APHOTIC_SHIELD && !reflected {
@@ -387,20 +387,20 @@ impl World {
 
     /// Shard Aphotic Shield: immediately reflects `absorb_to_damage_pct`% (75%) of absorbed
     /// damage as reflected Magical damage to visible enemies within `absorb_damage_aoe` (675).
-    fn on_aphotic_shield_absorbed(&mut self, target: Entity, absorbed: i32) {
-        let Some(&track) = (absorbed > 0)
+    fn on_aphotic_shield_absorbed(&mut self, target: Entity, absorbed: bota_core::Damage) {
+        let Some(&track) = (absorbed > bota_core::Damage::ZERO)
             .then(|| self.abaddon.shields.iter().find(|s| s.unit == target))
             .flatten()
         else {
             return;
         };
-        let dmg = (i64::from(absorbed) * i64::from(track.absorb_to_damage_pct) / 100) as i32;
-        let Some(center) = (dmg > 0).then(|| self.pos(target)).flatten() else {
+        let dmg = absorbed.percent(i32::from(track.absorb_to_damage_pct)).health();
+        let Some(center) = (dmg > Fixed::ZERO).then(|| self.pos(target)).flatten() else {
             return;
         };
         let radius = track.absorb_damage_aoe.max(track.radius);
         for enemy in self.enemy_area_targets_for_team(track.caster, track.team, center, radius) {
-            let mut hit = Hit::spell(
+            let mut hit = Hit::spell_fixed(
                 Some(track.caster),
                 Some(Inflictor::Ability(Ab::APHOTIC_SHIELD)),
                 enemy,
@@ -606,16 +606,10 @@ impl World {
     /// Routes Borrowed Time damage-to-heal conversion through `restoration::heal` and emits
     /// `EventKind::Healed` so restoration modifiers (Withering Mist, Ice Blast, Skadi, Holy
     /// Locket) apply accurately.
-    pub(crate) fn apply_borrowed_time_heal(&mut self, hero: Entity, amount: i32) {
-        if !self.alive(hero) || amount <= 0 {
-            return;
+    pub(crate) fn apply_borrowed_time_heal(&mut self, hero: Entity, amount: Fixed) {
+        if self.alive(hero) && amount > Fixed::ZERO {
+            self.heal_from_ability(hero, hero, Ab::BORROWED_TIME, amount);
         }
-        // A blow past what a `Fixed` holds heals as much as one can: a
-        // body's pool is far smaller, so it is made whole.
-        let requested = amount
-            .checked_mul(Fixed::ONE.raw)
-            .map_or(Fixed::MAX, |raw| Fixed { raw });
-        self.heal_from_ability(hero, hero, Ab::BORROWED_TIME, requested);
     }
 
     pub(crate) fn teardown_abaddon(&mut self, entity: Entity, full: bool) {

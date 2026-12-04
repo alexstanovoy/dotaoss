@@ -85,8 +85,8 @@ fn crystal_nova_damage_slow_flying_vision_dispel_and_talents() {
     // Cast Q at foe's position (0.3s = 9 tick cast point).
     f.cast(0, 0, Target::Pos(foe_pos));
     // L4 `nova_damage` 260 Magical; a level-one Pudge resists 27% (25% base, 0.125% for each of
-    // his 16 intelligence): 189.8.
-    assert_eq!(f.step_hits(12, f.foe), [189], "L4 Crystal Nova");
+    // his 16 intelligence): 189.8, reported as 190.
+    assert_eq!(f.step_hits(12, f.foe), [190], "L4 Crystal Nova");
     assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::CRYSTAL_NOVA));
     let s_slowed = stats_of(&f.world, f.foe);
     assert!(s_slowed.move_speed < ms_before);
@@ -108,10 +108,10 @@ fn crystal_nova_damage_slow_flying_vision_dispel_and_talents() {
     // Clear cooldown and recast with +300 damage talent.
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
     f.cast(0, 0, Target::Pos(foe_pos));
-    // (260 + 300) * 73% = 408.8.
+    // (260 + 300) × 73% = 408.8, reported as 409.
     assert_eq!(
         f.step_hits(12, f.foe),
-        [408],
+        [409],
         "L4 Crystal Nova with L25 +300 talent"
     );
 }
@@ -152,10 +152,10 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
     f.world.refresh_stats();
 
     // Step through the full 3.0s (90 ticks) duration: 100 a second in 0.25s beats is 12 beats of
-    // 25 Magical, 18.25 each through Pudge's 27%.
+    // 25 Magical, 18.25 each through Pudge's 27%, reported as 19.
     beats.extend(f.step_hits(95, f.foe));
     assert!(!f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })));
-    assert_eq!(beats, [18; 12], "L4 Frostbite's beats");
+    assert_eq!(beats, [19; 12], "L4 Frostbite's beats");
 
     // Non-ancient creep takes 4x damage (100 per 0.25s beat -> 1200 over 3s, lethal to lane creep).
     let creep = f.world.spawn_unit(

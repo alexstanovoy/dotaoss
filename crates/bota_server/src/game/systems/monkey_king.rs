@@ -719,19 +719,18 @@ impl World {
         by: Entity,
         on: Entity,
         idx: usize,
-        dealt: i32,
+        dealt: bota_core::Damage,
         charges: i32,
     ) {
-        if let Some(factor) = self.attack_lifesteal_factor(by, on, dealt) {
+        if let Some(factor) = self.attack_lifesteal_factor(by, on, dealt.ceil()) {
             let ls_pct = self
                 .lv_int(by, &MONKEY_KING_JINGU_MASTERY_V.lifesteal, idx)
                 .max(0);
-            let heal_raw =
-                ((i64::from(dealt) * i64::from(ls_pct) * i64::from(factor)) / 10_000) as i32;
-            if heal_raw > 0 {
+            let heal = dealt.ratio(i64::from(ls_pct) * i64::from(factor), 10_000).health();
+            if heal > Fixed::ZERO {
                 let healed = super::restoration::lifesteal(
                     by,
-                    Fixed::from_int(heal_raw),
+                    heal,
                     &self.stats,
                     &mut self.health,
                     &mut self.modifiers,
@@ -825,7 +824,7 @@ impl World {
     }
 
     /// E — Jingu Mastery passive on attack landed.
-    pub(crate) fn on_attack_landed_monkey_king(&mut self, by: Entity, on: Entity, dealt: i32) {
+    pub(crate) fn on_attack_landed_monkey_king(&mut self, by: Entity, on: Entity, dealt: bota_core::Damage) {
         if !self.alive(by) || self.wears_illusion(by) {
             return;
         }

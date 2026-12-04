@@ -397,7 +397,7 @@ impl World {
                 && !blow.removal
                 && let Some(caster) = blow.source.filter(|&caster| self.alive(caster))
             {
-                let amount = Fixed::from_int(blow.amount).min(blow.target_hp_before);
+                let amount = blow.health_lost.min(blow.target_hp_before);
                 self.heal_from_ability(caster, caster, Ab::UNDYING_BITE, amount);
             }
         }

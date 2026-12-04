@@ -805,14 +805,12 @@ impl World {
             if !self.is_spell_blocked(entity, pierces) && (lethal || self.above_last_point(entity))
             {
                 let amp_bp = self.outgoing_spell_amp_bp(modifier.source, kind);
-                let mut hit = crate::game::Hit::spell(
-                    modifier.source,
-                    inflictor,
-                    entity,
-                    amount,
-                    kind,
-                    amp_bp,
-                );
+                let mut hit = if modifier.damage_fraction == 0 {
+                    crate::game::Hit::spell(modifier.source, inflictor, entity, amount, kind, amp_bp)
+                } else {
+                    let damage = Modifier::damage_amount(amount, modifier.damage_fraction).health();
+                    crate::game::Hit::spell_fixed(modifier.source, inflictor, entity, damage, kind, amp_bp)
+                };
                 hit.spares = !lethal;
                 if pierces {
                     hit = hit.with_pierces_immunity(true);
@@ -1972,22 +1970,23 @@ impl World {
                     && held_index == index
                 {
                     *stored = 0;
+                    held.damage_fraction = 0;
                 }
             }
         }
         if self.alive(entity) && !self.is_spell_blocked(entity, template.pierces_immunity) {
-            let burst = (i64::from(amount) * i64::from(template.damage_burn_end_pct) / 100)
-                .clamp(0, i64::from(i32::MAX)) as i32;
-            if burst > 0 {
+            let burst = Modifier::damage_amount(amount, modifier.damage_fraction)
+                .percent(template.damage_burn_end_pct).health();
+            if burst > Fixed::ZERO {
                 let amp_bp = self.outgoing_spell_amp_bp(modifier.source, DamageKind::Magical);
-                self.push_hit_with_amp(
+                self.hits.push_back(crate::game::Hit::spell_fixed(
                     modifier.source,
+                    Some(Inflictor::Item(item)),
                     entity,
                     burst,
                     DamageKind::Magical,
                     amp_bp,
-                    Some(Inflictor::Item(item)),
-                );
+                ));
             }
         }
     }
@@ -2534,7 +2533,7 @@ impl World {
     }
 
     /// A landed attack breaks only passives in the working inventory (respecting `threshold` on incoming hits).
-    fn break_attack_passives(&mut self, unit: Entity, incoming_damage: Option<i32>) {
+    fn break_attack_passives(&mut self, unit: Entity, incoming_damage: Option<Fixed>) {
         let rate = self
             .stats
             .get(unit)
@@ -2548,7 +2547,7 @@ impl World {
                 .filter(|stack| stack.mute == 0)
             {
                 if let Some(passive) = item_def(stack.id).and_then(|def| def.attack_break)
-                    && incoming_damage.is_none_or(|dmg| dmg >= passive.threshold)
+                    && incoming_damage.is_none_or(|dmg| dmg >= Fixed::from_int(passive.threshold))
                 {
                     let recovery = cooldown_after(passive.ticks, rate);
                     stack.passive_wait = stack.passive_wait.max(recovery);
@@ -2564,14 +2563,14 @@ impl World {
     pub fn break_on_blows(&mut self, felt: &[Landed]) {
         for blow in felt.iter().filter(|blow| !blow.removal) {
             if blow.attack && !blow.reflected {
-                self.break_attack_passives(blow.target, Some(blow.paid_damage()));
+                self.break_attack_passives(blow.target, Some(blow.health_lost));
                 if self.kind.get(blow.target) == Some(&bota_proto::UnitKind::Hero)
                     && let Some(source) = blow.source
                 {
                     self.break_attack_passives(source, None);
                 }
             }
-            if blow.paid_damage() > 0
+            if blow.reported_damage() > 0
                 && blow.source.is_some_and(|source| {
                     source != blow.target
                         && (self.owner.contains(source)

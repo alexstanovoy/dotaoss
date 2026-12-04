@@ -163,7 +163,7 @@ impl World {
                 && enemy
                 && let Some(state) = self.backdoor.get_mut(blow.target)
             {
-                state.owed += Fixed::from_int(blow.amount);
+                state.owed += blow.health_lost;
             }
         }
     }

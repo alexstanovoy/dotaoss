@@ -776,9 +776,9 @@ impl World {
             };
             let seat = &mut self.seats[index];
             if kind == UnitKind::Hero {
-                seat.hero_damage = seat.hero_damage.saturating_add(blow.amount);
+                seat.hero_damage = seat.hero_damage.saturating_add(i64::from(blow.health_lost.raw));
             } else if kind_def(kind).structure {
-                seat.structure_damage = seat.structure_damage.saturating_add(blow.amount);
+                seat.structure_damage = seat.structure_damage.saturating_add(i64::from(blow.health_lost.raw));
             }
         }
     }
