@@ -1072,6 +1072,7 @@ about = "the lanes: waves, creep AI, towers and buildings, backdoor protection, 
 paths = [
     "crates/bota_server/src/game/systems/target.rs",
     "crates/bota_server/src/game/systems/wave.rs",
+    "crates/bota_server/src/game/sighting.rs",
     "crates/bota_server/src/game/systems/guard.rs",
     "crates/bota_server/src/game/systems/backdoor.rs",
     "crates/bota_server/src/game/systems/glyph.rs",
