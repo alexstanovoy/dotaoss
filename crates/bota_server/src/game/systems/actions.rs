@@ -1841,7 +1841,7 @@ impl World {
     }
 
     /// Resolves the item definition of an active/pending item cast, preserving Town Portal Scroll
-    /// identity after its last charge is consumed on channel start (`C34`/`PATH-22`).
+    /// identity while its channel lives although its slot was emptied (`C34`/`PATH-22`).
     fn active_item_def(&self, entity: Entity, slot: usize) -> Option<&'static bota_core::ItemDef> {
         self.item_def_in(entity, slot).or_else(|| {
             self.teleport_of(entity)
@@ -2075,7 +2075,7 @@ impl World {
             PendingCast::Item { slot, .. } => {
                 let at = usize::from(slot.0);
                 if let Some(def) = self.active_item_def(entity, at) {
-                    self.use_breaks_off(entity, def);
+                    self.use_breaks_off(entity, at, def);
                 }
             }
         }

@@ -678,7 +678,8 @@ fn blink_manta_and_finished_scroll_disjoint_attack_and_tracking_projectiles() {
     }
 }
 
-fn begin_scroll_channel(fixture: &mut HeroTestFixture) {
+/// Reads a scroll and returns the charges the hero held before the read.
+fn begin_scroll_channel(fixture: &mut HeroTestFixture) -> u8 {
     let hero = fixture.hero;
     let scroll = rules::TOWN_PORTAL_SLOT;
     add_scroll_fountain(&mut fixture.world);
@@ -689,6 +690,7 @@ fn begin_scroll_channel(fixture: &mut HeroTestFixture) {
         .get_mut(hero)
         .unwrap()
         .receive(stack);
+    let charges = read_scroll(fixture).expect("a scroll to read").charges;
     fixture.use_item(0, scroll as u8, Target::None);
     for _ in 0..30 {
         if fixture.world.is_channelling(hero) {
@@ -697,6 +699,82 @@ fn begin_scroll_channel(fixture: &mut HeroTestFixture) {
         fixture.step(1);
     }
     assert!(fixture.world.is_channelling(hero));
+    charges
+}
+
+/// The scroll in the hero's town portal slot, if it holds one.
+fn read_scroll(fixture: &HeroTestFixture) -> Option<crate::game::ItemStack> {
+    fixture
+        .world
+        .inventory
+        .get(fixture.hero)
+        .and_then(|bag| bag.town_portal)
+        .flatten()
+}
+
+#[test]
+fn a_scroll_stays_charged_and_cooling_down_while_it_is_read_and_is_spent_when_the_hero_lands() {
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 1500);
+    let hero = fixture.hero;
+    let charges = begin_scroll_channel(&mut fixture);
+    let teleport = fixture.world.seats[0].teleport.unwrap();
+    fixture.step(10);
+    let read = read_scroll(&fixture).expect("the scroll stays in its slot while it is read");
+    assert_eq!(read.id, ItemId::TOWN_PORTAL_SCROLL);
+    assert_eq!(
+        read.charges, charges,
+        "the charge is spent when the hero lands"
+    );
+    let view = fixture.world.view(Team::Radiant);
+    let shown = view.unit(wire_id(hero)).unwrap().town_portal.as_ref();
+    assert!(
+        shown.is_some_and(|scroll| scroll.cooldown_left > 0),
+        "the cooldown runs while the scroll is read"
+    );
+    fixture.step(teleport.lands.saturating_sub(fixture.world.tick) + 2);
+    assert!(!fixture.world.is_channelling(hero));
+    assert!(
+        fixture
+            .pos(hero)
+            .within(teleport.landing, Fixed::from_int(50))
+    );
+    assert_eq!(
+        read_scroll(&fixture).map(|scroll| scroll.charges),
+        Some(charges - 1),
+        "the landed scroll is spent"
+    );
+}
+
+#[test]
+fn a_scroll_is_spent_once_when_a_move_order_breaks_its_channel_off() {
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 1500);
+    let hero = fixture.hero;
+    let charges = begin_scroll_channel(&mut fixture);
+    let teleport = fixture.world.seats[0].teleport.unwrap();
+    fixture.step(10);
+    assert_eq!(
+        read_scroll(&fixture).map(|scroll| scroll.charges),
+        Some(charges)
+    );
+    let to = fixture.pos(hero) + Vec2::from_ints(300, 0);
+    fixture.order(
+        0,
+        Order::Move {
+            target: Target::Pos(to),
+        },
+    );
+    fixture.step(teleport.lands.saturating_sub(fixture.world.tick) + 2);
+    assert!(!fixture.world.is_channelling(hero));
+    assert!(
+        !fixture
+            .pos(hero)
+            .within(teleport.landing, Fixed::from_int(50))
+    );
+    assert_eq!(
+        read_scroll(&fixture).map(|scroll| scroll.charges),
+        Some(charges - 1),
+        "a broken-off read spends the scroll once"
+    );
 }
 
 #[test]

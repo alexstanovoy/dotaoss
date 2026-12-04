@@ -1260,12 +1260,24 @@ impl World {
             stack.disassemble_until = 0;
         }
         self.start_item_cooldown(entity, used.id, cooldown);
-        if matches!(def.effect, bota_core::UseSpec::Teleport(_)) {
-            if self.travel_boots_tier(entity) == 0 {
-                self.spend_charge(entity, slot);
-            }
-        } else if used.rune.is_none() && def.spends != Spends::Nothing {
+        // A scroll is spent when its channel ends, see `spend_read_scroll`.
+        if !matches!(def.effect, bota_core::UseSpec::Teleport(_))
+            && used.rune.is_none()
+            && def.spends != Spends::Nothing
+        {
             self.spend_item_use(entity, slot, used.id, def);
+        }
+    }
+
+    /// Spends the scroll a finished channel read, whether it landed or was broken off. While it is read the
+    /// scroll stays in its slot with its charge and its cooldown running, as in Dota. Boots of Travel are never
+    /// spent.
+    pub(crate) fn spend_read_scroll(&mut self, entity: Entity, slot: usize) {
+        let reads_a_scroll = self
+            .item_def_in(entity, slot)
+            .is_some_and(|def| matches!(def.effect, bota_core::UseSpec::Teleport(_)));
+        if reads_a_scroll && self.travel_boots_tier(entity) == 0 {
+            self.spend_charge(entity, slot);
         }
     }
 

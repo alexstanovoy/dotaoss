@@ -334,9 +334,12 @@ impl World {
     }
 
     /// Breaks a use off before its end.
-    pub fn use_breaks_off(&mut self, user: Entity, def: &ItemDef) {
+    pub fn use_breaks_off(&mut self, user: Entity, slot: usize, def: &ItemDef) {
         match def.effect {
-            UseSpec::Teleport(_) => self.break_teleport(user),
+            UseSpec::Teleport(_) => {
+                self.break_teleport(user);
+                self.spend_read_scroll(user, slot);
+            }
             UseSpec::Meteor { .. } => self.break_meteor(user),
             _ => {}
         }
@@ -345,7 +348,10 @@ impl World {
     /// Runs a use to the end of its duration.
     pub fn use_completes(&mut self, user: Entity, slot: usize, def: &ItemDef) {
         match def.effect {
-            UseSpec::Teleport(_) => self.teleport_to(user, slot),
+            UseSpec::Teleport(_) => {
+                self.teleport_to(user, slot);
+                self.spend_read_scroll(user, slot);
+            }
             UseSpec::Meteor { .. } => self.complete_meteor(user),
             _ => {}
         }

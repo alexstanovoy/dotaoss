@@ -8666,11 +8666,11 @@ fn linkens_sphere_passive_block_puts_second_sphere_on_cooldown() {
     );
 }
 
-/// I7-B12 (M9): `item_tpscroll` consumes 1 charge immediately on channel start (cancelling does
-/// NOT refund the scroll). Live Dota 7.42a Run 1: `tp_charges: 2 -> 1` after cancel.
-/// Bug in `bota`: `teleport.rs:596-598` spends the charge only on successful completion.
+/// I7-B12 (M9): cancelling an `item_tpscroll` channel does NOT refund the scroll. Live Dota 7.42a
+/// Run 1: `tp_charges: 2 -> 1` after cancel. The scroll stays in its slot, charged, while it is
+/// read and is spent when the channel ends.
 #[test]
-fn tp_scroll_consumes_charge_on_channel_start_even_when_cancelled() {
+fn tp_scroll_is_spent_when_a_cancelled_channel_ends() {
     let mut m = ParityHarness::seeded(
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         false,

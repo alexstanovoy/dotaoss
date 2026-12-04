@@ -134,8 +134,8 @@ fn a_scroll_spends_mana_and_its_wait_as_it_is_read_and_itself_on_landing() {
         "a tick short of three seconds it is still home"
     );
     assert!(
-        scrolls(&world, hero).is_none(),
-        "scroll charge spent immediately on channel start"
+        scrolls(&world, hero).is_some_and(|scroll| scroll.charges == 1),
+        "the scroll stays in its slot with its charge while it is read"
     );
     world.step();
     assert_eq!(pos(&world, hero), to, "three seconds in it is there");
@@ -159,7 +159,7 @@ fn a_scroll_wants_its_mana() {
 }
 
 #[test]
-fn a_broken_channel_keeps_the_scroll_but_not_the_mana_or_the_wait() {
+fn a_broken_channel_spends_the_scroll_the_mana_and_the_wait() {
     let (mut world, hero) = a_hero_with_a_scroll();
     let mana = world.mana.get(hero).expect("has mana").mana;
     let to = beside_own_tower(&world);
@@ -171,7 +171,7 @@ fn a_broken_channel_keeps_the_scroll_but_not_the_mana_or_the_wait() {
     );
     assert!(
         scrolls(&world, hero).is_none(),
-        "C34: scroll charge is consumed on channel start even if cancelled"
+        "a read that is broken off still spends the scroll"
     );
     assert!(world.mana.get(hero).expect("has mana").mana < mana);
     assert!(world.owes_wait(hero, ItemId::TOWN_PORTAL_SCROLL));
@@ -715,7 +715,7 @@ fn a_channel_with_no_open_ground_to_land_on_is_told_as_not_landed_and_keeps_its_
     assert_eq!(pos(&world, hero), from, "the hero never went");
     assert!(
         scrolls(&world, hero).is_none(),
-        "C34: scroll was consumed on channel start"
+        "a read that found nowhere to go still spends the scroll"
     );
 }
 
