@@ -170,10 +170,23 @@ fn fountain_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
                 .map(|(player, pos)| (pos, player.team))
         });
     let (pos, team) = state.or_stale_unit(vm, observed, (vector::origin(), state.team))?;
-    vm.results(&[Value::Number(distance(
-        pos,
-        bota_core::fountain_pos(snapshot.map, team),
-    ))])
+    let centre_distance = distance(pos, bota_core::fountain_pos(snapshot.map, team));
+    vm.results(&[Value::Number(distance_from_fountain_area(centre_distance))])
+}
+
+/// How far from a fountain's centre its area reaches, the same for both sides: Dota 7.42a (build 6997) counts
+/// `DistanceFromFountain` from the area's edge, so a unit anywhere inside the area reads 0 (probe of a hero walking
+/// out of the Radiant fountain: 0 at the spawn, 132 at 1282 from the centre, 232 at 1382, 252 at 1402).
+const FOUNTAIN_AREA_RADIUS: f64 = 1150.0;
+
+/// What `DistanceFromFountain` answers for a unit `centre_distance` from its fountain's centre: whole units past the
+/// edge of the fountain's area, 0 inside it. Dota cuts the distance to whole units before it takes the radius off.
+#[expect(
+    clippy::float_arithmetic,
+    reason = "the API's distances are floating world units"
+)]
+fn distance_from_fountain_area(centre_distance: f64) -> f64 {
+    (centre_distance.floor() - FOUNTAIN_AREA_RADIUS).max(0.0)
 }
 
 fn secret_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
@@ -215,6 +228,23 @@ fn side_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fountain_distance_is_zero_anywhere_inside_the_fountain_area() {
+        assert_eq!(distance_from_fountain_area(0.0), 0.0);
+        assert_eq!(distance_from_fountain_area(968.27), 0.0);
+        assert_eq!(distance_from_fountain_area(1150.0), 0.0);
+    }
+
+    #[test]
+    fn fountain_distance_counts_whole_units_past_the_edge_of_the_area() {
+        // Dota 7.42a's probe of a hero walking out of the Radiant fountain: centre distances 1282.52, 1382.50 and
+        // 1402.09 read 132, 232 and 252.
+        assert_eq!(distance_from_fountain_area(1151.0), 1.0);
+        assert_eq!(distance_from_fountain_area(1282.52), 132.0);
+        assert_eq!(distance_from_fountain_area(1382.50), 232.0);
+        assert_eq!(distance_from_fountain_area(1402.09), 252.0);
+    }
 
     #[test]
     fn squared_distance_widens_both_raw_axes_before_subtraction_and_summing() {
