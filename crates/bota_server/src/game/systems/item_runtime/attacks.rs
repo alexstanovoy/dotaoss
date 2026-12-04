@@ -9,21 +9,7 @@ use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, ItemId, Target, UnitKin
 use super::movement::overwhelming_blink_beat;
 use crate::game::{Dispel, DispelPower, Entity, Hit, Landed, Mana, Modifier, Table, World};
 
-/// Decaying step percentage across `rate` equal buckets (e.g. `rate = 5` gives 100/80/60/40/20%).
-pub(in crate::game::systems) fn decaying_step_pct(
-    base_pct: i32,
-    rate: u8,
-    ticks_left: Option<u32>,
-    ticks_total: Option<u32>,
-) -> i32 {
-    let steps = u32::from(rate.max(1));
-    let total = ticks_total.unwrap_or(1).max(1);
-    let left = ticks_left.unwrap_or(0).min(total);
-    let elapsed = total.saturating_sub(left);
-    let bucket = (elapsed.saturating_mul(steps) / total).min(steps.saturating_sub(1));
-    let remaining_steps = steps - bucket;
-    (i64::from(base_pct) * i64::from(remaining_steps) / i64::from(steps)) as i32
-}
+pub(in crate::game::systems) use bota_core::decaying_step_pct;
 
 /// Applies Mana Break from any carried `OnAttack` item on `blow` (non-stacking: strongest burn
 /// wins), subtracting burned mana from `target` and returning physical bonus damage.

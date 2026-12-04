@@ -47,9 +47,9 @@ use crate::fields::{
     unit_state,
 };
 use crate::kit::{
-    BackpackHistory, DerivedUnit, KitFieldCache, StatInputs, StatModifier, compute_derived_stats,
-    read_controllable_unit_kit, read_courier_kit, read_hero_kit, read_item_view, resolve_item_id,
-    rune_from_dota,
+    BackpackHistory, DerivedUnit, KitFieldCache, SourceStatFacts, StatInputs, StatModifier,
+    compute_derived_stats, read_controllable_unit_kit, read_courier_kit, read_hero_kit,
+    read_item_view, resolve_item_id, rune_from_dota,
 };
 use crate::map_data::{build_match_info, dota_map_data, trm_to_bota_tree, world_tree_count};
 use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
@@ -714,6 +714,7 @@ impl UnitClassLayout {
                 | ClassKind::SpiritBear
                 | ClassKind::Summon
                 | ClassKind::NeutralCreep
+                | ClassKind::Roshan
         ) {
             indexed::<32>(entities, class_id, "m_vecAbilities", "").to_vec()
         } else {
@@ -1455,6 +1456,48 @@ struct TeleportSample {
 /// Cached identity, kind, and position of a structure entity for combat-log resolution.
 type StructureEntry = (EntityId, UnitKind, Vec2);
 
+#[derive(Clone, Copy, Default)]
+struct RoshanMovement {
+    handle: Option<u32>,
+    stops: u8,
+    grab: Option<i32>,
+    slam: Option<u32>,
+}
+
+impl RoshanMovement {
+    fn observe(
+        &mut self,
+        handle: u32,
+        moving: bool,
+        grab: Option<i32>,
+        slam: Option<u32>,
+    ) -> Option<u8> {
+        if self.handle != Some(handle) {
+            *self = Self {
+                handle: Some(handle),
+                ..Self::default()
+            };
+        }
+        let cast_grab = grab.is_some() && grab != self.grab;
+        let cast_slam = slam
+            .zip(self.slam)
+            .is_some_and(|(now, before)| now > before);
+        self.grab = grab;
+        self.slam = slam;
+        if !moving {
+            self.stops = 0;
+            return None;
+        }
+        if cast_grab || cast_slam {
+            self.stops = self
+                .stops
+                .saturating_add(1)
+                .min(bota_core::ROSHAN_MIGRATION.max_stops);
+        }
+        Some(self.stops)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct UnitStats {
     hp: Option<i32>,
@@ -1639,6 +1682,7 @@ struct Converter {
     roshan_fell_at: Option<u32>,
     roshan_alive_seen: SeenBy,
     roshan_entity: Option<EntityId>,
+    roshan_movement: RoshanMovement,
     tormentor_entity: Option<EntityId>,
     // Track player controller entindex -> player_id and team (for non-roster spectator/coach check).
     controller_to_player_id: FxHashMap<i32, i32>,
@@ -1735,6 +1779,7 @@ impl Converter {
             roshan_fell_at: None,
             roshan_alive_seen: SeenBy::default(),
             roshan_entity: None,
+            roshan_movement: RoshanMovement::default(),
             tormentor_entity: None,
             controller_to_player_id: FxHashMap::default(),
             controller_team: FxHashMap::default(),
@@ -2477,8 +2522,9 @@ impl Converter {
         // immediately before `Snapshot { view }` (matching `bota_server` pre-action causality).
         let mut bottled_before =
             (!self.rune_pickups.is_empty()).then(|| self.prev_bottled_rune.clone());
-        let (mut view, mut events, new_leaves) =
-            self.build_tick_state(bota_tick, now_secs, dt_secs, entities, tables, gr_ent);
+        let (mut view, mut events, new_leaves) = self.build_tick_state(
+            bota_tick, now_secs, dt_secs, horn_time, entities, tables, gr_ent,
+        );
         view.skipped_ticks = self.step_scans(effective_tick, gr_ent, &view, &mut events);
         let tick_orders = self.orders.drain_tick();
 
@@ -3209,6 +3255,7 @@ impl Converter {
         bota_tick: u32,
         now_secs: f32,
         dt_secs: f64,
+        horn_time: f32,
         entities: &Entities,
         tables: &StringTables,
         gr_ent: &Entity,
@@ -3634,6 +3681,48 @@ impl Converter {
         // Build `UnitView` for every live standing unit.
         let mut stat_modifiers = Vec::new();
         let mut tether_links = Vec::new();
+        let mut astral_spirits = Vec::new();
+        let owner_body = |entity: &Entity, layout: &UnitClassLayout| {
+            [layout.owner_npc.as_ref(), layout.owner_entity.as_ref()]
+                .into_iter()
+                .flatten()
+                .filter_map(|path| entity.handle_at(path))
+                .filter_map(|owner_handle| entities.by_handle(owner_handle))
+                .find(|owner| {
+                    self.layouts
+                        .get(&owner.class_id())
+                        .is_some_and(|layout| matches!(layout.kind, ClassKind::Hero(_)))
+                })
+        };
+        let mut geomancy_groups = FxHashMap::<SlotId, u8>::default();
+        for &(meepo, (x, y), _, state, _) in &candidate_units {
+            let layout = &self.layouts[&meepo.class_id()];
+            if layout.kind != ClassKind::Hero(Some(HeroId::MEEPO))
+                || state & (unit_state::PASSIVES_DISABLED | unit_state::OUT_OF_GAME) != 0
+                || !has_modifier(meepo, "modifier_meepo_geomancy")
+                || has_modifier(meepo, "modifier_illusion")
+                || dota_map_data().in_water(source2_to_vec2(x, y))
+            {
+                continue;
+            }
+            if let Some(slot) = self
+                .resolve_unit_owner(
+                    meepo,
+                    layout,
+                    &primary_hero_by_ent,
+                    handle_to_team[&meepo.handle().raw()],
+                )
+                .or_else(|| {
+                    primary_hero_by_ent
+                        .get(&meepo.index())
+                        .map(|seat| seat.slot)
+                })
+            {
+                let count = geomancy_groups.entry(slot).or_default();
+                *count = count.saturating_add(1);
+            }
+        }
+        let mut roshan_interrupts = None;
         for (ent, (sx, sy), effects_bits, state64, max_hp) in candidate_units {
             if units.len() >= MAX_VIEW_UNITS {
                 break;
@@ -4230,6 +4319,47 @@ impl Converter {
                     def,
                 },
             };
+            if layout.class_name == "CDOTA_Unit_Elder_Titan_AncestralSpirit"
+                && let Some(owner) = owner_body(ent, layout)
+                && self.layouts[&owner.class_id()].kind
+                    == ClassKind::Hero(Some(HeroId::ELDER_TITAN))
+            {
+                astral_spirits.push((owner.handle(), units.len()));
+            }
+            let roshan_stops = if layout.kind == ClassKind::Roshan {
+                let moving = has_modifier(ent, "modifier_roshan_moving");
+                let grab = self
+                    .modifiers
+                    .for_entity(idx, ent.handle().raw())
+                    .find(|modifier| {
+                        modifier.caster_handle == Some(ent.handle().raw())
+                            && modifier.name(tables) == Some("modifier_roshan_grab_self")
+                            && modifier.contributes_stats(now_secs)
+                    })
+                    .map(|modifier| modifier.serial_num);
+                let slam = layout
+                    .abilities
+                    .iter()
+                    .flatten()
+                    .filter_map(|path| ent.handle_at(path))
+                    .find(|handle| {
+                        resolve_inflictor(handle.raw())
+                            == Some(Inflictor::Ability(
+                                bota_core::NeutralAbility::RoshanSlam.id(),
+                            ))
+                    })
+                    .and_then(|handle| entities.by_handle(handle))
+                    .and_then(|ability| {
+                        let path = entities.path_in(ability, "m_fCooldown").ok()?;
+                        read_f32(ability, Some(&path)).map(secs_to_ticks)
+                    });
+                let mut state = self.roshan_movement;
+                let stops = state.observe(ent.handle().raw(), moving, grab, slam);
+                roshan_interrupts = Some(state);
+                stops
+            } else {
+                None
+            };
             let is_ranged = base.attack_cap.map_or_else(
                 || def.is_some_and(|unit| unit.projectile_speed.is_some()),
                 |cap| cap == 2,
@@ -4243,7 +4373,8 @@ impl Converter {
                         if !modifier.contributes_stats(now_secs) {
                             return None;
                         }
-                        let timing = (!modifier.aura)
+                        let timing = (!modifier.aura
+                            || name == "modifier_brewmaster_liquid_courage_passive")
                             .then(|| {
                                 modifier_ticks(modifier.creation_time, modifier.duration, now_secs)
                             })
@@ -4257,10 +4388,92 @@ impl Converter {
                             }
                             _ => None,
                         };
+                        let caster_level = (name == "modifier_chen_zealot_creep")
+                            .then(|| {
+                                let caster = entities
+                                    .by_handle(Handle::from_raw(modifier.caster_handle?))?;
+                                let layout = self.layouts.get(&caster.class_id())?;
+                                if layout.kind != ClassKind::Hero(Some(HeroId::CHEN)) {
+                                    return None;
+                                }
+                                u8::try_from(read_u32(caster, layout.level.as_ref())?).ok()
+                            })
+                            .flatten();
+                        let caster_ability_rank = matches!(
+                            name,
+                            "modifier_visage_grave_chill_buff"
+                                | "modifier_visage_grave_chill_debuff"
+                                | "modifier_elder_titan_natural_order_armor"
+                                | "modifier_elder_titan_natural_order_magic_resistance"
+                                | "modifier_necronomicon_archer_aura"
+                        )
+                        .then(|| {
+                            let ability =
+                                entities.by_handle(Handle::from_raw(modifier.ability_handle?))?;
+                            let path = entities.path(ability.class_id(), "m_iLevel").ok()?;
+                            u8::try_from(read_u32(ability, Some(&path))?).ok()
+                        })
+                        .flatten();
+                        let brew_stance = (name == "modifier_brewmaster_drunken_brawler_passive")
+                            .then(|| {
+                                let ability = entities
+                                    .by_handle(Handle::from_raw(modifier.ability_handle?))?;
+                                let path = entities.path_in(ability, "m_iBrawlActive").ok()?;
+                                read_i32(ability, Some(&path))
+                            })
+                            .flatten();
+                        let stacks = if name == "modifier_flagbearer_creep_aura_effect" {
+                            modifier
+                                .aura_owner_handle
+                                .into_iter()
+                                .chain(modifier.caster_handle)
+                                .find_map(|raw| {
+                                    let flagbearer = entities.by_handle(Handle::from_raw(raw))?;
+                                    let layout = self.layouts.get(&flagbearer.class_id())?;
+                                    if layout.kind != ClassKind::LaneCreep {
+                                        return None;
+                                    }
+                                    let path =
+                                        entities.path_in(flagbearer, "m_flCreateTime").ok()?;
+                                    let created = read_f32(flagbearer, Some(&path))
+                                        .filter(|&time| time > 0.0)?;
+                                    let clock =
+                                        bota_core::FLAGBEARER_CREEP.auras.first()?.growth_clock?;
+                                    let schedule = rules::Schedule::of(rules::DOTA_PREGAME_TICKS);
+                                    Some(clock.count(
+                                        game_time_to_tick(created, horn_time, schedule.horn),
+                                        schedule,
+                                    ))
+                                })
+                                .unwrap_or(modifier.stack_count.max(0) as u32)
+                        } else {
+                            modifier.stack_count.max(0) as u32
+                        };
                         Some(StatModifier {
                             name,
+                            caster_level,
+                            caster_scepter: name == "modifier_visage_silent_as_the_grave"
+                                && modifier
+                                    .caster_handle
+                                    .and_then(|raw| entities.by_handle(Handle::from_raw(raw)))
+                                    .is_some_and(|caster| {
+                                        self.modifiers
+                                            .unit_flags(
+                                                caster.index(),
+                                                caster.handle().raw(),
+                                                now_secs,
+                                                tables,
+                                            )
+                                            .scepter_active
+                                    }),
+                            brew_stance,
+                            caster_ability_rank,
+                            caster_team_is_enemy: modifier
+                                .caster_handle
+                                .and_then(|caster| handle_to_team.get(&caster))
+                                .is_some_and(|&caster_team| caster_team != team),
                             level: modifier.ability_level.clamp(0, i32::from(u8::MAX)) as u8,
-                            stacks: modifier.stack_count.max(0) as u32,
+                            stacks,
                             ticks_left: timing.map(|(left, _)| left),
                             ticks_total: timing.map(|(_, total)| total),
                             inflictor: modifier.ability_handle.and_then(resolve_inflictor),
@@ -4343,11 +4556,30 @@ impl Converter {
                     abilities: &abilities,
                     mod_flags,
                     stream_speed,
+                    source: SourceStatFacts {
+                        current_mana: mana,
+                        debuff_immune: state64
+                            & (unit_state::DEBUFF_IMMUNE | unit_state::MAGIC_IMMUNE)
+                            != 0,
+                        geomancy_dry_bodies: if hero_opt == Some(HeroId::MEEPO)
+                            && !is_illusion_body
+                            && !mod_flags.passives_disabled
+                            && has_modifier(ent, "modifier_meepo_geomancy")
+                        {
+                            owner_opt
+                                .and_then(|owner| geomancy_groups.get(&owner).copied())
+                                .unwrap_or(0)
+                        } else {
+                            0
+                        },
+                        roshan_stops,
+                    },
                 },
                 &stat_modifiers,
             );
 
-            let flying_courier = layout.kind == ClassKind::Courier && level >= 4;
+            let flying_courier =
+                layout.kind == ClassKind::Courier && level >= rules::COURIER_FLYING_LEVEL;
             let flying_vision = flying_courier
                 || mod_flags.flying_vision
                 || (state64 & (unit_state::FLYING | unit_state::FORCED_FLYING_VISION) != 0);
@@ -4528,6 +4760,17 @@ impl Converter {
                     |hero| hero.unit.move_speed,
                 );
             units[caster_index].move_speed = ally_speed.max(Fixed::from_int(base_speed));
+        }
+
+        if let Some(migration) = roshan_interrupts {
+            self.roshan_movement = migration;
+        }
+        for (owner, spirit_index) in astral_spirits {
+            if let Some(&(owner_id, _, owner_index)) = units_by_src_idx.get(&owner.index())
+                && visible_handle_set.get(&owner.raw()) == Some(&owner_id)
+            {
+                units[spirit_index].move_speed = units[owner_index].move_speed;
+            }
         }
 
         self.died_structures_this_tick = self
@@ -6601,6 +6844,20 @@ fn structure_kind_from_name(name: &str) -> Option<UnitKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roshan_migration_counts_each_cast_once_and_resets_for_the_next_journey() {
+        let mut journey = RoshanMovement::default();
+        assert_eq!(journey.observe(12, false, None, Some(0)), None);
+        assert_eq!(journey.observe(12, true, None, Some(0)), Some(0));
+        assert_eq!(journey.observe(12, true, Some(3), Some(0)), Some(1));
+        assert_eq!(journey.observe(12, true, Some(3), Some(0)), Some(1));
+        assert_eq!(journey.observe(12, true, None, Some(150)), Some(2));
+        assert_eq!(journey.observe(12, false, None, Some(149)), None);
+        assert_eq!(journey.observe(12, true, None, Some(148)), Some(0));
+        assert_eq!(journey.observe(12, true, Some(5), Some(147)), Some(1));
+        assert_eq!(journey.observe(16_396, true, None, Some(0)), Some(0));
+    }
 
     #[test]
     fn level_gain_and_talent_training_in_one_source_packet_emits_the_train_order() {

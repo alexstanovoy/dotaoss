@@ -535,6 +535,10 @@ impl ModifierTracker {
             };
             match name {
                 "modifier_illusion" => flags.is_illusion = true,
+                "modifier_item_enchanters_bauble" if m.caster_handle == Some(parent_handle) => {
+                    flags.bauble_rank = m.stack_count.clamp(0, i32::from(u8::MAX - 1)) as u8 + 1;
+                }
+
                 "modifier_arc_warden_tempest_double"
                 | "modifier_dazzle_nothl_projection_soul_clone" => {
                     flags.is_clone_modifier = true;
@@ -701,6 +705,7 @@ impl ModifierTracker {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct UnitModifierFlags {
     pub is_illusion: bool,
+    pub bauble_rank: u8,
     pub is_clone_modifier: bool,
     pub truesight_immune: bool,
     pub largo_rhapsody: bool,

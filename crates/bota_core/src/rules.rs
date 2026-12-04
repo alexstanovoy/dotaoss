@@ -1549,3 +1549,8 @@ const _: () = {
     assert!(TOWN_PORTAL_SLOT < u16::BITS as usize);
     assert!(BACKPACK_GRACE_TICKS <= u8::MAX as u32);
 };
+
+/// Default sight radius of an illusion.
+pub const fn standard_illusion_vision(night: bool) -> i32 {
+    if night { 400 } else { 800 }
+}

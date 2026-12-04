@@ -1032,6 +1032,21 @@ pub const NECRONOMICON_WARRIOR: UnitDef = UnitDef {
     ..BARE_UNIT
 };
 
+/// Attack and movement bonuses of `necronomicon_archer_aoe` by trained rank.
+pub const fn necronomicon_archer_aura(rank: u8) -> crate::StatDelta {
+    let (move_speed_pct, attack_speed) = match rank {
+        0 => (0, 0),
+        1 => (5, 10),
+        2 => (7, 15),
+        _ => (9, 20),
+    };
+    crate::StatDelta {
+        move_speed_pct,
+        attack_speed,
+        ..crate::StatDelta::ZERO
+    }
+}
+
 /// A Demonic Archer (`npc_dota_necronomicon_archer_3`).
 pub const NECRONOMICON_ARCHER: UnitDef = UnitDef {
     kind: UnitKind::CreepNeutral,

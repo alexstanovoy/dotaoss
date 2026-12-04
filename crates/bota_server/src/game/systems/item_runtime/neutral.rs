@@ -41,7 +41,7 @@ pub(crate) const PROPHETS_PENDULUM: ItemId = ItemId(198);
 pub(crate) const BALMHOOK: ItemId = ItemId(201);
 pub(crate) const RATTLECAGE: ItemId = ItemId(202);
 pub(crate) const STORMCRAFTER: ItemId = ItemId(203);
-pub(crate) const ENCHANTERS_BAUBLE: ItemId = ItemId(204);
+pub(crate) use bota_core::ENCHANTERS_BAUBLE;
 pub(crate) const VILE_PHIAL: ItemId = ItemId(207);
 pub(crate) const SERRATED_SHIV: ItemId = ItemId(208);
 pub(crate) const FALLEN_SKY: ItemId = ItemId(210);
@@ -481,84 +481,15 @@ pub(crate) fn stonefeather_bonus(active: bool, potency: i32) -> bota_core::Carri
     }
 }
 
-/// Scale an enchantment's carried stats by Enchanter's Bauble bonus percentage (`100 + pct`).
 pub(crate) fn scale_enchantment_carried(
-    c: bota_core::Carried,
+    carried: bota_core::Carried,
     artifact_level: u8,
     potency: i32,
 ) -> bota_core::Carried {
-    let Some(def) = item_def(ENCHANTERS_BAUBLE) else {
-        return c;
-    };
-    let base = def.value_int("enchantment_bonus_base");
-    let growth = def.curio_value(
-        "enchantment_bonus_growth",
-        def.value_int("enchantment_bonus_growth"),
-        potency,
-    );
-    let steps = i32::from(artifact_level.saturating_sub(1));
-    amplify_enchantment(c, 100 + base + growth * steps)
-}
-
-fn amplify_enchantment(c: bota_core::Carried, mult: i32) -> bota_core::Carried {
-    let scale = |v: i32| v * mult / 100;
-    let scale_pos = |v: i32| if v > 0 { scale(v) } else { v };
-    let scale_fixed = |f: Fixed| {
-        if f > Fixed::ZERO {
-            Fixed {
-                raw: (i64::from(f.raw) * i64::from(mult) / 100) as i32,
-            }
-        } else {
-            f
-        }
-    };
-    bota_core::Carried {
-        attributes: bota_proto::Attributes {
-            strength: scale_fixed(c.attributes.strength),
-            agility: scale_fixed(c.attributes.agility),
-            intelligence: scale_fixed(c.attributes.intelligence),
-        },
-        move_speed: scale_pos(c.move_speed),
-        flat_move_speed: scale_pos(c.flat_move_speed),
-        move_speed_pct: scale_pos(c.move_speed_pct),
-        damage: scale_pos(c.damage),
-        base_damage_pct: scale_pos(c.base_damage_pct),
-        attack_speed: scale_pos(c.attack_speed),
-        armor: scale_fixed(c.armor),
-        hp: scale_pos(c.hp),
-        hp_pct: scale_pos(c.hp_pct),
-        mana: scale_pos(c.mana),
-        mana_pct: scale_pos(c.mana_pct),
-        hp_regen: scale_fixed(c.hp_regen),
-        mana_regen: scale_fixed(c.mana_regen),
-        evasion: bota_core::Odds::parts(
-            ((u64::from(c.evasion.get()) * mult.max(0) as u64) / 100)
-                .min(u64::from(bota_core::Odds::WHOLE)) as u32,
-        ),
-        magic_resist_bp: scale_pos(c.magic_resist_bp),
-        lifesteal_pct: scale_pos(c.lifesteal_pct),
-        spell_lifesteal_pct: scale_pos(c.spell_lifesteal_pct),
-        restoration_amp_bp: scale_pos(c.restoration_amp_bp),
-        spell_amp_pct: scale_pos(c.spell_amp_pct),
-        status_resist_bp: scale_pos(c.status_resist_bp),
-        mana_cost_cut_bp: scale_pos(c.mana_cost_cut_bp),
-        cast_speed_pct: scale_pos(c.cast_speed_pct),
-        cast_time_reduction_pct: scale_pos(c.cast_time_reduction_pct),
-        cast_range_bonus: scale_pos(c.cast_range_bonus),
-        cooldown_cut_bp: scale_pos(c.cooldown_cut_bp),
-        melee_range: scale_pos(c.melee_range),
-        ranged_range: scale_pos(c.ranged_range),
-        night_vision: scale_pos(c.night_vision),
-        max_hp_regen_bp: scale_pos(c.max_hp_regen_bp),
-        bonus_gpm: scale_pos(c.bonus_gpm),
-        primary_stat: scale_pos(c.primary_stat),
-        primary_stat_universal: scale_pos(c.primary_stat_universal),
-        debuff_amp_pct: scale_pos(c.debuff_amp_pct),
-        attack_magic_damage: scale_pos(c.attack_magic_damage),
-        bat_reduce_pct: scale_pos(c.bat_reduce_pct),
-        knockback_resist_bp: scale_pos(c.knockback_resist_bp),
-        ..c
-    }
+    bota_core::amplify_enchantment(
+        carried,
+        bota_core::enchantment_multiplier(artifact_level, potency),
+    )
 }
 
 impl World {

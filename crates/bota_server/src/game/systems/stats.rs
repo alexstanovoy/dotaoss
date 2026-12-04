@@ -2167,7 +2167,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let dealt_bp = illusion.dealt_bp
                 + super::spectre::illusion_damage_bonus(self.cx.abilities.get(illusion.owner()));
             // Dota 7.40+ (COMB-07): illusions have fixed 800 day / 400 night vision.
-            self.now.vision = Fixed::from_int(if self.cx.night { 400 } else { 800 });
+            self.now.vision = Fixed::from_int(rules::standard_illusion_vision(self.cx.night));
             if let Some(vision) = super::spectre::spectre_illusion_vision(self.modifiers) {
                 self.now.vision = vision;
             }

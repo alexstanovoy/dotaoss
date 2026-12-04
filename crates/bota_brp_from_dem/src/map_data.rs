@@ -3,7 +3,7 @@
 
 use std::sync::OnceLock;
 
-use bota_core::{CellGrid, MapDef, SightBlock, cell_tier, rules};
+use bota_core::{CellGrid, MapDef, SightBlock, cell_is_water, cell_tier, rules};
 use bota_proto::{Fixed, MatchInfo, Pick, ShopZoneView, Team, TickMode, UnitKind, Vec2};
 
 use crate::tree_crosswalk::{TRM_TO_BMAP_TREE, WORLD_TREE_COUNT};
@@ -23,19 +23,25 @@ pub(crate) struct DotaMapData {
     pub trees: Vec<Vec2>,
     pub terrain_rle: Vec<(u16, u8)>,
     pub opaque_cells: Vec<(u16, u16)>,
-    terrain_tiers: Vec<u8>,
+    terrain_cells: Vec<u8>,
     pub base_sight_terrain: SightBlock,
     pub initial_sight_block: SightBlock,
 }
 
 impl DotaMapData {
-    /// Returns the terrain elevation tier (`0..`) at `pos`.
-    #[inline]
-    pub(crate) fn ground_tier(&self, pos: Vec2) -> u8 {
+    fn cell_at(&self, pos: Vec2) -> u8 {
         CellGrid::cell_of(pos)
-            .and_then(|(cx, cy)| self.terrain_tiers.get(cy * TERRAIN_CELLS + cx))
+            .and_then(|(cx, cy)| self.terrain_cells.get(cy * TERRAIN_CELLS + cx))
             .copied()
             .unwrap_or(0)
+    }
+
+    pub(crate) fn ground_tier(&self, pos: Vec2) -> u8 {
+        cell_tier(self.cell_at(pos))
+    }
+
+    pub(crate) fn in_water(&self, pos: Vec2) -> bool {
+        cell_is_water(self.cell_at(pos))
     }
 }
 
@@ -225,16 +231,15 @@ fn decode_dota_map(bytes: &[u8]) -> Result<DotaMapData, &'static str> {
         }
     }
 
-    let mut terrain_tiers = Vec::with_capacity(MAX_RLE_RUNS);
+    let mut terrain_cells = Vec::with_capacity(MAX_RLE_RUNS);
     for &(run, cell) in &terrain_rle {
-        let tier = cell_tier(cell);
-        terrain_tiers.resize(terrain_tiers.len() + usize::from(run), tier);
+        terrain_cells.resize(terrain_cells.len() + usize::from(run), cell);
     }
 
     let tier_at = |at: Vec2| -> u8 {
         CellGrid::cell_of(at)
-            .and_then(|(cx, cy)| terrain_tiers.get(cy * TERRAIN_CELLS + cx))
-            .copied()
+            .and_then(|(cx, cy)| terrain_cells.get(cy * TERRAIN_CELLS + cx))
+            .map(|&cell| cell_tier(cell))
             .unwrap_or(0)
     };
     let base_sight_terrain = SightBlock::of_terrain(&tier_at, &grid);
@@ -244,7 +249,7 @@ fn decode_dota_map(bytes: &[u8]) -> Result<DotaMapData, &'static str> {
         trees,
         terrain_rle,
         opaque_cells,
-        terrain_tiers,
+        terrain_cells,
         base_sight_terrain,
         initial_sight_block,
     })

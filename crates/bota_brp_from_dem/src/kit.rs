@@ -1144,9 +1144,15 @@ pub(crate) fn read_hero_kit(
         ..artifact
     });
 
-    let cast_range_bonus = carried_stats(&items, neutral, false, mod_flags.is_illusion)
-        .0
-        .cast_range_bonus;
+    let cast_range_bonus = carried_stats(
+        &items,
+        neutral,
+        false,
+        mod_flags.is_illusion,
+        mod_flags.bauble_rank,
+    )
+    .0
+    .cast_range_bonus;
     project_cast_ranges(
         &mut abilities,
         talent_keys,
@@ -1541,7 +1547,7 @@ pub(crate) fn read_controllable_unit_kit(
         ..artifact
     });
 
-    let cast_range_bonus = carried_stats(&items, neutral, false, false)
+    let cast_range_bonus = carried_stats(&items, neutral, false, false, 0)
         .0
         .cast_range_bonus;
     project_cast_ranges(
@@ -1640,7 +1646,8 @@ fn carried_stats(
     neutral: Option<NeutralEquipmentView>,
     is_ranged: bool,
     is_illusion: bool,
-) -> (bota_core::Carried, bool) {
+    bauble_rank: u8,
+) -> (bota_core::Carried, bool, Fixed) {
     let active_items = || {
         items
             .iter()
@@ -1681,7 +1688,29 @@ fn carried_stats(
                 mode: None,
             })
         }));
-    (bota_core::carried_bonus(carried, is_ranged), has_active_gem)
+    let bauble = neutral
+        .filter(|equipment| equipment.artifact == bota_core::ENCHANTERS_BAUBLE && !is_illusion)
+        .and_then(|equipment| equipment.enchantment)
+        .filter(|enchantment| enchantment.level > 0);
+    let multiplier = bauble.map_or(100, |_| {
+        bota_core::enchantment_multiplier(bauble_rank.max(1), 100)
+    });
+    let carried = bota_core::carried_bonus_with(carried, is_ranged, |def, carried| {
+        if bauble.is_some_and(|enchantment| enchantment.item == def.id) {
+            bota_core::amplify_enchantment(carried, multiplier)
+        } else {
+            carried
+        }
+    });
+    let fractional_boots = bauble
+        .and_then(|enchantment| {
+            let def = bota_core::item_def(enchantment.item)?;
+            let speed = def.carried_at(is_ranged, enchantment.level).move_speed;
+            Some(Fixed::from_ratio(speed * multiplier, 100))
+        })
+        .unwrap_or(Fixed::ZERO);
+    let boots_speed = Fixed::from_int(carried.move_speed).max(fractional_boots);
+    (carried, has_active_gem, boots_speed)
 }
 
 /// Effective unit stats reconstructed from the Source 2 base fields and live modifiers.
@@ -1740,6 +1769,11 @@ pub(crate) struct StatModifier<'a> {
     pub caster_speed_talent: bool,
     pub tether_caster: Option<bota_proto::EntityId>,
     pub self_cast: bool,
+    pub caster_level: Option<u8>,
+    pub caster_ability_rank: Option<u8>,
+    pub caster_team_is_enemy: bool,
+    pub caster_scepter: bool,
+    pub brew_stance: Option<i32>,
 }
 
 struct ModifierContext<'a> {
@@ -1748,7 +1782,10 @@ struct ModifierContext<'a> {
     level: u8,
     is_night: bool,
     scepter: bool,
+    shard: bool,
     broken: bool,
+    debuff_immune: bool,
+    brewed_up: bool,
     learned: &'a dyn Fn(&str) -> bool,
     ability_rank: &'a dyn Fn(AbilityId) -> u8,
 }
@@ -1760,6 +1797,7 @@ struct ActiveStats {
     total_armor_pct: i32,
     illusion: bool,
     attack_speed: i32,
+    attack_speed_pct: i32,
     attack_range: i32,
     pace_flat: i32,
     pace_bonus: i32,
@@ -1767,8 +1805,10 @@ struct ActiveStats {
     boots_speed: Fixed,
     attribute_pace: Fixed,
     beastmaster_speed: bool,
+    cloak_speed: bool,
     slow_resist: i32,
     magic_resist: i32,
+    base_magic_resist_cut: i32,
     status_resist: i32,
     cooldown_cut: i32,
     mana_cut: i32,
@@ -1907,6 +1947,22 @@ impl ActiveStats {
 
     fn add_modifier(&mut self, modifier: StatModifier<'_>, context: &ModifierContext<'_>) {
         let hero = context.kind == UnitKind::Hero;
+        if modifier.name == "modifier_mud_golem_rock_destroy" && modifier.self_cast {
+            return;
+        }
+        if context.debuff_immune
+            && modifier.caster_team_is_enemy
+            && matches!(
+                modifier.name,
+                "modifier_ogre_seal_pup_disapproval"
+                    | "modifier_visage_grave_chill_debuff"
+                    | "modifier_mud_golem_rock_destroy"
+                    | "modifier_elder_titan_natural_order_armor"
+                    | "modifier_elder_titan_natural_order_magic_resistance"
+            )
+        {
+            return;
+        }
         let by_effect = stat_modifier_catalogue().get(modifier.name);
         if let Some(candidates) = by_effect {
             let source_item = match modifier.inflictor {
@@ -2008,17 +2064,72 @@ impl ActiveStats {
         self.add_scripted_modifier(modifier, context);
     }
 
+    fn apply_passives(
+        &mut self,
+        context: &ModifierContext<'_>,
+        attributes: Attributes,
+        current_mana: i32,
+    ) {
+        use bota_core::heroes::{
+            obsidian_destroyer::data::OBSIDIAN_DESTROYER_EQUILIBRIUM_V as EQUILIBRIUM,
+            phantom_assassin::data::PHANTOM_ASSASSIN_IMMATERIAL_V as IMMATERIAL,
+            tiny::data::{TINY_GROW_V as GROW, TINY_INSURMOUNTABLE_V as INSURMOUNTABLE},
+        };
+        if context.broken {
+            return;
+        }
+        let grow_rank = (context.ability_rank)(AbilityId::TINY_GROW);
+        if grow_rank > 0 {
+            let rank = usize::from(grow_rank - 1);
+            self.armor += Fixed::from_int(GROW.bonus_armor.value.at(rank).int());
+            self.pace_flat += GROW.move_speed.value.at(rank).int();
+            self.attack_speed_pct += GROW.attack_speed_reduction.first().int();
+        }
+        if !self.illusion && (context.ability_rank)(AbilityId::TINY_INSURMOUNTABLE) > 0 {
+            let strength = attributes.strength.to_int().max(0);
+            let slow = strength * INSURMOUNTABLE.str_to_slow_resist_pct.first().int();
+            let status = strength * INSURMOUNTABLE.str_to_status_resist_pct.first().int();
+            self.slow_resist =
+                bota_core::resist_both(self.slow_resist, slow.min(rules::NOMINAL_BP));
+            self.status_resist =
+                bota_core::diminishing_both(self.status_resist, status.min(rules::NOMINAL_BP));
+        }
+        let immaterial_rank = (context.ability_rank)(AbilityId::IMMATERIAL);
+        if immaterial_rank > 0 {
+            let evasion = IMMATERIAL
+                .evasion
+                .value
+                .talented(usize::from(immaterial_rank - 1), context.learned)
+                .int();
+            self.evasion = self.evasion.or(Odds::percent(evasion.clamp(0, 100) as u8));
+        }
+        if !self.illusion && (context.ability_rank)(AbilityId::EQUILIBRIUM) > 0 {
+            let mana_as_speed = EQUILIBRIUM.mana_as_ms.value.talented(0, context.learned).0;
+            self.pace_flat += (i64::from(current_mana) * i64::from(mana_as_speed) / 100_000) as i32;
+        }
+    }
+
     // The Source 2 names identify scripted modifiers whose values live in the hero ability rows.
     fn add_scripted_modifier(&mut self, modifier: StatModifier<'_>, context: &ModifierContext<'_>) {
         use bota_core::heroes::{
             alchemist::data::ALCHEMIST_CHEMICAL_RAGE_V as CHEMICAL_RAGE,
+            bloodseeker::data::BLOODSEEKER_THIRST_V as THIRST,
             bounty_hunter::data::BOUNTY_HUNTER_WIND_WALK_V as SHADOW_WALK,
+            brewmaster::data::{
+                BREWMASTER_DRUNKEN_BRAWLER_V as BRAWLER,
+                BREWMASTER_LIQUID_COURAGE_V as LIQUID_COURAGE,
+            },
+            bristleback::data::BRISTLEBACK_WARPATH_V as WARPATH,
             broodmother::data::BROODMOTHER_SPIN_WEB_V as SPIN_WEB,
             chaos_knight::data::CHAOS_KNIGHT_ARMAGEDDON_V as ARMAGEDDON,
+            chen::data::CHEN_ZEALOT_V as ZEALOT,
             clinkz::data::CLINKZ_WIND_WALK_V as SKELETON_WALK,
             dark_seer::data::DARK_SEER_SURGE_V as SURGE,
             death_prophet::data::DEATH_PROPHET_WITCHCRAFT_V as WITCHCRAFT,
+            doom_bringer::data::DOOM_BRINGER_SCORCHED_EARTH_V as SCORCHED_EARTH,
             dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V as ELDER_DRAGON_FORM,
+            elder_titan::data::ELDER_TITAN_NATURAL_ORDER_V as NATURAL_ORDER,
+            grimstroke::data::GRIMSTROKE_SPIRIT_WALK_V as INK_SWELL,
             hoodwink::data::HOODWINK_SCURRY_V as SCURRY,
             invoker::data::INVOKER_WEX_V as WEX,
             juggernaut::data::JUGGERNAUT_BLADEFORM_V as BLADEFORM,
@@ -2033,12 +2144,14 @@ impl ActiveStats {
                 LYCAN_SHAPESHIFT_V as SHAPESHIFT, LYCAN_SUMMON_WOLVES_HIGHTAIL_V as HIGHTAIL,
                 LYCAN_WOLF_BITE_V as WOLF_BITE,
             },
+            monkey_king::data::MONKEY_KING_MISCHIEF_V as MISCHIEF,
             night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V as HUNTER_IN_THE_NIGHT,
             nyx_assassin::data::{
                 NYX_ASSASSIN_SCARAB_METABOLISM_V as SCARAB_METABOLISM,
                 NYX_ASSASSIN_VENDETTA_V as VENDETTA,
             },
             ogre_magi::data::OGRE_MAGI_BLOODLUST_V as BLOODLUST,
+            phantom_assassin::data::PHANTOM_ASSASSIN_BLUR_V as BLUR,
             phantom_lancer::data::PHANTOM_LANCER_PHANTOM_EDGE_V as PHANTOM_RUSH,
             razor::data::RAZOR_UNSTABLE_CURRENT_V as UNSTABLE_CURRENT,
             slardar::data::{SLARDAR_SEABORN_SENTINEL_V as SEABORN, SLARDAR_SPRINT_V as SPRINT},
@@ -2050,6 +2163,7 @@ impl ActiveStats {
             },
             sven::data::SVEN_WARCRY_V as WARCRY,
             terrorblade::data::TERRORBLADE_METAMORPHOSIS_V as METAMORPHOSIS,
+            treant::data::TREANT_NATURES_GUISE_V as NATURES_GUISE,
             troll_warlord::data::{
                 TROLL_WARLORD_BATTLE_TRANCE_V as BATTLE_TRANCE,
                 TROLL_WARLORD_BERSERKERS_RAGE_V as BERSERKERS_RAGE,
@@ -2057,6 +2171,10 @@ impl ActiveStats {
             },
             ursa::data::{URSA_ENRAGE_V as ENRAGE, URSA_OVERPOWER_V as OVERPOWER},
             venomancer::data::VENOMANCER_VENOMOUS_GALE_V as GALE,
+            visage::data::{
+                VISAGE_GRAVE_CHILL_V as GRAVE_CHILL,
+                VISAGE_SILENT_AS_THE_GRAVE_V as SILENT_AS_THE_GRAVE,
+            },
             weaver::data::WEAVER_SHUKUCHI_V as SHUKUCHI,
             windrunner::data::{
                 WINDRUNNER_FOCUSFIRE_V as FOCUS_FIRE, WINDRUNNER_TAILWIND_V as TAILWIND,
@@ -2068,6 +2186,8 @@ impl ActiveStats {
             usize::from(
                 if modifier.level > 0 {
                     modifier.level
+                } else if let Some(rank) = modifier.caster_ability_rank {
+                    rank
                 } else {
                     (context.ability_rank)(id)
                 }
@@ -2079,7 +2199,9 @@ impl ActiveStats {
             let mut milli = stat
                 .value
                 .talented(0, |key| {
-                    (context.learned)(key) || (key == "special_bonus_scepter" && context.scepter)
+                    (context.learned)(key)
+                        || (key == "special_bonus_scepter" && context.scepter)
+                        || (key == "special_bonus_shard" && context.shard)
                 })
                 .0;
             for &(_, bonus) in stat.value.bonuses {
@@ -2102,7 +2224,184 @@ impl ActiveStats {
         };
         let mut delta = StatDelta::ZERO;
         match modifier.name {
-            "modifier_chaos_knight_armageddon" if !context.broken && !self.illusion => {
+            "modifier_invisible"
+                if modifier.self_cast
+                    && !context.broken
+                    && !self.cloak_speed
+                    && modifier.inflictor
+                        == Some(bota_proto::Inflictor::Ability(AbilityId::CLOAK_AND_DAGGER)) =>
+            {
+                self.cloak_speed = true;
+                let speed = bota_core::heroes::riki::numbers::CLOAK_AND_DAGGER_INVIS_MS_VALUE;
+                delta.move_speed_bp = (speed
+                    .talented(rank(AbilityId::CLOAK_AND_DAGGER), context.learned)
+                    .0
+                    / 10) as i16;
+            }
+            "modifier_monkey_king_transform" => {
+                delta.move_speed_pct = MISCHIEF.movespeed.first().int() as i16;
+            }
+            "modifier_phantom_assassin_blur_active" => {
+                delta.move_speed_bp = (hero_level_value(&BLUR.active_movespeed_bonus) / 10) as i16;
+            }
+            "modifier_chen_zealot_creep" => {
+                let Some(level) = modifier.caster_level else {
+                    return;
+                };
+                let speed = ZEALOT.movement_speed_bonus.value;
+                let mut milli = speed.at(0).0;
+                for &(_, bonus) in speed.bonuses {
+                    if let bota_core::Bonus::HeroLevels { add, every: 1 } = bonus {
+                        milli += add.0 * i32::from(level);
+                    }
+                }
+                delta.move_speed = (milli / 1_000) as i16;
+            }
+            "modifier_grimstroke_spirit_walk_buff" => {
+                delta.move_speed_pct =
+                    value(&INK_SWELL.movespeed_bonus_pct, AbilityId::INK_SWELL).trunc() as i16;
+            }
+            "modifier_visage_grave_chill_buff" | "modifier_visage_grave_chill_debuff" => {
+                let sign = if modifier.name.ends_with("_debuff") {
+                    -1
+                } else {
+                    1
+                };
+                delta.move_speed_pct = sign
+                    * value(&GRAVE_CHILL.movespeed_bonus, AbilityId::GRAVE_CHILL).trunc() as i16;
+                delta.attack_speed = sign
+                    * value(&GRAVE_CHILL.attackspeed_bonus, AbilityId::GRAVE_CHILL).trunc() as i16;
+            }
+            "modifier_visage_silent_as_the_grave" => {
+                delta.move_speed_pct = SILENT_AS_THE_GRAVE
+                    .movespeed_bonus
+                    .value
+                    .talented(0, |key| {
+                        key == "special_bonus_scepter" && modifier.caster_scepter
+                    })
+                    .int() as i16;
+            }
+            "modifier_bristleback_warpath" | "modifier_bristleback_warpath_stack"
+                if !context.broken =>
+            {
+                let stacks = modifier
+                    .stacks
+                    .min(value(&WARPATH.max_stacks, AbilityId::WARPATH).int().max(0) as u32);
+                delta.move_speed_bp = (value(&WARPATH.move_speed_per_stack, AbilityId::WARPATH).0
+                    / 10
+                    * stacks as i32) as i16;
+            }
+            "modifier_bloodseeker_thirst" if modifier.self_cast && !context.broken => {
+                // Source stacks expose the summed missing HP percentage points.
+                let max = value(&THIRST.bonus_movement_speed, AbilityId::THIRST).0;
+                let span = THIRST.min_bonus_pct.first().int() - THIRST.max_bonus_pct.first().int();
+                let pace = i64::from(max) * i64::from(modifier.stacks) / (10 * i64::from(span));
+                delta.move_speed_bp = pace.clamp(0, i64::from(i16::MAX)) as i16;
+                self.unbounded |= delta.move_speed_bp > 0;
+            }
+            "modifier_necronomicon_archer_aura" => {
+                delta = bota_core::necronomicon_archer_aura(
+                    modifier.caster_ability_rank.unwrap_or(modifier.level),
+                );
+            }
+            "modifier_doom_bringer_scorched_earth_effect" if modifier.self_cast => {
+                delta.move_speed_pct = value(
+                    &SCORCHED_EARTH.bonus_movement_speed_pct,
+                    AbilityId::SCORCHED_EARTH,
+                )
+                .trunc() as i16;
+            }
+            "modifier_treant_natures_guise_tree_walking"
+                if modifier.stacks == 2 && !context.broken =>
+            {
+                delta.move_speed_bp =
+                    (value(&NATURES_GUISE.movement_bonus, AbilityId::NATURES_GUISE).0 / 10) as i16;
+            }
+            "modifier_brewmaster_drunken_brawler_passive" => {
+                let boost = if context.brewed_up {
+                    100 + value(&BRAWLER.brewed_up_bonus, AbilityId::DRUNKEN_BRAWLER).int()
+                } else {
+                    100
+                };
+                let boosted = |stat: &Lv| {
+                    (value(stat, AbilityId::DRUNKEN_BRAWLER).int() * boost / 100) as i16
+                };
+                match modifier.brew_stance {
+                    Some(0) => {
+                        delta.armor_tenths =
+                            (value(&BRAWLER.bonus_armor, AbilityId::DRUNKEN_BRAWLER).0 * boost
+                                / 10_000) as i16;
+                        delta.magic_resist_pct = boosted(&BRAWLER.magic_resist);
+                    }
+                    Some(1) => {
+                        delta.move_speed_bp =
+                            (value(&BRAWLER.bonus_move_speed, AbilityId::DRUNKEN_BRAWLER).0 * boost
+                                / 1_000) as i16;
+                        delta.evasion_pct = boosted(&BRAWLER.dodge_chance);
+                    }
+                    Some(2) => delta.attack_speed = boosted(&BRAWLER.attack_speed),
+                    _ => return,
+                }
+            }
+            "modifier_brewmaster_liquid_courage" | "modifier_brewmaster_liquid_courage_passive"
+                if modifier.ticks_total.is_some() =>
+            {
+                delta.move_speed_pct = (hero_level_value(&LIQUID_COURAGE.max_speed) / 1_000) as i16;
+                delta.status_resist_pct =
+                    (hero_level_value(&LIQUID_COURAGE.status_resist) / 1_000) as i16;
+            }
+            "modifier_neutral_upgrade" if modifier.self_cast => {
+                let steps = modifier.stacks.min(rules::NEUTRAL_UPGRADE_CAP as u32) as i32;
+                self.armor += Fixed::from_ratio(rules::NEUTRAL_UPGRADE_ARMOR_HALVES * steps, 2);
+                self.attack_speed += rules::NEUTRAL_UPGRADE_ATTACK_SPEED * steps;
+            }
+            "modifier_elder_titan_natural_order_armor" => {
+                self.base_armor_cut = self
+                    .base_armor_cut
+                    .max(value(&NATURAL_ORDER.armor_reduction_pct, AbilityId::NATURAL_ORDER).int());
+            }
+            "modifier_elder_titan_natural_order_magic_resistance" => {
+                self.base_magic_resist_cut = self.base_magic_resist_cut.max(
+                    value(
+                        &NATURAL_ORDER.magic_resistance_pct,
+                        AbilityId::NATURAL_ORDER,
+                    )
+                    .int(),
+                );
+            }
+            "modifier_item_consecrated_wraps_speed_buff" => {
+                delta.move_speed_pct = bota_core::item_def(ItemId::CONSECRATED_WRAPS)
+                    .and_then(|item| item.charge_barrier)
+                    .map_or(0, |barrier| i16::from(barrier.move_speed_pct));
+            }
+            "modifier_disperser_movespeed_buff"
+            | "modifier_item_disperser_movespeed_buff"
+            | "modifier_item_diffusal_blade_slow"
+            | "modifier_item_disperser_slow" => {
+                let Some(bota_proto::Inflictor::Item(item)) = modifier.inflictor else {
+                    return;
+                };
+                let Some(bota_core::UseSpec::Purge(spec)) =
+                    bota_core::item_def(item).map(|item| item.effect)
+                else {
+                    return;
+                };
+                let allied = modifier.name.ends_with("_buff");
+                let (amount, rate) = if allied {
+                    (spec.ally_speed_pct, spec.ally_rate)
+                } else if context.debuff_immune {
+                    return;
+                } else {
+                    (-100, spec.enemy_rate)
+                };
+                delta.move_speed_pct = bota_core::decaying_step_pct(
+                    amount,
+                    rate,
+                    modifier.ticks_left,
+                    modifier.ticks_total,
+                ) as i16;
+            }
+            "modifier_chaos_knight_armageddon" if !context.broken => {
                 // The live modifier's stack count is the current flat speed bonus.
                 let cap = hero_level_value(&ARMAGEDDON.max_bonus_speed) / 1_000;
                 delta.move_speed = modifier.stacks.min(cap.max(0) as u32) as i16;
@@ -2526,6 +2825,15 @@ pub(crate) struct StatInputs<'a> {
     pub abilities: &'a [AbilityView],
     pub mod_flags: UnitModifierFlags,
     pub stream_speed: i32,
+    pub source: SourceStatFacts,
+}
+
+#[derive(Default)]
+pub(crate) struct SourceStatFacts {
+    pub current_mana: i32,
+    pub debuff_immune: bool,
+    pub geomancy_dry_bodies: u8,
+    pub roshan_stops: Option<u8>,
 }
 
 pub(crate) fn compute_derived_stats(
@@ -2552,6 +2860,7 @@ pub(crate) fn compute_derived_stats(
         abilities,
         mod_flags,
         stream_speed,
+        source,
     } = inputs;
     let hero_id = match body {
         DerivedUnit::Hero(id) => Some(id),
@@ -2604,7 +2913,7 @@ pub(crate) fn compute_derived_stats(
             _ => {}
         }
     }
-    let (mut carried, has_active_gem) = carried_stats(
+    let (mut carried, has_active_gem, boots_speed) = carried_stats(
         if kind == UnitKind::Courier {
             &[]
         } else {
@@ -2613,6 +2922,7 @@ pub(crate) fn compute_derived_stats(
         neutral,
         ranged,
         is_illusion,
+        mod_flags.bauble_rank,
     );
     if let Some(neutral) = neutral
         && let Some(def) = bota_core::item_def(neutral.artifact)
@@ -2624,24 +2934,27 @@ pub(crate) fn compute_derived_stats(
             carried.flat_move_speed += def.value_int("feather_movespeed");
         }
     }
+    let context = ModifierContext {
+        ranged,
+        kind,
+        level,
+        is_night,
+        scepter: mod_flags.scepter_active,
+        shard: mod_flags.upgrades.shard,
+        broken: mod_flags.passives_disabled,
+        debuff_immune: source.debuff_immune,
+        brewed_up: modifiers
+            .iter()
+            .any(|modifier| modifier.name == "modifier_brewmaster_drunken_brawler_brewed_up"),
+        learned: &learned,
+        ability_rank: &ability_rank,
+    };
     for modifier in modifiers
         .iter()
         .copied()
         .filter(|modifier| modifier.name != "modifier_razor_unstable_current")
     {
-        active.add_modifier(
-            modifier,
-            &ModifierContext {
-                ranged,
-                kind,
-                level,
-                is_night,
-                scepter: mod_flags.scepter_active,
-                broken: mod_flags.passives_disabled,
-                learned: &learned,
-                ability_rank: &ability_rank,
-            },
-        );
+        active.add_modifier(modifier, &context);
     }
     if hero_id == Some(HeroId::RAZOR) && !mod_flags.passives_disabled {
         active.add_scripted_modifier(
@@ -2649,16 +2962,7 @@ pub(crate) fn compute_derived_stats(
                 name: "modifier_razor_unstable_current",
                 ..StatModifier::default()
             },
-            &ModifierContext {
-                ranged,
-                kind,
-                level,
-                is_night,
-                scepter: mod_flags.scepter_active,
-                broken: false,
-                learned: &learned,
-                ability_rank: &ability_rank,
-            },
+            &context,
         );
     }
     let upgrades = mod_flags.upgrades;
@@ -2678,8 +2982,22 @@ pub(crate) fn compute_derived_stats(
         }
         DerivedUnit::Other { def, .. } => (def, attributes),
     };
+    active.apply_passives(&context, attributes, source.current_mana);
+    if source.geomancy_dry_bodies > 0 {
+        let geomancy = &bota_core::heroes::meepo::data::MEEPO_GEOMANCY;
+        active.pace_bonus += geomancy.value("dirt_move_speed").at(0).int()
+            * i32::from(source.geomancy_dry_bodies)
+            * 100;
+    }
+    if let Some(stops) = source.roshan_stops {
+        let migration = &bota_core::ROSHAN_MIGRATION;
+        active.pace_flat +=
+            (i32::from(stops) * migration.speed_per_stop).min(migration.max_speed_bonus);
+        active.slow_resist =
+            bota_core::resist_both(active.slow_resist, migration.slow_resist_pct * 100);
+    }
     let wears = |name| modifiers.iter().any(|modifier| modifier.name == name);
-    active.boots_speed = Fixed::from_int(carried.move_speed);
+    active.boots_speed = boots_speed;
     if !mod_flags.passives_disabled {
         if ability_rank(AbilityId::HORSEPOWER) > 0 || wears("modifier_centaur_horsepower") {
             let data = &bota_core::heroes::centaur::data::CENTAUR_HORSEPOWER_V;
@@ -2789,7 +3107,7 @@ pub(crate) fn compute_derived_stats(
     let minimum_as = (base_as + rules::MIN_IAS).max(rules::MIN_ATTACK_SPEED);
     let scaled_as = raw_as
         .max(Fixed::from_int(minimum_as))
-        .scale_pct((100 + carried.attack_speed_pct).max(0));
+        .scale_pct((100 + carried.attack_speed_pct + active.attack_speed_pct).max(0));
     let clamped_as = Fixed {
         raw: scaled_as
             .raw
@@ -2819,6 +3137,7 @@ pub(crate) fn compute_derived_stats(
         .map(|p| f32_to_fixed(p).mul_ratio(100, 1).to_int())
         .unwrap_or_else(|| unit_def.map_or(0, |u| u.magic_resist_pct * 100))
         .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
+    let base_mr_bp = base_mr_bp * (100 - active.base_magic_resist_cut.clamp(0, 100)) / 100;
     let int_mr_bp = bota_core::intelligence_magic_resist_bp(attributes).clamp(0, rules::NOMINAL_BP);
     let mut mr_bp = bota_core::resist_both(base_mr_bp, int_mr_bp);
     if carried.magic_resist_bp != 0 && (!is_illusion || carried.magic_resist_bp < 0) {
@@ -2923,9 +3242,25 @@ pub(crate) fn compute_derived_stats(
     } else {
         0
     };
-    let mut vision_int = base_vision_s2
-        .saturating_add(night_bonus + active.vision)
-        .max(0);
+    let mut vision_int = if is_illusion {
+        if modifiers.iter().any(|modifier| {
+            modifier.name == "modifier_illusion"
+                && matches!(
+                    modifier.inflictor,
+                    Some(bota_proto::Inflictor::Ability(
+                        AbilityId::SHADOW_STEP | AbilityId::HAUNT
+                    ))
+                )
+        }) {
+            400
+        } else {
+            bota_core::rules::standard_illusion_vision(is_night)
+        }
+    } else {
+        base_vision_s2
+            .saturating_add(night_bonus + active.vision)
+            .max(0)
+    };
     if carried.vision_reduce_pct != 0 {
         let keep = (100 - carried.vision_reduce_pct).clamp(0, 100);
         vision_int = (i64::from(vision_int) * i64::from(keep) / 100) as i32;
@@ -3559,6 +3894,7 @@ pub(crate) fn compute_hero_derived_stats(
             abilities: &[],
             mod_flags,
             stream_speed: 0,
+            source: SourceStatFacts::default(),
         },
         &modifiers,
     )
@@ -3588,8 +3924,24 @@ mod tests {
             expires_in: None,
             level: 1,
         };
-        assert!(carried_stats(&[Some(item)], None, false, false).1);
-        assert!(!carried_stats(&[Some(item)], None, false, true).1);
+        assert!(carried_stats(&[Some(item)], None, false, false, 0).1);
+        assert!(!carried_stats(&[Some(item)], None, false, true, 0).1);
+    }
+
+    #[test]
+    fn upgraded_bauble_preserves_fractional_fleetfooted_movement_speed() {
+        let enchanted = NeutralEquipmentView {
+            artifact: bota_core::ENCHANTERS_BAUBLE,
+            enchantment: Some(bota_proto::NeutralEnchantmentView {
+                item: ItemId(224),
+                level: 1,
+            }),
+            cooldown_left: 0,
+            mana_cost: Some(0),
+            active: true,
+        };
+        let (_, _, speed) = carried_stats(&[], Some(enchanted), false, false, 2);
+        assert_eq!(speed, Fixed::from_ratio(667, 4));
     }
 
     #[test]
@@ -3602,14 +3954,14 @@ mod tests {
             active: false,
         };
         assert_eq!(
-            carried_stats(&[], Some(neutral), false, false)
+            carried_stats(&[], Some(neutral), false, false, 0)
                 .0
                 .outgoing_damage_pct,
             0
         );
         neutral.active = true;
         assert!(
-            carried_stats(&[], Some(neutral), false, false)
+            carried_stats(&[], Some(neutral), false, false, 0)
                 .0
                 .outgoing_damage_pct
                 > 0
@@ -3973,6 +4325,7 @@ mod tests {
             abilities: &[],
             mod_flags: UnitModifierFlags::default(),
             stream_speed: 0,
+            source: SourceStatFacts::default(),
         }
     }
 
@@ -4007,6 +4360,120 @@ mod tests {
             compute_derived_stats(inputs, &[passive]).move_speed,
             Fixed::from_int(370)
         );
+    }
+
+    #[test]
+    fn enemy_mud_golem_burst_slows_a_living_golem() {
+        let inputs = stat_inputs(DerivedUnit::Other {
+            kind: UnitKind::CreepNeutral,
+            def: None,
+        });
+        let slow = StatModifier {
+            name: "modifier_mud_golem_rock_destroy",
+            caster_team_is_enemy: true,
+            ..StatModifier::default()
+        };
+        assert_eq!(
+            compute_derived_stats(inputs, &[slow]).move_speed,
+            Fixed::from_ratio(975, 4),
+        );
+    }
+
+    #[test]
+    fn zealot_uses_the_persuaders_level_for_any_recipient() {
+        let creep = || {
+            stat_inputs(DerivedUnit::Other {
+                kind: UnitKind::CreepNeutral,
+                def: None,
+            })
+        };
+        let zealot = StatModifier {
+            name: "modifier_chen_zealot_creep",
+            caster_level: Some(12),
+            ..StatModifier::default()
+        };
+        assert_eq!(
+            compute_derived_stats(creep(), &[]).move_speed,
+            Fixed::from_int(325)
+        );
+        assert_eq!(
+            compute_derived_stats(creep(), &[zealot]).move_speed,
+            Fixed::from_int(354)
+        );
+    }
+
+    #[test]
+    fn an_immune_unit_keeps_disapproval_in_the_source_without_its_slow() {
+        let slow = StatModifier {
+            name: "modifier_ogre_seal_pup_disapproval",
+            level: 2,
+            caster_team_is_enemy: true,
+            ..StatModifier::default()
+        };
+        let base = stat_inputs(HeroId::TINY.into());
+        let immune = StatInputs {
+            source: SourceStatFacts {
+                debuff_immune: true,
+                ..SourceStatFacts::default()
+            },
+            ..stat_inputs(HeroId::TINY.into())
+        };
+        assert_eq!(
+            compute_derived_stats(base, &[slow]).move_speed,
+            Fixed::from_int(325).scale_pct(81)
+        );
+        assert_eq!(
+            compute_derived_stats(immune, &[slow]).move_speed,
+            Fixed::from_int(325)
+        );
+    }
+
+    #[test]
+    fn brewed_up_storm_stance_uses_the_replicated_stance() {
+        let inputs = || stat_inputs(HeroId::BREWMASTER.into());
+        let storm = StatModifier {
+            name: "modifier_brewmaster_drunken_brawler_passive",
+            level: 4,
+            self_cast: true,
+            brew_stance: Some(1),
+            ..StatModifier::default()
+        };
+        let brewed = StatModifier {
+            name: "modifier_brewmaster_drunken_brawler_brewed_up",
+            self_cast: true,
+            ..StatModifier::default()
+        };
+        assert_eq!(
+            compute_derived_stats(inputs(), &[brewed]).move_speed,
+            Fixed::from_int(325)
+        );
+        assert_eq!(
+            compute_derived_stats(inputs(), &[storm]).move_speed,
+            Fixed::from_ratio(715, 2)
+        );
+        assert_eq!(
+            compute_derived_stats(inputs(), &[storm, brewed]).move_speed,
+            Fixed::from_ratio(1625, 4)
+        );
+    }
+
+    #[test]
+    fn rank_three_archer_aura_contributes_both_speed_stats() {
+        let creep = || {
+            stat_inputs(DerivedUnit::Other {
+                kind: UnitKind::CreepMelee,
+                def: Some(&bota_core::MELEE_CREEP),
+            })
+        };
+        let aura = StatModifier {
+            name: "modifier_necronomicon_archer_aura",
+            caster_ability_rank: Some(3),
+            ..StatModifier::default()
+        };
+        let control = compute_derived_stats(creep(), &[]);
+        let affected = compute_derived_stats(creep(), &[aura]);
+        assert_eq!(affected.move_speed, Fixed::from_ratio(1417, 4));
+        assert_eq!(affected.attack_speed, control.attack_speed + 20);
     }
 
     #[test]
@@ -4250,6 +4717,32 @@ mod tests {
         assert_eq!(
             compute_derived_stats(inputs, &[suppress]).move_speed,
             Fixed::from_int(rules::MAX_MOVE_SPEED)
+        );
+    }
+
+    #[test]
+    fn cloak_speed_requires_rikis_own_invisibility_and_applies_once() {
+        let inputs = || StatInputs {
+            talents: Some(Talents { bits: 1 }),
+            ..stat_inputs(HeroId::RIKI.into())
+        };
+        let cloak = StatModifier {
+            name: "modifier_invisible",
+            self_cast: true,
+            inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::CLOAK_AND_DAGGER)),
+            ..StatModifier::default()
+        };
+        let other = StatModifier {
+            inflictor: None,
+            ..cloak
+        };
+        assert_eq!(
+            compute_derived_stats(inputs(), &[other]).move_speed,
+            Fixed::from_int(325)
+        );
+        assert_eq!(
+            compute_derived_stats(inputs(), &[cloak, cloak]).move_speed,
+            Fixed::from_ratio(715, 2)
         );
     }
 
