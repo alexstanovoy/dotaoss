@@ -651,11 +651,10 @@ fn meteor_hammer_and_starforge_channel_land_building_damage_and_starforge_passiv
         [117],
         "Meteor Hammer deals impact damage to enemy hero"
     );
-    // Held: the tower (no magic resistance) takes building_damage_pct 75 of 150 * 1.06, 119.25,
-    // reported 120 in Dota; bota reports 119.
+    // With no magic resistance, the tower takes 150 × 1.06 × 0.75 = 119.25, reported 120.
     assert_eq!(
-        item_losses(&landed, tower, ItemId::METEOR_HAMMER).len(),
-        1,
+        item_losses(&landed, tower, ItemId::METEOR_HAMMER),
+        [120],
         "Meteor Hammer deals 75% building damage to enemy tower"
     );
 

@@ -79,13 +79,12 @@ fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
     assert!(f.has_effect(f.foe, EffectId::TORRENT_STUN));
     assert!(f.has_effect(f.foe, EffectId::TORRENT_SLOW));
     events.extend(run(&mut f, 50));
-    // Seven 0.2s ticks over the 1.4s stun. Held for W0: their amounts (320 / 7 each, through the
-    // L15 foe's 30.15% magic resistance) are fractional.
-    let ticks = losses_of(&events, f.foe)
-        .iter()
-        .filter(|loss| loss.0 == Some(Inflictor::Ability(AbilityId::TORRENT)))
-        .count();
-    assert_eq!(ticks, 7);
+    // Seven 0.2s beats each deal 320 / 7, reduced by level 15 Pudge's 30.15% resistance.
+    let beats: Vec<_> = losses_of(&events, f.foe)
+        .into_iter()
+        .filter_map(|(cause, amount)| (cause == Some(Inflictor::Ability(AbilityId::TORRENT))).then_some(amount))
+        .collect();
+    assert_eq!(beats, [32; 7]);
     assert!(f.hp(f.foe) < hp_before - Fixed::from_int(200));
 
     // 7.42 BKB check: Magical damage still hits BKB'd enemy, but stun & slow do NOT apply.

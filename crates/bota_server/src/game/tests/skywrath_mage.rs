@@ -118,12 +118,12 @@ fn arcane_bolt_int_scaling_vision_linkens_shard_scepter_and_talents() {
 
     let hp_before = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(40);
+    let events = run(&mut f, 40);
     let dealt = (hp_before - f.hp(f.foe)).to_int();
-    // L4 base 150 + 1.5 * INT (~61 at L10) = ~241 raw -> ~175 after Pudge MR.
-    assert!(
-        (160..=200).contains(&dealt),
-        "expected ~175 magical damage from L4 Arcane Bolt, got {dealt}"
+    // 150 + 1.5 × (25 + 9 × 4.1) = 242.85. Pudge's 27% resistance leaves 177.2805.
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(AbilityId::ARCANE_BOLT)), 178)]
     );
     assert!(
         !f.world.fow_viewers.is_empty(),
@@ -372,7 +372,13 @@ fn mystic_flare_even_damage_split_scepter_and_l25_talent() {
     let foe_pos = f1.pos(f1.foe);
     let hp_before1 = f1.hp(f1.foe);
     f1.cast(0, 3, Target::Pos(foe_pos));
-    f1.step(70);
+    let events = run(&mut f1, 70);
+    let flare = Some(Inflictor::Ability(AbilityId::MYSTIC_FLARE));
+    let flare_losses = |events: &[Event], foe| {
+        losses_of(events, foe).into_iter().filter_map(|(cause, damage)| (cause == flare).then_some(damage)).collect::<Vec<_>>()
+    };
+    // 1,450 / 20 = 72.5 per beat. Level 25 Pudge's 32.4% resistance leaves 49.01.
+    assert_eq!(flare_losses(&events, f1.foe), [50; 20]);
     let solo_dealt = (hp_before1 - f1.hp(f1.foe)).to_int();
     assert!(
         (950..=1120).contains(&solo_dealt),
@@ -394,7 +400,10 @@ fn mystic_flare_even_damage_split_scepter_and_l25_talent() {
     let hp_a = f2.hp(f2.foe);
     let hp_b = f2.hp(foe2);
     f2.cast(0, 3, Target::Pos(foe_pos));
-    f2.step(70);
+    let events = run(&mut f2, 70);
+    // Each equally resistant target pays half the beat, 36.25 × 0.676 = 24.505.
+    assert_eq!(flare_losses(&events, f2.foe), [25; 20]);
+    assert_eq!(flare_losses(&events, foe2), [25; 20]);
     let split_a = (hp_a - f2.hp(f2.foe)).to_int();
     let split_b = (hp_b - f2.hp(foe2)).to_int();
     assert!(
