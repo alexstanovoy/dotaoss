@@ -251,8 +251,9 @@ fn whirling_axes_ranged_and_melee_damage_slow_blind_and_scepter_dispels() {
         "Scepter Whirling Axes (Melee) must basic-dispel caster"
     );
     assert!(fx.has_effect(fx.foe, EffectId::WHIRLING_AXES_BLIND));
-    assert!(
-        stats_of(&fx.world, fx.foe).blind >= bota_core::Odds::percent(60),
+    assert_eq!(
+        stats_of(&fx.world, fx.foe).blind,
+        bota_core::Odds::percent(60),
         "Whirling Axes (Melee) must apply 60% blind"
     );
 }

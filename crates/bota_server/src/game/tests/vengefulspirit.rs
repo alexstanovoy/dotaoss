@@ -7,7 +7,7 @@ use bota_proto::{
 };
 
 use super::hero_harness::{
-    HeroTestFixture, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
+    HeroTestFixture, give_spell_block, grant_scepter, grant_shard, hits_on, spawn_creep, stats_of,
 };
 use crate::game::{Command, Entity, Hit, Modifier, World, wire_id};
 
@@ -69,6 +69,7 @@ fn magic_missile_damage_stun_dormant_bkb_range_talent_linkens_and_shard_bounce()
     let hp_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
     f.step(25);
+    // Held for W0: 340 Magical * 0.73 = 248.2 (fractional).
     assert!(f.hp(f.foe) < hp_before, "Magic Missile must deal damage");
     assert!(f.world.held(f.foe), "Magic Missile must stun target");
 
@@ -84,6 +85,7 @@ fn magic_missile_damage_stun_dormant_bkb_range_talent_linkens_and_shard_bounce()
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(30)),
     );
     f.world.refresh_stats();
+    // Held for W0: 340 * 0.73 * 0.40 = 99.28 (fractional).
     let hp_bkb = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
     f.step(25);
@@ -130,11 +132,10 @@ fn magic_missile_damage_stun_dormant_bkb_range_talent_linkens_and_shard_bounce()
         },
     );
     f.step(1);
-    let creep_hp_before = f.hp(creep);
-    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(45);
-    assert!(
-        f.hp(creep) < creep_hp_before,
+    // The bounce carries the full 340 Magical; a lane creep resists none of it.
+    assert_eq!(
+        f.cast_hits((0, q_slot, Target::Unit(wire_id(f.foe))), 45, creep),
+        [340],
         "Shard Magic Missile must bounce to nearby enemy"
     );
 
@@ -167,21 +168,23 @@ fn wave_of_terror_damage_outgoing_reduction_and_l20_steal_talent() {
     let armor_before = stats_of(&f.world, f.foe).armor;
     let dmg_before = stats_of(&f.world, f.foe).damage;
     let vs_armor_before = stats_of(&f.world, f.hero).armor;
-    let hp_before = f.hp(f.foe);
 
     let w_slot = slot_of(&f.world, f.hero, AbilityId::WAVE_OF_TERROR);
+    // Held for W0: 120 Magical * 0.73 = 87.6 (fractional).
+    let hp_before = f.hp(f.foe);
     f.cast(0, w_slot, Target::Pos(f.pos(f.foe)));
     f.step(25);
-
     assert!(f.hp(f.foe) < hp_before, "Wave of Terror must deal damage");
     assert!(
         f.world.has_effect(f.foe, EffectId::WAVE_OF_TERROR),
         "Wave of Terror must apply debuff"
     );
-    assert!(
-        stats_of(&f.world, f.foe).armor < armor_before - Fixed::from_int(7),
-        "Wave of Terror + L15 talent must shred -9 armor"
+    assert_eq!(
+        stats_of(&f.world, f.foe).armor,
+        armor_before - Fixed::from_int(9),
+        "Wave of Terror level 4 (-6) + L15 talent (-3) must shred -9 armor"
     );
+    // Kept weak: attack_reduction 25% is not defined against base or total damage in the KV.
     assert!(
         stats_of(&f.world, f.foe).damage < dmg_before,
         "Wave of Terror must reduce total outgoing attack damage"
@@ -190,6 +193,7 @@ fn wave_of_terror_damage_outgoing_reduction_and_l20_steal_talent() {
         f.world.has_effect(f.hero, EffectId::WAVE_OF_TERROR_BUFF),
         "L20 Right talent must grant Wave of Terror steal buff"
     );
+    // Kept weak: steal_pct 25 of the stolen armor is not specified as rounded or exact.
     assert!(
         stats_of(&f.world, f.hero).armor > vs_armor_before,
         "Wave of Terror steal buff must increase caster armor"
@@ -236,14 +240,18 @@ fn nether_swap_exchanges_sides_with_an_allied_hero_through_spell_block() {
     set_vs_skills(&mut f, 18, 0, 0, 0, 3);
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (500, 0));
     give_spell_block(&mut f.world, ally);
-    let midpoint = f.pos(f.hero).x + Fixed::from_int(250);
+    f.world.set_order(ally, crate::game::UnitOrder::Stand);
 
     let slot = slot_of(&f.world, f.hero, AbilityId::NETHER_SWAP);
     f.cast(0, slot, Target::Unit(wire_id(ally)));
-    f.step(20);
-
-    assert!(f.pos(f.hero).x > midpoint);
-    assert!(f.pos(ally).x < midpoint);
+    // The swap lands as the 0.4 s cast point ends, 12 ticks after the order tick: each hero
+    // takes the place the other held the tick before.
+    f.step(11);
+    let (hero_was, ally_was) = (f.pos(f.hero), f.pos(ally));
+    f.step(1);
+    assert_eq!(f.pos(f.hero), ally_was, "the caster takes the ally's place");
+    assert_eq!(f.pos(ally), hero_was, "the ally takes the caster's place");
+    f.step(8);
     assert!(f.has_effect(ally, EffectId::NETHER_SWAP_SHIELD));
 }
 
@@ -279,19 +287,15 @@ fn nether_swap_range_scaling_bkb_pierce_and_single_lotus_reflection() {
 
     let hero_start = f.pos(f.hero);
     let foe_start = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
     let r_slot = slot_of(&f.world, f.hero, AbilityId::NETHER_SWAP);
+    // Held for W0: 450 Magical * 0.73 = 328.5 (fractional).
+    let hp_before = f.hp(f.foe);
     f.cast(0, r_slot, Target::Unit(wire_id(f.foe)));
-    f.step(20);
-
-    assert!(
-        f.pos(f.hero).x > hero_start.x + Fixed::from_int(300),
-        "Caster must swap to foe's side"
-    );
-    assert!(
-        f.pos(f.foe).x < foe_start.x - Fixed::from_int(300),
-        "Foe must swap to caster's side"
-    );
+    // The swap lands as the 0.4 s cast point ends, 12 ticks after the order tick.
+    f.step(12);
+    assert_eq!(f.pos(f.hero), foe_start, "Caster must swap to foe's side");
+    assert_eq!(f.pos(f.foe), hero_start, "Foe must swap to caster's side");
+    f.step(8);
     assert!(
         f.hp(f.foe) < hp_before,
         "Nether Swap must damage enemy hero through BKB"
@@ -321,16 +325,17 @@ fn nether_swap_range_scaling_bkb_pierce_and_single_lotus_reflection() {
     let h0 = f.pos(f.hero);
     let e0 = f.pos(f.foe);
     f.cast(0, r_slot, Target::Unit(wire_id(f.foe)));
-    f.step(20);
-    assert!(
-        f.pos(f.hero).within(h0, Fixed::from_int(80)),
-        "Single Lotus reflection must swap twice (returning caster near start), got {:?}",
-        f.pos(f.hero)
+    // Both swaps land as the cast point ends, 12 ticks after the order tick.
+    f.step(12);
+    assert_eq!(
+        f.pos(f.hero),
+        h0,
+        "Single Lotus reflection must swap twice (returning caster to start)"
     );
-    assert!(
-        f.pos(f.foe).within(e0, Fixed::from_int(80)),
-        "Single Lotus reflection must swap twice (returning foe near start), got {:?}",
-        f.pos(f.foe)
+    assert_eq!(
+        f.pos(f.foe),
+        e0,
+        "Single Lotus reflection must swap twice (returning foe to start)"
     );
 }
 
@@ -419,8 +424,6 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respa
         },
     );
     f.step(1);
-    let creep_hp = f.hp(creep);
-    let hp_before = f.hp(f.foe);
     let q_slot = slot_of(&f.world, ill, AbilityId::MAGIC_MISSILE);
     let order = Order::Cast {
         slot: AbilitySlot(q_slot),
@@ -448,13 +451,18 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respa
         "Strong Illusion cast refused: {:?}",
         f.world.refused
     );
-    f.step(40);
+    let mut events = Vec::new();
+    for _ in 0..40 {
+        events.extend(f.world.advance_trusted(&[]));
+    }
+    // Held for W0: 340 * 0.73 = 248.2 on the Pudge (fractional); the creep resists nothing.
     assert!(
-        f.hp(f.foe) < hp_before,
+        !hits_on(&events, f.foe).collect::<Vec<_>>().is_empty(),
         "Scepter Strong Illusion must cast Magic Missile"
     );
-    assert!(
-        f.hp(creep) < creep_hp,
+    assert_eq!(
+        hits_on(&events, creep).collect::<Vec<_>>(),
+        [340],
         "Strong Illusion must inherit Shard and bounce Magic Missile"
     );
 
@@ -463,8 +471,9 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respa
     let remaining = f.world.seats[0].respawn_left;
     f.step(remaining + 2);
     assert!(f.world.alive(f.hero), "VS must respawn after real timer");
-    assert!(
-        f.pos(f.hero).within(ill_pos, Fixed::from_int(100)),
+    assert_eq!(
+        f.pos(f.hero),
+        ill_pos,
         "VS must respawn at Strong Illusion's location"
     );
     assert!(

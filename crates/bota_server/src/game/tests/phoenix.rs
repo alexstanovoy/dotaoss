@@ -194,7 +194,6 @@ fn phoenix_fire_spirits_five_charges_launch_and_attack_slow() {
 
     let foe_pos = f.pos(f.foe);
     let foe_hp_before = f.hp(f.foe);
-    let base_as = f.world.stats.get(f.foe).unwrap().attack_speed;
     let launch_slot = slot_of(&f.world, f.hero, Ab::LAUNCH_FIRE_SPIRIT);
     f.order(
         0,
@@ -209,8 +208,9 @@ fn phoenix_fire_spirits_five_charges_launch_and_attack_slow() {
         f.has_effect(f.foe, Ef::FIRE_SPIRIT_BURN),
         "Launched Fire Spirit must apply burn debuff"
     );
-    assert!(
-        f.world.stats.get(f.foe).unwrap().attack_speed < base_as,
+    assert_eq!(
+        f.world.stats.get(f.foe).unwrap().attack_speed,
+        Fixed::from_int(20), // attackspeed_slow -140 at rank 4 floors at Dota's minimum 20
         "Fire Spirit burn must reduce enemy attack speed"
     );
     f.step(30);
@@ -371,8 +371,11 @@ fn phoenix_scepter_shard_and_talents() {
     learn_slot(&mut f.world, f.hero, 2);
     let hp_regen_after = f.world.stats.get(f.hero).unwrap().hp_regen;
     assert!(
-        hp_regen_after > hp_regen_before + Fixed::from_ratio(20, 30),
-        "L15L +25 HP regen talent must increase per-tick HP regen"
+        (hp_regen_after - hp_regen_before - Fixed::from_ratio(25, 30))
+            .abs()
+            .raw
+            <= 2,
+        "L15L +25 HP regen talent must add 25 / 30 HP per tick, got {hp_regen_before:?} -> {hp_regen_after:?}"
     );
     learn_slot(&mut f.world, f.hero, 7);
 

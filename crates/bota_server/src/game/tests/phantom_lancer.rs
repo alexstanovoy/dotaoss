@@ -126,7 +126,6 @@ fn spirit_lance_deals_damage_slows_spawns_illusion_and_respects_bkb_and_linkens(
     fx.set_level_and_skills(fx.hero, 7, [4, 0, 0, 0, 1]);
 
     let hp_before = fx.hp(fx.foe);
-    let ms_before = stats_of(&fx.world, fx.foe).move_speed;
     fx.cast(0, SPIRIT_LANCE, Target::Unit(wire_id(fx.foe)));
     fx.step(30);
 
@@ -135,8 +134,12 @@ fn spirit_lance_deals_damage_slows_spawns_illusion_and_respects_bkb_and_linkens(
         fx.has_effect(fx.foe, EffectId::SPIRIT_LANCE_SLOW),
         "Spirit Lance must apply slow debuff"
     );
+    // Pudge 280 MS, movement_speed_pct -35 at rank 4.
     assert!(
-        stats_of(&fx.world, fx.foe).move_speed < ms_before,
+        (stats_of(&fx.world, fx.foe).move_speed - Fixed::from_int(182))
+            .abs()
+            .raw
+            <= 4,
         "Spirit Lance slow must reduce enemy move speed"
     );
     assert_eq!(
@@ -391,7 +394,6 @@ fn juxtapose_enforces_illusion_cap_and_shard_active_grants_invis_and_decoy() {
     assert!(!fx_sh.has_effect(fx_sh.hero, EffectId::JUXTAPOSE_INVIS));
 
     grant_shard(&mut fx_sh.world, fx_sh.hero);
-    let ms_before = stats_of(&fx_sh.world, fx_sh.hero).move_speed;
     let cast_at = fx_sh.pos(fx_sh.hero);
     assert!(fx_sh.world.begin_ability(
         fx_sh.hero,
@@ -403,7 +405,13 @@ fn juxtapose_enforces_illusion_cap_and_shard_active_grants_invis_and_decoy() {
         "Shard Juxtapose active must grant invisibility"
     );
     assert!(stats_of(&fx_sh.world, fx_sh.hero).hides);
-    assert!(stats_of(&fx_sh.world, fx_sh.hero).move_speed > ms_before);
+    // invis_movespeed 15%: 285 * 1.15.
+    assert!(
+        (stats_of(&fx_sh.world, fx_sh.hero).move_speed - Fixed::from_int(285).mul_ratio(115, 100))
+            .abs()
+            .raw
+            <= 4
+    );
     let decoys = juxtapose_illusions(&fx_sh);
     assert_eq!(decoys.len(), 1);
     assert_eq!(fx_sh.pos(decoys[0]), cast_at);

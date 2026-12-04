@@ -29,6 +29,14 @@ fn item_by_key(key: &str) -> ItemId {
         .id
 }
 
+fn assert_fixed_near(actual: Fixed, expected: Fixed, why: &str) {
+    // Q16.16 rounding of a percentage only.
+    assert!(
+        (actual - expected).abs().raw <= 4,
+        "{why}: expected {expected:?}, got {actual:?}"
+    );
+}
+
 fn owned_illusions(fx: &HeroTestFixture) -> Vec<crate::engine::Entity> {
     fx.world
         .entities
@@ -97,7 +105,6 @@ fn reflection_spawns_invulnerable_illusion_slows_enemy_and_despawns_on_dispel() 
     let mut fx = tb_fixture(350);
     fx.set_level_and_skills(fx.hero, 7, [4, 0, 0, 0, 0, 0, 1]);
     let foe_pos = fx.pos(fx.foe);
-    let ms_before = stats_of(&fx.world, fx.foe).move_speed;
 
     fx.cast(0, REFLECTION, Target::Pos(foe_pos));
     fx.step(12);
@@ -106,7 +113,12 @@ fn reflection_spawns_invulnerable_illusion_slows_enemy_and_despawns_on_dispel() 
         fx.has_effect(fx.foe, EffectId::REFLECTION_SLOW),
         "Reflection must slow enemy hero"
     );
-    assert!(stats_of(&fx.world, fx.foe).move_speed < ms_before);
+    // Pudge 280 MS, move_slow 30% at rank 4.
+    assert_fixed_near(
+        stats_of(&fx.world, fx.foe).move_speed,
+        Fixed::from_int(196),
+        "Reflection rank 4 slows move speed by 30%",
+    );
     let ills = owned_illusions(&fx);
     assert_eq!(
         ills.len(),
@@ -565,7 +577,11 @@ fn reflection_activates_if_bkb_expires_before_its_own_slow() {
     fx.world.ensure_stats(fx.foe);
     fx.step(1);
     assert_eq!(owned_illusions(&fx).len(), 1);
-    assert!(stats_of(&fx.world, fx.foe).move_speed < speed);
+    assert_fixed_near(
+        stats_of(&fx.world, fx.foe).move_speed,
+        speed.mul_ratio(70, 100), // move_slow 30% at rank 4
+        "the slow lands once the immunity ends",
+    );
 
     fx.world.dispel(fx.foe, Dispel::Debuffs, DispelPower::Basic);
     fx.step(1);
@@ -660,10 +676,24 @@ fn terror_wave_damages_a_creep_without_fearing_it() {
     let position = fx.mid + Vec2::from_ints(375, 0);
     let creep = super::hero_harness::spawn_creep(&mut fx.world, Team::Dire, position);
     grant_scepter(&mut fx.world, fx.hero);
-    let before = fx.hp(creep);
-    fx.cast(0, TERROR_WAVE, Target::None);
-    fx.step(36);
-    assert!(fx.hp(creep) < before);
+    let events = fx.cast_events((0, TERROR_WAVE, Target::None), 36);
+    let wave: Vec<i32> = events
+        .iter()
+        .filter_map(|event| match event {
+            crate::game::Event::Fact {
+                kind:
+                    bota_proto::EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor: Some(Inflictor::Ability(AbilityId::TERROR_WAVE)),
+                        ..
+                    },
+                ..
+            } if *target == wire_id(creep) => Some(*amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(wave, [250], "a creep has no magic resistance");
     assert!(!fx.has_effect(creep, EffectId::TERROR_WAVE_FEAR));
 }
 

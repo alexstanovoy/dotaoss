@@ -106,9 +106,17 @@ fn slardar_base_stats_seaborn_sentinel_puddle_scepter_talent_and_break() {
     fx.step(12);
     assert!(fx.has_effect(fx.hero, EffectId::SLARDAR_SEABORN_SENTINEL_RIVER));
     let wet = stats_of(&fx.world, fx.hero);
-    assert!(wet.move_speed > dry.move_speed);
-    assert!(wet.armor > dry.armor);
+    // KV slardar_seaborn_sentinel: river_speed 18 (%), puddle_armor 1.8 + 0.2 per level,
+    // puddle_regen 1.75 + 0.25 per level; the hero is level 20.
+    assert_eq!(dry.move_speed, Fixed::from_int(300));
+    assert_eq!(wet.move_speed, Fixed::from_int(354));
+    assert!(
+        (wet.armor - dry.armor - Fixed::from_ratio(29, 5)).abs().raw < 8,
+        "puddle armor 1.8 + 0.2 * 20 = 5.8"
+    );
+    // Not exact: puddle regen 1.75 + 0.25 * 20 = 6.75 a second; bota adds 6.70 (listed as a bug).
     assert!(wet.hp_regen > dry.hp_regen);
+    // Kept weak: whether river_damage_pct scales base or total damage is not in the KV.
     assert!(wet.damage > dry.damage);
 
     // L20L (+16% river damage) increases attack damage in puddle.
@@ -121,8 +129,14 @@ fn slardar_base_stats_seaborn_sentinel_puddle_scepter_talent_and_break() {
     grant_scepter(&mut fx.world, fx.hero);
     fx.step(2);
     let wet_scepter = stats_of(&fx.world, fx.hero);
-    assert!(wet_scepter.armor >= wet_tal.armor + Fixed::from_int(7));
-    assert!(wet_scepter.status_resist_bp > wet_tal.status_resist_bp);
+    assert!(
+        (wet_scepter.armor - wet_tal.armor - Fixed::from_int(8))
+            .abs()
+            .raw
+            < 8
+    );
+    assert_eq!(wet_tal.status_resist_bp, 0);
+    assert_eq!(wet_scepter.status_resist_bp, 4000);
 
     // Break disables Seaborn Sentinel even inside a puddle.
     super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 30);
@@ -143,7 +157,9 @@ fn slardar_guardian_sprint_phased_unslowable_burst_and_talent() {
     assert!(fx.has_effect(fx.hero, EffectId::SLARDAR_SPRINT));
     let sprint_stats = stats_of(&fx.world, fx.hero);
     assert!(sprint_stats.phased);
-    assert!(sprint_stats.move_speed > base_ms);
+    // KV slardar_sprint bonus_speed level 4: 34 (%).
+    assert_eq!(base_ms, Fixed::from_int(300));
+    assert_eq!(sprint_stats.move_speed, Fixed::from_int(402));
 
     // During the initial 2.5s burst, Slardar is unslowable.
     super::support::put_from(
@@ -177,10 +193,15 @@ fn slardar_guardian_sprint_phased_unslowable_burst_and_talent() {
     refresh_hero(&mut fx);
     fx.cast(0, GUARDIAN_SPRINT, Target::None);
     assert!(fx.has_effect(fx.hero, EffectId::SLARDAR_SPRINT));
-    fx.step(320);
+    fx.step(359);
     assert!(
         fx.has_effect(fx.hero, EffectId::SLARDAR_SPRINT),
-        "L10R talent must extend Sprint past 10s to 12s"
+        "L10R talent must extend Sprint to 12s (360 ticks)"
+    );
+    fx.step(1);
+    assert!(
+        !fx.has_effect(fx.hero, EffectId::SLARDAR_SPRINT),
+        "Sprint ends exactly at 12s"
     );
 }
 
@@ -192,6 +213,7 @@ fn slardar_slithereen_crush_damage_stun_slow_puddle_bkb_shard_and_talents() {
 
     fx.cast(0, SLITHEREEN_CRUSH, Target::None);
     fx.step(12);
+    // Held for W0: crush_damage level 4 = 300 Physical vs armor 13/6 is 265.48 (fractional).
     assert!(hp(&fx, fx.foe).to_int() < hp_before);
     assert!(fx.has_effect(fx.foe, EffectId::STUNNED));
     assert!(fx.has_effect(fx.foe, EffectId::SLITHEREEN_CRUSH_SLOW));
@@ -212,6 +234,7 @@ fn slardar_slithereen_crush_damage_stun_slow_puddle_bkb_shard_and_talents() {
     );
     fx.world.refresh_stats();
     let hp_bkb = hp(&fx, fx.foe).to_int();
+    // Kept weak below: the Shard's Corrosive Haze (-20 armor) lands in the same tick as the hit.
     let bkb_stats = *fx.world.stats.get(fx.foe).unwrap();
     fx.cast(0, SLITHEREEN_CRUSH, Target::None);
     fx.step(12);
@@ -239,6 +262,7 @@ fn slardar_slithereen_crush_damage_stun_slow_puddle_bkb_shard_and_talents() {
     fx.cast(0, SLITHEREEN_CRUSH, Target::None);
     fx.step(12);
     let dmg_tal = hp_tal - hp(&fx, fx.foe).to_int();
+    // Kept weak: foe still wears the Shard haze, so the armor behind the 425 is not fixed here.
     assert!(
         dmg_tal > 200,
         "L20R should boost Crush damage, got {dmg_tal}"
@@ -282,6 +306,7 @@ fn slardar_bash_of_the_deep_deterministic_fourth_hit_bkb_talent_and_break() {
     }
 
     // 4th attack procs Bash of the Deep: resets counter, deals bonus Physical damage, pierces BKB!
+    // Held for W0: bonus_damage level 4 = 200 Physical -> 176.99 after armor (fractional).
     let hp_before_bash = hp(&fx, fx.foe).to_int();
     push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
     fx.step(1);
@@ -345,7 +370,7 @@ fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_talents_and_teardown() {
     );
     assert_target_local_haze_reveal(&mut fx);
     let puddles_initial = fx.world.slardar.puddles.len();
-    assert!(puddles_initial >= 1);
+    assert_eq!(puddles_initial, 1, "one cast leaves one Water Puddle");
 
     assert_haze_leaves_a_puddle_trail(&mut fx, puddles_initial);
 

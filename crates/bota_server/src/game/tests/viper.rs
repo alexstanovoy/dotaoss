@@ -22,7 +22,6 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard() {
     set_viper_skills(&mut f, 15, 4, 0, 0, 0);
     // Disable enemy auto-attack movement so we observe clean slow & MR changes.
     f.world.immortal_heroes = true;
-    let base_ms = stats_of(&f.world, f.foe).move_speed;
     let base_mr = stats_of(&f.world, f.foe).magic_resist_bp;
     let base_armor = stats_of(&f.world, f.foe).armor;
 
@@ -61,8 +60,16 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard() {
             })
         })
         .expect("Poison Attack debuff applied");
-    assert!((1..=6).contains(&stacks));
-    assert!(stats_of(&f.world, f.foe).move_speed < base_ms);
+    assert!((1..=6).contains(&stacks), "max_stacks 6 without the Shard");
+    // Pudge 280 MS, movement_speed 12% per stack at rank 4, never below the 100 floor.
+    let slowed = Fixed::from_int(280)
+        .mul_ratio(100 - 12 * i32::from(stacks), 100)
+        .max(Fixed::from_int(100));
+    let ms = stats_of(&f.world, f.foe).move_speed;
+    assert!(
+        (ms - slowed).abs().raw <= 4,
+        "{stacks} stacks slow Pudge to {slowed:?}, got {ms:?}"
+    );
     assert!(stats_of(&f.world, f.foe).magic_resist_bp < base_mr);
 
     // Grant Aghanim's Shard + L15 +15% talent and stack up to 8 stacks with armor shred.
@@ -81,8 +88,9 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard() {
         })
         .expect("Poison Attack debuff with Shard");
     assert_eq!(shard_stacks, 8, "Shard raises Poison Attack cap to 8");
-    assert!(
-        stats_of(&f.world, f.foe).armor <= base_armor - Fixed::from_int(8),
+    assert_eq!(
+        stats_of(&f.world, f.foe).armor,
+        base_armor - Fixed::from_int(8),
         "Shard shreds -1 armor per stack"
     );
 
@@ -165,14 +173,20 @@ fn corrosive_skin_passive_mr_retaliation_break_and_scepter() {
     grant_talent(&mut f.world, f.hero, Talent::CorrosiveSkinDps);
 
     // Passive +25% multiplicative Magic Resistance at level 4.
+    // Viper level 10: intelligence 17 + 2 * 9 = 35 -> 25% + 4.375% = 29.375%; rank 4 adds 25%
+    // multiplicatively: 1 - 0.70625 * 0.75 = 47.03125%.
     let mr_with_cs = stats_of(&f.world, f.hero).magic_resist_bp;
+    assert!(
+        (mr_with_cs - 4703).abs() <= 1,
+        "Corrosive Skin rank 4 resistance, got {mr_with_cs} bp"
+    );
     // Break disables Corrosive Skin's passive MR.
     super::support::put_from(&mut f.world, f.hero, ModifierKind::Broken, f.foe, 60);
     f.world.refresh_stats();
     let mr_broken = stats_of(&f.world, f.hero).magic_resist_bp;
     assert!(
-        mr_with_cs > mr_broken,
-        "Corrosive Skin grants Magic Resistance when unbroken"
+        (mr_broken - 2937).abs() <= 1,
+        "Break leaves Viper the 29.375% of its intelligence, got {mr_broken} bp"
     );
     f.world
         .take_modifier(f.hero, ModifierKind::Broken, Some(f.foe));

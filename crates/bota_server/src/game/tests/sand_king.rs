@@ -7,9 +7,10 @@ use bota_proto::{
 };
 
 use super::hero_harness::{
-    HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
+    HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, hits_on, spawn_creep,
+    stats_of,
 };
-use crate::game::{Hit, InstantAttackSpec, Modifier, TeardownReason};
+use crate::game::{Event, Hit, InstantAttackSpec, Modifier, TeardownReason};
 
 #[test]
 fn sand_king_l1_stats_and_innate_match_742_vpk_and_replay() {
@@ -37,7 +38,6 @@ fn burrowstrike_stuns_the_line_and_leaves_spell_block_ready() {
     f.set_level_and_skills(f.foe, 15, [0, 0, 0, 0]);
 
     let mid_creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(250, 0));
-    let creep_hp = f.hp(mid_creep);
     let foe_hp = f.hp(f.foe);
     let foe_pos = f.world.pos(f.foe).expect("foe pos");
 
@@ -46,14 +46,15 @@ fn burrowstrike_stuns_the_line_and_leaves_spell_block_ready() {
         f.world
             .begin_ability(f.hero, AbilitySlot(0), Target::Pos(foe_pos))
     );
-    f.step(3);
+    let events: Vec<Event> = (0..3).flat_map(|_| f.world.advance_trusted(&[])).collect();
     assert!(
         f.world
             .pos(f.hero)
             .expect("sk pos")
             .within(foe_pos, Fixed::from_int(64))
     );
-    assert!(f.hp(mid_creep) < creep_hp);
+    // sandking_burrowstrike damage 290 at rank 4, Magical: a creep resists 0.
+    assert_eq!(hits_on(&events, mid_creep).collect::<Vec<_>>(), [290]);
     assert!(f.hp(f.foe) < foe_hp - Fixed::from_int(150));
     assert!(f.has_effect(f.foe, EffectId::BURROWSTRIKE_STUN));
     assert!(f.has_effect(f.foe, EffectId::CAUSTIC_FINALE_ORB));
@@ -86,14 +87,17 @@ fn burrowstrike_stuns_the_line_and_leaves_spell_block_ready() {
     assert_eq!(shield.cooldown, 0);
 
     // Scepter increases Burrowstrike cast range by +425 (775 -> 1200).
-    let base_range = f
-        .world
-        .ability_cast_range(f.hero, AbilityId::BURROWSTRIKE, 4, false);
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::BURROWSTRIKE, 4, false),
+        775
+    );
     grant_scepter(&mut f.world, f.hero);
-    let scep_range = f
-        .world
-        .ability_cast_range(f.hero, AbilityId::BURROWSTRIKE, 4, false);
-    assert_eq!(scep_range, base_range + 425);
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::BURROWSTRIKE, 4, false),
+        1200
+    );
 }
 
 #[test]
@@ -164,20 +168,19 @@ fn sand_storm_damages_turns_invisible_applies_l25_slow_and_ends_on_leave() {
     );
     f.world.refresh_stats();
 
-    let foe_hp_before = f.hp(f.foe);
     assert!(f.world.begin_ability(f.hero, AbilitySlot(1), Target::None));
-    f.step(2);
+    let mut pulses = f.step_hits(2, f.foe);
     assert!(f.has_effect(f.hero, EffectId::SAND_STORM));
     assert!(!stats_of(&f.world, f.hero).hides);
 
     // Step past 0.7s (21t) fade delay.
-    f.step(25);
+    pulses.extend(f.step_hits(25, f.foe));
     assert!(
         stats_of(&f.world, f.hero).hides,
         "Sand Storm must grant invisibility after 0.7s fade delay"
     );
     assert!(
-        f.hp(f.foe) < foe_hp_before,
+        !pulses.is_empty(),
         "Sand Storm must deal periodic Magical damage"
     );
     assert!(
@@ -241,7 +244,6 @@ fn caustic_finale_explodes_on_death_and_respects_break() {
     );
     f.world.refresh_stats();
 
-    let foe_hp_before = f.hp(f.foe);
     // Kill the poisoned creep -> Caustic Finale explodes damaging nearby foe.
     f.world.hits.push_back(Hit::spell(
         Some(f.hero),
@@ -251,10 +253,10 @@ fn caustic_finale_explodes_on_death_and_respects_break() {
         DamageKind::Pure,
         10_000,
     ));
-    f.step(3);
+    let explosion = f.step_hits(3, f.foe);
     assert!(!f.world.alive(creep));
     assert!(
-        f.hp(f.foe) < foe_hp_before,
+        !explosion.is_empty(),
         "Caustic Finale must explode on victim death and damage nearby enemies"
     );
 }

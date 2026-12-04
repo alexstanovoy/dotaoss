@@ -45,8 +45,9 @@ fn clockwerk_spawn_stats_and_armor_power_innate() {
     assert_eq!(s1.move_speed, Fixed::from_int(310));
     assert_eq!(f.world.carried_level(f.hero, Ab::ARMOR_POWER), 1);
     // Armor Power grants positive outgoing damage amp scaling with total armor.
-    assert!(s1.physical_amp_bp > bota_core::rules::NOMINAL_BP);
-    assert_eq!(s1.physical_amp_bp, s1.magic_amp_bp);
+    // KV damage_per_armor 0.55845 (%) of total armor 1 + 13 / 6 = 3.1667: 1.7685% -> 176 bp.
+    assert_eq!(s1.physical_amp_bp, 10_176);
+    assert_eq!(s1.magic_amp_bp, 10_176);
 
     // Break disables Armor Power.
     f.world.apply_ability_mod(
@@ -70,6 +71,7 @@ fn battery_assault_periodic_damage_ministun_and_bkb() {
     f.cast(0, 0, Target::None);
     f.step(25);
     assert!(f.has_effect(f.hero, Ef::BATTERY_ASSAULT));
+    // Held for W0: 95 Magical * Armor Power 1.0305 * 0.73 = 71.47 (fractional).
     assert!(f.hp(f.foe) < hp_before);
 
     // 7.42 BKB: Magical damage still hits BKB'd enemy (mitigated by +60% MR), stun is suppressed.
@@ -82,6 +84,7 @@ fn battery_assault_periodic_damage_ministun_and_bkb() {
         Some(300),
     );
     f.world.ensure_stats(bkb_foe);
+    // Held for W0: 95 * 1.0305 * 0.73 * 0.40 = 28.59 (fractional).
     let bkb_hp_before = f.hp(bkb_foe);
     f.step(90);
     assert!(f.hp(bkb_foe) < bkb_hp_before);
@@ -96,6 +99,7 @@ fn power_cogs_spawns_eight_cogs_and_shocks_outside_enemy() {
     let mp_before = f.world.mana.get(f.foe).unwrap().mana;
     let pos_before = f.pos(f.foe);
 
+    // Kept weak below: the shock's damage mixes spell damage and a mana_burn_as_damage_pct share.
     f.cast(0, 1, Target::None);
     f.step(12);
     let cogs: usize = f
@@ -127,6 +131,7 @@ fn rocket_flare_global_damage_slow_vision_and_l25_charges() {
 
     f.cast(0, 2, Target::Pos(foe_pos));
     f.step(30);
+    // Held for W0: 200 Magical * Armor Power 1.069 * 0.73 = 156.07 (fractional).
     assert!(f.hp(f.foe) < hp_before);
     // With 3 charges, slot cooldown after 1 cast is only 0.25s (<= 8 ticks), now 0 after 30 ticks.
     assert_eq!(f.world.abilities.get(f.hero).unwrap().slots[2].cooldown, 0);
@@ -150,6 +155,7 @@ fn hookshot_latches_pulls_and_pierces_bkb_stun() {
 
     f.cast(0, 5, Target::Pos(foe_pos));
     f.step(35);
+    // Held for W0: 275 Magical * Armor Power 1.054 * 0.73 = 211.59 (fractional).
     assert!(f.hp(f.foe) < hp_before);
     assert!(f.world.held(f.foe), "Hookshot stun must pierce BKB");
     assert!(
@@ -171,7 +177,8 @@ fn overclocking_jetpack_toggle_and_reset_hero_teardown() {
     f.cast(0, 0, Target::None);
     f.step(3);
     let cooldown = f.world.abilities.get(f.hero).unwrap().slots[0].cooldown;
-    assert!(cooldown > 0);
+    // KV cooldown level 4 = 18s = 540 ticks; the cast tick plus 3 stepped have run.
+    assert_eq!(cooldown, 537);
 
     f.cast(0, 3, Target::None);
     f.step(3);
@@ -279,6 +286,7 @@ fn draft_overclocking_and_jetpack_fit_and_cast_in_eight_slots() {
     assert!(!f.has_effect(f.hero, Ef::OVERCLOCKING));
     assert!(f.has_effect(f.hero, Ef::OVERCLOCKING_DEBUFF));
     assert!(!f.world.held(f.hero));
+    // Kept weak: the Overclocking debuff's slow strength is not in the KV.
     let stats = f.world.stats.get(f.hero).unwrap();
     assert!(stats.move_speed < movement);
     assert!(stats.attack_speed < attack_speed);
@@ -311,9 +319,8 @@ fn chainmail_consumption_keeps_four_armor_through_death_and_clears_on_reset() {
     );
     f.world.ensure_stats(f.hero);
     let after = f.world.stats.get(f.hero).unwrap();
-    let exact_amp =
-        (i64::from(after.armor.raw) * 55_845 / (i64::from(Fixed::ONE.raw) * 1_000)) as i32;
-    assert_eq!(after.physical_amp_bp, 10_000 + exact_amp);
+    // Armor 1 + 13 / 6 + 4 (Chainmail) + 100 = 107.1667 at 0.55845% each = 5984 bp.
+    assert_eq!(after.physical_amp_bp, 10_000 + 5984);
     f.world.cheats = true;
     f.order(
         0,

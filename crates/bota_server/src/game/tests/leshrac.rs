@@ -3,7 +3,9 @@
 use bota_core::{ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, TalentSlot, Target, Team, Vec2};
 
-use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
+use super::hero_harness::{
+    HeroTestFixture, grant_scepter, grant_shard, hits_on, spawn_creep, stats_of,
+};
 use crate::game::{Entity, ItemStack, Modifier, TeardownReason, World, wire_id};
 
 fn leshrac_arena(enemy_offset: i32) -> HeroTestFixture {
@@ -51,6 +53,8 @@ fn defilement_innate_scales_aoe_per_int_and_respects_break() {
     set_leshrac_skills(&mut f, 10, 1, 0, 0, 0);
     f.world.refresh_stats();
 
+    // Not exact: KV aoe_per_int 0.6 of intelligence 22 + 3.5 * 9 = 53.5 is 32.1 (Dota keeps
+    // fractional attributes); bota counts whole points for 31 (listed as a bug).
     let int_val = stats_of(&f.world, f.hero).attributes.intelligence.to_int();
     let expected = (int_val * 600) / 1000;
     assert_eq!(
@@ -89,6 +93,7 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
     // Cast point (0.7s = 21 ticks) + delay (0.35s = 11 ticks).
     f.step(35);
 
+    // Held for W0: AbilityDamage level 4 = 280 Magical * 0.73 = 204.4 (fractional).
     assert!(
         f.hp(f.foe) < hp_before,
         "Split Earth must deal Magical damage"
@@ -121,6 +126,7 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
         ),
     );
     f.world.refresh_stats();
+    // Held for W0: 280 * 0.73 * 0.40 = 81.76 (fractional).
     let hp_bkb_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::Pos(foe_pos));
     f.step(35);
@@ -156,6 +162,7 @@ fn assert_shard_split_earth_repeats(f: &mut HeroTestFixture, q_slot: u8, foe_pos
         !f.world.owned_effects.records.split_earths.is_empty(),
         "Shard Split Earth must queue expanding repeat pulses"
     );
+    // Held for W0: the second ring (shard_secondary_delay 5s) deals 280 * 0.73 = 204.4 again.
     f.step(155);
     assert!(
         f.hp(f.foe) < hp_after_first,
@@ -195,17 +202,18 @@ fn diabolic_edict_pure_pierces_bkb_hits_buildings_and_talents() {
     f.world.refresh_stats();
 
     let w_slot = slot_of(&f.world, f.hero, AbilityId::DIABOLIC_EDICT);
-    let hp_before = f.hp(f.foe);
-    f.cast(0, w_slot, Target::None);
-    f.step(40);
+    let hits = f.cast_hits((0, w_slot, Target::None), 40, f.foe);
 
     assert!(
         f.has_effect(f.hero, EffectId::LESHRAC_DIABOLIC_EDICT),
         "Diabolic Edict buff must be active on caster"
     );
+    // KV damage level 4 = 30 Pure per explosion: no resistance or BKB touches it. How many land
+    // in 40 ticks follows the explosion cadence (duration 8s over num_explosions), not a KV number.
+    assert!(!hits.is_empty(), "Diabolic Edict must damage BKB'd enemy");
     assert!(
-        f.hp(f.foe) < hp_before,
-        "Diabolic Edict Pure explosions must damage BKB'd enemy"
+        hits.iter().all(|&hit| hit == 30),
+        "Diabolic Edict Pure explosions: {hits:?}"
     );
 
     // Move near a Dire tower (or check structure targeting): spawn an enemy tower unit.
@@ -217,11 +225,14 @@ fn diabolic_edict_pure_pierces_bkb_hits_buildings_and_talents() {
         .world
         .spawn_unit(&bota_core::TOWERS[0], Team::Dire, tower_pos);
     f.world.refresh_stats();
-    let tower_hp_before = f.hp(tower);
-    f.step(60);
+    let tower_hits = f.step_hits(60, tower);
     assert!(
-        f.hp(tower) < tower_hp_before,
+        !tower_hits.is_empty(),
         "Diabolic Edict must damage enemy structures"
+    );
+    assert!(
+        tower_hits.iter().all(|&hit| hit == 30),
+        "Diabolic Edict deals its full 30 to structures (tower_bonus 0): {tower_hits:?}"
     );
 
     // Diabolic Edict persists at Leshrac's death position after Leshrac dies.
@@ -230,12 +241,12 @@ fn diabolic_edict_pure_pierces_bkb_hits_buildings_and_talents() {
     if let Some(hp) = f.world.health.get_mut(f.hero) {
         hp.hp = Fixed::ZERO;
     }
-    let tower_hp_at_death = f.hp(tower);
-    f.step(40);
+    let after_death = f.step_hits(40, tower);
     assert!(
-        f.hp(tower) < tower_hp_at_death,
+        !after_death.is_empty(),
         "Diabolic Edict must continue pulsing at Leshrac's death position after he dies"
     );
+    assert!(after_death.iter().all(|&hit| hit == 30), "{after_death:?}");
 }
 
 #[test]
@@ -255,23 +266,26 @@ fn lightning_storm_chains_slows_and_respects_bkb_and_linkens() {
         y: f.pos(f.foe).y,
     };
     let creep = spawn_creep(&mut f.world, Team::Dire, creep_pos);
-    let foe_hp_before = f.hp(f.foe);
-    let creep_hp_before = f.hp(creep);
 
     let e_slot = slot_of(&f.world, f.hero, AbilityId::LIGHTNING_STORM);
-    f.cast(0, e_slot, Target::Unit(wire_id(f.foe)));
-    f.step(25);
+    let events = f.cast_events((0, e_slot, Target::Unit(wire_id(f.foe))), 25);
 
+    // Held for W0: 320 Magical (240 + 80 L15R) * 0.73 = 233.6 on the Pudge (fractional); the
+    // lane creep resists none, so it takes the whole 320.
     assert!(
-        f.hp(f.foe) < foe_hp_before,
+        !hits_on(&events, f.foe).collect::<Vec<_>>().is_empty(),
         "Primary target must take Lightning Storm damage"
     );
     assert!(
         f.has_effect(f.foe, EffectId::LESHRAC_LIGHTNING_STORM_SLOW),
         "Primary target must receive Lightning Storm slow"
     );
-    assert!(
-        f.hp(creep) < creep_hp_before,
+    // movespeed_slow 75 of Pudge's 280 is 70, under the 100 movement speed floor (Liquipedia);
+    // slow_duration level 4 = 1.2s still running.
+    assert_eq!(stats_of(&f.world, f.foe).move_speed, Fixed::from_int(100));
+    assert_eq!(
+        hits_on(&events, creep).collect::<Vec<_>>(),
+        [320],
         "Lightning Storm must jump to nearby enemy creep"
     );
 
@@ -403,20 +417,19 @@ fn pulse_nova_toggle_drain_auto_off_bkb_and_talents() {
     f.world.refresh_stats();
 
     let r_slot = slot_of(&f.world, f.hero, AbilityId::PULSE_NOVA);
-    let hp_before = f.hp(f.foe);
-    f.cast(0, r_slot, Target::None);
-    f.step(2);
+    // Held for W0: damage level 3 = 180 + 30 (L20L) = 210 Magical * 0.73 = 153.3 (fractional).
+    assert!(
+        !f.cast_hits((0, r_slot, Target::None), 2, f.foe).is_empty(),
+        "Pulse Nova must immediately deal Magical damage on toggle on"
+    );
 
     assert!(
         f.has_effect(f.hero, EffectId::LESHRAC_PULSE_NOVA),
         "Pulse Nova toggle buff must be active"
     );
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Pulse Nova must immediately deal Magical damage on toggle on"
-    );
-    assert!(
-        stats_of(&f.world, f.hero).damage_taken_bp < bota_core::rules::NOMINAL_BP,
+    assert_eq!(
+        stats_of(&f.world, f.hero).damage_taken_bp,
+        9000,
         "L15L talent must grant 10% incoming damage resistance while Pulse Nova is active"
     );
 
@@ -441,9 +454,9 @@ fn pulse_nova_toggle_drain_auto_off_bkb_and_talents() {
         "Toggling Pulse Nova OFF must cost 0 mana"
     );
     let off_cd = f.world.abilities.get(f.hero).expect("b").slots[usize::from(r_slot)].cooldown;
-    assert!(
-        off_cd >= 28,
-        "Toggling Pulse Nova OFF must trigger 1.0s cooldown (got {off_cd} ticks)"
+    assert_eq!(
+        off_cd, 29,
+        "Toggling Pulse Nova OFF must trigger the 1.0s (30 tick) cooldown, one tick elapsed"
     );
 
     // Toggle back ON after cooldown, then drain mana to 0 -> Pulse Nova auto-toggles off.
@@ -573,8 +586,10 @@ fn pulse_nova_resistance_follows_a_talent_learned_while_on() {
     let untalented = stats_of(&f.world, f.hero).damage_taken_bp;
     grant_talent(&mut f.world, f.hero, 2);
     f.step(31);
-    assert!(
-        stats_of(&f.world, f.hero).damage_taken_bp < untalented,
-        "the talent's extra resistance applies while Pulse Nova stays on"
+    assert_eq!(untalented, 10_000);
+    assert_eq!(
+        stats_of(&f.world, f.hero).damage_taken_bp,
+        9000,
+        "the talent's extra 10% resistance applies while Pulse Nova stays on"
     );
 }

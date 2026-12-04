@@ -30,6 +30,17 @@ fn bkb_id() -> ItemId {
         .id
 }
 
+/// Fixed-point arithmetic of a percent bonus lands within a few raw units of the exact value.
+#[track_caller]
+fn assert_near(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual.raw - expected.raw).abs() <= 8,
+        "{what}: {} vs expected {} (raw)",
+        actual.raw,
+        expected.raw
+    );
+}
+
 fn set_daytime(fx: &mut HeroTestFixture) {
     fx.world.clock_shift.day = 2 * 60 * rules::TICKS_PER_SECOND;
     fx.world.refresh_stats();
@@ -58,17 +69,18 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
     set_nighttime(&mut fx);
     let s_night = stats_of(&fx.world, fx.hero);
     assert_eq!(s_night.vision, Fixed::from_int(1800));
-    assert!(
-        s_night.move_speed > s_day.move_speed,
-        "night MS {} > day MS {}",
-        s_night.move_speed.to_int(),
-        s_day.move_speed.to_int()
+    // bonus_movement_speed_pct_night 24 of the 295 base; bonus_attack_speed_night 38.
+    assert_near(
+        s_night.move_speed,
+        Fixed::from_ratio(3658, 10),
+        "night MS is 295 * 1.24",
     );
-    assert!(
-        s_night.attack_speed > s_day.attack_speed,
-        "night AS {} > day AS {}",
-        s_night.attack_speed.to_int(),
-        s_day.attack_speed.to_int()
+    // `bonus_attack_speed_night` 38 and its `hero_levelup` 2 a level (the movement speed's comes
+    // every `levelup_interval` 3 levels, none yet): 40 at level 1, as real Dota shows.
+    assert_eq!(
+        s_night.attack_speed - s_day.attack_speed,
+        Fixed::from_int(40),
+        "night AS bonus"
     );
 
     // Break suppresses Hunter in the Night bonuses.
@@ -86,17 +98,25 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
     grant_scepter(&mut fx.world, fx.hero);
     fx.world.refresh_stats();
     let s_scepter = stats_of(&fx.world, fx.hero);
-    assert!(s_scepter.move_speed > s_pre_scepter.move_speed);
-    assert!(s_scepter.attack_speed > s_pre_scepter.attack_speed);
+    // Scepter: bonus_movement_speed_pct_night 24 + 15, bonus_attack_speed_night 38 + 70.
+    assert_near(
+        s_scepter.move_speed,
+        Fixed::from_ratio(41005, 100),
+        "scepter night MS is 295 * 1.39",
+    );
+    assert_eq!(
+        s_scepter.attack_speed - s_pre_scepter.attack_speed,
+        Fixed::from_int(70),
+        "scepter adds 70 night AS"
+    );
 
     fx.set_level_and_skills(fx.hero, 15, [4, 4, 4, 1, 2]);
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(2)));
     fx.world.refresh_stats();
     let s_sr = stats_of(&fx.world, fx.hero);
-    assert!(
-        s_sr.status_resist_bp >= 2000,
-        "expected >=20% night status resist, got {} bp",
-        s_sr.status_resist_bp
+    assert_eq!(
+        s_sr.status_resist_bp, 2000,
+        "talent: bonus_status_resist_night 20%"
     );
 }
 
@@ -118,6 +138,7 @@ fn assert_shard_void_bkb_and_lotus(fx: &mut HeroTestFixture) {
             .begin_ability(fx.hero, AbilitySlot(VOID), Target::Unit(wire_id(fx.foe)))
     );
     fx.step(1);
+    // Kept weak: 320 * 0.73 * 0.40 = 93.44 is fractional (held for W0).
     assert!(
         fx.hp(fx.foe) < hp_bkb,
         "7.42 BKB: Shard AoE Void magical damage must hit BKB'd enemy"
@@ -138,16 +159,16 @@ fn assert_shard_void_bkb_and_lotus(fx: &mut HeroTestFixture) {
     fx.world.refresh_stats();
     fx.use_item_on(1, 2, fx.foe);
     fx.step(1);
-    let ns_hp_before = fx.hp(fx.hero);
     assert!(
         fx.world
             .begin_ability(fx.hero, AbilitySlot(VOID), Target::Unit(wire_id(fx.foe)))
     );
-    fx.step(1);
-    assert!(
-        fx.hp(fx.hero) >= ns_hp_before && !fx.has_effect(fx.hero, EffectId::NIGHT_STALKER_VOID),
+    assert_eq!(
+        fx.step_hits(1, fx.hero),
+        Vec::<i32>::new(),
         "Shard AoE Void must NOT trigger Lotus Orb reflection"
     );
+    assert!(!fx.has_effect(fx.hero, EffectId::NIGHT_STALKER_VOID));
 }
 
 #[test]
@@ -163,6 +184,7 @@ fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
             .begin_ability(fx.hero, AbilitySlot(VOID), Target::Unit(wire_id(fx.foe)))
     );
     fx.step(1);
+    // Kept weak: 320 * 0.73 = 233.6 is fractional (held for W0).
     assert!(fx.hp(fx.foe) < hp0, "Void must deal magical damage");
     assert!(fx.has_effect(fx.foe, EffectId::NIGHT_STALKER_VOID));
     assert!(
@@ -175,16 +197,16 @@ fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[VOID as usize].cooldown = 0;
     give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::LINKENS_SPHERE);
     fx.world.refresh_stats();
-    let hp_linkens = fx.hp(fx.foe);
     assert!(
         fx.world
             .begin_ability(fx.hero, AbilitySlot(VOID), Target::Unit(wire_id(fx.foe)))
     );
-    fx.step(1);
-    assert!(
-        fx.hp(fx.foe) >= hp_linkens && !fx.has_effect(fx.foe, EffectId::NIGHT_STALKER_VOID),
+    assert_eq!(
+        fx.step_hits(1, fx.foe),
+        Vec::<i32>::new(),
         "Linken's must block Void"
     );
+    assert!(!fx.has_effect(fx.foe, EffectId::NIGHT_STALKER_VOID));
 
     // Nighttime: applies 0.1s ministun + longer slow.
     set_nighttime(&mut fx);
@@ -224,7 +246,7 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
     assert!(fx.has_effect(fx.foe, EffectId::CRIPPLING_FEAR));
     assert!(fx.world.silenced(fx.foe));
 
-    // Step 1 second (30 ticks) to observe periodic Magical DPS.
+    // Kept weak: a pulse of 4 * 0.73 = 2.92 is fractional (held for W0).
     fx.step(30);
     assert!(
         fx.hp(fx.foe) < hp0,
@@ -239,6 +261,7 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
     fx.use_item(1, 0, Target::None);
     fx.step(1);
     let hp_bkb = fx.hp(fx.foe);
+    // Kept weak: 4 * 0.73 * 0.40 = 1.168 is fractional (held for W0).
     fx.step(30);
     assert!(
         fx.hp(fx.foe) < hp_bkb,
@@ -425,9 +448,10 @@ fn dark_ascension_forces_night_flying_bonus_damage_scepter_refresh_and_reset_tea
     );
     assert!(fx.has_effect(fx.hero, EffectId::DARK_ASCENSION));
     let s_dark = stats_of(&fx.world, fx.hero);
-    assert!(
-        s_dark.damage >= dmg_before + 150,
-        "Dark Ascension must grant +150 bonus damage"
+    assert_eq!(
+        s_dark.damage,
+        dmg_before + 150,
+        "Dark Ascension must grant bonus_damage 150 at level 3"
     );
     assert!(
         s_dark.flies,
@@ -503,9 +527,12 @@ fn night_stalker_abilities_work_in_ability_draft_on_another_hero() {
     }
     set_nighttime(&mut fx);
     let ms_night = stats_of(&fx.world, fx.hero).move_speed;
-    assert!(
-        ms_night > ms_day,
-        "Hunter in the Night must work on any hero body in Ability Draft"
+    // Axe moves at 315; Hunter in the Night adds 24% of it.
+    assert_eq!(ms_day, Fixed::from_int(315));
+    assert_near(
+        ms_night,
+        Fixed::from_ratio(3906, 10),
+        "Hunter in the Night must work on any hero body in Ability Draft",
     );
 
     let hp0 = fx.hp(fx.foe);
@@ -513,6 +540,7 @@ fn night_stalker_abilities_work_in_ability_draft_on_another_hero() {
         fx.world
             .begin_ability(fx.hero, AbilitySlot(0), Target::Unit(wire_id(fx.foe)),)
     );
+    // Kept weak: 320 * 0.73 = 233.6 is fractional (held for W0).
     fx.step(1);
     assert!(fx.hp(fx.foe) < hp0);
     assert!(fx.has_effect(fx.foe, EffectId::STUNNED));

@@ -7,10 +7,21 @@ use bota_proto::{
 };
 
 use super::hero_harness::{
-    HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, grant_talent, hp_of,
-    set_level_and_skills, stats_of,
+    HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, grant_talent,
+    hits_on, hp_of, set_level_and_skills, stats_of,
 };
 use crate::game::{Entity, Modifier, World, wire_id};
+
+/// Fixed-point percent arithmetic lands within a few raw units of the exact value.
+#[track_caller]
+fn assert_near(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual.raw - expected.raw).abs() <= 64,
+        "{what}: {} vs expected {} (raw)",
+        actual.raw,
+        expected.raw
+    );
+}
 
 fn set_necro_skills(world: &mut World, hero: Entity, hero_level: u8, qwer: [u8; 4]) {
     set_level_and_skills(
@@ -44,6 +55,10 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
     // Hurt Necrophos and ally so heal is observable.
     f.world.health.get_mut(f.hero).expect("hp").hp -= Fixed::from_int(300);
     f.world.health.get_mut(ally).expect("hp").hp -= Fixed::from_int(300);
+    let (hero_idle, ally_idle) = (hp_of(&f.world, f.hero), hp_of(&f.world, ally));
+    f.step(1);
+    let hero_regen = hp_of(&f.world, f.hero) - hero_idle;
+    let ally_regen = hp_of(&f.world, ally) - ally_idle;
     let self_before = hp_of(&f.world, f.hero);
     let ally_before = hp_of(&f.world, ally);
     let foe_before = hp_of(&f.world, f.foe);
@@ -56,10 +71,11 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
     f.world.refresh_stats();
 
     f.cast(0, 0, Target::None);
-    // Self-heal is immediate (130 HP at L4).
-    assert!(
-        hp_of(&f.world, f.hero) >= self_before + Fixed::from_int(129),
-        "self heal immediate"
+    // Self-heal is immediate (130 HP at L4), next to the cast tick's regeneration.
+    assert_near(
+        hp_of(&f.world, f.hero) - self_before,
+        Fixed::from_int(130) + hero_regen,
+        "self heal immediate",
     );
 
     // Step enough ticks for 400 u/s projectiles to cover 300 units (~25 ticks).
@@ -68,9 +84,10 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
         f.foe,
         bota_proto::Inflictor::Ability(AbilityId::DEATH_PULSE),
     );
-    assert!(
-        hp_of(&f.world, ally) >= ally_before + Fixed::from_int(129),
-        "ally healed even while debuff immune"
+    assert_near(
+        hp_of(&f.world, ally) - ally_before,
+        Fixed::from_int(130) + ally_regen.mul_ratio(31, 1),
+        "ally healed even while debuff immune (130 plus 31 ticks of regeneration)",
     );
     // L4 `AbilityDamage` 280 Magical; a level-one Pudge resists 27% (25% base, 0.125% for each
     // of his 16 intelligence).
@@ -90,9 +107,10 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(200);
     let before_talented = hp_of(&f.world, f.hero);
     f.cast(0, 0, Target::None);
-    assert!(
-        hp_of(&f.world, f.hero) >= before_talented + Fixed::from_int(189),
-        "L15 talent adds +60 Death Pulse heal"
+    assert_near(
+        hp_of(&f.world, f.hero) - before_talented,
+        Fixed::from_int(190) + hero_regen,
+        "L15 talent adds +60 Death Pulse heal",
     );
 }
 
@@ -104,30 +122,41 @@ fn ghost_shroud_ethereal_restoration_amp_slow_aura_dispel_and_talents() {
     let base_hp_regen = stats_of(&f.world, f.hero).hp_regen;
     let base_mp_regen = stats_of(&f.world, f.hero).mana_regen;
     let foe_base_ms = stats_of(&f.world, f.foe).move_speed;
+    // Intelligence 23 + 2.7 * 14 at level 15: 25% + 0.125% each is 32.6%.
+    assert!(
+        (base_mr - 3260).abs() <= 1,
+        "base magic resistance {base_mr} bp"
+    );
 
     f.cast(0, 1, Target::None);
     f.step(2);
 
     let st = stats_of(&f.world, f.hero);
     assert!(st.ethereal, "Ghost Shroud turns Necrophos ethereal");
+    // bonus_damage -20 multiplies the damage taken by 1.2: 1 - 0.674 * 1.2 = 19.12%.
     assert!(
-        st.magic_resist_bp < base_mr,
-        "Ghost Shroud reduces Necrophos magic resistance by -20%"
+        (st.magic_resist_bp - 1912).abs() <= 2,
+        "Ghost Shroud reduces Necrophos magic resistance by -20%: {} bp",
+        st.magic_resist_bp
     );
-    assert!(
-        st.hp_regen > base_hp_regen + base_hp_regen / Fixed::from_int(2),
-        "L4 Ghost Shroud amplifies HP regen by +75%"
+    assert_near(
+        st.hp_regen,
+        base_hp_regen.scale_pct(175),
+        "L4 Ghost Shroud amplifies HP regen by +75%",
     );
     assert!(
         st.mana_regen > base_mp_regen + base_mp_regen / Fixed::from_int(2),
         "L4 Ghost Shroud amplifies Mana regen by +75%"
     );
-    assert!(
-        stats_of(&f.world, f.foe).move_speed < foe_base_ms,
-        "Ghost Shroud slows nearby enemy"
+    // L4 movement_speed 25% slow within the slow_aoe.
+    assert_near(
+        stats_of(&f.world, f.foe).move_speed,
+        foe_base_ms.scale_pct(75),
+        "Ghost Shroud slows nearby enemy by 25%",
     );
 
     // Self-heal via Death Pulse during Ghost Shroud is amplified by +75% (130 * 1.75 = 227).
+    // Kept weak: 227.5 is fractional (held for W0).
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(200);
     let before = hp_of(&f.world, f.hero);
     f.cast(0, 0, Target::None);
@@ -158,11 +187,10 @@ fn ghost_shroud_ethereal_restoration_amp_slow_aura_dispel_and_talents() {
     f.world.abilities.get_mut(f.hero).expect("book").slots[1].cooldown = 0;
     f.cast(0, 1, Target::None);
     f.step(2);
-    let slowed_ms = stats_of(&f.world, f.foe).move_speed;
-    let expected_max = foe_base_ms * Fixed::from_ratio(65, 100);
-    assert!(
-        slowed_ms <= expected_max,
-        "L15 talent increases Ghost Shroud slow to 40%: got {slowed_ms:?} vs {expected_max:?}"
+    assert_near(
+        stats_of(&f.world, f.foe).move_speed,
+        foe_base_ms.scale_pct(60),
+        "L15 talent increases Ghost Shroud slow to 40%",
     );
 }
 
@@ -239,9 +267,10 @@ fn heartstopper_aura_decays_hp_removal_pierces_bkb_ignores_ancients_breakable_an
     let base_restoration = stats_of(&f.world, f.foe).restoration_bp;
     grant_talent(&mut f.world, f.hero, Talent::HeartstopperHealReduction);
     f.step(2);
-    assert!(
-        stats_of(&f.world, f.foe).restoration_bp < base_restoration,
-        "L20 talent reduces enemy restoration"
+    assert_eq!(
+        stats_of(&f.world, f.foe).restoration_bp,
+        base_restoration - 2000,
+        "L20 talent: heal_reduction_pct 20"
     );
 
     // Break disables Heartstopper Aura decay and heal reduction.
@@ -337,8 +366,18 @@ fn reapers_scythe_stuns_executes_credits_kill_and_grants_permanent_regen() {
         count, 3,
         "L3 Reaper's Scythe kill grants +3 permanent regen"
     );
-    assert!(stats_of(&f.world, f.hero).hp_regen > base_hp_regen);
-    assert!(stats_of(&f.world, f.hero).mana_regen > base_mp_regen);
+    // The hero kill's Sadist stacks lapse after 8 s; hp_per_kill and mana_per_kill 3 stay.
+    f.step(300);
+    assert_near(
+        stats_of(&f.world, f.hero).hp_regen - base_hp_regen,
+        Fixed::from_ratio(3, rules::TICKS_PER_SECOND as i32),
+        "+3 permanent HP regen per second",
+    );
+    assert_near(
+        stats_of(&f.world, f.hero).mana_regen - base_mp_regen,
+        Fixed::from_ratio(3, rules::TICKS_PER_SECOND as i32),
+        "+3 permanent mana regen per second",
+    );
 }
 
 #[test]
@@ -384,9 +423,17 @@ fn sadist_innate_grants_stacking_regen_on_kills_4x_on_hero_breakable_and_l10_dur
     f.world.refresh_stats();
     f.world.kill_by_hp_removal(f.hero, creep);
     f.world.refresh_stats();
-    let regen_after_creep = stats_of(&f.world, f.hero).hp_regen;
-    assert!(regen_after_creep > base_hp_regen);
-    assert!(stats_of(&f.world, f.hero).mana_regen > base_mp_regen);
+    // regen 3.3 + 0.2 * 10 = 5.3 per second a stack, for both pools.
+    assert_near(
+        stats_of(&f.world, f.hero).hp_regen - base_hp_regen,
+        Fixed::from_ratio(53, 300),
+        "one Sadist stack: 5.3 HP regen per second",
+    );
+    assert_near(
+        stats_of(&f.world, f.hero).mana_regen - base_mp_regen,
+        Fixed::from_ratio(53, 300),
+        "one Sadist stack: 5.3 mana regen per second",
+    );
 
     // Kill enemy hero -> 4x Sadist stacks!
     f.world.kill_by_hp_removal(f.hero, f.foe);
@@ -403,6 +450,11 @@ fn sadist_innate_grants_stacking_regen_on_kills_4x_on_hero_breakable_and_l10_dur
         })
         .sum();
     assert_eq!(total_stacks, 5, "1 creep stack + 4 hero stacks = 5");
+    assert_near(
+        stats_of(&f.world, f.hero).hp_regen - base_hp_regen,
+        Fixed::from_ratio(53 * 5, 300),
+        "five Sadist stacks: 26.5 HP regen per second",
+    );
 
     // Break prevents gaining new stacks, but existing stacks remain.
     f.world.put_modifier(
@@ -499,8 +551,11 @@ fn death_seeker_shard_travels_ethereals_target_emits_death_pulse_and_root_disabl
         stats_of(&f.world, f.foe).ethereal,
         "Death Seeker turns target ethereal"
     );
+    // Pudge L1 resists 27%; magic_resistance_reduction 25 multiplies damage taken by 1.25:
+    // 1 - 0.73 * 1.25 = 8.75%.
+    assert_eq!(foe_base_mr, 2700);
     assert!(
-        stats_of(&f.world, f.foe).magic_resist_bp < foe_base_mr,
+        (stats_of(&f.world, f.foe).magic_resist_bp - 875).abs() <= 1,
         "Death Seeker reduces target magic resistance by -25%"
     );
     assert!(
@@ -590,10 +645,8 @@ fn death_seeker_speed_is_1100_and_blocked_by_linkens_and_reflected_by_lotus() {
     set_necro_skills(&mut f.world, f.hero, 12, [4, 0, 0, 0]);
     grant_shard(&mut f.world, f.hero);
     give_spell_block(&mut f.world, f.foe);
-    let foe_hp_before = hp_of(&f.world, f.foe);
 
-    f.cast(0, 3, Target::Unit(wire_id(f.foe)));
-    f.step(25);
+    let events = f.cast_events((0, 3, Target::Unit(wire_id(f.foe))), 25);
     assert!(
         !f.world.is_death_seeker_hidden(f.hero),
         "Necrophos must still be released when Linken's blocks Death Seeker"
@@ -602,8 +655,9 @@ fn death_seeker_speed_is_1100_and_blocked_by_linkens_and_reflected_by_lotus() {
         !stats_of(&f.world, f.foe).ethereal,
         "Linken's Sphere must block Death Seeker ethereal debuff"
     );
-    assert!(
-        hp_of(&f.world, f.foe) >= foe_hp_before - Fixed::from_int(5),
+    assert_eq!(
+        hits_on(&events, f.foe).collect::<Vec<_>>(),
+        Vec::<i32>::new(),
         "Linken's Sphere must prevent Death Seeker impact Death Pulse"
     );
 

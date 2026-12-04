@@ -167,15 +167,11 @@ fn switch_discipline_sets_range_attack_time_and_swap_bonuses() {
     assert_eq!(sai.attack_range, Fixed::from_int(150));
     assert_eq!(sai.attack_time, 1500);
     assert!(fx.has_effect(fx.hero, Ef::KEZ_SAI_SWAP));
-    let expected_bonus = katana.attributes.agility.scale_pct(12).to_int();
+    // katana_agility_bonus_base_damage 12% of Agility 27 + 3.5 * 17 = 86.5: 10.38 floored.
     assert_eq!(
         sai.damage,
-        katana.damage - expected_bonus,
+        katana.damage - 10,
         "the Katana's 12% Agility base damage bonus is gone"
-    );
-    assert!(
-        expected_bonus != 12,
-        "Katana bonus scales with Agility rather than staying flat +12"
     );
     switch(&mut fx);
     assert!(fx.has_effect(fx.hero, Ef::KEZ_KATANA_SWAP));
@@ -190,8 +186,9 @@ fn a_discipline_pair_shares_one_cooldown() {
     let mut fx = kez(500);
     press(&mut fx, 0, Target::None);
     fx.step(10);
+    // Rank 4's 12 s (360 ticks) set when the 0.2 s cast point ends, 4 ticks before the last step.
     let echo = cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH);
-    assert!(echo > 0);
+    assert_eq!(echo, 12 * 30 - 4);
     assert_eq!(cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH), echo);
     assert_eq!(
         cooldown(&fx.world, fx.hero, Ab::TALON_TOSS),
@@ -389,7 +386,8 @@ fn a_drafted_echo_slash_works_without_a_discipline() {
         target: Target::None,
     });
     fx.step(10);
-    assert!(cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH) > 0);
+    // Rank 1's 21 s, set when the 0.2 s cast point ends, 4 ticks before the last step.
+    assert_eq!(cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH), 21 * 30 - 4);
 }
 
 #[test]
@@ -427,8 +425,8 @@ fn switch_discipline_cooldown_falls_with_level_and_cooldown_rate() {
     let octarine = bota_proto::ItemId::OCTARINE_CORE;
     super::hero_harness::give_item(&mut fx.world, fx.hero, SlotId(0), octarine);
     switch(&mut fx);
-    let rated = fx.world.cooldown_after_rate(fx.hero, base);
-    assert!(rated < base);
+    // Octarine Core's bonus_cooldown 20: 3.5 s becomes 2.8 s, 84 ticks.
+    let rated = 84;
     assert_eq!(
         cooldown(&fx.world, fx.hero, Ab::SWITCH_DISCIPLINE) + 1,
         rated
@@ -667,13 +665,13 @@ fn ravens_veil_blinds_the_heroes_it_marks() {
 fn falcon_rush_resists_slows_and_phases() {
     let mut fx = kez(500);
     switch(&mut fx);
-    let before = stats_of(&fx.world, fx.hero).slow_resist_bp;
+    assert_eq!(stats_of(&fx.world, fx.hero).slow_resist_bp, 0);
     press(&mut fx, 0, Target::None);
     fx.step(1);
     let stats = stats_of(&fx.world, fx.hero);
     assert!(stats.phased);
-    // Rank 4: 60% slow resistance.
-    assert_eq!(stats.slow_resist_bp, bota_core::resist_both(before, 6_000));
+    // Rank 4: slow_resist 60%.
+    assert_eq!(stats.slow_resist_bp, 6_000);
 }
 
 #[test]
@@ -849,7 +847,11 @@ fn scepter_spares_the_first_counterpart_and_refreshes_switch_discipline() {
     press(&mut fx, 0, Target::None);
     fx.step(10);
     let echo = cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH);
-    assert!(echo > 0);
+    assert_eq!(
+        echo,
+        12 * 30 - 4,
+        "rank 4's 12 s, 4 ticks after the cast point"
+    );
     assert_eq!(cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH), 0);
     assert_eq!(cooldown(&fx.world, fx.hero, Ab::SWITCH_DISCIPLINE), 0);
     assert!(!fx.has_effect(fx.hero, Ef::KEZ_SWITCH_AGHS));
@@ -887,9 +889,13 @@ fn grappling_claw_starts_carrying_kez_on_projectile_impact() {
     assert_eq!(fx.world.kez.grapples.len(), 1, "impact starts the pull");
     assert_eq!(fx.pos(fx.hero), start);
     fx.step(1);
-    let moved =
-        bota_core::isqrt64(fx.pos(fx.hero).distance_squared(start)) / i64::from(Fixed::ONE.raw);
-    assert!(moved >= 55, "{moved} u");
+    // grapple_speed 1800 u/s is 60 u a tick, to the rounding of a Fixed step.
+    let pulled = bota_core::isqrt64(fx.pos(fx.hero).distance_squared(start));
+    let tick_pull = i64::from(Fixed::from_int(60).raw);
+    assert!(
+        (pulled - tick_pull).abs() <= 2,
+        "pulled {pulled} raw against {tick_pull}"
+    );
 }
 
 #[test]
@@ -1182,8 +1188,9 @@ fn scepter_preserves_switch_window_and_independent_cooldowns_when_counterpart_is
     // Cast Falcon Rush -> spares Echo Slash, consumes window, refreshes Switch Discipline.
     press(&mut fx, 0, Target::None);
     fx.step(2);
+    // Falcon Rush has no cast point: rank 4's 12 s, two ticks stepped since.
     let falcon_cd_before = cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH);
-    assert!(falcon_cd_before > 0);
+    assert_eq!(falcon_cd_before, 12 * 30 - 2);
     assert_eq!(cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH), 0);
     assert_eq!(cooldown(&fx.world, fx.hero, Ab::SWITCH_DISCIPLINE), 0);
     assert!(!fx.has_effect(fx.hero, Ef::KEZ_SWITCH_AGHS));
@@ -1191,8 +1198,9 @@ fn scepter_preserves_switch_window_and_independent_cooldowns_when_counterpart_is
     // Switch back to Katana -> fresh 3s Scepter window while Falcon Rush is STILL cooling down.
     switch(&mut fx);
     assert!(fx.has_effect(fx.hero, Ef::KEZ_SWITCH_AGHS));
+    // Two more ticks (the switch's order and its step) have gone by.
     let falcon_cd_at_cast = cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH);
-    assert!(falcon_cd_at_cast > 0);
+    assert_eq!(falcon_cd_at_cast, falcon_cd_before - 2);
 
     // Cast Echo Slash while Falcon Rush is ALREADY on cooldown:
     // - must NOT overwrite Falcon Rush's remaining cooldown
@@ -1201,10 +1209,11 @@ fn scepter_preserves_switch_window_and_independent_cooldowns_when_counterpart_is
     fx.step(10);
     let falcon_cd_after = cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH);
     let echo_cd = cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH);
-    assert!(echo_cd > 0);
-    assert!(
-        falcon_cd_after <= falcon_cd_at_cast,
-        "casting Echo Slash must not reset Falcon Rush's existing cooldown ({falcon_cd_at_cast} -> {falcon_cd_after})"
+    assert_eq!(echo_cd, 12 * 30 - 4);
+    assert_eq!(
+        falcon_cd_after,
+        falcon_cd_at_cast - 11,
+        "casting Echo Slash must not reset Falcon Rush's existing cooldown, only 11 ticks elapse"
     );
     assert!(
         fx.has_effect(fx.hero, Ef::KEZ_SWITCH_AGHS),
@@ -1216,7 +1225,11 @@ fn scepter_preserves_switch_window_and_independent_cooldowns_when_counterpart_is
     let target = on_foe(&fx);
     press(&mut fx, 1, target);
     fx.step(10);
-    assert!(cooldown(&fx.world, fx.hero, Ab::GRAPPLING_CLAW) > 0);
+    // Rank 4's 7 s, ten ticks stepped since the cast.
+    assert_eq!(
+        cooldown(&fx.world, fx.hero, Ab::GRAPPLING_CLAW),
+        7 * 30 - 10
+    );
     assert_eq!(
         cooldown(&fx.world, fx.hero, Ab::TALON_TOSS),
         0,

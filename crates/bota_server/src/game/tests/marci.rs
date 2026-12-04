@@ -126,8 +126,14 @@ fn dispose_throws_enemy_behind_marci_damages_slows_and_respects_linkens() {
         (foe_after.x < marci_pos.x) != (foe_before.x < marci_pos.x),
         "foe should be thrown behind Marci: before={foe_before:?}, marci={marci_pos:?}, after={foe_after:?}"
     );
+    // Held for W0: impact_damage level 4 = 330 Magical * 0.73 = 240.9 (fractional).
     assert!(f.hp(f.foe) < hp_before);
     assert!(f.has_effect(f.foe, Ef::MARCI_DISPOSE_SLOW));
+    // movement_slow_pct level 4 = 50 of Pudge's 280.
+    assert_eq!(
+        f.world.stats.get(f.foe).unwrap().move_speed,
+        Fixed::from_int(140)
+    );
 
     // Linken's Sphere blocks enemy Dispose.
     let foe2 = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (140, 0));
@@ -177,6 +183,7 @@ fn rebound_leaps_off_ally_stuns_damages_and_shard_targets_enemies() {
     f.step(30);
 
     assert!(f.has_effect(ally, Ef::MARCI_REBOUND_SPEED));
+    // Held for W0: impact_damage level 4 = 300 Magical * 0.72625 = 217.875 (fractional).
     assert!(f.hp(target_foe) < hp_before);
     assert!(f.has_effect(target_foe, Ef::STUNNED));
 
@@ -303,7 +310,15 @@ fn unleash_scepter_pulse_silences_and_level_25_talent_extends_on_kill() {
 
     assert!(f.has_effect(f.hero, Ef::MARCI_UNLEASH));
     assert!(f.has_effect(f.hero, Ef::MARCI_UNLEASH_FLURRY));
-    assert!(f.world.stats.get(f.hero).unwrap().move_speed > ms_before);
+    // KV bonus_movespeed 15 (%) of Marci's 315 on cast.
+    assert_eq!(ms_before, Fixed::from_int(315));
+    assert!(
+        (f.world.stats.get(f.hero).unwrap().move_speed - Fixed::from_ratio(1449, 4))
+            .abs()
+            .raw
+            < 8
+    );
+    // Kept weak: how the Fury attack speed is capped or summed is not a KV number.
     assert!(f.world.stats.get(f.hero).unwrap().attack_speed >= Fixed::from_int(700));
 
     // A different spell sends a Scepter pulse from Marci.
@@ -335,7 +350,11 @@ fn unleash_scepter_pulse_silences_and_level_25_talent_extends_on_kill() {
         .find(|h| h.kind.effect_id() == Ef::MARCI_UNLEASH)
         .and_then(|h| h.ticks_left)
         .unwrap();
-    assert!(rem_after >= rem_before + 170);
+    assert_eq!(
+        rem_after,
+        rem_before + 180,
+        "extend_duration 6s = 180 ticks"
+    );
 }
 
 #[test]

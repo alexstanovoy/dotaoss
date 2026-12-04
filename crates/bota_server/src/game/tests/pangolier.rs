@@ -149,7 +149,6 @@ fn pangolier_lucky_shot_procs_on_attacks_and_ability_damage() {
     let mut f = HeroTestFixture::new(HeroId::PANGOLIER, 140);
     set_pango_skills(&mut f, 10, 0, 0, 4, 0);
     let base_armor = f.world.stats.get(f.foe).unwrap().armor;
-    let base_as = f.world.stats.get(f.foe).unwrap().attack_speed;
 
     let mut procced = false;
     for _ in 0..40 {
@@ -173,7 +172,11 @@ fn pangolier_lucky_shot_procs_on_attacks_and_ability_damage() {
         Fixed::from_int(8),
         "L4 Lucky Shot must reduce armor by 8"
     );
-    assert!(debuffed_as < base_as, "Lucky Shot must reduce attack speed");
+    assert_eq!(
+        debuffed_as,
+        Fixed::from_int(20), // attack_slow 140 at rank 4 floors at Dota's minimum 20
+        "Lucky Shot must reduce attack speed"
+    );
 
     learn_slot(&mut f.world, f.hero, 1);
     f.world
@@ -521,12 +524,10 @@ fn reactive_roll_up_collision_damage_is_independent_of_attack_damage() {
     assert_eq!(collision(100), collision(0));
 }
 
-fn cooldown_after_cast(f: &mut HeroTestFixture, id: Ab, target: Target) -> (u32, u32) {
+fn cooldown_after_cast(f: &mut HeroTestFixture, id: Ab, target: Target) -> u32 {
     let slot = slot_of(&f.world, f.hero, id);
-    let level = f.world.abilities.get(f.hero).unwrap().slots[usize::from(slot.0)].level;
     assert!(f.world.begin_ability(f.hero, slot, target), "{id:?} cast");
-    let left = f.world.abilities.get(f.hero).unwrap().slots[usize::from(slot.0)].cooldown;
-    (left, f.world.ability_cooldown(f.hero, id, level))
+    f.world.abilities.get(f.hero).unwrap().slots[usize::from(slot.0)].cooldown
 }
 
 #[test]
@@ -537,15 +538,15 @@ fn pangolier_spell_cooldowns_follow_cooldown_reduction() {
     super::hero_harness::give_item(&mut f.world, f.hero, bota_proto::SlotId(0), octarine);
     f.world.refresh_stats();
     let away = Target::Pos(f.pos(f.hero) + Vec2::from_ints(300, 0));
-    for (id, target, authored) in [
-        (Ab::SWASHBUCKLE, away, 10),
-        (Ab::SHIELD_CRASH, Target::None, 6),
-        (Ab::GYROSHELL, Target::None, 80),
+    // Octarine Core's bonus_cooldown 20 takes a fifth off the authored 10 s, 6 s and 80 s.
+    for (id, target, expected_ticks) in [
+        (Ab::SWASHBUCKLE, away, 240),
+        (Ab::SHIELD_CRASH, Target::None, 144),
+        (Ab::GYROSHELL, Target::None, 1920),
     ] {
-        let (left, expected) = cooldown_after_cast(&mut f, id, target);
-        assert!(expected < authored * 30, "{id:?}: Octarine shortens it");
+        let left = cooldown_after_cast(&mut f, id, target);
         assert_eq!(
-            left, expected,
+            left, expected_ticks,
             "{id:?} uses its authored cooldown with the rate"
         );
         f.step(40);

@@ -90,6 +90,17 @@ fn summon_makes_a_bear_with_the_script_stats() {
     assert_eq!(fx.world.team.get(bear), Some(&Team::Radiant));
 }
 
+/// Fixed-point percent arithmetic lands within a few raw units of the exact value.
+#[track_caller]
+fn assert_near(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual.raw - expected.raw).abs() <= 64,
+        "{what}: {} vs expected {} (raw)",
+        actual.raw,
+        expected.raw
+    );
+}
+
 /// A value in hundredths, rounded: how the oracle prints armor and the like.
 fn hundredths(value: Fixed) -> i32 {
     ((value * Fixed::from_int(100)) + Fixed::from_ratio(1, 2)).to_int()
@@ -322,6 +333,7 @@ fn spirit_bear_shared_wait_lotus_cooldown() {
     let beside = fx.pos(fx.hero) + Vec2::from_ints(150, 0);
     stand_by(&mut fx.world, bear, beside);
     wound(&mut fx.world, fx.hero, 200);
+    let regen = regen_of_one_step(&fx, fx.hero);
     order_bear(
         &mut fx.world,
         bear,
@@ -331,9 +343,11 @@ fn spirit_bear_shared_wait_lotus_cooldown() {
         },
     );
     fx.step(1);
-    assert!(
-        fx.hp(fx.hero) > Fixed::from_int(300),
-        "the bear fed the druid"
+    // replenish_amount 125, with the regeneration of the two ticks stepped.
+    assert_near(
+        fx.hp(fx.hero),
+        Fixed::from_int(325) + regen * Fixed::from_int(2),
+        "the bear fed the druid",
     );
     let lotus = bota_core::item_by_key("item_famango").expect("Healing Lotus");
     let def = bota_core::item_def(lotus).expect("Healing Lotus");
@@ -770,7 +784,8 @@ fn demolish_adds_twenty_percent_of_the_blow_against_buildings() {
     fx.world.step();
     let with = before - fx.hp(barracks);
     let without = before - hp_of(&control, barracks);
-    // The extra blow is a separate whole-point hit, so the sum is within a point of +20%.
+    // Kept weak: armor 15 leaves 52.63 of 100, fractional (held for W0). The extra blow is a
+    // separate whole-point hit, so the sum is within a point of +20%.
     assert!((hundredths(with) - hundredths(without * Fixed::from_ratio(6, 5))).abs() <= 100);
     assert!(with > without);
 }
@@ -894,6 +909,7 @@ fn radiance_on_the_bear_burns_nearby_enemies_and_toggles_off() {
     arm(&mut fx, bear, "item_radiance");
     fx.step(60);
     super::hero_harness::step_ticks(&mut control, 60);
+    // Kept weak: 60 * 0.73 = 43.8 a pulse is fractional (held for W0).
     assert!(fx.hp(fx.foe) < hp_of(&control, fx.foe));
     assert!(
         fx.world.inventory.get(bear).expect("bag").slots[0]
@@ -1103,7 +1119,8 @@ fn the_druids_savage_roar_puts_the_bears_savage_roar_on_the_same_cooldown() {
     );
     fx.step(4);
     let own = cooldown_of(&fx.world, fx.hero, AbilityId::LONE_DRUID_SAVAGE_ROAR);
-    assert!(own > 0);
+    // Rank one's 29 seconds, less the four ticks stepped since the cast.
+    assert_eq!(own, 29 * rules::TICKS_PER_SECOND - 4);
     assert_eq!(
         cooldown_of(&fx.world, bear, AbilityId::SAVAGE_ROAR_BEAR),
         own
@@ -1120,7 +1137,8 @@ fn the_bears_savage_roar_puts_the_druids_savage_roar_on_the_same_cooldown() {
     assert!(fx.world.begin_ability(bear, slot, Target::None));
     fx.step(4);
     let own = cooldown_of(&fx.world, bear, AbilityId::SAVAGE_ROAR_BEAR);
-    assert!(own > 0);
+    // The bear's own rank one cooldown is 38 seconds, less the four ticks stepped since the cast.
+    assert_eq!(own, 38 * rules::TICKS_PER_SECOND - 4);
     assert_eq!(
         cooldown_of(&fx.world, fx.hero, AbilityId::LONE_DRUID_SAVAGE_ROAR),
         own
@@ -1448,7 +1466,12 @@ fn the_bears_hp_armor_and_resistance_talents_add_to_the_bear_alone() {
     let after = stats_of(&fx.world, bear);
     assert_eq!(after.max_hp, before.max_hp + Fixed::from_int(500));
     assert_eq!(after.armor, before.armor + Fixed::from_int(4));
-    assert!(after.magic_resist_bp > before.magic_resist_bp);
+    // The bear's own resistance (more than its 25% `bear_magic_resistance`: real Dota shows
+    // 26.1875%) and special_bonus_magic_resistance_10 multiply: 1 - (1 - before) * 0.90.
+    assert_eq!(
+        after.magic_resist_bp,
+        10_000 - (10_000 - before.magic_resist_bp) * 9 / 10
+    );
     let druid_after = stats_of(&fx.world, fx.hero);
     assert_eq!(druid_after.max_hp, druid_before.max_hp);
     assert_eq!(druid_after.armor, druid_before.armor);
@@ -1496,7 +1519,8 @@ fn the_demolish_talent_takes_the_building_bonus_to_thirty_five_percent() {
     let without = bear_blow(&fx.world, bear, barracks);
     assert!(fx.world.learn_bear_talent(bear, TalentSlot(7)));
     let with = bear_blow(&fx.world, bear, barracks);
-    // Each bonus is a separate whole-point hit: 135 of the blow against 120.
+    // Kept weak: armor 15 leaves 52.63% of each blow, fractional (held for W0). Each bonus is
+    // a separate whole-point hit: 135 of the blow against 120.
     assert!(
         (with * 120 - without * 135).abs() <= 2 * 100 * 120,
         "{with} / {without}"
@@ -1526,6 +1550,7 @@ fn the_entangled_talent_adds_fifteen_percent_against_entangled_units() {
     }
     let with = bear_blow(&fx.world, bear, fx.foe);
     let without = bear_blow(&plain, bear, fx.foe);
+    // Kept weak: armor and the melee-hero block leave a fractional share (held for W0).
     assert!(
         (with * 100 - without * 115).abs() <= 2 * 100 * 100,
         "{with} / {without}"
@@ -1719,17 +1744,17 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
         .unwrap()
         .artifact
         .cooldown;
-    assert!(bear_cd_before > 10 * tps);
+    assert_eq!(bear_cd_before, 40 * tps, "Kobold Cup cooldown 40 s");
 
     // 3. Swapping only the enchantment must preserve the bear's artifact cooldown.
     equip(&mut fx.world, fx.hero, cup, mystical);
     fx.step(1);
     let after_swap = fx.world.inventory.get(bear).unwrap().neutral.unwrap();
     assert_eq!(after_swap.enchantment.id, mystical);
-    assert!(
-        after_swap.artifact.cooldown >= bear_cd_before.saturating_sub(2),
-        "enchantment-only swap must preserve bear's artifact cooldown: before={bear_cd_before}, after={}",
-        after_swap.artifact.cooldown
+    assert_eq!(
+        after_swap.artifact.cooldown,
+        bear_cd_before - 1,
+        "enchantment-only swap must preserve bear's artifact cooldown (one tick elapsed)"
     );
 
     // 4. Killing and resummoning bear after 10s must advance the stashed neutral artifact cooldown.

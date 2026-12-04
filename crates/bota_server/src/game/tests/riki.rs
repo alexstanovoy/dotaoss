@@ -326,7 +326,7 @@ fn blink_strike_teleports_behind_enemy_and_ally_with_talents_and_pierces_immunit
     let riki_land = fx2.world.pos(fx2.hero).unwrap();
     assert_eq!(
         riki_land,
-        foe_pos - Vec2::from_ints(rules::BLINK_STRIKE_BEHIND_OFFSET, 0),
+        foe_pos - Vec2::from_ints(55, 0),
         "Blink Strike lands exact 55u behind target facing"
     );
     assert_eq!(rules::BLINK_STRIKE_BEHIND_OFFSET, 55);
@@ -339,7 +339,7 @@ fn blink_strike_teleports_behind_enemy_and_ally_with_talents_and_pierces_immunit
     assert!(hit.attack && !hit.spell && hit.inflictor.is_none());
     assert_eq!(
         hit.amount,
-        base_atk + rules::BLINK_STRIKE_BONUS_DAMAGE[3],
+        base_atk + 55, // riki_blink_strike bonus_damage at rank 4
         "combined Blink Strike attack equals attack_damage + bonus_damage"
     );
     assert_eq!(
@@ -417,7 +417,6 @@ fn tricks_of_the_trade_phases_out_strikes_from_behind_allows_smoke_and_scepter_p
         "Scepter extends Tricks duration to 3.0s"
     );
     let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (300, 0));
-    let ally_base_ms = stats_of(&fx.world, ally).move_speed;
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[TRICKS as usize].cooldown = 0;
     fx.cast(0, TRICKS, Target::Unit(wire_id(ally)));
     fx.step(12);
@@ -429,8 +428,10 @@ fn tricks_of_the_trade_phases_out_strikes_from_behind_allows_smoke_and_scepter_p
         fx.world.riki.tricks[0].interval_ticks, 18,
         "post-Scepter Tricks spaces 6 waves over 90t at 18t intervals"
     );
-    assert!(
-        stats_of(&fx.world, ally).move_speed > ally_base_ms,
+    // Sven 325 * 1.15 (scepter_movespeed 15).
+    assert_eq!(
+        stats_of(&fx.world, ally).move_speed,
+        Fixed::from_ratio(37_375, 100),
         "Scepter pocket grants ally +15% movement speed"
     );
     // Moving ally moves Riki with them!
@@ -469,8 +470,10 @@ fn cloak_and_dagger_fades_invis_breaks_only_on_attack_talent_ms_break_and_bonus_
     // L10 talent grants +10% MS while invisible.
     grant_talent(&mut fx.world, fx.hero, Talent::CloakAndDaggerMoveSpeed);
     fx.step(2);
-    assert!(
-        stats_of(&fx.world, fx.hero).move_speed > base_ms,
+    // Riki 315 * 1.10 (invis_movespeed_bonus_percent 10).
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).move_speed,
+        Fixed::from_ratio(3465, 10),
         "L10 talent grants +10% MS while invisible"
     );
 
