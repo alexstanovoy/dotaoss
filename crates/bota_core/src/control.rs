@@ -70,6 +70,25 @@ impl ActionControl {
         }
     }
 
+    /// What these controls, which hold for certain, and the `possible` ones that may hold
+    /// unseen say of `act`. The server knows every control and passes the same facts twice.
+    pub const fn admission(self, possible: Self, act: Act) -> Admission {
+        if !self.allows(act) {
+            Admission::Barred
+        } else if !possible.allows(act) {
+            Admission::Undecided
+        } else {
+            Admission::Allowed
+        }
+    }
+
+    /// Controls that suspend a unit's orders instead of refusing them: stunned, feared or
+    /// taunted, the unit takes none up. An order queued for it, or held behind a cast point,
+    /// waits for them to end and is checked then.
+    pub const fn suspends_orders(self) -> bool {
+        self.held || self.feared || self.taunted
+    }
+
     /// Stationary controls specific to starting a teleport, including a gate's channel.
     pub const fn allows_teleport(self) -> bool {
         !self.dead && !self.rooted && !self.leashed
@@ -92,6 +111,17 @@ impl ActionControl {
     pub const fn interrupts_channel(self) -> bool {
         self.dead || self.held || self.feared || self.taunted || self.hexed
     }
+}
+
+/// What controls say of an act when some are known and others may hold unseen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admission {
+    /// No control that holds, or that may hold, bars it.
+    Allowed,
+    /// A control known to hold bars it.
+    Barred,
+    /// Only a control that may hold, hidden from the observer, bars it.
+    Undecided,
 }
 
 /// The registered effect IDs that force their bearer to attack a taunter.
@@ -353,6 +383,112 @@ mod tests {
         assert!(silenced.allows_running_teleport());
         assert!(silenced.allows_relocate_delay());
         assert!(!silenced.interrupts_channel());
+    }
+
+    #[test]
+    fn a_possible_control_leaves_an_act_undecided_unless_a_known_one_bars_it() {
+        let taunted = ActionControl {
+            taunted: true,
+            ..CLEAR
+        };
+        let silenced = ActionControl {
+            silenced: true,
+            ..CLEAR
+        };
+        for act in ACTS {
+            assert_eq!(CLEAR.admission(CLEAR, act), Admission::Allowed, "{act:?}");
+            assert_eq!(
+                taunted.admission(CLEAR, act),
+                if taunted.allows(act) {
+                    Admission::Allowed
+                } else {
+                    Admission::Barred
+                },
+                "{act:?}: known taunt"
+            );
+            assert_eq!(
+                CLEAR.admission(taunted, act),
+                if taunted.allows(act) {
+                    Admission::Allowed
+                } else {
+                    Admission::Undecided
+                },
+                "{act:?}: hidden taunt"
+            );
+            assert_eq!(
+                taunted.admission(silenced, act),
+                taunted.admission(CLEAR, act),
+                "{act:?}: a known bar is not softened by a hidden control"
+            );
+        }
+        assert_eq!(
+            CLEAR.admission(taunted, Act::Walk),
+            Admission::Undecided,
+            "a hidden taunt may bar a walk"
+        );
+        assert_eq!(
+            CLEAR.admission(silenced, Act::Walk),
+            Admission::Allowed,
+            "a hidden silence cannot bar a walk"
+        );
+    }
+
+    #[test]
+    fn stun_fear_and_taunt_suspend_orders_but_silence_hex_and_root_do_not() {
+        assert!(!CLEAR.suspends_orders());
+        for (control, suspends) in [
+            (
+                ActionControl {
+                    held: true,
+                    ..CLEAR
+                },
+                true,
+            ),
+            (
+                ActionControl {
+                    feared: true,
+                    ..CLEAR
+                },
+                true,
+            ),
+            (
+                ActionControl {
+                    taunted: true,
+                    ..CLEAR
+                },
+                true,
+            ),
+            (
+                ActionControl {
+                    silenced: true,
+                    ..CLEAR
+                },
+                false,
+            ),
+            (
+                ActionControl {
+                    hexed: true,
+                    ..CLEAR
+                },
+                false,
+            ),
+            (
+                ActionControl {
+                    rooted: true,
+                    ..CLEAR
+                },
+                false,
+            ),
+            (
+                ActionControl {
+                    muted: true,
+                    ..CLEAR
+                },
+                false,
+            ),
+        ] {
+            assert_eq!(control.suspends_orders(), suspends, "{control:?}");
+        }
     }
 
     #[test]

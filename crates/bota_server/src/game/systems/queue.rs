@@ -96,16 +96,43 @@ impl World {
         }
     }
 
+    /// Carries out an order a unit takes up from its queue or from behind a cast point,
+    /// checked again first: one that no longer holds is refused, once, and not kept. Callers
+    /// hold orders back while the unit's controls suspend them, so a stun or a fear that
+    /// ends is what lets them through.
+    pub(crate) fn take_up(
+        &mut self,
+        unit: Entity,
+        slot: bota_proto::SlotId,
+        next: Queued,
+        events: &mut Vec<Event>,
+    ) {
+        let giver = next.giver.unwrap_or(slot);
+        let valid = self
+            .check_ability_epoch(unit, next.order, next.layout_epoch)
+            .and_then(|()| self.validate_resolved_order(giver, Some(wire_id(unit)), &next.order));
+        match valid {
+            Ok(()) => self.carry_out(slot, giver, unit, next.order, next.seq, events),
+            Err(reason) => self.refused.push(RefusedOrder {
+                slot: giver,
+                seq: next.seq,
+                reason,
+            }),
+        }
+    }
+
     /// Every unit done with the order in hand takes up the next one it has
     /// queued, checked again first: one that no longer holds is refused and
     /// the one after it taken up, and one done at once lets the next follow
-    /// on the same tick.
+    /// on the same tick. A unit that is stunned, feared or taunted takes up
+    /// none: its queue keeps until it is free.
     pub(crate) fn take_up_queues(&mut self, events: &mut Vec<Event>) {
         let entities = self.take_entity_snapshot();
         for unit in entities.iter().copied() {
             for _ in 0..=MAX_QUEUED_ORDERS {
                 if self.queue.get(unit).is_none_or(|queue| queue.is_empty())
                     || !self.order_done(unit)
+                    || self.action_control(unit).suspends_orders()
                 {
                     break;
                 }
@@ -118,20 +145,7 @@ impl World {
                     .get_mut(unit)
                     .and_then(|queue| queue.pop())
                     .expect("the queue was just seen to hold an order");
-                let giver = next.giver.unwrap_or(slot);
-                let valid = self
-                    .check_ability_epoch(unit, next.order, next.layout_epoch)
-                    .and_then(|()| {
-                        self.validate_resolved_order(giver, Some(wire_id(unit)), &next.order)
-                    });
-                match valid {
-                    Ok(()) => self.carry_out(slot, giver, unit, next.order, next.seq, events),
-                    Err(reason) => self.refused.push(RefusedOrder {
-                        slot: giver,
-                        seq: next.seq,
-                        reason,
-                    }),
-                }
+                self.take_up(unit, slot, next, events);
             }
         }
         self.recycle_entity_snapshot(entities);

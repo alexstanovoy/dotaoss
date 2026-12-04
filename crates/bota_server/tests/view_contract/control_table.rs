@@ -85,6 +85,25 @@ fn item_slot(h: &ContractHarness, item: ItemId) -> ItemSlot {
     ItemSlot(at as u8)
 }
 
+/// The seat's hero lays an Iron Branch it holds where it stands.
+fn drop_branch(h: &mut ContractHarness, seat: usize) {
+    let body = own_body(h, seat);
+    let at = body.pos;
+    let branch = body
+        .items
+        .iter()
+        .position(|held| held.is_some_and(|held| held.id == ItemId::IRON_BRANCH))
+        .expect("a Branch to drop");
+    h.step_orders(&[(
+        seat,
+        None,
+        Order::Put {
+            slot: ItemSlot(branch as u8),
+            target: Target::Pos(at),
+        },
+    )]);
+}
+
 /// The fixture: Pudge and Antimage against Axe, every hero at the middle with its spells
 /// learned and everything in view, Pudge holding a Mango, a Tango and a Branch it drops, and
 /// Antimage a Branch it drops, so that a ground item of the seat and one of a teammate lie
@@ -105,23 +124,7 @@ fn arena() -> (ContractHarness, Vec2) {
         },
     );
     for seat in [0, 1] {
-        let (at, branch) = {
-            let body = own_body(&h, seat);
-            let branch = body
-                .items
-                .iter()
-                .position(|held| held.is_some_and(|held| held.id == ItemId::IRON_BRANCH))
-                .expect("a Branch to drop");
-            (body.pos, ItemSlot(branch as u8))
-        };
-        h.step_orders(&[(
-            seat,
-            None,
-            Order::Put {
-                slot: branch,
-                target: Target::Pos(at),
-            },
-        )]);
+        drop_branch(&mut h, seat);
     }
     h.step_idle(15);
     (h, mid)
@@ -398,4 +401,38 @@ fn client_legality_never_contradicts_server_admission_for_any_order_in_any_contr
     );
     assert!(covered.iter().all(|&order| order), "an order has no row");
     assert!(decided > 300, "the client decided only {decided} cells");
+}
+
+#[test]
+fn an_attack_on_a_dropped_item_is_legal_for_a_seat_alone_on_its_side() {
+    let (mut h, _) = setup_lock_arena(&[
+        (0, Team::Radiant, HeroId::PUDGE),
+        (1, Team::Dire, HeroId::AXE),
+    ]);
+    for seat in [0, 1] {
+        h.cheat(
+            seat,
+            Cheat::Item {
+                item: ItemId::IRON_BRANCH,
+            },
+        );
+        drop_branch(&mut h, seat);
+    }
+    h.step_idle(15);
+    let loot: Vec<EntityId> = h.seat_view(0).loot.iter().map(|loot| loot.id).collect();
+    assert_eq!(loot.len(), 2, "a Branch of each seat lies in sight");
+    for target in loot {
+        let verdict = h.assert_exact_parity_for(
+            0,
+            None,
+            Order::Attack {
+                target: Target::Unit(target),
+            },
+        );
+        assert_eq!(
+            verdict,
+            Verdict::Legal,
+            "{target:?}: no teammate could own it"
+        );
+    }
 }

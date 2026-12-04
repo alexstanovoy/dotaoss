@@ -19,8 +19,7 @@ use bota_proto::{
 use crate::game::specialist::AttackPrd;
 use crate::game::{
     Action, ActionPhase, ActionState, Category, Entity, Event, Hit, HitEffect, Laid, PendingCast,
-    Projectile, Purpose, RefusedOrder, Riders, Stats, VendettaStrike, World, ability_hooks,
-    wire_id,
+    Projectile, Purpose, Riders, Stats, VendettaStrike, World, ability_hooks, wire_id,
 };
 use bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
 use bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT_V;
@@ -1051,8 +1050,8 @@ impl World {
 
     /// Carries out the next order a cast point made an entity wait for, once
     /// the cast has gone off and nothing holds the body: not another cast in
-    /// its point or running on, none walking into range, not held or
-    /// feared. A stun that broke the cast off lets the orders run when it
+    /// its point or running on, none walking into range, not stunned, feared
+    /// or taunted. A stun that broke the cast off lets the orders run when it
     /// ends. The orders behind it keep waiting.
     fn release_waiting(&mut self, entity: Entity) {
         if self
@@ -1066,9 +1065,7 @@ impl World {
             self.cast_phase(entity),
             Some(ActionPhase::Before { .. } | ActionPhase::During { .. })
         ) || self.pending_cast(entity).is_some()
-            || self.held(entity)
-            || self.feared(entity)
-            || self.taunted(entity)
+            || self.action_control(entity).suspends_orders()
         {
             return;
         }
@@ -1078,18 +1075,7 @@ impl World {
         let (Some(next), Some(&slot)) = (rest.pop(), self.owner.get(entity)) else {
             return;
         };
-        let giver = next.giver.unwrap_or(slot);
-        let valid = self
-            .check_ability_epoch(entity, next.order, next.layout_epoch)
-            .and_then(|()| self.validate_resolved_order(giver, Some(wire_id(entity)), &next.order));
-        match valid {
-            Ok(()) => self.carry_out(slot, giver, entity, next.order, next.seq, &mut Vec::new()),
-            Err(reason) => self.refused.push(RefusedOrder {
-                slot: giver,
-                seq: next.seq,
-                reason,
-            }),
-        }
+        self.take_up(entity, slot, next, &mut Vec::new());
         if !rest.is_empty() {
             self.waiting.insert(entity, rest);
         }

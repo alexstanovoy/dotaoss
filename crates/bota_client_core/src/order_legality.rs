@@ -67,7 +67,7 @@ pub use reservations::{
     order_mana_is_affordable_with_neutral,
 };
 
-use bota_core::control::{Act, ActionControl, observed_control};
+use bota_core::control::{Act, ActionControl, Admission, observed_control};
 use bota_core::{
     Catalogue, ItemTarget, MapDef, PurchaseContext, ability_aimed_right, item_def, kind_def,
 };
@@ -219,20 +219,25 @@ fn command_control(body: &UnitView, order: Order) -> Verdict {
             verdict = verdict.and(Verdict::Unknown(UnknownReason::HiddenState));
         }
     }
-    if matches!(
-        order,
-        Order::Move { .. }
-            | Order::MoveDirection { .. }
-            | Order::Attack { .. }
-            | Order::Put { .. }
-            | Order::Take { .. }
-    ) {
-        if observed_control(body).taunted {
-            return Verdict::Illegal(RejectReason::Disabled);
-        }
-        if readiness::possible_control(body, bota_core::ModFlags::TAUNTED) {
-            // The effect can outlast a taunter that has died or become untargetable.
-            verdict = verdict.and(Verdict::Unknown(UnknownReason::HiddenState));
+    // The server lets a taunt, of every control, bar an order to the body: a cast alone has
+    // exceptions (Overwhelming Odds in a Duel), which its readiness decides.
+    if !matches!(order, Order::Cast { .. }) {
+        let taunt = |taunted| ActionControl {
+            taunted,
+            ..ActionControl::default()
+        };
+        let known = taunt(observed_control(body).taunted);
+        // The effect can outlast a taunter that has died or become untargetable.
+        let possible = taunt(readiness::possible_control(
+            body,
+            bota_core::ModFlags::TAUNTED,
+        ));
+        match known.admission(possible, action) {
+            Admission::Barred => return Verdict::Illegal(RejectReason::Disabled),
+            Admission::Undecided => {
+                verdict = verdict.and(Verdict::Unknown(UnknownReason::HiddenState))
+            }
+            Admission::Allowed => {}
         }
     }
     verdict
@@ -554,10 +559,9 @@ impl OrderContext<'_> {
 
     fn body_order(&self, body: &UnitView, order: Order) -> Verdict {
         let verdict = match order {
-            Order::Move { target } | Order::Attack { target } => self.navigation(body, target),
-            Order::MoveDirection { .. } => {
-                Verdict::from_check(!observed_control(body).taunted, RejectReason::Disabled)
-            }
+            Order::Move { target } => self.navigation(body, target, false),
+            Order::Attack { target } => self.navigation(body, target, true),
+            Order::MoveDirection { .. } | Order::Patrol { .. } => Verdict::Legal,
             Order::Learn { slot } => self.learn(body, slot),
             Order::Cast { slot, target } => self.cast(body, slot, target),
             Order::Use { slot, target } => self.use_item(body, slot, target),
@@ -586,9 +590,8 @@ impl OrderContext<'_> {
                 artifact,
                 enchantment,
             } => self.craft_neutral(artifact, enchantment),
-            Order::Patrol { .. } => Verdict::Legal,
         };
-        verdict.and(command_control(body, order))
+        command_control(body, order).and(verdict)
     }
 
     fn consume_edda(&self, body: &UnitView, slot: AbilitySlot) -> Verdict {
@@ -623,10 +626,7 @@ impl OrderContext<'_> {
         readiness::item_control(body)
     }
 
-    fn navigation(&self, body: &UnitView, target: Target) -> Verdict {
-        if observed_control(body).taunted {
-            return Verdict::Illegal(RejectReason::Disabled);
-        }
+    fn navigation(&self, body: &UnitView, target: Target, attack: bool) -> Verdict {
         if matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
@@ -636,8 +636,27 @@ impl OrderContext<'_> {
         if !self.seen(id) {
             return Verdict::Illegal(RejectReason::UnknownTarget);
         }
-        self.unit(id)
-            .map_or(Verdict::Legal, |mark| self.objective_navigation(body, mark))
+        match self.unit(id) {
+            Some(mark) => self.objective_navigation(body, mark),
+            None if attack && self.loot(id).is_some() => self.attack_on_loot(body),
+            None => Verdict::Legal,
+        }
+    }
+
+    /// The server refuses an attack on a ground item that another seat of the attacker's side
+    /// dropped. The view does not say whose a ground item is, so only a side with no other
+    /// seat proves the attack admitted.
+    fn attack_on_loot(&self, body: &UnitView) -> Verdict {
+        let teammates = self
+            .view
+            .players
+            .iter()
+            .any(|seat| seat.team == body.team && body.owner != Some(seat.slot));
+        if teammates {
+            Verdict::Unknown(UnknownReason::HiddenState)
+        } else {
+            Verdict::Legal
+        }
     }
 
     fn cast(&self, body: &UnitView, slot: AbilitySlot, target: Target) -> Verdict {

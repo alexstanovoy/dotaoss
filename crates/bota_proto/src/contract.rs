@@ -207,8 +207,9 @@
 //! Dota's directional move, a walk along a straight line from where the unit
 //! stands through the spot named, with no route round the ground or the
 //! trees), and an attack or a follow whose target stands, are never done:
-//! what is queued behind them waits for an unqueued order. A stun or a fear
-//! keeps the queue; death empties it. A queue holds at most
+//! what is queued behind them waits for an unqueued order. A stun, a fear or a taunt keeps
+//! the queue and holds it back: none of it is taken up until the unit is free, and an order
+//! that no longer holds by then is refused once. Death empties it. A queue holds at most
 //! [`MAX_QUEUED_ORDERS`](crate::limits::MAX_QUEUED_ORDERS); one more is refused as
 //! [`QueueFull`](crate::RejectReason::QueueFull). Each unit's queue is told to
 //! its own side in [`UnitView::queue`](crate::UnitView), never to the other.
@@ -232,13 +233,16 @@
 //! clamped into the map (`bota_core::order_on_map`), so ground off the map is the nearest
 //! ground on it and an order is never refused for it.
 //!
-//! On one tick a unit takes at most one unqueued order, the last one accepted
-//! for that tick: it replaces, without an answer, the orders for that unit
-//! given before it for the same tick, queued or not. The queued orders given
-//! after it follow it in the order given. A seat's orders that take effect on
-//! one tick, at most [`MAX_ORDERS_PER_TICK`](crate::limits::MAX_ORDERS_PER_TICK), are applied
-//! seat by seat in slot order, and each seat's in the order it gave them; the
-//! Glyph, which needs no body, is one more order of the seat, a later Glyph
+//! A seat's orders that take effect on one tick, at most
+//! [`MAX_ORDERS_PER_TICK`](crate::limits::MAX_ORDERS_PER_TICK), are applied in turn: seat by
+//! seat in slot order, and each seat's in the order it gave them. An unqueued order to a unit
+//! replaces, without an answer, the orders to that unit given before it for the same tick,
+//! queued or not, so the last one stands, and the queued orders given after it follow it. An
+//! order that reads what the seat holds (a cast, a use, laying an item down, taking one up)
+//! and follows an order of the same tick that needs no body (a purchase, a sale, a swap,
+//! learning) replaces nothing: it waits behind that order and is checked against what it
+//! leaves, so a swap, a stop and a use of the swapped item given together all take effect, in
+//! that order. The Glyph, which needs no body, is one more order of the seat, a later Glyph
 //! replacing an earlier one. A [`Buyback`](crate::Order::Buyback) needs no
 //! body either and replaces nothing: of several given for one tick the first
 //! that holds buys back, and the rest are refused as the hero stands.

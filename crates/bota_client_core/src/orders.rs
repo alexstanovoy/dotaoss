@@ -69,26 +69,72 @@ struct SentBodyOrder {
     issued: IssuedOrder,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The queued orders given to a body since its standing order and not refused since, by
+/// sequence: the server's queue may hold any of them. It takes them up in the order given, so
+/// the oldest are the first gone; only the newest `MAX_QUEUED_ORDERS` are kept, and an older
+/// one dropped for room leaves the body queued for good.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct PendingQueued {
+    sequences: Vec<u32>,
+    dropped_for_room: bool,
+}
+
+impl PendingQueued {
+    fn push(&mut self, sequence: u32) {
+        if self.sequences.len() == bota_core::rules::MAX_QUEUED_ORDERS {
+            self.sequences.remove(0);
+            self.dropped_for_room = true;
+        }
+        self.sequences.push(sequence);
+    }
+
+    /// Forgets a refused order. Answers whether it was one of these.
+    fn refuse(&mut self, sequence: u32) -> bool {
+        let before = self.sequences.len();
+        self.sequences.retain(|&pending| pending != sequence);
+        self.sequences.len() != before
+    }
+
+    fn any(&self) -> bool {
+        self.dropped_for_room || !self.sequences.is_empty()
+    }
+
+    /// Takes back what an order that replaced the queue took out when the server refuses it:
+    /// the older orders come first.
+    fn restore(&mut self, mut older: Self) {
+        older.dropped_for_room |= self.dropped_for_room;
+        for sequence in std::mem::take(&mut self.sequences) {
+            older.push(sequence);
+        }
+        *self = older;
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct BodyRollback {
     sequence: u32,
     previous: Option<SentBodyOrder>,
+    /// The queue the order replaced.
+    queued: PendingQueued,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct BodyOrders {
     current: Option<SentBodyOrder>,
     rollback: Option<BodyRollback>,
-    /// Whether orders were queued behind `current` since it was given: the
-    /// server's queue then holds more than the ledger knows, so the
-    /// standing order is neither left unsent as a repeat nor given again.
-    queued: bool,
+    /// Orders queued behind `current` since it was given: the server's queue
+    /// then holds more than the ledger knows, so the standing order is
+    /// neither left unsent as a repeat nor given again.
+    queued: PendingQueued,
 }
 
-const EMPTY_BODY_ORDERS: BodyOrders = BodyOrders {
+static EMPTY_BODY_ORDERS: BodyOrders = BodyOrders {
     current: None,
     rollback: None,
-    queued: false,
+    queued: PendingQueued {
+        sequences: Vec::new(),
+        dropped_for_room: false,
+    },
 };
 
 /// Bounded per-body record of standing orders, keyed by wire selector (`None` for
@@ -161,7 +207,7 @@ impl OrderLedger {
         let body = self.body(issued.unit);
         is_standing(issued.order)
             && !issued.queue
-            && !body.queued
+            && !body.queued.any()
             && body
                 .current
                 .is_some_and(|standing| standing.issued == issued)
@@ -188,7 +234,7 @@ impl OrderLedger {
         self.last_seq = Some(seq);
         let issued = self.normalized_order(issued);
         if issued.waits() {
-            self.body_mut(issued.unit).queued = true;
+            self.body_mut(issued.unit).queued.push(seq);
         } else if is_standing(issued.order) {
             self.body_mut(issued.unit).transition(
                 seq,
@@ -203,7 +249,8 @@ impl OrderLedger {
         Ok(())
     }
 
-    /// Restores the preceding order when a body's newest order was rejected.
+    /// Undoes a refused order: the preceding standing order and queue come back when it was a
+    /// body's newest, and a refused queued order is no longer one the server may hold.
     pub fn reject(&mut self, seq: u32) -> bool {
         self.bodies.iter_mut().any(|(_, body)| body.reject(seq))
     }
@@ -229,12 +276,12 @@ impl OrderLedger {
         let hero = self
             .bodies
             .iter()
-            .filter(|(key, body)| key.is_none() && !body.queued)
+            .filter(|(key, body)| key.is_none() && !body.queued.any())
             .filter_map(|(_, body)| body.current.map(|standing| standing.issued));
         let rest = self
             .bodies
             .iter()
-            .filter(|(key, body)| key.is_some() && !body.queued)
+            .filter(|(key, body)| key.is_some() && !body.queued.any())
             .filter_map(|(_, body)| body.current.map(|standing| standing.issued));
         hero.chain(rest).collect()
     }
@@ -256,7 +303,7 @@ impl OrderLedger {
             }
         }
         bodies.retain(|(key, body)| {
-            key.is_none() || body.current.is_some() || body.rollback.is_some() || body.queued
+            key.is_none() || body.current.is_some() || body.rollback.is_some() || body.queued.any()
         });
         OrderLedger {
             bodies,
@@ -276,7 +323,7 @@ impl OrderLedger {
     fn body_mut(&mut self, unit: Option<EntityId>) -> &mut BodyOrders {
         let key = self.normalize(unit);
         upsert_bounded_body(&mut self.bodies, key, |body| {
-            body.current.is_none() && body.rollback.is_none() && !body.queued
+            body.current.is_none() && body.rollback.is_none() && !body.queued.any()
         })
     }
 }
@@ -286,20 +333,29 @@ impl BodyOrders {
         self.rollback = Some(BodyRollback {
             sequence,
             previous: self.current,
+            queued: std::mem::take(&mut self.queued),
         });
         self.current = current;
-        self.queued = false;
     }
 
     fn reject(&mut self, sequence: u32) -> bool {
+        // A queued order refused after a later order replaced the queue is gone from what that
+        // order would give back.
+        let mut refused = self.queued.refuse(sequence);
+        if let Some(rollback) = &mut self.rollback {
+            refused |= rollback.queued.refuse(sequence);
+        }
+        if refused {
+            return true;
+        }
         let Some(rollback) = self
             .rollback
-            .filter(|rollback| rollback.sequence == sequence)
+            .take_if(|rollback| rollback.sequence == sequence)
         else {
             return false;
         };
         self.current = rollback.previous;
-        self.rollback = None;
+        self.queued.restore(rollback.queued);
         true
     }
 }
@@ -585,6 +641,88 @@ mod tests {
                 .unwrap_or(0)
                 > 0,
             "explicit own hero id swap from backpack must start Hero mute prediction"
+        );
+    }
+
+    fn walk(to: i32) -> IssuedOrder {
+        IssuedOrder::hero(Order::Move {
+            target: Target::Pos(Vec2::from_ints(to, to)),
+        })
+    }
+
+    #[test]
+    fn a_refused_queued_order_leaves_the_standing_move_to_be_given_again() {
+        let mut ledger = OrderLedger::default();
+        ledger.record(1, walk(100), false).unwrap();
+        ledger.record(2, walk(200).queued(), false).unwrap();
+        assert!(
+            ledger.standing_orders().is_empty() && !ledger.repeats(walk(100)),
+            "the server's queue holds more than the ledger knows"
+        );
+        assert!(ledger.reject(2));
+        assert_eq!(ledger.standing_orders(), [walk(100)]);
+        assert!(ledger.repeats(walk(100)));
+    }
+
+    #[test]
+    fn a_body_stays_queued_until_every_queued_order_is_refused() {
+        let mut ledger = OrderLedger::default();
+        ledger.record(1, walk(100), false).unwrap();
+        ledger.record(2, walk(200).queued(), false).unwrap();
+        ledger.record(3, walk(300).queued(), false).unwrap();
+        assert!(ledger.reject(2));
+        assert!(ledger.standing_orders().is_empty());
+        assert!(ledger.reject(3));
+        assert_eq!(ledger.standing_orders(), [walk(100)]);
+        assert!(!ledger.reject(3), "an answer counts once");
+    }
+
+    #[test]
+    fn a_refused_order_that_replaced_the_queue_gives_it_back_with_the_standing_move() {
+        let mut ledger = OrderLedger::default();
+        ledger.record(1, walk(100), false).unwrap();
+        ledger.record(2, walk(200).queued(), false).unwrap();
+        ledger.record(3, walk(300), false).unwrap();
+        assert_eq!(ledger.standing_orders(), [walk(300)]);
+        assert!(ledger.reject(3));
+        assert!(
+            ledger.standing_orders().is_empty(),
+            "the queue the refused order never cleared stands behind the first move"
+        );
+        assert!(ledger.reject(2));
+        assert_eq!(ledger.standing_orders(), [walk(100)]);
+    }
+
+    #[test]
+    fn a_queued_order_refused_after_a_later_order_replaced_the_queue_is_not_given_back() {
+        let mut ledger = OrderLedger::default();
+        ledger.record(1, walk(100), false).unwrap();
+        ledger.record(2, walk(200).queued(), false).unwrap();
+        ledger.record(3, walk(300), false).unwrap();
+        assert!(ledger.reject(2));
+        assert!(ledger.reject(3));
+        assert_eq!(ledger.standing_orders(), [walk(100)]);
+    }
+
+    #[test]
+    fn more_queued_orders_than_the_server_holds_leave_the_body_queued_for_good() {
+        let mut ledger = OrderLedger::default();
+        ledger.record(1, walk(100), false).unwrap();
+        let last = 1 + bota_core::rules::MAX_QUEUED_ORDERS as u32 + 1;
+        for seq in 2..=last {
+            ledger.record(seq, walk(200).queued(), false).unwrap();
+        }
+        // The oldest was dropped for room: it is still in the server's queue, first in line.
+        for seq in 3..=last {
+            assert!(ledger.reject(seq));
+        }
+        assert!(!ledger.reject(2), "its answer has nothing to undo");
+        assert!(ledger.standing_orders().is_empty());
+        ledger.record(last + 1, walk(300), false).unwrap();
+        assert_eq!(
+            ledger.standing_orders(),
+            [walk(300)],
+            "an unqueued order empties the queue"
         );
     }
 }
