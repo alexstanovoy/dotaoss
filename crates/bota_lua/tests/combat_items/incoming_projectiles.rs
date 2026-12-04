@@ -191,6 +191,7 @@ fn tracking_spell_disjointability_is_independent_of_attack_classification() {
             seen_by: None,
             model: None,
             disjointable,
+            homing: true,
         })
         .collect();
     support::ingest_tick(session, view, Vec::new());

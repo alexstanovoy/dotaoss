@@ -248,6 +248,7 @@ pub fn projectile() -> ProjectileView {
         seen_by: Some(SeenBy::default()),
         model: Some(ProjectileModel::Hero(HeroId(1))),
         disjointable: false,
+        homing: true,
     }
 }
 

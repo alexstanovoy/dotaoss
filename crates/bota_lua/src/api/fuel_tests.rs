@@ -120,6 +120,7 @@ fn query_snapshot(
             seen_by: None,
             model: Some(bota_proto::ProjectileModel::Hero(HeroId::SHADOW_FIEND)),
             disjointable: false,
+            homing: true,
         }];
     }
 

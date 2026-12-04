@@ -462,6 +462,7 @@ impl ProjectileTracker {
                 seen_by: Some(seen_by),
                 model,
                 disjointable: p.disjointable,
+                homing: !p.linear && p.target_ent_idx.is_some(),
             });
         }
 

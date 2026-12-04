@@ -657,6 +657,8 @@ impl World {
         let at = self.transform.get(entity)?;
         let told =
             |unit: Option<Entity>| unit.filter(|unit| self.carried(viewer, *unit)).map(wire_id);
+        // Told with the target hidden too: a script reads a missile aimed at an unseen unit as a homing one.
+        let homing = target.is_some();
         Some(ProjectileView {
             id: wire_id(entity),
             pos: at.pos,
@@ -671,6 +673,7 @@ impl World {
             }),
             model,
             disjointable,
+            homing,
         })
     }
 

@@ -2286,6 +2286,83 @@ fn rocket_barrage_projectile_hides_an_unseen_target_vector() {
     assert!(includes_missile(world.view(Team::Radiant)));
 }
 
+/// An attack's missile that is a homing one: the view tells it homes even while the side cannot see its target,
+/// which it then keeps back, and a mark standing in the world is never told to home.
+#[test]
+fn missile_tells_it_homes_while_its_unseen_target_is_withheld() {
+    use crate::game::{Category, HitEffect, Laid, Mark, Projectile, Riders, Transform};
+
+    let mut world = World::new();
+    let from = Vec2::from_ints(2000, 2000);
+    let to = Vec2::from_ints(10000, 10000);
+    let owner = seat_hero(&mut world, 0, Team::Radiant, from);
+    let target = seat_hero(&mut world, 1, Team::Dire, to);
+    let at = Transform {
+        pos: from,
+        facing: bota_proto::Angle::default(),
+    };
+    let missile = world.spawn();
+    world.transform.insert(missile, at);
+    world.set_team(missile, Team::Radiant);
+    world.projectile.insert(
+        missile,
+        Projectile {
+            proc: None,
+            speed: Fixed::from_int(900),
+            source: Some(owner),
+            inflictor: None,
+            model: Some(ProjectileModel::Hero(HeroId::SHADOW_FIEND)),
+            target,
+            damage: 1,
+            kind: bota_proto::DamageKind::Physical,
+            damage_amp_bp: rules::NOMINAL_BP,
+            launch_tier: 0,
+            can_miss_uphill: true,
+            pierces: false,
+            pierced: Vec::new(),
+            pierce_amp_bp: rules::NOMINAL_BP,
+            effect: HitEffect::None,
+            striker: Some(bota_core::Striker::of(UnitKind::Hero, true)),
+            laid: Laid::NONE,
+            riders: Riders::NONE,
+            category: Category::Plain,
+            no_lifesteal: false,
+            chaos_strike: false,
+            vendetta: None,
+            tidebringer: None,
+        },
+    );
+    let mark = world.spawn();
+    world.transform.insert(mark, at);
+    world.set_team(mark, Team::Radiant);
+    world.mark.insert(
+        mark,
+        Mark {
+            ability: bota_proto::AbilityId::REQUIEM,
+            owner,
+        },
+    );
+    world.settle();
+    let told = |world: &World, entity: Entity| {
+        world
+            .view(Team::Radiant)
+            .projectiles
+            .into_iter()
+            .find(|proj| proj.id == wire_id(entity))
+            .expect("the side's own missile is told")
+    };
+    assert!(!world.shows(Team::Radiant, target));
+    let unseen = told(&world, missile);
+    assert_eq!(unseen.target, None, "an unseen target is withheld");
+    assert!(unseen.homing, "yet the missile is told to home");
+    assert!(!told(&world, mark).homing, "a mark flies no line to a unit");
+
+    put(&mut world, owner, to + Vec2::from_ints(100, 0));
+    let seen = told(&world, missile);
+    assert_eq!(seen.target, Some(wire_id(target)));
+    assert!(seen.homing);
+}
+
 #[test]
 fn unseen_lotus_pluck_does_not_stop_public_growth_estimate() {
     use bota_core::{DOTA_LOTUS_POOLS, PLUCK_TICKS};

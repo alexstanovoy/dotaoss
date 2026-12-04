@@ -4693,6 +4693,7 @@ mod tests {
             }),
             model: None,
             disjointable: true,
+            homing: true,
         };
         view.projectiles.push(shot);
         let mut projector = TeamProjector::new(Team::Radiant);

@@ -1811,6 +1811,7 @@ mod leak_tests {
                 seen_by: None,
                 model: Some(harpy_model),
                 disjointable: true,
+                homing: true,
             });
         assert_eq!(projectiles(&dominated_visible), Ok(()));
 

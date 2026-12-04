@@ -213,6 +213,7 @@ mod pins {
             seen_by: None,
             model: None,
             disjointable: false,
+            homing: true,
         }
     }
 

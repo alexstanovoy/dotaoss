@@ -2177,6 +2177,7 @@ fn a_missile_that_looks_as_something_other_than_what_let_it_go_is_refused() {
         seen_by: None,
         model,
         disjointable: false,
+        homing: false,
     };
     let creep = Some(ProjectileModel::RangedCreep);
     let spell = Some(Inflictor::Ability(AbilityId::REQUIEM));

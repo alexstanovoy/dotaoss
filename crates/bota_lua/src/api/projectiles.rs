@@ -118,7 +118,8 @@ fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usiz
     let rows: Vec<_> = snapshot
         .projectiles
         .iter()
-        .filter(|proj| proj.target.is_none())
+        // A missile that homes on a unit the side cannot see has no target in the view, yet is no linear projectile.
+        .filter(|proj| !proj.homing)
         .copied()
         .collect();
     let table = vm.new_table()?;

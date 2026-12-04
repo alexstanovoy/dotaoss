@@ -513,7 +513,8 @@ pub struct ProjectileView {
     /// in the view.
     pub source: Option<EntityId>,
     /// Whom it homes on. Absent for one that flies along a line or stands
-    /// where it was put, and when that unit is not in the view.
+    /// where it was put, and when that unit is not in the view (see
+    /// [`homing`](Self::homing)).
     pub target: Option<EntityId>,
     /// The ability or item it belongs to. Absent for a plain attack.
     pub inflictor: Option<Inflictor>,
@@ -523,11 +524,14 @@ pub struct ProjectileView {
     /// How an attack's missile looks, told to whoever sees the missile, even
     /// when [`source`](Self::source) is not: no more than the missile shows,
     /// never who let it go or where. Absent for one an ability or an item
-    /// lets fly ([`inflictor`](Self::inflictor) tells its look). Last on the
-    /// wire.
+    /// lets fly ([`inflictor`](Self::inflictor) tells its look).
     pub model: Option<ProjectileModel>,
     /// Whether a disjoint by the target can remove this projectile.
     pub disjointable: bool,
+    /// Whether it follows a unit, told even when [`target`](Self::target) is
+    /// absent because the viewer does not see that unit; false for one that
+    /// flies along a line or to a spot. Last on the wire.
+    pub homing: bool,
 }
 
 /// A visible part of the line between the source and head of a tethered projectile.
