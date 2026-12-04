@@ -1239,8 +1239,8 @@ impl HitCx<'_> {
             if blow.structure_class_pct().is_none() {
                 blow.amount = blow.amount.saturating_add(tide.bonus_damage);
             }
-            stat.armor -=
-                stat.armor.max(Fixed::ZERO) * Fixed::from_ratio(tide.armor_pierce_pct, 100);
+            let armor = stat.armor_for_damage();
+            stat.set_armor_for_damage(armor - armor.max(0) * i64::from(tide.armor_pierce_pct) / 100);
             true
         } else {
             blow.tidebringer = None;
@@ -3100,14 +3100,18 @@ impl Struck<'_> {
 /// How a shield is spent. Shattering takes points of capacity directly.
 #[derive(Clone, Copy)]
 enum BarrierSpend {
-    Hit(Hit),
+    Hit {
+        target: Entity,
+        kind: DamageKind,
+        reflected: bool,
+    },
     Shatter(Entity),
 }
 
 impl BarrierSpend {
     fn target(self) -> Entity {
         match self {
-            Self::Hit(hit) => hit.target,
+            Self::Hit { target, .. } => target,
             Self::Shatter(target) => target,
         }
     }
@@ -3115,7 +3119,7 @@ impl BarrierSpend {
     fn accepts(self, tier: BarrierKind) -> bool {
         match self {
             Self::Shatter(_) => true,
-            Self::Hit(hit) => matches!((tier, hit.kind),
+            Self::Hit { kind, .. } => matches!((tier, kind),
                 (BarrierKind::Physical, DamageKind::Physical)
                 | (BarrierKind::Magical, DamageKind::Magical)
                 | (BarrierKind::All, _)),
@@ -3142,7 +3146,12 @@ fn absorb_barriers(
     bodyguard: &mut [super::marci::BodyguardBarrier],
     triggers: &mut Vec<HitTrigger>,
 ) -> Damage {
-    spend_barriers(on_it, taken, BarrierSpend::Hit(blow), bodyguard, triggers)
+    let spending = BarrierSpend::Hit {
+        target: blow.target,
+        kind: blow.kind,
+        reflected: blow.flags().intersects(DamageFlags::REFLECTION),
+    };
+    spend_barriers(on_it, taken, spending, bodyguard, triggers)
 }
 
 /// Within each barrier tier, keep application order.
@@ -3214,14 +3223,14 @@ fn spend_barrier(
                 };
                 absorb_capacity_barrier(incoming, effect, (remaining, &mut held.damage_fraction), &mut held.ticks_left)
             };
-            if let BarrierSpend::Hit(hit) = spending
+            if let BarrierSpend::Hit { reflected, .. } = spending
                 && absorbed > Damage::ZERO
             {
                 triggers.push(HitTrigger::BarrierAbsorbed {
                     target,
                     effect,
                     absorbed,
-                    reflected: hit.flags().intersects(DamageFlags::REFLECTION),
+                    reflected,
                     depleted: crate::game::depleted_kit_barrier(held),
                 });
             }

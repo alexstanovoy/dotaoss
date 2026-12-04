@@ -90,6 +90,7 @@ impl World {
         {
             body_st.max_hp = soul_st.max_hp;
             body_st.armor = soul_st.armor;
+            body_st.armor_subunits = soul_st.armor_subunits;
             body_st.magic_resist_bp = soul_st.magic_resist_bp;
             body_st.restoration_bp = soul_st.restoration_bp;
         }
