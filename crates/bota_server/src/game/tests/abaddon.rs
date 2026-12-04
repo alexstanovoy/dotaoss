@@ -196,7 +196,6 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
     );
 
     // Enemy target: deals self-damage, enemy Magical damage + slow.
-    let foe_hp_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
     let blows = step_damage(&mut f, 25);
     // 40% of the 320 damage/heal at level 4 comes off Abaddon as it is.
@@ -205,8 +204,10 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
         [128],
         "Mist Coil must deal self-damage to caster"
     );
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
+    // 320 through Pudge's 27 % magic resistance: 233.6, reported 234 (the real server: 234).
+    assert_eq!(
+        taken_by(&blows, f.foe),
+        [234],
         "Mist Coil must deal Magical damage to enemy"
     );
     assert!(
@@ -265,12 +266,13 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(180)),
     );
     f.world.refresh_stats();
-    let bkb_hp_before = f.hp(f.foe);
     reset_cd_and_fill(&mut f);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(25);
-    assert!(
-        f.hp(f.foe) < bkb_hp_before,
+    // 320 through 27 % and BKB's 60 % (29.2 % lands): 93.44, reported 94; the Scepter's instant
+    // attack follows it.
+    assert_eq!(
+        taken_by(&step_damage(&mut f, 25), f.foe).first(),
+        Some(&94),
         "Mist Coil Magical damage must hit BKB'd enemy under 7.42 rules"
     );
     assert!(
@@ -404,7 +406,6 @@ fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charge
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(180)),
     );
     f.world.refresh_stats();
-    let foe_hp_before = f.hp(f.foe);
     let ally_hp_before = f.hp(ally);
     f.world.hits.push_back(Hit::spell(
         Some(f.foe),
@@ -414,7 +415,7 @@ fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charge
         DamageKind::Pure,
         rules::NOMINAL_BP,
     ));
-    f.step(2);
+    let explosion = taken_by(&step_damage(&mut f, 2), f.foe);
     assert_eq!(
         f.hp(ally),
         ally_hp_before,
@@ -424,8 +425,10 @@ fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charge
         !f.world.has_effect(ally, EffectId::APHOTIC_SHIELD),
         "Depleted Aphotic Shield must be removed"
     );
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
+    // The 210 absorbed explodes through 27 % and BKB's 60 % (29.2 % lands): 61.32, reported 62.
+    assert_eq!(
+        explosion,
+        [62],
         "Aphotic Shield break explosion must deal Magical damage even to BKB'd enemies"
     );
 
@@ -440,7 +443,6 @@ fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charge
 
     f.cast(0, w_slot, Target::Unit(wire_id(f.hero)));
     f.step(12);
-    let foe_hp_pre_shard = f.hp(f.foe);
     f.world.hits.push_back(Hit::spell(
         Some(f.foe),
         None,
@@ -449,13 +451,11 @@ fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charge
         DamageKind::Pure,
         rules::NOMINAL_BP,
     ));
-    f.step(2);
-    let shard_dmg_taken = (foe_hp_pre_shard - f.hp(f.foe)).to_int();
-    // 290 base + 75% of 290 (217) = 507 raw Magical -> ~380 after 25% MR (much higher than 210 base -> ~157).
-    assert!(
-        shard_dmg_taken > 300,
-        "Shard + L20R Aphotic Shield explosion must deal >300 post-MR damage, got {shard_dmg_taken}"
-    );
+    // The 290 absorbed explodes, and the Shard reflects 75 % of it (217.5) as its own blow: through
+    // Pudge's 27 %, 211.7 and 158.775, reported 212 and 159.
+    let mut shard = taken_by(&step_damage(&mut f, 2), f.foe);
+    shard.sort_unstable();
+    assert_eq!(shard, [159, 212], "Shard + L20R Aphotic Shield explosion");
 }
 
 #[test]
@@ -488,12 +488,23 @@ fn curse_of_avernus_slows_dots_grants_ally_as_and_respects_break() {
         "Abaddon self AS bonus at L4 must be +45"
     );
 
-    // Periodic Magical DoT ticks every 0.5s (15 ticks).
-    let hp_before = f.hp(f.foe);
-    f.step(35);
+    // Periodic Magical DoT ticks every 0.5s (15 ticks): damage_per_second 36 at rank 4, 18 a beat
+    // through Pudge's 27 %, 13.14, reported 14.
+    let beats: Vec<i32> = (0..35)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::CURSE_OF_AVERNUS)),
+                ..
+            } if target == wire_id(f.foe) => Some(amount),
+            _ => None,
+        })
+        .collect();
     assert!(
-        f.hp(f.foe) < hp_before,
-        "Curse of Avernus must deal periodic Magical damage"
+        !beats.is_empty() && beats.iter().all(|&beat| beat == 14),
+        "Curse of Avernus must deal periodic Magical damage: {beats:?}"
     );
 
     // Allied attacker gets ally AS bonus (+30 at L4).

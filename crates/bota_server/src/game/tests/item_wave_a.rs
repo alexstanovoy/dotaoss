@@ -921,7 +921,7 @@ fn a_voodoo_mask_mends_nothing_of_a_pure_spell_but_for_a_succubus() {
 }
 
 /// Compare the damage landed during the silence with its eventual magical burst.
-fn soul_burn_burst(key: &str, recorded: i32) -> (i32, Vec<i32>) {
+fn soul_burn_burst(key: &str, recorded: i32) -> Vec<i32> {
     let mut fx = HeroTestFixture::new(HeroId::LION, 400);
     give_item(&mut fx.world, fx.hero, 0, key);
     full_mana(&mut fx.world, fx.hero);
@@ -965,17 +965,6 @@ fn soul_burn_burst(key: &str, recorded: i32) -> (i32, Vec<i32>) {
         }
     }
     assert!(landed > 0, "the pure blow landed during the silence");
-    let recorded = landed;
-    let pct = bota_core::item_def(item)
-        .expect("def")
-        .value_int("silence_damage_percent");
-    let resist = fx.world.stats.get(foe).expect("stats").magic_resist_bp;
-    let caster = fx.world.stats.get(fx.hero).expect("stats");
-    let amp = caster.magic_amp_bp + caster.spell_amp_bp() - rules::NOMINAL_BP;
-    let burst = i64::from(recorded * pct / 100) * i64::from(rules::NOMINAL_BP + amp)
-        / i64::from(rules::NOMINAL_BP);
-    let expected =
-        (burst * i64::from(rules::NOMINAL_BP - resist) / i64::from(rules::NOMINAL_BP)) as i32;
     let mut bursts = Vec::new();
     for _ in 0..160 {
         for event in fx.world.step() {
@@ -994,28 +983,22 @@ fn soul_burn_burst(key: &str, recorded: i32) -> (i32, Vec<i32>) {
         }
     }
     assert!(!fx.world.silenced(foe), "the silence is over");
-    (expected, bursts)
+    bursts
 }
 
 /// Orchid's end burst is exactly 30% of what was dealt during the silence, as magic damage;
 /// the old `>= 60` check let a 20% burst pass.
 #[test]
 fn orchid_end_burst_is_exactly_thirty_percent_after_magic_resistance() {
-    let (expected, bursts) = soul_burn_burst("item_orchid", 400);
-    assert_eq!(bursts.len(), 1, "one burst: {bursts:?}");
-    assert!(
-        (bursts[0] - expected).abs() <= 1,
-        "{bursts:?} vs {expected}"
-    );
+    // silence_damage_percent 30 of the 400 Pure: 120 Magical through Pudge's 27 % magic
+    // resistance, 87.6, reported 88.
+    assert_eq!(soul_burn_burst("item_orchid", 400), [88]);
 }
 
 /// The Build 6997 probe dealt 40 spell damage and one 24-damage expiry burst at zero resistance.
 #[test]
 fn bloodthorn_end_burst_lands_once_at_sixty_percent() {
-    let (expected, bursts) = soul_burn_burst("item_bloodthorn", 400);
-    assert_eq!(bursts.len(), 1, "one burst: {bursts:?}");
-    assert!(
-        (bursts[0] - expected).abs() <= 1,
-        "{bursts:?} vs {expected}"
-    );
+    // silence_damage_percent 60 of what landed: the 400 Pure and the rider's 50 Magical through
+    // Pudge's 27 % (36.5), 436.5; 261.9 Magical through 27 %, 191.19, reported 192.
+    assert_eq!(soul_burn_burst("item_bloodthorn", 400), [192]);
 }
