@@ -450,6 +450,29 @@ fn assert_shard_illusion_cap(fx: &mut HeroTestFixture, lion: Entity) {
 }
 
 #[test]
+fn mana_void_keeps_fractional_missing_mana_through_resistance() {
+    let mut fx = am_fixture(400);
+    fx.set_level_and_skills(fx.hero, 6, [0, 0, 0, 1]);
+    fx.world.refresh_stats();
+
+    let target = stats_of(&fx.world, fx.foe);
+    let missing = Fixed::from_ratio(201, 2);
+    fx.world.mana.get_mut(fx.foe).unwrap().mana = target.max_mana - missing;
+    let before = fx.hp(fx.foe);
+
+    assert!(fx.world.cast_mana_void(fx.hero, 0, Target::Unit(wire_id(fx.foe))));
+    let hit = fx.world.hits.pop_front().expect("Mana Void queues its hit");
+    fx.world.resolve_single_hit_now(hit);
+
+    // The KV grants one raw damage per missing mana. Apply magic resistance
+    // before rounding the damage report up; the health pool keeps the fraction.
+    let loss = missing.mul_ratio(10_000 - target.magic_resist_bp, 10_000);
+    assert_eq!(before - fx.hp(fx.foe), loss);
+    let report = (loss.raw + Fixed::ONE.raw - 1) / Fixed::ONE.raw;
+    assert_eq!(dealt_over(&mut fx.world, 1, fx.foe, AbilityId::MANA_VOID), report);
+}
+
+#[test]
 fn antimage_mana_void_ministun_aoe_bkb_single_widening_linkens_lotus_and_talents() {
     let mut fx = am_fixture(400);
     fx.set_level_and_skills(fx.hero, 25, [4, 4, 4, 3]);

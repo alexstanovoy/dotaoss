@@ -374,6 +374,24 @@ fn tiny_tree_grab_tree_throw_shard_and_scepter_tree_volley_work() {
 }
 
 #[test]
+fn tiny_grow_scales_total_attack_speed_with_fractional_precision() {
+    let mut f = HeroTestFixture::new(HeroId::TINY, 1200);
+    f.set_level_and_skills(f.hero, 19, [0, 0, 0, 0, 0, 0, 1]);
+    for slot in 0..2 {
+        super::hero_harness::give_item_key(&mut f.world, f.hero, slot, "item_moon_shard");
+    }
+    // Tiny has 85 base attack speed and zero agility or agility gain.
+    // Each Moon Shard contributes 140. Grow reduces that total by 35%.
+    let before = Fixed::from_int(85 + 2 * 140);
+    assert_eq!(stats_of(&f.world, f.hero).attack_speed, before);
+    f.set_level_and_skills(f.hero, 19, [0, 0, 0, 0, 0, 3, 1]);
+    assert_eq!(
+        stats_of(&f.world, f.hero).attack_speed,
+        before.mul_ratio(65, 100)
+    );
+}
+
+#[test]
 fn tiny_grow_stats_and_break_interaction() {
     let mut f = HeroTestFixture::new(HeroId::TINY, 400);
     f.set_level_and_skills(f.hero, 18, [0, 0, 0, 0, 0, 0, 1]);

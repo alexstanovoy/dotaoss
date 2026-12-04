@@ -510,6 +510,19 @@ fn morph_takes_an_allied_hero_too() {
 }
 
 #[test]
+fn attribute_shift_fifteen_strength_adds_three_hundred_max_health() {
+    let mut fx = morphling(2000);
+    let before_str = stats_of(&fx.world, fx.hero).attributes.strength;
+    let before_hp = fx.max_hp(fx.hero);
+    assert!(fx.world.cast_shift_strength(fx.hero, 3));
+    // Rank four shifts one point per beat at 16 beats per second. The fifteenth beat
+    // falls at ceil(15 * 30 / 16), and each point of Strength pays 20 max HP.
+    fx.step((15_u32 * bota_core::rules::TICKS_PER_SECOND).div_ceil(16));
+    assert_eq!(stats_of(&fx.world, fx.hero).attributes.strength - before_str, Fixed::from_int(15));
+    assert_eq!(fx.max_hp(fx.hero) - before_hp, Fixed::from_int(300));
+}
+
+#[test]
 fn rank_four_attribute_shift_moves_exactly_sixteen_points_a_second() {
     let mut fx = morphling(2000);
     let before = stats_of(&fx.world, fx.hero).attributes.agility;

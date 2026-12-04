@@ -527,6 +527,31 @@ fn fiend_holding_fractions() -> (Stats, u8) {
     panic!("no level of Shadow Fiend's holds fractions of all three attributes");
 }
 
+#[test]
+fn shadow_fiends_fractional_agility_armor_preserves_whole_damage_reports() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::HeroId;
+    use crate::game::Hit;
+
+    let mut f = HeroTestFixture::new(HeroId::SHADOW_FIEND, 300);
+    let before = |world: &World| world.health.get(f.hero).expect("health").hp;
+    // Shadow Fiend has 0 base armor and 25 agility at level one. The physical multiplier
+    // is 1 / (1 + 0.06 * 25/6) = 4/5. All three packets land as whole HP.
+    for (damage, expected) in [(100, 80), (75, 60), (200, 160)] {
+        let hp = before(&f.world);
+        f.world.resolve_single_hit_now(Hit::spell(
+            Some(f.foe),
+            None,
+            f.hero,
+            damage,
+            DamageKind::Physical,
+            rules::NOMINAL_BP,
+        ));
+        assert_eq!(f.world.landed.back().expect("landed hit").reported_damage(), expected);
+        assert_eq!(hp - before(&f.world), Fixed::from_int(expected));
+    }
+}
+
 /// Armor, attack speed (including exact view fraction), magic resistance, and regeneration all
 /// pay for fractional attributes, while attack damage pays only for whole points of the primary
 /// attribute.

@@ -102,6 +102,30 @@ fn apply_bkb(world: &mut World, unit: Entity) {
 }
 
 #[test]
+fn mana_shield_uses_the_current_hero_level_for_damage_per_mana() {
+    for level in [1, 20] {
+        let mut f = medusa_arena(400);
+        set_medusa_skills(&mut f, level, 0, 0, 0, 0);
+        f.world.fill_pools(f.hero);
+        let mana = |world: &World| world.mana.get(f.hero).expect("mana").mana;
+        let before = mana(&f.world);
+        f.world.resolve_single_hit_now(Hit::spell(
+            Some(f.foe),
+            None,
+            f.hero,
+            100,
+            DamageKind::Pure,
+            bota_core::rules::NOMINAL_BP,
+        ));
+        // KV absorbs 98%, at 2.0 + 0.1 per hero level. A shield debits the ceiling
+        // of the cost in fixed-point units, so an absorbed fraction never spends less.
+        let divisor = 20 + i32::from(level);
+        let expected = ((980 * Fixed::ONE.raw) + divisor - 1) / divisor;
+        assert_eq!((before - mana(&f.world)).raw, expected, "level {level}");
+    }
+}
+
+#[test]
 fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
     let mut f = medusa_arena(400);
     set_medusa_skills(&mut f, 1, 0, 0, 0, 0);

@@ -537,14 +537,13 @@ fn midnight_feast_heals_for_less_when_night_stalker_attacks_a_creep() {
         .expect("Dire melee creep from CreateCreeps")
         .id;
     let creep_healing = attack_heal(&mut game, creep);
-    // A creep heals the standard creep lifesteal share of the hero amount (LOC Note0; 6997
-    // replays: 12 on heroes, 7 on creeps at rank one); the only slack is rounding to whole HP.
-    let expected_x100 = i64::from(hero_healing) * i64::from(bota_core::rules::LIFESTEAL_CREEP_PCT);
-    assert!(
-        (i64::from(creep_healing) * 100 - expected_x100).abs() < 100,
-        "expected Midnight Feast to heal {}% of the hero amount on a creep, got {creep_healing} on a creep and {hero_healing} on Axe",
-        bota_core::rules::LIFESTEAL_CREEP_PCT
-    );
+    // Rank-one KV attack_heal is 12 HP. Creeps give 60% of that, and the
+    // simulator reports each heal rounded down.
+    assert_eq!(hero_healing, 12);
+    let expected = bota_proto::Fixed::from_int(12)
+        .scale_pct(rules::LIFESTEAL_CREEP_PCT)
+        .to_int();
+    assert_eq!(creep_healing, expected);
 }
 
 #[test]

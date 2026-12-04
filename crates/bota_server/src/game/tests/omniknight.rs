@@ -245,7 +245,24 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
     // Hurt Omniknight so Hammer heal-over-time is observable.
     f.world.health.get_mut(f.hero).expect("hp").hp -= Fixed::from_int(300);
     let hp_before = f.hp(f.foe).to_int();
-    let self_hp_before = f.hp(f.hero).to_int();
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(180)),
+    );
+    let stats = stats_of(&f.world, f.hero);
+    let mut rng = f.world.rng.clone();
+    let roll = (0..stats.roll_count.max(1))
+        .map(|_| {
+            rng.global(crate::game::Purpose::DamageRoll)
+                .below((stats.damage_spread + 1) as u32) as i32
+        })
+        .max()
+        .expect("an attack damage roll");
+    let physical = stats.damage + roll;
+    // Rank-four KV grants 90 pure plus 85% of white damage, and the
+    // selected talent adds 75. The 40% heal reports once a second for 4s.
+    let pure = 90 + 75 + stats.base_attack_damage * 85 / 100;
+    let per_pulse = (pure + physical) * 40 / (100 * 4);
     let e_slot = slot_of(&f.world, f.hero, AbilityId::HAMMER_OF_PURITY);
     f.cast(0, e_slot, Target::Unit(wire_id(f.foe)));
     assert_eq!(super::support::swinging(&f.world, f.hero), Some(f.foe));
@@ -269,11 +286,25 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
         "Hammer of Purity must grant periodic heal buff"
     );
 
-    f.step(125); // 4s heal completes
-    assert!(
-        f.hp(f.hero).to_int() > self_hp_before + 50,
-        "Hammer of Purity periodic heal must restore HP over 4s"
-    );
+    let hero = wire_id(f.hero);
+    let inflictor = Some(bota_proto::Inflictor::Ability(AbilityId::HAMMER_OF_PURITY));
+    let heals: Vec<_> = (0..125)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .filter_map(|event| match event {
+            crate::game::Event::Fact {
+                kind:
+                    bota_proto::EventKind::Healed {
+                        target,
+                        amount,
+                        inflictor: cause,
+                        ..
+                    },
+                ..
+            } if target == hero && cause == inflictor => Some(amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(heals, [per_pulse; 4]);
 
     // Break suppresses Hammer of Purity manual cast (returns false, no cooldown consumed) and autocast.
     let mut f2 = omni_arena(120);

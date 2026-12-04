@@ -325,15 +325,34 @@ fn hammer_of_purity_healing_includes_the_physical_attack_against_a_hero() {
             mana: 100,
         },
     );
+    // With the opponent disarmed and creeps disabled, this is the next
+    // damage roll. Omniknight's base 31–41 plus 22 strength gives 53–63.
+    m.cheat(
+        1,
+        Cheat::Control {
+            target: Target::None,
+            control: bota_proto::ControlKind::Disarm,
+            ticks: 180,
+        },
+    );
+    let hero = m.hero(0);
+    assert_eq!((hero.attack_damage_min, hero.attack_damage_max), (53, 63));
+    let mut rng = m.game.world().rng.clone();
+    let physical = 53 + rng.global(bota_server::game::Purpose::DamageRoll).below(11) as i32;
+    // KV: 30 + 25% of white damage, then 40% of both portions in four
+    // pulses. The simulator rounds the healing report down per pulse.
+    let pure = 30 + 53 * 25 / 100;
+    let per_pulse = (pure + physical) * 40 / (100 * 4);
+
     let caster = m.handle(0, 0);
     let enemy = m.handle(0, 1);
     m.events[0].clear();
     m.cast(0, AbilityId::HAMMER_OF_PURITY, Target::Unit(enemy));
     m.advance(135);
 
-    let mut attack = 0;
-    let mut pure = 0;
-    let mut heal = 0;
+    let mut physical_report = 0;
+    let mut pure_report = 0;
+    let mut heals = Vec::new();
     let hammer = Some(Inflictor::Ability(AbilityId::HAMMER_OF_PURITY));
     let impact = m.events[0]
         .iter()
@@ -354,8 +373,8 @@ fn hammer_of_purity_healing_includes_the_physical_attack_against_a_hero() {
                 inflictor,
                 ..
             } if source == caster && target == enemy => match (kind, inflictor) {
-                (DamageKind::Physical, None) if tick == impact => attack += amount,
-                (DamageKind::Pure, inflictor) if inflictor == hammer => pure += amount,
+                (DamageKind::Physical, None) if tick == impact => physical_report += amount,
+                (DamageKind::Pure, inflictor) if inflictor == hammer => pure_report += amount,
                 _ => {}
             },
             EventKind::Healed {
@@ -363,37 +382,16 @@ fn hammer_of_purity_healing_includes_the_physical_attack_against_a_hero() {
                 amount,
                 inflictor,
                 ..
-            } if target == caster && inflictor == hammer => heal += amount,
+            } if target == caster && inflictor == hammer => heals.push(amount),
             _ => {}
         }
     }
     assert!(m.cast_seen(AbilityId::HAMMER_OF_PURITY));
     assert!(
-        attack > 0 && pure > 0 && heal > 0,
-        "an isolated Hammer lands and its heal runs"
+        physical_report > 0 && pure_report > 0,
+        "an isolated Hammer deals both damage types"
     );
-    // 40% (KV `heal_pct`) of the pure damage plus the attack's physical damage before armor
-    // (7.42 notes; the 6997 server heals 55 from a Hammer on a 23-armor target where 40% of the
-    // landed damage would be 35). The attack's damage before armor is the landed amount times
-    // Dota's armor factor (1 + 0.06 armor). The only slack is rounding: the landed amount is whole
-    // HP and each of the four pulses heals whole HP.
-    let armor = m.views[0]
-        .unit(enemy)
-        .expect("the hammered hero is in view")
-        .armor;
-    assert!(
-        armor >= Fixed::ZERO,
-        "fixture: the target's armor is not negative"
-    );
-    let unit = 100 * i64::from(Fixed::ONE.raw);
-    let factor = unit + i64::from(bota_core::rules::ARMOR_SCALE) * i64::from(armor.raw);
-    let attack_before_armor = i64::from(attack) * factor / unit;
-    let expected = (i64::from(pure) + attack_before_armor) * 40 / 100;
-    let heal = i64::from(heal);
-    assert!(
-        heal <= expected + 1 && heal >= expected - 5,
-        "Hammer should heal 40% of {pure} pure + {attack_before_armor} attack damage before armor ({expected} HP up to rounding), got {heal}"
-    );
+    assert_eq!(heals, [per_pulse; 4]);
 }
 
 #[test]

@@ -576,9 +576,9 @@ fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
 #[test]
 #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn falcon_rush_echo_scales_with_bonus_attack_damage() {
-    let mut game = Match::duel(HeroId::KEZ, HeroId::AXE);
+    let mut game = Match::duel(HeroId::KEZ, HeroId::TINY);
     game.place(1, east(120));
-    game.cheat(1, Cheat::Levels { count: 20 });
+    game.give(1, "item_ring_of_protection");
     game.learn(0, AbilityId::ECHO_SLASH);
     for _ in 0..4 {
         game.give(0, "item_demon_edge");
@@ -586,7 +586,7 @@ fn falcon_rush_echo_scales_with_bonus_attack_damage() {
     game.cast(0, AbilityId::SWITCH_DISCIPLINE, Target::None);
     game.cast(0, AbilityId::FALCON_RUSH, Target::None);
     let target = game.target(0, 1);
-    let Target::Unit(axe) = target else {
+    let Target::Unit(tiny) = target else {
         unreachable!()
     };
     let kez = game.hero(0).id;
@@ -601,10 +601,10 @@ fn falcon_rush_echo_scales_with_bonus_attack_damage() {
                 amount,
                 inflictor: Some(Inflictor::Ability(AbilityId::FALCON_RUSH)),
                 ..
-            } if *source == kez && *target == axe => Some((*tick, *amount)),
+            } if *source == kez && *target == tiny => Some((*tick, *amount)),
             _ => None,
         })
-        .expect("setup: Falcon Rush echoed an attack on Axe");
+        .expect("setup: Falcon Rush echoed an attack on Tiny");
     let attack = game.events[0]
         .iter()
         .rev()
@@ -615,17 +615,29 @@ fn falcon_rush_echo_scales_with_bonus_attack_damage() {
                 amount,
                 inflictor: None,
                 ..
-            } if *at <= tick && *source == kez && *target == axe => Some(*amount),
+            } if *at <= tick && *source == kez && *target == tiny => Some(*amount),
             _ => None,
         })
-        .expect("setup: Kez's attack that the echo repeats hit Axe");
-    // KV base_echo_damage 30 at rank one is a percentage of the attack's damage (7.40b:
-    // "Echo Attack Damage 30/35/40/45%"); Dota rounds damage to the nearest point.
-    let expected = (attack * 30 * 2 + 100) / 200;
-    assert_eq!(
-        echo, expected,
-        "expected the rank-one Falcon Rush echo to deal 30% of the {attack} attack it repeats"
-    );
+        .expect("setup: Kez's attack that the echo repeats hit Tiny");
+    // At level one, Kez rolls 22–28 weapon damage and adds 27 agility and
+    // 4 × 40 from Demon Edge. Tiny has zero agility and zero base armor.
+    // Ring of Protection adds two armor. The positive-armor multiplier is
+    // 1 / (1 + 0.06 × 2) = 100 / 112. Compare with each possible weapon roll
+    // under that rule so a rounded attack report never becomes the echo's input.
+    let min_raw = 22 + 27 + 4 * 40;
+    let max_raw = 28 + 27 + 4 * 40;
+    assert_eq!(game.hero(0).attack_damage_min, min_raw);
+    assert_eq!(game.hero(0).attack_damage_max, max_raw);
+    assert_eq!(game.hero(1).armor, bota_proto::Fixed::from_int(2));
+    let landed_report = |raw_tenths: i32| (raw_tenths * 100 + 1119) / 1120;
+    let possible_echoes: Vec<_> = (min_raw..=max_raw)
+        .filter(|&rolled| landed_report(rolled * 10) == attack)
+        // Rank-one Falcon Rush is 30% of the original roll, before armor.
+        .map(|rolled| landed_report(rolled * 3))
+        .collect();
+    let expected = *possible_echoes.first().expect("a KV weapon roll explains the attack");
+    assert!(possible_echoes.iter().all(|&each| each == expected));
+    assert_eq!(echo, expected, "Falcon Rush's rounded-up physical echo");
 }
 
 #[test]
