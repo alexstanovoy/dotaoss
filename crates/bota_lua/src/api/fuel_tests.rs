@@ -242,7 +242,7 @@ fn query_method(
 
 #[test]
 fn unit_list_fuel_has_a_fixed_minimum_for_two_received_units() {
-    // 103 is a property of the collector's schedule, not of GetUnitList's own work: it was 104 before c9c029c6 pinned the
+    // 103 is a property of the collector's schedule, not of GetUnitList's own work: it was 104 before e7349820 pinned the
     // host purchase callback at install (removing that pin gave 104 again before `run` collected after the install, and
     // moves it elsewhere since). Which unit of collector work moves, and why, is not isolated; the value is
     // deterministic, so a change of it points at the schedule (pins, install, interpreter), not at this query.

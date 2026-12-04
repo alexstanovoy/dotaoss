@@ -2,7 +2,7 @@
 # Build the client immediately preceding the definition-name removal, without admitting its wire.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-base=0bb400bad81a3d614f02a31417b31dbc4eac4b66
+base=783b53fd93802b700fd094bb277a025ecfa6feb7
 cache=${CARGO_TARGET_DIR:-$root/target}/replaced_client
 mkdir -p -- "$cache"
 cache=$(cd -- "$cache" && pwd)

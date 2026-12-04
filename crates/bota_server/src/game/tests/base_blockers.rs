@@ -127,7 +127,7 @@ fn roshan_can_walk_through_a_defender_gate_without_a_camp() {
 
 #[test]
 fn a_dominated_creep_cannot_walk_through_the_enemy_defender_gate() {
-    // aee9efaf removed towers' turn delay: the raw team-flipped Kobold died
+    // 75b65963 removed towers' turn delay: the raw team-flipped Kobold died
     // before this walk ended. Use real Dominate (including its sourced HP floor).
     for (centre, vertical, owner) in GATES {
         let mut world = match_world();

@@ -76,7 +76,7 @@ pub struct KnownPlantedTree {
     pub view: PlantedTreeView,
 }
 
-// 853d1797 introduced viewer-local IDs. Hash the remembered source identity,
+// 99ca841a introduced viewer-local IDs. Hash the remembered source identity,
 // position and kind, but never the snapshot label assigned by this viewer.
 impl StateHash for KnownPlantedTree {
     fn state_hash(&self, fnv: &mut Fnv) {

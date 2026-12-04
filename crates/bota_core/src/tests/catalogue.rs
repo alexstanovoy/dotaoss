@@ -114,7 +114,7 @@ fn drink(def: &mut ItemDef) -> &mut crate::Drink {
 fn the_current_prefix_before_roshan_items_has_a_pinned_digest() {
     let prefix = bota_proto::CataloguePrefix {
         items: 88,
-        // Independently measured on pristine landing main bc20dfbb, before Roshan, and moved since
+        // Independently measured on pristine landing main da726683, before Roshan, and moved since
         // by two rules of items of that prefix: the Magic Wand waits under the Magic Stick's
         // cooldown (`AbilitySharedCooldown` "magicwand", digested as its `wait_key`), and the
         // orbs' attack passives open their part of the digest with a tag of their own; and by

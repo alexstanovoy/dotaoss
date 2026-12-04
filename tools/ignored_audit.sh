@@ -18,7 +18,7 @@ while IFS= read -r file; do
         crates/bota_server/src/game/tests/determinism.rs) ;;   # print_pins, print_blind_pins: recorders (cargo test print_pins -- --ignored --nocapture)
         tools/import_items/src/neutral.rs|tools/import_items/src/boss.rs) ;;                # group import_items (tools/test_groups.toml): --include-ignored
         crates/bota_server/src/game/tests/fixtures/creep_bounty_fixture.rs)
-            # Recorder requires the 025607d6 rules. Install its test module in that source archive as its header describes.
+            # Recorder requires the 638e52d3 rules. Install its test module in that source archive as its header describes.
             # From the extracted tree, with its tarball saved as base.tar:
             # BOTA_BOUNTY_FIXTURE_BASE="$(git get-tar-commit-id < base.tar)" cargo test \
             #   --profile test-release --locked -p bota_server --lib capture_creep_bounty_fixture -- --ignored --nocapture \

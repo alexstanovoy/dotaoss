@@ -612,7 +612,7 @@ fn a_dire_grant_lights_only_dires_cells_as_the_server_sees_them() {
         ),
     );
     world.settle();
-    // cfb79904 split map/rules; the client must enable the same build-6997 base fields.
+    // 2f459989 split map/rules; the client must enable the same build-6997 base fields.
     let config = super::support::config_on(MapId(0));
     let statics = MatchStatic::new(&config.info()).expect("the match");
     for side in [Team::Dire, Team::Radiant] {

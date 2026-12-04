@@ -94,7 +94,7 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<ClientSession>, Entity, En
         Cheat::AllVision { on: false },
         &mut Vec::new(),
     );
-    // 853d1797 restored the sourced forest. Observe only the attacker with
+    // 99ca841a restored the sourced forest. Observe only the attacker with
     // Dota's bounded Sentry placement vision; the two neutrals must remain hidden.
     let body = local.world().seats[actor].unit.expect("actor");
     let actor_position = local

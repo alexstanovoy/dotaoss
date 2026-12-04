@@ -163,7 +163,7 @@ pub(crate) fn config() -> MatchConfig {
 }
 
 /// [`config`] on another map with its default rules. Select both together: changing
-/// only `map` retains the previous map's rules after their split in cfb79904.
+/// only `map` retains the previous map's rules after their split in 2f459989.
 pub(crate) fn config_on(map: MapId) -> MatchConfig {
     config_with_rules(map, bota_proto::RulePreset::Default)
 }

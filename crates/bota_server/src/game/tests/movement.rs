@@ -509,7 +509,7 @@ fn a_hero_among_trees_too_close_for_the_route_margin_still_walks_home() {
 /// The first Solo Mid Radiant wave walked up its lane until its lead creep is
 /// `at` along the lane, with the route and the lead creep.
 fn solo_mid_wave_led_to(at: i64) -> (World, Vec<Vec2>, Entity) {
-    // cfb79904 retired MapId(2); preserve its mid-only rules as well as its geometry.
+    // 2f459989 retired MapId(2); preserve its mid-only rules as well as its geometry.
     // Otherwise radiant_marchers mixes three lanes into one mid-lane progress oracle.
     let map = map_of(bota_core::DOTA_ID);
     let mut world = World::on_map_with_rules(map, bota_core::solo_mid_rules(map));

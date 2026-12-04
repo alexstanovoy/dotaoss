@@ -1,4 +1,4 @@
-# bota 025607d6: server gold min/max and experience by creep and upgrade step
+# bota 638e52d3: server gold min/max and experience by creep and upgrade step
 # Kind | last step | step zero | odd-step increment | even-step increment
 CreepMelee/Some(Normal) 318145 34 39 57 1 1 0 1 1 0
 CreepFlagbearer/Some(Normal) 318145 34 39 60 1 1 0 1 1 0

@@ -570,7 +570,7 @@ fn berserkers_of_range_450_lose_a_pull_struck_from_far_and_range_500_keeps_it() 
             "range 450, struck at {reach}"
         );
     }
-    // 853d1797 restored build-6997 trees (boundary 2700 -> 2800); 7.42a whole-camp leash reset
+    // 99ca841a restored build-6997 trees (boundary 2700 -> 2800); 7.42a whole-camp leash reset
     // (CREEP-18) and 467ms melee attack point (CREEP-17) move this scene's 450-vs-500 range
     // boundary from 2800 to 3050; this is not a Dota leash constant.
     assert_ne!(

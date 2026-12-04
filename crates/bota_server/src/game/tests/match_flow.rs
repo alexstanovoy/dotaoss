@@ -1502,7 +1502,7 @@ fn the_replay_samples_count_remaining_paid_charges_like_the_receipt() {
 }
 #[test]
 fn a_full_team_spawns_and_respawns_at_its_players_numbered_starts() {
-    // cfb79904 split map/rules: use build-6997 numbered starts, not retained Demo defaults.
+    // 2f459989 split map/rules: use build-6997 numbered starts, not retained Demo defaults.
     let mut match_config = super::support::config_on(MapId(0));
     match_config.picks = (0..10)
         .map(|slot| bota_proto::Pick {
@@ -1536,7 +1536,7 @@ fn a_full_team_spawns_and_respawns_at_its_players_numbered_starts() {
 
 #[test]
 fn seats_without_numbered_starts_cycle_through_their_sides_own_starts() {
-    // cfb79904 split map/rules: use build-6997 numbered starts, not retained Demo defaults.
+    // 2f459989 split map/rules: use build-6997 numbered starts, not retained Demo defaults.
     let mut match_config = super::support::config_on(MapId(0));
     match_config.picks = (0..8)
         .map(|slot| bota_proto::Pick {
@@ -1567,7 +1567,7 @@ fn seats_without_numbered_starts_cycle_through_their_sides_own_starts() {
 
 #[test]
 fn reversing_picks_does_not_change_numbered_hero_starts() {
-    // cfb79904 split map/rules: use build-6997 numbered starts, not retained Demo defaults.
+    // 2f459989 split map/rules: use build-6997 numbered starts, not retained Demo defaults.
     let mut plan = super::support::config_on(MapId(0));
     plan.picks = (0..10)
         .rev()

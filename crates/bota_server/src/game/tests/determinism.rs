@@ -569,10 +569,10 @@ fn print_pins() {
     });
 }
 
-/// Side projection must not affect identically commanded simulations. aee9efaf's
-/// fixed-facing rules and 853d1797's sourced forest changed historical hashes for
+/// Side projection must not affect identically commanded simulations. 75b65963's
+/// fixed-facing rules and 99ca841a's sourced forest changed historical hashes for
 /// legitimate rule reasons. Compare executions directly; the forest regression
-/// separately catches 853d1797's viewer-local ID contamination without re-pinning.
+/// separately catches 99ca841a's viewer-local ID contamination without re-pinning.
 #[test]
 fn what_the_sides_are_shown_never_changes_the_simulation() {
     assert_eq!(blind_hashes(true), blind_hashes(false));
