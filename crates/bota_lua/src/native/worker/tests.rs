@@ -206,6 +206,9 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
     release.send(()).expect("release");
     support::advance(&mut sessions[0], |_| {});
     let tick = sessions[0].current().expect("view").tick;
+    // The first miss is real: the worker is held. That the next tick fits 33 ms of wall time is not the contract under
+    // test, and a loaded machine stalls any thread longer than that.
+    native.timeout = HANG_GUARD;
     let fresh = native.think(&sessions[0]);
     let recovered_streak = native.late_ticks;
     let worker = native.worker.take().expect("worker");

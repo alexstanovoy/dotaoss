@@ -161,6 +161,29 @@ fn a_pack_without_a_takeover_loads_its_generic_mode_override() {
     );
 }
 
+/// A live tick's wall budget is the one deadline of a default team; its tests run on one far longer than a loaded machine
+/// can take, so that no scheduler stall reaches a verdict, and prove the budget with fuel instead.
+const UNSTALLABLE_DEADLINE: Duration = Duration::from_secs(10);
+
+#[test]
+fn live_fuel_limits_leave_margin_below_the_live_tick_deadline() {
+    let seats = vec![BotSeat {
+        slot: SlotId(0),
+        hero: HeroId::SHADOW_FIEND,
+    }];
+    let default_deadline =
+        NativeConfig::new(Team::Radiant, seats.clone(), support::DEFAULT_KEYS).think_timeout;
+    let live = NativeConfig::new(Team::Radiant, seats, support::DEFAULT_KEYS)
+        .with_live_deadline(default_deadline);
+    // The whole team's turn is bounded by `fuel_per_tick`; a quantum was measured at 13 ns, and 40 ns leaves room for a
+    // core three times slower. The wall clock cannot say this reliably: a loaded machine stalls any thread past 33 ms.
+    assert!(
+        u128::from(live.limits.fuel_per_tick) * 40 < default_deadline.as_nanos(),
+        "{} fuel at 40 ns a quantum must end before the {default_deadline:?} deadline",
+        live.limits.fuel_per_tick
+    );
+}
+
 #[test]
 fn live_deadline_keeps_four_fuel_exhausting_bots_available() {
     let seats: Vec<_> = (0..4)
@@ -170,11 +193,7 @@ fn live_deadline_keeps_four_fuel_exhausting_bots_available() {
         })
         .collect();
     let config = NativeConfig::new(Team::Radiant, seats, support::DEFAULT_KEYS)
-        .with_live_deadline(Duration::from_millis(33));
-    assert!(
-        u128::from(config.limits.fuel_per_tick) * 40 < config.think_timeout.as_nanos(),
-        "fuel must leave margin beyond measured13ns per quantum"
-    );
+        .with_live_deadline(UNSTALLABLE_DEADLINE);
     let mut sources = ModuleBank::new(Limits::DEFAULT);
     sources
         .insert(
@@ -192,17 +211,19 @@ fn live_deadline_keeps_four_fuel_exhausting_bots_available() {
         Team::Dire,
         Team::Radiant,
     ]);
-    let mut completed = 0;
-    for _ in 0..24 {
-        match native.think(&sessions[0]) {
-            Ok(turn) => {
-                assert_eq!(turn.failures.len(), 4);
-                assert!(turn.bots.iter().all(|bot| bot.orders.is_empty()));
-                completed += 1;
-            }
-            Err(NativeError::Deadline) => {}
-            Err(error) => panic!("unexpected worker failure: {error}"),
-        }
+    for tick in 0..24 {
+        let turn = native
+            .think(&sessions[0])
+            .unwrap_or_else(|error| panic!("tick {tick}: worker failure: {error}"));
+        assert_eq!(
+            turn.failures.len(),
+            4,
+            "tick {tick}: every bot ran out of fuel"
+        );
+        assert!(
+            turn.bots.iter().all(|bot| bot.orders.is_empty()),
+            "tick {tick}: a bot out of fuel commits no order"
+        );
         assert!(
             !native.retired(),
             "bounded per-bot fuel exhaustion must not lose the team"
@@ -214,8 +235,9 @@ fn live_deadline_keeps_four_fuel_exhausting_bots_available() {
             support::fold(session, stream);
         }
     }
-    assert!(
-        completed >= 12,
-        "normal fuel-bounded ticks complete at realistic33ms deadlines"
+    assert_eq!(
+        native.deadline_ticks(),
+        0,
+        "no fuel-bounded tick missed its deadline"
     );
 }
