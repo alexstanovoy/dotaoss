@@ -409,3 +409,58 @@ fn learning_an_ability_then_casting_it_in_the_same_tick_succeeds() {
         "the newly learned ability starts casting on the same tick"
     );
 }
+
+#[test]
+fn ejecting_from_stash_drops_the_item_at_home_while_the_hero_is_away() {
+    use bota_core::{DOTA_ID, at_home_shop, rules};
+    use bota_proto::{Vec2, decode_payload};
+
+    let cfg = crate::common::match_config(DOTA_ID, &[Team::Radiant]);
+    let (mut game, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a Dota match");
+    let shop = game.world().shop_geometry();
+    let messages = step(
+        &mut game,
+        &[
+            Order::Cheat {
+                cheat: Cheat::Teleport {
+                    at: Vec2::from_ints(8000, 5000),
+                },
+            },
+            Order::Buy {
+                item: ItemId::CIRCLET,
+            },
+        ],
+    );
+    let before = snapshot(&messages);
+    let hero = before.players[0].unit.expect("hero handle");
+    let at = before.unit(hero).expect("own hero").pos;
+    let gold = before.players[0].gold;
+    assert!(!at_home_shop(&shop, Team::Radiant, at));
+    let stash = before.players[0].stash.as_ref().expect("own stash");
+    assert_eq!(stash[0].map(|item| item.id), Some(ItemId::CIRCLET));
+    assert!(before.loot.is_empty());
+
+    // Postcard order 24 appends immediately after Patrol. The slot is the first
+    // physical stash position, in the same numbering as Swap.
+    let slot = (rules::INVENTORY_SLOTS + rules::BACKPACK_SLOTS) as u8;
+    let order = decode_payload::<Order>(&[24, slot]).expect("wire v2 can name a stash ejection");
+    let messages = step(&mut game, &[order, order]);
+    let refused: Vec<_> = messages
+        .iter()
+        .filter_map(|message| match message {
+            ServerMsg::OrderRejected { reason, .. } => Some(*reason),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(refused, [bota_proto::RejectReason::EmptySlot]);
+
+    let after = snapshot(&messages);
+    assert_eq!(after.unit(hero).expect("own hero").pos, at);
+    assert_eq!(after.players[0].gold, gold);
+    assert!(after.players[0].stash.as_ref().expect("own stash")[0].is_none());
+    let [loot] = after.loot.as_slice() else {
+        panic!("one stack falls from the stash, got {:?}", after.loot);
+    };
+    assert_eq!(loot.item, ItemId::CIRCLET);
+    assert!(at_home_shop(&shop, Team::Radiant, loot.pos));
+}
