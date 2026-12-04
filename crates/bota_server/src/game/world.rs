@@ -658,6 +658,8 @@ world_tables! {
         pub death_ward_attack: crate::game::DeathWardAttack;
         /// Eligibility captured for the weapon attack still in windup.
         pub(crate) attack_windup: crate::game::AttackWindup;
+        /// The fractional payload of a homing spell with precise damage.
+        pub(crate) tracking_damage_fraction: u16;
     }
 
     derived {
@@ -918,6 +920,28 @@ impl World {
             kind,
             damage_amp_bp.saturating_add(self.devour_spell_amp_bp(source, inflictor)),
         ));
+    }
+
+    /// Queues spell damage including its fractional part.
+    pub(crate) fn push_damage_with_amp(
+        &mut self,
+        source: Option<Entity>,
+        target: Entity,
+        amount: bota_core::Damage,
+        kind: bota_proto::DamageKind,
+        damage_amp_bp: i32,
+        inflictor: Option<Inflictor>,
+    ) {
+        if amount > bota_core::Damage::ZERO {
+            self.hits.push_back(Hit::spell_damage(
+                source,
+                inflictor,
+                target,
+                amount,
+                kind,
+                damage_amp_bp.saturating_add(self.devour_spell_amp_bp(source, inflictor)),
+            ));
+        }
     }
 
     /// Leaves reflected damage on the queue (Dota's `DOTA_DAMAGE_FLAG_REFLECTION` +

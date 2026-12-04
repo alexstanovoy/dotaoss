@@ -1052,8 +1052,9 @@ impl World {
             let max_hp = self
                 .stats
                 .get(enemy)
-                .map_or(0, |stats| stats.max_hp.to_int().max(0));
-            let damage = (max_hp * hp_pct / 100 / pulses as i32).max(1);
+                .map_or(Fixed::ZERO, |stats| stats.max_hp);
+            let damage =
+                bota_core::Damage::fixed(max_hp).ratio(i64::from(hp_pct), 100 * i64::from(pulses));
             self.put_neutral_dot(user, enemy, def, damage, cut_bp, amp_bp);
         }
         Some(())
@@ -1064,11 +1065,12 @@ impl World {
         source: Entity,
         target: Entity,
         def: &ItemDef,
-        dps: i32,
+        damage: bota_core::Damage,
         cut_bp: i32,
         amp_bp: i32,
     ) {
         let template = def.modifiers[0];
+        let (dps, damage_fraction) = Modifier::split_damage_amount(damage);
         let dot = ModifierKind::SoulDamage {
             effect: template.effect,
             dps,
@@ -1078,17 +1080,16 @@ impl World {
             since: self.tick,
             damage_amp_bp: amp_bp,
         };
-        self.put_stat_modifier(
-            target,
-            Modifier::new(
-                dot,
-                Some(source),
-                Some(Inflictor::Item(def.id)),
-                Some(template.ticks),
-            )
-            .with_allegiance(crate::game::ModifierAllegiance::Hostile)
-            .with_cached_radius(Some(cut_bp)),
-        );
+        let mut modifier = Modifier::new(
+            dot,
+            Some(source),
+            Some(Inflictor::Item(def.id)),
+            Some(template.ticks),
+        )
+        .with_allegiance(crate::game::ModifierAllegiance::Hostile)
+        .with_cached_radius(Some(cut_bp));
+        modifier.modifier.damage_fraction = damage_fraction;
+        self.put_stat_modifier(target, modifier);
     }
 
     fn launch_neutral_missile(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
@@ -1838,7 +1839,7 @@ impl World {
                 attacker,
                 victim,
                 def,
-                dps,
+                bota_core::Damage::whole(dps),
                 cut_bp,
                 self.item_magic_amp(attacker),
             );

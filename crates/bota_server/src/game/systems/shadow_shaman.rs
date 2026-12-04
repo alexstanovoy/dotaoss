@@ -29,12 +29,11 @@ pub(super) fn fowl_play_can_save(inflictor: Option<Inflictor>) -> bool {
     )
 }
 
-/// The `beat`-th (one-based) of `beats` even shares of `total`: shares of whole damage that sum
-/// to exactly `total` over every beat.
-fn beat_share(total: i32, beats: i32, beat: i32) -> i32 {
-    let (total, beats) = (i64::from(total), i64::from(beats.max(1)));
-    let through = |beat: i64| beat.clamp(0, beats) * total / beats;
-    i32::try_from(through(i64::from(beat)) - through(i64::from(beat) - 1)).unwrap_or(0)
+/// The one-based beat of the entire Shackles damage budget.
+fn beat_share(total: i32, beats: i32, beat: i32) -> bota_core::Damage {
+    let beats = i64::from(beats.max(1));
+    let beat = i64::from(beat);
+    bota_core::Damage::whole(total).slice((beat - 1).clamp(0, beats), beat.clamp(0, beats), beats)
 }
 
 impl World {
@@ -200,7 +199,7 @@ impl World {
             .max(1) as u16;
         let total_dmg = self.lv_int(caster, &SHACKLES_V.total_damage, level);
         let total_beats = (channel_ticks / u32::from(interval)).max(1) as i32;
-        let tick_damage = beat_share(total_dmg, total_beats, 1);
+        let tick_damage = beat_share(total_dmg, total_beats, 1).floor();
         let heal_pct = self
             .lv_int(caster, &SHACKLES_V.heal_percentage, level)
             .clamp(0, 1000) as u16;
@@ -267,7 +266,7 @@ impl World {
         }
         if link.next_tick_in <= 1 {
             let damage = self.shackles_beat_damage(caster, &link);
-            self.push_spell_hit(
+            self.push_spell_damage(
                 Some(caster),
                 Ab::SHACKLES,
                 link.victim,
@@ -286,14 +285,17 @@ impl World {
                     && let Some(vpos) = self.pos(link.victim)
                 {
                     let es_lvl = usize::from(es_level - 1);
-                    let damage = self.lv_int(caster, &ETHER_SHOCK_V.damage, es_lvl)
-                        * i32::from(link.scepter_shock_pct)
-                        / 100;
+                    let damage = bota_core::Damage::whole(self.lv_int(
+                        caster,
+                        &ETHER_SHOCK_V.damage,
+                        es_lvl,
+                    ))
+                    .percent(i32::from(link.scepter_shock_pct));
                     let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
                     for enemy in
                         self.enemy_area_targets(caster, vpos, link.scepter_shock_radius, true)
                     {
-                        self.push_spell_hit(
+                        self.push_spell_damage(
                             Some(caster),
                             Ab::ETHER_SHOCK,
                             enemy,
@@ -314,7 +316,7 @@ impl World {
 
     /// The damage of the Shackles beat now due: its even share of the total, by how many
     /// beats the channel has run.
-    fn shackles_beat_damage(&self, caster: Entity, link: &ShacklesLink) -> i32 {
+    fn shackles_beat_damage(&self, caster: Entity, link: &ShacklesLink) -> bota_core::Damage {
         let level = usize::from(link.level);
         let interval = u32::from(link.tick_interval.max(1));
         let channel_ticks = self

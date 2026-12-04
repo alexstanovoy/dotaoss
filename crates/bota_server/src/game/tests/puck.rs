@@ -499,7 +499,10 @@ fn puckish_uses_projectile_striker_and_team_at_launch() {
     f.world.set_team(f.foe, Team::Radiant);
     f.world.disjoint(f.hero);
     // Puckish restores 3% of Puck's 540 max HP for a disjointed attack.
-    assert_eq!(f.hp(f.hero), Fixed::from_int(300) + Fixed::from_ratio(540 * 3, 100));
+    assert_eq!(
+        f.hp(f.hero),
+        Fixed::from_int(300) + Fixed::from_ratio(540 * 3, 100)
+    );
 }
 
 #[test]

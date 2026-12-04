@@ -37,6 +37,9 @@ pub struct GroundZone {
     pub vision_radius: i32,
     #[state_hash(ext = 0x99)]
     pub true_sight_radius: i32,
+    /// Fractional part of a damage beat for zones that settle precise packets.
+    #[state_hash(ext = 0x9b)]
+    pub damage_fraction: u16,
 }
 
 impl GroundZone {
@@ -69,6 +72,7 @@ impl GroundZone {
             modifier_ticks: 0,
             vision_radius: 0,
             true_sight_radius: 0,
+            damage_fraction: 0,
         }
     }
 }

@@ -462,9 +462,13 @@ fn an_acorn_bounce_passes_over_an_invisible_enemy() {
 
 /// What a Bushwhack at `rank` deals a lone creep with no magic resistance, the creep's status
 /// resistance halved when `half_resistance`.
-fn bushwhack_on_a_creep(rank: u8, half_resistance: bool) -> i32 {
+fn bushwhack_on_a_creep(rank: u8, half_resistance: bool) -> (Fixed, Vec<i32>) {
     let mut f = HeroTestFixture::new(HeroId::HOODWINK, 3000);
     f.set_level_and_skills(f.hero, 7, [0, rank, 0, 0, 0, 0, 0, 1]);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(200)),
+    );
     let aim = f.pos(f.hero) + Vec2::from_ints(400, 0);
     let creep = spawn_creep(&mut f.world, Team::Dire, aim);
     f.world.set_order(creep, crate::game::UnitOrder::Hold);
@@ -480,8 +484,11 @@ fn bushwhack_on_a_creep(rank: u8, half_resistance: bool) -> i32 {
             .begin_ability(f.hero, AbilitySlot(1), Target::Pos(aim))
     );
     let bushwhack = Some(Inflictor::Ability(AbilityId::HOODWINK_BUSHWHACK));
-    let mut dealt = 0;
+    let full = f.hp(creep);
+    let mut loss = Fixed::ZERO;
+    let mut reports = Vec::new();
     for _ in 0..150 {
+        f.world.health.get_mut(creep).expect("creep").hp = full;
         for event in f.world.step() {
             if let EventKind::Damaged {
                 amount,
@@ -492,24 +499,37 @@ fn bushwhack_on_a_creep(rank: u8, half_resistance: bool) -> i32 {
                 && target == wire_id(creep)
                 && inflictor == bushwhack
             {
-                dealt += amount;
+                loss += full - f.hp(creep);
+                reports.push(amount);
             }
         }
     }
     assert!(!f.has_effect(creep, EffectId::HOODWINK_BUSHWHACK_TRAP));
-    dealt
+    (loss, reports)
 }
 
 #[test]
 fn bushwhack_deals_its_whole_total_damage_over_the_trap() {
-    for (rank, total) in [(1, 90), (2, 180), (3, 270), (4, 360)] {
-        assert_eq!(bushwhack_on_a_creep(rank, false), total, "rank {rank}");
+    // Budgets 90/180/270/360 over 42/48/54/60 ticks. Each beat spans nine ticks
+    // and the final beat gets only the remaining ticks.
+    for (rank, total, expected) in [
+        (1, 90, &[20, 20, 20, 20, 13][..]),
+        (2, 180, &[34, 34, 34, 34, 34, 12]),
+        (3, 270, &[45; 6]),
+        (4, 360, &[54, 54, 54, 54, 54, 54, 36]),
+    ] {
+        let (loss, reports) = bushwhack_on_a_creep(rank, false);
+        assert_eq!(loss, Fixed::from_int(total), "rank {rank}");
+        assert_eq!(reports, expected, "rank {rank}");
     }
 }
 
 #[test]
 fn a_bushwhack_shortened_by_status_resistance_deals_damage_for_the_time_it_holds() {
-    assert_eq!(bushwhack_on_a_creep(1, true), 45);
+    // 21 of the 42 ticks pay half the 90 budget in two full beats and a three-tick tail.
+    let (loss, reports) = bushwhack_on_a_creep(1, true);
+    assert_eq!(loss, Fixed::from_int(45));
+    assert_eq!(reports, [20, 20, 7]);
 }
 
 #[test]

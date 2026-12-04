@@ -1,7 +1,7 @@
 //! Item-specific handlers for effects with bespoke state or order rules.
 
 use bota_core::{
-    GoldRange, ItemPotency, ModifierKind, UNHOLY_RAMP_TICKS, item_def, kind_def, rules,
+    Damage, GoldRange, ItemPotency, ModifierKind, UNHOLY_RAMP_TICKS, item_def, kind_def, rules,
     unholy_borrowed_hp,
 };
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind};
@@ -571,7 +571,7 @@ impl World {
         let Some(def) = item_def(item) else {
             return;
         };
-        let impact = def.value_int("impact_damage_units");
+        let impact = Damage::whole(def.value_int("impact_damage_units"));
         let building_pct = def.value_int("building_damage_pct").clamp(0, 100);
         let dps = def.value_int("burn_dps_units");
         let slow = def.value_int("burn_slow").clamp(0, 100) as u8;
@@ -587,18 +587,25 @@ impl World {
             .collect();
         for (on, building) in targets {
             let (damage, slow_pct, burn_pct) = if building {
-                (impact * building_pct / 100, 0, building_pct as u8)
+                (impact.percent(building_pct), 0, building_pct as u8)
             } else {
                 let pct_damage = if impact_hp_pct > 0 {
-                    self.stats
-                        .get(on)
-                        .map_or(0, |s| s.max_hp.to_int() * impact_hp_pct / 100)
+                    self.stats.get(on).map_or(Damage::ZERO, |s| {
+                        Damage::fixed(s.max_hp).percent(impact_hp_pct)
+                    })
                 } else {
-                    0
+                    Damage::ZERO
                 };
-                (impact + pct_damage, slow, 100)
+                (impact.saturating_add(pct_damage), slow, 100)
             };
-            self.push_item_magic_hit(meteor.caster, item, on, damage, meteor.damage_amp_bp);
+            self.push_damage_with_amp(
+                Some(meteor.caster),
+                on,
+                damage,
+                DamageKind::Magical,
+                meteor.damage_amp_bp,
+                Some(Inflictor::Item(item)),
+            );
             if !building {
                 self.put_item_modifier(meteor.caster, item, on, ModifierKind::Stunned, stun_ticks);
             }
@@ -631,13 +638,13 @@ impl World {
         if elapsed == 0 || !elapsed.is_multiple_of(rules::TICKS_PER_SECOND) {
             return;
         }
-        let dmg = dps * i32::from(building_pct) / 100;
-        if dmg > 0 {
+        let dmg = Damage::whole(dps).percent(i32::from(building_pct));
+        if dmg > Damage::ZERO {
             let item = match modifier.inflictor {
                 Some(Inflictor::Item(id)) => id,
                 _ => ItemId::METEOR_HAMMER,
             };
-            self.push_hit_with_amp(
+            self.push_damage_with_amp(
                 modifier.source,
                 entity,
                 dmg,

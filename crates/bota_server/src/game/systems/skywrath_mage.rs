@@ -5,7 +5,7 @@ use bota_core::heroes::skywrath_mage::data::{
     SKYWRATH_MAGE_ANCIENT_SEAL_V, SKYWRATH_MAGE_ARCANE_BOLT_V, SKYWRATH_MAGE_CONCUSSIVE_SHOT_V,
     SKYWRATH_MAGE_MYSTIC_FLARE_V, SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V,
 };
-use bota_core::{BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta};
+use bota_core::{BarrierKind, Damage, Dispel, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
 use crate::engine::Entity;
@@ -20,14 +20,14 @@ impl World {
         if victims.iter().any(|&unit| self.is_real_hero(unit)) {
             victims.retain(|&unit| self.is_real_hero(unit));
         }
-        if !victims.is_empty() && zone.damage > 0 {
-            let p = (60u32.saturating_sub(zone.remaining_ticks)
-                / u32::from(zone.interval_ticks.max(1)))
-            .min(19) as i32;
-            let pulse_dmg = (zone.damage * (p + 1)) / 20 - (zone.damage * p) / 20;
-            let each = (pulse_dmg / victims.len() as i32).max(1);
+        if !victims.is_empty() {
+            let each = Damage::from_parts(zone.damage, zone.damage_fraction)
+                .ratio(1, victims.len() as i64);
+            if each == Damage::ZERO {
+                return;
+            }
             for unit in victims {
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(zone.owner),
                     Some(with),
                     unit,
@@ -97,29 +97,37 @@ impl World {
         let caster_int = self
             .stats
             .get(caster)
-            .map_or(0, |s| s.attributes.intelligence.to_int());
-        let damage = base_dmg + (caster_int * int_mult) / 1000;
+            .map_or(Fixed::ZERO, |s| s.attributes.intelligence);
+        let (damage, fraction) = Damage::whole(base_dmg)
+            .saturating_add(Damage::fixed(caster_int).ratio(i64::from(int_mult), 1_000))
+            .parts();
         let pierces_bkb = self.lv_int(
             caster,
             &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity,
             level,
         ) > 0;
 
-        self.spawn_spell_projectile(
-            caster,
-            uc.target,
-            AbilityId::ARCANE_BOLT,
-            speed,
-            false,
-            damage,
-            DamageKind::Magical,
-            0,
-            None,
-            0,
-            0,
-            pierces_bkb,
-            true,
-        );
+        let launch = |world: &mut Self, victim, blockable| {
+            let missile = world.spawn_spell_projectile(
+                caster,
+                victim,
+                AbilityId::ARCANE_BOLT,
+                speed,
+                false,
+                damage,
+                DamageKind::Magical,
+                0,
+                None,
+                0,
+                0,
+                pierces_bkb,
+                blockable,
+            );
+            if fraction != 0 {
+                world.tracking_damage_fraction.insert(missile, fraction);
+            }
+        };
+        launch(self, uc.target, true);
 
         // 7.36+: extra Arcane Bolts are granted by Aghanim's Shard only (not Scepter).
         let extra_count =
@@ -140,21 +148,7 @@ impl World {
                 true,
                 extra_count,
             ) {
-                self.spawn_spell_projectile(
-                    caster,
-                    extra,
-                    AbilityId::ARCANE_BOLT,
-                    speed,
-                    false,
-                    damage,
-                    DamageKind::Magical,
-                    0,
-                    None,
-                    0,
-                    0,
-                    pierces_bkb,
-                    false,
-                );
+                launch(self, extra, false);
             }
         }
         true
@@ -419,11 +413,16 @@ impl World {
             .lv_ticks(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.damage_interval, level)
             .max(1) as u16;
         let total_damage = self.lv_int(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.damage, level);
+        let beats = (duration / u32::from(interval)).max(1);
+        let (damage, damage_fraction) = Damage::whole(total_damage)
+            .ratio(1, i64::from(beats))
+            .parts();
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let make_zone = |center: Vec2| GroundZone {
             interval_ticks: interval,
             next_tick_in: interval,
-            damage: total_damage,
+            damage,
+            damage_fraction,
             damage_amp_bp: amp,
             affect_enemies: true,
             heroes_only: true,

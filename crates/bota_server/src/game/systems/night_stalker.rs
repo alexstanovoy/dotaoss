@@ -292,15 +292,11 @@ impl World {
             };
             let radius = self.lv_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR_V.radius, lvl);
             let dps = self.lv_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR_V.dps, lvl);
-            let beats_per_sec = (rules::TICKS_PER_SECOND / tick_rate).max(1) as i32;
-            let beat = (elapsed / tick_rate).saturating_sub(1) as i32;
-            let beat_dmg = (dps * (beat + 1)) / beats_per_sec - (dps * beat) / beats_per_sec;
-            if beat_dmg <= 0 {
-                continue;
-            }
+            let beat_dmg = bota_core::Damage::whole(dps)
+                .ratio(i64::from(tick_rate), i64::from(rules::TICKS_PER_SECOND));
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
             for enemy in self.enemy_area_targets(caster, pos, radius, true) {
-                self.push_spell_hit(
+                self.push_spell_damage(
                     Some(caster),
                     AbilityId::CRIPPLING_FEAR,
                     enemy,

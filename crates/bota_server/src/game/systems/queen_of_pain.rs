@@ -482,14 +482,14 @@ impl World {
         &mut self,
         source: Option<Entity>,
         target: Entity,
-        amount: i32,
+        amount: bota_core::Damage,
         damage_amp_bp: i32,
     ) {
-        if amount <= 0 || self.is_spell_blocked(target, true) {
+        if amount == bota_core::Damage::ZERO || self.is_spell_blocked(target, true) {
             return;
         }
         let with = Some(Inflictor::Ability(AbilityId::SONIC_WAVE));
-        let hit = Hit::spell(
+        let hit = Hit::spell_damage(
             source,
             with,
             target,

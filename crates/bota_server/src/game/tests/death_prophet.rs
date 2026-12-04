@@ -10,7 +10,7 @@ use crate::game::tests::hero_harness::{
     HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, grant_talent,
     push_attack_hit, stats_of,
 };
-use crate::game::{Entity, Event, wire_id};
+use crate::game::{Entity, Event, Modifier, wire_id};
 
 /// The events of the next `ticks` ticks.
 fn run(fx: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
@@ -741,6 +741,10 @@ fn crypt_swarm_casts_at_eldwurms_edda_rank_and_outdamages_rank_four() {
 fn spirit_siphon_drains_every_point_of_its_damage_per_second() {
     let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 1500);
     fx.set_level_and_skills(fx.hero, 15, [0, 0, 1, 0]);
+    fx.world.put_modifier(
+        fx.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(250)),
+    );
     let at = fx.pos(fx.hero) + Vec2::from_ints(300, 0);
     let creep = crate::game::tests::hero_harness::spawn_creep(&mut fx.world, Team::Dire, at);
     fx.world.set_order(creep, crate::game::UnitOrder::Hold);
@@ -751,10 +755,11 @@ fn spirit_siphon_drains_every_point_of_its_damage_per_second() {
         .magic_resist_bp = 0;
     fx.cast(0, 2, Target::Unit(wire_id(creep)));
     let siphon = Some(bota_proto::Inflictor::Ability(AbilityId::SPIRIT_SIPHON));
-    let mut dealt = 0;
+    let mut loss = Fixed::ZERO;
+    let mut reports = Vec::new();
     let full = fx.hp(creep);
     for _ in 0..8 * rules::TICKS_PER_SECOND {
-        // Witchcraft's spirits strike too: the creep is kept whole so the siphon runs out.
+        // Start each beat at full health to isolate the damage from regeneration.
         fx.world.health.get_mut(creep).expect("creep").hp = full;
         for event in fx.world.step() {
             if let bota_proto::EventKind::Damaged {
@@ -766,9 +771,12 @@ fn spirit_siphon_drains_every_point_of_its_damage_per_second() {
                 && target == wire_id(creep)
                 && inflictor == siphon
             {
-                dealt += amount;
+                loss += full - fx.hp(creep);
+                reports.push(amount);
             }
         }
     }
-    assert_eq!(dealt, 25 * 6, "25 damage a second for six seconds");
+    // 25 DPS for six seconds, four beats per second, reports 7 for each 6.25.
+    assert_eq!(loss, Fixed::from_int(25 * 6));
+    assert_eq!(reports, [7; 24]);
 }

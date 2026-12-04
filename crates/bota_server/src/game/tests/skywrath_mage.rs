@@ -375,7 +375,10 @@ fn mystic_flare_even_damage_split_scepter_and_l25_talent() {
     let events = run(&mut f1, 70);
     let flare = Some(Inflictor::Ability(AbilityId::MYSTIC_FLARE));
     let flare_losses = |events: &[Event], foe| {
-        losses_of(events, foe).into_iter().filter_map(|(cause, damage)| (cause == flare).then_some(damage)).collect::<Vec<_>>()
+        losses_of(events, foe)
+            .into_iter()
+            .filter_map(|(cause, damage)| (cause == flare).then_some(damage))
+            .collect::<Vec<_>>()
     };
     // 1,450 / 20 = 72.5 per beat. Level 25 Pudge's 32.4% resistance leaves 49.01.
     assert_eq!(flare_losses(&events, f1.foe), [50; 20]);

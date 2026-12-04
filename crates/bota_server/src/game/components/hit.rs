@@ -140,6 +140,20 @@ impl Hit {
         hit
     }
 
+    pub(crate) fn spell_damage(
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        damage: bota_core::Damage,
+        kind: DamageKind,
+        damage_amp_bp: i32,
+    ) -> Self {
+        let (amount, fraction) = damage.parts();
+        let mut hit = Self::spell(source, inflictor, target, amount, kind, damage_amp_bp);
+        hit.riders.damage_fraction = fraction;
+        hit
+    }
+
     pub(crate) fn pierce(
         source: Option<Entity>,
         target: Entity,

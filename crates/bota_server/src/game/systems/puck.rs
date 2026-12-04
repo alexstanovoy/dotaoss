@@ -11,7 +11,8 @@ use bota_core::{
     facing_towards, move_towards, rules as r,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    Vec2,
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -79,16 +80,20 @@ impl World {
         if total_pct <= 0 {
             return;
         }
-        let max_hp = self.stats.get(unit).map_or(0, |s| s.max_hp.to_int());
-        let max_mp = self.stats.get(unit).map_or(0, |s| s.max_mana.to_int());
-        let heal_hp = ((i64::from(max_hp) * total_pct) / 100).clamp(0, i64::from(i32::MAX)) as i32;
-        let heal_mp = ((i64::from(max_mp) * total_pct) / 100).clamp(0, i64::from(i32::MAX)) as i32;
-        if heal_hp > 0 || heal_mp > 0 {
-            self.restore_pools(
+        let Some(stats) = self.stats.get(unit) else {
+            return;
+        };
+        let share = |pool: Fixed| Fixed {
+            raw: (i128::from(pool.raw) * i128::from(total_pct) / 100).clamp(0, i128::from(i32::MAX))
+                as i32,
+        };
+        let (heal_hp, heal_mp) = (share(stats.max_hp), share(stats.max_mana));
+        if heal_hp > Fixed::ZERO || heal_mp > Fixed::ZERO {
+            self.restore_pools_fixed(
                 unit,
                 unit,
                 (heal_hp, heal_mp),
-                Some(Inflictor::Ability(Ab::PUCKISH)),
+                Inflictor::Ability(Ab::PUCKISH),
             );
         }
     }

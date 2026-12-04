@@ -1010,7 +1010,7 @@ impl HitCx<'_> {
         // Faceless Void L25R Backtrack (`special_bonus_unique_faceless_void_4`): 20% chance to
         // negate any non-HP-removal damage instance.
         if !blow.removal
-            && blow.amount > 0
+            && (blow.amount > 0 || blow.riders.damage_fraction != 0)
             && abilities.get(blow.target).is_some_and(|book| {
                 use bota_core::heroes::faceless_void::{BACKTRACK_ABILITY, BACKTRACK_TALENT};
                 book.has_talent_key(BACKTRACK_TALENT)

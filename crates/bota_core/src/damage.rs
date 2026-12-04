@@ -110,6 +110,14 @@ impl Damage {
         Self(i64::from(amount.raw.max(0)))
     }
 
+    pub fn from_parts(whole: i32, fraction: u16) -> Self {
+        Self((i64::from(whole.max(0)) * Self::SCALE + i64::from(fraction)).min(Self::MAX_RAW))
+    }
+
+    pub fn parts(self) -> (i32, u16) {
+        (self.floor(), (self.0 % Self::SCALE) as u16)
+    }
+
     pub fn floor(self) -> i32 {
         (self.0 / Self::SCALE) as i32
     }
@@ -151,6 +159,12 @@ impl Damage {
 
     pub fn basis_points(self, bp: i32) -> Self {
         self.ratio(i64::from(bp), i64::from(rules::NOMINAL_BP))
+    }
+
+    /// Pays the part of a damage budget between two points of its schedule.
+    /// Contiguous parts conserve the complete fixed-point budget.
+    pub fn slice(self, start: i64, end: i64, total: i64) -> Self {
+        self.ratio(end, total).subtract(self.ratio(start, total))
     }
 
     pub fn mitigate(self, kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> Self {

@@ -1,6 +1,6 @@
 //! What is on a unit: putting it on, doing its work each tick, taking it off.
 
-use bota_core::{ModifierKind, Ms, dismember_bite_tick, item_def, kind_def, rules};
+use bota_core::{Damage, ModifierKind, Ms, dismember_bite_tick, item_def, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, Team};
 
 use crate::game::{
@@ -111,11 +111,14 @@ fn compress_dot_period(modifier: &mut Modifier, base_ticks: u32, new_ticks: u32)
 /// What a periodic modifier whose `amount` is its whole damage pays on the beat at `elapsed`:
 /// the damage due evenly over its ticks through `elapsed`, less what the beat before had paid,
 /// so the beats lose no fraction and the last one, at its end, pays the tail no beat reached.
-fn exact_total_beat(modifier: &Modifier, elapsed: u32, interval: u32, amount: i32) -> i32 {
+fn exact_total_beat(modifier: &Modifier, elapsed: u32, interval: u32, amount: Damage) -> Damage {
     let full = modifier.ticks_total.unwrap_or(elapsed).max(1);
-    let through = |ticks: u32| i64::from(amount) * i64::from(ticks.min(full)) / i64::from(full);
-    let paid_before = (elapsed - 1) / interval * interval;
-    i32::try_from(through(elapsed) - through(paid_before)).unwrap_or(0)
+    let paid_before = elapsed.saturating_sub(1) / interval * interval;
+    amount.slice(
+        i64::from(paid_before.min(full)),
+        i64::from(elapsed.min(full)),
+        i64::from(full),
+    )
 }
 
 /// How long a disable or slow holds on an entity after its status
@@ -656,11 +659,12 @@ impl World {
             } else {
                 0
             };
-            let total = dps.saturating_add(pct_dmg);
-            if total > 0 {
+            let total = Modifier::damage_amount(dps, modifier.damage_fraction)
+                .saturating_add(Damage::whole(pct_dmg));
+            if total > Damage::ZERO {
                 if modifier.kind.effect_id() == EffectId::JIDI_POLLEN_BAG {
                     self.hits.push_back(
-                        crate::game::Hit::spell(
+                        crate::game::Hit::spell_damage(
                             modifier.source,
                             modifier.inflictor,
                             entity,
@@ -674,7 +678,7 @@ impl World {
                         ),
                     );
                 } else {
-                    self.push_hit_with_amp(
+                    self.push_damage_with_amp(
                         modifier.source,
                         entity,
                         total,
@@ -705,11 +709,16 @@ impl World {
         let schedule = modifier.tick_schedule();
         let exact_total = super::hoodwink::pays_whole_total(modifier);
         let full = modifier.ticks_total.unwrap_or(elapsed).max(1);
-        let amount = if schedule == bota_core::TickSchedule::OverPulses {
+        let budget = Modifier::damage_amount(amount, modifier.damage_fraction);
+        let (amount, damage) = if schedule == bota_core::TickSchedule::OverPulses {
             let through =
                 |ticks: u32| u64::from(ticks.min(full)) * u64::from(interval) / u64::from(full);
             let paid = |pulses: u64| i64::from(amount) * pulses as i64 / i64::from(interval);
-            (paid(through(elapsed)) - paid(through(elapsed.saturating_sub(1)))) as i32
+            let (before, after) = (through(elapsed.saturating_sub(1)), through(elapsed));
+            (
+                (paid(after) - paid(before)) as i32,
+                budget.slice(before as i64, after as i64, i64::from(interval)),
+            )
         } else {
             let tail = exact_total && elapsed >= full;
             let interval_ms = self.modifiers.extra(modifier).periodic_interval_ms;
@@ -728,9 +737,14 @@ impl World {
             {
                 return;
             }
-            amount
+            (amount, budget)
         };
-        if amount <= 0 || !self.alive(entity) {
+        if (if is_heal {
+            amount <= 0
+        } else {
+            damage == Damage::ZERO
+        }) || !self.alive(entity)
+        {
             return;
         }
         if elapsed == 0
@@ -784,39 +798,29 @@ impl World {
             }
             _ => {}
         }
-        let amount = if modifier.kind.effect_id() == EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY {
+        let damage = if modifier.kind.effect_id() == EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY {
             let max_hp = self
                 .stats
                 .get(entity)
-                .map_or(0, |stats| stats.max_hp.to_int());
-            (i64::from(max_hp) * i64::from(amount) * i64::from(interval)
-                / (100 * i64::from(rules::TICKS_PER_SECOND))) as i32
+                .map_or(Fixed::ZERO, |stats| stats.max_hp);
+            Damage::fixed(max_hp).ratio(
+                i64::from(amount) * i64::from(interval),
+                100 * i64::from(rules::TICKS_PER_SECOND),
+            )
         } else if modifier.kind.effect_id() == EffectId::GORGON_GRASP_ROOT {
-            // `amount` carries exact DPS; distribute across `interval_ticks` beats without
-            // integer truncation loss (exact cumulative Bresenham rounding).
-            let beat = elapsed / interval;
-            let prev = i64::from(amount) * i64::from(beat - 1) * i64::from(interval)
-                / i64::from(rules::TICKS_PER_SECOND);
-            let curr = i64::from(amount) * i64::from(beat) * i64::from(interval)
-                / i64::from(rules::TICKS_PER_SECOND);
-            let dmg = (curr - prev) as i32;
-            if dmg <= 0 {
-                return;
-            }
-            dmg
+            // This modifier carries a rate per second.
+            damage.ratio(i64::from(interval), i64::from(rules::TICKS_PER_SECOND))
         } else if exact_total {
-            let dmg = exact_total_beat(modifier, elapsed, interval, amount);
-            if dmg <= 0 {
-                return;
-            }
-            dmg
+            exact_total_beat(modifier, elapsed, interval, damage)
         } else {
-            amount
+            damage
         };
-        let amount = amount.saturating_add(self.croak_reverb_health_bonus(entity, modifier));
         if is_heal {
             self.heal_periodic_beat(entity, modifier, amount);
         } else {
+            let damage = damage.saturating_add(Damage::whole(
+                self.croak_reverb_health_bonus(entity, modifier),
+            ));
             let inflictor = if modifier.kind.effect_id() == bota_proto::EffectId::ARCANE_CURSE {
                 Some(Inflictor::Ability(AbilityId::ARCANE_CURSE))
             } else {
@@ -829,29 +833,19 @@ impl World {
                         .is_some_and(|d| d.pierces != bota_core::Pierces::No),
                     _ => false,
                 };
-            if !self.is_spell_blocked(entity, pierces) && (lethal || self.above_last_point(entity))
+            if damage > Damage::ZERO
+                && !self.is_spell_blocked(entity, pierces)
+                && (lethal || self.above_last_point(entity))
             {
                 let amp_bp = self.outgoing_spell_amp_bp(modifier.source, kind);
-                let mut hit = if modifier.damage_fraction == 0 {
-                    crate::game::Hit::spell(
-                        modifier.source,
-                        inflictor,
-                        entity,
-                        amount,
-                        kind,
-                        amp_bp,
-                    )
-                } else {
-                    let damage = Modifier::damage_amount(amount, modifier.damage_fraction).health();
-                    crate::game::Hit::spell_fixed(
-                        modifier.source,
-                        inflictor,
-                        entity,
-                        damage,
-                        kind,
-                        amp_bp,
-                    )
-                };
+                let mut hit = crate::game::Hit::spell_damage(
+                    modifier.source,
+                    inflictor,
+                    entity,
+                    damage,
+                    kind,
+                    amp_bp,
+                );
                 hit.spares = !lethal;
                 if pierces {
                     hit = hit.with_pierces_immunity(true);
@@ -1688,6 +1682,26 @@ impl World {
             amount,
             kind,
             damage_amp_bp,
+            Some(Inflictor::Ability(ability)),
+        );
+    }
+
+    /// Queues a plain ability hit while retaining fractional spell damage.
+    pub(super) fn push_spell_damage(
+        &mut self,
+        source: Option<Entity>,
+        ability: AbilityId,
+        target: Entity,
+        amount: Damage,
+        kind: DamageKind,
+        amp: i32,
+    ) {
+        self.push_damage_with_amp(
+            source,
+            target,
+            amount,
+            kind,
+            amp + self.stolen_spell_amp_bp(source, ability),
             Some(Inflictor::Ability(ability)),
         );
     }

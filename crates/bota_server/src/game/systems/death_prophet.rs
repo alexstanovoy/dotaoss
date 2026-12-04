@@ -1,7 +1,7 @@
 //! Death Prophet's abilities: Crypt Swarm, Silence, Spirit Siphon, Exorcism, and Witchcraft.
 
 use bota_core::{
-    AbilityValue, Buff, Control, ModifierKind as Mk, Stat, kind_def, rules as r,
+    AbilityValue, Buff, Control, Damage, ModifierKind as Mk, Stat, kind_def, rules as r,
     witchcraft_attack_damage_pct,
 };
 use bota_proto::{
@@ -22,19 +22,6 @@ const RETURN_DIST: Fixed = r::units(32);
 fn is_spirit_kind(k: UnitKind) -> bool {
     let d = kind_def(k);
     (d.struck_by_area_spells || (d.structure && k != UnitKind::Fountain)) && k != UnitKind::Courier
-}
-
-/// Spirit Siphon's `beat`-th (one-based) quarter-second drain: what is due through it less what
-/// was due through the beat before, so a damage per second or a max-health share that does not
-/// split into four whole parts loses nothing.
-fn siphon_beat_damage(dps: i32, max_hp_pct: u8, target_max_hp: i32, beat: u8) -> i32 {
-    let per_second = i64::from(r::SPIRIT_SIPHON_BEATS_PER_SECOND);
-    let through = |beat: u8| {
-        let beat = i64::from(beat);
-        beat * i64::from(dps) / per_second
-            + beat * i64::from(target_max_hp) * i64::from(max_hp_pct) / (100 * per_second)
-    };
-    i32::try_from(through(beat) - through(beat - 1)).unwrap_or(i32::MAX)
 }
 
 impl World {
@@ -282,15 +269,14 @@ impl World {
                         .is_some_and(|stats| !stats.invulnerable)
                 })
             {
-                let mhp = self.stats.get(v).map_or(0, |s| s.max_hp.to_int().max(0));
+                let max_hp = self.stats.get(v).map_or(Fixed::ZERO, |s| s.max_hp);
                 let amp = self.outgoing_spell_amp_bp(Some(c), Dk::Magical);
-                let first = lk.beats_done - beats + 1;
-                for beat in first..=lk.beats_done {
-                    let dmg = siphon_beat_damage(lk.dps, lk.max_hp_pct, mhp, beat);
-                    if dmg > 0 {
-                        self.push_spell_hit(Some(c), Ab::SPIRIT_SIPHON, v, dmg, Dk::Magical, amp);
-                        self.heal_dp_flat(c, Fixed::from_int(dmg));
-                    }
+                let damage = Damage::whole(lk.dps)
+                    .saturating_add(Damage::fixed(max_hp).percent(i32::from(lk.max_hp_pct)))
+                    .ratio(1, i64::from(r::SPIRIT_SIPHON_BEATS_PER_SECOND));
+                for _ in 0..beats {
+                    self.push_spell_damage(Some(c), Ab::SPIRIT_SIPHON, v, damage, Dk::Magical, amp);
+                    self.heal_dp_flat(c, damage.health());
                 }
             }
             if alive { next.push(lk) } else { dirty.push(c) }

@@ -1513,6 +1513,17 @@ impl World {
         self.tell_refilled(on, hp, mana, with.map(|with| (source, with)));
     }
 
+    pub(super) fn restore_pools_fixed(
+        &mut self,
+        source: Entity,
+        on: Entity,
+        (hp, mana): (Fixed, Fixed),
+        with: Inflictor,
+    ) {
+        let (hp, mana) = self.refill_pools_fixed(source, on, hp, mana);
+        self.tell_refilled(on, hp, mana, Some((source, with)));
+    }
+
     /// Adds up to `hp` health and `mana` mana to a unit's pools, never past
     /// their maxima. Answers what each pool took.
     pub(crate) fn refill_pools(
@@ -1522,17 +1533,27 @@ impl World {
         hp: i32,
         mana: i32,
     ) -> (i32, i32) {
+        self.refill_pools_fixed(source, on, Fixed::from_int(hp), Fixed::from_int(mana))
+    }
+
+    fn refill_pools_fixed(
+        &mut self,
+        source: Entity,
+        on: Entity,
+        hp: Fixed,
+        mana: Fixed,
+    ) -> (i32, i32) {
         let restored = super::restoration::heal_from(
             Some(source),
             on,
-            Fixed::from_int(hp),
+            hp,
             None,
             &self.stats,
             &mut self.health,
             &mut self.modifiers,
         )
         .to_int();
-        let refilled = self.restore_mana(on, Fixed::from_int(mana), None).to_int();
+        let refilled = self.restore_mana(on, mana, None).to_int();
         (restored, refilled)
     }
 

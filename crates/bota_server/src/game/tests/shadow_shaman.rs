@@ -661,7 +661,7 @@ fn flagged_break_prevents_fowl_play() {
     assert!(!f.world.alive(f.hero));
 }
 
-fn shackles_damage_on_a_creep(f: &mut HeroTestFixture) -> i32 {
+fn shackles_damage_on_a_creep(f: &mut HeroTestFixture) -> (Fixed, Vec<i32>) {
     let at = f.pos(f.hero) + Vec2::from_ints(200, 0);
     let creep = spawn_creep(&mut f.world, Team::Dire, at);
     f.world.set_order(creep, crate::game::UnitOrder::Hold);
@@ -669,8 +669,11 @@ fn shackles_damage_on_a_creep(f: &mut HeroTestFixture) -> i32 {
     let e_slot = slot_of(&f.world, f.hero, AbilityId::SHACKLES);
     f.cast(0, e_slot, Target::Unit(wire_id(creep)));
     let shackles = Some(bota_proto::Inflictor::Ability(AbilityId::SHACKLES));
-    let mut dealt = 0;
+    let full = f.hp(creep);
+    let mut loss = Fixed::ZERO;
+    let mut reports = Vec::new();
     for _ in 0..240 {
+        f.world.health.get_mut(creep).expect("creep").hp = full;
         for event in f.world.step() {
             if let bota_proto::EventKind::Damaged {
                 amount,
@@ -681,23 +684,27 @@ fn shackles_damage_on_a_creep(f: &mut HeroTestFixture) -> i32 {
                 && target == wire_id(creep)
                 && inflictor == shackles
             {
-                dealt += amount;
+                loss += full - f.hp(creep);
+                reports.push(amount);
             }
         }
     }
-    dealt
+    (loss, reports)
 }
 
 #[test]
 fn shackles_deals_its_whole_total_damage_over_a_full_channel() {
-    for (rank, total) in [(1, 100), (4, 280)] {
+    // Shackles pays 100 over 24 beats at rank one and 280 over 42 beats at rank four.
+    for (rank, total, beats, report) in [(1, 100, 24, 5), (4, 280, 42, 7)] {
         let mut f = ss_arena(1500);
         set_ss_skills(&mut f, 15, 0, 0, rank, 0);
         f.world.put_modifier(
             f.hero,
             Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
         );
-        assert_eq!(shackles_damage_on_a_creep(&mut f), total, "rank {rank}");
+        let (loss, reports) = shackles_damage_on_a_creep(&mut f);
+        assert_eq!(loss, Fixed::from_int(total), "rank {rank}");
+        assert_eq!(reports, vec![report; beats], "rank {rank}");
     }
 }
 

@@ -18,19 +18,21 @@ pub const fn shadow_strike_slow_pct(
     ((initial_slow_pct as i64) * (clamped as i64) / (ticks_total as i64)) as i32
 }
 
-/// Exact integer damage for beat `beat_index` (`0..total_beats`) of Sonic Wave so that
+/// Fixed-point damage for beat `beat_index` (`0..total_beats`) of Sonic Wave so that
 /// summing all beats equals `total_damage` with zero rounding loss.
 ///
 /// Extra beats (`beat_index >= total_beats`, e.g. from debuff duration amplification) continue
 /// at the same `total_damage / total_beats` rate via `beat_index % total_beats`.
-pub const fn sonic_wave_tick_damage(total_damage: i32, beat_index: u32, total_beats: u32) -> i32 {
+pub fn sonic_wave_tick_damage(
+    total_damage: i32,
+    beat_index: u32,
+    total_beats: u32,
+) -> crate::Damage {
     if total_damage <= 0 || total_beats == 0 {
-        return 0;
+        return crate::Damage::ZERO;
     }
-    let idx = beat_index % total_beats;
-    let prev = (total_damage as i64) * (idx as i64) / (total_beats as i64);
-    let next = (total_damage as i64) * ((idx + 1) as i64) / (total_beats as i64);
-    (next - prev) as i32
+    let idx = i64::from(beat_index % total_beats);
+    crate::Damage::whole(total_damage).slice(idx, idx + 1, i64::from(total_beats))
 }
 
 /// Succubus spell lifesteal in basis points (`100 bp = 1%`) at `distance` world units
@@ -117,27 +119,33 @@ mod tests {
             (585, Some(45)),
             (800, None),
         ] {
-            let ticks: Vec<i32> = (0..13)
+            let ticks: Vec<_> = (0..13)
                 .map(|i| sonic_wave_tick_damage(total, i, 13))
                 .collect();
             if let Some(expected) = per_tick {
+                let expected_damage = crate::Damage::whole(expected);
                 assert!(
-                    ticks.iter().all(|&d| d == expected),
+                    ticks.iter().all(|&d| d == expected_damage),
                     "exact {expected}/tick for {total}"
                 );
                 assert_eq!(
                     sonic_wave_tick_damage(total, 13, 13),
-                    expected,
+                    expected_damage,
                     "debuff-amped extra beat ticks at exact {expected}/tick for {total}"
                 );
                 assert_eq!(
                     sonic_wave_tick_damage(total, 14, 13),
-                    expected,
+                    expected_damage,
                     "debuff-amped 15th beat ticks at exact {expected}/tick for {total}"
                 );
+            } else {
+                // The level-25 budget of 800 over thirteen beats reports 62 each.
+                assert!(ticks.iter().all(|beat| beat.ceil() == 62));
             }
-            let sum: i32 = ticks.into_iter().sum();
-            assert_eq!(sum, total, "exact sum for {total}");
+            let sum = ticks
+                .into_iter()
+                .fold(crate::Damage::ZERO, crate::Damage::saturating_add);
+            assert_eq!(sum, crate::Damage::whole(total), "exact sum for {total}");
         }
 
         assert_eq!(succubus_lifesteal_bp(0, 150, 800, 17, 3), 1700);

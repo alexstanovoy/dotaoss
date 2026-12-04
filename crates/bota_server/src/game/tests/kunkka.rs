@@ -82,7 +82,9 @@ fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
     // Seven 0.2s beats each deal 320 / 7, reduced by level 15 Pudge's 30.15% resistance.
     let beats: Vec<_> = losses_of(&events, f.foe)
         .into_iter()
-        .filter_map(|(cause, amount)| (cause == Some(Inflictor::Ability(AbilityId::TORRENT))).then_some(amount))
+        .filter_map(|(cause, amount)| {
+            (cause == Some(Inflictor::Ability(AbilityId::TORRENT))).then_some(amount)
+        })
         .collect();
     assert_eq!(beats, [32; 7]);
     assert!(f.hp(f.foe) < hp_before - Fixed::from_int(200));

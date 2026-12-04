@@ -463,6 +463,11 @@ impl World {
             return;
         }
         let with = Inflictor::Ability(ability);
+        let damage_fraction = self
+            .tracking_damage_fraction
+            .get(missile)
+            .copied()
+            .unwrap_or(0);
         self.emit_projectile_landed(missile, with, proj.owner, proj.target, proj.last_pos);
         self.on_skywrath_projectile_impact(proj.owner, ability, proj.last_pos);
 
@@ -484,6 +489,10 @@ impl World {
             if let Some(reflected_missile) =
                 self.reflect_tracking_projectile(proj, shield.reflection)
             {
+                if damage_fraction != 0 {
+                    self.tracking_damage_fraction
+                        .insert(reflected_missile, damage_fraction);
+                }
                 if ability == bota_proto::AbilityId::DEAD_SHOT {
                     self.copy_dead_shot_level(missile, reflected_missile);
                 }
@@ -543,7 +552,7 @@ impl World {
                             inflictor: Some(bota_proto::Inflictor::Ability(ability)),
                             ..super::strike::InstantAttackSpec::with_procs(proj.owner, victim)
                         });
-                    } else if damage > 0 {
+                    } else if damage > 0 || damage_fraction != 0 {
                         let mut hit = crate::game::Hit::spell(
                             Some(proj.owner),
                             Some(with),
@@ -552,6 +561,7 @@ impl World {
                             damage_kind,
                             damage_amp_bp,
                         );
+                        hit.riders.damage_fraction = damage_fraction;
                         if pierces_bkb {
                             hit = hit.with_pierces_immunity(true);
                         }

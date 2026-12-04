@@ -3,7 +3,7 @@
 
 use bota_core::heroes::kunkka::data::KUNKKA_TIDAL_WAVE;
 use bota_core::{
-    Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64, per_tick,
+    Damage, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64, per_tick,
     point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
@@ -850,14 +850,15 @@ impl World {
             }
 
             if tor.next_beat_in <= 1 && tor.beats_done < tor.total_beats {
-                let prev = i32::from(tor.beats_done);
-                let next = prev + 1;
-                let total = i32::from(tor.total_beats).max(1);
-                let beat_dmg =
-                    (tor.total_damage * next) / total - (tor.total_damage * prev) / total;
+                let beat = i64::from(tor.beats_done);
+                let beat_dmg = Damage::whole(tor.total_damage).slice(
+                    beat,
+                    beat + 1,
+                    i64::from(tor.total_beats),
+                );
                 tor.beats_done += 1;
                 tor.next_beat_in = tor.tick_interval;
-                if beat_dmg > 0 {
+                if beat_dmg > Damage::ZERO {
                     for &v in &tor.victims {
                         if self.alive(v)
                             && !self
@@ -865,7 +866,7 @@ impl World {
                                 .get(v)
                                 .is_some_and(|s| s.invulnerable || s.out_of_world)
                         {
-                            self.hits.push_back(Hit::spell(
+                            self.hits.push_back(Hit::spell_damage(
                                 Some(tor.owner),
                                 Some(Inflictor::Ability(AbilityId::TORRENT)),
                                 v,
