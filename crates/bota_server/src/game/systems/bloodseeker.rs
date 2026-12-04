@@ -191,7 +191,7 @@ impl World {
         let fallen_max_hp = self
             .stats
             .get(fallen)
-            .map_or(0, |s| s.max_hp.to_int().max(0));
+            .map_or(Fixed::ZERO, |s| s.max_hp.max(Fixed::ZERO));
         let fallen_is_hero = self.is_non_illusion_hero(fallen);
         let fallen_pos = self.pos(fallen);
         // 1. Sanguivore heal for the killer (full for heroes, reduced by creep_lifesteal_reduction_pct for creeps).
@@ -203,8 +203,8 @@ impl World {
             && self.has_ability_or_innate(k, Ab::SANGUIVORE)
         {
             let heal_amt = self.sanguivore_heal_amount(k, fallen_max_hp, fallen_is_hero);
-            if heal_amt > 0 {
-                self.heal_from_ability(k, k, Ab::SANGUIVORE, Fixed::from_int(heal_amt));
+            if heal_amt > Fixed::ZERO {
+                self.heal_from_ability(k, k, Ab::SANGUIVORE, heal_amt);
             }
         }
 
@@ -228,9 +228,11 @@ impl World {
             {
                 let aoe = self.widened_of(u, self.lv_int(u, &SANGUIVORE_V.half_bonus_aoe, 0));
                 if upos.within(fpos, aoe) {
-                    let half = self.sanguivore_heal_amount(u, fallen_max_hp, true) / 2;
-                    if half > 0 {
-                        self.heal_from_ability(u, u, Ab::SANGUIVORE, Fixed::from_int(half));
+                    let half = self
+                        .sanguivore_heal_amount(u, fallen_max_hp, true)
+                        .mul_ratio(1, 2);
+                    if half > Fixed::ZERO {
+                        self.heal_from_ability(u, u, Ab::SANGUIVORE, half);
                     }
                 }
             }
@@ -260,17 +262,20 @@ impl World {
         }
     }
 
-    fn sanguivore_heal_amount(&self, healer: Entity, fallen_max_hp: i32, is_hero: bool) -> i32 {
+    /// `base_heal` plus `heal_hp_pct` of the fallen unit's maximum health, kept fractional as
+    /// Dota's heal is.
+    fn sanguivore_heal_amount(&self, healer: Entity, fallen_max_hp: Fixed, is_hero: bool) -> Fixed {
         let base = self.lv_int(healer, &SANGUIVORE_V.base_heal, 0);
         let hp_pct_milli = self.lv(healer, &SANGUIVORE_V.heal_hp_pct, 0).0;
-        let raw = base + ((i64::from(fallen_max_hp) * i64::from(hp_pct_milli)) / 100_000) as i32;
+        let raw = (Fixed::from_int(base) + fallen_max_hp.mul_ratio(hp_pct_milli, 100_000))
+            .max(Fixed::ZERO);
         if is_hero {
-            raw.max(0)
+            raw
         } else {
             let cut = self
                 .lv_int(healer, &SANGUIVORE_V.creep_lifesteal_reduction_pct, 0)
                 .clamp(0, 100);
-            (i64::from(raw.max(0)) * i64::from(100 - cut) / 100) as i32
+            raw.mul_ratio(100 - cut, 100)
         }
     }
 
