@@ -612,9 +612,9 @@ mod shard_02 {
             .facing
             .brads
             .wrapping_sub(duel.hero(0).facing.brads);
-        assert!(
-            gap.abs_diff(32768) <= 512,
-            "Reality Rift turns both heroes to face one another: facing gap {gap}, Sven previously {facing_away:?}"
+        assert_eq!(
+            gap, 32768,
+            "Reality Rift turns both heroes to face one another, Sven previously {facing_away:?}"
         );
     }
 }
@@ -2213,9 +2213,9 @@ mod shard_07 {
             Some(3)
         );
         let expected = 85 * rules::TICKS_PER_SECOND;
-        assert!(
-            remaining.abs_diff(expected) <= 1,
-            "rank-three Wolf Bite cooldown must match Shapeshift (85s); got {remaining} ticks"
+        assert_eq!(
+            remaining, expected,
+            "rank-three Wolf Bite cooldown must match Shapeshift (85s), whole on its cast's tick"
         );
     }
 }

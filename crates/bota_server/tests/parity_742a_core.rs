@@ -808,9 +808,9 @@ fn midas_charge_restore_ticks_at_half_rate_in_stash_instead_of_freezing() {
         .expect("midas in stash")
         .recharge_left;
     let ticked = before.saturating_sub(after);
-    assert!(
-        (28..=32).contains(&ticked),
-        "SHOP-06: Hand of Midas charge restore in stash must tick at 0.5x (~30 over 60 ticks), ticked {ticked} ({before}->{after})"
+    assert_eq!(
+        ticked, 30,
+        "SHOP-06: Hand of Midas charge restore in stash must tick at 0.5x (30 over 60 ticks) ({before}->{after})"
     );
 }
 
@@ -1005,9 +1005,10 @@ fn partially_used_infused_raindrop_sells_for_proportional_charge_value() {
     h.order(0, Order::Sell { slot });
     h.advance(1);
     let gained = h.player(0).gold.expect("gold") - gold_before;
-    assert!(
-        (17..=20).contains(&gained),
-        "SHOP-10: selling 1/6-charge Infused Raindrop (cost 225g) must pay ~18g, got {gained}g"
+    // Half of `ItemCost` 225 for the one of `ItemInitialCharges` 6 left: 18.75, floored.
+    assert_eq!(
+        gained, 18,
+        "SHOP-10: selling 1/6-charge Infused Raindrop (cost 225g) must pay 18g"
     );
 }
 
@@ -2194,8 +2195,11 @@ fn greater_horn_of_battle_spawns_super_creeps_and_shares_30s_team_cooldown() {
     let ally_horn_cd = h.hero(1).items[usize::from(horn1.0)]
         .expect("ally horn")
         .cooldown_left;
-    assert_eq!(new_melee_max_hp, bota_core::SUPER_MELEE_CREEP.max_hp);
-    assert!(ally_horn_cd.abs_diff(30 * rules::TICKS_PER_SECOND) <= 3);
+    // `npc_dota_creep_goodguys_melee_upgraded` `StatusHealth`.
+    assert_eq!(new_melee_max_hp, 700);
+    // The 30s shared cooldown starts whole on the use's tick (the order's own); the two ticks
+    // stepped since count two off.
+    assert_eq!(ally_horn_cd, 30 * rules::TICKS_PER_SECOND - 2);
 }
 
 /// OBJ-03: Roshan respawn decay floors must be `[300s, 180s]` (lower floor 5:00, upper floor 3:00),
@@ -6247,6 +6251,7 @@ fn net_worth_counts_alchemist_gifted_scepter_as_4200_and_clockwerk_eaten_chainma
     h.advance(2);
 
     let axe_nw_before = h.player(1).current_net_worth.unwrap_or(0);
+    let axe_gold_before = h.player(1).gold.expect("own gold");
     let axe_h = h.handle_as(0, 1).expect("Axe handle");
     h.order(
         0,
@@ -6257,10 +6262,13 @@ fn net_worth_counts_alchemist_gifted_scepter_as_4200_and_clockwerk_eaten_chainma
     );
     h.advance(5);
 
+    // Net Worth is gold and items: the gold Axe earned meanwhile apart, the gift is worth 4200.
     let axe_nw_delta = h.player(1).current_net_worth.unwrap_or(0) - axe_nw_before;
-    assert!(
-        (4150..=4250).contains(&axe_nw_delta),
-        "ECON-09: Alchemist gifting Aghanim's Scepter must increase Axe's Net Worth by 4200g (not 5800g), got +{axe_nw_delta}g"
+    let axe_gold_delta = h.player(1).gold.expect("own gold") - axe_gold_before;
+    assert_eq!(
+        axe_nw_delta - axe_gold_delta,
+        4200,
+        "ECON-09: Alchemist gifting Aghanim's Scepter must increase Axe's Net Worth by 4200g (not 5800g)"
     );
 }
 
@@ -7876,9 +7884,9 @@ fn illusion_spawn_copies_hp_percentage_not_raw_hp_with_flat_hp_items() {
     let illu_hp = h.game.world().health.get(illu).unwrap().hp.to_int();
     let illu_max = h.game.world().stats.get(illu).unwrap().max_hp.to_int();
     let pct = illu_hp * 100 / illu_max.max(1);
-    assert!(
-        (45..=58).contains(&pct),
-        "COMB-23: illusion spawned from 50%-HP hero holding 4 Vitality Boosters must spawn at ~50% HP, got {illu_hp}/{illu_max} ({pct}%)"
+    assert_eq!(
+        pct, 50,
+        "COMB-23: illusion spawned from 50%-HP hero holding 4 Vitality Boosters must spawn at 50% HP, got {illu_hp}/{illu_max}"
     );
 }
 
