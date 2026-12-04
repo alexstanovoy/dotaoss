@@ -270,9 +270,11 @@ global and issue a buy order only on success:
 without an inventory in the received view;
 `PURCHASE_ITEM_OUT_OF_STOCK` (82) when the team's received stock of the item is 0, or the inventory, stash and
 courier have no room for it;
-`PURCHASE_ITEM_NOT_AT_SECRET_SHOP` (62) for an item only a secret shop sells while the bot is at none;
+`PURCHASE_ITEM_NOT_AT_SECRET_SHOP` (62) for an item only a secret shop sells while the buying unit is at none: a
+hero's purchase counts the hero's own position and bag, a courier's the courier's, so a hero's buy with only the
+courier at the shop answers 62 and sends no order (Dota 7.42a; the same item bought through the courier succeeds);
 `PURCHASE_ITEM_INSUFFICIENT_GOLD` (63) when the cost (parts you lack, summed) is above the gold left after the
-turn's earlier purchases.
+turn's earlier purchases; it is answered before 62, as Dota 7.42a does, so a short purse reads 63 away from the shop.
 `PURCHASE_ITEM_NOT_AT_HOME_SHOP` (67) and `PURCHASE_ITEM_NOT_AT_SIDE_SHOP` (66) are defined but never returned:
 ordinary items go to the stash, and the current maps have no side shop.
 

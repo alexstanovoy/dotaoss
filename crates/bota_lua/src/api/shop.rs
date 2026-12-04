@@ -13,6 +13,13 @@ use super::{
 mod projection;
 pub(crate) use projection::Projection;
 
+/// The unit a script buys through: the shops it touches and the bag it carries decide the purchase.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Buyer {
+    Hero,
+    Courier,
+}
+
 /// What a purchase returns to the script: the value of the matching `PURCHASE_ITEM_*` global (defined in `constants.rs`; `tests/shop.rs` compares every result with its global).
 #[derive(Clone, Copy)]
 #[repr(i16)]
@@ -50,15 +57,15 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let unit = context.receiver(vm, args)?;
     let mut state = context.state.borrow_mut();
-    let is_courier = if state.own_id() == Some(unit) {
-        false
+    let buyer = if state.own_id() == Some(unit) {
+        Buyer::Hero
     } else if state.visible_unit(unit).is_some_and(|known| {
         known.unit.hp > 0
             && known.unit.kind == UnitKind::Courier
             && known.unit.team == state.team
             && known.unit.owner == Some(state.current_slot)
     }) {
-        true
+        Buyer::Courier
     } else {
         return Err(vm.error("action requires the active bot"));
     };
@@ -97,14 +104,13 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         .purchases
         .as_ref()
         .expect("initialized projection")
-        .plan_buy(snapshot, slot, item);
+        .plan_buy(snapshot, slot, item, buyer);
     let result = match planned {
         Err(code) => code,
         Ok(plan) => {
-            let order = if is_courier {
-                IssuedOrder::courier(unit, Order::Buy { item })
-            } else {
-                IssuedOrder::hero(Order::Buy { item })
+            let order = match buyer {
+                Buyer::Courier => IssuedOrder::courier(unit, Order::Buy { item }),
+                Buyer::Hero => IssuedOrder::hero(Order::Buy { item }),
             };
             state.order(vm, order)?;
             state

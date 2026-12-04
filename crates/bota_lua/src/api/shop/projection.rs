@@ -1,9 +1,9 @@
 //! Bounded reservations for purchases issued before the next received snapshot.
 
-use super::Purchase;
+use super::{Buyer, Purchase};
 use crate::state::{Player, Snapshot};
 use bota_core::{Berth, Counts, HeldItem, PurchaseCarrier, PurchaseContext, Shelf, ShopAccess};
-use bota_proto::{Attribute, ItemId, ItemView, SlotId, StockView, Team, UnitKind};
+use bota_proto::{Attribute, ItemId, ItemView, RejectReason, SlotId, StockView, Team, UnitKind};
 
 #[derive(Clone, Copy)]
 struct StoredItem {
@@ -169,26 +169,30 @@ impl Inventory {
         })
     }
 
-    fn context(&self, universal_shop: bool) -> PurchaseContext<'_, StoredItem> {
-        PurchaseContext {
-            hero: self
-                .hero_shop
-                .or(self.respawning.then_some(ShopAccess::default()))
-                .map(|shops| PurchaseCarrier {
-                    bag: self.bag.shelf(true, true),
-                    shops,
-                }),
-            courier: self.courier_shop.map(|shops| PurchaseCarrier {
-                bag: self.courier.shelf(false, true),
+    /// What `buyer` can reach: a purchase is placed by the shops that unit touches and into its own bag, never
+    /// by the other unit's, though the world lets either of the seat's units pay.
+    fn context(&self, universal_shop: bool, buyer: Buyer) -> PurchaseContext<'_, StoredItem> {
+        let hero = self
+            .hero_shop
+            .or(self.respawning.then_some(ShopAccess::default()))
+            .map(|shops| PurchaseCarrier {
+                bag: self.bag.shelf(true, true),
                 shops,
-            }),
+            });
+        let courier = self.courier_shop.map(|shops| PurchaseCarrier {
+            bag: self.courier.shelf(false, true),
+            shops,
+        });
+        PurchaseContext {
+            hero: hero.filter(|_| buyer == Buyer::Hero),
+            courier: courier.filter(|_| buyer == Buyer::Courier),
             stash: self.stash.shelf(false, false),
             universal_shop,
             respawning: self.respawning,
         }
     }
 
-    fn plan(&self, snapshot: &Snapshot, item: ItemId) -> Result<Plan, Purchase> {
+    fn plan(&self, snapshot: &Snapshot, item: ItemId, buyer: Buyer) -> Result<Plan, Purchase> {
         let held = bota_core::purchase_pool(
             self.slot,
             self.bag
@@ -209,19 +213,24 @@ impl Inventory {
                     .cost,
             );
         }
-        let berths = bota_core::place_shop_purchase(
+        let placed = bota_core::place_shop_purchase(
             self.slot,
             &parts,
-            &self.context(snapshot.rules().universal_shop),
-        )
-        .map_err(|reason| match reason {
-            bota_proto::RejectReason::NotAtShop => Purchase::NotAtSecretShop,
-            bota_proto::RejectReason::InventoryFull => Purchase::OutOfStock,
-            _ => Purchase::Disallowed,
-        })?;
+            &self.context(snapshot.rules().universal_shop, buyer),
+        );
         if snapshot.rules().free_purchases {
             cost = 0;
         }
+        let berths = match placed {
+            // Dota answers a short purse before it looks for the shop.
+            Err(RejectReason::NotAtShop) if cost > self.gold => {
+                return Err(Purchase::InsufficientGold);
+            }
+            Err(RejectReason::NotAtShop) => return Err(Purchase::NotAtSecretShop),
+            Err(RejectReason::InventoryFull) => return Err(Purchase::OutOfStock),
+            Err(_) => return Err(Purchase::Disallowed),
+            Ok(berths) => berths,
+        };
         if cost > self.gold {
             return Err(Purchase::InsufficientGold);
         }
@@ -282,12 +291,13 @@ impl Projection {
             .map(|inventory| inventory.gold)
     }
 
-    /// Validates a purchase without cloning the team projection or mutating any state.
+    /// Validates a purchase by `buyer` without cloning the team projection or mutating any state.
     pub(super) fn plan_buy(
         &self,
         snapshot: &Snapshot,
         slot: SlotId,
         item: ItemId,
+        buyer: Buyer,
     ) -> Result<Plan, Purchase> {
         if snapshot.catalogue.sold(item).is_none() {
             return Err(Purchase::Disallowed);
@@ -299,7 +309,7 @@ impl Projection {
         else {
             return Err(Purchase::Disallowed);
         };
-        let plan = inventory.plan(snapshot, item)?;
+        let plan = inventory.plan(snapshot, item, buyer)?;
         let team = self.team;
         let shelf = |stock: &StockView, part: ItemId| stock.team == team && stock.item == part;
         // Each bought component takes one from its own shelf, as the world sells them.

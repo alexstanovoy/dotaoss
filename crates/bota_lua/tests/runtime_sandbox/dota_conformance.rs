@@ -358,6 +358,17 @@ fn courier_trip(
     bota_server::local::LocalMatch,
     Vec<bota_client_core::ClientSession>,
 ) {
+    courier_trip_with_gold(courier_at, 5000)
+}
+
+/// [`courier_trip`] with `gold` more than the opening purse.
+fn courier_trip_with_gold(
+    courier_at: Vec2,
+    gold: i32,
+) -> (
+    bota_server::local::LocalMatch,
+    Vec<bota_client_core::ClientSession>,
+) {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let world = local.world_mut();
     world.cheats = true;
@@ -365,7 +376,7 @@ fn courier_trip(
     world.cheat(
         SlotId(0),
         None,
-        Cheat::Gold { amount: 5000 },
+        Cheat::Gold { amount: gold },
         &mut Vec::new(),
     );
     let courier = world.seats[0].courier.expect("courier");
@@ -455,6 +466,87 @@ fn hero_purchase_of_secret_item_fails_while_only_the_courier_is_at_the_secret_sh
             .iter()
             .any(|order| matches!(order.order, Order::Buy { .. })),
         "no purchase reaches the server: {:?}",
+        turn.bots[0].orders
+    );
+}
+
+#[test]
+fn courier_purchase_of_secret_item_succeeds_while_the_courier_is_at_the_secret_shop() {
+    // Dota answered success and put the item into the courier's inventory.
+    let (_, sessions) = courier_trip(secret_shop());
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        r#"
+        function Think()
+            local courier = GetCourierForPlayer(GetBot():GetPlayerID())
+            local result = courier:ActionImmediate_PurchaseItem('item_point_booster')
+            assert(result == PURCHASE_ITEM_SUCCESS, 'courier purchase answered ' .. result)
+        end
+        "#,
+    );
+    let turn = lua.think(&sessions[0]).expect("think");
+    support::assert_ran_clean(&turn);
+    let courier = sessions[0]
+        .current()
+        .expect("view")
+        .units
+        .iter()
+        .find(|unit| unit.kind == bota_proto::UnitKind::Courier && unit.team == Team::Radiant)
+        .expect("courier")
+        .id;
+    let buys: Vec<_> = turn.bots[0]
+        .orders
+        .iter()
+        .filter(|order| matches!(order.order, Order::Buy { .. }))
+        .collect();
+    assert_eq!(buys.len(), 1, "one purchase reaches the server: {buys:?}");
+    assert_eq!(buys[0].unit, Some(courier), "the courier is the buyer");
+}
+
+#[test]
+fn hero_purchase_with_a_short_purse_answers_insufficient_gold_before_the_secret_shop() {
+    // Dota answered 63 to a hero short of gold while its courier was still on the way to the shop, and 62 once the
+    // hero could pay.
+    let (_, sessions) = courier_trip_with_gold(secret_shop(), 0);
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        r#"
+        function Think()
+            assert(GetBot():GetGold() < GetItemCost('item_point_booster'), 'the purse is short')
+            local result = GetBot():ActionImmediate_PurchaseItem('item_point_booster')
+            assert(result == PURCHASE_ITEM_INSUFFICIENT_GOLD, 'hero purchase answered ' .. result)
+        end
+        "#,
+    );
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+}
+
+#[test]
+fn hero_purchase_of_base_item_succeeds_while_the_courier_is_away() {
+    let (_, sessions) = courier_trip(secret_shop());
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        r#"
+        function Think()
+            local result = GetBot():ActionImmediate_PurchaseItem('item_branches')
+            assert(result == PURCHASE_ITEM_SUCCESS, 'hero purchase answered ' .. result)
+        end
+        "#,
+    );
+    let turn = lua.think(&sessions[0]).expect("think");
+    support::assert_ran_clean(&turn);
+    assert!(
+        turn.bots[0]
+            .orders
+            .iter()
+            .any(|order| order.unit.is_none() && matches!(order.order, Order::Buy { .. })),
+        "the hero's own purchase reaches the server: {:?}",
         turn.bots[0].orders
     );
 }
