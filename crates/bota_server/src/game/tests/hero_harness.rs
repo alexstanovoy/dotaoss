@@ -200,6 +200,82 @@ impl HeroTestFixture {
         step_ticks(&mut self.world, ticks);
     }
 
+    /// Steps `ticks` and sums the health `target` lost to damage, as the events tell it: the exact
+    /// amount after armor and resistance, with nothing of regeneration in it.
+    pub fn step_damage(&mut self, ticks: u32, target: Entity) -> i32 {
+        (0..ticks)
+            .map(|_| damage_on(&self.world.advance_trusted(&[]), target))
+            .sum()
+    }
+
+    /// Casts as [`Self::cast`] does, then steps `ticks` more: every event, the cast's own tick
+    /// included (an instant cast lands in it).
+    pub fn cast_events(
+        &mut self,
+        (slot, ability, target): (u8, u8, Target),
+        ticks: u32,
+    ) -> Vec<Event> {
+        let mut events = self.world.advance_trusted(&[Command {
+            slot: SlotId(slot),
+            unit: None,
+            order: Order::Cast {
+                slot: AbilitySlot(ability),
+                target,
+            },
+            queue: false,
+            seq: 0,
+        }]);
+        assert!(
+            self.world.refused.is_empty(),
+            "cast refused: {:?}",
+            self.world.refused
+        );
+        for _ in 0..ticks {
+            events.extend(self.world.advance_trusted(&[]));
+        }
+        events
+    }
+
+    /// Each hit `victim` took over [`Self::cast_events`], in order.
+    pub fn cast_hits(&mut self, cast: (u8, u8, Target), ticks: u32, victim: Entity) -> Vec<i32> {
+        hits_on(&self.cast_events(cast, ticks), victim).collect()
+    }
+
+    /// Steps `ticks` and lists each hit `target` took of `inflictor`, in order.
+    pub fn step_hits_of(&mut self, ticks: u32, target: Entity, inflictor: Inflictor) -> Vec<i32> {
+        (0..ticks)
+            .flat_map(|_| {
+                let events = self.world.advance_trusted(&[]);
+                events
+                    .iter()
+                    .filter_map(|event| match event {
+                        Event::Fact {
+                            kind:
+                                EventKind::Damaged {
+                                    target: on,
+                                    amount,
+                                    inflictor: Some(with),
+                                    ..
+                                },
+                            ..
+                        } if *on == wire_id(target) && *with == inflictor => Some(*amount),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// Steps `ticks` and lists each hit `target` took, in order, as the damage events tell it.
+    pub fn step_hits(&mut self, ticks: u32, target: Entity) -> Vec<i32> {
+        (0..ticks)
+            .flat_map(|_| {
+                let events = self.world.advance_trusted(&[]);
+                hits_on(&events, target).collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
     pub fn hp(&self, entity: Entity) -> Fixed {
         hp_of(&self.world, entity)
     }
@@ -478,6 +554,16 @@ pub(crate) fn spawn_creep(world: &mut World, team: Team, pos: Vec2) -> Entity {
 }
 
 pub(crate) fn push_attack_hit(world: &mut World, attacker: Entity, target: Entity, amount: i32) {
+    attack_hit_events(world, attacker, target, amount);
+}
+
+/// [`push_attack_hit`], telling what its tick brought.
+pub(crate) fn attack_hit_events(
+    world: &mut World,
+    attacker: Entity,
+    target: Entity,
+    amount: i32,
+) -> Vec<Event> {
     let mut hit = Hit::spell(
         Some(attacker),
         None,
@@ -489,7 +575,25 @@ pub(crate) fn push_attack_hit(world: &mut World, attacker: Entity, target: Entit
     hit.attack = true;
     hit.spell = false;
     world.hits.push_back(hit);
-    world.step();
+    world.step()
+}
+
+/// Every health `target` lost to damage in `events`.
+pub(crate) fn damage_on(events: &[Event], target: Entity) -> i32 {
+    hits_on(events, target).sum()
+}
+
+/// Each hit `target` took in `events`, in order.
+pub(crate) fn hits_on(events: &[Event], target: Entity) -> impl Iterator<Item = i32> + '_ {
+    events.iter().filter_map(move |event| match event {
+        Event::Fact {
+            kind: EventKind::Damaged {
+                target: on, amount, ..
+            },
+            ..
+        } if *on == wire_id(target) => Some(*amount),
+        _ => None,
+    })
 }
 
 pub(crate) fn damage_from(
