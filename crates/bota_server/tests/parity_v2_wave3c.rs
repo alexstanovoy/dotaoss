@@ -275,10 +275,13 @@ mod shard_01 {
         let halfway = m.hero(0).attributes.strength;
         m.advance(60);
         let with_ally = m.hero(0).attributes.strength;
-        assert!(
-            with_ally < alone,
+        // npc_dota_hero_axe AttributeBaseStrength: the whole bonus is gone.
+        assert_eq!(
+            with_ally,
+            Fixed::from_int(25),
             "setup: nearby ally eventually removes bonus"
         );
+        assert!(alone > with_ally, "setup: Axe alone has the bonus");
         assert!(
             with_ally < halfway && halfway < alone,
             "One Man Army strength halfway through fade: {halfway:?}, alone: {alone:?}, nearby: {with_ally:?}"
@@ -1244,17 +1247,25 @@ mod shard_03 {
         let crozier = item_by_key("item_crellas_crozier").expect("Crozier ID");
         let slot = m.give(0, crozier);
         let normal = m.hero(0).move_speed;
+        assert_eq!(
+            normal,
+            bota_proto::Fixed::from_int(315),
+            "setup: Axe's base speed"
+        );
         m.use_item(0, slot, Target::None);
         m.wait(5);
         let first = m.hero(0).move_speed;
+        // movespeed_steal_pct 6 of the 315 base speed per stack.
         assert!(
-            first > normal,
-            "first pulse transfers movement speed from Sven"
+            (first - bota_proto::Fixed::from_ratio(3339, 10)).abs()
+                < bota_proto::Fixed::from_ratio(1, 1000),
+            "first pulse transfers 6% movement speed from Sven: {first:?}"
         );
         m.wait(30);
         let second = m.hero(0).move_speed;
         assert!(
-            second > first,
+            (second - bota_proto::Fixed::from_ratio(3528, 10)).abs()
+                < bota_proto::Fixed::from_ratio(1, 1000),
             "the second movement steal must stack on the caster; first={first:?}, second={second:?}"
         );
     }
@@ -1758,16 +1769,28 @@ mod shard_05 {
                 target: Target::Unit(victim),
             },
         );
+        let victim_entity = game.game.hero_of(1).expect("Gyrocopter");
+        let mana_exact = |game: &Match| {
+            game.game
+                .world()
+                .mana
+                .get(victim_entity)
+                .expect("mana pool")
+                .mana
+        };
+        let before_exact = mana_exact(&game);
         for _ in 0..45 {
             if game.events[1].iter().any(|event| {
                 matches!(event, EventKind::Damaged {
                 source: Some(source), target, kind: bota_proto::DamageKind::Physical, ..
             } if *source == source_for_victim && *target == victim_for_self)
             }) {
-                let spent = before - game.hero(1).mana;
+                // Diffusal feedback_mana_burn 40, less Mystical's 15% raised 10% by the first
+                // Bauble to 16.5%. The target is at full mana, so nothing regenerates meanwhile.
+                let spent = before_exact - mana_exact(&game);
                 assert!(
-                    (32..=34).contains(&spent),
-                    "Mystical with the first Bauble craft should leave about 33.4 of 40 mana burn; observed {spent:?}"
+                    (spent - Fixed::from_ratio(334, 10)).abs() < Fixed::from_ratio(1, 1000),
+                    "Mystical with the first Bauble craft must leave 33.4 of 40 mana burn; observed {spent:?}"
                 );
                 return;
             }
@@ -1922,7 +1945,7 @@ mod shard_05 {
         );
         let gained = ally.hp_regen - regen_before;
         assert!(
-            (gained - ward_regen).abs() < Fixed::ONE,
+            (gained - ward_regen).abs() < Fixed::from_ratio(1, 1000),
             "Healing Ward must grant 2% of Sven's maximum health as regeneration per second: expected {ward_regen:?}, got {gained:?}"
         );
     }
@@ -3779,8 +3802,7 @@ mod shard_12 {
         let delta = game.hero(0).mana_regen - baseline;
         let expected = Fixed::from_ratio(35, 100);
         assert!(
-            delta >= expected - Fixed::from_ratio(1, 100)
-                && delta <= expected + Fixed::from_ratio(1, 100),
+            (delta - expected).abs() < Fixed::from_ratio(1, 1000),
             "One Galvanized kill charge must add 0.35 mana per second including the permanent increment, got {delta:?}"
         );
     }
@@ -3974,7 +3996,8 @@ mod shard_13 {
         );
         scenario.advance(16);
         let visible_delta = start - cooldown(&scenario);
-        assert!(visible_delta > 16, "visible Clinkz must activate Riposte");
+        // buff_cooldown_acceleration_pct 125: the cooldown runs 2.25 times as fast.
+        assert_eq!(visible_delta, 36, "visible Clinkz must activate Riposte");
 
         scenario.order(
             1,

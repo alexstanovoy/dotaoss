@@ -1777,9 +1777,11 @@ mod shard_07 {
                         if *target == enemy && *source == game.hero(0).id
                 )
             }) {
+                // meepo_geomancy water_move_slow 2 (%) of Axe's 315.
                 assert!(
-                    game.hero(1).move_speed < base_speed,
-                    "Geomancy must slow Axe after Meepo attacks from water; speed stayed {:?}",
+                    (game.hero(1).move_speed - bota_proto::Fixed::from_ratio(3087, 10)).abs()
+                        < bota_proto::Fixed::from_ratio(1, 1000),
+                    "Geomancy must slow Axe by 2% after Meepo attacks from water; speed was {:?}",
                     game.hero(1).move_speed
                 );
                 return;
@@ -1821,10 +1823,11 @@ mod shard_07 {
             })
             .expect("setup: Meepo landed Ransack on Dark Troll");
 
-        // Rank three steals 13 from a hero. Keep a one-point window for rounding 7.8.
-        assert!(
-            (7..=8).contains(&damage),
-            "rank-three Ransack against Dark Troll must apply the 60% creep factor; got {damage}"
+        // meepo_ransack health_steal_heroes rank three is 13; the creep factor makes it 7. The
+        // real server reports exactly 7 (oracle B2 TOL ransack dmg ... damage=7).
+        assert_eq!(
+            damage, 7,
+            "rank-three Ransack against Dark Troll must apply the 60% creep factor"
         );
     }
 
@@ -2334,7 +2337,7 @@ mod shard_09 {
         let madstone_after = game.game.world().neutral_crafting.seats[0].madstone;
         let bundle_present = game.views[0].loot.iter().any(|loot| loot.id == bundle.id);
         assert!(
-            madstone_after > madstone_before && !bundle_present,
+            madstone_after == madstone_before + 2 && !bundle_present,
             "Walking over a Madstone Bundle must consume it and award Madstone: present={bundle_present}, before={madstone_before}, after={madstone_after}"
         );
     }
@@ -2907,8 +2910,10 @@ mod shard_11 {
         battle.advance(25);
         let puddle_speed = battle.hero(1).move_speed;
 
+        // item_polliwog_charm water_movespeed 10 (%) of Axe's 315.
         assert!(
-            puddle_speed > dry_speed,
+            (puddle_speed - bota_proto::Fixed::from_ratio(3465, 10)).abs()
+                < bota_proto::Fixed::from_ratio(1, 1000),
             "Polliwog Charm water move speed bonus must activate inside Slardar's puddle (dry={dry_speed:?}, in_puddle={puddle_speed:?})"
         );
     }

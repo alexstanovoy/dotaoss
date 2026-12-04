@@ -292,6 +292,9 @@ struct Replayed {
     mega_announcements: Vec<Team>,
 }
 
+/// StatusHealth of npc_dota_creep_goodguys_melee_upgraded.
+const SUPER_MELEE_HP: i32 = 700;
+
 fn replayed(path: &std::path::Path) -> Replayed {
     let file = std::fs::File::open(path).expect("the replay");
     let mut bytes = Vec::new();
@@ -425,13 +428,13 @@ fn five_pushing_three_lanes_break_them_in_dotas_order_and_win_by_the_ancient() {
         "the final barracks announces mega creeps exactly once"
     );
     let hp = &seen.melee_hp_by_fallen_barracks;
-    assert!(hp[&0] < rules::SUPER_MELEE_HP, "plain waves before: {hp:?}");
+    assert!(hp[&0] < SUPER_MELEE_HP, "plain waves before: {hp:?}");
     assert!(
         hp[&6] >= rules::MEGA_MELEE_HP,
         "mega waves after all six: {hp:?}"
     );
     assert!(
-        (2..6).any(|n| hp.get(&n).is_some_and(|hp| *hp >= rules::SUPER_MELEE_HP)),
+        (2..6).any(|n| hp.get(&n).is_some_and(|hp| *hp >= SUPER_MELEE_HP)),
         "super waves after a lane's barracks: {hp:?}"
     );
     // The same told on the wire: a plain tier before, a super one after a lane's barracks, a mega

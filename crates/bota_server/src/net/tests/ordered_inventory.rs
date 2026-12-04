@@ -54,8 +54,8 @@ fn same_tick_purchases_refuse_the_second_on_the_socket_and_record_both_attempts(
     let first = client.recv_until(snapshot);
     let gold = first.player(slot).expect("player").gold.expect("own gold");
     let cost = bota_core::item_def(ItemId::BOOTS).expect("boots").cost;
-    assert!(gold >= cost, "enough gold for one pair");
-    assert!(gold < 2 * cost, "not enough gold for two pairs");
+    // A hero starts with 600 gold; item_boots costs 500: one pair, not two.
+    assert_eq!((gold, cost), (600, 500));
     let buy = Order::Buy {
         item: ItemId::BOOTS,
     };

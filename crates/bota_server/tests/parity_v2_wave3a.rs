@@ -836,7 +836,8 @@ mod shard_04 {
             .iter()
             .find(|zone| zone.ability == AbilityId::CHRONOSPHERE);
         assert!(
-            radiant.is_some_and(|zone| zone.center == center && zone.remaining_ticks > 0)
+            // faceless_void_chronosphere duration at rank one: 3.75 s.
+            radiant.is_some_and(|zone| zone.center == center && zone.remaining_ticks == 113)
                 && dire.is_some_and(|zone| zone.center == center && zone.remaining_ticks == 0),
             "Chronosphere should publish its visible geometry and disclose its timer only to the owning side: radiant={radiant:?}, dire={dire:?}"
         );
@@ -1981,7 +1982,8 @@ mod shard_10 {
         let enemy = zone(1).map(|zone| zone.remaining_ticks);
 
         assert!(
-            own.is_some_and(|ticks| ticks > 0) && enemy == Some(0),
+            // riki_smoke_screen AbilityDuration at rank one: 4.5 s.
+            own == Some(135) && enemy == Some(0),
             "Smoke Screen should publish the visible zone with a timer for its team: Radiant={own:?}, Dire={enemy:?}"
         );
     }

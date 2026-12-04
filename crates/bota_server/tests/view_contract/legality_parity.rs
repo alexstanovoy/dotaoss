@@ -345,8 +345,10 @@ fn overwhelming_odds_in_duel_with_overlapping_taunt_matches_server() {
     )]);
     h.step_idle(12);
     let lc_after = h.seat_view(0).unit(lc_id).expect("LC after OO");
-    assert!(
-        lc_after.abilities[usize::from(oo.0)].cooldown_left > 0,
+    assert_eq!(
+        lc_after.abilities[usize::from(oo.0)].cooldown_left,
+        // 18 s cooldown (540 ticks) starts when the 0.3 s (9 tick) cast point ends, 3 ticks before.
+        537,
         "server must cast Overwhelming Odds during Duel + Berserker's Call"
     );
 }

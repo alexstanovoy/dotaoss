@@ -63,7 +63,11 @@ fn a_second_glyph_in_one_tick_is_refused_against_the_first_glyphs_cooldown() {
         .collect();
     assert_eq!(refused, vec![(tick * 32 + 1, RejectReason::OnCooldown)]);
     let glyph = game.world().glyphs[0];
-    assert!(glyph.usable_at > tick);
+    assert_eq!(
+        glyph.usable_at,
+        tick + 7 * 30,
+        "a seven second cooldown between uses"
+    );
     assert_eq!(
         glyph.charges, 1,
         "the first spent one charge, the second none"

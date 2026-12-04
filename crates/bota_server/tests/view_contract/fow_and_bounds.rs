@@ -18,6 +18,13 @@ fn ability_slot(h: &ContractHarness, seat: usize, ability: AbilityId) -> Ability
     AbilitySlot(idx as u8)
 }
 
+/// item_manta `images_count`.
+const MANTA_IMAGES: usize = 2;
+/// Naga Siren's Mirror Image `images_count` at its first rank.
+const MIRROR_IMAGE_IMAGES: usize = 3;
+/// The Illusion Rune's illusions.
+const RUNE_ILLUSIONS: usize = 2;
+
 fn seat0_hero_count(h: &ContractHarness) -> usize {
     h.local
         .world()
@@ -31,7 +38,7 @@ fn seat0_hero_count(h: &ContractHarness) -> usize {
 fn fog_scenario_bytes(
     hero: HeroId,
     frames_count: usize,
-    expect_illusions: bool,
+    illusions: usize,
     action: impl FnOnce(&mut ContractHarness),
 ) -> Vec<Vec<u8>> {
     let picks = vec![
@@ -68,14 +75,11 @@ fn fog_scenario_bytes(
         frames.push(h.seat_snapshot_bytes(1));
     }
     let heroes = seat0_hero_count(&h);
-    if expect_illusions {
-        assert!(
-            heroes > 1,
-            "{hero:?} active fog scenario must spawn illusions in full view (got {heroes})"
-        );
-    } else {
-        assert_eq!(heroes, 1, "{hero:?} quiet run must have only 1 hero body");
-    }
+    assert_eq!(
+        heroes,
+        1 + illusions,
+        "{hero:?} fog scenario must hold its hero and exactly {illusions} illusions"
+    );
     frames
 }
 
@@ -201,20 +205,18 @@ fn illusion_rune_fog_bytes(pick_up: bool) -> Vec<Vec<u8>> {
         frames.push(h.seat_snapshot_bytes(1));
     }
     let heroes = seat0_hero_count(&h);
-    if pick_up {
-        assert!(
-            heroes > 1,
-            "Illusion Rune must spawn illusions in full view"
-        );
-    } else {
-        assert_eq!(heroes, 1, "quiet Illusion Rune run must have 1 hero body");
-    }
+    let illusions = if pick_up { RUNE_ILLUSIONS } else { 0 };
+    assert_eq!(
+        heroes,
+        1 + illusions,
+        "Illusion Rune must spawn exactly {illusions} illusions"
+    );
     frames
 }
 
 #[test]
 fn fogged_illusions_leave_enemy_world_view_byte_identical() {
-    let quiet_manta = fog_scenario_bytes(HeroId::ANTIMAGE, 10, false, |h| {
+    let quiet_manta = fog_scenario_bytes(HeroId::ANTIMAGE, 10, 0, |h| {
         h.cheat(
             0,
             Cheat::Item {
@@ -223,7 +225,7 @@ fn fogged_illusions_leave_enemy_world_view_byte_identical() {
         );
         h.step_idle(2);
     });
-    let active_manta = fog_scenario_bytes(HeroId::ANTIMAGE, 10, true, |h| {
+    let active_manta = fog_scenario_bytes(HeroId::ANTIMAGE, 10, MANTA_IMAGES, |h| {
         h.cheat(
             0,
             Cheat::Item {
@@ -249,8 +251,8 @@ fn fogged_illusions_leave_enemy_world_view_byte_identical() {
     );
 
     // Mirror Image has 0.4s cast point (12t) + 0.5s invuln split (15t) = 27t.
-    let quiet_naga = fog_scenario_bytes(HeroId::NAGA_SIREN, 35, false, |h| h.step_idle(2));
-    let active_naga = fog_scenario_bytes(HeroId::NAGA_SIREN, 35, true, |h| {
+    let quiet_naga = fog_scenario_bytes(HeroId::NAGA_SIREN, 35, 0, |h| h.step_idle(2));
+    let active_naga = fog_scenario_bytes(HeroId::NAGA_SIREN, 35, MIRROR_IMAGE_IMAGES, |h| {
         let slot = ability_slot(h, 0, AbilityId::MIRROR_IMAGE);
         h.step_orders(&[(
             0,
@@ -304,8 +306,19 @@ fn diagonal_move_direction_across_full_map_succeeds_without_overflow() {
     let before = h.seat_view(0).unit(uid).unwrap().pos;
     h.step_idle(15);
     let after = h.seat_view(0).unit(uid).unwrap().pos;
+    // Axe walks 315 / 30 = 10.5 units a tick straight toward the corner of the map.
+    let (to_x, to_y) = (
+        (rules::MAP_SIZE as f32) - before.x.to_f32(),
+        (rules::MAP_SIZE as f32) - before.y.to_f32(),
+    );
+    let length = to_x.hypot(to_y);
+    let step = 15.0 * 315.0 / 30.0;
     assert!(
-        after.x > before.x && after.y > before.y,
-        "diagonal MoveDirection must advance northeast without Fixed overflow: {before:?} -> {after:?}"
+        ((after.x - before.x).to_f32() - step * to_x / length).abs() < 1e-2,
+        "diagonal MoveDirection advances east exactly: {before:?} -> {after:?}"
+    );
+    assert!(
+        ((after.y - before.y).to_f32() - step * to_y / length).abs() < 1e-2,
+        "diagonal MoveDirection advances north exactly: {before:?} -> {after:?}"
     );
 }

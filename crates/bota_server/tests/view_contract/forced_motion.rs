@@ -118,6 +118,7 @@ fn multi_hero_5v5_world_views_pass_all_session_validators() {
     ];
     let mut h = ContractHarness::new(config_for(MAP0, picks, true));
     let mid = Vec2::from_ints(9200, 9200);
+    let first_tick = h.local.tick();
     for seat in 0..10 {
         h.cheat(seat, Cheat::Levels { count: 15 });
         let offset = if seat < 5 { -250 } else { 250 };
@@ -142,7 +143,11 @@ fn multi_hero_5v5_world_views_pass_all_session_validators() {
         .collect();
     h.step_orders(&orders);
     h.step_idle(60);
-    assert!(h.spectator.current().expect("spectator").tick >= 60);
+    // Per seat: levels, teleport and four learns take one tick each; then the order and 60 idle.
+    assert_eq!(
+        h.spectator.current().expect("spectator").tick,
+        first_tick + 10 * 6 + 1 + 60
+    );
 }
 
 const FORCED_CASES: &[(HeroId, AbilityId, CastTarget)] = &[
