@@ -4529,8 +4529,7 @@ fn huskar_inner_fire_health_cost_not_amplified_by_spell_amp() {
     );
 }
 
-/// H2-153: Morphling Attribute Shift (STR Gain) adds flat +22 HP per STR (delta_hp == delta_max_hp),
-/// NOT percentage-preserved HP (live Dota 7.42a confirmed: +240 max -> +246 cur HP).
+/// H2-153: Strength shifted from Agility adds 20 points to both current and maximum HP.
 #[test]
 fn morphling_attribute_shift_adds_flat_hp_per_strength() {
     let mut g = ParityHarness::with_immortal(
@@ -4553,6 +4552,7 @@ fn morphling_attribute_shift_adds_flat_hp_per_strength() {
 
     let hp0 = g.hero(0).hp;
     let max0 = g.hero(0).max_hp;
+    let strength0 = g.hero(0).attributes.strength;
     let shift_str = g.ability_slot(0, "morphling_morph_str");
     g.order(
         0,
@@ -4561,17 +4561,19 @@ fn morphling_attribute_shift_adds_flat_hp_per_strength() {
             target: Target::None,
         },
     );
-    g.advance(30); // 1 second of STR shift
+    // Rank four transfers one point per beat at 16 beats per second. At 28 ticks it has
+    // transferred 15 points; the sixteenth is due at tick 30.
+    g.advance((15 * rules::TICKS_PER_SECOND).div_ceil(16));
 
     let d_max = g.hero(0).max_hp - max0;
     let d_hp = g.hero(0).hp - hp0;
-    // BUG (bota gains 320 max HP, Dota 300 = 15 Strength x 20): asserts left as on main.
-    assert!(
-        d_max >= 100,
-        "Morphling should gain >= 100 max HP, got {d_max}"
+    assert_eq!(
+        g.hero(0).attributes.strength - strength0,
+        Fixed::from_int(15)
     );
+    assert_eq!(d_max, 15 * 20);
     assert!(
-        d_hp >= d_max - 15,
+        d_hp >= d_max,
         "Morphling STR shift preserved HP% instead of flat +HP/STR: d_max={d_max}, d_hp={d_hp} (H2-153)"
     );
 }
@@ -8430,9 +8432,7 @@ fn eye_of_skadi_reduces_attack_speed_by_percentage_not_flat_25() {
     );
 }
 
-/// H3-197 (M8): `tiny_grow` reduces attack speed proportionally (`-35%`), not flat `-35`.
-/// Live Dota 7.42a Run 1: `tiny_as: 3.65 -> 2.3725` (exact `0.65x`).
-/// Bug in `bota`: `stats.rs:1671` adds flat `-35` to `now.attack_speed`.
+/// H3-197 (M8): `tiny_grow` applies a 0.65 multiplier to attack speed.
 #[test]
 fn tiny_grow_reduces_attack_speed_by_percentage_not_flat_35() {
     let mut m = ParityHarness::seeded(
@@ -8446,31 +8446,17 @@ fn tiny_grow_reduces_attack_speed_by_percentage_not_flat_35() {
     m.give(0, "item_moon_shard");
     m.give(0, "item_moon_shard");
 
-    let as_before = m.hero(0).attack_speed;
-    let armor_before = m.hero(0).armor;
-    assert!(
-        as_before >= 320,
-        "precondition: high AS before Grow ({as_before})"
-    );
+    // Tiny has 85 base attack speed and zero natural Agility. Two Moon Shards add 280.
+    let attack_speed = 85 + 2 * 140;
+    assert_eq!(m.hero(0).attack_speed, attack_speed);
     let grow = ability_slot(m.hero(0), "tiny_grow");
-    // None of Tiny's other abilities modify attack_speed — only Grow does.
-    m.cheat(0, Cheat::MaxAbilities);
-    m.advance(2);
-    let grow_lvl = m.hero(0).abilities[usize::from(grow.0)].level.unwrap();
-    let as_after = m.hero(0).attack_speed;
-    let armor_after = m.hero(0).armor;
-    let drop = as_before - as_after;
-
-    assert!(
-        grow_lvl >= 1,
-        "precondition: Tiny Grow must be learned after Cheat::MaxAbilities (lvl={grow_lvl})"
-    );
-    // -35% of >=320 AS is >= 112 AS drop; flat bug only drops 35.
-    // BUG (real Dota multiplies attack speed by exactly 0.65, kv attack_speed_reduction -35: 373 -> 242.45; bota gives 365 -> 242,
-    // x0.663): assert left as on main.
-    assert!(
-        drop >= 85,
-        "Dota 7.42a: Tiny Grow must reduce attack speed by 35% of {as_before}, not flat -35 (got drop={drop}, after={as_after}, armor={armor_before}->{armor_after})"
+    // Learn just Grow to keep Attribute Bonus from changing the Agility input.
+    m.max_ability(0, "tiny_grow");
+    assert_eq!(m.hero(0).abilities[usize::from(grow.0)].level, Some(3));
+    assert_eq!(
+        m.hero(0).attack_speed,
+        attack_speed * 65 / 100,
+        "the view truncates the exact 237.25 attack speed"
     );
 }
 
