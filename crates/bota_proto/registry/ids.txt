@@ -2582,3 +2582,5 @@ ability 924 live templar_assassin_self_trap
 ability 925 live chen_martyrdom
 ability 926 live elder_titan_echo_stomp_spirit
 ability 927 live necronomicon_archer_purge
+effect 1068 live modifier_necronomicon_archer_aura
+effect 1069 live modifier_disruptor_electromagnetic_repulsion_touch_lockout

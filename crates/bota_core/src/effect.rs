@@ -3,7 +3,7 @@
 
 use bota_proto::{EffectId, Team};
 
-use crate::heroes::REGISTERED_HEROES;
+use crate::{TickSchedule, heroes::REGISTERED_HEROES};
 
 /// How newly applied instances of an effect interact with existing active instances on a target.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -17,6 +17,18 @@ pub enum StackPolicy {
     Multiple,
     /// Replaces any active instance belonging to the same lockout family id.
     LockoutFamily(u8),
+    /// Existing kit call sites still choose the policy for these effects.
+    Legacy,
+}
+
+/// What happens to an existing effect when its wearer is broken.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BreakPolicy {
+    /// Break gates the passive trigger. Already applied effects keep working.
+    #[default]
+    GateTrigger,
+    /// The effect stays on the wearer but contributes nothing during Break.
+    SuppressEffect,
 }
 
 /// Which team can learn that a visible unit wears an effect.
@@ -71,6 +83,8 @@ pub struct EffectDef {
     pub per_source: bool,
     /// Declarative stacking policy on re-application.
     pub stack: StackPolicy,
+    pub tick_schedule: TickSchedule,
+    pub break_policy: BreakPolicy,
     /// Whether buff duration amplification and status resistance leave its duration fixed.
     pub fixed_duration: bool,
     /// Whether target status resistance and caster debuff amp ignore its duration.
@@ -93,6 +107,21 @@ pub struct EffectDef {
 }
 
 impl EffectDef {
+    pub(crate) const fn with_stack_policy(mut self, policy: StackPolicy) -> Self {
+        self.stack = policy;
+        self
+    }
+
+    pub(crate) const fn with_tick_schedule(mut self, schedule: TickSchedule) -> Self {
+        self.tick_schedule = schedule;
+        self
+    }
+
+    pub(crate) const fn with_break_policy(mut self, policy: BreakPolicy) -> Self {
+        self.break_policy = policy;
+        self
+    }
+
     pub(crate) const fn with_caster_sight(mut self, radius: u16, detect_target: bool) -> Self {
         self.caster_vision = radius;
         self.true_sight_target = detect_target;
@@ -102,7 +131,8 @@ impl EffectDef {
     /// Effective stacking policy, folding legacy `per_source: true` into [`StackPolicy::PerSource`].
     pub const fn stack_policy(&self) -> StackPolicy {
         match self.stack {
-            StackPolicy::Replace if self.per_source => StackPolicy::PerSource,
+            StackPolicy::Replace | StackPolicy::Legacy if self.per_source => StackPolicy::PerSource,
+            StackPolicy::Legacy => StackPolicy::Replace,
             other => other,
         }
     }
@@ -121,7 +151,9 @@ pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
         inherited_by_illusions: false,
         hidden: false,
         per_source: false,
-        stack: StackPolicy::Replace,
+        stack: StackPolicy::Legacy,
+        tick_schedule: TickSchedule::AfterInterval,
+        break_policy: BreakPolicy::GateTrigger,
         fixed_duration: false,
         ignore_status_resistance: false,
         dynamic_allegiance: false,
@@ -198,7 +230,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(9, "modifier_item_phase_boots_active"),
     buff(13, "modifier_tower_armor_bonus"),
     buff(14, "modifier_flagbearer_creep_aura_effect"),
-    dispellable_debuff(21, "modifier_item_blood_grenade_debuff"),
+    dispellable_debuff(21, "modifier_item_blood_grenade_debuff")
+        .with_tick_schedule(TickSchedule::ImmediateAndFinal),
     dispellable_debuff(22, "modifier_rooted"),
     dispellable_debuff(23, "modifier_disarmed"),
     dispellable_debuff(24, "modifier_break"),
@@ -427,7 +460,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(221, "modifier_item_spirit_vessel_damage"),
     fleeting(222, "modifier_item_holy_locket_buff"),
     dispellable_debuff(223, "modifier_item_phylactery_slow"),
-    dispellable_debuff(224, "modifier_item_bloodslinger_debuff"),
+    dispellable_debuff(224, "modifier_item_bloodslinger_debuff")
+        .with_tick_schedule(TickSchedule::ImmediateAndFinal),
     fleeting(225, "modifier_item_essence_distiller_heal"),
     dispellable_debuff(226, "modifier_item_essence_distiller_damage").with_caster_sight(200, true),
     fleeting(227, "modifier_item_consecrated_wraps_barrier"),
@@ -459,12 +493,13 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         ..debuff(1048, "modifier_silencer_brain_drain_permanent_debuff")
     },
     gathered(1049, "modifier_ringmaster_dark_carnival_souvenirs"),
-    buff(1050, "modifier_foragers_kit"),
+    buff(1050, "modifier_foragers_kit").with_stack_policy(StackPolicy::Multiple),
     debuff(1051, "modifier_frogmen_arm_of_the_deep_stun"),
     buff(1052, "modifier_dawnbreaker_luminosity"),
     strong_debuff(1053, "modifier_skypiercer_debuff"),
     buff(1054, "modifier_item_helm_of_the_hivemind"),
-    dispellable_debuff(1055, "modifier_item_jidi_pollen_bag"),
+    dispellable_debuff(1055, "modifier_item_jidi_pollen_bag")
+        .with_tick_schedule(TickSchedule::ImmediateNoFinal),
     fleeting(1056, "modifier_idol_of_screeauk"),
     dispellable_debuff(1057, "modifier_black_dragon_fireball_burn"),
     buff(1058, "modifier_stacked_neutral"),
@@ -486,6 +521,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         retired: true,
         ..debuff(400, "modifier_undying_tombstone_bunker_cooldown")
     },
+    buff(1068, "modifier_necronomicon_archer_aura").with_stack_policy(StackPolicy::Replace),
 ];
 
 const fn hero_effect_count() -> usize {

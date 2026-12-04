@@ -22,7 +22,7 @@ const ABILITIES: &[AbilityDef] = &[
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, TIME_WALK),
     effect!(buff, TIME_WALK_REVERSE_READY),
-    effect!(dispellable_debuff, TIME_DILATION_SLOW),
+    effect!(dispellable_debuff, TIME_DILATION_SLOW).with_stack_policy(crate::StackPolicy::Multiple),
     effect!(fleeting, TIME_DILATION_SELFBUFF),
     EffectDef {
         strong_dispellable: true,

@@ -50,7 +50,7 @@ const ABILITIES: &[AbilityDef] = &[BLADE_FURY, HEALING_WARD, BLADE_DANCE, BLADEF
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, BLADE_FURY),
     effect!(buff, HEALING_WARD_HEAL),
-    effect!(buff, BLADEFORM),
+    effect!(buff, BLADEFORM).with_break_policy(crate::BreakPolicy::SuppressEffect),
     effect!(buff, BLADEFORM_LINGER),
     effect!(buff, OMNISLASH),
 ];

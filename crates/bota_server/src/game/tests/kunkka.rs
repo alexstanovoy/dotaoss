@@ -426,7 +426,10 @@ fn admirals_rum_keeps_the_stronger_ghostship_rum_and_its_remaining_duration() {
     f.step(1);
 
     let innate = &f.world.abilities.get(f.hero).expect("abilities").slots[3];
-    assert_eq!(innate.cooldown, 0, "the active Ghostship Rum leaves the innate ready");
+    assert_eq!(
+        innate.cooldown, 0,
+        "the active Ghostship Rum leaves the innate ready"
+    );
     let after = rum(&f);
     assert_eq!(after.kind, before.kind);
     assert_eq!(after.inflictor, before.inflictor);

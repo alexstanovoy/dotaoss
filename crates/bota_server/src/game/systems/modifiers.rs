@@ -328,12 +328,7 @@ impl World {
                 fractions.remove(index);
             }
         }
-        if reason != RemovalReason::Replaced
-            && is_hard_disable_kind(removed.kind)
-            && !self
-                .working_modifiers(unit)
-                .any(|held| held.source == removed.source && is_hard_disable_kind(held.kind))
-        {
+        if reason != RemovalReason::Replaced && is_hard_disable_kind(removed.kind) {
             self.on_hard_disable_ended_starforge(unit, removed.source);
         }
         if reason == RemovalReason::Expired
@@ -649,9 +644,10 @@ impl World {
         else {
             return;
         };
-        let since_then = self.tick.saturating_sub(since);
-        if since_then > 0
-            && since_then.is_multiple_of(rules::TICKS_PER_SECOND)
+        let elapsed = self.tick.saturating_sub(since);
+        let interval = rules::TICKS_PER_SECOND;
+        if elapsed >= u32::from(modifier.tick_schedule().phase().delay(interval as u16))
+            && elapsed.is_multiple_of(interval)
             && self.alive(entity)
         {
             let pct_dmg = if current_hp_pct > 0 {
@@ -716,8 +712,19 @@ impl World {
             (paid(through(elapsed)) - paid(through(elapsed.saturating_sub(1)))) as i32
         } else {
             let tail = exact_total && elapsed >= full;
+            let interval_ms = self.modifiers.extra(modifier).periodic_interval_ms;
+            let on_beat = if interval_ms == 0 {
+                elapsed.is_multiple_of(interval)
+            } else {
+                // At 30 Hz an exact 250 ms interval first crosses a beat at tick 8,
+                // then 15, 23, 30, and so on. Keep the rational phase across beats.
+                let millis_per_second = 1_000;
+                let phase = u64::from(elapsed) * millis_per_second;
+                let period = u64::from(interval_ms) * u64::from(rules::TICKS_PER_SECOND);
+                phase % period < millis_per_second
+            };
             if elapsed < u32::from(schedule.phase().delay(interval_ticks.max(1)))
-                || !(elapsed.is_multiple_of(interval) || tail)
+                || !(on_beat || tail)
             {
                 return;
             }
@@ -725,6 +732,22 @@ impl World {
         };
         if amount <= 0 || !self.alive(entity) {
             return;
+        }
+        if elapsed == 0
+            && let Some(held) = self.modifiers.get_mut_untracked(entity).and_then(|on_it| {
+                on_it.0.iter_mut().rfind(|held| {
+                    held.kind == modifier.kind
+                        && held.source == modifier.source
+                        && held.inflictor == modifier.inflictor
+                })
+            })
+        {
+            // A caller requesting the impact beat after admission observes the paid instance.
+            let flag = crate::game::ModifierFlags::INITIAL_BEAT_PAID;
+            if held.flags.has(flag) {
+                return;
+            }
+            held.flags.set(flag, true);
         }
         match modifier.kind.effect_id() {
             bota_proto::EffectId::INFEST_DOT
@@ -843,7 +866,7 @@ impl World {
         {
             Fixed { raw: amount }
         } else {
-            Fixed::from_int(amount)
+            Modifier::damage_amount(amount, modifier.damage_fraction).health()
         };
         let healed = super::restoration::heal_from(
             modifier.source,
@@ -1045,20 +1068,33 @@ impl World {
     /// One of an entity's radii, `radius` world units, widened by both flat `aoe_bonus` and
     /// percentage `aoe_pct`, in integer world units.
     pub(crate) fn widened_units_of(&self, entity: Entity, radius: i32) -> i32 {
-        let flat = bota_core::widened(radius, self.aoe_bonus_of(entity));
-        let pct = self.stats.get(entity).map_or(0, |s| s.aoe_pct);
-        if pct > 0 {
-            (i64::from(flat) * i64::from(100 + pct) / 100).clamp(0, i64::from(i32::MAX)) as i32
-        } else {
-            flat
+        let Some(stats) = self.stats.get(entity) else {
+            return radius;
+        };
+        let flat = bota_core::widened(radius, stats.aoe_bonus);
+        if stats.aoe_pct <= 0 {
+            return flat;
         }
+        // An integer geometry consumer rounds once, after flat and percent
+        // bonuses. Keep the wide integer range of this API.
+        let unit = i64::from(Fixed::ONE.raw);
+        let flat_raw = i64::from(flat) * unit + i64::from(stats.aoe_bonus_fraction.raw);
+        let scaled = i128::from(flat_raw) * (100 + i128::from(stats.aoe_pct));
+        (scaled / i128::from(100 * unit)).clamp(0, i128::from(i32::MAX)) as i32
     }
 
     /// One of an entity's radii, `radius` world units, as its AoE bonus widens it: a radius its
     /// script marks `affected_by_aoe_increase` ([`bota_core::is_aoe_value`], an item's
     /// [`ItemData::aoe`](bota_core::ItemData::aoe)).
     pub(crate) fn widened_of(&self, entity: Entity, radius: i32) -> Fixed {
-        rules::units(self.widened_units_of(entity, radius))
+        let Some(stats) = self.stats.get(entity) else {
+            return rules::units(radius);
+        };
+        if stats.aoe_bonus_fraction == Fixed::ZERO {
+            return rules::units(self.widened_units_of(entity, radius));
+        }
+        let flat = rules::units(bota_core::widened(radius, stats.aoe_bonus));
+        (flat + stats.aoe_bonus_fraction).scale_pct(100 + stats.aoe_pct.max(0))
     }
 
     /// Whether no attack reaches an entity: an ethereal one (Dota's Ghost
@@ -1414,7 +1450,26 @@ impl World {
         self.note_effective_modifier_hostility(on, &modifier);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         changes.note(modifier.kind);
-        if let Some(mut displaced) = self.modifiers.put(on, input) {
+        let displaced = self.modifiers.put(on, input);
+        // Read the stored instance, whose periodic phase may have survived a refresh.
+        let immediate = if modifier.tick_schedule().phase() == bota_core::TickPhase::Immediate
+            && matches!(
+                modifier.kind,
+                ModifierKind::Periodic { .. } | ModifierKind::SoulDamage { .. }
+            ) {
+            self.modifiers.get(on).and_then(|held| {
+                held.active()
+                    .find(|held| {
+                        held.kind == modifier.kind
+                            && held.source == modifier.source
+                            && held.inflictor == modifier.inflictor
+                    })
+                    .copied()
+            })
+        } else {
+            None
+        };
+        if let Some(mut displaced) = displaced {
             self.remove_glaives_partner(on, &displaced);
             if let ModifierKind::Barrier {
                 effect: bota_proto::EffectId::REACTIVE_ARMOR_BOMB,
@@ -1431,6 +1486,13 @@ impl World {
             self.modifiers.release(&mut displaced);
         }
         self.refresh_restoration(on, changes);
+        if let Some(held) = immediate {
+            match held.kind {
+                ModifierKind::Periodic { .. } => self.fire_periodic_beat(on, &held),
+                ModifierKind::SoulDamage { .. } => self.tick_soul_damage(on, held),
+                _ => unreachable!("only periodic or soul damage can take this admission beat"),
+            }
+        }
     }
 
     pub fn take_modifier(&mut self, on: Entity, like: ModifierKind, source: Option<Entity>) {
@@ -2398,7 +2460,7 @@ impl World {
                     ModifierKind::BloodGrenade { .. } => {
                         self.tick_blood_grenade(entity, modifier);
                     }
-                    ModifierKind::SoulDamage { .. } => {
+                    ModifierKind::SoulDamage { since, .. } if since != self.tick => {
                         self.tick_soul_damage(entity, modifier);
                     }
                     ModifierKind::BloodslingerDebuff { .. } => {

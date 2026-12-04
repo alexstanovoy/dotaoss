@@ -273,7 +273,6 @@ fn geomagnetic_grip_leaves_an_earthbound_ally_in_place() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn recasting_time_dilation_leaves_the_first_debuff_active() {
     let mut scene = Match::duel(HeroId::FACELESS_VOID, HeroId::SVEN);
     scene.place(0, ARENA);
@@ -439,7 +438,6 @@ fn empower_cannot_be_cast_on_magnus_himself() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn reverse_polarity_recast_adds_a_second_all_attributes_talent_stack() {
     let mut scene = Match::duel(HeroId::MAGNATAUR, HeroId::SVEN);
     scene.place(0, ARENA);
@@ -743,7 +741,6 @@ fn attack_speed_with_enchantment(key: &str) -> Fixed {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn titanic_reduces_hyperstone_attack_speed_by_nine_percent() {
     let normal = attack_speed_with_enchantment("item_enhancement_mystical");
     let titanic = attack_speed_with_enchantment("item_enhancement_titanic");

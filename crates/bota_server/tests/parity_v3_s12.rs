@@ -274,7 +274,6 @@ fn through_the_realm_cannot_pull_dazzles_rooted_body() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn press_the_attack_keeps_each_overlapping_casts_movement_bonus() {
     let mut scenario = Scenario::new(&[
         (Team::Radiant, HeroId::LEGION_COMMANDER),

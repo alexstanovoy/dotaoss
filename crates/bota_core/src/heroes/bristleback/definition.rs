@@ -43,7 +43,7 @@ const ABILITIES: &[AbilityDef] = &[
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, BRISTLEBACK_VISCOUS_NASAL_GOO),
-    effect!(debuff, BRISTLEBACK_QUILL_SPRAY),
+    effect!(debuff, BRISTLEBACK_QUILL_SPRAY).with_stack_policy(crate::StackPolicy::Multiple),
     effect!(buff, BRISTLEBACK_ACTIVE),
     effect!(buff, BRISTLEBACK_WARPATH),
 ];

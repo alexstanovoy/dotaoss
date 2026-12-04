@@ -466,7 +466,12 @@ fn starforge_burn_starts_when_hex_expires_during_a_stun() {
     };
     f.world.put_modifier(
         f.foe,
-        Modifier::new(hex, Some(f.hero), Some(Inflictor::Ability(AbilityId::HEX)), Some(10)),
+        Modifier::new(
+            hex,
+            Some(f.hero),
+            Some(Inflictor::Ability(AbilityId::HEX)),
+            Some(10),
+        ),
     );
     let other_stun = ModifierKind::EarthSpikeStun {
         damage: 0,

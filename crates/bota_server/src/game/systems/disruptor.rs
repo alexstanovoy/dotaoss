@@ -10,7 +10,7 @@ use bota_proto::{
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Landed, World, segment_segment_distance_squared};
+use crate::game::{CooldownAdjust, Landed, Modifier, World, segment_segment_distance_squared};
 
 use bota_core::heroes::disruptor::data::{
     DISRUPTOR_ELECTROMAGNETIC_REPULSION_V, DISRUPTOR_GLIMPSE_V, DISRUPTOR_KINETIC_FENCE_V,
@@ -85,13 +85,6 @@ pub struct GlimpseTravel {
     pub damage_amp_bp: i32,
 }
 
-/// Per-victim cooldown for Shard `strike_on_touch` on Kinetic Field / Kinetic Fence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct BarrierTouchCooldown {
-    pub victim: Entity,
-    pub ready_tick: u32,
-}
-
 /// Active Kinetic Field circular energy barrier.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct KineticField {
@@ -103,7 +96,6 @@ pub struct KineticField {
     pub remaining_ticks: u32,
     pub strike_on_touch: bool,
     pub trapped: Vec<Entity>,
-    pub touch_cooldowns: Vec<BarrierTouchCooldown>,
 }
 
 /// Active Kinetic Fence straight energy wall (Shard-granted).
@@ -118,7 +110,6 @@ pub struct KineticFence {
     pub formation_left: u16,
     pub remaining_ticks: u32,
     pub strike_on_touch: bool,
-    pub touch_cooldowns: Vec<BarrierTouchCooldown>,
 }
 
 /// Active Static Storm ground zone dealing ramping Magical damage and silencing (Scepter: +Muting).
@@ -403,7 +394,6 @@ impl World {
             remaining_ticks: duration,
             strike_on_touch,
             trapped: Vec::new(),
-            touch_cooldowns: Vec::new(),
         });
         true
     }
@@ -445,7 +435,6 @@ impl World {
             formation_left: formation,
             remaining_ticks: duration,
             strike_on_touch,
-            touch_cooldowns: Vec::new(),
         });
         true
     }
@@ -682,9 +671,7 @@ impl World {
             };
             let clamped = point_along(field.center, toward, limit);
             self.place_at_barrier(unit, prev_pos, clamped, |at| inside(at) == was_in);
-            if field.strike_on_touch
-                && self.start_barrier_touch(field.owner, unit, &mut field.touch_cooldowns)
-            {
+            if field.strike_on_touch && self.start_barrier_touch(field.owner, unit) {
                 self.trigger_repulsion_on_victim(field.owner, unit, field.center, true);
             }
         }
@@ -743,7 +730,7 @@ impl World {
                 on_positive_side(at) == positive && distance(at) > thickness_squared
             });
             if fence.strike_on_touch
-                && self.start_barrier_touch(fence.owner, unit, &mut fence.touch_cooldowns)
+                && self.start_barrier_touch(fence.owner, unit)
                 && let Some(at) = self.pos(unit)
             {
                 self.trigger_repulsion_on_victim(
@@ -776,29 +763,31 @@ impl World {
         }
     }
 
-    fn start_barrier_touch(
-        &self,
-        owner: Entity,
-        victim: Entity,
-        touches: &mut Vec<BarrierTouchCooldown>,
-    ) -> bool {
-        let previous = touches.iter_mut().find(|c| c.victim == victim);
-        if previous.as_ref().is_some_and(|c| self.tick < c.ready_tick) {
+    fn start_barrier_touch(&mut self, owner: Entity, victim: Entity) -> bool {
+        let effect = Ef::DISRUPTOR_REPULSION_TOUCH_LOCKOUT;
+        if self
+            .modifiers
+            .get(victim)
+            .is_some_and(|held| held.in_lockout_family(effect))
+        {
             return false;
         }
-        let interval = self
+        let duration = self
             .lv_ticks(
                 owner,
                 &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V.shard_touch_interval,
                 0,
             )
             .max(1);
-        let ready_tick = self.tick.saturating_add(interval);
-        if let Some(touch) = previous {
-            touch.ready_tick = ready_tick;
-        } else {
-            touches.push(BarrierTouchCooldown { victim, ready_tick });
-        }
+        self.apply_modifier(
+            super::modifiers::ApplyCtx::fixed(victim),
+            Modifier::new(
+                Mk::state(effect, ModFlags::NONE),
+                Some(owner),
+                Some(Inflictor::Ability(Ab::ELECTROMAGNETIC_REPULSION)),
+                Some(duration),
+            ),
+        );
         true
     }
 
@@ -1091,10 +1080,6 @@ impl World {
         self.disruptor.pos_history.retain(|h| h.unit != entity);
         for f in &mut self.disruptor.fields {
             f.trapped.retain(|&u| u != entity);
-            f.touch_cooldowns.retain(|c| c.victim != entity);
-        }
-        for f in &mut self.disruptor.fences {
-            f.touch_cooldowns.retain(|c| c.victim != entity);
         }
         if full {
             self.disruptor.fields.retain(|f| f.owner != entity);

@@ -163,10 +163,14 @@ fn the_orb_ring_keeps_the_three_newest_and_grants_their_instance_stats() {
         "Wex instance hastes",
     );
     assert_eq!(
-        now.attack_speed - base.attack_speed, Fixed::from_int(7),
+        now.attack_speed - base.attack_speed,
+        Fixed::from_int(7),
         "Wex instance speeds attacks"
     );
-    assert_eq!(now.attributes, base.attributes, "pressing orbs changes no learned attributes");
+    assert_eq!(
+        now.attributes, base.attributes,
+        "pressing orbs changes no learned attributes"
+    );
     assert!(fx.has_effect(fx.hero, Ef::INVOKER_QUAS_INSTANCE));
     assert!(fx.has_effect(fx.hero, Ef::INVOKER_EXORT_INSTANCE));
     for orb in [EXORT, EXORT, EXORT] {
@@ -288,7 +292,11 @@ fn orb_instances_follow_a_talent_learned_after_the_orbs_were_pressed() {
     };
     let ((untalented, late), (_, early)) = (regen(false), regen(true));
     // Quas 7: hp_regen_per_instance 7 a second, three instances; the talent doubles it.
-    assert_near(untalented, Fixed::from_ratio(21, 30), "untalented orb regeneration");
+    assert_near(
+        untalented,
+        Fixed::from_ratio(21, 30),
+        "untalented orb regeneration",
+    );
     assert_near(
         late - untalented,
         Fixed::from_ratio(21, 30),

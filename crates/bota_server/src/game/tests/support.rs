@@ -76,6 +76,7 @@ pub(crate) fn stats() -> Stats {
         target_detected: crate::game::Visibility::NONE,
         spell_immune: false,
         aoe_bonus: 0,
+        aoe_bonus_fraction: Fixed::ZERO,
         aoe_pct: 0,
         bonus_gpm: 0,
         bonus_potency_pct: 0,

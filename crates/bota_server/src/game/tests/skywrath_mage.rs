@@ -60,17 +60,17 @@ fn shield_int_stacks(world: &World, unit: Entity) -> u16 {
     world
         .modifiers
         .get(unit)
-        .and_then(|m| {
-            m.active().find_map(|h| match h.kind {
-                ModifierKind::Stacks {
-                    effect: EffectId::SHIELD_OF_THE_SCION_STACK,
-                    stacks,
-                    ..
-                } => Some(stacks),
-                _ => None,
-            })
+        .into_iter()
+        .flat_map(|m| m.active())
+        .filter_map(|h| match h.kind {
+            ModifierKind::Stacks {
+                effect: EffectId::SHIELD_OF_THE_SCION_STACK,
+                stacks,
+                ..
+            } => Some(stacks),
+            _ => None,
         })
-        .unwrap_or(0)
+        .sum()
 }
 
 #[test]

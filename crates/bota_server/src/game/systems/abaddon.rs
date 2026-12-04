@@ -11,7 +11,7 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::{
     AphoticShieldTrack, CooldownAdjust, Dispel, DispelPower, Hit, HitEffect, InstantAttackSpec,
-    Landed, MAX_APHOTIC_SHIELDS, RemovalReason, TrackingProjectile, World,
+    Landed, MAX_APHOTIC_SHIELDS, Modifier, ModifierExtra, RemovalReason, TrackingProjectile, World,
 };
 use bota_core::heroes::abaddon::data::{
     ABADDON_APHOTIC_SHIELD_V as APHOTIC_SHIELD_V, ABADDON_BORROWED_TIME_V as BORROWED_TIME_V,
@@ -487,29 +487,25 @@ impl World {
             let dur = self
                 .lv_ticks(owner, &CURSE_OF_AVERNUS_V.curse_duration, idx)
                 .max(1);
-            let bonus_as = if by == owner {
-                self.lv(owner, &CURSE_OF_AVERNUS_V.curse_self_attack_speed, idx)
-                    .0
-                    / 1000
+            let speed_value = if by == owner {
+                &CURSE_OF_AVERNUS_V.curse_self_attack_speed
             } else {
-                self.lv_int(owner, &CURSE_OF_AVERNUS_V.curse_attack_speed, idx)
-            }
-            .clamp(0, i32::from(i16::MAX)) as i16;
-            if bonus_as > 0 {
-                self.apply_ability_stat_mod(
-                    by,
-                    Mk::stat_mod(
-                        Ef::CURSE_OF_AVERNUS_BUFF,
-                        StatDelta {
-                            attack_speed: bonus_as,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                &CURSE_OF_AVERNUS_V.curse_attack_speed
+            };
+            let attack_speed_flat = self.lv_fixed(owner, speed_value, idx);
+            if attack_speed_flat > Fixed::ZERO {
+                let kind = Mk::stat_mod(Ef::CURSE_OF_AVERNUS_BUFF, StatDelta::ZERO, ModFlags::NONE);
+                let modifier = Modifier::new(
+                    kind,
                     Some(owner),
-                    Ab::CURSE_OF_AVERNUS,
+                    Some(Inflictor::Ability(Ab::CURSE_OF_AVERNUS)),
                     Some(dur),
-                );
+                )
+                .with_extra(ModifierExtra {
+                    attack_speed_flat,
+                    ..ModifierExtra::default()
+                });
+                self.put_stat_modifier(by, modifier);
             }
         }
     }

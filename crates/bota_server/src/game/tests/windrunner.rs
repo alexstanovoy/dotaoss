@@ -213,6 +213,23 @@ fn windrun_evasion_haste_and_tailwind_innate_with_scepter_and_l15_cap() {
         "Windrun grants 100% evasion"
     );
 
+    let timed = f
+        .world
+        .modifiers
+        .get(f.hero)
+        .unwrap()
+        .active()
+        .find(|held| held.kind.effect_id() == EffectId::TAILWIND)
+        .expect("Tailwind holds");
+    let (total, left) = timed.ticks_total.zip(timed.ticks_left).expect("timed");
+    assert_eq!(total, 75, "Tailwind's 2.5-second KV duration");
+    f.step(45 - (total - left));
+    // At age 45, 30 of the fade's 37.5 ticks remain: 35% × 4/5 = 28%.
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed,
+        ms_base.scale_pct(178)
+    );
+
     // Scepter Tailwind applies on attack and raises cap with L15R to 640.
     grant_scepter(&mut f.world, f.hero);
     grant_talent(&mut f.world, f.hero, 3); // L15R: special_bonus_unique_windranger_5 (+40 max MS)

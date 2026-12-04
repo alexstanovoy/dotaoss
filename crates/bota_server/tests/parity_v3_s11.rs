@@ -746,7 +746,6 @@ fn ogre_magi_fire_shield_multicast_skips_an_already_shielded_ogre() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn disruptor_shares_the_three_second_repulsion_lockout_between_field_and_fence() {
     let mut game = Match::new(
         &[
@@ -801,6 +800,17 @@ fn disruptor_shares_the_three_second_repulsion_lockout_between_field_and_fence()
             game.hero(1).pos
         )
     });
+    for viewer in 0..2 {
+        let axe = game
+            .view(viewer)
+            .unit(game.handle(viewer, 1))
+            .expect("Axe is in view");
+        assert!(
+            axe.effects
+                .iter()
+                .all(|held| held.id != EffectId::DISRUPTOR_REPULSION_TOUCH_LOCKOUT)
+        );
+    }
     let mut extra = 0;
     for _ in 0..(2 * SECOND + 15) {
         game.advance(1);
@@ -936,7 +946,6 @@ fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn abaddon_rank_one_curse_grants_twenty_two_and_a_half_attack_speed() {
     let mut game = Match::new(
         &[(Team::Radiant, HeroId::ABADDON), (Team::Dire, HeroId::AXE)],
@@ -986,7 +995,6 @@ fn abaddon_rank_one_curse_grants_twenty_two_and_a_half_attack_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn jidi_pollen_bag_first_damage_pulse_lands_on_the_activation_tick() {
     let mut game = Match::seeded(
         &[(Team::Radiant, HeroId::KUNKKA), (Team::Dire, HeroId::LICH)],

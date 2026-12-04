@@ -86,7 +86,7 @@ pub struct ActiveGhostship {
     pub stun_ticks: u32,
     pub rum_duration: u32,
     pub rum_absorb_pct: i16,
-    pub rum_ms_pct: i16,
+    pub rum_ms_bp: i16,
     pub rum_granted: Vec<Entity>,
     pub fire_cannons: bool,
     pub cannon_volleys_left: u8,
@@ -561,7 +561,7 @@ impl World {
         let damage = int(&ship.ability_damage);
         let rum_factor = int(&ship.rum_factor).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let (rum_duration, rum_absorb_pct, rum_ms_pct) =
+        let (rum_duration, rum_absorb_pct, rum_ms_bp) =
             self.admirals_rum_values(caster, rum_factor);
         let fire_cannons = int(&ship.fire_cannons) > 0;
         let cannon_dmg_pct = int(&ship.cannon_ball_damage_pct);
@@ -594,7 +594,7 @@ impl World {
             stun_ticks,
             rum_duration,
             rum_absorb_pct,
-            rum_ms_pct,
+            rum_ms_bp,
             rum_granted: Vec::new(),
             fire_cannons,
             cannon_volleys_left: if fire_cannons { cannon_volleys } else { 0 },
@@ -617,11 +617,11 @@ impl World {
             .lv_ticks(caster, &KUNKKA_ADMIRALS_RUM_V.buff_duration, 0)
             .max(1);
         let base_rum_absorb = self.lv_int(caster, &KUNKKA_ADMIRALS_RUM_V.ghostship_absorb, 0);
-        let base_rum_ms = self.lv(caster, &KUNKKA_ADMIRALS_RUM_V.movespeed_bonus, 0).0 / 1000;
+        let base_rum_ms = self.lv(caster, &KUNKKA_ADMIRALS_RUM_V.movespeed_bonus, 0);
         let rum_duration = base_rum_dur.saturating_mul(rum_factor as u32);
         let rum_absorb_pct = (base_rum_absorb * rum_factor).clamp(0, 80) as i16;
-        let rum_ms_pct = (base_rum_ms * rum_factor).clamp(0, 100) as i16;
-        (rum_duration, rum_absorb_pct, rum_ms_pct)
+        let rum_ms_bp = (base_rum_ms.hundredths() * rum_factor).clamp(0, rules::NOMINAL_BP) as i16;
+        (rum_duration, rum_absorb_pct, rum_ms_bp)
     }
 
     /// Applies Admiral's Rum / Ghostship Rum damage-absorb buff to `target`.
@@ -632,7 +632,7 @@ impl World {
         ability: AbilityId,
         duration_ticks: u32,
         absorb_pct: i16,
-        ms_pct: i16,
+        ms_bp: i16,
     ) {
         if !self.alive(target) || duration_ticks == 0 {
             return;
@@ -657,7 +657,7 @@ impl World {
             ModifierKind::stat_mod(
                 EffectId::GHOSTSHIP_RUM_ABSORB,
                 StatDelta {
-                    move_speed_pct: ms_pct,
+                    move_speed_bp: ms_bp,
                     incoming_damage_pct: -absorb_pct,
                     ..StatDelta::ZERO
                 },
@@ -736,6 +736,12 @@ impl World {
         if !self.has_ability_or_innate(target, AbilityId::ADMIRALS_RUM)
             || self.wears_illusion(target)
             || self.broken(target)
+            || self.modifiers.get(target).is_some_and(|mods| {
+                mods.active().any(|held| {
+                    held.kind.effect_id() == EffectId::GHOSTSHIP_RUM_ABSORB
+                        && held.inflictor == Some(Inflictor::Ability(AbilityId::GHOSTSHIP))
+                })
+            })
         {
             return;
         }
@@ -748,13 +754,15 @@ impl World {
             return;
         }
         let (Some(hp), Some(max_hp)) = (
-            self.health.get(target).map(|h| h.hp.to_int()),
-            self.stats.get(target).map(|s| s.max_hp.to_int()),
+            self.health.get(target).map(|h| h.hp),
+            self.stats.get(target).map(|s| s.max_hp),
         ) else {
             return;
         };
         let threshold = self.lv_int(target, &KUNKKA_ADMIRALS_RUM_V.damage_threshold, 0);
-        if max_hp <= 0 || hp * 100 > max_hp * threshold {
+        if max_hp <= Fixed::ZERO
+            || i64::from(hp.raw) * 100 > i64::from(max_hp.raw) * i64::from(threshold)
+        {
             return;
         }
         let cd_ticks = self.lv_ticks(target, &KUNKKA_ADMIRALS_RUM_V.ability_cooldown, 0);
@@ -1058,7 +1066,7 @@ impl World {
                         AbilityId::GHOSTSHIP,
                         ship.rum_duration,
                         ship.rum_absorb_pct,
-                        ship.rum_ms_pct,
+                        ship.rum_ms_bp,
                     );
                 }
             }

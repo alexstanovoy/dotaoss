@@ -16,7 +16,7 @@ use crate::engine::Entity;
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     HitEffect, IcePathZone, Landed, MAX_DOUBLE_TROUBLE_SHOTS, MAX_ICE_PATH_HITS, MAX_ICE_PATHS,
-    MacropyreZone, PendingDoubleTrouble, PendingDualBreathFire, WaveSpell, World,
+    MacropyreZone, Modifier, PendingDoubleTrouble, PendingDualBreathFire, WaveSpell, World,
 };
 use bota_core::heroes::jakiro::data::{
     JAKIRO_DOUBLE_TROUBLE_V as DOUBLE_TROUBLE_V, JAKIRO_DUAL_BREATH_V as DUAL_BREATH_V,
@@ -377,34 +377,41 @@ impl World {
         if !self.alive(target) || !self.valid_jakiro_orb_target(target, false) {
             return;
         }
-        let base_dps = self.lv_int(caster, &LIQUID_ICE_V.damage, level);
+        // Build 6997's damage is per instance, including each half-second beat.
+        let base = self.lv_fixed(caster, &LIQUID_ICE_V.damage, level);
         let pct_hp_milli = self.lv(caster, &LIQUID_ICE_V.pct_health_damage, level).0;
-        let max_hp = self.stats.get(target).map_or(0, |s| s.max_hp.to_int());
-        let dps = base_dps + (i64::from(max_hp) * i64::from(pct_hp_milli) / 100_000) as i32;
+        let max_hp = self
+            .stats
+            .get(target)
+            .map_or(Fixed::ZERO, |stats| stats.max_hp);
+        let instance = base + max_hp.mul_ratio(pct_hp_milli, 100_000);
+        let (amount, fraction) = Modifier::split_damage_amount(bota_core::Damage::fixed(instance));
         let ms_slow = self.lv_int(caster, &LIQUID_ICE_V.movement_slow, level);
         let interval = self.lv_ticks(caster, &LIQUID_ICE_V.tick_rate, level).max(1) as u16;
         let dur_ticks = self.lv_ticks(caster, &LIQUID_ICE_V.duration, level).max(1);
-        let per_beat = (i64::from(dps) * i64::from(interval) / i64::from(rules::TICKS_PER_SECOND))
-            .max(1) as i32;
-        self.apply_ability_stat_mod(
-            target,
-            Mk::Periodic {
-                effect: Ef::LIQUID_ICE_DEBUFF,
-                interval_ticks: interval,
-                amount: per_beat,
-                kind: Dk::Magical,
-                is_heal: false,
-                lethal: true,
-                since: self.tick,
-                delta: bota_core::PeriodicStats {
-                    move_speed_pct: -(ms_slow as i16),
-                    ..bota_core::PeriodicStats::ZERO
-                },
-                flags: ModFlags::NONE,
+        let kind = Mk::Periodic {
+            effect: Ef::LIQUID_ICE_DEBUFF,
+            interval_ticks: interval,
+            amount,
+            kind: Dk::Magical,
+            is_heal: false,
+            lethal: true,
+            since: self.tick,
+            delta: bota_core::PeriodicStats {
+                move_speed_pct: -(ms_slow as i16),
+                ..bota_core::PeriodicStats::ZERO
             },
-            Some(caster),
-            Ab::LIQUID_ICE,
-            Some(dur_ticks),
+            flags: ModFlags::NONE,
+        };
+        self.put_stat_modifier(
+            target,
+            Modifier::new(
+                kind,
+                Some(caster),
+                Some(Inflictor::Ability(Ab::LIQUID_ICE)),
+                Some(dur_ticks),
+            )
+            .with_damage_fraction(fraction),
         );
     }
 

@@ -535,7 +535,7 @@ fn formed_shard_fence() -> (HeroTestFixture, Vec2) {
     f.cast(0, slot, Target::Pos(wall));
     f.step(20);
     assert_eq!(f.world.disruptor.fences[0].formation_left, 0);
-    assert!(f.world.disruptor.fences[0].touch_cooldowns.is_empty());
+    assert!(!f.has_effect(f.foe, EffectId::DISRUPTOR_REPULSION_TOUCH_LOCKOUT));
     (f, wall)
 }
 

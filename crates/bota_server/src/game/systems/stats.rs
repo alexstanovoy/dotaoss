@@ -5,6 +5,7 @@ use bota_core::heroes::alchemist::data::{
 };
 use bota_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
 use bota_core::heroes::batrider::data::BATRIDER_STICKY_NAPALM_V;
+use bota_core::heroes::brewmaster::data::BREWMASTER_LIQUID_COURAGE;
 use bota_core::heroes::centaur::data::CENTAUR_HORSEPOWER_V as HORSEPOWER_V;
 use bota_core::heroes::dark_seer::data::{
     DARK_SEER_AGGRANDIZE_V as AGGRANDIZE_V, DARK_SEER_SURGE_V as SURGE_V,
@@ -85,7 +86,16 @@ use super::grenade::grenade_of;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StatCurve {
     Flat,
-    LinearFade { fade_ticks: u16 },
+    LinearFade {
+        fade_ticks: u16,
+    },
+    FadeAfterHalf {
+        duration: u32,
+    },
+    Alternating {
+        phase_ticks: u32,
+        alternate_pct: i16,
+    },
     CarrierHpFrac,
     CasterMaxHp,
 }
@@ -117,7 +127,18 @@ impl StatCurve {
                     .ticks();
                 Self::fade(duration.saturating_sub(burst))
             }
-            EffectId::TAILWIND | EffectId::VENOMANCER_VENOMOUS_GALE => Self::fade(duration),
+            EffectId::TAILWIND => Self::FadeAfterHalf {
+                duration: duration.max(1),
+            },
+            EffectId::VENOMANCER_VENOMOUS_GALE => Self::fade(duration),
+            EffectId::LIQUID_COURAGE => Self::Alternating {
+                phase_ticks: BREWMASTER_LIQUID_COURAGE
+                    .value("speed_toggle_time")
+                    .first()
+                    .secs()
+                    .ticks(),
+                alternate_pct: -(BREWMASTER_LIQUID_COURAGE.value("min_speed").first().int() as i16),
+            },
             EffectId::WITHERING_MIST => Self::CarrierHpFrac,
             _ if matches!(
                 held.kind,
@@ -143,6 +164,46 @@ impl StatCurve {
         }
     }
 
+    pub(crate) fn depends_on_elapsed(self) -> bool {
+        matches!(
+            self,
+            Self::LinearFade { .. } | Self::FadeAfterHalf { .. } | Self::Alternating { .. }
+        )
+    }
+
+    pub(crate) fn changes_this_tick(self, held: &Modifier) -> bool {
+        match self {
+            Self::LinearFade { .. } => true,
+            Self::FadeAfterHalf { duration } => {
+                held.ticks_left.unwrap_or_default().saturating_mul(2) < duration
+            }
+            Self::Alternating { phase_ticks, .. } => {
+                let elapsed = held_elapsed(held);
+                elapsed > 0 && elapsed.is_multiple_of(phase_ticks)
+            }
+            _ => false,
+        }
+    }
+
+    fn scale_fractional_time(self, percent: Fixed, left: u32) -> Fixed {
+        match self {
+            Self::FadeAfterHalf { duration } => {
+                percent.mul_ratio(left.saturating_mul(2).min(duration) as i32, duration as i32)
+            }
+            _ => percent,
+        }
+    }
+
+    fn alternate_pct(self, held: &Modifier) -> Option<i16> {
+        match self {
+            Self::Alternating {
+                phase_ticks,
+                alternate_pct,
+            } if (held_elapsed(held) / phase_ticks) % 2 == 1 => Some(alternate_pct),
+            _ => None,
+        }
+    }
+
     pub(super) fn health_factor(self, health: Fixed, max_hp: Fixed) -> Fixed {
         match self {
             Self::CarrierHpFrac => health.max(Fixed::ZERO).min(max_hp) / max_hp.max(Fixed::ONE),
@@ -150,6 +211,12 @@ impl StatCurve {
             _ => Fixed::ONE,
         }
     }
+}
+
+fn held_elapsed(held: &Modifier) -> u32 {
+    held.ticks_total
+        .unwrap_or_default()
+        .saturating_sub(held.ticks_left.unwrap_or_default())
 }
 
 /// What working out stats reads and writes.
@@ -1197,10 +1264,15 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         if !wearer.broken && !wearer.illusion {
             if self.ranks.learned(AbilityId::DEFILEMENT).is_some() {
-                let total_int = self.now.attributes.intelligence.to_int().max(0);
-                let bonus = (i64::from(total_int) * i64::from(DEFILEMENT_V.aoe_per_int.at(0).0)
-                    / 1000) as i32;
-                self.now.aoe_bonus = self.now.aoe_bonus.saturating_add(bonus);
+                let bonus = self
+                    .now
+                    .attributes
+                    .intelligence
+                    .max(Fixed::ZERO)
+                    .mul_ratio(DEFILEMENT_V.aoe_per_int.at(0).0, 1000);
+                let whole = bonus.to_int();
+                self.now.aoe_bonus = self.now.aoe_bonus.saturating_add(whole);
+                self.now.aoe_bonus_fraction = bonus - Fixed::from_int(whole);
             }
             if let Some(book) = self.book {
                 if let Some(slot) = self.ranks.learned(AbilityId::WYRMS_WRATH) {
@@ -1832,7 +1904,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             Some(pace) => Fixed::from_int(pace),
             None => paced(
                 self.now.move_speed,
-                self.sums.pace.pct_bp,
+                &self.sums.pace,
                 self.pace_scale_bp,
                 self.kind.unbounded_pace
                     || self.working.iter().any(|m| {
@@ -2137,13 +2209,18 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .is_none_or(|role| role.owns_items())
         {
             let flat = bota_core::widened(self.item_true_sight.to_int(), self.now.aoe_bonus);
-            let widened = if self.now.aoe_pct > 0 {
-                (i64::from(flat) * i64::from(100 + self.now.aoe_pct) / 100)
-                    .clamp(0, i64::from(i32::MAX)) as i32
+            let widened = if self.now.aoe_bonus_fraction != Fixed::ZERO {
+                (rules::units(flat) + self.now.aoe_bonus_fraction)
+                    .scale_pct(100 + self.now.aoe_pct.max(0))
+            } else if self.now.aoe_pct > 0 {
+                rules::units(
+                    (i64::from(flat) * i64::from(100 + self.now.aoe_pct) / 100)
+                        .clamp(0, i64::from(i32::MAX)) as i32,
+                )
             } else {
-                flat
+                rules::units(flat)
             };
-            self.now.true_sight = self.now.true_sight.max(rules::units(widened));
+            self.now.true_sight = self.now.true_sight.max(widened);
         }
         if self.kind.attack_speed > 0 {
             let base_as = Fixed::from_int(self.kind.attack_speed);
@@ -2225,6 +2302,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let regen = settled_regen(
             self.kind,
             self.carried,
+            self.sums.extra_hp_regen,
             Attributes {
                 strength: scaled(
                     self.now.attributes.strength,
@@ -2826,6 +2904,7 @@ fn apply_enchant_talents(now: &mut Stats, book: Option<&AbilityBook>) {
 /// under hasted movement ([`ModifierKind::Haste`]) takes none of the slows.
 struct Pace {
     pct_bp: i32,
+    fractional_pct: Fixed,
     hasted: bool,
     slow_keep_bp: i32,
 }
@@ -2834,6 +2913,7 @@ impl Pace {
     fn of(on_it: Option<&Modifiers>) -> Pace {
         Pace {
             pct_bp: 0,
+            fractional_pct: Fixed::ZERO,
             slow_keep_bp: rules::NOMINAL_BP,
             hasted: on_it.is_some_and(|on_it| {
                 on_it.active().any(|held| {
@@ -2877,12 +2957,16 @@ impl Pace {
     }
 
     fn flat_delta(&self, flat: i32) -> Fixed {
-        if flat >= 0 {
-            Fixed::from_int(flat)
+        self.flat_value(Fixed::from_int(flat))
+    }
+
+    fn flat_value(&self, flat: Fixed) -> Fixed {
+        if flat >= Fixed::ZERO {
+            flat
         } else if self.hasted {
             Fixed::ZERO
         } else {
-            scaled_bp(Fixed::from_int(flat), self.slow_keep_bp)
+            scaled_bp(flat, self.slow_keep_bp)
         }
     }
 }
@@ -2903,20 +2987,23 @@ fn scarab_metabolism_multiplier(book: Option<&AbilityBook>) -> i32 {
 fn settled_regen(
     kind: &UnitDef,
     carried: Option<Carried>,
+    extra_hp_regen: Fixed,
     attributes: Attributes,
     max: Regen,
     working: impl Iterator<Item = (ModifierKind, Option<(Buff, u8)>)>,
     extra_mana_regen_amp_pct: i32,
 ) -> Regen {
+    let mut extra = carried.map_or(Regen::NONE, |carried| Regen {
+        hp: carried.hp_regen,
+        mana: carried.mana_regen,
+    });
+    extra.hp += bota_core::per_tick(extra_hp_regen);
     let mut regen = bota_core::regen_with_buffs(
         Regen {
             hp: kind.hp_regen,
             mana: kind.mana_regen,
         },
-        carried.map_or(Regen::NONE, |carried| Regen {
-            hp: carried.hp_regen,
-            mana: carried.mana_regen,
-        }),
+        extra,
         attributes,
         max,
         working,
@@ -3098,6 +3185,7 @@ struct Sums {
     /// Absolute restoration block (Ice Blast, Wraith Delay, Doom, Courier outside fountain).
     restoration_blocked: bool,
     restoration_redirect_pct: i32,
+    extra_hp_regen: Fixed,
     hp_regen_amp_pct: i32,
     mana_regen_amp_pct: i32,
     /// Basis points of pace lost to the strongest of what attacks laid, added to other slows.
@@ -3134,6 +3222,7 @@ impl Sums {
             restoration_neg_bp: 0,
             restoration_blocked: false,
             restoration_redirect_pct: 0,
+            extra_hp_regen: Fixed::ZERO,
             hp_regen_amp_pct: 0,
             mana_regen_amp_pct: 0,
             laid_slow_bp: 0,
@@ -3494,8 +3583,11 @@ fn add_modifiers<'a>(
     let (modifiers, abilities, teams) = (cx.modifiers, cx.abilities, cx.team);
     let mut asleep = false;
     for held in working {
-        sums.pace
-            .change_bp(i32::from(modifiers.extra(held).move_speed_bp));
+        let extra = modifiers.extra(held);
+        sums.pace.change_bp(i32::from(extra.move_speed_bp));
+        sums.extra_hp_regen += extra.hp_regen;
+        now.attack_speed += extra.attack_speed_flat;
+        now.move_speed += sums.pace.flat_value(extra.move_speed_flat);
         let effect = held.kind.effect_id();
         if bota_core::effect_def(effect).is_some_and(|def| def.true_sight_target)
             && let Some(side) = super::visibility::effect_caster_team(held, teams, cx.entities)
@@ -3672,17 +3764,20 @@ fn fold_modifier(
             per_stack,
             ..
         } => {
-            if !(matches!(
-                effect,
-                EffectId::BLADEFORM | EffectId::LINA_FIERY_SOUL | EffectId::BRISTLEBACK_WARPATH
-            ) && wearer.broken)
+            if !(wearer.broken
+                && bota_core::effect_def(effect)
+                    .is_some_and(|row| row.break_policy == bota_core::BreakPolicy::SuppressEffect))
             {
                 let mut scaled = per_stack.scaled(stacks);
                 if effect == EffectId::TAILWIND {
-                    scaled.move_speed_pct = StatCurve::of(held).scale_time(
-                        i32::from(scaled.move_speed_pct),
-                        held.ticks_left.unwrap_or_default(),
-                    ) as i16;
+                    let percent =
+                        Fixed::from_int(i32::from(std::mem::take(&mut scaled.move_speed_pct)))
+                            + Fixed::from_ratio(
+                                i32::from(std::mem::take(&mut scaled.move_speed_bp)),
+                                100,
+                            );
+                    sums.pace.fractional_pct += StatCurve::of(held)
+                        .scale_fractional_time(percent, held.ticks_left.unwrap_or_default());
                 }
                 if effect == EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO && stacks > 0 {
                     scaled.armor_tenths =
@@ -4242,6 +4337,11 @@ fn fold_stat_mod(
     flags: bota_core::ModFlags,
     wearer: Wearer,
 ) {
+    if effect == EffectId::LIQUID_COURAGE
+        && let Some(percent) = StatCurve::of(held).alternate_pct(held)
+    {
+        delta.move_speed_pct = percent;
+    }
     match effect {
         EffectId::PHANTASM_INVULN | EffectId::INFEST => {
             banish_out_of_world(now, true);
@@ -4932,6 +5032,7 @@ const BASE_STATS: Stats = Stats {
     target_detected: crate::game::Visibility::NONE,
     spell_immune: false,
     aoe_bonus: 0,
+    aoe_bonus_fraction: Fixed::ZERO,
     aoe_pct: 0,
     bonus_gpm: 0,
     bonus_potency_pct: 0,
@@ -4981,7 +5082,7 @@ fn let_more_magic_through(now: &mut Stats, pct: i32) {
 /// pace of its own (a building, a ward) stays still.
 fn paced(
     flat: Fixed,
-    pct: i32,
+    pace: &Pace,
     scale_bp: i32,
     unbounded: bool,
     slow_resist_bp: i32,
@@ -4995,7 +5096,22 @@ fn paced(
         limit(rules::MIN_MOVE_SPEED),
         rules::NOMINAL_BP + slow_resist_bp,
     );
-    let pace = scaled_bp(flat, (rules::NOMINAL_BP + pct).max(0)).max(minimum);
+    let multiplier_bp = rules::NOMINAL_BP + pace.pct_bp;
+    let speed = if pace.fractional_pct == Fixed::ZERO {
+        scaled_bp(flat, multiplier_bp.max(0))
+    } else {
+        // Keep the fractional percentage through multiplication. An odd number
+        // of duration ticks still has a midpoint at exactly half the duration.
+        let one = i64::from(Fixed::ONE.raw);
+        let multiplier =
+            (i64::from(multiplier_bp) * one + i64::from(pace.fractional_pct.raw) * 100).max(0);
+        let raw = i128::from(flat.raw) * i128::from(multiplier)
+            / i128::from(i64::from(rules::NOMINAL_BP) * one);
+        Fixed {
+            raw: raw.min(i128::from(i32::MAX)) as i32,
+        }
+    };
+    let pace = speed.max(minimum);
     if unbounded {
         pace
     } else {
@@ -5027,9 +5143,10 @@ impl ResistanceSources {
         }
     }
 
-    fn add(&mut self, percent: i32) {
-        if percent != 0 {
-            self.values[self.count] = percent.clamp(-100, 100) as i16;
+    fn add(&mut self, basis_points: i32) {
+        if basis_points != 0 {
+            self.values[self.count] =
+                basis_points.clamp(-rules::NOMINAL_BP, rules::NOMINAL_BP) as i16;
             self.count += 1;
         }
     }
@@ -5038,15 +5155,16 @@ impl ResistanceSources {
         let values = &mut self.values[..self.count];
         values.sort_unstable();
         let scale = 1u128 << 64;
-        let keep = values.iter().fold(scale, |keep, &pct| {
-            keep * u128::from((100i32 - i32::from(pct)).max(0) as u32) / 100
+        let keep = values.iter().fold(scale, |keep, &basis_points| {
+            keep * u128::from((rules::NOMINAL_BP - i32::from(basis_points)).max(0) as u32)
+                / rules::NOMINAL_BP as u128
         });
         ((keep * rules::NOMINAL_BP as u128 + scale / 2) / scale) as i32
     }
 }
 
 fn resistance_values(held: &Modifier, modifiers: &crate::game::ModifierTable) -> [i32; 3] {
-    match held.kind {
+    let mut values = match held.kind {
         ModifierKind::Spell { .. }
         | ModifierKind::ItemBuff { .. }
         | ModifierKind::StatBuff { .. } => {
@@ -5056,11 +5174,11 @@ fn resistance_values(held: &Modifier, modifiers: &crate::game::ModifierTable) ->
                 Stat::IllusionAttackReductionPct,
             ];
             modifiers.stat_buff(held).map_or([0; 3], |(buff, level)| {
-                stats.map(|stat| buff.get(stat, level))
+                stats.map(|stat| buff.get(stat, level) * 100)
             })
         }
         ModifierKind::Journey { ability, .. } => [
-            bota_core::migration_of(ability).map_or(0, |policy| policy.slow_resist_pct),
+            bota_core::migration_of(ability).map_or(0, |policy| policy.slow_resist_pct * 100),
             0,
             0,
         ],
@@ -5075,7 +5193,7 @@ fn resistance_values(held: &Modifier, modifiers: &crate::game::ModifierTable) ->
                 }
                 _ => 0,
             };
-            [slow, i32::from(delta.status_resist_pct), 0]
+            [slow * 100, i32::from(delta.status_resist_pct) * 100, 0]
         }
         ModifierKind::Stacks {
             effect,
@@ -5088,14 +5206,13 @@ fn resistance_values(held: &Modifier, modifiers: &crate::game::ModifierTable) ->
             } else {
                 0
             };
-            [
-                slow,
-                i32::from(per_stack.scaled(stacks).status_resist_pct),
-                0,
-            ]
+            let delta = per_stack.scaled(stacks);
+            [slow * 100, i32::from(delta.status_resist_pct) * 100, 0]
         }
         _ => [0; 3],
-    }
+    };
+    values[0] += i32::from(modifiers.extra(held).slow_resist_bp);
+    values
 }
 
 fn tailwind_speed_cap(has_tailwind: bool, book: Option<&AbilityBook>) -> i32 {

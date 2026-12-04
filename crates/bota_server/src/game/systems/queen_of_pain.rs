@@ -1,7 +1,7 @@
 //! Queen of Pain's abilities: Shadow Strike, Blink, Scream of Pain, Sonic Wave, and Succubus.
 
 use bota_core::{Control, ModifierKind, Talent, clamp_to_map, move_towards, rules};
-use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
+use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Inflictor, Target, Vec2};
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::Entity;
@@ -552,23 +552,22 @@ impl World {
         self.wears(entity, ModifierKind::Succubus) && !self.broken(entity)
     }
 
-    /// Proximity-scaled Succubus spell lifesteal in basis points (`100 bp = 1%`).
-    pub(crate) fn succubus_lifesteal_bp(&self, caster: Entity, victim: Entity) -> i32 {
-        if !self.has_active_succubus(caster) {
-            return 0;
-        }
-        let (Some(a), Some(b)) = (self.pos(caster), self.pos(victim)) else {
-            return rules::SUCCUBUS_FAR_LIFESTEAL_PCT * 100;
+    /// Proximity-scaled Succubus spell lifesteal as a ratio in percentage points.
+    pub(crate) fn succubus_lifesteal_pct_ratio(
+        &self,
+        caster: Entity,
+        victim: Entity,
+    ) -> (i64, i64) {
+        let (Some(from), Some(to)) = (self.pos(caster), self.pos(victim)) else {
+            return (i64::from(rules::SUCCUBUS_FAR_LIFESTEAL_PCT), 1);
         };
-        let dx = i64::from(a.x.raw) - i64::from(b.x.raw);
-        let dy = i64::from(a.y.raw) - i64::from(b.y.raw);
-        let dist = ((dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)) as u64).isqrt()
-            as i64
-            >> Fixed::FRAC_BITS) as i32;
-        bota_core::succubus_lifesteal_bp(
-            dist,
-            self.widened_units_of(caster, rules::SUCCUBUS_CLOSE_RADIUS),
-            self.widened_units_of(caster, rules::SUCCUBUS_MAX_RADIUS),
+        let distance = from.distance_squared(to).isqrt();
+        let close = self.widened_of(caster, rules::SUCCUBUS_CLOSE_RADIUS);
+        let far = self.widened_of(caster, rules::SUCCUBUS_MAX_RADIUS);
+        bota_core::heroes::queen_of_pain::formulas::succubus_lifesteal_pct_ratio(
+            distance,
+            i64::from(close.raw),
+            i64::from(far.raw),
             rules::SUCCUBUS_CLOSE_LIFESTEAL_PCT,
             rules::SUCCUBUS_FAR_LIFESTEAL_PCT,
         )

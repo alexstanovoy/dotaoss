@@ -162,7 +162,7 @@ impl World {
         self.disjoint(c);
         let dur = self.lv_ticks(c, &BLUR_V.duration, 0);
         let d = Sd {
-            move_speed_pct: (self.lv(c, &BLUR_V.active_movespeed_bonus, 0).0 / 1000) as i16,
+            move_speed_bp: self.lv(c, &BLUR_V.active_movespeed_bonus, 0).hundredths() as i16,
             ..Sd::ZERO
         };
         let active = Mk::stat_mod(Ef::BLUR_ACTIVE, d, Fl::INVISIBLE);

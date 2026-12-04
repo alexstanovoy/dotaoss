@@ -424,7 +424,6 @@ mod s13 {
     /// Build 6997 combat logs show Liquid Frost hitting on impact and then every 0.5 s
     /// (`tick_rate`) for its 5 s, each instance dealing the same full `damage` (8/16/24/32).
     #[test]
-    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn every_liquid_frost_instance_deals_its_full_damage() {
         let mut m = Match::duel(HeroId::JAKIRO, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(400, 0));

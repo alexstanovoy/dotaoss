@@ -652,7 +652,6 @@ impl World {
         if i32::from(level) % divisor == 0
             && self.is_non_illusion_hero(hero)
             && self.has_ability_or_innate(hero, AbilityId::GALVANIZED)
-            && !self.is_passive_broken(hero, AbilityId::GALVANIZED)
         {
             self.gain_galvanized_charge(hero);
         }

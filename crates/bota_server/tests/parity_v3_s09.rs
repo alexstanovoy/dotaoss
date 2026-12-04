@@ -290,7 +290,6 @@ fn death_prophet_manta_illusion_summons_a_witchcraft_ghost_on_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn scepter_spirit_siphon_reduces_lane_creep_attack_speed() {
     let mut game = Match::duel(HeroId::DEATH_PROPHET, HeroId::AXE);
     let siphon = AbilityId::SPIRIT_SIPHON;

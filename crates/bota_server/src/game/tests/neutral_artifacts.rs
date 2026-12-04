@@ -430,7 +430,10 @@ fn artifact04_polliwog_charm_heals_the_ally_it_is_aimed_at_over_its_duration() {
     let expected = Fixed::from_int(value(charm, "regen_boost") * value(charm, "duration"));
     // At most one raw Q16.16 unit of rounding per tick.
     let rounding = (seconds * rules::TICKS_PER_SECOND) as i32;
-    assert!((gained - expected).abs().raw <= rounding, "gained {gained:?} of {expected:?}");
+    assert!(
+        (gained - expected).abs().raw <= rounding,
+        "gained {gained:?} of {expected:?}"
+    );
     let def = item_def(charm).expect("charm");
     let wait = neutral_stack(&world, hero).cooldown;
     assert!(wait > 0 && wait <= def.cooldown, "waits {wait}");
@@ -1767,7 +1770,10 @@ fn demonic_archers_haste_allied_lane_creeps_within_their_aura_without_stacking()
     // Build 6997 necronomicon_archer_aoe: rank three grants +9% movement
     // speed and +20 attack speed in a radius of 1200.
     assert_eq!(speed(&world, ally), base.scale_pct(109));
-    assert_eq!(world.stats.get(ally).expect("creep stats").attack_speed, base_as + Fixed::from_int(20));
+    assert_eq!(
+        world.stats.get(ally).expect("creep stats").attack_speed,
+        base_as + Fixed::from_int(20)
+    );
     assert_eq!(speed(&world, enemy), base);
     assert_eq!(speed(&world, far_ally), base);
 }
@@ -2164,7 +2170,7 @@ fn mana_draught_is_lost_to_an_enemy_heros_spell_or_attack() {
 /// A lasting `+tenths / 10` health regeneration on `unit`.
 fn regenerate(world: &mut World, unit: Entity, tenths: i16) {
     let kind = bota_core::ModifierKind::StatMod {
-        effect: EffectId::RUNE_REGENERATION,
+        effect: EffectId::MENDING,
         stackable: false,
         delta: bota_core::StatDelta {
             hp_regen_tenths: tenths,

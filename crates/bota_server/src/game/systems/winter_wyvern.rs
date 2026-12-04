@@ -10,8 +10,8 @@ use bota_proto::{
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, ItemStack, Modifier, RemovalReason, TrackingPayload,
-    TrackingProjectile, World,
+    CooldownAdjust, Dispel, DispelPower, ItemStack, Modifier, ModifierExtra, RemovalReason,
+    TrackingPayload, TrackingProjectile, World,
 };
 use bota_core::heroes::winter_wyvern::data::{
     WINTER_WYVERN_ARCTIC_BURN_V, WINTER_WYVERN_COLD_EMBRACE_V, WINTER_WYVERN_ELDWURMS_EDDA_V,
@@ -403,32 +403,38 @@ impl World {
         };
         let data = &WINTER_WYVERN_COLD_EMBRACE_V;
         let dur = self.lv_ticks(caster, &data.duration, lvl).max(1);
-        let interval = self.lv_ticks(caster, &data.tick_interval, lvl).max(1) as u16;
-        let heal_add = self.lv_int(caster, &data.heal_additive, lvl);
+        let interval_ms = self.lv(caster, &data.tick_interval, lvl).secs().0.max(1);
+        let max_hp = self.stats.get(on).map_or(Fixed::ZERO, |stats| stats.max_hp);
         let heal_pct_milli = self.lv(caster, &data.heal_percentage, lvl).0;
-        let max_hp = self.stats.get(on).map_or(0, |s| s.max_hp.to_int());
-        let heal_per_sec = heal_add + (max_hp * heal_pct_milli / 100_000);
-        let heal_per_beat = (i64::from(heal_per_sec) * i64::from(interval)
-            / i64::from(rules::TICKS_PER_SECOND))
-        .max(1) as i32;
-
+        let heal_per_sec = self.lv_fixed(caster, &data.heal_additive, lvl)
+            + max_hp.mul_ratio(heal_pct_milli, 100_000);
+        let pulse = heal_per_sec.mul_ratio(interval_ms as i32, 1_000);
+        let (amount, fraction) = Modifier::split_damage_amount(bota_core::Damage::fixed(pulse));
+        let kind = ModifierKind::Periodic {
+            effect: EffectId::COLD_EMBRACE,
+            interval_ticks: self.lv_ticks(caster, &data.tick_interval, lvl).max(1) as u16,
+            amount,
+            kind: DamageKind::Magical,
+            is_heal: true,
+            lethal: false,
+            since: self.tick,
+            delta: bota_core::PeriodicStats::ZERO,
+            flags: ModFlags::STUNNED,
+        };
         self.cancel_action(on);
-        self.apply_ability_stat_mod(
+        self.put_stat_modifier(
             on,
-            ModifierKind::Periodic {
-                effect: EffectId::COLD_EMBRACE,
-                interval_ticks: interval,
-                amount: heal_per_beat,
-                kind: DamageKind::Magical,
-                is_heal: true,
-                lethal: false,
-                since: self.tick,
-                delta: bota_core::PeriodicStats::ZERO,
-                flags: ModFlags::STUNNED,
-            },
-            Some(caster),
-            AbilityId::COLD_EMBRACE,
-            Some(dur),
+            Modifier::new(
+                kind,
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::COLD_EMBRACE)),
+                Some(dur),
+            )
+            .with_damage_fraction(fraction)
+            .with_extra(ModifierExtra {
+                periodic_interval_ms: interval_ms,
+                ..ModifierExtra::default()
+            }),
         );
         true
     }

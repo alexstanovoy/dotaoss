@@ -16,8 +16,8 @@ use bota_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    Entity, GroundZone, InstantAttackSpec, Landed, PseudoRandom, Purpose, RemovalReason, World,
-    wire_id,
+    Entity, GroundZone, InstantAttackSpec, Landed, Modifier, ModifierExtra, ModifierRuntime,
+    PseudoRandom, Purpose, RemovalReason, World, wire_id,
 };
 use bota_core::heroes::faceless_void::data::{
     FACELESS_VOID_CHRONOSPHERE_V, FACELESS_VOID_DISTORTION_FIELD_V, FACELESS_VOID_TIME_DILATION_V,
@@ -71,12 +71,11 @@ pub struct ReverseTimeWalkAnchor {
     pub expires_tick: u32,
 }
 
-/// Per-unit cooldown recovery slowdown tracker for Time Dilation.
+/// Fractional recovery of a victim's shared ability and charge clocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct TimeDilationTracker {
+pub struct TimeDilationClock {
     unit: Entity,
-    params: TimeDilationParams,
-    accum: u16,
+    accum_bp: u16,
     clock_tick: u32,
     clock_allowed: bool,
 }
@@ -97,7 +96,7 @@ pub struct FacelessVoidState {
     pub damage_history: Vec<TimeWalkDamage>,
     pub dashes: Vec<TimeWalkDash>,
     pub reverse_anchors: Vec<ReverseTimeWalkAnchor>,
-    pub dilations: Vec<TimeDilationTracker>,
+    pub dilations: Vec<TimeDilationClock>,
     pub delayed_locks: Vec<DelayedTimeLock>,
 }
 
@@ -123,8 +122,7 @@ impl FacelessVoidState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-struct TimeDilationParams {
-    dur: u32,
+pub(crate) struct TimeDilationParams {
     ms_slow_per: i32,
     as_slow_per: i32,
     cd_slow_pct: u8,
@@ -297,8 +295,8 @@ impl World {
         }
         let d = &FACELESS_VOID_TIME_DILATION_V;
         let radius = self.lv_int(fv, &d.radius, lvl);
+        let duration = self.lv_ticks(fv, &d.duration, lvl);
         let params = TimeDilationParams {
-            dur: self.lv_ticks(fv, &d.duration, lvl),
             ms_slow_per: self.lv_int(fv, &d.slow, lvl).max(0),
             as_slow_per: self.lv_int(fv, &d.attack_slow, lvl).max(0),
             cd_slow_pct: self.lv_int(fv, &d.cooldown_percentage, lvl).clamp(0, 99) as u8,
@@ -306,7 +304,7 @@ impl World {
         };
         let mut stacks = 0i32;
         for target in self.enemy_area_targets(fv, origin, radius, true) {
-            stacks += self.apply_time_dilation_target(fv, target, params);
+            stacks += self.apply_time_dilation_target(fv, target, duration, params);
         }
         if self.lv_int(fv, &d.self_buff, lvl) > 0 && stacks > 0 {
             let self_ms = self.lv_int(fv, &d.self_movespeed_tooltip, lvl);
@@ -320,13 +318,7 @@ impl World {
                 },
                 ModFlags::NONE,
             );
-            self.apply_ability_stat_mod(
-                fv,
-                self_buff,
-                Some(fv),
-                Ab::TIME_DILATION,
-                Some(params.dur),
-            );
+            self.apply_ability_stat_mod(fv, self_buff, Some(fv), Ab::TIME_DILATION, Some(duration));
         }
         true
     }
@@ -344,6 +336,7 @@ impl World {
         &mut self,
         caster: Entity,
         target: Entity,
+        duration: u32,
         params: TimeDilationParams,
     ) -> i32 {
         let stacks = self.time_dilation_stacks(target);
@@ -358,23 +351,32 @@ impl World {
             delta: params.delta(stacks),
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(
+        self.put_modifier(
             target,
-            debuff,
-            Some(caster),
-            Ab::TIME_DILATION,
-            Some(params.dur),
+            Modifier::new(
+                debuff,
+                Some(caster),
+                Some(Inflictor::Ability(Ab::TIME_DILATION)),
+                Some(duration),
+            )
+            .with_extra(ModifierExtra {
+                runtime: Some(ModifierRuntime::TimeDilation(params)),
+                ..ModifierExtra::default()
+            }),
         );
-        self.faceless_void
+        if !self
+            .faceless_void
             .dilations
-            .retain(|tracker| tracker.unit != target);
-        self.faceless_void.dilations.push(TimeDilationTracker {
-            unit: target,
-            params,
-            accum: 0,
-            clock_tick: u32::MAX,
-            clock_allowed: true,
-        });
+            .iter()
+            .any(|clock| clock.unit == target)
+        {
+            self.faceless_void.dilations.push(TimeDilationClock {
+                unit: target,
+                accum_bp: 0,
+                clock_tick: u32::MAX,
+                clock_allowed: true,
+            });
+        }
         self.ensure_stats(target);
         stacks
     }
@@ -396,44 +398,58 @@ impl World {
             self.faceless_void.dilations.remove(index);
             return true;
         }
-        let slowed = !self.is_debuff_immune(entity);
-        let tracker = &mut self.faceless_void.dilations[index];
-        tracker.clock_tick = self.tick;
-        tracker.clock_allowed = true;
-        if slowed {
-            tracker.accum += 100 - u16::from(tracker.params.cd_slow_pct);
-            tracker.clock_allowed = tracker.accum >= 100;
-            if tracker.clock_allowed {
-                tracker.accum -= 100;
-            }
+        let speed = if self.is_debuff_immune(entity) {
+            10_000
+        } else {
+            self.modifiers
+                .get(entity)
+                .into_iter()
+                .flat_map(|mods| mods.active())
+                .filter_map(|held| match self.modifiers.runtime(held) {
+                    Some(ModifierRuntime::TimeDilation(params)) => Some(params.cd_slow_pct),
+                    _ => None,
+                })
+                .fold(10_000u16, |speed, slow| {
+                    (u32::from(speed) * u32::from(100 - slow) / 100) as u16
+                })
+        };
+        let clock = &mut self.faceless_void.dilations[index];
+        clock.clock_tick = self.tick;
+        clock.accum_bp += speed;
+        clock.clock_allowed = clock.accum_bp >= 10_000;
+        if clock.clock_allowed {
+            clock.accum_bp -= 10_000;
         }
-        tracker.clock_allowed
+        clock.clock_allowed
     }
 
     pub(crate) fn update_time_dilation(&mut self) {
-        let mut trackers = std::mem::take(&mut self.faceless_void.dilations);
-        trackers.retain(|tracker| {
-            let stacks = self.time_dilation_stacks(tracker.unit);
-            let Some(mods) = self.modifiers.get_mut(tracker.unit) else {
+        let mut clocks = std::mem::take(&mut self.faceless_void.dilations);
+        clocks.retain(|clock| {
+            let unit = clock.unit;
+            if !self.has_effect(unit, Ef::TIME_DILATION_SLOW) {
                 return false;
-            };
-            for held in &mut mods.0 {
-                if let Mk::Periodic {
-                    effect: Ef::TIME_DILATION_SLOW,
-                    amount,
-                    delta,
-                    ..
-                } = &mut held.kind
-                    && held.ticks_left != Some(0)
-                {
-                    *amount = tracker.params.dps_per * stacks;
-                    *delta = tracker.params.delta(stacks);
-                    return true;
-                }
             }
-            false
+            let stacks = self.time_dilation_stacks(unit);
+            self.modifiers.edit_matching(
+                unit,
+                |held| {
+                    held.ticks_left != Some(0) && held.kind.effect_id() == Ef::TIME_DILATION_SLOW
+                },
+                |held, extra| {
+                    if let (
+                        Mk::Periodic { amount, delta, .. },
+                        Some(ModifierRuntime::TimeDilation(params)),
+                    ) = (&mut held.kind, extra.runtime)
+                    {
+                        *amount = params.dps_per * stacks;
+                        *delta = params.delta(stacks);
+                    }
+                },
+            );
+            true
         });
-        self.faceless_void.dilations = trackers;
+        self.faceless_void.dilations = clocks;
     }
 
     /// R — Chronosphere: BKB-piercing dome freezing all non-exempt units, revealing invisible

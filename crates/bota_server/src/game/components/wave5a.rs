@@ -22,8 +22,8 @@ pub struct PhantasmSplit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
 pub struct ArmageddonSpeed {
     pub unit: Entity,
-    pub last_pos: Vec2,
-    pub bonus_milli: i32,
+    /// Bonus speed in units of one thirtieth of a world unit per second.
+    pub bonus_steps: i32,
 }
 
 /// Active Armageddon directional charge state.

@@ -417,7 +417,6 @@ fn solar_guardian_recalls_celestial_hammer_before_takeoff() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn block_of_cheese_regenerates_one_hundred_barrier_per_second() {
     let (mut game, mut before) = damage_savory_shield();
     // Start measuring on the first recovery tick regardless of when the idle delay ends.

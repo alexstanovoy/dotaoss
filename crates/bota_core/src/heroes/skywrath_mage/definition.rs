@@ -26,7 +26,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, CONCUSSIVE_SHOT_SLOW),
     effect!(dispellable_debuff, ANCIENT_SEAL),
     EffectDef { stack: crate::StackPolicy::Multiple, ..effect!(fleeting, SHIELD_OF_THE_SCION_BARRIER) },
-    effect!(buff, SHIELD_OF_THE_SCION_STACK),
+    effect!(buff, SHIELD_OF_THE_SCION_STACK).with_stack_policy(crate::StackPolicy::Multiple),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, SHIELD_OF_THE_SCION, None,);

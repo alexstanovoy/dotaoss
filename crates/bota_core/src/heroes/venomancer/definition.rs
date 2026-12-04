@@ -70,7 +70,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, VENOMANCER_POISON_STING),
     effect!(dispellable_debuff, VENOMANCER_POISON_STING_WARD),
     effect!(buff, VENOMANCER_PLAGUE_WARD),
-    effect!(debuff, VENOMANCER_NOXIOUS_PLAGUE_PRIMARY),
+    effect!(debuff, VENOMANCER_NOXIOUS_PLAGUE_PRIMARY).with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
     effect!(dispellable_debuff, VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS),
     effect!(debuff, VENOMANCER_NOXIOUS_PLAGUE_SECONDARY),
 ];

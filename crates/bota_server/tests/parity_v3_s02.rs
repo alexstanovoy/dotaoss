@@ -405,7 +405,6 @@ fn client_legality_refuses_patrol_while_axe_has_taunted_the_unit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn galvanized_gains_its_level_three_charge_while_storm_spirit_is_broken() {
     let measure = |break_before_level| {
         let mut game = Match::duel(HeroId::STORM_SPIRIT, HeroId::AXE);

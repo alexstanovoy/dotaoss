@@ -601,7 +601,6 @@ fn bloodthorn_soul_rend_gives_lycan_wolves_true_strike() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn skywrath_shield_of_the_scion_expires_intelligence_per_arcane_bolt() {
     let mut game = Match::duel(HeroId::SKYWRATH_MAGE, HeroId::AXE);
     game.learn(0, AbilityId::ARCANE_BOLT);

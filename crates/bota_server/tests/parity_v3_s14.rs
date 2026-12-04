@@ -439,7 +439,6 @@ fn fire_brewling_gains_brewmasters_fire_stance_attack_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn earth_element_resists_eighty_percent_of_thunder_clap_slow() {
     let mut game = Match::duel(HeroId::BREWMASTER, HeroId::BREWMASTER);
     game.cheat(0, Cheat::Levels { count: 5 });
@@ -476,7 +475,6 @@ fn earth_element_resists_eighty_percent_of_thunder_clap_slow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
     let mut game = Match::duel(HeroId::BREWMASTER, HeroId::AXE);
     assert_eq!(game.hero(0).move_speed, bota_proto::Fixed::from_int(310));
@@ -561,7 +559,6 @@ fn catchy_lick_on_a_rune_refunds_its_mana() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn objurgation_barriers_stack_instead_of_replacing() {
     let mut game = Match::duel(HeroId::OBSIDIAN_DESTROYER, HeroId::AXE);
     game.place(1, east(3000));
@@ -590,12 +587,17 @@ fn objurgation_barriers_stack_instead_of_replacing() {
     let lost: Vec<_> = game.events[0]
         .iter()
         .filter_map(|(_, event)| match *event {
-            EventKind::Damaged { target: hit, amount, .. } if hit == target => Some(amount),
+            EventKind::Damaged {
+                target: hit,
+                amount,
+                ..
+            } if hit == target => Some(amount),
             _ => None,
         })
         .collect();
-    // The first hit leaves one less than a full barrier. The second exceeds it by exactly one.
-    assert_eq!(lost, [1], "two independent {barrier}-point barriers");
+    // A fully absorbed hit reports zero. It leaves one less than a full barrier,
+    // so the second hit exceeds the remaining capacity by exactly one.
+    assert_eq!(lost, [0, 1], "two independent {barrier}-point barriers");
 }
 
 #[test]

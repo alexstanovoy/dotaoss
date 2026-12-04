@@ -3,7 +3,7 @@
 //! Permanent Phase; and the Scepter's Cancel every Brewling carries.
 
 use bota_core::heroes::brewmaster::data::{
-    BREWMASTER_EARTH_HURL_BOULDER_V, BREWMASTER_EARTH_PULVERIZE_V,
+    BREWMASTER_EARTH_HURL_BOULDER_V, BREWMASTER_EARTH_PULVERIZE_V, BREWMASTER_EARTH_SPELL_IMMUNITY,
     BREWMASTER_EARTH_SPELL_IMMUNITY_V, BREWMASTER_FIRE_PERMANENT_IMMOLATION_V,
     BREWMASTER_FIRE_PHASE_V, BREWMASTER_FIRE_PULL_V, BREWMASTER_PRIMAL_SPLIT_V,
     BREWMASTER_STORM_CYCLONE_V, BREWMASTER_STORM_DISPEL_MAGIC_V, BREWMASTER_STORM_WIND_WALK_V,
@@ -12,12 +12,12 @@ use bota_core::{ModFlags, ModifierKind, StatDelta, kind_def, point_along, rules}
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
 use crate::engine::Entity;
-use crate::game::{DispelPower, Modifier, World, level_of};
+use crate::game::{DispelPower, Modifier, ModifierExtra, World, level_of};
 
 impl World {
     /// Earth Element and Permanent Phase hold from the moment a Brewling steps out.
     pub(super) fn give_brewling_passives(&mut self, unit: Entity, priority: usize) {
-        let (ability, effect, delta, flags) = match priority {
+        let (ability, effect, delta, flags, slow_resist_bp) = match priority {
             0 => {
                 let delta = StatDelta {
                     magic_resist_pct: self.lv_int(
@@ -32,11 +32,16 @@ impl World {
                     ) as i16,
                     ..StatDelta::ZERO
                 };
+                let slow_resist_bp = BREWMASTER_EARTH_SPELL_IMMUNITY
+                    .value("slow_resist")
+                    .first()
+                    .hundredths() as i16;
                 (
                     AbilityId::EARTH_ELEMENT,
                     EffectId::EARTH_ELEMENT,
                     delta,
                     ModFlags::NONE,
+                    slow_resist_bp,
                 )
             }
             2 => {
@@ -53,16 +58,18 @@ impl World {
                     EffectId::PERMANENT_PHASE,
                     delta,
                     ModFlags::PHASED,
+                    0,
                 )
             }
             _ => return,
         };
         let kind = ModifierKind::stat_mod(effect, delta, flags);
         let inflictor = Some(Inflictor::Ability(ability));
-        self.apply_modifier(
-            super::modifiers::ApplyCtx::fixed(unit),
-            Modifier::new(kind, Some(unit), inflictor, None),
-        );
+        let modifier = Modifier::new(kind, Some(unit), inflictor, None).with_extra(ModifierExtra {
+            slow_resist_bp,
+            ..ModifierExtra::default()
+        });
+        self.apply_modifier(super::modifiers::ApplyCtx::fixed(unit), modifier);
     }
 
     /// Earth: a stunning boulder.

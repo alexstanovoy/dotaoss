@@ -44,18 +44,35 @@ pub const fn succubus_lifesteal_bp(
     close_pct: i32,
     far_pct: i32,
 ) -> i32 {
-    let close_bp = close_pct * 100;
-    let far_bp = far_pct * 100;
+    let (numerator, denominator) = succubus_lifesteal_pct_ratio(
+        distance as i64,
+        close_radius as i64,
+        max_radius as i64,
+        close_pct,
+        far_pct,
+    );
+    (numerator * 100 / denominator) as i32
+}
+
+/// The same proximity curve as an exact percentage ratio. The three distances
+/// use the same unit, which can be raw fixed-point units for precise hits.
+pub const fn succubus_lifesteal_pct_ratio(
+    distance: i64,
+    close_radius: i64,
+    max_radius: i64,
+    close_pct: i32,
+    far_pct: i32,
+) -> (i64, i64) {
     if distance <= close_radius || max_radius <= close_radius {
-        return close_bp;
+        return (close_pct as i64, 1);
     }
     if distance >= max_radius {
-        return far_bp;
+        return (far_pct as i64, 1);
     }
-    let span = (max_radius - close_radius) as i64;
-    let remaining = (max_radius - distance) as i64;
-    let extra = ((close_bp - far_bp) as i64) * remaining / span;
-    far_bp + extra as i32
+    let span = max_radius - close_radius;
+    let remaining = max_radius - distance;
+    let far = far_pct as i64;
+    (far * span + (close_pct as i64 - far) * remaining, span)
 }
 
 #[cfg(test)]

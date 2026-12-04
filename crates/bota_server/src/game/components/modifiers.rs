@@ -77,6 +77,7 @@ pub(crate) enum ModifierRuntime {
     FortunesEndPurge,
     HandedFlux(Entity),
     AttributeShift(Fixed),
+    TimeDilation(crate::game::TimeDilationParams),
     NightmareWalk {
         direction: bota_proto::Angle,
         speed: Fixed,
@@ -112,6 +113,10 @@ impl crate::engine::StateHash for ModifierRuntime {
                 fnv.u8(4);
                 double.state_hash(fnv);
             }
+            Self::TimeDilation(params) => {
+                fnv.u8(7);
+                params.state_hash(fnv);
+            }
         }
     }
 }
@@ -133,6 +138,8 @@ impl ModifierFlags {
     pub const LEASHED: Self = Self(1 << 8);
     pub(crate) const PAUSES_WHILE_DISRUPTED: Self = Self(1 << 13);
     pub(crate) const SECONDARY_CONTROL: Self = Self(1 << 14);
+    /// The admission beat of a periodic modifier has already been paid.
+    pub(crate) const INITIAL_BEAT_PAID: Self = Self(1 << 15);
     const FRIENDLY: u16 = 1 << 9;
     const HOSTILE: u16 = 1 << 10;
     const ALLEGIANCE_MASK: u16 = Self::FRIENDLY | Self::HOSTILE;
@@ -232,6 +239,15 @@ const_assert!(std::mem::size_of::<Modifier>() <= 104);
 pub(crate) struct ModifierExtra {
     pub cached_radius: Option<i32>,
     pub move_speed_bp: i16,
+    /// A periodic interval in milliseconds when the cadence spans fractional ticks.
+    pub periodic_interval_ms: u32,
+    /// Additional flat points of attack speed and movement speed.
+    pub attack_speed_flat: Fixed,
+    pub move_speed_flat: Fixed,
+    /// Additional slow resistance in basis points.
+    pub slow_resist_bp: i16,
+    /// Additional health regeneration per second.
+    pub hp_regen: Fixed,
     pub echo_stomp_sleep: Option<EchoStompSleep>,
     pub runtime: Option<ModifierRuntime>,
     pub(crate) buff: Option<NonZeroU32>,
@@ -241,6 +257,11 @@ impl ModifierExtra {
     const EMPTY: Self = Self {
         cached_radius: None,
         move_speed_bp: 0,
+        periodic_interval_ms: 0,
+        attack_speed_flat: Fixed::ZERO,
+        move_speed_flat: Fixed::ZERO,
+        slow_resist_bp: 0,
+        hp_regen: Fixed::ZERO,
         echo_stomp_sleep: None,
         runtime: None,
         buff: None,
@@ -452,29 +473,30 @@ impl Modifier {
 
     /// Duration changes that affect stats before the modifier expires.
     pub(crate) fn clock_affects_stats(&self) -> bool {
-        matches!(
-            crate::game::StatCurve::of(self),
-            crate::game::StatCurve::LinearFade { .. }
-        ) || matches!(
-            self.kind,
-            ModifierKind::PurgeSlow { .. }
-                | ModifierKind::SuppressBuff { .. }
-                | ModifierKind::RuneInvisibility
-                | ModifierKind::ShadowStrike { .. }
-                | ModifierKind::BloodslingerDebuff { .. }
-                | ModifierKind::ViperStrike { .. }
-                | ModifierKind::StatMod {
-                    effect: bota_proto::EffectId::TIME_DILATION_SELFBUFF
-                        | bota_proto::EffectId::FIREFLY,
-                    ..
-                }
-        ) || checked_item_modifier(self.kind).is_some_and(|t| {
-            t.unslowable_ticks > 0
-                && self
-                    .ticks_total
-                    .zip(self.ticks_left)
-                    .is_some_and(|(total, left)| total.saturating_sub(left) == t.unslowable_ticks)
-        })
+        crate::game::StatCurve::of(self).changes_this_tick(self)
+            || matches!(
+                self.kind,
+                ModifierKind::PurgeSlow { .. }
+                    | ModifierKind::SuppressBuff { .. }
+                    | ModifierKind::RuneInvisibility
+                    | ModifierKind::ShadowStrike { .. }
+                    | ModifierKind::BloodslingerDebuff { .. }
+                    | ModifierKind::ViperStrike { .. }
+                    | ModifierKind::StatMod {
+                        effect: bota_proto::EffectId::TIME_DILATION_SELFBUFF
+                            | bota_proto::EffectId::FIREFLY,
+                        ..
+                    }
+            )
+            || checked_item_modifier(self.kind).is_some_and(|t| {
+                t.unslowable_ticks > 0
+                    && self
+                        .ticks_total
+                        .zip(self.ticks_left)
+                        .is_some_and(|(total, left)| {
+                            total.saturating_sub(left) == t.unslowable_ticks
+                        })
+            })
     }
 
     /// Gives a timed modifier `ticks` more time, and its full length as many:
@@ -508,8 +530,9 @@ impl Modifier {
         ticks_left: Option<u32>,
     ) -> Modifier {
         let item_mod = checked_item_modifier(kind);
-        let mut flags = ModifierFlags::NONE.with_tick_schedule(kind.tick_schedule());
+        let mut flags = ModifierFlags::NONE;
         if let Some(def) = bota_core::effect_def(kind.effect_id()) {
+            flags = flags.with_tick_schedule(def.tick_schedule);
             flags.set(ModifierFlags::FIXED_DURATION, def.fixed_duration);
             flags.set(ModifierFlags::IGNORE_SR, def.ignore_status_resistance);
             flags.set(ModifierFlags::DYNAMIC_ALLEGIANCE, def.dynamic_allegiance);
@@ -718,12 +741,19 @@ pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
 }
 
 fn stack_policy(kind: ModifierKind) -> StackPolicy {
+    let row = bota_core::effect_def(kind.effect_id());
+    if let (ModifierKind::StatMod { stackable, .. }, Some(row)) = (kind, row) {
+        if row.stack != StackPolicy::Legacy {
+            debug_assert_eq!(stackable, row.stack_policy() == StackPolicy::Multiple);
+            return row.stack_policy();
+        }
+        if stackable {
+            return StackPolicy::Multiple;
+        }
+    }
     match kind {
         ModifierKind::VilePhialCounter { .. } => return StackPolicy::Replace,
-        ModifierKind::StatMod {
-            stackable: true, ..
-        }
-        | ModifierKind::BattleHunger {
+        ModifierKind::BattleHunger {
             stacks_independently: true,
             ..
         }
@@ -738,7 +768,7 @@ fn stack_policy(kind: ModifierKind) -> StackPolicy {
         }
         _ => {}
     }
-    bota_core::effect_def(kind.effect_id()).map_or(StackPolicy::Replace, |d| d.stack_policy())
+    row.map_or(StackPolicy::Replace, bota_core::EffectDef::stack_policy)
 }
 
 /// Whether putting `fresh` on takes `held` off, driven by declarative [`StackPolicy`]
@@ -844,6 +874,7 @@ fn replaces_instance(
         StackPolicy::Multiple => false,
         StackPolicy::PerSource => held.source == fresh.source,
         StackPolicy::Replace | StackPolicy::LockoutFamily(_) => true,
+        StackPolicy::Legacy => unreachable!("stacking policy is resolved"),
     }
 }
 
@@ -867,6 +898,17 @@ impl Modifiers {
     /// Every modifier that has not run out.
     pub fn active(&self) -> impl Iterator<Item = &Modifier> {
         self.0.iter().filter(|held| held.ticks_left != Some(0))
+    }
+
+    /// Whether an active instance already owns this effect's shared lockout.
+    pub(crate) fn in_lockout_family(&self, effect: bota_proto::EffectId) -> bool {
+        let Some(StackPolicy::LockoutFamily(family)) =
+            bota_core::effect_def(effect).map(bota_core::EffectDef::stack_policy)
+        else {
+            return false;
+        };
+        self.active()
+            .any(|held| stack_policy(held.kind) == StackPolicy::LockoutFamily(family))
     }
 
     /// Every active modifier whose source's Break permits it to act.
@@ -961,6 +1003,7 @@ impl Modifiers {
             fresh.kind,
             ModifierKind::ItemBuff { .. } | ModifierKind::Periodic { .. }
         ) || stack_policy(fresh.kind) == StackPolicy::Multiple
+            || crate::game::StatCurve::of(fresh).depends_on_elapsed()
             || fresh.clock_affects_stats()
         {
             return None;
@@ -1796,6 +1839,21 @@ impl Modifier {
             fnv.u8(0x5A);
             extra.move_speed_bp.state_hash(fnv);
             extra.echo_stomp_sleep.state_hash(fnv);
+        }
+        if extra.attack_speed_flat != Fixed::ZERO
+            || extra.move_speed_flat != Fixed::ZERO
+            || extra.slow_resist_bp != 0
+            || extra.hp_regen != Fixed::ZERO
+        {
+            fnv.u8(0xD7);
+            extra.attack_speed_flat.state_hash(fnv);
+            extra.move_speed_flat.state_hash(fnv);
+            extra.slow_resist_bp.state_hash(fnv);
+            extra.hp_regen.state_hash(fnv);
+        }
+        if extra.periodic_interval_ms != 0 {
+            fnv.u8(0xD6);
+            extra.periodic_interval_ms.state_hash(fnv);
         }
         if self.damage_fraction != 0 {
             fnv.u8(0xD5);

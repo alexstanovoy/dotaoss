@@ -14,11 +14,11 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(fleeting, OVERWHELMING_ODDS),
     effect!(fleeting, OVERWHELMING_ODDS_SHIELD),
     effect!(dispellable_debuff, OVERWHELMING_ODDS_SLOW),
-    effect!(fleeting, PRESS_THE_ATTACK),
+    effect!(fleeting, PRESS_THE_ATTACK).with_stack_policy(crate::StackPolicy::Multiple),
     effect!(fleeting, PRESS_THE_ATTACK_IMMUNITY),
     effect!(buff, MOMENT_OF_COURAGE),
     effect!(fleeting, MOMENT_OF_COURAGE_LIFESTEAL),
-    effect!(fleeting, OUTFIGHT_THEM_BUFF),
+    effect!(fleeting, OUTFIGHT_THEM_BUFF).with_stack_policy(crate::StackPolicy::Multiple),
     effect!(debuff, DUEL),
     effect!(gathered, DUEL_DAMAGE_BOOST),
 ];

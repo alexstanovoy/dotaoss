@@ -1701,25 +1701,6 @@ impl ModifierKind {
         }
     }
 
-    /// Periodic tick cadence for DoT/HoT modifiers.
-    pub const fn tick_schedule(self) -> TickSchedule {
-        match self {
-            ModifierKind::ViperStrike { .. }
-            | ModifierKind::Periodic {
-                effect: EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY,
-                ..
-            } => TickSchedule::ImmediateNoFinal,
-            ModifierKind::Periodic {
-                effect: EffectId::CINDER_BREW_IGNITE,
-                ..
-            } => TickSchedule::OverPulses,
-            ModifierKind::BloodslingerDebuff { .. } | ModifierKind::BloodGrenade { .. } => {
-                TickSchedule::ImmediateAndFinal
-            }
-            _ => TickSchedule::AfterInterval,
-        }
-    }
-
     /// Whether `tick_modifiers` needs to inspect this modifier on each tick.
     /// Passive stat/control/aura/barrier/counter modifiers return `false`, avoiding
     /// copying them into the per-tick scratch buffer.

@@ -127,9 +127,12 @@ impl World {
             return None;
         }
         let adjust = self.consume_ability_charge(c, ab)?;
-        let slow = match self.is_non_illusion_hero(on) {
-            true => self.dp_int(c, r::SPIRIT_SIPHON_ATTACK_SLOW_VALUE, lvl) as i16,
-            false => 0,
+        let slow = self.dp_int(c, r::SPIRIT_SIPHON_ATTACK_SLOW_VALUE, lvl) as i16;
+        // The Scepter debuff slows every valid victim, but only heroes grant stolen speed.
+        let stolen = if self.is_non_illusion_hero(on) {
+            slow
+        } else {
+            0
         };
         let pv = r::SPIRIT_SIPHON_MAX_HP_PCT_VALUE;
         let pct = self.dp_int(c, pv, lvl).min(100) as u8;
@@ -139,7 +142,7 @@ impl World {
             bota_core::ability_rank_value(&r::SPIRIT_SIPHON_DPS, lvl),
         );
         self.death_prophet
-            .push_siphon(c, on, dps, pct, slow, br, self.tick, dur as u16);
+            .push_siphon(c, on, dps, pct, stolen, br, self.tick, dur as u16);
         let k = Mk::SpiritSiphon { attack_slow: slow };
         self.apply_ability_stat_mod(on, k, Some(c), ab, Some(dur));
         self.sync_siphon_buff(c);

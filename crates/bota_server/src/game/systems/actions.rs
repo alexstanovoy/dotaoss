@@ -807,6 +807,10 @@ impl World {
     pub fn run_actions(&mut self) {
         self.disjoint_newly_hidden();
         let entities = self.take_entity_snapshot();
+        // An isolated action step did not run the full tick's regeneration pass.
+        if self.building_tick_view {
+            self.tick_regeneration_clocks(&entities);
+        }
         for entity in entities.iter().copied() {
             self.sync_item_prd(entity);
             self.run_action(entity);

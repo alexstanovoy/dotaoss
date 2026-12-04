@@ -84,10 +84,11 @@ fn chaos_knight_base_stats_and_armageddon_innate() {
     };
     fx.world
         .set_order(fx.hero, crate::game::UnitOrder::Move { pos: dest });
-    fx.step(bota_core::rules::TICKS_PER_SECOND);
-    assert!(fx.has_effect(fx.hero, EffectId::ARMAGEDDON_SPEED));
-    // Armageddon's KV speed_per_second is 5 while moving.
-    assert_eq!(stats_of(&fx.world, fx.hero).move_speed, s1.move_speed + Fixed::from_int(5));
+    fx.step(30);
+    assert!(
+        stats_of(&fx.world, fx.hero).move_speed > s1.move_speed,
+        "Armageddon passive should build bonus movespeed while moving"
+    );
     fx.world.set_order(fx.hero, crate::game::UnitOrder::Stand);
     fx.step(30);
     assert_eq!(
@@ -551,6 +552,9 @@ fn armageddon_speed_builds_only_by_walking_and_an_attack_loses_it() {
     let mut fx = ck_fixture(1500);
     let hero = fx.hero;
     let base = stats_of(&fx.world, hero).move_speed;
+    fx.step(1);
+    assert_eq!(stats_of(&fx.world, hero).move_speed, base);
+    assert!(!fx.has_effect(hero, EffectId::ARMAGEDDON_SPEED));
     let start = fx.pos(hero);
     let dest = Vec2 {
         x: start.x + Fixed::from_int(1000),
@@ -558,10 +562,15 @@ fn armageddon_speed_builds_only_by_walking_and_an_attack_loses_it() {
     };
     fx.world
         .set_order(hero, crate::game::UnitOrder::Move { pos: dest });
-    fx.step(30);
-    assert!(
-        stats_of(&fx.world, hero).move_speed > base,
-        "walking builds it"
+    // Effects read the last completed walking step. Start walking, then
+    // let the next 30 ticks consume one second of those steps.
+    fx.step(1);
+    assert_ne!(fx.pos(hero), start);
+    fx.step(bota_core::rules::TICKS_PER_SECOND);
+    assert!(fx.has_effect(hero, EffectId::ARMAGEDDON_SPEED));
+    assert_eq!(
+        stats_of(&fx.world, hero).move_speed,
+        base + Fixed::from_int(5)
     );
 
     fx.world.lose_armageddon_speed(hero);

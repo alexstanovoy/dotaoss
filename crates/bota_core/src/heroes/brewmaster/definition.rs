@@ -187,7 +187,7 @@ pub const HERO_DEF: HeroDef = hero_def!(
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, THUNDER_CLAP),
     effect!(dispellable_debuff, CINDER_BREW),
-    effect!(dispellable_debuff, CINDER_BREW_IGNITE),
+    effect!(dispellable_debuff, CINDER_BREW_IGNITE).with_tick_schedule(crate::TickSchedule::OverPulses),
     effect!(buff, DRUNKEN_BRAWLER),
     effect!(buff, BREWED_UP),
     effect!(buff, LIQUID_COURAGE),

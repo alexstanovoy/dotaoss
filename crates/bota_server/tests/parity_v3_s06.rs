@@ -161,7 +161,6 @@ fn has_effect(unit: &UnitView, effect: EffectId) -> bool {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn bane_enfeeble_deals_its_first_damage_when_applied() {
     let mut scenario = Match::duel(HeroId::BANE, HeroId::AXE);
     scenario.learn(0, AbilityId::ENFEEBLE);

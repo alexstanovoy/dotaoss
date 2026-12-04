@@ -213,6 +213,8 @@ pub struct Stats {
     /// World units added to every radius of its that an AoE bonus widens: what it carries
     /// ([`Carried::aoe_bonus`](bota_core::Carried::aoe_bonus)).
     pub aoe_bonus: i32,
+    /// The portion of the flat AoE bonus below one whole world unit.
+    pub aoe_bonus_fraction: Fixed,
     /// Percent added to AoE radii (Dezun Bloodrite).
     pub aoe_pct: i32,
     /// Passive reliable gold per minute (Greedy enchantment).

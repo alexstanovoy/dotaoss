@@ -1047,8 +1047,26 @@ pub const fn necronomicon_archer_aura(rank: u8) -> crate::StatDelta {
     }
 }
 
+/// Build 6997 `necronomicon_archer_aoe` carries the rank-three values on the Demonic Archer.
+const DEMONIC_ARCHER_AURAS: [Aura; 1] = [Aura {
+    growth_clock: None,
+    whom: Whom::Allies,
+    reaches: Reach::Living,
+    radius: 1200,
+    linger: rules::AURA_LINGER_TICKS,
+    breakable: true,
+    invulnerable: false,
+    water: false,
+    modifier: AuraModifier::Kind(ModifierKind::stat_mod(
+        bota_proto::EffectId::NECRONOMICON_ARCHER_AURA,
+        necronomicon_archer_aura(3),
+        crate::ModFlags::NONE,
+    )),
+}];
+
 /// A Demonic Archer (`npc_dota_necronomicon_archer_3`).
 pub const NECRONOMICON_ARCHER: UnitDef = UnitDef {
+    auras: &DEMONIC_ARCHER_AURAS,
     kind: UnitKind::CreepNeutral,
     max_hp: 1300,
     hp_regen: crate::hero_data::per_tick_of(crate::Dec::of("5")),

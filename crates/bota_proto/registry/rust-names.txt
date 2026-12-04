@@ -876,3 +876,5 @@ effect modifier_foragers_kit -
 effect modifier_frogmen_arm_of_the_deep_stun -
 effect modifier_dawnbreaker_luminosity -
 effect modifier_undying_bite UNDYING_BITE
+effect modifier_necronomicon_archer_aura NECRONOMICON_ARCHER_AURA
+effect modifier_disruptor_electromagnetic_repulsion_touch_lockout DISRUPTOR_REPULSION_TOUCH_LOCKOUT

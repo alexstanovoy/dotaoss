@@ -2239,22 +2239,24 @@ impl World {
                 .get(by)
                 .map_or(0, |stats| stats.spell_lifesteal_pct);
             let on = blow.target;
-            let succubus_bp = if has_succubus {
-                self.succubus_lifesteal_bp(by, on)
-            } else {
-                0
-            };
-            let total_bp = base_pct.saturating_mul(100).saturating_add(succubus_bp);
             let target = self.kind.get(on).copied();
             if !spell
                 || blow.removal
                 || blow.reflected
-                || total_bp <= 0
                 || blow.amount <= 0
                 || !self.foes(by, on)
                 || self.wears(on, ModifierKind::Illusion)
                 || !self.living_unit(by)
             {
+                continue;
+            }
+            let (proximity, scale) = if has_succubus {
+                self.succubus_lifesteal_pct_ratio(by, on)
+            } else {
+                (0, 1)
+            };
+            let total = i64::from(base_pct) * scale + proximity;
+            if total <= 0 {
                 continue;
             }
             let creep_pct = if target == Some(UnitKind::Hero) {
@@ -2266,7 +2268,7 @@ impl World {
             super::restoration::lifesteal(
                 by,
                 bota_core::Damage::fixed(lost)
-                    .ratio(i64::from(total_bp) * i64::from(creep_pct), 1_000_000)
+                    .ratio(total * i64::from(creep_pct), scale * 10_000)
                     .health(),
                 &self.stats,
                 &mut self.health,

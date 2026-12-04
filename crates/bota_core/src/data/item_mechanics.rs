@@ -3662,7 +3662,7 @@ const fn titanic_level(l: usize) -> Carried {
     Carried {
         base_damage_pct: int_at(&ITEM_ENHANCEMENT_TITANIC, "base_attack_damage", l),
         status_resist_bp: bp_at(&ITEM_ENHANCEMENT_TITANIC, "status_resistance", l),
-        attack_speed: int_at(&ITEM_ENHANCEMENT_TITANIC, "attack_speed", l),
+        attack_speed_pct: int_at(&ITEM_ENHANCEMENT_TITANIC, "attack_speed", l),
         ..NOTHING
     }
 }

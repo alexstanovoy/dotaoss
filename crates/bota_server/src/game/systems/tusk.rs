@@ -242,9 +242,9 @@ impl World {
             .lv_ticks(caster, &DRINKING_BUDDIES_V.pull_duration, 0)
             .max(1);
         let min_dist = self.lv_int(caster, &DRINKING_BUDDIES_V.min_distance, 0);
-        let ms_bonus = self
-            .lv_int(caster, &DRINKING_BUDDIES_V.movespeed_bonus, 0)
-            .clamp(-1000, 1000) as i16;
+        let move_speed_bp = self
+            .lv(caster, &DRINKING_BUDDIES_V.movespeed_bonus, 0)
+            .hundredths() as i16;
         let armor_tenths = (self.lv_int(caster, &DRINKING_BUDDIES_V.armor_bonus, 0) * 10)
             .clamp(-1000, 1000) as i16;
 
@@ -253,7 +253,7 @@ impl World {
         let buff = Mk::stat_mod(
             Ef::TUSK_DRINKING_BUDDIES_BUFF,
             StatDelta {
-                move_speed: ms_bonus,
+                move_speed_bp,
                 armor_tenths,
                 ..StatDelta::ZERO
             },

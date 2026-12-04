@@ -942,26 +942,16 @@ impl World {
     ) -> Option<()> {
         let (center, team) = self.neutral_point(user, target, reach)?;
         let caster_per_tick = self.stats.get(user).map_or(Fixed::ZERO, |s| s.hp_regen);
-        let caster_100 =
-            ((i64::from(caster_per_tick.raw) * i64::from(rules::TICKS_PER_SECOND) * 100)
-                >> Fixed::FRAC_BITS) as i32;
-        let total = self.neutral_value(user, def, "aura_health_regen") * 100
-            + (i64::from(caster_100)
-                * i64::from(self.neutral_value(user, def, "aura_health_regen_pct"))
-                / 100) as i32;
+        let bonus = self.neutral_value(user, def, "aura_health_regen_pct");
+        let total = Fixed::from_int(self.neutral_value(user, def, "aura_health_regen"))
+            + caster_per_tick.mul_ratio(rules::TICKS_PER_SECOND as i32 * bonus, 100);
         self.spawn_ground_zone(crate::game::GroundZone {
             affect_allies: true,
             pierces_bkb: true,
-            modifier: Some(ModifierKind::StatMod {
+            modifier: Some(ModifierKind::Mending {
                 effect: EffectId::SEEDS_OF_SERENITY_AURA,
-                stackable: false,
-                delta: bota_core::StatDelta {
-                    hp_regen_tenths: (total / 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX))
-                        as i16,
-                    hp_regen_hundredths: (total % 10) as i16,
-                    ..bota_core::StatDelta::ZERO
-                },
-                flags: bota_core::ModFlags::NONE,
+                per_tick: total.mul_ratio(1, rules::TICKS_PER_SECOND as i32),
+                breaks: false,
             }),
             modifier_ticks: rules::TICKS_PER_SECOND / 2,
             ..crate::game::GroundZone::new(
@@ -1435,7 +1425,7 @@ impl World {
             && let Some(def) = item_def(ItemId::ROYALE_WITH_CHEESE)
         {
             let cap = def.value_int("shield").max(0);
-            let step = (def.value_int("regen").max(0) / rules::TICKS_PER_SECOND as i32).max(1);
+            let raw_per_second = i64::from(Fixed::from_int(def.value_int("regen").max(0)).raw);
             let mods = &mut self.modifiers;
             self.neutral_items_rt.cheese_barriers.retain(|&(e, at)| {
                 let Some((remaining, fraction)) = mods.get_mut(e).and_then(|m| {
@@ -1451,8 +1441,16 @@ impl World {
                     return false;
                 };
                 if now >= at {
+                    // Pay what this tick earns, carrying the fractional part from
+                    // the start of the recharge. Thirty ticks pay the full rate.
+                    let elapsed = i64::from(now - at);
+                    let earned =
+                        |ticks| raw_per_second * ticks / i64::from(rules::TICKS_PER_SECOND);
+                    let step = Fixed {
+                        raw: (earned(elapsed + 1) - earned(elapsed)) as i32,
+                    };
                     let capacity = Modifier::damage_amount(*remaining, *fraction);
-                    let restored = capacity.saturating_add(bota_core::Damage::whole(step));
+                    let restored = capacity.saturating_add(bota_core::Damage::fixed(step));
                     (*remaining, *fraction) =
                         Modifier::split_damage_amount(restored.min(bota_core::Damage::whole(cap)));
                 }

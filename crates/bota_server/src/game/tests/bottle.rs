@@ -153,13 +153,6 @@ fn drink() -> Order {
     }
 }
 
-fn hp_mana(world: &World, hero: Entity) -> (i32, i32) {
-    (
-        world.health.get(hero).expect("hp").hp.to_int(),
-        world.mana.get(hero).expect("mana").mana.to_int(),
-    )
-}
-
 /// A hero a long way from the fountain, half empty, with a bottle.
 fn thirsty_hero() -> (World, Entity) {
     let mut world = rune_match(&sides());
@@ -238,8 +231,16 @@ fn a_drink_mends_110_health_and_60_mana_over_2_7_seconds_and_costs_a_charge() {
     assert!(hp1 > hp0 && mana1 > mana0);
     // Bottle's KV restores 110 health and 60 mana over 2.7 seconds (81 ticks).
     // Each tick can discard less than one raw Q16.16 unit.
-    assert!((hp1 - hp2 - Fixed::from_int(110)).abs().raw <= 81, "health restored: {:?}", hp1 - hp2);
-    assert!((mana1 - mana2 - Fixed::from_int(60)).abs().raw <= 81, "mana restored: {:?}", mana1 - mana2);
+    assert!(
+        (hp1 - hp2 - Fixed::from_int(110)).abs().raw <= 81,
+        "health restored: {:?}",
+        hp1 - hp2
+    );
+    assert!(
+        (mana1 - mana2 - Fixed::from_int(60)).abs().raw <= 81,
+        "mana restored: {:?}",
+        mana1 - mana2
+    );
     assert!(
         !carries(
             &world,

@@ -216,7 +216,6 @@ fn tusk_can_pick_up_a_nearby_ally_after_snowball_starts_rolling() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn tusk_drinking_buddies_increases_the_allied_heros_movement_speed_by_thirty_percent() {
     let mut scenario = Match::new(&[
         (Team::Radiant, HeroId::TUSK),

@@ -455,7 +455,6 @@ fn spirit_vessel_excludes_the_same_holders_urn_from_enemy_death_charges() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn homing_missile_crosshair_is_visible_only_to_gyrocopters_team() {
     let mut start = None;
     let mut game = Match::start(
@@ -465,7 +464,9 @@ fn homing_missile_crosshair_is_visible_only_to_gyrocopters_team() {
         ],
         7,
         |config, delays| {
-            start = Some(ServerMsg::MatchStart { info: config.info() });
+            start = Some(ServerMsg::MatchStart {
+                info: config.info(),
+            });
             LocalMatch::new_recorded(config, delays)
         },
     );
@@ -509,9 +510,16 @@ fn homing_missile_crosshair_is_visible_only_to_gyrocopters_team() {
             _ => None,
         });
         let view = at_tick.expect("fixture records the live crosshair tick");
-        let axe = view.units.iter().find(|unit| unit.hero == Some(HeroId::AXE))
+        let axe = view
+            .units
+            .iter()
+            .find(|unit| unit.hero == Some(HeroId::AXE))
             .expect("Axe is visible on the crosshair tick");
-        assert_eq!(crosshairs(axe), expected, "{team:?} team's replay crosshair");
+        assert_eq!(
+            crosshairs(axe),
+            expected,
+            "{team:?} team's replay crosshair"
+        );
     }
 }
 
@@ -744,7 +752,6 @@ fn radigull_egg_survives_the_first_illusion_attack_with_three_quarter_pips() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn starforge_burn_starts_when_hex_expires_during_the_same_casters_stun() {
     let mut game = Match::new(
         &[(Team::Radiant, HeroId::LION), (Team::Dire, HeroId::AXE)],

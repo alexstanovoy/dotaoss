@@ -22,6 +22,12 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, THUNDER_STRIKE),
     effect!(dispellable_debuff, THUNDER_STRIKE_SLOW),
     effect!(debuff, STATIC_STORM),
+    EffectDef {
+        hidden: true,
+        harmful: false,
+        stack: crate::StackPolicy::LockoutFamily(1),
+        ..effect!(debuff, DISRUPTOR_REPULSION_TOUCH_LOCKOUT)
+    },
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(

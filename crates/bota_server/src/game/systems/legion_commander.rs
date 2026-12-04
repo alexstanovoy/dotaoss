@@ -272,7 +272,7 @@ impl World {
         ) as i16;
         let buff = Mk::StatMod {
             effect: Ef::PRESS_THE_ATTACK,
-            stackable: false,
+            stackable: true,
             delta: StatDelta {
                 move_speed_pct: move_speed,
                 hp_regen_tenths: (hp_regen * 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX))

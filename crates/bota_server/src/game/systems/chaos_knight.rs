@@ -14,8 +14,9 @@ use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     ArmageddonCharge, ArmageddonSpeed, Dispel as WorldDispel, DispelPower, Hit, Landed,
-    MAX_ARMAGEDDON_HITS, MAX_ARMAGEDDON_UNITS, MAX_PHANTASM_SPLITS, PhantasmSplit, PseudoRandom,
-    Purpose, RemovalReason, TrackingPayload, TrackingProjectile, UnitOrder, World, wire_id,
+    MAX_ARMAGEDDON_HITS, MAX_ARMAGEDDON_UNITS, MAX_PHANTASM_SPLITS, Modifier, ModifierExtra,
+    PhantasmSplit, PseudoRandom, Purpose, RemovalReason, TrackingPayload, TrackingProjectile,
+    UnitOrder, World, wire_id,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -614,9 +615,9 @@ impl World {
             {
                 continue;
             }
-            let Some(pos) = self.pos(unit) else {
+            if self.pos(unit).is_none() {
                 continue;
-            };
+            }
             if self.broken(unit) {
                 self.wave5a.armageddon_speeds.retain(|s| s.unit != unit);
                 if self.has_effect(unit, Ef::ARMAGEDDON_SPEED) {
@@ -626,14 +627,14 @@ impl World {
                 }
                 continue;
             }
-            let max_ms = self.lv_int(unit, &ARMA_V.max_bonus_speed, 0) * 1000;
-            let gain_per_tick = self.lv_int(unit, &ARMA_V.speed_per_second, 0) * 1000
-                / rules::TICKS_PER_SECOND as i32;
+            let ticks_per_second = rules::TICKS_PER_SECOND as i32;
+            let max_steps = self.lv_int(unit, &ARMA_V.max_bonus_speed, 0) * ticks_per_second;
+            let gain = self.lv_int(unit, &ARMA_V.speed_per_second, 0);
             let drain_mult = self.lv_int(unit, &ARMA_V.drain_rate_multiplier, 0).max(1);
             let walked = self
                 .motion
                 .get(unit)
-                .is_some_and(|motion| motion.still == 0);
+                .is_some_and(|motion| motion.still == 0 && motion.delta != Vec2::ZERO);
             let entry = if let Some(s) = self
                 .wave5a
                 .armageddon_speeds
@@ -644,29 +645,32 @@ impl World {
             } else if self.wave5a.armageddon_speeds.len() < MAX_ARMAGEDDON_UNITS {
                 self.wave5a.armageddon_speeds.push(ArmageddonSpeed {
                     unit,
-                    last_pos: pos,
-                    bonus_milli: 0,
+                    bonus_steps: 0,
                 });
                 self.wave5a.armageddon_speeds.last_mut().unwrap()
             } else {
                 continue;
             };
-            let prev_int = entry.bonus_milli / 1000;
-            if walked {
-                entry.bonus_milli = (entry.bonus_milli + gain_per_tick).min(max_ms);
+            let previous = entry.bonus_steps;
+            entry.bonus_steps = if walked {
+                (previous + gain).min(max_steps)
             } else {
-                entry.bonus_milli = (entry.bonus_milli - gain_per_tick * drain_mult).max(0);
-            }
-            entry.last_pos = pos;
-            let next_int = entry.bonus_milli / 1000;
-            if next_int != prev_int {
-                if next_int > 0 {
-                    let delta = StatDelta {
-                        move_speed: next_int.clamp(0, i32::from(i16::MAX)) as i16,
-                        ..StatDelta::ZERO
-                    };
-                    let m = Mk::stat_mod(Ef::ARMAGEDDON_SPEED, delta, ModFlags::NONE);
-                    self.apply_ability_mod(unit, m, Some(unit), Ab::ARMAGEDDON, None);
+                (previous - gain * drain_mult).max(0)
+            };
+            if entry.bonus_steps != previous {
+                if entry.bonus_steps > 0 {
+                    let kind = Mk::stat_mod(Ef::ARMAGEDDON_SPEED, StatDelta::ZERO, ModFlags::NONE);
+                    let modifier = Modifier::new(
+                        kind,
+                        Some(unit),
+                        Some(Inflictor::Ability(Ab::ARMAGEDDON)),
+                        None,
+                    )
+                    .with_extra(ModifierExtra {
+                        move_speed_flat: Fixed::from_ratio(entry.bonus_steps, ticks_per_second),
+                        ..ModifierExtra::default()
+                    });
+                    self.put_modifier(unit, modifier);
                 } else {
                     self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
                         h.kind.effect_id() == Ef::ARMAGEDDON_SPEED
@@ -684,11 +688,11 @@ impl World {
             .wave5a
             .armageddon_speeds
             .iter_mut()
-            .find(|s| s.unit == unit && s.bonus_milli > 0)
+            .find(|s| s.unit == unit && s.bonus_steps > 0)
         else {
             return;
         };
-        entry.bonus_milli = 0;
+        entry.bonus_steps = 0;
         self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
             h.kind.effect_id() == Ef::ARMAGEDDON_SPEED
         });

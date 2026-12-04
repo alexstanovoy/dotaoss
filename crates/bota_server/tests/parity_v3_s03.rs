@@ -207,7 +207,6 @@ impl Duel {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_hit_below_rum_threshold_during_ghostship_keeps_admirals_rum_ready() {
     let mut duel = Duel::new(HeroId::KUNKKA, HeroId::AXE);
     duel.cheat(0, Cheat::Levels { count: 5 });
@@ -257,7 +256,6 @@ fn a_hit_below_rum_threshold_during_ghostship_keeps_admirals_rum_ready() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn level_six_admirals_rum_adds_nine_and_a_quarter_percent_movement_speed() {
     let mut duel = Duel::new(HeroId::KUNKKA, HeroId::AXE);
     duel.cheat(0, Cheat::Levels { count: 5 });
@@ -289,7 +287,6 @@ fn level_six_admirals_rum_adds_nine_and_a_quarter_percent_movement_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn level_one_blur_grants_twelve_point_four_percent_movement_speed() {
     let mut duel = Duel::new(HeroId::PHANTOM_ASSASSIN, HeroId::AXE);
     duel.place(1, Vec2::from_ints(9400, 5000));
@@ -313,7 +310,6 @@ fn level_one_blur_grants_twelve_point_four_percent_movement_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn existing_warpath_damage_survives_viper_strikes_break() {
     let mut duel = Duel::new(HeroId::BRISTLEBACK, HeroId::VIPER);
     duel.cheat(0, Cheat::Levels { count: 5 });
@@ -589,7 +585,6 @@ fn shard_ghost_walk_damages_the_enemy_hero_and_leaves_enemy_lane_creeps_unhurt()
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn cold_embrace_delivers_its_rank_one_healing_over_four_seconds() {
     let mut duel = Duel::new(HeroId::WINTER_WYVERN, HeroId::AXE);
     duel.learn(0, AbilityId::COLD_EMBRACE);
@@ -620,21 +615,28 @@ fn cold_embrace_delivers_its_rank_one_healing_over_four_seconds() {
         let start = duel.events[0].len();
         duel.advance(1);
         let elapsed = duel.game.tick() - applied;
-        pulses.extend(duel.events[0][start..].iter().filter_map(|event| match event {
-            EventKind::Healed {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Ability(AbilityId::COLD_EMBRACE)),
-                ..
-            } if *target == wyvern => Some((elapsed, *amount)),
-            _ => None,
-        }));
+        pulses.extend(
+            duel.events[0][start..]
+                .iter()
+                .filter_map(|event| match event {
+                    EventKind::Healed {
+                        target,
+                        amount,
+                        inflictor: Some(Inflictor::Ability(AbilityId::COLD_EMBRACE)),
+                        ..
+                    } if *target == wyvern => Some((elapsed, *amount)),
+                    _ => None,
+                }),
+        );
     }
     // The first tick at or after each quarter second is ceil(pulse * 30 / 4).
     let expected: Vec<_> = (1_u32..=16)
         .map(|pulse| ((pulse * rules::TICKS_PER_SECOND).div_ceil(4), per_pulse))
         .collect();
-    assert_eq!(pulses, expected, "Cold Embrace's sixteen quarter-second pulses");
+    assert_eq!(
+        pulses, expected,
+        "Cold Embrace's sixteen quarter-second pulses"
+    );
 }
 
 #[test]

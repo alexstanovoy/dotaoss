@@ -30,7 +30,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ..effect!(gathered, ASTRAL_MANA_STEAL_DEBUFF)
     },
     effect!(gathered, ASTRAL_MANA_STEAL_BUFF),
-    effect!(fleeting, OBJURGATION_BARRIER),
+    effect!(fleeting, OBJURGATION_BARRIER).with_stack_policy(crate::StackPolicy::Multiple),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(

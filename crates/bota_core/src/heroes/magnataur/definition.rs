@@ -30,7 +30,7 @@ pub const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         ..effect!(debuff, MAGNATAUR_RP_STUN)
     },
-    effect!(buff, MAGNATAUR_RP_STATS),
+    effect!(buff, MAGNATAUR_RP_STATS).with_stack_policy(crate::StackPolicy::Multiple),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(

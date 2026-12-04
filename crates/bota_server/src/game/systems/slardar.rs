@@ -9,7 +9,8 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    HazeTrail, Hit, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, RemovalReason, WaterPuddle, World,
+    HazeTrail, Hit, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, Modifier, ModifierExtra, RemovalReason,
+    WaterPuddle, World,
 };
 use bota_core::heroes::slardar::data::{
     SLARDAR_AMPLIFY_DAMAGE_V as CORROSIVE_HAZE_V, SLARDAR_BASH_V as BASH_OF_THE_DEEP_V,
@@ -358,8 +359,7 @@ impl World {
                 let speed = self
                     .lv_int(u, &SEABORN_SENTINEL_V.river_speed, 0)
                     .clamp(0, i32::from(i16::MAX)) as i16;
-                let regen_tenths = (self.lv(u, &SEABORN_SENTINEL_V.puddle_regen, 0).0 / 100)
-                    .clamp(0, i32::from(i16::MAX)) as i16;
+                let regen = self.lv_fixed(u, &SEABORN_SENTINEL_V.puddle_regen, 0);
                 let armor_tenths = (self.lv(u, &SEABORN_SENTINEL_V.puddle_armor, 0).0 / 100)
                     .clamp(0, i32::from(i16::MAX)) as i16;
                 let status_resist = self
@@ -372,7 +372,6 @@ impl World {
                     stackable: false,
                     delta: StatDelta {
                         move_speed_pct: speed,
-                        hp_regen_tenths: regen_tenths,
                         armor_tenths,
                         status_resist_pct: status_resist,
                         damage_pct: dmg_pct,
@@ -380,7 +379,17 @@ impl World {
                     },
                     flags: ModFlags::NONE,
                 };
-                self.apply_ability_mod(u, buff, Some(u), Ab::SEABORN_SENTINEL, Some(2));
+                let modifier = Modifier::new(
+                    buff,
+                    Some(u),
+                    Some(Inflictor::Ability(Ab::SEABORN_SENTINEL)),
+                    Some(2),
+                )
+                .with_extra(ModifierExtra {
+                    hp_regen: regen,
+                    ..ModifierExtra::default()
+                });
+                self.put_modifier(u, modifier);
             } else if self.has_effect(u, Ef::SLARDAR_SEABORN_SENTINEL_RIVER) {
                 self.remove_modifiers_where(u, RemovalReason::Teardown, |h| {
                     h.kind.effect_id() == Ef::SLARDAR_SEABORN_SENTINEL_RIVER

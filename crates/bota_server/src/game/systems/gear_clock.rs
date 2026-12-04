@@ -6,7 +6,19 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, EffectId, Inflictor, ItemId, SlotId, UnitKind};
 
-use crate::game::{Entity, Inventory, ItemStack, Modifier, World, in_inventory};
+use crate::game::{Entity, Inventory, ItemStack, Modifier, RemovalReason, World, in_inventory};
+
+/// Item mends whose duration counts the regeneration samples the target gets.
+fn paid_by_regeneration(kind: ModifierKind) -> bool {
+    matches!(
+        kind,
+        ModifierKind::Mending {
+            effect: EffectId::MENDING | EffectId::TANGO_HEAL | EffectId::BALMHOOK_PROTECTION,
+            ..
+        } | ModifierKind::Clarity { .. }
+            | ModifierKind::BottleRegeneration { .. }
+    )
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CooldownContainer {
@@ -476,7 +488,8 @@ impl World {
         let (mut stats_changed, mut has_expired) = (false, false);
         if let Some(on_it) = self.modifiers.get_mut_untracked(entity) {
             for held in &mut on_it.0 {
-                if (pause_dilation && held.kind.effect_id() == EffectId::TIME_DILATION_SLOW)
+                if paid_by_regeneration(held.kind)
+                    || (pause_dilation && held.kind.effect_id() == EffectId::TIME_DILATION_SLOW)
                     || (disrupted
                         && held
                             .flags
@@ -506,6 +519,31 @@ impl World {
         }
         if lapsed {
             self.lapsed_lives.push(entity);
+        }
+    }
+
+    /// Spend a tick of timed restoration after its regeneration sample was paid.
+    /// New uses in the action phase begin sampling on the next tick.
+    pub(super) fn tick_regeneration_clocks(&mut self, entities: &[Entity]) {
+        for &entity in entities {
+            let Some(on_it) = self.modifiers.get_mut_untracked(entity) else {
+                continue;
+            };
+            let mut expired = false;
+            for held in &mut on_it.0 {
+                if paid_by_regeneration(held.kind)
+                    && let Some(left) = &mut held.ticks_left
+                {
+                    *left = left.saturating_sub(1);
+                    expired |= *left == 0;
+                }
+            }
+            if expired {
+                self.remove_modifiers_where(entity, RemovalReason::Expired, |held| {
+                    paid_by_regeneration(held.kind) && held.ticks_left == Some(0)
+                });
+                self.ensure_stats(entity);
+            }
         }
     }
 

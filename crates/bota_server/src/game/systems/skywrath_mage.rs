@@ -381,18 +381,20 @@ impl World {
             );
             let stack_ticks =
                 self.lv_ticks(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.stack_duration, 0);
-            self.add_modifier_stacks(
+            self.apply_ability_stat_mod(
                 by,
-                Some(by),
-                Some(Inflictor::Ability(AbilityId::SHIELD_OF_THE_SCION)),
-                EffectId::SHIELD_OF_THE_SCION_STACK,
-                Dispel::No,
-                1,
-                255,
-                StatDelta {
-                    int_tenths: (bonus_int * 10) as i16,
-                    ..StatDelta::ZERO
+                ModifierKind::Stacks {
+                    effect: EffectId::SHIELD_OF_THE_SCION_STACK,
+                    dispel: Dispel::No,
+                    stacks: 1,
+                    max_stacks: 1,
+                    per_stack: StatDelta {
+                        int_tenths: (bonus_int * 10) as i16,
+                        ..StatDelta::ZERO
+                    },
                 },
+                Some(by),
+                AbilityId::SHIELD_OF_THE_SCION,
                 Some(stack_ticks),
             );
         }

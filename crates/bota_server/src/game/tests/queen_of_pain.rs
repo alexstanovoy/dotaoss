@@ -922,6 +922,11 @@ fn succubus_proximity_lifesteal_pure_damage_and_break() {
 #[test]
 fn succubus_interpolates_spell_lifesteal_without_rounding_the_percent() {
     let (mut world, queen, enemy) = qop_arena(550);
+    for unit in [queen, enemy] {
+        super::support::put_on(&mut world, unit, ModifierKind::Rooted, 30);
+        super::support::put_on(&mut world, unit, ModifierKind::Disarmed, 30);
+    }
+    world.refresh_stats();
     world.health.get_mut(queen).expect("hp").hp = Fixed::from_int(300);
     let mut control = world.clone();
     world.hits.push_back(crate::game::Hit::spell(
@@ -934,6 +939,13 @@ fn succubus_interpolates_spell_lifesteal_without_rounding_the_percent() {
     ));
     world.advance_trusted(&[]);
     control.advance_trusted(&[]);
+    assert_eq!(
+        world
+            .pos(queen)
+            .unwrap()
+            .distance_squared(world.pos(enemy).unwrap()),
+        Fixed::from_int(550).squared_raw()
+    );
     // The KV interpolates from 17% at range 150 to 3% at range 800.
     // At range 550 the share is 3% + 14% × 250/650 = 109/1300.
     assert_eq!(
