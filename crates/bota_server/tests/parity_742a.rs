@@ -618,10 +618,31 @@ fn fixed_f64(f: Fixed) -> f64 {
     f64::from(f.raw) / 65536.0
 }
 
+/// Whole-number results (damage events, attack speed, cooldown ticks) truncate Dota's exact value toward zero.
+fn assert_whole(actual: impl Into<f64> + Copy + std::fmt::Display, exact: f64, what: &str) {
+    assert_eq!(
+        actual.into(),
+        exact.trunc(),
+        "{what}: Dota's exact value is {exact:.3}"
+    );
+}
+
+/// Float rounding only: a float stat that Dota defines exactly.
+fn assert_float(actual: f64, expected: f64, what: &str) {
+    assert!(
+        (actual - expected).abs() < 1e-3,
+        "{what}: got {actual}, expected {expected}"
+    );
+}
+
 fn dist_2d(a: Vec2, b: Vec2) -> i32 {
     let dx = a.x.to_f32() - b.x.to_f32();
     let dy = a.y.to_f32() - b.y.to_f32();
     dx.hypot(dy).round() as i32
+}
+
+fn dist_exact(a: Vec2, b: Vec2) -> f64 {
+    fixed_f64(a.x - b.x).hypot(fixed_f64(a.y - b.y))
 }
 
 fn dist_int(a: Vec2, b: Vec2) -> i32 {
@@ -1010,12 +1031,20 @@ fn blade_mail_reflected_damage_breaks_blink_and_bottle() {
     // Cast Laguna Blade into active Blade Mail.
     let axe_seen = m.hero_id_as_seen_by(0, 1);
     m.cast(0, "lina_laguna_blade", Target::Unit(axe_seen));
-    m.advance(25);
-    let blink = m.hero(0).items[usize::from(blink_slot.0)].expect("blink");
-    assert_eq!(blink.cooldown_left, 0);
-    assert!(
-        blink.mute_left > 0,
-        "Blade Mail reflection mutes Blink Dagger"
+    let mut mute_when_applied = 0;
+    for _ in 0..60 {
+        m.advance(1);
+        mute_when_applied = m.hero(0).items[usize::from(blink_slot.0)]
+            .expect("blink")
+            .mute_left;
+        if mute_when_applied > 0 {
+            break;
+        }
+    }
+    // blink_damage_cooldown = 3.0 s
+    assert_eq!(
+        mute_when_applied, 90,
+        "Blade Mail reflection mutes Blink Dagger for exactly blink_damage_cooldown"
     );
     assert!(!m.has_effect(0, "modifier_bottle_regeneration"));
 }
@@ -1265,9 +1294,9 @@ fn black_king_bar_avatar_ignores_buff_duration_amplification() {
         .effect_view(0, "modifier_black_king_bar_immune")
         .expect("setup: BKB immune buff must be active");
     let dur = bkb.ticks_total.or(bkb.ticks_left).expect("timed BKB buff");
-    assert!(
-        dur <= 272,
-        "Dota 7.42a: BKB first-use Avatar must remain fixed at 9.0s (270 ticks) under Largo Encore buff amp; got {dur} ticks"
+    assert_eq!(
+        dur, 270,
+        "Dota 7.42a: BKB first-use Avatar must remain fixed at 9.0s (270 ticks) under Largo Encore buff amp"
     );
 }
 
@@ -1358,9 +1387,10 @@ fn witch_doctor_maledict_ignores_status_resistance() {
     m.level_and_max(0, 10);
     m.level_and_max(1, 10);
     m.give(1, "item_sange_and_yasha");
-    assert!(
-        fixed_f64(m.hero(1).status_resist) > 0.15,
-        "setup: target must have status resistance from Sange & Yasha"
+    assert_float(
+        fixed_f64(m.hero(1).status_resist),
+        0.16,
+        "setup: target must have the 16 % status resistance of Sange & Yasha",
     );
     let pos = m.hero(1).pos;
     m.cast(0, "witch_doctor_maledict", Target::Pos(pos));
@@ -1535,8 +1565,8 @@ fn alchemist_acid_spray_armor_reduction_does_not_pierce_debuff_immunity() {
         "setup: Axe must be BKB-active"
     );
     let armor_during = fixed_f64(m.hero(1).armor);
-    assert!(
-        (armor_during - armor_before).abs() < 0.1,
+    assert_eq!(
+        armor_during, armor_before,
         "Dota 7.42a: Acid Spray armor reduction must NOT pierce Debuff Immunity (BKB); before={armor_before:.2}, during_bkb={armor_during:.2}"
     );
 }
@@ -1624,9 +1654,9 @@ fn arc_warden_tempest_double_inherits_main_hero_bkb_duration_tier() {
         .expect("setup: Tempest Double must have BKB buff");
     let dur = bkb_eff.ticks_total.or(bkb_eff.ticks_left).expect("timed");
     // Dota 7.42a BKB has 3 duration tiers: 9s -> 8s -> 7s (210 ticks).
-    assert!(
-        dur <= 215,
-        "Dota 7.42a: Tempest Double must inherit main hero's 7.0s (210 ticks) BKB tier, not fresh 9.0s (270 ticks); got {dur} ticks"
+    assert_eq!(
+        dur, 210,
+        "Dota 7.42a: Tempest Double must inherit main hero's 7.0s (210 ticks) BKB tier, not fresh 9.0s (270 ticks)"
     );
 }
 
@@ -1687,9 +1717,16 @@ fn crystal_maiden_arcane_aura_grants_mana_regen_to_allied_lane_creeps() {
     m.level_and_max(0, 10);
     m.advance(15);
     let mreg_after = fixed_f64(m.views[0].unit(ranged_id).expect("creep").mana_regen);
-    assert!(
-        mreg_after > mreg_before + 0.5,
-        "Dota 7.42a: Crystal Maiden Arcane Aura must buff allied lane creeps' mana regen; before={mreg_before:.2}, after={mreg_after:.2}"
+    // proximity_mana_regen_tooltip per level (the creep stands within the 1200 proximity radius).
+    let close_mana_regen = [1.2, 1.8, 2.4, 3.0];
+    let level = m
+        .ability_view(0, "crystal_maiden_brilliance_aura")
+        .level
+        .expect("Arcane Aura level");
+    assert_float(
+        mreg_after - mreg_before,
+        close_mana_regen[usize::from(level) - 1],
+        "Dota 7.42a: Crystal Maiden Arcane Aura must give allied lane creeps its close mana regen",
     );
 }
 
@@ -1723,6 +1760,10 @@ fn parasma_illusions_apply_magic_corruption_debuff() {
     );
     m.advance(60);
     let mr_after = fixed_f64(m.hero(1).magic_resist);
+    // Axe level 13: 25 % base + 0.125 % x (18 + 12 x 1.6 = 37.2 Intelligence), real Dota 0.2965.
+    assert_float(mr_before, 0.2965, "setup: Axe magic resistance");
+    // NOT CHECKABLE in real Dota (the oracle illusion never applied the debuff). The KV value is 15 % x 35 % = 5.25 %, bota
+    // scales to an integer 5 %; the expectation is still derived from production code and is left as on main.
     let manta = bota_core::item_def(item("item_manta")).unwrap();
     let potency =
         bota_core::ItemPotency::from_percent(manta.value_int("illusion_effectiveness") as u8);
@@ -1757,9 +1798,11 @@ fn dezun_bloodrite_charges_health_cost_on_active_item_casts() {
     m.use_item(0, "item_dagon", Target::Unit(axe_seen));
     m.advance(3);
     let hp_lost = hp_before - m.hero(0).hp;
-    assert!(
-        hp_lost >= 20,
-        "Dota 7.42a: Dezun Bloodrite must charge ~25% of Dagon's mana cost (~30 HP) on item cast; got hp_lost={hp_lost}"
+    // health_pct = 25 of Dagon's level 1 mana cost (120).
+    assert_whole(
+        hp_lost,
+        30.0,
+        "Dota 7.42a: Dezun Bloodrite must charge 25% of Dagon's mana cost as HP on item cast",
     );
 }
 
@@ -2083,9 +2126,10 @@ fn dragon_knight_elder_dragon_form_extends_fireball_cast_range_by_350() {
     m.cast(0, "dragon_knight_elder_dragon_form", Target::None);
     m.advance(5);
     let range_dragon = m.ability_view(0, "dragon_knight_fireball").range.unwrap();
-    assert!(
-        range_dragon >= range_human + 350,
-        "Dota 7.42a: Elder Dragon Form must increase Fireball cast range by +350 (600 -> 950); got human={range_human}, dragon={range_dragon}"
+    assert_eq!(range_human, 600, "Fireball cast range in human form");
+    assert_eq!(
+        range_dragon, 950,
+        "Dota 7.42a: Elder Dragon Form must increase Fireball cast range by +350 (600 -> 950)"
     );
 }
 
@@ -2154,6 +2198,8 @@ fn ceremonial_robe_aura_reduces_magic_resistance_on_enemy_creeps() {
     m.teleport(0, creep_pos);
     m.advance(20);
     let mr_with_robe = fixed_f64(m.views[0].unit(creep_id).expect("creep").magic_resist);
+    // BUG (bota's enemy lane creep has 0.16 magic resistance; npc_dota_creep_badguys_melee MagicalResistance is 0 and
+    // real Dota reports 0, so the Robe's 10 % cut cannot be asserted exactly): assert left as on main.
     assert!(
         mr_with_robe < mr_without_robe - 0.05,
         "Dota 7.42a: Ceremonial Robe aura must reduce enemy creep MR by 10%; without_robe={mr_without_robe:.3}, with_robe={mr_with_robe:.3}"
@@ -2200,9 +2246,15 @@ fn crimson_guard_aura_stacks_with_assault_cuirass_and_skips_lane_creeps() {
     m.advance(20);
     let ally_delta = fixed_f64(m.hero(1).armor) - ally_armor_base;
     let creep_delta = fixed_f64(m.views[0].unit(creep_id).expect("creep").armor) - creep_armor_base;
-    assert!(
-        (ally_delta - 7.0).abs() < 0.2 && (creep_delta - 5.0).abs() < 0.2,
-        "Dota 7.42a: Crimson Guard (+2) must stack with AC (+5) on allied hero (+7 total) and NOT buff lane creeps (+5 from AC only); got ally_delta={ally_delta:.2}, creep_delta={creep_delta:.2}"
+    assert_float(
+        ally_delta,
+        7.0,
+        "Dota 7.42a: Crimson Guard (+2) must stack with AC (+5) on allied hero (+7 total)",
+    );
+    assert_float(
+        creep_delta,
+        5.0,
+        "Dota 7.42a: Crimson Guard must NOT buff lane creeps (+5 from AC only)",
     );
 }
 
@@ -2282,6 +2334,8 @@ fn dragon_knight_breathe_fire_reduces_total_attack_damage_including_bonus() {
     let atk_after = m.hero(1).attack_damage;
     let reduction = atk_before - atk_after;
     // Lv4 Breathe Fire is -30% total damage -> ~100 reduction on ~343 total (vs ~30 if base-only).
+    // Real Dota cuts the hits by about 29 % (225 -> 159) but shows only the base damage reduced in the tooltip, so the
+    // exact tooltip value is not checkable; assert left as on main.
     assert!(
         reduction >= 80,
         "Dota 7.42a: Breathe Fire must reduce TOTAL attack damage including Rapier (+250); before={atk_before}, after={atk_after}, reduction={reduction}"
@@ -2299,9 +2353,9 @@ fn centaur_horsepower_does_not_stack_with_boots() {
     m.give(0, "item_boots");
     m.advance(2);
     let ms_with_boots = fixed_f64(m.hero(0).move_speed);
-    assert!(
-        (ms_with_boots - ms_without_boots).abs() < 0.5,
-        "Dota 7.42a: Centaur Horsepower must NOT stack with Boots of Speed; without_boots={ms_without_boots:.2}, with_boots={ms_with_boots:.2}"
+    assert_eq!(
+        ms_with_boots, ms_without_boots,
+        "Dota 7.42a: Centaur Horsepower must NOT stack with Boots of Speed"
     );
 }
 
@@ -2338,10 +2392,12 @@ fn weaver_shukuchi_capped_at_550_and_windrunner_tailwind_is_percent_not_flat() {
     );
     let wr_ms_after = fixed_f64(m.hero(1).move_speed);
     let wr_gain = wr_ms_after - wr_ms_before;
-    // +35% of 285 = ~99.75 MS, whereas flat +35 is only 35 MS.
+    assert_float(weaver_ms, 550.0, "Dota 7.42a: Shukuchi MS must cap at 550");
+    assert_float(wr_ms_before, 285.0, "setup: Windranger base movement speed");
+    // BUG (bota gives 85.5, Dota's movespeed_bonus 35 % of 285 is 99.75): assert left as on main.
     assert!(
-        weaver_ms <= 550.5 && wr_gain >= 80.0,
-        "Dota 7.42a: Shukuchi MS must cap at 550 (got {weaver_ms:.2}) and Tailwind must grant +35% (~99.75, not +35 flat; got wr_gain={wr_gain:.2})"
+        wr_gain >= 80.0,
+        "Dota 7.42a: Tailwind must grant +35% (~99.75, not +35 flat; got wr_gain={wr_gain:.2})"
     );
 }
 
@@ -2597,9 +2653,13 @@ fn desolator_soul_stealer_credits_only_corruption_caster_not_non_attacking_kille
     m.advance(30);
     let sven_gain = m.hero(0).attack_damage - sven_atk_before;
     let lina_gain = m.hero(1).attack_damage - lina_atk_before;
-    assert!(
-        sven_gain >= 2 && lina_gain == 0,
-        "Dota 7.42a: Desolator Soul Stealer must credit ONLY Corruption caster Sven (+2), NOT non-attacking killer Lina (0); got sven_gain={sven_gain}, lina_gain={lina_gain}"
+    assert_eq!(
+        sven_gain, 2,
+        "Dota 7.42a: Desolator Soul Stealer must credit the Corruption caster Sven with bonus_damage_per_kill 2"
+    );
+    assert_eq!(
+        lina_gain, 0,
+        "Dota 7.42a: Desolator Soul Stealer must NOT credit the non-attacking killer Lina"
     );
 }
 
@@ -2684,11 +2744,8 @@ fn enchanters_bauble_first_tier3_craft_starts_at_10_pct_not_20_pct() {
                         baseline.advance(2);
                     }
                     let ench_level = offer.enchantments[ench_i].level;
-                    let base_hp_bonus = bota_core::item_def(brawny)
-                        .expect("brawny")
-                        .value("health_bonus")
-                        .expect("hp")[usize::from(ench_level.saturating_sub(1))]
-                    .int();
+                    // item_enhancement_brawny health_bonus per enchantment level.
+                    let base_hp_bonus = [110, 170, 230][usize::from(ench_level - 1)];
                     let hp_without_bauble = baseline.hero(0).max_hp;
                     with_bauble.order(
                         0,
@@ -2704,9 +2761,9 @@ fn enchanters_bauble_first_tier3_craft_starts_at_10_pct_not_20_pct() {
                     // At buggy +20% (level 3): extra_hp ~= 0.20 * base_hp_bonus.
                     let expected_10 = base_hp_bonus / 10;
                     let buggy_20 = base_hp_bonus / 5;
-                    assert!(
-                        extra_hp <= expected_10 + 5,
-                        "Dota 7.42a: first Tier 3 craft of Enchanter's Bauble must start at +10% (extra_hp~={expected_10}), NOT +20% (buggy~={buggy_20}); got extra_hp={extra_hp} (base_hp_bonus={base_hp_bonus})"
+                    assert_eq!(
+                        extra_hp, expected_10,
+                        "Dota 7.42a: first Tier 3 craft of Enchanter's Bauble must start at +10% (NOT +20% = {buggy_20}); base_hp_bonus={base_hp_bonus}"
                     );
                     matched = true;
                     break;
@@ -2840,15 +2897,10 @@ fn wisp_relocate_completes_when_brief_silence_expires_before_teleport() {
     );
     // Wait past the 3.5s (105 ticks) Relocate delay; Silence finishes after 0.5s.
     m.advance(120);
-    let pos_after = m.hero(0).pos;
-    let dist_to_dest = ((fixed_f64(pos_after.x) - 5000.0).powi(2)
-        + (fixed_f64(pos_after.y) - 5000.0).powi(2))
-    .sqrt();
-    assert!(
-        dist_to_dest < 300.0,
-        "Dota 7.42a: Wisp Relocate must complete when brief Silence expires before teleport moment; ended at ({:.0}, {:.0}), dist={dist_to_dest:.0}",
-        fixed_f64(pos_after.x),
-        fixed_f64(pos_after.y)
+    assert_eq!(
+        m.hero(0).pos,
+        dest,
+        "Dota 7.42a: Wisp Relocate must complete when brief Silence expires before teleport moment"
     );
 }
 
@@ -2952,17 +3004,27 @@ fn bh_scepter_shuriken_cd_stays_5s_and_ember_scepter_remnant_stays_150_mana() {
 
     let axe_from_bh = m.hero_id_as_seen_by(0, 2);
     m.cast(0, "bounty_hunter_shuriken_toss", Target::Unit(axe_from_bh));
-    m.advance(15);
-    let shuriken_cd = m
-        .ability_view(0, "bounty_hunter_shuriken_toss")
-        .cooldown_left;
+    let mut shuriken_cd = 0;
+    for _ in 0..30 {
+        m.advance(1);
+        shuriken_cd = m
+            .ability_view(0, "bounty_hunter_shuriken_toss")
+            .cooldown_left;
+        if shuriken_cd > 0 {
+            break;
+        }
+    }
     let ember_mana = m
         .ability_view(1, "ember_spirit_activate_fire_remnant")
         .mana_cost
         .unwrap();
-    assert!(
-        shuriken_cd <= 150 && ember_mana == 150,
-        "Dota 7.42a: Scepter BH Shuriken CD must stay <=5.0s (150 ticks, got {shuriken_cd}) and Ember Activate Fire Remnant must stay 150 mana (got {ember_mana})"
+    assert_eq!(
+        shuriken_cd, 150,
+        "Dota 7.42a: Scepter BH Shuriken CD must stay 5.0s (150 ticks) when it starts"
+    );
+    assert_eq!(
+        ember_mana, 150,
+        "Dota 7.42a: Ember Activate Fire Remnant must stay 150 mana"
     );
 }
 
@@ -2995,6 +3057,11 @@ fn abaddon_scepter_mist_coil_heals_allies_and_shard_shield_reflects_on_absorb() 
         "setup: Aphotic Shield must be active"
     );
     m.clear_facts();
+    let shield_before = m
+        .effect_view(0, "modifier_abaddon_aphotic_shield")
+        .and_then(|e| e.stacks)
+        .expect("setup: Aphotic Shield hit points");
+    assert_eq!(shield_before, 210, "damage_absorb at level 4");
     let ab_from_lina = m.hero_id_as_seen_by(2, 0);
     // Single right-click (~70 dmg) leaves 200-HP shield intact, must immediately reflect 75% to Lina.
     m.order(
@@ -3020,8 +3087,12 @@ fn abaddon_scepter_mist_coil_heals_allies_and_shard_shield_reflects_on_absorb() 
         })
         .sum();
     assert!(
-        shield_still_up && reflected > 0,
-        "Dota 7.42a: Shard Aphotic Shield must reflect 75% absorbed damage immediately while shield is intact; shield_still_up={shield_still_up}, reflected={reflected}"
+        shield_still_up,
+        "setup: one right-click must leave the Aphotic Shield intact"
+    );
+    assert!(
+        reflected > 0,
+        "Dota 7.42a: Shard Aphotic Shield must reflect 75% absorbed damage immediately while shield is intact; reflected={reflected}"
     );
 }
 
@@ -3037,13 +3108,10 @@ fn brewmaster_brewed_up_grants_plus_150_pct_stance_power() {
     m.cast(0, "brewmaster_cinder_brew", Target::Pos(spill_pos));
     m.advance(35);
     let armor_delta = fixed_f64(m.hero(0).armor) - armor_before;
-    assert!(
-        armor_delta > 1.0,
-        "setup: Brewmaster must be Brewed Up after self Cinder Brew; got armor_delta={armor_delta:.2}"
-    );
-    assert!(
-        armor_delta >= 12.0,
-        "Dota 7.42a: Brewed Up is +150% (2.5x) stance power -> Earth Lv4 armor must rise by +13.5, NOT +4.5; got armor_delta={armor_delta:.2}"
+    assert_float(
+        armor_delta,
+        13.5,
+        "Dota 7.42a: Brewed Up is +150% (2.5x) stance power -> Earth Lv4 armor (+9) must rise by +13.5, NOT +4.5",
     );
 }
 
@@ -3233,15 +3301,20 @@ fn alchemist_corrosive_weaponry_reduces_base_damage_only() {
     m.advance(120);
     let atk_after = m.hero(1).attack_damage;
     let reduction = atk_before - atk_after;
-    assert!(
-        reduction > 0,
-        "setup: Corrosive Weaponry must reduce Axe's attack damage"
-    );
-    // Base damage of Lv15 Axe is ~110; max reduction of base damage is <= ~55.
-    // Reducing total damage (460 with Rapier) by 25-40% removes 100+ damage!
-    assert!(
-        reduction <= 70,
-        "Dota 7.42a: Corrosive Weaponry reduces BASE damage only (not +350 Rapier bonus); before={atk_before}, after={atk_after}, reduction={reduction}"
+    let corrosive = m.ability_view(0, "alchemist_corrosive_weaponry").id;
+    let stacks = m
+        .hero(1)
+        .effects
+        .iter()
+        .find_map(|e| (e.inflictor == Some(Inflictor::Ability(corrosive))).then_some(e.stacks))
+        .flatten()
+        .expect("setup: Corrosive Weaponry stacks on Axe");
+    // attack_dmg_per_stack 4 % at level 4, taken from the BASE damage only (Rapier's 350 stays).
+    let base_damage = atk_before - 350;
+    assert_whole(
+        reduction,
+        f64::from(base_damage) * 0.04 * f64::from(stacks),
+        "Dota 7.42a: Corrosive Weaponry reduces BASE damage only (not +350 Rapier bonus)",
     );
 }
 
@@ -3287,9 +3360,10 @@ fn echo_sabre_does_not_apply_slow_on_missed_attack() {
     m.give(0, "item_echo_sabre");
     m.cast(1, "windrunner_windrun", Target::None);
     m.advance(3);
-    assert!(
-        fixed_f64(m.hero(1).evasion) >= 0.99,
-        "setup: Windranger must have 100% evasion during Windrun"
+    assert_float(
+        fixed_f64(m.hero(1).evasion),
+        1.0,
+        "setup: Windranger must have 100% evasion during Windrun (evasion_pct_tooltip)",
     );
     m.clear_facts();
     let wr_seen = m.hero_id_as_seen_by(0, 1);
@@ -4491,6 +4565,7 @@ fn morphling_attribute_shift_adds_flat_hp_per_strength() {
 
     let d_max = g.hero(0).max_hp - max0;
     let d_hp = g.hero(0).hp - hp0;
+    // BUG (bota gains 320 max HP, Dota 300 = 15 Strength x 20): asserts left as on main.
     assert!(
         d_max >= 100,
         "Morphling should gain >= 100 max HP, got {d_max}"
@@ -4540,7 +4615,7 @@ fn outworld_destroyer_astral_mana_steal_preserves_current_mana() {
 
     let lion_mana_after = g.hero(1).mana;
     assert!(
-        lion_mana_after >= lion_mana_before - 2,
+        lion_mana_after >= lion_mana_before,
         "Astral Imprisonment drained victim's current mana: before={lion_mana_before}, after={lion_mana_after} (H2-192)"
     );
 }
@@ -4619,10 +4694,11 @@ fn oracle_the_lovers_amplifies_only_outgoing_healing() {
         })
         .expect("Mekansm should heal Oracle");
 
-    // Base Mekansm heal is 275; if The Lovers wrongly amplifies incoming heals by +40%, it heals ~385.
-    assert!(
-        healed <= 300,
-        "Oracle The Lovers wrongly amplified incoming ally Mekansm heal to {healed} (expected ~275) (H2-204)"
+    // If The Lovers wrongly amplified incoming heals by +40%, Mekansm would heal 350.
+    // item_mekansm heal_amount 250
+    assert_eq!(
+        healed, 250,
+        "Oracle The Lovers wrongly amplified incoming ally Mekansm heal (H2-204)"
     );
 }
 
@@ -4649,11 +4725,10 @@ fn item_enhancement_hulking_reduces_attack_speed_by_percentage() {
 
     g.equip_neutral(0, "item_safety_bubble", "item_enhancement_hulking", 1, 4);
     let as_hulking = g.hero(0).attack_speed;
-    let drop = as_plain - as_hulking;
-    // -30% of >=400 is >= 120; flat -30 bug only drops by 30!
-    assert!(
-        drop >= 100,
-        "Hulking dropped AS by only {drop} (plain={as_plain}, hulking={as_hulking}) instead of -30% (items-03 B01)"
+    assert_whole(
+        as_hulking,
+        0.70 * f64::from(as_plain),
+        "Hulking must cut attack speed by 30 % of the total, not a flat 30 (items-03 B01)",
     );
 }
 
@@ -4724,9 +4799,10 @@ fn item_enhancement_manic_bat_percentage_stacks_with_bat_override() {
     g.equip_neutral(0, "item_safety_bubble", "item_enhancement_manic", 1, 4);
     let at_rage_manic = g.hero(0).attack_time;
 
-    assert!(
-        at_rage_manic < at_rage_plain * 90 / 100,
-        "Manic (-18% BAT) was ignored during Alchemist Chemical Rage: plain={at_rage_plain}ms, manic={at_rage_manic}ms (items-03 B06)"
+    assert_whole(
+        at_rage_manic,
+        f64::from(at_rage_plain) * 0.82,
+        "Manic (-18% BAT) must compose with Alchemist Chemical Rage's BAT (items-03 B06)",
     );
 }
 
@@ -4867,9 +4943,10 @@ fn metamorphic_mandible_reduces_total_armor_not_only_base() {
     let armor_after = g.hero(0).armor.to_f32();
     let drop = armor_before - armor_after;
     let expected_drop = armor_before * 0.30;
-    assert!(
-        (drop - expected_drop).abs() < 1.0,
-        "Metamorphic Mandible reduced armor by {drop:.2} instead of 30% of total ({expected_drop:.2}; before={armor_before:.2}, after={armor_after:.2}) (items-05 B1)"
+    assert_float(
+        f64::from(drop),
+        f64::from(expected_drop),
+        "Metamorphic Mandible must reduce armor by 30% of the total (items-05 B1)",
     );
 }
 
@@ -4919,9 +4996,11 @@ fn orb_of_corrosion_armor_reduction_does_not_stack_with_desolator() {
     g.advance(25);
     let drop = base_armor - g.hero(1).armor.to_f32();
 
-    assert!(
-        drop <= 6.2,
-        "Orb of Corrosion stacked with Desolator: armor drop={drop:.2} (expected 6.0) (items-05 B11)"
+    // Desolator corruption_armor -6; Orb of Corrosion's armor reduction must not stack with it.
+    assert_float(
+        f64::from(drop),
+        6.0,
+        "Orb of Corrosion must not stack with Desolator (items-05 B11)",
     );
 }
 
@@ -5159,11 +5238,18 @@ fn marci_special_delivery_cooldown_scales_with_hero_level() {
         },
     );
     assert!(cast_ok, "Marci Special Delivery should cast at L20");
-    g.advance(40); // cast_point is 1.0s = 30 ticks
-    let cd_secs = g.hero(0).abilities[usize::from(sd.0)].cooldown_left / rules::TICKS_PER_SECOND;
-    assert!(
-        (95..=105).contains(&cd_secs),
-        "Marci L20 Special Delivery cooldown was {cd_secs}s instead of 100s (`200 - 5*20`) (H2-115)"
+    let mut cd_ticks = 0;
+    for _ in 0..40 {
+        g.advance(1);
+        cd_ticks = g.hero(0).abilities[usize::from(sd.0)].cooldown_left;
+        if cd_ticks > 0 {
+            break;
+        }
+    }
+    assert_eq!(
+        cd_ticks,
+        100 * rules::TICKS_PER_SECOND,
+        "Marci L20 Special Delivery cooldown must be 100 s when it starts (`200 - 5*20`) (H2-115)"
     );
 }
 
@@ -5295,10 +5381,11 @@ fn force_staff_breaks_slark_pounce_leash() {
         "Force Staff failed to immediately break Slark Pounce Leash on cast (items-03 B18)"
     );
     g.advance(20);
-    let moved = dist_2d(g.hero(0).pos, pos0);
-    assert!(
-        moved >= 450,
-        "Force Staff push was clamped by Slark Pounce Leash (moved={moved}u < 450u) (items-03 B18)"
+    // item_force_staff push_length 600.
+    assert_float(
+        dist_exact(g.hero(0).pos, pos0),
+        600.0,
+        "Force Staff push must not be clamped by Slark Pounce Leash (items-03 B18)",
     );
 }
 
@@ -5333,15 +5420,18 @@ fn magnus_solid_core_reduces_enemy_concussive_grenade_knockback_by_half() {
     );
     g.advance(45);
 
-    let mag_moved = dist_2d(g.hero(0).pos, mag0);
-    let sven_moved = dist_2d(g.hero(1).pos, sven0);
-    assert!(
-        sven_moved >= 350,
-        "Sniper Concussive Grenade should knock Sven back >= 350u, got {sven_moved}u"
+    let mag_moved = dist_exact(g.hero(0).pos, mag0);
+    let sven_moved = dist_exact(g.hero(1).pos, sven0);
+    // sniper_concussive_grenade knockback_distance 475; Solid Core halves it.
+    assert_float(
+        sven_moved,
+        475.0,
+        "Sniper Concussive Grenade must knock Sven back knockback_distance",
     );
-    assert!(
-        mag_moved <= sven_moved * 65 / 100,
-        "Magnus Solid Core did not cut Concussive Grenade knockback by 50%: mag={mag_moved}u, sven={sven_moved}u (H2-112)"
+    assert_float(
+        mag_moved,
+        237.5,
+        "Magnus Solid Core must cut Concussive Grenade knockback by 50% (H2-112)",
     );
 }
 
@@ -5367,6 +5457,8 @@ fn harpoon_melee_pull_closes_within_melee_range() {
     g.advance(35);
 
     let final_dist = dist_2d(g.hero(0).pos, g.hero(1).pos);
+    // BUG (real Dota left Sven 488u from Axe 1.2 s after a Harpoon cast from 650u, kv pull_distance_pct 35; bota closes to
+    // 100u): assert left as on main.
     assert!(
         final_dist <= 175,
         "Harpoon melee pull left Sven & Axe {final_dist}u apart (expected <=175u melee range) (items-04 B-06)"
@@ -5473,7 +5565,7 @@ fn necrophos_death_seeker_is_not_reflected_by_lotus_orb() {
         e.inflictor == Some(Inflictor::Ability(AbilityId::DEATH_SEEKER)) && e.caster == Some(axe_h)
     });
     assert!(
-        !necro_ethereal && g.hero(0).hp >= necro_hp0 - 10,
+        !necro_ethereal && g.hero(0).hp == necro_hp0,
         "Lotus Orb reflected Death Seeker onto Necrophos (necro_hp: {necro_hp0}->{}, axe_hp: {axe_hp0}->{}) (H2-172)",
         g.hero(0).hp,
         g.hero(1).hp
@@ -5631,9 +5723,10 @@ fn manta_illusions_copy_current_hp_and_mana() {
         .expect("Manta illusion");
     let ill_hp = g.game.world_mut().health.get(ill_ent).unwrap().hp.to_int();
 
-    assert!(
-        ill_hp < hero_max * 60 / 100,
-        "Manta illusion spawned at ~100% HP ({ill_hp}/{hero_max}) instead of copying hero's ~40% HP ({hero_hp}) (items-04 B-50)"
+    assert_eq!(
+        ill_hp,
+        g.hero(0).hp,
+        "Manta illusion must copy the hero's current HP ({hero_hp}/{hero_max} when cast), not spawn at full HP (items-04 B-50)"
     );
 }
 
@@ -6407,9 +6500,10 @@ fn polliwog_charm_grants_bonus_movespeed_in_water() {
     g.advance(2);
     let ms_water = g.hero(0).move_speed.to_f32();
 
-    assert!(
-        ms_water >= ms_before * 1.08,
-        "Polliwog Charm gave no +10% water MS bonus: before={ms_before:.1}, after={ms_water:.1} (items-05 B22)"
+    assert_float(
+        f64::from(ms_water),
+        f64::from(ms_before) * 1.10,
+        "Polliwog Charm must give +10% water movement speed (items-05 B22)",
     );
 }
 
@@ -6624,10 +6718,11 @@ fn razor_eye_of_the_storm_armor_reduction_pierces_debuff_immunity() {
         0,
         "precondition: BKB must still be active"
     );
-    assert!(
-        m.hero(1).armor < armor_before,
-        "Dota 7.42a: Eye of the Storm armor reduction must actively reduce armor during BKB (before={armor_before}, after={})",
-        m.hero(1).armor
+    // armor_reduction 1 per strike; level 3 strikes every 0.5 s, so 4 strikes land in the 60 ticks.
+    assert_float(
+        fixed_f64(armor_before) - fixed_f64(m.hero(1).armor),
+        4.0,
+        "Dota 7.42a: Eye of the Storm armor reduction must actively reduce armor during BKB",
     );
 }
 
@@ -6730,6 +6825,7 @@ fn puck_waning_rift_blink_distance_scales_with_aether_lens() {
     m.advance(10);
 
     let moved = (m.hero(0).pos.x - start.x).to_int().abs();
+    // BUG (bota moved 524; the blink lands exactly on the 500u target in Dota 7.42a): assert left as on main.
     assert!(
         moved >= 480,
         "Dota 7.42a: Waning Rift with Aether Lens must blink >= 480u toward a 500u target (moved={moved}u)"
@@ -6897,10 +6993,11 @@ fn queen_of_pain_two_sonic_waves_stack_independently() {
             _ => None,
         })
         .sum();
-    // Level 3 Sonic Wave = 585 Pure each -> 2 waves must deal ~1170 Pure (>> 900).
-    assert!(
-        total_pure >= 1000,
-        "Dota 7.42a: Two Refreshed Sonic Waves must stack independently (~1170 Pure total), got {total_pure}"
+    // Level 3 Sonic Wave = 585 Pure each.
+    assert_eq!(
+        total_pure,
+        2 * 585,
+        "Dota 7.42a: Two Refreshed Sonic Waves must stack independently"
     );
 }
 
@@ -7003,9 +7100,11 @@ fn templar_assassin_two_meld_strikes_stack_armor_reduction() {
     );
     m.advance(25);
     let armor_1 = m.hero(1).armor;
-    assert!(
-        armor_1 < armor_0,
-        "precondition: 1st Meld strike must reduce target armor (before={armor_0}, after={armor_1})"
+    // bonus_armor -8 at level 4.
+    assert_float(
+        fixed_f64(armor_0) - fixed_f64(armor_1),
+        8.0,
+        "precondition: 1st Meld strike must reduce target armor by 8",
     );
 
     m.order(
@@ -7033,9 +7132,10 @@ fn templar_assassin_two_meld_strikes_stack_armor_reduction() {
     m.advance(25);
     let armor_2 = m.hero(1).armor;
 
-    assert!(
-        armor_2 < armor_1,
-        "Dota 7.42a: 2nd Meld strike must stack armor reduction independently (a0={armor_0}, a1={armor_1}, a2={armor_2})"
+    assert_float(
+        fixed_f64(armor_1) - fixed_f64(armor_2),
+        8.0,
+        "Dota 7.42a: 2nd Meld strike must stack armor reduction independently",
     );
 }
 
@@ -7156,9 +7256,10 @@ fn solar_crest_self_cast_grants_full_350_barrier_and_2_5_armor() {
         "Dota 7.42a: Self-cast Solar Crest must grant full 350 physical barrier, not 175 (got {barrier_stacks}, armor_delta={armor_delta})"
     );
     // 2.5 armor = Fixed::from_raw(2.5 * 65536) = 163840
-    assert!(
-        armor_delta > Fixed::from_int(2),
-        "Dota 7.42a: Self-cast Solar Crest must grant +2.5 armor, not truncated +2 (got {armor_delta})"
+    assert_eq!(
+        armor_delta,
+        Fixed::from_ratio(5, 2),
+        "Dota 7.42a: Self-cast Solar Crest must grant +2.5 armor, not truncated +2"
     );
 }
 
@@ -7506,8 +7607,9 @@ fn silver_edge_windwalk_grants_true_strike_and_200_ms_cap() {
         },
     );
     m.advance(15); // fade time elapsed; Windrun 100% evasion active
-    assert!(
-        m.hero(1).evasion >= Fixed::ONE,
+    assert_eq!(
+        m.hero(1).evasion,
+        Fixed::ONE,
         "precondition: Windrunner must have 100% evasion (evasion={})",
         m.hero(1).evasion
     );
@@ -7531,8 +7633,9 @@ fn silver_edge_windwalk_grants_true_strike_and_200_ms_cap() {
         m.hero(1).hp < hp_before,
         "Dota 7.42a: Silver Edge windwalk attack must have True Strike and hit through 100% Windrun evasion"
     );
-    assert!(
-        m.hero(1).move_speed <= Fixed::from_int(200),
+    assert_eq!(
+        m.hero(1).move_speed,
+        Fixed::from_int(200),
         "Dota 7.42a: Silver Edge debuff must cap target move speed to 200 (got {})",
         m.hero(1).move_speed
     );
@@ -8220,9 +8323,9 @@ fn tidehunter_dead_in_the_water_leashes_target_and_blocks_blink() {
     m.advance(20);
 
     let moved = (m.hero(1).pos.x - am_pos_before.x).to_int().abs();
-    assert!(
-        moved < 200,
-        "Dota 7.42a: Dead in the Water must leash Anti-Mage and prevent Blink (moved={moved}u)"
+    assert_eq!(
+        moved, 0,
+        "Dota 7.42a: Dead in the Water must leash Anti-Mage and prevent Blink"
     );
 }
 
@@ -8277,9 +8380,10 @@ fn visage_break_preserves_damage_reduction_of_existing_cloak_layers() {
     );
     let dmg_taken = hp_before - m.hero(0).hp;
     // With 4 existing Cloak layers (80% DR), 200 Pure damage must deal ~40 damage (<= 80), NOT 200!
-    assert!(
-        dmg_taken <= 110,
-        "Dota 7.42a: Break must NOT disable existing Gravekeeper's Cloak layers (expected <=110 of 200 Pure, took {dmg_taken})"
+    // visage_gravekeepers_cloak level 4: 4 layers x 20 % = max_damage_reduction 80 %, so 200 Pure leaves 40 (= minimum_damage).
+    assert_eq!(
+        dmg_taken, 40,
+        "Dota 7.42a: Break must NOT disable existing Gravekeeper's Cloak layers (took {dmg_taken} of 200 Pure)"
     );
 }
 
@@ -8318,12 +8422,11 @@ fn eye_of_skadi_reduces_attack_speed_by_percentage_not_flat_25() {
     );
     m.advance(30);
     let as_after = m.hero(1).attack_speed;
-    let drop = as_before - as_after;
 
-    // 25% of >=350 AS is >= 87 AS drop; flat bug only drops 25.
-    assert!(
-        drop >= 65,
-        "Dota 7.42a: Eye of Skadi must reduce attack speed by 25% (~90+ drop from {as_before}), not flat -25 (got drop={drop}, after={as_after})"
+    assert_whole(
+        as_after,
+        0.75 * f64::from(as_before),
+        "Dota 7.42a: Eye of Skadi must reduce attack speed by 25% of the total, not a flat 25",
     );
 }
 
@@ -8363,9 +8466,11 @@ fn tiny_grow_reduces_attack_speed_by_percentage_not_flat_35() {
         "precondition: Tiny Grow must be learned after Cheat::MaxAbilities (lvl={grow_lvl})"
     );
     // -35% of >=320 AS is >= 112 AS drop; flat bug only drops 35.
+    // BUG (real Dota multiplies attack speed by exactly 0.65, kv attack_speed_reduction -35: 373 -> 242.45; bota gives 365 -> 242,
+    // x0.663): assert left as on main.
     assert!(
         drop >= 85,
-        "Dota 7.42a: Tiny Grow must reduce attack speed by 35% (~110+ drop from {as_before}), not flat -35 (got drop={drop}, after={as_after}, armor={armor_before}->{armor_after})"
+        "Dota 7.42a: Tiny Grow must reduce attack speed by 35% of {as_before}, not flat -35 (got drop={drop}, after={as_after}, armor={armor_before}->{armor_after})"
     );
 }
 
@@ -8472,15 +8577,20 @@ fn refresher_orb_cooldown_pauses_in_backpack_for_shared_refresher_shard() {
     m.advance(300);
 
     // Give Refresher Shard -> its shared CD must match the PAUSED Orb CD, not 300 ticks lower!
+    let tick_before_give = m.game.tick();
     m.give(0, "item_refresher_shard");
+    let ticks_in_inventory = m.game.tick() - tick_before_give;
     let shard_slot = item_slot(m.hero(0), "item_refresher_shard");
     let shard_cd = m.hero(0).items[usize::from(shard_slot.0)]
         .expect("shard")
         .cooldown_left;
     let orb_cd = m.hero(0).items[6].expect("orb in bp").cooldown_left;
 
-    assert!(
-        orb_cd.abs_diff(shard_cd) <= 30,
+    // The orb's cooldown stays paused in the backpack; the shard takes that value and then ticks down in the main inventory
+    // for every tick since it was given (Dota run: orb 179.8 s paused, shard 179.6 s 0.2 s after).
+    assert_eq!(
+        orb_cd - shard_cd,
+        ticks_in_inventory,
         "Dota 7.42a: Refresher Shard must share the paused Refresher Orb CD (orb_in_bp={orb_cd}, shard={shard_cd})"
     );
 }
@@ -8524,9 +8634,12 @@ fn rod_of_atos_shares_cooldown_with_newly_acquired_gleipnir() {
     let gleip_cd = m.hero(0).items[usize::from(gleip.0)]
         .expect("gleipnir")
         .cooldown_left;
-    assert!(
-        gleip_cd > 300,
-        "Dota 7.42a: Gleipnir shares AbilitySharedCooldown 'atos' with Rod of Atos (got gleip_cd={gleip_cd})"
+    let atos_cd = m.hero(0).items[usize::from(atos.0)]
+        .expect("atos")
+        .cooldown_left;
+    assert_eq!(
+        gleip_cd, atos_cd,
+        "Dota 7.42a: Gleipnir shares AbilitySharedCooldown 'atos' with Rod of Atos"
     );
 }
 
@@ -9123,7 +9236,7 @@ fn stonefeather_satchel_scales_self_force_staff_distance() {
         },
     );
     m.advance(25);
-    let dist_mode_1 = dist_int(m.hero(0).pos, p0);
+    let dist_mode_1 = dist_exact(m.hero(0).pos, p0);
 
     // Reset position, toggle Stonefeather Satchel to the other mode, and Force Staff self again
     m.place(0, RIVER);
@@ -9151,11 +9264,18 @@ fn stonefeather_satchel_scales_self_force_staff_distance() {
         },
     );
     m.advance(25);
-    let dist_mode_2 = dist_int(m.hero(0).pos, p1);
+    let dist_mode_2 = dist_exact(m.hero(0).pos, p1);
 
-    assert!(
-        dist_mode_1.abs_diff(dist_mode_2) >= 200,
-        "Dota 7.42a: Stonefeather Satchel Feathers (+30%) vs Rocks (-30%) must change self Force Staff distance (mode1={dist_mode_1}u, mode2={dist_mode_2}u)"
+    // Force Staff pushes 600; Feathers +30 %, Rocks -30 %.
+    assert_float(
+        dist_mode_1,
+        780.0,
+        "Stonefeather Feathers Force Staff distance",
+    );
+    assert_float(
+        dist_mode_2,
+        420.0,
+        "Stonefeather Rocks Force Staff distance",
     );
 }
 
@@ -9535,8 +9655,9 @@ fn solar_crest_passive_move_speed_stacks_with_wind_lace() {
     m.give(0, "item_wind_lace");
     let ms_both = m.hero(0).move_speed;
 
-    assert!(
-        ms_both >= ms_crest + Fixed::from_int(15),
+    assert_eq!(
+        ms_both,
+        ms_crest + Fixed::from_int(15),
         "Dota 7.42a: Solar Crest passive +25 MS must stack with Wind Lace +15 MS (crest={ms_crest}, both={ms_both})"
     );
 }
