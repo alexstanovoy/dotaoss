@@ -44,6 +44,7 @@ pub(crate) struct LiveModifier {
     pub custom_entity_handle: Option<u32>,
     pub v_end: Option<(f64, f64)>,
     pub subtle: bool,
+    pub stats_only: bool,
 }
 
 /// Extracted live `modifier_teleporting` record for `WorldView::teleports`.
@@ -212,15 +213,23 @@ impl ModifierTracker {
         };
         match entry.entry_type.unwrap_or(ModifierEntryType::ACTIVE) {
             ModifierEntryType::ACTIVE => {
-                if entry.active == Some(false) {
+                // Mischief's self modifier carries stats with the display-active bit clear.
+                // Stat consumers verify its name and inflictor before using it.
+                let stats_only = entry.active == Some(false);
+                let key = entry.key();
+                if stats_only
+                    && (key.is_none()
+                        || entry.caster != entry.parent
+                        || entry.ability.is_none()
+                        || entry.movement_speed.is_none())
+                {
                     self.remove_slot(index);
                     return;
                 }
-                let (Some(parent_raw), Some(mod_idx), Some(serial)) =
-                    (entry.parent, entry.index, entry.serial_num)
-                else {
+                let Some(key) = key else {
                     return;
                 };
+                let parent_raw = key.parent_handle;
                 let parent_handle = Handle::from_raw(parent_raw);
                 if !parent_handle.is_valid() {
                     self.remove_slot(index);
@@ -240,8 +249,8 @@ impl ModifierTracker {
                 let live = LiveModifier {
                     parent_index,
                     parent_handle: parent_raw,
-                    mod_index: mod_idx,
-                    serial_num: serial,
+                    mod_index: key.index,
+                    serial_num: key.serial_num,
                     modifier_class: entry.modifier_class,
                     ability_level: entry.ability_level.unwrap_or(0),
                     stack_count: entry.stack_count.unwrap_or(0),
@@ -255,6 +264,7 @@ impl ModifierTracker {
                     custom_entity_handle: entry.custom_entity,
                     v_end,
                     subtle: entry.subtle.unwrap_or(false),
+                    stats_only,
                 };
                 self.slots[index] = Some(live);
                 self.by_parent.entry(parent_index).or_default().push(index);
@@ -279,6 +289,15 @@ impl ModifierTracker {
 
     /// Iterates live modifiers attached to `parent_index` matching `parent_handle`.
     pub(crate) fn for_entity(
+        &self,
+        parent_index: u32,
+        parent_handle: u32,
+    ) -> impl Iterator<Item = &LiveModifier> {
+        self.for_entity_stats(parent_index, parent_handle)
+            .filter(|modifier| !modifier.stats_only)
+    }
+
+    pub(crate) fn for_entity_stats(
         &self,
         parent_index: u32,
         parent_handle: u32,
@@ -351,7 +370,12 @@ impl ModifierTracker {
         tables: &StringTables,
     ) -> Vec<ActiveTeleportMod> {
         let mut out = Vec::new();
-        for m in self.slots.iter().flatten() {
+        for m in self
+            .slots
+            .iter()
+            .flatten()
+            .filter(|modifier| !modifier.stats_only)
+        {
             if m.is_expired(now_secs) {
                 continue;
             }
@@ -392,7 +416,12 @@ impl ModifierTracker {
         pos_of_entity: impl Fn(u32) -> Option<(f64, f64)>,
     ) -> Vec<RelocateWarning> {
         let mut out = Vec::new();
-        for m in self.slots.iter().flatten() {
+        for m in self
+            .slots
+            .iter()
+            .flatten()
+            .filter(|modifier| !modifier.stats_only)
+        {
             if out.len() >= MAX_RELOCATE_WARNINGS {
                 break;
             }
@@ -440,7 +469,12 @@ impl ModifierTracker {
     ) -> Vec<GroundZoneView> {
         let mut out = Vec::new();
         let mut seen = FxHashSet::default();
-        for m in self.slots.iter().flatten() {
+        for m in self
+            .slots
+            .iter()
+            .flatten()
+            .filter(|modifier| !modifier.stats_only)
+        {
             if out.len() >= MAX_GROUND_ZONES_VIEW {
                 break;
             }
@@ -921,6 +955,7 @@ mod tests {
             mod_index: 1,
             serial_num: 1,
             subtle: false,
+            stats_only: false,
         };
         assert_eq!(
             modifier.projected_stacks(EffectId::UNHOLY_STRENGTH, 100.3),
@@ -952,6 +987,7 @@ mod tests {
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
+            stats_only: false,
         };
         assert!(aura.contributes_stats(200.0));
         assert!(
@@ -984,6 +1020,7 @@ mod tests {
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
+            stats_only: false,
         };
         let rune = LiveModifier {
             mod_index: 2,
@@ -1042,6 +1079,7 @@ mod tests {
             mod_index: 1,
             serial_num: 1,
             subtle: false,
+            stats_only: false,
         }));
         // Active `modifier_item_aghanims_shard` on entity 20.
         tracker.slots.push(Some(LiveModifier {
@@ -1062,6 +1100,7 @@ mod tests {
             mod_index: 2,
             serial_num: 2,
             subtle: false,
+            stats_only: false,
         }));
         tracker.by_parent.insert(10, vec![0]);
         tracker.by_parent.insert(20, vec![1]);
@@ -1105,7 +1144,7 @@ mod tests {
     }
 
     #[test]
-    fn inactive_modifier_entry_is_removed_from_tracker() {
+    fn inactive_stat_carrier_is_retained_for_its_full_handle_outside_display_effects() {
         use dotadem::{Limits, StringTables};
 
         // Construct an ActiveModifiers table entry whose protobuf payload has
@@ -1139,6 +1178,9 @@ mod tests {
         field_varint(2, 0x0000_4005, &mut mod_payload); // parent handle (idx=5, serial=1)
         field_varint(3, 0, &mut mod_payload); // index = 0
         field_varint(4, 1, &mut mod_payload); // serial_num = 1
+        field_varint(10, 0x0000_4005, &mut mod_payload); // self-cast stat carrier
+        field_varint(11, 0x0000_4020, &mut mod_payload); // ability handle
+        field_varint(22, 8, &mut mod_payload); // movement-speed payload
         field_varint(30, 0, &mut mod_payload); // active = false
 
         // Sanity-check that dotadem decodes active == Some(false).
@@ -1199,8 +1241,10 @@ mod tests {
         assert_eq!(
             tracker.for_entity(5, 0x0000_4005).count(),
             0,
-            "ModifierEntry with active == Some(false) must not be tracked as live"
+            "A stat-only carrier must stay out of the projected modifiers"
         );
+        assert_eq!(tracker.for_entity_stats(5, 0x0000_4005).count(), 1);
+        assert_eq!(tracker.for_entity_stats(5, 0x0000_8005).count(), 0);
     }
 
     #[test]

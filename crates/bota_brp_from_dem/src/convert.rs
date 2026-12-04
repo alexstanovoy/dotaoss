@@ -4413,10 +4413,17 @@ impl Converter {
             stat_modifiers.clear();
             stat_modifiers.extend(
                 self.modifiers
-                    .for_entity(idx, ent.handle().raw())
+                    .for_entity_stats(idx, ent.handle().raw())
                     .filter_map(|modifier| {
                         let name = modifier.name(tables)?;
                         if !modifier.contributes_stats(now_secs) {
+                            return None;
+                        }
+                        let inflictor = modifier.ability_handle.and_then(resolve_inflictor);
+                        if modifier.stats_only
+                            && (name != "modifier_monkey_king_transform"
+                                || inflictor != Some(Inflictor::Ability(AbilityId::MISCHIEF)))
+                        {
                             return None;
                         }
                         let timing = (!modifier.aura
@@ -4522,7 +4529,7 @@ impl Converter {
                             stacks,
                             ticks_left: timing.map(|(left, _)| left),
                             ticks_total: timing.map(|(_, total)| total),
-                            inflictor: modifier.ability_handle.and_then(resolve_inflictor),
+                            inflictor,
                             self_cast: modifier.caster_handle == Some(ent.handle().raw()),
                             caster_speed_talent: speed_talent.is_some_and(|talent| {
                                 modifier
