@@ -205,3 +205,24 @@ fn a_side_that_cannot_see_a_pushed_unit_is_told_nothing_of_its_forced_motion() {
         "a side that cannot see the hero is told nothing of it, and so nothing of its push"
     );
 }
+
+#[test]
+fn force_staff_across_an_earthshaker_fissure_covers_its_600_and_not_a_unit_more() {
+    // `push_length` 600. The Fissure stands across the push, as the real server crosses it.
+    let mut f = HeroTestFixture::with_foe(HeroId::EARTHSHAKER, HeroId::AXE, 1500);
+    learn(&mut f, 6, &[(Ab::FISSURE, 1)]);
+    let axe = f.foe;
+    f.world.set_order(axe, UnitOrder::Stand);
+    f.step(1);
+    let start = f.pos(axe);
+    f.world.transform.get_mut(f.hero).expect("hero").pos = start + Vec2::from_ints(290, -450);
+    f.step(1);
+    let slot = slot_of(&f.world, f.hero, Ab::FISSURE);
+    f.cast(0, slot, Target::Pos(start + Vec2::from_ints(290, 450)));
+    f.step(30);
+    give_item(&mut f.world, axe, SlotId(1), ItemId::FORCE_STAFF);
+    f.world.transform.get_mut(axe).expect("axe").facing = bota_proto::Angle { brads: 0 };
+    f.use_item_on(1, 0, axe);
+    let (from, to) = run_forced_motion(&mut f.world, axe, None);
+    assert_covered(from, to, 600, "Force Staff across a Fissure");
+}
