@@ -324,6 +324,12 @@ impl ReplayWriter {
         self.truncated
     }
 
+    /// Whether records still go into a stream: a disabled or closed writer drops them, so
+    /// what only a record needs is not worth working out.
+    pub fn takes_records(&self) -> bool {
+        self.out.is_some()
+    }
+
     /// Bytes written to the replay file so far.
     pub fn written_bytes(&self) -> u64 {
         self.written.load(Ordering::Relaxed)

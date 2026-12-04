@@ -141,6 +141,11 @@ limits! {
     MAX_GROUND_ZONES_VIEW: usize = crate::MAX_GROUND_ZONES_VIEW;
     PAUSE_RESUME_TICKS: u16 = crate::PAUSE_RESUME_TICKS;
     PAUSE_UNPAUSE_LOCK_TICKS: u16 = crate::PAUSE_UNPAUSE_LOCK_TICKS;
+    /// Most illusions one tick's replay side facts name the hero of: any unit of a view may be one.
+    MAX_SIDE_IMAGES: usize = crate::game_limits::MAX_VIEW_UNITS;
+    /// Most units one tick's replay side facts give the enemy-facing ability bar of: any unit of a
+    /// view may have one, each of at most [`MAX_ABILITY_SLOTS`] abilities.
+    MAX_SIDE_BARS: usize = crate::game_limits::MAX_VIEW_UNITS;
 }
 
 pub use crate::game_limits::{COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS};
@@ -191,6 +196,15 @@ const _: () = {
             <= MAX_DECODED_BYTES
     );
     assert!(MAX_ORDERS_TOLD * size_of::<crate::SlotOrder>() <= MAX_DECODED_BYTES);
+    // The side facts of one tick are one record: both lists, every bar full, fit a frame and
+    // what a reader may hold for it.
+    let image = size_of::<(crate::EntityId, crate::EntityId)>();
+    let bar = size_of::<(crate::EntityId, Vec<crate::AbilityId>)>()
+        + MAX_ABILITY_SLOTS * size_of::<crate::AbilityId>();
+    assert!(MAX_SIDE_IMAGES * image + MAX_SIDE_BARS * bar <= MAX_DECODED_BYTES);
+    let image_wire = 2 * 2 * 5;
+    let bar_wire = 2 * 5 + 1 + MAX_ABILITY_SLOTS * 3;
+    assert!(MAX_SIDE_IMAGES * image_wire + MAX_SIDE_BARS * bar_wire <= MAX_PAYLOAD_LEN);
 };
 
 const _: () = {

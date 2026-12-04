@@ -18,9 +18,10 @@ use bota_core::visibility::{
     redact_item_used, team_knows_prognosticate, teleport_visible_to,
 };
 use bota_proto::{
-    AbilityId, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard, HeroId, Inflictor,
-    LotusTier, PlantedTreeView, PoolView, ProjectileView, SeenBy, ServerMsg, SlotId, SlotOrder,
-    Speaker, StatusFlags, Team, TeleportView, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AbilityView, Aim, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard,
+    HeroId, Inflictor, LotusTier, PlantedTreeView, PoolView, ProjectileView, ReplayRecord, SeenBy,
+    ServerMsg, SideFacts, SlotId, SlotOrder, Speaker, StatusFlags, Team, TeleportView, UnitKind,
+    UnitView, Vec2, WorldView,
 };
 
 use crate::match_info::MatchGeometry;
@@ -289,17 +290,28 @@ pub fn project_view_for_team_with_sight(
     team: Team,
     sight: Option<&SightGround>,
 ) -> WorldView {
-    let (view, _) = project_view_inner(src, team, sight, None);
+    let (view, _) = project_view_inner(src, team, sight, None, None);
     view
 }
 
+/// The seat whose hero `unit`, an enemy illusion, images. The recording names the imaged hero
+/// when it can (`imaged`); the rest is guessed from the owner and the hero type, which a stream
+/// without it (one converted from a Dota replay) has to live with.
 fn find_disguised_enemy_slot(
     unit: &UnitView,
     players: &[bota_proto::PlayerView],
     team: Team,
+    imaged: Option<EntityId>,
 ) -> Option<SlotId> {
     if unit.kind != UnitKind::Hero {
         return None;
+    }
+    if let Some(hero) = imaged
+        && let Some(seat) = players
+            .iter()
+            .find(|p| p.unit == Some(hero) && p.team != team && p.team == unit.team)
+    {
+        return Some(seat.slot);
     }
     let hid = unit.hero?;
     if let Some(owner_slot) = unit.owner
@@ -332,8 +344,11 @@ struct UnitVisibility {
     visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
 }
 
-fn unit_visibility(raw: &WorldView, team: Team) -> UnitVisibility {
+fn unit_visibility(raw: &WorldView, team: Team, facts: Option<&SideFacts>) -> UnitVisibility {
     let all_vision = raw.cheats.is_some_and(|c| c.all_vision);
+    let images: BTreeMap<EntityId, EntityId> = facts
+        .map(|facts| facts.images.iter().copied().collect())
+        .unwrap_or_default();
     let mut units = UnitVisibility {
         real_enemy_slots: raw
             .players
@@ -363,7 +378,7 @@ fn unit_visibility(raw: &WorldView, team: Team) -> UnitVisibility {
             continue;
         }
         let image_slot = is_illusion
-            .then(|| find_disguised_enemy_slot(u, &raw.players, team))
+            .then(|| find_disguised_enemy_slot(u, &raw.players, team, images.get(&u.id).copied()))
             .flatten();
         if let Some(slot) = image_slot {
             units.seats_with_images.insert(slot);
@@ -407,11 +422,55 @@ fn unit_visibility(raw: &WorldView, team: Team) -> UnitVisibility {
     units
 }
 
+/// The abilities of a bar the recording says the other side is told, in place of the bar the
+/// snapshot shows the unit's own side. What the bar shares with the snapshot's keeps its row.
+fn tell_enemy_bars(units: &mut [UnitView], team: Team, bars: &[(EntityId, Vec<AbilityId>)]) {
+    let bars: BTreeMap<EntityId, &[AbilityId]> = bars
+        .iter()
+        .map(|(unit, bar)| (*unit, bar.as_slice()))
+        .collect();
+    for unit in units.iter_mut().filter(|unit| unit.team != team) {
+        let Some(bar) = bars.get(&unit.id) else {
+            continue;
+        };
+        let own = std::mem::take(&mut unit.abilities);
+        unit.abilities = bar
+            .iter()
+            .map(|&id| {
+                own.iter()
+                    .find(|ability| ability.id == id)
+                    .copied()
+                    .unwrap_or_else(|| ability_in_bar(id))
+            })
+            .collect();
+    }
+}
+
+/// An ability the snapshot does not show its side, as its row is before it is redacted for the
+/// other.
+fn ability_in_bar(id: AbilityId) -> AbilityView {
+    AbilityView {
+        id,
+        level: None,
+        max_level: bota_core::ability_def(id).map_or(0, |def| def.max_level),
+        cooldown_left: 0,
+        mana_cost: None,
+        range: None,
+        aim: Aim::Own,
+        passive: false,
+        on: false,
+        learnable: None,
+        charges: 0,
+        charge_restore_left: 0,
+    }
+}
+
 fn project_view_inner(
     src: &WorldView,
     team: Team,
     sight: Option<&SightGround>,
     mut state: Option<StatefulMemory<'_>>,
+    facts: Option<&SideFacts>,
 ) -> (WorldView, ProjectedMeta) {
     let mut v = src.clone();
     v.viewer = Some(team);
@@ -428,8 +487,11 @@ fn project_view_inner(
         visible_mischief_units,
         disguising_illusion_slots,
         visible_disguise_illusions,
-    } = unit_visibility(src, team);
+    } = unit_visibility(src, team, facts);
     v.units.retain(|u| visible_units.contains(&u.id));
+    if let Some(facts) = facts {
+        tell_enemy_bars(&mut v.units, team, &facts.enemy_bars);
+    }
 
     let has_prognosticate = team_knows_prognosticate(src, team);
     let mut visible_real_enemy_sheets: BTreeMap<SlotId, UnitView> = BTreeMap::new();
@@ -1301,7 +1363,7 @@ pub fn project_events_for_team_with_sight(
         visible_mischief_units,
         visible_disguise_illusions,
         ..
-    } = unit_visibility(view, team);
+    } = unit_visibility(view, team, None);
     let team_slots = view
         .players
         .iter()
@@ -1504,6 +1566,8 @@ pub struct TeamProjector {
     curr_visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
     curr_disguise_bodies: BTreeSet<EntityId>,
     curr_disguised_heroes: BTreeSet<EntityId>,
+    // The side facts told for the snapshot that comes next.
+    facts: Option<SideFacts>,
 }
 
 fn splitmix64(state: &mut u64) -> u64 {
@@ -1552,6 +1616,7 @@ impl TeamProjector {
             curr_visible_disguise_illusions: BTreeMap::new(),
             curr_disguise_bodies: BTreeSet::new(),
             curr_disguised_heroes: BTreeSet::new(),
+            facts: None,
         }
     }
 
@@ -1576,6 +1641,13 @@ impl TeamProjector {
         }
         self.sight_ground = SightGround::lay(&statics, None);
         self.statics = Some(statics);
+    }
+
+    /// Takes in the side facts a replay records before the snapshot of their tick. They hold for
+    /// that snapshot alone; a snapshot of another tick is projected without them, as is any
+    /// snapshot of a stream that has none.
+    pub fn note_side_facts(&mut self, facts: &SideFacts) {
+        self.facts = Some(facts.clone());
     }
 
     /// The team perspective this projector outputs.
@@ -1718,7 +1790,9 @@ impl TeamProjector {
                 .as_ref()
                 .map_or(&[], |view| &view.teleports),
         };
-        let (mut view, meta) = project_view_inner(raw, self.team, sight, Some(state));
+        let facts = self.facts.take().filter(|facts| facts.tick == raw.tick);
+        let (mut view, meta) =
+            project_view_inner(raw, self.team, sight, Some(state), facts.as_ref());
 
         self.curr_order_objects.clear();
         self.curr_order_objects
@@ -1861,6 +1935,20 @@ impl TeamProjector {
         let view = self.project_view(raw);
         let orders = self.project_orders(orders);
         (orders, view)
+    }
+
+    /// Projects one record of a replay in sequence: a message as [`Self::project_msg`], side
+    /// facts into what the next snapshot is projected with. Other records tell nothing to a side.
+    #[must_use]
+    pub fn project_record(&mut self, record: &ReplayRecord) -> Option<ServerMsg> {
+        match record {
+            ReplayRecord::Msg(message) => self.project_msg(message),
+            ReplayRecord::SideFacts(facts) => {
+                self.note_side_facts(facts);
+                None
+            }
+            _ => None,
+        }
     }
 
     /// Projects a [`ServerMsg`] in sequence (initializing geometry on `MatchStart`, projecting
@@ -5362,5 +5450,318 @@ mod tests {
                 target: None,
             }]
         );
+    }
+
+    const SEEN_BY_BOTH: SeenBy = SeenBy {
+        radiant: true,
+        dire: true,
+    };
+    const SEEN_BY_DIRE: SeenBy = SeenBy {
+        radiant: false,
+        dire: true,
+    };
+
+    fn entity(idx: u32) -> EntityId {
+        EntityId { idx, generation: 1 }
+    }
+
+    /// Radiant's Pudge against a Dire Chaos Knight (slot 1) and two Dire Axes (slots 2 and 3), with
+    /// a Phantasm illusion of an Axe that Chaos Knight controls; who sees them is given.
+    fn phantasm_of_an_ally(tick: u32, heroes_seen_by: SeenBy, image_seen_by: SeenBy) -> WorldView {
+        let hero = |idx, team, slot, hero, seen_by| {
+            let mut unit = test_hero(entity(idx), team, SlotId(slot), hero, seen_by);
+            unit.effects.clear();
+            unit
+        };
+        let image = test_hero(entity(5), Team::Dire, SlotId(1), HeroId::AXE, image_seen_by);
+        WorldView {
+            tick,
+            units: vec![
+                hero(0, Team::Radiant, 0, HeroId::PUDGE, SEEN_BY_BOTH),
+                hero(1, Team::Dire, 1, HeroId::CHAOS_KNIGHT, heroes_seen_by),
+                hero(2, Team::Dire, 2, HeroId::AXE, heroes_seen_by),
+                hero(3, Team::Dire, 3, HeroId::AXE, heroes_seen_by),
+                image,
+            ],
+            players: vec![
+                test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, entity(0)),
+                test_player(SlotId(1), Team::Dire, HeroId::CHAOS_KNIGHT, entity(1)),
+                test_player(SlotId(2), Team::Dire, HeroId::AXE, entity(2)),
+                test_player(SlotId(3), Team::Dire, HeroId::AXE, entity(3)),
+            ],
+            ..Default::default()
+        }
+    }
+
+    fn images(tick: u32, images: &[(u32, u32)]) -> SideFacts {
+        SideFacts {
+            tick,
+            images: images
+                .iter()
+                .map(|&(image, hero)| (entity(image), entity(hero)))
+                .collect(),
+            enemy_bars: Vec::new(),
+        }
+    }
+
+    fn axe_owners(view: &WorldView) -> Vec<SlotId> {
+        let mut owners: Vec<SlotId> = view
+            .units
+            .iter()
+            .filter(|unit| unit.team == Team::Dire && unit.hero == Some(HeroId::AXE))
+            .filter_map(|unit| unit.owner)
+            .collect();
+        owners.sort_unstable();
+        owners
+    }
+
+    #[test]
+    fn side_facts_give_each_phantasm_the_ally_it_images_where_the_type_guess_gives_the_first() {
+        let raw = phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH);
+        let guessed = TeamProjector::new(Team::Radiant).project_view(&raw);
+        assert_eq!(
+            axe_owners(&guessed),
+            [SlotId(2), SlotId(2), SlotId(3)],
+            "without facts the image of the second Axe is guessed to be the first's"
+        );
+        let mut projector = TeamProjector::new(Team::Radiant);
+        projector.note_side_facts(&images(100, &[(5, 3)]));
+        let told = projector.project_view(&raw);
+        assert_eq!(
+            axe_owners(&told),
+            [SlotId(2), SlotId(3), SlotId(3)],
+            "the facts say the image is of the second Axe"
+        );
+    }
+
+    #[test]
+    fn side_facts_of_another_tick_project_as_a_stream_without_facts() {
+        let raw = phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH);
+        let plain = TeamProjector::new(Team::Radiant).project_view(&raw);
+        for tick in [99, 101] {
+            let mut projector = TeamProjector::new(Team::Radiant);
+            projector.note_side_facts(&images(tick, &[(5, 3)]));
+            assert_eq!(projector.project_view(&raw), plain, "facts of tick {tick}");
+        }
+    }
+
+    #[test]
+    fn side_facts_hold_for_one_snapshot_only() {
+        let mut projector = TeamProjector::new(Team::Radiant);
+        projector.note_side_facts(&images(100, &[(5, 3)]));
+        let _ = projector.project_view(&phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH));
+        let next = projector.project_view(&phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH));
+        assert_eq!(axe_owners(&next), [SlotId(2), SlotId(2), SlotId(3)]);
+    }
+
+    #[test]
+    fn side_facts_naming_no_seat_hero_fall_back_to_the_type_guess() {
+        let raw = phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH);
+        let plain = TeamProjector::new(Team::Radiant).project_view(&raw);
+        // The image of Radiant's own Pudge, of a unit that is nobody's, and of the image itself.
+        for imaged in [0, 9, 5] {
+            let mut projector = TeamProjector::new(Team::Radiant);
+            projector.note_side_facts(&images(100, &[(5, imaged)]));
+            assert_eq!(
+                projector.project_view(&raw),
+                plain,
+                "image of unit {imaged}"
+            );
+        }
+    }
+
+    fn told_over_ticks(
+        imaged: u32,
+        heroes_seen_by: SeenBy,
+        image_seen_by: SeenBy,
+    ) -> Vec<WorldView> {
+        let mut projector = TeamProjector::new(Team::Radiant);
+        (100..103)
+            .map(|tick| {
+                projector.note_side_facts(&images(tick, &[(5, imaged)]));
+                projector.project_view(&phantasm_of_an_ally(tick, heroes_seen_by, image_seen_by))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn two_worlds_differing_only_in_what_an_unseen_image_shows_as_tell_the_enemy_the_same() {
+        assert_eq!(
+            told_over_ticks(2, SEEN_BY_DIRE, SEEN_BY_DIRE),
+            told_over_ticks(3, SEEN_BY_DIRE, SEEN_BY_DIRE),
+        );
+    }
+
+    #[test]
+    fn an_unseen_image_of_a_seen_hero_hides_that_hero_seat_unit_as_the_live_side_does() {
+        let unit_of = |view: &WorldView, slot: u8| {
+            view.players
+                .iter()
+                .find(|player| player.slot == SlotId(slot))
+                .expect("the seat is in the view")
+                .unit
+        };
+        for (imaged, hidden, shown) in [(2, 2, 3), (3, 3, 2)] {
+            let told = told_over_ticks(imaged, SEEN_BY_BOTH, SEEN_BY_DIRE);
+            for view in &told {
+                assert_eq!(unit_of(view, hidden), None, "image of unit {imaged}");
+                assert!(unit_of(view, shown).is_some(), "image of unit {imaged}");
+            }
+        }
+    }
+
+    /// A Dire Largo seen by Radiant, in Amphibian Rhapsody: its own side's bar shows the songs.
+    fn largo_in_rhapsody(tick: u32, seen_by: SeenBy) -> WorldView {
+        let row = |id| AbilityView {
+            id,
+            level: Some(3),
+            max_level: 4,
+            cooldown_left: 9,
+            mana_cost: Some(50),
+            range: Some(600),
+            aim: Aim::Unit,
+            passive: false,
+            on: false,
+            learnable: Some(false),
+            charges: 0,
+            charge_restore_left: 0,
+        };
+        let mut largo = test_hero(entity(1), Team::Dire, SlotId(1), HeroId::LARGO, seen_by);
+        largo.effects.clear();
+        largo.abilities = vec![
+            row(AbilityId::LARGO_SONG_FIGHT_SONG),
+            row(AbilityId::LARGO_SONG_DOUBLE_TIME),
+            row(AbilityId::LARGO_SONG_GOOD_VIBRATIONS),
+            row(AbilityId::AMPHIBIAN_RHAPSODY),
+        ];
+        let mut pudge = test_hero(
+            entity(0),
+            Team::Radiant,
+            SlotId(0),
+            HeroId::PUDGE,
+            SEEN_BY_BOTH,
+        );
+        pudge.effects.clear();
+        pudge.abilities = largo.abilities.clone();
+        WorldView {
+            tick,
+            units: vec![pudge, largo],
+            players: vec![
+                test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, entity(0)),
+                test_player(SlotId(1), Team::Dire, HeroId::LARGO, entity(1)),
+            ],
+            ..Default::default()
+        }
+    }
+
+    fn base_bar() -> Vec<AbilityId> {
+        vec![
+            AbilityId::CATCHY_LICK,
+            AbilityId::FROGSTOMP,
+            AbilityId::CROAK_OF_GENIUS,
+            AbilityId::AMPHIBIAN_RHAPSODY,
+        ]
+    }
+
+    fn bars(tick: u32, unit: u32, bar: Vec<AbilityId>) -> SideFacts {
+        SideFacts {
+            tick,
+            images: Vec::new(),
+            enemy_bars: vec![(entity(unit), bar)],
+        }
+    }
+
+    fn bar_of(view: &WorldView, hero: HeroId) -> Vec<AbilityView> {
+        view.units
+            .iter()
+            .find(|unit| unit.hero == Some(hero))
+            .expect("the hero is in the view")
+            .abilities
+            .clone()
+    }
+
+    #[test]
+    fn side_facts_give_the_enemy_the_bar_it_is_told_in_place_of_the_songs_it_is_not() {
+        let raw = largo_in_rhapsody(100, SEEN_BY_BOTH);
+        let plain = bar_of(
+            &TeamProjector::new(Team::Radiant).project_view(&raw),
+            HeroId::LARGO,
+        );
+        assert_eq!(plain[0].id, AbilityId::LARGO_SONG_FIGHT_SONG);
+        let mut projector = TeamProjector::new(Team::Radiant);
+        projector.note_side_facts(&bars(100, 1, base_bar()));
+        let told = bar_of(&projector.project_view(&raw), HeroId::LARGO);
+        assert_eq!(
+            told.iter().map(|ability| ability.id).collect::<Vec<_>>(),
+            base_bar()
+        );
+        let kept = told[3];
+        assert_eq!(
+            kept, plain[3],
+            "an ability the bars share keeps the row the snapshot has of it"
+        );
+        for ability in &told {
+            assert_eq!(
+                (
+                    ability.level,
+                    ability.mana_cost,
+                    ability.range,
+                    ability.cooldown_left
+                ),
+                (None, None, None, 0),
+                "{:?} stays redacted for the other side",
+                ability.id
+            );
+        }
+    }
+
+    #[test]
+    fn side_facts_never_change_the_bar_of_a_unit_of_the_projected_side() {
+        let raw = largo_in_rhapsody(100, SEEN_BY_BOTH);
+        let own = |facts: Option<SideFacts>| {
+            let mut projector = TeamProjector::new(Team::Radiant);
+            if let Some(facts) = facts {
+                projector.note_side_facts(&facts);
+            }
+            bar_of(&projector.project_view(&raw), HeroId::PUDGE)
+        };
+        assert_eq!(own(Some(bars(100, 0, base_bar()))), own(None));
+    }
+
+    #[test]
+    fn side_facts_about_a_unit_in_fog_show_it_to_nobody() {
+        let raw = largo_in_rhapsody(100, SEEN_BY_DIRE);
+        let mut projector = TeamProjector::new(Team::Radiant);
+        projector.note_side_facts(&bars(100, 1, base_bar()));
+        let told = projector.project_view(&raw);
+        assert!(
+            told.units
+                .iter()
+                .all(|unit| unit.hero != Some(HeroId::LARGO)),
+            "a bar fact does not put an unseen hero into the view"
+        );
+    }
+
+    #[test]
+    fn project_record_takes_side_facts_into_the_next_snapshot_and_other_records_into_nothing() {
+        let raw = phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH);
+        let mut projector = TeamProjector::new(Team::Radiant);
+        assert_eq!(
+            projector.project_record(&ReplayRecord::SideFacts(images(100, &[(5, 3)]))),
+            None
+        );
+        assert_eq!(
+            projector.project_record(&ReplayRecord::Leave {
+                tick: 100,
+                slot: SlotId(1)
+            }),
+            None
+        );
+        let Some(ServerMsg::Snapshot { view }) =
+            projector.project_record(&ReplayRecord::Msg(ServerMsg::Snapshot { view: raw }))
+        else {
+            panic!("a snapshot record projects to a snapshot");
+        };
+        assert_eq!(axe_owners(&view), [SlotId(2), SlotId(3), SlotId(3)]);
     }
 }

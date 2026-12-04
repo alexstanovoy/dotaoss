@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use bota_core::WIRE_FINGERPRINT;
 use bota_proto::{
-    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, decode_payload,
+    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, SideFacts, decode_payload,
     fingerprint_to_hex,
 };
 
@@ -133,9 +133,35 @@ pub enum ReplayStatus {
     Playing,
 }
 
+/// What a replay plays out: a message, or the side facts of the tick whose snapshot comes next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::large_enum_variant,
+        reason = "a poll holds the messages as a replay reader matches on them, unboxed"
+    )
+)]
+pub enum Played {
+    /// A message of the stream.
+    Message(ServerMsg),
+    /// What the fogless snapshot of that tick cannot tell a side's replay.
+    Facts(SideFacts),
+}
+
+impl Played {
+    /// The message, for a reader that has no use for the facts.
+    pub fn into_message(self) -> Option<ServerMsg> {
+        match self {
+            Self::Message(message) => Some(message),
+            Self::Facts(_) => None,
+        }
+    }
+}
+
 /// Feeds bounded batches of recorded messages out on the recorded clock.
 ///
-/// Snapshots and order records wait for their ticks. Messages between them
+/// Snapshots, side facts and order records wait for their ticks. Messages between them
 /// retain file order. Order records become [`ServerMsg::Orders`], line records
 /// [`ServerMsg::Heard`].
 pub struct ReplayPlayer {
@@ -220,14 +246,26 @@ impl ReplayPlayer {
     /// Already decoded messages are returned even if a later record fails.
     pub fn poll(&mut self, dt: f32) -> Vec<ServerMsg> {
         self.poll_seconds(f64::from(dt))
+            .into_iter()
+            .filter_map(Played::into_message)
+            .collect()
     }
 
     /// Advances the caller's clock and reads at most one bounded batch of messages.
     pub fn poll_elapsed(&mut self, elapsed: Duration) -> Vec<ServerMsg> {
+        self.poll_played(elapsed)
+            .into_iter()
+            .filter_map(Played::into_message)
+            .collect()
+    }
+
+    /// As [`Self::poll_elapsed`], with the side facts that stand before the snapshots of their
+    /// ticks: what a team projection needs to tell what the fogless recording cannot.
+    pub fn poll_played(&mut self, elapsed: Duration) -> Vec<Played> {
         self.poll_seconds(elapsed.as_secs_f64())
     }
 
-    fn poll_seconds(&mut self, dt: f64) -> Vec<ServerMsg> {
+    fn poll_seconds(&mut self, dt: f64) -> Vec<Played> {
         if self.eof || self.error.is_some() {
             return Vec::new();
         }
@@ -285,7 +323,7 @@ impl ReplayPlayer {
         }
     }
 
-    fn drain_due(&mut self) -> Vec<ServerMsg> {
+    fn drain_due(&mut self) -> Vec<Played> {
         let mut due = Vec::new();
         self.stream.reader.reset_read_budget();
         let mut budget = ReadBudget {
@@ -316,6 +354,7 @@ impl ReplayPlayer {
             let tick = match &record {
                 ReplayRecord::Orders { tick, .. }
                 | ReplayRecord::Leave { tick, .. }
+                | ReplayRecord::SideFacts(SideFacts { tick, .. })
                 | ReplayRecord::Msg(
                     ServerMsg::Events { tick, .. }
                     | ServerMsg::PauseChanged { tick, .. }
@@ -339,6 +378,10 @@ impl ReplayPlayer {
                 ReplayRecord::Orders { tick, orders } => ServerMsg::Orders { tick, orders },
                 ReplayRecord::Msg(message) => message,
                 ReplayRecord::Heard(heard) => ServerMsg::Heard(heard),
+                ReplayRecord::SideFacts(facts) => {
+                    due.push(Played::Facts(facts));
+                    continue;
+                }
                 // The stream takes the one header in before any record comes out.
                 ReplayRecord::Header(_)
                 | ReplayRecord::Leave { .. }
@@ -353,7 +396,7 @@ impl ReplayPlayer {
                 self.discard_dt = true;
                 self.advance_ticks(f64::from(tick.expect("snapshots carry a tick")));
             }
-            due.push(message);
+            due.push(Played::Message(message));
             if first_snapshot {
                 return due;
             }

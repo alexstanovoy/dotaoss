@@ -2,11 +2,12 @@ use std::io::Cursor;
 use std::sync::atomic::Ordering;
 
 use bota_proto::{
-    EventKind, MatchStats, Order, ReplayRecord, ServerMsg, SlotId, SlotOrder, Target, Team,
+    AbilityId, EntityId, EventKind, MatchStats, Order, ReplayRecord, ServerMsg, SideFacts, SlotId,
+    SlotOrder, Target, Team,
 };
 
 use super::fixtures::{counted, match_start, message, snapshot, wire};
-use crate::reader::{MAX_RECORDS_PER_POLL, ReplayPlayer};
+use crate::reader::{MAX_RECORDS_PER_POLL, Played, ReplayPlayer};
 
 fn started_player(rate: u16, ticks: u32) -> ReplayPlayer {
     let mut records = vec![match_start(rate)];
@@ -226,4 +227,73 @@ fn future_events_and_pause_changed_wait_for_their_tick() {
         player.poll(0.0),
         vec![message(pause_msg), message(events_msg)]
     );
+}
+
+fn facts(tick: u32) -> SideFacts {
+    let entity = |idx| EntityId { idx, generation: 1 };
+    SideFacts {
+        tick,
+        images: vec![(entity(7), entity(3))],
+        enemy_bars: vec![(entity(3), vec![AbilityId(780), AbilityId(781)])],
+    }
+}
+
+#[test]
+fn side_facts_play_out_just_before_their_snapshot_and_not_before_its_tick() {
+    let records = vec![
+        match_start(30),
+        snapshot(0),
+        ReplayRecord::SideFacts(facts(1)),
+        snapshot(1),
+        ReplayRecord::SideFacts(facts(2)),
+        snapshot(2),
+    ];
+    let mut player = ReplayPlayer::from_reader(Cursor::new(wire(&records)));
+    // A tick of 30 Hz rounded up to the nanosecond, so that a whole tick is never short.
+    let tick = std::time::Duration::from_nanos(33_333_334);
+    assert_eq!(
+        player.poll_played(std::time::Duration::from_secs(60)),
+        vec![
+            Played::Message(message(match_start(30))),
+            Played::Message(message(snapshot(0)))
+        ]
+    );
+    assert!(
+        player
+            .poll_played(std::time::Duration::from_secs(60))
+            .is_empty()
+    );
+    assert!(
+        player.poll_played(tick / 2).is_empty(),
+        "half a tick is not yet tick 1"
+    );
+    assert_eq!(
+        player.poll_played(tick / 2),
+        vec![
+            Played::Facts(facts(1)),
+            Played::Message(message(snapshot(1)))
+        ]
+    );
+    assert_eq!(
+        player.poll_played(tick),
+        vec![
+            Played::Facts(facts(2)),
+            Played::Message(message(snapshot(2)))
+        ]
+    );
+    assert!(player.error().is_none());
+}
+
+#[test]
+fn side_facts_are_left_out_of_the_messages_a_reader_without_use_for_them_polls() {
+    let records = vec![
+        match_start(30),
+        snapshot(0),
+        ReplayRecord::SideFacts(facts(1)),
+        snapshot(1),
+    ];
+    let mut player = ReplayPlayer::from_reader(Cursor::new(wire(&records)));
+    assert_eq!(player.poll(60.0).len(), 2);
+    assert!(player.poll(60.0).is_empty());
+    assert_eq!(player.poll(1.0 / 30.0), vec![message(snapshot(1))]);
 }

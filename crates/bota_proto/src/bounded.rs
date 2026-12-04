@@ -133,6 +133,24 @@ where
     option_seq::<'de, D, T, MAX>(deserializer).map(|items| items.map(Box::new))
 }
 
+/// A `Vec` of at most `OUTER` keys, each with a vector of at most `INNER` elements.
+pub(crate) fn pairs_of_seq<'de, D, K, T, const OUTER: usize, const INNER: usize>(
+    deserializer: D,
+) -> Result<Vec<(K, Vec<T>)>, D::Error>
+where
+    D: Deserializer<'de>,
+    K: Deserialize<'de>,
+    T: Deserialize<'de>,
+{
+    Capped::<(K, Capped<T, INNER>), OUTER>::deserialize(deserializer).map(|outer| {
+        outer
+            .0
+            .into_iter()
+            .map(|(key, inner)| (key, inner.0))
+            .collect()
+    })
+}
+
 /// A `Vec` of at most `OUTER` vectors of at most `INNER` elements each.
 pub(crate) fn seq_of_seq<'de, D, T, const OUTER: usize, const INNER: usize>(
     deserializer: D,

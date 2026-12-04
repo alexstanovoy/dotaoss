@@ -1025,3 +1025,7 @@ field WorldView 25 planted_tree_states: Vec<PlantedTreeView>
 field WorldView 26 time_of_day_override: Option<TimeOfDayOverride>
 field ProjectileView 10 homing: bool
 variant ForcedPhase 2 Pushed
+variant ReplayRecord 6 SideFacts(SideFacts)
+field SideFacts 0 tick: u32
+field SideFacts 1 images: Vec<[EntityId; 2]>
+field SideFacts 2 enemy_bars: Vec<(EntityId, Vec<AbilityId>)>

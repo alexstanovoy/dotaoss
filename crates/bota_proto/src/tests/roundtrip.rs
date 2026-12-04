@@ -1,6 +1,7 @@
 //! Every message survives a trip through the wire format unchanged.
 
 use super::fixtures::*;
+use crate::limits::{MAX_SIDE_BARS, MAX_SIDE_IMAGES};
 use crate::*;
 
 fn roundtrip<T>(value: &T) -> T
@@ -137,6 +138,59 @@ fn replay_seat_names_are_bounded_in_utf8_bytes() {
         assert_eq!(
             decode_payload::<ReplayRecord>(&bytes[LEN_PREFIX..]),
             Err(CodecError::Malformed)
+        );
+    }
+}
+
+/// A frame of side facts, whatever their size, as a hostile server could write it.
+fn side_facts_frame(images: usize, bars: usize, bar_len: usize) -> Vec<u8> {
+    let record = ReplayRecord::SideFacts(SideFacts {
+        tick: 1,
+        images: vec![(entity(1), entity(2)); images],
+        enemy_bars: vec![(entity(3), vec![AbilityId(4); bar_len]); bars],
+    });
+    let bytes = encode_frame_to_vec(&record).expect("encode hostile record");
+    bytes[LEN_PREFIX..].to_vec()
+}
+
+#[test]
+fn side_facts_at_their_bounds_survive() {
+    let record = ReplayRecord::SideFacts(SideFacts {
+        tick: 1,
+        images: vec![(entity(1), entity(2)); MAX_SIDE_IMAGES],
+        enemy_bars: vec![(entity(3), vec![AbilityId(4); MAX_ABILITY_SLOTS]); MAX_SIDE_BARS],
+    });
+    assert_eq!(roundtrip(&record), record);
+}
+
+#[test]
+fn side_facts_past_a_bound_are_refused_before_they_are_held() {
+    let refused = [
+        ("images", side_facts_frame(MAX_SIDE_IMAGES + 1, 0, 0)),
+        ("bars", side_facts_frame(0, MAX_SIDE_BARS + 1, 1)),
+        (
+            "abilities of one bar",
+            side_facts_frame(0, 1, MAX_ABILITY_SLOTS + 1),
+        ),
+    ];
+    for (what, payload) in refused {
+        assert_eq!(
+            decode_payload::<ReplayRecord>(&payload),
+            Err(CodecError::Malformed),
+            "side facts with too many {what}"
+        );
+    }
+}
+
+#[test]
+fn side_facts_cut_short_are_refused() {
+    let payload = side_facts_frame(2, 1, 3);
+    for len in 1..payload.len() {
+        assert_eq!(
+            decode_payload::<ReplayRecord>(&payload[..len]),
+            Err(CodecError::Malformed),
+            "side facts cut after {len} of {} bytes",
+            payload.len()
         );
     }
 }

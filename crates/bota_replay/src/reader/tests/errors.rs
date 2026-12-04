@@ -3,7 +3,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use bota_core::WIRE_FINGERPRINT;
-use bota_proto::{MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, fingerprint_to_hex};
+use bota_proto::limits::{MAX_SIDE_BARS, MAX_SIDE_IMAGES};
+use bota_proto::{
+    AbilityId, EntityId, MAX_ABILITY_SLOTS, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg,
+    SideFacts, fingerprint_to_hex,
+};
 
 use super::fixtures::{counted, frames, snapshot, wire};
 use crate::reader::{MAX_READS_PER_POLL, ReplayPlayer, ReplayRefusal};
@@ -396,5 +400,41 @@ fn uncompressed_replays_are_capped_at_the_file_size_ceiling() {
             "plain replay reader pulled {} bytes past {ceiling}",
             pulled.load(Ordering::Relaxed)
         );
+    }
+}
+
+#[test]
+fn side_facts_past_a_bound_are_refused_naming_their_record_and_offset() {
+    let entity = |idx| EntityId { idx, generation: 1 };
+    let hostile = |images, bars, bar_len| {
+        ReplayRecord::SideFacts(SideFacts {
+            tick: 1,
+            images: vec![(entity(1), entity(2)); images],
+            enemy_bars: vec![(entity(3), vec![AbilityId(780); bar_len]); bars],
+        })
+    };
+    let cases = [
+        ("images", hostile(MAX_SIDE_IMAGES + 1, 0, 0)),
+        ("bars", hostile(0, MAX_SIDE_BARS + 1, 1)),
+        ("abilities", hostile(0, 1, MAX_ABILITY_SLOTS + 1)),
+    ];
+    for (what, record) in cases {
+        let mut bytes = wire(&[snapshot(0)]);
+        let offset = bytes.len();
+        bytes.extend(frames(&[record]));
+        let mut player = ReplayPlayer::from_reader(Cursor::new(bytes));
+        assert_eq!(player.poll(0.0).len(), 1, "the snapshot before the {what}");
+        assert!(player.error().is_none(), "the snapshot is told first");
+        assert!(player.poll(0.0).is_empty());
+        let error = player
+            .error()
+            .expect("an oversized record must be reported");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData, "too many {what}");
+        assert_eq!(
+            error.to_string(),
+            format!("replay record 3 at byte {offset}: frame payload did not decode"),
+            "too many {what}"
+        );
+        assert!(!player.finished());
     }
 }

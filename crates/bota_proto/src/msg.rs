@@ -1,8 +1,8 @@
 //! The messages themselves, and the lobby types they carry.
 
 use crate::{
-    EntityId, EventKind, Heard, HeroId, ItemId, Line, MapId, MatchRules, Order, PlayerId,
-    SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
+    AbilityId, EntityId, EventKind, Heard, HeroId, ItemId, Line, MapId, MatchRules, Order,
+    PlayerId, SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
 };
 use serde::{Deserialize, Serialize};
 
@@ -843,4 +843,37 @@ pub enum ReplayRecord {
         name: String,
         bot: bool,
     },
+    /// What the fogless recording of a tick cannot tell a side's replay, on the record before
+    /// that tick's snapshot. Written only when there is a fact to tell, and never sent to a
+    /// seat: a seat's own view already carries what it tells.
+    ///
+    /// A stream without it, such as one converted from a Dota replay, is projected from the
+    /// snapshot alone.
+    SideFacts(SideFacts),
+}
+
+/// The facts of one tick that a side's replay needs and the snapshot of everything cannot give
+/// (see [`ReplayRecord::SideFacts`]).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct SideFacts {
+    /// The tick of the snapshot these facts belong to.
+    pub tick: u32,
+    /// Each illusion with the hero it shows as. The snapshot names its controller, who is
+    /// not that hero's seat when another unit made it (a Scepter Phantasm of an ally).
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SIDE_IMAGES }>")]
+    pub images: Vec<(EntityId, EntityId)>,
+    /// The abilities, in order, that the other side is told a unit has, for each unit whose
+    /// bar differs from the one the snapshot shows its own side. A hero in Amphibian
+    /// Rhapsody shows its songs to its own side and its base abilities to the other.
+    #[serde(
+        deserialize_with = "crate::bounded::pairs_of_seq::<_, _, _, { crate::limits::MAX_SIDE_BARS }, { crate::limits::MAX_ABILITY_SLOTS }>"
+    )]
+    pub enemy_bars: Vec<(EntityId, Vec<AbilityId>)>,
+}
+
+impl SideFacts {
+    /// Whether there is nothing to tell: such facts are not recorded.
+    pub fn is_empty(&self) -> bool {
+        self.images.is_empty() && self.enemy_bars.is_empty()
+    }
 }

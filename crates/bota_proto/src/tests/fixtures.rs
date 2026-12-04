@@ -1102,6 +1102,14 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
             name: "recorded player".to_owned(),
             bot: false,
         },
+        ReplayRecord::SideFacts(SideFacts {
+            tick: 5400,
+            images: vec![(entity(7), entity(3)), (entity(8), entity(3))],
+            enemy_bars: vec![(
+                entity(3),
+                vec![AbilityId(780), AbilityId(781), AbilityId(784)],
+            )],
+        }),
     ]
 }
 

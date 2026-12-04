@@ -529,6 +529,9 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                 );
             }
             ReplayRecord::Leave { .. } | ReplayRecord::Heard(_) => {}
+            ReplayRecord::SideFacts(_) => {
+                panic!("a converted replay has no side facts: the snapshot is all it has")
+            }
         }
     }
 
