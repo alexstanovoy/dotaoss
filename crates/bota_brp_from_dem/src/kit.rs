@@ -4031,11 +4031,12 @@ mod tests {
             0
         );
         neutral.active = true;
-        assert!(
+        // item_divine_regalia: outgoing_damage 25 (%).
+        assert_eq!(
             carried_stats(&[], Some(neutral), false, false, 0)
                 .0
-                .outgoing_damage_pct
-                > 0
+                .outgoing_damage_pct,
+            25
         );
     }
 
@@ -5038,10 +5039,11 @@ mod tests {
             UnitModifierFlags::default(),
             &[],
         );
-        assert!(
-            manic.vision_radius < Fixed::from_int(1800),
-            "carried vision_reduce_pct (Manic) must reduce vision radius, got {:?}",
-            manic.vision_radius
+        // item_enhancement_manic: vision_reduce 20 (%).
+        assert_eq!(
+            manic.vision_radius,
+            Fixed::from_int(1440),
+            "carried vision_reduce_pct (Manic) cuts 1800 vision by 20%"
         );
     }
 

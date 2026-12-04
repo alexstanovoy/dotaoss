@@ -585,15 +585,22 @@ mod tests {
             modifiers::UnitModifierFlags::default(),
             &[],
         );
-        // Armor = base(1) + bota_core::agility_armor(30).
-        assert_eq!(
-            stats.armor,
-            Fixed::from_int(1) + bota_core::agility_armor(attrs)
+        // Armor = base(1) + 30 agility / 6.
+        // Fixed point rounds the 1/6 armor per agility down: epsilon for that rounding only.
+        assert!(
+            (stats.armor.to_f32() - 6.0).abs() < 1e-3,
+            "{:?}",
+            stats.armor
         );
         // Attack speed = base(100) + agi(30) + moon_shard(60) = 190.
         assert_eq!(stats.attack_speed, 190);
-        // Magic resist = 1 - (1 - 0.25) * (1 - 0.02) = 26.5% > 25%.
-        assert!(stats.magic_resist > Fixed::from_ratio(25, 100));
+        // Magic resist = 1 - (1 - 0.25) * (1 - 20 intelligence * 0.125%) = 26.875%.
+        // Basis points truncate the last half basis point: epsilon for that rounding only.
+        assert!(
+            (stats.magic_resist.to_f32() - 0.26875).abs() < 1e-3,
+            "{:?}",
+            stats.magic_resist
+        );
         // Move speed includes Anti-Mage base (315) + Boots of Speed (+45).
         assert_eq!(stats.move_speed, Fixed::from_int(360));
         // Night vision includes consumed Moon Shard (+200).

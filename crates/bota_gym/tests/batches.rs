@@ -209,7 +209,11 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
             .flatten()
             .any(|item| item.id == ItemId::TANGO)
     );
-    assert!(client.own_player().and_then(|player| player.gold) < Some(gold));
+    // item_tango costs 90.
+    assert_eq!(
+        client.own_player().and_then(|player| player.gold),
+        Some(gold - 90)
+    );
     assert!(
         hero.abilities
             .first()
