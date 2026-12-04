@@ -439,7 +439,6 @@ fn block_of_cheese_regenerates_one_hundred_barrier_per_second() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn block_of_cheese_waits_to_recharge_after_an_absorbed_enemy_hit() {
     let (mut game, before) = damage_savory_shield();
     game.wait(rules::TICKS_PER_SECOND);
@@ -574,7 +573,6 @@ fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn falcon_rush_echo_scales_with_bonus_attack_damage() {
     let mut game = Match::duel(HeroId::KEZ, HeroId::SKYWRATH_MAGE);
     game.place(1, east(120));

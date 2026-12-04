@@ -551,7 +551,6 @@ fn outpost_actor_in_opposing_replay() -> Option<EntityId> {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn grimstroke_soulbind_applies_ink_trail_to_the_bound_enemy() {
     let mut game = Match::new(
         &[
@@ -587,7 +586,6 @@ fn grimstroke_soulbind_applies_ink_trail_to_the_bound_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn controlled_ghost_damage_locks_monkey_kings_tree_dance() {
     let mut game = Match::new(
         &[

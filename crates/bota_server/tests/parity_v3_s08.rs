@@ -650,7 +650,6 @@ fn meepo_clone_does_not_copy_bottle_from_the_main_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn meepo_with_one_clone_burns_half_of_dispersers_mana_per_attack() {
     let mut scene = Match::duel(HeroId::MEEPO, HeroId::SVEN);
     scene.place(0, ARENA);

@@ -244,7 +244,6 @@ fn replay_records(game: &mut Match) -> Vec<ReplayRecord> {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn death_prophet_manta_illusion_summons_a_witchcraft_ghost_on_attack() {
     let mut game = Match::duel(HeroId::DEATH_PROPHET, HeroId::AXE);
     let manta = game.give(0, "item_manta");
@@ -471,7 +470,6 @@ fn hookshot_flight_is_visible_live_and_in_replay() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn midnight_feast_heals_for_less_when_night_stalker_attacks_a_creep() {
     fn attack_heal(game: &mut Match, victim: EntityId) -> i32 {
         let start = game.events[0].len();

@@ -638,7 +638,6 @@ fn cold_embrace_delivers_its_rank_one_healing_over_four_seconds() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_prowler_swing_started_above_ninety_percent_health_does_not_petrify() {
     let mut duel = Duel::new(HeroId::AXE, HeroId::LINA);
     duel.cheat(0, Cheat::StartGame);

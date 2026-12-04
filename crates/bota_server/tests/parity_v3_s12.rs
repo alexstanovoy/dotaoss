@@ -158,7 +158,6 @@ impl Scenario {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn disarmed_dazzle_deals_spell_damage_without_a_scepter_shadow_wave_attack() {
     let mut scenario = Scenario::duel(HeroId::DAZZLE, HeroId::AXE);
     scenario.prepare(0);

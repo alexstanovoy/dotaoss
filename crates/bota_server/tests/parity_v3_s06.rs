@@ -372,7 +372,6 @@ fn lone_druid_entangle_roots_every_lane_creep_in_its_area() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn shadow_demon_disruption_illusion_applies_menace_on_its_attack() {
     let mut scenario = Match::duel(HeroId::SHADOW_DEMON, HeroId::BANE);
     scenario.place(1, ARENA + Vec2::from_ints(2000, 0));

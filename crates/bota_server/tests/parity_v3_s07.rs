@@ -241,7 +241,6 @@ fn tusk_drinking_buddies_increases_the_allied_heros_movement_speed_by_thirty_per
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn tusk_tag_team_does_not_proc_on_another_heros_summoned_wolf_attack() {
     let mut scenario = Match::new(&[
         (Team::Radiant, HeroId::TUSK),
@@ -393,7 +392,6 @@ fn dominated_enraged_wildkin_pushes_allies_and_enemies_along_the_cast_vector() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn brick_drains_marcis_shared_bodyguard_barrier_before_dealing_its_physical_damage() {
     let mut scenario = Match::start(
         &[

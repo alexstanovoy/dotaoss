@@ -269,7 +269,6 @@ fn ability_damage(events: &[(u32, EventKind)], ability: AbilityId, target: Entit
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn luna_lucent_beam_talent_selects_the_two_closest_units() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::LUNA),
@@ -332,7 +331,6 @@ fn luna_lucent_beam_talent_selects_the_two_closest_units() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn luna_moon_glaive_uses_diffusal_manabreak_on_its_first_bounce() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::LUNA),
@@ -400,7 +398,6 @@ fn luna_moon_glaive_uses_diffusal_manabreak_on_its_first_bounce() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn tiny_tree_throw_applies_witch_blade_poison_to_its_attack_target() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::TINY),
@@ -524,7 +521,6 @@ fn team_playback_keeps_the_visible_ground_item_target_of_a_ranged_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn bloodthorn_soul_rend_gives_lycan_wolves_true_strike() {
     let mut game = Match::duel(HeroId::LYCAN, HeroId::AXE);
     game.learn(0, AbilityId::SUMMON_WOLVES);
