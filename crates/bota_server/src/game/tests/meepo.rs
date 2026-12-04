@@ -180,10 +180,10 @@ fn ransack_steals_from_the_target_and_heals_every_meepo() {
 }
 
 #[test]
-fn three_clones_mirror_the_b17_items_with_their_own_cooldowns() {
+fn three_clones_mirror_the_b17_items_and_share_dagons_cooldown() {
     let mut f = meepo(400, 20, [0, 0, 0], 3);
     give_item_key(&mut f.world, f.hero, 0, "item_phase_boots");
-    give_item_key(&mut f.world, f.hero, 1, "item_dagon");
+    let dagon = give_item_key(&mut f.world, f.hero, 1, "item_dagon");
     give_item_key(&mut f.world, f.hero, 2, "item_hand_of_midas");
     give_item_key(&mut f.world, f.hero, 6, "item_energy_booster");
     let worth = f.world.owned_net_worth(&f.world.seats[0]);
@@ -216,9 +216,13 @@ fn three_clones_mirror_the_b17_items_with_their_own_cooldowns() {
             .unwrap()
             .cooldown
     };
-    assert!(cooldown(&f.world, bodies[0]) > 0);
-    assert_eq!(cooldown(&f.world, bodies[1]), 0);
-    assert_eq!(cooldown(&f.world, f.hero), 0);
+    let expected = f.world.item_cooldown(bodies[0], dagon);
+    assert!(expected > 0);
+    assert_eq!(cooldown(&f.world, f.hero), expected);
+    for &body in &bodies {
+        assert_eq!(cooldown(&f.world, body), expected);
+        assert!(!f.world.begin_item(body, 1, foe));
+    }
     let ground = f.world.lay_loot(main_bag.slots[0].unwrap(), f.mid);
     assert!(
         !f.world.take_item(bodies[0], wire_id(ground)),

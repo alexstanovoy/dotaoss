@@ -543,7 +543,7 @@ fn linked_bodies_settle_once_when_two_members_fall_in_the_same_batch() {
 }
 
 #[test]
-fn mirrored_bag_copies_slots_zero_through_six_with_independent_cooldowns() {
+fn mirrored_bag_copies_slots_zero_through_six_with_shared_cooldowns() {
     let mut f = HeroTestFixture::new(HeroId::AXE, 300);
     let first = linked_clone(&mut f, 0);
     let second = linked_clone(&mut f, 1);
@@ -563,19 +563,17 @@ fn mirrored_bag_copies_slots_zero_through_six_with_independent_cooldowns() {
         assert!(bag.slots[7].is_none() && bag.neutral.is_none());
     }
     assert!(f.world.begin_item(first, 1, Target::Unit(wire_id(f.foe))));
-    assert!(
-        f.world.inventory.get(first).unwrap().slots[1]
-            .unwrap()
-            .cooldown
-            > 0
-    );
-    assert_eq!(
-        f.world.inventory.get(second).unwrap().slots[1]
-            .unwrap()
-            .cooldown,
-        0
-    );
-    f.world.inventory.get_mut(first).unwrap().slots[0]
+    let expected = f.world.item_cooldown(first, dagon);
+    assert!(expected > 0);
+    for unit in [first, second, f.hero] {
+        assert_eq!(
+            f.world.inventory.get(unit).unwrap().slots[1]
+                .unwrap()
+                .cooldown,
+            expected
+        );
+    }
+    f.world.inventory.get_mut(f.hero).unwrap().slots[0]
         .as_mut()
         .unwrap()
         .cooldown = 81;
@@ -585,8 +583,8 @@ fn mirrored_bag_copies_slots_zero_through_six_with_independent_cooldowns() {
     let stack = |body, slot: usize| f.world.inventory.get(body).unwrap().slots[slot].unwrap();
     assert_eq!(stack(first, 0).id, new);
     assert_eq!(stack(first, 5).cooldown, 81);
-    assert_eq!(stack(second, 5).cooldown, 0);
-    assert_eq!(stack(f.hero, 5).cooldown, 0);
+    assert_eq!(stack(second, 5).cooldown, 81);
+    assert_eq!(stack(f.hero, 5).cooldown, 81);
     let ground = f.world.lay_loot(stack(f.hero, 0), f.mid);
     assert!(!f.world.take_item(first, wire_id(ground)));
     assert!(f.world.take_item(f.hero, wire_id(ground)));

@@ -8,7 +8,7 @@ use crate::engine::{Specimen, StateHash};
 const MAX_SUBSTITUTION_TICKS: u32 = 60 * rules::TICKS_PER_SECOND;
 use crate::game::{
     BAG_SLOTS, DeathCause, Entity, Event, FallenBody, Inventory, ItemStack, PseudoRandom, Purpose,
-    TeardownReason, Transform, World, wire_id,
+    Seat, TeardownReason, Transform, World, wire_id,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -58,6 +58,23 @@ pub enum InventoryRole {
     None,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MeepoItem {
+    Shared,
+    Excluded,
+    BodyLocal,
+}
+
+impl MeepoItem {
+    fn of(item: ItemId) -> Self {
+        match item {
+            ItemId::BOTTLE => Self::Excluded,
+            ItemId::TOWN_PORTAL_SCROLL | ItemId::POWER_TREADS => Self::BodyLocal,
+            _ => Self::Shared,
+        }
+    }
+}
+
 impl InventoryRole {
     pub fn counts_in_net_worth(self) -> bool {
         matches!(self, Self::FullWealth | Self::BearWealth | Self::Courier)
@@ -89,7 +106,7 @@ impl InventoryRole {
         if self == Self::DoubleClonedCDs && !copyable_by_double(stack.id) {
             return None;
         }
-        if self == Self::CloneMirroredCDs && stack.id == ItemId::BOTTLE {
+        if self == Self::CloneMirroredCDs && MeepoItem::of(stack.id) == MeepoItem::Excluded {
             return None;
         }
         stack.cooldown = if self == Self::DoubleClonedCDs
@@ -540,6 +557,7 @@ impl World {
             self.inventory.remove(unit);
         }
         self.inventory_role.insert(unit, role);
+        self.sync_mirrored_inventory(unit);
         true
     }
 
@@ -594,21 +612,50 @@ impl World {
         )
     }
 
+    /// The body holding the cooldown for an item or its wait key.
+    pub(crate) fn item_cooldown_holder(&self, unit: Entity, waits_as: ItemId) -> Entity {
+        if MeepoItem::of(waits_as) == MeepoItem::Shared
+            && let Some(main) = self.mirrored_inventory_owner(unit)
+        {
+            return main;
+        }
+        unit
+    }
+
+    fn mirrored_inventory_owner(&self, unit: Entity) -> Option<Entity> {
+        if self.inventory_role.get(unit) == Some(&InventoryRole::CloneMirroredCDs) {
+            self.main_hero_of(unit)
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn sync_mirrored_inventories(&mut self) {
+        self.sync_mirrors_of(None);
+    }
+
+    pub(crate) fn sync_item_cooldown_copies(&mut self, holder: Entity, waits_as: ItemId) {
+        if MeepoItem::of(waits_as) == MeepoItem::Shared {
+            self.sync_mirrors_of(Some(holder));
+        }
+    }
+
+    fn sync_mirrors_of(&mut self, holder: Option<Entity>) {
         for (unit, &role) in self.inventory_role.iter() {
             if role == InventoryRole::CloneMirroredCDs
                 && let Some(main) = self.main_hero_of(unit)
+                && holder.is_none_or(|holder| holder == main)
             {
-                sync_mirrored_inventory(&mut self.inventory, unit, main);
+                let clocks = mirrored_cooldowns(&self.seats, main);
+                sync_mirrored_inventory(&mut self.inventory, unit, main, clocks);
             }
         }
     }
 
     pub(crate) fn sync_mirrored_inventory(&mut self, unit: Entity) {
-        if self.inventory_role.get(unit) == Some(&InventoryRole::CloneMirroredCDs)
-            && let Some(main) = self.main_hero_of(unit)
-        {
-            sync_mirrored_inventory(&mut self.inventory, unit, main);
+        if let Some(main) = self.mirrored_inventory_owner(unit) {
+            let clocks = mirrored_cooldowns(&self.seats, main);
+            sync_mirrored_inventory(&mut self.inventory, unit, main, clocks);
         }
     }
 
@@ -1489,10 +1536,18 @@ impl World {
     }
 }
 
+fn mirrored_cooldowns(seats: &[Seat], main: Entity) -> &[(ItemId, u32)] {
+    seats
+        .iter()
+        .find(|seat| seat.unit == Some(main))
+        .map_or(&[], |seat| seat.item_clocks.as_slice())
+}
+
 fn sync_mirrored_inventory(
     inventory: &mut crate::engine::Table<Inventory>,
     unit: Entity,
     main: Entity,
+    clocks: &[(ItemId, u32)],
 ) {
     let Some(source) = inventory.get(main) else {
         return;
@@ -1503,13 +1558,13 @@ fn sync_mirrored_inventory(
             .get(at)
             .copied()
             .flatten()
-            .filter(|stack| stack.id != ItemId::BOTTLE)
+            .filter(|stack| MeepoItem::of(stack.id) != MeepoItem::Excluded)
     });
     let scroll = source.town_portal;
     if let Some(bag) = inventory.get_mut(unit) {
-        sync_mirrored_slots(&mut bag.slots, desired);
+        sync_mirrored_slots(&mut bag.slots, desired, clocks);
         bag.town_portal =
-            scroll.map(|source| sync_mirrored_stack(bag.town_portal.flatten(), source));
+            scroll.map(|source| sync_mirrored_stack(bag.town_portal.flatten(), source, &[]));
     }
 }
 
@@ -1522,13 +1577,24 @@ fn same_stack(old: ItemStack, new: ItemStack) -> bool {
     (old.id, old.owner, old.bought_tick) == (new.id, new.owner, new.bought_tick)
 }
 
-/// A mirrored copy follows its source's shared item state. Its attribute and cooldown
-/// are stored on the body.
-fn sync_mirrored_stack(old: Option<ItemStack>, source: Option<ItemStack>) -> Option<ItemStack> {
+/// A mirror shows the holder's cooldown. Scroll and Treads clocks belong to each body.
+fn sync_mirrored_stack(
+    old: Option<ItemStack>,
+    source: Option<ItemStack>,
+    clocks: &[(ItemId, u32)],
+) -> Option<ItemStack> {
     let source = source?;
     let mut stack = old
         .filter(|&stack| same_stack(stack, source))
         .or_else(|| InventoryRole::CloneMirroredCDs.copy_stack(source))?;
+    let waits_as = bota_core::item_wait_key(source.id);
+    if MeepoItem::of(waits_as) == MeepoItem::Shared {
+        let wait = clocks
+            .iter()
+            .find_map(|&(item, ticks)| (item == waits_as).then_some(ticks))
+            .unwrap_or(0);
+        stack.cooldown = source.cooldown.max(wait);
+    }
     stack.level = source.level;
     stack.charges = source.charges;
     stack.free_charges = source.free_charges;
@@ -1543,6 +1609,7 @@ fn sync_mirrored_stack(old: Option<ItemStack>, source: Option<ItemStack>) -> Opt
 fn sync_mirrored_slots(
     slots: &mut [Option<ItemStack>],
     desired: [Option<ItemStack>; rules::INVENTORY_SLOTS + 1],
+    clocks: &[(ItemId, u32)],
 ) {
     let mut old: [Option<ItemStack>; rules::INVENTORY_SLOTS + 1] =
         std::array::from_fn(|at| slots[at]);
@@ -1561,7 +1628,7 @@ fn sync_mirrored_slots(
                 .find(|slot| slot.is_some_and(|stack| same_stack(stack, source)))
                 .and_then(Option::take)
         });
-        slots[at] = sync_mirrored_stack(previous, Some(source));
+        slots[at] = sync_mirrored_stack(previous, Some(source), clocks);
     }
 }
 

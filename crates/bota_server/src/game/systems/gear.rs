@@ -1203,15 +1203,17 @@ impl World {
         }
         let def = item_def(item);
         let waits_as = def.and_then(|d| d.wait_key).unwrap_or(item);
-        self.owe_wait(entity, waits_as, cooldown);
+        let holder = self.item_cooldown_holder(entity, waits_as);
+        self.owe_wait(holder, waits_as, cooldown);
         let seat_only = def.is_some_and(ItemDef::seat_cooldown_only);
-        if !seat_only && let Some(bag) = self.inventory.get_mut(entity) {
+        if !seat_only && let Some(bag) = self.inventory.get_mut(holder) {
             for stack in bag.every_stack_mut() {
                 if bota_core::item_wait_key(stack.id) == waits_as {
                     stack.cooldown = stack.cooldown.max(cooldown);
                 }
             }
         }
+        self.sync_item_cooldown_copies(holder, waits_as);
     }
 
     /// Team-aware shareability check: foreign enemies cannot use ally-only shareable items.
@@ -1245,17 +1247,19 @@ impl World {
         } else {
             self.item_cooldown(entity, used.id)
         };
-        self.start_item_cooldown(entity, used.id, cooldown);
-        let seat_only = def.seat_cooldown_only();
-        if let Some(bag) = self.inventory.get_mut(entity)
+        let holder = self.item_cooldown_holder(entity, bota_core::item_wait_key(used.id));
+        if let Some(bag) = self.inventory.get_mut(holder)
             && let Some(stack) = bag.usable_stack_mut(slot)
         {
-            if !seat_only {
+            // Using the last ward of one kind replaces the stack with its other kind.
+            // The resulting stack also waits before its next use.
+            if !def.seat_cooldown_only() {
                 stack.cooldown = stack.cooldown.max(cooldown);
             }
             stack.touched = true;
             stack.disassemble_until = 0;
         }
+        self.start_item_cooldown(entity, used.id, cooldown);
         if matches!(def.effect, bota_core::UseSpec::Teleport(_)) {
             if self.travel_boots_tier(entity) == 0 {
                 self.spend_charge(entity, slot);

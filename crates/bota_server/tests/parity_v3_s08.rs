@@ -583,7 +583,6 @@ fn meepo_earns_half_lane_experience_after_two_bodies_have_recently_farmed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn meepo_clone_cannot_reuse_disperser_while_the_main_item_is_cooling_down() {
     let mut scene = Match::duel(HeroId::MEEPO, HeroId::SVEN);
     scene.place(0, ARENA);
