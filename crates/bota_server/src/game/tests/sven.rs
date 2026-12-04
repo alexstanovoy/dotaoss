@@ -446,7 +446,8 @@ fn warcry_immediate_cast_buff_dispel_and_shard_barrier() {
     );
     let sven_stats = stats_of(&world, sven);
     assert_eq!(sven_stats.armor, sven_armor_before + Fixed::from_int(14));
-    assert!(sven_stats.move_speed > sven_ms_before);
+    // Level 4 Warcry `movespeed` 15.
+    assert_eq!(sven_stats.move_speed, sven_ms_before.mul_ratio(115, 100));
     assert!(
         world
             .modifiers

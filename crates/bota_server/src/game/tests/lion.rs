@@ -166,7 +166,8 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
     set_lion_level_and_skills(&mut world, lion, 15, [0, 4, 0, 0]);
     // Give foe Boots (+45 MS) and Sven's passive? Foe is Pudge; give Boots to verify Hex overrides MS to 120.
     give_item(&mut world, foe, SlotId(1), ItemId::BOOTS);
-    assert!(stats_of(&world, foe).move_speed > Fixed::from_int(300));
+    // Pudge's 280 + Boots of Speed's 45.
+    assert_eq!(stats_of(&world, foe).move_speed, Fixed::from_int(325));
 
     // Cast Hex — 0.0s cast point (instant on the cast tick!)
     cast_for(&mut world, 0, HEX, Target::Unit(wire_id(foe)));
@@ -259,7 +260,8 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
     step_ticks(&mut world, 10);
     // Verify enemy slow (-30% at L4)
     let slowed_ms = stats_of(&world, foe).move_speed;
-    assert!(slowed_ms < foe_base_ms, "Mana Drain must slow enemy");
+    // Level 4 `movespeed` 30.
+    assert_eq!(slowed_ms, foe_base_ms.mul_ratio(70, 100), "Mana Drain must slow enemy");
 
     // Apply faded invisibility while tethered: Mana Drain's True Sight must keep `hides == false`!
     world.put_modifier(

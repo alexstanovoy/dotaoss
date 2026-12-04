@@ -416,7 +416,8 @@ fn arcane_curse_damage_reaches_debuff_immunity_and_slow_activates_afterward() {
     assert!(f.has_effect(f.foe, EffectId::ARCANE_CURSE));
     assert_eq!(stats_of(&f.world, f.foe).move_speed, pace);
     f.step(8);
-    assert!(stats_of(&f.world, f.foe).move_speed < pace);
+    // Level 4 Arcane Curse `movespeed` -25.
+    assert_eq!(stats_of(&f.world, f.foe).move_speed, pace.mul_ratio(75, 100));
 }
 
 #[test]

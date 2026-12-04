@@ -199,7 +199,8 @@ fn scorched_earth_buffs_speed_regen_and_damages_enemies_through_bkb() {
 
     assert!(f.world.begin_ability(f.hero, AbilitySlot(1), Target::None));
     assert!(f.has_effect(f.hero, EffectId::SCORCHED_EARTH));
-    assert!(stats_of(&f.world, f.hero).move_speed > ms_before);
+    // Level 4 Scorched Earth `bonus_movement_speed_pct` 10.
+    assert_eq!(stats_of(&f.world, f.hero).move_speed, ms_before.mul_ratio(110, 100));
     assert!(stats_of(&f.world, f.hero).hp_regen > regen_before);
 
     f.step(35);

@@ -171,7 +171,8 @@ fn overload_slow_activates_when_debuff_immunity_ends() {
     assert!(f.has_effect(f.foe, EffectId::OVERLOAD_DEBUFF));
     assert_eq!(stats_of(&f.world, f.foe).move_speed, speed);
     f.step(5);
-    assert!(stats_of(&f.world, f.foe).move_speed < speed);
+    // Overload's `overload_move_slow` -80 meets Dota's floor of 100 movement speed.
+    assert_eq!(stats_of(&f.world, f.foe).move_speed, Fixed::from_int(100));
 }
 
 #[test]

@@ -194,7 +194,8 @@ fn frost_blast_primary_and_aoe_damage_slow_and_l10_l15_talents() {
     );
     assert_eq!(f.hp(outer_creep), creep_hp0);
     assert!(f.has_effect(f.foe, EffectId::LICH_FROSTNOVA_SLOW));
-    assert!(stats_of(&f.world, f.foe).move_speed < foe_ms0);
+    // Frost Blast `slow_movement_speed` -25.
+    assert_eq!(stats_of(&f.world, f.foe).move_speed, foe_ms0.mul_ratio(75, 100));
 
     // 2. Grant L10 Left (`special_bonus_unique_lich_6`: +125 radius & AoE damage) and L15 Left (`-3.5s` cd).
     grant_talent_slot(&mut f.world, f.hero, 0);

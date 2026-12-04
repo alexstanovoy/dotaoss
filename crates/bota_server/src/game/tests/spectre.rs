@@ -115,8 +115,12 @@ fn spectral_dagger_path_haste_free_pathing_slow_and_talents() {
     let sp_stats = f.world.stats.get(f.hero).unwrap();
     assert!(sp_stats.unobstructed_movement);
     assert!(sp_stats.phased);
-    assert!(sp_stats.move_speed > ms_before);
-    assert!(f.world.stats.get(f.foe).unwrap().move_speed < foe_ms_before);
+    // Level 4 Spectral Dagger `bonus_movespeed` 20, a slow of as much on the foe.
+    assert_eq!(sp_stats.move_speed, ms_before.mul_ratio(120, 100));
+    assert_eq!(
+        f.world.stats.get(f.foe).unwrap().move_speed,
+        foe_ms_before.mul_ratio(80, 100)
+    );
 
     // A ground-targeted dagger travels through spell block while Spectre has BKB.
     let mut f2 = HeroTestFixture::new(HeroId::SPECTRE, 900);

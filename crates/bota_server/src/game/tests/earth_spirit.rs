@@ -123,7 +123,8 @@ fn boulder_smash_kicks_stone_and_unit_with_bkb_and_linkens_lotus() {
     fx.step(20);
     assert!(fx.hp(fx.foe).to_int() < hp0, "kicked stone must damage foe");
     assert!(fx.has_effect(fx.foe, EffectId::BOULDER_SMASH_SLOW));
-    assert!(stats_of(&fx.world, fx.foe).move_speed < ms0);
+    // Boulder Smash `move_slow` 40.
+    assert_eq!(stats_of(&fx.world, fx.foe).move_speed, ms0.mul_ratio(60, 100));
 
     // L15L talent (+80 Boulder Smash damage) increases damage.
     fx.world.learn_talent(fx.hero, TalentSlot(2));

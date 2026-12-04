@@ -224,7 +224,9 @@ fn enchant_hero_dispel_slow_range_bonus_bkb_and_linkens() {
     );
     assert!(f.has_effect(f.foe, Ef::ENCHANT_SLOW));
     let ms_after = f.world.stats.get(f.foe).unwrap().move_speed;
+    // Enchant dispels the haste, then its level 4 `slow_movement_speed` -60 slows Pudge's 280.
     assert!(ms_after < ms_before);
+    assert_eq!(ms_after, Fixed::from_int(280).mul_ratio(40, 100));
     // Enchantress gains +200 attack range against the Enchant-slowed hero.
     assert_eq!(
         f.world.attack_range_against(f.hero, f.foe),

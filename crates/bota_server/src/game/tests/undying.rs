@@ -433,7 +433,11 @@ fn flesh_golem_percentage_strength_plague_zombie_on_attack_and_l25_talent() {
     f.world.set_target(f.hero, f.foe);
     f.step(20);
     assert!(f.has_effect(f.foe, Ef::FLESH_GOLEM_PLAGUE));
-    assert!(f.world.stats.get(f.foe).unwrap().move_speed < foe_ms_before);
+    // Level 3 Flesh Golem `slow` 40.
+    assert_eq!(
+        f.world.stats.get(f.foe).unwrap().move_speed,
+        foe_ms_before.mul_ratio(60, 100)
+    );
     assert_eq!(f.world.stats.get(f.foe).unwrap().damage_taken_bp, 13_000);
     assert!(
         f.world

@@ -79,7 +79,8 @@ fn cold_feet_dot_freeze_break_distance_leash_aoe_linkens_lotus_and_bkb() {
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     f.step(5);
     assert!(f.has_effect(f.foe, EffectId::COLD_FEET));
-    assert!(stats_of(&f.world, f.foe).move_speed.to_int() < ms_before);
+    // Level 4 Cold Feet `movement_slow` 10.
+    assert_eq!(stats_of(&f.world, f.foe).move_speed.to_int(), ms_before * 90 / 100);
     f.step(125);
     assert!(
         f.has_effect(f.foe, EffectId::COLD_FEET_FREEZE),
@@ -199,8 +200,12 @@ fn ice_vortex_slow_mr_drag_dot_and_bkb() {
     f.cast(0, 1, Target::Pos(vortex_center));
     f.step(45);
     assert!(f.has_effect(f.foe, EffectId::ICE_VORTEX));
-    assert!(stats_of(&f.world, f.foe).move_speed.to_int() < ms_before);
-    assert!(stats_of(&f.world, f.foe).magic_resist_bp < mr_before);
+    // Level 4 Ice Vortex `movement_speed_pct` -25 and `spell_resist_pct` -20.
+    assert_eq!(stats_of(&f.world, f.foe).move_speed.to_int(), ms_before * 75 / 100);
+    assert_eq!(
+        stats_of(&f.world, f.foe).magic_resist_bp,
+        10_000 - (10_000 - mr_before) * 120 / 100
+    );
     assert!(f.hp(f.foe) < hp_before, "Ice Vortex must deal Magical DoT");
     assert!(
         dist_int(f.pos(f.foe), vortex_center) < dist_int(foe_start, vortex_center),

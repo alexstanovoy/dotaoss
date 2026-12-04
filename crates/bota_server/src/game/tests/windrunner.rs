@@ -169,7 +169,11 @@ fn powershot_channel_scaling_decay_bkb_magical_damage_and_l25_execute() {
             m.kind.effect_id() == EffectId::RAGE
         });
     f_bkb.world.refresh_stats();
-    assert!(stats_of(&f_bkb.world, f_bkb.foe).move_speed < normal_pace);
+    // Level 4 Powershot `slow` 40.
+    assert_eq!(
+        stats_of(&f_bkb.world, f_bkb.foe).move_speed,
+        normal_pace.mul_ratio(60, 100)
+    );
 
     // L25R execute threshold (16% max HP on full channel) kills a low-HP enemy hero.
     let mut f_exec = wr_arena(450);
