@@ -807,12 +807,13 @@ sandbox or cross-seat security checks:
   (summons, illusions, dominated creeps, wards, up to 32 active minion controllers
   per seat) and never receives the seat's courier; defining `MinionThink` leaves
   native `CourierUsageThink` active unless overridden.
-- Enemy units hidden in Fog of War immediately report `IsNull() == true` and
-  `IsAlive() == false`; `GetUnitToUnitDistance*` and `GetUnitToLocationDistance*`
-  return `0` on stale or unseen handles (matching live Dota 2). Other stale reads
-  return safe defaults (`Vector(0,0,0)`, `false`, `0`, `-1`, `nil`, `{}`) and
-  own stale ability actions silently no-op, while forged non-handle arguments
-  and cross-unit ownership errors remain strict.
+- A unit handle ends with the unit's place in the script's world, as in Dota 7.42a: an
+  enemy that leaves sight, or a unit that is gone, leaves its handle invalid for good.
+  `IsNull()` is `true`, `GetUnitToUnitDistance*` and `GetUnitToLocationDistance*` return
+  `0`, and every other method raises `Invalid object passed to <Method>.`. The handle
+  never comes back: when the unit is seen again `GetUnitList`, `GetNearby*` and the like
+  hand out a new handle and the old one stays invalid. Ability handles of such a unit,
+  forged non-handle arguments and cross-unit ownership errors are unchanged.
 - Partial `team_desires.lua` overrides only the hooks it defines while keeping
   independent native baselines for omitted push/defend/farm hooks (`GetFarmLaneDesire`
   defaults to `0.25` post-horn); `UpdateRoamDesire` feeds `GetRoamDesire()` and

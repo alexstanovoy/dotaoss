@@ -19,6 +19,11 @@ pub(crate) const MAX_HANDLES: usize = 8192;
 /// Resolving a handle or a tracked unit is an indexed lookup: its price does not grow with the
 /// handles pinned or the units tracked.
 pub(crate) const HANDLE_FUEL: u64 = 1;
+/// The unit a handle names once Dota would call it invalid. No view holds it: its ids count up from zero with generation zero.
+pub(crate) const INVALID_UNIT: EntityId = EntityId {
+    idx: u32::MAX,
+    generation: u32::MAX,
+};
 const MAX_SNAPSHOT_BYTES: usize = 4 << 20;
 // Covers two snapshots during replacement, handle storage, callback captures and bounded seat bookkeeping.
 pub(crate) const HOST_STORAGE_BYTES: usize = 16 << 20;
@@ -866,7 +871,7 @@ impl State {
         if let Some(table) = self.units.table(id) {
             return Ok(Value::Table(table));
         }
-        let tracked = self.tracked(id);
+        let tracked = self.holds_handle(id);
         crate::handles::recover_handle(
             vm,
             &mut self.units,
@@ -882,10 +887,32 @@ impl State {
         self.known_unit(id).is_some() || self.player(id).is_some()
     }
 
+    /// Whether a script may keep a handle to the unit. A Workshop script's handle ends with the unit's place in
+    /// its world (an enemy leaving sight, a creep dying), as Dota's does; any other script's lives while the
+    /// unit is remembered.
+    fn holds_handle(&self, id: EntityId) -> bool {
+        if self.workshop_layout {
+            self.askable(id)
+        } else {
+            self.tracked(id)
+        }
+    }
+
+    /// Whether the script's table is a handle Dota would call invalid: one whose unit left its world. It names
+    /// [`INVALID_UNIT`], so reads find nothing, and it never names a unit again.
+    pub fn is_invalid_handle(&self, table: Value) -> bool {
+        self.workshop_layout && self.unit_identities.value(table) == Some(INVALID_UNIT)
+    }
+
     pub fn retire_handles(&mut self) -> Vec<TableId> {
         let mut units = std::mem::replace(&mut self.units, crate::handles::Pinned::new());
-        let mut retired = units.retire(|id| self.tracked(id));
+        let mut retired = units.retire(|id| self.holds_handle(id));
         self.units = units;
+        if self.workshop_layout {
+            for &table in &retired {
+                self.unit_identities.invalidate(table, INVALID_UNIT);
+            }
+        }
         let mut abilities = std::mem::replace(&mut self.abilities, crate::handles::Pinned::new());
         retired.extend(abilities.retire(|identity| self.keeps_ability(identity)));
         self.abilities = abilities;

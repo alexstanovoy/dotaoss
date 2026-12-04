@@ -85,6 +85,23 @@ impl<I: Copy + Eq + Hash + Send + Sync + 'static> Identities<I> {
         }
     }
 
+    /// Rebinds a handle table to `invalid`, a value no entity has, and stops naming it as the handle of its value:
+    /// the next handle made for that value is a new table, and this one never names the value again.
+    pub fn invalidate(&mut self, table: TableId, invalid: I) {
+        let mut registry = self
+            .registry
+            .try_lock()
+            .expect("non-reentrant identity registry lock");
+        let registry = &mut *registry;
+        let Some(value) = registry.by_table.get_mut(&table) else {
+            return;
+        };
+        let previous = std::mem::replace(value, invalid);
+        if registry.by_value.get(&previous) == Some(&table) {
+            registry.by_value.remove(&previous);
+        }
+    }
+
     pub fn remember(
         &mut self,
         vm: &mut Vm,

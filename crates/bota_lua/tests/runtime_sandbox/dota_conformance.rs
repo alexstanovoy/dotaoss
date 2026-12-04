@@ -351,6 +351,31 @@ fn enemy_handle_stays_null_after_the_enemy_is_seen_again() {
     support::assert_ran_clean(&turns[2]);
 }
 
+#[test]
+fn old_enemy_handle_measures_no_distance_after_the_enemy_is_seen_again() {
+    let turns = fog_handle_phases([
+        "first_gap = GetUnitToUnitDistance(bot, enemy) assert(first_gap > 0, 'Axe stands apart')",
+        "",
+        "assert(GetUnitToUnitDistance(bot, enemy) == 0, 'the old handle names nothing') \
+         local again = GetUnitList(UNIT_LIST_ENEMY_HEROES)[1] \
+         assert(again ~= enemy and not again:IsNull() and again:GetHealth() > 0, 'a new handle names Axe') \
+         local gap = GetUnitToUnitDistance(bot, again) \
+         assert(gap == first_gap, 'the new handle measures what the first did: ' .. gap .. ' against ' .. first_gap)",
+    ]);
+    support::assert_ran_clean(&turns[2]);
+}
+
+#[test]
+fn fogged_enemy_handle_given_to_an_order_issues_nothing() {
+    let turns = fog_handle_phases(["", "bot:Action_AttackUnit(enemy)", ""]);
+    support::assert_ran_clean(&turns[1]);
+    assert!(
+        turns[1].bots[0].orders.is_empty(),
+        "an invalid handle names nobody to attack: {:?}",
+        turns[1].bots[0].orders
+    );
+}
+
 /// Radiant Shadow Fiend with its courier at `courier_at` and 5000 gold, the hero at the fountain.
 fn courier_trip(
     courier_at: Vec2,

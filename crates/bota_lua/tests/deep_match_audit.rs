@@ -612,10 +612,11 @@ fn get_actual_incoming_damage_supports_all_damage_type_constants() {
 }
 
 /// Finding [M4]: When a cached enemy hero walks into Fog of War, Workshop mode must immediately
-/// report `enemy:IsNull() == true`, `enemy:IsAlive() == false`, and `0` for distance queries
-/// (matching live Dota 7.42a Suite FoW3).
+/// report `enemy:IsNull() == true` and `0` for distance queries, and raise "Invalid object passed
+/// to X." from every other method, `IsAlive` and `CanBeSeen` included (live Dota 7.42a, Suite FoW3
+/// and the round 3 probe that called them on a fogged handle).
 #[test]
-fn fow_enemy_hero_is_null_not_alive_and_zero_distance_matching_dota_742a() {
+fn fow_enemy_hero_is_null_invalid_and_zero_distance_matching_dota_742a() {
     let heroes = [
         (Team::Radiant, HeroId::SHADOW_FIEND),
         (Team::Dire, HeroId::SHADOW_FIEND),
@@ -648,9 +649,11 @@ fn fow_enemy_hero_is_null_not_alive_and_zero_distance_matching_dota_742a() {
                 assert(not enemy:IsNull() and enemy:CanBeSeen() and enemy:IsAlive())
                 assert(GetUnitToUnitDistance(bot, enemy) > 100)
             else
-                assert(not enemy:CanBeSeen(), "enemy must be hidden in FoW")
                 assert(enemy:IsNull(), "FoW enemy must immediately report IsNull() == true")
-                assert(not enemy:IsAlive(), "FoW enemy must report IsAlive() == false")
+                for _, method in ipairs({"CanBeSeen", "IsAlive"}) do
+                    local ok, err = pcall(enemy[method], enemy)
+                    assert(not ok and string.find(tostring(err), "Invalid object passed to " .. method .. ".", 1, true), method .. ": " .. tostring(err))
+                end
                 assert(GetUnitToUnitDistance(bot, enemy) == 0)
                 assert(GetUnitToLocationDistance(enemy, Vector(1000, 0, 0)) == 0)
             end

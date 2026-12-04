@@ -60,6 +60,20 @@ impl ApiContext {
             .ok_or_else(|| vm.arg_error(args, index, "unit handle expected"))
     }
 
+    /// Dota's refusal of any method but `IsNull` on a Workshop handle whose unit has left the script's world.
+    fn refuse_invalid_receiver(
+        &self,
+        vm: &mut Vm,
+        args: Args,
+        method: &'static str,
+    ) -> Result<(), LuaError> {
+        if !self.state.borrow().is_invalid_handle(vm.arg(args, 0)) {
+            return Ok(());
+        }
+        vm.charge_fuel(crate::state::HANDLE_FUEL)?;
+        Err(vm.error(format!("Invalid object passed to {method}.")))
+    }
+
     /// Stable per-entity table, pinned and accounted by the host; absent identity becomes Lua nil.
     pub fn unit_value(&self, vm: &mut Vm, id: Option<EntityId>) -> Result<Value, LuaError> {
         self.state.borrow_mut().handle(vm, id)
@@ -90,6 +104,13 @@ where
     F: Fn(&ApiContext, &mut Vm, Args) -> Result<usize, LuaError> + Send + Sync + 'static,
 {
     let owned = context.clone();
+    let on_units = table.is_some() && table == context.state.borrow().unit_methods;
+    let call = move |context: &ApiContext, vm: &mut Vm, args: Args| {
+        if on_units && name != "IsNull" {
+            context.refuse_invalid_receiver(vm, args, name)?;
+        }
+        call(context, vm, args)
+    };
     let host: luagee::HostFunction = if let Some(stats) = &context.statistics {
         let index = crate::statistics::api_slot_for(stats, name);
         Arc::new(move |vm, args| {

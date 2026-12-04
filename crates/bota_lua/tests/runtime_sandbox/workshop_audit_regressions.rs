@@ -539,7 +539,8 @@ fn workshop_constants_expose_missing_dota2_and_legacy_modes() {
 }
 
 #[test]
-fn workshop_stale_unit_and_ability_handles_fall_back_safely_while_forged_handles_error() {
+fn workshop_stale_item_handles_fall_back_safely_stale_unit_handles_raise_and_forged_handles_error()
+{
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let buy = sessions[0]
         .issue(bota_client_core::IssuedOrder::hero(Order::Buy {
@@ -583,33 +584,37 @@ fn workshop_stale_unit_and_ability_handles_fall_back_safely_while_forged_handles
                 bot:Action_DropItem(stale_item, Vector(0, 0, 0))
                 stale_item:ToggleAutoCast()
 
-                -- Stale unit handle: queries return Dota 2 zero/empty/-1/false/nil defaults.
-                local loc = stale_unit:GetLocation()
-                assert(loc.x == 0 and loc.y == 0 and loc.z == 0)
+                -- Stale unit handle: Dota 7.42a calls it null, measures every distance to it as 0 and raises on
+                -- every other method.
+                assert(stale_unit:IsNull() == true)
                 assert(GetUnitToLocationDistance(stale_unit, Vector(0, 0, 0)) == 0)
                 assert(GetUnitToLocationDistanceSqr(stale_unit, Vector(0, 0, 0)) == 0)
                 assert(GetUnitToUnitDistance(bot, stale_unit) == 0)
                 assert(GetUnitToUnitDistanceSqr(bot, stale_unit) == 0)
-                assert(#stale_unit:GetNearbyHeroes(800, true, BOT_MODE_NONE) == 0)
-                assert(stale_unit:DistanceFromFountain() >= 0)
-                assert(stale_unit:DistanceFromSideShop() < 0)
-                local aoe = stale_unit:FindAoELocation(true, true, Vector(0, 0, 0), 500, 200, 0, 0)
-                assert(aoe.count == 0 and aoe.targetloc.x == 0 and aoe.targetloc.y == 0)
-                assert(stale_unit:FindItemSlot("item_branches") == -1)
-                assert(stale_unit:GetAbilityPoints() == 0)
-                assert(stale_unit:GetStashValue() == -1)
-                assert(stale_unit:GetAttackProjectileSpeed() == -1)
-                assert(stale_unit:GetBaseDamageVariance() == -1)
-                assert(stale_unit:GetMana() == 0)
-                assert(stale_unit:GetPrimaryAttribute() == -1)
-                assert(stale_unit:HasModifier("modifier_stunned") == false)
-                assert(stale_unit:NumModifiers() == 0)
-                assert(stale_unit:GetPlayerID() == -1)
-                assert(stale_unit:GetAssignedLane() == LANE_NONE)
-                assert(stale_unit:GetAnimActivity() == -1)
-                assert(#stale_unit:GetIncomingTrackingProjectiles() == 0)
-                assert(#stale_unit:GetNearbyTrees(400) == 0)
-                assert(stale_unit:GetCurrentActiveAbility() == nil)
+                local function raises(method, ...)
+                    local ok, err = pcall(stale_unit[method], stale_unit, ...)
+                    assert(not ok and string.find(tostring(err), "Invalid object passed to " .. method .. ".", 1, true), method .. ": " .. tostring(err))
+                end
+                raises("GetLocation")
+                raises("GetNearbyHeroes", 800, true, BOT_MODE_NONE)
+                raises("DistanceFromFountain")
+                raises("DistanceFromSideShop")
+                raises("FindAoELocation", true, true, Vector(0, 0, 0), 500, 200, 0, 0)
+                raises("FindItemSlot", "item_branches")
+                raises("GetAbilityPoints")
+                raises("GetStashValue")
+                raises("GetAttackProjectileSpeed")
+                raises("GetBaseDamageVariance")
+                raises("GetMana")
+                raises("GetPrimaryAttribute")
+                raises("HasModifier", "modifier_stunned")
+                raises("NumModifiers")
+                raises("GetPlayerID")
+                raises("GetAssignedLane")
+                raises("GetAnimActivity")
+                raises("GetIncomingTrackingProjectiles")
+                raises("GetNearbyTrees", 400)
+                raises("GetCurrentActiveAbility")
                 assert(bot:GetEstimatedDamageToTarget(true, stale_unit, 1.0, DAMAGE_TYPE_ALL) == 0)
 
                 -- Forged non-handle arguments must still fail strict type checks.
