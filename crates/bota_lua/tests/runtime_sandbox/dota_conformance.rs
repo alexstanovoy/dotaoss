@@ -658,3 +658,13 @@ fn queued_moves_drain_one_per_think_frame_while_the_hero_walks() {
     assert!(turn.bots[0].orders.is_empty());
     assert_ne!(sessions[0].own_hero().expect("hero").pos, start);
 }
+
+#[test]
+fn courier_never_ordered_reads_idle_at_its_spawn() {
+    // Dota 7.42a (runs probe4 and probe5): every sample of an unordered courier at its fountain spawn read 0
+    // (COURIER_STATE_IDLE), from the first Think through the horn, until its first errand.
+    assert_body_completes(
+        "local courier = GetCourierForPlayer(bot:GetPlayerID()) \
+         assert(GetCourierState(courier) == COURIER_STATE_IDLE, 'courier state ' .. GetCourierState(courier))",
+    );
+}
