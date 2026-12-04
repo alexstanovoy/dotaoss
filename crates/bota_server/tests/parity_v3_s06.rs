@@ -454,6 +454,7 @@ fn lethal_brain_sap_is_reported_as_damage_live_and_in_the_victims_team_replay() 
             mana: 100,
         },
     );
+    let live_axe = scenario.hero(1).id;
     scenario.cast(0, AbilityId::BRAIN_SAP, scenario.target(0, 1));
     scenario.advance(15);
     assert_eq!(
@@ -461,8 +462,21 @@ fn lethal_brain_sap_is_reported_as_damage_live_and_in_the_victims_team_replay() 
         "Brain Sap killed Axe"
     );
 
-    let is_damage = |event: &&EventKind| matches!(event, EventKind::Damaged { kind: DamageKind::Pure, amount, .. } if *amount > 0);
-    let live = scenario.streams[1].iter().filter(is_damage).count();
+    let damage_to = |event: &EventKind, axe| match event {
+        EventKind::Damaged {
+            target,
+            kind: DamageKind::Pure,
+            amount,
+            inflictor: Some(Inflictor::Ability(AbilityId::BRAIN_SAP)),
+            ..
+        } if Some(*target) == axe && *amount > 0 => Some(*amount),
+        _ => None,
+    };
+    let live: Vec<_> = scenario.streams[1]
+        .iter()
+        .filter_map(|event| damage_to(event, Some(live_axe)))
+        .collect();
+    assert_eq!(live.len(), 1, "Dire saw one lethal Brain Sap on its Axe");
     let records = scenario.game.take_records();
     assert!(
         records.iter().any(|record| {
@@ -484,11 +498,28 @@ fn lethal_brain_sap_is_reported_as_damage_live_and_in_the_victims_team_replay() 
     assert!(!stats.truncated);
     let mut player = ReplayPlayer::from_bytes(buffers.expect("buffered replay").replay);
     let mut projector = TeamProjector::new(Team::Dire);
-    let mut replay = 0;
+    let mut replay = Vec::new();
+    let mut replay_axe = None;
     for _ in 0..=scenario.game.tick() {
         for message in player.poll(0.0) {
-            if let Some(ServerMsg::Events { events, .. }) = projector.project_msg(&message) {
-                replay += events.iter().filter(is_damage).count();
+            match projector.project_msg(&message) {
+                Some(ServerMsg::Snapshot { view }) => {
+                    replay_axe = view
+                        .player(bota_proto::SlotId(1))
+                        .and_then(|player| player.unit)
+                        .or(replay_axe);
+                }
+                Some(ServerMsg::Events { events, .. }) => {
+                    let death = events.iter().any(|event| matches!(event, EventKind::Died { unit, .. } if Some(*unit) == replay_axe));
+                    if death {
+                        replay.extend(
+                            events
+                                .iter()
+                                .filter_map(|event| damage_to(event, replay_axe)),
+                        );
+                    }
+                }
+                _ => {}
             }
         }
         if player.finished() {
@@ -502,8 +533,7 @@ fn lethal_brain_sap_is_reported_as_damage_live_and_in_the_victims_team_replay() 
         player.error()
     );
     assert_eq!(
-        (live, replay),
-        (1, 1),
-        "Dire should receive its lethal Brain Sap damage event once in each stream, live={live}, replay={replay}"
+        replay, live,
+        "Dire team replay must retain the same lethal Brain Sap amount on the death tick"
     );
 }

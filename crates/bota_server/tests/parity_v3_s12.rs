@@ -158,49 +158,6 @@ impl Scenario {
 }
 
 #[test]
-fn scepter_morph_phantom_strike_leaves_morphling_at_the_ordered_target() {
-    let mut scenario = Scenario::new(&[
-        (Team::Radiant, HeroId::MORPHLING),
-        (Team::Dire, HeroId::PHANTOM_ASSASSIN),
-        (Team::Dire, HeroId::AXE),
-    ]);
-    scenario.place(2, Vec2::from_ints(8600, 5000));
-    scenario.prepare(0);
-    scenario.prepare(1);
-    scenario.cheat(0, Cheat::ToggleUpgrade { scepter: true });
-    let phantom_assassin = scenario.handle(0, 1);
-    scenario.cast(0, AbilityId::MORPH, Target::Unit(phantom_assassin));
-    scenario.advance(30);
-    assert!(
-        scenario.cast_witness(0, AbilityId::MORPH),
-        "Morph took effect"
-    );
-
-    let before = scenario.hero(0).pos;
-    scenario.cast(0, AbilityId::PHANTOM_STRIKE, Target::Unit(phantom_assassin));
-    let mut ticks = 1;
-    while scenario.hero(0).pos == before && ticks < 25 {
-        scenario.advance(1);
-        ticks += 1;
-    }
-    let landed = scenario.hero(0).pos;
-    assert_ne!(landed, before, "the copied Phantom Strike moved Morphling");
-    scenario.advance(25 - ticks);
-    assert!(
-        scenario.cast_witness(0, AbilityId::PHANTOM_STRIKE),
-        "the copied Phantom Strike took effect"
-    );
-    let actual = scenario.hero(0).pos;
-    let secondary = scenario.hero(2).pos;
-    // 7.42a: Phantom Strike is excluded from Scepter echoes, so Morphling stays exactly where his own strike put him
-    // (epsilon only for fixed-point rounding).
-    assert!(
-        actual.within(landed, Fixed::from_ratio(1, 100)),
-        "7.42a excludes Phantom Strike from Scepter echoes. Expected Morphling to stay at his own landing {landed:?}, got {actual:?} with the second enemy at {secondary:?}"
-    );
-}
-
-#[test]
 fn disarmed_dazzle_deals_spell_damage_without_a_scepter_shadow_wave_attack() {
     let mut scenario = Scenario::duel(HeroId::DAZZLE, HeroId::AXE);
     scenario.prepare(0);

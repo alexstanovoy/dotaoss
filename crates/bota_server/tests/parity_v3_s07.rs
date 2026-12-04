@@ -316,71 +316,76 @@ fn tusk_tag_team_does_not_proc_on_another_heros_summoned_wolf_attack() {
 }
 
 #[test]
-fn dominated_enraged_wildkin_pushes_an_ally_along_the_cast_vector() {
-    let mut scenario = Match::new(&[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)]);
-    scenario.cheat(0, Cheat::SpawnNeutrals);
-    let world = scenario.game.world();
-    let (wildkin, _) = world
-        .neutral
-        .iter()
-        .find(|&(_, kind)| *kind == NeutralKind::EnragedWildkin)
-        .expect("a camp spawned an Enraged Wildkin");
-    let camp = world.transform.get(wildkin).expect("Wildkin position").pos;
-    scenario.place(0, camp + Vec2::from_ints(-120, 0));
-    let wildkin_id = scenario
-        .game
-        .handle_of(0, wildkin)
-        .expect("Wildkin visible from its camp");
-    let helm = scenario.give(0, "item_helm_of_the_dominator");
-    scenario.order(
-        0,
-        Order::Use {
-            slot: helm,
-            target: Target::Unit(wildkin_id),
-        },
-    );
-    scenario.advance(10);
-    let wildkin = scenario
-        .view(0)
-        .unit(wildkin_id)
-        .expect("the controlled Wildkin is visible");
-    assert_eq!(
-        wildkin.team,
-        Team::Radiant,
-        "Helm of the Dominator took control of the Wildkin"
-    );
-    let hurricane = NeutralAbility::Hurricane.id();
-    let position = wildkin
-        .abilities
-        .iter()
-        .position(|entry| entry.id == hurricane)
-        .expect("the Enraged Wildkin has Hurricane");
-    let slot = AbilitySlot(u8::try_from(position).expect("Hurricane slot"));
-    scenario.issue(
-        0,
-        Some(wildkin_id),
-        Order::Cheat {
-            cheat: Cheat::Teleport { at: ARENA },
-        },
-    );
-    scenario.place(0, east(180));
-    let start = scenario.hero(0).pos;
-    let order = Order::Cast {
-        slot,
-        target: Target::VectorUnit {
-            unit: scenario.hero(0).id,
-            end: start + Vec2::from_ints(0, 400),
-        },
-    };
-
-    let mut rejections = scenario.submit(0, Some(wildkin_id), order);
-    rejections.extend(scenario.advance_collecting_rejections(60));
-    // KV `distance` = 400 along the selected vector in an open arena; epsilon only for fixed-point rounding.
-    let expected = start + Vec2::from_ints(0, 400);
-    let landed = scenario.hero(0).pos;
+fn dominated_enraged_wildkin_pushes_allies_and_enemies_along_the_cast_vector() {
+    let results = [0, 1].map(|seat| {
+        let mut scenario = Match::new(&[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)]);
+        scenario.cheat(0, Cheat::SpawnNeutrals);
+        let world = scenario.game.world();
+        let (wildkin, _) = world
+            .neutral
+            .iter()
+            .find(|&(_, kind)| *kind == NeutralKind::EnragedWildkin)
+            .expect("a camp spawned an Enraged Wildkin");
+        let camp = world.transform.get(wildkin).expect("Wildkin position").pos;
+        scenario.place(0, camp + Vec2::from_ints(-120, 0));
+        let wildkin_id = scenario
+            .game
+            .handle_of(0, wildkin)
+            .expect("Wildkin visible from its camp");
+        let helm = scenario.give(0, "item_helm_of_the_dominator");
+        scenario.order(
+            0,
+            Order::Use {
+                slot: helm,
+                target: Target::Unit(wildkin_id),
+            },
+        );
+        scenario.advance(10);
+        let wildkin = scenario
+            .view(0)
+            .unit(wildkin_id)
+            .expect("the controlled Wildkin is visible");
+        assert_eq!(
+            wildkin.team,
+            Team::Radiant,
+            "Helm of the Dominator took control of the Wildkin"
+        );
+        let hurricane = NeutralAbility::Hurricane.id();
+        let position = wildkin
+            .abilities
+            .iter()
+            .position(|entry| entry.id == hurricane)
+            .expect("the Enraged Wildkin has Hurricane");
+        let slot = AbilitySlot(u8::try_from(position).expect("Hurricane slot"));
+        scenario.issue(
+            0,
+            Some(wildkin_id),
+            Order::Cheat {
+                cheat: Cheat::Teleport { at: ARENA },
+            },
+        );
+        scenario.place(seat, east(180));
+        let Target::Unit(target) = scenario.target(0, seat) else {
+            unreachable!()
+        };
+        let start = scenario.hero(seat).pos;
+        let end = start + Vec2::from_ints(0, 400);
+        let order = Order::Cast {
+            slot,
+            target: Target::VectorUnit { unit: target, end },
+        };
+        let mut rejections = scenario.submit(0, Some(wildkin_id), order);
+        rejections.extend(scenario.advance_collecting_rejections(60));
+        (rejections, scenario.hero(seat).pos - start)
+    });
     assert!(
-        rejections.is_empty() && landed.within(expected, Fixed::from_ratio(1, 100)),
-        "Hurricane should accept the vector and move the ally exactly 400 units north to {expected:?}. Got {landed:?}, rejections={rejections:?}"
+        results.iter().all(|(rejections, _)| rejections.is_empty()),
+        "both allied and enemy vector orders must be accepted: {results:?}"
+    );
+    assert!(
+        results.iter().all(|(_, displacement)| displacement
+            .within(Vec2::from_ints(0, 400), Fixed::from_ratio(1, 100))),
+        "both targets must move 400 units north: {results:?}"
     );
 }
 
@@ -467,9 +472,9 @@ fn brick_drains_marcis_shared_bodyguard_barrier_before_dealing_its_physical_dama
         })
         .sum();
     // KV: `barrier_damage` 200 removes the whole 180-point shared barrier (Marci KV `shared_barrier` rank 2) and the
-    // leftover is lost; `damage` 150 physical then meets Sven's armor (1 / (1 + 0.06 a)), and the hit lands as the
-    // nearest integer (the 6997 server applied 82 for 150 / (1 + 0.06 x 14.13) = 81.96).
-    let expected = (150.0 / (1.0 + 0.06 * armor)).round() as i32;
+    // leftover is lost; `damage` 150 physical then meets Sven's armor (1 / (1 + 0.06 a)), and the damage event reports
+    // the exact damage rounded up, as the 7.42a server does (82 for 150 / (1 + 0.06 x 14.13) = 81.96).
+    let expected = (150.0 / (1.0 + 0.06 * armor)).ceil() as i32;
     assert_eq!(
         damage, expected,
         "Brick should drain the full 180-point shared barrier before its physical hit: expected {expected} Brick damage to Sven (armor {armor:.2}), got {damage}"

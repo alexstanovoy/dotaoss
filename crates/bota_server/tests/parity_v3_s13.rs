@@ -170,17 +170,6 @@ mod s13 {
             self.order(seat, Order::Use { slot, target });
         }
 
-        fn charges(&self, seat: usize, item: ItemId) -> u8 {
-            self.hero(seat)
-                .items
-                .iter()
-                .flatten()
-                .find(|entry| entry.id == item)
-                .unwrap_or_else(|| panic!("seat {seat} lacks {item:?}"))
-                .charges
-                .unwrap_or(0)
-        }
-
         fn kill(&mut self, seat: usize) {
             self.cheat(
                 seat,
@@ -203,34 +192,6 @@ mod s13 {
                 "setup: seat {seat} died"
             );
         }
-    }
-
-    /// 7.40b: a hero that holds both Urn of Shadows and Spirit Vessel gains the Soul Release
-    /// charge only on the Spirit Vessel.
-    #[test]
-    fn enemy_death_charges_only_the_spirit_vessel_of_a_hero_holding_both() {
-        let mut m = Match::duel(HeroId::AXE, HeroId::LION);
-        m.give(0, ItemId::URN_OF_SHADOWS);
-        m.give(0, ItemId::SPIRIT_VESSEL);
-        let (urn, vessel) = (
-            m.charges(0, ItemId::URN_OF_SHADOWS),
-            m.charges(0, ItemId::SPIRIT_VESSEL),
-        );
-        m.kill(1);
-        let gained = (
-            m.charges(0, ItemId::URN_OF_SHADOWS) - urn,
-            m.charges(0, ItemId::SPIRIT_VESSEL) - vessel,
-        );
-        assert!(
-            gained.1 > 0,
-            "setup: Spirit Vessel gains from the death: {gained:?}"
-        );
-        assert_eq!(
-            gained.0, 0,
-            "Urn of Shadows should gain nothing beside the same hero's Spirit Vessel; \
-             expected 0 Urn charges gained, got {} (Vessel gained {})",
-            gained.0, gained.1
-        );
     }
 
     /// 7.42: "Fish pickup radius increased from 220 to 275"; the fish is `item_tidehunter_fish`

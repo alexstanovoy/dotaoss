@@ -747,57 +747,6 @@ fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
 }
 
 #[test]
-fn morph_with_scepter_does_not_echo_enchant_onto_a_second_enemy() {
-    let mut m = Scenario::new(&[
-        (Team::Radiant, HeroId::MORPHLING),
-        (Team::Dire, HeroId::ENCHANTRESS),
-        (Team::Dire, HeroId::AXE),
-    ]);
-    m.cheat(0, Cheat::AllVision { on: true });
-    m.place(0, ARENA);
-    m.place(1, ARENA + Vec2::from_ints(220, 0));
-    m.place(2, ARENA + Vec2::from_ints(275, 160));
-    m.cheat(0, Cheat::Levels { count: 5 });
-    m.issue(
-        0,
-        Order::Learn {
-            slot: m.ability_slot(0, AbilityId::MORPH),
-        },
-    );
-    m.learn(1, AbilityId::ENCHANT);
-    m.cheat(0, Cheat::ToggleUpgrade { scepter: true });
-    let donor = m.handle(0, 1);
-    m.cast(0, AbilityId::MORPH, Target::Unit(donor));
-    assert!(
-        m.until(35, |m| m
-            .hero(0)
-            .abilities
-            .iter()
-            .any(|ability| ability.id == AbilityId::ENCHANT)),
-        "Morphling copied Enchant from Enchantress"
-    );
-    m.cast(0, AbilityId::ENCHANT, Target::Unit(donor));
-    m.advance(60);
-
-    assert!(
-        m.hero(1)
-            .effects
-            .iter()
-            .any(|effect| effect.id == EffectId::ENCHANT_SLOW),
-        "the original Enchant slows Enchantress"
-    );
-    let slow = m
-        .hero(2)
-        .effects
-        .iter()
-        .find(|effect| effect.id == EffectId::ENCHANT_SLOW);
-    assert!(
-        slow.is_none(),
-        "7.42a suppresses Morph's Scepter echoes of Enchant, so Axe should have no Enchant slow, got {slow:?}"
-    );
-}
-
-#[test]
 fn refresher_shard_cannot_let_razor_relink_a_hero_he_is_still_draining() {
     let mut m = Scenario::duel(HeroId::RAZOR, HeroId::AXE);
     m.cheat(0, Cheat::AllVision { on: true });
@@ -889,44 +838,6 @@ fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
             && (after.0 - expected_move).raw.abs() <= 1
             && after.1 == before.1 + attack_slow,
         "Ice Armor should slow ranged Drow by {move_pct}% movement and {attack_slow} attack speed on impact, got {before:?} → {after:?} and slow {slow:?}"
-    );
-}
-
-#[test]
-fn controlled_wildkin_channels_after_summoning_its_tornado() {
-    let mut m = Scenario::duel(HeroId::AXE, HeroId::LINA);
-    m.cheat(0, Cheat::AllVision { on: true });
-    m.cheat(0, Cheat::TimeOfDay { night: true });
-    let wildkin = m.dominate(NeutralKind::Wildkin);
-    let pos = m.views[0]
-        .unit(wildkin)
-        .expect("controlled Wildkin in view")
-        .pos;
-    m.cast_from_creep(wildkin, NeutralAbility::Tornado, Target::Pos(pos));
-    let tornado = |m: &Scenario| {
-        m.views[0]
-            .units
-            .iter()
-            .find(|unit| {
-                unit.team == Team::Radiant
-                    && unit.neutral_creep == Some(NeutralKind::WildkinTornado.id())
-            })
-            .map(|unit| unit.id)
-    };
-    assert!(
-        m.until(55, |m| tornado(m).is_some()),
-        "Wildkin summoned the Tornado"
-    );
-    m.advance(2);
-
-    let channel = m.views[0]
-        .unit(wildkin)
-        .expect("controlled Wildkin in view")
-        .channel;
-    assert_eq!(
-        channel.map(|channel| channel.ability),
-        Some(NeutralAbility::Tornado.id()),
-        "Wildkin should be channeling Tornado for 10 seconds after summoning it, got {channel:?}"
     );
 }
 
@@ -1055,9 +966,10 @@ fn a_camp_stacker_earns_at_least_thirty_percent_gold_when_an_ally_kills_a_stacke
         bounty * 30 / 100 > bounty * 25 / 100,
         "the {bounty}-gold bounty distinguishes the two rates"
     );
-    // 30% of the killer's bounty (7.33c notes); the only slack is rounding to whole gold.
+    // 30% of the killer's bounty (7.33c notes), in whole gold with the fraction dropped as
+    // every gold share is.
     assert!(
-        (bonus * 100 - bounty * 30).abs() < 100,
+        bonus == bounty * 30 / 100,
         "the stacker should get 30% of Lina's {bounty} gold ({}.{:02}), got {bonus}",
         bounty * 30 / 100,
         bounty * 30 % 100

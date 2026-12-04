@@ -421,32 +421,32 @@ fn wrath_of_nature_breaks_equal_distance_ties_by_match_seed() {
 
 #[test]
 fn spirit_vessel_excludes_the_same_holders_urn_from_enemy_death_charges() {
-    let mut game = Match::new(
-        &[(Team::Radiant, HeroId::LION), (Team::Dire, HeroId::AXE)],
-        7,
-    );
-    game.place(0, ARENA);
-    game.place(1, ARENA + Vec2::from_ints(250, 0));
-    for item in [ItemId::SPIRIT_VESSEL, ItemId::URN_OF_SHADOWS] {
-        game.give(0, item);
-        assert_eq!(game.charges(0, item), 0, "fixture: item starts empty");
-    }
-    let axe = game.hero_as_seen_by(0, 1).expect("Axe visible").id;
-    game.cheat(
-        0,
-        Cheat::Destroy {
-            target: Target::Unit(axe),
-        },
-    );
+    let urn = ItemId::URN_OF_SHADOWS;
+    let vessel = ItemId::SPIRIT_VESSEL;
+    let charges = [[urn, vessel], [vessel, urn]].map(|items| {
+        let mut game = Match::new(
+            &[(Team::Radiant, HeroId::LION), (Team::Dire, HeroId::AXE)],
+            7,
+        );
+        game.place(0, ARENA);
+        game.place(1, ARENA + Vec2::from_ints(250, 0));
+        for item in items {
+            game.give(0, item);
+            assert_eq!(game.charges(0, item), 0, "fixture: item starts empty");
+        }
+        let axe = game.hero_as_seen_by(0, 1).expect("Axe visible").id;
+        game.cheat(
+            0,
+            Cheat::Destroy {
+                target: Target::Unit(axe),
+            },
+        );
+        (game.charges(0, urn), game.charges(0, vessel))
+    });
     assert_eq!(
-        game.charges(0, ItemId::SPIRIT_VESSEL),
-        2,
-        "fixture: empty Spirit Vessel charged on Axe's death"
-    );
-    assert_eq!(
-        game.charges(0, ItemId::URN_OF_SHADOWS),
-        0,
-        "when one hero carries both, the enemy death must charge Spirit Vessel alone"
+        charges,
+        [(0, 2); 2],
+        "only Vessel charges in either slot order"
     );
 }
 

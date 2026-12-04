@@ -313,48 +313,96 @@ fn recasting_time_dilation_leaves_the_first_debuff_active() {
 }
 
 #[test]
-fn morphlings_scepter_keeps_charge_of_darkness_on_the_selected_target() {
-    let mut scene = Match::new(&[
-        (Team::Radiant, HeroId::MORPHLING),
-        (Team::Dire, HeroId::SPIRIT_BREAKER),
-        (Team::Dire, HeroId::SVEN),
-    ]);
-    scene.place(0, ARENA);
-    scene.place(1, ARENA + Vec2::from_ints(525, 0));
-    scene.place(2, ARENA + Vec2::from_ints(525, 250));
-    scene.cheat(0, Cheat::Levels { count: 5 });
-    scene.learn(0, AbilityId::MORPH);
-    scene.learn(1, AbilityId::CHARGE_OF_DARKNESS);
-    scene.cheat(0, Cheat::ToggleUpgrade { scepter: true });
-    scene.cast(0, AbilityId::MORPH, scene.target(0, 1));
-    scene.wait(25);
-    assert!(has_effect(scene.hero(0), EffectId::MORPH));
-    scene.cast(0, AbilityId::CHARGE_OF_DARKNESS, scene.target(0, 1));
-    let Target::Unit(selected) = scene.target(0, 1) else {
-        unreachable!()
-    };
-    let Target::Unit(bystander) = scene.target(0, 2) else {
-        unreachable!()
-    };
-    let mut charged = Vec::new();
-    for _ in 0..30 {
-        scene.wait(1);
-        for id in [selected, bystander] {
-            if scene
-                .view(0)
-                .unit(id)
-                .is_some_and(|unit| has_effect(unit, EffectId::CHARGE_OF_DARKNESS_TARGET))
-                && !charged.contains(&id)
-            {
-                charged.push(id);
-            }
+fn scepter_morph_keeps_excluded_spells_on_the_ordered_target() {
+    let cases = [
+        (
+            HeroId::SPIRIT_BREAKER,
+            AbilityId::CHARGE_OF_DARKNESS,
+            Some(EffectId::CHARGE_OF_DARKNESS_TARGET),
+        ),
+        (
+            HeroId::ENCHANTRESS,
+            AbilityId::ENCHANT,
+            Some(EffectId::ENCHANT_SLOW),
+        ),
+        (HeroId::PHANTOM_ASSASSIN, AbilityId::PHANTOM_STRIKE, None),
+    ];
+    let results = cases.map(|(donor, spell, effect)| {
+        let mut scene = Match::new(&[
+            (Team::Radiant, HeroId::MORPHLING),
+            (Team::Dire, donor),
+            (Team::Dire, HeroId::SVEN),
+        ]);
+        scene.cheat(0, Cheat::AllVision { on: true });
+        let distance = if spell == AbilityId::CHARGE_OF_DARKNESS {
+            525
+        } else {
+            250
+        };
+        scene.place(0, ARENA);
+        scene.place(1, ARENA + Vec2::from_ints(distance, 0));
+        scene.place(2, ARENA + Vec2::from_ints(distance, 280));
+        for seat in 0..3 {
+            scene.issue(
+                seat,
+                None,
+                Order::Move {
+                    target: Target::None,
+                },
+            );
         }
-    }
-    assert!(scene.hero(1).hp > 0, "the selected target never died");
-    assert_eq!(
-        charged,
-        [selected],
-        "7.42a Morph copied Charge must mark only Spirit Breaker, with Sven's handle {bystander:?} unmarked"
+        scene.cheat(0, Cheat::Levels { count: 5 });
+        scene.learn(0, AbilityId::MORPH);
+        scene.learn(1, spell);
+        scene.cheat(0, Cheat::ToggleUpgrade { scepter: true });
+        let Target::Unit(selected) = scene.target(0, 1) else {
+            unreachable!()
+        };
+        let Target::Unit(bystander) = scene.target(0, 2) else {
+            unreachable!()
+        };
+        scene.cast(0, AbilityId::MORPH, Target::Unit(selected));
+        scene.wait(30);
+        assert!(has_effect(scene.hero(0), EffectId::MORPH));
+        let start = scene.hero(0).pos;
+        scene.cast(0, spell, Target::Unit(selected));
+        let mut primary = false;
+        let mut secondary = false;
+        let mut first_landing = None;
+        let observe_ticks = match spell {
+            AbilityId::PHANTOM_STRIKE => 25,
+            AbilityId::ENCHANT => 60,
+            _ => 30,
+        };
+        for _ in 0..observe_ticks {
+            if let Some(mark) = effect {
+                // The Charge target mark is disclosed to the caster's team.
+                let view = scene.view(0);
+                primary |= view
+                    .unit(selected)
+                    .is_some_and(|unit| has_effect(unit, mark));
+                secondary |= view
+                    .unit(bystander)
+                    .is_some_and(|unit| has_effect(unit, mark));
+            } else {
+                let at = scene.hero(0).pos;
+                if at != start {
+                    let first = *first_landing.get_or_insert(at);
+                    primary = true;
+                    secondary |= !at.within(first, Fixed::from_ratio(1, 100));
+                }
+            }
+            scene.wait(1);
+        }
+        (spell, primary, secondary)
+    });
+    assert!(
+        results.iter().all(|(_, primary, _)| *primary),
+        "the original cast must take effect in every case: {results:?}"
+    );
+    assert!(
+        results.iter().all(|(_, _, secondary)| !secondary),
+        "excluded spells must affect only the primary target: {results:?}"
     );
 }
 

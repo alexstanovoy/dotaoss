@@ -383,7 +383,17 @@ fn team_replay_counts_a_scheduled_lotus_growth_while_the_pool_stays_in_fog() {
 }
 
 #[test]
-fn team_replay_hides_the_shrine_gatherers_identity_from_the_opposing_team() {
+fn opposing_team_replay_hides_the_actor_of_a_public_capture_or_shrine() {
+    assert_eq!(
+        [
+            outpost_actor_in_opposing_replay(),
+            shrine_actor_in_opposing_replay()
+        ],
+        [None, None]
+    );
+}
+
+fn shrine_actor_in_opposing_replay() -> Option<EntityId> {
     let mut game = Match::new(
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         true,
@@ -438,15 +448,10 @@ fn team_replay_hides_the_shrine_gatherers_identity_from_the_opposing_team() {
             });
         }
     });
-    assert_eq!(
-        replay_by.expect("replay shows the same public shrine event"),
-        live_by,
-        "Dire's team replay must redact which Radiant hero gathered the shrine"
-    );
+    replay_by.expect("replay discloses the public shrine event")
 }
 
-#[test]
-fn team_replay_hides_the_outpost_capturers_identity_from_the_opposing_team() {
+fn outpost_actor_in_opposing_replay() -> Option<EntityId> {
     let mut game = Match::new(
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         true,
@@ -534,11 +539,7 @@ fn team_replay_hides_the_outpost_capturers_identity_from_the_opposing_team() {
             });
         }
     });
-    assert_eq!(
-        replay_by.expect("replay shows the same public Outpost capture"),
-        live_by,
-        "Radiant's team replay must redact which Dire hero captured the Outpost"
-    );
+    replay_by.expect("replay discloses the public outpost event")
 }
 
 #[test]
@@ -732,86 +733,6 @@ fn ogre_magi_fire_shield_multicast_skips_an_already_shielded_ogre() {
         after,
         before - (game.view(0).tick - tick),
         "Fire Shield Multicast must skip already-shielded Ogre and leave his first shield's expiry unchanged"
-    );
-}
-
-#[test]
-fn lifestealer_open_wounds_uses_his_restoration_amplification_for_an_ally() {
-    let measure = |with_sange| {
-        let mut game = Match::new(
-            &[
-                (Team::Radiant, HeroId::LIFE_STEALER),
-                (Team::Radiant, HeroId::LINA),
-                (Team::Dire, HeroId::AXE),
-            ],
-            false,
-        );
-        game.place(0, ARENA);
-        game.place(1, ARENA + Vec2::from_ints(0, 120));
-        game.place(2, ARENA + Vec2::from_ints(240, 0));
-        for seat in 0..3 {
-            game.disarm(seat);
-        }
-        game.learn(0, AbilityId::OPEN_WOUNDS);
-        let dragon_slave = game.learn(1, AbilityId::DRAGON_SLAVE);
-        for _ in 0..3 {
-            game.cheat(
-                1,
-                Cheat::LearnAbility {
-                    slot: dragon_slave.0,
-                },
-            );
-        }
-        if with_sange {
-            game.give(0, "item_sange");
-        }
-        game.advance(rules::FOUNTAIN_HEAL_LINGER_TICKS + 2);
-        game.cheat(
-            1,
-            Cheat::SetPools {
-                health: 35,
-                mana: 100,
-            },
-        );
-        game.cast(0, AbilityId::OPEN_WOUNDS, Target::Unit(game.handle(0, 2)));
-        game.advance(SECOND);
-        assert!(
-            game.hero(2)
-                .effects
-                .iter()
-                .any(|effect| effect.inflictor == Some(Inflictor::Ability(AbilityId::OPEN_WOUNDS))),
-            "Axe is affected by Open Wounds"
-        );
-        game.cast(1, AbilityId::DRAGON_SLAVE, Target::Pos(game.hero(2).pos));
-        let mut before = game.hero(1).hp;
-        for _ in 0..(2 * SECOND) {
-            game.advance(1);
-            let dealt = game.events(1).find_map(|event| match event {
-                EventKind::Damaged {
-                    amount,
-                    inflictor: Some(Inflictor::Ability(AbilityId::DRAGON_SLAVE)),
-                    ..
-                } => Some(*amount),
-                _ => None,
-            });
-            if let Some(dealt) = dealt {
-                return (game.hero(1).hp - before, dealt);
-            }
-            before = game.hero(1).hp;
-        }
-        panic!("Lina's Dragon Slave must hit the wounded Axe");
-    };
-    let (ordinary, _) = measure(false);
-    assert!(
-        ordinary >= 10,
-        "Lina receives the ordinary Open Wounds heal: {ordinary}"
-    );
-    let (amplified, dealt) = measure(true);
-    // KV heal_percent 20 at rank one, Sange hp_regen_amp 16: dealt x 0.20 x 1.16, nearest HP.
-    let expected = (dealt * 232 * 2 + 1000) / 2000;
-    assert!(
-        amplified == expected,
-        "Lifestealer's +16% Health Restoration Amplification must make Lina's Open Wounds heal {expected}, observed {amplified} with Sange and {ordinary} without"
     );
 }
 

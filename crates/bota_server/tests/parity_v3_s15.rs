@@ -658,8 +658,8 @@ fn spit_out_burn_scales_with_mortimer_kisses_rank() {
             .nth(1)
     };
     // KV Mortimer Kisses burn_damage 60/80/100 per second at burn_interval 0.5 s: 30 and 50
-    // per pulse at ranks one and three, after Sven's magic resistance, nearest point (the
-    // 7.42a server dealt 22 and 37 to Sven).
+    // per pulse at ranks one and three, after Sven's magic resistance. A damage event reports
+    // the exact damage rounded up, as the 7.42a server does (it reported 22 and 37 here).
     let resist = Match::new(&[
         (Team::Radiant, HeroId::SNAPFIRE),
         (Team::Dire, HeroId::SVEN),
@@ -667,7 +667,7 @@ fn spit_out_burn_scales_with_mortimer_kisses_rank() {
     .hero(1)
     .magic_resist
     .to_f32();
-    let expected = |raw: f32| (raw * (1.0 - resist)).round() as i32;
+    let expected = |raw: f32| (raw * (1.0 - resist)).ceil() as i32;
     assert_eq!(
         (burn_damage(1), burn_damage(3)),
         (Some(expected(30.0)), Some(expected(50.0))),

@@ -514,7 +514,7 @@ fn helm_of_the_hivemind_counts_the_spirit_bear_that_wears_its_copy() {
 }
 
 #[test]
-fn wildkin_tornado_channels_then_expires_five_seconds_after_stop() {
+fn wildkin_tornado_channels_then_expires_ten_seconds_after_stop() {
     let mut game = Match::duel(HeroId::AXE, HeroId::SVEN);
     let mark = game.dominate(NeutralKind::Wildkin);
     let at = game.views[0].unit(mark).expect("caster in view").pos;
@@ -532,13 +532,11 @@ fn wildkin_tornado_channels_then_expires_five_seconds_after_stop() {
         .handle_of(0, tornado)
         .expect("controlled Tornado in view");
 
-    let channelling = game.views[0]
-        .unit(mark)
-        .expect("caster in view")
-        .statuses
-        .bits
-        & StatusFlags::CHANNELLING
-        != 0;
+    let caster = game.views[0].unit(mark).expect("caster in view");
+    let channel_before_stop = (
+        caster.statuses.bits & StatusFlags::CHANNELLING != 0,
+        caster.channel.map(|channel| channel.ability),
+    );
     game.accept(
         0,
         IssuedOrder {
@@ -558,92 +556,18 @@ fn wildkin_tornado_channels_then_expires_five_seconds_after_stop() {
         0
     );
     let stopped_at = game.views[0].tick;
-    // KV linger_duration 5 s: present through tick 149 after Stop, gone at tick 150.
-    let linger = 5 * rules::TICKS_PER_SECOND;
+    // Build 6997 keeps the Tornado for ten seconds from the end of the channel.
+    let linger = 10 * rules::TICKS_PER_SECOND;
     game.wait(linger - 1);
     let lingering = game.views[0].unit(tornado).is_some();
     game.wait(1);
     let present_at_linger = game.views[0].unit(tornado).is_some();
     assert_eq!(
-        (channelling, lingering, present_at_linger),
-        (true, true, false),
-        "expected (channelling before Stop, present {} ticks after Stop, present {} ticks after Stop) = (true, true, false)",
+        (channel_before_stop, lingering, present_at_linger),
+        ((true, Some(NeutralAbility::Tornado.id())), true, false),
+        "expected a Tornado channel before Stop, presence at +{} and expiry at +{}",
         linger - 1,
         game.views[0].tick - stopped_at
-    );
-}
-
-#[test]
-fn controlled_wildkin_hurricane_accepts_an_allied_hero() {
-    let mut game = Match::duel(HeroId::AXE, HeroId::SVEN);
-    let wildkin = game.dominate(NeutralKind::EnragedWildkin);
-    let hero = game.hero(0).id;
-    let end = game.hero(0).pos + Vec2::from_ints(0, 400);
-    let cast = game.neutral_cast(
-        wildkin,
-        NeutralAbility::Hurricane,
-        Target::VectorUnit { unit: hero, end },
-    );
-    let seq = game.send(0, cast);
-    game.wait(15);
-    let refusal = game.rejected[0].iter().find(|(id, _)| *id == seq);
-    assert_eq!(
-        refusal, None,
-        "expected Hurricane to accept the allied hero as its vector target"
-    );
-    let caster = game.views[0].unit(wildkin).expect("controlled Wildkin");
-    assert!(
-        caster
-            .abilities
-            .iter()
-            .any(|a| { a.id == NeutralAbility::Hurricane.id() && a.cooldown_left > 0 }),
-        "the accepted Hurricane should go off"
-    );
-}
-
-#[test]
-fn controlled_wildkin_hurricane_pushes_an_enemy_along_the_requested_vector() {
-    let mut game = Match::duel(HeroId::AXE, HeroId::SVEN);
-    let wildkin = game.dominate(NeutralKind::EnragedWildkin);
-    let origin = game.views[0].unit(wildkin).expect("controlled Wildkin").pos;
-    game.cheat(
-        1,
-        Cheat::Teleport {
-            at: origin + Vec2::from_ints(230, 0),
-        },
-    );
-    game.order(
-        1,
-        Order::Move {
-            target: Target::None,
-        },
-    );
-    let Target::Unit(hero) = game.target(0, 1) else {
-        unreachable!()
-    };
-    let start = game.hero(1).pos;
-    let radial = start - origin;
-    assert_ne!(
-        radial,
-        Vec2::ZERO,
-        "fixture target stands beside the caster"
-    );
-    let perpendicular = Vec2 {
-        x: -radial.y,
-        y: radial.x,
-    };
-    let end = bota_core::point_along(start, start + perpendicular, rules::units(400));
-    let cast = game.neutral_cast(
-        wildkin,
-        NeutralAbility::Hurricane,
-        Target::VectorUnit { unit: hero, end },
-    );
-    game.accept(0, cast);
-    game.wait(30);
-    let landed = game.hero(1).pos;
-    assert!(
-        landed.within(end, bota_proto::Fixed::from_ratio(1, 10)),
-        "expected Hurricane to move {start:?} toward {end:?}, got {landed:?}"
     );
 }
 
