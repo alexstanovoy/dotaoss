@@ -216,11 +216,15 @@ fn time_walk_dash_backtrack_scepter_reverse_and_talents() {
     }
 
     f.cast(0, 0, Target::Pos(foe_pos));
-    let foe_hp_before = f.hp(f.foe);
-    f.step(20);
-    // Held for W0: L4 Time Lock 30 Magical through Pudge's 27% is the fractional 21.9.
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
+    let events = run(&mut f, 20);
+    // L4 Time Lock 30 Magical through Pudge's 27 %: 21.9, reported 22.
+    let locks: Vec<i32> = losses_of(&events, f.foe)
+        .iter()
+        .map(|loss| loss.1)
+        .collect();
+    assert_eq!(
+        locks,
+        [22],
         "Scepter Time Walk landing must apply Time Lock damage to nearby enemies"
     );
     assert!(

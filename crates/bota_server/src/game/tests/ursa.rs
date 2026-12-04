@@ -112,8 +112,12 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
         (200..=260).contains(&hopped),
         "expected ~250u Earthshock forward hop, moved {hopped}u"
     );
-    // Held for W0: 260 at L4 through Pudge's 27% magic resistance is the fractional 189.8.
-    assert_eq!(losses_of(&events, f.foe).len(), 1, "Earthshock slam");
+    // 260 at L4 through Pudge's 27 % magic resistance: 189.8, reported 190.
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(AbilityId::EARTHSHOCK)), 190)],
+        "Earthshock slam"
+    );
     // movement_slow -40% of Pudge's 280.
     assert_fixed(
         stats_of(&f.world, f.foe).move_speed,
@@ -139,10 +143,10 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
     let ms_bkb = stats_of(&f.world, f.foe).move_speed;
     f.cast(0, 0, Target::None);
     let events = run(&mut f, 12);
-    // Held for W0: 260 through the immune target's magic resistance is fractional.
+    // 260 through 27 % and BKB's 60 % (29.2 % lands): 75.92, reported 76.
     assert_eq!(
-        losses_of(&events, f.foe).len(),
-        1,
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(AbilityId::EARTHSHOCK)), 76)],
         "7.42 Earthshock magical damage must hit BKB'd enemy"
     );
     assert_eq!(

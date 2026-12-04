@@ -109,16 +109,13 @@ fn spear_of_mars_skewers_impales_on_arena_wall_bkb_and_talents() {
     );
     let events = run(&mut f, 20);
 
-    // Held for W0: L4 Spear 325 and L3 Arena spears 260 through Pudge's 27% are fractional
-    // (237.25 and 189.8); the order of the two hits is the rule.
+    // L4 Spear 325 and L3 Arena spears 260 through Pudge's 27 %: 237.25 and 189.8, reported 238
+    // and 190, the spear first.
     assert_eq!(
-        losses_of(&events, f.foe)
-            .iter()
-            .map(|loss| loss.0)
-            .collect::<Vec<_>>(),
+        losses_of(&events, f.foe),
         [
-            Some(Inflictor::Ability(AbilityId::MARS_SPEAR)),
-            Some(Inflictor::Ability(AbilityId::ARENA_OF_BLOOD))
+            (Some(Inflictor::Ability(AbilityId::MARS_SPEAR)), 238),
+            (Some(Inflictor::Ability(AbilityId::ARENA_OF_BLOOD)), 190)
         ],
         "Spear of Mars must damage enemy hero"
     );
@@ -163,13 +160,10 @@ fn spear_of_mars_skewers_impales_on_arena_wall_bkb_and_talents() {
         }),
     );
     let events = run(&mut f, 20);
-    // Held for W0: 325 through the immune target's magic resistance is fractional.
+    // 325 through 27 % and the 60 % (29.2 % lands): 94.9, reported 95.
     assert_eq!(
-        losses_of(&events, f.foe)
-            .iter()
-            .map(|loss| loss.0)
-            .collect::<Vec<_>>(),
-        [Some(Inflictor::Ability(AbilityId::MARS_SPEAR))],
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(AbilityId::MARS_SPEAR)), 95)],
         "7.42 Spear of Mars magical damage must hit BKB'd target"
     );
     assert!(
@@ -225,10 +219,13 @@ fn spear_of_mars_shard_double_skewer_and_burning_trail() {
         creep_losses[1..].iter().all(|loss| loss.1 == 20),
         "{creep_losses:?}"
     );
-    // Held for W0: the foe's 237.25 spear and 14.6 beats are fractional.
+    // On the foe: the spear's 237.25 reported 238, then 20 a beat through 27 %, 14.6 reported 15.
+    let foe_losses = losses_of(&events, f.foe);
+    assert_eq!(foe_losses[0].1, 238);
+    assert!(foe_losses.len() > 1, "the trail burns the foe");
     assert!(
-        losses_of(&events, f.foe).len() > 1,
-        "the trail burns the foe"
+        foe_losses[1..].iter().all(|loss| loss.1 == 15),
+        "{foe_losses:?}"
     );
     assert!(
         f.has_effect(creep_in_trail, EffectId::MARS_SPEAR_BURN),
@@ -270,10 +267,12 @@ fn assert_mars_trail_damages_debuff_immune_enemy(f: &mut HeroTestFixture, mars_p
     f.world.refresh_stats();
     let bkb_ms_before = stats_of(&f.world, bkb_foe).move_speed;
     let events = run(f, 20);
-    // Held for W0: a 20 beat through the immune Lion's magic resistance is fractional.
+    // A 20 beat through a level 1 Lion's 27.375 % (25 % + 19 Intelligence x 0.125 %) and the 60 %
+    // (29.05 % lands): 5.81, reported 6.
+    let trail = losses_of(&events, bkb_foe);
     assert!(
-        !losses_of(&events, bkb_foe).is_empty(),
-        "7.42 Spear Shard burning trail Magical damage must hit BKB'd enemy"
+        !trail.is_empty() && trail.iter().all(|loss| loss.1 == 6),
+        "7.42 Spear Shard burning trail Magical damage must hit BKB'd enemy: {trail:?}"
     );
     assert_eq!(
         stats_of(&f.world, bkb_foe).move_speed,
@@ -526,8 +525,11 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
         "Non-BKB enemy must remain trapped inside Arena of Blood"
     );
     let spears = losses_of(&events, f.foe);
-    assert!(!spears.is_empty(), "the wall spears the trapped enemy");
-    // Held for W0: Arena L3 spear_damage 260 through Pudge's 27% is the fractional 189.8.
+    // Arena L3 spear_damage 260 through Pudge's 27 %: 189.8, reported 190.
+    assert!(
+        !spears.is_empty() && spears.iter().all(|spear| spear.1 == 190),
+        "the wall spears the trapped enemy: {spears:?}"
+    );
 
     // P1 #6: Enemy ranged attack projectile crossing Arena wall is blocked before landing.
     let ranged_foe = f.world.spawn_hero(

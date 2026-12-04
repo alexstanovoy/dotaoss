@@ -231,8 +231,8 @@ fn a_shard_golem_hurls_its_boulder_at_a_unit_under_300_health_and_the_other_wait
     }
     assert_eq!(casts, 1, "one boulder, and the other golem waits");
     assert!(stunned, "the boulder stuns on arriving");
-    // Held for W0: 75 magical through 27% resistance is 54.75, a fractional amount.
-    assert!(!blows.is_empty(), "and hurts");
+    // 75 magical through Shadow Fiend's 27 % resistance: 54.75, reported 55.
+    assert_eq!(blows, [55], "and hurts");
 }
 
 #[test]
@@ -1053,14 +1053,10 @@ fn the_foremans_slam_strikes_three_pulses_300_ahead_each_for_the_whole_damage() 
     // the others strike 0.3 s and 0.6 s after the cast, on the ticks they are due.
     let beat = ticks_of_ms(300);
     assert_eq!(ticks, [0, beat - 1, 2 * beat - 1], "0.3 s apart");
-    // Held for W0: 50 magical through 27% resistance is 36.5, a fractional amount.
-    let resistance = world.stats.get(inside).expect("derived").magic_resist_bp;
-    let expected = bota_core::Damage::whole(50)
-        .basis_points(rules::NOMINAL_BP - resistance)
-        .ceil();
+    // 50 magical through Shadow Fiend's 27 % resistance: 36.5, reported 37.
     assert_eq!(
         pulses.iter().map(|&(_, amount)| amount).collect::<Vec<_>>(),
-        [expected; 3]
+        [37; 3]
     );
     let edged = blows_over(&mut world, foreman, edge, NeutralAbility::MinersSlam, 1);
     assert!(edged.is_empty(), "the pulses are over: {edged:?}");
@@ -1150,14 +1146,11 @@ fn the_seals_flop_leaps_400_twice_landing_each_time_for_250_and_a_standstill_for
         (12, 24),
         "a leap of 0.3845 s lands on the 12th tick, the second on the 24th"
     );
-    // Held for W0: 250 magical through 27% resistance is 182.5, a fractional amount.
-    for (&(_, _, amount), hero) in landed.iter().zip([first, second]) {
-        let resistance = world.stats.get(hero).expect("derived").magic_resist_bp;
-        let expected = bota_core::Damage::whole(250)
-            .basis_points(rules::NOMINAL_BP - resistance)
-            .ceil();
-        assert_eq!(amount, expected);
-    }
+    // 250 magical through Shadow Fiend's 27 % resistance: 182.5, reported 183.
+    assert_eq!(
+        landed.iter().map(|&(_, _, amount)| amount).collect::<Vec<_>>(),
+        [183, 183]
+    );
     let at = world.pos(seal).expect("placed");
     let end = point_ahead(CAMP, facing, rules::units(800));
     assert_eq!(at, end, "the seal stands 800 on");
@@ -1478,12 +1471,8 @@ fn a_controlled_shockwave_travels_1100_units_and_hits_a_hero_once() {
     }
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].0, wire_id(near));
-    // Held for W0: 110 magical through 27% resistance is 80.3, a fractional amount.
-    assert!(
-        (78..=82).contains(&hits[0].1),
-        "110 magical damage after resistance: {:?}",
-        hits
-    );
+    // 110 magical through Shadow Fiend's 27 % resistance: 80.3, reported 81.
+    assert_eq!(hits[0].1, 81, "110 magical damage after resistance");
 }
 
 #[test]

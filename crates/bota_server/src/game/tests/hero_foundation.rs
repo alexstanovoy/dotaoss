@@ -632,13 +632,12 @@ fn barrier_absorbs_matching_damage_kinds_and_removes_on_depletion() {
             Some(300),
         ),
     );
-    let hp_before = f.hp(f.hero);
-    // Held for W0: 80 less Sven's 27% magic resistance is the fractional 58.4.
+    // 80 less Sven's 27 % magic resistance: 58.4, reported 59.
     f.world
         .push_hit(Some(f.foe), f.hero, 80, DamageKind::Magical, None);
-    f.step(1);
-    assert!(
-        f.hp(f.hero) < hp_before,
+    assert_eq!(
+        losses_of(&run(&mut f, 1), f.hero),
+        [59],
         "Magical damage bypasses Physical barrier"
     );
     assert!(f.has_modifier(f.hero, |m| {

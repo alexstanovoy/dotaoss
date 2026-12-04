@@ -82,15 +82,12 @@ fn dead_shot_primary_ricochet_fear_scepter_bkb_and_l25_charges() {
 
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     let events = run(&mut f, 25);
-    // L4 Dead Shot 325 Magical; the creep body behind has no magic resistance. Held for W0: the
-    // 325 through Pudge's 27% is the fractional 237.25.
+    // L4 Dead Shot 325 Magical; the creep body behind has no magic resistance. Through Pudge's
+    // 27 %: 237.25, reported 238.
     let ds_ability = Some(Inflictor::Ability(AbilityId::DEAD_SHOT));
     assert_eq!(
-        losses_of(&events, f.foe)
-            .iter()
-            .map(|loss| loss.0)
-            .collect::<Vec<_>>(),
-        [ds_ability],
+        losses_of(&events, f.foe),
+        [(ds_ability, 238)],
         "Dead Shot primary must deal Magical damage"
     );
     assert_eq!(losses_of(&events, back_foe), [(ds_ability, 325)]);
@@ -116,13 +113,10 @@ fn dead_shot_primary_ricochet_fear_scepter_bkb_and_l25_charges() {
     let bkb_ms_before = stats_of(&f.world, f.foe).move_speed.to_int();
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     let events = run(&mut f, 15);
-    // Held for W0: the scepter's 450 through the immune target's magic resistance is fractional.
+    // The scepter's 325 + 125 = 450 through 27 % and BKB's 60 % (29.2 % lands): 131.4, reported 132.
     assert_eq!(
-        losses_of(&events, f.foe)
-            .iter()
-            .map(|loss| loss.0)
-            .collect::<Vec<_>>(),
-        [Some(Inflictor::Ability(AbilityId::DEAD_SHOT))]
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(AbilityId::DEAD_SHOT)), 132)]
     );
     assert!(
         f.world.has_effect(f.foe, EffectId::DEAD_SHOT_SLOW),
@@ -167,10 +161,11 @@ fn the_calling_slow_orbiting_revenants_silence_and_bkb() {
     // aura_movespeed_slow -20% of Pudge's 280.
     assert_eq!(ms_before, 280);
     assert_eq!(stats_of(&f.world, f.foe).move_speed.to_int(), 224);
-    // Held for W0: 180 Magical per contact through the 27% is the fractional 131.4.
+    // 180 Magical per contact through the 27 %: 131.4, reported 132.
+    let contacts = losses_of(&events, f.foe);
     assert!(
-        !losses_of(&events, f.foe).is_empty(),
-        "The Calling revenant contact must deal Magical damage"
+        !contacts.is_empty() && contacts.iter().all(|contact| contact.1 == 132),
+        "The Calling revenant contact must deal Magical damage: {contacts:?}"
     );
     assert!(
         f.world.has_effect(f.foe, EffectId::THE_CALLING_SILENCE),
