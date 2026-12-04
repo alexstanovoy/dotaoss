@@ -225,7 +225,10 @@ fn plague_ward_summon_talents_cap_and_poison_sting_innate() {
         "Hero attack must apply Poison Sting"
     );
     // Poison Sting `movement_speed` 8 + 10 (special_bonus_unique_venomancer_2).
-    assert_eq!(stats_of(&f.world, f.foe).move_speed, ms_before.mul_ratio(82, 100));
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed,
+        ms_before.mul_ratio(82, 100)
+    );
     assert!(f.hp(f.foe) < hp_before);
 
     // Break suppresses Poison Sting on hero attack.

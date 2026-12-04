@@ -104,7 +104,10 @@ fn arctic_burn_grants_flying_range_current_hp_dot_and_scepter_toggle() {
     assert_eq!(burn.mana_cost, Some(0));
     assert!(f.has_effect(f.hero, EffectId::ARCTIC_BURN_FLIGHT));
     // Scepter Arctic Burn `movement_scepter` 25.
-    assert_eq!(stats_of(&f.world, f.hero).move_speed.to_int(), ms_before * 125 / 100);
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed.to_int(),
+        ms_before * 125 / 100
+    );
 
     let mp_start = f.world.mana.get(f.hero).expect("mana").mana.to_int();
     f.step(30);

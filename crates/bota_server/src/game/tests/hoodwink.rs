@@ -176,7 +176,10 @@ fn hoodwink_scurry_decoy_scepter_and_hunters_boomerang_shard() {
     assert!(f.world.begin_ability(f.hero, AbilitySlot(2), Target::None));
     assert!(f.has_effect(f.hero, EffectId::HOODWINK_SCURRY_ACTIVE));
     // Level 4 Scurry `movement_speed_pct` 32.
-    assert_eq!(stats_of(&f.world, f.hero).move_speed, ms_before.mul_ratio(132, 100));
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed,
+        ms_before.mul_ratio(132, 100)
+    );
     let scurried = stats_of(&f.world, f.hero);
     assert!(scurried.tree_walking, "Scurry walks through trees");
     assert!(scurried.phased, "Scurry phases through units");

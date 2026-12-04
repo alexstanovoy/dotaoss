@@ -261,7 +261,11 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
     // Verify enemy slow (-30% at L4)
     let slowed_ms = stats_of(&world, foe).move_speed;
     // Level 4 `movespeed` 30.
-    assert_eq!(slowed_ms, foe_base_ms.mul_ratio(70, 100), "Mana Drain must slow enemy");
+    assert_eq!(
+        slowed_ms,
+        foe_base_ms.mul_ratio(70, 100),
+        "Mana Drain must slow enemy"
+    );
 
     // Apply faded invisibility while tethered: Mana Drain's True Sight must keep `hides == false`!
     world.put_modifier(

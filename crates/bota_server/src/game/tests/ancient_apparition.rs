@@ -80,7 +80,10 @@ fn cold_feet_dot_freeze_break_distance_leash_aoe_linkens_lotus_and_bkb() {
     f.step(5);
     assert!(f.has_effect(f.foe, EffectId::COLD_FEET));
     // Level 4 Cold Feet `movement_slow` 10.
-    assert_eq!(stats_of(&f.world, f.foe).move_speed.to_int(), ms_before * 90 / 100);
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed.to_int(),
+        ms_before * 90 / 100
+    );
     f.step(125);
     assert!(
         f.has_effect(f.foe, EffectId::COLD_FEET_FREEZE),
@@ -201,7 +204,10 @@ fn ice_vortex_slow_mr_drag_dot_and_bkb() {
     f.step(45);
     assert!(f.has_effect(f.foe, EffectId::ICE_VORTEX));
     // Level 4 Ice Vortex `movement_speed_pct` -25 and `spell_resist_pct` -20.
-    assert_eq!(stats_of(&f.world, f.foe).move_speed.to_int(), ms_before * 75 / 100);
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed.to_int(),
+        ms_before * 75 / 100
+    );
     assert_eq!(
         stats_of(&f.world, f.foe).magic_resist_bp,
         10_000 - (10_000 - mr_before) * 120 / 100

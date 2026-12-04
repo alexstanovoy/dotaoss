@@ -236,7 +236,11 @@ fn shadow_walk_fade_invis_stun_and_shard_friendly_shadow() {
     assert!(st_invis.hides, "Hero must be invisible after fade time");
     assert!(st_invis.phased, "Shadow Walk must grant phased movement");
     // Level 4 `bonus_move_speed_pct` 18.
-    assert_eq!(st_invis.move_speed, ms0.mul_ratio(118, 100), "Shadow Walk must grant bonus MS");
+    assert_eq!(
+        st_invis.move_speed,
+        ms0.mul_ratio(118, 100),
+        "Shadow Walk must grant bonus MS"
+    );
 
     // Move foe into melee range and attack out of Shadow Walk to break invis and stun target.
     let hp_pos = f.pos(f.hero);
