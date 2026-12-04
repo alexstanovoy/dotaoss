@@ -81,15 +81,9 @@ fn courier_for_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<u
             (player.team == state.team && players::engine_id(snapshot, player.slot) == Some(engine))
                 .then_some(player.slot)
         })?;
-        snapshot
-            .units
-            .iter()
-            .find(|known| {
-                known.unit.kind == UnitKind::Courier
-                    && known.unit.team == state.team
-                    && known.unit.owner == Some(owner)
-            })
-            .map(|known| known.unit.id)
+        team_courier_list(snapshot, state.team)
+            .into_iter()
+            .find_map(|(slot, id)| (slot == owner.0).then_some(id))
     });
     let value = state.handle(vm, id)?;
     vm.results(&[value])
@@ -342,7 +336,8 @@ fn flying_courier(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     vm.results(&[Value::Boolean(flying)])
 }
 
-/// Own-side couriers in stable team roster slot order, including fallen bodies so indices do not shift.
+/// Own-side couriers in stable team roster slot order, including fallen bodies so indices do not shift: a courier
+/// lying dead is no unit of the view, yet its seat names it until it stands again.
 fn team_courier_list(snapshot: &Snapshot, team: Team) -> Vec<(u8, EntityId)> {
     let mut couriers: Vec<(u8, EntityId)> = snapshot
         .units
@@ -353,6 +348,14 @@ fn team_courier_list(snapshot: &Snapshot, team: Team) -> Vec<(u8, EntityId)> {
             (slot_key, known.unit.id)
         })
         .collect();
+    let fallen: Vec<(u8, EntityId)> = snapshot
+        .players
+        .iter()
+        .filter(|player| player.team == team)
+        .filter_map(|player| Some((player.slot.0, player.courier?.0)))
+        .filter(|(_, id)| couriers.iter().all(|(_, listed)| listed != id))
+        .collect();
+    couriers.extend(fallen);
     couriers.sort_unstable();
     couriers
 }

@@ -716,32 +716,53 @@ fn allied_courier_handle_kept_through_the_couriers_death_reads_it_after_the_resp
     // Dota 7.42a (run game-tdx, 55 minutes): TDX takes each bot's courier from GetCourier(i) once and reads its health
     // every frame; Dota never refused it. bota turned the kept handle null for good while the courier lay dead (TDX
     // seed 1: seats 2, 4 and 9 from 15:08 on, 5,290 failures a minute, audit run tdxdbg).
+    run_until_the_second_seats_courier_falls_and_stands_again(
+        br#"
+        local kept = nil
+        local function courier_of_seat_one()
+            for i = 0, GetNumCouriers() - 1 do
+                local courier = GetCourier(i)
+                if courier ~= nil and courier:GetPlayerID() == 1 then return courier end
+            end
+        end
+        function Think()
+            if GetBot():GetPlayerID() ~= 1 then return end
+            if kept == nil then kept = courier_of_seat_one() return end
+            local fresh = courier_of_seat_one()
+            if fresh == nil or GetCourierState(fresh) == COURIER_STATE_DEAD then return end
+            assert(not kept:IsNull(), 'the kept courier handle is null once the courier stands again')
+            local ok, health = pcall(function() return kept:GetHealth() end)
+            assert(ok, 'the kept courier handle raised: ' .. tostring(health))
+        end
+        "#,
+    );
+}
+
+#[test]
+fn allied_courier_keeps_its_place_in_the_roster_while_it_lies_dead() {
+    // A fallen courier is no unit of the view, yet the team's couriers stay as many and in their places, so that
+    // GetCourier(i) names the same courier before, during and after the fall (bota dropped it from the roster once
+    // the session forgot it, 16 seconds after the fall, and moved every later courier up one place).
+    run_until_the_second_seats_courier_falls_and_stands_again(
+        br#"
+        local second = nil
+        function Think()
+            if GetBot():GetPlayerID() ~= 0 then return end
+            if second == nil then second = GetCourier(1) return end
+            assert(GetNumCouriers() == 2, 'couriers: ' .. GetNumCouriers())
+            assert(GetCourier(1) == second, 'the second courier is no longer at index 1')
+        end
+        "#,
+    );
+}
+
+/// A Radiant team of two seats whose second seat's courier a Dire hero kills: the match runs, `script` thinking every
+/// tick as `bot_generic`, until that courier stands again, and three ticks more.
+fn run_until_the_second_seats_courier_falls_and_stands_again(script: &[u8]) {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Radiant, Team::Dire]);
     let mut modules = ModuleBank::new(SCRIPT_LIMITS);
     modules.prepare_workshop();
-    modules
-        .insert(
-            "bot_generic",
-            br#"
-            local kept = nil
-            local function courier_of_seat_one()
-                for i = 0, GetNumCouriers() - 1 do
-                    local courier = GetCourier(i)
-                    if courier ~= nil and courier:GetPlayerID() == 1 then return courier end
-                end
-            end
-            function Think()
-                if GetBot():GetPlayerID() ~= 1 then return end
-                if kept == nil then kept = courier_of_seat_one() return end
-                local fresh = courier_of_seat_one()
-                if fresh == nil or GetCourierState(fresh) == COURIER_STATE_DEAD then return end
-                assert(not kept:IsNull(), 'the kept courier handle is null once the courier stands again')
-                local ok, health = pcall(function() return kept:GetHealth() end)
-                assert(ok, 'the kept courier handle raised: ' .. tostring(health))
-            end
-            "#,
-        )
-        .expect("bot_generic");
+    modules.insert("bot_generic", script).expect("bot_generic");
     let mut lua = support::sf_slots_team(Team::Radiant, &[0, 1], SCRIPT_LIMITS);
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
