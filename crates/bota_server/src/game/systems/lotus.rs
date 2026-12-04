@@ -1,7 +1,8 @@
 //! The Lotus Pools: what they grow and when, the row of plucks a hero makes
 //! standing in one, and a lotus eaten.
 
-use bota_core::{PLUCK_TICKS, POOL_GROWTH, POOL_MAX_LOTUSES, grown_at, lotus_item, rounded_up};
+use bota_core::disclosure::{advance_lotuses, lotus_next_growth};
+use bota_core::{PLUCK_TICKS, POOL_GROWTH, POOL_MAX_LOTUSES, grown_at, lotus_item};
 use bota_proto::{EventKind, Inflictor, LotusTier, Target, Team, UnitKind};
 
 use crate::game::{Entity, Event, EventVisibility, ItemStack, Purpose, World, wire_id};
@@ -27,18 +28,11 @@ impl World {
                 continue;
             };
             let tier = grown_at(clock, self.schedule());
-            if pool.tier < tier {
-                pool.lotuses = rounded_up(pool.lotuses, pool.tier, tier);
-                for known in pool.known_lotuses.iter_mut().flatten() {
-                    *known = rounded_up(*known, pool.tier, tier);
-                }
-                pool.tier = tier;
+            for known in pool.known_lotuses.iter_mut().flatten() {
+                *known = advance_lotuses(*known, pool.tier, tier, u32::from(grows));
             }
-            if grows {
-                for known in pool.known_lotuses.iter_mut().flatten() {
-                    *known = (*known + 1).min(POOL_MAX_LOTUSES);
-                }
-            }
+            pool.lotuses = advance_lotuses(pool.lotuses, pool.tier, tier, 0);
+            pool.tier = tier;
             if grows && pool.lotuses < POOL_MAX_LOTUSES {
                 pool.lotuses += 1;
                 let visible_to = self.pos(entity).map_or(EventVisibility::Nobody, |at| {
@@ -299,8 +293,7 @@ impl World {
                 id: wire_id(entity),
                 tier: pool.tier,
                 lotuses,
-                next_in: (lotuses < POOL_MAX_LOTUSES)
-                    .then(|| bota_core::next_growth_in(clock, self.schedule())),
+                next_in: lotus_next_growth(lotuses, clock, self.schedule()),
             })
         }));
         pools.sort_unstable_by_key(|pool: &bota_proto::PoolView| pool.id);

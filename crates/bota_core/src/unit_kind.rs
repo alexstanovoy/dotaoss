@@ -4,6 +4,11 @@
 //! instead of matching on the kind, so a new kind is one proto variant and
 //! one row.
 
+/// Rules for facts a match tells to a team.
+pub mod disclosure {
+    include!("disclosure.rs");
+}
+
 use bota_proto::{AbilityId, HeroId, NeutralId, ProjectileModel, UnitKind};
 
 use crate::{AttackClass, PriorityOrder, TargetClass, rules};
@@ -326,6 +331,12 @@ const _: () = {
         at += 1;
     }
 };
+
+/// The public fall rule. Unseated hero bodies have the same audience as ordinary units.
+pub fn announced_fall(kind: UnitKind, seated_hero: bool) -> Option<&'static KindDef> {
+    let def = kind_def(kind);
+    (def.death_announced && (kind != UnitKind::Hero || seated_hero)).then_some(def)
+}
 
 /// Whether a unit of `kind` at `hp`/`max_hp` is below its deny health threshold.
 pub const fn is_deniable(kind: UnitKind, hp: i32, max_hp: i32) -> bool {

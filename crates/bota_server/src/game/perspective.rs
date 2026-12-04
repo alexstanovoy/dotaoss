@@ -1,6 +1,7 @@
 //! The facts each side may learn, shared by served and local matches.
 
-use bota_proto::{EffectId, EventKind, SlotId, SlotOrder, StatusFlags, Team, WorldView};
+use bota_core::disclosure::{attack_target, objective_actor};
+use bota_proto::{EventKind, SlotId, SlotOrder, Team, WorldView};
 
 use crate::game::project::ProjectScratch;
 use crate::game::{DelayLine, Event, Handles, World};
@@ -18,16 +19,6 @@ pub(crate) fn write_side_view(
 ) {
     world.project_into(Some(team), view, scratch);
     view.order_delays.extend(line.delay_views(Some(team)));
-    // Live seats need the self-stun for admission. The canonical replay projection
-    // omits the hidden modifier.
-    for unit in view.units.iter_mut().filter(|unit| unit.team == team) {
-        if world
-            .of_wire(unit.id)
-            .is_some_and(|entity| world.wears_effect(entity, EffectId::HOOK_FOLLOWTHROUGH))
-        {
-            unit.statuses.bits |= StatusFlags::STUNNED;
-        }
-    }
     handles.tell_view_as_learned(world, view);
 }
 
@@ -295,10 +286,10 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
             attacker: _,
             target,
         } => {
-            if matches!(event, Event::AttackLaunched { target_told_to, .. } if !target_told_to.tells(mine))
-            {
-                *target = None;
-            }
+            attack_target(
+                target,
+                |_| !matches!(event, Event::AttackLaunched { target_told_to, .. } if !target_told_to.tells(mine)),
+            );
         }
         // What it was dealt with would name what an unseen dealer carries.
         EventKind::Damaged {
@@ -354,12 +345,12 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
                 }
             }
         }
-        other => redact_actor_event(other, hide_dealer),
+        other => redact_actor_event(other, mine, hide_dealer),
     }
     true
 }
 
-fn redact_actor_event(kind: &mut EventKind, hide_dealer: bool) {
+fn redact_actor_event(kind: &mut EventKind, viewer: Team, hide_dealer: bool) {
     match kind {
         EventKind::Landed {
             caster,
@@ -372,20 +363,14 @@ fn redact_actor_event(kind: &mut EventKind, hide_dealer: bool) {
                 *caster = None;
             }
         }
-        EventKind::Captured {
-            by,
-            unit: _,
-            team: _,
-        }
+        EventKind::Captured { by, unit: _, team }
         | EventKind::ShrineActivated {
             by,
             unit: _,
-            team: _,
+            team,
             xp: _,
         } => {
-            if hide_dealer {
-                *by = None;
-            }
+            *by = objective_actor(viewer, *team, *by);
         }
         EventKind::LotusPlucked {
             unit,

@@ -1,6 +1,7 @@
 //! Gameplay regressions against Dota 7.42a build 6997 and bota's simulation contract.
 
 mod common;
+mod pv3_w3;
 
 use std::time::Duration;
 
@@ -489,7 +490,6 @@ fn homing_missile_crosshair_is_visible_only_to_gyrocopters_team() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn team_replay_shows_the_same_meat_hook_followthrough_stun_as_live() {
     let mut writer = ReplayWriter::buffered(None, false).expect("buffered replay writer");
     let mut game = Match::start(
@@ -503,6 +503,7 @@ fn team_replay_shows_the_same_meat_hook_followthrough_stun_as_live() {
         },
     );
     game.place(0, ARENA);
+    game.place(1, ARENA + Vec2::from_ints(0, 650));
     game.learn(0, AbilityId::MEAT_HOOK);
     game.cast(
         0,
@@ -511,7 +512,22 @@ fn team_replay_shows_the_same_meat_hook_followthrough_stun_as_live() {
     );
     game.until(60, |game| has_status(game.hero(0), StatusFlags::STUNNED));
     let tick = game.views[0].tick;
-    let live_stunned = has_status(game.hero(0), StatusFlags::STUNNED);
+    let hook_stun = |view: &WorldView| {
+        let pudge = view
+            .units
+            .iter()
+            .find(|unit| unit.hero == Some(HeroId::PUDGE))
+            .expect("Pudge is visible");
+        (
+            has_status(pudge, StatusFlags::STUNNED),
+            pudge
+                .effects
+                .iter()
+                .any(|effect| effect.id == EffectId::HOOK_FOLLOWTHROUGH),
+        )
+    };
+    assert_eq!(hook_stun(&game.views[0]), (true, false));
+    assert_eq!(hook_stun(&game.views[1]), (false, false));
     assert!(
         game.events[0].iter().any(|event| matches!(
             event,
@@ -528,34 +544,28 @@ fn team_replay_shows_the_same_meat_hook_followthrough_stun_as_live() {
     }
     let (stats, buffers) = writer.finish_buffered();
     assert!(!stats.truncated, "fixture wrote the complete replay");
-    let mut replay = ReplayPlayer::from_bytes(buffers.expect("buffered replay").replay);
-    let mut projector = TeamProjector::new(Team::Radiant);
-    let recorded_view = (0..60)
-        .find_map(|_| {
-            replay
-                .poll_elapsed(Duration::from_millis(100))
-                .iter()
-                .find_map(|message| match projector.project_msg(message) {
-                    Some(ServerMsg::Snapshot { view }) if view.tick == tick => Some(view),
-                    _ => None,
-                })
-        })
-        .unwrap_or_else(|| {
-            panic!(
-                "fixture did not decode tick {tick}, replay error {:?}",
-                replay.error()
-            )
-        });
-    let pudge = recorded_view
-        .units
-        .iter()
-        .find(|unit| unit.hero == Some(HeroId::PUDGE))
-        .expect("Pudge is visible to his team in the replay");
-    assert_eq!(
-        has_status(pudge, StatusFlags::STUNNED),
-        live_stunned,
-        "Pudge's team replay must show the same Meat Hook followthrough stun as live at tick {tick}"
-    );
+    let bytes = buffers.expect("buffered replay").replay;
+    for (team, live) in [Team::Radiant, Team::Dire].into_iter().zip(&game.views) {
+        let mut replay = ReplayPlayer::from_bytes(bytes.clone());
+        let mut projector = TeamProjector::new(team);
+        let recorded_view = (0..60)
+            .find_map(|_| {
+                replay
+                    .poll_elapsed(Duration::from_millis(100))
+                    .iter()
+                    .find_map(|message| match projector.project_msg(message) {
+                        Some(ServerMsg::Snapshot { view }) if view.tick == tick => Some(view),
+                        _ => None,
+                    })
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "fixture did not decode tick {tick}, replay error {:?}",
+                    replay.error()
+                )
+            });
+        pv3_w3::assert_team_view(live, &recorded_view, hook_stun);
+    }
 }
 
 #[test]

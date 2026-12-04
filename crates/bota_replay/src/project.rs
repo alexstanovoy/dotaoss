@@ -9,14 +9,18 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use bota_core::disclosure::{
+    attack_target, infer_lotuses, knows_unit_event, lotus_next_growth, objective_actor,
+    enemy_seat_hero_visible, sees_rooted_tree, wearer_statuses,
+};
 use bota_core::visibility::{
     breaks_disguise, item_used_visibility, mischief_disguise, mischief_revealed_to,
     redact_item_used, team_knows_prognosticate, teleport_visible_to,
 };
 use bota_proto::{
     AbilityId, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard, HeroId, Inflictor,
-    PlantedTreeView, ProjectileView, SeenBy, ServerMsg, SlotId, SlotOrder, Speaker, StatusFlags,
-    Team, TeleportView, UnitKind, UnitView, Vec2, WorldView,
+    LotusTier, PlantedTreeView, PoolView, ProjectileView, SeenBy, ServerMsg, SlotId, SlotOrder,
+    Speaker, StatusFlags, Team, TeleportView, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::match_info::MatchGeometry;
@@ -33,7 +37,7 @@ enum SightOracle<'a> {
         viewers: OnceCell<SightViewers>,
     },
     Fallback {
-        sources: Vec<(Vec2, Fixed)>,
+        sources: Vec<(Vec2, Fixed, Option<bota_core::SightCone>)>,
     },
 }
 
@@ -56,7 +60,11 @@ impl<'a> SightOracle<'a> {
                     && team != Team::Neutral
                     && matches!(u.team, Team::Radiant | Team::Dire));
             if serves && let Some(radius) = u.vision_radius.filter(|&radius| radius > Fixed::ZERO) {
-                sources.push((u.pos, radius.min(max_vis)));
+                sources.push((
+                    u.pos,
+                    radius.min(max_vis),
+                    bota_core::SightCone::from_unit(u),
+                ));
             }
             if let Some((side, rad)) = u.vision_grant {
                 let grant_serves = side == team
@@ -64,7 +72,7 @@ impl<'a> SightOracle<'a> {
                         && team != Team::Neutral
                         && matches!(side, Team::Radiant | Team::Dire));
                 if grant_serves && rad > Fixed::ZERO {
-                    sources.push((u.pos, rad.min(max_vis)));
+                    sources.push((u.pos, rad.min(max_vis), None));
                 }
             }
         }
@@ -72,17 +80,14 @@ impl<'a> SightOracle<'a> {
     }
 
     fn sees_point(&self, at: Vec2) -> bool {
-        match self {
-            Self::Geometric { .. } => self.sees_circle(at, 0),
-            Self::Fallback { sources } => sources.iter().any(|&(pos, rad)| pos.within(at, rad)),
-        }
+        self.sees_circle(at, 0)
     }
 
     /// Exact action coordinates need terrain sight or a viewer at that point.
     fn sees_action_point(&self, at: Vec2) -> bool {
         match self {
             Self::Geometric { .. } => self.sees_circle(at, 0),
-            Self::Fallback { sources } => sources.iter().any(|&(pos, _)| pos == at),
+            Self::Fallback { sources } => sources.iter().any(|&(pos, _, _)| pos == at),
         }
     }
 
@@ -98,8 +103,9 @@ impl<'a> SightOracle<'a> {
                 center,
                 radius,
             ),
-            Self::Fallback { sources } => sources.iter().any(|&(from, reach)| {
-                bota_core::circle_sight_probe(from, reach, center, radius).is_some()
+            Self::Fallback { sources } => sources.iter().any(|&(from, reach, cone)| {
+                bota_core::circle_sight_probe(from, reach, center, radius)
+                    .is_some_and(|at| bota_core::SightCone::permits(cone, from, at))
             }),
         }
     }
@@ -219,7 +225,8 @@ struct StatefulMemory<'a> {
     known_planted_states: &'a mut BTreeMap<u32, PlantedTreeView>,
     planted_raw_to_local: &'a mut BTreeMap<u32, u32>,
     next_planted_id: &'a mut u32,
-    known_pools: &'a mut BTreeMap<EntityId, u8>,
+    known_pools: &'a mut BTreeMap<EntityId, PoolView>,
+    prev_clock: Option<(u32, u32)>,
     prev_raw_units: &'a BTreeMap<EntityId, RawUnitMeta>,
     prev_projectiles: &'a [ProjectileView],
     prev_visible_units: &'a BTreeSet<EntityId>,
@@ -319,6 +326,7 @@ struct UnitVisibility {
     disguised_heroes: BTreeSet<EntityId>,
     disguise_groups: BTreeMap<SlotId, BTreeSet<EntityId>>,
     mischief_slots: BTreeSet<SlotId>,
+    seats_with_images: BTreeSet<SlotId>,
     visible_mischief_units: BTreeSet<EntityId>,
     disguising_illusion_slots: BTreeMap<EntityId, SlotId>,
     visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
@@ -354,6 +362,12 @@ fn unit_visibility(raw: &WorldView, team: Team) -> UnitVisibility {
         if u.team == team {
             continue;
         }
+        let image_slot = is_illusion
+            .then(|| find_disguised_enemy_slot(u, &raw.players, team))
+            .flatten();
+        if let Some(slot) = image_slot {
+            units.seats_with_images.insert(slot);
+        }
         // Standing disguises matter even when their bodies are in fog.
         if is_mischief_enemy(u, team, raw) {
             units.disguise_bodies.insert(u.id);
@@ -368,7 +382,7 @@ fn unit_visibility(raw: &WorldView, team: Team) -> UnitVisibility {
         } else if !units.real_enemy_slots.contains_key(&u.id)
             && u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
             && !is_public_enemy_illusion(u)
-            && let Some(slot) = find_disguised_enemy_slot(u, &raw.players, team)
+            && let Some(slot) = image_slot
         {
             let group = units.disguise_groups.entry(slot).or_default();
             group.insert(u.id);
@@ -410,6 +424,7 @@ fn project_view_inner(
         disguised_heroes,
         disguise_groups: raw_disguise_groups,
         mischief_slots: raw_mischief_slots,
+        seats_with_images,
         visible_mischief_units,
         disguising_illusion_slots,
         visible_disguise_illusions,
@@ -450,7 +465,15 @@ fn project_view_inner(
         u.seen_by = None;
         u.vision_grant = u.vision_grant.filter(|(side, _)| *side == team);
         let public_illusion = is_public_enemy_illusion(u);
+        let followthrough_only = u
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::HOOK_FOLLOWTHROUGH);
+        u.statuses.bits = wearer_statuses(u.statuses.bits, u.team == team, followthrough_only);
         u.effects.retain(|effect| {
+            if effect.id == EffectId::HOOK_FOLLOWTHROUGH {
+                return false;
+            }
             bota_core::effect_def(effect.id).is_none_or(|def| {
                 def.audience.includes(team, Some(u.team), || {
                     effect.caster.and_then(|caster| {
@@ -482,7 +505,6 @@ fn project_view_inner(
             u.vision_radius = None;
             u.true_sight_radius = None;
             u.controllable_by = None;
-            u.statuses.bits &= !StatusFlags::PRIVATE;
             if let Some(neutral) = &mut u.neutral {
                 bota_core::redact_neutral_runtime(neutral);
             }
@@ -534,7 +556,6 @@ fn project_view_inner(
     }
 
     v.loot.retain(|l| l.seen_by.is_none_or(|s| s.by(team)));
-    let visible_loot: BTreeSet<EntityId> = v.loot.iter().map(|l| l.id).collect();
     for l in &mut v.loot {
         l.seen_by = None;
     }
@@ -543,6 +564,12 @@ fn project_view_inner(
     for r in &mut v.runes {
         r.seen_by = None;
     }
+    let visible_objects: BTreeSet<_> = v
+        .loot
+        .iter()
+        .map(|item| item.id)
+        .chain(v.runes.iter().map(|rune| rune.id))
+        .collect();
 
     v.projectiles
         .retain(|p| p.seen_by.is_none_or(|s| s.by(team)));
@@ -555,7 +582,7 @@ fn project_view_inner(
         }
         if let Some(t) = p.target
             && !visible_units.contains(&t)
-            && !(p.inflictor.is_none() && visible_loot.contains(&t))
+            && !(p.inflictor.is_none() && visible_objects.contains(&t))
         {
             p.target = None;
         }
@@ -579,7 +606,7 @@ fn project_view_inner(
         }
         if entry
             .target
-            .is_some_and(|t| !visible_units.contains(&t) && !visible_loot.contains(&t))
+            .is_some_and(|t| !visible_units.contains(&t) && !visible_objects.contains(&t))
         {
             entry.target = None;
         }
@@ -587,7 +614,7 @@ fn project_view_inner(
             entry.held_for = None;
         }
         if entry.swing.is_some_and(|s| {
-            !visible_units.contains(&s.target) && !visible_loot.contains(&s.target)
+            !visible_units.contains(&s.target) && !visible_objects.contains(&s.target)
         }) {
             entry.swing = None;
         }
@@ -604,18 +631,22 @@ fn project_view_inner(
             let raw_felled: BTreeSet<u32> = src.felled_trees.iter().copied().collect();
             for &ti in &raw_felled {
                 if !mem.known_felled.contains(&ti)
-                    && trees
-                        .get(ti as usize)
-                        .is_some_and(|&pos| oracle.sees_point(pos))
+                    && trees.get(ti as usize).is_some_and(|&pos| {
+                        sees_rooted_tree(pos, |cell| {
+                            oracle.sees_point(bota_core::CellGrid::cell_center(cell))
+                        })
+                    })
                 {
                     mem.known_felled.insert(ti);
                 }
             }
             mem.known_felled.retain(|&ti| {
                 raw_felled.contains(&ti)
-                    || !trees
-                        .get(ti as usize)
-                        .is_some_and(|&pos| oracle.sees_point(pos))
+                    || !trees.get(ti as usize).is_some_and(|&pos| {
+                        sees_rooted_tree(pos, |cell| {
+                            oracle.sees_point(bota_core::CellGrid::cell_center(cell))
+                        })
+                    })
             });
         }
         v.felled_trees = mem.known_felled.iter().copied().collect();
@@ -666,52 +697,58 @@ fn project_view_inner(
             .retain(|id, _| mem.known_planted_states.contains_key(id));
         v.planted_tree_states = mem.known_planted_states.values().copied().collect();
         v.planted_tree_states.sort_unstable_by_key(|st| st.id);
-
-        for pool in &mut v.pools {
-            let sees_pool = raw_unit_meta
-                .get(&pool.id)
-                .is_some_and(|m| oracle.sees_point(m.pos));
-            if sees_pool {
-                mem.known_pools.insert(pool.id, pool.lotuses);
-            } else {
-                pool.lotuses = mem.known_pools.get(&pool.id).copied().unwrap_or(0);
-                pool.next_in = if pool.lotuses >= bota_core::POOL_MAX_LOTUSES {
-                    None
-                } else {
-                    oracle.pregame_ticks().map(|pregame| {
-                        bota_core::next_growth_in(
-                            src.game_tick(),
-                            bota_core::rules::Schedule::of(pregame),
-                        )
-                    })
-                };
-            }
-        }
     } else {
         let trees = oracle.static_trees();
         v.felled_trees.retain(|&ti| {
             trees
                 .and_then(|positions| positions.get(ti as usize))
-                .is_some_and(|&pos| oracle.sees_point(pos))
+                .is_some_and(|&pos| {
+                    sees_rooted_tree(pos, |cell| {
+                        oracle.sees_point(bota_core::CellGrid::cell_center(cell))
+                    })
+                })
         });
         v.planted_trees.retain(|&p| oracle.sees_point(p));
         v.planted_tree_states.retain(|st| oracle.sees_point(st.pos));
         for (idx, st) in v.planted_tree_states.iter_mut().enumerate() {
             st.id = idx as u32;
         }
-        for pool in &mut v.pools {
-            let sees_pool = raw_unit_meta
-                .get(&pool.id)
-                .is_some_and(|m| oracle.sees_point(m.pos));
-            if !sees_pool {
-                pool.lotuses = 0;
-                pool.next_in = oracle.pregame_ticks().map(|pregame| {
-                    bota_core::next_growth_in(
-                        src.game_tick(),
-                        bota_core::rules::Schedule::of(pregame),
-                    )
-                });
+    }
+    let schedule = oracle.pregame_ticks().map(bota_core::rules::Schedule::of);
+    let clock = src.game_tick();
+    let shift = src.clock.map_or(0, |shift| shift.game);
+    let before = state.as_ref().and_then(|mem| mem.prev_clock).map_or_else(
+        || {
+            if shift == 0 {
+                0
+            } else {
+                clock.saturating_sub(1)
             }
+        },
+        |(previous, old_shift)| {
+            if old_shift == shift {
+                previous
+            } else {
+                clock.saturating_sub(1)
+            }
+        },
+    );
+    for pool in &mut v.pools {
+        let sees_pool = raw_unit_meta
+            .get(&pool.id)
+            .is_some_and(|unit| oracle.sees_point(unit.pos));
+        if !sees_pool {
+            let last = state.as_ref().and_then(|mem| mem.known_pools.get(&pool.id));
+            let held = last.map_or(0, |pool| pool.lotuses);
+            let tier = last.map_or(LotusTier::Healing, |pool| pool.tier);
+            pool.lotuses = schedule.map_or(held, |schedule| {
+                infer_lotuses(held, tier, before, clock, schedule)
+            });
+            pool.next_in =
+                schedule.and_then(|schedule| lotus_next_growth(pool.lotuses, clock, schedule));
+        }
+        if let Some(mem) = state.as_mut() {
+            mem.known_pools.insert(pool.id, *pool);
         }
     }
 
@@ -723,8 +760,7 @@ fn project_view_inner(
             let is_mischief = raw_mischief_slots.contains(&pl.slot);
             let real_visible =
                 !is_mischief && pl.unit.is_some_and(|uid| visible_units.contains(&uid));
-            let has_standing_disguise = raw_disguise_groups.contains_key(&pl.slot);
-            if !real_visible || has_standing_disguise || is_mischief {
+            if !enemy_seat_hero_visible(real_visible, seats_with_images.contains(&pl.slot)) {
                 pl.unit = None;
             }
             let last_seen = state
@@ -814,6 +850,7 @@ fn project_view_inner(
             teleports: &src.teleports,
             prev_teleports: state.as_ref().map_or(&[], |m| m.prev_teleports),
             visible_units: &visible_units,
+            visible_objects: &visible_objects,
             prev_visible_units: state.as_ref().map(|m| m.prev_visible_units),
             prev_disguise_bodies: state.as_ref().map(|m| m.prev_disguise_bodies),
             raw_unit_meta: &raw_unit_meta,
@@ -856,6 +893,7 @@ struct EventProjectionCtx<'a> {
     teleports: &'a [TeleportView],
     prev_teleports: &'a [TeleportView],
     visible_units: &'a BTreeSet<EntityId>,
+    visible_objects: &'a BTreeSet<EntityId>,
     prev_visible_units: Option<&'a BTreeSet<EntityId>>,
     prev_disguise_bodies: Option<&'a BTreeSet<EntityId>>,
     raw_unit_meta: &'a BTreeMap<EntityId, RawUnitMeta>,
@@ -888,9 +926,18 @@ impl EventProjectionCtx<'_> {
 
     fn was_visible(&self, id: EntityId) -> bool {
         self.visible_units.contains(&id)
-            || self
-                .prev_visible_units
-                .is_some_and(|prev| prev.contains(&id))
+            || (!self.raw_unit_meta.contains_key(&id)
+                && self
+                    .prev_visible_units
+                    .is_some_and(|prev| prev.contains(&id)))
+    }
+
+    fn knows_unit_event(&self, id: EntityId) -> bool {
+        knows_unit_event(
+            self.team,
+            self.raw_meta(id).map(|meta| meta.team),
+            self.identifies(id),
+        )
     }
 
     fn sees_unit_pos(&self, id: EntityId) -> bool {
@@ -946,23 +993,32 @@ fn project_events_inner(
                     }
                 }
                 let raw = ctx.raw_meta(*unit);
-                let is_real_hero = ctx.scoreboard_units.contains(unit)
-                    || raw.is_some_and(|m| m.kind == UnitKind::Hero && !m.is_illusion);
-                let is_public = is_real_hero
-                    || raw.is_some_and(|m| {
-                        bota_core::kind_def(m.kind).structure
-                            || matches!(m.kind, UnitKind::Roshan | UnitKind::Tormentor)
-                    });
-                let is_own = raw.is_some_and(|m| m.team == ctx.team);
+                let is_seated_hero = ctx.scoreboard_units.contains(unit);
+                let kind = raw
+                    .map(|m| m.kind)
+                    .or(is_seated_hero.then_some(UnitKind::Hero));
+                let announced =
+                    kind.and_then(|kind| bota_core::announced_fall(kind, is_seated_hero));
                 let killed_by_own = killer.is_some_and(|k| ctx.is_own_unit(k));
-                let visible = ctx.was_visible(*unit);
-                if !is_public && !is_own && !visible && awards.is_none() && !killed_by_own {
+                if announced.is_none()
+                    && !ctx.is_own_unit(*unit)
+                    && !ctx.was_visible(*unit)
+                    && awards.is_none()
+                    && !killed_by_own
+                {
                     false
                 } else {
-                    if killer
-                        .is_some_and(|k| !ctx.was_visible(k) || ctx.disguise_bodies.contains(&k))
-                    {
+                    if killer.is_some_and(|k| {
+                        let public_credit = announced.is_some_and(|def| def.killer_announced)
+                            && (ctx.scoreboard_units.contains(&k)
+                                || ctx.raw_meta(k).is_some_and(|meta| {
+                                    meta.kind == UnitKind::Hero && !meta.is_illusion
+                                }));
+                        ctx.disguise_bodies.contains(&k)
+                            || (!public_credit && !ctx.was_visible(k) && !killed_by_own)
+                    }) {
                         *killer = None;
+                        *assists = 0;
                     }
                     if credited_hero
                         .as_deref()
@@ -970,7 +1026,7 @@ fn project_events_inner(
                     {
                         *credited_hero = None;
                     }
-                    if !is_real_hero && !is_own && !killed_by_own && awards.is_none() {
+                    if !is_seated_hero && !killed_by_own && awards.is_none() {
                         *bounty = None;
                         *assists = 0;
                         if killer.is_none() {
@@ -1011,7 +1067,7 @@ fn project_events_inner(
                 inflictor,
                 ..
             } => {
-                if !ctx.visible_units.contains(target) || ctx.disguise_bodies.contains(target) {
+                if !ctx.knows_unit_event(*target) {
                     false
                 } else {
                     if source.is_some_and(|s| {
@@ -1030,7 +1086,7 @@ fn project_events_inner(
                 }
             }
             EventKind::Missed { source, target } => {
-                if !ctx.visible_units.contains(target) || ctx.disguise_bodies.contains(target) {
+                if !ctx.knows_unit_event(*target) {
                     false
                 } else {
                     if source.is_some_and(|s| {
@@ -1045,9 +1101,9 @@ fn project_events_inner(
                 if !ctx.visible_units.contains(attacker) {
                     false
                 } else {
-                    if target.is_some_and(|t| !ctx.visible_units.contains(&t)) {
-                        *target = None;
-                    }
+                    attack_target(target, |id| {
+                        ctx.visible_units.contains(&id) || ctx.visible_objects.contains(&id)
+                    });
                     true
                 }
             }
@@ -1143,20 +1199,12 @@ fn project_events_inner(
                 if is_watcher && *cap_team != ctx.team && !ctx.sees_unit_pos(*unit) {
                     false
                 } else {
-                    if by.is_some_and(|b| {
-                        !ctx.visible_units.contains(&b) || ctx.disguise_bodies.contains(&b)
-                    }) {
-                        *by = None;
-                    }
+                    *by = objective_actor(ctx.team, *cap_team, *by);
                     true
                 }
             }
-            EventKind::ShrineActivated { by, .. } => {
-                if by.is_some_and(|b| {
-                    !ctx.visible_units.contains(&b) || ctx.disguise_bodies.contains(&b)
-                }) {
-                    *by = None;
-                }
+            EventKind::ShrineActivated { by, team, .. } => {
+                *by = objective_actor(ctx.team, *team, *by);
                 true
             }
             EventKind::Teleported { slot, .. } => {
@@ -1270,6 +1318,18 @@ pub fn project_events_for_team_with_sight(
         teleports: &view.teleports,
         prev_teleports: &[],
         visible_units: &visible_units,
+        visible_objects: &view
+            .loot
+            .iter()
+            .filter(|item| item.seen_by.is_none_or(|seen| seen.by(team)))
+            .map(|item| item.id)
+            .chain(
+                view.runes
+                    .iter()
+                    .filter(|rune| rune.seen_by.is_none_or(|seen| seen.by(team)))
+                    .map(|rune| rune.id),
+            )
+            .collect(),
         prev_visible_units: None,
         prev_disguise_bodies: None,
         raw_unit_meta: &raw_unit_meta,
@@ -1432,7 +1492,7 @@ pub struct TeamProjector {
     known_planted_states: BTreeMap<u32, PlantedTreeView>,
     planted_raw_to_local: BTreeMap<u32, u32>,
     next_planted_id: u32,
-    known_pools: BTreeMap<EntityId, u8>,
+    known_pools: BTreeMap<EntityId, PoolView>,
     // Previous & latest tick raw visibility state for event/order projection.
     last_raw_view: Option<WorldView>,
     prev_projectiles: Vec<ProjectileView>,
@@ -1643,6 +1703,12 @@ impl TeamProjector {
             planted_raw_to_local: &mut self.planted_raw_to_local,
             next_planted_id: &mut self.next_planted_id,
             known_pools: &mut self.known_pools,
+            prev_clock: self.last_raw_view.as_ref().map(|previous| {
+                (
+                    previous.game_tick(),
+                    previous.clock.map_or(0, |shift| shift.game),
+                )
+            }),
             prev_raw_units: &self.curr_raw_units,
             prev_projectiles: self
                 .last_raw_view
@@ -1731,6 +1797,7 @@ impl TeamProjector {
             teleports: &raw.teleports,
             prev_teleports: &self.prev_teleports,
             visible_units: &self.curr_visible_units,
+            visible_objects: &self.curr_order_objects,
             prev_visible_units: Some(&self.prev_visible_units),
             prev_disguise_bodies: Some(&self.prev_disguise_bodies),
             raw_unit_meta: &self.curr_raw_units,
@@ -3266,14 +3333,21 @@ mod tests {
             }),
         );
 
-        // Tick 3: enemy returns to fog and levels up to 9 -> must stay frozen at level 7, seen_at Some(2)!
+        // At the first bloom the enemy returns to fog and levels up to 9.
+        // Its level stays frozen at 7 while the fogged lotus count gains one.
         enemy_fog.level = 9;
         pl1.level = 9;
         let snap3 = WorldView {
-            tick: 3,
+            tick: bota_core::POOL_GROWTH.first,
             viewer: None,
             units: vec![own, enemy_fog, pool_u],
             players: vec![pl0, pl1],
+            pools: vec![PoolView {
+                id: pool_raw,
+                tier: bota_proto::LotusTier::Healing,
+                lotuses: 5,
+                next_in: Some(100),
+            }],
             ..Default::default()
         };
         let msg3 = proj
@@ -3288,6 +3362,8 @@ mod tests {
             "fogged enemy level must stay frozen at last seen level"
         );
         assert_eq!(v3.player(SlotId(1)).unwrap().seen_at, Some(2));
+        assert_eq!(v3.pools[0].lotuses, 1, "only the scheduled bloom is known");
+        assert_eq!(v3.pools[0].next_in, Some(bota_core::POOL_GROWTH.period));
     }
 
     #[test]
@@ -4535,6 +4611,56 @@ mod tests {
         WorldView {
             units: vec![eye, caster, hidden],
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn attack_targets_name_ground_objects_only_while_visible() {
+        use bota_proto::{LootView, RuneKind, RuneView};
+
+        let mut raw = event_sight_fixture();
+        let attacker = raw.units[0].id;
+        let loot = EntityId {
+            idx: 90,
+            generation: 0,
+        };
+        let rune = EntityId {
+            idx: 91,
+            generation: 0,
+        };
+        let events = [loot, rune].map(|target| EventKind::AttackLaunched {
+            attacker,
+            target: Some(target),
+        });
+        for seen in [false, true] {
+            let seen_by = Some(SeenBy {
+                radiant: seen,
+                dire: true,
+            });
+            raw.loot = vec![LootView {
+                id: loot,
+                pos: raw.units[0].pos,
+                item: ItemId::GEM_OF_TRUE_SIGHT,
+                charges: None,
+                seen_by,
+                level: 1,
+            }];
+            raw.runes = vec![RuneView {
+                id: rune,
+                pos: raw.units[0].pos,
+                kind: RuneKind::Bounty,
+                gold: None,
+                seen_by,
+                expires_at: None,
+            }];
+            let expected = [loot, rune].map(|target| EventKind::AttackLaunched {
+                attacker,
+                target: seen.then_some(target),
+            });
+            assert_eq!(
+                project_events_for_team(&events, &raw, Team::Radiant),
+                expected
+            );
         }
     }
 

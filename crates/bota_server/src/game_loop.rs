@@ -2216,10 +2216,13 @@ impl Server {
                 .map_or(linger_due, |look| look.min(linger_due));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(NetEvent::Connected(stream)) => drop(stream),
-                Ok(event) => {
-                    let _ = self.hear(event, true);
+                Ok(NetEvent::Disconnected(id)) => {
+                    self.parting.retain(|conn| conn.id != id);
+                    self.lose_conn(id);
                 }
-                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
+                Ok(NetEvent::Breached(id, _)) => self.drop_conn(id),
+                Ok(NetEvent::Msg(..))
+                | Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
             }
         }
     }

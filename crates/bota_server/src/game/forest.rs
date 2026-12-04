@@ -125,7 +125,7 @@ impl Forest {
         };
         let known = &mut self.known[side];
         learn_rooted(&self.down, &mut known.down, |index| {
-            bota_core::tree_cells(self.spots[index as usize]).any(&mut sees_cell)
+            bota_core::disclosure::sees_rooted_tree(self.spots[index as usize], &mut sees_cell)
         });
         let mut sees_planted = |at| bota_core::CellGrid::cell_of(at).is_some_and(&mut sees_cell);
         let planted = &self.planted;

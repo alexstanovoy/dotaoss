@@ -2,7 +2,7 @@
 
 use std::hash::BuildHasher;
 
-use bota_core::{CellGrid, ModifierKind, SightBlock, kind_def, rules};
+use bota_core::{CellGrid, ModifierKind, SightBlock, SightCone, kind_def, rules};
 use bota_proto::{Fixed, SlotId, Target, Team, UnitKind, Vec2};
 use rustc_hash::FxBuildHasher;
 
@@ -16,6 +16,7 @@ mod audit;
 mod sources;
 
 pub use audit::{HeroVisionAudit, VisionCreditSource, VisionSourceKind};
+use sources::OrdinarySources;
 pub(crate) use sources::SightSources;
 
 pub(crate) type DetectionSight = (Team, Vec2, i32, i32, bool, Option<SlotId>, bool);
@@ -94,7 +95,7 @@ pub struct SightCx<'a> {
     pub exposure: &'a Table<Exposure>,
     /// Sight shown around a spot for a while, unobstructed where it flies: where a Town
     /// Portal Scroll lands, a reincarnation's, and projectile/ability temporary sights.
-    pub scroll_sights: &'a [(Team, Vec2, i32, bool)],
+    pub scroll_sights: &'a OrdinarySources,
     /// Active FOW viewers (with optional True Sight radius, e.g. Gem of True Sight active scan).
     pub fow_viewers: &'a [FowViewer],
     /// Extra vision + True Sight sources: `(team, at, vision_radius, true_sight_radius, flying)`
@@ -243,6 +244,7 @@ struct SightRow {
     team: Option<Team>,
     at: Option<Vec2>,
     vision: Fixed,
+    cone: Option<SightCone>,
     true_sight: Fixed,
     bound: Fixed,
     kind: Option<UnitKind>,
@@ -280,6 +282,7 @@ struct SightViewer {
     side: Team,
     from: Vec2,
     vision: Fixed,
+    cone: Option<SightCone>,
     true_sight: Fixed,
     tier: u8,
     /// Whether it sees past height and trees.
@@ -317,7 +320,7 @@ impl SightViewer {
     }
 
     fn reaches(self, at: Vec2) -> bool {
-        self.within_range(at, self.vision)
+        self.within_range(at, self.vision) && SightCone::permits(self.cone, self.from, at)
     }
 
     fn reaches_tier(self, at: Vec2, tier: u8, pits: &[bota_core::PitZone]) -> bool {
@@ -385,7 +388,7 @@ pub fn visibility_system(mut cx: SightCx<'_>) {
     sight.gather_viewers();
     sight.gather_exposures(cx.exposure, cx.tick, cx.ground);
     sight.gather_extra_viewers(
-        cx.scroll_sights,
+        &cx.scroll_sights.areas,
         cx.fow_viewers,
         cx.extra_true_sights,
         cx.remnant_sights,
@@ -415,6 +418,7 @@ impl SightCx<'_> {
             kind,
             stats,
             hull,
+            scroll_sights,
             ground,
             visibility,
             sight,
@@ -446,6 +450,7 @@ impl SightCx<'_> {
                 vision: stats.zip(at).map_or(Fixed::ZERO, |(s, at)| {
                     bota_core::pit_vision(s.vision, s.pit_blind, at, pits)
                 }),
+                cone: scroll_sights.cones.get(&entity).copied(),
                 true_sight: stats.map_or(Fixed::ZERO, |s| s.true_sight),
                 bound: true_sight_bound(hull.get(entity), entity_kind),
                 kind: entity_kind,
@@ -540,6 +545,7 @@ impl SightScratch {
                 side,
                 from,
                 vision: row.vision,
+                cone: row.cone,
                 true_sight: row.true_sight,
                 tier: row.tier,
                 flying: row.flying,
@@ -563,6 +569,7 @@ impl SightScratch {
                     side,
                     from,
                     vision,
+                    cone: None,
                     true_sight: Fixed::ZERO,
                     tier: row.tier,
                     flying: false,
@@ -900,6 +907,7 @@ fn reveal(side: Team, at: Vec2, radius: i32, flying: bool, ground: &Ground) -> S
         side,
         from: at,
         vision: rules::units(radius),
+        cone: None,
         true_sight: Fixed::ZERO,
         tier: ground.tier(at),
         flying,
@@ -1238,11 +1246,13 @@ impl World {
 
     /// Whether one side's own live sight overlaps `(center, radius)` (`radius == 0` for a point).
     fn side_sees_circle(&self, team: Team, center: Vec2, radius: i32) -> bool {
-        let seen_from = |from: Vec2, reach: Fixed, flying: bool| {
+        let seen_from = |from: Vec2, reach: Fixed, flying: bool, cone| {
             let Some(probe) = bota_core::circle_sight_probe(from, reach, center, radius) else {
                 return false;
             };
-            if !bota_core::pit_sight_clear(self.map.boss_zones, from, probe) {
+            if !SightCone::permits(cone, from, probe)
+                || !bota_core::pit_sight_clear(self.map.boss_zones, from, probe)
+            {
                 return false;
             }
             if flying {
@@ -1256,18 +1266,21 @@ impl World {
             let (Some(from), Some(stats)) = (self.pos(entity), self.stats.get(entity)) else {
                 return false;
             };
-            let (reach, flies) = if self.team.get(entity) == Some(&team) {
+            let (reach, flies, cone) = if self.team.get(entity) == Some(&team) {
                 (
                     bota_core::pit_vision(stats.vision, stats.pit_blind, from, self.map.boss_zones),
                     stats.flying_vision,
+                    self.transform.get(entity).and_then(|transform| {
+                        sources::take_aim_cone(transform.facing, self.modifiers.get(entity))
+                    }),
                 )
             } else {
                 match stats.vision_grant {
-                    Some((side, reach)) if side == team => (reach, false),
+                    Some((side, reach)) if side == team => (reach, false, None),
                     _ => return false,
                 }
             };
-            seen_from(from, reach, flies)
+            seen_from(from, reach, flies, cone)
         });
         if unit_sees {
             return true;
@@ -1282,6 +1295,7 @@ impl World {
                             cell.at,
                             rules::units(rules::STRIKE_REVEAL_RADIUS),
                             cell.flying,
+                            None,
                         )
                 })
         });
@@ -1292,17 +1306,17 @@ impl World {
             viewer.side == team
                 && viewer.until > self.tick
                 && viewer.radius > 0
-                && seen_from(viewer.at, rules::units(viewer.radius), viewer.flying)
+                && seen_from(viewer.at, rules::units(viewer.radius), viewer.flying, None)
         }) {
             return true;
         }
         if self.visit_ordinary_sights(|side, from, r, flying| {
-            side == team && r > 0 && seen_from(from, rules::units(r), flying)
+            side == team && r > 0 && seen_from(from, rules::units(r), flying, None)
         }) {
             return true;
         }
         if self.visit_detection_sights(|(side, from, vision, _, flying, _, _)| {
-            side == team && vision > 0 && seen_from(from, rules::units(vision), flying)
+            side == team && vision > 0 && seen_from(from, rules::units(vision), flying, None)
         }) {
             return true;
         }
@@ -1409,6 +1423,7 @@ impl World {
             team: side,
             at,
             vision: Fixed::ZERO,
+            cone: None,
             true_sight: Fixed::ZERO,
             bound: true_sight_bound(self.hull.get(entity), entity_kind),
             kind: entity_kind,
@@ -1565,7 +1580,11 @@ impl World {
     /// world is known to its own side alone.
     pub fn sees_now(&self, team: Team, entity: Entity) -> bool {
         self.snapshot_revealed(entity)
-            && (self.team.get(entity) == Some(&team) || self.shows(team, entity))
+            && bota_core::disclosure::knows_unit_event(
+                team,
+                self.team.get(entity).copied(),
+                self.team.get(entity) != Some(&team) && self.shows(team, entity),
+            )
     }
 
     /// Side-aware visibility query for combat, targeting, and projectile disjoint checks.

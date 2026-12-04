@@ -454,7 +454,6 @@ fn tiny_tree_throw_applies_witch_blade_poison_to_its_attack_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn team_playback_keeps_the_visible_ground_item_target_of_a_ranged_attack() {
     let mut game = Match::start(
         &[(Team::Radiant, HeroId::LUNA), (Team::Dire, HeroId::AXE)],
@@ -731,7 +730,6 @@ fn harmonizer_mana_discount_shrinks_when_lunar_orbit_goes_on_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn replay_metadata_counts_damage_on_the_minute_boundary() {
     let mut game = Match::start(
         &[(Team::Radiant, HeroId::TINY), (Team::Dire, HeroId::AXE)],

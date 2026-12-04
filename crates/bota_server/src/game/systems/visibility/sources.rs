@@ -1,26 +1,55 @@
 //! Extra sight from effects and transient objects.
 
-use bota_core::{ModifierKind, effect_def, heroes::invoker::data::INVOKER_SUN_STRIKE_V, rules};
-use bota_proto::{Team, Vec2};
+use std::collections::BTreeMap;
+
+use bota_core::{
+    ModifierKind, SightCone, effect_def, heroes::invoker::data::INVOKER_SUN_STRIKE_V, rules,
+};
+use bota_proto::{Angle, EffectId, Team, Vec2};
 
 use crate::game::{BlastKind, Entity, TrackingPayload, World};
 
 use super::{DetectionSight, RemnantSight, effect_caster_team};
 
+pub(super) fn take_aim_cone(
+    facing: Angle,
+    modifiers: Option<&crate::game::Modifiers>,
+) -> Option<bota_core::SightCone> {
+    let active = modifiers.is_some_and(|modifiers| {
+        modifiers
+            .active()
+            .any(|held| held.kind.effect_id() == EffectId::TAKE_AIM_BONUS)
+    });
+    bota_core::SightCone::from_effect(facing, active)
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct SightSources {
-    pub ordinary: Vec<(Team, Vec2, i32, bool)>,
+    pub ordinary: OrdinarySources,
     pub detection: Vec<DetectionSight>,
     pub remnants: Vec<RemnantSight>,
 }
 
+#[derive(Clone, Default)]
+pub struct OrdinarySources {
+    pub areas: Vec<(Team, Vec2, i32, bool)>,
+    pub cones: BTreeMap<Entity, SightCone>,
+}
+
 impl SightSources {
     pub fn gather(&mut self, world: &World) {
-        self.ordinary.clear();
+        self.ordinary.areas.clear();
+        self.ordinary.cones.clear();
+        self.ordinary
+            .cones
+            .extend(world.modifiers.iter().filter_map(|(entity, modifiers)| {
+                let facing = world.transform.get(entity)?.facing;
+                Some((entity, take_aim_cone(facing, Some(modifiers))?))
+            }));
         self.detection.clear();
         self.remnants.clear();
         world.visit_ordinary_sights(|side, at, radius, flying| {
-            self.ordinary.push((side, at, radius, flying));
+            self.ordinary.areas.push((side, at, radius, flying));
             false
         });
         world.visit_detection_sights(|sight| {

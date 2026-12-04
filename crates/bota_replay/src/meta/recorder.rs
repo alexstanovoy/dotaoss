@@ -75,6 +75,7 @@ pub struct Recorder {
     pending_identities: [Option<SeatIdentity>; bota_proto::limits::MAX_SEATS],
     tick: u32,
     next_minute: u32,
+    pending_minute: Option<u32>,
     phase: Phase,
 }
 
@@ -99,6 +100,7 @@ impl Default for Recorder {
             pending_identities: std::array::from_fn(|_| None),
             tick: 0,
             next_minute: 0,
+            pending_minute: None,
             phase: Phase::Waiting,
         }
     }
@@ -296,6 +298,9 @@ impl Recorder {
         for skipped in &view.skipped_ticks {
             self.events(skipped.tick, &skipped.events);
         }
+        if view.tick > self.tick {
+            self.close_minute();
+        }
         self.tick = view.tick;
         if self.seats.is_empty() {
             self.seat_up(view);
@@ -344,7 +349,14 @@ impl Recorder {
         }
         if view.game_tick() >= self.pregame {
             let minute = (view.game_tick() - self.pregame) / self.minute_ticks;
-            while self.next_minute <= minute.min(MAX_MINUTES) {
+            self.pending_minute = Some(minute.min(MAX_MINUTES));
+        }
+    }
+
+    // Snapshot records precede their same-tick event batches.
+    fn close_minute(&mut self) {
+        if let Some(minute) = self.pending_minute.take() {
+            while self.next_minute <= minute {
                 self.sample(false);
                 self.next_minute += 1;
             }
@@ -440,6 +452,9 @@ impl Recorder {
     fn events(&mut self, tick: u32, events: &[EventKind]) {
         if !self.running() {
             return;
+        }
+        if tick > self.tick {
+            self.close_minute();
         }
         for event in events {
             self.event(tick, event);
@@ -584,6 +599,7 @@ impl Recorder {
         if !self.running() {
             return;
         }
+        self.close_minute();
         if let Some(stats) = stats {
             for left in &stats.leaves {
                 self.leave(left.tick, left.slot.0);

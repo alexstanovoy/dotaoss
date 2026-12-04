@@ -682,7 +682,6 @@ fn muerta_gunslinger_snapshot_shows_enabled_then_disabled_after_toggle() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn team_replay_keeps_public_kill_credit_for_an_unseen_hero() {
     let mut scenario = Match::duel(HeroId::ZEUS, HeroId::AXE);
     scenario.cheat(0, Cheat::CreepSpawning { on: false });
@@ -735,7 +734,6 @@ fn team_replay_keeps_public_kill_credit_for_an_unseen_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn team_replay_announces_a_fogged_courier_killed_by_roshan() {
     let mut scenario = Match::duel(HeroId::LICH, HeroId::AXE);
     scenario.cheat(0, Cheat::CreepSpawning { on: false });
@@ -781,12 +779,12 @@ fn team_replay_announces_a_fogged_courier_killed_by_roshan() {
     assert!(
         scenario.events[1]
             .iter()
-            .any(|event| matches!(event, EventKind::Died { .. })),
-        "setup: live Dire received the only death in the match"
+            .any(|event| matches!(event, EventKind::Died { killer: None, .. })),
+        "setup: live Dire received the death and Roshan remained anonymous"
     );
     let replay = scenario.replay_death(Team::Dire, wire_id(body));
     assert!(
-        replay.is_some(),
-        "Dire replay must announce Roshan killing the fogged courier; expected a death event, got {replay:?}"
+        matches!(replay, Some(EventKind::Died { killer: None, .. })),
+        "Dire replay must announce the courier death without naming fogged Roshan, got {replay:?}"
     );
 }

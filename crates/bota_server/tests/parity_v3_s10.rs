@@ -397,7 +397,6 @@ fn hammer_of_purity_healing_includes_the_physical_attack_against_a_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn armlet_unholy_strength_shows_its_health_drain_in_the_owners_regeneration() {
     let mut m = Scenario::duel(HeroId::AXE, HeroId::LINA);
     m.place(0, ARENA);
@@ -420,7 +419,6 @@ fn armlet_unholy_strength_shows_its_health_drain_in_the_owners_regeneration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn take_aim_hides_an_enemy_behind_a_sniper_who_is_his_teams_only_vision_source() {
     let mut m = Scenario::new(&[
         (Team::Radiant, HeroId::SNIPER),

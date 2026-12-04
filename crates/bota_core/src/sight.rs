@@ -8,9 +8,44 @@
 
 use std::sync::Arc;
 
-use bota_proto::{Fixed, StatusFlags, Team, UnitView, Vec2};
+use bota_proto::{Angle, EffectId, Fixed, StatusFlags, Team, UnitView, Vec2};
 
 use crate::{CellGrid, MapDef, PitZone, UnitIdentity, rules};
+
+/// The forward sector of a directional source of ordinary sight.
+#[derive(Clone, Copy, Debug)]
+pub struct SightCone {
+    facing: Angle,
+    half_width: u16,
+}
+
+impl SightCone {
+    pub fn from_effect(facing: Angle, take_aim: bool) -> Option<Self> {
+        use crate::heroes::sniper::data::SNIPER_TAKE_AIM;
+        let degrees = SNIPER_TAKE_AIM.value("view_restrict").ints::<1>()[0] as u32;
+        take_aim.then_some(Self {
+            facing,
+            half_width: ((degrees * 65536).div_ceil(720)) as u16,
+        })
+    }
+
+    pub fn from_unit(unit: &UnitView) -> Option<Self> {
+        Self::from_effect(
+            unit.facing,
+            unit.effects
+                .iter()
+                .any(|effect| effect.id == EffectId::TAKE_AIM_BONUS),
+        )
+    }
+
+    pub fn permits(cone: Option<Self>, from: Vec2, at: Vec2) -> bool {
+        cone.is_none_or(|cone| {
+            from == at
+                || crate::facing_gap(cone.facing, crate::facing_towards(from, at))
+                    <= cone.half_width
+        })
+    }
+}
 
 /// An ordinary or granted source of vision over world positions.
 #[derive(Clone, Copy)]

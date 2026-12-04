@@ -1,6 +1,7 @@
 //! Gameplay review witnesses for Dota 7.42a build 6997.
 
 mod common;
+mod pv3_w3;
 
 use bota_core::{DOTA_ID, item_by_key, rules};
 use bota_proto::{
@@ -691,7 +692,6 @@ fn demon_zeal_reaches_a_conjure_image_made_after_the_cast() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn enemy_terrorblade_seat_hero_handle_with_a_conjure_image_matches_live_and_team_replay() {
     let mut game = Match::start(
         &[
@@ -714,15 +714,13 @@ fn enemy_terrorblade_seat_hero_handle_with_a_conjure_image_matches_live_and_team
         .count();
     assert_eq!(bodies, 2, "setup: Axe sees Terrorblade and his image");
     let replay = game.replay_views(Team::Radiant);
-    let replayed = replay
-        .get(&live.tick)
-        .map(|view| view.players[1].unit.is_some());
-    assert_eq!(
-        replayed,
-        Some(live.players[1].unit.is_some()),
-        "expected Radiant's team replay at tick {} to tell Terrorblade's seat hero handle as live \
-         Radiant was told (live present: {})",
-        live.tick,
-        live.players[1].unit.is_some()
+    assert!(
+        live.players[1].unit.is_none(),
+        "a standing image hides the enemy hero link"
+    );
+    pv3_w3::assert_team_view(
+        &live,
+        replay.get(&live.tick).expect("recorded snapshot"),
+        |view| view.players[1].unit.is_some(),
     );
 }

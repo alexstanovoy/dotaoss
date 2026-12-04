@@ -236,9 +236,11 @@ impl World {
             unit: seat
                 .unit
                 .filter(|&unit| {
-                    own || (viewer.is_some_and(|team| self.shows(team, unit))
-                        && !self.has_same_side_illusion(unit)
-                        && !self.mischief_disguises(viewer, unit))
+                    own || bota_core::disclosure::enemy_seat_hero_visible(
+                        viewer.is_some_and(|team| self.shows(team, unit))
+                            && !self.mischief_disguises(viewer, unit),
+                        self.has_same_side_illusion(unit),
+                    )
                 })
                 .map(wire_id),
             level: shown.level,
@@ -1112,9 +1114,29 @@ impl World {
             .flatten();
         self.project_equipment(entity, own_side, &mut view, &mut scratch.ability_slots);
         view.seen_by = self.seen_by_sides(viewer, entity, true);
-        view.statuses.bits = self.statuses_of(entity, stats);
+        let statuses = self.statuses_of(entity, stats);
+        let hook = self.modifiers.get(entity).and_then(|modifiers| {
+            modifiers
+                .active()
+                .find(|held| held.kind.effect_id() == bota_proto::EffectId::HOOK_FOLLOWTHROUGH)
+        });
+        let followthrough_only = statuses & StatusFlags::STUNNED == 0 && hook.is_some();
+        view.statuses.bits =
+            bota_core::disclosure::wearer_statuses(statuses, own_side, followthrough_only);
         view.cast_rates = self.cast_rates_shown(viewer, entity, stats);
         self.effects_on(viewer, entity, &mut view.effects);
+        // The fogless recording carries the cause only when redacting the stun
+        // would not remove a separate, visible disable.
+        if viewer.is_none()
+            && followthrough_only
+            && let Some(held) = hook
+        {
+            view.effects.push(self.project_effect(
+                viewer,
+                held,
+                bota_proto::EffectId::HOOK_FOLLOWTHROUGH,
+            ));
+        }
         self.project_activity(entity, own_side, &mut view);
         Some(view)
     }
@@ -1180,7 +1202,7 @@ impl World {
             attack_damage: stats.damage + stats.damage_spread / 2,
             attack_damage_min: stats.damage,
             attack_damage_max: stats.damage + stats.damage_spread,
-            hp_regen: per_second_view(stats.hp_regen),
+            hp_regen: per_second_view(stats.hp_regen) - self.unholy_strength_drain(entity),
             mana_regen: per_second_view(stats.mana_regen),
             attack_range: stats.attack_range,
             attack_time: bota_core::attack_duration(stats.attack_time, stats.attack_speed),
@@ -1223,6 +1245,21 @@ impl World {
             controllable_by: None,
             neutral: None,
         }
+    }
+
+    fn unholy_strength_drain(&self, entity: Entity) -> Fixed {
+        self.modifiers
+            .get(entity)
+            .into_iter()
+            .flat_map(|modifiers| modifiers.active())
+            .find_map(|held| match held.kind {
+                bota_core::ModifierKind::UnholyStrength { item, .. } => bota_core::item_def(item)
+                    .map(|def| {
+                        Fixed::from_int(def.value_int("unholy_health_drain_per_second").max(0))
+                    }),
+                _ => None,
+            })
+            .unwrap_or(Fixed::ZERO)
     }
 
     fn project_unit_kind(&self, entity: Entity, kind: UnitKind) -> UnitKind {
@@ -1827,7 +1864,7 @@ fn keep_to_its_side(unit: &mut UnitView) {
         bound: _,
         vision_radius,
         true_sight_radius,
-        statuses,
+        statuses: _,
         attributes: _,
         primary: _,
         hero: _,
@@ -1865,7 +1902,6 @@ fn keep_to_its_side(unit: &mut UnitView) {
     *vision_radius = None;
     *true_sight_radius = None;
     *controllable_by = None;
-    statuses.bits &= !StatusFlags::PRIVATE;
     if let Some(neutral) = neutral {
         bota_core::redact_neutral_runtime(neutral);
     }

@@ -609,7 +609,6 @@ mod lifecycle {
     }
 
     #[test]
-    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         let address = listener.local_addr().expect("loopback address");

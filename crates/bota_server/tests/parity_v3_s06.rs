@@ -450,7 +450,6 @@ fn shadow_demon_disruption_illusion_applies_menace_on_its_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lethal_brain_sap_is_reported_as_damage_live_and_in_the_victims_team_replay() {
     let mut scenario = Match::start(HeroId::BANE, HeroId::AXE, true);
     scenario.learn(0, AbilityId::BRAIN_SAP);

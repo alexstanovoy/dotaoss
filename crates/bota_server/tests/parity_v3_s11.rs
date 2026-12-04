@@ -1,6 +1,7 @@
 //! Build 6997 gameplay and team replay regression witnesses.
 
 mod common;
+mod pv3_w3;
 
 use bota_core::{
     DOTA_ID, DOTA_LOTUS_POOLS, DOTA_OUTPOSTS, DOTA_SHRINES, NeutralKind, item_by_key, map_of, rules,
@@ -337,7 +338,6 @@ fn pool_count_at(view: &WorldView, at: Vec2) -> u8 {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn team_replay_counts_a_scheduled_lotus_growth_while_the_pool_stays_in_fog() {
     let mut game = Match::new(
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
@@ -373,20 +373,22 @@ fn team_replay_counts_a_scheduled_lotus_growth_while_the_pool_stays_in_fog() {
         }
     });
     let replay = replay.expect("team replay snapshot");
-    assert_eq!(
-        replay.tick,
-        game.view(0).tick,
-        "compare the same match tick"
-    );
-    assert_eq!(
-        pool_count_at(&replay, pool),
-        live,
-        "Radiant's replay should show the live estimate of one lotus after the scheduled bloom in fog"
-    );
+    pv3_w3::assert_team_view(game.view(0), &replay, |view| {
+        let unit = view
+            .units
+            .iter()
+            .find(|unit| unit.kind == UnitKind::LotusPool && unit.pos == pool)
+            .expect("pool landmarks are public");
+        let pool = view
+            .pools
+            .iter()
+            .find(|pool| pool.id == unit.id)
+            .expect("pool view");
+        (pool.lotuses, pool.tier, pool.next_in)
+    });
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn opposing_team_replay_hides_the_actor_of_a_public_capture_or_shrine() {
     assert_eq!(
         [

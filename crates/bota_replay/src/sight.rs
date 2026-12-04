@@ -151,13 +151,7 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
                     let word = &mut lit[index >> 6];
                     let mask = 1u64 << (index & 63);
                     if *word & mask == 0
-                        && self.sees_from(
-                            viewer.from,
-                            viewer.radius,
-                            tier,
-                            viewer.flying,
-                            CellGrid::cell_center((x, y)),
-                        )
+                        && self.sees_from(viewer, tier, CellGrid::cell_center((x, y)))
                     {
                         *word |= mask;
                     }
@@ -206,13 +200,7 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
                 for x in cx.saturating_sub(reach)..=(cx + reach).min(last) {
                     let slot = &mut lit[y * rules::GRID_CELLS + x];
                     if !*slot {
-                        *slot = self.sees_from(
-                            viewer.from,
-                            viewer.radius,
-                            tier,
-                            viewer.flying,
-                            CellGrid::cell_center((x, y)),
-                        );
+                        *slot = self.sees_from(viewer, tier, CellGrid::cell_center((x, y)));
                     }
                 }
             }
@@ -271,15 +259,14 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
             .iter()
             .take_while(|viewer| i64::from(viewer.from.x.raw) <= x + reach)
             .any(|viewer| {
-                bota_core::circle_sight_probe(viewer.from, viewer.radius, center, radius)
-                    .is_some_and(|at| {
-                        self.clear_from(
-                            viewer.from,
-                            geometry.ground_tier(viewer.from),
-                            viewer.flying,
-                            at,
-                        )
-                    })
+                viewer.circle_probe(center, radius).is_some_and(|at| {
+                    self.clear_from(
+                        viewer.from,
+                        geometry.ground_tier(viewer.from),
+                        viewer.flying,
+                        at,
+                    )
+                })
             })
     }
 
@@ -310,23 +297,22 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
             geometry.rules(),
         )
         .any(|viewer| {
-            bota_core::circle_sight_probe(viewer.from, viewer.radius, center, radius).is_some_and(
-                |at| {
-                    self.clear_from(
-                        viewer.from,
-                        geometry.ground_tier(viewer.from),
-                        viewer.flying,
-                        at,
-                    )
-                },
-            )
+            viewer.circle_probe(center, radius).is_some_and(|at| {
+                self.clear_from(
+                    viewer.from,
+                    geometry.ground_tier(viewer.from),
+                    viewer.flying,
+                    at,
+                )
+            })
         })
     }
 
     /// The server's rule for one viewer and one point: inside its vision,
     /// on ground no higher than its own (unless flying vision), along a line nothing stops.
-    fn sees_from(&self, from: Vec2, radius: Fixed, tier: u8, flying: bool, at: Vec2) -> bool {
-        from.within(at, radius) && self.clear_from(from, tier, flying, at)
+    fn sees_from(&self, viewer: Viewer, tier: u8, at: Vec2) -> bool {
+        viewer.circle_probe(at, 0).is_some()
+            && self.clear_from(viewer.from, tier, viewer.flying, at)
     }
 
     fn clear_from(&self, from: Vec2, tier: u8, flying: bool, at: Vec2) -> bool {
@@ -351,6 +337,14 @@ struct Viewer {
     from: Vec2,
     radius: Fixed,
     flying: bool,
+    cone: Option<bota_core::SightCone>,
+}
+
+impl Viewer {
+    fn circle_probe(self, center: Vec2, radius: i32) -> Option<Vec2> {
+        bota_core::circle_sight_probe(self.from, self.radius, center, radius)
+            .filter(|&at| bota_core::SightCone::permits(self.cone, self.from, at))
+    }
 }
 
 /// Whether the authorized view reports flying vision for this body.
@@ -402,6 +396,7 @@ fn unit_viewers<'a>(
                     from: unit.pos,
                     radius: rad,
                     flying: unit_has_flying_vision(unit),
+                    cone: bota_core::SightCone::from_unit(unit),
                 })
             } else {
                 None
@@ -415,6 +410,7 @@ fn unit_viewers<'a>(
                     from: unit.pos,
                     radius,
                     flying: false,
+                    cone: None,
                 });
             own.into_iter().chain(grant)
         })
@@ -426,6 +422,7 @@ fn unit_viewers<'a>(
                     from: blocker.at,
                     radius: Fixed::from_int(bota_core::BASE_BLOCKER_VISION),
                     flying: false,
+                    cone: None,
                 }),
         )
 }

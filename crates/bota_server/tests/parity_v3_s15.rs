@@ -1,6 +1,7 @@
 //! Gameplay review witnesses for Dota 7.42a build 6997.
 
 mod common;
+mod pv3_w3;
 
 use bota_core::{CellGrid, DOTA_ID, item_by_key, rules, tree_cells};
 use bota_proto::{
@@ -194,7 +195,6 @@ impl Match {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn team_replay_learns_a_felled_rooted_tree_from_a_visible_covered_cell() {
     let mut game = Match::start(
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
@@ -233,7 +233,7 @@ fn team_replay_learns_a_felled_rooted_tree_from_a_visible_covered_cell() {
         "setup: Radiant sees one cell covered by the tree"
     );
     let index = index as u32;
-    let live = game.view(0).felled_trees.contains(&index);
+    let live = game.view(0).clone();
 
     let mut writer = ReplayWriter::buffered(None, false).expect("replay writer");
     writer.record(&ReplayRecord::Msg(game.match_start));
@@ -258,18 +258,20 @@ fn team_replay_learns_a_felled_rooted_tree_from_a_visible_covered_cell() {
         if let ReplayRecord::Msg(message) = record
             && let Some(ServerMsg::Snapshot { view }) = projector.project_msg(&message)
         {
-            replay = Some(view.felled_trees.contains(&index));
+            replay = Some(view);
         }
     }
     assert!(
         reader.is_empty(),
         "setup: the replay ended at a record boundary"
     );
-    assert_eq!(
-        (live, replay),
-        (true, Some(true)),
-        "expected live Radiant and its replay to learn tree {index} at {at:?} fell from its visible covered cell"
+    assert!(
+        live.felled_trees.contains(&index),
+        "live Radiant learns from the visible covered cell"
     );
+    pv3_w3::assert_team_view(&live, &replay.expect("recorded snapshot"), |view| {
+        view.felled_trees.contains(&index)
+    });
 }
 
 fn east(distance: i32) -> Vec2 {
