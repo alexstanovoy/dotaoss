@@ -40,6 +40,10 @@ pub(crate) struct InstantAttackSpec {
     pub true_strike: bool,
     /// Whether the attack can miss via evasion/blind/uphill (`false` forces true strike).
     pub can_miss: bool,
+    /// Whether a granted attack still needs the attacker's permission to swing.
+    pub requires_attack_permission: bool,
+    /// An exact source amount for repeated attacks, before the remaining multipliers.
+    pub fixed_damage_override: Option<bota_core::Damage>,
     /// Optional explicit base damage (before `bonus_flat_damage`, `damage_scale_bp`, crit, and
     /// attack-class scaling). When `None`, uses `stats.damage` (plus `roll_damage` if enabled).
     pub damage_override: Option<i32>,
@@ -85,6 +89,8 @@ impl InstantAttackSpec {
             proc_modifiers: true,
             true_strike: false,
             can_miss: true,
+            requires_attack_permission: false,
+            fixed_damage_override: None,
             damage_override: None,
             roll_damage: false,
             bonus_flat_damage: 0,
@@ -114,6 +120,57 @@ impl InstantAttackSpec {
         }
     }
 }
+
+/// An attack's launch conditions that must hold when its windup starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, crate::engine::StateHash, crate::engine::Specimen)]
+pub(crate) struct AttackWindup {
+    pub target: Entity,
+    pub petrify: bool,
+}
+
+#[derive(Clone, Copy)]
+enum IllusionReaction {
+    Any,
+    RealBody,
+    Disruption,
+}
+
+#[derive(Clone, Copy)]
+struct AttackReactionPolicy {
+    images: IllusionReaction,
+    gates_on_break: bool,
+    living_source: bool,
+    living_target: bool,
+    combat_target: bool,
+}
+
+const WITCHCRAFT: AttackReactionPolicy = AttackReactionPolicy {
+    images: IllusionReaction::Any,
+    gates_on_break: true,
+    living_source: true,
+    living_target: false,
+    combat_target: false,
+};
+const MENACE: AttackReactionPolicy = AttackReactionPolicy {
+    images: IllusionReaction::Disruption,
+    living_target: true,
+    combat_target: true,
+    ..WITCHCRAFT
+};
+const FEAST: AttackReactionPolicy = AttackReactionPolicy {
+    images: IllusionReaction::RealBody,
+    ..WITCHCRAFT
+};
+const HAMMER: AttackReactionPolicy = AttackReactionPolicy {
+    living_source: false,
+    living_target: true,
+    combat_target: true,
+    ..WITCHCRAFT
+};
+const TAG_TEAM: AttackReactionPolicy = AttackReactionPolicy {
+    gates_on_break: false,
+    ..HAMMER
+};
 
 /// What a unit's passives add to one swing, rolled at its attack point.
 #[derive(Clone, Copy)]
@@ -388,6 +445,10 @@ impl World {
             || self.is_out_of_world(spec.target)
             || self.stats.get(spec.target).is_some_and(|s| s.invulnerable)
             || !self.attack_form_allows_target(spec.attacker, spec.target)
+            || (spec.requires_attack_permission
+                && (!self.can_attack(spec.attacker)
+                    || self.disarmed(spec.attacker)
+                    || self.held(spec.attacker)))
         {
             return;
         }
@@ -417,6 +478,19 @@ impl World {
         }
     }
 
+    pub(super) fn capture_attack_windup(&mut self, by: Entity, target: Entity) {
+        let below = self.abilities.get(by).is_some_and(|book| {
+            book.slots.iter().any(|slot| slot.id == NeutralAbility::Petrify.id() && slot.level > 0)
+        });
+        if below {
+            let Spell::Strike(Strike::Petrify { below_pct, .. }) = *NeutralAbility::Petrify.spell() else {
+                unreachable!("Petrify declares its health threshold");
+            };
+            let petrify = self.below_petrify_threshold(by, below_pct);
+            self.attack_windup.insert(by, AttackWindup { target, petrify });
+        }
+    }
+
     /// Bonus attack damage against enemy creeps (Quelling Blade / Battle Fury); never applies on
     /// allied creep denies.
     pub(super) fn creep_bonus_damage(
@@ -443,9 +517,10 @@ impl World {
         spec: InstantAttackSpec,
         stats: &Stats,
         soldier: bool,
-    ) -> i32 {
+    ) -> (i32, Option<bota_core::Damage>) {
         let raw_base = match spec.damage_override {
             Some(dmg) => dmg,
+            None if spec.fixed_damage_override.is_some() => 0,
             None => {
                 let creep_bonus = self.creep_bonus_damage(spec.attacker, spec.target, stats);
                 let forest_pct = self.spirit_of_the_forest_pct(spec.attacker, spec.target);
@@ -463,7 +538,7 @@ impl World {
             }
         };
         let mut base_damage = raw_base.saturating_add(spec.bonus_flat_damage);
-        if spec.damage_override.is_none() {
+        if spec.damage_override.is_none() && spec.fixed_damage_override.is_none() {
             base_damage += self.bonus_attack_damage_against(spec.attacker, spec.target);
         }
         if !soldier {
@@ -471,18 +546,25 @@ impl World {
                 .saturating_add(self.incapacitating_bite_damage(spec.attacker, spec.target))
                 .saturating_add(self.feast_bonus_damage(spec.attacker, spec.target));
         }
+        if let Some(exact) = spec.fixed_damage_override {
+            let exact = exact
+                .saturating_add(bota_core::Damage::whole(base_damage))
+                .basis_points(i32::from(spec.damage_scale_bp))
+                .saturating_add(bota_core::Damage::whole(spec.post_scale_bonus_damage));
+            return (exact.floor(), Some(exact));
+        }
         if i32::from(spec.damage_scale_bp) != rules::NOMINAL_BP {
             base_damage = (i64::from(base_damage) * i64::from(spec.damage_scale_bp)
                 / i64::from(rules::NOMINAL_BP)) as i32;
         }
-        base_damage.saturating_add(spec.post_scale_bonus_damage)
+        (base_damage.saturating_add(spec.post_scale_bonus_damage), None)
     }
 
     fn instant_swing(
         &mut self,
         spec: InstantAttackSpec,
         stats: &Stats,
-        base_damage: i32,
+        (base_damage, exact_base): (i32, Option<bota_core::Damage>),
         class_pct: i32,
         soldier: bool,
     ) -> Swing {
@@ -534,7 +616,7 @@ impl World {
         } else {
             0
         };
-        let (damage, effect) = self.class_attack_damage(
+        let (mut damage, effect) = self.class_attack_damage(
             spec.target,
             bota_core::amplify(base_damage, boost.crit_pct.saturating_mul(100))
                 + boost.marksmanship_bonus
@@ -543,6 +625,14 @@ impl World {
             effect,
             &mut laid,
         );
+        if let Some(base) = exact_base {
+            let exact = base.percent(boost.crit_pct).saturating_add(bota_core::Damage::whole(
+                boost.marksmanship_bonus + bonus,
+            ));
+            let exact = if self.structure(target) { exact } else { exact.percent(class_pct) };
+            damage = exact.floor();
+            riders.damage_fraction = exact.subtract(bota_core::Damage::whole(damage)).health().raw as u16;
+        }
         let proc_pct = if self.structure(spec.target) {
             100
         } else {
@@ -1568,6 +1658,32 @@ impl World {
         false
     }
 
+    fn attack_reaction_allowed(&self, by: Entity, on: Entity, policy: AttackReactionPolicy) -> bool {
+        if (policy.living_source && !self.alive(by))
+            || (policy.living_target && !self.alive(on))
+            || (policy.gates_on_break && self.broken(by))
+            || (policy.combat_target
+                && (self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward)))
+        {
+            return false;
+        }
+        match policy.images {
+            IllusionReaction::Any => true,
+            IllusionReaction::RealBody => !self.wears_illusion(by),
+            IllusionReaction::Disruption => {
+                !self.wears_illusion(by)
+                    || matches!(
+                        self.hero_body_role.get(by),
+                        Some(crate::game::HeroBodyRole::Illusion {
+                            source_ability: AbilityId::DISRUPTION,
+                            ..
+                        })
+                    )
+                    || self.illusion_from(by, AbilityId::DISRUPTION)
+            }
+        }
+    }
+
     /// Answers to the blows that landed this tick: what their attackers'
     /// lifesteal mends, the chain lightning they let loose, and what their
     /// strikes lay on the struck. A swing that missed is not among them; a
@@ -1625,6 +1741,9 @@ impl World {
                 self.on_attack_landed_drow_ranger(by, on, blow.effect);
                 self.on_attack_landed_jakiro(by, on, blow.effect);
                 self.on_attack_landed_tusk(by, on, blow.effect);
+                if self.attack_reaction_allowed(by, on, TAG_TEAM) {
+                    self.on_attack_landed_tag_team(blow);
+                }
                 self.on_attack_landed_snapfire(by, on, blow.effect);
                 self.on_attack_landed_huskar(by, on, blow.effect);
                 self.on_attack_landed_ancient_apparition(by, on, blow.effect);
@@ -1650,7 +1769,7 @@ impl World {
                     && self.team.get(on).is_some()
                     && blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
                 {
-                    self.on_attack_landed_tiny(by, on, blow.dealt_damage);
+                    self.on_attack_landed_tiny(by, blow);
                 }
                 continue;
             }
@@ -1680,15 +1799,19 @@ impl World {
                 self.return_attack(by, on, blow);
                 self.on_attack_landed_counter_helix(by, on);
                 self.on_attack_landed_headshot(by, on);
-                self.on_attack_landed_witchcraft(by, on);
+                if self.attack_reaction_allowed(by, on, WITCHCRAFT) {
+                    self.on_attack_landed_witchcraft(blow);
+                }
                 self.on_attack_landed_slark(by, on);
                 self.on_attack_landed_storm_surge(by, on);
-                self.on_attack_landed_moon_glaives(by, on, blow.dealt_damage);
+                self.on_attack_landed_moon_glaives(blow);
                 self.on_attack_landed_lightning_hands(by, on);
                 self.on_attack_landed_antimage(by, on);
                 self.on_attack_landed_greater_bash(by, on);
                 self.on_attack_landed_poison_touch(by, on);
-                self.on_attack_landed_shadow_demon_menace(by, on);
+                if self.attack_reaction_allowed(by, on, MENACE) {
+                    self.on_attack_landed_shadow_demon_menace(blow);
+                }
                 self.on_attack_landed_winter_wyvern(by, on);
                 self.on_quiver_landed(by, on, blow.effect);
                 self.on_attack_landed_enigma(by, on);
@@ -1699,7 +1822,11 @@ impl World {
                 };
                 self.on_attack_landed_faceless_void(by, on, time_lock_depth);
                 self.on_attack_landed_furion(by, on);
-                self.on_attack_landed_night_stalker(by, on);
+                if self.attack_reaction_allowed(by, on, FEAST)
+                    && let Some(factor) = self.attack_lifesteal_factor(by, on, blow.dealt_damage.ceil())
+                {
+                    self.on_attack_landed_night_stalker(blow, factor);
+                }
                 self.on_attack_landed_warlock(by, on, blow.dealt_damage.ceil());
                 self.on_attack_landed_visage(by, on, blow.dealt_damage.ceil());
                 self.on_attack_landed_largo(by, on, blow.dealt_damage);
@@ -1707,12 +1834,17 @@ impl World {
                 self.on_attack_landed_ogre_magi(by, on);
                 self.on_attack_landed_monkey_king(by, on, blow.stolen_damage);
                 self.on_attack_landed_abaddon(by, on);
-                self.on_attack_landed_omniknight(by, on, blow.effect);
+                if matches!(blow.effect, HitEffect::HammerOfPurity { .. })
+                    && self.attack_reaction_allowed(by, on, HAMMER)
+                {
+                    let factor = self.attack_lifesteal_factor(by, on, blow.dealt_damage.ceil());
+                    self.on_attack_landed_omniknight(blow, factor);
+                }
                 self.on_attack_landed_dawnbreaker(by, on, blow.dealt_damage);
                 self.on_attack_landed_dark_seer(by, on);
                 self.on_attack_landed_bloodseeker(by, on);
                 self.on_attack_landed_slardar(by, on);
-                self.on_attack_landed_tiny(by, on, blow.dealt_damage);
+                self.on_attack_landed_tiny(by, blow);
                 self.on_attack_landed_sand_king(by, on);
                 self.on_attack_landed_neutral(by, on, blow.dealt_damage, blow.item_potency);
                 self.on_attack_landed_phantom_lancer(by, on);
@@ -1831,6 +1963,7 @@ impl World {
                             level,
                         },
                         strike,
+                        blow.riders.petrify_at_windup,
                     ),
                     // What an item's other strikes do, they did as the swing went off.
                     (_, Origin::Item { .. }) => {}
@@ -2129,13 +2262,6 @@ impl World {
 
     fn return_ice_armor(&mut self, attacker: Entity, victim: Entity) {
         const OGRE_ICE_ARMOR: AbilityId = NeutralAbility::IceArmor.id();
-        if self
-            .stats
-            .get(attacker)
-            .is_none_or(|stats| stats.projectile_speed.is_some())
-        {
-            return;
-        }
         let source = self
             .working_modifiers(victim)
             .find(|held| held.inflictor == Some(Inflictor::Ability(OGRE_ICE_ARMOR)))
@@ -2278,7 +2404,7 @@ impl World {
     }
 
     /// One strike besides the splash, on a target that lives.
-    fn lay_strike(&mut self, given: Proc, strike: Strike) {
+    fn lay_strike(&mut self, given: Proc, strike: Strike, petrify_at_windup: Option<bool>) {
         match strike {
             Strike::Disarm { hits, ms, .. } => {
                 self.steal_weapon(given, hits, at_level(&ms, given.level));
@@ -2305,7 +2431,7 @@ impl World {
                 self.lay_debuff(given, ticks_of_ms(if hero { hero_ms } else { other_ms }));
             }
             Strike::Petrify { below_pct, ms, .. } => {
-                self.petrify(given, below_pct, at_level(&ms, given.level))
+                self.petrify(given, below_pct, at_level(&ms, given.level), petrify_at_windup)
             }
             Strike::Crit { .. }
             | Strike::Splash { .. }
@@ -2392,17 +2518,16 @@ impl World {
         self.put_modifier(given.on, held);
     }
 
+    fn below_petrify_threshold(&self, by: Entity, below_pct: i32) -> bool {
+        self.stats.get(by).zip(self.health.get(by)).is_some_and(|(stats, health)| {
+            i64::from(health.hp.raw) * 100 < i64::from(stats.max_hp.raw) * i64::from(below_pct)
+        })
+    }
+
     /// A blow off its wait, begun below `below_pct` of the bearer's health,
-    /// roots the target and burns it. Approximation: the health is read as
-    /// the blow lands, not as the swing begins, a few ticks earlier.
-    fn petrify(&mut self, given: Proc, below_pct: i32, ms: i32) {
-        let hurt = self
-            .stats
-            .get(given.by)
-            .zip(self.health.get(given.by))
-            .is_some_and(|(stats, health)| {
-                i64::from(health.hp.raw) * 100 < i64::from(stats.max_hp.raw) * i64::from(below_pct)
-            });
+    /// roots the target and burns it. An instant strike samples at release.
+    fn petrify(&mut self, given: Proc, below_pct: i32, ms: i32, at_windup: Option<bool>) {
+        let hurt = at_windup.unwrap_or_else(|| self.below_petrify_threshold(given.by, below_pct));
         if !hurt || !self.cooled_down(given) {
             return;
         }

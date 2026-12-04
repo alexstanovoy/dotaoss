@@ -7,7 +7,7 @@ use bota_core::{
     DamageFlags, Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -141,27 +141,22 @@ impl ShadowDemonState {
 impl World {
     /// Innate Menace (`shadow_demon_menace`): attacks apply a stacking incoming-damage
     /// amplification debuff (`1.9% + 0.1% * hero_level` per stack, 8s duration, respects Break).
-    pub(crate) fn on_attack_landed_shadow_demon_menace(&mut self, by: Entity, on: Entity) {
-        if !self.alive(by)
-            || !self.alive(on)
-            || self.broken(by)
-            || self.wears_illusion(by)
-            || !self.foes(by, on)
-            || !self.has_ability_or_innate(by, Ab::SHADOW_DEMON_MENACE)
-        {
+    pub(crate) fn on_attack_landed_shadow_demon_menace(&mut self, blow: &Landed) {
+        let Some(by) = blow.source else {
+            return;
+        };
+        // A Disruption image uses its creator's Menace even when it copies another hero.
+        let owner = self.illusion.get(by).map_or(by, |illusion| illusion.owner());
+        if !self.has_ability_or_innate(owner, Ab::SHADOW_DEMON_MENACE) {
             return;
         }
-        if matches!(
-            self.kind.get(on).copied(),
-            Some(UnitKind::Tower | UnitKind::Barracks | UnitKind::Ancient | UnitKind::Ward)
-        ) {
-            return;
-        }
-        let raw = self.lv(by, &SHADOW_DEMON_MENACE_V.stack, 0);
+        let raw = self.lv(owner, &SHADOW_DEMON_MENACE_V.stack, 0);
         let basis_points = raw.0 / 10;
-        let dur = self.lv_ticks(by, &SHADOW_DEMON_MENACE_V.duration, 0).max(1);
+        let dur = self
+            .lv_ticks(owner, &SHADOW_DEMON_MENACE_V.duration, 0)
+            .max(1);
         self.add_modifier_stacks(
-            on,
+            blow.target,
             Some(by),
             Some(Inflictor::Ability(Ab::SHADOW_DEMON_MENACE)),
             Ef::SHADOW_DEMON_MENACE,

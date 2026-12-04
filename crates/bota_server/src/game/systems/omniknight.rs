@@ -2,11 +2,13 @@
 //! Repel (`omniknight_martyr`), Hammer of Purity, Degen Aura (innate), and Guardian Angel
 //! (with Scepter global + buildings + heal amp).
 
-use bota_core::{ModFlags, ModifierKind, StatDelta, StatTalent, primary_damage, stat_talent};
+use bota_core::{Damage, ModFlags, ModifierKind, StatDelta, StatTalent, primary_damage, stat_talent};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, TalentSlot, Target, UnitKind};
 
 use crate::engine::Entity;
-use crate::game::{Hit, HitEffect, MAX_PENDING_PURIFICATIONS, PendingPurification, World};
+use crate::game::{
+    Hit, HitEffect, Landed, MAX_PENDING_PURIFICATIONS, Modifier, PendingPurification, World,
+};
 use bota_core::heroes::omniknight::data::{
     OMNIKNIGHT_DEGEN_AURA_V as DEGEN_AURA_V, OMNIKNIGHT_GUARDIAN_ANGEL_V as GUARDIAN_ANGEL_V,
     OMNIKNIGHT_HAMMER_OF_PURITY_V as HAMMER_OF_PURITY_V, OMNIKNIGHT_MARTYR_V as REPEL_V,
@@ -209,9 +211,19 @@ impl World {
 
     /// Attack-landed hook for Hammer of Purity: only triggers when a Hammer of Purity orb strike
     /// actually lands (never on miss/evasion).
-    pub(crate) fn on_attack_landed_omniknight(&mut self, by: Entity, on: Entity, fx: HitEffect) {
-        if let HitEffect::HammerOfPurity { level } = fx {
-            self.apply_hammer_of_purity(by, on, usize::from(level));
+    pub(crate) fn on_attack_landed_omniknight(
+        &mut self,
+        blow: &Landed,
+        heal_factor: Option<i32>,
+    ) {
+        if let (Some(by), HitEffect::HammerOfPurity { level }) = (blow.source, blow.effect) {
+            self.apply_hammer_of_purity(
+                by,
+                blow.target,
+                usize::from(level),
+                blow.raw_amount,
+                heal_factor,
+            );
         }
     }
 
@@ -242,10 +254,14 @@ impl World {
         def.damage + attr_dmg + talent_base
     }
 
-    fn apply_hammer_of_purity(&mut self, caster: Entity, target: Entity, level: usize) {
-        if self.broken(caster) || !self.alive(target) || self.structure(target) {
-            return;
-        }
+    fn apply_hammer_of_purity(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        level: usize,
+        physical: Damage,
+        heal_factor: Option<i32>,
+    ) {
         let base_dmg = self.lv_int(caster, &HAMMER_OF_PURITY_V.base_damage, level);
         let bonus_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.bonus_damage, level);
         let white_dmg = self.white_base_damage(caster);
@@ -282,21 +298,33 @@ impl World {
             );
         }
 
+        let Some(heal_factor) = heal_factor else {
+            return;
+        };
         let heal_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.heal_pct, level);
         let heal_dur = self.lv_ticks(caster, &HAMMER_OF_PURITY_V.heal_duration, level);
         let total_ticks = self
             .lv_int(caster, &HAMMER_OF_PURITY_V.total_ticks, level)
             .max(1);
-        let total_heal = (pure_dmg * heal_pct) / 100;
-        if total_heal > 0 && heal_dur > 0 && self.alive(caster) {
-            let per_beat = (total_heal / total_ticks).max(1);
-            let interval = (heal_dur / total_ticks as u32).max(1) as u16;
-            self.apply_ability_mod(
-                caster,
+        // Both portions count before the target's armor or barriers, and the
+        // creep factor applies only once, before dividing into healing pulses.
+        let pulse = physical
+            .saturating_add(Damage::whole(pure_dmg).basis_points(amp))
+            .ratio(
+                i64::from(heal_pct) * i64::from(heal_factor),
+                10_000 * i64::from(total_ticks),
+            );
+        if heal_dur == 0 || pulse == Damage::ZERO {
+            return;
+        }
+        let (amount, fraction) = Modifier::split_damage_amount(pulse);
+        self.put_modifier(
+            caster,
+            Modifier::new(
                 ModifierKind::Periodic {
                     effect: EffectId::HAMMER_OF_PURITY_HEAL,
-                    interval_ticks: interval,
-                    amount: per_beat,
+                    interval_ticks: (heal_dur / total_ticks as u32).max(1) as u16,
+                    amount,
                     kind: DamageKind::Pure,
                     is_heal: true,
                     lethal: false,
@@ -305,10 +333,11 @@ impl World {
                     flags: ModFlags::NONE,
                 },
                 Some(caster),
-                AbilityId::HAMMER_OF_PURITY,
+                Some(Inflictor::Ability(AbilityId::HAMMER_OF_PURITY)),
                 Some(heal_dur),
-            );
-        }
+            )
+            .with_damage_fraction(fraction),
+        );
     }
 
     /// Casts Guardian Angel: grants the self aura buff for `duration`, immediately protecting

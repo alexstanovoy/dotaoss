@@ -1293,11 +1293,14 @@ impl World {
         true
     }
 
-    fn note_effective_modifier_hostility(&mut self, on: Entity, held: &Modifier) {
-        if held.is_hostile()
+    fn effective_hostile_modifier(&self, on: Entity, held: &Modifier) -> bool {
+        held.is_hostile()
             && !disabled_in(&self.modifiers, held)
             && !crate::game::modifier_suppressed_by_immunity(held, self.is_debuff_immune(on))
-        {
+    }
+
+    fn note_effective_modifier_hostility(&mut self, on: Entity, held: &Modifier) {
+        if self.effective_hostile_modifier(on, held) {
             self.note_hurt_by(held.source, on);
         }
     }
@@ -1486,6 +1489,18 @@ impl World {
             self.modifiers.release(&mut displaced);
         }
         self.refresh_restoration(on, changes);
+        // A hostile cast can land without damage (for example Soulbind). Aura renewals
+        // use the separate timer-refresh path and do not count as new cast landings.
+        if let (Some(caster), Some(Inflictor::Ability(ability))) = (modifier.source, modifier.inflictor)
+            && self.effective_hostile_modifier(on, &modifier)
+            && self.modifiers.get(on).is_some_and(|mods| mods.active().any(|held| {
+                held.kind.effect_id() == modifier.kind.effect_id()
+                    && held.source == modifier.source
+                    && held.inflictor == modifier.inflictor
+            }))
+        {
+            self.on_hostile_ability_modifier_applied(caster, on, ability);
+        }
         if let Some(held) = immediate {
             match held.kind {
                 ModifierKind::Periodic { .. } => self.fire_periodic_beat(on, &held),

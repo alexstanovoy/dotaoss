@@ -2,10 +2,10 @@
 //! Midnight Feast, Hunter in the Night (innate), and Dark Ascension.
 
 use bota_core::{ModFlags, ModifierKind, StatDelta, ability_def, rules};
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
+use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind};
 
 use crate::engine::Entity;
-use crate::game::{Modifier, World};
+use crate::game::{Landed, Modifier, World};
 use bota_core::heroes::night_stalker::data::{
     NIGHT_STALKER_CRIPPLING_FEAR_V, NIGHT_STALKER_DARKNESS_V, NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V,
     NIGHT_STALKER_MIDNIGHT_FEAST_V, NIGHT_STALKER_VOID_V,
@@ -210,20 +210,17 @@ impl World {
     }
 
     /// E — Midnight Feast passive: heals the attacker on attack landed (breakable, AD-ready).
-    pub(crate) fn on_attack_landed_night_stalker(&mut self, by: Entity, on: Entity) {
+    pub(crate) fn on_attack_landed_night_stalker(&mut self, blow: &Landed, heal_factor: i32) {
+        let Some(by) = blow.source else {
+            return;
+        };
         let lvl = self.carried_level(by, AbilityId::MIDNIGHT_FEAST);
-        if lvl == 0
-            || self.broken(by)
-            || self.wears_illusion(by)
-            || !self.alive(by)
-            || self.structure(on)
-            || self.kind.get(on) == Some(&UnitKind::Ward)
-        {
+        if lvl == 0 {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let heal = self.lv_int(by, &NIGHT_STALKER_MIDNIGHT_FEAST_V.attack_heal, idx);
-        self.heal_from_ability(by, by, AbilityId::MIDNIGHT_FEAST, Fixed::from_int(heal));
+        let heal = self.lv_fixed(by, &NIGHT_STALKER_MIDNIGHT_FEAST_V.attack_heal, idx);
+        self.heal_from_ability(by, by, AbilityId::MIDNIGHT_FEAST, heal.scale_pct(heal_factor));
     }
 
     /// R — Dark Ascension: forces artificial Night, grants flying movement/vision and bonus

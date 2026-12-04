@@ -151,19 +151,23 @@ impl World {
         let max_mp = self.stats.get(on).map_or(Fixed::ZERO, |s| s.max_mana);
         let cur_mp = self.mana.get(on).map_or(Fixed::ZERO, |m| m.mana);
         let missing = (max_mp - cur_mp).max(Fixed::ZERO);
-        let dmg = (missing * self.lv_fixed(caster, &MV_V.mana_void_damage_per_mana, lvl)).to_int();
-        if dmg > 0 {
+        let dmg = missing * self.lv_fixed(caster, &MV_V.mana_void_damage_per_mana, lvl);
+        if dmg > Fixed::ZERO {
             let radius = self.lv_int(caster, &MV_V.mana_void_aoe_radius, lvl);
-            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+            let source = Some(caster);
+            let inflictor = Some(Inflictor::Ability(Ab::MANA_VOID));
+            let amp = self.outgoing_spell_amp_bp(source, DamageKind::Magical)
+                + self.stolen_spell_amp_bp(source, Ab::MANA_VOID);
+            let amp = amp.saturating_add(self.devour_spell_amp_bp(source, inflictor));
             for enemy in self.enemy_area_targets(caster, uc.to, radius, true) {
-                self.push_spell_hit(
-                    Some(caster),
-                    Ab::MANA_VOID,
+                self.hits.push_back(Hit::spell_fixed(
+                    source,
+                    inflictor,
                     enemy,
                     dmg,
                     DamageKind::Magical,
                     amp,
-                );
+                ));
             }
         }
         true

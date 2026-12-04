@@ -148,20 +148,11 @@ pub struct DamageAccum {
     pub ready_at: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
-#[state_hash(as_u8)]
-enum ForagedItem {
-    Toadstool,
-    Nut,
-    Ringcap,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 struct Foraging {
     trees: Vec<Tree>,
     refresh_at: u32,
     standing: Option<ForageStand>,
-    reward: Option<ForagedItem>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
@@ -169,41 +160,6 @@ struct ForageStand {
     tree: Tree,
     at: Vec2,
     since: u32,
-}
-
-/// The capacity left of a barrier of `class`; none for a modifier that is no such barrier. An
-/// item's pure-damage barrier counts among those against all damage.
-fn barrier_of_class(kind: &mut ModifierKind, class: bota_core::BarrierKind) -> Option<&mut i32> {
-    use bota_core::BarrierKind;
-    match kind {
-        ModifierKind::Barrier {
-            kind, remaining, ..
-        } if *kind == class => Some(remaining),
-        ModifierKind::ItemInvis {
-            magic_barrier_left, ..
-        } if class == BarrierKind::Magical => Some(magic_barrier_left),
-        ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. }
-            if class == BarrierKind::All =>
-        {
-            Some(left)
-        }
-        ModifierKind::ItemBuff {
-            item,
-            index,
-            amount,
-            ..
-        } => {
-            let barrier =
-                bota_core::ITEMS[usize::from(item.0)].modifiers[usize::from(*index)].barrier?;
-            let of = match barrier.kind {
-                DamageKind::Magical => BarrierKind::Magical,
-                DamageKind::Physical => BarrierKind::Physical,
-                DamageKind::Pure => BarrierKind::All,
-            };
-            (of == class).then_some(amount)
-        }
-        _ => None,
-    }
 }
 
 impl PulseClock {
@@ -412,6 +368,16 @@ impl NeutralItemsState {
         self.safety_bubbles.iter_mut().find(|b| b.entity == entity)
     }
 
+    pub(in crate::game::systems) fn drain_safety_bubble(
+        &mut self,
+        target: Entity,
+        amount: bota_core::Damage,
+    ) {
+        if let Some(bubble) = self.safety_bubble_mut(target) {
+            bubble.left -= amount.health().min(bubble.left);
+        }
+    }
+
     /// Registers or refreshes Block of Cheese Savory Shield's idle-recharge entry.
     pub(crate) fn arm_cheese_barrier(&mut self, entity: Entity, now: u32) {
         if let Some((_, at)) = self.cheese_barriers.iter_mut().find(|(e, _)| *e == entity) {
@@ -594,7 +560,8 @@ impl World {
         match active {
             NeutralActive::Leap => self.use_pogo_stick(user, def).is_some(),
             NeutralActive::GoldMark => self.use_red_ledger(user, def).is_some(),
-            NeutralActive::Forage => self.use_foraged_item(user).is_some(),
+            NeutralActive::Forage => false,
+            NeutralActive::ForagedFood => self.use_foraged_item(user, def, target, reach).is_some(),
             NeutralActive::RegenZone => self
                 .use_seeds_of_serenity(user, def, target, reach)
                 .is_some(),
@@ -751,7 +718,6 @@ impl World {
             if self
                 .neutral_artifact(user)
                 .is_none_or(|kit| kit.cooldown != 0)
-                || state.reward.is_some()
             {
                 state.standing = None;
                 continue;
@@ -762,15 +728,27 @@ impl World {
                 let mut roll = self
                     .rng
                     .for_unit_at_tick(Purpose::Forage, wire_id(user), self.tick);
-                state.reward = match roll.below(4) {
+                match roll.below(4) {
                     0 => {
                         self.award_gold(seat, def.value_int("gold_amount"), GoldPool::Reliable);
-                        None
                     }
-                    1 => Some(ForagedItem::Toadstool),
-                    2 => Some(ForagedItem::Nut),
-                    _ => Some(ForagedItem::Ringcap),
-                };
+                    pick => {
+                        let food = match pick {
+                            1 => ItemId::FORAGERS_HEALTH,
+                            2 => ItemId::FORAGERS_STATS,
+                            _ => ItemId::FORAGERS_MANA,
+                        };
+                        let charges = item_def(food).expect("Forager food is catalogued").charges;
+                        let stack = ItemStack::granted(food, self.seats[seat].slot, self.tick, charges);
+                        let taken = self.may_receive_item(user, food)
+                            && self.inventory.get_mut(user).is_some_and(|bag| bag.receive(stack));
+                        if taken {
+                            self.ensure_stats(user);
+                        } else {
+                            self.lay_loot_from(user, stack, at);
+                        }
+                    }
+                }
                 let cooldown = self.item_cooldown(user, FORAGERS_KIT);
                 self.start_item_cooldown(user, FORAGERS_KIT, cooldown);
             }
@@ -846,77 +824,84 @@ impl World {
         false
     }
 
-    pub(crate) fn foraged_item_ready(&self, user: Entity) -> bool {
-        self.equipped_neutral_artifact(user) == Some(FORAGERS_KIT)
-            && self
-                .neutral_items_rt
-                .foraging
-                .iter()
-                .any(|(owner, state)| *owner == user && state.reward.is_some())
+    /// Food is used from its own inventory slot. The kit itself is passive.
+    pub(crate) fn foraged_item_ready(&self, _user: Entity) -> bool {
+        false
     }
 
-    fn use_foraged_item(&mut self, user: Entity) -> Option<()> {
-        let max = self.stats.get(user)?.max_mana;
-        let state = self
-            .neutral_items_rt
-            .foraging
-            .iter_mut()
-            .find(|(owner, _)| *owner == user)?;
-        let reward = state.1.reward.take()?;
-        match reward {
-            ForagedItem::Toadstool => {
-                let hp = self.stats.get(user)?.max_hp.to_int();
+    fn use_foraged_item(
+        &mut self,
+        user: Entity,
+        def: &ItemDef,
+        target: Target,
+        reach: i32,
+    ) -> Option<()> {
+        let on = match target {
+            Target::None => user,
+            Target::Unit(id) => self.of_wire(id)?,
+            _ => return None,
+        };
+        if !self.alive(on)
+            || self.team.get(on) != self.team.get(user)
+            || (on != user && !self.within_reach(user, on, rules::units(reach)))
+        {
+            return None;
+        }
+        let stats = *self.stats.get(on)?;
+        let with = Some(Inflictor::Item(def.id));
+        match def.id {
+            ItemId::FORAGERS_HEALTH => {
+                let per_tick = stats.max_hp.mul_ratio(
+                    def.value_int("health_regen_pct"),
+                    100 * rules::TICKS_PER_SECOND as i32,
+                );
                 self.put_item_modifier(
                     user,
-                    FORAGERS_KIT,
-                    user,
-                    ModifierKind::stat_mod(
-                        EffectId(1050),
-                        bota_core::StatDelta {
-                            hp_regen_tenths: (hp / 10) as i16,
-                            ..bota_core::StatDelta::ZERO
-                        },
-                        bota_core::ModFlags::NONE,
-                    ),
-                    10 * rules::TICKS_PER_SECOND,
+                    def.id,
+                    on,
+                    ModifierKind::Mending {
+                        effect: EffectId::MENDING,
+                        per_tick,
+                        breaks: def.value_int("break_on_hero_damage") != 0,
+                    },
+                    def.value_ticks("buff_duration"),
                 );
             }
-            ForagedItem::Nut => {
-                use bota_proto::Attribute;
-                let mut delta = bota_core::StatDelta::ZERO;
-                match self.stats.get(user)?.primary {
-                    Some(Attribute::Strength) => delta.str_tenths = 10,
-                    Some(Attribute::Agility) => delta.agi_tenths = 10,
-                    Some(Attribute::Intelligence) => delta.int_tenths = 10,
-                    _ => {
-                        delta = bota_core::StatDelta {
-                            str_tenths: 10,
-                            agi_tenths: 10,
-                            int_tenths: 10,
-                            ..delta
-                        }
-                    }
-                }
+            ItemId::FORAGERS_STATS => {
+                let primary = (def.value_int("bonus_stat") * 10) as i16;
+                let universal = def.value("bonus_stat_uni")?.first()?.0 / 100;
+                let (str_tenths, agi_tenths, int_tenths) = match stats.primary {
+                    Some(bota_proto::Attribute::Strength) => (primary, 0, 0),
+                    Some(bota_proto::Attribute::Agility) => (0, primary, 0),
+                    Some(bota_proto::Attribute::Intelligence) => (0, 0, primary),
+                    None => (universal as i16, universal as i16, universal as i16),
+                };
                 self.put_stat_modifier(
-                    user,
+                    on,
                     Modifier::new(
                         ModifierKind::StatMod {
                             effect: EffectId(1050),
                             stackable: true,
-                            delta,
-                            flags: bota_core::ModFlags::NONE,
+                            delta: bota_core::StatDelta {
+                                str_tenths,
+                                agi_tenths,
+                                int_tenths,
+                                ..bota_core::StatDelta::ZERO
+                            },
+                            flags: bota_core::ModFlags::UNDISPELLABLE,
                         },
                         Some(user),
-                        Some(Inflictor::Item(FORAGERS_KIT)),
+                        with,
                         None,
                     ),
                 );
             }
-            ForagedItem::Ringcap => {
-                self.mana
-                    .get_mut(user)?
-                    .restore(Fixed::from_int(50) + max * Fixed::from_ratio(5, 100), max);
+            ItemId::FORAGERS_MANA => {
+                let restored = Fixed::from_int(def.value_int("replenish_amount"))
+                    + stats.max_mana.scale_pct(def.value_int("mana_pct"));
+                self.restore_mana(on, restored, with.map(|item| (user, item)));
             }
+            _ => return None,
         }
         Some(())
     }
@@ -1138,45 +1123,10 @@ impl World {
             return;
         }
         let barrier_dmg = self.neutral_value(user, def, "barrier_damage").max(0);
-        self.drain_neutral_barriers(on, barrier_dmg);
+        self.drain_barriers(on, bota_core::Damage::whole(barrier_dmg));
         let dmg = self.neutral_value(user, def, "damage").max(0);
         let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Physical);
         self.push_item_spell_hit(user, def.id, on, dmg, DamageKind::Physical, amp_bp);
-    }
-
-    /// Takes up to `remaining` off a unit's barriers class by class: magical, physical, then
-    /// those against all damage, Safety Bubble's last. What no barrier holds is lost.
-    fn drain_neutral_barriers(&mut self, target: Entity, remaining: i32) {
-        use bota_core::{BarrierKind, Damage};
-        let mut remaining = Damage::whole(remaining);
-        for class in [
-            BarrierKind::Magical,
-            BarrierKind::Physical,
-            BarrierKind::All,
-        ] {
-            if let Some(mods) = self.modifiers.get_mut(target) {
-                for held in mods.0.iter_mut().filter(|held| held.ticks_left != Some(0)) {
-                    if remaining == Damage::ZERO {
-                        break;
-                    }
-                    if let Some(left) = barrier_of_class(&mut held.kind, class) {
-                        let taken = super::super::hitting::soak_capacity(
-                            left,
-                            &mut held.damage_fraction,
-                            remaining,
-                        );
-                        remaining = remaining.subtract(taken);
-                    }
-                }
-                mods.remove_depleted_barriers();
-            }
-        }
-        self.consume_depleted_kit_barriers(target);
-        if remaining > Damage::ZERO
-            && let Some(bubble) = self.neutral_items_rt.safety_bubble_mut(target)
-        {
-            bubble.left -= remaining.health().min(bubble.left);
-        }
     }
 
     /// Puts `user` down on the open ground nearest `aim` back towards `from` through the
@@ -1977,12 +1927,14 @@ impl World {
 
     pub(crate) fn on_damage_landed_neutral(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.removal || blow.amount <= 0 {
+            let lost_health = blow.health_lost > Fixed::ZERO;
+            if blow.removal || (!lost_health && blow.barrier_absorbed == bota_core::Damage::ZERO) {
                 continue;
             }
-            // Safety Bubble & Block of Cheese: enemy damage delays idle barrier restoration.
+            // An absorbed hostile hit still interrupts Savory Shield's idle recovery.
             if self.enemy_damage(blow.source, blow.target) {
-                if let Some(b) = self.neutral_items_rt.safety_bubble_mut(blow.target)
+                if lost_health
+                    && let Some(b) = self.neutral_items_rt.safety_bubble_mut(blow.target)
                     && let Some(def) = item_def(SAFETY_BUBBLE)
                 {
                     b.restore_at = self.tick + def.value_ticks("restore_time").max(1);
@@ -1997,7 +1949,7 @@ impl World {
                     *at = self.tick + def.value_ticks("idle").max(1);
                 }
             }
-            if blow.reflected {
+            if !lost_health || blow.reflected {
                 continue;
             }
             let class = self.classify_damage_source(blow.source, blow.target);

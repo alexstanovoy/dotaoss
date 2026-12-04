@@ -57,6 +57,8 @@ pub struct Stats {
     /// Speed of the missile it throws. Absent for a melee attack.
     pub projectile_speed: Option<Fixed>,
     pub armor: Fixed,
+    /// Fraction of one raw `Fixed` armor unit, kept for physical settlement.
+    pub armor_subunits: i32,
     /// Base armor from hero base + agility (before item/aura/debuff bonus armor),
     /// pierced by effects like Drow Ranger's Marksmanship.
     pub base_armor: Fixed,
@@ -247,6 +249,28 @@ pub struct Stats {
 }
 
 impl Stats {
+    /// Carried through agility's division by six and percentage armor adjustments.
+    pub(in crate::game) const ARMOR_SUBUNITS: i64 = 6 * bota_core::rules::NOMINAL_BP as i64;
+
+    pub(in crate::game) fn armor_for_damage(&self) -> i64 {
+        i64::from(self.armor.raw) * Self::ARMOR_SUBUNITS + i64::from(self.armor_subunits)
+    }
+
+    pub(in crate::game) fn set_armor_for_damage(&mut self, armor: i64) {
+        let raw = armor.clamp(
+            i64::from(i32::MIN) * Self::ARMOR_SUBUNITS,
+            i64::from(i32::MAX) * Self::ARMOR_SUBUNITS,
+        );
+        self.armor.raw = (raw / Self::ARMOR_SUBUNITS) as i32;
+        self.armor_subunits = (raw % Self::ARMOR_SUBUNITS) as i32;
+    }
+
+    pub(in crate::game) fn base_armor_for_damage(&self) -> i64 {
+        // A body's authored base armor is in half points. Only agility adds a remainder.
+        i64::from(self.base_armor.raw) * Self::ARMOR_SUBUNITS
+            + i64::from(self.attributes.agility.raw % 6) * (Self::ARMOR_SUBUNITS / 6)
+    }
+
     /// Effective forced-movement / knockback resistance in basis points (`10_000 = 100%`),
     /// combining enemy-only sources (Solid Core, Tough) when `enemy` is true with universal
     /// signed sources (Stonefeather Satchel).

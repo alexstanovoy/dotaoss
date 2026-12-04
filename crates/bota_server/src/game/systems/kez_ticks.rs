@@ -326,31 +326,34 @@ impl World {
                 self.kez_heal(source, blow.health_lost.scale_pct(pct));
             }
             if blow.amount > 0 && self.alive(blow.target) {
-                self.kez_attack_landed(source, blow.target, blow.health_lost);
+                self.kez_attack_landed(source, blow);
             }
         }
     }
 
-    fn kez_attack_landed(&mut self, kez: Entity, target: Entity, amount: Fixed) {
+    fn kez_attack_landed(&mut self, kez: Entity, blow: &Landed) {
+        let target = blow.target;
+        let amount = blow.health_lost;
         if !self.foes(kez, target) {
             return;
         }
         let illusion = self.wears_illusion(kez);
+        let falcon = Some(bota_proto::Inflictor::Ability(Ab::FALCON_RUSH));
         if !illusion
+            && blow.inflictor != falcon
             && self.has_kez_effect(kez, Ef::FALCON_RUSH)
             && self.discipline_holds(kez, Ab::FALCON_RUSH)
         {
             let level = usize::from(self.carried_level(kez, Ab::FALCON_RUSH).max(1) - 1);
-            let echo = self.lv_int(kez, &d::KEZ_FALCON_RUSH_V.base_echo_damage, level);
-            let amp = self.outgoing_spell_amp_bp(Some(kez), DamageKind::Physical);
-            self.push_spell_hit(
-                Some(kez),
-                Ab::FALCON_RUSH,
-                target,
-                echo,
-                DamageKind::Physical,
-                amp,
-            );
+            let echo_pct = self.lv_int(kez, &d::KEZ_FALCON_RUSH_V.base_echo_damage, level);
+            let potency = blow.item_potency.scale(echo_pct * 100).clamp(0, i32::from(u16::MAX));
+            self.perform_instant_attack(crate::game::InstantAttackSpec {
+                fixed_damage_override: Some(blow.dealt_damage.percent(echo_pct)),
+                item_potency: Some(bota_core::ItemPotency::from_bp(potency as u16)),
+                inflictor: falcon,
+                can_miss: false,
+                ..crate::game::InstantAttackSpec::with_procs(kez, target)
+            });
         }
         // In build 6997 the illusion's own attack also applies Katana's bleed.
         if self.discipline_holds(kez, Ab::KAZURAI_KATANA) {

@@ -1,18 +1,48 @@
 //! Luna (`npc_dota_hero_luna`) abilities: Lucent Beam, Lunar Orbit, Moon Glaives,
 //! Lunar Blessing (innate), and Eclipse.
 
-use bota_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
+use bota_core::{Damage, ItemPotency, ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
-use crate::engine::Entity;
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    AreaQuery, Chain, ChainLife, ContactClock, GroundZone, Hit, Modifier, Pierce, Purpose, World,
-    wire_id,
+    AreaQuery, Category, ContactClock, GroundZone, Hit, InstantAttackSpec, Landed, Modifier,
+    Pierce, Purpose, World, wire_id,
 };
 use bota_core::heroes::luna::data::{
     LUNA_ECLIPSE_V, LUNA_LUCENT_BEAM_V, LUNA_LUNAR_BLESSING_V, LUNA_LUNAR_ORBIT_V,
     LUNA_MOON_GLAIVE_V,
 };
+
+const MOON_GLAIVE_DELAY: u32 = 3;
+const MOON_GLAIVE: Inflictor = Inflictor::Ability(AbilityId::MOON_GLAIVE);
+
+#[derive(Clone, Debug, PartialEq, Eq, Specimen, StateHash)]
+struct MoonGlaiveChain {
+    marker: Entity,
+    attacker: Entity,
+    at: Vec2,
+    struck: Vec<Entity>,
+    leaps_left: u8,
+    damage: Fixed,
+    keep_pct: i32,
+    radius: Fixed,
+    wait: u32,
+    item_potency: ItemPotency,
+    keep_potency_pct: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x9a)]
+pub struct MoonGlaiveState {
+    chains: Vec<MoonGlaiveChain>,
+}
+
+impl MoonGlaiveState {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.chains.is_empty()
+    }
+}
 
 impl World {
     /// Strikes `victim` with a single Lucent Beam from `caster` at 0-based `beam_level`,
@@ -68,17 +98,17 @@ impl World {
             .max(0) as usize;
         let bounce_r = self.lv_int(caster, &LUNA_LUCENT_BEAM_V.lucent_beam_bounce_range, level);
         if extra > 0 && bounce_r > 0 {
-            let mut candidates: Vec<(bool, i64, Entity)> = self
+            let mut candidates: Vec<(i64, Entity)> = self
                 .enemy_area_targets(caster, uc.to, bounce_r, false)
                 .into_iter()
                 .filter(|&e| e != uc.target)
                 .filter_map(|e| {
                     let pos = self.pos(e)?;
-                    Some((!self.is_hero(e), pos.distance_squared(uc.to), e))
+                    Some((pos.distance_squared(uc.to), e))
                 })
                 .collect();
-            candidates.sort_by_key(|&(not_hero, dist2, e)| (not_hero, dist2, e.index().0));
-            for (_, _, extra_victim) in candidates.into_iter().take(extra) {
+            candidates.sort_by_key(|&(distance, unit)| (distance, unit.index().0));
+            for (_, extra_victim) in candidates.into_iter().take(extra) {
                 self.strike_lucent_beam(caster, AbilityId::LUCENT_BEAM, extra_victim, level, true);
             }
         }
@@ -156,16 +186,14 @@ impl World {
         }
     }
 
-    /// Passive Moon Glaives: when an attack from Luna or a Luna illusion lands, spawns a physical
-    /// glaive bounce chain across enemies within `range` (500u AoE-widened).
-    pub(crate) fn on_attack_landed_moon_glaives(
-        &mut self,
-        attacker: Entity,
-        target: Entity,
-        dealt: bota_core::Damage,
-    ) {
+    /// Moon Glaives starts a chain with the attack's damage and item potency.
+    pub(crate) fn on_attack_landed_moon_glaives(&mut self, blow: &Landed) {
+        let Some(attacker) = blow.source else {
+            return;
+        };
+        let target = blow.target;
         let lvl = self.carried_level(attacker, AbilityId::MOON_GLAIVE);
-        if lvl == 0 || self.broken(attacker) || dealt == bota_core::Damage::ZERO {
+        if lvl == 0 || self.broken(attacker) || blow.inflictor == Some(MOON_GLAIVE) {
             return;
         }
         let (Some(at), Some(side)) = (self.pos(target), self.team.get(attacker).copied()) else {
@@ -173,37 +201,119 @@ impl World {
         };
         let idx = usize::from(lvl - 1);
         let owner = self.illusion.get(attacker).map_or(attacker, |i| i.owner());
-        let bounces = self
-            .lv_int(owner, &LUNA_MOON_GLAIVE_V.bounces, idx)
-            .clamp(0, 32) as u8;
-        let red_pct = self
-            .lv_int(owner, &LUNA_MOON_GLAIVE_V.damage_reduction_percent, idx)
-            .clamp(0, 100);
-        let keep_pct = (100 - red_pct).max(0);
-        let first_dmg = dealt.percent(keep_pct).health();
-        if bounces == 0 || first_dmg <= Fixed::ZERO {
+        let values = &LUNA_MOON_GLAIVE_V;
+        let bounces = self.lv_int(owner, &values.bounces, idx).clamp(0, 32) as u8;
+        let keep_pct = 100 - self.lv_int(owner, &values.damage_reduction_percent, idx).clamp(0, 100);
+        let keep_potency_pct = 100 - self.lv_int(owner, &values.effectiveness_reduction_percent, idx).clamp(0, 100);
+        let damage = blow.dealt_damage.percent(keep_pct).health();
+        if bounces == 0 || damage <= Fixed::ZERO {
             return;
         }
-        let reach = rules::units(self.lv_aoe(owner, &LUNA_MOON_GLAIVE_V.range, idx));
+        let radius = rules::units(self.lv_aoe(owner, &values.range, idx));
         let marker = self.spawn_placed(at, Angle::default(), side);
-        self.chain.insert(
+        self.moon_glaives.chains.push(MoonGlaiveChain {
             marker,
-            Chain {
-                source: attacker,
-                inflictor: Inflictor::Ability(AbilityId::MOON_GLAIVE),
-                at,
-                struck: vec![target],
-                leaps_left: bounces,
-                damage: first_dmg.raw,
-                keep_pct,
-                radius: reach,
-                delay: 3,
-                wait: 1,
-                life: ChainLife::Outlives,
-                damage_kind: DamageKind::Physical,
-                damage_amp_bp: Some(rules::NOMINAL_BP),
-            },
-        );
+            attacker,
+            at,
+            struck: vec![target],
+            leaps_left: bounces,
+            damage,
+            keep_pct,
+            radius,
+            wait: 1,
+            item_potency: diminished_potency(blow.item_potency, keep_potency_pct),
+            keep_potency_pct,
+        });
+    }
+
+    pub(crate) fn tick_moon_glaives(&mut self) {
+        if self.moon_glaives.is_empty() {
+            return;
+        }
+        let mut chains = std::mem::take(&mut self.moon_glaives.chains);
+        chains.sort_by_key(|chain| chain.marker.index().0);
+        chains.retain_mut(|chain| {
+            chain.wait = chain.wait.saturating_sub(1);
+            if chain.wait != 0 {
+                return true;
+            }
+            if chain.leaps_left > 0 && self.leap_moon_glaive(chain) && chain.leaps_left > 0 {
+                return true;
+            }
+            self.discard(chain.marker);
+            false
+        });
+        self.moon_glaives.chains = chains;
+    }
+
+    /// Hero reset retires the same projectile chains as every other cast.
+    pub(crate) fn reset_moon_glaives(&mut self, source: Entity) {
+        let mut removed = Vec::new();
+        self.moon_glaives.chains.retain(|chain| {
+            let keep = chain.attacker != source;
+            if !keep {
+                removed.push(chain.marker);
+            }
+            keep
+        });
+        for marker in removed {
+            self.discard(marker);
+        }
+    }
+
+    fn leap_moon_glaive(&mut self, chain: &mut MoonGlaiveChain) -> bool {
+        let from = chain.struck.last()
+            .filter(|&&last| self.alive(last))
+            .and_then(|&last| self.pos(last))
+            .unwrap_or(chain.at);
+        let nearest = |struck: &[Entity]| {
+            self.entities.iter().filter_map(|unit| {
+                if struck.contains(&unit) || !self.hostile(chain.marker, unit) || !self.is_foe(chain.marker, unit) {
+                    return None;
+                }
+                let position = self.pos(unit)?;
+                position.within(from, chain.radius).then(|| (position.distance_squared(from), unit))
+            }).min_by_key(|&(distance, unit)| (distance, unit.index().0))
+                .map(|(_, unit)| unit)
+        };
+        let mut next = nearest(&chain.struck);
+        if next.is_none() && chain.struck.len() > 1 {
+            let last = *chain.struck.last().expect("a glaive has hit at least one target");
+            chain.struck.clear();
+            chain.struck.push(last);
+            next = nearest(&chain.struck);
+        }
+        let Some(next) = next else {
+            return false;
+        };
+        if self.stats.get(chain.attacker).is_some() {
+            self.perform_instant_attack(InstantAttackSpec {
+                fixed_damage_override: Some(Damage::fixed(chain.damage)),
+                item_potency: Some(chain.item_potency),
+                inflictor: Some(MOON_GLAIVE),
+                can_miss: false,
+                no_crit: true,
+                no_lifesteal: true,
+                no_cleave: true,
+                ..InstantAttackSpec::with_procs(chain.attacker, next)
+            });
+        } else {
+            // A glaive in flight can outlive the attacker's entity and equipment.
+            self.push_splash_fixed(
+                Some(chain.attacker),
+                next,
+                chain.damage,
+                Some(MOON_GLAIVE),
+                Category::Plain,
+            );
+        }
+        chain.struck.push(next);
+        chain.at = self.pos(next).unwrap_or(chain.at);
+        chain.leaps_left -= 1;
+        chain.wait = MOON_GLAIVE_DELAY;
+        chain.damage = chain.damage.scale_pct(chain.keep_pct);
+        chain.item_potency = diminished_potency(chain.item_potency, chain.keep_potency_pct);
+        true
     }
 
     /// Casts Eclipse: requires Lucent Beam learned; turns day into temporary night for 10s and
@@ -517,4 +627,8 @@ impl World {
             self.fire_eclipse_beam(caster, lvl, at, step as u8);
         }
     }
+}
+
+fn diminished_potency(potency: ItemPotency, keep_pct: i32) -> ItemPotency {
+    ItemPotency::from_bp(potency.scale(keep_pct * 100).clamp(0, i32::from(u16::MAX)) as u16)
 }

@@ -13,7 +13,8 @@ use bota_proto::{
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    Candidates, CooldownAdjust, HitEffect, InstantAttackSpec, Landed, Modifier, Push,
+    Candidates, CooldownAdjust, DamageSourceClass, HitEffect, InstantAttackSpec, Landed, Modifier,
+    Push,
     RemovalReason, World,
 };
 use bota_core::heroes::monkey_king::data::{
@@ -1056,7 +1057,10 @@ impl World {
             if self.is_mischief_active(victim) {
                 self.end_mischief(victim);
             }
-            if blow.source.is_some_and(|source| self.is_hero(source))
+            if matches!(
+                self.classify_damage_source(blow.source, victim),
+                DamageSourceClass::HostileHero | DamageSourceClass::HostilePlayerControlled
+            )
                 && !self.is_tree_perched(victim)
                 && self.carried_level(victim, AbilityId::TREE_DANCE) > 0
             {

@@ -86,6 +86,7 @@ world_tables! {
 
     state {
         pub specialist: crate::game::SpecialistState = crate::game::SpecialistState::default();
+        pub moon_glaives: crate::game::MoonGlaiveState = crate::game::MoonGlaiveState::default();
         /// Ticks since the match began.
         pub tick: u32 = 0;
         /// Active effect entities, contributing no bytes to the fingerprint when idle.
@@ -655,6 +656,8 @@ world_tables! {
         /// First tick a delayed body can be included in a snapshot.
         pub(crate) reveal_at_tick: u32;
         pub death_ward_attack: crate::game::DeathWardAttack;
+        /// Eligibility captured for the weapon attack still in windup.
+        pub(crate) attack_windup: crate::game::AttackWindup;
     }
 
     derived {
@@ -1458,6 +1461,7 @@ impl World {
             }
         }
         if reset {
+            self.reset_moon_glaives(entity);
             let chains: Vec<Entity> = self
                 .entities
                 .iter()
@@ -2094,6 +2098,7 @@ impl World {
         self.disruptor_barrier_starts(&mut barrier_starts);
         let intent = self.scope(Phase::MovementIntent);
         self.tick_jungle();
+        self.tick_moon_glaives();
         self.tick_neutral_spells();
         self.march_lanes();
         drop(intent);

@@ -1048,7 +1048,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
     fn set_wearer(&mut self) {
         let held = |of: fn(u32) -> ModifierKind| self.modifiers.map_or(0, |mods| mods.count_of(of));
         self.intermediate.wearer = Wearer {
-            base_armor: self.now.base_armor,
+            base_armor: self.now.base_armor_for_damage(),
             health_fraction: self.pool_fraction(),
             hero: self.kind.kind == bota_proto::UnitKind::Hero,
             ranged: self.now.projectile_speed.is_some(),
@@ -1125,7 +1125,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
             .unwrap_or(0)
             .clamp(0, 100);
         if no_armor_pct > 0 {
-            self.now.armor -= wearer.base_armor * Fixed::from_ratio(no_armor_pct, 100);
+            self.now.set_armor_for_damage(
+                self.now.armor_for_damage() - wearer.base_armor * i64::from(no_armor_pct) / 100,
+            );
         }
         // Sniper's Take Aim passive attack range bonus (breakable, inherited by illusions).
         if wearer.ranged
@@ -1479,9 +1481,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         {
             let pct = overclocking.bonus_armor_pct.first().int();
             if pct > 0 {
-                self.now.armor += Fixed {
-                    raw: (i64::from(self.now.armor.raw) * i64::from(pct) / 100) as i32,
-                };
+                self.now.set_armor_for_damage(self.now.armor_for_damage() * (100 + i64::from(pct)) / 100);
             }
         }
         if !wearer.broken
@@ -2395,10 +2395,13 @@ impl<'a, 'data> Derivation<'a, 'data> {
 
     fn clamp_armor_and_rebase_pools(&mut self) {
         if self.sums.total_armor_pct != 0 {
-            self.now.armor = scaled(self.now.armor, (100 + self.sums.total_armor_pct).max(0));
+            let factor = (100 + self.sums.total_armor_pct).max(0);
+            self.now.set_armor_for_damage(self.now.armor_for_damage() * i64::from(factor) / 100);
         }
         if let Some(floor) = self.now.min_armor {
-            self.now.armor = self.now.armor.max(floor);
+            self.now.set_armor_for_damage(
+                self.now.armor_for_damage().max(i64::from(floor.raw) * Stats::ARMOR_SUBUNITS),
+            );
         }
         follow_pools(
             self.cx.stats.get(self.entity).copied(),
@@ -3347,7 +3350,7 @@ fn attack_damage(now: &mut Stats, sums: &Sums) {
 /// an illusion, and whether the fountain's buff shelters it.
 #[derive(Clone, Copy, Default)]
 struct Wearer {
-    base_armor: Fixed,
+    base_armor: i64,
     health_fraction: Fixed,
     hero: bool,
     ranged: bool,
@@ -4498,10 +4501,11 @@ fn add_buff(
         sums.add_restoration_mod(restoration_amp * rules::NOMINAL_BP / 100);
     }
     now.armor += kept(wearer.illusion, Fixed::from_int(of(Stat::Armor)));
-    now.armor += kept(
+    let base_change = kept(
         wearer.illusion,
-        wearer.base_armor * Fixed::from_ratio(of(Stat::BaseArmorPct), 100),
+        wearer.base_armor * i64::from(of(Stat::BaseArmorPct)) / 100,
     );
+    now.set_armor_for_damage(now.armor_for_damage() + base_change);
     let raw_resist = if wearer.hero {
         of(Stat::MagicResistPct)
     } else {
@@ -4855,7 +4859,9 @@ fn from_attributes(now: &mut Stats, secondary_pct: i32, damage_pct: i32) {
         .magic_resist_bp
         .saturating_add(intelligence_magic_resist_bp(has))
         .clamp(0, rules::NOMINAL_BP);
-    now.armor = sat_fixed_add(now.armor, agility_armor(has));
+    now.set_armor_for_damage(
+        now.armor_for_damage() + i64::from(has.agility.raw) * (Stats::ARMOR_SUBUNITS / 6),
+    );
     now.attack_speed = sat_fixed_add(
         now.attack_speed,
         scaled(agility_attack_speed(has), secondary_pct),
@@ -4966,6 +4972,7 @@ const BASE_STATS: Stats = Stats {
     attack_backswing: 0,
     projectile_speed: None,
     armor: Fixed::ZERO,
+    armor_subunits: 0,
     base_armor: Fixed::ZERO,
     min_armor: None,
     glacier_high_ground: false,

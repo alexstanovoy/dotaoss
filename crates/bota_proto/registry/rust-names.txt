@@ -367,6 +367,9 @@ item item_rapier
 item item_eldwurms_edda
 item item_horn_of_battle_greater
 item item_madstone_bundle
+item item_foragers_health
+item item_foragers_stats
+item item_foragers_mana
 
 # Effect symbols
 item item_psychic_headband

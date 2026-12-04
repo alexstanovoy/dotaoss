@@ -871,7 +871,6 @@ impl World {
             Ab::PHANTOMS_EMBRACE,
             Some(ph.ticks_left),
         );
-        self.apply_ink_trail(ph.owner, ph.target);
         self.ensure_stats(ph.target);
     }
 
@@ -1077,6 +1076,18 @@ impl World {
         let land = self.resolve_landing_for(unit, aim).at;
         if let Some(transform) = self.transform.get_mut(unit) {
             transform.pos = land;
+        }
+    }
+
+    /// An effective hostile ability modifier can mark a target without dealing damage.
+    pub(crate) fn on_hostile_ability_modifier_applied(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        ability: Ab,
+    ) {
+        if ability != Ab::INK_TRAIL {
+            self.apply_ink_trail(caster, target);
         }
     }
 

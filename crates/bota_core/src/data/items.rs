@@ -6042,3 +6042,75 @@ pub(crate) const ITEM_MADSTONE_BUNDLE: ItemData = ItemData {
     tempest_clonable: false,
     ..ItemData::DEFAULT
 };
+
+pub(crate) const ITEM_FORAGERS_HEALTH: ItemData = ItemData {
+    id: ItemId(364),
+    key: "item_foragers_health",
+    behavior: B::UNIT_TARGET
+        .and(B::IMMEDIATE)
+        .and(B::DONT_RESUME_ATTACK)
+        .and(B::SUPPRESS_ASSOCIATED_CONSUMABLE),
+    cast_range: 250,
+    charges: 1,
+    stack: 5,
+    purchasable: false,
+    dispel: Dispel::Basic,
+    limits: ItemLimits::UNSELLABLE,
+    tempest_clonable: false,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
+    values: &[
+        ("buff_duration", &[D::of("10")]),
+        ("health_regen_pct", &[D::of("1")]),
+        ("break_on_hero_damage", &[D::of("1")]),
+        ("bonus_damage", &[D::of("2")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_FORAGERS_STATS: ItemData = ItemData {
+    id: ItemId(365),
+    key: "item_foragers_stats",
+    behavior: B::IMMEDIATE
+        .and(B::NO_TARGET)
+        .and(B::OPTIONAL_UNIT_TARGET)
+        .and(B::DONT_RESUME_ATTACK)
+        .and(B::SUPPRESS_ASSOCIATED_CONSUMABLE),
+    charges: 1,
+    stack: 5,
+    purchasable: false,
+    limits: ItemLimits::UNSELLABLE,
+    tempest_clonable: false,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
+    values: &[
+        ("bonus_stat", &[D::of("1")]),
+        ("bonus_stat_uni", &[D::of("0.4")]),
+        ("bonus_move_speed", &[D::of("3")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_FORAGERS_MANA: ItemData = ItemData {
+    id: ItemId(366),
+    key: "item_foragers_mana",
+    behavior: B::IMMEDIATE
+        .and(B::NO_TARGET)
+        .and(B::OPTIONAL_UNIT_TARGET)
+        .and(B::DONT_RESUME_ATTACK)
+        .and(B::SUPPRESS_ASSOCIATED_CONSUMABLE),
+    cast_range: 400,
+    charges: 1,
+    stack: 5,
+    purchasable: false,
+    limits: ItemLimits::UNSELLABLE,
+    tempest_clonable: false,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
+    values: &[
+        ("bonus_int", &[D::of("2")]),
+        ("replenish_amount", &[D::of("50")]),
+        ("mana_pct", &[D::of("5")]),
+    ],
+    ..ItemData::DEFAULT
+};

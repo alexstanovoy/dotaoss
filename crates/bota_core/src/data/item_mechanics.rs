@@ -23,6 +23,9 @@ const VLADMIR_AURA: EffectId = EffectId::VLADMIR_AURA;
 const RISTULS_AURA: EffectId = EffectId::RISTULS_DEVOTION_AURA;
 const SPELL_WEAKNESS: EffectId = EffectId::BLOODSTONE_AURA;
 
+/// Default pickup reach for items whose script enables automatic pickup.
+const AUTO_PICKUP_RADIUS: i32 = 100;
+
 /// Neutral items sit in the dedicated neutral slot and cannot be dropped, sold, destroyed, or
 /// moved to the backpack.
 const NEUTRAL_LIMITS: crate::ItemLimits = crate::ItemLimits {
@@ -1695,11 +1698,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..neutral_from(&ITEM_POLLIWOG_CHARM)
     },
     neutral_active(&ITEM_SEEDS_OF_SERENITY, NeutralActive::RegenZone),
-    ItemDef {
-        aim: Some(Aim::Own),
-        effect: UseSpec::NeutralActive(NeutralActive::Forage),
-        ..neutral_from(&ITEM_FORAGERS_KIT)
-    },
+    neutral_from(&ITEM_FORAGERS_KIT),
     ItemDef {
         // Janggo's grant: a timed buff laid on every allied unit about the user, the user too.
         modifiers: &[ItemModifier {
@@ -3540,10 +3539,59 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         pickup: crate::PickupEligibility::RealHero,
-        auto_pickup_radius: 100,
+        auto_pickup_radius: AUTO_PICKUP_RADIUS,
         ..from(&ITEM_MADSTONE_BUNDLE)
     },
+    foraged_food(
+        &ITEM_FORAGERS_HEALTH,
+        Carried {
+            damage: int(&ITEM_FORAGERS_HEALTH, "bonus_damage"),
+            ..NOTHING
+        },
+        Aim::Unit,
+        Some(AllyUse::Effect { percent: 100 }),
+    ),
+    foraged_food(
+        &ITEM_FORAGERS_STATS,
+        Carried {
+            flat_move_speed: int(&ITEM_FORAGERS_STATS, "bonus_move_speed"),
+            ..NOTHING
+        },
+        Aim::Own,
+        None,
+    ),
+    foraged_food(
+        &ITEM_FORAGERS_MANA,
+        Carried {
+            attributes: Attributes {
+                intelligence: Fixed::from_int(int(&ITEM_FORAGERS_MANA, "bonus_int")),
+                ..Attributes::ZERO
+            },
+            ..NOTHING
+        },
+        Aim::Own,
+        Some(AllyUse::Effect { percent: 100 }),
+    ),
 ];
+
+/// Foraged food stacks in an ordinary bag and uses one charge when eaten.
+const fn foraged_food(
+    data: &ItemData,
+    carried: Carried,
+    aim: Aim,
+    ally: Option<AllyUse>,
+) -> ItemDef {
+    ItemDef {
+        aim: Some(aim),
+        ally,
+        carried,
+        spends: Spends::One,
+        effect: UseSpec::NeutralActive(NeutralActive::ForagedFood),
+        pickup: crate::PickupEligibility::RealHero,
+        auto_pickup_radius: AUTO_PICKUP_RADIUS,
+        ..from(data)
+    }
+}
 
 const fn berserkers_sabatons(move_speed_key: &str) -> Carried {
     let d = &ITEM_BERSERKERS_SABATONS;

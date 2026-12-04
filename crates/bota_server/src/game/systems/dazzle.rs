@@ -614,6 +614,7 @@ impl World {
                     }
                 }
                 self.perform_instant_attack(InstantAttackSpec {
+                    requires_attack_permission: true,
                     roll_damage: true,
                     ..InstantAttackSpec::with_procs(caster, unit)
                 });

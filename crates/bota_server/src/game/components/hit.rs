@@ -394,6 +394,10 @@ pub struct Riders {
     pub echo_slow_item: Option<ItemId>,
     /// Retaliate's answer, struck back at the attacker only if the attack hits.
     pub retaliation: Option<Retaliation>,
+    /// The Q16.16 fraction of a scaled attack, separate from its hit effect.
+    pub damage_fraction: u16,
+    /// Whether the attacker qualified to Petrify when this attack began.
+    pub petrify_at_windup: Option<bool>,
 }
 
 /// Retaliate's answer to an attack: who strikes back, and for how much.
@@ -430,6 +434,8 @@ impl Riders {
         serrated_shiv: false,
         echo_slow_item: None,
         retaliation: None,
+        damage_fraction: 0,
+        petrify_at_windup: None,
     };
 
     /// The procs, in the order they went off.
@@ -473,6 +479,14 @@ impl StateHash for Riders {
         if let Some(item) = self.echo_slow_item {
             fnv.u8(0xC0);
             item.state_hash(fnv);
+        }
+        if self.damage_fraction != 0 {
+            fnv.u8(0xC1);
+            self.damage_fraction.state_hash(fnv);
+        }
+        if let Some(eligible) = self.petrify_at_windup {
+            fnv.u8(0xC2);
+            eligible.state_hash(fnv);
         }
         for rider in self.iter() {
             match rider.inflictor {

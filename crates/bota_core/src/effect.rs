@@ -493,7 +493,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         ..debuff(1048, "modifier_silencer_brain_drain_permanent_debuff")
     },
     gathered(1049, "modifier_ringmaster_dark_carnival_souvenirs"),
-    buff(1050, "modifier_foragers_kit").with_stack_policy(StackPolicy::Multiple),
+    gathered(1050, "modifier_foragers_kit").with_stack_policy(StackPolicy::Multiple),
     debuff(1051, "modifier_frogmen_arm_of_the_deep_stun"),
     buff(1052, "modifier_dawnbreaker_luminosity"),
     strong_debuff(1053, "modifier_skypiercer_debuff"),

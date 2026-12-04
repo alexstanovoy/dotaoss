@@ -859,15 +859,16 @@ mod digest_pin_tests {
     #[test]
     fn pinned_catalogue_digests_are_bit_identical() {
         assert_eq!(
-            [55, 361, 362, Catalogue::FULL.items()].map(|count| Catalogue::first(count)
+            [55, 361, 362, 364, Catalogue::FULL.items()].map(|count| Catalogue::first(count)
                 .expect("valid prefix")
                 .prefix()
                 .digest),
             [
                 0xc6a6_f31b_ae50_051e,
-                0xea96_0b8e_d504_48e6,
-                0x31b8_3f72_400e_c6b5,
-                0xc13c_2119_6497_1d16,
+                0x3a47_c127_fb74_3bf8,
+                0x3431_277b_0982_fe0b,
+                0xc60b_dce2_7efd_c62c,
+                0x0461_5a2d_d856_bdec,
             ]
         );
     }

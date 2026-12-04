@@ -37,6 +37,7 @@ pub(crate) fn stats() -> Stats {
         attack_backswing: 0,
         projectile_speed: None,
         armor: Fixed::ZERO,
+        armor_subunits: 0,
         base_armor: Fixed::ZERO,
         min_armor: None,
         glacier_high_ground: false,

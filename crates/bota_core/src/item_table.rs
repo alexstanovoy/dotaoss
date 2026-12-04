@@ -230,10 +230,14 @@ const _: () = {
                 }
                 AllyUse::Effect { percent } => {
                     assert!(percent > 0 && percent <= 100);
-                    assert!(matches!(
-                        def.effect,
-                        UseSpec::Mend(_) | UseSpec::Replenish { .. } | UseSpec::Eat { .. }
-                    ));
+                    let reaches_ally = match def.effect {
+                        UseSpec::Mend(_) | UseSpec::Replenish { .. } | UseSpec::Eat { .. } => true,
+                        UseSpec::NeutralActive(crate::NeutralActive::ForagedFood) => {
+                            matches!(def.id, ItemId::FORAGERS_HEALTH | ItemId::FORAGERS_MANA)
+                        }
+                        _ => false,
+                    };
+                    assert!(reaches_ally);
                 }
             }
         }

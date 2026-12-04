@@ -14,6 +14,7 @@ pub(in crate::game::systems) use bota_core::decaying_step_pct;
 /// Applies Mana Break from any carried `OnAttack` item on `blow` (non-stacking: strongest burn
 /// wins), subtracting burned mana from `target` and returning physical bonus damage.
 pub(in crate::game::systems) fn apply_mana_burn(
+    attacker_book: Option<&crate::game::AbilityBook>,
     blow: &Hit,
     struck_foe: bool,
     struck_kind: Option<UnitKind>,
@@ -48,8 +49,17 @@ pub(in crate::game::systems) fn apply_mana_burn(
     let Some(pool) = mana.get_mut(blow.target) else {
         return 0;
     };
-    let burn =
-        crate::game::systems::applied::mana_loss_after(Fixed::from_int(best_burn), loss_rate);
+    // The carried-item share is a whole percentage, so carry the burn in
+    // hundredths to preserve fractional mana when Meepo splits it.
+    let mut carried_burn = bota_core::Carried {
+        mana: best_burn.saturating_mul(100),
+        ..bota_core::Carried::default()
+    };
+    super::super::meepo::apportion_carried_items(&mut carried_burn, attacker_book);
+    let burn = crate::game::systems::applied::mana_loss_after(
+        Fixed::from_ratio(carried_burn.mana, 100),
+        loss_rate,
+    );
     let burned = burn.min(Fixed::from_int(pool.mana.to_int().max(0)));
     pool.mana -= burned;
     (i64::from(burned.raw) * i64::from(best_ratio_milli) / (1000 * i64::from(Fixed::ONE.raw)))
@@ -402,11 +412,12 @@ impl World {
 
 pub(in crate::game::systems) fn true_strike_from_debuffs(
     mods: &crate::game::Modifiers,
-    attacker: Entity,
     spell_immune: bool,
+    controls_attacker: impl Fn(Entity) -> bool,
 ) -> bool {
     mods.working(spell_immune).any(|held| {
-        held.kind.effect_id() == EffectId::BLOODTHORN_DEBUFF && held.source == Some(attacker)
+        held.kind.effect_id() == EffectId::BLOODTHORN_DEBUFF
+            && held.source.is_some_and(&controls_attacker)
     })
 }
 

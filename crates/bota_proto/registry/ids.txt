@@ -2540,6 +2540,9 @@ ability 906 live courier_take_stash_and_transfer_items
 ability 907 live courier_return_stash_items
 ability 908 live courier_transfer_items_to_other_player
 item 363 live item_madstone_bundle
+item 364 live item_foragers_health
+item 365 live item_foragers_stats
+item 366 live item_foragers_mana
 ability 909 live abyssal_underlord_portal_warp
 ability 910 live lone_druid_spirit_bear_fetch
 ability 911 live lone_druid_spirit_bear_summon_druid

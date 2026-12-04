@@ -743,6 +743,7 @@ impl World {
     }
 
     pub fn cancel_action(&mut self, entity: Entity) {
+        self.attack_windup.remove(entity);
         if self.holds_reflected_grip(entity) {
             self.cancel_reflected_grip(entity);
         }
@@ -1007,6 +1008,9 @@ impl World {
         };
         if !broken {
             self.come_due(entity, &mut action, &stats, carry, held);
+        }
+        if !matches!(action.state, ActionState::Attack { phase: ActionPhase::Before { .. }, .. }) {
+            self.attack_windup.remove(entity);
         }
         self.action.insert(entity, action);
         self.release_waiting(entity);
@@ -1291,6 +1295,7 @@ impl World {
             phase: ActionPhase::Before { progress: carry },
         };
         action.orb = orb;
+        self.capture_attack_windup(entity, target);
         action.attack_cooldown = cycle.saturating_sub(carry);
         self.end_mischief(entity);
         if orb.is_none() {
@@ -1391,13 +1396,17 @@ impl World {
         target: Entity,
         stats: &Stats,
     ) -> bool {
+        let petrify = self.attack_windup.remove(entity)
+            .filter(|windup| windup.target == target)
+            .map(|windup| windup.petrify);
         let Some(slot) = action.orb.take() else {
-            self.strike(entity, target, stats);
+            let stats = self.attack_launch_stats(entity, target, stats);
+            self.strike_with_eligibility(entity, target, &stats, None, None, petrify);
             return true;
         };
         if self.ability_in(entity, slot) == AbilityId::IMPETUS {
             let effect = self.release_impetus_attack(entity, slot, target);
-            self.strike_with_effect(entity, target, stats, effect, None);
+            self.strike_with_eligibility(entity, target, stats, effect, None, petrify);
             return true;
         }
         // The windup already started the attack clock. Let the cast's release
@@ -2149,6 +2158,18 @@ impl World {
         forced_effect: Option<HitEffect>,
         forced_tidebringer: Option<crate::game::TidebringerStrike>,
     ) {
+        self.strike_with_eligibility(attacker, on, stats, forced_effect, forced_tidebringer, None);
+    }
+
+    fn strike_with_eligibility(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        forced_effect: Option<HitEffect>,
+        forced_tidebringer: Option<crate::game::TidebringerStrike>,
+        petrify: Option<bool>,
+    ) {
         self.break_lycan_wolf_invisibility(attacker);
         // A swing that began is never struck from where it may not be: [`World::worth_swinging_at`]
         // breaks it off first, so this is a guard and not the rule.
@@ -2192,7 +2213,8 @@ impl World {
             backstab_true_strike,
         };
         let damage = self.roll_swing_damage(attacker, on, stats);
-        let main = self.prepare_main_swing(attacker, on, stats, damage, &setup);
+        let mut main = self.prepare_main_swing(attacker, on, stats, damage, &setup);
+        main.swing.riders.petrify_at_windup = petrify;
         self.release_main_swing(attacker, on, stats, main);
     }
 

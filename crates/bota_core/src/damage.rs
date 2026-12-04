@@ -158,6 +158,13 @@ impl Damage {
         self.ratio(numerator, denominator)
     }
 
+    /// Settles physical damage against armor that carries a remainder below the
+    /// display's fixed-point precision. `subunits` counts parts of one raw fixed unit.
+    pub fn mitigate_physical(self, armor: i64, subunits: i64) -> Self {
+        let (numerator, denominator) = physical_ratio(armor, subunits);
+        self.ratio(numerator, denominator)
+    }
+
     /// Keeps the share of this amount that survived proportional reductions.
     pub fn remaining_share(self, left: Self, before: Self) -> Self {
         if before == Self::ZERO {
@@ -169,24 +176,26 @@ impl Damage {
 
 fn mitigation_ratio(kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> (i64, i64) {
     match kind {
-        DamageKind::Physical => {
-            // Dota's curve: 1 / (1 + 0.06 a) above zero, 2 - 1 / (1 + 0.06 |a|) below it.
-            let unit = 100 * i64::from(Fixed::ONE.raw);
-            let scaled = i64::from(rules::ARMOR_SCALE) * i64::from(armor.raw).abs();
-            let denominator = unit + scaled;
-            let numerator = if armor < Fixed::ZERO {
-                denominator + scaled
-            } else {
-                unit
-            };
-            (numerator, denominator)
-        }
+        DamageKind::Physical => physical_ratio(i64::from(armor.raw), 1),
         DamageKind::Magical => {
             let let_through = (i64::from(rules::NOMINAL_BP) - i64::from(magic_resist_bp)).max(0);
             (let_through, i64::from(rules::NOMINAL_BP))
         }
         DamageKind::Pure => (1, 1),
     }
+}
+
+fn physical_ratio(armor: i64, subunits: i64) -> (i64, i64) {
+    // Dota's curve: 1 / (1 + 0.06 a) above zero, 2 - 1 / (1 + 0.06 |a|) below it.
+    let unit = 100 * i64::from(Fixed::ONE.raw) * subunits;
+    let scaled = i64::from(rules::ARMOR_SCALE) * armor.abs();
+    let denominator = unit + scaled;
+    let numerator = if armor < 0 {
+        denominator + scaled
+    } else {
+        unit
+    };
+    (numerator, denominator)
 }
 
 #[cfg(test)]

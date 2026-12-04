@@ -196,11 +196,12 @@ impl World {
     }
 
     /// Launches Witchcraft ghost(s) when Death Prophet lands an attack on an enemy.
-    pub(crate) fn on_attack_landed_witchcraft(&mut self, atk: Entity, target: Entity) {
-        if !self.alive(atk)
-            || self.broken(atk)
-            || self.wears_illusion(atk)
-            || !self.wears(atk, Mk::Witchcraft)
+    pub(crate) fn on_attack_landed_witchcraft(&mut self, blow: &Landed) {
+        let Some(atk) = blow.source else {
+            return;
+        };
+        let target = blow.target;
+        if !self.wears(atk, Mk::Witchcraft)
             || !self.kind.get(target).is_some_and(|&k| is_spirit_kind(k))
         {
             return;

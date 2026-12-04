@@ -632,6 +632,7 @@ pub enum NeutralActive {
     AreaDispel,
     Summon,
     Illusion,
+    ForagedFood,
 }
 
 /// Extra passive hooks for neutral artifacts with combat state.

@@ -158,7 +158,7 @@ pub fn intelligence_magic_resist_bp(has: Attributes) -> i32 {
 
 /// The armor agility is worth: every fraction of it pays (the game's server code).
 pub fn agility_armor(has: Attributes) -> Fixed {
-    rules::ARMOR_PER_AGILITY * has.agility
+    has.agility.mul_ratio(1, 6)
 }
 
 /// The attack speed agility is worth: every fraction of it pays (the game's server code

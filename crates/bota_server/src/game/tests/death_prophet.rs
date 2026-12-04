@@ -8,7 +8,7 @@ use bota_proto::{
 
 use crate::game::tests::hero_harness::{
     HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, grant_talent,
-    stats_of,
+    push_attack_hit, stats_of,
 };
 use crate::game::{Entity, Event, wire_id};
 
@@ -636,7 +636,7 @@ fn witchcraft_attack_spirit_travels_at_1300_and_is_disjointable() {
 
     let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 450);
     fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
-    fx.world.on_attack_landed_witchcraft(fx.hero, fx.foe);
+    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 20);
     let spirit = fx
         .world
         .death_prophet

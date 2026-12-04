@@ -469,6 +469,7 @@ fn chaos_strike_blow(fx: &HeroTestFixture, on: Entity, stolen: i32) -> crate::ga
         target: on,
         target_hp_before: Fixed::from_int(500),
         health_lost: Fixed::from_int(stolen),
+        barrier_absorbed: bota_core::Damage::ZERO,
         amount: stolen,
         kind: bota_proto::DamageKind::Physical,
         at: fx.pos(on),

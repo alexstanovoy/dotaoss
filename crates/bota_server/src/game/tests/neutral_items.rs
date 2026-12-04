@@ -2441,8 +2441,7 @@ fn equip_neutral_pair(
 
 #[test]
 fn foraged_consumable_is_ready_during_the_harvest_cooldown() {
-    let kit = item_by_key("item_foragers_kit").unwrap();
-    let (mut world, hero) = (0..16)
+    let (mut world, hero, food) = (0..16)
         .find_map(|seed| {
             let mut world = duel_world(true, seed);
             start_game(&mut world);
@@ -2473,7 +2472,13 @@ fn foraged_consumable_is_ready_during_the_harvest_cooldown() {
                         wire_id(hero),
                         world.tick,
                     );
-                    return (reward.below(4) != 0).then_some((world, hero));
+                    let food = match reward.below(4) {
+                        0 => return None,
+                        1 => ItemId::FORAGERS_HEALTH,
+                        2 => ItemId::FORAGERS_STATS,
+                        _ => ItemId::FORAGERS_MANA,
+                    };
+                    return Some((world, hero, food));
                 }
             }
             panic!("standing by a tree should complete Forage");
@@ -2481,6 +2486,10 @@ fn foraged_consumable_is_ready_during_the_harvest_cooldown() {
         .expect("a seeded forage produces a consumable");
 
     run(&mut world, 4);
+    let bag = world.inventory.get(hero).expect("hero bag");
+    let stack = bag.slots[0].expect("food in the first free inventory slot");
+    // Each foraged food starts with one charge in build-6997 items.txt.
+    assert_eq!((stack.id, stack.charges), (food, 1));
     let harvest_cooldown = world
         .inventory
         .get(hero)
@@ -2494,20 +2503,26 @@ fn foraged_consumable_is_ready_during_the_harvest_cooldown() {
         neutral_equipment(&world, Some(Team::Radiant), hero)
             .unwrap()
             .cooldown_left,
-        0
+        harvest_cooldown
     );
+    let target = if food == ItemId::FORAGERS_HEALTH {
+        Target::Unit(wire_id(hero))
+    } else {
+        Target::None
+    };
     let events = give(
         &mut world,
         RADIANT,
         Order::Use {
-            slot: ItemSlot::NEUTRAL,
-            target: Target::None,
+            slot: ItemSlot(0),
+            target,
         },
     );
     assert!(events.iter().any(|event| matches!(
         event.kind(),
-        EventKind::ItemUsed { item, .. } if item == kit
+        EventKind::ItemUsed { item, .. } if item == food
     )));
+    assert!(world.inventory.get(hero).expect("hero bag").slots[0].is_none());
     let after = world
         .inventory
         .get(hero)

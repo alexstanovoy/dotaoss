@@ -563,7 +563,7 @@ fn fractional_attributes_pay_unfloored_except_primary_damage() {
     let levels = i32::from(level) - 1;
     let whole = |f: Fixed| Fixed::from_int(f.to_int());
 
-    let armor = |agi| Fixed::from_int(base.armor) + agi * Fixed::from_ratio(1, 6);
+    let armor = |agi: Fixed| Fixed::from_int(base.armor) + agi.mul_ratio(1, 6);
     assert_eq!(stats.armor, armor(has.agility), "level {level} armor");
     assert_ne!(stats.armor, armor(whole(has.agility)));
 

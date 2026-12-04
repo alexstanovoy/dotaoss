@@ -13,6 +13,7 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
+use crate::game::{InstantAttackSpec, Landed};
 use crate::game::{CooldownAdjust, Hit, Modifier, RemovalReason, World};
 use bota_core::heroes::tiny::data::{
     TINY_AVALANCHE_V, TINY_GROW_V, TINY_TOSS_TREE_V, TINY_TOSS_V, TINY_TREE_CHANNEL_V,
@@ -789,15 +790,30 @@ impl World {
             ModFlags::NONE,
         );
 
+        let inflictor = Some(Inflictor::Ability(proj.ability));
         for enemy in self.enemy_area_targets(proj.caster, proj.dest, proj.splash_radius, true) {
-            self.hits.push_back(Hit::spell(
-                Some(proj.caster),
-                Some(Inflictor::Ability(proj.ability)),
-                enemy,
-                total_dmg,
-                Dk::Physical,
-                rules::NOMINAL_BP,
-            ));
+            // Tree Throw's unit target receives the attack. Its surrounding units
+            // (and the point-targeted throws) receive the physical splash.
+            if proj.ability == Ab::TINY_TOSS_TREE && proj.target_unit == Some(enemy)
+                && self.stats.get(proj.caster).is_some()
+            {
+                self.perform_instant_attack(InstantAttackSpec {
+                    inflictor,
+                    roll_damage: true,
+                    bonus_flat_damage: bonus_damage,
+                    can_miss: false,
+                    ..InstantAttackSpec::with_procs(proj.caster, enemy)
+                });
+            } else {
+                self.hits.push_back(Hit::spell(
+                    Some(proj.caster),
+                    inflictor,
+                    enemy,
+                    total_dmg,
+                    Dk::Physical,
+                    rules::NOMINAL_BP,
+                ));
+            }
             if proj.apply_shard_slow && slow_ticks > 0 {
                 self.apply_ability_mod(
                     enemy,
@@ -812,15 +828,16 @@ impl World {
 
     /// On-attack-landed hook for Tree Grab: bonus building damage, directional splash/cleave,
     /// and charge consumption.
-    pub(crate) fn on_attack_landed_tiny(
-        &mut self,
-        attacker: Entity,
-        victim: Entity,
-        dealt: bota_core::Damage,
-    ) {
-        if !self.has_effect(attacker, Ef::TINY_TREE_GRAB) || self.wears_illusion(attacker) {
+    pub(crate) fn on_attack_landed_tiny(&mut self, attacker: Entity, blow: &Landed) {
+        // A thrown tree has its own splash and has already spent the held tree.
+        if blow.inflictor == Some(Inflictor::Ability(Ab::TINY_TOSS_TREE))
+            || !self.has_effect(attacker, Ef::TINY_TREE_GRAB)
+            || self.wears_illusion(attacker)
+        {
             return;
         }
+        let victim = blow.target;
+        let dealt = blow.dealt_damage;
         let tg_lvl = self.carried_level(attacker, Ab::TINY_TREE_GRAB);
         let idx = usize::from(tg_lvl.saturating_sub(1)).min(3);
 

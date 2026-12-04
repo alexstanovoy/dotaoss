@@ -7,7 +7,8 @@ use bota_proto::{
 };
 
 use super::hero_harness::{
-    HeroTestFixture, damage_from, give_item, grant_scepter, grant_shard, spawn_creep, stats_of,
+    HeroTestFixture, damage_from, give_item, grant_scepter, grant_shard, push_attack_hit,
+    spawn_creep, stats_of,
 };
 use crate::game::{InstantAttackSpec, Modifier, UnitOrder, wire_id};
 
@@ -34,8 +35,7 @@ fn shadow_demon_l1_stats_and_innate_menace_match_742_vpk_and_replay() {
 
     // Menace innate: attacks stack incoming damage amp on target; respects Break.
     let taken_before = stats_of(&f.world, f.foe).damage_taken_bp;
-    f.world.on_attack_landed_shadow_demon_menace(f.hero, f.foe);
-    f.world.refresh_stats();
+    push_attack_hit(&mut f.world, f.hero, f.foe, 20);
     assert!(f.has_effect(f.foe, EffectId::SHADOW_DEMON_MENACE));
     assert_eq!(
         stats_of(&f.world, f.foe).damage_taken_bp,
@@ -44,8 +44,7 @@ fn shadow_demon_l1_stats_and_innate_menace_match_742_vpk_and_replay() {
     );
 
     f.world.level.insert(f.hero, crate::game::Level(2));
-    f.world.on_attack_landed_shadow_demon_menace(f.hero, f.foe);
-    f.world.refresh_stats();
+    push_attack_hit(&mut f.world, f.hero, f.foe, 20);
     assert_eq!(
         stats_of(&f.world, f.foe).damage_taken_bp,
         taken_before + 420
@@ -57,8 +56,7 @@ fn shadow_demon_l1_stats_and_innate_menace_match_742_vpk_and_replay() {
         Modifier::new(ModifierKind::Broken, None, None, Some(60)),
     );
     let taken_mid = stats_of(&f.world, f.foe).damage_taken_bp;
-    f.world.on_attack_landed_shadow_demon_menace(f.hero, f.foe);
-    f.world.refresh_stats();
+    push_attack_hit(&mut f.world, f.hero, f.foe, 20);
     assert_eq!(
         stats_of(&f.world, f.foe).damage_taken_bp,
         taken_mid,

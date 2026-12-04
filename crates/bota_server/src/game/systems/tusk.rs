@@ -14,7 +14,7 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, Fissure, GroundZone, Hit, HitEffect, IceShardsFlight, InstantAttackSpec,
-    Landing, MAX_ACTIVE_FISSURES, MAX_ICE_SHARDS, MAX_SNOWBALL_PASSENGERS, MAX_SNOWBALLS,
+    Landed, Landing, MAX_ACTIVE_FISSURES, MAX_ICE_SHARDS, MAX_SNOWBALL_PASSENGERS, MAX_SNOWBALLS,
     MAX_TAG_TEAMS, Purpose, RemovalReason, SnowballFlight, TagTeamAura, World,
 };
 use bota_core::heroes::tusk::data::{
@@ -518,34 +518,38 @@ impl World {
         );
     }
 
-    /// On-attack-landed hook for Tusk: applies Walrus PUNCH! air stun/slow (for autocast/proc)
-    /// and Tag Team bonus Physical damage + 75% movement slow when attacking a Tag Team victim.
+    /// The air stun and slow carried by a Walrus PUNCH! hit.
     pub(crate) fn on_attack_landed_tusk(&mut self, by: Entity, on: Entity, fx: HitEffect) {
         if let HitEffect::WalrusPunch { air_ticks } = fx {
             self.apply_walrus_punch_control(by, on, air_ticks);
         }
-        if !self.alive(on)
-            || self.structure(on)
-            || self.kind.get(on) == Some(&UnitKind::Ward)
-            || self.blocks_instant_effect(on, false)
-        {
-            return;
-        }
-        let Some(atk_team) = self.team.get(by).copied() else {
+    }
+
+    /// Tag Team helps allied heroes and units controlled by the applying Tusk.
+    pub(crate) fn on_attack_landed_tag_team(&mut self, blow: &Landed) {
+        let Some(by) = blow.source else {
             return;
         };
-        let has_tag = self
-            .modifiers
-            .get(on)
-            .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::TUSK_TAG_TEAM));
-        if !has_tag {
+        let on = blow.target;
+        if self.blocks_instant_effect(on, false) {
             return;
         }
+        let Some(tags) = self.modifiers.get(on) else {
+            return;
+        };
         let Some(aura) = self
             .tusk
             .tag_teams
             .iter()
-            .find(|a| a.team == atk_team && a.remaining_ticks > 0)
+            .find(|aura| {
+                aura.remaining_ticks > 0
+                    && self.team.get(by) == Some(&aura.team)
+                    && (self.is_hero(by) || self.controls_unit(aura.owner, by))
+                    && tags.active().any(|held| {
+                        held.kind.effect_id() == Ef::TUSK_TAG_TEAM
+                            && held.source == Some(aura.owner)
+                    })
+            })
             .copied()
         else {
             return;

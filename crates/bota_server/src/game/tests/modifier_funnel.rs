@@ -509,6 +509,7 @@ fn sample_landed(
         target,
         target_hp_before: Fixed::from_int(500),
         health_lost: Fixed::from_int(40),
+        barrier_absorbed: bota_core::Damage::ZERO,
         amount: 40,
         kind: DamageKind::Magical,
         at,
