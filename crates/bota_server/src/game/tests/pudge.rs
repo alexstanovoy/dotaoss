@@ -554,10 +554,16 @@ fn the_rot_slows_half_a_second_past_leaving_it_and_burns_no_more() {
     for _ in 0..14 {
         burned += damage_from(&world.step(), mark, AbilityId::ROT);
     }
-    assert!(rotting(&world, mark), "still slowed a tick before half a second is out");
+    assert!(
+        rotting(&world, mark),
+        "still slowed a tick before half a second is out"
+    );
     burned += damage_from(&world.step(), mark, AbilityId::ROT);
     assert_eq!(burned, 0, "but burned no more");
-    assert!(!rotting(&world, mark), "and freed when half a second (15 ticks) is out");
+    assert!(
+        !rotting(&world, mark),
+        "and freed when half a second (15 ticks) is out"
+    );
 }
 
 /// Switching Rot on or off charges no enemy Magic Stick; casting the meat shield does

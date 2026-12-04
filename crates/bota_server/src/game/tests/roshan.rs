@@ -59,8 +59,12 @@ fn cooldown_of_boss_spell(
 /// The distance between two positions in raw fixed-point units (1/65536 of a world unit), to
 /// compare against Dota's data to fixed-point rounding only: a thousandth of a unit, 65 raw.
 fn raw_units_between(from: bota_proto::Vec2, to: bota_proto::Vec2) -> i64 {
-    i64::try_from(u64::try_from(from.distance_squared(to)).expect("a square").isqrt())
-        .expect("a distance on the map")
+    i64::try_from(
+        u64::try_from(from.distance_squared(to))
+            .expect("a square")
+            .isqrt(),
+    )
+    .expect("a distance on the map")
 }
 
 fn match_with_roshan() -> World {

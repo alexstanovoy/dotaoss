@@ -117,7 +117,11 @@ fn scarab_metabolism_ooc_regen_ms_combat_break_l25r_and_break() {
         "Taking enemy damage must pause Scarab Metabolism"
     );
     let hp_regen_paused = stats_of(&f.world, f.hero).hp_regen;
-    assert_fixed(hp_regen_active - hp_regen_paused, scarab_regen, "Scarab regen");
+    assert_fixed(
+        hp_regen_active - hp_regen_paused,
+        scarab_regen,
+        "Scarab regen",
+    );
     // `bonus_movement_speed` 5 plus 1 a hero level, at level 10.
     assert_eq!(
         stats_of(&f.world, f.hero).move_speed.to_int(),
