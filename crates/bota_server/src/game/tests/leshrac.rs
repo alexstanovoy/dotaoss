@@ -53,13 +53,10 @@ fn defilement_innate_scales_aoe_per_int_and_respects_break() {
     set_leshrac_skills(&mut f, 10, 1, 0, 0, 0);
     f.world.refresh_stats();
 
-    // Not exact: KV aoe_per_int 0.6 of intelligence 22 + 3.5 * 9 = 53.5 is 32.1 (Dota keeps
-    // fractional attributes); bota counts whole points for 31 (listed as a bug).
-    let int_val = stats_of(&f.world, f.hero).attributes.intelligence.to_int();
-    let expected = (int_val * 600) / 1000;
+    // The radius increase is 0.6 × (22 + 3.5 × 9) = 32.1 at level 10.
     assert_eq!(
-        stats_of(&f.world, f.hero).aoe_bonus,
-        expected,
+        f.world.widened_of(f.hero, 100),
+        Fixed::from_ratio(1321, 10),
         "Defilement must grant 0.6 AoE per Intelligence"
     );
 
@@ -70,8 +67,8 @@ fn defilement_innate_scales_aoe_per_int_and_respects_break() {
     );
     f.world.refresh_stats();
     assert_eq!(
-        stats_of(&f.world, f.hero).aoe_bonus,
-        0,
+        f.world.widened_of(f.hero, 100),
+        Fixed::from_int(100),
         "Break must disable Defilement AoE bonus"
     );
 }

@@ -84,11 +84,10 @@ fn chaos_knight_base_stats_and_armageddon_innate() {
     };
     fx.world
         .set_order(fx.hero, crate::game::UnitOrder::Move { pos: dest });
-    fx.step(30);
-    assert!(
-        stats_of(&fx.world, fx.hero).move_speed > Fixed::from_int(325),
-        "Armageddon passive should build bonus movespeed while moving"
-    );
+    fx.step(bota_core::rules::TICKS_PER_SECOND);
+    assert!(fx.has_effect(fx.hero, EffectId::ARMAGEDDON_SPEED));
+    // Armageddon's KV speed_per_second is 5 while moving.
+    assert_eq!(stats_of(&fx.world, fx.hero).move_speed, s1.move_speed + Fixed::from_int(5));
     fx.world.set_order(fx.hero, crate::game::UnitOrder::Stand);
     fx.step(30);
     assert_eq!(

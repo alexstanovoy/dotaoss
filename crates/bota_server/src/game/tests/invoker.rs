@@ -145,6 +145,9 @@ fn an_unshown_invoked_spell_cannot_be_ordered() {
 #[test]
 fn the_orb_ring_keeps_the_three_newest_and_grants_their_instance_stats() {
     let mut fx = invoker(500);
+    // The fixture fills the skill slots directly. Let the learned attributes
+    // settle on the empty ring before measuring what pressing orbs adds.
+    fx.step(1);
     let base = stats_of(&fx.world, fx.hero);
     for orb in [QUAS, QUAS, QUAS, WEX] {
         press(&mut fx, orb, Target::None);
@@ -159,21 +162,19 @@ fn the_orb_ring_keeps_the_three_newest_and_grants_their_instance_stats() {
         base.move_speed.mul_ratio(1042, 1000),
         "Wex instance hastes",
     );
-    // Not exact: the ring adds 14, not `attack_speed_per_instance` 7 (real Dota: +7; listed as
-    // a bug).
-    assert!(
-        now.attack_speed > base.attack_speed,
+    assert_eq!(
+        now.attack_speed - base.attack_speed, Fixed::from_int(7),
         "Wex instance speeds attacks"
     );
+    assert_eq!(now.attributes, base.attributes, "pressing orbs changes no learned attributes");
     assert!(fx.has_effect(fx.hero, Ef::INVOKER_QUAS_INSTANCE));
     assert!(fx.has_effect(fx.hero, Ef::INVOKER_EXORT_INSTANCE));
     for orb in [EXORT, EXORT, EXORT] {
         press(&mut fx, orb, Target::None);
     }
     assert_eq!(fx.world.invoker.ring(fx.hero).unwrap().counts(), [0, 0, 3]);
-    // Not exact: Exort 7's `bonus_damage_per_instance` 14 of three instances is 42; bota adds 49
-    // (listed as a bug, with the Quas and Wex extras).
-    assert!(stats_of(&fx.world, fx.hero).damage > base.damage);
+    // Exort 7: bonus_damage_per_instance 14, three instances.
+    assert_eq!(stats_of(&fx.world, fx.hero).damage - base.damage, 42);
 }
 
 #[test]
@@ -270,6 +271,7 @@ fn orb_attributes_follow_a_scepter_bought_after_the_orbs_were_pressed() {
 fn orb_instances_follow_a_talent_learned_after_the_orbs_were_pressed() {
     let regen = |talent_first: bool| {
         let mut fx = invoker(500);
+        fx.step(1);
         let base = stats_of(&fx.world, fx.hero).hp_regen;
         if talent_first {
             talent(&mut fx, 5);
@@ -285,10 +287,8 @@ fn orb_instances_follow_a_talent_learned_after_the_orbs_were_pressed() {
         (once, stats_of(&fx.world, fx.hero).hp_regen - base)
     };
     let ((untalented, late), (_, early)) = (regen(false), regen(true));
-    // Quas 7: hp_regen_per_instance 7 a second, three instances, a tick a thirtieth; the
-    // talent doubles it. The first press also adds 0.7 a second of its own (listed as a bug),
-    // so only the talent's share is exact.
-    assert!(untalented > Fixed::ZERO);
+    // Quas 7: hp_regen_per_instance 7 a second, three instances; the talent doubles it.
+    assert_near(untalented, Fixed::from_ratio(21, 30), "untalented orb regeneration");
     assert_near(
         late - untalented,
         Fixed::from_ratio(21, 30),

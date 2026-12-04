@@ -65,8 +65,6 @@ fn blade_fury_start_and_end_dispel_debuff_immunity_aoe_dot_scepter_attacks_and_l
     learn_slot(&mut f.world, f.hero, 2);
     let base_ms = stats_of(&f.world, f.hero).move_speed;
     let base_mr = stats_of(&f.world, f.hero).magic_resist_bp;
-    let foe_hp_before = f.hp(f.foe);
-
     // Put a basic-dispellable slow on Juggernaut before casting Blade Fury.
     let slow = ModifierKind::StatMod {
         effect: EffectId::CRYSTAL_NOVA,
@@ -83,8 +81,8 @@ fn blade_fury_start_and_end_dispel_debuff_immunity_aoe_dot_scepter_attacks_and_l
     assert!(f.has_effect(f.hero, EffectId::CRYSTAL_NOVA));
 
     // Cast Q (Blade Fury L4: 175 DPS -> 35 dmg every 0.2s = 6 ticks for 5.0s = 150 ticks).
-    f.cast(0, 0, Target::None);
-    f.step(2);
+    let events = f.cast_events((0, 0, Target::None), 2);
+    let mut blows: Vec<_> = super::hero_harness::hits_on(&events, f.foe).collect();
 
     assert!(f.world.has_blade_fury(f.hero));
     assert!(
@@ -111,18 +109,22 @@ fn blade_fury_start_and_end_dispel_debuff_immunity_aoe_dot_scepter_attacks_and_l
     // removes it when the 5.0s spin finishes.
     f.world
         .put_modifier(f.hero, Modifier::new(slow, Some(f.foe), None, Some(300)));
-    f.step(150);
+    blows.extend(f.step_hits_of(
+        150,
+        f.foe,
+        bota_proto::Inflictor::Ability(AbilityId::BLADE_FURY),
+    ));
     assert!(!f.world.has_blade_fury(f.hero));
     assert!(!f.world.disarmed(f.hero));
     assert!(
         !f.has_effect(f.hero, EffectId::CRYSTAL_NOVA),
         "Blade Fury must apply a Basic Dispel when it ends"
     );
-    let dealt = (foe_hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (550..=670).contains(&dealt),
-        "expected ~575-620 net magical damage from L4 Blade Fury over 5.0s, got {dealt}"
-    );
+    // 25 blows of 35 raw damage from the KV. Apply the target's magic
+    // resistance to each blow, then take the damage report's ceiling.
+    let resistance = stats_of(&f.world, f.foe).magic_resist_bp;
+    let report = (35 * (10_000 - resistance) + 9_999) / 10_000;
+    assert_eq!(blows, vec![report; 25]);
 
     // Without Scepter, Blade Fury disarms Juggernaut even against a Debuff-Immune (BKB) enemy:
     // normal attack swings cannot begin during Blade Fury.

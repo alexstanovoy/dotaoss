@@ -3,7 +3,7 @@
 
 use bota_core::{BOTTLE_RUNE_TICKS, ITEMS, ItemDef, ModifierKind, rules};
 use bota_proto::{
-    EventKind, ItemId, ItemSlot, Order, RejectReason, RuneKind, SlotId, Target, Team, Vec2,
+    EventKind, Fixed, ItemId, ItemSlot, Order, RejectReason, RuneKind, SlotId, Target, Team, Vec2,
 };
 
 use crate::game::{Entity, ItemStack, World, wire_id};
@@ -207,7 +207,13 @@ fn a_drink_mends_110_health_and_60_mana_over_2_7_seconds_and_costs_a_charge() {
     let (mut world, taker) = thirsty_hero();
     // The same hero left alone shows what its own regeneration adds.
     let mut control = world.clone();
-    let (hp0, mana0) = hp_mana(&world, taker);
+    let pools = |world: &World| {
+        (
+            world.health.get(taker).expect("hp").hp,
+            world.mana.get(taker).expect("mana").mana,
+        )
+    };
+    let (hp0, mana0) = pools(&world);
     let events = advance_validated(&mut world, None, drink());
     assert!(events.iter().any(|event| matches!(
         event.kind(),
@@ -227,19 +233,13 @@ fn a_drink_mends_110_health_and_60_mana_over_2_7_seconds_and_costs_a_charge() {
     ));
     run(&mut world, 81);
     run(&mut control, 82);
-    let (hp1, mana1) = hp_mana(&world, taker);
-    let (hp2, mana2) = hp_mana(&control, taker);
+    let (hp1, mana1) = pools(&world);
+    let (hp2, mana2) = pools(&control);
     assert!(hp1 > hp0 && mana1 > mana0);
-    assert!(
-        (108..=111).contains(&(hp1 - hp2)),
-        "110 health: {}",
-        hp1 - hp2
-    );
-    assert!(
-        (58..=61).contains(&(mana1 - mana2)),
-        "60 mana: {}",
-        mana1 - mana2
-    );
+    // Bottle's KV restores 110 health and 60 mana over 2.7 seconds (81 ticks).
+    // Each tick can discard less than one raw Q16.16 unit.
+    assert!((hp1 - hp2 - Fixed::from_int(110)).abs().raw <= 81, "health restored: {:?}", hp1 - hp2);
+    assert!((mana1 - mana2 - Fixed::from_int(60)).abs().raw <= 81, "mana restored: {:?}", mana1 - mana2);
     assert!(
         !carries(
             &world,

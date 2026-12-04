@@ -196,16 +196,17 @@ fn powershot_channel_scaling_decay_bkb_magical_damage_and_l25_execute() {
 fn windrun_evasion_haste_and_tailwind_innate_with_scepter_and_l15_cap() {
     let mut f = wr_arena(500);
     set_wr_skills(&mut f, 15, 0, 0, 4, 0);
-    let ms_base = stats_of(&f.world, f.hero).move_speed.to_int();
+    let ms_base = stats_of(&f.world, f.hero).move_speed;
 
-    // Casting Windrun grants Windrun (+50% MS, 100% evasion) AND triggers Tailwind innate (+35 MS, 600 cap).
+    // Windrun adds 50% MS, and patch 7.41 defines Tailwind's 35% per stack.
+    // Build 6997's tooltip keeps the full bonus until halfway through the duration.
     let e = slot_of(&f.world, f.hero, AbilityId::WINDRUN);
     f.cast(0, e, Target::None);
     f.step(2);
     assert!(f.has_effect(f.hero, EffectId::WINDRUN));
     assert!(f.has_effect(f.hero, EffectId::TAILWIND));
     let st = stats_of(&f.world, f.hero);
-    assert!(st.move_speed.to_int() > ms_base + 150);
+    assert_eq!(st.move_speed, ms_base.scale_pct(185));
     assert_ne!(
         st.evasion,
         bota_core::Odds::NEVER,

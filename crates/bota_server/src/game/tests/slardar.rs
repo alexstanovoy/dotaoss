@@ -1,6 +1,6 @@
 //! Slardar (`npc_dota_hero_slardar`) Dota 7.42 end-to-end tests.
 
-use bota_core::ModifierKind;
+use bota_core::{ModifierKind, rules};
 use bota_proto::{Cheat, EffectId, Fixed, HeroId, ItemId, SlotId, TalentSlot, Target, Vec2};
 
 use crate::game::{Dispel, DispelPower, Entity, wire_id};
@@ -114,8 +114,9 @@ fn slardar_base_stats_seaborn_sentinel_puddle_scepter_talent_and_break() {
         (wet.armor - dry.armor - Fixed::from_ratio(29, 5)).abs().raw < 8,
         "puddle armor 1.8 + 0.2 * 20 = 5.8"
     );
-    // Not exact: puddle regen 1.75 + 0.25 * 20 = 6.75 a second; bota adds 6.70 (listed as a bug).
-    assert!(wet.hp_regen > dry.hp_regen);
+    // The puddle gives 6.75 health per second at level 20.
+    let puddle_per_tick = Fixed::from_ratio(675, 100 * rules::TICKS_PER_SECOND as i32);
+    assert_eq!(wet.hp_regen - dry.hp_regen, puddle_per_tick);
     // Kept weak: whether river_damage_pct scales base or total damage is not in the KV.
     assert!(wet.damage > dry.damage);
 

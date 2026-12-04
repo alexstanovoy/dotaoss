@@ -920,6 +920,29 @@ fn succubus_proximity_lifesteal_pure_damage_and_break() {
 }
 
 #[test]
+fn succubus_interpolates_spell_lifesteal_without_rounding_the_percent() {
+    let (mut world, queen, enemy) = qop_arena(550);
+    world.health.get_mut(queen).expect("hp").hp = Fixed::from_int(300);
+    let mut control = world.clone();
+    world.hits.push_back(crate::game::Hit::spell(
+        Some(queen),
+        None,
+        enemy,
+        251,
+        bota_proto::DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    world.advance_trusted(&[]);
+    control.advance_trusted(&[]);
+    // The KV interpolates from 17% at range 150 to 3% at range 800.
+    // At range 550 the share is 3% + 14% × 250/650 = 109/1300.
+    assert_eq!(
+        hp_of(&world, queen) - hp_of(&control, queen),
+        Fixed::from_int(251).mul_ratio(109, 1300)
+    );
+}
+
+#[test]
 fn generic_stat_talents_strength_7_and_attack_damage_35() {
     let (mut world, qop, _) = qop_arena(400);
     let before = stats_of(&world, qop);

@@ -235,7 +235,7 @@ fn a_branch_puts_a_tree_up_and_eating_that_one_feeds_twice_as_long() {
 
 /// Health a hero gains from one Tango beyond what an identical hero gains without it, over a
 /// minute: from a tree of the map's own, or from one an Iron Branch put up.
-fn health_a_tango_gives(item: ItemId, planted: bool) -> i32 {
+fn health_a_tango_gives(item: ItemId, planted: bool) -> Fixed {
     let hurt = |world: &mut World, hero: Entity| {
         world.health.get_mut(hero).expect("health").hp = Fixed::from_int(100);
     };
@@ -253,14 +253,13 @@ fn health_a_tango_gives(item: ItemId, planted: bool) -> i32 {
     run(&mut fed, 60 * rules::TICKS_PER_SECOND);
     run(&mut fasting, 60 * rules::TICKS_PER_SECOND);
     let hp = |world: &World, who: Entity| world.health.get(who).expect("health").hp;
-    (hp(&fed, hero) - hp(&fasting, other)).to_int()
+    hp(&fed, hero) - hp(&fasting, other)
 }
 
 /// Dota 7.41f `item_tango`: 7 health a second for 16 seconds from a tree of the map, 112 in
 /// all; off a tree an Iron Branch put up the duration is doubled (Liquipedia's *Tango*:
 /// "When cast on an Iron Branch tree the health regen duration is greatly increased", 32
-/// seconds), so 224. The whole of a drink is given: within the health of one tick's mend of
-/// it, not the share a rate rounded to hundredths of a point leaves (110 and 220).
+/// seconds), so 224. Each 30 Hz increment may lose less than one raw Q16.16 unit.
 #[test]
 fn a_tango_gives_112_off_a_map_tree_and_224_off_a_tree_a_branch_put_up() {
     // The Tango a Tango cast on an ally leaves heals half as fast (7.40: 3.5 a second).
@@ -271,9 +270,11 @@ fn a_tango_gives_112_off_a_map_tree_and_224_off_a_tree_a_branch_put_up() {
         (ItemId::TANGO_SHARED, true, 112),
     ] {
         let gained = health_a_tango_gives(item, planted);
+        let duration = if planted { 32 } else { 16 };
+        let rounding = (duration * rules::TICKS_PER_SECOND) as i32;
         assert!(
-            (dota - 1..=dota).contains(&gained),
-            "{item:?} off {} gave {gained}, Dota gives {dota}",
+            (gained - Fixed::from_int(dota)).abs().raw <= rounding,
+            "{item:?} off {} gave {gained:?}, Dota gives {dota}",
             if planted {
                 "a tree an Iron Branch put up"
             } else {

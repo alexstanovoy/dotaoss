@@ -425,14 +425,12 @@ fn artifact04_polliwog_charm_heals_the_ally_it_is_aimed_at_over_its_duration() {
     );
     let seconds = value(charm, "duration") as u32;
     run_ticks(&mut world, (seconds + 1) * rules::TICKS_PER_SECOND);
-    let gained = (world.health.get(healed).expect("health").hp
-        - world.health.get(control).expect("health").hp)
-        .to_int();
-    let expected = value(charm, "regen_boost") * value(charm, "duration");
-    assert!(
-        (expected - 2..=expected + 2).contains(&gained),
-        "gained {gained} of {expected}"
-    );
+    let gained = world.health.get(healed).expect("health").hp
+        - world.health.get(control).expect("health").hp;
+    let expected = Fixed::from_int(value(charm, "regen_boost") * value(charm, "duration"));
+    // At most one raw Q16.16 unit of rounding per tick.
+    let rounding = (seconds * rules::TICKS_PER_SECOND) as i32;
+    assert!((gained - expected).abs().raw <= rounding, "gained {gained:?} of {expected:?}");
     let def = item_def(charm).expect("charm");
     let wait = neutral_stack(&world, hero).cooldown;
     assert!(wait > 0 && wait <= def.cooldown, "waits {wait}");
@@ -1753,6 +1751,28 @@ fn book_of_the_dead_summons_two_warriors_and_two_archers_for_sixty_five_seconds(
 }
 
 #[test]
+fn demonic_archers_haste_allied_lane_creeps_within_their_aura_without_stacking() {
+    let (mut world, hero, foe, _) = armed_duel("item_demonicon", false);
+    hold_still(&mut world, &[hero, foe]);
+    let at = world.pos(hero).expect("hero position");
+    let ally = world.spawn_unit(&MELEE_CREEP, Team::Radiant, at + Vec2::from_ints(0, 300));
+    let enemy = world.spawn_unit(&MELEE_CREEP, Team::Dire, at + Vec2::from_ints(0, -300));
+    let far_ally = world.spawn_unit(&MELEE_CREEP, Team::Radiant, at + Vec2::from_ints(0, 1800));
+    world.settle();
+    let speed = |world: &World, unit| world.stats.get(unit).expect("creep stats").move_speed;
+    let base = speed(&world, ally);
+    let base_as = world.stats.get(ally).expect("creep stats").attack_speed;
+    give(&mut world, RADIANT, neutral_use(Target::None));
+    run_ticks(&mut world, 1);
+    // Build 6997 necronomicon_archer_aoe: rank three grants +9% movement
+    // speed and +20 attack speed in a radius of 1200.
+    assert_eq!(speed(&world, ally), base.scale_pct(109));
+    assert_eq!(world.stats.get(ally).expect("creep stats").attack_speed, base_as + Fixed::from_int(20));
+    assert_eq!(speed(&world, enemy), base);
+    assert_eq!(speed(&world, far_ally), base);
+}
+
+#[test]
 fn only_flagged_artifact_values_receive_curio_potency() {
     let storm = item_by_key("item_stormcrafter").and_then(item_def).unwrap();
     let kit = item_by_key("item_foragers_kit").and_then(item_def).unwrap();
@@ -2186,10 +2206,11 @@ fn seeds_of_serenity_heal_by_the_casters_regeneration_when_cast() {
             .saturating_mul(rules::TICKS_PER_SECOND as i32),
     };
     let per_second = Fixed::from_int(value(item, "aura_health_regen"))
-        + caster_per_sec * Fixed::from_ratio(value(item, "aura_health_regen_pct"), 100);
+        + caster_per_sec.scale_pct(value(item, "aura_health_regen_pct"));
     let gained = with - without;
+    // The one-second sum can lose less than one raw Q16.16 unit per tick.
     assert!(
-        (gained - per_second).raw.abs() <= Fixed::from_int(2).raw,
+        (gained - per_second).abs().raw <= rules::TICKS_PER_SECOND as i32,
         "one second in the zone heals {gained:?}, the caster's snapshot {per_second:?}"
     );
 }
