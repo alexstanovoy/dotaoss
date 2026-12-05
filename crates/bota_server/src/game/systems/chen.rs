@@ -225,6 +225,11 @@ impl World {
         if !self.persuade_unit(caster, creep, spec) {
             return false;
         }
+        if let Some(maximum) = self.stats.get(creep).map(|stats| stats.max_mana)
+            && let Some(pool) = self.mana.get_mut(creep)
+        {
+            pool.mana = maximum;
+        }
         let share = self.lv_int(caster, &CHEN_HOLY_PERSUASION_V.gold_pct, level);
         if let Some(seat) = self.combat_seat_of(caster) {
             self.award_gold(seat, gold.saturating_mul(share) / 100, GoldPool::Unreliable);

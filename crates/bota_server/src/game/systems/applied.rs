@@ -533,6 +533,9 @@ impl World {
             return 0;
         }
         let rate = self.rate_of(entity, |stats| stats.mana_cost_rate_bp);
+        let rate = entity.map_or(rate, |unit| {
+            bota_core::cut_rate(rate, self.harmonizer_mana_cost_cut(unit))
+        });
         if let Some(unit) = entity
             && self.has_effect(unit, bota_proto::EffectId::LARGO_CROAK_OF_GENIUS_BUFF)
         {

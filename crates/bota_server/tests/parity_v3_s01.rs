@@ -597,7 +597,6 @@ fn team_replay_shows_the_same_meat_hook_followthrough_stun_as_live() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn cold_blooded_ignores_enemy_unit_target_casts_beyond_2000_range() {
     fn counter_cooldown(distance: i32) -> u32 {
         let mut game = Match::new(
@@ -980,7 +979,6 @@ fn onslaught_collision_radius_ignores_chasm_stones_area_bonus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn balmhook_mends_the_friendly_unit_that_marci_targets_with_vector_rebound() {
     let mut game = Match::start(
         &[

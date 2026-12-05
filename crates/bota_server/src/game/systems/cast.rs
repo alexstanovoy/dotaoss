@@ -250,6 +250,9 @@ impl World {
     ) -> CastOutcome {
         let blocked = shield.blocked;
         let cost = self.ability_mana_cost(entity, ability.id, ability.level);
+        let refund_rune_lick = !blocked
+            && ability.id == AbilityId::CATCHY_LICK
+            && self.lick_rune_target(entity, target).is_some();
         let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
         // Phase 1: Pre-effect Nether Ward zap — spend mana and resolve ward hits before the
         // spell effect fires; if the zap kills the caster, put on cooldown and abort (`C21`).
@@ -300,6 +303,9 @@ impl World {
             target,
             pre_paid_mana,
         );
+        if refund_rune_lick {
+            self.restore_mana(entity, paid, None);
+        }
         self.record_warp_payment(entity, ability.id, paid);
         self.on_visible_cast(entity, ability.id, def);
         self.queue_morph_echoes(entity, at, ability.id, target);

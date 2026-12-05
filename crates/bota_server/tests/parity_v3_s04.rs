@@ -500,7 +500,6 @@ fn chen_can_unsummon_his_out_of_range_kobold_soldier() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn chen_refills_a_dark_troll_summoners_mana_when_persuading_it() {
     let mut scenario = Match::duel(HeroId::CHEN, HeroId::AXE);
     scenario.cheat(0, Cheat::CreepSpawning { on: false });

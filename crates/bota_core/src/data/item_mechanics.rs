@@ -1927,7 +1927,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     carried_neutral(
         &ITEM_HARMONIZER,
         Carried {
-            mana_cost_cut_bp: bp(&ITEM_HARMONIZER, "manacost_reduction"),
             spell_lifesteal_pct: int(&ITEM_HARMONIZER, "spell_lifesteal"),
             ..NOTHING
         },

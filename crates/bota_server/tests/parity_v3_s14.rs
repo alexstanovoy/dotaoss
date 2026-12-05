@@ -575,7 +575,6 @@ fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn catchy_lick_on_a_rune_refunds_its_mana() {
     let mut game = Match::duel(HeroId::LARGO, HeroId::AXE);
     game.cheat(0, Cheat::Levels { count: 3 });

@@ -19,6 +19,8 @@ use bota_core::heroes::medusa::data::{
 
 /// Stone Gaze facing half-angle in brads (`arccos(0.087) ≈ 85°`, `85 * 65536 / 360`).
 const STONE_GAZE_HALF_ANGLE_BRADS: u16 = 15_474;
+/// Maximum retaliation distance for Cold Blooded (7.42a).
+const COLD_BLOODED_RANGE: i32 = 2_000;
 
 impl World {
     /// Whether `unit` currently has Medusa's Split Shot toggle enabled.
@@ -213,16 +215,16 @@ impl World {
     /// Shard — Cold Blooded: fires a single-target Mystic Snake back at an enemy caster who
     /// targets the holder with a single-target spell while Cold Blooded is off cooldown.
     pub(crate) fn on_targeted_by_spell_cold_blooded(&mut self, caster: Entity, target: Target) {
-        let Target::Unit(id) = target else {
-            return;
-        };
-        let Some(defender) = self.of_wire(id).filter(|&u| self.alive(u)) else {
+        let Some(defender) = self.unit_aimed_at(target) else {
             return;
         };
         if !self.alive(caster)
             || !self.foes(caster, defender)
             || self.broken(defender)
             || self.wears_illusion(defender)
+            || !self.pos(caster).zip(self.pos(defender)).is_some_and(|(from, to)| {
+                from.within(to, rules::units(COLD_BLOODED_RANGE))
+            })
         {
             return;
         }

@@ -41,6 +41,7 @@ pub(crate) const PROPHETS_PENDULUM: ItemId = ItemId(198);
 pub(crate) const BALMHOOK: ItemId = ItemId(201);
 pub(crate) const RATTLECAGE: ItemId = ItemId(202);
 pub(crate) const STORMCRAFTER: ItemId = ItemId(203);
+const HARMONIZER: ItemId = ItemId(206);
 pub(crate) use bota_core::ENCHANTERS_BAUBLE;
 pub(crate) const VILE_PHIAL: ItemId = ItemId(207);
 pub(crate) const SERRATED_SHIV: ItemId = ItemId(208);
@@ -542,6 +543,33 @@ impl World {
             return None;
         }
         Some(id)
+    }
+
+    pub(crate) fn harmonizer_mana_cost_cut(&self, entity: Entity) -> i32 {
+        if self.equipped_neutral_artifact(entity) != Some(HARMONIZER) {
+            return 0;
+        }
+        let Some(book) = self.abilities.get(entity) else {
+            return 0;
+        };
+        let ready = self
+            .visible_ability_slots(entity, book)
+            .into_iter()
+            .filter(|&slot| {
+                let held = book.slots[slot];
+                held.level > 0
+                    && held.cooldown == 0
+                    && bota_core::ability_def(held.id).is_some_and(|def| !def.passive)
+            })
+            .count() as i32;
+        let per_ready = item_def(HARMONIZER).map_or(0, |def| {
+            def.curio_value(
+                "manacost_reduction",
+                def.value_int("manacost_reduction") * 100,
+                self.neutral_potency_mult(entity),
+            )
+        });
+        (per_ready * ready).clamp(0, rules::NOMINAL_BP)
     }
 
     pub(crate) fn use_neutral_active(
@@ -2141,10 +2169,7 @@ impl World {
     /// Balmhook's Shepherd's Protection: a spell aimed at a friendly unit mends that unit by
     /// `bonus_health_regen` a second, 15.6 rather than 12 with Dormant Curio.
     fn grant_balmhook_buff(&mut self, carrier: Entity, target: Target) {
-        let Target::Unit(wire) = target else {
-            return;
-        };
-        let Some(friend) = self.of_wire(wire).filter(|&unit| {
+        let Some(friend) = self.unit_aimed_at(target).filter(|&unit| {
             self.living_unit(unit) && self.team.get(unit) == self.team.get(carrier)
         }) else {
             return;

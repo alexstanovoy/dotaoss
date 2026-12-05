@@ -642,7 +642,6 @@ fn skywrath_shield_of_the_scion_expires_intelligence_per_arcane_bolt() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn harmonizer_mana_discount_shrinks_when_lunar_orbit_goes_on_cooldown() {
     let picks = [(Team::Radiant, HeroId::LUNA), (Team::Dire, HeroId::AXE)];
     let harmonizer = item_by_key("item_harmonizer").expect("Harmonizer ID");
