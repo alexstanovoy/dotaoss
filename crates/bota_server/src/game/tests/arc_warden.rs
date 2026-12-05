@@ -607,7 +607,7 @@ fn the_double_is_driven_by_its_mains_seat_and_holds_the_double_role() {
         fx.world.hero_body_role.get(body),
         Some(&HeroBodyRole::TempestDouble {
             main: fx.hero,
-            spawned_at: fx.world.arc_warden.doubles[0].spawned_at
+            spawned_at: fx.world.tick - double_age(&fx.world, body)
         })
     );
     assert_eq!(
@@ -641,12 +641,11 @@ fn the_double_can_cast_the_other_abilities_with_the_mains_ranks() {
 fn tempest_double_lasts_the_rank_duration_then_despawns_cleanly() {
     let mut fx = fixture(0, 0, 0, 3);
     let body = summon_double(&mut fx);
-    let record = fx.world.arc_warden.doubles[0];
-    assert_eq!(
-        record.expires_at - record.spawned_at,
-        24 * rules::TICKS_PER_SECOND
-    );
-    fx.step(record.expires_at - fx.world.tick + 1);
+    let timer = fx.world.timed_life(body).unwrap();
+    assert_eq!(timer.ticks_total, Some(24 * rules::TICKS_PER_SECOND));
+    fx.step(timer.ticks_left.unwrap() - 1);
+    assert!(fx.world.entities.contains(body));
+    fx.step(1);
     assert!(!fx.world.entities.contains(body));
     assert!(fx.world.arc_warden.is_idle());
     fx.world.assert_carrier_index();
@@ -655,11 +654,10 @@ fn tempest_double_lasts_the_rank_duration_then_despawns_cleanly() {
 #[test]
 fn tempest_double_lasts_eighteen_seconds_at_rank_one() {
     let mut fx = fixture(0, 0, 0, 1);
-    summon_double(&mut fx);
-    let record = fx.world.arc_warden.doubles[0];
+    let body = summon_double(&mut fx);
     assert_eq!(
-        record.expires_at - record.spawned_at,
-        18 * rules::TICKS_PER_SECOND
+        fx.world.timed_life(body).unwrap().ticks_total,
+        Some(18 * rules::TICKS_PER_SECOND)
     );
 }
 
@@ -895,9 +893,13 @@ fn aged_double(distance: i32, ticks: u32) -> (HeroTestFixture, Entity) {
         fx.world
             .put_modifier(unit, Modifier::new(flat, None, None, None));
     }
-    let born = fx.world.arc_warden.doubles[0].spawned_at;
-    fx.step(born + ticks - fx.world.tick);
+    fx.step(ticks - double_age(&fx.world, body));
     (fx, body)
+}
+
+fn double_age(world: &crate::game::World, body: Entity) -> u32 {
+    let lifetime = world.timed_life(body).unwrap();
+    lifetime.ticks_total.unwrap() - lifetime.ticks_left.unwrap()
 }
 
 fn speed_after(seconds: u32, distance: i32) -> Fixed {
@@ -998,7 +1000,7 @@ fn an_ability_draft_axe_casts_drafted_flux_and_tempest_double_with_its_own_hero(
     fx.step(20);
     let body = double_body(&fx);
     assert_eq!(fx.world.hero.get(body), Some(&HeroId::AXE));
-    assert!(fx.world.arc_warden.doubles[0].expires_at > fx.world.tick);
+    assert!(fx.world.timed_life(body).is_some());
 }
 
 #[test]
@@ -1548,8 +1550,16 @@ fn tempest_double_expiry_keeps_live_magnetic_field_and_spark_wraiths() {
     assert!(fx.world.arc_warden.fields.iter().any(|f| f.owner == body));
     assert!(fx.world.arc_warden.wraiths.iter().any(|w| w.owner == body));
     assert!(fx.world.arc_warden.fluxes.iter().any(|b| b.caster == body));
-    fx.world.arc_warden.doubles[0].expires_at = fx.world.tick + 1;
-    fx.step(3);
+    fx.world
+        .modifiers
+        .get_mut(body)
+        .unwrap()
+        .0
+        .iter_mut()
+        .find(|held| held.kind == bota_core::ModifierKind::TimedLife)
+        .unwrap()
+        .ticks_left = Some(1);
+    fx.step(1);
     assert!(
         !fx.world.entities.contains(body),
         "the double's time ran out"

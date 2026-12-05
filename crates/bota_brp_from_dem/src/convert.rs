@@ -4838,6 +4838,7 @@ impl Converter {
                     .filter_map(|modifier| Some((modifier.tether_caster?, u_vec_idx))),
             );
             units_by_src_idx.insert(idx, (eid, (sx, sy), u_vec_idx));
+            let is_illusion = bota_core::disclosure::shown_illusion(&effects);
             units.push(UnitView {
                 id: eid,
                 kind: unit_kind,
@@ -4900,6 +4901,7 @@ impl Converter {
                 ability_layout_epoch,
                 active_item: None,
                 controllable_by,
+                is_illusion,
                 neutral: hero_neutral_snap,
             });
         }
@@ -7484,6 +7486,7 @@ mod tests {
                 ability_layout_epoch: 0,
                 active_item: None,
                 controllable_by: None,
+                is_illusion: false,
                 neutral: None,
             },
             UnitView {
@@ -7541,6 +7544,7 @@ mod tests {
                 ability_layout_epoch: 0,
                 active_item: None,
                 controllable_by: None,
+                is_illusion: false,
                 neutral: None,
             },
         ];
@@ -7962,6 +7966,7 @@ mod tests {
             creep_tier: None,
             action_phase: None,
             controllable_by: None,
+            is_illusion: false,
             neutral: None,
         };
         let units = vec![

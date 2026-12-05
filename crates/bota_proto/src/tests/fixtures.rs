@@ -172,6 +172,7 @@ pub fn hero_unit() -> UnitView {
             },
         ],
         controllable_by: None,
+        is_illusion: false,
         neutral: None,
     }
 }
@@ -232,6 +233,7 @@ pub fn creep_unit(idx: u32) -> UnitView {
         items: Vec::new(),
         effects: Vec::new(),
         controllable_by: None,
+        is_illusion: false,
         neutral: None,
     }
 }

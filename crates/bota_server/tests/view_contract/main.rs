@@ -6,4 +6,5 @@ mod harness;
 mod hidden_bodies;
 mod legality_parity;
 mod objectives;
+mod summon_lifetime;
 mod toggles;

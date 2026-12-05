@@ -826,12 +826,15 @@ fn substitute(f: &mut HeroTestFixture) -> [(Entity, Vec2); 3] {
     });
     f.world.settle();
     let order = alternatives.map(|(unit, _)| unit);
-    assert!(f.world.substitute_entity(SubstitutionGroup {
-        original: f.hero,
-        alternatives: order.iter().copied().rev().collect(),
-        priority_order: order.to_vec(),
-        expires_at: f.world.tick + 2,
-    }));
+    assert!(f.world.substitute_entity(
+        SubstitutionGroup {
+            original: f.hero,
+            alternatives: order.iter().copied().rev().collect(),
+            priority_order: order.to_vec(),
+        },
+        2,
+        None
+    ));
     alternatives
 }
 
@@ -847,8 +850,11 @@ fn substitution_returns_to_earth_then_storm_then_fire_among_survivors() {
         for &(unit, _) in &spirits[..fallen] {
             f.world.kill_by_hp_removal(f.foe, unit);
         }
-        f.world.tick += 2;
-        f.world.tick_substitutions();
+        for _ in 0..2 {
+            f.world.tick += 1;
+            f.world.tick_gear();
+            f.world.tick_substitutions();
+        }
         assert_eq!(f.world.pos(f.hero), Some(spirits[fallen].1));
         assert!(f.world.landing_clear(f.hero, spirits[fallen].1));
         assert_eq!(f.world.health.get(f.hero).unwrap().hp, hp);
@@ -1251,12 +1257,15 @@ fn linked_death_refuses_illusions_and_substitution_refuses_linked_bodies() {
             members: vec![clone]
         }
     ));
-    assert!(!f.world.substitute_entity(SubstitutionGroup {
-        original: f.hero,
-        alternatives: vec![clone],
-        priority_order: vec![clone],
-        expires_at: f.world.tick + 1,
-    }));
+    assert!(!f.world.substitute_entity(
+        SubstitutionGroup {
+            original: f.hero,
+            alternatives: vec![clone],
+            priority_order: vec![clone],
+        },
+        1,
+        None
+    ));
 }
 
 #[test]
@@ -1277,16 +1286,16 @@ fn substitution_refuses_duplicate_aura_donors_and_unbounded_lifetimes() {
         unit
     });
     f.world.settle();
-    for (alternatives, expires_at) in [
-        (spirits.to_vec(), f.world.tick + 1),
-        (vec![spirits[0]], u32::MAX),
-    ] {
-        assert!(!f.world.substitute_entity(SubstitutionGroup {
-            original: f.hero,
-            priority_order: alternatives.clone(),
-            alternatives,
-            expires_at,
-        }));
+    for (alternatives, duration) in [(spirits.to_vec(), 1), (vec![spirits[0]], u32::MAX)] {
+        assert!(!f.world.substitute_entity(
+            SubstitutionGroup {
+                original: f.hero,
+                priority_order: alternatives.clone(),
+                alternatives,
+            },
+            duration,
+            None
+        ));
         assert_eq!(f.world.pos(f.hero), Some(f.mid));
     }
 }
@@ -1320,8 +1329,11 @@ fn expired_substitution_uses_the_clamped_fallback_when_no_landing_is_clear() {
     }
     f.world.clearance = crate::game::Clearance::from_cells(blocked);
     assert!(f.world.open_landing_for(f.hero, f.mid).is_none());
-    f.world.tick += 2;
-    f.world.tick_substitutions();
+    for _ in 0..2 {
+        f.world.tick += 1;
+        f.world.tick_gear();
+        f.world.tick_substitutions();
+    }
     assert_eq!(f.world.pos(f.hero), Some(f.mid));
     assert!(f.world.shows(Team::Radiant, f.hero));
     assert!(f.world.specialist.is_idle());
@@ -1535,12 +1547,15 @@ fn substitution_refuses_an_original_with_linked_death() {
         }
     ));
     f.world.settle();
-    assert!(!f.world.substitute_entity(SubstitutionGroup {
-        original: f.hero,
-        alternatives: vec![spirit],
-        priority_order: vec![spirit],
-        expires_at: f.world.tick + 1,
-    }));
+    assert!(!f.world.substitute_entity(
+        SubstitutionGroup {
+            original: f.hero,
+            alternatives: vec![spirit],
+            priority_order: vec![spirit],
+        },
+        1,
+        None
+    ));
     assert_eq!(
         f.world.pos(f.hero),
         Some(f.mid),

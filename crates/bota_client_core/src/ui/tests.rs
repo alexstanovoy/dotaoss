@@ -157,6 +157,7 @@ pub(crate) fn a_unit() -> UnitView {
         items: vec![None; 9],
         effects: Vec::new(),
         controllable_by: None,
+        is_illusion: false,
         neutral: None,
     }
 }

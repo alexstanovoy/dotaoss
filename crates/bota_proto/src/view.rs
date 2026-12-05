@@ -393,6 +393,8 @@ pub struct UnitView {
     pub controllable_by: Option<u16>,
     /// The body's equipped neutral artifact, if any.
     pub neutral: Option<NeutralEquipmentView>,
+    /// Whether this viewer is shown the unit as an illusion.
+    pub is_illusion: bool,
 }
 
 /// A body's current action stage, with no information about whom it acts on.

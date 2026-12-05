@@ -1,4 +1,6 @@
-use bota_proto::{EffectId, EntityId, LotusTier, StatusFlags, Team, Vec2};
+use bota_proto::{
+    AbilityId, EffectId, EffectView, EntityId, Inflictor, LotusTier, StatusFlags, Team, Vec2,
+};
 
 use crate::{GrowthClock, POOL_GROWTH, POOL_MAX_LOTUSES, rules::Schedule};
 
@@ -35,18 +37,54 @@ pub fn wearer_only_stun(effect: EffectId) -> bool {
 /// The wearer's side needs its hidden stun for order admission.
 pub fn wearer_statuses(bits: u32, own_side: bool, wearer_only: bool) -> u32 {
     if own_side {
-        bits | if wearer_only {
-            StatusFlags::STUNNED
-        } else {
-            0
-        }
+        bits | if wearer_only { StatusFlags::STUNNED } else { 0 }
     } else {
-        let hidden = if wearer_only {
-            StatusFlags::STUNNED
-        } else {
-            0
-        };
+        let hidden = if wearer_only { StatusFlags::STUNNED } else { 0 };
         bits & !(StatusFlags::PRIVATE | hidden)
+    }
+}
+
+/// The modifiers visible on an identified illusion.
+pub fn shown_illusion(effects: &[EffectView]) -> bool {
+    effects.iter().any(|effect| {
+        matches!(
+            effect.id,
+            EffectId::ILLUSION | EffectId::REFLECTION_ILLUSION | EffectId::VENGEANCE_HYBRID
+        )
+    })
+}
+
+/// The effects of visibly distinct ability images. Ability-stamped markers keep these
+/// distinguishable without revealing camouflaged illusions of the same hero.
+pub fn public_illusion_effect(id: EffectId, inflictor: Option<Inflictor>) -> bool {
+    match (id, inflictor) {
+        (EffectId::REFLECTION_ILLUSION | EffectId::VENGEANCE_HYBRID, _)
+        | (
+            EffectId::ILLUSION,
+            Some(Inflictor::Ability(
+                AbilityId::REFLECTION
+                | AbilityId::WALL_OF_REPLICA
+                | AbilityId::NORMAL_PUNCH
+                | AbilityId::DARK_PORTRAIT
+                | AbilityId::VENGEANCE_AURA,
+            )),
+        ) => true,
+        (EffectId::ILLUSION, Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE))) => {
+            crate::heroes::terrorblade::data::TERRORBLADE_CONJURE_IMAGE_V
+                .appear_as_illusion.first().int() > 0
+        }
+        _ => false,
+    }
+}
+
+pub fn redact_illusion_timer(effects: &mut Vec<EffectView>) {
+    effects.retain(|effect| effect.id != EffectId::TIMED_LIFE);
+    for effect in effects
+        .iter_mut()
+        .filter(|effect| effect.id == EffectId::ILLUSION)
+    {
+        effect.ticks_left = None;
+        effect.ticks_total = None;
     }
 }
 

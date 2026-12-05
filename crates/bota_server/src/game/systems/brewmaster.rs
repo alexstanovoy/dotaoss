@@ -597,9 +597,10 @@ impl World {
             original: hero,
             alternatives: brewlings.clone(),
             priority_order: brewlings.clone(),
-            expires_at: self.tick.saturating_add(duration.max(1)),
         };
-        if brewlings.len() != BREWLING_UNITS.len() || !self.substitute_entity(group) {
+        if brewlings.len() != BREWLING_UNITS.len()
+            || !self.substitute_entity(group, duration.max(1), Some(AbilityId::PRIMAL_SPLIT))
+        {
             for brewling in brewlings {
                 self.despawn(brewling);
             }

@@ -1411,6 +1411,7 @@ mod courier_handoff_tests {
             creep_tier: None,
             action_phase: None,
             controllable_by: None,
+            is_illusion: false,
             neutral: None,
         }
     }

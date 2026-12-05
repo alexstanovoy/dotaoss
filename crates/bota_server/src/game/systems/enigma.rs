@@ -415,10 +415,6 @@ impl World {
                 }
             }
         }
-        if let Some(exp) = self.expiry.get_mut(attacker) {
-            exp.ticks_left = exp.ticks_left.saturating_add(info.life_extension_ticks);
-            new_remaining = exp.ticks_left.max(new_remaining);
-        }
 
         if let Some(pos) = self.pos(attacker)
             && self.alive(info.owner)

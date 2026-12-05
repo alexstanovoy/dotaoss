@@ -585,6 +585,17 @@ fn wall_replica_projects_the_enemy_template_sheet() {
     };
     assert_eq!(skills(&copied), skills(&original));
     let enemy_copy = super::support::shown(&f.world, Some(Team::Dire), replica);
+    // Valve's 6.85 appearance note identifies Wall replicas to opponents.
+    assert!(copied.is_illusion && enemy_copy.is_illusion);
+    let enemy_marker = enemy_copy
+        .effects
+        .iter()
+        .find(|effect| effect.id == EffectId::ILLUSION)
+        .unwrap();
+    assert_eq!(
+        (enemy_marker.ticks_left, enemy_marker.ticks_total),
+        (None, None)
+    );
     assert!(
         enemy_copy
             .abilities

@@ -460,6 +460,7 @@ pub(super) mod tests {
             items: vec![None; 9],
             effects: Vec::new(),
             controllable_by: None,
+            is_illusion: false,
             neutral: None,
         }
     }

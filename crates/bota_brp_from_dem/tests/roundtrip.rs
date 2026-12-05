@@ -835,6 +835,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         ability_layout_epoch: 3,
         active_item: None,
         controllable_by: None,
+        is_illusion: false,
         neutral: None,
     };
 

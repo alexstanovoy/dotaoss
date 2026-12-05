@@ -464,9 +464,6 @@ impl World {
             }
         }
         let max_d = r::units(r::LEVIATHANS_CATCH_MAX_SPAWN_DISTANCE);
-        let exp = self
-            .tick
-            .saturating_add(r::LEVIATHANS_CATCH_FISH_DURATION_TICKS);
         for tide in eligible {
             let side = self.team.get(tide).copied().unwrap_or(Team::Neutral);
             let pos = self.pos(tide).map_or(fpos, |tp| {
@@ -477,11 +474,15 @@ impl World {
                 }
             });
             let fish = self.spawn_body(&bota_core::LEVIATHANS_CATCH_FISH, side, pos);
+            self.give_timed_life(
+                fish,
+                r::LEVIATHANS_CATCH_FISH_DURATION_TICKS,
+                (Some(tide), Some(Inflictor::Ability(Ab::LEVIATHANS_CATCH))),
+            );
             self.ensure_stats(fish);
             self.tidehunter.fish.push(LeviathanFish {
                 owner: tide,
                 entity: fish,
-                expires_at: exp,
             });
         }
     }
@@ -537,9 +538,7 @@ impl World {
                 .pos(f.owner)
                 .zip(self.pos(f.entity))
                 .is_some_and(|(o, p)| o.within(p, pickup));
-            if self.tick >= f.expires_at {
-                self.discard(f.entity);
-            } else if self.alive(f.owner) && near {
+            if self.alive(f.owner) && near {
                 self.discard(f.entity);
                 self.add_catch(f.owner, 1);
             } else {

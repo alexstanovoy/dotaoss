@@ -766,6 +766,13 @@ impl World {
         );
     }
 
+    pub(crate) fn timed_life(&self, unit: Entity) -> Option<&Modifier> {
+        self.modifiers
+            .get(unit)?
+            .active()
+            .find(|held| held.kind == ModifierKind::TimedLife)
+    }
+
     /// An entity of a side standing at a spot, with nothing else to it.
     pub(super) fn spawn_placed(&mut self, pos: Vec2, facing: Angle, side: Team) -> Entity {
         let entity = self.spawn();

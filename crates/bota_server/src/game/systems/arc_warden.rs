@@ -662,11 +662,17 @@ impl World {
         }
         let data = &ARC_WARDEN_TEMPEST_DOUBLE_V;
         let lifetime = self.lv_ticks(main, &data.duration, level);
+        self.give_timed_life(
+            body,
+            lifetime,
+            (
+                Some(main),
+                Some(Inflictor::Ability(AbilityId::TEMPEST_DOUBLE)),
+            ),
+        );
         self.arc_warden.doubles.push(TempestDouble {
             main,
             body,
-            spawned_at: tick,
-            expires_at: tick + lifetime,
             max_penalty_pct: self.lv_int(main, &data.max_slow, level) as i16,
         });
         let bounty = Bounty {
@@ -744,8 +750,14 @@ impl World {
         let Some(double) = self.arc_warden.doubles.iter().find(|row| row.body == body) else {
             return;
         };
-        let lifetime = i64::from(double.expires_at - double.spawned_at).max(1);
-        let age = i64::from(self.tick - double.spawned_at).min(lifetime);
+        let Some((remaining, total)) = self
+            .timed_life(body)
+            .and_then(|held| held.ticks_left.zip(held.ticks_total))
+        else {
+            return;
+        };
+        let lifetime = i64::from(total).max(1);
+        let age = i64::from(total.saturating_sub(remaining));
         let max = i64::from(double.max_penalty_pct);
         let miss = (max * age / lifetime) as i16;
         let penalty = Modifier::new(
@@ -773,20 +785,7 @@ impl World {
 
     fn tick_doubles(&mut self) {
         for at in (0..self.arc_warden.doubles.len()).rev() {
-            let double = self.arc_warden.doubles[at];
-            if !self.entities.contains(double.body) {
-                self.arc_warden.doubles.remove(at);
-            } else if self.tick >= double.expires_at {
-                let fallen = self.fallen_body(
-                    double.body,
-                    double.body,
-                    None,
-                    crate::game::DeathCause::Expired,
-                );
-                self.bury_expired(fallen);
-            } else {
-                self.wear_double_penalty(double.body);
-            }
+            self.wear_double_penalty(self.arc_warden.doubles[at].body);
         }
     }
 

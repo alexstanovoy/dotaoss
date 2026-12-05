@@ -127,17 +127,18 @@ fn enemy_player_leaks(player: &bota_proto::PlayerView) -> bool {
 fn is_public_enemy_illusion(unit: &bota_proto::UnitView) -> bool {
     unit.effects
         .iter()
-        .any(|e| e.id == bota_proto::EffectId::REFLECTION_ILLUSION)
-        || (unit.owner.is_none() && unit.statuses.bits & StatusFlags::INVULNERABLE != 0)
-        || (unit.hero == Some(HeroId::TERRORBLADE)
-            && unit
-                .abilities
-                .iter()
-                .any(|ab| ab.id == bota_proto::AbilityId::CONJURE_IMAGE))
+        .any(|effect| bota_core::disclosure::public_illusion_effect(effect.id, effect.inflictor))
 }
 
 fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
-    !unit.queue.is_empty()
+    let public_illusion = is_public_enemy_illusion(unit);
+    (unit.is_illusion && !public_illusion)
+        || (public_illusion
+            && unit.effects.iter().any(|effect| {
+                effect.id == bota_proto::EffectId::TIMED_LIFE
+                    || (effect.id == bota_proto::EffectId::ILLUSION && effect.ticks_left.is_some())
+            }))
+        || !unit.queue.is_empty()
         || unit.ability_layout_epoch != 0
         || unit.active_item.is_some()
         || unit.cast_rates.is_some()
@@ -174,7 +175,7 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
         || unit.effects.iter().any(|effect| {
             bota_core::effect_def(effect.id)
                 .is_some_and(|def| def.audience == bota_core::EffectAudience::WearerSide)
-                && !(effect.id == bota_proto::EffectId::ILLUSION && is_public_enemy_illusion(unit))
+                && !(effect.id == bota_proto::EffectId::ILLUSION && public_illusion)
         })
 }
 
@@ -930,15 +931,35 @@ fn own_state(owner: Owner, hero: Option<HeroId>, view: &WorldView) -> Result<(),
     // carries.
     let dead = player.respawn_left > 0;
     let body_items = if let Some(id) = player.unit.filter(|_| !dead) {
-        let unit = view.unit(id).ok_or(SessionError::MissingOwnHero(id))?;
-        if unit.kind != UnitKind::Hero
-            || unit.team != owner.team
-            || unit.owner != Some(owner.slot)
-            || hero.is_some_and(|hero| unit.hero != Some(hero))
-        {
-            return Err(SessionError::InvalidOwnHero(id));
+        match view.unit(id) {
+            Some(unit) => {
+                if unit.kind != UnitKind::Hero
+                    || unit.team != owner.team
+                    || unit.owner != Some(owner.slot)
+                    || hero.is_some_and(|hero| unit.hero != Some(hero))
+                {
+                    return Err(SessionError::InvalidOwnHero(id));
+                }
+                unit.items.len()
+            }
+            // Primal Split leaves a live hero's handle on the scoreboard while its spirits
+            // carry its controls. A spirit's kill timer witnesses the substitution.
+            None if view.units.iter().any(|body| {
+                body.team == owner.team
+                    && body.owner == Some(owner.slot)
+                    && body.effects.iter().any(|effect| {
+                        effect.id == bota_proto::EffectId::TIMED_LIFE
+                            && effect.inflictor
+                                == Some(bota_proto::Inflictor::Ability(
+                                    bota_proto::AbilityId::PRIMAL_SPLIT,
+                                ))
+                    })
+            }) =>
+            {
+                0
+            }
+            None => return Err(SessionError::MissingOwnHero(id)),
         }
-        unit.items.len()
     } else {
         if let Some(id) = player.unit
             && view.unit(id).is_some()
@@ -1249,6 +1270,7 @@ mod leak_tests {
             ability_layout_epoch: 0,
             active_item: None,
             controllable_by: None,
+            is_illusion: false,
             neutral: None,
         }
     }

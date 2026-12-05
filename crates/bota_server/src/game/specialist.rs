@@ -136,7 +136,6 @@ pub struct SubstitutionGroup {
     pub original: Entity,
     pub alternatives: Vec<Entity>,
     pub priority_order: Vec<Entity>,
-    pub expires_at: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -836,7 +835,12 @@ impl World {
         )
     }
 
-    pub fn substitute_entity(&mut self, group: SubstitutionGroup) -> bool {
+    pub fn substitute_entity(
+        &mut self,
+        group: SubstitutionGroup,
+        duration: u32,
+        ability: Option<AbilityId>,
+    ) -> bool {
         let Some(slot) = self.owner_seat_of(group.original) else {
             return false;
         };
@@ -849,7 +853,7 @@ impl World {
             || self.has_linked_death(group.original)
             || self.specialist_substituted(group.original)
             || self.is_out_of_world(group.original)
-            || !(1..=MAX_SUBSTITUTION_TICKS).contains(&group.expires_at.saturating_sub(self.tick))
+            || !(1..=MAX_SUBSTITUTION_TICKS).contains(&duration)
             || group.alternatives.is_empty()
             || group.alternatives.len() != group.priority_order.len()
         {
@@ -867,6 +871,11 @@ impl World {
         self.transform.remove(original);
         for &unit in &group.alternatives {
             self.owner.insert(unit, slot);
+            self.give_timed_life(
+                unit,
+                duration,
+                (Some(original), ability.map(bota_proto::Inflictor::Ability)),
+            );
         }
         self.specialist.substitutions.push(ActiveSubstitution {
             group,
@@ -946,7 +955,12 @@ impl World {
         self.reap_orphaned_tornados();
         for at in (0..self.specialist.substitutions.len()).rev() {
             let active = &self.specialist.substitutions[at];
-            if active.group.expires_at > self.tick {
+            if !active
+                .group
+                .alternatives
+                .iter()
+                .any(|body| self.lapsed_lives.contains(body))
+            {
                 continue;
             }
             let aim = self
@@ -1967,18 +1981,25 @@ impl World {
         false
     }
 
-    /// Ends `original`'s substitution at this tick: it returns as it would at its expiry.
+    /// Schedules the same return as the spirits' natural expiry on the next tick.
     pub(crate) fn expire_substitution(&mut self, original: Entity) -> bool {
-        let tick = self.tick;
         let Some(active) = self
             .specialist
             .substitutions
-            .iter_mut()
+            .iter()
             .find(|active| active.group.original == original)
         else {
             return false;
         };
-        active.group.expires_at = active.group.expires_at.min(tick);
+        for &body in &active.group.alternatives {
+            if let Some(held) = self.modifiers.get_mut(body).and_then(|mods| {
+                mods.0
+                    .iter_mut()
+                    .find(|held| held.kind == bota_core::ModifierKind::TimedLife)
+            }) {
+                held.ticks_left = Some(1);
+            }
+        }
         true
     }
 

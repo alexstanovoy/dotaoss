@@ -555,6 +555,7 @@ mod tests {
             ability_layout_epoch: 0,
             active_item: None,
             controllable_by: None,
+            is_illusion: false,
             neutral: None,
         }
     }

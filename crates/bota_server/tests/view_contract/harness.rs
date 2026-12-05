@@ -63,6 +63,14 @@ pub struct ContractHarness {
 
 impl ContractHarness {
     pub fn new(cfg: MatchConfig) -> Self {
+        Self::start(cfg, false)
+    }
+
+    pub fn new_recorded(cfg: MatchConfig) -> Self {
+        Self::start(cfg, true)
+    }
+
+    fn start(cfg: MatchConfig, recorded: bool) -> Self {
         let info = cfg.info();
         let statics = MatchStatic::new(&info).expect("valid match statics");
         let opts = SessionOptions {
@@ -80,7 +88,12 @@ impl ContractHarness {
         let spectator = ClientSession::spectator(statics, opts);
         let delays = vec![OrderDelay::NONE; cfg.picks.len()];
         let seat_count = cfg.picks.len();
-        let (local, initial) = LocalMatch::new(&cfg, &delays).expect("local match");
+        let (local, initial) = if recorded {
+            LocalMatch::new_recorded(&cfg, &delays)
+        } else {
+            LocalMatch::new(&cfg, &delays)
+        }
+        .expect("local match");
         let mut harness = Self {
             local,
             sessions,

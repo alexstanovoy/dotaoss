@@ -16,6 +16,12 @@ impl World {
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             if lapsed.contains(&entity) {
+                if self.is_tempest_double(entity) {
+                    let fallen =
+                        self.fallen_body(entity, entity, None, crate::game::DeathCause::Expired);
+                    self.bury_expired(fallen);
+                    continue;
+                }
                 self.on_warlock_imp_lapsed(entity);
                 self.on_radigull_egg_lapsed(entity);
                 self.despawn(entity);

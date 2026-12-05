@@ -13,7 +13,6 @@ use crate::game::{
 };
 use crate::profile::Phase;
 use bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V;
-use bota_core::heroes::terrorblade::data::TERRORBLADE_CONJURE_IMAGE_V;
 
 const _: () = assert!(rules::TOWN_PORTAL_SLOT < u32::BITS as usize);
 
@@ -878,10 +877,11 @@ impl World {
     /// The hero an entity shows as: the one it is an illusion of, or
     /// itself.
     pub(crate) fn shows_as(&self, entity: Entity) -> Entity {
-        if self.is_reflection(entity)
-            || (self.illusion_from(entity, AbilityId::CONJURE_IMAGE)
-                && TERRORBLADE_CONJURE_IMAGE_V.appear_as_illusion.first().int() > 0)
-        {
+        if self.modifiers.get(entity).is_some_and(|modifiers| {
+            modifiers.active().any(|held| {
+                bota_core::disclosure::public_illusion_effect(held.kind.effect_id(), held.inflictor)
+            })
+        }) {
             return entity;
         }
         self.illusion
@@ -1157,6 +1157,10 @@ impl World {
             bota_core::disclosure::wearer_statuses(statuses, own_side, wearer_only);
         view.cast_rates = self.cast_rates_shown(viewer, entity, stats);
         self.effects_on(viewer, entity, &mut view.effects);
+        view.is_illusion = bota_core::disclosure::shown_illusion(&view.effects);
+        if !own_side && self.wears_illusion(entity) {
+            bota_core::disclosure::redact_illusion_timer(&mut view.effects);
+        }
         // The fogless recording carries the cause only when redacting the stun
         // would not remove a separate, visible disable.
         if viewer.is_none()
@@ -1272,6 +1276,7 @@ impl World {
             effects: Vec::new(),
             queue: Vec::new(),
             controllable_by: None,
+            is_illusion: false,
             neutral: None,
         }
     }
@@ -1869,6 +1874,7 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         queue: core::mem::take(&mut illusion.queue),
         ability_layout_epoch: illusion.ability_layout_epoch,
         active_item: illusion.active_item,
+        is_illusion: illusion.is_illusion,
         ..hero
     };
     *illusion = body;
@@ -1935,6 +1941,7 @@ fn keep_to_its_side(unit: &mut UnitView) {
         active_item,
         controllable_by,
         neutral,
+        is_illusion: _,
     } = unit;
     *vision_radius = None;
     *true_sight_radius = None;
@@ -2818,9 +2825,7 @@ impl World {
                             .includes(team, self.team.get(entity).copied(), || {
                                 crate::game::effect_caster_team(held, &self.team, &self.entities)
                             })
-                            && !(id == bota_proto::EffectId::ILLUSION
-                                && self.wears_illusion(entity)
-                                && self.shows_as(entity) == entity)
+                            && !bota_core::disclosure::public_illusion_effect(id, held.inflictor)
                     })
             }) || (bota_core::control::is_taunt_effect(id)
                 && self.taunt_source(held, debuff_immune).is_none())

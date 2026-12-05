@@ -20,9 +20,8 @@ use bota_core::visibility::{
 };
 use bota_proto::{
     AbilityId, AbilityView, Aim, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard,
-    HeroId, Inflictor, LotusTier, PlantedTreeView, PoolView, ProjectileView, ReplayRecord, SeenBy,
-    ServerMsg, SideFacts, SlotId, SlotOrder, Speaker, StatusFlags, Team, TeleportView, UnitKind,
-    UnitView, Vec2, WorldView,
+    LotusTier, PlantedTreeView, PoolView, ProjectileView, ReplayRecord, SeenBy, ServerMsg,
+    SideFacts, SlotId, SlotOrder, Speaker, Team, TeleportView, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::match_info::MatchGeometry;
@@ -128,9 +127,7 @@ impl<'a> SightOracle<'a> {
 }
 
 fn unit_is_illusion(unit: &UnitView) -> bool {
-    unit.effects
-        .iter()
-        .any(|e| matches!(e.id, EffectId::ILLUSION | EffectId::REFLECTION_ILLUSION))
+    unit.is_illusion || bota_core::disclosure::shown_illusion(&unit.effects)
 }
 
 fn is_unrevealable_enemy(unit: &UnitView, team: Team, all_vision: bool) -> bool {
@@ -172,20 +169,9 @@ fn is_mischief_enemy(unit: &UnitView, team: Team, raw: &WorldView) -> bool {
 }
 
 fn is_public_enemy_illusion(unit: &UnitView) -> bool {
-    if unit
-        .effects
+    unit.effects
         .iter()
-        .any(|e| e.id == EffectId::REFLECTION_ILLUSION)
-    {
-        return true;
-    }
-    if unit.hero == Some(HeroId::TERRORBLADE) {
-        return unit.effects.iter().any(|effect| {
-            effect.id == EffectId::ILLUSION
-                && effect.inflictor == Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE))
-        });
-    }
-    unit.owner.is_none() && unit.statuses.bits & StatusFlags::INVULNERABLE != 0
+        .any(|effect| bota_core::disclosure::public_illusion_effect(effect.id, effect.inflictor))
 }
 
 /// Copies a visible real hero's sheet onto a disguising enemy illusion (matching
@@ -207,6 +193,7 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         queue: std::mem::take(&mut illusion.queue),
         ability_layout_epoch: illusion.ability_layout_epoch,
         active_item: illusion.active_item,
+        is_illusion: illusion.is_illusion,
         ..hero
     };
     *illusion = body;
@@ -261,7 +248,7 @@ struct ProjectedMeta {
 ///   stored `rune`;
 /// - enemy `queue`, `ability_layout_epoch`, `active_item`, `cast_rates`, non-neutral `cast`,
 ///   wrong-side `vision_grant`, and side-private effects (keeping visibly-public enemy
-///   Reflection / Conjure Image `ILLUSION` tags, while masking disguising illusions with
+///   publicly identifiable `ILLUSION` tags, while masking disguising illusions with
 ///   `wear_sheet`);
 /// - invisible effect casters (scrubbed to `None` while keeping the effect, matching
 ///   `bota_server::World::project_effect`) and projectile sources/targets (preserving attack
@@ -547,6 +534,7 @@ fn project_view_inner(
         }
         u.seen_by = None;
         u.vision_grant = u.vision_grant.filter(|(side, _)| *side == team);
+        let is_illusion = unit_is_illusion(u);
         let public_illusion = is_public_enemy_illusion(u);
         let wearer_only = u.effects.iter().any(|effect| wearer_only_stun(effect.id));
         u.statuses.bits = wearer_statuses(u.statuses.bits, u.team == team, wearer_only);
@@ -570,6 +558,10 @@ fn project_view_inner(
                 }) || (effect.id == EffectId::ILLUSION && public_illusion)
             })
         });
+        u.is_illusion = bota_core::disclosure::shown_illusion(&u.effects);
+        if u.team != team && is_illusion {
+            bota_core::disclosure::redact_illusion_timer(&mut u.effects);
+        }
         for e in &mut u.effects {
             if let Some(c) = e.caster {
                 let keep = visible_units.contains(&c)
@@ -2039,6 +2031,7 @@ impl TeamProjector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bota_proto::HeroId;
     use bota_proto::{
         AbilityView, AggroView, Aim, Angle, Attributes, CastView, EffectView, GlyphView,
         GroundZoneView, Inflictor, ItemId, ItemView, LairView, OrderDelayView, PlayerView,
@@ -2164,6 +2157,7 @@ mod tests {
             ability_layout_epoch: 2,
             active_item: None,
             controllable_by: None,
+            is_illusion: false,
             neutral: None,
         }
     }
@@ -3424,6 +3418,14 @@ mod tests {
         enemy_ill.pos = low_pos;
         enemy_ill.level = 4; // stale spawn level -> wear_sheet must copy visible real hero's level 7!
         enemy_ill.cast = None;
+        enemy_ill.effects.push(EffectView {
+            id: EffectId::TIMED_LIFE,
+            ticks_left: Some(137),
+            ticks_total: Some(180),
+            stacks: None,
+            caster: None,
+            inflictor: Some(Inflictor::Item(ItemId(221))),
+        });
         pl1.level = 7;
         let snap2 = WorldView {
             tick: 2,
@@ -3450,6 +3452,14 @@ mod tests {
             v2.unit(ill_remapped).unwrap().level,
             7,
             "wear_sheet must mask visible enemy illusion with real hero's sheet"
+        );
+        let illusion = v2.unit(ill_remapped).unwrap();
+        assert!(!illusion.is_illusion);
+        assert!(
+            illusion
+                .effects
+                .iter()
+                .all(|effect| effect.id != EffectId::TIMED_LIFE)
         );
         assert_eq!(
             proj.project_msg(&ServerMsg::Events {

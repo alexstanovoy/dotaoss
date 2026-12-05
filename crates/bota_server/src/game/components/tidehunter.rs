@@ -29,7 +29,6 @@ pub struct DeadInTheWaterLink {
 pub struct LeviathanFish {
     pub owner: Entity,
     pub entity: Entity,
-    pub expires_at: u32,
 }
 
 /// Tracks the highest even hero level already awarded to a Tidehunter entity.
