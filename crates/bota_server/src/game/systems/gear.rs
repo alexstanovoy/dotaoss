@@ -793,9 +793,17 @@ impl World {
         }
     }
 
-    /// Whether the hero has a Scepter effect: the consumed blessing, or the item in an active slot.
+    /// Whether the hero has a Scepter effect: the consumed blessing, or the item in an active slot,
+    /// once the hero has chosen the numbered option its Scepter offers, if any.
     pub(crate) fn has_scepter(&self, hero: Entity) -> bool {
         let hero = self.reflect_upgrade_owner(hero);
+        self.holds_scepter(hero)
+            && !self.awaits_upgrade_choice(hero, bota_proto::UpgradeKind::Scepter)
+    }
+
+    /// Whether the hero holds a Scepter, the consumed blessing or the item in an active slot,
+    /// whether or not it has chosen the option it offers yet.
+    pub(crate) fn holds_scepter(&self, hero: Entity) -> bool {
         let holder = self.owner.get(hero).copied();
         self.upgrades_of(hero).scepter_blessing
             || self.inventory.get(hero).is_some_and(|bag| {
@@ -813,16 +821,27 @@ impl World {
 
     /// Effective upgrades of `hero`, including an active Aghanim's Scepter in inventory.
     pub(crate) fn effective_upgrades_of(&self, hero: Entity) -> bota_proto::HeroUpgrades {
+        let (scepter, shard) = self.upgrade_options(hero);
         bota_proto::HeroUpgrades {
             shard: self.has_shard(hero),
             scepter_blessing: self.has_scepter(hero),
             moon_shard: self.upgrades_of(hero).moon_shard,
+            scepter_option: scepter.map_or(0, core::num::NonZeroU8::get),
+            shard_option: shard.map_or(0, core::num::NonZeroU8::get),
         }
     }
 
-    /// Whether the hero has consumed an Aghanim's Shard.
+    /// Whether the hero has consumed an Aghanim's Shard, and chosen the numbered option it
+    /// offers, if any.
     pub(crate) fn has_shard(&self, hero: Entity) -> bool {
-        self.upgrades_of(self.reflect_upgrade_owner(hero)).shard
+        let hero = self.reflect_upgrade_owner(hero);
+        self.holds_shard(hero) && !self.awaits_upgrade_choice(hero, bota_proto::UpgradeKind::Shard)
+    }
+
+    /// Whether the hero has consumed an Aghanim's Shard, whether or not it has chosen the option
+    /// it offers yet.
+    pub(crate) fn holds_shard(&self, hero: Entity) -> bool {
+        self.upgrades_of(hero).shard
     }
 
     /// Learned grant ranks survive removal of Scepter; their effects still require the upgrade.

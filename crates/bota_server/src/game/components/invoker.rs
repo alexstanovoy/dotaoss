@@ -35,8 +35,8 @@ pub const MAX_FRONT_HITS: usize = 64;
 pub const MAX_UPGRADE_CHOICES: usize = MAX_ORB_RINGS;
 
 /// The numbered Aghanim's Scepter and Shard options (`ScepterUpgradeID`, `ShardUpgradeID`) one
-/// body chose, each once for good; 0 is one not chosen yet, which plays as
-/// [`bota_core::heroes::invoker::DEFAULT_UPGRADE_OPTION`].
+/// body chose, each once for good; 0 is one not chosen yet, which leaves that upgrade without
+/// effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct UpgradeChoice {
     pub owner: Entity,

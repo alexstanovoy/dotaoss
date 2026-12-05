@@ -296,6 +296,8 @@ pub fn player_view(slot: u8) -> PlayerView {
             shard: true,
             scepter_blessing: true,
             moon_shard: false,
+            scepter_option: 2,
+            shard_option: 0,
         }),
         scepter_active: Some(true),
         current_net_worth: Some(540),
@@ -607,6 +609,14 @@ fn item_orders() -> Vec<Order> {
         Order::Buy { item: ItemId(4) },
         Order::Sell { slot: ItemSlot(5) },
         Order::EjectFromStash { slot: ItemSlot(9) },
+        Order::ChooseUpgrade {
+            upgrade: UpgradeKind::Scepter,
+            option: 1,
+        },
+        Order::ChooseUpgrade {
+            upgrade: UpgradeKind::Shard,
+            option: 2,
+        },
         Order::Disassemble { slot: ItemSlot(3) },
         Order::SetCombineLock {
             slot: ItemSlot(4),
@@ -1007,6 +1017,14 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
         ServerMsg::OrderRejected {
             seq: 62,
             reason: RejectReason::InvalidNeutralChoice,
+        },
+        ServerMsg::OrderRejected {
+            seq: 63,
+            reason: RejectReason::NoUpgradeToChoose,
+        },
+        ServerMsg::OrderRejected {
+            seq: 64,
+            reason: RejectReason::InvalidUpgradeOption,
         },
         ServerMsg::MatchOver {
             winner: Team::Radiant,

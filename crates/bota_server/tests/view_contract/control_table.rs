@@ -6,7 +6,7 @@ use bota_client_core::order_legality::Verdict;
 use bota_core::{Control, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{
     AbilityId, AbilitySlot, Cheat, EffectId, EntityId, HeroId, ItemId, ItemSlot, Order, SlotId,
-    TalentSlot, Target, Team, UnitView, Vec2,
+    TalentSlot, Target, Team, UnitView, UpgradeKind, Vec2,
 };
 use bota_server::game::Modifier;
 
@@ -324,6 +324,14 @@ fn rows(h: &ContractHarness, mid: Vec2) -> Vec<Row> {
             },
             false,
         ),
+        row(
+            "choose_upgrade",
+            Order::ChooseUpgrade {
+                upgrade: UpgradeKind::Shard,
+                option: 1,
+            },
+            false,
+        ),
         row("glyph", Order::Glyph, false),
         row("scan", Order::Scan { at: mid }, false),
         row("buyback", Order::Buyback, false),
@@ -347,7 +355,7 @@ fn rows(h: &ContractHarness, mid: Vec2) -> Vec<Row> {
 
 /// Names every order of the protocol once, so that one added to it fails to build until the
 /// table has a row for it (and `KINDS` grows).
-const KINDS: usize = 25;
+const KINDS: usize = 26;
 
 const fn kind(order: &Order) -> usize {
     match order {
@@ -376,6 +384,7 @@ const fn kind(order: &Order) -> usize {
         Order::CraftNeutral { .. } => 22,
         Order::Cheat { .. } => 23,
         Order::EjectFromStash { .. } => 24,
+        Order::ChooseUpgrade { .. } => 25,
     }
 }
 

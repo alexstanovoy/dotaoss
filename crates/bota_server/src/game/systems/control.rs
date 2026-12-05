@@ -236,6 +236,7 @@ pub const fn order_reach(order: &Order) -> Reach {
         | Order::Learn { .. }
         | Order::LearnTalent { .. }
         | Order::LearnAttributeBonus
+        | Order::ChooseUpgrade { .. }
         | Order::SwitchWard { .. }
         | Order::ToggleAuto { .. }
         | Order::ConsumeEdda { .. }

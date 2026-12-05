@@ -4,11 +4,9 @@
 
 use core::num::NonZeroU8;
 
-use bota_core::heroes::invoker::{
-    DEFAULT_UPGRADE_OPTION, INVOKED_SPELLS, ORBS, data as d, invoked_spell, orb_of,
-};
+use bota_core::heroes::invoker::{INVOKED_SPELLS, ORBS, data as d, invoked_spell, orb_of};
 use bota_core::{Dec, Lv, ModFlags, ModifierKind, StatDelta, rules};
-use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Vec2};
+use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, RejectReason, UpgradeKind, Vec2};
 
 use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::Entity;
@@ -289,41 +287,85 @@ impl World {
         }
     }
 
-    /// The numbered Aghanim's Scepter and Shard options `unit` plays: the ones it chose, else
-    /// [`DEFAULT_UPGRADE_OPTION`].
-    pub(crate) fn upgrade_options(&self, unit: Entity) -> (NonZeroU8, NonZeroU8) {
+    /// The numbered Aghanim's Scepter and Shard options `unit` chose; none for an upgrade it has
+    /// not chosen from yet.
+    pub(crate) fn upgrade_options(&self, unit: Entity) -> (Option<NonZeroU8>, Option<NonZeroU8>) {
         let choice = self
             .invoker
             .choices
             .iter()
             .find(|choice| choice.owner == unit);
-        let option = |chosen: Option<u8>| {
-            chosen
-                .and_then(NonZeroU8::new)
-                .unwrap_or(DEFAULT_UPGRADE_OPTION)
-        };
         (
-            option(choice.map(|choice| choice.scepter)),
-            option(choice.map(|choice| choice.shard)),
+            choice.and_then(|choice| NonZeroU8::new(choice.scepter)),
+            choice.and_then(|choice| NonZeroU8::new(choice.shard)),
         )
     }
 
-    /// Chooses `unit`'s numbered Scepter option (`scepter`) or Shard option for good. False
-    /// when that upgrade was chosen already, `option` is none of Invoker's, or no room is left.
-    /// No order chooses yet: the wire carries none until its next epoch, so only tests do.
-    #[cfg(test)]
-    pub(crate) fn choose_upgrade_option(
+    /// The consumed upgrades of `seat`, with the numbered options its hero chose.
+    pub(crate) fn upgrades_chosen_by(&self, seat: &crate::game::Seat) -> bota_proto::HeroUpgrades {
+        let (scepter, shard) = seat
+            .unit
+            .map_or((None, None), |hero| self.upgrade_options(hero));
+        bota_proto::HeroUpgrades {
+            scepter_option: scepter.map_or(0, NonZeroU8::get),
+            shard_option: shard.map_or(0, NonZeroU8::get),
+            ..seat.upgrades
+        }
+    }
+
+    /// How many numbered options each of the Scepter and the Shard offers `unit`: the most any
+    /// ability of its book offers, 0 for a body whose upgrades offer none.
+    pub(crate) fn numbered_upgrade_options_of(&self, unit: Entity) -> u8 {
+        self.abilities.get(unit).map_or(0, |book| {
+            bota_core::numbered_upgrade_options_among(book.slots.iter().map(|held| held.id))
+        })
+    }
+
+    /// Whether `unit` holds the Scepter or the Shard but has not chosen the numbered option it
+    /// offers: until it does, the upgrade does nothing for it, and Dota's `HasScepter` is false.
+    pub(crate) fn awaits_upgrade_choice(&self, unit: Entity, upgrade: UpgradeKind) -> bool {
+        self.numbered_upgrade_options_of(unit) > 0 && self.chosen_upgrade_option(unit, upgrade) == 0
+    }
+
+    fn chosen_upgrade_option(&self, unit: Entity, upgrade: UpgradeKind) -> u8 {
+        let (scepter, shard) = self.upgrade_options(unit);
+        let chosen = match upgrade {
+            UpgradeKind::Scepter => scepter,
+            UpgradeKind::Shard => shard,
+        };
+        chosen.map_or(0, NonZeroU8::get)
+    }
+
+    /// What refuses `unit` the choice of `option` of its `upgrade`, see
+    /// [`bota_core::upgrade_choice_refusal`]. The client reads the same rule off its view.
+    pub(crate) fn upgrade_choice_refusal(
+        &self,
+        unit: Entity,
+        upgrade: UpgradeKind,
+        option: u8,
+    ) -> Result<NonZeroU8, RejectReason> {
+        let held = match upgrade {
+            UpgradeKind::Scepter => self.holds_scepter(unit),
+            UpgradeKind::Shard => self.holds_shard(unit),
+        };
+        bota_core::upgrade_choice_refusal(
+            held,
+            self.numbered_upgrade_options_of(unit),
+            self.chosen_upgrade_option(unit, upgrade),
+            option,
+        )?;
+        Ok(NonZeroU8::new(option).expect("a refused option 0 never reaches here"))
+    }
+
+    /// Chooses `unit`'s numbered Scepter or Shard option for good, as its upgrade panel does.
+    pub(crate) fn choose_upgrade(
         &mut self,
         unit: Entity,
-        scepter: bool,
-        option: NonZeroU8,
-    ) -> bool {
+        upgrade: UpgradeKind,
+        option: u8,
+    ) -> Result<(), RejectReason> {
         use crate::game::{MAX_UPGRADE_CHOICES, UpgradeChoice};
-        if option.get() > bota_core::heroes::invoker::UPGRADE_OPTIONS
-            || !self.entities.contains(unit)
-        {
-            return false;
-        }
+        let option = self.upgrade_choice_refusal(unit, upgrade, option)?;
         let choices = &mut self.invoker.choices;
         let at = match choices.iter().position(|choice| choice.owner == unit) {
             Some(at) => at,
@@ -335,18 +377,13 @@ impl World {
                 });
                 choices.len() - 1
             }
-            None => return false,
+            None => return Err(RejectReason::NoUpgradeToChoose),
         };
-        let held = if scepter {
-            &mut choices[at].scepter
-        } else {
-            &mut choices[at].shard
-        };
-        if *held != 0 {
-            return false;
+        match upgrade {
+            UpgradeKind::Scepter => choices[at].scepter = option.get(),
+            UpgradeKind::Shard => choices[at].shard = option.get(),
         }
-        *held = option.get();
-        true
+        Ok(())
     }
 
     /// Invoke: the active orbs make a spell. A new one takes index 3 and pushes the last out of

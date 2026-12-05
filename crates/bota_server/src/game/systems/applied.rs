@@ -358,11 +358,19 @@ impl World {
         // body holding one plays only the option it chose.
         if let Some(option) = bota_core::upgrade_option(key, bota_core::SCEPTER_BONUS) {
             return self.has_scepter(unit)
-                && (option == 0 || option == self.upgrade_options(unit).0.get());
+                && (option == 0
+                    || self
+                        .upgrade_options(unit)
+                        .0
+                        .is_some_and(|chosen| chosen.get() == option));
         }
         if let Some(option) = bota_core::upgrade_option(key, bota_core::SHARD_BONUS) {
             return self.has_shard(unit)
-                && (option == 0 || option == self.upgrade_options(unit).1.get());
+                && (option == 0
+                    || self
+                        .upgrade_options(unit)
+                        .1
+                        .is_some_and(|chosen| chosen.get() == option));
         }
         let Some(book) = self.abilities.get(unit) else {
             return false;
@@ -416,9 +424,11 @@ impl World {
             BonusRef::Shard => set.shard(),
             BonusRef::HeroLevel => false,
             BonusRef::ScepterChoice(option) => {
-                set.scepter() && self.upgrade_options(unit).0 == option
+                set.scepter() && self.upgrade_options(unit).0 == Some(option)
             }
-            BonusRef::ShardChoice(option) => set.shard() && self.upgrade_options(unit).1 == option,
+            BonusRef::ShardChoice(option) => {
+                set.shard() && self.upgrade_options(unit).1 == Some(option)
+            }
             BonusRef::Talent { slot, key } => {
                 set.any_talent() && self.learned_talent(unit, slot, key)
             }

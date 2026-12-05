@@ -303,6 +303,7 @@ fn client_shop_availability_rejects_duplicate_aghanims_shard() {
         shard: true,
         scepter_blessing: false,
         moon_shard: false,
+        ..Default::default()
     });
     let shard_id = bota_core::item_by_key("item_aghanims_shard").expect("item_aghanims_shard");
     let stock = vec![StockView {

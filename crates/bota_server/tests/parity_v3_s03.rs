@@ -6,7 +6,7 @@ use bota_core::{DOTA_ID, NeutralAbility, NeutralKind, item_by_key, rules};
 use bota_proto::{
     AbilityId, AbilitySlot, Cheat, ControlKind, CreepSide, DamageKind, EffectId, EntityId,
     EventKind, Fixed, HeroId, Inflictor, ItemId, ItemSlot, Order, OutgoingOrder, ServerMsg,
-    StatusFlags, Target, Team, UnitKind, UnitView, Vec2, WorldView,
+    StatusFlags, Target, Team, UnitKind, UnitView, UpgradeKind, Vec2, WorldView,
 };
 use bota_server::{
     game::{ActionPhase, ActionState, Entity, OrderDelay},
@@ -522,6 +522,13 @@ fn shard_ghost_walk_damages_the_enemy_hero_and_leaves_enemy_lane_creeps_unhurt()
     duel.cheat(0, Cheat::Levels { count: 24 });
     duel.cheat(0, Cheat::MaxAbilities);
     duel.cheat(0, Cheat::ToggleUpgrade { scepter: false });
+    duel.order(
+        0,
+        Order::ChooseUpgrade {
+            upgrade: UpgradeKind::Shard,
+            option: 1,
+        },
+    );
     duel.cheat(0, Cheat::Refresh);
     for orb in [AbilityId::QUAS, AbilityId::QUAS, AbilityId::WEX] {
         duel.cast(0, orb, Target::None);

@@ -603,6 +603,9 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// tick 15000 and seed 4 at tick 9000.
 /// Wire version 3 appends the viewer's illusion marker to each unit, moving the
 /// encoded stream checkpoints and terminal digests for all seven seeds.
+/// Wire version 4 appends the options a hero chose for its upgrades to the own seat's upgrades,
+/// which moves the encoded stream checkpoints and terminal digests for all seven seeds again and
+/// no world hash.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),

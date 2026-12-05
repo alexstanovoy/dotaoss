@@ -591,6 +591,7 @@ impl OrderContext<'_> {
             Order::ConsumeEdda { slot } => self.consume_edda(body, slot),
             Order::LearnTalent { talent } => self.talent(body, talent),
             Order::LearnAttributeBonus => self.attribute_bonus(body),
+            Order::ChooseUpgrade { upgrade, option } => self.upgrade_choice(body, upgrade, option),
             Order::Cheat { cheat } => self.cheat(cheat, true),
             Order::Glyph => self.glyph(),
             Order::Buyback => self.buyback(Some(body.id)),
@@ -1227,6 +1228,32 @@ impl OrderContext<'_> {
             .map_or(Verdict::Unknown(UnknownReason::HiddenState), |slots| {
                 bota_core::learning_refusal(slot.0 < TalentSlot::COUNT && slots.has(slot)).into()
             })
+    }
+
+    fn upgrade_choice(&self, body: &UnitView, upgrade: UpgradeKind, option: u8) -> Verdict {
+        if readiness::copied_bag(self.view, body) {
+            return Verdict::Illegal(RejectReason::NotAHero);
+        }
+        if self.player.unit != Some(body.id) {
+            return Verdict::Unknown(UnknownReason::HiddenState);
+        }
+        let Some(upgrades) = self.player.upgrades else {
+            return Verdict::Unknown(UnknownReason::HiddenState);
+        };
+        let (held, chosen) = match upgrade {
+            UpgradeKind::Scepter => (
+                upgrades.scepter_blessing || readiness::carries_scepter(body),
+                upgrades.scepter_option,
+            ),
+            UpgradeKind::Shard => (upgrades.shard, upgrades.shard_option),
+        };
+        let offered = bota_core::numbered_upgrade_options_among(
+            body.abilities
+                .iter()
+                .take(bota_proto::limits::MAX_ABILITY_SLOTS)
+                .map(|ability| ability.id),
+        );
+        bota_core::upgrade_choice_refusal(held, offered, chosen, option).into()
     }
 
     fn attribute_bonus(&self, body: &UnitView) -> Verdict {

@@ -608,6 +608,22 @@ pub enum Order {
         /// The physical stash slot, numbered as for a swap.
         slot: ItemSlot,
     },
+    /// Chooses the numbered option of an Aghanim's upgrade the hero holds, as the hero's upgrade
+    /// panel does. The hero plays that option and no other of the upgrade for good, and the
+    /// upgrade does nothing for it until it chooses.
+    ChooseUpgrade {
+        /// The upgrade the option belongs to.
+        upgrade: UpgradeKind,
+        /// The option, counted from 1.
+        option: u8,
+    },
+}
+
+/// An Aghanim's upgrade that offers numbered options to choose from.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum UpgradeKind {
+    Scepter,
+    Shard,
 }
 
 impl Order {
@@ -681,6 +697,7 @@ impl Order {
             | Order::Buy { .. }
             | Order::Sell { .. }
             | Order::EjectFromStash { .. }
+            | Order::ChooseUpgrade { .. }
             | Order::Swap { .. }
             | Order::Learn { .. }
             | Order::LearnTalent { .. }
@@ -765,6 +782,7 @@ impl Order {
             | Order::Buy { .. }
             | Order::Sell { .. }
             | Order::EjectFromStash { .. }
+            | Order::ChooseUpgrade { .. }
             | Order::Swap { .. }
             | Order::Learn { .. }
             | Order::LearnTalent { .. }

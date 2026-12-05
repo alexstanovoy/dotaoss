@@ -287,6 +287,11 @@ pub enum RejectReason {
     NotEnoughMadstone,
     /// The chosen artifact or enchantment index is out of bounds for the current offer.
     InvalidNeutralChoice,
+    /// A [`ChooseUpgrade`](crate::Order::ChooseUpgrade) of an upgrade the hero does not hold,
+    /// that offers it no numbered options, or whose option it chose already for good.
+    NoUpgradeToChoose,
+    /// A [`ChooseUpgrade`](crate::Order::ChooseUpgrade) whose option is none the upgrade offers.
+    InvalidUpgradeOption,
 }
 
 /// Final numbers for one seat.

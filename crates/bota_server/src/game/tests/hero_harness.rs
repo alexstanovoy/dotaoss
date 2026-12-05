@@ -617,7 +617,7 @@ pub(crate) fn purchase_upgrade(world: &mut World, hero: Entity, item: ItemId) {
             .unwrap()
             .held()
             .any(|stack| stack.id == item)
-            || world.has_shard(hero),
+            || world.holds_shard(hero),
         "purchased {item:?}"
     );
 }

@@ -391,6 +391,11 @@ impl crate::engine::StateHash for bota_proto::HeroUpgrades {
             0xa8u8.state_hash(fnv);
             self.moon_shard.state_hash(fnv);
         }
+        if self.scepter_option != 0 || self.shard_option != 0 {
+            0xa9u8.state_hash(fnv);
+            self.scepter_option.state_hash(fnv);
+            self.shard_option.state_hash(fnv);
+        }
     }
 }
 
@@ -404,6 +409,8 @@ impl crate::engine::Specimen for bota_proto::HeroUpgrades {
             shard: true,
             scepter_blessing: true,
             moon_shard: true,
+            scepter_option: 3,
+            shard_option: 2,
         }
     }
 }

@@ -78,6 +78,7 @@ pub const fn order_queues(order: Order) -> bool {
         Order::Buy { .. }
         | Order::Sell { .. }
         | Order::EjectFromStash { .. }
+        | Order::ChooseUpgrade { .. }
         | Order::Swap { .. }
         | Order::Learn { .. }
         | Order::Cheat { .. }

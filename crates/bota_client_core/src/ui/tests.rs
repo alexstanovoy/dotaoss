@@ -2032,6 +2032,7 @@ fn dismember_double_tap_shard_legality_and_area_of_widening() {
                 shard: false,
                 scepter_blessing: false,
                 moon_shard: false,
+                ..Default::default()
             }),
             Verdict::Illegal(bota_proto::RejectReason::WrongTargetKind),
         ),
@@ -2040,6 +2041,7 @@ fn dismember_double_tap_shard_legality_and_area_of_widening() {
                 shard: true,
                 scepter_blessing: false,
                 moon_shard: false,
+                ..Default::default()
             }),
             Verdict::Legal,
         ),
@@ -4812,6 +4814,7 @@ fn data_driven_area_of_covers_all_heroes_and_bonuses() {
             shard,
             scepter_blessing: false,
             moon_shard: false,
+            ..Default::default()
         });
         let mut start = a_match_start();
         if let bota_proto::ServerMsg::MatchStart { info } = &mut start {

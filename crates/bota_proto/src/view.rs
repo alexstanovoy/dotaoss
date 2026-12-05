@@ -715,6 +715,12 @@ pub struct HeroUpgrades {
     pub shard: bool,
     pub scepter_blessing: bool,
     pub moon_shard: bool,
+    /// The numbered option of the Scepter the hero chose, counted from 1; 0 until it chooses or
+    /// when the hero's Scepter offers none. Appended on the wire.
+    pub scepter_option: u8,
+    /// The numbered option of the Shard the hero chose, as [`Self::scepter_option`]. Appended on
+    /// the wire.
+    pub shard_option: u8,
 }
 
 /// A seat's buyback, as its own side is told it.

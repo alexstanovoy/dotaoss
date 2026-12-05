@@ -377,6 +377,10 @@ impl World {
             Order::LearnAttributeBonus => {
                 self.learn_attribute_bonus(unit);
             }
+            Order::ChooseUpgrade { upgrade, option } => {
+                // Refused when the order was checked; a change since leaves the upgrade pending.
+                let _ = self.choose_upgrade(unit, upgrade, option);
+            }
             Order::Swap { from, to } => {
                 self.move_item(seat, unit, usize::from(from.0), usize::from(to.0));
             }
@@ -716,6 +720,7 @@ impl World {
             | Order::Learn { .. }
             | Order::LearnTalent { .. }
             | Order::LearnAttributeBonus
+            | Order::ChooseUpgrade { .. }
             | Order::Glyph
             | Order::Buyback
             | Order::Scan { .. }
@@ -1055,6 +1060,9 @@ impl World {
                 .map_or(Ok(()), Err),
             Order::Use { slot, target } => self.check_use(unit, seat, usize::from(slot.0), target),
             Order::ConsumeEdda { slot } => self.check_consume_edda(unit, usize::from(slot.0)),
+            Order::ChooseUpgrade { upgrade, option } => self
+                .upgrade_choice_refusal(unit, *upgrade, *option)
+                .map(drop),
             Order::Patrol { .. } => Ok(()),
             _ if Act::of(order) == Act::Learn => self.check_learning(unit, order),
             _ => Ok(()),

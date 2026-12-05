@@ -77,10 +77,6 @@ pub const ORB_VALUE_LEVELS: usize = 9;
 /// (`ScepterUpgradeID`, `ShardUpgradeID` 1 to 3), of which a body plays one of each.
 pub const UPGRADE_OPTIONS: u8 = 3;
 
-/// The option a body plays before it chooses one. Choosing takes an order the wire does not
-/// carry yet, so until it does every body plays the first.
-pub const DEFAULT_UPGRADE_OPTION: core::num::NonZeroU8 = core::num::NonZeroU8::MIN;
-
 const fn spirit_value(value: &crate::Lv, at: usize) -> i32 {
     value.at(at).int()
 }

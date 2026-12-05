@@ -6,10 +6,13 @@ use bota_core::rules;
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{
     AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, Order, RejectReason, SlotId,
-    TalentSlot, Target, Team, Vec2,
+    TalentSlot, Target, Team, UpgradeKind, Vec2,
 };
 
-use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, hits_on, stats_of};
+use super::hero_harness::{
+    HeroTestFixture, grant_scepter, grant_shard, hits_on, purchase_shard, purchase_upgrade,
+    stats_of,
+};
 use crate::game::{Command, Entity, SlotProvenance, World, wire_id};
 
 const QUAS: u8 = 0;
@@ -244,6 +247,7 @@ fn invoke_cooldown_falls_with_every_orb_level() {
 fn invoke_cooldown_counts_the_scepters_orb_level() {
     let mut fx = invoker(500);
     grant_scepter(&mut fx.world, fx.hero);
+    choose(&mut fx, UpgradeKind::Scepter, 1);
     invoke(&mut fx, [QUAS, WEX, EXORT]);
     // 7 s less 0.3 s for each of 22 orb levels leaves 0.4 s (one tick spent).
     assert_eq!(
@@ -260,7 +264,7 @@ fn orb_attributes_follow_a_scepter_bought_after_the_orbs_were_pressed() {
     press(&mut fx, QUAS, Target::None);
     let before = stats_of(&fx.world, fx.hero).attributes.strength;
     grant_scepter(&mut fx.world, fx.hero);
-    fx.step(1);
+    choose(&mut fx, UpgradeKind::Scepter, 1);
     let after = stats_of(&fx.world, fx.hero).attributes.strength;
     assert_eq!(
         after - before,
@@ -725,10 +729,28 @@ fn talent(fx: &mut HeroTestFixture, slot: u8) {
     fx.world.refresh_stats();
 }
 
-/// Chooses `option` of Invoker's numbered Scepter (`scepter`) or Shard upgrades.
-fn choose(fx: &mut HeroTestFixture, scepter: bool, option: u8) {
-    let option = core::num::NonZeroU8::new(option).unwrap();
-    assert!(fx.world.choose_upgrade_option(fx.hero, scepter, option));
+/// The order that chooses `option` of Invoker's numbered Scepter or Shard upgrade.
+fn choice(upgrade: UpgradeKind, option: u8) -> Order {
+    Order::ChooseUpgrade { upgrade, option }
+}
+
+/// Chooses `option` of Invoker's numbered Scepter or Shard upgrade as its player does, through
+/// an order the server admits.
+#[track_caller]
+fn choose(fx: &mut HeroTestFixture, upgrade: UpgradeKind, option: u8) {
+    let order = choice(upgrade, option);
+    fx.world
+        .validate_order(SlotId(0), None, &order)
+        .unwrap_or_else(|reason| panic!("{upgrade:?} option {option} refused: {reason:?}"));
+    fx.order(0, order);
+    fx.step(1);
+}
+
+/// What the server tells of the choice `order` makes now.
+fn refusal(fx: &HeroTestFixture, upgrade: UpgradeKind, option: u8) -> Option<RejectReason> {
+    fx.world
+        .validate_order(SlotId(0), None, &choice(upgrade, option))
+        .err()
 }
 
 /// Build 6997 numbers Invoker's Scepter upgrades (`ScepterUpgradeID`): Quas and Ice Wall are
@@ -741,11 +763,14 @@ fn a_scepter_raises_only_the_orb_of_the_option_played() {
     assert_eq!(fx.world.invoked_value(fx.hero, &data.damage).int(), 415);
     grant_scepter(&mut fx.world, fx.hero);
     let levels = ORB_IDS.map(|orb| fx.world.orb_level(fx.hero, orb));
-    assert_eq!(levels, [8, 7, 7], "the first option until one is chosen");
+    assert_eq!(levels, [7, 7, 7], "no option plays before one is chosen");
     assert_eq!(fx.world.invoked_value(fx.hero, &data.damage).int(), 415);
+    choose(&mut fx, UpgradeKind::Scepter, 1);
+    let levels = ORB_IDS.map(|orb| fx.world.orb_level(fx.hero, orb));
+    assert_eq!(levels, [8, 7, 7]);
     let mut exort = invoker(500);
     grant_scepter(&mut exort.world, exort.hero);
-    choose(&mut exort, true, 3);
+    choose(&mut exort, UpgradeKind::Scepter, 3);
     let levels = ORB_IDS.map(|orb| exort.world.orb_level(exort.hero, orb));
     assert_eq!(levels, [7, 7, 8]);
     assert_eq!(
@@ -759,6 +784,8 @@ fn one_scepter_and_one_shard_grant_one_numbered_upgrade_each_not_all_three() {
     let mut fx = invoker(500);
     grant_scepter(&mut fx.world, fx.hero);
     grant_shard(&mut fx.world, fx.hero);
+    choose(&mut fx, UpgradeKind::Scepter, 1);
+    choose(&mut fx, UpgradeKind::Shard, 1);
     let d = &bota_core::heroes::invoker::data::INVOKER_ICE_WALL_V;
     assert!(
         fx.world.invoked_value(fx.hero, &d.root_duration).0 > 0,
@@ -796,31 +823,104 @@ fn one_scepter_and_one_shard_grant_one_numbered_upgrade_each_not_all_three() {
 #[test]
 fn an_upgrade_option_is_chosen_once_for_good() {
     let mut fx = invoker(500);
-    let option = |n| core::num::NonZeroU8::new(n).unwrap();
-    assert!(
-        !fx.world.choose_upgrade_option(fx.hero, true, option(4)),
+    grant_scepter(&mut fx.world, fx.hero);
+    grant_shard(&mut fx.world, fx.hero);
+    assert_eq!(
+        refusal(&fx, UpgradeKind::Scepter, 4),
+        Some(RejectReason::InvalidUpgradeOption),
         "three options"
     );
-    assert!(fx.world.choose_upgrade_option(fx.hero, true, option(2)));
-    assert!(
-        !fx.world.choose_upgrade_option(fx.hero, true, option(3)),
+    assert_eq!(
+        refusal(&fx, UpgradeKind::Scepter, 0),
+        Some(RejectReason::InvalidUpgradeOption),
+        "options count from 1"
+    );
+    choose(&mut fx, UpgradeKind::Scepter, 2);
+    assert_eq!(
+        refusal(&fx, UpgradeKind::Scepter, 3),
+        Some(RejectReason::NoUpgradeToChoose),
         "never changed"
     );
-    assert!(
-        fx.world.choose_upgrade_option(fx.hero, false, option(3)),
-        "the Shard's own"
-    );
-    let held = (option(2), option(3));
+    choose(&mut fx, UpgradeKind::Shard, 3);
+    let held = (core::num::NonZeroU8::new(2), core::num::NonZeroU8::new(3));
     assert_eq!(fx.world.upgrade_options(fx.hero), held);
     fx.world.teardown_invoker(fx.hero);
     assert!(fx.world.invoker.choices.is_empty());
 }
 
 #[test]
+fn an_upgrade_the_hero_does_not_hold_has_no_option_to_choose() {
+    let mut fx = invoker(500);
+    assert_eq!(
+        refusal(&fx, UpgradeKind::Scepter, 1),
+        Some(RejectReason::NoUpgradeToChoose)
+    );
+    grant_shard(&mut fx.world, fx.hero);
+    assert_eq!(
+        refusal(&fx, UpgradeKind::Scepter, 1),
+        Some(RejectReason::NoUpgradeToChoose),
+        "the Shard is held, the Scepter is not"
+    );
+    assert_eq!(refusal(&fx, UpgradeKind::Shard, 1), None);
+}
+
+#[test]
+fn a_hero_whose_upgrades_offer_no_numbered_options_has_nothing_to_choose() {
+    let mut fx = HeroTestFixture::new(HeroId::MEEPO, 500);
+    grant_scepter(&mut fx.world, fx.hero);
+    grant_shard(&mut fx.world, fx.hero);
+    assert!(fx.world.has_scepter(fx.hero), "in effect at once");
+    assert!(fx.world.has_shard(fx.hero), "in effect at once");
+    assert_eq!(
+        refusal(&fx, UpgradeKind::Scepter, 1),
+        Some(RejectReason::NoUpgradeToChoose)
+    );
+    assert_eq!(
+        refusal(&fx, UpgradeKind::Shard, 1),
+        Some(RejectReason::NoUpgradeToChoose)
+    );
+}
+
+/// Dota 7.42a (build 6997, probed on a server): an Invoker holding the Scepter item or the Shard
+/// item has `HasScepter()` false, and each item carries a modifier that waits for the choice,
+/// until the hero picks an option. The purchase alone does nothing. What the pick changes in Dota
+/// is not observed: here the choice, an order of the player, brings the upgrade into effect and
+/// the view tells which option it is.
+#[test]
+fn purchased_upgrades_do_nothing_for_invoker_until_the_option_is_chosen() {
+    let mut fx = invoker(500);
+    purchase_upgrade(&mut fx.world, fx.hero, bota_core::SCEPTER_ITEM);
+    purchase_shard(&mut fx.world, fx.hero);
+    assert!(fx.world.holds_scepter(fx.hero), "the item is in the bag");
+    assert!(fx.world.holds_shard(fx.hero), "the Shard is consumed");
+    assert!(!fx.world.has_scepter(fx.hero));
+    assert!(!fx.world.has_shard(fx.hero));
+    let levels = ORB_IDS.map(|orb| fx.world.orb_level(fx.hero, orb));
+    assert_eq!(levels, [7, 7, 7], "a held Scepter raises no orb");
+    let view = fx.world.view(Team::Radiant);
+    let own = view.player(SlotId(0)).unwrap();
+    assert_eq!(own.scepter_active, Some(false), "HasScepter is false");
+    let upgrades = own.upgrades.expect("the own seat's upgrades");
+    assert!(upgrades.shard, "the Shard is consumed");
+    assert_eq!((upgrades.scepter_option, upgrades.shard_option), (0, 0));
+    choose(&mut fx, UpgradeKind::Scepter, 2);
+    choose(&mut fx, UpgradeKind::Shard, 3);
+    assert!(fx.world.has_scepter(fx.hero));
+    assert!(fx.world.has_shard(fx.hero));
+    let levels = ORB_IDS.map(|orb| fx.world.orb_level(fx.hero, orb));
+    assert_eq!(levels, [7, 8, 7], "option 2 raises Wex");
+    let view = fx.world.view(Team::Radiant);
+    let own = view.player(SlotId(0)).unwrap();
+    assert_eq!(own.scepter_active, Some(true));
+    let upgrades = own.upgrades.expect("the own seat's upgrades");
+    assert_eq!((upgrades.scepter_option, upgrades.shard_option), (2, 3));
+}
+
+#[test]
 fn scepter_cataclysm_strikes_beside_every_enemy_hero_on_a_long_cooldown() {
     let mut fx = invoker(3000);
     grant_scepter(&mut fx.world, fx.hero);
-    choose(&mut fx, true, 3);
+    choose(&mut fx, UpgradeKind::Scepter, 3);
     invoke(&mut fx, [EXORT, EXORT, EXORT]);
     fx.spawn_seated(2, Team::Dire, HeroId::AXE, (-4000, 0));
     let target = Target::Unit(wire_id(fx.hero));
@@ -838,6 +938,7 @@ fn scepter_cataclysm_strikes_beside_every_enemy_hero_on_a_long_cooldown() {
 fn scepter_ice_wall_roots_a_unit_that_stays_in_it() {
     let mut fx = invoker(200);
     grant_scepter(&mut fx.world, fx.hero);
+    choose(&mut fx, UpgradeKind::Scepter, 1);
     invoke(&mut fx, [QUAS, QUAS, EXORT]);
     let facing = bota_core::facing_towards(fx.pos(fx.hero), fx.pos(fx.foe));
     fx.world.transform.get_mut(fx.hero).unwrap().facing = facing;
@@ -855,7 +956,7 @@ fn scepter_ice_wall_roots_a_unit_that_stays_in_it() {
 fn scepter_tornado_leaves_twisters_along_its_path() {
     let mut fx = invoker(1500);
     grant_scepter(&mut fx.world, fx.hero);
-    choose(&mut fx, true, 2);
+    choose(&mut fx, UpgradeKind::Scepter, 2);
     invoke(&mut fx, [WEX, WEX, QUAS]);
     let target = at_foe(&fx);
     press(&mut fx, FRONT, target);
@@ -875,7 +976,7 @@ fn scepter_tornado_leaves_twisters_along_its_path() {
 fn shard_emp_drags_enemies_toward_its_centre_and_burns_harder() {
     let mut fx = invoker(400);
     grant_shard(&mut fx.world, fx.hero);
-    choose(&mut fx, false, 2);
+    choose(&mut fx, UpgradeKind::Shard, 2);
     let data = &bota_core::heroes::invoker::data::INVOKER_EMP_V;
     assert_eq!(
         fx.world
@@ -896,7 +997,7 @@ fn shard_emp_drags_enemies_toward_its_centre_and_burns_harder() {
 fn shard_sun_strike_forges_a_spirit_where_it_hurts_a_hero() {
     let mut fx = invoker(2000);
     grant_shard(&mut fx.world, fx.hero);
-    choose(&mut fx, false, 3);
+    choose(&mut fx, UpgradeKind::Shard, 3);
     invoke(&mut fx, [EXORT, EXORT, EXORT]);
     let target = at_foe(&fx);
     press(&mut fx, FRONT, target);
@@ -914,6 +1015,7 @@ fn shard_sun_strike_forges_a_spirit_where_it_hurts_a_hero() {
 fn shard_ghost_walk_chills_nearby_enemies_with_ice_wall() {
     let mut fx = invoker(300);
     grant_shard(&mut fx.world, fx.hero);
+    choose(&mut fx, UpgradeKind::Shard, 1);
     invoke(&mut fx, [QUAS, QUAS, WEX]);
     let hp0 = fx.hp(fx.foe);
     press(&mut fx, FRONT, Target::None);
@@ -1088,7 +1190,7 @@ fn cooldown_rate_shortens_invoke_and_cataclysm_and_wtf_zeroes_them() {
     let octarine = bota_proto::ItemId::OCTARINE_CORE;
     super::hero_harness::give_item(&mut fx.world, fx.hero, SlotId(0), octarine);
     grant_scepter(&mut fx.world, fx.hero);
-    choose(&mut fx, true, 3);
+    choose(&mut fx, UpgradeKind::Scepter, 3);
     invoke(&mut fx, [QUAS, WEX, EXORT]);
     // 7 s less 0.3 s for each of the 22 orb levels (the Scepter's Exort level counts), then
     // Octarine's rate; one tick has run.

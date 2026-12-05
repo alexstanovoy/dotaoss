@@ -312,7 +312,7 @@ impl World {
             backpack: own.then(|| self.backpack_view(seat)).flatten(),
             bought_back_at: seat.buyback.last,
             buyback: own.then(|| self.buyback_view(seat)),
-            upgrades: own.then_some(seat.upgrades),
+            upgrades: own.then(|| self.upgrades_chosen_by(seat)),
             scepter_active: own.then(|| seat.unit.is_some_and(|hero| self.has_scepter(hero))),
             current_net_worth: own.then(|| self.owned_net_worth(seat)),
             courier_bag: seat
@@ -2629,7 +2629,7 @@ impl World {
         } else {
             return Some(order);
         };
-        *slot = AbilitySlot(u8::try_from(mapped).ok()?);
+        *slot = u8::try_from(mapped).ok()?;
         Some(order)
     }
 

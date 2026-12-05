@@ -687,6 +687,45 @@ pub fn fields_clone_bodies(id: AbilityId) -> bool {
     CLONE_BODY_ABILITIES.contains(&learn_group(id))
 }
 
+/// How many numbered options the Aghanim's Scepter and Shard of a hero holding `id` each offer to
+/// choose from (`ScepterUpgradeID`, `ShardUpgradeID`), zero for a hero whose upgrades offer none.
+/// Until a hero chooses, the upgrade has no effect on it.
+pub fn numbered_upgrade_options(id: AbilityId) -> u8 {
+    match id {
+        AbilityId::INVOKE => crate::heroes::invoker::UPGRADE_OPTIONS,
+        _ => 0,
+    }
+}
+
+/// How many numbered options a hero holding `abilities` has to choose from for each of its
+/// upgrades: the most any of them offers.
+pub fn numbered_upgrade_options_among(abilities: impl IntoIterator<Item = AbilityId>) -> u8 {
+    abilities
+        .into_iter()
+        .map(numbered_upgrade_options)
+        .max()
+        .unwrap_or(0)
+}
+
+/// What refuses a hero the choice of numbered `option` of one Aghanim's upgrade: it does not
+/// `held` the upgrade, the upgrade offers no numbered options (`offered` is 0), the hero
+/// `chosen` one already (a nonzero option, chosen for good), or `option` is none of those offered.
+pub fn upgrade_choice_refusal(
+    held: bool,
+    offered: u8,
+    chosen: u8,
+    option: u8,
+) -> Result<(), bota_proto::RejectReason> {
+    use bota_proto::RejectReason;
+    if !held || offered == 0 || chosen != 0 {
+        return Err(RejectReason::NoUpgradeToChoose);
+    }
+    if option == 0 || option > offered {
+        return Err(RejectReason::InvalidUpgradeOption);
+    }
+    Ok(())
+}
+
 /// Abilities carried by a non-hero unit whose own bag counts as a hero-grade physical inventory
 /// (Lone Druid's Spirit Bear).
 const HERO_BAG_NON_HERO_ABILITIES: &[AbilityId] = &[AbilityId::SPIRIT_BEAR_RETURN];

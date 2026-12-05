@@ -1,7 +1,9 @@
 //! Acquisition and loss, through the player order path, against build 6997 observations.
 
 use bota_core::{HEROES, SCEPTER_ITEM, ability_def, item_by_key};
-use bota_proto::{AbilityId, Cheat, HeroId, ItemId, ItemSlot, Order, Pick, SlotId, Target, Team};
+use bota_proto::{
+    AbilityId, Cheat, HeroId, ItemId, ItemSlot, Order, Pick, SlotId, Target, Team, UpgradeKind,
+};
 
 use super::support::{LocalDriver, config_with_rules};
 use crate::game::{Entity, World, wire_id};
@@ -45,6 +47,29 @@ fn buy(game: &mut LocalDriver<2>, seat: usize, item: ItemId) {
         game.rejected[seat]
     );
     game.run(2);
+}
+
+/// Brings a purchased upgrade into effect: at once for most heroes, and for one whose upgrade
+/// offers numbered options, once its player chooses the first of them through the order path.
+fn settle_upgrade(game: &mut LocalDriver<2>, hero: Entity, upgrade: UpgradeKind) {
+    let has_effect = |game: &LocalDriver<2>| match upgrade {
+        UpgradeKind::Scepter => game.local.world().has_scepter(hero),
+        UpgradeKind::Shard => game.local.world().has_shard(hero),
+    };
+    if game.local.world().numbered_upgrade_options_of(hero) > 0 {
+        assert!(
+            !has_effect(game),
+            "{upgrade:?} does nothing before its option is chosen"
+        );
+        game.give(0, None, Order::ChooseUpgrade { upgrade, option: 1 });
+        assert!(
+            game.rejected[0].is_empty(),
+            "choose {upgrade:?}: {:?}",
+            game.rejected[0]
+        );
+        game.run(1);
+    }
+    assert!(has_effect(game), "{upgrade:?} in effect");
 }
 
 fn slot(world: &World, hero: Entity, item: ItemId) -> ItemSlot {
@@ -288,11 +313,7 @@ fn every_hero_buys_aghanim_upgrades_with_the_observed_grants_and_views() {
         let unit = game.local.world().seats[0].unit.unwrap();
         check(&game, unit, 0, &mut failures);
         buy(&mut game, 0, SCEPTER_ITEM);
-        assert!(
-            game.local.world().has_scepter(unit),
-            "{} purchased Scepter",
-            hero.key
-        );
+        settle_upgrade(&mut game, unit, UpgradeKind::Scepter);
         if matches!(hero.id, HeroId::DRAGON_KNIGHT | HeroId::BREWMASTER) {
             let world = game.local.world();
             let id = if hero.id == HeroId::DRAGON_KNIGHT {
@@ -422,7 +443,7 @@ fn every_hero_buys_aghanim_upgrades_with_the_observed_grants_and_views() {
         assert!(!game.local.world().has_scepter(unit));
         check(&game, unit, 2, &mut failures);
         buy(&mut game, 0, shard);
-        assert!(game.local.world().has_shard(unit));
+        settle_upgrade(&mut game, unit, UpgradeKind::Shard);
         check(&game, unit, 5, &mut failures);
         new_grant_state(&game, false);
         buy(&mut game, 0, blessing);

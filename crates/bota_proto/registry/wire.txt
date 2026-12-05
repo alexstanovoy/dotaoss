@@ -1034,3 +1034,12 @@ field Order::EjectFromStash 0 slot: ItemSlot
 field AggroView 6 engaged: bool
 field MatchRules 19 easy_buy: bool
 field UnitView 55 is_illusion: bool
+variant Order 25 ChooseUpgrade {}
+field Order::ChooseUpgrade 0 upgrade: UpgradeKind
+field Order::ChooseUpgrade 1 option: u8
+variant RejectReason 42 NoUpgradeToChoose
+variant RejectReason 43 InvalidUpgradeOption
+variant UpgradeKind 0 Scepter
+variant UpgradeKind 1 Shard
+field HeroUpgrades 3 scepter_option: u8
+field HeroUpgrades 4 shard_option: u8
