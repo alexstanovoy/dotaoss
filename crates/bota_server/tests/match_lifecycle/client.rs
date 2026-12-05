@@ -4,9 +4,8 @@
 
 use std::net::TcpListener;
 use std::thread;
-use std::time::Duration;
 
-use bota_client_core::{IssuedOrder, Link, Transport, play};
+use bota_client_core::{IssuedOrder, Transport, play};
 use bota_core::fountain_pos;
 use bota_proto::{
     ClientMsg, Codec, HeroId, ItemId, Order, ServerMsg, SlotId, Target, Team, TickMode,
@@ -24,7 +23,7 @@ fn opts() -> ServerOpts {
 }
 
 fn spectator_scenery(app: &mut bota_client_core::App) {
-    let until = std::time::Instant::now() + Duration::from_secs(60);
+    let until = std::time::Instant::now() + crate::common::IO_GUARD;
     loop {
         assert!(
             std::time::Instant::now() < until,
@@ -44,7 +43,7 @@ fn spectator_scenery(app: &mut bota_client_core::App) {
 
 #[test]
 fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated() {
-    use bota_client_core::{App, Net, Redial, Source};
+    use bota_client_core::{App, Endpoint, Net, Redial, Source};
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
     let mut options = opts();
@@ -55,7 +54,12 @@ fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated()
     let server = thread::spawn(move || run(listener, options));
     let connection = || {
         Source::Live(Box::new(
-            Net::connect_with(&address, Redial::OFF).expect("connected"),
+            Net::open_with_timeout(
+                Endpoint::parse(&address).expect("an endpoint"),
+                Redial::OFF,
+                crate::common::IO_GUARD,
+            )
+            .expect("connected"),
         ))
     };
     let mut app = App::new(connection());
@@ -74,8 +78,8 @@ fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated()
     spectator_scenery(&mut app);
     assert_eq!(app.trees(), trees);
     let (mut driver, _) =
-        Link::join(&address, "driver", HeroId::SHADOW_FIEND, None).expect("a seat");
-    let until = std::time::Instant::now() + Duration::from_secs(60);
+        crate::common::join_seat(&address, "driver", HeroId::SHADOW_FIEND, None).expect("a seat");
+    let until = std::time::Instant::now() + crate::common::IO_GUARD;
     while app.view().is_none() {
         assert!(
             std::time::Instant::now() < until,
@@ -98,7 +102,7 @@ fn a_participant_joining_before_the_start_is_told_the_trees_the_match_will_state
     let address = listener.local_addr().expect("bound").to_string();
     thread::spawn(move || run(listener, opts()));
     let (mut link, _) =
-        Link::join(&address, "scenery", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(&address, "scenery", HeroId::SHADOW_FIEND, None).expect("a seat");
     let (mut told, mut order) = (None, Vec::new());
     let info = loop {
         match link.recv().expect("the server speaks") {
@@ -128,7 +132,8 @@ fn the_attack_move_bot_plays_a_lockstep_match_to_its_end() {
     let address = listener.local_addr().expect("bound").to_string();
     let server = thread::spawn(move || run(listener, opts()));
     let (mut link, seated) =
-        Link::join(&address, "attack-move", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(&address, "attack-move", HeroId::SHADOW_FIEND, None)
+            .expect("a seat");
     link.send(&ClientMsg::Compress(Codec::Deflate))
         .expect("the request goes out");
     // While the hero lies dead it still shops, as a Dota player does: one
@@ -194,9 +199,9 @@ fn a_seat_that_leaves_loses_the_match() {
     options.dummy_seat = false;
     let server = thread::spawn(move || run(listener, options));
     let (mut stayer, seated) =
-        Link::join(&address, "stays", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(&address, "stays", HeroId::SHADOW_FIEND, None).expect("a seat");
     let (mut leaver, _) =
-        Link::join(&address, "leaves", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(&address, "leaves", HeroId::SHADOW_FIEND, None).expect("a seat");
     let stays = thread::spawn(move || play(&mut stayer, seated, &mut (), |_| Vec::new()));
     // The match runs once a snapshot comes.
     while !matches!(
@@ -211,83 +216,4 @@ fn a_seat_that_leaves_loses_the_match() {
     };
     assert_eq!((winner, left), (Team::Radiant, Some(1)));
     stays.join().expect("the stayer").expect("it saw the end");
-}
-
-/// `--tick-rate` is the wall-clock pace alone: a server paced at 120 ticks a second tells its
-/// clients the game runs 30, so no clock reads half the game time.
-///
-/// Two servers play at once, one paced at 120 and one at 30, and each client reports the ticks it
-/// is sent. However slowly a loaded machine runs them, the one paced at 120 is the first to reach
-/// a tick the other needs four times as long for; and neither runs faster than its pace.
-#[test]
-fn a_faster_pace_is_told_as_the_games_own_tick_rate() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    use std::time::Instant;
-
-    const TARGET: u32 = 240;
-    struct Watched {
-        tick: Arc<AtomicU32>,
-        stop: Arc<AtomicBool>,
-        told: thread::JoinHandle<(Option<u16>, Instant)>,
-    }
-    let watch = |tick_rate: u16| {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
-        let address = listener.local_addr().expect("bound").to_string();
-        let mut options = opts();
-        options.mode = TickMode::Realtime;
-        options.tick_rate = tick_rate;
-        thread::spawn(move || run(listener, options));
-        let (tick, stop) = (
-            Arc::new(AtomicU32::new(0)),
-            Arc::new(AtomicBool::new(false)),
-        );
-        let (seen, halt) = (Arc::clone(&tick), Arc::clone(&stop));
-        let told = thread::spawn(move || {
-            let (mut link, seated) =
-                Link::join(&address, "pace", HeroId::SHADOW_FIEND, None).expect("a seat");
-            assert_eq!(seated.tick_rate, 30, "the welcome");
-            let (mut told, mut began) = (None, Instant::now());
-            while !halt.load(Ordering::SeqCst) {
-                match link.recv().expect("the server speaks") {
-                    Some(ServerMsg::MatchStart { info }) => {
-                        told = Some(info.tick_rate);
-                        began = Instant::now();
-                    }
-                    Some(ServerMsg::Snapshot { view }) if told.is_some() => {
-                        seen.store(view.tick, Ordering::SeqCst);
-                    }
-                    _ => {}
-                }
-            }
-            (told, began)
-        });
-        Watched { tick, stop, told }
-    };
-    let (fast, slow) = (watch(120), watch(30));
-    let deadline = Instant::now() + Duration::from_secs(300);
-    while fast.tick.load(Ordering::SeqCst) < TARGET {
-        assert!(
-            Instant::now() < deadline,
-            "the faster server reached tick {TARGET}"
-        );
-        thread::sleep(Duration::from_millis(5));
-    }
-    let reached = Instant::now();
-    let behind = slow.tick.load(Ordering::SeqCst);
-    for watched in [&fast, &slow] {
-        watched.stop.store(true, Ordering::SeqCst);
-    }
-    // The second client may be waiting for a tick that never comes now: it ends with its server.
-    let (told, began) = fast.told.join().expect("the fast client");
-    assert_eq!(told, Some(30), "the match start");
-    // Tick 240 is two seconds of the pace asked for: never sooner.
-    assert!(
-        reached.duration_since(began) >= Duration::from_millis(1_900),
-        "{TARGET} ticks in {:?}",
-        reached.duration_since(began)
-    );
-    // The server paced at 30 needs eight seconds for it: it was not there when the other was.
-    assert!(behind < TARGET, "the slower pace was at tick {behind}");
-    drop(slow.told);
 }

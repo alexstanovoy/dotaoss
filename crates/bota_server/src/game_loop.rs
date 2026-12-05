@@ -23,7 +23,10 @@ use crate::game::{
     RefusedOrder, World,
 };
 use crate::lobby::{ReservedSeat, Roster, RosterSeat};
-use crate::net::{Connection, FrameStream, Linger, Listeners, LiveConnections, NetEvent, Terms};
+use crate::net::{
+    AdmissionDeadlines, Connection, FrameStream, Linger, Listeners, LiveConnections, NetEvent,
+    Terms,
+};
 use crate::outside::{Ask, Outside, wire_seconds};
 use crate::pick_clock::PickClock;
 use crate::replay::ReplayWriter;
@@ -414,17 +417,21 @@ fn run_inner(
         profiles,
     )?;
     let (tx, rx) = channel();
-    listeners.into().start(&tx)?;
+    let admission_deadlines = AdmissionDeadlines::start()?;
+    listeners
+        .into()
+        .start_with_deadlines(&tx, admission_deadlines.clone())?;
     let mut server = configured_server(
         opts,
         secrets,
         replay,
         (tx, rx),
         outside,
-        ability_draft,
+        admission_deadlines,
         #[cfg(test)]
         hooks,
     );
+    server.ability_draft = ability_draft;
     let lobby = server.lobby_phase();
     server.after_lobby(lobby)
 }
@@ -435,7 +442,7 @@ fn configured_server(
     replay: ReplayWriter,
     (tx, rx): (Sender<NetEvent>, Receiver<NetEvent>),
     outside: Outside,
-    ability_draft: bool,
+    admission_deadlines: AdmissionDeadlines,
     #[cfg(test)] hooks: TestHooks,
 ) -> Server {
     #[cfg(test)]
@@ -480,11 +487,15 @@ fn configured_server(
         pick_clock: PickClock::Waiting,
         left: Vec::new(),
         world_tick: Arc::new(AtomicU32::new(0)),
-        ability_draft,
+        ability_draft: false,
         #[cfg(test)]
         hold: hooks.hold,
+        admission_deadlines,
         #[cfg(test)]
-        hello_deadline: hooks.hello_deadline.unwrap_or(HELLO_DEADLINE),
+        hello_deadline: hooks
+            .hello_deadline
+            .unwrap_or(HELLO_DEADLINE)
+            .clamp(Duration::from_nanos(1), HELLO_DEADLINE),
     }
 }
 
@@ -826,6 +837,7 @@ struct Server {
     /// Tests only: the lobby reads no event while this is held.
     #[cfg(test)]
     hold: Option<std::sync::Arc<Hold>>,
+    admission_deadlines: AdmissionDeadlines,
     #[cfg(test)]
     hello_deadline: Duration,
     referees: Vec<PlayerId>,
@@ -961,6 +973,10 @@ struct Pace {
 }
 
 impl Pace {
+    fn realtime_due(&self, tick: u32) -> Instant {
+        self.started + self.period * tick
+    }
+
     fn now(&self) -> Instant {
         #[cfg(test)]
         if let Some(now) = self.now {
@@ -1169,11 +1185,12 @@ impl Server {
 
     /// Lets go of every connection that has not said Hello within
     /// [`HELLO_DEADLINE`].
-    fn drop_strangers(&mut self) {
+    fn drop_strangers(&mut self, now: Instant) {
+        let timeout = self.hello_deadline();
         let late: Vec<PlayerId> = self
             .conns
             .iter()
-            .filter(|c| c.opened.elapsed() >= self.hello_deadline() && !self.greeted(c.id))
+            .filter(|c| now.saturating_duration_since(c.opened) >= timeout && !self.greeted(c.id))
             .map(|c| c.id)
             .collect();
         for id in late {
@@ -1183,10 +1200,11 @@ impl Server {
 
     /// When the next connection still without a Hello runs out of time.
     fn next_stranger_deadline(&self) -> Option<Instant> {
+        let timeout = self.hello_deadline();
         self.conns
             .iter()
             .filter(|c| !self.greeted(c.id))
-            .map(|c| c.opened + self.hello_deadline())
+            .map(|c| c.opened + timeout)
             .min()
     }
 
@@ -1222,9 +1240,20 @@ impl Server {
             eprintln!("bota_server: player id space exhausted; refusing connection");
             return;
         };
-        let spawned = Connection::spawn(id, stream, &self.connection_terms());
+        let spawned = Connection::spawn(
+            id,
+            stream,
+            &self.connection_terms(),
+            &self.admission_deadlines,
+            self.hello_deadline(),
+        );
         match spawned {
             Ok(conn) => self.conns.push(conn),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) => {}
             Err(error) => eprintln!("bota_server: could not take a connection ({error})"),
         }
     }
@@ -1668,6 +1697,7 @@ impl Server {
                 let held = hold.held.load(SeqCst);
                 hold.holding.store(held, SeqCst);
                 if held {
+                    self.drop_strangers(Instant::now());
                     std::thread::sleep(Duration::from_millis(1));
                     continue;
                 }
@@ -1889,7 +1919,7 @@ impl Server {
     /// meanwhile.
     fn lobby_event(&mut self, deadline: Option<Instant>) -> Option<NetEvent> {
         loop {
-            self.drop_strangers();
+            self.drop_strangers(Instant::now());
             let now = self.clock.now();
             if deadline.is_some_and(|deadline| now >= deadline) {
                 return None;
@@ -2284,12 +2314,12 @@ impl Server {
     fn linger(&mut self, decided_at: Duration) {
         let until = decided_at.saturating_add(self.outside.linger());
         while self.watched(until) {
-            self.drop_strangers();
             let now = Instant::now();
+            self.drop_strangers(now);
             let linger_due = now + until.saturating_sub(self.outside.elapsed());
-            let wake = self
-                .outside_looks_again(now)
-                .map_or(linger_due, |look| look.min(linger_due));
+            let wake = linger_due
+                .min(self.outside_looks_again(now).unwrap_or(linger_due))
+                .min(self.next_stranger_deadline().unwrap_or(linger_due));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(NetEvent::Connected(stream)) => drop(stream),
                 Ok(NetEvent::Disconnected(id)) => {
@@ -2709,18 +2739,19 @@ impl Server {
         pace: &Pace,
         replay: &mut ReplayWriter,
     ) -> Option<AbortReason> {
-        self.drop_strangers();
         let now = pace.now();
         let deadline = if let Some(active) = &inbox.pause.active {
             let poll = now + Duration::from_millis(100);
             active.resume_at.map_or(poll, |resume| poll.min(resume))
         } else {
             match self.opts.mode {
-                TickMode::Realtime => pace.started + pace.period * (world.tick + 1),
+                TickMode::Realtime => pace.realtime_due(world.tick + 1),
                 TickMode::Lockstep => now + pace.ack_timeout,
             }
         };
         loop {
+            let now = pace.now();
+            self.drop_strangers(now);
             if let Some(reason) = self.outside_ends() {
                 return Some(reason);
             }
@@ -2739,7 +2770,9 @@ impl Server {
                 pace.now.is_none(),
                 "a driven tick unexpectedly waited for input"
             );
-            let wake = deadline.min(self.outside_looks_again(now).unwrap_or(deadline));
+            let wake = deadline
+                .min(self.outside_looks_again(now).unwrap_or(deadline))
+                .min(self.next_stranger_deadline().unwrap_or(deadline));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(event) => {
                     if self.match_event(event, world, cfg, inbox, replay) {

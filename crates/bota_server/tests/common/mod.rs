@@ -5,6 +5,7 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
+use bota_client_core::{Link, Seated};
 use bota_core::{Catalogue, map_of, rules_for};
 use bota_proto::{
     FrameReader, HeroId, MapId, Pick, ReplayRecord, RulePreset, SeatKey, SlotId, Team, TickMode,
@@ -15,6 +16,18 @@ use bota_server::game_loop::{DEFAULT_SPECTATORS_PER_SEAT, ServerOpts, run};
 use bota_server::lobby::{ReservedSeat, VersionSource};
 use bota_server::net::DEFAULT_MESSAGES_PER_SEC;
 use bota_server::spectators::Spectators;
+
+/// A hang guard for an integration test that is waiting for I/O or a protocol reply.
+pub const IO_GUARD: Duration = Duration::from_secs(300);
+
+pub fn join_seat(
+    address: &str,
+    name: &str,
+    hero: HeroId,
+    key: Option<SeatKey>,
+) -> std::io::Result<(Link, Seated)> {
+    Link::join_with_timeout(address, name, hero, key, IO_GUARD)
+}
 
 /// Canonical default [`ServerOpts`] for integration tests: 2-player lockstep on Map2,
 /// deterministic seed, no idle timeout, and a short empty-server shutdown window.

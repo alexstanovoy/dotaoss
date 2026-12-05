@@ -378,7 +378,7 @@ fn cheat_of(asked: &Asked) -> Cheat {
 /// refusals heard.
 fn play_steps(address: &str) -> Vec<RejectReason> {
     let (mut link, seated) =
-        Link::join(address, "cheater", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(address, "cheater", HeroId::SHADOW_FIEND, None).expect("a seat");
     let mut seat = Seat::new(seated, SessionOptions::default());
     let steps = steps();
     let (mut at, mut waiting, mut sent_game_tick) = (0usize, false, 0u32);
@@ -637,7 +637,8 @@ fn spawn_walking_peer(address: String, mid: Vec2) -> thread::JoinHandle<()> {
     use bota_proto::{ClientMsg, Target};
     thread::spawn(move || {
         let (mut link, seated) =
-            Link::join(&address, "peer", HeroId::SHADOW_FIEND, None).expect("peer seated");
+            crate::common::join_seat(&address, "peer", HeroId::SHADOW_FIEND, None)
+                .expect("peer seated");
         let mut seat = Seat::new(seated, SessionOptions::default());
         let mut walked = false;
         for _ in 0..2_000 {
@@ -691,7 +692,8 @@ fn over_tcp_a_player_cannot_order_or_cheat_another_players_hero_with_cheats_off_
         let peer = spawn_walking_peer(address.clone(), mid);
 
         let (mut link, seated) =
-            Link::join(&address, "tester", HeroId::SHADOW_FIEND, None).expect("tester seated");
+            crate::common::join_seat(&address, "tester", HeroId::SHADOW_FIEND, None)
+                .expect("tester seated");
         let other_slot = if seated.slot == SlotId(0) {
             SlotId(1)
         } else {
@@ -770,7 +772,7 @@ fn probe_departed_hero_orders(
     done_tx: std::sync::mpsc::Sender<()>,
 ) -> Vec<RejectReason> {
     use bota_proto::{ClientMsg, SeatKey};
-    let (mut link, seated) = Link::join(
+    let (mut link, seated) = crate::common::join_seat(
         address,
         name,
         HeroId::SHADOW_FIEND,
@@ -829,7 +831,7 @@ fn probe_departed_hero_orders(
 fn spawn_leaver(address: String) -> thread::JoinHandle<()> {
     use bota_proto::{ClientMsg, SeatKey};
     thread::spawn(move || {
-        let (mut link, seated) = Link::join(
+        let (mut link, seated) = crate::common::join_seat(
             &address,
             "leaver",
             HeroId::SHADOW_FIEND,
@@ -894,7 +896,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
         probe_departed_hero_orders(&addr_enemy, "enemy", 3, &enemy_orders, departed_rx, done_tx)
     });
 
-    let (mut link, seated) = Link::join(
+    let (mut link, seated) = crate::common::join_seat(
         &address,
         "keeper",
         HeroId::SHADOW_FIEND,

@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use bota_client_core::{ClientSession, Endpoint, IssuedOrder, Link, Outcome, Redial};
+use bota_client_core::{ClientSession, IssuedOrder, Link, Outcome};
 use bota_core::fountain_pos;
 use bota_proto::{
     AbortReason, HeroId, MatchReport, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target,
@@ -17,7 +17,7 @@ use bota_proto::{
 
 /// How long a test waits for the server binary to speak or exit. It guards against a hang
 /// only: starting a process and playing a match take as long as a busy machine makes them.
-const WAIT: Duration = Duration::from_secs(300);
+const WAIT: Duration = crate::common::IO_GUARD;
 const KEYS: [SeatKey; 2] = [SeatKey([1; 32]), SeatKey([2; 32])];
 
 /// The running server binary, killed when the test ends.
@@ -398,15 +398,7 @@ fn a_match_everyone_left_is_abandoned_with_exit_code_3() {
 }
 
 fn join_seat(addr: &str, hero: HeroId, key: SeatKey) -> (Link, bota_client_core::Seated) {
-    Link::join_at(
-        Endpoint::parse(addr).unwrap(),
-        "bot",
-        hero,
-        Some(key),
-        WAIT,
-        Redial::DEFAULT,
-    )
-    .expect("a seat")
+    crate::common::join_seat(addr, "bot", hero, Some(key)).expect("a seat")
 }
 
 fn link_recv(link: &mut Link) -> ServerMsg {

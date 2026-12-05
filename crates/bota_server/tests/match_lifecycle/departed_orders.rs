@@ -91,7 +91,7 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
     let host = {
         let address = address.clone();
         thread::spawn(move || {
-            let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+            let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
             let seated = join(
                 &mut link,
                 "host",
@@ -119,7 +119,7 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
     let friend = {
         let address = address.clone();
         thread::spawn(move || {
-            let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+            let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
             let seated = join(
                 &mut link,
                 "friend",
@@ -133,7 +133,7 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
     let enemy = {
         let address = address.clone();
         thread::spawn(move || {
-            let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+            let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
             let seated = join(
                 &mut link,
                 "enemy",

@@ -116,7 +116,9 @@ fn solo_mid_ended_by(decider: Decider) -> (Vec<ReplayRecord>, MatchEnd) {
     let address = listener.local_addr().expect("bound").to_string();
     let options = opts(Some(replay.clone()));
     let server = thread::spawn(move || run_with(listener, options, Outside::default()));
-    let outcome = Link::play(&address, "decider", HeroId::SHADOW_FIEND, deciding(decider))
+    let (mut link, seated) =
+        crate::common::join_seat(&address, "decider", HeroId::SHADOW_FIEND, None).expect("a seat");
+    let outcome = bota_client_core::play(&mut link, seated, &mut (), deciding(decider))
         .expect("the match is played to its end");
     let end = ended(server).expect("it ran");
     let winner = match decider {
@@ -221,7 +223,8 @@ fn decided_and_lingering() -> Lingering {
         .telling(tell);
     let server = thread::spawn(move || run_with(listener, opts(None), outside));
     let (mut link, seated) =
-        Link::join(&address, "lingering", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(&address, "lingering", HeroId::SHADOW_FIEND, None)
+            .expect("a seat");
     let outcome = bota_client_core::play(&mut link, seated, &mut (), deciding(Decider::Tower))
         .expect("the match is played to its end");
     assert_eq!(outcome.winner, Team::Radiant, "{outcome:?}");
@@ -339,7 +342,7 @@ fn a_request_to_stop_ends_the_linger() {
     .lingering(LINGER);
     let server = thread::spawn(move || run_with(listener, opts(None), outside));
     let (mut link, seated) =
-        Link::join(&address, "stopped", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(&address, "stopped", HeroId::SHADOW_FIEND, None).expect("a seat");
     bota_client_core::play(&mut link, seated, &mut (), deciding(Decider::Tower))
         .expect("the match is played to its end");
     assert!(answers(&mut link), "kept within the linger");
@@ -385,6 +388,7 @@ impl Binary {
                 "solo_mid",
             ])
             .args(["--players", "1", "--cheats", "--mode", "lockstep"])
+            .args(["--idle-timeout-secs", "0"])
             .args(["--end-linger-secs", linger_secs, "--result-version", "3"])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
@@ -423,7 +427,7 @@ impl Binary {
 fn the_binary_prints_its_result_at_the_decision_and_exits_0_once_its_player_has_left() {
     let (mut binary, address) = Binary::start("120");
     let (mut link, seated) =
-        Link::join(&address, "launched", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(&address, "launched", HeroId::SHADOW_FIEND, None).expect("a seat");
     bota_client_core::play(&mut link, seated, &mut (), deciding(Decider::Tower))
         .expect("the match is played to its end");
     let result = binary.line();

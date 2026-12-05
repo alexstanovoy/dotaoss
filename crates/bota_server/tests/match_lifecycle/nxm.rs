@@ -19,7 +19,7 @@ use bota_proto::{
     ReplayRecord, SeatKey, ServerMsg, Target, Team, TickMode, UnitKind, Vec2,
 };
 use bota_replay::reader::UnpackedReplay;
-use bota_server::game_loop::{DEFAULT_IDLE_TIMEOUT, MatchEnd, ServerOpts, check_opts, run};
+use bota_server::game_loop::{MatchEnd, ServerOpts, check_opts, run};
 use bota_server::lobby::ReservedSeat;
 
 const FULL_MAP: MapId = MapId(0);
@@ -38,7 +38,6 @@ fn opts(players: u8, reserved: Vec<ReservedSeat>, replay: Option<PathBuf>) -> Se
         cheats,
         immortal_heroes: cheats,
         ack_timeout_ticks: 900,
-        idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
         empty_after: Some(Duration::from_secs(5)),
         ..crate::common::server_opts()
     }
@@ -123,16 +122,22 @@ fn play_lineup(radiant: u8, dire: u8) {
     let leaver = if dire > 0 { Team::Dire } else { Team::Radiant };
     let seen_at =
         rules::Schedule::of(rules::DOTA_PREGAME_TICKS).first_wave() + rules::TICKS_PER_SECOND;
-    let seats: Vec<_> = teams
+    let lineup: Vec<_> = teams
         .iter()
+        .copied()
         .zip(keys)
         .enumerate()
         .map(|(i, (team, key))| {
-            let (address, team) = (address.clone(), *team);
             let hero = [HeroId::SHADOW_FIEND, HeroId::PUDGE][i % 2];
+            let (link, seated) = crate::common::join_seat(&address, "bot", hero, Some(key))
+                .expect("the reserved seat");
+            (team, link, seated)
+        })
+        .collect();
+    let seats: Vec<_> = lineup
+        .into_iter()
+        .map(|(team, link, seated)| {
             thread::spawn(move || {
-                let (link, seated) =
-                    Link::join(&address, "bot", hero, Some(key)).expect("the reserved seat");
                 let leave_at = (team == leaver).then_some(seen_at + 10);
                 let mut transport = Leaving { link, leave_at };
                 let mut lanes = [0; 3];
@@ -366,12 +371,18 @@ fn five_pushing_three_lanes_break_them_in_dotas_order_and_win_by_the_ancient() {
         rules::LANE_TOP,
         rules::LANE_BOT,
     ];
-    let seats: Vec<_> = (0..10)
+    // A Welcome completes each seat's admission before the next dial. Lockstep
+    // keeps the match at its first tick until these seats begin taking turns.
+    let lineup: Vec<_> = (0..10)
         .map(|_| {
-            let (address, broken) = (address.clone(), broken.clone());
+            crate::common::join_seat(&address, "bot", HeroId::SHADOW_FIEND, None).expect("a seat")
+        })
+        .collect();
+    let seats: Vec<_> = lineup
+        .into_iter()
+        .map(|(mut link, seated)| {
+            let broken = Arc::clone(&broken);
             thread::spawn(move || {
-                let (mut link, seated) =
-                    Link::join(&address, "bot", HeroId::SHADOW_FIEND, None).expect("a seat");
                 let mut decide: Decide = if seated.slot.0.is_multiple_of(2) {
                     Box::new(pusher(lanes[usize::from(seated.slot.0 / 2)], broken))
                 } else {

@@ -60,7 +60,7 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
     let watcher = {
         let address = address.clone();
         thread::spawn(move || {
-            let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+            let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
             greet(
                 &mut link,
                 Role::Spectator,
@@ -87,7 +87,7 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
     let host = {
         let address = address.clone();
         thread::spawn(move || {
-            let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+            let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
             let seated = join(
                 &mut link,
                 "host",
@@ -102,7 +102,7 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
     let friend = {
         let address = address.clone();
         thread::spawn(move || {
-            let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+            let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
             let seated = join(
                 &mut link,
                 "friend",
@@ -116,7 +116,7 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
     let enemy = {
         let address = address.clone();
         thread::spawn(move || {
-            let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+            let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
             let seated = join(
                 &mut link,
                 "enemy",

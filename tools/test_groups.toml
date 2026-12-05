@@ -1239,7 +1239,7 @@ groups = ["server_matches", "server_practice"]
 
 [[route]]
 paths = ["crates/bota_server/src/game_loop/transport_tests.rs"]
-groups = ["server_launch", "server_transport"]
+groups = ["server_launch", "server_transport", "server_matches"]
 
 [[group]]
 name = "server_launch"
@@ -1324,6 +1324,7 @@ paths = [
     "crates/bota_server/tests/parity_v3_s15.rs",
 ]
 tests = [
+    { crate = "bota_server", target = "lib", filters = ["game_loop::transport_tests::matches::"] },
     { crate = "bota_server", target = "test:match_lifecycle", filters = [
         "solo::",
         "nxm::",

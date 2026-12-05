@@ -79,7 +79,7 @@ fn player(
     go: Option<Receiver<()>>,
 ) -> thread::JoinHandle<(Team, u32)> {
     thread::spawn(move || {
-        let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+        let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
         let seated = join(
             &mut link,
             name,
@@ -97,7 +97,7 @@ fn player(
 /// `back` and plays to the end.
 fn friend_dropping_then_back(address: &str, back: &Sender<()>) -> (Team, u32) {
     let key = Some(SeatKey([2; 32]));
-    let mut first = Link::connect(address, Duration::from_secs(60)).expect("connected");
+    let mut first = Link::connect(address, crate::common::IO_GUARD).expect("connected");
     let seated = join(&mut first, "friend", HeroId::SHADOW_FIEND, key).expect("a seat");
     let mut dropping = Dropping {
         link: first,
@@ -112,7 +112,7 @@ fn friend_dropping_then_back(address: &str, back: &Sender<()>) -> (Team, u32) {
             started.elapsed() < HANG_GUARD,
             "the friend's seat never came back"
         );
-        let mut link = Link::connect(address, Duration::from_secs(60)).expect("connected");
+        let mut link = Link::connect(address, crate::common::IO_GUARD).expect("connected");
         if let Ok(seated) = join(&mut link, "friend", HeroId::SHADOW_FIEND, key) {
             back.send(()).expect("the host waits for the friend");
             let outcome = play(&mut link, seated, &mut (), |_| Vec::new()).expect("played");
@@ -304,7 +304,7 @@ fn a_match_everyone_dropped_ends_once_it_was_empty_long_enough() {
         .map(|(key, name)| {
             let address = address.clone();
             thread::spawn(move || {
-                let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+                let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
                 let seated = join(
                     &mut link,
                     name,

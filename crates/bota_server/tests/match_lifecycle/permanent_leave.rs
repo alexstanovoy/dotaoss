@@ -84,7 +84,7 @@ enum Verdict {
 
 /// The host leaves at tick 60, hangs up, and then asks for its seat back with its key.
 fn host_leaves_then_asks_again(address: &str) -> Verdict {
-    let mut link = Link::connect(address, Duration::from_secs(60)).expect("connected");
+    let mut link = Link::connect(address, crate::common::IO_GUARD).expect("connected");
     let seated = join(
         &mut link,
         "host",
@@ -97,7 +97,7 @@ fn host_leaves_then_asks_again(address: &str) -> Verdict {
     drop(leaving);
     let started = Instant::now();
     loop {
-        let mut again = Link::connect(address, Duration::from_secs(60)).expect("connected");
+        let mut again = Link::connect(address, crate::common::IO_GUARD).expect("connected");
         match join(
             &mut again,
             "host",
@@ -135,7 +135,7 @@ fn a_seat_whose_holder_left_for_good_is_not_taken_back_with_its_key() {
     let friend = {
         let address = address.clone();
         thread::spawn(move || {
-            let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+            let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
             let seated = join(
                 &mut link,
                 "friend",
@@ -149,7 +149,7 @@ fn a_seat_whose_holder_left_for_good_is_not_taken_back_with_its_key() {
     let enemy = {
         let address = address.clone();
         thread::spawn(move || {
-            let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+            let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
             let seated = join(
                 &mut link,
                 "enemy",
@@ -224,7 +224,8 @@ fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
         };
         let server = thread::spawn(move || run(listener, options));
         let (link, seated) =
-            Link::join(&address, "leaver", HeroId::SHADOW_FIEND, None).expect("a seat");
+            crate::common::join_seat(&address, "leaver", HeroId::SHADOW_FIEND, None)
+                .expect("a seat");
         let mut leaving = LeaveAndStay {
             link,
             leave_at: 900,
@@ -335,7 +336,8 @@ fn public_profile_provenance_survives_full_and_capped_replays_without_seat_secre
                 )
             });
             let (link, seated) =
-                Link::join(&address, "player", HeroId::SHADOW_FIEND, None).expect("seat");
+                crate::common::join_seat(&address, "player", HeroId::SHADOW_FIEND, None)
+                    .expect("seat");
             let mut leaving = LeaveAndStay {
                 link,
                 leave_at: 900,

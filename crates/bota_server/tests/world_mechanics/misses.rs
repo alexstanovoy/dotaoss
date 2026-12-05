@@ -11,7 +11,6 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
-use std::time::Duration;
 
 use bota_client_core::{Ingested, IssuedOrder, Link, Seat, SessionOptions, Transport, greet};
 use bota_proto::{
@@ -91,7 +90,8 @@ struct Player {
 
 impl Player {
     fn join(address: &str, name: &str) -> Player {
-        let (link, seated) = Link::join(address, name, HeroId::SHADOW_FIEND, None).expect("a seat");
+        let (link, seated) =
+            crate::common::join_seat(address, name, HeroId::SHADOW_FIEND, None).expect("a seat");
         Player {
             link,
             seat: Seat::new(seated, SessionOptions::default()),
@@ -166,7 +166,7 @@ fn record(told: &mut Told, tick: u32, blows: Vec<Blow>, target: Option<&UnitView
 /// A whole-map spectator's count of the misses at a hero, read on a thread of its own until the
 /// match ends.
 fn watch(address: &str) -> thread::JoinHandle<usize> {
-    let mut link = Link::connect(address, Duration::from_secs(10)).expect("connected");
+    let mut link = Link::connect(address, crate::common::IO_GUARD).expect("connected");
     greet(&mut link, Role::Spectator, "watcher", None).expect("welcomed before the match");
     thread::spawn(move || {
         let mut heroes = Vec::new();

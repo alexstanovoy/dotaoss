@@ -4,7 +4,7 @@
 use std::net::TcpListener;
 use std::thread;
 
-use bota_client_core::{IssuedOrder, Link, play};
+use bota_client_core::{IssuedOrder, play};
 use bota_core::fountain_pos;
 use bota_proto::{FrameReader, HeroId, Order, ReplayRecord, ServerMsg, Target};
 use bota_replay::reader::UnpackedReplay;
@@ -32,7 +32,8 @@ fn a_replay_over_its_cap_is_closed_whole_and_the_match_is_played_on() {
     options.replay_max_bytes = Some(CAP);
     let server = thread::spawn(move || run(listener, options));
     let (mut link, seated) =
-        Link::join(&address, "attack-move", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(&address, "attack-move", HeroId::SHADOW_FIEND, None)
+            .expect("a seat");
     play(&mut link, seated, &mut (), |session| {
         let enemy = fountain_pos(session.map(), session.enemy());
         Some(IssuedOrder::hero(Order::Attack {

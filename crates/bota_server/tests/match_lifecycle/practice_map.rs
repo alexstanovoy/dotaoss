@@ -7,12 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use bota_client_core::{
-    ClientSession, DEFAULT_IO_TIMEOUT, Endpoint, IssuedOrder, Link, Observer, Redial, Transport,
-    play,
-};
+use bota_client_core::{ClientSession, IssuedOrder, Link, Observer, Transport, play};
 use bota_proto::{Cheat, HeroId, MapId, Order, Target, UnitKind, Vec2};
-use bota_server::game_loop::{DEFAULT_IDLE_TIMEOUT, ServerOpts, run};
+use bota_server::game_loop::{ServerOpts, run};
 use bota_server::spectators::Spectators;
 
 fn opts() -> ServerOpts {
@@ -22,7 +19,6 @@ fn opts() -> ServerOpts {
         rules: bota_proto::RulePreset::Default,
         cheats: true,
         immortal_heroes: true,
-        idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
         empty_after: Some(Duration::from_millis(50)),
         ..crate::common::server_opts()
     }
@@ -63,19 +59,8 @@ fn spawn_player(
     done: Arc<AtomicBool>,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
-        let Ok(endpoint) = Endpoint::parse(&address) else {
-            return;
-        };
-        let Ok((mut link, seated)) = Link::join_at(
-            endpoint,
-            "practice",
-            hero,
-            None,
-            DEFAULT_IO_TIMEOUT,
-            Redial::DEFAULT,
-        ) else {
-            return;
-        };
+        let (mut link, seated) =
+            crate::common::join_seat(&address, "practice", hero, None).expect("a practice seat");
         let mut decisions = 0u32;
         let mut stop = StopWhen(done);
         let _ = play(&mut link, seated, &mut stop, move |_: &ClientSession| {
@@ -112,7 +97,7 @@ fn a_practice_match_has_waves_on_all_three_lanes_and_stocked_camps() {
         Arc::clone(&done),
     );
 
-    let mut watcher = Link::connect(&address, Duration::from_secs(30)).expect("a connection");
+    let mut watcher = Link::connect(&address, crate::common::IO_GUARD).expect("a connection");
     watcher
         .send(&bota_proto::ClientMsg::hello(
             bota_proto::Role::Spectator,
@@ -192,7 +177,7 @@ fn pudge_can_be_picked_and_walks_in_a_practice_match() {
         Arc::clone(&done),
     );
 
-    let mut watcher = Link::connect(&address, Duration::from_secs(30)).expect("a connection");
+    let mut watcher = Link::connect(&address, crate::common::IO_GUARD).expect("a connection");
     watcher
         .send(&bota_proto::ClientMsg::hello(
             bota_proto::Role::Spectator,

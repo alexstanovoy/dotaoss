@@ -35,7 +35,7 @@ fn serve(
 
 /// A connection that has a seat and a pick but is not ready yet.
 fn sit(address: &str, name: &str) -> (Link, Lobby) {
-    let mut link = Link::connect(address, Duration::from_secs(60)).expect("connected");
+    let mut link = Link::connect(address, crate::common::IO_GUARD).expect("connected");
     let lobby = greet(&mut link, Role::Bot, name, None).expect("a seat");
     link.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,

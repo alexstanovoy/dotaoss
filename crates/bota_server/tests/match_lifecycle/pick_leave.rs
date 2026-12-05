@@ -5,10 +5,10 @@
 
 use std::net::TcpListener;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bota_client_core::{Link, Transport, greet};
-use bota_proto::{ClientMsg, HeroId, Role, SeatKey, ServerMsg};
+use bota_proto::{ClientMsg, HeroId, Role, SeatKey, ServerMsg, SlotId};
 use bota_server::game::OrderDelay;
 use bota_server::game_loop::{MatchEnd, ServerOpts, run};
 
@@ -22,13 +22,29 @@ fn opts() -> ServerOpts {
 
 /// A seat taken with `key` and a hero picked, not ready.
 fn sit(address: &str, name: &str, key: SeatKey) -> Link {
-    let mut link = Link::connect(address, Duration::from_secs(60)).expect("connected");
+    let mut link = Link::connect(address, crate::common::IO_GUARD).expect("connected");
     greet(&mut link, Role::Player, name, Some(key)).expect("a seat");
     link.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,
     })
     .expect("a pick");
     link
+}
+
+fn wait_for_seat(link: &mut Link, watched: SlotId, held: bool) {
+    loop {
+        let msg = link
+            .recv()
+            .expect("the link holds")
+            .expect("the server is in its lobby");
+        if let ServerMsg::LobbyState { slots, .. } = msg
+            && slots
+                .iter()
+                .any(|slot| slot.slot == watched && slot.role.is_some() == held)
+        {
+            return;
+        }
+    }
 }
 
 #[test]
@@ -41,24 +57,16 @@ fn a_seat_that_leaves_during_the_picks_cancels_the_match() {
     });
     let (leaver, stayer) = (SeatKey([1; 32]), SeatKey([2; 32]));
     let mut stays = sit(&address, "stays", stayer);
-    // The leaver's seat, left as a DISCONNECT leaves it, and taken again with its key: the
-    // server may hold it a moment for the broken connection.
-    drop(sit(&address, "leaves", leaver));
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let mut back = loop {
-        let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
-        match greet(&mut link, Role::Player, "leaves", Some(leaver)) {
-            Ok(_) => break link,
-            Err(error) => assert!(
-                Instant::now() < deadline,
-                "the seat never came back: {error}"
-            ),
-        }
-        thread::sleep(Duration::from_millis(100));
-    };
+    let leaver_link = sit(&address, "leaves", leaver);
+    wait_for_seat(&mut stays, SlotId(1), true);
+    // Take the same seat back once the other client sees it become free.
+    drop(leaver_link);
+    wait_for_seat(&mut stays, SlotId(1), false);
+    let mut back = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
+    greet(&mut back, Role::Player, "leaves", Some(leaver)).expect("the seat is back");
     back.send(&ClientMsg::LeaveGame).expect("left");
     let end = end
-        .recv_timeout(Duration::from_secs(30))
+        .recv_timeout(crate::common::IO_GUARD)
         .expect("the server ended")
         .expect("ran");
     assert_eq!(

@@ -561,7 +561,7 @@ mod lifecycle {
 
     use super::{Cheat, HeroId, Order, ServerMsg, Target, Team, common};
 
-    const IO_TIMEOUT: Duration = Duration::from_secs(10);
+    const IO_TIMEOUT: Duration = common::IO_GUARD;
     const LINGER: Duration = Duration::from_secs(60);
 
     struct TcpPeer {

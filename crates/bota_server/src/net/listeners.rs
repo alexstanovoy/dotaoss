@@ -34,7 +34,15 @@ impl Listeners {
     /// Starts accepting on every listener; each connection is handed to the
     /// server thread through `events`.
     pub fn start(self, events: &Sender<NetEvent>) -> std::io::Result<()> {
-        let pending = PendingAdmissions::default();
+        self.start_with_deadlines(events, super::AdmissionDeadlines::start()?)
+    }
+
+    pub(crate) fn start_with_deadlines(
+        self,
+        events: &Sender<NetEvent>,
+        deadlines: super::AdmissionDeadlines,
+    ) -> std::io::Result<()> {
+        let pending = PendingAdmissions::new(deadlines);
         #[cfg(feature = "websocket")]
         if let Some(ws) = self.ws {
             ws.start(events.clone(), pending.clone())?;

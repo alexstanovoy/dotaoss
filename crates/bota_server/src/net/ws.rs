@@ -137,7 +137,8 @@ impl WsListener {
         }
     }
 
-    /// The test owns handshake completion through its sockets, without racing the deadline.
+    /// Lets the test observe handshakes waiting for their first byte. The overall deadline
+    /// still owns when a stalled handshake is closed.
     #[cfg(test)]
     pub(crate) fn hold_handshakes(mut self, started: std_mpsc::Sender<()>) -> Self {
         self.held_handshakes = Some(started);
@@ -394,12 +395,12 @@ async fn open_timed(
     logs: LogBudget,
     #[cfg(test)] held: Option<std_mpsc::Sender<()>>,
 ) -> io::Result<Box<dyn FrameStream>> {
-    #[cfg(test)]
-    if let Some(started) = held {
-        let _ = started.send(());
-        return open(tcp, tls, logs).await;
-    }
     tokio::time::timeout(HANDSHAKE_DEADLINE, async {
+        #[cfg(test)]
+        if let Some(started) = held {
+            let _ = started.send(());
+            return open(tcp, tls, logs).await;
+        }
         tokio::time::timeout(HANDSHAKE_FIRST_BYTE, wait_first_byte(&tcp))
             .await
             .map_err(|_| {

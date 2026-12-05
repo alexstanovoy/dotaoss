@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-use bota_client_core::{Ingested, IssuedOrder, Link, Seat, SessionOptions, Transport};
+use bota_client_core::{Ingested, IssuedOrder, Seat, SessionOptions, Transport};
 use bota_core::{DOTA_TWIN_GATES, WARP_CHANNEL_TICKS};
 use bota_proto::{
     AbilityId, Cheat, EffectId, EventKind, HeroId, MapId, Order, StatusFlags, Target, UnitKind,
@@ -69,7 +69,8 @@ fn play(
     joined: mpsc::Sender<()>,
 ) -> Seen {
     let (mut link, seated) =
-        Link::join(address, "gatekeeper", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(address, "gatekeeper", HeroId::SHADOW_FIEND, None)
+            .expect("a seat");
     let _ = joined.send(());
     let mut seat = Seat::new(seated, SessionOptions::default());
     let mut seen = Seen::default();

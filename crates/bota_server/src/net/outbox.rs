@@ -19,7 +19,7 @@ pub const PING_INTERVAL: Duration = Duration::from_secs(1);
 /// to the end and hang up too: a socket closed with bytes unread resets the connection, and the
 /// peer would lose what it has not read yet. A peer still talking then is cut off, so a peer let
 /// go cannot keep its connection (and its thread) by talking on.
-const LINGER: Duration = Duration::from_secs(10);
+pub(crate) const LINGER: Duration = Duration::from_secs(10);
 
 /// When a peer let go stops being read, after the writer's hang-up.
 #[derive(Clone)]

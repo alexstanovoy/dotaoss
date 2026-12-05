@@ -7,7 +7,6 @@
 
 use std::path::PathBuf;
 use std::thread;
-use std::time::Duration;
 
 use bota_client_core::{
     AckPolicy, Ingested, IssuedOrder, Link, Seat, SessionError, SessionOptions, Transport, join,
@@ -66,7 +65,7 @@ use crate::common::serve;
 
 /// A client of another build that told `told`, seated as a lone Shadow Fiend.
 fn other_build(address: &str, told: CataloguePrefix) -> std::io::Result<(OtherBuild, Seat)> {
-    let link = Link::connect(address, Duration::from_secs(60))?;
+    let link = Link::connect(address, crate::common::IO_GUARD)?;
     let mut client = OtherBuild { link, told };
     let seated = join(&mut client, "elder", HeroId::SHADOW_FIEND, None)?;
     Ok((client, Seat::new(seated, SessionOptions::default())))
@@ -285,10 +284,10 @@ fn a_client_sharing_a_match_with_an_older_one_offers_only_the_items_both_hold() 
     let path = std::env::temp_dir().join(format!("bota-catalogue-s-{}.brp", std::process::id()));
     let (address, server) = serve(seats(path.clone(), 2));
     let (mut link, seated) =
-        Link::join(&address, "newer", HeroId::SHADOW_FIEND, None).expect("seated");
+        crate::common::join_seat(&address, "newer", HeroId::SHADOW_FIEND, None).expect("seated");
     let mut lobby = bota_client_core::Lobby::default();
     let (mut older_client, older_seated) = {
-        let link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+        let link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
         let mut client = OtherBuild {
             link,
             told: older().prefix(),

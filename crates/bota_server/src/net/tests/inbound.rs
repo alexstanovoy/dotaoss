@@ -66,6 +66,8 @@ fn connection_with_linger(
         bota_proto::PlayerId(id),
         Box::new(WatchedStream(stream, ended)),
         &terms,
+        &crate::net::AdmissionDeadlines::default(),
+        HELLO_DEADLINE,
     )
     .expect("connection threads");
     (connection, peer, done)

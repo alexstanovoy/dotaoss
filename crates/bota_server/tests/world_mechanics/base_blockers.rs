@@ -34,7 +34,8 @@ struct Client {
 impl Client {
     fn join(address: &str) -> Self {
         let (link, seated) =
-            Link::join(address, "gate_walk", HeroId::SHADOW_FIEND, None).expect("a seat");
+            crate::common::join_seat(address, "gate_walk", HeroId::SHADOW_FIEND, None)
+                .expect("a seat");
         Client {
             link,
             seat: Seat::new(seated, SessionOptions::default()),

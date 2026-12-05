@@ -2,9 +2,9 @@
 
 use std::net::{IpAddr, Shutdown, TcpStream};
 use std::num::NonZeroU32;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,8 @@ use bota_proto::{
 
 use crate::net::inbound::Refused;
 use crate::net::{
-    Allowance, Breach, FrameSource, FrameStream, Linger, Outbox, Parting, ReadEnd, Split,
+    AdmissionDeadline, AdmissionDeadlines, Allowance, Breach, FrameSource, FrameStream, Linger,
+    Outbox, Parting, ReadEnd, Split,
 };
 
 /// Everything that reaches the server thread from the network.
@@ -41,40 +42,90 @@ pub struct Connection {
     pub peer: Option<IpAddr>,
     /// The socket underneath, kept to abort the connection from the server
     /// thread.
-    socket: TcpStream,
+    socket: Arc<Mutex<Option<TcpStream>>>,
     outbox: Arc<Outbox>,
     /// The peer's share of the inbound queue.
     budget: Arc<super::inbound::PeerBudget>,
     /// Ticks queued for the peer; each adds to its allowance.
     ticks_sent: Arc<AtomicU32>,
+    hello: Weak<HelloWindow>,
 }
 
-/// How many connections hold threads: one counts from its adoption until its
-/// reader and its writer have both ended, so a peer let go still counts while
-/// its connection is read on.
+/// The global limit on connections that have not yet been welcomed.
+const MAX_UNGREETED: usize = 64;
+
 #[derive(Clone, Default)]
-pub struct LiveConnections(Arc<AtomicUsize>);
+pub struct LiveConnections {
+    total: Arc<AtomicUsize>,
+    ungreeted: Arc<AtomicUsize>,
+}
 
 impl LiveConnections {
     /// How many connections hold threads now.
     pub fn count(&self) -> usize {
-        self.0.load(Ordering::Acquire)
+        self.total.load(Ordering::Acquire)
     }
 
-    /// Counts one more connection until the [`Hold`] is dropped.
-    fn hold(&self) -> Hold {
-        self.0.fetch_add(1, Ordering::AcqRel);
-        Hold(Arc::clone(&self.0))
+    fn hold(&self) -> std::io::Result<Hold> {
+        self.ungreeted
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                (count < MAX_UNGREETED).then_some(count + 1)
+            })
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::WouldBlock))?;
+        self.total.fetch_add(1, Ordering::AcqRel);
+        Ok(Hold {
+            live: self.clone(),
+            ungreeted: AtomicBool::new(true),
+        })
     }
 }
 
-/// One connection's place among the live ones, given back when the last of
-/// its threads lets go of it.
-struct Hold(Arc<AtomicUsize>);
+struct Hold {
+    live: LiveConnections,
+    ungreeted: AtomicBool,
+}
+
+impl Hold {
+    fn greeted(&self) {
+        if self.ungreeted.swap(false, Ordering::AcqRel) {
+            self.live.ungreeted.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        self.greeted();
+        self.live.total.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Until it is welcomed, the connection's threads keep a reservation and a hard cutoff.
+struct HelloWindow {
+    deadline: AdmissionDeadline,
+    hold: Hold,
+    socket: Arc<Mutex<Option<TcpStream>>>,
+}
+
+impl HelloWindow {
+    fn greeted(&self) {
+        self.deadline.cancel();
+        self.hold.greeted();
+    }
+}
+
+impl Drop for HelloWindow {
+    fn drop(&mut self) {
+        if self.hold.ungreeted.load(Ordering::Acquire) {
+            close_unwelcomed(&self.socket);
+        }
+    }
+}
+
+fn close_unwelcomed(socket: &Mutex<Option<TcpStream>>) {
+    let socket = socket.lock().expect("connection socket lock").take();
+    if let Some(socket) = socket {
+        let _ = socket.shutdown(Shutdown::Both);
     }
 }
 
@@ -131,39 +182,56 @@ impl Connection {
     /// have ended. Fails when the system has no socket handle or thread left
     /// for it; the reader is spawned last, so a failed connection never
     /// reports an event.
-    pub fn spawn(
+    pub(crate) fn spawn(
         id: PlayerId,
         stream: Box<dyn FrameStream>,
         terms: &Terms<'_>,
+        deadlines: &AdmissionDeadlines,
+        hello_window: Duration,
     ) -> std::io::Result<Connection> {
-        let reader_hold = Arc::new(terms.live.hold());
-        let writer_hold = Arc::clone(&reader_hold);
+        let hold = terms.live.hold()?;
         let peer = stream.peer();
         let Split {
             source,
             sink,
             socket,
         } = stream.split(id, terms.idle_timeout)?;
+        let opened = Instant::now();
         let outbox = Outbox::new(terms.linger);
+        let budget = terms.inbound.peer(terms.idle_timeout);
+        let socket = Arc::new(Mutex::new(Some(socket)));
+        let hard_stop = Arc::clone(&socket);
+        let blocked_writer = Arc::clone(&outbox);
+        let blocked_reader = Arc::clone(&budget);
+        // Normally the server sends a graceful close at the Hello deadline. A peer that will
+        // not read it, or a paused server, cannot extend the socket's lifetime indefinitely.
+        let deadline = deadlines.arm(
+            opened + hello_window + super::STRANGER_CLOSE_GRACE,
+            move || {
+                blocked_reader.close();
+                blocked_writer.abort();
+                close_unwelcomed(&hard_stop);
+            },
+        );
+        let hello = Arc::new(HelloWindow {
+            deadline,
+            hold,
+            socket: Arc::clone(&socket),
+        });
         let reader_outbox = Arc::clone(&outbox);
         let writer_outbox = Arc::clone(&outbox);
+        let writer_hello = Arc::clone(&hello);
         thread::Builder::new().spawn(move || {
-            let _held = writer_hold;
+            let _held = writer_hello;
             writer_outbox.run_writer(sink);
         })?;
         let ticks_sent = Arc::new(AtomicU32::new(0));
-        let allowance = Allowance::new(
-            terms.messages_per_sec,
-            Arc::clone(&ticks_sent),
-            Instant::now(),
-        );
-        let budget = terms.inbound.peer(terms.idle_timeout);
+        let allowance = Allowance::new(terms.messages_per_sec, Arc::clone(&ticks_sent), opened);
         let events = ReaderEvents {
             channel: terms.events.clone(),
             budget: Arc::clone(&budget),
         };
         let world_tick = Arc::clone(terms.world_tick);
-        let opened = Instant::now();
         let connection = Connection {
             id,
             opened,
@@ -172,9 +240,10 @@ impl Connection {
             outbox,
             budget,
             ticks_sent,
+            hello: Arc::downgrade(&hello),
         };
         if let Err(error) = thread::Builder::new().spawn(move || {
-            let _held = reader_hold;
+            let _held = hello;
             read_loop(
                 id,
                 source,
@@ -198,10 +267,11 @@ impl Connection {
             id,
             opened: Instant::now(),
             peer: None,
-            socket,
+            socket: Arc::new(Mutex::new(Some(socket))),
             outbox: Outbox::new(terms.linger),
             budget: terms.inbound.peer(terms.idle_timeout),
             ticks_sent: Arc::new(AtomicU32::new(0)),
+            hello: Weak::new(),
         }
     }
 
@@ -221,13 +291,21 @@ impl Connection {
     /// Promotes a greeted non-seat peer (spectator or referee) from its one-frame handshake slot
     /// onto the shared unseated queue.
     pub fn greet(&self) {
+        self.greeted();
         self.budget.greet();
     }
 
     /// Has the peer's messages draw on the seats' share of the inbound queue, which the
     /// peers without a seat cannot use up.
     pub fn seat(&self) {
+        self.greeted();
         self.budget.seat();
+    }
+
+    fn greeted(&self) {
+        if let Some(hello) = self.hello.upgrade() {
+            hello.greeted();
+        }
     }
 
     /// Queues a message that must arrive.
@@ -286,9 +364,12 @@ impl Connection {
     /// server ended it.
     pub fn abort(&self) {
         self.budget.close();
-        let _ = socket2::SockRef::from(&self.socket).set_linger(Some(Duration::ZERO));
+        let socket = self.socket.lock().expect("connection socket lock");
+        if let Some(socket) = socket.as_ref() {
+            let _ = socket2::SockRef::from(socket).set_linger(Some(Duration::ZERO));
+            let _ = socket.shutdown(Shutdown::Read);
+        }
         self.outbox.abort();
-        let _ = self.socket.shutdown(Shutdown::Read);
     }
 }
 
@@ -373,12 +454,10 @@ fn read_loop(
             Err(_) => break Some(Breach::Undecodable),
         }
     };
-    if listened {
-        let _ = events.channel.send(match breach {
-            None => NetEvent::Disconnected(id),
-            Some(breach) => NetEvent::Breached(id, breach),
-        });
-    }
+    let _ = events.channel.send(match breach {
+        None => NetEvent::Disconnected(id),
+        Some(breach) => NetEvent::Breached(id, breach),
+    });
     outbox.reader_ended();
 }
 
@@ -416,4 +495,58 @@ pub(crate) fn test_socket_pair() -> (TcpStream, TcpStream) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
     (client, listener.accept().expect("accept").0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_loop::HELLO_DEADLINE;
+    use std::sync::mpsc;
+
+    #[test]
+    fn unwelcomed_peers_are_cut_off_even_when_the_simulation_is_not_reading() {
+        let (events, incoming) = mpsc::channel();
+        let deadlines = AdmissionDeadlines::default();
+        let terms = Terms {
+            events: &events,
+            inbound: &crate::net::InboundBudget::default(),
+            idle_timeout: None,
+            messages_per_sec: super::super::DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &Arc::new(AtomicU32::new(0)),
+            live: &LiveConnections::default(),
+            linger: &Linger::SERVED,
+        };
+        let id = PlayerId(1);
+        let (_client, socket) = test_socket_pair();
+        let conn =
+            Connection::spawn(id, Box::new(socket), &terms, &deadlines, HELLO_DEADLINE).unwrap();
+        let cutoff = conn.opened + HELLO_DEADLINE + super::super::STRANGER_CLOSE_GRACE;
+        deadlines.expire_at(cutoff - Duration::from_nanos(1));
+        assert!(conn.socket.lock().unwrap().is_some());
+        deadlines.expire_at(cutoff);
+        assert!(
+            conn.socket.lock().unwrap().is_none(),
+            "the shutdown releases the socket held by the simulation"
+        );
+        assert!(matches!(
+            incoming.recv_timeout(Duration::from_secs(120)).unwrap(),
+            NetEvent::Disconnected(player) if player == id
+        ));
+    }
+
+    #[test]
+    fn the_ungreeted_thread_cap_applies_until_hello_or_both_threads_finish() {
+        let live = LiveConnections::default();
+        let held: Vec<_> = (0..MAX_UNGREETED).map(|_| live.hold().unwrap()).collect();
+        assert!(
+            matches!(live.hold(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
+        );
+        held[0].greeted();
+        let replacement = live
+            .hold()
+            .expect("the welcomed connection freed its reservation");
+        assert!(live.hold().is_err());
+        drop(replacement);
+        assert!(live.hold().is_ok());
+    }
 }

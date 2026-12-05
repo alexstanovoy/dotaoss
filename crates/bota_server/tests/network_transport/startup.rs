@@ -173,3 +173,17 @@ fn with_a_certificate_only_tls_leaves_the_machine() {
         start.stdout
     );
 }
+
+#[test]
+fn the_binary_refuses_a_hello_timeout_override() {
+    let refused = start(&["--hello-timeout-secs", "0"], &[]);
+    assert!(!refused.success);
+    assert!(refused.stdout.is_empty());
+    assert!(
+        refused
+            .stderr
+            .contains("unexpected argument '--hello-timeout-secs'"),
+        "{}",
+        refused.stderr
+    );
+}

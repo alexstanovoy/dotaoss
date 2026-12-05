@@ -31,7 +31,7 @@ fn server(mode: TickMode, tick_rate: u16, idle: Option<Duration>) -> Server {
         ReplayWriter::disabled(),
         channel(),
         Outside::default(),
-        false,
+        AdmissionDeadlines::default(),
         TestHooks::default(),
     )
 }
@@ -664,6 +664,32 @@ mod launcher {
     }
 
     #[test]
+    fn silent_peers_expire_at_the_hello_deadline() {
+        let mut server = reserved_lobby();
+        let invited = peer(&mut server);
+        let opened = server.conn(invited).unwrap().opened;
+        let due = opened + HELLO_DEADLINE;
+        assert_eq!(server.next_stranger_deadline(), Some(due));
+        server.drop_strangers(due - Duration::from_nanos(1));
+        assert!(
+            server.conn(invited).is_some(),
+            "a peer gets its entire Hello window"
+        );
+        server.drop_strangers(due);
+        assert!(
+            server.conn(invited).is_none(),
+            "a silent peer is cut off at the deadline"
+        );
+
+        let fresh = peer(&mut server);
+        lobby_send(&mut server, fresh, hello("fresh", KEYS[0]));
+        assert_eq!(
+            output(&server, fresh).iter().find_map(seated).unwrap().slot,
+            SlotId(0)
+        );
+    }
+
+    #[test]
     fn a_lobby_whose_second_seat_never_joined_reports_it_absent_without_starting() {
         let mut server = reserved_lobby();
         let first = peer(&mut server);
@@ -735,5 +761,48 @@ mod launcher {
                 .deserted(&mut empty_since, start + idle - Duration::from_nanos(1))
         );
         assert!(game.server.deserted(&mut empty_since, start + idle));
+    }
+}
+
+mod matches {
+    use super::*;
+
+    #[test]
+    fn a_faster_pace_is_told_as_the_games_own_tick_rate() {
+        const TICK: u32 = 240;
+        let (mut fast, fast_ids) = Match::two_seats(TickMode::Realtime, 120);
+        let (mut slow, slow_ids) = Match::two_seats(TickMode::Realtime, 30);
+        for (game, ids) in [(&fast, fast_ids), (&slow, slow_ids)] {
+            for id in ids {
+                let opening = output(&game.server, id);
+                assert_eq!(opening.iter().find_map(seated).unwrap().tick_rate, 30);
+                assert!(opening.iter().any(|msg| matches!(
+                    msg, ServerMsg::MatchStart { info } if info.tick_rate == 30
+                )));
+            }
+        }
+        let fast_due = fast.pace.realtime_due(TICK) - fast.pace.started;
+        assert_eq!(fast_due, Duration::from_nanos(1_999_999_920));
+        assert_eq!(
+            slow.pace.realtime_due(TICK) - slow.pace.started,
+            Duration::from_nanos(7_999_999_920)
+        );
+        for tick in 1..=TICK {
+            fast.step();
+            for id in fast_ids {
+                assert_eq!(ticks(output(&fast.server, id)), [tick]);
+            }
+        }
+        while slow.pace.realtime_due(slow.world.tick + 1) - slow.pace.started <= fast_due {
+            slow.step();
+            for id in slow_ids {
+                assert_eq!(ticks(output(&slow.server, id)), [slow.world.tick]);
+            }
+        }
+        assert!(
+            slow.world.tick < TICK,
+            "the slower server was at {}",
+            slow.world.tick
+        );
     }
 }

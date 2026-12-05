@@ -134,7 +134,7 @@ fn play_ended_by(outside: Outside, moves: &Moves) -> (Seen, MatchEnd, Vec<Replay
     let replay = path.clone();
     let server = thread::spawn(move || run_with(listener, opts(Some(replay)), outside));
     let (link, seated) =
-        Link::join(&address, "standing", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(&address, "standing", HeroId::SHADOW_FIEND, None).expect("a seat");
     let seen = watch_to_the_end(link, seated, moves);
     let end = server
         .join()
@@ -237,7 +237,7 @@ fn a_lobby_the_service_ends_before_the_match_is_told_so_without_numbers() {
     let address = listener.local_addr().expect("bound").to_string();
     let outside = Outside::new(None, StopRequest::on(Arc::clone(&flag)));
     let server = thread::spawn(move || run_with(listener, opts(None), outside));
-    let mut link = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+    let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
     bota_client_core::greet(&mut link, Role::Player, "waiting", None).expect("a seat");
     flag.store(true, Ordering::Relaxed);
     let told = loop {
@@ -270,7 +270,7 @@ fn a_connection_that_breaks_is_told_no_ending_and_its_seat_waits() {
     let outside = Outside::new(None, StopRequest::on(Arc::clone(&flag)));
     let server = thread::spawn(move || run_with(listener, opts(None), outside));
     let (mut link, seated) =
-        Link::join(&address, "dropping", HeroId::SHADOW_FIEND, None).expect("a seat");
+        crate::common::join_seat(&address, "dropping", HeroId::SHADOW_FIEND, None).expect("a seat");
     let mut seat = Seat::new(seated, SessionOptions::default());
     // Into the match, then the line breaks with nothing said.
     loop {
@@ -309,7 +309,8 @@ fn server_held_by_a_seat_that_does_not_acknowledge(outside: Outside) -> Link {
     let mut options = opts(None);
     options.ack_timeout_ticks = 900;
     thread::spawn(move || run_with(listener, options, outside));
-    let (mut link, seated) = Link::join(&address, "stalling", HeroId::SHADOW_FIEND, None).unwrap();
+    let (mut link, seated) =
+        crate::common::join_seat(&address, "stalling", HeroId::SHADOW_FIEND, None).unwrap();
     let mut seat = Seat::new(seated, SessionOptions::default());
     loop {
         let msg = link.recv().unwrap().unwrap();
@@ -390,7 +391,7 @@ fn a_seat_that_joins_after_the_warning_is_told_what_is_left_once() {
     let mut options = opts(None);
     options.dummy_seat = false;
     let server = thread::spawn(move || run_with(listener, options, outside));
-    let mut early = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+    let mut early = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
     bota_client_core::greet(&mut early, Role::Player, "early", None).expect("a seat");
     // The warning (at most half the limit ahead of it: four seconds) falls due four seconds in;
     // the lobby is still waiting for its second seat.
@@ -399,7 +400,7 @@ fn a_seat_that_joins_after_the_warning_is_told_what_is_left_once() {
         early.recv().expect("the line holds"),
         Some(ServerMsg::TimeLimitNear { remaining_secs: 4 })
     ) {}
-    let mut late = Link::connect(&address, Duration::from_secs(60)).expect("connected");
+    let mut late = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
     bota_client_core::greet(&mut late, Role::Player, "late", None).expect("a seat");
     clock.set(Duration::from_secs(8));
     let warned = warnings_until_abort(&mut late);
@@ -428,7 +429,7 @@ fn a_seat_that_heard_the_match_aborted_does_not_dial_again_when_its_line_is_rese
         "ended",
         HeroId::SHADOW_FIEND,
         None,
-        Duration::from_secs(60),
+        crate::common::IO_GUARD,
         Redial::DEFAULT,
     )
     .expect("a seat");

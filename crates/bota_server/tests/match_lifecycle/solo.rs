@@ -49,7 +49,9 @@ fn alone_on(map: MapId, rules: bota_proto::RulePreset) -> (bota_client_core::Out
     let server = thread::spawn(move || run(listener, opts(map, rules, None)));
     let target = bota_core::fountain_pos(bota_core::map_of(map), Team::Dire);
     let mut decisions = 0u32;
-    let outcome = Link::play(&address, "alone", HeroId::SHADOW_FIEND, |session| {
+    let (mut link, seated) =
+        crate::common::join_seat(&address, "alone", HeroId::SHADOW_FIEND, None).expect("a seat");
+    let outcome = bota_client_core::play(&mut link, seated, &mut (), |session| {
         decisions += 1;
         let hero = |order| IssuedOrder::hero(order);
         match decisions {
@@ -118,7 +120,7 @@ fn scripted() -> Left {
 }
 
 fn observer(address: &str) -> thread::JoinHandle<()> {
-    let mut link = Link::connect(address, Duration::from_secs(60)).expect("observer connected");
+    let mut link = Link::connect(address, crate::common::IO_GUARD).expect("observer connected");
     let lobby = bota_client_core::greet(&mut link, bota_proto::Role::Spectator, "not-a-seat", None)
         .expect("observer welcomed");
     assert_eq!(lobby.slot, None);
@@ -159,7 +161,9 @@ fn scripted_with_observer(watched: bool) -> Left {
     let middle = Vec2::from_ints(8700, 8800);
     let enemy_fountain = bota_core::fountain_pos(map, Team::Dire);
     let mut decisions = 0u32;
-    let outcome = Link::play(&address, "meta", HeroId::SHADOW_FIEND, |session| {
+    let (mut link, seated) =
+        crate::common::join_seat(&address, "meta", HeroId::SHADOW_FIEND, None).expect("a seat");
+    let outcome = bota_client_core::play(&mut link, seated, &mut (), |session| {
         decisions += 1;
         let hero = IssuedOrder::hero;
         let cheat = |cheat| hero(Order::Cheat { cheat });
