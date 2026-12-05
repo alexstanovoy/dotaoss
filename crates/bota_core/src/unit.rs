@@ -1000,6 +1000,13 @@ pub const UNBREAKABLE_ITEM: UnitDef = UnitDef {
     ..GROUND_ITEM
 };
 
+/// The Radigull's one-pip egg. An illusion attack spends a quarter-pip.
+pub const RADIGULL_EGG: UnitDef = UnitDef {
+    max_hp: crate::QUARTERS_A_PIP,
+    hit_count: Some(HitCount::pips(false)),
+    ..GROUND_ITEM
+};
+
 // Book of the Dead's summons (`item_demonicon`): the level 3 Necronomicon bodies of the game's
 // `npc_units.txt` (client 6997), at the health and mean attack damage its shipped tooltip gives
 // them (`DOTA_Tooltip_Ability_item_demonicon_Note0`/`Note1`: 1600 and 134 for the Warrior, 1300

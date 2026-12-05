@@ -646,7 +646,6 @@ fn cold_blooded_ignores_enemy_unit_target_casts_beyond_2000_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn radigull_egg_survives_the_first_illusion_attack_with_three_quarter_pips() {
     let mut game = Match::new(
         &[

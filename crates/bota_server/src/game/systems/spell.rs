@@ -342,6 +342,7 @@ impl World {
                         bota_core::ModFlags::FLIES
                             .and(bota_core::ModFlags::FLYING_VISION)
                             .and(bota_core::ModFlags::FREE_PATHING)
+                            .and(bota_core::ModFlags::DISARMED)
                             .and(bota_core::ModFlags::UNDISPELLABLE),
                     ),
                     Some(cast.caster),
@@ -376,7 +377,7 @@ impl World {
             let egg = self.spawn_timed_summon_with_radius(
                 cast.caster,
                 cast.ability.id(),
-                &bota_core::GROUND_ITEM,
+                &bota_core::RADIGULL_EGG,
                 pos,
                 ticks_of_ms(eggs.fuse_ms),
                 None,

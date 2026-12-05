@@ -575,7 +575,6 @@ fn chaotic_offering_fells_a_planted_tree_in_its_impact_area() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dominated_harpy_scout_is_disarmed_while_take_off_is_active() {
     let mut game = Match::duel(HeroId::AXE, HeroId::LINA);
     game.cheat(0, Cheat::AllVision { on: true });
