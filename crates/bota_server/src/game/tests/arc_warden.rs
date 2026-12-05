@@ -262,17 +262,16 @@ fn field_fixture() -> (HeroTestFixture, Entity, Entity) {
     (fx, outside, inside)
 }
 
-fn hero_loss_from(fx: &HeroTestFixture, attacker: Entity) -> Fixed {
+fn hero_loss_from(fx: &HeroTestFixture, attacker: Entity) -> Option<i32> {
     let mut world = fx.world.clone();
-    let before = world.health.get(fx.hero).unwrap().hp;
-    push_attack_hit(&mut world, attacker, fx.hero, 100);
-    before - world.health.get(fx.hero).unwrap().hp
+    let events = super::hero_harness::attack_hit_events(&mut world, attacker, fx.hero, 100);
+    super::hero_harness::damage_from(&events, attacker, fx.hero, None)
 }
 
 #[test]
 fn magnetic_field_makes_an_attacker_outside_miss_an_ally_inside() {
     let (fx, outside, _) = field_fixture();
-    assert_eq!(hero_loss_from(&fx, outside), Fixed::ZERO);
+    assert_eq!(hero_loss_from(&fx, outside), None);
 }
 
 #[test]
@@ -280,8 +279,8 @@ fn magnetic_field_lets_an_attacker_inside_hit_normally() {
     let (mut fx, _, inside) = field_fixture();
     let with_field = hero_loss_from(&fx, inside);
     fx.world.arc_warden.fields.clear();
-    // Held for W0: 100 Physical through armor 14.4667 is 53.53 (fractional).
-    assert!(with_field > Fixed::ZERO);
+    // The 100 Physical hit faces Arc Warden’s 14.4667 armor.
+    assert_eq!(with_field, Some(54));
     assert_eq!(with_field, hero_loss_from(&fx, inside));
 }
 
@@ -330,7 +329,6 @@ fn magnetic_field_expires_after_its_rank_duration_and_takes_its_bonus_along() {
 #[test]
 fn magnetic_field_ignores_a_true_strike_attack_from_outside() {
     let (mut fx, outside, _) = field_fixture();
-    let before = fx.hp(fx.hero);
     let mut hit = Hit::spell(
         Some(outside),
         None,
@@ -343,9 +341,12 @@ fn magnetic_field_ignores_a_true_strike_attack_from_outside() {
     hit.spell = false;
     hit.pierces = true;
     fx.world.hits.push_back(hit);
-    fx.step(1);
-    // Held for W0: the landed 100 Physical is 53.53 after armor (fractional).
-    assert!(lost(&fx, before, fx.hero) > Fixed::ZERO);
+    let events = fx.world.step();
+    // True Strike carries the same 100 Physical through 14.4667 armor.
+    assert_eq!(
+        super::hero_harness::damage_from(&events, outside, fx.hero, None),
+        Some(54)
+    );
 }
 
 // Spark Wraith
