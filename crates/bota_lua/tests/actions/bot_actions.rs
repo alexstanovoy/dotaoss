@@ -1522,7 +1522,7 @@ fn a_teammates_item_use_is_observed_on_its_track_by_every_session_of_the_team() 
 /// Reads a Town Portal Scroll to the own tier-1 mid tower, gives `breaker` 30 frames into the channel, and asserts in
 /// Lua that the hero stood within 700 of the tower 110 frames after the cast (the 3 s read landed).
 fn assert_town_portal_lands_despite(breaker: &str) {
-    let source = format!(
+    run_town_portal_read(&format!(
         "local frames, cast = 0, nil
         function Think()
             local bot = GetBot()
@@ -1539,7 +1539,12 @@ fn assert_town_portal_lands_despite(breaker: &str) {
                 assert(d < 700, 'the read was broken off: the hero stands ' .. math.floor(d) .. ' from the tower')
             end
         end"
-    );
+    ), 0);
+}
+
+/// Plays `source` as a Workshop pack's `bot_generic` for 120 frames. Seat 0 holds its opening scroll and one more
+/// charge, then `extra` more.
+fn run_town_portal_read(source: &str, extra: usize) {
     use bota_proto::ItemId;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
@@ -1557,6 +1562,17 @@ fn assert_town_portal_lands_despite(breaker: &str) {
             }),
         ],
     );
+    for _ in 0..extra {
+        step(
+            &mut local,
+            &mut sessions,
+            &[IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Item {
+                    item: ItemId::TOWN_PORTAL_SCROLL,
+                },
+            })],
+        );
+    }
     // A Workshop pack: the dota surface (ActionPush_MoveToLocation and the rest) is installed for it alone.
     let mut modules = bota_lua::ModuleBank::new(bota_lua::SCRIPT_LIMITS);
     modules.prepare_workshop();
@@ -1610,4 +1626,32 @@ fn a_pushed_move_given_during_a_town_portal_channel_waits_for_the_landing() {
 fn a_town_portal_read_left_alone_lands_within_one_hundred_and_ten_frames() {
     // The control of the three tests above: with nothing given during the read, the hero lands.
     assert_town_portal_lands_despite("");
+}
+
+#[test]
+fn clearing_the_actions_during_a_town_portal_read_ends_it_spending_one_of_two_charges() {
+    // Dota 7.42a (round-5 runs probe9 and probe10): Action_ClearActions(true) one second into the read ended it at once;
+    // a scroll of 2 charges kept 1 with its 80 s cooldown still running (79.1 s left), a scroll of 1 charge was gone.
+    run_town_portal_read(
+        "local frames, cast = 0, nil
+        function Think()
+            local bot = GetBot()
+            frames = frames + 1
+            if cast == nil then
+                local scroll = bot:GetItemInSlot(15)
+                assert(scroll:GetCurrentCharges() == 2, 'charges before the read ' .. scroll:GetCurrentCharges())
+                cast = frames
+                bot:Action_UseAbilityOnLocation(scroll, GetTower(GetTeam(), TOWER_MID_1):GetLocation())
+            elseif frames - cast == 30 then
+                assert(bot:IsChanneling(), 'the read has begun')
+                bot:Action_ClearActions(true)
+            elseif frames - cast == 32 then
+                assert(not bot:IsChanneling(), 'the read still runs')
+                local scroll = bot:GetItemInSlot(15)
+                assert(scroll ~= nil and scroll:GetCurrentCharges() == 1, 'charges after the cancel ' .. tostring(scroll and scroll:GetCurrentCharges()))
+                assert(scroll:GetCooldownTimeRemaining() > 78, 'cooldown after the cancel ' .. scroll:GetCooldownTimeRemaining())
+            end
+        end",
+        0,
+    );
 }
