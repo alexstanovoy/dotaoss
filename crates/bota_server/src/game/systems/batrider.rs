@@ -769,7 +769,9 @@ impl World {
     pub(crate) fn constrain_lasso_positions(&mut self) {
         for index in 0..self.batrider.lassos.len() {
             let lasso = self.batrider.lassos[index];
-            let Some(at) = self.pos(lasso.caster) else { continue };
+            let Some(at) = self.pos(lasso.caster) else {
+                continue;
+            };
             if !self.lasso_holds(&lasso, lasso.primary)
                 || !at.within(lasso.caster_prev, r::units(lasso.break_distance))
             {
@@ -777,7 +779,9 @@ impl World {
             }
             let distance = r::units(lasso.drag_distance);
             self.drag_lasso_victim(lasso.primary, at, distance);
-            if let Some(secondary) = lasso.secondary.filter(|&unit| self.lasso_holds(&lasso, unit))
+            if let Some(secondary) = lasso
+                .secondary
+                .filter(|&unit| self.lasso_holds(&lasso, unit))
                 && let Some(anchor) = self.pos(lasso.primary)
             {
                 self.drag_lasso_victim(secondary, anchor, distance);

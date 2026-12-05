@@ -418,7 +418,12 @@ impl World {
                     && self.pos(e).is_some_and(|p| p.within(from, ill_r))
             })
             .collect();
-        if let Some(index) = self.wave5a.armageddon_charges.iter().position(|c| c.caster == caster) {
+        if let Some(index) = self
+            .wave5a
+            .armageddon_charges
+            .iter()
+            .position(|c| c.caster == caster)
+        {
             let previous = self.wave5a.armageddon_charges.remove(index);
             self.finish_armageddon_charge(&previous);
         }
@@ -462,11 +467,18 @@ impl World {
 
     /// Stop or Hold releases a preparation early and stops a charge already in motion.
     pub(crate) fn stop_armageddon_order(&mut self, caster: Entity) {
-        let Some(index) = self.wave5a.armageddon_charges.iter().position(|c| c.caster == caster) else {
+        let Some(index) = self
+            .wave5a
+            .armageddon_charges
+            .iter()
+            .position(|c| c.caster == caster)
+        else {
             return;
         };
         let mut charge = self.wave5a.armageddon_charges.remove(index);
-        if charge.windup_started.is_some() && !self.action_control(caster).interrupts_movement_channel() {
+        if charge.windup_started.is_some()
+            && !self.action_control(caster).interrupts_movement_channel()
+        {
             self.launch_armageddon(&mut charge);
             self.wave5a.armageddon_charges.insert(index, charge);
         } else {
@@ -475,22 +487,44 @@ impl World {
     }
 
     fn launch_armageddon(&mut self, charge: &mut ArmageddonCharge) {
-        let Some(started) = charge.windup_started.take() else { return };
+        let Some(started) = charge.windup_started.take() else {
+            return;
+        };
         let caster = charge.caster;
-        let elapsed = self.tick.saturating_sub(started).min(ARMAGEDDON_WINDUP_TICKS);
-        let speed = self.stats.get(caster).map_or(Fixed::ZERO, |stats| stats.move_speed);
-        let passive = self.wave5a.armageddon_speeds.iter().find(|held| held.unit == caster)
-            .map_or(Fixed::ZERO, |held| Fixed::from_ratio(held.bonus_steps, rules::TICKS_PER_SECOND as i32));
+        let elapsed = self
+            .tick
+            .saturating_sub(started)
+            .min(ARMAGEDDON_WINDUP_TICKS);
+        let speed = self
+            .stats
+            .get(caster)
+            .map_or(Fixed::ZERO, |stats| stats.move_speed);
+        let passive = self
+            .wave5a
+            .armageddon_speeds
+            .iter()
+            .find(|held| held.unit == caster)
+            .map_or(Fixed::ZERO, |held| {
+                Fixed::from_ratio(held.bonus_steps, rules::TICKS_PER_SECOND as i32)
+            });
         let max = (speed - passive + units(self.lv_int(caster, &ARMA_V.max_bonus_speed, 0)))
             .mul_ratio(self.lv_int(caster, &ARMA_V.charge_speed_multiplier, 0), 1);
-        charge.speed_bonus = (max - speed).max(Fixed::ZERO).mul_ratio(elapsed as i32, ARMAGEDDON_WINDUP_TICKS as i32);
+        charge.speed_bonus = (max - speed)
+            .max(Fixed::ZERO)
+            .mul_ratio(elapsed as i32, ARMAGEDDON_WINDUP_TICKS as i32);
         self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |held| {
             held.kind.effect_id() == Ef::ARMAGEDDON_WINDUP
         });
         let kind = Mk::state(Ef::ARMAGEDDON_CHARGE, ModFlags::PHASED);
         for unit in std::iter::once(caster).chain(charge.illusions.iter().copied()) {
             if self.alive(unit) {
-                self.apply_ability_stat_mod(unit, kind, Some(caster), Ab::ARMAGEDDON, Some(u32::from(charge.ticks_left)));
+                self.apply_ability_stat_mod(
+                    unit,
+                    kind,
+                    Some(caster),
+                    Ab::ARMAGEDDON,
+                    Some(u32::from(charge.ticks_left)),
+                );
             }
         }
     }
@@ -735,7 +769,8 @@ impl World {
 
     fn tick_armageddon_charge(&mut self, charge: &mut crate::game::ArmageddonCharge) -> bool {
         let caster = charge.caster;
-        if self.action_control(caster).interrupts_movement_channel() || self.is_out_of_world(caster) {
+        if self.action_control(caster).interrupts_movement_channel() || self.is_out_of_world(caster)
+        {
             self.finish_armageddon_charge(charge);
             return false;
         }
@@ -748,11 +783,15 @@ impl World {
         let Some(from) = self.pos(caster) else {
             return false;
         };
-        let speed = self.stats.get(caster).map_or(Fixed::ZERO, |stats| stats.move_speed);
+        let speed = self
+            .stats
+            .get(caster)
+            .map_or(Fixed::ZERO, |stats| stats.move_speed);
         let total = self.lv_ticks(caster, &ARMA_V.max_charge_time, 0);
         let accel = self.lv_ticks(caster, &ARMA_V.charge_accel_time, 0).max(1);
         let age = (total.saturating_sub(u32::from(charge.ticks_left)) + 1).min(accel);
-        let step = bota_core::per_tick(speed + charge.speed_bonus.mul_ratio(age as i32, accel as i32));
+        let step =
+            bota_core::per_tick(speed + charge.speed_bonus.mul_ratio(age as i32, accel as i32));
         let next = clamp_to_map(move_towards(from, from + charge.dir, step));
         self.move_pushed_unit(caster, next);
         if let Some(tf) = self.transform.get_mut(caster) {
@@ -799,7 +838,10 @@ impl World {
     fn finish_armageddon_charge(&mut self, charge: &crate::game::ArmageddonCharge) {
         let caster = charge.caster;
         self.remove_stat_modifiers_where(caster, RemovalReason::Expired, |h| {
-            matches!(h.kind.effect_id(), Ef::ARMAGEDDON_CHARGE | Ef::ARMAGEDDON_WINDUP)
+            matches!(
+                h.kind.effect_id(),
+                Ef::ARMAGEDDON_CHARGE | Ef::ARMAGEDDON_WINDUP
+            )
         });
         for &ill in &charge.illusions {
             self.remove_stat_modifiers_where(ill, RemovalReason::Expired, |h| {

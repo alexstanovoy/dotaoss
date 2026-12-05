@@ -5,8 +5,9 @@
 use bota_core::heroes::brewmaster::data::{
     BREWMASTER_EARTH_HURL_BOULDER_V, BREWMASTER_EARTH_PULVERIZE_V, BREWMASTER_EARTH_SPELL_IMMUNITY,
     BREWMASTER_EARTH_SPELL_IMMUNITY_V, BREWMASTER_FIRE_PERMANENT_IMMOLATION_V,
-    BREWMASTER_FIRE_PHASE_V, BREWMASTER_FIRE_PULL, BREWMASTER_FIRE_PULL_V, BREWMASTER_PRIMAL_SPLIT_V,
-    BREWMASTER_STORM_CYCLONE_V, BREWMASTER_STORM_DISPEL_MAGIC_V, BREWMASTER_STORM_WIND_WALK_V,
+    BREWMASTER_FIRE_PHASE_V, BREWMASTER_FIRE_PULL, BREWMASTER_FIRE_PULL_V,
+    BREWMASTER_PRIMAL_SPLIT_V, BREWMASTER_STORM_CYCLONE_V, BREWMASTER_STORM_DISPEL_MAGIC_V,
+    BREWMASTER_STORM_WIND_WALK_V,
 };
 use bota_core::{ModFlags, ModifierKind, StatDelta, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
@@ -242,24 +243,40 @@ impl World {
         };
         let data = &BREWMASTER_FIRE_PULL_V;
         let distance = rules::units(self.lv_int(caster, &data.pull_distance, level));
-        let duration = self.talented(caster, BREWMASTER_FIRE_PULL.value("pull_duration"), level).secs().ticks();
-        let end = self.cast_commit(caster, AbilityId::CINDER_DASH, target).vector_end.unwrap_or(cast.from);
-        let direction = super::cast_helpers::unit_dir_or_facing(cast.to, end, self.facing_of(caster));
-        let delta = bota_proto::Vec2 { x: direction.x * distance, y: direction.y * distance };
+        let duration = self
+            .talented(caster, BREWMASTER_FIRE_PULL.value("pull_duration"), level)
+            .secs()
+            .ticks();
+        let end = self
+            .cast_commit(caster, AbilityId::CINDER_DASH, target)
+            .vector_end
+            .unwrap_or(cast.from);
+        let direction =
+            super::cast_helpers::unit_dir_or_facing(cast.to, end, self.facing_of(caster));
+        let delta = bota_proto::Vec2 {
+            x: direction.x * distance,
+            y: direction.y * distance,
+        };
         let inflictor = Inflictor::Ability(AbilityId::CINDER_DASH);
-        let landing = (self.team.get(cast.target) != Some(&cast.side)).then(|| crate::game::Landing {
-            damage: self.lv_int(caster, &data.damage, level),
-            health_growth: None,
-            level: level as u8 + 1,
-            kind: DamageKind::Magical,
-            stun: 0,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
-            leap: None,
-            area_radius: 0,
-        });
+        let landing =
+            (self.team.get(cast.target) != Some(&cast.side)).then(|| crate::game::Landing {
+                damage: self.lv_int(caster, &data.damage, level),
+                health_growth: None,
+                level: level as u8 + 1,
+                kind: DamageKind::Magical,
+                stun: 0,
+                damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
+                leap: None,
+                area_radius: 0,
+            });
         let leg = |from, landing| {
-            self.push_from(caster, inflictor, [from, bota_core::clamp_to_map(from + delta)], Fixed::ZERO)
-                .in_arc(self.tick, duration, 0, 0, landing)
+            self.push_from(
+                caster,
+                inflictor,
+                [from, bota_core::clamp_to_map(from + delta)],
+                Fixed::ZERO,
+            )
+            .in_arc(self.tick, duration, 0, 0, landing)
         };
         let brewling = leg(cast.from, None);
         let victim = leg(cast.to, landing);

@@ -285,7 +285,14 @@ impl World {
                 .max(0);
                 if each > 0 {
                     let caster_leg = (!self.rooted_or_leashed(user)).then_some(user);
-                    self.push_item_pair(user, item, [caster_leg, Some(on)], (from, to), each, pull_ticks);
+                    self.push_item_pair(
+                        user,
+                        item,
+                        [caster_leg, Some(on)],
+                        (from, to),
+                        each,
+                        pull_ticks,
+                    );
                 }
                 true
             }
@@ -345,10 +352,13 @@ impl World {
         distance: i32,
         duration: u32,
     ) -> bool {
-        if item_def(item).is_some_and(|def| matches!(
-            def.effect,
-            UseSpec::ForcePush(ForceKind::Force { .. } | ForceKind::Pike { .. })
-        )) && self.force_item_body_blocked(on) {
+        if item_def(item).is_some_and(|def| {
+            matches!(
+                def.effect,
+                UseSpec::ForcePush(ForceKind::Force { .. } | ForceKind::Pike { .. })
+            )
+        }) && self.force_item_body_blocked(on)
+        {
             return false;
         }
         self.start_linear_displacement(source, Inflictor::Item(item), on, dir, distance, duration)

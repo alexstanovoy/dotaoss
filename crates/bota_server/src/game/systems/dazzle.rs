@@ -1002,10 +1002,13 @@ impl World {
                 if self.body_follows(body, AbilityId::THROUGH_THE_REALM) {
                     continue;
                 }
-                let speed = Fixed { raw: -link.phase_code };
+                let speed = Fixed {
+                    raw: -link.phase_code,
+                };
                 if body_pos.within(soul_pos, per_tick(speed)) && !self.rooted_or_leashed(body) {
                     self.finish_nothl_projection(soul, false);
-                } else if let Some(l) = self.dazzle.projections.iter_mut().find(|l| l.soul == soul) {
+                } else if let Some(l) = self.dazzle.projections.iter_mut().find(|l| l.soul == soul)
+                {
                     l.phase_code = 0;
                 }
                 continue;

@@ -112,7 +112,12 @@ fn chaos_knight_base_stats_and_armageddon_innate() {
     fx.step(rules::TICKS_PER_SECOND - 1);
     assert_eq!(fx.pos(hero), cast_at);
     assert_eq!(fx.hp(fx.foe), hp_before);
-    fx.order(0, bota_proto::Order::Move { target: Target::None });
+    fx.order(
+        0,
+        bota_proto::Order::Move {
+            target: Target::None,
+        },
+    );
     assert!(fx.has_effect(hero, EffectId::ARMAGEDDON_CHARGE));
     fx.step(15);
     assert!(

@@ -3,8 +3,8 @@
 
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{
-    AbilityId, AbilitySlot, EffectId, EntityId, EventKind, Fixed, HeroId, Inflictor, SlotId, Target, Team,
-    Vec2,
+    AbilityId, AbilitySlot, EffectId, EntityId, EventKind, Fixed, HeroId, Inflictor, SlotId,
+    Target, Team, Vec2,
 };
 
 use crate::game::{Entity, Event, HeroBodyRole, World, wire_id};
@@ -598,19 +598,33 @@ fn cinder_dash_moves_both_bodies_and_damages_on_arrival() {
         let start = f.pos(creep);
         let victim = wire_id(creep);
         let target = if vector {
-            Target::VectorUnit { unit: victim, end: start + Vec2::from_ints(0, 600) }
+            Target::VectorUnit {
+                unit: victim,
+                end: start + Vec2::from_ints(0, 600),
+            }
         } else {
             Target::Unit(victim)
         };
         assert!(cast(&mut f, fire, 0, target));
         // Rank 3 carries both bodies 600 units in 0.5 seconds (7.42a KV).
-        let delta = if vector { Vec2::from_ints(0, 600) } else { Vec2::from_ints(-600, 0) };
+        let delta = if vector {
+            Vec2::from_ints(0, 600)
+        } else {
+            Vec2::from_ints(-600, 0)
+        };
         let packets = |events: Vec<Event>| -> Vec<i32> {
-            events.iter().filter_map(|event| match event.kind() {
-                EventKind::Damaged { target, amount, inflictor: Some(Inflictor::Ability(AbilityId::CINDER_DASH)), .. }
-                    if *target == victim => Some(*amount),
-                _ => None,
-            }).collect()
+            events
+                .iter()
+                .filter_map(|event| match event.kind() {
+                    EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor: Some(Inflictor::Ability(AbilityId::CINDER_DASH)),
+                        ..
+                    } if target == victim => Some(amount),
+                    _ => None,
+                })
+                .collect()
         };
         for _ in 0..14 {
             assert!(packets(f.world.advance_trusted(&[])).is_empty());

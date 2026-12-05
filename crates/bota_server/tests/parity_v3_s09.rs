@@ -226,14 +226,22 @@ fn flaming_lasso_keeps_its_kv_gap_while_batrider_walks() {
     game.place(1, WEST + Vec2::from_ints(150, 0));
     game.cast(0, AbilityId::FLAMING_LASSO, Target::Unit(game.handle(0, 1)));
     assert!(game.wait_for(SECOND, |g| has_effect(g.hero(1), EffectId::FLAMING_LASSO)));
-    game.order(0, None, Order::Move { target: Target::Pos(WEST - Vec2::from_ints(850, 0)) });
+    game.order(
+        0,
+        None,
+        Order::Move {
+            target: Target::Pos(WEST - Vec2::from_ints(850, 0)),
+        },
+    );
     game.advance(32);
 
     // Build 6997 `drag_distance` is 300 at every rank. The path can turn,
     // so measure the gap independent of direction, with fixed-point epsilon.
     assert!(has_effect(game.hero(1), EffectId::FLAMING_LASSO));
     let distance = bota_core::isqrt64(game.hero(1).pos.distance_squared(game.hero(0).pos));
-    let gap = bota_proto::Fixed { raw: distance as i32 };
+    let gap = bota_proto::Fixed {
+        raw: distance as i32,
+    };
     assert!(
         (gap - bota_proto::Fixed::from_int(300)).abs() <= bota_proto::Fixed::from_ratio(1, 256),
         "Flaming Lasso gap must be 300, got {gap:?}"
@@ -394,7 +402,6 @@ fn scepter_spirit_siphon_reduces_lane_creep_attack_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn armageddon_winds_up_in_place_before_chaos_knight_charges() {
     let mut game = Match::duel(HeroId::CHAOS_KNIGHT, HeroId::AXE);
     game.learn(0, AbilityId::PHANTASM);

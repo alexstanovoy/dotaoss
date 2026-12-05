@@ -223,7 +223,6 @@ fn scepter_shadow_wave_accepts_an_enemy_hero_as_its_primary_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn through_the_realm_cannot_pull_dazzles_rooted_body() {
     let mut scenario = Scenario::duel(HeroId::DAZZLE, HeroId::AXE);
     scenario.place(1, Vec2::from_ints(9000, 5000));
@@ -504,7 +503,6 @@ fn techies_shard_mad_stays_hidden_from_enemies_before_detonation() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn io_tether_latch_stops_pulling_when_io_is_stunned() {
     let mut scenario = Scenario::new(&[
         (Team::Radiant, HeroId::WISP),

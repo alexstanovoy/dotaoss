@@ -999,7 +999,8 @@ impl World {
                 if oo_in_duel {
                     channel_ctrl.taunted = false;
                 }
-                let interrupt_channel = if ability_def(ab_id).is_some_and(|def| def.root_disables()) {
+                let interrupt_channel = if ability_def(ab_id).is_some_and(|def| def.root_disables())
+                {
                     channel_ctrl.interrupts_movement_channel()
                 } else {
                     channel_ctrl.interrupts_channel()

@@ -499,7 +499,6 @@ fn damage_savory_shield() -> (Match, u32) {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
     let mut game = Match::duel(HeroId::LONE_DRUID, HeroId::AXE);
     let atos = game.give(1, "item_rod_of_atos");
@@ -567,7 +566,10 @@ fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
         0,
         "setup: Atos rooted the living bear"
     );
-    assert!(game.unit(0, bear_id).channel.is_none(), "root ends Return on impact");
+    assert!(
+        game.unit(0, bear_id).channel.is_none(),
+        "root ends Return on impact"
+    );
     game.wait(95);
     let actual = game.unit(0, bear_id).pos;
     assert_eq!(

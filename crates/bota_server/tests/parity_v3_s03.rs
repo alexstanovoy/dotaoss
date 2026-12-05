@@ -338,7 +338,6 @@ fn existing_warpath_damage_survives_viper_strikes_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn kunkka_return_interrupts_the_marked_crystal_maidens_channel() {
     let mut duel = Duel::new(HeroId::KUNKKA, HeroId::CRYSTAL_MAIDEN);
     duel.cheat(0, Cheat::Levels { count: 5 });
@@ -383,7 +382,6 @@ fn kunkka_return_interrupts_the_marked_crystal_maidens_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn harpoon_from_a_rooted_caster_pulls_the_enemy_and_leaves_the_caster_in_place() {
     let mut duel = Duel::new(HeroId::SVEN, HeroId::AXE);
     duel.place(1, RADIANT + Vec2::from_ints(500, 0));

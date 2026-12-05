@@ -733,7 +733,11 @@ impl World {
         };
         if matches!(
             order,
-            Order::Move { target: Target::None } | Order::Attack { target: Target::None }
+            Order::Move {
+                target: Target::None
+            } | Order::Attack {
+                target: Target::None
+            }
         ) {
             self.stop_armageddon_order(unit);
         }

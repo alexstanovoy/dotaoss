@@ -181,7 +181,9 @@ impl Push {
                 | AbilityId::GRAPPLING_CLAW,
             ) => MotionPriority::Medium,
             _ => match self.phase {
-                PushPhase::Grip { .. } | PushPhase::ReboundDash { .. } | PushPhase::Follow { .. } => MotionPriority::Medium,
+                PushPhase::Grip { .. }
+                | PushPhase::ReboundDash { .. }
+                | PushPhase::Follow { .. } => MotionPriority::Medium,
                 PushPhase::Ground | PushPhase::Arc { .. } => match self.kind {
                     PushKind::Displace => MotionPriority::Medium,
                     PushKind::Carry => MotionPriority::Low,
@@ -281,7 +283,11 @@ impl StateHash for PushPhase {
     fn state_hash(&self, h: &mut Fnv) {
         match self {
             Self::Ground => h.u8(0),
-            Self::Follow { anchor, gap, control } => {
+            Self::Follow {
+                anchor,
+                gap,
+                control,
+            } => {
                 h.u8(0x39);
                 anchor.state_hash(h);
                 gap.state_hash(h);

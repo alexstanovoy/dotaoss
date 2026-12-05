@@ -218,7 +218,6 @@ fn walk_across_fissure(shard: bool) -> Vec2 {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn earthshaker_with_shard_is_blocked_by_his_own_fissure() {
     let ordinary = walk_across_fissure(false);
     assert!(

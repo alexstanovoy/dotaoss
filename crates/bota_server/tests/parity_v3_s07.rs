@@ -181,7 +181,6 @@ fn east(distance: i32) -> Vec2 {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn tusk_can_pick_up_a_nearby_ally_after_snowball_starts_rolling() {
     let mut scenario = Match::new(&[
         (Team::Radiant, HeroId::TUSK),

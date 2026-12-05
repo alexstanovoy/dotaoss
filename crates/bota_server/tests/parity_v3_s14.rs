@@ -252,7 +252,6 @@ fn split_brewmaster_beside_axe() -> (Match, EntityId) {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
     let (mut game, fire) = split_brewmaster_beside_axe();
     let axe = game.handle(0, 1);
@@ -274,9 +273,15 @@ fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
     let mut committed = None;
     for _ in 0..30 {
         committed = game.events[0].iter().find_map(|(tick, event)| {
-            (*tick >= since && matches!(event, EventKind::AbilityCast {
-                ability: AbilityId::CINDER_DASH, ..
-            })).then_some(*tick)
+            (*tick >= since
+                && matches!(
+                    event,
+                    EventKind::AbilityCast {
+                        ability: AbilityId::CINDER_DASH,
+                        ..
+                    }
+                ))
+            .then_some(*tick)
         });
         if committed.is_some() {
             break;
@@ -309,7 +314,6 @@ fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn cinder_dash_damages_the_enemy_on_arrival_after_the_half_second_pull() {
     let (mut game, fire) = split_brewmaster_beside_axe();
     let axe = game.handle(0, 1);
