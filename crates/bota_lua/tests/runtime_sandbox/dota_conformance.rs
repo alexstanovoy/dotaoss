@@ -1144,3 +1144,142 @@ fn a_courier_at_the_secret_shop_refuses_a_return_and_stays() {
     }
     assert!(reached, "the courier reached the secret shop");
 }
+
+/// One `Think` of `body` for the Dire Shadow Fiend at the opening, finished by a move that proves `body` returned.
+#[track_caller]
+fn assert_body_completes_for_dire(body: &str) {
+    let source = format!(
+        "function Think()\n local bot = GetBot()\n {body}\n bot:Action_MoveToLocation(Vector(1, 2, 0))\nend"
+    );
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let mut lua = workshop_team(Team::Dire, SlotId(1), HeroId::SHADOW_FIEND, &source);
+    let turn = lua.think(&sessions[1]).expect("think");
+    support::assert_ran_clean(&turn);
+    assert!(
+        turn.bots[0].orders.iter().any(|order| order.order
+            == Order::Move {
+                target: Target::Pos(Vec2::from_ints(9217, 9218))
+            }),
+        "the body must return so the closing move is issued: {:?}",
+        turn.bots[0].orders
+    );
+}
+
+#[test]
+fn a_lane_search_from_a_place_far_off_the_map_finds_no_lane() {
+    // Dota 7.42a (round-5 run p6loc): GetAmountAlongLane of (1.7e8, 2.3e8), (-1e9, 5), (1e12, 1e12), an infinite and a
+    // NaN place all answered amount 0 at distance 100000, for all three lanes; bota raised "outside protocol coordinates".
+    assert_body_completes(
+        "for _, lane in ipairs({LANE_TOP, LANE_MID, LANE_BOT}) do \
+           for _, at in ipairs({Vector(1.7e8, 2.3e8, 0), Vector(-1e9, 5, 0), Vector(1e12, 1e12, 0), \
+                                Vector(math.huge, 0, 0), Vector(0 / 0, 0, 0)}) do \
+             local found = GetAmountAlongLane(lane, at) \
+             assert(found.amount == 0 and found.distance == 100000, 'lane ' .. lane .. ': ' .. found.amount .. ' ' .. found.distance) \
+           end \
+         end",
+    );
+}
+
+#[test]
+fn a_lane_search_finds_the_lane_up_to_a_hundred_thousand_units_away_and_none_beyond() {
+    // Dota 7.42a (round-5 run p6lane): the mid lane was found from (90000, 8000) at 84738 units with progress 0.99994
+    // and from (105000, 8000) at 99729; from (110000, 8000) no lane was found: amount 0, distance 100000.
+    assert_body_completes(
+        "local found = GetAmountAlongLane(LANE_MID, Vector(90000, 8000, 0)) \
+         assert(found.amount > 0.99 and found.distance > 80000 and found.distance < 90000, found.amount .. ' ' .. found.distance) \
+         found = GetAmountAlongLane(LANE_MID, Vector(105000, 8000, 0)) \
+         assert(found.amount > 0.99 and found.distance > 95000 and found.distance < 100000, found.amount .. ' ' .. found.distance) \
+         found = GetAmountAlongLane(LANE_MID, Vector(110000, 8000, 0)) \
+         assert(found.amount == 0 and found.distance == 100000, found.amount .. ' ' .. found.distance)",
+    );
+}
+
+#[test]
+fn a_dire_lane_search_far_off_the_map_finds_no_lane_with_progress_zero_not_one() {
+    // Dota 7.42a (round-5 run p6lane): a Dire hero asking about (110000, 8000) or (1e6, 8000) got amount 0 at distance
+    // 100000, not the 1 that mirrors a Radiant 0; asking about (90000, 8000) it found the lane's far end, amount 0.
+    assert_body_completes_for_dire(
+        "local found = GetAmountAlongLane(LANE_MID, Vector(90000, 8000, 0)) \
+         assert(found.amount < 0.001 and found.distance > 80000 and found.distance < 90000, found.amount .. ' ' .. found.distance) \
+         for _, x in ipairs({110000, 1e6}) do \
+           found = GetAmountAlongLane(LANE_MID, Vector(x, 8000, 0)) \
+           assert(found.amount == 0 and found.distance == 100000, x .. ': ' .. found.amount .. ' ' .. found.distance) \
+         end",
+    );
+}
+
+#[test]
+fn no_place_far_off_the_map_is_passable_or_visible() {
+    // Dota 7.42a (round-5 run p6loc): IsLocationPassable and IsLocationVisible answered false for (20000, 20000),
+    // (30000, 30000), (1.7e8, 2.3e8), (-1e9, 5), (1e12, 1e12), an infinite and a NaN place; bota raised for those the
+    // protocol cannot name.
+    assert_body_completes(
+        "for _, at in ipairs({Vector(20000, 20000, 0), Vector(30000, 30000, 0), Vector(1.7e8, 2.3e8, 0), \
+                              Vector(-1e9, 5, 0), Vector(1e12, 1e12, 0), Vector(math.huge, 0, 0), Vector(0 / 0, 0, 0)}) do \
+           assert(IsLocationPassable(at) == false, 'passable ' .. at.x) \
+           assert(IsLocationVisible(at) == false, 'visible ' .. at.x) \
+         end \
+         assert(IsRadiusVisible(Vector(1.7e8, 2.3e8, 0), 300) == false, 'radius visible')",
+    );
+}
+
+#[test]
+fn a_distance_to_a_place_far_off_the_map_is_the_plain_float_distance() {
+    // Dota 7.42a (round-5 run p6loc): GetUnitToLocationDistance(bot, (1.7e8, 2.3e8)) was 286016096 for a hero near the
+    // fountain, its square 8.18e16; an infinite place gave inf and a NaN place gave NaN; bota raised.
+    assert_body_completes(
+        "local here = bot:GetLocation() \
+         for _, at in ipairs({Vector(1.7e8, 2.3e8, 0), Vector(-1e9, 5, 0), Vector(1e12, 1e12, 0)}) do \
+           local want = math.sqrt((at.x - here.x) ^ 2 + (at.y - here.y) ^ 2) \
+           local got = GetUnitToLocationDistance(bot, at) \
+           assert(math.abs(got - want) <= want * 1e-9, 'distance ' .. got .. ' want ' .. want) \
+           local squared = GetUnitToLocationDistanceSqr(bot, at) \
+           assert(math.abs(squared - want * want) <= want * want * 1e-9, 'squared ' .. squared .. ' want ' .. want * want) \
+         end \
+         assert(GetUnitToLocationDistance(bot, Vector(math.huge, 0, 0)) == math.huge, 'infinite place') \
+         assert(GetUnitToLocationDistanceSqr(bot, Vector(math.huge, 0, 0)) == math.huge, 'infinite place squared') \
+         local nothing = GetUnitToLocationDistance(bot, Vector(0 / 0, 0, 0)) \
+         assert(nothing ~= nothing, 'a NaN place is no distance')",
+    );
+}
+
+#[test]
+fn facing_a_place_far_off_the_map_is_facing_its_direction() {
+    // Dota 7.42a (round-5 run p6loc): IsFacingLocation(far place, 90) agreed with the plain angle to it for finite
+    // places, and was false for an infinite and a NaN one; bota raised.
+    assert_body_completes(
+        "local here = bot:GetLocation() \
+         for _, direction in ipairs({Vector(1, 1, 0), Vector(-1, 0.3, 0), Vector(0.2, -1, 0)}) do \
+           for _, degrees in ipairs({10, 45, 90, 135, 180}) do \
+             local near = bot:IsFacingLocation(here + direction * 5000, degrees) \
+             local far = bot:IsFacingLocation(here + direction * 1e9, degrees) \
+             assert(near == far, 'facing ' .. degrees .. ' towards ' .. direction.x .. ',' .. direction.y .. ': ' .. tostring(near) .. ' vs ' .. tostring(far)) \
+           end \
+         end \
+         assert(bot:IsFacingLocation(Vector(math.huge, 0, 0), 90) == false, 'infinite place') \
+         assert(bot:IsFacingLocation(Vector(0 / 0, 0, 0), 90) == false, 'NaN place')",
+    );
+}
+
+#[test]
+fn the_potential_value_of_a_place_far_off_the_map_is_zero() {
+    // Dota 7.42a (round-5 run p6loc): GetUnitPotentialValue answered 0 for every place, far ones included.
+    assert_body_completes(
+        "for _, at in ipairs({Vector(30000, 30000, 0), Vector(1.7e8, 2.3e8, 0), Vector(math.huge, 0, 0), Vector(0 / 0, 0, 0)}) do \
+           assert(GetUnitPotentialValue(bot, at, 500) == 0, 'potential value at ' .. at.x) \
+         end",
+    );
+}
+
+#[test]
+fn the_height_level_of_a_place_far_off_the_map_is_that_of_any_place_off_the_map() {
+    // Dota 7.42a (round-5 run p6height) answers off the map from a height field the host has no data for (5 east
+    // and west of the map, 1 north and south); bota answers one tier for every place off it, and must not raise.
+    assert_body_completes(
+        "local off_the_map = GetHeightLevel(Vector(20000, 20000, 0)) \
+         for _, at in ipairs({Vector(30000, 30000, 0), Vector(1.7e8, 2.3e8, 0), Vector(-1e9, 5, 0), \
+                              Vector(math.huge, 0, 0), Vector(0 / 0, 0, 0)}) do \
+           assert(GetHeightLevel(at) == off_the_map, 'height level at ' .. at.x) \
+         end",
+    );
+}

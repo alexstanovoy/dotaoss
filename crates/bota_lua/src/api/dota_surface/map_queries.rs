@@ -128,7 +128,7 @@ fn tower_attack_target(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<
 /// standing. The host keeps no such map, and Dota rated every place `0` in the audit's runs.
 fn potential_value(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let _ = context.unit_id(vm, args, 0)?;
-    let _ = vector::position(vm, vm.arg(args, 1))?;
+    let _ = vector::plane(vm, vm.arg(args, 1))?;
     let _ = vector::number(vm, args, 2)?;
     vm.charge_fuel(CALL_FUEL)?;
     vm.results(&[Value::Number(0.0)])

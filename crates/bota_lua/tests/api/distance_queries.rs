@@ -64,8 +64,11 @@ fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
                 end
                 for _,method in ipairs({GetUnitToLocationDistance,GetUnitToLocationDistanceSqr}) do
                     assert(not pcall(method,{},point) and not pcall(method,bot,{x=0,y=0,z=0}))
-                    assert(not pcall(method,bot,Vector(1e300,0,0)))
-                    assert(not pcall(function() method(bot,Vector(0,0/0,0)) end))
+                    -- Dota 7.42a (round-5 run p6loc) answered the plain float distance for a place no Vector can hold in
+                    -- a float: infinity for an overflowing one, NaN for a NaN one; it never refused the place.
+                    assert(method(bot,Vector(1e300,0,0))==math.huge)
+                    local nothing=method(bot,Vector(0,0/0,0))
+                    assert(nothing~=nothing)
                 end
                 assert(not pcall(GetUnitToUnitDistanceSqr,bot,{}) and not pcall(GetUnitToUnitDistanceSqr,{},bot))
                 bot:Action_MoveToLocation(Vector(phase,200,0))

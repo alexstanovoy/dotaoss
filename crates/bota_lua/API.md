@@ -495,7 +495,8 @@ packs also use the layout described under Workshop modules and draft state.
 `GetItemComponents(name)` returns arrays of component names for recipes in the
 match catalogue, or an empty table for a whole item or unknown key.
 `IsFacingLocation` reads the position and facing of a currently observed
-living body. An authenticated handle to a body no longer in sight or dead
+living body; the place may be anywhere, however far off the map (false for an infinite or NaN one), and
+`GetUnitToLocationDistance*` is the plain float distance to it. An authenticated handle to a body no longer in sight or dead
 returns false.
 `WasRecentlyDamagedByAnyHero` and `WasRecentlyDamagedByTower` use the same allied
 bot eligibility and received timestamps as the existing damage-history queries.
@@ -600,8 +601,8 @@ documented answer and a counted decline.
 | `GetExtrapolatedLocation` | `location + velocity * delay` from the observed displacement, as Dota 7.42a computes it: a delay of a million seconds is a place 2e8 units away and an infinite one has infinite coordinates (the height stays `0`); `nil` out of view. | Seat; Dota 7.42a. |
 | `WasRecentlyDamagedByCreep`, `WasRecentlyDamagedByHero` | See below. | Reference. |
 | `GetNearbyLaneCreeps`, `GetNearbyNeutralCreeps` (*bot*) | Visible living units, sorted by distance then identity; radius capped at 1600 (inclusive). A receiver the seat may not ask about answers the reference's empty table, counted `..._not_seen`; a receiver that is not a declared bot hero (an ally's creep, an enemy, a neutral) answers the empty table too, counted `..._not_a_bot`. Both gates and the empty table are as in the reference, established for the lane and for the neutral variant separately. | Reference (both variants), seat. |
-| `GetHeightLevel`, `GetTimeOfDay`, `GetItemSlotType`, `DistanceFromSecretShop` | Published terrain tier; day fraction of the shared clock; storage class (dedicated slot 15 is `-1`); shop geometry (`nil` out of view). | Published map and rules. |
-| `IsLocationVisible` | The seat's own vision (bodies in view, grants, base vision) over its received forest; remembered bodies out of view see nothing. | Seat; the server's sight rule. |
+| `GetHeightLevel`, `GetTimeOfDay`, `GetItemSlotType`, `DistanceFromSecretShop` | Published terrain tier (one tier, `0`, for every place off the map; Dota's own height field out there is not reproduced); day fraction of the shared clock; storage class (dedicated slot 15 is `-1`); shop geometry (`nil` out of view). | Published map and rules. |
+| `IsLocationVisible` | The seat's own vision (bodies in view, grants, base vision) over its received forest; remembered bodies out of view see nothing; a place off the map, however far, is seen by no one. | Seat; the server's sight rule. |
 | `GetTreeLocation` | Public static tree or received planted-tree position. An id that names no tree answers the zero vector, as the reference does. | Reference. |
 | `IsBot` | The explicit declarations behind `IsPlayerBot`. | Host declarations. |
 | `IsMinion` | A unit in view a seat owns other than a hero: a summon, a dominated creep or an illusion. Couriers, wards and structures are not. | Inferred compatibility contract. |
@@ -850,10 +851,10 @@ sandbox or cross-seat security checks:
 | API | Result |
 | --- | --- |
 | `InstallChatCallback(f)` | Replaces the current seat's callback. The embedding can enable delivery before execution and enqueue up to eight received seat text lines per turn. Callbacks run in input order against the filtered roster, receive `{player_id, string, team_only}`, and spend the ordinary fuel budget. Disabled delivery validates the function and retains no closure. |
-| `GetAmountAlongLane(lane, position)` | `{amount, distance}`, with normalized progress from the viewing side's end and perpendicular distance in world units. |
+| `GetAmountAlongLane(lane, position)` | `{amount, distance}`, with normalized progress from the viewing side's end and perpendicular distance in world units. A place `100000` or more units from the lane, however far off the map (infinity and NaN included), finds no lane: `{amount = 0, distance = 100000}` for both sides, as Dota 7.42a answers. |
 | `GetLaneFrontAmount`, `GetLaneFrontLocation` | Memoize paid observed front computations for the current snapshot, including separate entries for team, lane, and tower policy. |
 | `PointToLineDistance(start, finish, point)` | `{within, distance, point}`. Uses the closest point on the finite horizontal segment. |
-| `IsLocationPassable(position)`, `GetWorldBounds()` | Passability from static terrain, trees as observed by the team, active enemy base blockers, and the collision footprints of visible living structures that block walking. Map bounds are `{minX, minY, maxX, maxY}`. |
+| `IsLocationPassable(position)`, `GetWorldBounds()` | Passability (never for a place off the map, however far) from static terrain, trees as observed by the team, active enemy base blockers, and the collision footprints of visible living structures that block walking. Map bounds are `{minX, minY, maxX, maxY}`. |
 | `GetRoshanDesire()` | Most recent finite team `UpdateRoshanDesire`, clamped to 0–1. Defaults to zero. |
 | `GetRuneSpawnLocation`, `GetRuneStatus`, `GetRuneType`, `GetRuneTimeSinceSeen` | Public spawn coordinates, current visible availability and type, and seconds since a rune was last observed on the spot. An unseen type is `RUNE_INVALID`. A never-observed age is −1. A known empty spot is missing and an existing spot outside sight is unknown. Uninstalled spawn IDs return a zero vector and missing status. |
 | `Action_PickUpRune(index)` | Issues an ordinary take order for a currently observed rune. |

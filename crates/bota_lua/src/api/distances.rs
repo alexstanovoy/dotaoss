@@ -1,6 +1,6 @@
 //! Planar distance and facing queries over the same received positions as GetLocation.
 
-use bota_proto::{EntityId, Vec2};
+use bota_proto::{Angle, EntityId, Fixed, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
@@ -18,7 +18,8 @@ enum Query {
 }
 
 enum Destination {
-    Point(Vec2),
+    /// Script coordinates as the script wrote them, however far off the map.
+    Point([f64; 2]),
     Unit(Option<EntityId>),
 }
 
@@ -46,13 +47,40 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     )
 }
 
+/// Whether a facing lies within `degrees` of the direction to a point the protocol cannot name. Dota 7.42a (round-5
+/// run p6loc) answered false for an infinite or NaN place and by the plain angle for every finite one.
+#[expect(
+    clippy::float_arithmetic,
+    reason = "the direction to a far point is an angle in floating world units"
+)]
+fn faces_far_point(from: Vec2, facing: Angle, [x, y]: [f64; 2], degrees: f64) -> bool {
+    let dx = x - (f64::from(from.x.raw) / 65536.0 - 9216.0);
+    let dy = y - (f64::from(from.y.raw) / 65536.0 - 9216.0);
+    if !(dx.is_finite() && dy.is_finite()) {
+        return false;
+    }
+    // Only the direction matters: scale it into the protocol's integers and read it as any facing is.
+    let scale = dx.abs().max(dy.abs());
+    let reach = |delta: f64| Fixed {
+        raw: (delta / scale * 1_000_000_000.0).round_ties_even() as i32,
+    };
+    let wanted = bota_core::facing_towards(
+        Vec2::default(),
+        Vec2 {
+            x: reach(dx),
+            y: reach(dy),
+        },
+    );
+    f64::from(bota_core::facing_gap(facing, wanted)) <= degrees * (65536.0 / 360.0)
+}
+
 #[expect(
     clippy::float_arithmetic,
     reason = "convert a Lua angle in degrees to engine angle units"
 )]
 fn facing_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let target = vector::position(vm, vm.arg(args, 1))?;
+    let target = vector::plane(vm, vm.arg(args, 1))?;
     let degrees = vector::number(vm, args, 2)?;
     if !(0.0..=180.0).contains(&degrees) {
         return Err(vm.arg_error(args, 2, "angle must be in 0..180 degrees"));
@@ -65,10 +93,15 @@ fn facing_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
         return vm.results(&[Value::Boolean(false)]);
     };
     let unit = &known.unit;
-    let faces = unit.pos == target || {
-        let angle = bota_core::facing_towards(unit.pos, target);
-        let gap = f64::from(bota_core::facing_gap(unit.facing, angle));
-        gap <= degrees * (65536.0 / 360.0)
+    let faces = match vector::snapped(target) {
+        Some(target) => {
+            unit.pos == target || {
+                let angle = bota_core::facing_towards(unit.pos, target);
+                let gap = f64::from(bota_core::facing_gap(unit.facing, angle));
+                gap <= degrees * (65536.0 / 360.0)
+            }
+        }
+        None => faces_far_point(unit.pos, unit.facing, target, degrees),
     };
     vm.results(&[Value::Boolean(faces)])
 }
@@ -83,12 +116,24 @@ fn squared(a: Vec2, b: Vec2) -> f64 {
     (x * x + y * y) / 4294967296.0
 }
 
+/// The squared distance to a point the protocol cannot name: Dota's plain float answer, NaN and infinity included
+/// (round-5 run p6loc).
+#[expect(
+    clippy::float_arithmetic,
+    reason = "API distances use floating world units"
+)]
+fn squared_to_far_point(a: Vec2, [x, y]: [f64; 2]) -> f64 {
+    let dx = x - (f64::from(a.x.raw) / 65536.0 - 9216.0);
+    let dy = y - (f64::from(a.y.raw) / 65536.0 - 9216.0);
+    dx * dx + dy * dy
+}
+
 fn query(context: &ApiContext, vm: &mut Vm, args: Args, kind: Query) -> Result<usize, LuaError> {
     let id = unit_or_null(context, vm, args, 0)?;
     let destination = match kind {
         Query::UnitsSquared => Destination::Unit(unit_or_null(context, vm, args, 1)?),
         Query::Location | Query::LocationSquared => {
-            Destination::Point(vector::position(vm, vm.arg(args, 1))?)
+            Destination::Point(vector::plane(vm, vm.arg(args, 1))?)
         }
     };
     let state = context.state.borrow();
@@ -104,16 +149,18 @@ fn query(context: &ApiContext, vm: &mut Vm, args: Args, kind: Query) -> Result<u
     let Some(a) = locate(&state, vm, id)? else {
         return vm.results(&[Value::Number(0.0)]);
     };
-    let b = match destination {
-        Destination::Point(point) => point,
+    let distance = match destination {
+        Destination::Point(plane) => match vector::snapped(plane) {
+            Some(b) => squared(a, b),
+            None => squared_to_far_point(a, plane),
+        },
         Destination::Unit(id) => {
             let Some(pos) = locate(&state, vm, id)? else {
                 return vm.results(&[Value::Number(0.0)]);
             };
-            pos
+            squared(a, pos)
         }
     };
-    let distance = squared(a, b);
     vm.results(&[Value::Number(if matches!(kind, Query::Location) {
         distance.sqrt()
     } else {

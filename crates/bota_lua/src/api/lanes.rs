@@ -104,7 +104,7 @@ fn location_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<
 
 fn amount_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let lane = lane_number(vm, args, 0)?;
-    let position = vector::position(vm, vm.arg(args, 1))?;
+    let plane = vector::plane(vm, vm.arg(args, 1))?;
     let state = context.state.borrow();
     let map = state.snapshot(vm)?.map;
     let result = vm.new_table()?;
@@ -124,14 +124,23 @@ fn amount_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
     vm.charge_fuel(128)?;
     let line = bota_core::lane_polyline(map, lane);
     vm.charge_fuel(8 * line.len() as u64)?;
-    let (amount, distance) = along(&line, position);
-    let amount = if state.team == Team::Dire {
-        1.0 - amount
+    let origin = point(vector::origin());
+    let (amount, distance) = along_point(&line, [plane[0] + origin[0], plane[1] + origin[1]]);
+    let distance = distance.sqrt();
+    // Dota 7.42a (round-5 run p6lane): a lane is found within 100000 units of the point; beyond that, or for a point
+    // that is no place at all, it reports no progress at that distance, for either team.
+    let (amount, distance) = if distance < NO_LANE_DISTANCE {
+        let progress = if state.team == Team::Dire {
+            1.0 - amount
+        } else {
+            amount
+        };
+        (progress, distance)
     } else {
-        amount
+        (0.0, NO_LANE_DISTANCE)
     };
     vm.raw_set_field(result, b"amount", Value::Number(amount))?;
-    vm.raw_set_field(result, b"distance", Value::Number(distance.sqrt()))?;
+    vm.raw_set_field(result, b"distance", Value::Number(distance))?;
     vm.results(&[Value::Table(result)])
 }
 
@@ -385,7 +394,12 @@ fn point(position: Vec2) -> [f64; 2] {
 }
 
 fn along(line: &[Vec2], position: Vec2) -> (f64, f64) {
-    let position = point(position);
+    along_point(line, point(position))
+}
+
+/// The progress along a lane of its nearest point to `position` (map coordinates, unchecked) and the squared
+/// distance to it.
+fn along_point(line: &[Vec2], position: [f64; 2]) -> (f64, f64) {
     let mut total = 0.0;
     let mut nearest = (f64::MAX, 0.0);
     for segment in line.windows(2) {

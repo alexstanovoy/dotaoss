@@ -182,7 +182,11 @@ fn radius_visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
             let (sine, cosine) = crate::math::sin_cos(angle);
             (radius * cosine, radius * sine)
         };
-        let at = vector::world_position(vm, x + dx, y + dy)?;
+        // A point the protocol cannot name is off the map and seen by no one, as `IsLocationVisible` answers.
+        let Some(at) = vector::snapped([x + dx, y + dy]) else {
+            seen = false;
+            break;
+        };
         if !location_visible(vm, &state, snapshot, at)? {
             seen = false;
             break;
@@ -192,8 +196,12 @@ fn radius_visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
 }
 
 fn passable(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let at = vector::position(vm, vm.arg(args, 0))?;
+    let plane = vector::plane(vm, vm.arg(args, 0))?;
     vm.charge_fuel(super::CALL_FUEL)?;
+    // Dota 7.42a (round-5 run p6loc): no point off the map is passable, however far.
+    let Some(at) = vector::snapped(plane) else {
+        return vm.results(&[Value::Boolean(false)]);
+    };
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     let statics = &snapshot.statics;
@@ -254,7 +262,12 @@ fn passable(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
 }
 
 fn visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let at = vector::position(vm, vm.arg(args, 0))?;
+    let plane = vector::plane(vm, vm.arg(args, 0))?;
+    // Dota 7.42a (round-5 run p6loc): no one sees a point off the map, however far.
+    let Some(at) = vector::snapped(plane) else {
+        vm.charge_fuel(super::CALL_FUEL)?;
+        return vm.results(&[Value::Boolean(false)]);
+    };
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     let result = location_visible(vm, &state, snapshot, at)?;
@@ -297,12 +310,13 @@ pub(super) fn location_visible(
 
 fn height(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(8)?;
-    let position = vector::position(vm, vm.arg(args, 0))?;
+    let plane = vector::plane(vm, vm.arg(args, 0))?;
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
-    vm.results(&[Value::Number(f64::from(
-        snapshot.statics.ground_tier(position),
-    ))])
+    // Dota's answer beyond the map follows a height field the host has no data for (round-5 run p6height: 5 east and
+    // west of the map, 1 north and south); a place the protocol cannot name reads as any other place off the map.
+    let tier = vector::snapped(plane).map_or(0, |position| snapshot.statics.ground_tier(position));
+    vm.results(&[Value::Number(f64::from(tier))])
 }
 
 #[expect(

@@ -74,16 +74,28 @@ pub(crate) fn position(vm: &mut Vm, value: Value) -> Result<Vec2, LuaError> {
     world_position(vm, x, y)
 }
 
-pub(crate) fn world_position(vm: &mut Vm, x: f64, y: f64) -> Result<Vec2, LuaError> {
+/// The ground coordinates of a `Vector` as a query takes them: whatever the script holds, NaN, infinity and a
+/// prediction a million seconds ahead included. Dota's queries do plain float arithmetic on them and never refuse.
+pub(crate) fn plane(vm: &mut Vm, value: Value) -> Result<[f64; 2], LuaError> {
+    let [x, y, _] = read(vm, value)?;
+    Ok([x, y])
+}
+
+/// The protocol position of script coordinates, nothing where they lie beyond what the protocol can name.
+pub(crate) fn snapped([x, y]: [f64; 2]) -> Option<Vec2> {
     let convert = |number: f64| {
         let raw = ((number + 9216.0) * 65536.0).round_ties_even();
         (raw >= f64::from(i32::MIN) && raw <= f64::from(i32::MAX))
             .then_some(Fixed { raw: raw as i32 })
     };
-    match (convert(x), convert(y)) {
-        (Some(x), Some(y)) => Ok(Vec2 { x, y }),
-        _ => Err(vm.error("Vector position is outside protocol coordinates")),
-    }
+    Some(Vec2 {
+        x: convert(x)?,
+        y: convert(y)?,
+    })
+}
+
+pub(crate) fn world_position(vm: &mut Vm, x: f64, y: f64) -> Result<Vec2, LuaError> {
+    snapped([x, y]).ok_or_else(|| vm.error("Vector position is outside protocol coordinates"))
 }
 
 fn field(
