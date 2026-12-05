@@ -877,7 +877,7 @@ impl World {
             bota_proto::AbilityId::PRIMAL_SPLIT => {
                 &bota_core::heroes::brewmaster::data::BREWMASTER_PRIMAL_SPLIT_V.scepter_bonus_levels
             }
-            _ => return 0,
+            _ => return self.orb_scepter_levels(hero, ability),
         };
         if !self.has_scepter(hero) {
             return 0;

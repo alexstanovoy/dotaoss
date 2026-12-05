@@ -80,18 +80,38 @@ fn shown_natively(id: Ab) -> bool {
 }
 
 impl World {
-    /// An orb's level for its spells: what was learned, and Aghanim's Scepter's level on top;
-    /// for a body that learned none, the level its stolen invoked spells keep from their donor.
+    /// An orb's level for its spells: what was learned, and Aghanim's Scepter's level on top (see
+    /// [`Self::carried_level`]); for a body that learned none, the level its stolen invoked spells
+    /// keep from their donor.
     pub(crate) fn orb_level(&self, unit: Entity, orb: Ab) -> u8 {
-        let learned = self.carried_level(unit, orb);
+        let level = self.carried_level(unit, orb);
         let Some(at) = ORBS.iter().position(|&o| o == orb) else {
-            return learned;
+            return level;
         };
-        if learned == 0 {
+        if level == 0 {
             return self.stolen_orb_level(unit, at);
         }
+        level
+    }
+
+    /// The levels the Scepter option `unit` chose adds to `orb` once it is learned: one on the orb
+    /// of the option, none on the others and before a choice. They raise the level the orb shows
+    /// and its maximum alike.
+    pub(crate) fn orb_scepter_levels(&self, unit: Entity, orb: Ab) -> u8 {
+        let Some(at) = ORBS.iter().position(|&o| o == orb) else {
+            return 0;
+        };
+        let learned = self.abilities.get(unit).map_or(0, |book| {
+            book.slots
+                .iter()
+                .find(|held| held.id == orb)
+                .map_or(0, |held| held.level)
+        });
+        if learned == 0 {
+            return 0;
+        }
         let bonus = self.lv_talented(unit, ORB_SCEPTER_LEVELS[at], 0);
-        learned.saturating_add(u8::try_from(bonus.int().max(0)).unwrap_or(0))
+        u8::try_from(bonus.int().max(0)).unwrap_or(0)
     }
 
     /// The level of orb `at` the stolen invoked spells `unit` holds keep from their donors (the

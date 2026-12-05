@@ -242,7 +242,9 @@ fn invoke_cooldown_falls_with_every_orb_level() {
     assert_eq!(fast + 1, bota_core::Ms(700).ticks());
 }
 
-/// Aghanim's Scepter "grants +1 current and max level": the Invoke cooldown counts it.
+/// Aghanim's Scepter "grants +1 current and max level": the Invoke cooldown counts it. The real
+/// client, orbs at 7: Invoke cools 0.7 s after a fresh spell without the Scepter and 0.4 s after
+/// picking option 2, which adds one orb level.
 #[test]
 fn invoke_cooldown_counts_the_scepters_orb_level() {
     let mut fx = invoker(500);
@@ -883,9 +885,9 @@ fn a_hero_whose_upgrades_offer_no_numbered_options_has_nothing_to_choose() {
 
 /// Dota 7.42a (build 6997, probed on a server): an Invoker holding the Scepter item or the Shard
 /// item has `HasScepter()` false, and each item carries a modifier that waits for the choice,
-/// until the hero picks an option. The purchase alone does nothing. What the pick changes in Dota
-/// is not observed: here the choice, an order of the player, brings the upgrade into effect and
-/// the view tells which option it is.
+/// until the hero picks an option. The purchase alone does nothing. The choice, an order of the
+/// player, brings the upgrade into effect and the view tells which option it is; what each option
+/// sets is pinned by `each_scepter_and_shard_option_sets_exactly_the_values_the_client_shows`.
 #[test]
 fn purchased_upgrades_do_nothing_for_invoker_until_the_option_is_chosen() {
     let mut fx = invoker(500);
@@ -1311,4 +1313,216 @@ fn alacrity_on_a_forged_spirit_is_accepted_by_client_and_applied_by_server() {
         ),
         (Verdict::Legal, 82, Fixed::from_int(82))
     );
+}
+
+/// The orbs' levels as the view of the hero shows them: the level it casts at and the highest it
+/// can reach.
+fn orb_rows(fx: &HeroTestFixture) -> [(Option<u8>, u8); 3] {
+    let view = fx.world.view(Team::Radiant);
+    let hero = view.unit(wire_id(fx.hero)).expect("own hero");
+    ORB_IDS.map(|orb| {
+        let row = hero
+            .abilities
+            .iter()
+            .find(|ability| ability.id == orb)
+            .expect("an orb on the bar");
+        (row.level, row.max_level)
+    })
+}
+
+fn drop_scepter(fx: &mut HeroTestFixture) {
+    let scepter = bota_core::SCEPTER_ITEM;
+    let bag = fx.world.inventory.get(fx.hero).expect("a bag");
+    let at = bag
+        .slots
+        .iter()
+        .position(|held| held.is_some_and(|stack| stack.id == scepter))
+        .expect("the Scepter is in the bag");
+    let slot = bota_proto::ItemSlot(at as u8);
+    fx.order(
+        0,
+        Order::Put {
+            slot,
+            target: Target::None,
+        },
+    );
+    fx.step(2);
+}
+
+fn take_up_the_dropped_scepter(fx: &mut HeroTestFixture) {
+    let loot = fx.world.view(Team::Radiant).loot[0].id;
+    fx.order(
+        0,
+        Order::Take {
+            target: Target::Unit(loot),
+        },
+    );
+    fx.step(60);
+}
+
+/// Dota 7.42a (build 6997), real client, Scepter option 3 (Exort), orbs at 7: the chosen orb reads
+/// 8 of 9 and Cataclysm strikes twice; nothing reads that before the choice.
+#[test]
+fn the_view_shows_the_chosen_scepter_orb_one_level_and_one_maximum_higher() {
+    let mut fx = invoker(500);
+    grant_scepter(&mut fx.world, fx.hero);
+    assert_eq!(
+        orb_rows(&fx),
+        [(Some(7), 8); 3],
+        "nothing before the choice"
+    );
+    choose(&mut fx, UpgradeKind::Scepter, 3);
+    assert_eq!(
+        orb_rows(&fx),
+        [(Some(7), 8), (Some(7), 8), (Some(8), 9)],
+        "only Exort rises"
+    );
+    let sun = &bota_core::heroes::invoker::data::INVOKER_SUN_STRIKE_V;
+    assert_eq!(
+        fx.world.invoked_value(fx.hero, &sun.cataclysm_count).int(),
+        2
+    );
+}
+
+/// Real client, Scepter option 3 then the Shard's: the Scepter dropped from the bag takes its
+/// effects with it (orbs back to 7, Cataclysm 0, `HasScepter` false) and the hero's Shard stays;
+/// taken up again, the item brings the choice back with no panel (no wait modifier, no new pick).
+#[test]
+fn a_dropped_scepter_takes_its_effects_away_and_returns_them_with_the_choice_made() {
+    let mut fx = invoker(500);
+    purchase_upgrade(&mut fx.world, fx.hero, bota_core::SCEPTER_ITEM);
+    purchase_shard(&mut fx.world, fx.hero);
+    choose(&mut fx, UpgradeKind::Scepter, 3);
+    choose(&mut fx, UpgradeKind::Shard, 3);
+    drop_scepter(&mut fx);
+    assert!(!fx.world.has_scepter(fx.hero));
+    assert!(fx.world.has_shard(fx.hero), "the consumed Shard stays");
+    assert_eq!(orb_rows(&fx), [(Some(7), 8); 3]);
+    let sun = &bota_core::heroes::invoker::data::INVOKER_SUN_STRIKE_V;
+    assert_eq!(
+        fx.world.invoked_value(fx.hero, &sun.cataclysm_count).int(),
+        0
+    );
+    assert_eq!(
+        fx.world
+            .invoked_value(fx.hero, &sun.create_forged_spirit_on_hero_damage)
+            .int(),
+        1,
+        "the Shard's option 3"
+    );
+    take_up_the_dropped_scepter(&mut fx);
+    assert!(fx.world.has_scepter(fx.hero));
+    assert!(
+        !fx.world
+            .awaits_upgrade_choice(fx.hero, UpgradeKind::Scepter)
+    );
+    assert_eq!(
+        orb_rows(&fx),
+        [(Some(7), 8), (Some(7), 8), (Some(8), 9)],
+        "the choice is the hero's, not the item's"
+    );
+    assert_eq!(
+        refusal(&fx, UpgradeKind::Scepter, 1),
+        Some(RejectReason::NoUpgradeToChoose),
+        "a second Scepter choice is never offered"
+    );
+}
+
+/// Real client: the Scepter removed from the bag and another one bought brings the first choice
+/// back at once; the panel is not shown again, and the new item waits for nothing.
+#[test]
+fn a_scepter_bought_again_brings_the_first_choice_back_without_asking() {
+    let mut fx = invoker(500);
+    purchase_upgrade(&mut fx.world, fx.hero, bota_core::SCEPTER_ITEM);
+    choose(&mut fx, UpgradeKind::Scepter, 2);
+    drop_scepter(&mut fx);
+    assert!(!fx.world.has_scepter(fx.hero));
+    assert_eq!(orb_rows(&fx), [(Some(7), 8); 3], "dropped, nothing is left");
+    purchase_upgrade(&mut fx.world, fx.hero, bota_core::SCEPTER_ITEM);
+    fx.step(2);
+    assert!(fx.world.has_scepter(fx.hero), "no panel, no wait");
+    assert!(
+        !fx.world
+            .awaits_upgrade_choice(fx.hero, UpgradeKind::Scepter)
+    );
+    assert_eq!(orb_rows(&fx), [(Some(7), 8), (Some(8), 9), (Some(7), 8)]);
+}
+
+/// Real client: a death and the respawn change nothing of the choice.
+#[test]
+fn the_scepter_choice_survives_the_death_and_respawn_of_the_hero() {
+    let mut fx = invoker(500);
+    fx.world.cheats = true;
+    purchase_upgrade(&mut fx.world, fx.hero, bota_core::SCEPTER_ITEM);
+    choose(&mut fx, UpgradeKind::Scepter, 1);
+    fx.world.bury(vec![(fx.hero, None)], &mut Vec::new());
+    fx.step(1);
+    fx.order(
+        0,
+        Order::Cheat {
+            cheat: bota_proto::Cheat::Respawn,
+        },
+    );
+    fx.step(2);
+    assert!(fx.world.has_scepter(fx.hero));
+    assert_eq!(orb_rows(&fx), [(Some(8), 9), (Some(7), 8), (Some(7), 8)]);
+}
+
+/// What the numbered upgrades put into the spells' values at their first rank, the one the client
+/// shows of a spell that is not invoked, in thousandths.
+fn upgrade_values(fx: &HeroTestFixture) -> [i32; 12] {
+    use bota_core::heroes::invoker::data as d;
+    let (world, hero) = (&fx.world, fx.hero);
+    let at = |value: &bota_core::Lv| world.lv_talented(hero, value, 0).0;
+    [
+        at(&d::INVOKER_ICE_WALL_V.root_delay),
+        at(&d::INVOKER_ICE_WALL_V.root_duration),
+        at(&d::INVOKER_ICE_WALL_V.root_damage),
+        at(&d::INVOKER_TORNADO_V.twister_damage),
+        at(&d::INVOKER_TORNADO_V.twister_duration),
+        at(&d::INVOKER_TORNADO_V.twister_distance_interval),
+        at(&d::INVOKER_SUN_STRIKE_V.cataclysm_count),
+        at(&d::INVOKER_GHOST_WALK_V.ice_wall_damage_multiplier),
+        at(&d::INVOKER_GHOST_WALK_V.apply_ice_wall_debuff),
+        at(&d::INVOKER_EMP_V.drag_speed),
+        at(&d::INVOKER_EMP_V.damage_per_mana_pct),
+        at(&d::INVOKER_SUN_STRIKE_V.create_forged_spirit_on_hero_damage),
+    ]
+}
+
+/// Dota 7.42a (build 6997), the real client's panel with each option picked in turn: the Scepter's
+/// three options set Ice Wall's root (2.5 s delay and duration, 325 damage), Tornado's twisters
+/// (50 damage, 2.7 s, one every 300) and Cataclysm (2 strikes); the Shard's three set Ghost Walk's
+/// Ice Wall chill (1.25 times, applied), EMP's drag (125) and burn (90%) and Sun Strike's Forged
+/// Spirit (1). A pick changes its own values only.
+#[test]
+fn each_scepter_and_shard_option_sets_exactly_the_values_the_client_shows() {
+    let none = [0, 0, 0, 0, 0, 0, 0, 1000, 0, 0, 60_000, 0];
+    let scepter: [[i32; 12]; 3] = [
+        [2500, 2500, 325_000, 0, 0, 0, 0, 1000, 0, 0, 60_000, 0],
+        [0, 0, 0, 50_000, 2700, 300_000, 0, 1000, 0, 0, 60_000, 0],
+        [0, 0, 0, 0, 0, 0, 2000, 1000, 0, 0, 60_000, 0],
+    ];
+    let shard: [[i32; 12]; 3] = [
+        [0, 0, 0, 0, 0, 0, 0, 1250, 1000, 0, 60_000, 0],
+        [0, 0, 0, 0, 0, 0, 0, 1000, 0, 125_000, 90_000, 0],
+        [0, 0, 0, 0, 0, 0, 0, 1000, 0, 0, 60_000, 1000],
+    ];
+    let mut fx = invoker(500);
+    grant_scepter(&mut fx.world, fx.hero);
+    grant_shard(&mut fx.world, fx.hero);
+    assert_eq!(upgrade_values(&fx), none, "nothing before a choice");
+    for option in 1..=3_u8 {
+        for (upgrade, expected) in [(UpgradeKind::Scepter, scepter), (UpgradeKind::Shard, shard)] {
+            let mut fx = invoker(500);
+            grant_scepter(&mut fx.world, fx.hero);
+            grant_shard(&mut fx.world, fx.hero);
+            choose(&mut fx, upgrade, option);
+            assert_eq!(
+                upgrade_values(&fx),
+                expected[usize::from(option) - 1],
+                "{upgrade:?} option {option}"
+            );
+        }
+    }
 }
