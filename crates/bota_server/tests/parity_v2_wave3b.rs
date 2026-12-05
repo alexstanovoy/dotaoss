@@ -3706,6 +3706,15 @@ mod shard_11 {
             true,
             false,
         );
+        // Isolate the spell from Menace stacks applied by ordinary attacks.
+        battle.cheat(
+            0,
+            Cheat::Control {
+                target: Target::None,
+                control: bota_proto::ControlKind::Disarm,
+                ticks: 10 * rules::TICKS_PER_SECOND,
+            },
+        );
         battle.place(&[(0, 0), (300, 0)]);
         battle.stand_still(0);
         battle.stand_still(1);
