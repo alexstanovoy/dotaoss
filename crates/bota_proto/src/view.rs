@@ -387,7 +387,9 @@ pub struct UnitView {
     pub ability_layout_epoch: u32,
     /// Item slot in its cast point or channel, to its own side and full viewers.
     pub active_item: Option<crate::ItemSlot>,
-    /// Shared control, by seat bit. Absent for owner-only control and on the opposing side.
+    /// Shared control, by seat bit. Absent for owner-only control and on the opposing side, but
+    /// for a hero a cheat created (every player of a cheat match drives it, from either side),
+    /// which names the viewer's own seats as well.
     pub controllable_by: Option<u16>,
     /// The body's equipped neutral artifact, if any.
     pub neutral: Option<NeutralEquipmentView>,
@@ -852,10 +854,12 @@ pub struct TalentView {
     /// Levels of the Attribute Bonus learned, up to seven.
     pub attribute_bonus: u8,
     /// The talents that could be taken right now: empty for a hero that is
-    /// down. Absent for a seat of the other side: its points are its own.
+    /// down. Absent for a seat of the other side: its points are its own. A hero a cheat
+    /// created is told as an own seat's, from either side.
     pub may_learn: Option<Talents>,
     /// Whether a skill point could go into the Attribute Bonus right now:
-    /// false for a hero that is down. Absent for a seat of the other side.
+    /// false for a hero that is down. Absent for a seat of the other side,
+    /// except as for `may_learn`.
     pub may_learn_attribute_bonus: Option<bool>,
 }
 

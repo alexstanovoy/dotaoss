@@ -2,7 +2,7 @@
 
 use bota_core::rules;
 use bota_proto::{
-    EntityId, EventKind, HeroId, LobbySlot, ProjectileModel, StatusFlags, StockView, Team,
+    EntityId, EventKind, HeroId, LobbySlot, ProjectileModel, SlotId, StatusFlags, StockView, Team,
     UnitKind, WorldView,
 };
 
@@ -49,7 +49,7 @@ pub(crate) fn snapshot(expect: &Expect<'_>, view: &WorldView) -> Result<(), Sess
     lairs(expect, view)?;
     player_order(view)?;
     seen_by(view)?;
-    withheld(view)?;
+    withheld(view, |slot| expect.statics.is_created_seat(view, slot))?;
     skipped_ticks(expect, view)?;
     snapshot_positions(expect.statics.metadata().terrain_cells, view)?;
     units(expect.statics, view)?;
@@ -184,8 +184,9 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
 /// talents, its units' queued orders, unspent points and private item metadata,
 /// wrong-side vision grants, its heroes' draw waits, opposing tethers,
 /// unauthorized Prognosticate predictions, and a hold on a unit the
-/// view does not carry.
-fn withheld(view: &WorldView) -> Result<(), SessionError> {
+/// view does not carry. A seat that `driven` names (a hero a cheat created, which every
+/// player of a cheat match orders) is the viewer's to be told of in full, on either side.
+fn withheld(view: &WorldView, driven: impl Fn(SlotId) -> bool) -> Result<(), SessionError> {
     for entry in &view.aggro {
         if entry.target.is_none() && entry.held_for.is_some() {
             return Err(SessionError::Stream("a hold on nobody in view is told"));
@@ -201,7 +202,7 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
     let told_of_theirs = view
         .players
         .iter()
-        .filter(|player| player.team != team)
+        .filter(|player| player.team != team && !driven(player.slot))
         .any(enemy_player_leaks)
         || view.order_delays.iter().any(|delay| {
             view.player(delay.slot)
@@ -213,7 +214,7 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
         })
         || view.talents.iter().any(|talents| {
             view.player(talents.slot)
-                .is_none_or(|player| player.team != team)
+                .is_none_or(|player| player.team != team && !driven(talents.slot))
         })
         || view
             .units
@@ -222,7 +223,7 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
         || view
             .units
             .iter()
-            .filter(|unit| unit.team != team)
+            .filter(|unit| unit.team != team && !unit.owner.is_some_and(&driven))
             .any(enemy_unit_leaks)
         || view.tethers.iter().any(|tether| tether.viewer != team)
         || (!has_prognosticate
@@ -233,9 +234,11 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
                     .any(|lair| lair.predicted_respawn_at.is_some())))
         || view.aggro.iter().any(|entry| {
             entry.draw_wait.is_some()
-                && view
-                    .unit(entry.unit)
-                    .is_some_and(|unit| unit.team != team && unit.kind == UnitKind::Hero)
+                && view.unit(entry.unit).is_some_and(|unit| {
+                    unit.team != team
+                        && unit.kind == UnitKind::Hero
+                        && !unit.owner.is_some_and(&driven)
+                })
         });
     match told_of_theirs {
         true => Err(SessionError::Stream(
@@ -584,13 +587,22 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
             return Err(SessionError::Stream("unit has an unassigned status bit"));
         }
         if let Some(mask) = unit.controllable_by {
-            let team_slots = view
-                .players
-                .iter()
-                .filter(|player| player.team == unit.team)
-                .fold(0u16, |mask, player| {
-                    mask | 1u16.checked_shl(u32::from(player.slot.0)).unwrap_or(0)
-                });
+            let slots_of = |side| {
+                view.players
+                    .iter()
+                    .filter(|player| player.team == side)
+                    .fold(0u16, |mask, player| {
+                        mask | 1u16.checked_shl(u32::from(player.slot.0)).unwrap_or(0)
+                    })
+            };
+            let mut team_slots = slots_of(unit.team);
+            // A hero a cheat created is every player's to order, so the viewer's own seats
+            // may drive it from the other side.
+            if let Some((viewer, owner)) = view.viewer.zip(unit.owner)
+                && statics.is_created_seat(view, owner)
+            {
+                team_slots |= slots_of(viewer);
+            }
             if mask & !team_slots != 0 {
                 return Err(SessionError::Stream(
                     "unit control includes a seat on another side",
@@ -1090,7 +1102,7 @@ pub fn validate_snapshot(view: &WorldView) -> Result<(), SessionError> {
     }
     player_order(view)?;
     seen_by(view)?;
-    withheld(view)?;
+    withheld(view, |_| false)?;
     aggro(view)?;
     casts(view)?;
     effects(view)?;

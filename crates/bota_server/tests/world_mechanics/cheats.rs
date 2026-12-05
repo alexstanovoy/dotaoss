@@ -181,18 +181,19 @@ fn steps() -> Vec<Step> {
             asked: AtCreated(Cheat::Levels { count: 30 }),
             holds: |v, _| v.player(SlotId(1)).is_some_and(|p| p.level == 30),
         },
+        // The player drives the created hero, so it is told its ability levels.
         Step {
             asked: AtCreated(Cheat::MaxAbilities),
             holds: |v, _| {
                 created_learned(v)
-                    .is_some_and(|levels| levels.iter().all(|(level, _)| level.is_none()))
+                    .is_some_and(|levels| levels.iter().all(|(level, cap)| *level == Some(*cap)))
             },
         },
         Step {
             asked: AtCreated(Cheat::UnlearnAbilities),
             holds: |v, _| {
                 created_learned(v)
-                    .is_some_and(|levels| levels.iter().all(|(level, _)| level.is_none()))
+                    .is_some_and(|levels| levels.iter().all(|(level, _)| *level == Some(0)))
             },
         },
         Step {

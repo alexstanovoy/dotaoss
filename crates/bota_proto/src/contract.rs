@@ -154,6 +154,19 @@
 //! begun to swing at it, as Dota's `GetAttackTarget` names it.
 //! [`AggroView`]: crate::AggroView
 //!
+//! # What a cheat match tells of the heroes every player drives
+//!
+//! In a match with cheats on, every hero a cheat created is every player's to order, on either
+//! side, as Dota's Hero Demo makes the heroes its panel spawns
+//! (`SetControllableByAllPlayers( true )`). A side's view tells such a hero as it tells its own,
+//! wherever it stands, in the fog or not: it is among the view's units, with its abilities'
+//! ranks, cooldowns and mana costs, its items, its pools and its effects, and
+//! [`UnitView::controllable_by`](crate::UnitView::controllable_by) names the viewer's seats beside
+//! the hero's own. Its seat's row tells its gold, stash, upgrades and fallen kit, and
+//! [`WorldView::talents`](crate::WorldView::talents) its talents, as for an own seat. Nothing it
+//! sees around it is shared, and an event is told as always: to the side of the unit it befalls
+//! and to every side that sees that unit.
+//!
 //! # What a side is told of the forest
 //!
 //! Since 2014 Dota shows no tree falling, growing back or being put up where

@@ -5,12 +5,16 @@
 //! hero's gold buys for it, its points learn for it. What belongs to a seat or a side (the
 //! Glyph, the Scan, a buyback) stays the player's own, whatever it names; a cheat is the
 //! player's to give (its authority is the giver's seat) and lands on the hero it is aimed at.
+//!
+//! A player is told of what it controls as of its own, on either side: a hero the demo's ENEMY
+//! button stood up on the other side shows its player its levels, cooldowns, mana, items, gold
+//! and talents, as the Hero Demo's HUD reads them off a unit the local player controls.
 
 use bota_core::ability_def;
 use bota_core::control::ActionControl;
-use bota_proto::{AbilityId, EntityId, Order, SlotId};
+use bota_proto::{AbilityId, EntityId, Order, SlotId, Team};
 
-use crate::game::{Entity, World, wire_id};
+use crate::game::{Entity, Seat, World, wire_id};
 
 impl World {
     #[must_use]
@@ -135,6 +139,35 @@ impl World {
         hero == unit || self.controlling_hero(unit) == Some(hero)
     }
 
+    /// Whether every player may order the seat's units: the hero of a cheat-created seat.
+    pub(crate) fn shared_by_cheat(&self, seat: &Seat) -> bool {
+        self.cheats && seat.created
+    }
+
+    /// Whether a seat of `team` there is to order what cheats shared: one a player drives.
+    fn has_player_on(&self, team: Team) -> bool {
+        self.seats
+            .iter()
+            .any(|seat| seat.team == team && !seat.created && !seat.abandoned)
+    }
+
+    /// Whether a player of `team` is told of `seat` as of its own, though it plays the other
+    /// side: a seat every player may order (`SetControllableByAllPlayers`), as its players
+    /// order it.
+    pub(crate) fn seat_driven_from(&self, team: Team, seat: &Seat) -> bool {
+        self.shared_by_cheat(seat) && seat.team != team && self.has_player_on(team)
+    }
+
+    /// Whether a player of `team` is told of `entity` as of its own, though it stands on the
+    /// other side: a unit of a seat that `team`'s players may order.
+    pub(crate) fn driven_from(&self, team: Team, entity: Entity) -> bool {
+        self.cheats
+            && self
+                .owner_seat_of(entity)
+                .and_then(|slot| self.seat(slot))
+                .is_some_and(|seat| self.seat_driven_from(team, seat))
+    }
+
     /// The seat whose named unit the player may drive via shared ally control or Hero Demo.
     pub fn controlled_seat(&self, slot: SlotId, named: EntityId) -> Option<SlotId> {
         let player = self.seat(slot)?;
@@ -156,8 +189,7 @@ impl World {
         self.seat(owner)
             .filter(|seat| {
                 seat.slot != slot
-                    && ((seat.abandoned && seat.team == player.team)
-                        || (self.cheats && seat.created))
+                    && ((seat.abandoned && seat.team == player.team) || self.shared_by_cheat(seat))
             })
             .map(|seat| seat.slot)
     }

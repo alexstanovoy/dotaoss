@@ -155,8 +155,8 @@ impl Demo {
         self.view().unit(self.me().unit?)
     }
 
-    /// Which shops the seat's own client finds in range of its hero, read from what it was sent.
-    fn shops_in_range(&mut self) -> ShopsInRange {
+    /// The seat's own client, caught up on what the match has sent it so far.
+    fn seat_session(&mut self) -> ClientSession {
         let mut session = ClientSession::seat(
             MatchStatic::new(&self.info).expect("the match's statics"),
             SlotId(0),
@@ -169,6 +169,12 @@ impl Demo {
                 .ingest(message, &mut ())
                 .expect("the projected seat stream");
         }
+        session
+    }
+
+    /// Which shops the seat's own client finds in range of its hero, read from what it was sent.
+    fn shops_in_range(&mut self) -> ShopsInRange {
+        let session = self.seat_session();
         let statics = session.statics().clone();
         let view = session.current().expect("a snapshot");
         let hero = session.own_hero().expect("the seat's hero stands");
@@ -755,6 +761,7 @@ fn hero_demo_respawn_landing_rules() {
 /// whose owner turned cheats on plays the Hero Demo.
 struct Pair {
     driver: LocalDriver<2>,
+    info: bota_proto::MatchInfo,
 }
 
 impl std::ops::Deref for Pair {
@@ -785,6 +792,7 @@ impl Pair {
         };
         Pair {
             driver: LocalDriver::new(&cfg, false, false),
+            info: cfg.info(),
         }
     }
 
@@ -1674,7 +1682,11 @@ fn unlearning_abilities_turns_off_active_rot_and_stops_its_burn() {
         Some(0),
         "Rot level was zeroed"
     );
-    assert_eq!(demo.unit(pudge).abilities[usize::from(rot.0)].level, None);
+    assert_eq!(
+        demo.unit(pudge).abilities[usize::from(rot.0)].level,
+        Some(0),
+        "the player, who orders the hero, is told its level"
+    );
     assert!(
         !demo.unit(pudge).abilities[usize::from(rot.0)].on,
         "Rot toggle must be off after unlearning"
@@ -3167,4 +3179,405 @@ fn reset_hero_finds_walkable_ground_by_either_fountain() {
             "{team:?} reset to blocked ground {at:?}"
         );
     }
+}
+
+/// Where the Dire fountain's landing is: far from the player's hero, out of its sight.
+fn dire_fountain() -> Vec2 {
+    bota_core::fountain_landing_aim(map_of(DEMO_ID), Team::Dire)
+}
+
+impl Demo {
+    /// A Pudge the panel's ENEMY stood up at the Dire fountain, with no help from AllVision, as
+    /// the player's view names it.
+    fn spawn_enemy_pudge_in_the_fog(&mut self) -> EntityId {
+        self.create_hero(HeroId::PUDGE, true, dire_fountain());
+        let row = self.view().players.last().expect("its row");
+        assert_eq!(row.team, Team::Dire);
+        let hero = row
+            .unit
+            .expect("the player is told of the hero it controls");
+        let world = self.driver.local.world();
+        let body = world.seats[1].unit.expect("the created hero stands");
+        assert!(!world.shows(Team::Radiant, body), "it stands in the fog");
+        hero
+    }
+
+    /// The enemy Pudge at level 4 with the hook learned, a Blink Dagger bought, and both used.
+    fn enemy_pudge_that_cast_its_hook_and_blinked(&mut self) -> EntityId {
+        let pudge = self.spawn_enemy_pudge_in_the_fog();
+        self.cheat_at(pudge, Cheat::Levels { count: 3 });
+        self.order(
+            pudge,
+            Order::Learn {
+                slot: AbilitySlot(0),
+            },
+        );
+        self.order(
+            pudge,
+            Order::Buy {
+                item: ItemId::BLINK_DAGGER,
+            },
+        );
+        let at = self.unit(pudge).pos + Vec2::from_ints(300, 0);
+        self.order(
+            pudge,
+            Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::Pos(at),
+            },
+        );
+        self.run(40);
+        let blink = self
+            .unit(pudge)
+            .items
+            .iter()
+            .position(|item| {
+                item.as_ref()
+                    .is_some_and(|item| item.id == ItemId::BLINK_DAGGER)
+            })
+            .expect("the Blink Dagger is in the bag");
+        self.order(
+            pudge,
+            Order::Use {
+                slot: bota_proto::ItemSlot(u8::try_from(blink).expect("a slot")),
+                target: Target::Pos(at + Vec2::from_ints(300, 0)),
+            },
+        );
+        self.run(40);
+        pudge
+    }
+
+    /// What the whole world says of the hero the demo created, whatever the player was told.
+    fn truth_of_the_created_hero(&self) -> UnitView {
+        let world = self.driver.local.world();
+        let body = world.seats[1].unit.expect("the created hero stands");
+        world
+            .view_full()
+            .unit(crate::game::wire_id(body))
+            .expect("the unit stands")
+            .clone()
+    }
+}
+
+#[test]
+fn an_enemy_hero_the_player_controls_stays_in_its_view_in_the_fog_with_the_player_among_its_controllers()
+ {
+    let mut demo = Demo::hero_demo();
+    let pudge = demo.spawn_enemy_pudge_in_the_fog();
+    let told = demo.unit(pudge);
+    assert_eq!(told.team, Team::Dire);
+    assert_eq!(
+        told.controllable_by,
+        Some(0b11),
+        "the created seat and the player"
+    );
+}
+
+#[test]
+fn the_player_is_told_the_levels_cooldowns_mana_and_items_of_an_enemy_hero_it_controls() {
+    let mut demo = Demo::hero_demo();
+    let pudge = demo.enemy_pudge_that_cast_its_hook_and_blinked();
+    let (told, truth) = (demo.unit(pudge), demo.truth_of_the_created_hero());
+    assert_eq!(told.level, 4);
+    assert_eq!(told.abilities[0].level, Some(1), "the hook is at level 1");
+    assert_eq!(told.abilities[1].level, Some(0), "a spell not learned");
+    assert_eq!(told.abilities[1].learnable, Some(true), "a point waits");
+    assert!(told.abilities[0].cooldown_left > 0, "the hook is cooling");
+    assert_eq!(told.abilities, truth.abilities);
+    let blink = told
+        .items
+        .iter()
+        .flatten()
+        .find(|item| item.id == ItemId::BLINK_DAGGER)
+        .expect("the Blink Dagger");
+    assert!(blink.cooldown_left > 0, "the Blink Dagger is cooling");
+    assert_eq!(told.items, truth.items);
+    assert_eq!((told.mana, told.max_mana), (truth.mana, truth.max_mana));
+    assert!(
+        told.mana < told.max_mana,
+        "the hook and the Blink cost mana"
+    );
+}
+
+#[test]
+fn the_player_is_told_the_gold_upgrades_and_talents_of_the_enemy_hero_it_selected() {
+    let mut demo = Demo::hero_demo();
+    let pudge = demo.spawn_enemy_pudge_in_the_fog();
+    demo.cheat_at(pudge, Cheat::Gold { amount: 1234 });
+    demo.cheat_at(pudge, Cheat::ToggleUpgrade { scepter: false });
+    demo.cheat_at(pudge, Cheat::Levels { count: 9 });
+    demo.run(1);
+    let row = demo.row_of(pudge);
+    assert_eq!(row.gold, Some(1234), "its gold, not the player's");
+    assert_eq!(row.level, 10);
+    assert!(row.upgrades.expect("its upgrades").shard);
+    let talents = demo
+        .view()
+        .talents
+        .iter()
+        .find(|row| row.slot == SlotId(1))
+        .expect("its talents are told to the player");
+    assert_eq!(talents.learned, bota_proto::Talents::default());
+    assert_eq!(
+        talents.may_learn,
+        Some(
+            bota_proto::Talents::default()
+                .with(bota_proto::TalentSlot(0))
+                .with(bota_proto::TalentSlot(1))
+        )
+    );
+    assert_eq!(talents.may_learn_attribute_bonus, Some(true));
+}
+
+#[test]
+fn a_player_learns_a_talent_and_an_attribute_bonus_for_an_enemy_hero_it_controls() {
+    use bota_client_core::order_legality::Verdict;
+    let mut demo = Demo::hero_demo();
+    let pudge = demo.spawn_enemy_pudge_in_the_fog();
+    demo.cheat_at(pudge, Cheat::Levels { count: 9 });
+    let taken = Order::LearnTalent {
+        talent: bota_proto::TalentSlot(1),
+    };
+    let locked = Order::LearnTalent {
+        talent: bota_proto::TalentSlot(2),
+    };
+    demo.run(1);
+    let session = demo.seat_session();
+    let context = session.order_context().expect("the seat's context");
+    assert_eq!(context.check(Some(pudge), taken, false), Verdict::Legal);
+    assert_eq!(
+        context.check(Some(pudge), Order::LearnAttributeBonus, false),
+        Verdict::Legal
+    );
+    assert_eq!(
+        context.check(Some(pudge), locked, false),
+        Verdict::Illegal(RejectReason::CannotLearn),
+        "the level-15 tier is not open at level 10"
+    );
+    demo.order(pudge, taken);
+    demo.order(pudge, Order::LearnAttributeBonus);
+    demo.run(1);
+    let talents = demo
+        .view()
+        .talents
+        .iter()
+        .find(|row| row.slot == SlotId(1))
+        .expect("its talents are told to the player");
+    assert_eq!(
+        talents.learned,
+        bota_proto::Talents::default().with(bota_proto::TalentSlot(1))
+    );
+    assert_eq!(talents.attribute_bonus, 1);
+    let own = own_talents(&demo);
+    assert_eq!(
+        (own.learned, own.attribute_bonus),
+        (bota_proto::Talents::default(), 0),
+        "the player's own hero learned nothing"
+    );
+}
+
+#[test]
+fn a_player_buys_for_an_enemy_hero_standing_in_the_lane_and_the_client_finds_it_legal() {
+    use bota_client_core::order_legality::Verdict;
+    let mut demo = Demo::hero_demo();
+    let pudge = demo.spawn_enemy_pudge_in_the_fog();
+    demo.cheat_at(
+        pudge,
+        Cheat::Teleport {
+            at: rules::DEMO_LANE_CORNERS[1],
+        },
+    );
+    let gold = demo.me().gold;
+    let session = demo.seat_session();
+    let verdict = session.order_context().expect("the seat's context").check(
+        Some(pudge),
+        Order::Buy {
+            item: ItemId::BLINK_DAGGER,
+        },
+        false,
+    );
+    assert_eq!(verdict, Verdict::Legal, "the client's verdict");
+    demo.order(
+        pudge,
+        Order::Buy {
+            item: ItemId::BLINK_DAGGER,
+        },
+    );
+    let carried = demo
+        .unit(pudge)
+        .items
+        .iter()
+        .flatten()
+        .any(|item| item.id == ItemId::BLINK_DAGGER);
+    assert!(carried, "the Blink Dagger is in the enemy hero's bag");
+    assert_eq!(demo.me().gold, gold, "the player paid nothing");
+}
+
+#[test]
+fn the_refresh_button_readies_the_spells_of_the_enemy_hero_it_is_aimed_at() {
+    let mut demo = Demo::hero_demo();
+    let pudge = demo.enemy_pudge_that_cast_its_hook_and_blinked();
+    assert!(demo.unit(pudge).abilities[0].cooldown_left > 0);
+    demo.cheat_at(
+        pudge,
+        Cheat::RefreshHero {
+            spells: true,
+            health: false,
+        },
+    );
+    demo.run(1);
+    assert_eq!(demo.unit(pudge).abilities[0].cooldown_left, 0);
+}
+
+#[test]
+fn a_hero_another_player_owns_stays_as_the_enemy_sees_it_beside_a_created_hero_told_in_full() {
+    let mut pair = Pair::hero_demo(true);
+    let at = rules::DEMO_LANE_CORNERS[2];
+    pair.give(
+        1,
+        None,
+        Order::Cheat {
+            cheat: Cheat::Teleport { at },
+        },
+    );
+    pair.dire_creates_an_ally();
+    let created = pair
+        .view(0)
+        .players
+        .last()
+        .and_then(|row| row.unit)
+        .expect("seat 0 is told of the created hero it controls, fog or not");
+    let told = pair.view(0).unit(created).expect("it stands in the view");
+    assert_eq!(
+        told.controllable_by,
+        Some(0b111),
+        "seats 0, 1 and the created one"
+    );
+    assert!(told.abilities.iter().all(|ability| ability.level.is_some()));
+    // Seat 1's own hero stands on the same ground, out of seat 0's sight, and is not told.
+    assert!(
+        pair.view(0)
+            .units
+            .iter()
+            .all(|unit| unit.owner != Some(SlotId(1))),
+        "seat 1's hero is in the fog"
+    );
+    pair.walk_until_seat0_sees_seat1();
+    let rival = pair
+        .view(0)
+        .units
+        .iter()
+        .find(|unit| unit.owner == Some(SlotId(1)))
+        .expect("seat 0 sees seat 1's hero now");
+    assert_eq!(rival.controllable_by, None);
+    assert!(
+        rival
+            .abilities
+            .iter()
+            .all(|ability| ability.level.is_none() && ability.cooldown_left == 0),
+        "its levels and cooldowns are its own: {:?}",
+        rival.abilities
+    );
+    let row = pair.view(0).player(SlotId(1)).expect("its row");
+    assert_eq!(
+        (row.gold, row.upgrades, row.stash.is_some()),
+        (None, None, false)
+    );
+    assert!(
+        pair.view(0).talents.iter().all(|row| row.slot != SlotId(1)),
+        "its talents are its own"
+    );
+    assert!(
+        pair.view(0).talents.iter().any(|row| row.slot == SlotId(2)),
+        "those of the created hero are told"
+    );
+}
+
+#[test]
+fn a_dire_player_is_told_a_hero_radiant_created_in_full_in_the_fog_too() {
+    let mut pair = Pair::hero_demo(true);
+    pair.give(
+        0,
+        None,
+        Order::Cheat {
+            cheat: Cheat::CreateHero {
+                hero: HeroId::PUDGE,
+                enemy: false,
+                at: rules::DEMO_LANE_CORNERS[0],
+            },
+        },
+    );
+    assert_eq!(pair.rejected[0], []);
+    let created = pair
+        .view(1)
+        .players
+        .last()
+        .and_then(|row| row.unit)
+        .expect("seat 1 is told of the created hero it controls, fog or not");
+    let told = pair.view(1).unit(created).expect("it stands in the view");
+    assert_eq!(told.team, Team::Radiant);
+    assert_eq!(
+        told.controllable_by,
+        Some(0b111),
+        "seats 0, 1 and the created one"
+    );
+    assert!(told.abilities.iter().all(|ability| ability.level.is_some()));
+}
+
+#[test]
+fn with_cheats_off_a_created_hero_of_the_other_side_is_told_as_an_enemys_again() {
+    let mut pair = Pair::hero_demo(true);
+    pair.dire_creates_an_ally();
+    assert!(
+        pair.view(0)
+            .players
+            .last()
+            .is_some_and(|row| row.unit.is_some())
+    );
+    pair.local.world_mut().cheats = false;
+    pair.run(1);
+    let row = pair.view(0).players.last().expect("the created seat's row");
+    assert_eq!(row.unit, None, "a hero in the fog is not told");
+    assert_eq!(
+        (row.gold, row.upgrades, row.stash.is_some()),
+        (None, None, false)
+    );
+    assert!(
+        pair.view(0).talents.iter().all(|row| row.slot.0 < 2),
+        "the created hero's talents are its side's again"
+    );
+}
+
+#[test]
+fn a_client_still_refuses_a_view_that_tells_a_rivals_hero_beside_a_created_hero_it_may_drive() {
+    use bota_client_core::{IngestError, SessionError};
+    let mut pair = Pair::hero_demo(true);
+    pair.dire_creates_an_ally();
+    pair.walk_until_seat0_sees_seat1();
+    let mut session = ClientSession::seat(
+        MatchStatic::new(&pair.info).expect("the match's statics"),
+        SlotId(0),
+        None,
+        SessionOptions::default(),
+    )
+    .expect("a seat session");
+    for message in pair.driver.local.restate().remove(0) {
+        session
+            .ingest(message, &mut ())
+            .expect("the created hero is told in full and the client takes it");
+    }
+    let mut leaked = session.current().expect("a snapshot").clone();
+    leaked.tick += 1;
+    let rival = leaked
+        .units
+        .iter_mut()
+        .find(|unit| unit.owner == Some(SlotId(1)))
+        .expect("seat 0 sees seat 1's hero");
+    rival.abilities[0].level = Some(1);
+    assert!(matches!(
+        session.ingest(ServerMsg::Snapshot { view: leaked }, &mut ()),
+        Err(IngestError::Session(SessionError::Stream(
+            "a side's view tells what the other side keeps to itself"
+        )))
+    ));
 }

@@ -263,7 +263,7 @@ impl World {
         stash: Option<Vec<Option<bota_proto::ItemView>>>,
     ) -> PlayerView {
         let mana_rate = self.mana_cost_rate_of(seat.unit);
-        let own = viewer.is_none_or(|team| team == seat.team);
+        let own = viewer.is_none_or(|team| team == seat.team || self.seat_driven_from(team, seat));
         let shown = self.project_sighting(viewer, seat, own);
         let stash = own.then(|| {
             let mut items = stash.unwrap_or_default();
@@ -504,10 +504,11 @@ impl World {
             })
     }
 
-    /// Talents of allied seats, including fallen heroes, or all seats in a full view.
+    /// Talents of allied seats and those the viewer's players order, including fallen heroes, or
+    /// all seats in a full view.
     fn project_talents(&self, viewer: Option<Team>) -> impl Iterator<Item = TalentView> + '_ {
         self.seats.iter().filter_map(move |seat| {
-            if viewer.is_some_and(|team| team != seat.team) {
+            if viewer.is_some_and(|team| team != seat.team && !self.seat_driven_from(team, seat)) {
                 return None;
             }
             let source = seat.unit?;
@@ -541,9 +542,13 @@ impl World {
         })
     }
 
-    /// Whether an entity is of a viewer's own side.
+    /// Whether an entity is of a viewer's own side, or of a seat the viewer's players order as
+    /// their own (a cheat-created hero of the other side), which is told in full wherever it
+    /// stands: a unit one drives is never lost to the fog.
     fn own_to(&self, viewer: Option<Team>, entity: Entity) -> bool {
-        viewer.is_some_and(|team| self.team.get(entity) == Some(&team))
+        viewer.is_some_and(|team| {
+            self.team.get(entity) == Some(&team) || self.driven_from(team, entity)
+        })
     }
 
     pub(crate) fn snapshot_revealed(&self, entity: Entity) -> bool {
@@ -897,7 +902,7 @@ impl World {
         if let Some(team) = viewer {
             unit.vision_grant = unit.vision_grant.filter(|(side, _)| *side == team);
         }
-        if viewer.is_none_or(|team| team == unit.team) {
+        if viewer.is_none() || self.own_to(viewer, entity) {
             return Some(unit);
         }
         // The sheet first, so that nothing it copies from the hero escapes
@@ -1056,7 +1061,7 @@ impl World {
         entity: Entity,
         stats: &Stats,
     ) -> Option<(i32, i32)> {
-        let own = viewer.is_none_or(|side| self.team.get(entity) == Some(&side));
+        let own = viewer.is_none() || self.own_to(viewer, entity);
         (own && (stats.cooldown_rate_bp != rules::NOMINAL_BP
             || stats.mana_cost_rate_bp != rules::NOMINAL_BP))
             .then_some((stats.cooldown_rate_bp, stats.mana_cost_rate_bp))
@@ -1113,9 +1118,9 @@ impl World {
                     .map_or(Fixed::ZERO, |health| health.hp.max(Fixed::ZERO)),
             );
         }
-        let own_side = viewer.is_none_or(|side| side == view.team);
+        let own_side = viewer.is_none() || self.own_to(viewer, entity);
         view.controllable_by = own_side
-            .then(|| self.project_control_mask(entity, &view))
+            .then(|| self.project_control_mask(entity, &view, viewer))
             .flatten();
         self.project_equipment(entity, own_side, &mut view, &mut scratch.ability_slots);
         view.seen_by = self.seen_by_sides(viewer, entity, true);
@@ -1290,17 +1295,25 @@ impl World {
         }
     }
 
-    fn project_control_mask(&self, entity: Entity, view: &UnitView) -> Option<u16> {
+    /// Which seats drive a unit, as far as the viewer is told: those of the unit's side, and those
+    /// of the viewer's own when the unit is one they drive from the other side.
+    fn project_control_mask(
+        &self,
+        entity: Entity,
+        view: &UnitView,
+        viewer: Option<Team>,
+    ) -> Option<u16> {
         let owner = view.owner?;
         let owner_seat = self.seat(owner)?;
-        if !owner_seat.abandoned && !(self.cheats && owner_seat.created) {
+        if !owner_seat.abandoned && !self.shared_by_cheat(owner_seat) {
             return None;
         }
         let mask = self
             .seats
             .iter()
             .filter(|seat| {
-                seat.team == view.team && self.controlled_seat(seat.slot, wire_id(entity)).is_some()
+                (seat.team == view.team || viewer == Some(seat.team))
+                    && self.controlled_seat(seat.slot, wire_id(entity)).is_some()
             })
             .fold(0u16, |mask, seat| mask | (1u16 << seat.slot.0));
         let mask = if owner_seat.abandoned {

@@ -1802,24 +1802,33 @@ fn order_legality_does_not_refuse_orders_to_a_created_hero_in_a_cheat_match() {
         .expect("created Pudge handle");
     let player = view.player(SlotId(0)).expect("player 0");
 
-    // In a cheat match, orders to a hero owned by another slot must be Unknown (not Illegal),
-    // because the server accepts them when that slot is a created hero.
-    for order in [
-        Order::Move {
-            target: Target::Pos(rules::DEMO_LANE_CORNERS[2]),
-        },
-        Order::Buy {
-            item: ItemId::BLINK_DAGGER,
-        },
-        Order::Cheat {
-            cheat: Cheat::Levels { count: 1 },
-        },
+    // In a cheat match, the player is told the created hero it may drive, so its orders to it
+    // are judged as to its own hero, and the server accepts them.
+    // A cheat is the giver's own, so its verdict is the giver's, not the hero's.
+    for (order, expected) in [
+        (
+            Order::Move {
+                target: Target::Pos(rules::DEMO_LANE_CORNERS[2]),
+            },
+            Verdict::Legal,
+        ),
+        (
+            Order::Buy {
+                item: ItemId::BLINK_DAGGER,
+            },
+            Verdict::Legal,
+        ),
+        (
+            Order::Cheat {
+                cheat: Cheat::Levels { count: 1 },
+            },
+            Verdict::Unknown(UnknownReason::HiddenState),
+        ),
     ] {
         let verdict = ctx(&local, &view, player, true).check(Some(created), order, false);
         assert_eq!(
-            verdict,
-            Verdict::Unknown(UnknownReason::HiddenState),
-            "cheats on: {order:?} to created hero must not be called Illegal"
+            verdict, expected,
+            "cheats on: {order:?} to the created hero the player drives"
         );
         // Confirm the server actually accepts the order.
         let mut probe = local.clone();
