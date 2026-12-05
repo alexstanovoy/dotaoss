@@ -941,7 +941,10 @@ mod tests {
         let shard = ability(r#""IsGrantedByShard" "1""#).unwrap();
         assert!(shard.granted_by_shard);
         assert!(!shard.granted_by_scepter);
-        assert_eq!(ability(r#""IsGrantedByShard" "2""#).unwrap_err(), "IsGrantedByShard \"2\"");
+        assert_eq!(
+            ability(r#""IsGrantedByShard" "2""#).unwrap_err(),
+            "x: IsGrantedByShard \"2\""
+        );
     }
 
     /// Every way a script writes a talent's or an upgrade's bonus reads as what it does.
