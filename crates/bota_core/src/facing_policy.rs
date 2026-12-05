@@ -20,6 +20,13 @@ pub struct ClassFacing {
 
 include!("facing_policy_data.rs");
 
+/// Whether a class begins its swing before it has come round to its target and turns on while
+/// the attack winds up, as Dota's Serpent Wards do (their launch never waits for the turn).
+#[must_use]
+pub const fn swings_while_turning(class: UnitFacingClass) -> bool {
+    matches!(class, UnitFacingClass::SerpentWard)
+}
+
 /// A subtype selects its native class; otherwise only an explicit kind default applies.
 #[must_use]
 pub const fn unit_facing_policy(

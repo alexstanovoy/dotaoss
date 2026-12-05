@@ -738,3 +738,60 @@ fn fowl_play_raises_two_chicken_images_beside_shadow_shaman() {
         "the images last as long as the hex"
     );
 }
+
+/// The ticks, counted from the cast, on which each of Mass Serpent Ward's ten wards launched an
+/// attack at a hero standing 221 east and 36 north of the caster, wards in the order they appear.
+fn serpent_ward_launches(ticks: u32) -> Vec<Vec<u32>> {
+    let mut f = ss_arena(221);
+    set_ss_skills(&mut f, 6, 1, 1, 1, 1);
+    f.world.transform.get_mut(f.foe).expect("foe").pos = f.mid + Vec2::from_ints(221, 36);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(2000)),
+    );
+    f.world.refresh_stats();
+    f.world.fill_pools(f.hero);
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::MASS_SERPENT_WARD);
+    let aim = f.pos(f.foe);
+    let mut events = f.cast_events((0, r_slot, Target::Pos(aim)), 0);
+    let mut wards: Vec<(u32, Vec<u32>)> = Vec::new();
+    for tick in 0..ticks {
+        for event in events.drain(..) {
+            if let crate::game::Event::AttackLaunched { attacker, .. } = event
+                && let Some((_, launches)) =
+                    wards.iter_mut().find(|(ward, _)| *ward == attacker.idx)
+            {
+                launches.push(tick);
+            }
+        }
+        // The foe outlasts every volley, so that the wards never run out of a target.
+        f.world.fill_pools(f.foe);
+        for summon in f.world.timed_summons.iter() {
+            let ward = wire_id(summon.entity).idx;
+            if summon.ability == AbilityId::MASS_SERPENT_WARD
+                && !wards.iter().any(|(id, _)| *id == ward)
+            {
+                wards.push((ward, Vec::new()));
+            }
+        }
+        events = f.world.advance_trusted(&[]);
+    }
+    wards.into_iter().map(|(_, launches)| launches).collect()
+}
+
+#[test]
+fn mass_serpent_wards_all_launch_their_first_attack_on_one_tick_whichever_way_each_faces() {
+    let launches = serpent_ward_launches(30);
+
+    // Dota 7.42a, measured on the server: the wards spawn 0.3 s into the cast, take their target
+    // the tick after, and every one launches 0.3 s (the attack point) later, though the ring
+    // leaves each facing a different way; they turn on while the attack winds up.
+    assert_eq!(launches, vec![vec![19]; 10]);
+}
+
+#[test]
+fn mass_serpent_wards_launch_again_every_1600_ms() {
+    let launches = serpent_ward_launches(80);
+
+    assert_eq!(launches, vec![vec![19, 67]; 10]);
+}

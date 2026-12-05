@@ -622,48 +622,72 @@ fn map_buildings_attack_behind_without_changing_their_placed_facing() {
     }
 }
 
+/// An immobile ward facing east with an enemy 300 west of it, set on the enemy, before its
+/// first step.
+fn ward_with_an_enemy_behind(def: &'static bota_core::UnitDef) -> (World, Entity) {
+    let mut world = World::new();
+    let at = Vec2::from_ints(5000, 5000);
+    let ward = world.spawn_creep(def, Team::Radiant, at, 0, 0);
+    let enemy = world.spawn_creep(
+        &bota_core::MELEE_CREEP,
+        Team::Dire,
+        at + Vec2::from_ints(-300, 0),
+        0,
+        0,
+    );
+    world.transform.get_mut(ward).expect("ward").facing = bota_proto::Angle::default();
+    world.settle();
+    assert!(
+        !world.acts_without_turning(ward),
+        "immobile attack wards turn toward their targets"
+    );
+    world.set_target(ward, enemy);
+    world.set_order(
+        ward,
+        crate::game::UnitOrder::Attack {
+            target: enemy,
+            last_seen: at + Vec2::from_ints(-300, 0),
+        },
+    );
+    (world, ward)
+}
+
 #[test]
-fn immobile_serpent_and_plague_wards_still_turn_before_attacking() {
-    for def in [
-        &bota_core::heroes::shadow_shaman::SERPENT_WARD_UNIT,
-        &bota_core::heroes::venomancer::PLAGUE_WARD_UNIT,
-    ] {
-        let mut world = World::new();
-        let at = Vec2::from_ints(5000, 5000);
-        let ward = world.spawn_creep(def, Team::Radiant, at, 0, 0);
-        let enemy = world.spawn_creep(
-            &bota_core::MELEE_CREEP,
-            Team::Dire,
-            at + Vec2::from_ints(-300, 0),
-            0,
-            0,
-        );
-        world.transform.get_mut(ward).expect("ward").facing = bota_proto::Angle::default();
-        world.settle();
-        assert!(
-            !world.acts_without_turning(ward),
-            "immobile attack wards retain the generic facing requirement"
-        );
-        world.set_target(ward, enemy);
-        world.set_order(
-            ward,
-            crate::game::UnitOrder::Attack {
-                target: enemy,
-                last_seen: at + Vec2::from_ints(-300, 0),
-            },
-        );
+fn immobile_plague_ward_still_turns_before_attacking() {
+    let (mut world, ward) =
+        ward_with_an_enemy_behind(&bota_core::heroes::venomancer::PLAGUE_WARD_UNIT);
+    world.step();
+    assert!(
+        swinging(&world, ward).is_none(),
+        "MOVE_NONE does not remove the facing requirement"
+    );
+    for _ in 0..12 {
         world.step();
-        assert!(
-            swinging(&world, ward).is_none(),
-            "MOVE_NONE does not remove the facing requirement"
-        );
-        for _ in 0..12 {
-            world.step();
-        }
-        assert_ne!(
-            facing_of(&world, ward),
-            0,
-            "stationary attack wards turn toward targets"
-        );
     }
+    assert_ne!(
+        facing_of(&world, ward),
+        0,
+        "stationary attack wards turn toward targets"
+    );
+}
+
+#[test]
+fn serpent_ward_starts_its_swing_at_once_and_turns_while_it_winds_up() {
+    // Dota 7.42a, measured on the server with ten wards that each had to turn between 1 and
+    // 171 degrees: every ward launched 0.3 s after it took its target, however far it turned.
+    let (mut world, ward) =
+        ward_with_an_enemy_behind(&bota_core::heroes::shadow_shaman::SERPENT_WARD_UNIT);
+    world.step();
+    assert!(
+        swinging(&world, ward).is_some(),
+        "a Serpent Ward does not wait for its turn before it swings"
+    );
+    for _ in 0..12 {
+        world.step();
+    }
+    assert_ne!(
+        facing_of(&world, ward),
+        0,
+        "the Serpent Ward turns toward its target during the swing"
+    );
 }

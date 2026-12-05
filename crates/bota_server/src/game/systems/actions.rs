@@ -3037,10 +3037,20 @@ impl World {
         if self.acts_without_turning(attacker)
             || stats.turn_rate == 0
             || self.static_link_target(attacker) == Some(on)
+            || self.swings_while_turning(attacker)
         {
             return true;
         }
         self.faces(attacker, self.pos(on))
+    }
+
+    /// Whether an attacker winds its swing up while it is still coming round to its target.
+    fn swings_while_turning(&self, attacker: Entity) -> bool {
+        self.def.get(attacker).is_some_and(|def| {
+            def.0
+                .facing_class
+                .is_some_and(bota_core::swings_while_turning)
+        })
     }
 
     fn swing_range(&self, attacker: Entity, target: Entity, stats: &Stats) -> Fixed {
