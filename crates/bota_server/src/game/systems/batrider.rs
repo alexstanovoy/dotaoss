@@ -765,8 +765,8 @@ impl World {
         }
     }
 
-    /// The tether constrains the victim after the caster has taken this tick's step.
-    pub(crate) fn drag_lassos_after_walk(&mut self) {
+    /// Constrain the victim against the caster's resolved position for this movement tick.
+    pub(crate) fn constrain_lasso_positions(&mut self) {
         for index in 0..self.batrider.lassos.len() {
             let lasso = self.batrider.lassos[index];
             let Some(at) = self.pos(lasso.caster) else { continue };

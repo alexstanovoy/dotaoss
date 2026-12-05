@@ -308,7 +308,6 @@ impl World {
         self.recycle_entity_snapshot(entities);
         self.local_scratch = scratch;
         self.end_the_walk();
-        self.drag_lassos_after_walk();
     }
 
     /// One entity's tick of walking, as its [`World::walk_goal`] says.
