@@ -641,6 +641,16 @@ impl World {
             impact_radius: self.lv_int(caster, &SPIT_CREEP_V.impact_radius, 0),
             impact_damage: self.lv_int(caster, &SPIT_CREEP_V.burn_damage, 0),
             stun_ticks: self.lv_ticks(caster, &SPIT_CREEP_V.stun_duration, 0).max(1),
+            burn_interval: self.lv_ticks(caster, &SPIT_CREEP_V.burn_interval, 0).max(1) as u16,
+            burn_ground_ticks: self
+                .lv_ticks(caster, &SPIT_CREEP_V.burn_ground_duration, 0)
+                .max(1),
+            burn_linger_ticks: self
+                .lv_ticks(caster, &SPIT_CREEP_V.burn_linger_duration, 0)
+                .max(1),
+            move_slow_pct: self
+                .lv_int(caster, &SPIT_CREEP_V.move_slow_pct, 0)
+                .clamp(0, 100) as i16,
             passenger: Some(belly.passenger),
             from_spit: true,
             ..self.magma_glob(caster, (side, to), self.kisses_rank(caster), amp, 100)
@@ -816,7 +826,7 @@ impl World {
         multiplier_pct: i32,
     ) -> MagmaGlob {
         let data = &MORTIMER_KISSES_V;
-        let mut glob = MagmaGlob {
+        MagmaGlob {
             owner,
             team,
             target_pos,
@@ -826,33 +836,22 @@ impl World {
             impact_damage: self.lv_int(owner, &data.damage_per_impact, level) * multiplier_pct
                 / 100,
             stun_ticks: 0,
-            burn_dps: 0,
-            burn_interval: 0,
-            burn_ground_ticks: 0,
-            burn_linger_ticks: 0,
-            move_slow_pct: 0,
+            burn_dps: self.magma_burn_dps(owner, level, multiplier_pct),
+            burn_interval: self.lv_ticks(owner, &data.burn_interval, level).max(1) as u16,
+            burn_ground_ticks: self
+                .lv_ticks(owner, &data.burn_ground_duration, level)
+                .max(1),
+            burn_linger_ticks: self
+                .lv_ticks(owner, &data.burn_linger_duration, level)
+                .max(1),
+            move_slow_pct: self.lv_int(owner, &data.move_slow_pct, level).clamp(0, 100) as i16,
             passenger: None,
             from_spit: false,
-        };
-        self.set_magma_burn(&mut glob, level, multiplier_pct);
-        glob
+        }
     }
 
-    fn set_magma_burn(&self, glob: &mut MagmaGlob, level: usize, multiplier_pct: i32) {
-        let data = &MORTIMER_KISSES_V;
-        let caster = glob.owner;
-        glob.burn_dps =
-            (self.lv_int(caster, &data.burn_damage, level) * multiplier_pct / 100).max(1);
-        glob.burn_interval = self.lv_ticks(caster, &data.burn_interval, level).max(1) as u16;
-        glob.burn_ground_ticks = self
-            .lv_ticks(caster, &data.burn_ground_duration, level)
-            .max(1);
-        glob.burn_linger_ticks = self
-            .lv_ticks(caster, &data.burn_linger_duration, level)
-            .max(1);
-        glob.move_slow_pct = self
-            .lv_int(caster, &data.move_slow_pct, level)
-            .clamp(0, 100) as i16;
+    fn magma_burn_dps(&self, caster: Entity, level: usize, multiplier_pct: i32) -> i32 {
+        (self.lv_int(caster, &MORTIMER_KISSES_V.burn_damage, level) * multiplier_pct / 100).max(1)
     }
 
     fn push_magma_glob(&mut self, glob: MagmaGlob) {
@@ -1029,9 +1028,9 @@ impl World {
 
     fn land_magma_glob(&mut self, mut g: MagmaGlob) {
         if g.from_spit {
-            // Spit Out takes its burn from the Kisses rank at impact.
+            // Spit Out takes its burn damage from the Kisses rank at impact.
             let level = self.kisses_rank(g.owner);
-            self.set_magma_burn(&mut g, level, 100);
+            g.burn_dps = self.magma_burn_dps(g.owner, level, 100);
         }
         if let Some(p) = g.passenger {
             self.release_gobble_unit(p, g.target_pos);
