@@ -18,6 +18,9 @@ use crate::{
 /// What Dota 7.42a's `GetMaxLevel()` answers for a talent.
 const TALENT_MAX_LEVEL: u8 = 4;
 
+/// `DOTA_ABILITY_BEHAVIOR_HIDDEN` as Dota numbers the behavior bits.
+const HIDDEN_BIT: u32 = 1;
+
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_named_abilities(
         lua,
@@ -249,6 +252,11 @@ fn read_metadata(
             super::owner_context(&state, identity.owner())
                 .targeting(def, active.is_some_and(|slot| slot.on))
         });
+    let scripted = if state.workshop_layout {
+        scripted_row(&state, identity)
+    } else {
+        None
+    };
     let raw_level = view.level;
     let clamped_level = raw_level.max(1);
     let metadata_level = if active.is_some() {
@@ -272,7 +280,7 @@ fn read_metadata(
         ))),
         "GetDamageType" => Value::Number(damage_type(identity)),
         "GetToggleState" => Value::Boolean(active.is_some_and(|ability| ability.on)),
-        "IsToggle" => Value::Boolean(behavior(identity, targeting.as_ref()) & 512 != 0),
+        "IsToggle" => Value::Boolean(behavior(identity, targeting.as_ref(), scripted) & 512 != 0),
         "GetAutoCastState" => Value::Boolean(active.is_some_and(|ability| {
             ability.on && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast())
         })),
@@ -281,19 +289,27 @@ fn read_metadata(
             Identity::AttributeBonus { .. } => bota_core::rules::ATTRIBUTE_BONUS_MAX_LEVEL,
             // Dota 7.42a (run probe8): every talent answers 4 although its one point levels it once.
             Identity::Talent { .. } => TALENT_MAX_LEVEL,
+            // Dota 7.42a (round-5 run probes 8 and 14, twenty heroes): every other ability answers the MaxLevel its script gives it
+            // (4 where it gives none), whether or not the hero has learned it or the host keeps it in its book.
+            _ if state.workshop_layout => scripted.map_or_else(
+                || active.map_or(1, |ability| ability.max_level),
+                |row| row.max_level,
+            ),
             _ => active.map_or(1, |ability| ability.max_level),
         })),
         "IsPassive" => Value::Boolean(active.map_or_else(
-            || behavior(identity, targeting.as_ref()) & 2 != 0,
+            || behavior(identity, targeting.as_ref(), scripted) & 2 != 0,
             |ability| ability.passive,
         )),
         "IsHidden" => Value::Boolean(
-            view.hidden || (!active_linked_sub && behavior(identity, targeting.as_ref()) & 1 != 0),
+            view.hidden
+                || (!active_linked_sub
+                    && behavior(identity, targeting.as_ref(), scripted) & 1 != 0),
         ),
         "IsChanneling" => Value::Boolean(is_channeling(&state, identity)),
         "GetCastPoint" => Value::Number(cast_point(identity, metadata_level)),
         "GetBehavior" => {
-            let mut bits = behavior(identity, targeting.as_ref());
+            let mut bits = behavior(identity, targeting.as_ref(), scripted);
             if active_linked_sub {
                 bits &= !1;
             }
@@ -369,8 +385,25 @@ fn cast_point(identity: Identity, level: u8) -> f64 {
     millis_f64(milliseconds)
 }
 
-fn behavior(identity: Identity, def: Option<&bota_core::AbilityDef>) -> u32 {
-    if let Some(def) = def {
+/// The script's row of an ability or placeholder, for what bota's own definition does not carry.
+fn scripted_row(state: &State, identity: Identity) -> Option<&'static bota_core::AbilityData> {
+    match identity {
+        Identity::Placeholder { unit, at } => super::placeholder_row(state, unit, at),
+        _ => identity
+            .ability_id()
+            .and_then(bota_core::ability_def)
+            .and_then(|def| bota_core::ability_data(def.key)),
+    }
+}
+
+fn behavior(
+    identity: Identity,
+    def: Option<&bota_core::AbilityDef>,
+    scripted: Option<&bota_core::AbilityData>,
+) -> u32 {
+    let bits = if let (Identity::Placeholder { .. }, Some(row)) = (identity, scripted) {
+        workshop_bits(row.behavior)
+    } else if let Some(def) = def {
         let point_anchor = def.behavior.has(Behavior::VECTOR_TARGETING) && !def.unit_targeted();
         workshop_bits(def.behavior.and(Behavior::POINT.when(point_anchor)))
     } else if let Some(id) = identity.item_id() {
@@ -380,6 +413,14 @@ fn behavior(identity: Identity, def: Option<&bota_core::AbilityDef>) -> u32 {
         })
     } else {
         2
+    };
+    // Dota 7.42a (round-5 run probe14): only the script's own flag hides an ability. The host hides some it merely keeps out of
+    // its book (Morphling's Attribute Shift Strength), and Dota answers those visible.
+    match scripted {
+        Some(row) => {
+            (bits & !HIDDEN_BIT) | (u32::from(row.behavior.has(Behavior::HIDDEN)) * HIDDEN_BIT)
+        }
+        None => bits,
     }
 }
 
@@ -467,7 +508,10 @@ fn required_hero_level(
                 bota_core::attribute_bonus_floor(level)
             }
         }
-        Identity::Innate { .. } | Identity::Item { .. } | Identity::GroundItem { .. } => 200,
+        Identity::Innate { .. }
+        | Identity::Placeholder { .. }
+        | Identity::Item { .. }
+        | Identity::GroundItem { .. } => 200,
     }
 }
 
@@ -577,6 +621,6 @@ mod tests {
 
         let anchors = Behavior::POINT.and(Behavior::VECTOR_TARGETING);
         let expected = workshop_bits(anchors);
-        assert_eq!(behavior(identity, Some(def)) & expected, expected);
+        assert_eq!(behavior(identity, Some(def), None) & expected, expected);
     }
 }

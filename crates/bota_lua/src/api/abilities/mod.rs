@@ -19,6 +19,10 @@ const ATTRIBUTE_BONUS_KEY: &str = "special_bonus_attributes";
 /// What Dota 7.42a's script puts in a slot it keeps empty: the slot holds its place and `GetAbilityInSlot` answers nil.
 const EMPTY_SLOT_KEY: &str = "generic_hidden";
 
+/// How many keys a hero's script lists at most (`Ability1` to `Ability24`). Dota 7.42a (round-5 run probe14) seats the Attribute Bonus
+/// only where one of them is left: Invoker lists all 24 and has none.
+const SCRIPT_SLOT_LIMIT: usize = 24;
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Identity {
     Ability {
@@ -42,6 +46,12 @@ pub(crate) enum Identity {
     AttributeBonus {
         unit: EntityId,
     },
+    /// A key the hero's script lists that bota plays no ability for (`rubick_empty1`, `doom_bringer_empty2`, `rubick_hidden3`): Dota
+    /// 7.42a (round-5 run probe14) answers each as an ability that cannot be learned, `at` being its place in `script_slots`.
+    Placeholder {
+        unit: EntityId,
+        at: u8,
+    },
     Item {
         unit: EntityId,
         slot: ItemSlot,
@@ -61,6 +71,7 @@ impl Identity {
             }
             Self::Talent { .. }
             | Self::AttributeBonus { .. }
+            | Self::Placeholder { .. }
             | Self::Item { .. }
             | Self::GroundItem { .. } => None,
         }
@@ -113,6 +124,7 @@ impl Identity {
             Self::Innate { .. }
             | Self::Talent { .. }
             | Self::AttributeBonus { .. }
+            | Self::Placeholder { .. }
             | Self::GroundItem { .. } => None,
         }
     }
@@ -124,6 +136,7 @@ impl Identity {
             | Self::Innate { unit, .. }
             | Self::Talent { unit, .. }
             | Self::AttributeBonus { unit }
+            | Self::Placeholder { unit, .. }
             | Self::Item { unit, .. } => unit,
             Self::GroundItem { id, .. } => id,
         }
@@ -214,6 +227,7 @@ pub(super) fn view(state: &State, identity: Identity) -> Option<View> {
     match identity {
         Identity::Talent { unit, slot } => talent_view(state, unit, slot, alive),
         Identity::AttributeBonus { unit } => attribute_bonus_view(state, unit, alive),
+        Identity::Placeholder { unit, at } => placeholder_view(state, unit, at),
         Identity::Innate { id, .. } => innate_view(state, identity.owner(), id),
         Identity::Ability { id, .. } | Identity::SubAbility { id, .. } => {
             ability_view(state, identity, id, unit, alive)
@@ -262,6 +276,47 @@ fn attribute_bonus_view(state: &State, unit: EntityId, alive: bool) -> Option<Vi
     })
 }
 
+/// The script's row of the placeholder at place `at` of the hero's script.
+fn placeholder_row(
+    state: &State,
+    unit: EntityId,
+    at: u8,
+) -> Option<&'static bota_core::AbilityData> {
+    let data = state.hero(unit).and_then(bota_core::hero_data)?;
+    bota_core::ability_data(data.script_slots.get(usize::from(at))?)
+}
+
+fn placeholder_view(state: &State, unit: EntityId, at: u8) -> Option<View> {
+    let row = placeholder_row(state, unit, at)?;
+    Some(View {
+        hidden: row.behavior.has(bota_core::Behavior::HIDDEN),
+        ..View::inactive(row.key, 0)
+    })
+}
+
+/// Where the hero's script lists `key` when bota plays no ability by that name and the script gives it a row: its [`Identity::Placeholder`].
+fn placeholder_at(state: &State, unit: EntityId, key: &[u8]) -> Option<u8> {
+    let data = state.hero(unit).and_then(bota_core::hero_data)?;
+    let at = data
+        .script_slots
+        .iter()
+        .position(|listed| listed.as_bytes() == key)?;
+    let listed = data.script_slots[at];
+    let played = ability_by_key(key).is_some() || data.talents.contains(&listed);
+    (listed != EMPTY_SLOT_KEY && !played && bota_core::ability_data(listed).is_some())
+        .then(|| u8::try_from(at).ok())
+        .flatten()
+}
+
+/// Whether Dota 7.42a seats the Attribute Bonus for this hero's script (see [`SCRIPT_SLOT_LIMIT`]).
+fn has_attribute_bonus(state: &State, unit: EntityId) -> bool {
+    !state.workshop_layout
+        || state
+            .hero(unit)
+            .and_then(bota_core::hero_data)
+            .is_none_or(|data| data.script_slots.len() < SCRIPT_SLOT_LIMIT)
+}
+
 fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
     let innate = state.hero(owner).and_then(bota_core::hero_def)?.innate?;
     if innate != id {
@@ -279,12 +334,12 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
 }
 
 /// Whether the hero's script flags an ability `DOTA_ABILITY_BEHAVIOR_HIDDEN`, which Dota 7.42a answers `IsHidden()` true for (round-5
-/// run probe8: Keen Scope, Wrath of God and Tailwind, but not Death Charge, Retribution or Blur). A kit row may drop the flag from
-/// its behavior, so the script's own row is read.
+/// run probes 8 and 14: Keen Scope, Wrath of God, Tailwind and Armageddon's Flank end, but not Death Charge, Retribution or Blur).
+/// A kit row may drop the flag from its behavior, so the script's own row is read; the host's own `hidden` is no answer of Dota's.
 fn flagged_hidden(definition: &bota_core::AbilityDef) -> bool {
-    definition.hidden
-        || bota_core::ability_data(definition.key)
-            .is_some_and(|data| data.behavior.has(bota_core::Behavior::HIDDEN))
+    bota_core::ability_data(definition.key).map_or(definition.hidden, |data| {
+        data.behavior.has(bota_core::Behavior::HIDDEN)
+    })
 }
 
 /// Whether `definition` is a grant of the Shard or the Scepter that the hero does not have in effect, which Dota 7.42a answers
@@ -343,10 +398,21 @@ fn ability_view(
         .and_then(|parent| book.iter().find(|entry| entry.id == parent))
         .and_then(|entry| entry.level)
         .unwrap_or(0);
+    // Dota 7.42a (round-5 run probe14) hides what the script flags, a grant the hero lacks and the ability its action has swapped
+    // out (Icarus Dive while Stop sits in its place), and keeps visible the abilities the host merely leaves out of its book
+    // (Troll Warlord's melee Whirling Axes, Morphling's Attribute Shift Strength); of the commands no point learns, Visage's
+    // stone form is hidden while the familiars are not there.
+    let script_hidden = bota_core::ability_data(definition.key).is_some_and(|row| {
+        row.behavior.has(bota_core::Behavior::HIDDEN)
+            || row.behavior.has(bota_core::Behavior::NOT_LEARNABLE)
+    });
+    let swapped_out = book
+        .iter()
+        .any(|entry| entry.id != id && swapped_in(entry) && bota_core::learn_group(entry.id) == id);
     Some(View {
         range: bota_core::ability_cast_range(id, level),
         mana_cost: bota_core::ability_mana_cost(id, level.max(1)),
-        hidden: true,
+        hidden: script_hidden || swapped_out || grant_missing(state, owner, definition),
         ..View::inactive(definition.key, level)
     })
 }
@@ -608,7 +674,9 @@ fn read_statistic(
         let unit_search = u64::from(snapshot.units.len().max(1).ilog2()) + 1;
         vm.charge_fuel(match identity {
             Identity::GroundItem { .. } => snapshot.loot.len() as u64,
-            Identity::Talent { .. } | Identity::AttributeBonus { .. } => {
+            Identity::Talent { .. }
+            | Identity::AttributeBonus { .. }
+            | Identity::Placeholder { .. } => {
                 2 * players + unit_search + snapshot.talents.len() as u64
             }
             _ => 6 * players + 6 * unit_search,
@@ -755,8 +823,10 @@ fn workshop_slot(
             let key = script[index];
             lookup_ability(vm, state, unit, |_| key.as_bytes())?
         }
-        Ordering::Equal => Some(Identity::AttributeBonus { unit }),
-        Ordering::Greater => {
+        Ordering::Equal if has_attribute_bonus(state, unit) => {
+            Some(Identity::AttributeBonus { unit })
+        }
+        Ordering::Equal | Ordering::Greater => {
             vm.charge_fuel((book.len() * script.len()) as u64)?;
             // A kit ability its script never names is the host's own variant (Visage's stone form of the cloak), which Dota
             // has no slot for; only what a script adds while the match runs (a stolen spell) sits after the Attribute Bonus.
@@ -768,7 +838,7 @@ fn workshop_slot(
             book.iter()
                 .enumerate()
                 .filter(|(_, entry)| unlisted(entry))
-                .nth(index - script.len() - 1)
+                .nth(index - script.len() - usize::from(has_attribute_bonus(state, unit)))
                 .map(|(slot, entry)| Identity::Ability {
                     unit,
                     slot: AbilitySlot(slot as u8),
@@ -947,6 +1017,13 @@ pub(super) fn lookup_ability(
             return Ok(Some(Identity::SubAbility { unit: id, id: sub }));
         }
     }
+    if state.workshop_layout {
+        let listed = state.hero(id).and_then(bota_core::hero_data);
+        vm.charge_fuel(listed.map_or(0, |data| data.script_slots.len()) as u64)?;
+        if let Some(at) = placeholder_at(state, id, key(vm)) {
+            return Ok(Some(Identity::Placeholder { unit: id, at }));
+        }
+    }
     vm.charge_fuel(snapshot.players.len() as u64)?;
     let Some(player) = state.player(id) else {
         return Ok(None);
@@ -962,7 +1039,7 @@ pub(super) fn lookup_ability(
     let keys = hero.talents.map_or(8, |tree| tree.len());
     vm.charge_fuel(keys as u64)?;
     if key(vm) == ATTRIBUTE_BONUS_KEY.as_bytes() {
-        return Ok(Some(Identity::AttributeBonus { unit: id }));
+        return Ok(has_attribute_bonus(state, id).then_some(Identity::AttributeBonus { unit: id }));
     }
     Ok(lookup_talent(hero, player.hero, id, key(vm)))
 }

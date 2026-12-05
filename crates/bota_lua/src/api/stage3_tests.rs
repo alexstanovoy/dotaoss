@@ -147,8 +147,9 @@ fn workshop_slot_layout_never_exposes_four_ability_ultimate_in_bonus_slots() {
         assert(bot:GetAbilityInSlot(0) ~= nil)
         assert(bot:GetAbilityInSlot(1) ~= nil)
         assert(bot:GetAbilityInSlot(2) ~= nil)
-        assert(bot:GetAbilityInSlot(3) == nil)
-        assert(bot:GetAbilityInSlot(4) == nil)
+        -- Dota 7.42a (round-5 run probe14): Doom's script keeps two empty abilities in 3 and 4, no ability of his kit
+        assert(bot:GetAbilityInSlot(3):GetName() == 'doom_bringer_empty1')
+        assert(bot:GetAbilityInSlot(4):GetName() == 'doom_bringer_empty2')
         local ult = bot:GetAbilityInSlot(5)
         assert(ult ~= nil and ult:IsUltimate())
     "#,
