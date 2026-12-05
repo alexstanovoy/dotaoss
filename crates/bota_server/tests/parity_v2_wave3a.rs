@@ -232,7 +232,7 @@ mod shard_01 {
         );
         m.until(55, |m| {
             m.events[0].iter().any(|event| matches!(event,
-            EventKind::AbilityCast { caster, ability: got } if *caster == kobold && *got == ability
+            EventKind::AbilityCast { caster, ability: got, .. } if *caster == kobold && *got == ability
         ))
         });
         let immediate = m.hero(1).statuses.bits & StatusFlags::BROKEN != 0;
@@ -452,7 +452,7 @@ mod shard_02 {
             assert!(
                 self.events[0].iter().any(|event| matches!(
                     event,
-                    EventKind::AbilityCast { caster: unit, ability: id }
+                    EventKind::AbilityCast { caster: unit, ability: id, .. }
                         if (*unit, *id) == (caster, ability)
                 )),
                 "{ability:?} took effect"
@@ -1008,7 +1008,7 @@ mod shard_06 {
             self.events[seat].iter().any(|event| {
                 matches!(
                     event,
-                    EventKind::AbilityCast { caster: who, ability: what }
+                    EventKind::AbilityCast { caster: who, ability: what, .. }
                         if *who == caster && *what == ability
                 )
             })
@@ -1218,7 +1218,7 @@ mod shard_07 {
             let caster = self.hero(seat).id;
             for _ in 0..=30 {
                 if let Some(&(tick, _)) = self.events[seat].iter().find(|(_, event)| {
-                    matches!(event, EventKind::AbilityCast { caster: unit, ability }
+                    matches!(event, EventKind::AbilityCast { caster: unit, ability, .. }
                         if *unit == caster && *ability == id)
                 }) {
                     return tick;
@@ -1506,7 +1506,7 @@ mod shard_08 {
         let caster = scenario.hero(0).id;
         for _ in 0..20 {
             if scenario.events[0].iter().any(|event| {
-                matches!(event, EventKind::AbilityCast { caster: source, ability: AbilityId::DEATH_SEEKER }
+                matches!(event, EventKind::AbilityCast { caster: source, ability: AbilityId::DEATH_SEEKER, .. }
                     if *source == caster)
             }) {
                 break;
@@ -1514,7 +1514,7 @@ mod shard_08 {
             scenario.advance(1);
         }
         assert!(scenario.events[0].iter().any(|event| {
-            matches!(event, EventKind::AbilityCast { caster: source, ability: AbilityId::DEATH_SEEKER }
+            matches!(event, EventKind::AbilityCast { caster: source, ability: AbilityId::DEATH_SEEKER, .. }
                 if *source == caster)
         }), "setup: Death Seeker was released before Sven moved");
         scenario.place(1, cast_position + Vec2::from_ints(0, 480));
@@ -1753,14 +1753,14 @@ mod shard_09 {
         game.cast(0, Some(shaman), bomb, game.target(0, 1));
         for _ in 0..24 {
             if game.facts[0].iter().any(|event| {
-                matches!(event, EventKind::AbilityCast { caster, ability } if *caster == shaman && *ability == bomb)
+                matches!(event, EventKind::AbilityCast { caster, ability, .. } if *caster == shaman && *ability == bomb)
             }) {
                 break;
             }
             game.advance(1);
         }
         assert!(game.facts[0].iter().any(|event| {
-            matches!(event, EventKind::AbilityCast { caster, ability } if *caster == shaman && *ability == bomb)
+            matches!(event, EventKind::AbilityCast { caster, ability, .. } if *caster == shaman && *ability == bomb)
         }), "fixture: the player-controlled Ice Shaman released Incendiary Bomb");
         let has_burn = |game: &Match| {
             game.hero(1)
@@ -2682,9 +2682,9 @@ mod shard_13 {
             for _ in 0..60 {
                 for event in scenario.events.drain(..) {
                     match event {
-                        EventKind::AbilityCast { caster, ability }
-                            if caster == mage && ability == snowball =>
-                        {
+                        EventKind::AbilityCast {
+                            caster, ability, ..
+                        } if caster == mage && ability == snowball => {
                             cast_tick.get_or_insert(scenario.game.tick());
                         }
                         EventKind::Damaged {

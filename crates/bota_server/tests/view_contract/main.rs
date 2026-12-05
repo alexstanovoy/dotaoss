@@ -2,6 +2,7 @@ mod activity;
 mod alternate_actions;
 mod barriers;
 mod channels;
+mod client_facts;
 mod control_table;
 mod effective_controls;
 mod forced_motion;

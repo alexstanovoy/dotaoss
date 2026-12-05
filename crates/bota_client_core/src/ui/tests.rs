@@ -1064,6 +1064,11 @@ fn a_channel_safe_cast_or_use_mid_warp_leaves_orders_held_by_the_teleport_option
         EventKind::AbilityCast {
             caster: hero,
             ability: bota_proto::AbilityId::ROT,
+            point: None,
+            target: None,
+            facing: None,
+            level: None,
+            audience: None,
         },
     ] {
         let mut app = a_started_app();
@@ -1078,6 +1083,11 @@ fn a_channel_safe_cast_or_use_mid_warp_leaves_orders_held_by_the_teleport_option
                 EventKind::AbilityCast {
                     caster: hero,
                     ability: bota_proto::AbilityId::TWIN_GATE_WARP,
+                    point: None,
+                    target: None,
+                    facing: None,
+                    level: None,
+                    audience: None,
                 },
                 event.clone(),
             ],
@@ -1105,6 +1115,11 @@ fn a_second_click_on_the_gate_mid_warp_is_sent_through_and_never_replayed() {
         events: vec![EventKind::AbilityCast {
             caster: owned(1, UnitKind::Hero, Some(SlotId(0))).id,
             ability: bota_proto::AbilityId::TWIN_GATE_WARP,
+            point: None,
+            target: None,
+            facing: None,
+            level: None,
+            audience: None,
         }],
     });
     app.act(Intent::MoveTo((100.0, 0.0)));
@@ -1536,6 +1551,11 @@ fn a_core_cue_keeps_the_event_that_determines_its_visibility() {
     let event = EventKind::AbilityCast {
         caster: us,
         ability: bota_proto::AbilityId::RAZE_NEAR,
+        point: None,
+        target: None,
+        facing: None,
+        level: None,
+        audience: None,
     };
     app.handle(bota_proto::ServerMsg::Events {
         tick: 10,

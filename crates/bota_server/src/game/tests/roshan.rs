@@ -2329,7 +2329,7 @@ fn migration_throw_is_absorbed_at_cast_point_and_a_blocked_attempt_only_consumes
     let mut blocked = false;
     for _ in 0..50 {
         for event in world.step() {
-            if matches!(event.kind(),EventKind::AbilityCast{caster,ability} if caster==crate::game::wire_id(hero)&&ability==NeutralAbility::SpellBlock.id())
+            if matches!(event.kind(),EventKind::AbilityCast {caster,ability, .. } if caster==crate::game::wire_id(hero)&&ability==NeutralAbility::SpellBlock.id())
             {
                 blocked = true;
             }

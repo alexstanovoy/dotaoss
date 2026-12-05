@@ -1677,6 +1677,12 @@ impl World {
         )
     }
 
+    /// A scene may name a body only while it is seen as a unit.
+    pub(super) fn scene_actor_audience(&self, unit: Entity) -> EventVisibility {
+        let told = |team| self.sees_now(team, unit) && !self.mischief_disguises(Some(team), unit);
+        EventVisibility::of(told(Team::Radiant), told(Team::Dire))
+    }
+
     /// Who may be told which unit dealt something: its own side and each
     /// side that sees it as it happens. Everyone when no unit dealt it or
     /// when a dead seated hero's lingering spell deals damage.

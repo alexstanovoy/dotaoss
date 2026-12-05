@@ -1126,8 +1126,13 @@ fn project_events_inner(
                     true
                 }
             }
-            EventKind::AbilityCast { caster, .. } => {
-                ctx.visible_units.contains(caster) && !ctx.visible_mischief_units.contains(caster)
+            EventKind::AbilityCast {
+                caster, audience, ..
+            } => {
+                let delivered = audience.is_some()
+                    || (ctx.visible_units.contains(caster)
+                        && !ctx.visible_mischief_units.contains(caster));
+                delivered && bota_core::visibility::project_scene_event(&mut ev, ctx.team)
             }
             EventKind::LevelUp { unit, level } => {
                 if !ctx.visible_units.contains(unit) || ctx.visible_mischief_units.contains(unit) {
@@ -2898,6 +2903,11 @@ mod tests {
             EventKind::AbilityCast {
                 caster: enemy_fog_id,
                 ability: AbilityId::LAGUNA_BLADE,
+                point: None,
+                target: None,
+                facing: None,
+                level: None,
+                audience: None,
             },
             EventKind::Died {
                 unit: enemy_vis_id,

@@ -41,8 +41,11 @@ impl EventKind {
                 visit(unit);
                 by.iter_mut().for_each(visit);
             }
-            EventKind::AbilityCast { caster: unit, .. }
-            | EventKind::LevelUp { unit, .. }
+            EventKind::AbilityCast { caster, target, .. } => {
+                visit(caster);
+                target.as_deref_mut().into_iter().for_each(visit);
+            }
+            EventKind::LevelUp { unit, .. }
             | EventKind::StructureDestroyed { unit, .. }
             | EventKind::RuneActivated { unit, .. }
             | EventKind::RuneBottled { unit, .. }

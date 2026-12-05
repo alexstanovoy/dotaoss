@@ -620,7 +620,7 @@ mod shard_02 {
             assert!(
                 self.events[0].iter().any(|event| matches!(
                     event,
-                    EventKind::AbilityCast { caster: unit, ability: id }
+                    EventKind::AbilityCast { caster: unit, ability: id, .. }
                         if (*unit, *id) == (caster, ability)
                 )),
                 "{ability:?} took effect"
@@ -1538,10 +1538,9 @@ mod shard_05 {
         );
         let mut first_released = false;
         for _ in 0..24 {
-            if game.events[0].contains(&EventKind::AbilityCast {
-                caster: *first,
-                ability,
-            }) {
+            if game.events[0].iter().any(|event| matches!(
+                event, EventKind::AbilityCast { caster, ability: used, .. } if caster == first && *used == ability
+            )) {
                 first_released = true;
                 break;
             }
@@ -1558,10 +1557,9 @@ mod shard_05 {
             "the other player-controlled Shard Golem can cast without a shared cooldown: {second_rejections:?}"
         );
         for _ in 0..24 {
-            if game.events[0].contains(&EventKind::AbilityCast {
-                caster: *second,
-                ability,
-            }) {
+            if game.events[0].iter().any(|event| matches!(
+                event, EventKind::AbilityCast { caster, ability: used, .. } if caster == second && *used == ability
+            )) {
                 return;
             }
             game.advance(1);
@@ -1789,7 +1787,7 @@ mod shard_06 {
             self.events[seat].iter().any(|event| {
                 matches!(
                     event,
-                    EventKind::AbilityCast { caster: who, ability: what }
+                    EventKind::AbilityCast { caster: who, ability: what, .. }
                         if *who == caster && *what == ability
                 )
             })
@@ -2808,7 +2806,7 @@ mod shard_09 {
         game.advance(6);
 
         assert!(game.facts[0].iter().any(|event| {
-            matches!(event, EventKind::AbilityCast { caster, ability } if *caster == thunderhide && *ability == frenzy)
+            matches!(event, EventKind::AbilityCast { caster, ability, .. } if *caster == thunderhide && *ability == frenzy)
         }), "fixture: dominated Thunderhide completed the targeted Frenzy cast");
         assert_eq!(
             game.hero(0).attack_speed - before,
@@ -4218,7 +4216,7 @@ mod shard_13 {
             },
         );
         scenario.advance(30);
-        let cast = scenario.events.iter().any(|event| matches!(event, EventKind::AbilityCast { caster, ability } if *caster == seal && *ability == NeutralAbility::SealFlop.id()));
+        let cast = scenario.events.iter().any(|event| matches!(event, EventKind::AbilityCast { caster, ability, .. } if *caster == seal && *ability == NeutralAbility::SealFlop.id()));
         let moved = scenario.views[0]
             .unit(seal)
             .expect("seal remains alive")
@@ -4452,7 +4450,7 @@ mod shard_14 {
         fn cast_occurred(&self, seat: usize, ability: AbilityId) -> bool {
             let caster = self.hero(seat).id;
             self.events[seat].iter().any(|event| {
-                matches!(event, EventKind::AbilityCast { caster: who, ability: what }
+                matches!(event, EventKind::AbilityCast { caster: who, ability: what, .. }
                     if *who == caster && *what == ability)
             })
         }

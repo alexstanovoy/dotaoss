@@ -2188,7 +2188,7 @@ mod shard_12 {
         );
         for _ in 0..30 {
             if game.events[0].iter().any(|event| matches!(event,
-                EventKind::AbilityCast { caster, ability } if *caster == id && *ability == NeutralAbility::Eggstremism.id()
+                EventKind::AbilityCast { caster, ability, .. } if *caster == id && *ability == NeutralAbility::Eggstremism.id()
             )) {
                 break;
             }

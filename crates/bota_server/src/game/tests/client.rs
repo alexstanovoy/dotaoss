@@ -345,6 +345,11 @@ fn attack_launch_bursts_preserve_older_recent_facts_and_update_the_durable_launc
                     events: vec![EventKind::AbilityCast {
                         caster: attacker,
                         ability: bota_proto::AbilityId::RAZE_NEAR,
+                        point: None,
+                        target: None,
+                        facing: None,
+                        level: None,
+                        audience: None,
                     }],
                 },
                 &mut (),

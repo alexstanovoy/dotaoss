@@ -721,7 +721,7 @@ mod shard_02 {
             assert!(
                 self.events[0].iter().any(|event| matches!(
                     event,
-                    EventKind::AbilityCast { caster: unit, ability: id }
+                    EventKind::AbilityCast { caster: unit, ability: id, .. }
                         if (*unit, *id) == (caster, ability)
                 )),
                 "{ability:?} took effect"

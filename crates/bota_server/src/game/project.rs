@@ -553,7 +553,7 @@ impl World {
     }
 
     /// Whether a viewer's units carry this entity.
-    fn carried(&self, viewer: Option<Team>, entity: Entity) -> bool {
+    pub(super) fn carried(&self, viewer: Option<Team>, entity: Entity) -> bool {
         self.entities.contains(entity)
             && self.snapshot_revealed(entity)
             && (self.viewer_sees(viewer, entity) || self.own_to(viewer, entity))

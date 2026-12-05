@@ -352,6 +352,13 @@ pub enum EventVisibility {
 }
 
 impl EventVisibility {
+    pub(crate) fn seen_by(self) -> bota_proto::SeenBy {
+        bota_proto::SeenBy {
+            radiant: self.tells(Team::Radiant),
+            dire: self.tells(Team::Dire),
+        }
+    }
+
     /// The audience of the two teams told: Radiant when `radiant`, Dire
     /// when `dire`.
     pub fn of(radiant: bool, dire: bool) -> EventVisibility {

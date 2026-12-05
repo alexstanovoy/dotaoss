@@ -183,7 +183,7 @@ impl Match {
         for _ in 0..60 {
             if let Some(&(tick, _)) = self.events[seat].iter().rev().find(|(tick, event)| {
                 *tick >= since
-                    && matches!(event, EventKind::AbilityCast { caster: unit, ability: id }
+                    && matches!(event, EventKind::AbilityCast { caster: unit, ability: id, .. }
                     if *unit == caster && *id == ability)
             }) {
                 return tick;

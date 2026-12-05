@@ -201,10 +201,9 @@ fn walk_across_fissure(shard: bool) -> Vec2 {
     );
     scene.wait(30);
     let caster = scene.hero(0).id;
-    assert!(scene.events[0].contains(&EventKind::AbilityCast {
-        caster,
-        ability: AbilityId::FISSURE,
-    }));
+    assert!(scene.events[0].iter().any(|event| matches!(
+        event, EventKind::AbilityCast { caster: unit, ability: AbilityId::FISSURE, .. } if *unit == caster
+    )));
     scene.place(0, origin + Vec2::from_ints(650, 160));
     scene.issue(
         0,
@@ -291,13 +290,9 @@ fn recasting_time_dilation_leaves_the_first_debuff_active() {
     let caster = scene.hero(0).id;
     let casts = scene.events[0]
         .iter()
-        .filter(|&event| {
-            *event
-                == EventKind::AbilityCast {
-                    caster,
-                    ability: AbilityId::TIME_DILATION,
-                }
-        })
+        .filter(|event| matches!(
+            event, EventKind::AbilityCast { caster: unit, ability: AbilityId::TIME_DILATION, .. } if *unit == caster
+        ))
         .count();
     assert_eq!(casts, 2, "both Time Dilation orders completed");
     let distinct = scene
@@ -429,7 +424,9 @@ fn empower_cannot_be_cast_on_magnus_himself() {
     scene.wait(18);
     let casts = scene.events[0]
         .iter()
-        .filter(|&event| *event == EventKind::AbilityCast { caster, ability })
+        .filter(|event| matches!(
+            event, EventKind::AbilityCast { caster: unit, ability: used, .. } if *unit == caster && *used == ability
+        ))
         .count();
     assert_eq!(
         casts, 0,
@@ -471,13 +468,9 @@ fn reverse_polarity_recast_adds_a_second_all_attributes_talent_stack() {
     let caster = scene.hero(0).id;
     let casts = scene.events[0]
         .iter()
-        .filter(|&event| {
-            *event
-                == EventKind::AbilityCast {
-                    caster,
-                    ability: AbilityId::REVERSE_POLARITY,
-                }
-        })
+        .filter(|event| matches!(
+            event, EventKind::AbilityCast { caster: unit, ability: AbilityId::REVERSE_POLARITY, .. } if *unit == caster
+        ))
         .count();
     assert_eq!(casts, 2, "both Reverse Polarity casts must complete");
     assert_eq!(

@@ -1,11 +1,9 @@
 //! One absorption path for cast-time and projectile-impact spell blocks.
 use super::applied::cooldown_after;
-use crate::game::{
-    AbilityBook, Entity, Event, EventVisibility, Modifiers, Stats, Table, World, wire_id,
-};
+use crate::game::{AbilityBook, Entity, Modifiers, Stats, Table, World};
 use bota_core::heroes::chaos_knight::data::CHAOS_KNIGHT_REALITY_RIFT_V as RIFT_V;
 use bota_core::{NeutralAbility, ReflectPolicy, Spell, ability_cooldown, rules};
-use bota_proto::{AbilityId, EventKind, Target, Team};
+use bota_proto::{AbilityId, Target, Team};
 
 #[derive(Clone, Copy, Debug)]
 pub struct BlockActivation {
@@ -201,14 +199,7 @@ impl World {
     }
 
     pub(crate) fn tell_ability_triggered(&mut self, caster: Entity, ability: AbilityId) {
-        self.events.push(Event::Fact {
-            kind: EventKind::AbilityCast {
-                caster: wire_id(caster),
-                ability,
-            },
-            visible_to: self.who_may_know(caster, None),
-            gold_hidden_from: None,
-            source_told_to: EventVisibility::Everyone,
-        });
+        let commit = self.cast_commit(caster, ability, Target::None);
+        self.tell_cast(commit, Some(self.carried_level(caster, ability)));
     }
 }

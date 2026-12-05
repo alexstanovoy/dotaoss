@@ -25,6 +25,9 @@ pub(super) struct CastCommit {
     pub vector_end: Option<Vec2>,
     pub distance_squared: Option<i64>,
     target: Target,
+    facing: Option<bota_proto::Angle>,
+    facing_told_to: crate::game::EventVisibility,
+    side: Option<bota_proto::Team>,
 }
 impl CastOutcome {
     pub fn went(self) -> bool {
@@ -93,7 +96,44 @@ impl World {
             vector_end,
             distance_squared,
             target,
+            facing: self.transform.get(caster).map(|body| body.facing),
+            facing_told_to: self.scene_actor_audience(caster),
+            side: self.team.get(caster).copied(),
         }
+    }
+
+    pub(super) fn tell_cast(&mut self, commit: CastCommit, rank: Option<u8>) {
+        use crate::game::{Event, EventVisibility, wire_id};
+        use bota_proto::{EventKind, SceneAudience};
+        let visible = self.scene_actor_audience(commit.caster);
+        let own = commit
+            .side
+            .map_or(EventVisibility::Nobody, EventVisibility::OneTeam);
+        let point = match commit.target {
+            Target::Pos(_) | Target::Vector { .. } => commit.point,
+            Target::VectorUnit { .. } => commit.vector_end,
+            Target::None | Target::Unit(_) => None,
+        };
+        self.events.push(Event::Fact {
+            kind: EventKind::AbilityCast {
+                caster: wire_id(commit.caster),
+                ability: commit.ability,
+                point,
+                target: commit.unit.map(|unit| Box::new(wire_id(unit))),
+                facing: commit.facing,
+                level: rank.filter(|&level| level > 0),
+                audience: Some(SceneAudience {
+                    event: visible.seen_by(),
+                    source: commit.facing_told_to.seen_by(),
+                    target: own.seen_by(),
+                    point: own.seen_by(),
+                    level: own.seen_by(),
+                }),
+            },
+            visible_to: visible,
+            gold_hidden_from: None,
+            source_told_to: EventVisibility::Everyone,
+        });
     }
 
     pub(crate) fn ability_is_toggle(&self, entity: Entity, id: AbilityId) -> bool {
@@ -197,10 +237,11 @@ impl World {
             return CastOutcome::Refused;
         };
         if slot == super::objective::FIENDS_GATE_SLOT {
+            let commit = self.cast_commit(entity, ability.id, target);
             return if self.cast_blocked(entity, ability, def).is_none()
                 && self.warp_begins(entity, target)
             {
-                self.tell_ability_triggered(entity, ability.id);
+                self.tell_cast(commit, Some(ability.level));
                 CastOutcome::Applied
             } else {
                 CastOutcome::Refused
@@ -353,7 +394,7 @@ impl World {
             self.on_mana_spent_largo(entity, cost);
             if !self.alive(entity) {
                 self.set_ability_cooldown(entity, at, ability.id, Some(cooldown));
-                self.tell_ability_triggered(entity, ability.id);
+                self.tell_cast(committed, Some(ability.level));
                 return CastOutcome::Applied;
             }
         }
@@ -382,7 +423,8 @@ impl World {
         if !def.toggle() {
             self.record_oblivion_cast(entity, ability.id);
         }
-        let paid = self.pay_for_ability(committed, at, cost, cooldown, pre_paid_mana);
+        let paid =
+            self.pay_for_ability(committed, ability.level, at, cost, cooldown, pre_paid_mana);
         if refund_rune_lick {
             self.restore_mana(entity, paid, None);
         }
@@ -515,7 +557,7 @@ impl World {
         let cooldown = self.ability_cooldown(caster, held.id, held.level);
         let committed =
             self.cast_commit(caster, held.id, Target::Unit(crate::game::wire_id(victim)));
-        _ = self.pay_for_ability(committed, at, cost, Some(cooldown), None);
+        _ = self.pay_for_ability(committed, held.level, at, cost, Some(cooldown), None);
         Some(crate::game::HitEffect::Impetus {
             level: held.level - 1,
             from: self.pos(caster)?,
@@ -572,6 +614,7 @@ impl World {
     fn pay_for_ability(
         &mut self,
         commit: CastCommit,
+        rank: u8,
         at: usize,
         cost: i32,
         cooldown: Option<u32>,
@@ -626,7 +669,7 @@ impl World {
         }
         self.set_ability_cooldown(entity, at, ability, cooldown);
         self.on_ability_cast_rubick(entity, at, ability);
-        self.tell_ability_triggered(entity, ability);
+        self.tell_cast(commit, Some(rank));
         paid
     }
 

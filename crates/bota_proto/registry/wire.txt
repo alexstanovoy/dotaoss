@@ -1099,3 +1099,13 @@ variant AlternateAction 4 ToggleAuto
 variant AlternateAction 5 SwitchMode
 field ItemView 16 alternate_action: Option<AlternateAction>
 field UnitView 58 activity: ActivityView
+field SceneAudience 0 event: SeenBy
+field SceneAudience 1 source: SeenBy
+field SceneAudience 2 target: SeenBy
+field SceneAudience 3 point: SeenBy
+field SceneAudience 4 level: SeenBy
+field EventKind::AbilityCast 2 point: Option<Vec2>
+field EventKind::AbilityCast 3 target: Option<EntityId>
+field EventKind::AbilityCast 4 facing: Option<Angle>
+field EventKind::AbilityCast 5 level: Option<u8>
+field EventKind::AbilityCast 6 audience: Option<SceneAudience>

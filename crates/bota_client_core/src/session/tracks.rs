@@ -399,7 +399,9 @@ impl Tracks {
     /// Folds one tick's validated events in, casts first.
     pub(crate) fn fold_events(&mut self, tick: u32, events: &[EventKind]) {
         for event in events {
-            if let EventKind::AbilityCast { caster, ability } = *event
+            if let EventKind::AbilityCast {
+                caster, ability, ..
+            } = *event
                 && let Some(entity) = self.get_mut(caster)
             {
                 entity.last_ability_cast = Some(AbilityCastObservation { tick, ability });

@@ -120,6 +120,37 @@ pub fn project_ground_zone(
     true
 }
 
+/// Applies the publication permissions measured when a spatial event happened.
+pub fn project_scene_event(event: &mut bota_proto::EventKind, viewer: Team) -> bool {
+    use bota_proto::EventKind;
+    match event {
+        EventKind::AbilityCast {
+            point,
+            target,
+            facing,
+            level,
+            audience,
+            ..
+        } => {
+            let seen = audience.take();
+            if !seen.is_some_and(|seen| seen.point.by(viewer)) {
+                *point = None;
+            }
+            if !seen.is_some_and(|seen| seen.target.by(viewer)) {
+                *target = None;
+            }
+            if !seen.is_some_and(|seen| seen.source.by(viewer)) {
+                *facing = None;
+            }
+            if !seen.is_some_and(|seen| seen.level.by(viewer)) {
+                *level = None;
+            }
+            seen.is_none_or(|seen| seen.event.by(viewer))
+        }
+        _ => false,
+    }
+}
+
 /// A real opposing hero, tower, or fountain close enough sees through Mischief.
 pub fn mischief_revealed_to(
     unit: Team,

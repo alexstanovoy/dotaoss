@@ -100,6 +100,13 @@
 //! told as jumps; nor is one told by measuring a distance, only by the rule that sets the unit down.
 //!
 //! [`PositionDiscontinuity`]: crate::EventKind::PositionDiscontinuity
+//! What a cast aimed at is the casting side's alone. [`AbilityCast`] tells
+//! every side that sees the caster which ability went off and, in `facing`,
+//! the way the caster looked when it went. The ground `point`, the aimed unit
+//! (`target`) and the ability's `level` go to the caster's side only: another
+//! side learns of an aim from what it sees (a missile, a ring, a body) and
+//! never from the order.
+//!
 //! [`Damaged`]: crate::EventKind::Damaged
 //! [`Missed`]: crate::EventKind::Missed
 //! [`Healed`]: crate::EventKind::Healed

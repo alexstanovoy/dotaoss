@@ -730,8 +730,7 @@ fn backtrack_checks_spell_block_and_break_before_rolling() {
         events
             .iter()
             .any(|event| matches!(event.kind(), EventKind::AbilityCast {
-        caster, ability,
-    } if caster == wire_id(f.hero) && ability == bota_core::NeutralAbility::SpellBlock.id()))
+        caster, ability, .. } if caster == wire_id(f.hero) && ability == bota_core::NeutralAbility::SpellBlock.id()))
     );
     let backtrack_rolled = |world: &World, unit| {
         world

@@ -49,7 +49,7 @@ fn until_cast(world: &mut World, caster: Entity, ability: NeutralAbility, ticks:
     for _ in 0..ticks {
         let events = world.step();
         let cast = events.iter().any(|event| {
-            matches!(event.kind(), EventKind::AbilityCast { caster: who, ability: id }
+            matches!(event.kind(), EventKind::AbilityCast { caster: who, ability: id, .. }
                 if who == wire_id(caster) && id == ability.id())
         });
         if cast {

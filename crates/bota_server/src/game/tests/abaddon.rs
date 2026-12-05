@@ -836,7 +836,7 @@ fn mist_coil_can_target_roshan_as_a_basic_enemy() {
         .iter()
         .filter(|event| {
             matches!(event.kind(),
-        bota_proto::EventKind::AbilityCast { caster, ability: AbilityId::MIST_COIL }
+        bota_proto::EventKind::AbilityCast { caster, ability: AbilityId::MIST_COIL, .. }
         if caster == wire_id(f.hero))
         })
         .count();

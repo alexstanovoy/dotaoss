@@ -75,6 +75,11 @@ fn unseen_enemy_ability_cast_is_withheld_from_opposing_side() {
         kind: EventKind::AbilityCast {
             caster,
             ability: bota_proto::AbilityId::MEAT_HOOK,
+            point: None,
+            target: None,
+            facing: None,
+            level: None,
+            audience: None,
         },
         visible_to: EventVisibility::Everyone,
         gold_hidden_from: None,

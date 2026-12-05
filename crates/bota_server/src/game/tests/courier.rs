@@ -256,11 +256,10 @@ fn courier_auxiliary_casts_keep_delivery_tracking_a_moving_owner() {
         let events = advance_validated(&mut world, Some(courier), order);
 
         assert_eq!(world.errand.get(courier), Some(&Errand::ToOwner));
-        assert!(events.iter().any(|event| event.kind()
-            == EventKind::AbilityCast {
-                caster: wire_id(courier),
-                ability,
-            }));
+        assert!(events.iter().any(|event| matches!(
+            event.kind(), EventKind::AbilityCast { caster, ability: used, .. }
+                if caster == wire_id(courier) && used == ability
+        )));
         assert_eq!(
             world.abilities.get(courier).expect("book").slots[usize::from(slot)].cooldown,
             cooldown

@@ -1289,7 +1289,9 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
             }
             if let GameEvent::Fact { kind, .. } = ev {
                 match kind {
-                    EventKind::AbilityCast { caster, ability } => {
+                    EventKind::AbilityCast {
+                        caster, ability, ..
+                    } => {
                         for side in 0..2 {
                             if sessions[side * 5].current().unwrap().units.iter().any(|u| {
                                 u.id == *caster

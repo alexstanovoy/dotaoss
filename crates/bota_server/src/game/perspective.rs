@@ -256,10 +256,9 @@ fn clamp_events_with_runs_to(
 fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
     let hide_dealer = !event.source_told_to().tells(mine);
     match kind {
-        EventKind::AbilityCast {
-            caster: _,
-            ability: _,
-        } => return !hide_dealer,
+        EventKind::AbilityCast { .. } => {
+            return !hide_dealer && bota_core::visibility::project_scene_event(kind, mine);
+        }
         EventKind::ItemUsed {
             caster,
             item: _,

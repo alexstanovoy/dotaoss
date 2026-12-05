@@ -2401,7 +2401,7 @@ mod shard_07 {
             let caster = self.hero(seat).id;
             for _ in 0..=30 {
                 if let Some(&(tick, _)) = self.events[seat].iter().find(|(_, event)| {
-                    matches!(event, EventKind::AbilityCast { caster: unit, ability }
+                    matches!(event, EventKind::AbilityCast { caster: unit, ability, .. }
                         if *unit == caster && *ability == id)
                 }) {
                     return tick;
@@ -4094,7 +4094,7 @@ mod shard_12 {
             self.events[seat].iter().any(|event| {
                 matches!(
                     event,
-                    EventKind::AbilityCast { caster: who, ability: what }
+                    EventKind::AbilityCast { caster: who, ability: what, .. }
                         if *who == caster && *what == ability
                 )
             })

@@ -5,8 +5,8 @@
 //! dealt them only a dealer it sees.
 
 use crate::{
-    AbilityId, EntityId, Inflictor, ItemId, LotusTier, ObjectiveKind, RuneKind, SlotId, Team,
-    UnitKind, Vec2,
+    AbilityId, Angle, EntityId, Inflictor, ItemId, LotusTier, ObjectiveKind, RuneKind, SeenBy,
+    SlotId, Team, UnitKind, Vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +37,17 @@ pub struct GoldAward {
     pub team: Team,
     pub kind: GoldAwardKind,
     pub amount: i32,
+}
+
+/// The permissions at the instant of a spatial event, for replay projection.
+/// The per-team stream strips this record after applying it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct SceneAudience {
+    pub event: SeenBy,
+    pub source: SeenBy,
+    pub target: SeenBy,
+    pub point: SeenBy,
+    pub level: SeenBy,
 }
 
 /// A single thing that happened on one tick.
@@ -135,6 +146,16 @@ pub enum EventKind {
         /// Who cast it.
         caster: EntityId,
         ability: AbilityId,
+        /// The ground aim, when this perspective is entitled to the order's point.
+        point: Option<Vec2>,
+        /// The aimed unit, independent of the ground aim of a vector cast.
+        target: Option<Box<EntityId>>,
+        /// The caster's facing when the cast was committed.
+        facing: Option<Angle>,
+        /// The ability's carried rank, to the side that can see the ability bar.
+        level: Option<u8>,
+        /// Exact event-time disclosure, retained only in a full recording.
+        audience: Option<SceneAudience>,
     },
     /// A hero gained a level. Not sent for a level gained while it is dead,
     /// and told to the other side only when it sees the hero.

@@ -797,6 +797,11 @@ pub fn all_events() -> Vec<EventKind> {
         EventKind::AbilityCast {
             caster: entity(7),
             ability: AbilityId(3),
+            point: None,
+            target: None,
+            facing: None,
+            level: None,
+            audience: None,
         },
         EventKind::LevelUp {
             unit: entity(7),

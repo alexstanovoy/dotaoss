@@ -151,7 +151,7 @@ impl Scenario {
     fn cast_witness(&self, seat: usize, ability: AbilityId) -> bool {
         let own = self.handle(seat, seat);
         self.facts[seat].iter().any(|fact| {
-            matches!(fact, EventKind::AbilityCast { caster, ability: cast }
+            matches!(fact, EventKind::AbilityCast { caster, ability: cast, .. }
                 if *caster == own && *cast == ability)
         })
     }

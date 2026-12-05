@@ -221,7 +221,9 @@ impl App {
                     self.cue(CueKind::LevelUp, 0.9, None);
                 }
             }
-            EventKind::AbilityCast { caster, ability } => self.on_cast(caster, ability),
+            EventKind::AbilityCast {
+                caster, ability, ..
+            } => self.on_cast(caster, ability),
             EventKind::ItemBought { slot, item } => {
                 if Some(slot) == self.my_slot {
                     self.quick_buy.bought(item);

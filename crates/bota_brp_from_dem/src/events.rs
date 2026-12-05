@@ -911,7 +911,15 @@ fn project_combat_log_entry_inner(
             if let Some((_, caster, _)) = attacker_hero
                 && let Some(Inflictor::Ability(ability)) = inflictor
             {
-                out.push(EventKind::AbilityCast { caster, ability });
+                out.push(EventKind::AbilityCast {
+                    caster,
+                    ability,
+                    point: None,
+                    target: None,
+                    facing: None,
+                    level: None,
+                    audience: None,
+                });
             }
         }
         combat_log::ITEM => {
