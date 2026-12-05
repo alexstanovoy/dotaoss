@@ -949,6 +949,38 @@ fn shard_split_earth_marks_the_pending_echo_for_both_teams() {
 }
 
 #[test]
+fn a_public_split_earth_echo_does_not_reveal_its_caster() {
+    let mut game = Match::new(
+        &[(Team::Radiant, HeroId::LESHRAC), (Team::Dire, HeroId::AXE)],
+        false,
+    );
+    game.place(1, WEST + Vec2::from_ints(0, 3500));
+    let ability = AbilityId::SPLIT_EARTH;
+    game.learn(0, ability);
+    game.cheat(0, Cheat::ToggleUpgrade { scepter: false });
+    let center = WEST + Vec2::from_ints(225, 0);
+    game.cast(0, ability, Target::Pos(center));
+    let sees_marker = |game: &Match| {
+        game.view(1)
+            .ground_zones
+            .iter()
+            .any(|zone| zone.ability == ability && zone.center == center)
+    };
+    assert!(game.wait_for(2 * SECOND, sees_marker));
+    let view = game.view(1);
+    let marker = view
+        .ground_zones
+        .iter()
+        .find(|zone| zone.ability == ability && zone.center == center)
+        .expect("Dire receives the pending echo");
+    assert_eq!(marker.remaining_ticks, 0);
+    assert!(
+        view.units.iter().all(|unit| unit.hero != Some(HeroId::LESHRAC)),
+        "the marker reveals neither Leshrac nor his position"
+    );
+}
+
+#[test]
 fn killing_a_warlock_imp_with_laguna_blade_does_not_detonate_it() {
     let mut game = Match::duel(HeroId::WARLOCK, HeroId::LINA);
     game.cheat(0, Cheat::AllVision { on: true });
