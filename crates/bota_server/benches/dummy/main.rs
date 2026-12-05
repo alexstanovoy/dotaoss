@@ -34,7 +34,7 @@ const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
 const SKIRMISH_TICKS: u32 = 9_000;
 
 /// The world and handed-out fingerprints at the end of the skirmish.
-const SKIRMISH_DIGEST: (u64, u64) = (0xf6b7_0139_fec2_83f8, 0x5d3a_a95d_4f78_b8a1);
+const SKIRMISH_DIGEST: (u64, u64) = (0xf6b7_0139_fec2_83f8, 0x9b12_64fe_7c9d_c4e2);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;

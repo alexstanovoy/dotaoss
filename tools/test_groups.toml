@@ -307,6 +307,7 @@ paths = [
     "crates/bota_server/src/game/tests/delay.rs",
     "crates/bota_server/src/game/tests/fillers.rs",
     "crates/bota_server/src/game/tests/core_rules.rs",
+    "crates/bota_server/src/game/tests/view_stats.rs",
     "crates/bota_server/src/game/components/tests/validation.rs",
     "crates/bota_server/src/game/components/tests/protocol.rs",
 ]
@@ -332,6 +333,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::delay::",
     "game::tests::fillers::",
     "game::tests::core_rules::",
+    "game::tests::view_stats::",
     "game::components::tests::validation::",
     "game::components::tests::protocol::",
     "game::components::modifiers::size_tests::",

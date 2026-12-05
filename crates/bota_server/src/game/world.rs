@@ -1929,10 +1929,16 @@ impl World {
         self.scan_facts(&mut events);
         self.neutral_crafting_facts(&mut events);
         self.tick_applied();
+        // What Movement, Actions, Damage and the applied stat changes ran down moved settles
+        // before anything shows it: the view reads the stat table as the tick leaves it, and the
+        // next tick's own settlement would show a speed, a regeneration or a resistance a tick late.
+        self.timed(Phase::Stats, World::refresh_stats);
         self.note_ability_bars();
         #[cfg(test)]
         self.assert_carrier_index();
         self.debug_assert_inherited_upgrades();
+        #[cfg(test)]
+        self.assert_view_stats_settled();
         self.building_tick_view = false;
         events
     }

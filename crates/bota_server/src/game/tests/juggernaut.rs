@@ -894,6 +894,154 @@ fn items_during_blade_fury_all_work_and_during_omnislash_only_those_that_do_not_
     }
 }
 
+/// A Juggernaut twenty ticks into `context` with a scroll to read and a fountain of his side to
+/// carry him to.
+fn spin_with_scroll(context: Context) -> Spin {
+    let mut spin = Spin::begin(context);
+    let at = bota_core::fountain_pos(spin.f.world.map, Team::Radiant);
+    spin.f
+        .world
+        .spawn_unit(&bota_core::FOUNTAIN, Team::Radiant, at);
+    spin.f.world.settle();
+    let scroll = crate::game::ItemStack::free_scroll(SlotId(0), spin.f.world.tick);
+    spin.f
+        .world
+        .inventory
+        .get_mut(spin.f.hero)
+        .expect("the hero's bag")
+        .receive(scroll);
+    spin
+}
+
+fn read_scroll_order() -> Order {
+    Order::Use {
+        slot: bota_proto::ItemSlot::TOWN_PORTAL,
+        target: Target::None,
+    }
+}
+
+/// The ticks the scroll in the hero's town portal slot still has to cool, as his side is shown.
+fn scroll_cooldown(world: &World, hero: Entity) -> u32 {
+    world
+        .view(Team::Radiant)
+        .unit(wire_id(hero))
+        .and_then(|unit| unit.town_portal.as_ref().map(|scroll| scroll.cooldown_left))
+        .expect("the scroll is shown")
+}
+
+/// Dota's server (`wsb_jugg2b`, `wsb_per3`/`per4`): a Town Portal Scroll is read in Blade Fury. The
+/// 75 mana of the read is paid and the scroll cools down for its 80 seconds when the channel
+/// starts, the blades go on cutting through the whole channel, and he lands 90 ticks after it
+/// started. Dota turns him towards the portal before the channel starts (2, 3 and 5 ticks for 36,
+/// 93 and 180 degrees, `evidence/periodic/probe_per4.log`); bota does not turn a reader, so the
+/// order and the start are one tick here.
+#[test]
+fn a_town_portal_scroll_is_read_during_blade_fury_which_keeps_cutting_until_he_lands() {
+    let mut spin = spin_with_scroll(Context::BladeFury);
+    let hero = spin.f.hero;
+    let mana_before = spin.f.world.mana.get(hero).expect("mana").mana;
+    let start = spin.f.pos(hero);
+    let read = [Command {
+        slot: SlotId(0),
+        unit: None,
+        order: read_scroll_order(),
+        queue: false,
+        seq: 0,
+    }];
+    spin.f.world.advance_checked(&read);
+    assert!(
+        spin.f.world.refused.is_empty(),
+        "{:?}",
+        spin.f.world.refused
+    );
+    let paid = mana_before - spin.f.world.mana.get(hero).expect("mana").mana;
+    let regenerated = stats_of(&spin.f.world, hero).mana_regen;
+    assert!(
+        (paid + regenerated - Fixed::from_int(75)).raw.abs() <= 1,
+        "the scroll's 75 mana is paid as the channel starts: {paid:?} paid, {regenerated:?} regenerated"
+    );
+    assert_eq!(
+        scroll_cooldown(&spin.f.world, hero),
+        2400,
+        "eighty seconds from the read"
+    );
+    let mut landed_at = None;
+    let mut last_blow_at = 0;
+    for tick in 1..=120u32 {
+        let events = spin.f.world.advance_trusted(&[]);
+        if landed_at.is_none() && spin.f.pos(hero) != start {
+            landed_at = Some(tick);
+        }
+        let blow = events.iter().any(|event| {
+            matches!(
+                event,
+                crate::game::Event::Fact {
+                    kind: EventKind::Damaged {
+                        inflictor: Some(Inflictor::Ability(AbilityId::BLADE_FURY)),
+                        ..
+                    },
+                    ..
+                }
+            )
+        });
+        if blow && landed_at.is_none() {
+            last_blow_at = tick;
+        }
+    }
+    assert_eq!(
+        landed_at,
+        Some(90),
+        "he lands 90 ticks after the channel started"
+    );
+    assert!(
+        last_blow_at + 6 >= 90,
+        "the blades cut to the end of the channel: the last blow at {last_blow_at}"
+    );
+}
+
+/// Dota's server (`wsb_jugg2b`): a Town Portal Scroll is refused in Omnislash. No mana is paid,
+/// the scroll does not cool down and he is not carried away: the slash runs its length out.
+#[test]
+fn a_town_portal_scroll_is_refused_during_omnislash_which_runs_on() {
+    let mut spin = spin_with_scroll(Context::Omnislash);
+    let hero = spin.f.hero;
+    let mana_before = spin.f.world.mana.get(hero).expect("mana").mana;
+    spin.f.world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: None,
+        order: read_scroll_order(),
+        queue: false,
+        seq: 0,
+    }]);
+    let refusals: Vec<RejectReason> = spin
+        .f
+        .world
+        .refused
+        .iter()
+        .map(|refused| refused.reason)
+        .collect();
+    assert_eq!(
+        refusals,
+        vec![RejectReason::Disabled],
+        "the order is refused"
+    );
+    for _ in 0..4 {
+        spin.f.step(1);
+    }
+    let mana_after = spin.f.world.mana.get(hero).expect("mana").mana;
+    assert!(
+        mana_after >= mana_before,
+        "no mana is paid: {mana_before:?} -> {mana_after:?}"
+    );
+    assert_eq!(
+        scroll_cooldown(&spin.f.world, hero),
+        0,
+        "the scroll does not cool down"
+    );
+    assert!(!spin.f.world.is_channelling(hero), "nothing is read");
+    assert!(spin.f.world.has_omnislash(hero), "the slash goes on");
+}
+
 /// Dota's server (`wsb_jugg2b`): a move, an attack, a stop or a hold ordered mid-Omnislash does
 /// not end it; it runs its length out (98 ticks after the cast order), and then the order's
 /// result shows: a move walks to its spot, the rest leave him where the slashes did.

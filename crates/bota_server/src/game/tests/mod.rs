@@ -216,6 +216,7 @@ mod ursa;
 mod vengefulspirit;
 mod venomancer;
 mod view_bounds;
+mod view_stats;
 mod viper;
 mod visage;
 mod vision;

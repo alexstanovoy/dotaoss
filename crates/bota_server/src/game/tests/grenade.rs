@@ -330,13 +330,20 @@ fn a_grenade_never_takes_its_throwers_last_point_and_misses_what_stands_outside(
             target: Target::Pos(wide),
         },
     );
+    let mut max_before = world.stats.get(hero).expect("standing").max_hp;
     while slot_of(&world, hero, 0).map(|stack| stack.charges) == Some(2) {
+        max_before = world.stats.get(hero).expect("standing").max_hp;
         events.extend(world.advance_trusted(&[]));
     }
+    // The charge spent takes health from the grenade's carrier along with its cost, and the pool
+    // follows its maximum within that very tick: the last point it left, scaled the same.
+    let max_after = world.stats.get(hero).expect("standing").max_hp;
+    assert!(max_after < max_before, "a spent charge carries less health");
     let left = world.health.get(hero).expect("standing").hp;
+    let last_point_kept = Fixed::from_ratio(max_after.to_int(), max_before.to_int());
     assert!(
-        left >= Fixed::ONE && left < Fixed::from_int(2),
-        "the health cost leaves the last point, not {left:?}"
+        (left.raw - last_point_kept.raw).abs() <= 1 && world.alive(hero),
+        "the health cost leaves the last point ({last_point_kept:?} after the maximum shrank), not {left:?}"
     );
     assert!(
         slot_of(&world, hero, 0).is_some_and(|stack| stack.charges == 1 && stack.cooldown > 0),

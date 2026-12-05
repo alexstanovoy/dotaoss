@@ -127,6 +127,18 @@ macro_rules! stat_inputs {
     };
 }
 
+#[cfg(test)]
+thread_local! {
+    static WATCH_VIEW_STATS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes every tick this thread runs from now on check that the stats it ends
+/// with are the settled ones.
+#[cfg(test)]
+pub(crate) fn watch_view_stats() {
+    WATCH_VIEW_STATS.with(|watch| watch.set(true));
+}
+
 impl World {
     pub(crate) fn refresh_stats(&mut self) {
         self.sync_shard_abilities();
@@ -578,6 +590,67 @@ impl World {
         super::stat_overlays::settle_stat_overlays(&overlays, &mut expected.stats);
         super::match_tether_speeds(&self.wisp.tethers, &mut expected.stats);
         self.assert_entity_stats_equal(entity, &expected);
+    }
+
+    /// Units whose cached stats differ from stats derived afresh from the
+    /// state they now stand in, as `(unit, cached, fresh)`. What the view
+    /// shows is the cached table, so any entry is a stat the view shows
+    /// before the change that moved it has settled. Structures are skipped:
+    /// their guards are laid over the derived stats on purpose, and so is any
+    /// unit's invulnerability a guard holds.
+    #[cfg(test)]
+    pub(crate) fn unsettled_stats(&mut self) -> Vec<(Entity, Stats, Stats)> {
+        let mut unsettled = Vec::new();
+        let entities: Vec<Entity> = self.entities.iter().collect();
+        for entity in entities {
+            let is_structure = self
+                .kind
+                .get(entity)
+                .is_some_and(|&kind| bota_core::kind_def(kind).structure);
+            if !self.def.contains(entity) || is_structure {
+                continue;
+            }
+            let only = [entity];
+            let cx = self.stat_context(Some(&only));
+            let mut expected = recompute(&cx, cx.only);
+            settle_summon_stats(&self.timed_summons, Some(&only), &mut expected.stats);
+            self.specialist
+                .settle_substitution_stats(Some(&only), &mut expected.stats);
+            let overlays = self.stat_overlays(Some(&only));
+            super::stat_overlays::settle_stat_overlays(&overlays, &mut expected.stats);
+            super::match_tether_speeds(&self.wisp.tethers, &mut expected.stats);
+            if let (Some(cached), Some(fresh)) =
+                (self.stats.get(entity), expected.stats.get(entity))
+            {
+                // A guard (a cheat's, a Guarded unit's) lays invulnerability over the derived stats.
+                let mut fresh = *fresh;
+                fresh.invulnerable |= cached.invulnerable;
+                if *cached != fresh {
+                    unsettled.push((entity, *cached, fresh));
+                }
+            }
+        }
+        unsettled
+    }
+
+    /// Panics when a unit's stats stand unsettled at the end of a tick, for
+    /// worlds whose test asked to be watched (`watch_view_stats`).
+    #[cfg(test)]
+    pub(crate) fn assert_view_stats_settled(&mut self) {
+        static SWEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let sweep = *SWEEP.get_or_init(|| std::env::var_os("BOTA_WATCH_VIEW_STATS").is_some());
+        if !sweep && !WATCH_VIEW_STATS.with(std::cell::Cell::get) {
+            return;
+        }
+        if let Some((entity, cached, fresh)) = self.unsettled_stats().into_iter().next() {
+            panic!(
+                "tick {}: the view would show unsettled stats of {entity:?} (kind {:?}, hero {:?}, modifiers {:?}): cached {cached:?}, fresh {fresh:?}",
+                self.tick,
+                self.kind.get(entity),
+                self.hero.get(entity),
+                self.modifiers.get(entity),
+            );
+        }
     }
 
     fn stat_context<'a>(&'a mut self, only: Option<&'a [Entity]>) -> StatsCx<'a> {

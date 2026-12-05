@@ -602,10 +602,11 @@ fn a_heart_regenerates_a_share_of_the_missing_health_once() {
         world.health.get_mut(hero).expect("alive").hp = Fixed::from_int(100);
         world.step();
         let hurt = world.stats.get(hero).expect("derived").hp_regen;
-        (hurt - full.hp_regen, full.max_hp - Fixed::from_int(100))
+        // The regeneration shown is the one of the health the tick ended with.
+        let missing = full.max_hp - world.health.get(hero).expect("alive").hp;
+        (hurt - full.hp_regen, missing)
     };
-    let per_tick =
-        |of: Fixed| Fixed::from_ratio(of.to_int() * 150, 10_000 * rules::TICKS_PER_SECOND as i32);
+    let per_tick = |of: Fixed| of.mul_ratio(150, 10_000 * rules::TICKS_PER_SECOND as i32);
     for items in [&[ItemId::HEART][..], &[ItemId::HEART, ItemId::HEART]] {
         let (share, missing) = missing_share(items);
         assert!(
