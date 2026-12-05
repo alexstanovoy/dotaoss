@@ -264,8 +264,8 @@ struct ProjectedMeta {
 /// - invisible effect casters (scrubbed to `None` while keeping the effect, matching
 ///   `bota_server::World::project_effect`) and projectile sources/targets (preserving attack
 ///   missiles on visible loot);
-/// - enemy hero `aggro` target/draw_wait, all enemy/neutral windup swings, and holds on unseen
-///   targets;
+/// - enemy hero `aggro` target until the hero has begun to swing at it, enemy hero `draw_wait`, all
+///   enemy/neutral windup swings, and holds on unseen targets;
 /// - enemy player private economy/xp/stash/kit/upgrades/buyback/courier state, fogged/illusion-
 ///   ambiguous `PlayerView::unit`, and fogged `seen_at`;
 /// - opposing `order_delays`, `stock`, `glyphs` cooldown/charges, fogged enemy `talents` and
@@ -665,7 +665,10 @@ fn project_view_inner(
             entry.swing = None;
         }
         if !own && u_kind == UnitKind::Hero {
-            entry.target = None;
+            // Dota's `GetAttackTarget` names an enemy hero's target from its first swing, not while it walks up.
+            if !entry.engaged {
+                entry.target = None;
+            }
             entry.draw_wait = None;
         }
         if entry
@@ -2625,7 +2628,20 @@ mod tests {
                 .collect::<Vec<_>>(),
             [SlotId(0)]
         );
-        assert!(rad.aggro.is_empty());
+        // The enemy hero swings at a unit of Radiant: its target is told, its windup and wait are not.
+        let [foe] = rad.aggro.as_slice() else {
+            panic!("one aggro entry, the enemy hero's: {:?}", rad.aggro);
+        };
+        assert_eq!(foe.unit, enemy_id);
+        assert_eq!(foe.target, Some(own_id));
+        assert!(foe.engaged);
+        assert_eq!(foe.swing, None);
+        assert_eq!(foe.draw_wait, None);
+        // Walking up to it, the target stays its own side's.
+        let mut walking = view.clone();
+        walking.aggro[0].engaged = false;
+        let rad_walking = project_view_for_team(&walking, Team::Radiant, None);
+        assert!(rad_walking.aggro.is_empty());
         assert!(rad.tethers.is_empty());
         assert!(!rad.lairs[0].alive_known_by.dire);
         assert!(rad.lairs[0].alive_known_by.radiant);

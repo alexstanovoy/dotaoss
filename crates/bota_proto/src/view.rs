@@ -478,7 +478,9 @@ pub struct AggroView {
     /// The unit this describes.
     pub unit: EntityId,
     /// Whom it is set on: what it attacks or walks up to attack. Absent when
-    /// it is set on nobody, or on a unit this view does not carry.
+    /// it is set on nobody, or on a unit this view does not carry. Of an enemy
+    /// hero, only whom it has begun to swing at (see [`engaged`](Self::engaged)):
+    /// what it walks up to attack is its own side's.
     pub target: Option<EntityId>,
     /// Its swing in the windup. Absent between swings, in the recovery after
     /// one, and when the swing is at a unit this view does not carry.
