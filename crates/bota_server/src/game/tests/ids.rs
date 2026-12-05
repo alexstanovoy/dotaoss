@@ -928,6 +928,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::LONE_DRUID_SPIRIT_LINK_SPEED,
             EffectId::LONE_DRUID_TRUE_FORM,
             EffectId::SPIRIT_BEAR_RETURN,
+            EffectId::LONE_DRUID_STORED_SPIRIT,
             EffectId::ENIGMA_MALEFICE,
             EffectId::ENIGMA_EIDOLON,
             EffectId::ENIGMA_MIDNIGHT_PULSE,
