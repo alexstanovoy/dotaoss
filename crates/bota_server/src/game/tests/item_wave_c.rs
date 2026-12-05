@@ -300,16 +300,20 @@ fn force_staff_ordered_on_an_enemy_within_its_enemy_range_casts_without_walking(
     let foe_start = world.pos(foe).expect("foe pos");
 
     use_order_on(&mut world, 0, foe);
-    step_ticks(&mut world, 30);
-    // Closing to the 550 ally range would have walked some 200.
-    // Not exact: the caster should stand still at 800 (`enemy_cast_range` 850) but walks some
-    // 38 first (listed as a bug).
-    let walked = start.distance_squared(world.pos(hero).expect("caster pos"));
-    assert!(
-        walked < Vec2::from_ints(100, 0).distance_squared(Vec2::ZERO),
-        "caster cast from 800 without closing in, ended at {:?}",
-        world.pos(hero)
-    );
+    let mut committed = false;
+    for _ in 0..30 {
+        if world.inventory.get(hero).unwrap().slots[0]
+            .is_some_and(|stack| stack.cooldown > 0)
+        {
+            committed = true;
+            break;
+        }
+        world.step();
+    }
+    assert!(committed, "Force Staff committed");
+    // Build 6997 enemy_cast_range is 850, so the caster at 800 never closes in.
+    assert_eq!(world.pos(hero), Some(start), "Force Staff is already in range");
+    step_ticks(&mut world, 15);
     assert_ne!(
         world.pos(foe).expect("foe pos"),
         foe_start,

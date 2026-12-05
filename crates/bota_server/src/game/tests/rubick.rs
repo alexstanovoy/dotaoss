@@ -1493,3 +1493,29 @@ fn rubick_enemy_telekinesis_reach_grows_with_rank() {
         assert_eq!(range, reach, "level {level}");
     }
 }
+
+#[test]
+fn ordered_telekinesis_lands_a_lifted_enemy_at_the_point() {
+    let mut f = rubick(480);
+    f.cast_hero_projected(Ab::TELEKINESIS, Target::Unit(wire_id(f.foe)));
+    f.step(10);
+    assert!(f.has_effect(f.foe, Ef::TELEKINESIS));
+    let origin = f.world.rubick.lifts[0].origin;
+    // KV Telekinesis Land is POINT with a maximum rank-four displacement of 375.
+    f.cast_hero_projected(Ab::TELEKINESIS_LAND, Target::Pos(origin + Vec2::from_ints(0, 600)));
+    assert_eq!(f.world.rubick.lifts[0].land, origin + Vec2::from_ints(0, 375));
+}
+
+#[test]
+fn ordered_shard_telekinesis_self_lands_at_the_point() {
+    let mut f = rubick(800);
+    super::hero_harness::grant_shard(&mut f.world, f.hero);
+    let origin = f.pos(f.hero);
+    f.cast_hero_projected(Ab::TELEKINESIS, Target::Unit(wire_id(f.hero)));
+    f.step(6);
+    assert!(f.has_effect(f.hero, Ef::TELEKINESIS));
+    // Telekinesis Land Self takes a ground point. The aim is within its KV radius.
+    let point = origin + Vec2::from_ints(200, 0);
+    f.cast_hero_projected(Ab::TELEKINESIS_LAND_SELF, Target::Pos(point));
+    assert_eq!(f.world.rubick.lifts[0].land, point);
+}

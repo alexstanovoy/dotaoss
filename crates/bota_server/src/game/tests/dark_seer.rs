@@ -678,3 +678,35 @@ fn enemy_illusion_rune_pickup_preserves_wall_replica_and_no_cross_team_leak() {
         "enemy-controlled replica must not hide the real hero's unit ID from that enemy team"
     );
 }
+
+#[test]
+fn surge_with_its_aoe_talent_buffs_allies_at_the_ordered_point() {
+    let mut f = ds_arena(700);
+    set_ds_skills(&mut f, 25, 0, 0, 4, 0);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (450, 0));
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    book.talents = book.talents.with(bota_proto::TalentSlot(7));
+    let point = f.pos(ally);
+    f.cast_hero_projected(AbilityId::SURGE, Target::Pos(point));
+    f.step(15);
+    // The L25 KV talent is a 350-unit area. The caster stands outside it.
+    assert_eq!((f.has_effect(ally, EffectId::DARK_SEER_SURGE),
+        f.has_effect(f.hero, EffectId::DARK_SEER_SURGE)), (true, false));
+    assert_eq!(stats_of(&f.world, ally).move_speed, Fixed::from_int(550));
+}
+
+#[test]
+fn ion_shell_accepts_a_friendly_summon_and_applies_its_full_duration() {
+    let mut f = ds_arena(800);
+    set_ds_skills(&mut f, 7, 0, 4, 0, 0);
+    let spirit = f.world.spawn_timed_summon(f.hero, AbilityId::FORGE_SPIRIT,
+        &bota_core::heroes::invoker::FORGED_SPIRIT_UNITS[0][0],
+        f.mid + Vec2::from_ints(250, 0), 300, None, 2);
+    f.world.settle();
+    f.cast_hero_projected(AbilityId::ION_SHELL, Target::Unit(wire_id(spirit)));
+    f.step(15);
+    let duration = f.world.modifiers.get(spirit).unwrap().active()
+        .find(|m| m.kind.effect_id() == EffectId::DARK_SEER_ION_SHELL).and_then(|m| m.ticks_total);
+    // Rank-four KV duration is 26 seconds on a hero or basic unit.
+    assert_eq!(duration, Some(26 * bota_core::rules::TICKS_PER_SECOND));
+}

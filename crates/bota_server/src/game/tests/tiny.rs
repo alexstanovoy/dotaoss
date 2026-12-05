@@ -416,3 +416,17 @@ fn avalanche_resists_status_once() {
     assert!(base > 4);
     super::modifier_funnel::assert_half_duration(&mut f, EffectId::TINY_AVALANCHE_STUN, base);
 }
+
+#[test]
+fn talented_tiny_orders_toss_at_a_ground_point() {
+    let mut f = HeroTestFixture::new(HeroId::TINY, 140);
+    f.set_level_and_skills(f.hero, 20, [0, 4, 0, 0]);
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    book.talents = book.talents.with(TalentSlot(4));
+    let point = f.mid + Vec2::from_ints(480, 0);
+    let expected = f.world.resolve_landing_for(f.foe, point).at;
+    f.cast_hero_projected(AbilityId::TINY_TOSS, Target::Pos(point));
+    f.step(33);
+    // Point targeting comes from the level-20 talent. KV airtime is 1.1 s.
+    assert_eq!(f.pos(f.foe), expected);
+}

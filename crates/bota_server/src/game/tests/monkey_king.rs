@@ -730,3 +730,27 @@ fn mischief_conceals_identity_talents_sighting_stats_and_aggro() {
     );
     assert_disguised_creep_stats(unit);
 }
+
+#[test]
+fn primal_spring_early_accepts_a_point_while_preserving_the_original_landing() {
+    let mut f = mk_fixture(600);
+    f.set_level_and_skills(f.hero, 15, [0, 4, 4, 0, 1, 0, 4, 1]);
+    f.world.sync_shard_abilities();
+    let tree = f.pos(f.hero) + Vec2::from_ints(220, 0);
+    f.world.trees.plant(tree, f.world.tick + 300);
+    f.world.settle();
+    let target = f.pos(f.foe);
+    f.cast_hero_projected(AbilityId::TREE_DANCE, Target::Pos(tree));
+    f.step(30);
+    assert!(f.has_effect(f.hero, EffectId::TREE_DANCE_PERCH));
+    f.cast_hero_projected(AbilityId::PRIMAL_SPRING, Target::Pos(target));
+    f.step(12);
+    assert!(f.world.is_channelling(f.hero));
+    // The KV immediate, no-target release ends the existing channel. Source
+    // carries the current cursor point with this order without re-aiming it.
+    f.cast_hero_projected(AbilityId::PRIMAL_SPRING_EARLY, Target::Pos(tree));
+    assert!(!f.world.is_channelling(f.hero));
+    let expected = f.world.resolve_landing_for(f.hero, target).at;
+    f.step(30);
+    assert_eq!(f.pos(f.hero), expected);
+}

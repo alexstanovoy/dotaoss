@@ -1159,3 +1159,35 @@ fn a_stolen_invoked_spell_keeps_the_donors_orbs_from_the_cast() {
         "no orb is stolen"
     );
 }
+
+#[test]
+fn alacrity_on_a_forged_spirit_is_accepted_by_client_and_applied_by_server() {
+    use bota_client_core::order_legality::{OrderContext, Verdict};
+
+    let mut fx = invoker(700);
+    invoke(&mut fx, [EXORT, EXORT, QUAS]);
+    press(&mut fx, FRONT, Target::None);
+    fx.step(3);
+    let spirit = fx.world.timed_summons.iter()
+        .find(|summon| summon.owner == fx.hero && summon.ability == Ab::FORGE_SPIRIT)
+        .expect("Forge Spirit was cast").entity;
+    refill(&mut fx);
+    invoke(&mut fx, [WEX, WEX, EXORT]);
+    let order = Order::Cast {
+        slot: fx.projected_slot(Ab::ALACRITY),
+        target: Target::Unit(wire_id(spirit)),
+    };
+    let view = fx.world.view(Team::Radiant);
+    let player = &view.players[0];
+    assert_eq!(view.unit(wire_id(spirit)).unwrap().kind, bota_proto::UnitKind::Summon);
+    let verdict = OrderContext::new(
+        &view, player, fx.world.map, fx.world.rules, bota_core::Catalogue::FULL, true,
+    ).check(None, order, false);
+    let before = stats_of(&fx.world, spirit);
+    fx.draft_order(order);
+    fx.step(2);
+    let after = stats_of(&fx.world, spirit);
+    // KV allows a friendly basic unit. Wex and Exort 7 each grant +82.
+    assert_eq!((verdict, after.damage - before.damage, after.attack_speed - before.attack_speed),
+        (Verdict::Legal, 82, Fixed::from_int(82)));
+}

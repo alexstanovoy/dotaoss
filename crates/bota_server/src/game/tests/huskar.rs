@@ -784,3 +784,22 @@ fn cauterize_heals_per_debuff_it_actually_removed() {
         "a debuff the dispel left on adds no heal"
     );
 }
+
+#[test]
+fn life_break_starts_its_leap_when_ordered_on_roshan() {
+    let mut f = huskar_arena(900);
+    set_huskar_skills(&mut f, 6, 0, 0, 0, 1);
+    let roshan = f.world.spawn_unit(&bota_core::ROSHAN, bota_proto::Team::Neutral, f.mid + Vec2::from_ints(450, 0));
+    f.world.settle();
+    f.cast_hero_projected(AbilityId::LIFE_BREAK, Target::Unit(wire_id(roshan)));
+    let mut leap = None;
+    for _ in 0..24 {
+        if let Some(active) = f.world.huskar.leaps.first() {
+            leap = Some((active.caster, active.target, active.speed_per_tick));
+            break;
+        }
+        f.step(1);
+    }
+    // KV permits an enemy basic target and starts a 1200 unit/s leap toward it.
+    assert_eq!(leap, Some((f.hero, roshan, Fixed::from_int(40))));
+}
