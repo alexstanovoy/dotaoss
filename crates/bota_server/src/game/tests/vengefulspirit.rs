@@ -66,11 +66,16 @@ fn magic_missile_damage_stun_dormant_bkb_range_talent_linkens_and_shard_bounce()
     f.world.refresh_stats();
 
     let q_slot = slot_of(&f.world, f.hero, AbilityId::MAGIC_MISSILE);
-    let hp_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(25);
-    // Held for W0: 340 Magical * 0.73 = 248.2 (fractional).
-    assert!(f.hp(f.foe) < hp_before, "Magic Missile must deal damage");
+    // Rank-four Magic Missile deals 340 Magical through 27% resistance.
+    assert_eq!(
+        f.step_hits_of(
+            25,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::MAGIC_MISSILE)
+        ),
+        [249]
+    );
     assert!(f.world.held(f.foe), "Magic Missile must stun target");
 
     // 2. BKB: Magical damage lands, stun is dormant while BKB is active, and activates if BKB ends early.
@@ -85,13 +90,15 @@ fn magic_missile_damage_stun_dormant_bkb_range_talent_linkens_and_shard_bounce()
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(30)),
     );
     f.world.refresh_stats();
-    // Held for W0: 340 * 0.73 * 0.40 = 99.28 (fractional).
-    let hp_bkb = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(25);
-    assert!(
-        f.hp(f.foe) < hp_bkb,
-        "Magic Missile Magical damage must hit BKB'd enemy under 7.42"
+    // Avatar reduces that hit by another 60%.
+    assert_eq!(
+        f.step_hits_of(
+            25,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::MAGIC_MISSILE)
+        ),
+        [100]
     );
     assert!(
         !f.world.held(f.foe),
@@ -170,11 +177,16 @@ fn wave_of_terror_damage_outgoing_reduction_and_l20_steal_talent() {
     let vs_armor_before = stats_of(&f.world, f.hero).armor;
 
     let w_slot = slot_of(&f.world, f.hero, AbilityId::WAVE_OF_TERROR);
-    // Held for W0: 120 Magical * 0.73 = 87.6 (fractional).
-    let hp_before = f.hp(f.foe);
     f.cast(0, w_slot, Target::Pos(f.pos(f.foe)));
-    f.step(25);
-    assert!(f.hp(f.foe) < hp_before, "Wave of Terror must deal damage");
+    // Rank-four Wave of Terror deals 120 Magical through 27% resistance.
+    assert_eq!(
+        f.step_hits_of(
+            25,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::WAVE_OF_TERROR)
+        ),
+        [88]
+    );
     assert!(
         f.world.has_effect(f.foe, EffectId::WAVE_OF_TERROR),
         "Wave of Terror must apply debuff"
@@ -288,18 +300,22 @@ fn nether_swap_range_scaling_bkb_pierce_and_single_lotus_reflection() {
     let hero_start = f.pos(f.hero);
     let foe_start = f.pos(f.foe);
     let r_slot = slot_of(&f.world, f.hero, AbilityId::NETHER_SWAP);
-    // Held for W0: 450 Magical * 0.73 = 328.5 (fractional).
-    let hp_before = f.hp(f.foe);
     f.cast(0, r_slot, Target::Unit(wire_id(f.foe)));
     // The swap lands as the 0.4 s cast point ends, 12 ticks after the order tick.
-    f.step(12);
+    let mut damage = f.step_hits_of(
+        12,
+        f.foe,
+        bota_proto::Inflictor::Ability(AbilityId::NETHER_SWAP),
+    );
     assert_eq!(f.pos(f.hero), foe_start, "Caster must swap to foe's side");
     assert_eq!(f.pos(f.foe), hero_start, "Foe must swap to caster's side");
-    f.step(8);
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Nether Swap must damage enemy hero through BKB"
-    );
+    damage.extend(f.step_hits_of(
+        8,
+        f.foe,
+        bota_proto::Inflictor::Ability(AbilityId::NETHER_SWAP),
+    ));
+    // Rank-three Nether Swap deals 450 Magical through 27% resistance and Avatar’s 60%.
+    assert_eq!(damage, [132]);
     assert!(
         f.world.has_effect(f.hero, EffectId::NETHER_SWAP_SHIELD),
         "Nether Swap must grant barrier shield to caster"
@@ -455,10 +471,12 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respa
     for _ in 0..40 {
         events.extend(f.world.advance_trusted(&[]));
     }
-    // Held for W0: 340 * 0.73 = 248.2 on the Pudge (fractional); the creep resists nothing.
-    assert!(
-        !hits_on(&events, f.foe).collect::<Vec<_>>().is_empty(),
-        "Scepter Strong Illusion must cast Magic Missile"
+    // Retribution amplifies the rank-four 340 Magical against Vengeful Spirit’s
+    // killer by 20%, then Pudge resists 27%.
+    let missile = Some(Inflictor::Ability(AbilityId::MAGIC_MISSILE));
+    assert_eq!(
+        super::hero_harness::damage_from(&events, ill, f.foe, missile),
+        Some(298)
     );
     assert_eq!(
         hits_on(&events, creep).collect::<Vec<_>>(),

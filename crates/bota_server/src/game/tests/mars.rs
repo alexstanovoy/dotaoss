@@ -379,7 +379,7 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
     f.world.refresh_stats();
 
     // Front physical attack: 70% reduction at L4 Bulwark.
-    let hp_front_before = f.hp(f.hero);
+    let own_front = super::support::next_innate_block(&f.world, f.hero);
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec {
             damage_override: Some(200),
@@ -387,8 +387,7 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
             can_miss: false,
             ..crate::game::InstantAttackSpec::plain(f.foe, f.hero)
         });
-    f.step(1);
-    let dmg_front = (hp_front_before - f.hp(f.hero)).to_int();
+    let front = losses_of(&f.world.step(), f.hero);
 
     // Turn Mars away (rear attack = 0% reduction).
     f.world.transform.get_mut(f.hero).expect("t").facing = Angle {
@@ -396,7 +395,6 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
             .brads
             .wrapping_add(32_768),
     };
-    let hp_rear_before = f.hp(f.hero);
     let own_rear = super::support::next_innate_block(&f.world, f.hero);
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec {
@@ -405,13 +403,12 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
             can_miss: false,
             ..crate::game::InstantAttackSpec::plain(f.foe, f.hero)
         });
-    f.step(1);
-    let dmg_rear = (hp_rear_before - f.hp(f.hero)).to_int();
-
-    assert!(
-        dmg_front * 2 < dmg_rear,
-        "L4 Bulwark front reduction (70%) must cut front attack damage dramatically (front={dmg_front}, rear={dmg_rear})"
-    );
+    let rear = losses_of(&f.world.step(), f.hero);
+    // Level-ten Mars has 18 + 9 × 1.7 Agility and zero base armor.
+    // Physical mitigation is 1000 / 1333. Rank-four Bulwark leaves 30% at the front.
+    let report = |own, scale| ((200_i32 - own) * scale + 1332) / 1333;
+    assert_eq!(front, [(None, report(own_front, 300))]);
+    assert_eq!(rear, [(None, report(own_rear, 1000))]);
 
     // Break disables Bulwark passive reduction.
     f.world.transform.get_mut(f.hero).expect("t").facing =
@@ -421,7 +418,6 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
         Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(100)),
     );
     f.world.refresh_stats();
-    let hp_broken_before = f.hp(f.hero);
     let own_broken = super::support::next_innate_block(&f.world, f.hero);
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec {
@@ -430,18 +426,8 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
             can_miss: false,
             ..crate::game::InstantAttackSpec::plain(f.foe, f.hero)
         });
-    f.step(1);
-    let dmg_broken = (hp_broken_before - f.hp(f.hero)).to_int();
-    // Mars's own block takes 16 off either attack, or nothing, before his armor: the broken
-    // front attack is taken as the rear one, but for what his block took off each.
-    let armor = f.world.stats.get(f.hero).expect("derived").armor;
-    let whole =
-        |own: i32| bota_core::mitigate(200 - own, bota_proto::DamageKind::Physical, armor, 0);
-    let unblocked_gap = whole(own_broken) - whole(own_rear);
-    assert!(
-        (dmg_broken - dmg_rear - unblocked_gap).abs() <= i32::from(own_broken != own_rear),
-        "Broken Bulwark must take full front physical attack damage: {dmg_broken} against {dmg_rear}"
-    );
+    let broken = losses_of(&f.world.step(), f.hero);
+    assert_eq!(broken, [(None, report(own_broken, 1000))]);
 
     // Active Bulwark toggle: disarms, slows by 18%, locks facing while moving.
     f.world
@@ -561,7 +547,6 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
     // P1 #5: Scepter kill inside Arena restores 35% max HP & Mana and grants stacking +45% dmg buff.
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(200);
     f.world.mana.get_mut(f.hero).expect("mp").mana = Fixed::from_int(50);
-    let mars_mp_pre_kill = f.world.mana.get(f.hero).expect("mp").mana;
     f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(10);
     f.world.push_spell_hit(
         Some(f.hero),
@@ -577,8 +562,8 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
         "Scepter enemy hero kill inside Arena must grant Mars kill buff"
     );
     let stats = stats_of(&f.world, f.hero);
-    // arena_kill_buff_heal_pct 35 of Mars's 2420 max HP: 847. Held for W0: 35% of his 1011 max
-    // Mana is the fractional 353.85.
+    // arena_kill_buff_heal_pct 35 of 2420 HP and 1011 Mana restores 847 and 353.85.
+    // Heal events report the whole amount restored.
     let hero_id = wire_id(f.hero);
     let heals: Vec<(i32, i32)> = events_kill
         .iter()
@@ -599,10 +584,7 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
         847,
         "Scepter kill inside Arena must restore 35% max HP"
     );
-    assert!(
-        f.world.mana.get(f.hero).expect("mp").mana > mars_mp_pre_kill + Fixed::from_int(50),
-        "Scepter kill inside Arena must restore 35% max Mana"
-    );
+    assert_eq!(heals.iter().map(|heal| heal.1).sum::<i32>(), 353);
 
     // Reset teardown cleans up all Arenas.
     f.world

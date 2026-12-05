@@ -129,9 +129,10 @@ fn shrapnel_delay_dot_slow_vision_non_stacking_and_charges() {
     assert!(!f.world.shows(Team::Radiant, f.foe));
 
     // After 1.2s delay (36 ticks from cast completion): vision, slow, and first DoT tick land.
-    f.step(35);
+    let events: Vec<_> = (0..35).flat_map(|_| f.world.step()).collect();
     assert!(f.world.shows(Team::Radiant, f.foe));
-    assert!(f.hp(f.foe) < hp_before);
+    // Rank-four Shrapnel deals 75 Magical per pulse through 27% resistance.
+    assert_eq!(blows_on(&events, f.foe), [55]);
     assert!(stats_of(&f.world, f.foe).move_speed < ms_before);
     assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::SHRAPNEL_SLOW));
 
@@ -142,13 +143,7 @@ fn shrapnel_delay_dot_slow_vision_non_stacking_and_charges() {
         f.world.remaining_charges(f.hero, AbilityId::SHRAPNEL),
         Some(1)
     );
-    let hp_overlap_start = f.hp(f.foe);
-    f.step(30);
-    let lost_in_1s = (hp_overlap_start - f.hp(f.foe)).to_int();
-    assert!(
-        lost_in_1s > 40 && lost_in_1s < 75,
-        "non-stacking 1s loss: {lost_in_1s}"
-    );
+    assert_eq!(f.step_hits(30, f.foe), [55]);
 
     // Third cast empties charges; L25 talent cuts charge restore from 35s to 5s (150 ticks).
     grant_talent(&mut f.world, f.hero, Talent::ShrapnelChargeRestore);
@@ -298,10 +293,25 @@ fn assassinate_windup_reveal_scepter_stun_linkens_and_kill_refresh() {
     assert!(f.world.shows(Team::Radiant, f.foe));
 
     let hp_before = f.hp(f.foe);
-    f.step(100);
+    let events: Vec<_> = (0..100).flat_map(|_| f.world.step()).collect();
     assert!(!f.has_modifier(f.foe, |m| m.kind.effect_id()
         == EffectId::ASSASSINATE_TARGET));
     assert!(hp_before - f.hp(f.foe) > Fixed::from_int(500));
+    // Rank-three 500 Magical plus the 150 talent through 27% resistance.
+    let magical = events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                kind: bota_proto::DamageKind::Magical,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::ASSASSINATE)),
+                ..
+            } if target == wire_id(f.foe) => Some(amount),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(magical, [475]);
 
     // Scepter: 0.5s cast point (15 ticks) + 1.2s stun (36 ticks).
     grant_scepter(&mut f.world, f.hero);

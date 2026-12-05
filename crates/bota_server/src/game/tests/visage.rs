@@ -375,16 +375,20 @@ fn stone_form_self_cast_shard_and_silent_as_the_grave_innate_scepter() {
     fx.world.settle();
     fx.use_item(1, 0, Target::None);
     assert!(fx.world.is_debuff_immune(fx.foe));
-    let hp0 = fx.hp(fx.foe);
     assert!(
         fx.world
             .begin_ability(fx.hero, AbilitySlot(CLOAK_STONE_FORM), Target::None)
     );
-    fx.step(20);
+    let damage = fx.step_hits_of(
+        20,
+        fx.foe,
+        bota_proto::Inflictor::Ability(AbilityId::CLOAK_STONE_FORM),
+    );
     assert!(fx.has_effect(fx.hero, EffectId::VISAGE_STONE_FORM));
     assert!(stats_of(&fx.world, fx.hero).invulnerable);
     assert!(!fx.world.held(fx.foe));
-    assert!(fx.hp(fx.foe) < hp0);
+    // Stone Form strikes for 140 Magical through 27% resistance and Avatar’s 60%.
+    assert_eq!(damage, [41]);
 }
 
 #[test]
@@ -539,10 +543,13 @@ fn soul_assumption_bolt_damages_a_bkb_target_without_recharging_itself() {
     fx.world
         .push_hit(Some(fx.foe), fx.hero, 350, DamageKind::Pure, None);
     fx.step(1);
-    let hp = fx.hp(fx.foe);
     fx.cast(0, SOUL_ASSUMPTION, Target::Unit(wire_id(fx.foe)));
-    fx.step(35);
-    assert!(fx.hp(fx.foe) < hp);
+    let events = steps(&mut fx, 35);
+    // Base 20 plus three charges worth 70 each, through 27% resistance and Avatar.
+    assert_eq!(
+        hits_by(&events, fx.hero, fx.foe, AbilityId::SOUL_ASSUMPTION),
+        [68]
+    );
     assert_eq!(fx.world.soul_assumption_charges(fx.hero, 3), 0);
 }
 

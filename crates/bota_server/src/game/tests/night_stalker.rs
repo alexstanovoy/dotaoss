@@ -131,17 +131,15 @@ fn assert_shard_void_bkb_and_lotus(fx: &mut HeroTestFixture) {
     fx.step(1);
     assert!(fx.world.is_debuff_immune(fx.foe));
 
-    let hp_bkb = fx.hp(fx.foe);
     let bkb_stats = stats_of(&fx.world, fx.foe);
     assert!(
         fx.world
             .begin_ability(fx.hero, AbilitySlot(VOID), Target::Unit(wire_id(fx.foe)))
     );
-    fx.step(1);
-    // Kept weak: 320 * 0.73 * 0.40 = 93.44 is fractional (held for W0).
-    assert!(
-        fx.hp(fx.foe) < hp_bkb,
-        "7.42 BKB: Shard AoE Void magical damage must hit BKB'd enemy"
+    // Linken’s adds 17 INT to Pudge’s 16. Avatar cuts the remaining 70.875% by 60%.
+    assert_eq!(
+        fx.step_hits_of(1, fx.foe, bota_proto::Inflictor::Ability(AbilityId::VOID)),
+        [91]
     );
     let after = stats_of(&fx.world, fx.foe);
     assert_eq!(
@@ -178,14 +176,15 @@ fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
 
     // Daytime: deals Magical damage, applies slow for 1.25s, NO ministun.
     set_daytime(&mut fx);
-    let hp0 = fx.hp(fx.foe);
     assert!(
         fx.world
             .begin_ability(fx.hero, AbilitySlot(VOID), Target::Unit(wire_id(fx.foe)))
     );
-    fx.step(1);
-    // Kept weak: 320 * 0.73 = 233.6 is fractional (held for W0).
-    assert!(fx.hp(fx.foe) < hp0, "Void must deal magical damage");
+    // Rank-four Void deals 320 Magical through 27% resistance.
+    assert_eq!(
+        fx.step_hits_of(1, fx.foe, bota_proto::Inflictor::Ability(AbilityId::VOID)),
+        [234]
+    );
     assert!(fx.has_effect(fx.foe, EffectId::NIGHT_STALKER_VOID));
     assert!(
         !fx.has_effect(fx.foe, EffectId::STUNNED),
@@ -236,7 +235,6 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
     fx.set_level_and_skills(fx.hero, 20, [0, 4, 0, 1, 0]);
     set_nighttime(&mut fx);
 
-    let hp0 = fx.hp(fx.foe);
     assert!(
         fx.world
             .begin_ability(fx.hero, AbilitySlot(CRIPPLING_FEAR), Target::None)
@@ -246,11 +244,14 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
     assert!(fx.has_effect(fx.foe, EffectId::CRIPPLING_FEAR));
     assert!(fx.world.silenced(fx.foe));
 
-    // Kept weak: a pulse of 4 * 0.73 = 2.92 is fractional (held for W0).
-    fx.step(30);
-    assert!(
-        fx.hp(fx.foe) < hp0,
-        "Crippling Fear aura must deal periodic magical DPS"
+    // Rank-four Crippling Fear deals 40 Magical per second at 0.1 s intervals.
+    assert_eq!(
+        fx.step_hits_of(
+            30,
+            fx.foe,
+            bota_proto::Inflictor::Ability(AbilityId::CRIPPLING_FEAR)
+        ),
+        [3; 10]
     );
 
     // 7.42 BKB: BKB blocks the silence debuff, but magical DPS still hits!
@@ -260,12 +261,14 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
     fx.world.refresh_stats();
     fx.use_item(1, 0, Target::None);
     fx.step(1);
-    let hp_bkb = fx.hp(fx.foe);
-    // Kept weak: 4 * 0.73 * 0.40 = 1.168 is fractional (held for W0).
-    fx.step(30);
-    assert!(
-        fx.hp(fx.foe) < hp_bkb,
-        "7.42 BKB: Crippling Fear magical DPS must hit BKB'd enemy"
+    // Avatar reduces each 4 Magical pulse by another 60% after 27% resistance.
+    assert_eq!(
+        fx.step_hits_of(
+            30,
+            fx.foe,
+            bota_proto::Inflictor::Ability(AbilityId::CRIPPLING_FEAR)
+        ),
+        [2; 10]
     );
     assert!(
         !fx.world.silenced(fx.foe),
@@ -535,13 +538,14 @@ fn night_stalker_abilities_work_in_ability_draft_on_another_hero() {
         "Hunter in the Night must work on any hero body in Ability Draft",
     );
 
-    let hp0 = fx.hp(fx.foe);
     assert!(
         fx.world
             .begin_ability(fx.hero, AbilitySlot(0), Target::Unit(wire_id(fx.foe)),)
     );
-    // Kept weak: 320 * 0.73 = 233.6 is fractional (held for W0).
-    fx.step(1);
-    assert!(fx.hp(fx.foe) < hp0);
+    // Drafted rank-four Void still deals 320 Magical through 27% resistance.
+    assert_eq!(
+        fx.step_hits_of(1, fx.foe, bota_proto::Inflictor::Ability(AbilityId::VOID)),
+        [234]
+    );
     assert!(fx.has_effect(fx.foe, EffectId::STUNNED));
 }

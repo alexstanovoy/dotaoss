@@ -87,7 +87,7 @@ fn arc_lightning_bounces_static_field_and_l15_l20_talents() {
 
     // Cast L4 Arc Lightning (slot 0) on foe; bounces to c1 and c2 every 0.25s (8 ticks).
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(28);
+    let events: Vec<_> = (0..28).flat_map(|_| f.world.step()).collect();
 
     assert!(
         f.hp(f.foe) < foe_hp0 - Fixed::from_int(140),
@@ -100,6 +100,34 @@ fn arc_lightning_bounces_static_field_and_l15_l20_talents() {
     assert!(
         f.hp(c2) < c2_hp0 - Fixed::from_int(150),
         "2nd bounce creep must take Arc Lightning + Static Field damage"
+    );
+
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(AbilityId::ARC_LIGHTNING))
+        ),
+        Some(132)
+    );
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            c1,
+            Some(Inflictor::Ability(AbilityId::ARC_LIGHTNING))
+        ),
+        Some(180)
+    );
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            c2,
+            Some(Inflictor::Ability(AbilityId::ARC_LIGHTNING))
+        ),
+        Some(180)
     );
 
     // L15 Left talent (slot 2): `special_bonus_unique_zeus_6` (-20% Arc Lightning cooldown & mana).
@@ -179,14 +207,19 @@ fn lightning_bolt_unit_and_ground_search_true_sight_and_l20_l25_talents() {
     let foe_pos = f.pos(f.foe);
     let near_creep = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(-50, 0));
     let aim_pt = foe_pos + Vec2::from_ints(-100, 0);
-    let foe_hp0 = f.hp(f.foe);
     let creep_hp0 = f.hp(near_creep);
 
     f.cast(0, 1, Target::Pos(aim_pt));
-    f.step(11);
-    assert!(
-        f.hp(f.foe) < foe_hp0 - Fixed::from_int(250),
-        "ground-targeted Lightning Bolt must snap to enemy hero over closer creep"
+    let events: Vec<_> = (0..11).flat_map(|_| f.world.step()).collect();
+    // Rank-four Lightning Bolt deals 380 Magical through 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(AbilityId::LIGHTNING_BOLT))
+        ),
+        Some(278)
     );
     assert_eq!(
         f.hp(near_creep),
@@ -204,15 +237,26 @@ fn lightning_bolt_unit_and_ground_search_true_sight_and_l20_l25_talents() {
     if let Some(book) = f.world.abilities.get_mut(f.hero) {
         book.slots[1].cooldown = 0;
     }
-    let foe_hp1 = f.hp(f.foe);
-    let creep_hp1 = f.hp(near_creep);
 
     f.cast(0, 1, Target::Unit(wire_id(f.foe)));
-    f.step(12);
-    assert!(
-        f.hp(f.foe) < foe_hp1 - Fixed::from_int(250)
-            && f.hp(near_creep) < creep_hp1 - Fixed::from_int(300),
-        "L25 AoE Lightning Bolt must damage both primary target and nearby creep in 325 radius"
+    let events: Vec<_> = (0..12).flat_map(|_| f.world.step()).collect();
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(AbilityId::LIGHTNING_BOLT))
+        ),
+        Some(278)
+    );
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            near_creep,
+            Some(Inflictor::Ability(AbilityId::LIGHTNING_BOLT))
+        ),
+        Some(380)
     );
     assert!(
         f.world.held(f.foe),
@@ -228,18 +272,25 @@ fn heavenly_jump_hop_slow_vision_and_l10_l25_talents() {
     f.world.refresh_stats();
 
     let start_pos = f.pos(f.hero);
-    let foe_hp0 = f.hp(f.foe);
     let c1_hp0 = f.hp(c1);
     let foe_ms0 = stats_of(&f.world, f.foe).move_speed;
 
     // 1. Without L10 `+1 target` talent, Heavenly Jump hits only 1 target (prioritizing hero).
-    f.cast(0, 2, Target::None);
-    f.step(16);
+    let events = f.cast_events((0, 2, Target::None), 16);
     assert!(
         f.pos(f.hero).x > start_pos.x + Fixed::from_int(400),
         "Heavenly Jump must leap Zeus forward over 0.5s"
     );
-    assert!(f.hp(f.foe) < foe_hp0, "foe hero must be shocked");
+    // Rank-four Heavenly Jump deals 100 Magical through 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(AbilityId::HEAVENLY_JUMP))
+        ),
+        Some(73)
+    );
     assert_eq!(
         f.hp(c1),
         c1_hp0,
@@ -259,13 +310,27 @@ fn heavenly_jump_hop_slow_vision_and_l10_l25_talents() {
     }
     f.world.fill_pools(f.foe);
     f.world.fill_pools(c1);
-    let foe_hp1 = f.hp(f.foe);
-    let c1_hp1 = f.hp(c1);
 
     // Cast Heavenly Jump: with 3 charges, cooldown remains 0 after 1st cast and both targets are hit.
-    f.cast(0, 2, Target::None);
-    f.step(2);
-    assert!(f.hp(f.foe) < foe_hp1 && f.hp(c1) < c1_hp1);
+    let events = f.cast_events((0, 2, Target::None), 2);
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(AbilityId::HEAVENLY_JUMP))
+        ),
+        Some(73)
+    );
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            c1,
+            Some(Inflictor::Ability(AbilityId::HEAVENLY_JUMP))
+        ),
+        Some(100)
+    );
     let cd_after_first = f.world.abilities.get(f.hero).expect("book").slots[2].cooldown;
     assert_eq!(
         cd_after_first, 0,
@@ -331,25 +396,33 @@ fn scepter_nimbus_and_shard_lightning_hands_and_thundergods_wrath() {
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(20)),
     );
     f.world.fill_pools(f.foe);
-    let foe_hp_before_nimbus = f.hp(f.foe);
     let foe_pos = f.pos(f.foe);
     f.cast(0, 3, Target::Pos(foe_pos));
-    f.step(10);
+    let events: Vec<_> = (0..10).flat_map(|_| f.world.step()).collect();
     let nimbus = find_nimbus(&f.world).expect("Nimbus cloud spawned");
-    assert!(
-        f.hp(f.foe) < foe_hp_before_nimbus - Fixed::from_int(80),
-        "Nimbus must strike even a Debuff-Immune enemy in radius with reduced Magical damage"
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(AbilityId::LIGHTNING_BOLT))
+        ),
+        Some(105)
     );
     f.world
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Replaced, |m| {
             m.kind == ModifierKind::SpellImmunity
         });
     // Advance 2.5s (75 ticks) for the next periodic Nimbus bolt.
-    let hp_after_first = f.hp(f.foe);
-    f.step(76);
-    assert!(
-        f.hp(f.foe) < hp_after_first - Fixed::from_int(250),
-        "Nimbus must fire periodic Lightning Bolt every 2.5s"
+    let events: Vec<_> = (0..76).flat_map(|_| f.world.step()).collect();
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(AbilityId::LIGHTNING_BOLT))
+        ),
+        Some(262)
     );
     f.world.despawn(nimbus);
 
@@ -360,12 +433,16 @@ fn scepter_nimbus_and_shard_lightning_hands_and_thundergods_wrath() {
         640
     );
     f.world.fill_pools(f.foe);
-    let foe_hp_wrath = f.hp(f.foe);
     f.cast(0, 5, Target::None);
-    f.step(15);
-    assert!(
-        f.hp(f.foe) < foe_hp_wrath - Fixed::from_int(420),
-        "Thundergod's Wrath must deal global Magical + Static Field damage to visible enemy hero"
+    let events: Vec<_> = (0..15).flat_map(|_| f.world.step()).collect();
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(AbilityId::THUNDERGODS_WRATH))
+        ),
+        Some(440)
     );
 
     // Unseen invisible enemy hero takes 0 damage from Thundergod's Wrath but is revealed by True Sight.
@@ -394,16 +471,20 @@ fn scepter_nimbus_and_shard_lightning_hands_and_thundergods_wrath() {
     f.world.refresh_sight();
     assert!(!f.world.can_see(Team::Radiant, f.foe));
     f.world.fill_pools(f.foe);
-    let invis_hp = f.hp(f.foe);
     if let Some(book) = f.world.abilities.get_mut(f.hero) {
         book.slots[5].cooldown = 0;
     }
     f.world.fill_pools(f.hero);
     f.cast(0, 5, Target::None);
-    f.step(15);
-    assert!(
-        f.hp(f.foe) < invis_hp,
-        "Dota 7.42a: invisible enemy hero must take damage from Thundergod's Wrath"
+    let events: Vec<_> = (0..15).flat_map(|_| f.world.step()).collect();
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(AbilityId::THUNDERGODS_WRATH))
+        ),
+        Some(440)
     );
     assert!(
         f.world.can_see(Team::Radiant, f.foe),

@@ -155,14 +155,16 @@ fn ghost_shroud_ethereal_restoration_amp_slow_aura_dispel_and_talents() {
         "Ghost Shroud slows nearby enemy by 25%",
     );
 
-    // Self-heal via Death Pulse during Ghost Shroud is amplified by +75% (130 * 1.75 = 227).
-    // Kept weak: 227.5 is fractional (held for W0).
-    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(200);
-    let before = hp_of(&f.world, f.hero);
+    // Rank-four Death Pulse restores 130 × 1.75 under Ghost Shroud.
+    let before = Fixed::from_int(200);
+    f.world.health.get_mut(f.hero).expect("hp").hp = before;
+    let regen = stats_of(&f.world, f.hero).hp_regen * Fixed::from_int(21);
     f.cast(0, 0, Target::None);
-    assert!(
-        hp_of(&f.world, f.hero) >= before + Fixed::from_int(220),
-        "Ghost Shroud amplifies incoming Death Pulse self-heal"
+    f.step(20);
+    assert_near(
+        f.hp(f.hero) - before - regen,
+        Fixed::from_ratio(455, 2),
+        "Death Pulse self-heal in Ghost Shroud",
     );
 
     // Basic dispel removes Ghost Shroud.

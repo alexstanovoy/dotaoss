@@ -193,7 +193,6 @@ fn shukuchi_grants_unslowable_haste_invis_contact_damage_and_shard_mark() {
         Modifier::new(ModifierKind::Slowed { pct: 50 }, None, None, Some(120)),
     );
 
-    let foe_hp_before = f.hp(f.foe);
     assert!(f.world.begin_ability(f.hero, AbilitySlot(1), Target::None));
     assert!(f.has_effect(f.hero, EffectId::WEAVER_SHUKUCHI));
     assert_eq!(
@@ -212,16 +211,13 @@ fn shukuchi_grants_unslowable_haste_invis_contact_damage_and_shard_mark() {
     );
 
     // Step past fade_time (0.25s = 8 ticks): becomes invisible and hits foe once (190 Magical).
-    f.step(10);
+    let damage = f.step_hits_of(10, f.foe, Inflictor::Ability(AbilityId::SHUKUCHI));
     assert!(
         stats_of(&f.world, f.hero).hides,
         "Shukuchi must turn Weaver invisible after 0.25s fade time"
     );
-    let hp_after_hit = f.hp(f.foe);
-    assert!(
-        hp_after_hit < foe_hp_before,
-        "Shukuchi must damage enemy within 175 radius"
-    );
+    // Rank-four Shukuchi deals 190 Magical through 27% resistance.
+    assert_eq!(damage, [139]);
 
     assert!(
         f.has_effect(f.foe, EffectId::SHUKUCHI_GEMINATE_MARK),
@@ -544,12 +540,17 @@ fn swarm_and_shukuchi_use_spell_amplification() {
             let events = f.world.step();
             damage_from(&events, f.hero, f.foe, Some(Inflictor::Ability(ability)))
         });
-        let target_stats = stats_of(&f.world, f.foe);
-        let expected = bota_core::Damage::whole(raw)
-            .basis_points(amp)
-            .mitigate(kind, target_stats.armor, target_stats.magic_resist_bp)
-            .ceil();
-        assert_eq!(amount, Some(expected), "{ability:?}");
+        if ability == AbilityId::SHUKUCHI {
+            // Kaya adds 6% to the rank-four 190 Magical hit, then Pudge resists 27%.
+            assert_eq!(amount, Some(148));
+        } else {
+            let target_stats = stats_of(&f.world, f.foe);
+            let expected = bota_core::Damage::whole(raw)
+                .basis_points(amp)
+                .mitigate(kind, target_stats.armor, target_stats.magic_resist_bp)
+                .ceil();
+            assert_eq!(amount, Some(expected), "{ability:?}");
+        }
     }
 }
 

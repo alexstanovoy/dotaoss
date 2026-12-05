@@ -324,12 +324,15 @@ fn rock_throw_shard_min_range_damage_stun_and_fragment_split() {
 
     // Cast at valid range (700) on enemy hero.
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
     f.cast(0, d, Target::Pos(foe_pos));
-    f.step(40);
-    assert!(
-        f.hp(f.foe) < hp_before - Fixed::from_int(100),
-        "Rock Throw primary impact must deal Physical damage"
+    // Rock Throw deals 300 + 100% of 86.2 STR through Pudge’s 13/6 armor.
+    assert_eq!(
+        f.step_hits_of(
+            40,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::ROCK_THROW)
+        ),
+        [342]
     );
     assert!(
         f.world.held(f.foe),

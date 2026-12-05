@@ -210,12 +210,17 @@ fn slardar_guardian_sprint_phased_unslowable_burst_and_talent() {
 fn slardar_slithereen_crush_damage_stun_slow_puddle_bkb_shard_and_talents() {
     let mut fx = slardar_fixture(200);
     fx.set_level_and_skills(fx.hero, 20, [0, 4, 0, 1, 3]);
-    let hp_before = hp(&fx, fx.foe).to_int();
 
     fx.cast(0, SLITHEREEN_CRUSH, Target::None);
-    fx.step(12);
-    // Held for W0: crush_damage level 4 = 300 Physical vs armor 13/6 is 265.48 (fractional).
-    assert!(hp(&fx, fx.foe).to_int() < hp_before);
+    // Rank-four Crush deals 300 Physical through 13/6 armor.
+    assert_eq!(
+        fx.step_hits_of(
+            12,
+            fx.foe,
+            bota_proto::Inflictor::Ability(bota_proto::AbilityId::SLITHEREEN_CRUSH)
+        ),
+        [266]
+    );
     assert!(fx.has_effect(fx.foe, EffectId::STUNNED));
     assert!(fx.has_effect(fx.foe, EffectId::SLITHEREEN_CRUSH_SLOW));
     assert!(!fx.world.slardar.puddles.is_empty());
@@ -307,20 +312,21 @@ fn slardar_bash_of_the_deep_deterministic_fourth_hit_bkb_talent_and_break() {
     }
 
     // 4th attack procs Bash of the Deep: resets counter, deals bonus Physical damage, pierces BKB!
-    // Held for W0: bonus_damage level 4 = 200 Physical -> 176.99 after armor (fractional).
-    let hp_before_bash = hp(&fx, fx.foe).to_int();
-    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
+    let bash = Some(bota_proto::Inflictor::Ability(
+        bota_proto::AbilityId::BASH_OF_THE_DEEP,
+    ));
+    let events = super::hero_harness::attack_hit_events(&mut fx.world, fx.hero, fx.foe, 10);
     fx.step(1);
+    // Rank-four Bash adds 200 Physical through 13/6 armor.
+    assert_eq!(
+        super::hero_harness::damage_from(&events, fx.hero, fx.foe, bash),
+        Some(177)
+    );
     assert!(
         fx.has_effect(fx.foe, EffectId::BASHED),
         "4th hit must apply BKB-piercing Bash stun"
     );
     assert!(!fx.has_effect(fx.hero, EffectId::SLARDAR_BASH_COUNTER));
-    let bash_dmg = hp_before_bash - hp(&fx, fx.foe).to_int();
-    assert!(
-        bash_dmg > 100,
-        "4th hit must deal bonus Physical damage, got {bash_dmg}"
-    );
 
     // L25R (+200 Bash damage) increases 4th hit bonus damage.
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(7)));
@@ -329,13 +335,11 @@ fn slardar_bash_of_the_deep_deterministic_fourth_hit_bkb_talent_and_break() {
         push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
         fx.step(1);
     }
-    let hp_before_tal = hp(&fx, fx.foe).to_int();
-    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
+    let events = super::hero_harness::attack_hit_events(&mut fx.world, fx.hero, fx.foe, 10);
     fx.step(1);
-    let tal_dmg = hp_before_tal - hp(&fx, fx.foe).to_int();
-    assert!(
-        tal_dmg > bash_dmg + 100,
-        "L25R must add +200 Bash damage: {tal_dmg} vs {bash_dmg}"
+    assert_eq!(
+        super::hero_harness::damage_from(&events, fx.hero, fx.foe, bash),
+        Some(354)
     );
 
     // Break prevents Bash counter buildup.

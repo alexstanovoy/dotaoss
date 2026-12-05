@@ -662,19 +662,13 @@ fn scepter_does_not_echo_a_copied_point_target_spell() {
         fx.set_level_and_skills(lina, 12, [4, 1, 1, 1]);
         morph_into(&mut fx, lina);
         assert_eq!(hud(&fx.world, fx.hero)[0], Ab::DRAGON_SLAVE);
-        let hp0 = fx.hp(fx.foe);
         let at = Target::Pos(fx.pos(fx.foe));
         press(&mut fx, 0, at);
-        fx.step(60);
-        hp0 - fx.hp(fx.foe)
+        fx.step_hits_of(60, fx.foe, bota_proto::Inflictor::Ability(Ab::DRAGON_SLAVE))
     };
-    let plain = slave_damage(false);
-    assert!(plain > Fixed::ZERO);
-    assert_eq!(
-        slave_damage(true),
-        plain,
-        "Scepter echoes only unit-targeted spells"
-    );
+    // Rank-four Dragon Slave deals 245 Magical through 27% resistance. It hits once either way.
+    assert_eq!(slave_damage(false), [179]);
+    assert_eq!(slave_damage(true), [179]);
 }
 
 fn invoker_to_copy(fx: &mut HeroTestFixture) -> Entity {

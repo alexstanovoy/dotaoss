@@ -420,7 +420,6 @@ fn nether_strike_teleports_to_far_side_bashes_with_double_or_scepter_triple_knoc
     f.world.refresh_stats();
 
     let foe_pos_before = f.pos(f.foe);
-    let foe_hp_before = f.hp(f.foe);
 
     // Cast Nether Strike (slot 5) on BKB'd `f.foe` (base 2x knockback = 162 * 2 = 324).
     assert!(
@@ -446,11 +445,16 @@ fn nether_strike_teleports_to_far_side_bashes_with_double_or_scepter_triple_knoc
         sb_pos_after.x > foe_pos_before.x,
         "Nether Strike must teleport Spirit Breaker to the far side of the target"
     );
-    f.step(2);
-    assert!(
-        f.hp(f.foe) < foe_hp_before && f.world.held(f.foe),
-        "Nether Strike must deal damage and stun through Debuff Immunity"
+    // Rank-three Nether Strike deals 350 Magical through 27% resistance and Avatar’s 60%.
+    assert_eq!(
+        f.step_hits_of(
+            2,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::NETHER_STRIKE)
+        ),
+        [103]
     );
+    assert!(f.world.held(f.foe), "Nether Strike stuns through Avatar");
 
     // With Aghanim's Scepter, Nether Strike knockback multiplier is 3x ((162 + 50) * 3 = 636).
     grant_scepter(&mut f.world, f.hero);

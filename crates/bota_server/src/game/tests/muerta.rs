@@ -371,11 +371,8 @@ fn dead_shot_l10_range_tree_ricochet_lotus_level_and_dormant_bkb() {
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     let events = run(&mut f, 30);
     assert_eq!(
-        losses_of(&events, f.foe)
-            .iter()
-            .map(|loss| loss.0)
-            .collect::<Vec<_>>(),
-        [Some(Inflictor::Ability(AbilityId::DEAD_SHOT))],
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(AbilityId::DEAD_SHOT)), 238)],
         "L10R Dead Shot must hit enemy at 1150 range without walking"
     );
 
@@ -417,11 +414,8 @@ fn dead_shot_l10_range_tree_ricochet_lotus_level_and_dormant_bkb() {
     f3.cast(0, 0, Target::Pos(tree_spot));
     let events = run(&mut f3, 20);
     assert_eq!(
-        losses_of(&events, f3.foe)
-            .iter()
-            .map(|loss| loss.0)
-            .collect::<Vec<_>>(),
-        [Some(Inflictor::Ability(AbilityId::DEAD_SHOT))],
+        losses_of(&events, f3.foe),
+        [(Some(Inflictor::Ability(AbilityId::DEAD_SHOT)), 238)],
         "Dead Shot tree ricochet must damage enemy behind felled tree"
     );
     assert!(

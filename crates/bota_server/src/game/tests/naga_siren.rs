@@ -331,11 +331,23 @@ fn naga_siren_rip_tide_illusion_hits_proc_once_at_each_origin_with_bkb() {
         )
     });
     let events = fx.world.advance_trusted(&[]);
-    for victim in [foe, distant] {
+    // Rank-one Rip Tide 30 Magical through 27% MR, then Avatar’s 60% at the far origin.
+    for (victim, expected) in [(foe, 22), (distant, 9)] {
         assert!(fx.has_effect(victim, EffectId::RIP_TIDE));
-        assert_eq!(events.iter().filter(|event| matches!(event.kind(), bota_proto::EventKind::Damaged {
-            target, kind: DamageKind::Magical, inflictor: Some(Inflictor::Ability(AbilityId::RIP_TIDE)), ..
-        } if target == wire_id(victim))).count(), 1);
+        let damage: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event.kind() {
+                bota_proto::EventKind::Damaged {
+                    target,
+                    amount,
+                    kind: DamageKind::Magical,
+                    inflictor: Some(Inflictor::Ability(AbilityId::RIP_TIDE)),
+                    ..
+                } if target == wire_id(victim) => Some(amount),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(damage, [expected]);
     }
     assert_eq!(stats_of(&fx.world, distant).armor, armor);
     fx.step(45);

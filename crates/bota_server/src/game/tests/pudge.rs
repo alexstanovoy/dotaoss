@@ -2468,12 +2468,8 @@ fn scepter_rot_widens_radius_increases_damage_and_reduces_enemy_restoration() {
             })
             .sum();
     }
-    assert!(
-        beats[1] > beats[0],
-        "scepter rot beat ({}) must exceed base rot beat ({})",
-        beats[1],
-        beats[0]
-    );
+    // Rot’s 30 DPS plus up to 90 from Scepter, in 0.2 s beats through 27% resistance.
+    assert_eq!(beats, [5, 18]);
 }
 
 #[test]

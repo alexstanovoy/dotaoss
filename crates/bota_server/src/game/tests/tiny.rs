@@ -135,20 +135,14 @@ fn tiny_avalanche_deals_multi_wave_damage_stuns_and_respects_742_bkb() {
     let mut f = HeroTestFixture::new(HeroId::TINY, 300);
     f.set_level_and_skills(f.hero, 7, [4, 0, 0, 0, 0, 0, 1]);
     let foe_pos = f.world.pos(f.foe).expect("foe pos");
-    let hp_before = f.hp(f.foe);
 
     assert!(
         f.world
             .begin_ability(f.hero, AbilitySlot(0), Target::Pos(foe_pos))
     );
-    f.step(60);
-
-    let hp_after = f.hp(f.foe);
-    assert!(
-        hp_before - hp_after >= Fixed::from_int(250),
-        "L4 Avalanche (360 raw -> ~270 after 25% MR) should deal full multi-wave damage; dealt {}",
-        (hp_before - hp_after).to_int()
-    );
+    let avalanche = bota_proto::Inflictor::Ability(bota_proto::AbilityId::TINY_AVALANCHE);
+    // Rank-four Avalanche deals 360 Magical in five pulses against 27% resistance.
+    assert_eq!(f.step_hits_of(60, f.foe, avalanche), [53; 5]);
 
     // 7.42 BKB: BKB'd enemy still takes Magical damage (mitigated by +60% MR) without being stunned.
     f.world.fill_pools(f.hero);
@@ -161,21 +155,18 @@ fn tiny_avalanche_deals_multi_wave_damage_stuns_and_respects_742_bkb() {
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(150)),
     );
     f.world.refresh_stats();
-    let bkb_hp_before = f.hp(f.foe);
     assert!(
         f.world
             .begin_ability(f.hero, AbilitySlot(0), Target::Pos(foe_pos))
     );
-    f.step(10);
+    let mut pulses = f.step_hits_of(10, f.foe, avalanche);
     assert!(
         f.has_effect(f.foe, EffectId::TINY_AVALANCHE_STUN),
         "the debuff attaches while immunity is active"
     );
-    f.step(50);
-    assert!(
-        f.hp(f.foe) < bkb_hp_before,
-        "7.42 BKB must still take mitigated Magical damage from Avalanche"
-    );
+    pulses.extend(f.step_hits_of(50, f.foe, avalanche));
+    // Avatar reduces each pulse by another 60%.
+    assert_eq!(pulses, [22; 5]);
 }
 
 #[test]

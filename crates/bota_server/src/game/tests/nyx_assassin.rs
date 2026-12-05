@@ -639,10 +639,22 @@ fn casting_dagon_ends_vendetta_and_its_breaking_attack() {
     assert!(f.has_effect(f.hero, EffectId::NYX_VENDETTA));
     assert!(f.has_effect(f.hero, EffectId::NYX_VENDETTA_FAST));
 
-    let hp = f.hp(f.foe);
-    f.use_item_on(0, 0, f.foe);
-    f.step(2);
-    assert!(f.hp(f.foe) < hp, "Dagon must go off");
+    let mut events = f.world.advance_trusted(&[crate::game::Command {
+        slot: SlotId(0),
+        unit: None,
+        order: bota_proto::Order::Use {
+            slot: bota_proto::ItemSlot(0),
+            target: Target::Unit(wire_id(f.foe)),
+        },
+        queue: false,
+        seq: 0,
+    }]);
+    events.extend(run(&mut f, 2));
+    // Rank-one Dagon deals 400 Magical through Pudge's 27% resistance.
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Item(ItemId::DAGON)), 292)]
+    );
     assert!(!f.has_effect(f.hero, EffectId::NYX_VENDETTA));
     assert!(!f.has_effect(f.hero, EffectId::NYX_VENDETTA_FAST));
     assert!(!stats_of(&f.world, f.hero).hides);

@@ -66,13 +66,16 @@ fn clockwerk_spawn_stats_and_armor_power_innate() {
 fn battery_assault_periodic_damage_ministun_and_bkb() {
     let mut f = HeroTestFixture::new(HeroId::RATTLETRAP, 200);
     set_cw_skills(&mut f, 7, 4, 0, 0, 0);
-    let hp_before = f.hp(f.foe);
 
     f.cast(0, 0, Target::None);
-    f.step(25);
+    let damage = f.step_hits_of(
+        25,
+        f.foe,
+        bota_proto::Inflictor::Ability(Ab::BATTERY_ASSAULT),
+    );
     assert!(f.has_effect(f.hero, Ef::BATTERY_ASSAULT));
-    // Held for W0: 95 Magical * Armor Power 1.0305 * 0.73 = 71.47 (fractional).
-    assert!(f.hp(f.foe) < hp_before);
+    // Rank-four Battery Assault deals 95 Magical, with Armor Power and 27% resistance.
+    assert_eq!(damage, [72, 72]);
 
     // 7.42 BKB: Magical damage still hits BKB'd enemy (mitigated by +60% MR), stun is suppressed.
     let bkb_foe = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (150, 0));
@@ -84,10 +87,14 @@ fn battery_assault_periodic_damage_ministun_and_bkb() {
         Some(300),
     );
     f.world.ensure_stats(bkb_foe);
-    // Held for W0: 95 * 1.0305 * 0.73 * 0.40 = 28.59 (fractional).
-    let bkb_hp_before = f.hp(bkb_foe);
-    f.step(90);
-    assert!(f.hp(bkb_foe) < bkb_hp_before);
+    // Avatar reduces the Armor Power-amplified 95 Magical by another 60%.
+    let damage = f.step_hits_of(
+        90,
+        bkb_foe,
+        bota_proto::Inflictor::Ability(Ab::BATTERY_ASSAULT),
+    );
+    assert!(!damage.is_empty());
+    assert!(damage.iter().all(|&amount| amount == 29), "{damage:?}");
     assert!(!f.world.held(bkb_foe));
 }
 
@@ -127,12 +134,13 @@ fn rocket_flare_global_damage_slow_vision_and_l25_charges() {
     // L25R (+3 Rocket Flare Charges).
     learn_slot(&mut f.world, f.hero, 7);
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
 
     f.cast(0, 2, Target::Pos(foe_pos));
-    f.step(30);
-    // Held for W0: 200 Magical * Armor Power 1.069 * 0.73 = 156.07 (fractional).
-    assert!(f.hp(f.foe) < hp_before);
+    // Rank-four Rocket Flare deals 200 Magical with Armor Power and 27% resistance.
+    assert_eq!(
+        f.step_hits_of(30, f.foe, bota_proto::Inflictor::Ability(Ab::ROCKET_FLARE)),
+        [157]
+    );
     // With 3 charges, slot cooldown after 1 cast is only 0.25s (<= 8 ticks), now 0 after 30 ticks.
     assert_eq!(f.world.abilities.get(f.hero).unwrap().slots[2].cooldown, 0);
 }
@@ -151,12 +159,13 @@ fn hookshot_latches_pulls_and_pierces_bkb_stun() {
     );
     f.world.ensure_stats(f.foe);
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
 
     f.cast(0, 5, Target::Pos(foe_pos));
-    f.step(35);
-    // Held for W0: 275 Magical * Armor Power 1.054 * 0.73 = 211.59 (fractional).
-    assert!(f.hp(f.foe) < hp_before);
+    // Rank-three 275 Magical with Armor Power, 27% resistance and Avatar’s 60%.
+    assert_eq!(
+        f.step_hits_of(35, f.foe, bota_proto::Inflictor::Ability(Ab::HOOKSHOT)),
+        [85]
+    );
     assert!(f.world.held(f.foe), "Hookshot stun must pierce BKB");
     assert!(
         f.pos(f.hero).within(foe_pos, bota_core::rules::units(200)),

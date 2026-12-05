@@ -116,10 +116,8 @@ fn arcane_bolt_int_scaling_vision_linkens_shard_scepter_and_talents() {
         875
     );
 
-    let hp_before = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     let events = run(&mut f, 40);
-    let dealt = (hp_before - f.hp(f.foe)).to_int();
     // 150 + 1.5 × (25 + 9 × 4.1) = 242.85. Pudge's 27% resistance leaves 177.2805.
     assert_eq!(
         losses_of(&events, f.foe),
@@ -157,13 +155,12 @@ fn arcane_bolt_int_scaling_vision_linkens_shard_scepter_and_talents() {
     );
     f.world.refresh_stats();
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
-    let hp_bkb = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(40);
-    let dealt_bkb = (hp_bkb - f.hp(f.foe)).to_int();
-    assert!(
-        dealt_bkb > 70,
-        "L10 Left talent must allow Arcane Bolt to target and damage BKB'd enemy, dealt {dealt_bkb}"
+    // One Scion stack brings INT to 62.9. The talent Bolt deals
+    // 150 + 3 × 62.9 Magical through Pudge’s 27% and Avatar’s 60%.
+    assert_eq!(
+        f.step_hits_of(40, f.foe, Inflictor::Ability(AbilityId::ARCANE_BOLT)),
+        [99]
     );
 
     // Without BKB, L25 +1.5x INT talent deals more damage than base 1.5x INT, and Shard (+2) + Scepter (+1) fire extra bolts.
@@ -176,20 +173,14 @@ fn arcane_bolt_int_scaling_vision_linkens_shard_scepter_and_talents() {
     grant_scepter(&mut f.world, f.hero);
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
     f.world.mana.get_mut(f.hero).unwrap().mana = f.world.stats.get(f.hero).unwrap().max_mana;
-    let foe1_hp = f.hp(f.foe);
-    let foe2_hp = f.hp(foe2);
-    let creep_hp = f.hp(creep);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(45);
-    let dealt_l25 = (foe1_hp - f.hp(f.foe)).to_int();
-    assert!(
-        dealt_l25 > dealt,
-        "L25 +1.5x INT talent should deal more damage ({dealt_l25} vs {dealt})"
-    );
-    assert!(
-        f.hp(foe2) < foe2_hp && f.hp(creep) < creep_hp,
-        "Shard/Scepter extra Arcane Bolts must hit nearby secondary enemies"
-    );
+    let events = run(&mut f, 45);
+    // Two Scion stacks bring INT to 63.9. The 341.7 Magical raw packet
+    // meets 27% magic resistance on Pudge and Sven, and none on the creep.
+    let bolt = Some(Inflictor::Ability(AbilityId::ARCANE_BOLT));
+    for (target, expected) in [(f.foe, 250), (foe2, 250), (creep, 342)] {
+        assert_eq!(losses_of(&events, target), [(bolt, expected)]);
+    }
 }
 
 #[test]

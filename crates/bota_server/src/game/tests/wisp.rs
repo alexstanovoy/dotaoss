@@ -2,7 +2,7 @@
 
 use bota_core::rules;
 use bota_proto::{
-    AbilityId, Cheat, EffectId, Fixed, HeroId, Order, TalentSlot, Target, Team, Vec2,
+    AbilityId, Cheat, EffectId, Fixed, HeroId, Inflictor, Order, TalentSlot, Target, Team, Vec2,
 };
 
 use crate::game::wire_id;
@@ -128,7 +128,10 @@ fn tether_links_matches_speed_transfers_hp_mana_slows_beam_and_breaks() {
     );
 
     // Heal Io (even at full HP!) -> transfers 115% HP to tethered ally!
-    let ally_hp_before = fx.hp(ally);
+    let mut control = fx.world.clone();
+    let initial_mana = Fixed::from_int(50);
+    fx.world.mana.get_mut(fx.hero).unwrap().mana = initial_mana;
+    control.mana.get_mut(fx.hero).unwrap().mana = initial_mana;
     crate::game::systems::restoration::heal_from(
         None,
         fx.hero,
@@ -138,8 +141,18 @@ fn tether_links_matches_speed_transfers_hp_mana_slows_beam_and_breaks() {
         &mut fx.world.health,
         &mut fx.world.modifiers,
     );
+    fx.world.restore_mana(fx.hero, Fixed::from_int(100), None);
     fx.step(2);
-    assert!(fx.hp(ally) >= ally_hp_before + Fixed::from_int(200));
+    super::hero_harness::step_ticks(&mut control, 2);
+    // Rank-four Tether shares 115% of the 200 heal and the 100 mana restore.
+    assert_eq!(
+        fx.hp(ally) - super::hero_harness::hp_of(&control, ally),
+        Fixed::from_int(230)
+    );
+    assert_eq!(
+        fx.world.mana.get(ally).unwrap().mana - control.mana.get(ally).unwrap().mana,
+        Fixed::from_int(115)
+    );
 
     // Enemy crossing tether beam gets slowed (+ Shard deals DPS).
     grant_shard(&mut fx.world, fx.hero);
@@ -150,13 +163,11 @@ fn tether_links_matches_speed_transfers_hp_mana_slows_beam_and_breaks() {
         y: fx.pos(fx.hero).y,
     };
     fx.world.transform.get_mut(fx.foe).unwrap().pos = mid;
-    let foe_hp = fx.hp(fx.foe);
-    fx.step(20);
+    let damage = fx.step_hits_of(20, fx.foe, Inflictor::Ability(AbilityId::WISP_TETHER));
     assert!(fx.has_effect(fx.foe, EffectId::WISP_TETHER_SLOW));
-    assert!(
-        fx.hp(fx.foe) < foe_hp,
-        "Shard Tether beam must damage enemies touching it"
-    );
+    // Shard deals 120 Magical per second in half-second beats. Full-health
+    // level-ten Equilibrium adds 7%, then Pudge resists 27%.
+    assert_eq!(damage, [47]);
 
     fx.cast_hero_projected(AbilityId::WISP_TETHER_BREAK, Target::None);
     fx.step(2);
@@ -201,18 +212,25 @@ fn spirits_orbit_in_out_explode_on_hero_and_scepter_passive_spawn() {
     );
 
     grant_scepter(&mut fx.world, fx.hero);
-    let foe_hp_before = fx.hp(fx.foe);
+    fx.world.fill_pools(fx.hero);
     let io_pos = fx.pos(fx.hero);
-    let cur_r = fx.world.wisp_spirits_radius(fx.hero).unwrap();
+    // Put a stationary target on a live particle’s path. The preceding
+    // direction checks already exercise radius changes through player orders.
+    fx.world.set_order(fx.hero, crate::game::UnitOrder::Stand);
+    fx.world.set_order(fx.foe, crate::game::UnitOrder::Stand);
+    let orbit = &mut fx.world.wisp.spirits[0];
+    let particle = orbit.wisps.iter().flatten().next().unwrap();
+    orbit.angle_mdeg = -particle.offset_mdeg;
+    let radius = orbit.radius;
     fx.world.transform.get_mut(fx.foe).unwrap().pos = Vec2 {
-        x: io_pos.x + Fixed::from_int(cur_r),
+        x: io_pos.x + radius,
         y: io_pos.y,
     };
-    fx.step(60);
-    assert!(
-        fx.hp(fx.foe) < foe_hp_before,
-        "Spirits hero collision must explode for Magical damage"
-    );
+    // Rank-four Spirits deal 90 Magical to a hero. Full-health level-15
+    // Equilibrium adds 8.5%, then Pudge resists 27%.
+    let damage = fx.step_hits_of(60, fx.foe, Inflictor::Ability(AbilityId::WISP_SPIRITS));
+    assert!(!damage.is_empty());
+    assert!(damage.iter().all(|&amount| amount == 72), "{damage:?}");
 }
 
 #[test]

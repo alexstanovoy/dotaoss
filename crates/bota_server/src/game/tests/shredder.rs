@@ -269,8 +269,8 @@ fn reactive_armor_bomb_explodes_for_base_damage_plus_its_unspent_shield() {
                 .push_hit(Some(f.foe), f.hero, 151, DamageKind::Pure, None);
         }
         let foe = wire_id(f.foe);
-        let expected_damage = if break_early { 200 } else { 1000 };
-        let expected = expected_damage_at(&f, expected_damage);
+        // 200 base and up to 800 unspent shield, through level-18 Pudge’s 30.825% MR.
+        let expected = if break_early { 139 } else { 692 };
         let results: Vec<_> = (0..if break_early { 2 } else { 240 })
             .flat_map(|_| f.world.step())
             .filter_map(|event| match event.kind() {
@@ -290,16 +290,6 @@ fn reactive_armor_bomb_explodes_for_base_damage_plus_its_unspent_shield() {
     }
 }
 
-fn expected_damage_at(f: &HeroTestFixture, damage: i32) -> i32 {
-    let target = stats_of(&f.world, f.foe);
-    super::hero_harness::reported_damage(
-        damage,
-        DamageKind::Magical,
-        target.armor,
-        target.magic_resist_bp,
-    )
-}
-
 #[test]
 fn flamethrower_shard_and_chakram_with_return_and_reset_teardown() {
     let mut f = HeroTestFixture::new(HeroId::SHREDDER, 250);
@@ -312,15 +302,19 @@ fn flamethrower_shard_and_chakram_with_return_and_reset_teardown() {
     {
         t.facing = bota_core::facing_towards(hp, fp);
     }
-    let foe_hp_before = f.hp(f.foe);
     assert!(f.world.begin_ability(f.hero, AbilitySlot(3), Target::None));
     assert!(f.has_effect(f.hero, EffectId::FLAMETHROWER));
-    f.step(20);
+    let damage = f.step_hits_of(
+        20,
+        f.foe,
+        bota_proto::Inflictor::Ability(AbilityId::FLAMETHROWER),
+    );
     assert!(
         f.has_effect(f.foe, EffectId::FLAMETHROWER_DAMAGE),
         "Flamethrower cone must apply burn + slow debuff to enemy in front"
     );
-    assert!(f.hp(f.foe) < foe_hp_before);
+    // Flamethrower deals 70 Magical per second in half-second beats.
+    assert_eq!(damage, [26]);
 
     // Cast Chakram (slot 4) at `f.foe`'s position.
     let foe_pos = f.world.pos(f.foe).expect("foe pos");
@@ -571,7 +565,8 @@ fn reactive_armor_keeps_fractional_regen_and_counts_debuff_immune_heroes() {
     assert_eq!(remaining, Some(325));
     f.world
         .push_hit(Some(f.foe), f.hero, 326, DamageKind::Pure, None);
-    let expected = expected_damage_at(&f, 200);
+    // The 200 base damage faces Pudge’s 27% resistance and Avatar’s 60%.
+    let expected = 59;
     assert!(
         f.world
             .step()

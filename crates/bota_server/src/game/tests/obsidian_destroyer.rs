@@ -130,7 +130,6 @@ fn astral_imprisonment_banishes_steals_mana_deals_damage_and_shard_allows_ally_m
 
     let od_max_mp_before = stats_of(&f.world, f.hero).max_mana.to_int();
     let foe_max_mp_before = stats_of(&f.world, f.foe).max_mana.to_int();
-    let foe_hp_before = f.hp(f.foe);
 
     // L10 Right talent (+100 cast range): 650 -> 750.
     assert_eq!(
@@ -157,12 +156,14 @@ fn astral_imprisonment_banishes_steals_mana_deals_damage_and_shard_allows_ally_m
     assert!(stats_of(&f.world, f.foe).max_mana.to_int() < foe_max_mp_before);
 
     // Expiry after 120 ticks deals Magical damage.
-    f.step(125);
-    assert!(!f.has_effect(f.foe, EffectId::ASTRAL_IMPRISONMENT_PRISON));
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
-        "Astral Imprisonment expiry must deal Magical damage to enemy"
+    let damage = f.step_hits_of(
+        125,
+        f.foe,
+        bota_proto::Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT),
     );
+    assert!(!f.has_effect(f.foe, EffectId::ASTRAL_IMPRISONMENT_PRISON));
+    // Rank-four Astral deals 360 Magical through Pudge’s 27% resistance.
+    assert_eq!(damage, [263]);
 
     // Aghanim's Shard: self-cast Astral allows moving while banished AND deals AoE damage to
     // nearby enemies on expiry.
@@ -173,7 +174,6 @@ fn astral_imprisonment_banishes_steals_mana_deals_damage_and_shard_allows_ally_m
     f.world.fill_pools(f.hero);
     let od_start = f.world.pos(f.hero).expect("od pos");
     let nearby_creep = spawn_creep(&mut f.world, Team::Dire, od_start + Vec2::from_ints(120, 0));
-    let creep_hp_before = f.hp(nearby_creep);
 
     assert!(
         f.world
@@ -198,10 +198,13 @@ fn astral_imprisonment_banishes_steals_mana_deals_damage_and_shard_allows_ally_m
         od_start,
         "Shard Astral must allow banished ally to move"
     );
-    f.step(115);
-    assert!(
-        f.hp(nearby_creep) < creep_hp_before,
-        "Shard Astral expiry must deal AoE damage to nearby enemies"
+    assert_eq!(
+        f.step_hits_of(
+            115,
+            nearby_creep,
+            bota_proto::Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)
+        ),
+        [360]
     );
 }
 

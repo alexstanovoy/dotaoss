@@ -80,18 +80,14 @@ fn physical_hit_on_hero(f: &mut HeroTestFixture, amount: i32) -> i32 {
 fn gush_damages_slows_reduces_armor_and_is_basic_dispellable() {
     let mut f = HeroTestFixture::new(HeroId::TIDEHUNTER, 400);
     set_tide_skills(&mut f, 7, 4, 0, 0, 0);
-    let hp_before = f.hp(f.foe);
     let armor_before = stats_of(&f.world, f.foe).armor;
     let ms_before = stats_of(&f.world, f.foe).move_speed;
 
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(20);
-
-    // Level 4 Gush: 280 Magical damage (210 after 25% base magic resist), -40% MS, -6 armor.
-    let hp_lost = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (200..=215).contains(&hp_lost),
-        "expected ~210 dmg, got {hp_lost}"
+    // Rank-four Gush’s 280 Magical through 27% resistance.
+    assert_eq!(
+        f.step_hits_of(20, f.foe, Inflictor::Ability(AbilityId::GUSH)),
+        [205]
     );
     let st = stats_of(&f.world, f.foe);
     assert_eq!((armor_before - st.armor).to_int(), 6);
@@ -122,18 +118,14 @@ fn gush_talents_increase_slow_damage_and_armor_reduction() {
     grant_talent(&mut f.world, f.hero, Talent::GushSlow);
     grant_talent(&mut f.world, f.hero, Talent::GushDamage);
     grant_talent(&mut f.world, f.hero, Talent::GushArmor);
-    let hp_before = f.hp(f.foe);
     let armor_before = stats_of(&f.world, f.foe).armor;
     let ms_before = stats_of(&f.world, f.foe).move_speed.to_int();
 
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(20);
-
-    // 280 + 90 = 370 Magical -> ~277 after 25% magic resist.
-    let hp_lost = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (265..=285).contains(&hp_lost),
-        "expected ~277 dmg, got {hp_lost}"
+    // Rank-four Gush’s 280 plus 90 from the damage talent through 27% resistance.
+    assert_eq!(
+        f.step_hits_of(20, f.foe, Inflictor::Ability(AbilityId::GUSH)),
+        [271]
     );
     // -6 base + -4 talent = -10 armor.
     let st = stats_of(&f.world, f.foe);
@@ -150,15 +142,20 @@ fn gush_scepter_becomes_ground_wave_with_lower_cd_and_hits_multiple_enemies() {
     set_tide_skills(&mut f, 7, 4, 0, 0, 0);
     grant_scepter(&mut f.world, f.hero);
 
-    let hp1 = f.hp(f.foe);
-    let hp2 = f.hp(foe2);
     // Cast at a ground point 1200 units away (past normal 700 range, within 2200 Scepter range).
     let aim = f.mid + Vec2::from_ints(1200, 0);
     f.cast(0, 0, Target::Pos(aim));
     let events = events_over(&mut f, 35);
 
-    assert!(f.hp(f.foe) < hp1, "first foe in wave should take damage");
-    assert!(f.hp(foe2) < hp2, "second foe in wave should take damage");
+    // The Scepter wave carries the same 280 Magical into each 27%-resistant hero.
+    let blows = blows_of(&events, AbilityId::GUSH);
+    assert_eq!(
+        blows
+            .iter()
+            .map(|&(_, target, amount)| (target, amount))
+            .collect::<Vec<_>>(),
+        [(wire_id(f.foe), 205), (wire_id(foe2), 205)]
+    );
     assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::TIDEHUNTER_GUSH));
     assert!(f.has_modifier(foe2, |m| m.kind.effect_id() == EffectId::TIDEHUNTER_GUSH));
     // Scepter cooldown is 7s (210 ticks) instead of 12s (360 ticks), counted from the cast.
@@ -506,16 +503,16 @@ fn ravage_expanding_ring_stuns_hits_invisible_and_delays_damage() {
     );
     // The ring runs at 725 a second: the 700 units between the two foes take 29 ticks.
     assert_eq!(stunned_far - stunned_near, 29);
-    // The damage lands 16 ticks after the stun does (its amount is held for the rounding wave).
-    let landed = |victim: Entity| -> Vec<u32> {
+    // Ravage deals 455 Magical through 27% resistance, 16 ticks after the stun.
+    let landed = |victim: Entity| -> Vec<(u32, i32)> {
         blows_of(&events, AbilityId::RAVAGE)
             .into_iter()
             .filter(|(_, hit, _)| *hit == wire_id(victim))
-            .map(|(tick, _, _)| tick)
+            .map(|(tick, _, amount)| (tick, amount))
             .collect()
     };
-    assert_eq!(landed(f.foe), [stunned_near + 16]);
-    assert_eq!(landed(far_foe), [stunned_far + 16]);
+    assert_eq!(landed(f.foe), [(stunned_near + 16, 333)]);
+    assert_eq!(landed(far_foe), [(stunned_far + 16, 333)]);
 
     // Verify L15 cooldown talent (-15s on 140s -> 125s = 3750 ticks), counted from the cast.
     let cast_tick = events

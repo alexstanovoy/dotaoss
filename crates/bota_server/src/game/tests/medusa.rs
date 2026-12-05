@@ -344,27 +344,20 @@ fn medusa_mystic_snake_bounces_mana_return_bkb_shard_and_talents() {
     if let Some(m) = f.world.mana.get_mut(f.hero) {
         m.mana = Fixed::from_int(200);
     }
-    let foe_hp = f.hp(f.foe);
     let foe_mp = mana_of(&f.world, f.foe);
-    let creep_hp = f.hp(creep);
     let w_slot = slot_of(&f.world, f.hero, AbilityId::MYSTIC_SNAKE);
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
-    f.step(10); // past 0.2s cast point so mana cost is spent
+    let mut events = run(&mut f, 10); // past the 0.2s cast point
     let mp_after_cast = mana_of(&f.world, f.hero);
-    f.step(65);
+    events.extend(run(&mut f, 65));
 
-    assert!(
-        f.hp(f.foe) < foe_hp,
-        "Mystic Snake must damage primary target"
-    );
+    // Rank-four Mystic Snake deals 240 Magical; each bounce adds 25%.
+    assert_eq!(blows_on(&events, f.foe), [(DamageKind::Magical, 176)]);
     assert!(
         mana_of(&f.world, f.foe) >= foe_mp,
         "7.42a: Mystic Snake must NOT drain enemy mana"
     );
-    assert!(
-        f.hp(creep) < creep_hp,
-        "Mystic Snake must bounce to nearby enemy"
-    );
+    assert_eq!(blows_on(&events, creep), [(DamageKind::Magical, 300)]);
     assert!(
         mana_of(&f.world, f.hero) > mp_after_cast,
         "Mystic Snake must return mana to caster based on target max mana"
@@ -390,13 +383,18 @@ fn medusa_mystic_snake_bounces_mana_return_bkb_shard_and_talents() {
     f.world
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
     apply_bkb(&mut f.world, f.foe);
-    let bkb_hp = f.hp(f.foe);
     let bkb_mp = mana_of(&f.world, f.foe);
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
-    f.step(35);
-    assert!(
-        f.hp(f.foe) < bkb_hp,
-        "7.42 BKB: Mystic Snake magical damage must hit BKB'd enemy"
+    let events: Vec<_> = (0..35).flat_map(|_| f.world.step()).collect();
+    // Avatar reduces the rank-four 240 Magical by another 60% after 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::MYSTIC_SNAKE))
+        ),
+        Some(71)
     );
     assert!(
         !f.has_effect(f.foe, EffectId::STONE_GAZE_STONE),
@@ -424,13 +422,17 @@ fn medusa_gorgon_grasp_rings_root_dot_bkb_and_talents() {
 
     let e_slot = slot_of(&f.world, f.hero, AbilityId::GORGON_GRASP);
     let fpos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
     f.cast(0, e_slot, Target::Pos(fpos));
-    f.step(35);
-
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Gorgon's Grasp must deal Magical burst damage"
+    let events: Vec<_> = (0..35).flat_map(|_| f.world.step()).collect();
+    // Rank-four Grasp deals 240 Magical through 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::GORGON_GRASP))
+        ),
+        Some(176)
     );
     assert!(
         f.has_effect(f.foe, EffectId::GORGON_GRASP_ROOT),
@@ -451,13 +453,18 @@ fn medusa_gorgon_grasp_rings_root_dot_bkb_and_talents() {
     f.world
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
     apply_bkb(&mut f.world, f.foe);
-    let bkb_hp = f.hp(f.foe);
     let bkb_pos = f.pos(f.foe);
     f.cast(0, e_slot, Target::Pos(bkb_pos));
-    f.step(40);
-    assert!(
-        f.hp(f.foe) < bkb_hp,
-        "7.42 BKB: Gorgon's Grasp magical damage must hit BKB'd enemy"
+    let events: Vec<_> = (0..40).flat_map(|_| f.world.step()).collect();
+    // Avatar reduces the burst by another 60%.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::GORGON_GRASP))
+        ),
+        Some(71)
     );
     assert!(
         f.has_effect(f.foe, EffectId::GORGON_GRASP_ROOT),
@@ -503,13 +510,22 @@ fn medusa_gorgon_grasp_rings_root_dot_bkb_and_talents() {
             Some(35),
         ),
     );
-    let creep_hp_before = f.hp(raw_target).to_int();
-    f.step(30);
-    let creep_dmg = creep_hp_before - f.hp(raw_target).to_int();
-    assert!(
-        (46..=50).contains(&creep_dmg),
-        "Gorgon's Grasp L4 DoT must deal exact ~48 DPS over 1.0s without truncation (got {creep_dmg})"
+    let before = Fixed::from_int(400);
+    f.world.health.get_mut(raw_target).unwrap().hp = before;
+    let regeneration = stats_of(&f.world, raw_target).hp_regen * Fixed::from_int(30);
+    // Five 0.2 s pulses split 48 Pure damage, reporting 10 each.
+    assert_eq!(
+        f.step_hits_of(
+            30,
+            raw_target,
+            bota_proto::Inflictor::Ability(AbilityId::GORGON_GRASP)
+        ),
+        [10; 5]
     );
+    assert!(near(
+        before + regeneration - f.hp(raw_target),
+        Fixed::from_int(48)
+    ));
 }
 
 #[test]
@@ -528,13 +544,18 @@ fn medusa_cold_blooded_shard_counter_snake_and_break() {
         "Shard must grant Cold Blooded at level 1"
     );
 
-    let lion_hp = f.hp(lion);
     let hex_slot = slot_of(&f.world, lion, AbilityId::HEX);
     f.cast(2, hex_slot, Target::Unit(wire_id(f.hero)));
-    f.step(40);
-    assert!(
-        f.hp(lion) < lion_hp,
-        "Cold Blooded must counter-fire Mystic Snake at enemy caster"
+    let events: Vec<_> = (0..40).flat_map(|_| f.world.step()).collect();
+    // Rank-four 240 Magical through level-six Lion’s INT-derived resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            lion,
+            Some(bota_proto::Inflictor::Ability(AbilityId::MYSTIC_SNAKE))
+        ),
+        Some(170)
     );
     let cb_cd = f
         .world

@@ -115,10 +115,9 @@ fn dispose_throws_enemy_behind_marci_damages_slows_and_respects_linkens() {
     set_marci_skills(&mut f, 7, 4, 0, 0, 0);
     let marci_pos = f.pos(f.hero);
     let foe_before = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
 
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(30);
+    let damage = f.step_hits_of(30, f.foe, bota_proto::Inflictor::Ability(Ab::MARCI_DISPOSE));
 
     // Enemy thrown to the opposite side of Marci, damaged, and slowed.
     let foe_after = f.pos(f.foe);
@@ -126,8 +125,8 @@ fn dispose_throws_enemy_behind_marci_damages_slows_and_respects_linkens() {
         (foe_after.x < marci_pos.x) != (foe_before.x < marci_pos.x),
         "foe should be thrown behind Marci: before={foe_before:?}, marci={marci_pos:?}, after={foe_after:?}"
     );
-    // Held for W0: impact_damage level 4 = 330 Magical * 0.73 = 240.9 (fractional).
-    assert!(f.hp(f.foe) < hp_before);
+    // Rank-four Dispose deals 330 Magical through 27% resistance.
+    assert_eq!(damage, [241]);
     assert!(f.has_effect(f.foe, Ef::MARCI_DISPOSE_SLOW));
     // movement_slow_pct level 4 = 50 of Pudge's 280.
     assert_eq!(
@@ -170,7 +169,6 @@ fn rebound_leaps_off_ally_stuns_damages_and_shard_targets_enemies() {
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (300, 0));
     // Place enemy near the landing point (300 + 750 = 1050).
     let target_foe = f.spawn_seated(3, Team::Dire, HeroId::LION, (1000, 0));
-    let hp_before = f.hp(target_foe);
 
     f.cast(
         0,
@@ -180,11 +178,15 @@ fn rebound_leaps_off_ally_stuns_damages_and_shard_targets_enemies() {
             end: f.pos(ally) + Vec2::from_ints(600, 0),
         },
     );
-    f.step(30);
+    let damage = f.step_hits_of(
+        30,
+        target_foe,
+        bota_proto::Inflictor::Ability(Ab::MARCI_REBOUND),
+    );
 
     assert!(f.has_effect(ally, Ef::MARCI_REBOUND_SPEED));
-    // Held for W0: impact_damage level 4 = 300 Magical * 0.72625 = 217.875 (fractional).
-    assert!(f.hp(target_foe) < hp_before);
+    // Rank-four Rebound deals 300 Magical through Lion’s 27.375% resistance.
+    assert_eq!(damage, [218]);
     assert!(f.has_effect(target_foe, Ef::STUNNED));
 
     // Without Shard, cannot Rebound off an enemy; with Shard, can Rebound off enemy + self MS buff.
