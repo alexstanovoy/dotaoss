@@ -752,6 +752,9 @@ impl World {
         if ability == AbilityId::BALL_LIGHTNING && self.is_ball_lightning_active(entity) {
             return Some(RejectReason::Disabled);
         }
+        if let Some(reason) = self.juggernaut_refusal(entity, ability) {
+            return Some(reason);
+        }
         if ability == AbilityId::DISPERSION && !self.has_shard(entity) {
             return Some(RejectReason::NotLearned);
         }

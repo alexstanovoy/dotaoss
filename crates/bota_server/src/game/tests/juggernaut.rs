@@ -1,12 +1,15 @@
 //! Juggernaut (`npc_dota_hero_juggernaut`) Dota 7.42a end-to-end tests.
 
 use bota_core::{ModFlags, ModifierKind, StatDelta};
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, TalentSlot, Target, Team, Vec2};
+use bota_proto::{
+    AbilityId, AbilitySlot, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, Order,
+    RejectReason, SlotId, TalentSlot, Target, Team, Vec2,
+};
 
 use super::hero_harness::{
     HeroTestFixture, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
 };
-use crate::game::{Entity, InstantAttackSpec, Modifier, World, wire_id};
+use crate::game::{Command, Entity, InstantAttackSpec, Modifier, World, wire_id};
 use bota_core::heroes::juggernaut::data::{
     JUGGERNAUT_BLADE_DANCE_V as BLADE_DANCE_V, JUGGERNAUT_BLADEFORM_V as BLADEFORM_V,
     JUGGERNAUT_HEALING_WARD_V as HEALING_WARD_V, JUGGERNAUT_OMNI_SLASH_V as OMNI_SLASH_V,
@@ -580,5 +583,162 @@ fn scepter_blade_fury_attacks_keep_their_rhythm_through_an_attack_speed_change()
     assert!(
         faster.iter().all(|&gap| gap + 1 >= steady),
         "no attack comes sooner than the quicker rhythm allows: {attacks:?}"
+    );
+}
+
+/// The ticks, counted from the cast, on which `victim` took a Blade Fury blow and what each did,
+/// with the reasons the `order` given on tick `at` was refused for, if it was.
+fn blade_fury_blows(
+    f: &mut HeroTestFixture,
+    victim: Entity,
+    ticks: u32,
+    order: Option<(u32, Order)>,
+) -> (Vec<(u32, i32)>, Vec<RejectReason>) {
+    let mut blows = Vec::new();
+    let mut refusals = Vec::new();
+    let mut events = f.cast_events((0, 0, Target::None), 0);
+    for tick in 0..ticks {
+        for event in events.drain(..) {
+            if let crate::game::Event::Fact {
+                kind:
+                    EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor: Some(Inflictor::Ability(AbilityId::BLADE_FURY)),
+                        ..
+                    },
+                ..
+            } = event
+                && target == wire_id(victim)
+            {
+                blows.push((tick, amount));
+            }
+        }
+        let given: Vec<Command> = order
+            .iter()
+            .filter(|(at, _)| *at == tick + 1)
+            .map(|(_, order)| Command {
+                slot: SlotId(0),
+                unit: None,
+                order: *order,
+                queue: false,
+                seq: 0,
+            })
+            .collect();
+        events = f.world.advance_checked(&given);
+        refusals.extend(f.world.refused.iter().map(|refused| refused.reason));
+    }
+    (blows, refusals)
+}
+
+fn spin_creep(f: &mut HeroTestFixture) -> Entity {
+    let creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(150, 0));
+    f.world.put_modifier(
+        creep,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f.world.refresh_stats();
+    creep
+}
+
+#[test]
+fn blade_fury_blows_start_at_the_cast_and_come_every_six_ticks_for_25_blows_of_17_at_level_one() {
+    let mut f = jugg_arena(1200);
+    set_jugg_skills(&mut f, 6, 1, 0, 0, 0);
+    let creep = spin_creep(&mut f);
+
+    let (blows, refusals) = blade_fury_blows(&mut f, creep, 160, None);
+
+    // Captured from Dota 7.42a: 25 blows of 85 x 0.2 = 17, the first in the cast's own tick, then
+    // one every 0.2 s, the last at 4.8 s, the spin gone at 5.0 s.
+    let expected: Vec<(u32, i32)> = (0..25).map(|beat| (beat * 6, 17)).collect();
+    assert_eq!(blows, expected);
+    assert_eq!(refusals, vec![]);
+}
+
+#[test]
+fn blade_fury_ends_exactly_150_ticks_after_the_cast() {
+    let mut f = jugg_arena(1200);
+    set_jugg_skills(&mut f, 6, 1, 0, 0, 0);
+    f.cast(0, 0, Target::None);
+    f.step(149);
+    assert!(
+        f.world.has_blade_fury(f.hero),
+        "Blade Fury must still spin 149 ticks after the cast"
+    );
+    f.step(1);
+    assert!(
+        !f.world.has_blade_fury(f.hero),
+        "Blade Fury must be gone 150 ticks after the cast"
+    );
+}
+
+#[test]
+fn omnislash_order_during_blade_fury_is_refused_and_the_spin_keeps_its_25_blows() {
+    let mut f = jugg_arena(1200);
+    set_jugg_skills(&mut f, 6, 1, 0, 0, 1);
+    let creep = spin_creep(&mut f);
+    let omnislash = Order::Cast {
+        slot: AbilitySlot(4),
+        target: Target::Unit(wire_id(creep)),
+    };
+
+    // The Dota capture orders Omnislash 3.2 s into the spin; nothing came of it and the spin
+    // ran to 5.0 s.
+    let (blows, refusals) = blade_fury_blows(&mut f, creep, 160, Some((96, omnislash)));
+
+    assert_eq!(refusals, vec![RejectReason::Disabled]);
+    let expected: Vec<(u32, i32)> = (0..25).map(|beat| (beat * 6, 17)).collect();
+    assert_eq!(blows, expected);
+    assert!(
+        !f.world.has_omnislash(f.hero),
+        "a refused Omnislash must not start"
+    );
+    assert_eq!(
+        f.world.abilities.get(f.hero).expect("book").slots[4].cooldown,
+        0,
+        "a refused Omnislash must not go on cooldown"
+    );
+}
+
+#[test]
+fn blade_fury_order_during_omnislash_is_refused_and_the_slash_keeps_running() {
+    let mut f = jugg_arena(1200);
+    set_jugg_skills(&mut f, 6, 1, 0, 0, 1);
+    let creep = spin_creep(&mut f);
+    f.cast(0, 4, Target::Unit(wire_id(creep)));
+    f.step(30);
+    assert!(f.world.has_omnislash(f.hero), "Omnislash must be running");
+
+    let blade_fury = Order::Cast {
+        slot: AbilitySlot(0),
+        target: Target::None,
+    };
+    assert_eq!(
+        f.world.validate_order(SlotId(0), None, &blade_fury),
+        Err(RejectReason::Disabled)
+    );
+    f.world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: None,
+        order: blade_fury,
+        queue: false,
+        seq: 0,
+    }]);
+
+    assert!(
+        f.world
+            .refused
+            .iter()
+            .any(|refused| refused.reason == RejectReason::Disabled),
+        "the Blade Fury order must be refused: {:?}",
+        f.world.refused
+    );
+    assert!(!f.world.has_blade_fury(f.hero));
+    assert!(f.world.has_omnislash(f.hero));
+    assert_eq!(
+        f.world.abilities.get(f.hero).expect("book").slots[0].cooldown,
+        0,
+        "a refused Blade Fury must not go on cooldown"
     );
 }

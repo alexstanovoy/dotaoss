@@ -6,7 +6,8 @@ use bota_core::{
     facing_towards, point_ahead, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RejectReason,
+    Target,
 };
 
 use crate::engine::Entity;
@@ -28,6 +29,18 @@ impl World {
         self.modifiers
             .get(unit)
             .is_some_and(|m| m.active().any(|h| matches!(h.kind, Mk::Omnislash { .. })))
+    }
+
+    /// Dota deactivates each of Blade Fury and Omnislash while the other runs (`IsActivated` is
+    /// false): the order does nothing, spends no mana, starts no cooldown, and the running one
+    /// keeps its whole duration.
+    pub(super) fn juggernaut_refusal(&self, jugg: Entity, ability: Ab) -> Option<RejectReason> {
+        let deactivated = match ability {
+            Ab::OMNISLASH => self.has_blade_fury(jugg),
+            Ab::BLADE_FURY => self.has_omnislash(jugg),
+            _ => false,
+        };
+        deactivated.then_some(RejectReason::Disabled)
     }
 
     /// Q — Blade Fury: applies a Basic Dispel, grants Debuff Immunity + 80% magic resistance,
@@ -73,6 +86,8 @@ impl World {
             Ab::BLADE_FURY,
             Some(dur),
         );
+        // Dota's spin strikes in the cast's own tick, then every beat: 25 blows in the 5 s.
+        self.blade_fury_blow(jugg, tick_damage, radius);
         true
     }
 
@@ -210,14 +225,12 @@ impl World {
     /// bonus damage, and +40 attack speed, and slashes eligible enemies within 425 radius at
     /// 1.4x Juggernaut's attack rate.
     pub(crate) fn cast_omnislash(&mut self, jugg: Entity, lvl: usize, target: Target) -> bool {
+        if self.has_blade_fury(jugg) {
+            return false;
+        }
         let Some(uc) = self.validate_unit_cast(jugg, Ab::OMNISLASH, target, None, false) else {
             return false;
         };
-        if self.has_blade_fury(jugg) {
-            self.remove_modifiers_where(jugg, RemovalReason::Replaced, |m| {
-                matches!(m.kind, Mk::BladeFury { .. })
-            });
-        }
         self.cancel_action(jugg);
         self.dispel(jugg, Dispel::Debuffs, DispelPower::Basic);
         self.disjoint(jugg);
@@ -352,6 +365,24 @@ impl World {
         self.recycle_entity_snapshot(entities);
     }
 
+    /// One Blade Fury blow on every enemy around the spinning hero.
+    fn blade_fury_blow(&mut self, unit: Entity, tick_damage: u16, radius: u16) {
+        let Some(at) = self.pos(unit) else {
+            return;
+        };
+        let amp = self.outgoing_spell_amp_bp(Some(unit), Dk::Magical);
+        for enemy in self.enemy_area_targets(unit, at, i32::from(radius), false) {
+            self.push_spell_hit(
+                Some(unit),
+                Ab::BLADE_FURY,
+                enemy,
+                i32::from(tick_damage),
+                Dk::Magical,
+                amp,
+            );
+        }
+    }
+
     fn tick_blade_fury(
         &mut self,
         unit: Entity,
@@ -365,21 +396,8 @@ impl World {
         let beat = self
             .lv_ticks(unit, &BLADE_FURY_V.blade_fury_damage_tick, level)
             .max(1);
-        if elapsed > 0
-            && elapsed.is_multiple_of(beat)
-            && let Some(at) = self.pos(unit)
-        {
-            let amp = self.outgoing_spell_amp_bp(Some(unit), Dk::Magical);
-            for enemy in self.enemy_area_targets(unit, at, i32::from(radius), false) {
-                self.push_spell_hit(
-                    Some(unit),
-                    Ab::BLADE_FURY,
-                    enemy,
-                    i32::from(tick_damage),
-                    Dk::Magical,
-                    amp,
-                );
-            }
+        if elapsed > 0 && elapsed.is_multiple_of(beat) {
+            self.blade_fury_blow(unit, tick_damage, radius);
         }
         // The Scepter's attacks keep Juggernaut's own attack rhythm: each waits out his attack
         // cooldown, which drains at whatever attack speed he has meanwhile.
