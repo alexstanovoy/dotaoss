@@ -214,17 +214,17 @@ impl World {
 
     /// Shard — Cold Blooded: fires a single-target Mystic Snake back at an enemy caster who
     /// targets the holder with a single-target spell while Cold Blooded is off cooldown.
-    pub(crate) fn on_targeted_by_spell_cold_blooded(&mut self, caster: Entity, target: Target) {
-        let Some(defender) = self.unit_aimed_at(target) else {
+    pub(super) fn on_targeted_by_spell_cold_blooded(&mut self, commit: super::cast::CastCommit) {
+        let Some(defender) = commit.unit.filter(|&unit| self.alive(unit)) else {
             return;
         };
+        let caster = commit.caster;
+        let range = i64::from(rules::units(COLD_BLOODED_RANGE).raw);
         if !self.alive(caster)
             || !self.foes(caster, defender)
             || self.broken(defender)
             || self.wears_illusion(defender)
-            || !self.pos(caster).zip(self.pos(defender)).is_some_and(|(from, to)| {
-                from.within(to, rules::units(COLD_BLOODED_RANGE))
-            })
+            || commit.distance_squared.is_none_or(|distance| distance > range * range)
         {
             return;
         }

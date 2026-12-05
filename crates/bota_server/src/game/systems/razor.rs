@@ -70,6 +70,9 @@ impl World {
         else {
             return false;
         };
+        if self.static_link_target(caster) == Some(on) {
+            return false;
+        }
         for old in self.razor.take_links_of(caster) {
             self.finish_static_link(old);
         }
@@ -130,9 +133,9 @@ impl World {
         }
     }
 
-    pub(crate) fn on_targeted_by_spell_storm_surge(&mut self, caster: Entity, target: Target) {
-        if let Target::Unit(wire) = target
-            && let Some(on) = self.of_wire(wire)
+    pub(super) fn on_targeted_by_spell_storm_surge(&mut self, commit: super::cast::CastCommit) {
+        let caster = commit.caster;
+        if let Some(on) = commit.unit
             && self
                 .team
                 .get(caster)

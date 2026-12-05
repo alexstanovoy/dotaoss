@@ -748,7 +748,6 @@ fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn refresher_shard_cannot_let_razor_relink_a_hero_he_is_still_draining() {
     let mut m = Scenario::duel(HeroId::RAZOR, HeroId::AXE);
     m.cheat(0, Cheat::AllVision { on: true });

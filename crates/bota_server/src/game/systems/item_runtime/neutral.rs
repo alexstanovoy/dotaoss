@@ -2100,22 +2100,37 @@ impl World {
         paid_in_blood: bool,
         target: Target,
     ) {
+        self.on_cast_committed_neutral_to(caster, cost, paid_in_blood, self.unit_aimed_at(target));
+    }
+
+    pub(crate) fn on_cast_committed_neutral_to(
+        &mut self,
+        caster: Entity,
+        cost: i32,
+        paid_in_blood: bool,
+        target: Option<Entity>,
+    ) {
         let mana_spent =
             if paid_in_blood && self.equipped_neutral_artifact(caster) == Some(SPELLSLINGER) {
                 0
             } else {
                 cost
             };
-        self.on_spell_cast_neutral(caster, mana_spent, target);
+        self.on_spell_cast_neutral_to(caster, mana_spent, target);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn on_spell_cast_neutral(&mut self, caster: Entity, mana_spent: i32, target: Target) {
+        self.on_spell_cast_neutral_to(caster, mana_spent, self.unit_aimed_at(target));
     }
 
     /// Runs cast-triggered artifacts when the ability fires, using its computed mana cost and
     /// what it was aimed at.
-    pub(crate) fn on_spell_cast_neutral(
+    fn on_spell_cast_neutral_to(
         &mut self,
         caster: Entity,
         mana_spent: i32,
-        target: Target,
+        target: Option<Entity>,
     ) {
         let Some(def) = self.equipped_neutral_artifact(caster).and_then(item_def) else {
             return;
@@ -2168,8 +2183,8 @@ impl World {
 
     /// Balmhook's Shepherd's Protection: a spell aimed at a friendly unit mends that unit by
     /// `bonus_health_regen` a second, 15.6 rather than 12 with Dormant Curio.
-    fn grant_balmhook_buff(&mut self, carrier: Entity, target: Target) {
-        let Some(friend) = self.unit_aimed_at(target).filter(|&unit| {
+    fn grant_balmhook_buff(&mut self, carrier: Entity, target: Option<Entity>) {
+        let Some(friend) = target.filter(|&unit| {
             self.living_unit(unit) && self.team.get(unit) == self.team.get(carrier)
         }) else {
             return;

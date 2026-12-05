@@ -2,7 +2,7 @@
 //! enemy items.
 
 use bota_core::{NeutralAbility, ability_def, at_base_shop, item_def, rules};
-use bota_proto::{AbilityId, AbilitySlot, Fixed, RejectReason, Target, UnitKind};
+use bota_proto::{AbilityId, AbilitySlot, Fixed, RejectReason, Target, UnitKind, Vec2};
 
 use crate::game::{Entity, World, ability_hooks};
 
@@ -14,6 +14,18 @@ pub(crate) enum CastOutcome {
     Applied,
     Blocked,
 }
+
+/// A cast's resolved geometry before payment or an effect moves either body.
+#[derive(Clone, Copy)]
+pub(super) struct CastCommit {
+    pub caster: Entity,
+    pub ability: AbilityId,
+    pub unit: Option<Entity>,
+    pub point: Option<Vec2>,
+    pub vector_end: Option<Vec2>,
+    pub distance_squared: Option<i64>,
+    target: Target,
+}
 impl CastOutcome {
     pub fn went(self) -> bool {
         self != Self::Refused
@@ -21,6 +33,19 @@ impl CastOutcome {
 }
 
 impl World {
+    pub(super) fn cast_commit(&self, caster: Entity, ability: AbilityId, target: Target) -> CastCommit {
+        let unit = self.unit_aimed_at(target);
+        let (point, vector_end) = match target {
+            Target::None => (None, None),
+            Target::Unit(_) => (unit.and_then(|unit| self.pos(unit)), None),
+            Target::Pos(point) => (Some(bota_core::clamp_to_map(point)), None),
+            Target::Vector { start, end } => (Some(bota_core::clamp_to_map(start)), Some(bota_core::clamp_to_map(end))),
+            Target::VectorUnit { end, .. } => (unit.and_then(|unit| self.pos(unit)), Some(bota_core::clamp_to_map(end))),
+        };
+        let distance_squared = self.pos(caster).zip(point).map(|(from, to)| from.distance_squared(to));
+        CastCommit { caster, ability, unit, point, vector_end, distance_squared, target }
+    }
+
     pub(crate) fn ability_is_toggle(&self, entity: Entity, id: AbilityId) -> bool {
         ability_def(id).is_some_and(|def| def.toggle())
             || (id == AbilityId::ARCTIC_BURN && self.has_scepter(entity))
@@ -249,6 +274,7 @@ impl World {
         shield: SpellShield,
     ) -> CastOutcome {
         let blocked = shield.blocked;
+        let committed = self.cast_commit(entity, ability.id, target);
         let cost = self.ability_mana_cost(entity, ability.id, ability.level);
         let refund_rune_lick = !blocked
             && ability.id == AbilityId::CATCHY_LICK
@@ -294,15 +320,7 @@ impl World {
         if !def.toggle() {
             self.record_oblivion_cast(entity, ability.id);
         }
-        let paid = self.pay_for_ability(
-            entity,
-            at,
-            ability.id,
-            cost,
-            cooldown,
-            target,
-            pre_paid_mana,
-        );
+        let paid = self.pay_for_ability(committed, at, cost, cooldown, pre_paid_mana);
         if refund_rune_lick {
             self.restore_mana(entity, paid, None);
         }
@@ -322,7 +340,7 @@ impl World {
             self.on_ability_cast_warpath(entity);
             if !blocked
                 && def.block != bota_core::BlockTiming::Impact
-                && let Some(on) = self.item_unit_target(target)
+                && let Some(on) = committed.unit
             {
                 self.on_unit_spell_impact(entity, on, ability.id, false);
             }
@@ -433,15 +451,8 @@ impl World {
         }
         let cost = self.ability_mana_cost(caster, held.id, held.level);
         let cooldown = self.ability_cooldown(caster, held.id, held.level);
-        _ = self.pay_for_ability(
-            caster,
-            at,
-            held.id,
-            cost,
-            Some(cooldown),
-            Target::Unit(crate::game::wire_id(victim)),
-            None,
-        );
+        let committed = self.cast_commit(caster, held.id, Target::Unit(crate::game::wire_id(victim)));
+        _ = self.pay_for_ability(committed, at, cost, Some(cooldown), None);
         Some(crate::game::HitEffect::Impetus {
             level: held.level - 1,
             from: self.pos(caster)?,
@@ -472,17 +483,15 @@ impl World {
     }
 
     /// Pays a cast's cost and runs what a cast sets off; answers the mana it actually paid.
-    #[allow(clippy::too_many_arguments)]
     fn pay_for_ability(
         &mut self,
-        entity: Entity,
+        commit: CastCommit,
         at: usize,
-        ability: AbilityId,
         cost: i32,
         cooldown: Option<u32>,
-        target: Target,
         pre_paid_mana: Option<Fixed>,
     ) -> Fixed {
+        let CastCommit { caster: entity, ability, target, .. } = commit;
         if ability != AbilityId::MISCHIEF {
             self.end_mischief(entity);
         }
@@ -496,9 +505,9 @@ impl World {
             && !self.ability_is_toggle(entity, ability)
         {
             self.charge_nearby_items(entity);
-            self.on_targeted_by_spell_storm_surge(entity, target);
+            self.on_targeted_by_spell_storm_surge(commit);
             self.on_ability_cast_legion_commander(entity, ability);
-            self.on_targeted_by_spell_cold_blooded(entity, target);
+            self.on_targeted_by_spell_cold_blooded(commit);
             self.on_ability_cast_windrunner(entity);
             self.on_ability_cast_overload(entity, ability);
             self.extend_arcane_curse_on_cast(entity);
@@ -522,7 +531,7 @@ impl World {
             .and_then(|def| bota_core::ability_data(def.key))
             .is_some_and(|data| data.behavior.has(bota_core::Behavior::ATTACK));
         if !is_attack_ability {
-            self.on_cast_committed_neutral(entity, cost, paid_in_blood, target);
+            self.on_cast_committed_neutral_to(entity, cost, paid_in_blood, commit.unit);
         }
         self.set_ability_cooldown(entity, at, ability, cooldown);
         self.on_ability_cast_rubick(entity, at, ability);
