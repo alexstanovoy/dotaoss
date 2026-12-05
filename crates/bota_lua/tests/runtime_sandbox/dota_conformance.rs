@@ -1283,3 +1283,141 @@ fn the_height_level_of_a_place_far_off_the_map_is_that_of_any_place_off_the_map(
          end",
     );
 }
+
+/// One `Think` of `body` for a Radiant `hero` (key as Dota names it) at the opening; the body must return.
+#[track_caller]
+fn assert_body_completes_as(hero: &str, body: &str) {
+    let hero = bota_core::hero_by_key(hero).expect("hero key");
+    let (_, sessions) =
+        support::local_with_modifiers(&[(Team::Radiant, hero), (Team::Dire, hero)], Vec::new());
+    let source = format!(
+        "function Think()\n local bot = GetBot()\n {body}\n bot:Action_MoveToLocation(Vector(1, 2, 0))\nend"
+    );
+    let mut lua = workshop_team(Team::Radiant, SlotId(0), hero, &source);
+    let turn = lua.think(&sessions[0]).expect("think");
+    support::assert_ran_clean(&turn);
+    assert!(
+        turn.bots[0].orders.iter().any(|order| order.order
+            == Order::Move {
+                target: Target::Pos(Vec2::from_ints(9217, 9218))
+            }),
+        "the body must return so the closing move is issued: {:?}",
+        turn.bots[0].orders
+    );
+}
+
+/// Lua asserting `GetAbilityInSlot(slot)` for slots 0-20 against `rows` ("slot name hidden max", one per line); every
+/// slot no row names must be empty.
+fn slot_table_body(rows: &str) -> String {
+    let mut table = String::new();
+    for row in rows.lines().map(str::trim).filter(|row| !row.is_empty()) {
+        let [slot, name, hidden, max] = row.split_whitespace().collect::<Vec<_>>()[..] else {
+            panic!("row {row}");
+        };
+        table.push_str(&format!("[{slot}] = {{'{name}', {hidden}, {max}}}, "));
+    }
+    format!(
+        "local expected = {{{table}}}
+         for slot = 0, 20 do
+            local ability, want = bot:GetAbilityInSlot(slot), expected[slot]
+            local name = ability and ability:GetName() or 'nil'
+            assert(name == (want and want[1] or 'nil'), 'slot ' .. slot .. ' holds ' .. name .. ', Dota ' .. (want and want[1] or 'nil'))
+            if want then
+                assert(ability:IsHidden() == want[2], 'slot ' .. slot .. ' ' .. name .. ' IsHidden ' .. tostring(ability:IsHidden()))
+                assert(ability:GetMaxLevel() == want[3], 'slot ' .. slot .. ' ' .. name .. ' GetMaxLevel ' .. ability:GetMaxLevel())
+            end
+         end"
+    )
+}
+
+#[test]
+fn snipers_ability_slots_follow_dotas_layout() {
+    // Dota 7.42a (round-5 run probe8, Sniper): the hero's abilities in its own order with the innate Keen Scope at 4 and
+    // the shard's Concussive Grenade at 3 (both hidden), the talents from 6, the Attribute Bonus at 14. Talents answer
+    // GetMaxLevel() 4. bota seats every innate at 6 and the talents from 7, so a pack picking talents by slot takes
+    // the wrong one.
+    assert_body_completes_as(
+        "npc_dota_hero_sniper",
+        &slot_table_body(
+            "0 sniper_shrapnel false 4
+             1 sniper_headshot false 4
+             2 sniper_take_aim false 4
+             3 sniper_concussive_grenade true 1
+             4 sniper_keen_scope true 1
+             5 sniper_assassinate false 3
+             6 special_bonus_unique_sniper_5 false 4
+             7 special_bonus_unique_sniper_headshot_damage false 4
+             8 special_bonus_unique_sniper_6 false 4
+             9 special_bonus_unique_sniper_1 false 4
+             10 special_bonus_unique_sniper_4 false 4
+             11 special_bonus_unique_sniper_shrapnel_damage false 4
+             12 special_bonus_unique_sniper_2 false 4
+             13 special_bonus_unique_sniper_3 false 4
+             14 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn lichs_innate_death_charge_sits_in_slot_four_and_is_not_hidden() {
+    // Dota 7.42a (round-5 run probe8, Lich): Death Charge is the hero's fifth ability (slot 4) and answers IsHidden()
+    // false; the scepter's Ice Spire at 3 is hidden; talents 6-13, Attribute Bonus 14.
+    assert_body_completes_as(
+        "npc_dota_hero_lich",
+        &slot_table_body(
+            "0 lich_frost_nova false 4
+             1 lich_frost_shield false 4
+             2 lich_sinister_gaze false 4
+             3 lich_ice_spire true 1
+             4 lich_death_charge false 1
+             5 lich_chain_frost false 3
+             6 special_bonus_unique_lich_8 false 4
+             7 special_bonus_unique_lich_6 false 4
+             8 special_bonus_unique_lich_2 false 4
+             9 special_bonus_unique_lich_3 false 4
+             10 special_bonus_unique_lich_4 false 4
+             11 special_bonus_unique_lich_7 false 4
+             12 special_bonus_unique_lich_1 false 4
+             13 special_bonus_unique_lich_5 false 4
+             14 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn phantom_assassins_abilities_sit_in_dotas_order() {
+    // Dota 7.42a (round-5 run probe8, Phantom Assassin): Blur at 2, the shard's Fan of Knives at 3 (hidden), the innate
+    // Immaterial at 4; bota answers Immaterial, Blur, Fan of Knives at 2-4.
+    assert_body_completes_as(
+        "npc_dota_hero_phantom_assassin",
+        &slot_table_body(
+            "0 phantom_assassin_stifling_dagger false 4
+             1 phantom_assassin_phantom_strike false 4
+             2 phantom_assassin_blur false 1
+             3 phantom_assassin_fan_of_knives true 1
+             4 phantom_assassin_immaterial false 4
+             5 phantom_assassin_coup_de_grace false 3
+             6 special_bonus_unique_phantom_assassin_4 false 4
+             7 special_bonus_unique_phantom_assassin_7 false 4
+             8 special_bonus_unique_phantom_assassin_3 false 4
+             9 special_bonus_unique_phantom_assassin_5 false 4
+             10 special_bonus_unique_phantom_assassin_6 false 4
+             11 special_bonus_unique_phantom_assassin_strike_aspd false 4
+             12 special_bonus_unique_phantom_assassin_2 false 4
+             13 special_bonus_unique_phantom_assassin false 4
+             14 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn a_talent_answers_a_max_level_of_four() {
+    // Dota 7.42a (round-4 run probe5 and round-5 run probe8, all ten heroes of each): every talent answered
+    // GetMaxLevel() 4 and GetLevel() 0 before it was learned; bota answers 1.
+    assert_body_completes(
+        "for slot = 7, 14 do \
+            local talent = bot:GetAbilityInSlot(slot) \
+            assert(talent:IsTalent() and talent:GetMaxLevel() == 4, 'slot ' .. slot .. ' max level ' .. talent:GetMaxLevel()) \
+         end",
+    );
+}
