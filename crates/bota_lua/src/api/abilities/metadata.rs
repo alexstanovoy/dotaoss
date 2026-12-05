@@ -15,6 +15,9 @@ use crate::{
     state::{Snapshot, State},
 };
 
+/// What Dota 7.42a's `GetMaxLevel()` answers for a talent.
+const TALENT_MAX_LEVEL: u8 = 4;
+
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_named_abilities(
         lua,
@@ -253,7 +256,7 @@ fn read_metadata(
     } else {
         clamped_level
     };
-    let active_linked_sub = active.is_some()
+    let active_linked_sub = active.is_some_and(super::swapped_in)
         && matches!(
             identity,
             Identity::Ability { id, .. } | Identity::SubAbility { id, .. }
@@ -276,6 +279,8 @@ fn read_metadata(
         "GetMaxLevel" => Value::Number(f64::from(match identity {
             // Dota 7.42a (run probe5): the Attribute Bonus has seven levels.
             Identity::AttributeBonus { .. } => bota_core::rules::ATTRIBUTE_BONUS_MAX_LEVEL,
+            // Dota 7.42a (run probe8): every talent answers 4 although its one point levels it once.
+            Identity::Talent { .. } => TALENT_MAX_LEVEL,
             _ => active.map_or(1, |ability| ability.max_level),
         })),
         "IsPassive" => Value::Boolean(active.map_or_else(

@@ -802,12 +802,16 @@ A prepared Workshop pack's Lua library is Dota 7.42a's: the globals `debug` and 
 guards its error handler with `debug.traceback` raises there too), and `string.gfind` and `math.mod` do, as the
 Lua 5.0 names of `string.gmatch` and `math.fmod`. Other embeddings keep the interpreter's standard library.
 
-Native Workshop packs read Dota 7.42a's slot layout: slots 0–4 the hero's basic
-abilities (a four-ability kit leaves its last basic slot empty, so the ultimate is never
-duplicated into slot 3), slot 5 the observed ultimate, slot 6 the innate, slots 7–14 the
-eight talents tier by tier from the lowest, the two talents of a tier in Dota's order (the
-reverse of the host's tree order), slot 15 `special_bonus_attributes`, and slots 16 and on the extra abilities a
-hero grants. `GetAbilityByName('special_bonus_attributes')` and
+Native Workshop packs read Dota 7.42a's slot layout: `GetAbilityInSlot` follows the hero's own script
+(`Ability1` onward). Each key the script lists takes the next slot in order. An empty `generic_hidden` slot
+keeps its place and answers nil, the innate sits where the script lists it (3 or 4 for most heroes) and the
+eight talents stand where the script lists them, each tier's two in the order of the script (the reverse of the
+host's tree order). A talent answers `GetMaxLevel() == 4`. The Attribute Bonus, `special_bonus_attributes`,
+takes the slot after the last one the script lists, and the abilities the host's book holds beyond the script's
+follow it. `IsHidden()` is true for what the script flags hidden (Keen Scope, Wrath of God) and for an ability
+the Shard or the Scepter grants while the hero does not have it; Death Charge, Retribution and Blur are not
+hidden. A sub-ability that sits idle in the book (level zero) is hidden too.
+`GetAbilityByName('special_bonus_attributes')` and
 `ActionImmediate_LevelAbility` of it learn the Attribute Bonus.
 Orders still use the ability's actual received slot. `GetAbilityByName` also
 resolves a hero's catalogue-linked sub-abilities (such as stop/launch/cancel

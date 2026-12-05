@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use bota_client_core::AbilityEvalContext;
 use bota_client_core::order_legality::{UnknownReason, Verdict};
 use bota_proto::{
@@ -11,16 +13,11 @@ use crate::catalogue_keys::{ABILITY_LOOKUP_FUEL, ability_by_key};
 
 mod metadata;
 
-// Dota 7.42a's slots of `GetAbilityInSlot` after the five basic abilities and the ultimate (run probe5, Shadow Fiend):
-// the hidden innate, the eight talents, the Attribute Bonus. The host seats an unusual hero's further abilities after them.
-const INNATE_SLOT: i32 = 6;
-const TALENT_SLOTS_FROM: i32 = INNATE_SLOT + 1;
-const TALENT_SLOTS_UNTIL: i32 = TALENT_SLOTS_FROM + TalentSlot::COUNT as i32 - 1;
-const ATTRIBUTE_BONUS_SLOT: i32 = TALENT_SLOTS_UNTIL + 1;
-const EXTRA_SLOTS_FROM: i32 = ATTRIBUTE_BONUS_SLOT + 1;
-
 /// Dota's name of the Attribute Bonus, which it keeps beside the talents.
 const ATTRIBUTE_BONUS_KEY: &str = "special_bonus_attributes";
+
+/// What Dota 7.42a's script puts in a slot it keeps empty: the slot holds its place and `GetAbilityInSlot` answers nil.
+const EMPTY_SLOT_KEY: &str = "generic_hidden";
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Identity {
@@ -172,6 +169,12 @@ fn hero_owns_ability(state: &State, unit: EntityId, target: AbilityId) -> bool {
 }
 
 fn hero_has_ability(hero: &bota_core::HeroDef, target: AbilityId) -> bool {
+    // A talent that shares its key with an ability is the hero's talent, not an ability of it.
+    let scripted = bota_core::hero_data(hero.id)
+        .zip(bota_core::ability_def(target))
+        .is_some_and(|(data, def)| {
+            data.script_slots.contains(&def.key) && !data.talents.contains(&def.key)
+        });
     let prefix_sub = bota_core::is_linked_sub_ability(target)
         && hero
             .key
@@ -182,7 +185,8 @@ fn hero_has_ability(hero: &bota_core::HeroDef, target: AbilityId) -> bool {
                     .strip_prefix(short)
                     .is_some_and(|rest| rest.starts_with('_'))
             });
-    prefix_sub
+    scripted
+        || prefix_sub
         || hero.abilities.contains(&target)
         || hero.abilities.iter().any(|&id| is_companion(id, target))
 }
@@ -269,10 +273,35 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
         mana_cost: bota_core::ability_mana_cost(id, 1),
         // Passive innates have no running cooldown. Active ones need a received slot.
         cooldown_left: definition.passive.then_some(0),
-        // Dota 7.42a (run probe5): the innate answers IsHidden() true, as it sits outside the ability bar.
-        hidden: true,
+        hidden: flagged_hidden(definition),
         ..View::inactive(definition.key, 1)
     })
+}
+
+/// Whether the hero's script flags an ability `DOTA_ABILITY_BEHAVIOR_HIDDEN`, which Dota 7.42a answers `IsHidden()` true for (round-5
+/// run probe8: Keen Scope, Wrath of God and Tailwind, but not Death Charge, Retribution or Blur). A kit row may drop the flag from
+/// its behavior, so the script's own row is read.
+fn flagged_hidden(definition: &bota_core::AbilityDef) -> bool {
+    definition.hidden
+        || bota_core::ability_data(definition.key)
+            .is_some_and(|data| data.behavior.has(bota_core::Behavior::HIDDEN))
+}
+
+/// Whether `definition` is a grant of the Shard or the Scepter that the hero does not have in effect, which Dota 7.42a answers
+/// `IsHidden()` true for (round-5 run probe8: Concussive Grenade, Gale Force, Ice Spire, Flame Cloak, Fan of Knives).
+fn grant_missing(state: &State, owner: EntityId, definition: &bota_core::AbilityDef) -> bool {
+    if !(definition.granted_by_shard || definition.granted_by_scepter) {
+        return false;
+    }
+    let upgrades = owner_context(state, owner);
+    !((definition.granted_by_shard && upgrades.shard)
+        || (definition.granted_by_scepter && upgrades.scepter))
+}
+
+/// Whether `ability`, a linked sub-ability of the hero's book, is the one in use: the host shows the sub-ability swapped in at its
+/// parent's level and an idle one (Focus Fire's Cancel before a volley) at level zero, which Dota hides.
+pub(super) fn swapped_in(ability: &AbilityView) -> bool {
+    bota_core::is_linked_sub_ability(ability.id) && ability.level != Some(0)
 }
 
 fn ability_view(
@@ -303,7 +332,8 @@ fn ability_view(
             cooldown_left: Some(ability.cooldown_left),
             charges: ability.charges,
             charge_restore_left: ability.charge_restore_left,
-            hidden: definition.hidden,
+            hidden: (flagged_hidden(definition) && !swapped_in(ability))
+                || grant_missing(state, owner, definition),
         });
     }
     if !hero_owns_ability(state, owner, id) {
@@ -687,54 +717,67 @@ fn in_slot(
     unit: EntityId,
     index: i32,
 ) -> Result<Option<Identity>, LuaError> {
-    let identity = |index: usize, id| Identity::Ability {
-        unit,
-        slot: AbilitySlot(index as u8),
-        id,
-    };
     let Some(book) = state.ability_book(unit) else {
         return Ok(None);
     };
     if state.workshop_layout && state.player(unit).is_some() {
         vm.charge_fuel(4 * book.len() as u64)?;
-        let is_ult = |id: AbilityId| bota_core::ability_def(id).is_some_and(|def| def.ultimate);
-        let basic = |nth: usize| {
+        return workshop_slot(vm, state, unit, book, index);
+    }
+    Ok(book.get(index as usize).map(|ability| Identity::Ability {
+        unit,
+        slot: AbilitySlot(index as u8),
+        id: ability.id,
+    }))
+}
+
+/// A Workshop hero's `GetAbilityInSlot` as Dota 7.42a answers it (round-5 run probe8, ten heroes): the slots follow the hero's
+/// own script (`HeroData::script_slots`), an empty `generic_hidden` slot keeping its place and answering nil, the talents standing
+/// where the script lists them. The Attribute Bonus, which no script lists, takes the slot after the last one, and the abilities
+/// the host's book holds beyond the script's follow it.
+fn workshop_slot(
+    vm: &mut Vm,
+    state: &State,
+    unit: EntityId,
+    book: &[AbilityView],
+    index: i32,
+) -> Result<Option<Identity>, LuaError> {
+    let (Ok(index), Some(data)) = (
+        usize::try_from(index),
+        state.hero(unit).and_then(bota_core::hero_data),
+    ) else {
+        return Ok(None);
+    };
+    let script = data.script_slots;
+    let found = match index.cmp(&script.len()) {
+        Ordering::Less if script[index] == EMPTY_SLOT_KEY => None,
+        Ordering::Less => {
+            let key = script[index];
+            lookup_ability(vm, state, unit, |_| key.as_bytes())?
+        }
+        Ordering::Equal => Some(Identity::AttributeBonus { unit }),
+        Ordering::Greater => {
+            vm.charge_fuel((book.len() * script.len()) as u64)?;
+            // A kit ability its script never names is the host's own variant (Visage's stone form of the cloak), which Dota
+            // has no slot for; only what a script adds while the match runs (a stolen spell) sits after the Attribute Bonus.
+            let kit = state.hero(unit).and_then(bota_core::hero_def);
+            let unlisted = |entry: &AbilityView| {
+                bota_core::ability_def(entry.id).is_some_and(|def| !script.contains(&def.key))
+                    && !kit.is_some_and(|kit| kit.abilities.contains(&entry.id))
+            };
             book.iter()
                 .enumerate()
-                .filter(|(_, ability)| !is_ult(ability.id))
-                .nth(nth)
-                .map(|(slot, ability)| identity(slot, ability.id))
-        };
-        let found = match index {
-            0..=4 => basic(index as usize),
-            5 => book
-                .iter()
-                .enumerate()
-                .find(|(_, ability)| is_ult(ability.id))
-                .map(|(slot, ability)| identity(slot, ability.id)),
-            INNATE_SLOT => state
-                .hero(unit)
-                .and_then(bota_core::hero_def)
-                .and_then(|hero| hero.innate)
-                .map(|id| Identity::Innate { unit, id }),
-            TALENT_SLOTS_FROM..=TALENT_SLOTS_UNTIL => Some(Identity::Talent {
-                unit,
-                // Dota lists the two talents of a tier in the opposite order to the tree's slots.
-                slot: TalentSlot((index - TALENT_SLOTS_FROM) as u8).other(),
-            }),
-            ATTRIBUTE_BONUS_SLOT => Some(Identity::AttributeBonus { unit }),
-            // The abilities beyond a hero's five basic ones, which Dota seats elsewhere.
-            EXTRA_SLOTS_FROM.. => basic(index as usize - EXTRA_SLOTS_FROM as usize + 5),
-            _ => None,
-        };
-        // A talent or innate the hero lacks is no ability; the hero's own abilities are as its book has them.
-        return Ok(
-            found.filter(|&found| matches!(found, Identity::Ability { .. }) || valid(state, found))
-        );
-    }
-    Ok(book
-        .get(index as usize)
-        .map(|ability| identity(index as usize, ability.id)))
+                .filter(|(_, entry)| unlisted(entry))
+                .nth(index - script.len() - 1)
+                .map(|(slot, entry)| Identity::Ability {
+                    unit,
+                    slot: AbilitySlot(slot as u8),
+                    id: entry.id,
+                })
+        }
+    };
+    // A talent, innate or hidden grant the hero lacks is no ability; the abilities of its book are as the book has them.
+    Ok(found.filter(|&found| matches!(found, Identity::Ability { .. }) || valid(state, found)))
 }
 
 fn lookup_unit_ability(
