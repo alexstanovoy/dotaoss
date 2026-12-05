@@ -26,12 +26,13 @@ fn profile() -> ActivityProfile {
     }
 }
 // This fixture supplies its own one-second clips; no installed content is needed.
-fn query(
+/// One turn of an observer that asserts the actor's activity in Lua and moves to a point that names the actor's cycle.
+fn query_turn(
     session: &bota_client_core::ClientSession,
     observer: usize,
     actor: usize,
     expected: i32,
-) -> i32 {
+) -> bota_lua::TeamTurn {
     let side = if observer == 0 {
         Team::Radiant
     } else {
@@ -72,6 +73,16 @@ fn query(
     .expect("script");
     let turn = team.think(session).expect("think");
     support::assert_ran_clean(&turn);
+    turn
+}
+/// The cycle the actor is at, read back from the move [`query_turn`] sends.
+fn query(
+    session: &bota_client_core::ClientSession,
+    observer: usize,
+    actor: usize,
+    expected: i32,
+) -> i32 {
+    let turn = query_turn(session, observer, actor, expected);
     assert_eq!(turn.bots[0].orders.len(), 1);
     let Order::Move {
         target: Target::Pos(at),
@@ -578,7 +589,9 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             "an item channel must discard the previous spell identity: {:?}",
             activity.activity
         );
-        query(&sessions[actor], actor, actor, 1520);
+        // The actor reads its own read: the move its script gives meanwhile is held back until it lands, so no order.
+        let turn = query_turn(&sessions[actor], actor, actor, 1520);
+        assert!(turn.bots[0].orders.is_empty(), "{:?}", turn.bots[0].orders);
         step(&mut local, &mut sessions, &[&[], &[]]);
         let next = sessions[actor]
             .own_hero()
