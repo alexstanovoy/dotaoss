@@ -399,21 +399,25 @@ fn scepter_morph_echo_hex_expires_before_the_primary_hex() {
     scenario.cast(0, AbilityId::MORPH, Target::Unit(lion));
     scenario.advance(30);
     scenario.cast(0, AbilityId::HEX, Target::Unit(lion));
-    scenario.advance(28);
-    let remaining = |seat| {
+    let remaining = |scenario: &Scenario, seat| {
         scenario
             .hero(seat)
             .effects
             .iter()
             .find(|effect| effect.id == EffectId::LION_VOODOO)
             .and_then(|effect| effect.ticks_left)
-            .expect("Hex landed on the target")
     };
-    let primary = remaining(1);
-    let echo = remaining(2);
-    assert!(
-        echo < primary,
-        "Expected the later, weaker Morph echoes to expire before the original Hex, got {echo} ticks remaining on the echo target and {primary} on the original target"
+    // Build 6997 KV: rank-four Hex lasts 3.2 seconds (96 ticks). The first
+    // Scepter echo applies 50% potency after 0.2 seconds. The unmodified Axe
+    // and Lion in this fixture have zero status resistance.
+    assert_eq!(remaining(&scenario, 1), Some(96));
+    scenario.advance(5);
+    assert_eq!(remaining(&scenario, 2), None);
+    scenario.advance(1);
+    assert_eq!(
+        (remaining(&scenario, 1), remaining(&scenario, 2)),
+        (Some(96 - 6), Some(96 / 2)),
+        "compare each duration on the tick the first echo lands"
     );
 }
 

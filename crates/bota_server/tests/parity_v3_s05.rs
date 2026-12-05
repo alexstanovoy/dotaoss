@@ -716,12 +716,11 @@ fn harmonizer_mana_discount_shrinks_when_lunar_orbit_goes_on_cooldown() {
     let after = game.hero(0).abilities[beam_slot]
         .mana_cost
         .expect("own mana cost");
-    // Rule: 7% of the 90 mana rank-one cost per ready ability (KV): one fewer ready ability
-    // adds 6.3 mana; only the rounding of that float is tolerated.
-    assert!(
-        (6..=7).contains(&(after - before)),
-        "Lucent Beam should cost 6.3 mana more with one fewer ready ability, got {after:?} after {before:?}"
-    );
+    // Build 6997 KV: Lucent Beam costs 90 mana at rank one. Harmonizer subtracts
+    // seven percentage points per ready ability, and the final cost floors once.
+    // The learned active abilities are Beam and Orbit, then only Beam is ready.
+    let cost = |ready| bota_core::cost_after(90, rules::NOMINAL_BP - 700 * ready);
+    assert_eq!((before, after), (cost(2), cost(1)));
 }
 
 #[test]

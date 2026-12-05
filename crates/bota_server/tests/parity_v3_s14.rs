@@ -597,7 +597,9 @@ fn catchy_lick_on_a_rune_refunds_its_mana() {
         .first()
         .expect("setup: a visible rune")
         .id;
+    game.cheat(0, Cheat::Refresh);
     let before = game.hero(0).mana;
+    assert_eq!(before, game.hero(0).max_mana, "begin at full mana");
     let slot = game.slot(0, AbilityId::CATCHY_LICK);
     game.order(
         0,
@@ -607,18 +609,20 @@ fn catchy_lick_on_a_rune_refunds_its_mana() {
         },
     );
     game.wait(20);
-    let cooldown = game.hero(0).abilities[slot.0 as usize].cooldown_left;
-    let after = game.hero(0).mana;
-    assert!(
-        cooldown > 0 || game.view(0).runes.is_empty(),
-        "setup: the lick was spent"
+    let cast_tick = game.events[0]
+        .iter()
+        .find_map(|(tick, event)| {
+            matches!(event, EventKind::AbilityCast { ability: AbilityId::CATCHY_LICK, .. })
+                .then_some(*tick)
+        })
+        .expect("the rune lick commits");
+    // Build 6997 KV gives rank one a 15-second cooldown. The 7.41 refund
+    // leaves the initially full pool full, so passive regeneration adds nothing.
+    assert_eq!(
+        game.hero(0).abilities[slot.0 as usize].cooldown_left,
+        15 * rules::TICKS_PER_SECOND - (game.game.tick() - cast_tick)
     );
-    // Rule: licking a rune refunds the mana spent (7.41 notes), so no mana is lost.
-    assert!(
-        after >= before,
-        "expected licking a rune to refund Catchy Lick's 80 mana, got mana {before} before and \
-         {after} after"
-    );
+    assert_eq!(game.hero(0).mana, before, "refund the mana paid for the rune");
 }
 
 #[test]
