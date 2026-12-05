@@ -647,14 +647,14 @@ impl World {
         let returning =
             kind_def(kind).neutral && self.neutral_ai.get(entity).is_some_and(|ai| ai.going_home);
         // A hold is on the target: of one the view does not carry, nothing
-        // is told. An enemy hero's attack target and any enemy/neutral windup
-        // swing are withheld from the opposing side.
-        let told = (own || kind != UnitKind::Hero)
-            .then_some(held)
-            .flatten()
-            .filter(|on| self.carried(viewer, *on));
+        // is told. The opposing side is told an enemy hero's target once the
+        // hero has begun to swing at it, as Dota's `GetAttackTarget` names it
+        // (a hero walking up to its target keeps that to itself), and no
+        // enemy/neutral windup swing.
+        let carried_target = held.filter(|on| self.carried(viewer, *on));
+        let engaged = carried_target.is_some_and(|on| self.engaged_on(entity, on));
+        let told = carried_target.filter(|_| own || kind != UnitKind::Hero || engaged);
         let target = told.map(wire_id);
-        let engaged = told.is_some_and(|on| self.engaged_on(entity, on));
         let held_for = target.map(|_| lane.map_or(0, |ai| ai.keep_until.saturating_sub(self.tick)));
         let swing = own
             .then_some(swing)

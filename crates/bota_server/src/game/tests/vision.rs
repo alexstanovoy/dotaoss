@@ -1827,7 +1827,7 @@ fn enemy_cast_view_is_withheld_while_action_phase_and_spectator_remain() {
 }
 
 #[test]
-fn enemy_hero_aggro_target_and_swing_are_withheld_while_ally_and_spectator_preserve_them() {
+fn enemy_hero_aggro_swing_is_withheld_while_ally_and_spectator_preserve_it() {
     let mut world = World::new();
     let radiant = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
     let dire = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(1200, 1000));
@@ -1869,11 +1869,11 @@ fn enemy_hero_aggro_target_and_swing_are_withheld_while_ally_and_spectator_prese
         assert_eq!(swing.target, wire_id(radiant), "{label} swing target");
         assert!(swing.strike_in > 0, "{label} strike_in");
     }
-    assert_eq!(
-        aggro_for(Some(Team::Radiant)),
-        None,
-        "enemy hero AggroView target and swing must be withheld"
-    );
+    let foe = aggro_for(Some(Team::Radiant)).expect("the swing at it is told to its prey");
+    assert_eq!(foe.target, Some(wire_id(radiant)), "enemy hero target");
+    assert!(foe.engaged, "enemy hero engaged");
+    assert_eq!(foe.swing, None, "enemy hero swing must be withheld");
+    assert_eq!(foe.draw_wait, None, "enemy hero draw wait must be withheld");
     let foe_unit = shown(&world, Some(Team::Radiant), dire);
     assert!(
         matches!(

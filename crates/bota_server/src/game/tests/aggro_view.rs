@@ -454,3 +454,57 @@ fn unseen_attack_order_does_not_leak_aggro_target_into_opponent_view() {
         "unseen attack order must not leak into Dire's snapshot view"
     );
 }
+
+#[test]
+fn an_enemy_hero_is_told_to_name_its_target_only_from_its_first_swing_on() {
+    // Dota 7.42a (round-5 run probe11): `enemy:GetAttackTarget()` names the hero it swings at on every frame from the
+    // first swing, and is nil while it walks up. What the hero means to attack before that is its own side's.
+    let mut world = World::new();
+    let radiant = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
+    let dire = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(1900, 1000));
+    world.settle();
+    world.advance_trusted(&[crate::game::Command {
+        slot: bota_proto::SlotId(1),
+        unit: None,
+        order: bota_proto::Order::Attack {
+            target: bota_proto::Target::Unit(wire_id(radiant)),
+        },
+        queue: false,
+        seq: 0,
+    }]);
+    let (mut walked, mut swung, mut told_its_own_side) = (0, 0, 0);
+    for tick in 0..150 {
+        let own = told_of(&received(&world, Some(Team::Dire)), dire).expect("the hero fights");
+        let foe = told_of(&received(&world, Some(Team::Radiant)), dire);
+        if own.engaged {
+            let foe = foe.unwrap_or_else(|| panic!("tick {tick}: the swing is told to its prey"));
+            assert_eq!(
+                foe.target,
+                Some(wire_id(radiant)),
+                "tick {tick}: its target"
+            );
+            assert!(foe.engaged, "tick {tick}: engaged");
+            assert_eq!(foe.swing, None, "tick {tick}: its windup stays its own");
+            assert_eq!(foe.draw_wait, None, "tick {tick}: so does its wait");
+            swung += 1;
+        } else {
+            assert_eq!(
+                foe.and_then(|entry| entry.target),
+                None,
+                "tick {tick}: a hero walking up keeps its target to itself"
+            );
+            told_its_own_side += usize::from(own.target == Some(wire_id(radiant)));
+            walked += 1;
+        }
+        world.step();
+    }
+    assert!(walked > 0, "the hero started out of reach");
+    assert!(
+        told_its_own_side > 0,
+        "its own side is told while it walks up"
+    );
+    assert!(
+        swung > 0,
+        "the hero walked up and swung within five seconds"
+    );
+}
