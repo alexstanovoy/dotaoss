@@ -455,6 +455,31 @@ pub enum EventKind {
         reason: FlightEnd,
         audience: Option<SceneAudience>,
     },
+    /// The appearance of a body created by the match or a summon.
+    UnitSpawned {
+        unit: EntityId,
+        kind: UnitKind,
+        hero: Option<crate::HeroId>,
+        source: Option<Box<EntityId>>,
+        inflictor: Option<Inflictor>,
+        at: Vec2,
+        facing: Angle,
+        audience: Option<SceneAudience>,
+    },
+    /// A body returned with its original identity.
+    UnitRespawned {
+        unit: EntityId,
+        at: Vec2,
+        facing: Angle,
+        audience: Option<SceneAudience>,
+    },
+    /// Where a dying body was seen, separate from a public kill announcement.
+    UnitDeathPose {
+        unit: EntityId,
+        at: Vec2,
+        facing: Angle,
+        audience: Option<SceneAudience>,
+    },
 }
 
 /// How a unit's position came to jump. Variants are append-only.

@@ -567,7 +567,16 @@ fn a_realtime_match_reaches_two_clients() {
         ServerMsg::Events { tick, events } if tick == first.tick => Some(events),
         _ => None,
     });
-    assert!(first_events.is_empty());
+    let own = first
+        .player(SlotId(0))
+        .and_then(|player| first.unit(player.unit?))
+        .expect("first view of the Radiant hero");
+    assert!(matches!(
+        first_events.as_slice(),
+        [EventKind::UnitSpawned {
+            unit, hero, at, facing, source: None, inflictor: None, audience: None, ..
+        }] if (*unit, *hero, *at, *facing) == (own.id, own.hero, own.pos, own.facing)
+    ));
 
     // A legal order passes silently; an impossible one is named and refused.
     c1.send(&move_order(1, 1000, 1000));

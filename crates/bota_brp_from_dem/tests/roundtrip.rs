@@ -845,6 +845,8 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         controllable_by: None,
         is_illusion: false,
         neutral: None,
+        control_host: None,
+        summoned_by: None,
     };
 
     let make_player = |slot, team, hero, unit| PlayerView {

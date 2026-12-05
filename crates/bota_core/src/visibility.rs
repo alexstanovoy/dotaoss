@@ -175,6 +175,24 @@ pub fn project_scene_event(event: &mut bota_proto::EventKind, viewer: Team) -> b
             }
             seen.event.by(viewer)
         }
+        EventKind::UnitSpawned {
+            source,
+            inflictor,
+            audience,
+            ..
+        } => {
+            let Some(seen) = audience.take() else {
+                return false;
+            };
+            if !seen.source.by(viewer) {
+                *source = None;
+                *inflictor = None;
+            }
+            seen.event.by(viewer)
+        }
+        EventKind::UnitRespawned { audience, .. } | EventKind::UnitDeathPose { audience, .. } => {
+            audience.take().is_some_and(|seen| seen.event.by(viewer))
+        }
         _ => false,
     }
 }
@@ -264,6 +282,8 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
         is_illusion: false,
         model_team_override: None,
         neutral: None,
+        control_host: None,
+        summoned_by: None,
     }
 }
 

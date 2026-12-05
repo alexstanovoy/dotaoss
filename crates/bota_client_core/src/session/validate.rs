@@ -174,6 +174,7 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
         || unit.vision_radius.is_some()
         || unit.true_sight_radius.is_some()
         || unit.controllable_by.is_some()
+        || unit.control_host.is_some()
         || unit.statuses.bits & StatusFlags::PRIVATE != 0
         || unit
             .neutral
@@ -1324,6 +1325,8 @@ mod leak_tests {
             is_illusion: false,
             model_team_override: None,
             neutral: None,
+            control_host: None,
+            summoned_by: None,
         }
     }
 

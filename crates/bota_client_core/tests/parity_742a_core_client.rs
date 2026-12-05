@@ -162,6 +162,8 @@ fn blank_unit(id: u32, kind: UnitKind, team: Team, pos: Vec2, owner: Option<Slot
         is_illusion: false,
         model_team_override: None,
         neutral: None,
+        control_host: None,
+        summoned_by: None,
     }
 }
 

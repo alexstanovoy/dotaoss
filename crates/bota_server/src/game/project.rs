@@ -1108,6 +1108,13 @@ impl World {
         );
         let mut view = self.project_body(entity, stats, &transform, kind);
         buffers.put_into(&mut view);
+        if viewer.is_none_or(|side| side == view.team) {
+            view.control_host = self
+                .control_host_of(entity)
+                .filter(|&host| self.carried(viewer, host))
+                .map(wire_id);
+        }
+        view.summoned_by = self.summoned_by.get(entity).copied();
         view.vision_radius = Some(world_transform.map_or(Fixed::ZERO, |_| {
             bota_core::pit_vision(
                 stats.vision,
@@ -1310,6 +1317,8 @@ impl World {
             barriers: Vec::new(),
             activity: bota_proto::ActivityView::default(),
             neutral: None,
+            control_host: None,
+            summoned_by: None,
         }
     }
 
@@ -1328,7 +1337,7 @@ impl World {
             .unwrap_or(Fixed::ZERO)
     }
 
-    fn project_unit_kind(&self, entity: Entity, kind: UnitKind) -> UnitKind {
+    pub(super) fn project_unit_kind(&self, entity: Entity, kind: UnitKind) -> UnitKind {
         let Some(definition) = self.def.get(entity).map(|held| held.0) else {
             return kind;
         };
@@ -1727,8 +1736,11 @@ fn bound_entities(viewer: Option<Team>, view: &mut WorldView) {
         }
         projectiles
             .retain(|shot| shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept));
-        for effect in units.iter_mut().flat_map(|unit| &mut unit.effects) {
-            effect.caster = effect.caster.filter(|caster| carried(*caster));
+        for unit in units.iter_mut() {
+            unit.control_host = unit.control_host.filter(|&host| carried(host));
+            for effect in &mut unit.effects {
+                effect.caster = effect.caster.filter(|caster| carried(*caster));
+            }
         }
     }
     projectiles.truncate(bota_proto::game_limits::MAX_PROJECTILES);
@@ -1922,6 +1934,8 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         ability_layout_epoch: illusion.ability_layout_epoch,
         active_item: illusion.active_item,
         is_illusion: illusion.is_illusion,
+        control_host: None,
+        summoned_by: None,
         ..hero
     };
     *illusion = body;
@@ -1992,11 +2006,14 @@ fn keep_to_its_side(unit: &mut UnitView) {
         model_team_override: _,
         barriers,
         activity: _,
+        control_host,
+        summoned_by: _,
     } = unit;
     barriers.retain(|barrier| barrier.effect.is_some());
     *vision_radius = None;
     *true_sight_radius = None;
     *controllable_by = None;
+    *control_host = None;
     if let Some(neutral) = neutral {
         bota_core::redact_neutral_runtime(neutral);
     }

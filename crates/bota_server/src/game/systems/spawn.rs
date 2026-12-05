@@ -5,14 +5,18 @@ use bota_core::{
     COURIER, COURIER_ABILITIES, HERO, ModifierKind, NeutralKind, UnitDef, effect_def, hero_def,
     neutral_ability_level, rules,
 };
-use bota_proto::{AbilityId, Angle, CreepTier, Fixed, HeroId, Inflictor, SlotId, Team, Vec2};
+use bota_proto::{
+    AbilityId, Angle, CreepTier, EventKind, Fixed, HeroId, Inflictor, SceneAudience, SlotId, Team,
+    Vec2,
+};
 
 use crate::game::specialist::{SummonMirror, SummonOverlay, SummonRule};
 use crate::game::{
     AbilityBook, AbilityState, Action, ActionState, AppliedModifier, AppliedOrigin, Bounty,
-    CampHome, Def, Entity, Errand, Expiry, Health, Hull, Inventory, Lane, LaneAi, Level,
-    MAX_SPAWN_MODIFIERS, Mana, March, Mark, Modifier, Modifiers, Motion, NeutralAi, Orders, Plan,
-    Rax, Route, Tier, Transform, UnitOrder, Upgrades, World, check_spawn_modifier, hero_kit,
+    CampHome, Def, Entity, Errand, Event, EventVisibility, Expiry, Health, Hull, Inventory, Lane,
+    LaneAi, Level, MAX_SPAWN_MODIFIERS, Mana, March, Mark, Modifier, Modifiers, Motion, NeutralAi,
+    Orders, Plan, Rax, Route, Tier, Transform, UnitOrder, Upgrades, World, check_spawn_modifier,
+    hero_kit, wire_id,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -300,6 +304,81 @@ impl World {
         self.refresh_stats();
     }
 
+    pub(crate) fn tell_initial_hero_spawns(&mut self) {
+        for index in 0..self.seats.len() {
+            if let Some(hero) = self.seats[index].unit {
+                self.tell_unit_spawned(hero, None, None);
+            }
+        }
+    }
+
+    pub(super) fn tell_unit_spawned(
+        &mut self,
+        unit: Entity,
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+    ) {
+        let (Some(body), Some(&kind)) = (self.transform.get(unit), self.kind.get(unit)) else {
+            return;
+        };
+        let illusion = self.wears_illusion(unit);
+        if let Some(cause) = inflictor.filter(|_| !illusion) {
+            self.summoned_by.insert(unit, cause);
+        }
+        let visible_to = if illusion {
+            self.team
+                .get(unit)
+                .map_or(EventVisibility::Nobody, |&team| {
+                    EventVisibility::of(team == Team::Radiant, team == Team::Dire)
+                })
+        } else {
+            self.scene_actor_audience(unit)
+        };
+        let source_told_to = source.map_or(EventVisibility::Nobody, |source| {
+            self.scene_actor_audience(source)
+        });
+        self.events.push(Event::Fact {
+            kind: EventKind::UnitSpawned {
+                unit: wire_id(unit),
+                kind: self.project_unit_kind(unit, kind),
+                hero: self.hero.get(unit).copied(),
+                source: source.map(|source| Box::new(wire_id(source))),
+                inflictor,
+                at: body.pos,
+                facing: body.facing,
+                audience: Some(SceneAudience {
+                    event: visible_to.seen_by(),
+                    source: source_told_to.seen_by(),
+                    ..SceneAudience::default()
+                }),
+            },
+            visible_to,
+            gold_hidden_from: None,
+            source_told_to,
+        });
+    }
+
+    fn tell_unit_respawned(&mut self, unit: Entity) {
+        let Some(body) = self.transform.get(unit) else {
+            return;
+        };
+        let visible_to = self.scene_actor_audience(unit);
+        self.events.push(Event::Fact {
+            kind: EventKind::UnitRespawned {
+                unit: wire_id(unit),
+                at: body.pos,
+                facing: body.facing,
+                audience: Some(SceneAudience {
+                    event: visible_to.seen_by(),
+                    ..SceneAudience::default()
+                }),
+            },
+            visible_to,
+            gold_hidden_from: None,
+            source_told_to: visible_to,
+        });
+    }
+
     /// Stands a seat's fallen hero up at `at`, full and fresh, with no order
     /// in hand: the same entity that fell. Where it stands up and what it
     /// wears for it are the caller's: the fountain's invulnerability for a
@@ -329,6 +408,7 @@ impl World {
         }
         self.on_hero_respawn_lion(index);
         self.on_hero_respawn_undying(index);
+        self.tell_unit_respawned(hero);
     }
 
     /// Takes a unit that respawns (a hero, a courier) off the map and keeps
@@ -749,6 +829,8 @@ impl World {
             self.observer_planters.insert(entity, planter);
         }
         self.give_timed_life(entity, ticks, by);
+        self.ensure_stats(entity);
+        self.tell_unit_spawned(entity, by.0, by.1);
         entity
     }
 
@@ -905,6 +987,7 @@ impl World {
         );
         self.ensure_stats(entity);
         self.fill_pools(entity);
+        self.tell_unit_spawned(entity, Some(owner), Some(Inflictor::Ability(ability)));
         entity
     }
 
@@ -1133,6 +1216,7 @@ impl World {
         });
         self.ensure_stats(entity);
         self.fill_pools(entity);
+        self.tell_unit_spawned(entity, Some(owner), Some(Inflictor::Ability(ability)));
         entity
     }
 
@@ -1158,6 +1242,7 @@ impl World {
         self.give_timed_life(entity, ticks, (Some(owner), Some(Inflictor::Item(item))));
         self.ensure_stats(entity);
         self.fill_pools(entity);
+        self.tell_unit_spawned(entity, Some(owner), Some(Inflictor::Item(item)));
         entity
     }
 

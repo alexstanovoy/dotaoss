@@ -2,7 +2,9 @@
 //! has fallen.
 
 use bota_core::{kind_def, respawn_wait, rules};
-use bota_proto::{DamageKind, EventKind, Fixed, GoldAward, Inflictor, Team, UnitKind, Vec2};
+use bota_proto::{
+    DamageKind, EventKind, Fixed, GoldAward, Inflictor, SceneAudience, Team, UnitKind, Vec2,
+};
 
 use crate::game::{
     Entity, Event, EventVisibility, HeroBodyRole, ItemStack, Landed, Missed, RespawnSpot,
@@ -507,6 +509,10 @@ impl World {
     ) -> Option<(UnitKind, Team)> {
         assert!(self.entities.contains(fallen.root));
         debug_assert_eq!(fallen.cause, DeathCause::Killed);
+        let pose = fallen
+            .pos
+            .zip(self.transform.get(fallen.body).map(|body| body.facing));
+        let pose_visible_to = self.scene_actor_audience(fallen.body);
         let credit = self.credit_of_fall(fallen, killer);
         self.feel_fall_before_pay(fallen, &credit);
         let entity = fallen.root;
@@ -539,6 +545,22 @@ impl World {
             },
             source_told_to: told.killer,
         });
+        if let Some((at, facing)) = pose {
+            events.push(Event::Fact {
+                kind: EventKind::UnitDeathPose {
+                    unit: wire_id(fallen.body),
+                    at,
+                    facing,
+                    audience: Some(SceneAudience {
+                        event: pose_visible_to.seen_by(),
+                        ..SceneAudience::default()
+                    }),
+                },
+                visible_to: pose_visible_to,
+                gold_hidden_from: None,
+                source_told_to: pose_visible_to,
+            });
+        }
         let structure = kind.zip(side).filter(|(kind, _)| kind_def(*kind).structure);
         if let Some((kind, side)) = structure {
             self.announce_structure_fall(entity, kind, side, events);

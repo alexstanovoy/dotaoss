@@ -276,6 +276,9 @@ impl App {
             | EventKind::Scan { .. }
             | EventKind::ProjectileLaunched { .. }
             | EventKind::ProjectileEnded { .. }
+            | EventKind::UnitSpawned { .. }
+            | EventKind::UnitRespawned { .. }
+            | EventKind::UnitDeathPose { .. }
             | EventKind::NeutralCrafting(_) => {}
         }
     }

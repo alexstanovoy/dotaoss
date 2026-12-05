@@ -186,7 +186,11 @@ const fn event_priority(event: &EventKind) -> u8 {
         | EventKind::Healed { .. }
         | EventKind::AttackLaunched { .. }
         | EventKind::Missed { .. } => 3,
-        EventKind::ProjectileLaunched { .. } | EventKind::ProjectileEnded { .. } => 4,
+        EventKind::ProjectileLaunched { .. }
+        | EventKind::ProjectileEnded { .. }
+        | EventKind::UnitSpawned { .. }
+        | EventKind::UnitRespawned { .. }
+        | EventKind::UnitDeathPose { .. } => 4,
     }
 }
 
@@ -257,7 +261,11 @@ fn clamp_events_with_runs_to(
 fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
     let hide_dealer = !event.source_told_to().tells(mine);
     match kind {
-        EventKind::ProjectileLaunched { .. } | EventKind::ProjectileEnded { .. } => {
+        EventKind::ProjectileLaunched { .. }
+        | EventKind::ProjectileEnded { .. }
+        | EventKind::UnitSpawned { .. }
+        | EventKind::UnitRespawned { .. }
+        | EventKind::UnitDeathPose { .. } => {
             return bota_core::visibility::project_scene_event(kind, mine);
         }
         EventKind::AbilityCast { .. } => {
@@ -494,6 +502,9 @@ fn assert_passthrough_meta_event(kind: &EventKind) {
         EventKind::AbilityCast { .. }
         | EventKind::ProjectileLaunched { .. }
         | EventKind::ProjectileEnded { .. }
+        | EventKind::UnitSpawned { .. }
+        | EventKind::UnitRespawned { .. }
+        | EventKind::UnitDeathPose { .. }
         | EventKind::Damaged { .. }
         | EventKind::Healed { .. }
         | EventKind::Missed { .. }

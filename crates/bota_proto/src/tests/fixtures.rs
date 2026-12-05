@@ -183,6 +183,8 @@ pub fn hero_unit() -> UnitView {
         is_illusion: false,
         model_team_override: None,
         neutral: None,
+        control_host: None,
+        summoned_by: None,
     }
 }
 
@@ -247,6 +249,8 @@ pub fn creep_unit(idx: u32) -> UnitView {
         is_illusion: false,
         model_team_override: None,
         neutral: None,
+        control_host: None,
+        summoned_by: None,
     }
 }
 

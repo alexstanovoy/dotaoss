@@ -495,6 +495,9 @@ impl Tracks {
             | EventKind::RetiredItemState { .. }
             | EventKind::ProjectileLaunched { .. }
             | EventKind::ProjectileEnded { .. }
+            | EventKind::UnitSpawned { .. }
+            | EventKind::UnitRespawned { .. }
+            | EventKind::UnitDeathPose { .. }
             | EventKind::NeutralCrafting(_) => {}
         }
     }
@@ -775,6 +778,8 @@ mod tests {
             is_illusion: false,
             model_team_override: None,
             neutral: None,
+            control_host: None,
+            summoned_by: None,
         }
     }
 

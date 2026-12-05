@@ -473,6 +473,11 @@ pub struct UnitView {
     pub barriers: Vec<BarrierView>,
     /// Effective public activity modifiers and animation playback rate.
     pub activity: crate::ActivityView,
+    /// What created a summon, when the appearance identifies its source.
+    pub summoned_by: Option<Inflictor>,
+    /// The visible host that this hidden body's controller drives during occupancy.
+    /// Private to the controlling side and full views.
+    pub control_host: Option<EntityId>,
 }
 
 /// A body's current action stage, with no information about whom it acts on.

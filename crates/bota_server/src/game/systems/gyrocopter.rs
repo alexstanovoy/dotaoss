@@ -192,6 +192,7 @@ impl World {
         self.gyrocopter.missiles.push(HomingMissile::new(
             entity, src, side, on, dmg, stun_ticks, amp, shard, srad, self.tick,
         ));
+        self.tell_unit_spawned(entity, Some(src), Some(Inflictor::Ability(ab)));
         true
     }
 

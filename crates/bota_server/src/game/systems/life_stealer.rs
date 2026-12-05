@@ -81,6 +81,14 @@ impl World {
         self.infest_host_original_team(host).is_some()
     }
 
+    pub(crate) fn control_host_of(&self, rider: Entity) -> Option<Entity> {
+        self.life_stealer
+            .infests
+            .iter()
+            .find(|link| link.caster == rider && link.control.is_some())
+            .map(|link| link.host)
+    }
+
     pub(crate) fn infest_host_original_team(&self, host: Entity) -> Option<Team> {
         self.life_stealer
             .infests

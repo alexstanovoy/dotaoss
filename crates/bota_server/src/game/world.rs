@@ -678,6 +678,8 @@ world_tables! {
         /// Hero Demo buttons also work while the player's body is off the map.
         pub(crate) demo_last_transform: Transform;
         pub(crate) linear_flight: crate::game::LinearFlight;
+        /// Authoritative source of a summoned body's appearance.
+        pub(crate) summoned_by: bota_proto::Inflictor;
     }
 
     derived {

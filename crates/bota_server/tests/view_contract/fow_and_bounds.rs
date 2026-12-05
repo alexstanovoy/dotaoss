@@ -376,6 +376,7 @@ fn infest_hides_the_body_and_keeps_the_rider_available_for_consume() {
     let own = game.seat_view(0);
     let sheet = own.unit(rider_id).expect("own HUD retains Lifestealer");
     assert!(!sheet.has_world_body());
+    assert_eq!(sheet.control_host, None);
     let host_sheet = own.unit(host_id).expect("the host remains in the world");
     assert!(host_sheet.has_world_body());
     assert_eq!(sheet.pos, host_sheet.pos);
@@ -503,6 +504,10 @@ fn infest_creep_keeps_its_spawn_model_without_revealing_the_rider_to_dire() {
         .expect("Radiant keeps the host");
     assert_eq!((own.team, own.model_team()), (Team::Radiant, Team::Dire));
     assert_eq!(own.owner, Some(SlotId(0)));
+    assert_eq!(
+        game.sessions[0].own_hero().unwrap().control_host,
+        Some(own_host)
+    );
     // Rank one gains 400 max HP on top of the melee creep's 550.
     assert_eq!(own.max_hp, 950);
     assert_eq!(own.abilities[1].id, AbilityId::CONSUME);
@@ -522,11 +527,15 @@ fn infest_creep_keeps_its_spawn_model_without_revealing_the_rider_to_dire() {
             .iter()
             .all(|e| e.id != bota_proto::EffectId::INFEST_EFFECT)
     );
-    let replay = bota_replay::project::project_view_for_team(
-        &game.local.world().view_full(),
-        Team::Dire,
-        None,
+    let full = game.local.world().view_full();
+    let friendly_replay = bota_replay::project::project_view_for_team(&full, Team::Radiant, None);
+    let replay_rider = friendly_replay.player(SlotId(0)).unwrap().unit.unwrap();
+    assert_eq!(
+        friendly_replay.unit(replay_rider).unwrap().control_host,
+        Some(bota_server::game::wire_id(host)),
     );
+    let replay = bota_replay::project::project_view_for_team(&full, Team::Dire, None);
+    assert!(replay.units.iter().all(|unit| unit.control_host.is_none()));
     let replay_host = replay
         .units
         .iter()

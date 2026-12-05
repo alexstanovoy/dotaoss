@@ -761,6 +761,7 @@ impl World {
             "seats stay sorted by slot"
         );
         self.settle();
+        self.tell_unit_spawned(unit, None, None);
     }
 
     /// Dota's `-killcreeps`: the creeps of a side, the neutrals or all of

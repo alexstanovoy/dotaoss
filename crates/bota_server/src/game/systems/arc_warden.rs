@@ -636,6 +636,11 @@ impl World {
             self.despawn(body);
             return false;
         }
+        self.tell_unit_spawned(
+            body,
+            Some(caster),
+            Some(Inflictor::Ability(AbilityId::TEMPEST_DOUBLE)),
+        );
         true
     }
 

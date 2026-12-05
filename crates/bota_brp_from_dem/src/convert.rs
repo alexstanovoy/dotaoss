@@ -4944,6 +4944,8 @@ impl Converter {
                 is_illusion,
                 model_team_override: None,
                 neutral: hero_neutral_snap,
+                control_host: None,
+                summoned_by: None,
             });
         }
 
@@ -7573,6 +7575,8 @@ mod tests {
                 is_illusion: false,
                 model_team_override: None,
                 neutral: None,
+                control_host: None,
+                summoned_by: None,
             },
             UnitView {
                 activity: Default::default(),
@@ -7634,6 +7638,8 @@ mod tests {
                 is_illusion: false,
                 model_team_override: None,
                 neutral: None,
+                control_host: None,
+                summoned_by: None,
             },
         ];
         units.sort_unstable_by_key(|u| u.id);
@@ -8060,6 +8066,8 @@ mod tests {
             is_illusion: false,
             model_team_override: None,
             neutral: None,
+            control_host: None,
+            summoned_by: None,
         };
         let units = vec![
             mk_pool_unit(pool_a, Vec2::from_ints(1500, 12000)),

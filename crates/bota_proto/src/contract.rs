@@ -116,6 +116,17 @@
 //! ability as its `inflictor`, from its launch to its end, as every other
 //! missile.
 //!
+//! A body the match or a summon creates is announced ([`UnitSpawned`]) to
+//! every side that sees it (an illusion only to its own side): what it is,
+//! where and facing which way, and, to a side that sees the summoner, who
+//! called it and with which ability or item. The cause also stays on the
+//! unit's view of every side that sees it
+//! ([`UnitView::summoned_by`](crate::UnitView::summoned_by)). A hero that
+//! stands up again is [`UnitRespawned`], and a body that falls leaves
+//! [`UnitDeathPose`] (where and facing which way) beside [`Died`], to the
+//! sides that saw it fall; the kill announcement itself stays public, as
+//! above.
+//!
 //! [`Damaged`]: crate::EventKind::Damaged
 //! [`Missed`]: crate::EventKind::Missed
 //! [`Healed`]: crate::EventKind::Healed
@@ -129,6 +140,9 @@
 //! [`ProjectileLaunched`]: crate::EventKind::ProjectileLaunched
 //! [`ProjectileEnded`]: crate::EventKind::ProjectileEnded
 //! [`ProjectileView`]: crate::ProjectileView
+//! [`UnitSpawned`]: crate::EventKind::UnitSpawned
+//! [`UnitRespawned`]: crate::EventKind::UnitRespawned
+//! [`UnitDeathPose`]: crate::EventKind::UnitDeathPose
 //!
 //! # Effects on a unit
 //!

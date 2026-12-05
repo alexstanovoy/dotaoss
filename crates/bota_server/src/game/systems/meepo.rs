@@ -532,6 +532,11 @@ impl World {
             return false;
         }
         self.follow_main_meepo(main, clone);
+        self.tell_unit_spawned(
+            clone,
+            Some(main),
+            Some(Inflictor::Ability(AbilityId::DIVIDED_WE_STAND)),
+        );
         true
     }
 

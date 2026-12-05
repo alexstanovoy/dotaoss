@@ -196,6 +196,8 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         ability_layout_epoch: illusion.ability_layout_epoch,
         active_item: illusion.active_item,
         is_illusion: illusion.is_illusion,
+        control_host: None,
+        summoned_by: None,
         ..hero
     };
     *illusion = body;
@@ -538,6 +540,12 @@ fn project_view_inner(
             }
         }
         u.seen_by = None;
+        if u.team != team
+            || u.control_host
+                .is_some_and(|host| !visible_units.contains(&host))
+        {
+            u.control_host = None;
+        }
         u.vision_grant = u.vision_grant.filter(|(side, _)| *side == team);
         let is_illusion = unit_is_illusion(u);
         let public_illusion = is_public_enemy_illusion(u);
@@ -1126,7 +1134,11 @@ fn project_events_inner(
                     true
                 }
             }
-            EventKind::ProjectileLaunched { .. } | EventKind::ProjectileEnded { .. } => {
+            EventKind::ProjectileLaunched { .. }
+            | EventKind::ProjectileEnded { .. }
+            | EventKind::UnitSpawned { .. }
+            | EventKind::UnitRespawned { .. }
+            | EventKind::UnitDeathPose { .. } => {
                 bota_core::visibility::project_scene_event(&mut ev, ctx.team)
             }
             EventKind::AbilityCast {
@@ -2208,6 +2220,8 @@ mod tests {
             is_illusion: false,
             model_team_override: None,
             neutral: None,
+            control_host: None,
+            summoned_by: None,
         }
     }
 

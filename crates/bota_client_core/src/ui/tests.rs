@@ -162,6 +162,8 @@ pub(crate) fn a_unit() -> UnitView {
         is_illusion: false,
         model_team_override: None,
         neutral: None,
+        control_host: None,
+        summoned_by: None,
     }
 }
 

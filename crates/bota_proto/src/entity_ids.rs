@@ -53,6 +53,13 @@ impl EventKind {
                 visit(missile);
                 target.iter_mut().for_each(visit);
             }
+            EventKind::UnitSpawned { unit, source, .. } => {
+                visit(unit);
+                source.as_deref_mut().into_iter().for_each(visit);
+            }
+            EventKind::UnitRespawned { unit, .. } | EventKind::UnitDeathPose { unit, .. } => {
+                visit(unit)
+            }
             EventKind::Captured { unit, by, .. } | EventKind::ShrineActivated { unit, by, .. } => {
                 visit(unit);
                 by.iter_mut().for_each(visit);
@@ -111,6 +118,7 @@ impl WorldView {
     pub fn visit_ids(&mut self, visit: &mut dyn FnMut(&mut EntityId)) {
         for unit in &mut self.units {
             visit(&mut unit.id);
+            unit.control_host.iter_mut().for_each(&mut *visit);
             for order in &mut unit.queue {
                 order.visit_ids(visit);
             }

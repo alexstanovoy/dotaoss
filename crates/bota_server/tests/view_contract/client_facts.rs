@@ -1,6 +1,6 @@
 use bota_proto::{
     AbilityId, AbilitySlot, Angle, Cheat, EntityId, EventKind, Fixed, FlightEnd, HeroId, Inflictor,
-    ItemId, ItemSlot, Order, ServerMsg, Target, Team, Vec2,
+    ItemId, ItemSlot, Order, ServerMsg, Target, Team, UnitKind, Vec2,
 };
 use bota_replay::project::TeamProjector;
 
@@ -192,6 +192,122 @@ fn cast_geometry_uses_the_same_fog_permissions_live_and_in_replay() {
         assert_eq!(cast_geometry(live, ability), expect);
         assert_eq!(cast_geometry(replay[seat].0.clone(), ability), expect);
     }
+}
+
+#[test]
+fn wards_have_their_exact_summoner_and_cast_identity() {
+    let mut game = caster_room(HeroId::SHADOW_SHAMAN);
+    let ability = AbilityId::MASS_SERPENT_WARD;
+    let cause = Some(Inflictor::Ability(ability));
+    cast(&mut game, ability, Target::Pos(Vec2::from_ints(7800, 7500)));
+    for _ in 0..30 {
+        if game
+            .seat_view(0)
+            .units
+            .iter()
+            .any(|unit| unit.summoned_by == cause)
+        {
+            break;
+        }
+        game.step_idle(1);
+    }
+    let caster = game.sessions[0].own_hero().unwrap().id;
+    let summoned: Vec<_> = game
+        .seat_view(0)
+        .units
+        .iter()
+        .filter(|unit| unit.summoned_by == cause)
+        .collect();
+    // Build 6997 Mass Serpent Ward: ward_count = 10.
+    assert_eq!(summoned.len(), 10);
+    for ward in summoned {
+        assert_eq!(ward.kind, UnitKind::WardCombat);
+        assert!(game.sessions[0].recent_events().iter().any(|event| matches!(&event.kind,
+            EventKind::UnitSpawned { unit, source, inflictor, at, audience: None, .. }
+            if *unit == ward.id && source.as_deref() == Some(&caster) && *inflictor == cause && *at == ward.pos)));
+    }
+    let replay = replay_events(&mut game);
+    assert_eq!(
+        replay[0]
+            .0
+            .iter()
+            .filter(|event| matches!(event,
+        EventKind::UnitSpawned { inflictor, .. } if *inflictor == cause))
+            .count(),
+        10
+    );
+    assert!(replay[1].0.iter().all(|event| !matches!(
+        event,
+        EventKind::UnitSpawned {
+            kind: UnitKind::WardCombat,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn a_fogged_death_announces_the_kill_without_giving_the_pose() {
+    let mut game = caster_room(HeroId::MARS);
+    let hero = game.sessions[0].own_hero().unwrap();
+    let (id, at, facing) = (hero.id, hero.pos, hero.facing);
+    game.cheat(0, Cheat::Suicide);
+    assert!(
+        game.sessions[0]
+            .recent_events()
+            .iter()
+            .any(|e| matches!(e.kind,
+        EventKind::UnitDeathPose { unit, at: place, facing: angle, audience: None } if
+        (unit, place, angle) == (id, at, facing)))
+    );
+    assert!(
+        game.sessions[1]
+            .recent_events()
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::Died { .. }))
+    );
+    assert!(
+        game.sessions[1]
+            .recent_events()
+            .iter()
+            .all(|e| !matches!(e.kind, EventKind::UnitDeathPose { .. }))
+    );
+    game.cheat(0, Cheat::Respawn);
+    let hero = game.sessions[0].own_hero().unwrap();
+    let (alive_id, spawn_at) = (hero.id, hero.pos);
+    assert!(
+        game.sessions[0]
+            .recent_events()
+            .iter()
+            .any(|e| matches!(e.kind,
+        EventKind::UnitRespawned { unit, at, facing, audience: None } if
+        (unit, at, facing) == (alive_id, spawn_at, Angle::default())))
+    );
+    let replay = replay_events(&mut game);
+    assert!(replay[0].0.iter().any(|e| matches!(
+        e,
+        EventKind::UnitSpawned {
+            hero: Some(HeroId::MARS),
+            ..
+        }
+    )));
+    assert!(replay[0].0.iter().any(|e| matches!(e,
+        EventKind::UnitDeathPose { at: place, facing: angle, audience: None, .. } if (*place, *angle) == (at, facing))));
+    assert!(replay[0].0.iter().any(|e| matches!(e,
+        EventKind::UnitRespawned { at, facing, audience: None, .. } if (*at, *facing) == (spawn_at, Angle::default()))));
+    assert!(
+        replay[1]
+            .0
+            .iter()
+            .any(|e| matches!(e, EventKind::Died { .. }))
+    );
+    assert!(replay[1].0.iter().all(|e| !matches!(
+        e,
+        EventKind::UnitSpawned {
+            hero: Some(HeroId::MARS),
+            ..
+        } | EventKind::UnitDeathPose { .. }
+            | EventKind::UnitRespawned { .. }
+    )));
 }
 
 #[test]

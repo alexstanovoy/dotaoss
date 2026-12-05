@@ -75,6 +75,7 @@ impl World {
         world.settle();
         // Passability ignores dead structures; stats must fill new bodies' pools first.
         world.lay_passability();
+        world.tell_initial_hero_spawns();
         world
     }
 

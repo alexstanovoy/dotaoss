@@ -113,6 +113,7 @@ impl World {
         let illusion = self.spawn_hero(team, spec.pos, slot, kind);
         let level = self.copy_illusion_sheet(illusion, spec.template_unit, slot);
         self.set_up_illusion(illusion, level, spec, strong);
+        self.tell_unit_spawned(illusion, Some(spec.owner), spec.inflictor);
         Some(illusion)
     }
 
