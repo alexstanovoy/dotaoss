@@ -218,6 +218,51 @@ fn has_effect(unit: &UnitView, effect: EffectId) -> bool {
     unit.effects.iter().any(|entry| entry.id == effect)
 }
 
+#[test]
+fn flaming_lasso_keeps_its_kv_gap_while_batrider_walks() {
+    let mut game = Match::duel(HeroId::BATRIDER, HeroId::AXE);
+    game.cheat(0, Cheat::Levels { count: 6 });
+    game.learn(0, AbilityId::FLAMING_LASSO);
+    game.place(1, WEST + Vec2::from_ints(150, 0));
+    game.cast(0, AbilityId::FLAMING_LASSO, Target::Unit(game.handle(0, 1)));
+    assert!(game.wait_for(SECOND, |g| has_effect(g.hero(1), EffectId::FLAMING_LASSO)));
+    game.order(0, None, Order::Move { target: Target::Pos(WEST - Vec2::from_ints(850, 0)) });
+    game.advance(32);
+
+    // Build 6997 `drag_distance` is 300 at every rank. The path can turn,
+    // so measure the gap independent of direction, with fixed-point epsilon.
+    assert!(has_effect(game.hero(1), EffectId::FLAMING_LASSO));
+    let distance = bota_core::isqrt64(game.hero(1).pos.distance_squared(game.hero(0).pos));
+    let gap = bota_proto::Fixed { raw: distance as i32 };
+    assert!(
+        (gap - bota_proto::Fixed::from_int(300)).abs() <= bota_proto::Fixed::from_ratio(1, 256),
+        "Flaming Lasso gap must be 300, got {gap:?}"
+    );
+}
+
+#[test]
+fn boulder_smash_damages_a_bkb_target_without_displacing_it() {
+    let mut game = Match::duel(HeroId::EARTH_SPIRIT, HeroId::AXE);
+    game.place(1, WEST + Vec2::from_ints(100, 0));
+    game.learn(0, AbilityId::BOULDER_SMASH);
+    let bkb = game.give(1, "item_black_king_bar");
+    game.use_item(1, bkb, Target::None);
+    let target = game.handle(0, 1);
+    let before = game.hero(1).pos;
+    let start = game.events[0].len();
+    game.cast(0, AbilityId::BOULDER_SMASH, Target::Unit(target));
+    assert!(game.wait_for(SECOND, |g| g.events[0][start..].iter().any(|event| {
+        matches!(event, EventKind::Damaged { target: unit, inflictor: Some(Inflictor::Ability(AbilityId::BOULDER_SMASH)), amount, .. }
+            if *unit == target && *amount > 0)
+    })));
+    // Build 6997 applies magical damage through BKB's resistance, while
+    // Boulder Smash's non-piercing displacement cannot move the immune unit.
+    for _ in 0..5 {
+        assert_eq!(game.hero(1).pos, before);
+        game.advance(1);
+    }
+}
+
 /// The records of the match as a replay file keeps them, read back through the reader.
 fn replay_records(game: &mut Match) -> Vec<ReplayRecord> {
     let mut writer = ReplayWriter::buffered(None, false).expect("open buffered replay");

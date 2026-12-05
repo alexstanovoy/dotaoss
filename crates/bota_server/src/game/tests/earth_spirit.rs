@@ -158,10 +158,7 @@ fn boulder_smash_kicks_stone_and_unit_with_bkb_and_linkens_lotus() {
         fx.hp(fx.foe).to_int() < bkb_hp0,
         "7.42 BKB: Magical Boulder Smash damage must hit BKB'd enemy"
     );
-    assert!(
-        fx.pos(fx.foe).within(bkb_pos0, rules::units(20)),
-        "BKB'd enemy must not be knocked back"
-    );
+    assert_eq!(fx.pos(fx.foe), bkb_pos0, "BKB blocks the enemy kick's movement");
 
     // Linken's Sphere blocks unit-target Boulder Smash.
     fx.world
