@@ -5,10 +5,10 @@
 use bota_core::heroes::brewmaster::data::{
     BREWMASTER_EARTH_HURL_BOULDER_V, BREWMASTER_EARTH_PULVERIZE_V, BREWMASTER_EARTH_SPELL_IMMUNITY,
     BREWMASTER_EARTH_SPELL_IMMUNITY_V, BREWMASTER_FIRE_PERMANENT_IMMOLATION_V,
-    BREWMASTER_FIRE_PHASE_V, BREWMASTER_FIRE_PULL_V, BREWMASTER_PRIMAL_SPLIT_V,
+    BREWMASTER_FIRE_PHASE_V, BREWMASTER_FIRE_PULL, BREWMASTER_FIRE_PULL_V, BREWMASTER_PRIMAL_SPLIT_V,
     BREWMASTER_STORM_CYCLONE_V, BREWMASTER_STORM_DISPEL_MAGIC_V, BREWMASTER_STORM_WIND_WALK_V,
 };
-use bota_core::{ModFlags, ModifierKind, StatDelta, kind_def, point_along, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
 use crate::engine::Entity;
@@ -228,7 +228,7 @@ impl World {
         true
     }
 
-    /// Fire: drags a unit toward the Fire Brewling, burning it if it is an enemy.
+    /// Fire: carries both units along the vector and burns an enemy on arrival.
     pub(crate) fn cast_cinder_dash(
         &mut self,
         caster: Entity,
@@ -240,30 +240,37 @@ impl World {
         else {
             return false;
         };
-        let reach =
-            Fixed::from_int(self.lv_int(caster, &BREWMASTER_FIRE_PULL_V.pull_distance, level));
-        let gap = Fixed {
-            raw: i32::try_from(bota_core::isqrt64(cast.from.distance_squared(cast.to)))
-                .unwrap_or(i32::MAX),
+        let data = &BREWMASTER_FIRE_PULL_V;
+        let distance = rules::units(self.lv_int(caster, &data.pull_distance, level));
+        let duration = self.talented(caster, BREWMASTER_FIRE_PULL.value("pull_duration"), level).secs().ticks();
+        let end = self.cast_commit(caster, AbilityId::CINDER_DASH, target).vector_end.unwrap_or(cast.from);
+        let direction = super::cast_helpers::unit_dir_or_facing(cast.to, end, self.facing_of(caster));
+        let delta = bota_proto::Vec2 { x: direction.x * distance, y: direction.y * distance };
+        let inflictor = Inflictor::Ability(AbilityId::CINDER_DASH);
+        let landing = (self.team.get(cast.target) != Some(&cast.side)).then(|| crate::game::Landing {
+            damage: self.lv_int(caster, &data.damage, level),
+            health_growth: None,
+            level: level as u8 + 1,
+            kind: DamageKind::Magical,
+            stun: 0,
+            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
+            leap: None,
+            area_radius: 0,
+        });
+        let leg = |from, landing| {
+            self.push_from(caster, inflictor, [from, bota_core::clamp_to_map(from + delta)], Fixed::ZERO)
+                .in_arc(self.tick, duration, 0, 0, landing)
         };
-        let pull = reach.min(gap - Fixed::from_int(rules::MELEE_CREEP_BOUND * 2).min(gap));
-        let aim = point_along(cast.to, cast.from, pull);
-        let landing = self
-            .open_landing_for(cast.target, aim)
-            .unwrap_or_else(|| self.resolve_landing_for(cast.target, aim).at);
-        self.land_teleport(cast.target, landing, super::teleport::TeleportKind::Spell);
-        if self.team.get(cast.target) != Some(&cast.side) {
-            let damage = self.lv_int(caster, &BREWMASTER_FIRE_PULL_V.damage, level);
-            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-            let ability = AbilityId::CINDER_DASH;
-            self.push_spell_hit(
-                Some(caster),
-                ability,
-                cast.target,
-                damage,
-                DamageKind::Magical,
-                amp,
-            );
+        let brewling = leg(cast.from, None);
+        let victim = leg(cast.to, landing);
+        if !self.can_start_forced_motion(caster, &brewling)
+            || !self.can_start_forced_motion(cast.target, &victim)
+        {
+            return false;
+        }
+        self.start_forced_motion(caster, brewling);
+        if cast.target != caster {
+            self.start_forced_motion(cast.target, victim);
         }
         true
     }

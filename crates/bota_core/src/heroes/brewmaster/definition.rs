@@ -14,12 +14,7 @@ abilities!(
     WIND_WALK,
 );
 
-/// Dota aims it as a vector; bota drags the target toward the Fire Brewling.
-abilities!(
-    CINDER_DASH.with_aim(bota_proto::Aim::Unit),
-    PERMANENT_IMMOLATION,
-    PERMANENT_PHASE,
-);
+abilities!(CINDER_DASH, PERMANENT_IMMOLATION, PERMANENT_PHASE,);
 
 /// Each Brewling's slot five: hidden and refused until a Scepter enables it.
 abilities!(PRIMAL_SPLIT_CANCEL);
