@@ -966,3 +966,46 @@ fn stock_count_of_an_item_without_stock_is_zero() {
          assert(GetItemStockCount('item_ward_observer') == 2, 'ward stock ' .. GetItemStockCount('item_ward_observer'))",
     );
 }
+
+#[test]
+fn an_enemy_hero_attacking_the_bot_names_it_as_its_attack_target() {
+    // Dota 7.42a (round-5 run probe11): while an enemy hero swung at the bot, enemy:GetAttackTarget() answered the bot
+    // on every frame from its first swing (packs gate retreats on `enemy:GetAttackTarget() == bot`: TDX, PHA, FUR).
+    // bota withholds every enemy hero's attack target from the other side, so the read is always nil.
+    let (mut local, mut sessions) = duel(150);
+    let lina = sessions[1]
+        .current()
+        .expect("view")
+        .units
+        .iter()
+        .find(|unit| unit.hero.is_some() && unit.team == Team::Radiant)
+        .expect("Lina in the Dire view")
+        .id;
+    let attack = sessions[1]
+        .issue(IssuedOrder::hero(Order::Attack {
+            target: Target::Unit(lina),
+        }))
+        .expect("attack");
+    support::step_accepted(&mut local, &mut sessions, &[&[], &[attack]]);
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::LINA,
+        "frames, named = 0, 0
+        function Think()
+            local bot = GetBot()
+            frames = frames + 1
+            local axe = GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]
+            assert(axe ~= nil, 'Axe is in sight')
+            if axe:GetAttackTarget() == bot then named = named + 1 end
+            if frames == 60 then
+                assert(bot:GetHealth() < bot:GetMaxHealth(), 'Axe has hit the bot')
+                assert(named > 0, 'Axe never named the bot as its attack target')
+            end
+        end",
+    );
+    for _ in 0..60 {
+        support::advance_sessions(&mut local, &mut sessions, 1);
+        support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+    }
+}
