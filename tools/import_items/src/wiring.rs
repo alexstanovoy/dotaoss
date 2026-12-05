@@ -126,7 +126,7 @@ const DYNAMIC: [Dynamic; 5] = [
         shape: "imported(id,\"AbilityManaCost\"){",
         key: "AbilityManaCost",
         reach: Reach::Abilities { except: &[] },
-        body: 0x021a6f61cd0bf3d8,
+        body: 0xa5e8180ab7ac953a,
         helpers: &IMPORTED_PINS,
     },
     Dynamic {
@@ -142,7 +142,7 @@ const DYNAMIC: [Dynamic; 5] = [
                 "TREANT_NATURES_GUISE",
             ],
         },
-        body: 0x3de5a17c45911dbb,
+        body: 0x8cba4bb848d2c51c,
         helpers: &IMPORTED_PINS,
     },
     Dynamic {
