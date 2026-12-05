@@ -308,7 +308,10 @@ pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
     }
     let script = Script(block);
     let bundle = key == "item_madstone_bundle";
-    let food = matches!(key, "item_foragers_health" | "item_foragers_stats" | "item_foragers_mana");
+    let food = matches!(
+        key,
+        "item_foragers_health" | "item_foragers_stats" | "item_foragers_mana"
+    );
     for (flag, expected) in [("ItemCastOnPickup", bundle), ("AutoPickup", bundle || food)] {
         let expected = i64::from(expected);
         if script.whole(flag, 0).map_err(fail)? != expected {
