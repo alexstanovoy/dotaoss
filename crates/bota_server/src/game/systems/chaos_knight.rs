@@ -794,10 +794,10 @@ impl World {
             bota_core::per_tick(speed + charge.speed_bonus.mul_ratio(age as i32, accel as i32));
         let next = clamp_to_map(move_towards(from, from + charge.dir, step));
         self.move_pushed_unit(caster, next);
-        if let Some(tf) = self.transform.get_mut(caster) {
-            if next != from {
-                tf.facing = facing_towards(from, next);
-            }
+        if next != from
+            && let Some(tf) = self.transform.get_mut(caster)
+        {
+            tf.facing = facing_towards(from, next);
         }
         for &ill in &charge.illusions {
             if self.alive(ill)
@@ -805,10 +805,10 @@ impl World {
             {
                 let ill_next = clamp_to_map(move_towards(ill_from, ill_from + charge.dir, step));
                 self.move_pushed_unit(ill, ill_next);
-                if let Some(tf) = self.transform.get_mut(ill) {
-                    if ill_next != ill_from {
-                        tf.facing = facing_towards(ill_from, ill_next);
-                    }
+                if ill_next != ill_from
+                    && let Some(tf) = self.transform.get_mut(ill)
+                {
+                    tf.facing = facing_towards(ill_from, ill_next);
                 }
             }
         }
