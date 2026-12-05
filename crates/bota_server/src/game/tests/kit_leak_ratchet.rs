@@ -16,7 +16,7 @@ const CEILINGS: [(&str, usize, usize); 11] = [
     ("config/ability.rs", 765, 0),
     ("project.rs", 174, 6),
     ("systems/actions.rs", 56, 6),
-    ("systems/cast.rs", 39, 0),
+    ("systems/cast.rs", 38, 0),
     ("systems/hitting.rs", 20, 26),
     ("systems/modifiers.rs", 8, 53),
     ("systems/spell_zone.rs", 5, 0),

@@ -825,6 +825,44 @@ impl World {
         self.upgrades_of(self.reflect_upgrade_owner(hero)).shard
     }
 
+    /// Learned grant ranks survive removal of Scepter; their effects still require the upgrade.
+    pub(crate) fn ability_upgrade_enabled(
+        &self,
+        hero: Entity,
+        ability: bota_proto::AbilityId,
+    ) -> bool {
+        let Some(def) = bota_core::ability_def(ability) else {
+            return true;
+        };
+        let hero = if ability == bota_proto::AbilityId::PRIMAL_SPLIT_CANCEL {
+            self.main_hero_of(hero).unwrap_or(hero)
+        } else {
+            hero
+        };
+        let (scepter, shard) = (def.granted_by_scepter, def.granted_by_shard);
+        (!scepter && !shard)
+            || (scepter && self.has_scepter(hero))
+            || (shard && self.has_shard(hero))
+    }
+
+    pub(crate) fn scepter_ability_levels(
+        &self,
+        hero: Entity,
+        ability: bota_proto::AbilityId,
+    ) -> u8 {
+        if !matches!(
+            ability,
+            bota_proto::AbilityId::ELDER_DRAGON_FORM | bota_proto::AbilityId::PRIMAL_SPLIT
+        ) || !self.has_scepter(hero)
+        {
+            return 0;
+        }
+        bota_core::ability_def(ability)
+            .and_then(|def| bota_core::ability_data(def.key))
+            .and_then(|data| data.find("scepter_bonus_levels"))
+            .map_or(0, |bonus| bonus.at(0).int() as u8)
+    }
+
     /// Grants the upgrade to the hero's seat; false when the hero has no seat or the seat already holds it.
     pub(crate) fn grant_upgrade_on(
         &mut self,

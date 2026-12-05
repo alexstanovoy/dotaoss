@@ -76,6 +76,25 @@ fn sync_ability_levels(
             .any(|s| matches!(s.id, AbilityId::SHADOW_STEP | AbilityId::HAUNT) && s.level > 0),
     );
     let realm = through_the_realm_level(book, ad, has_shard);
+    let linked_rank = |parent| {
+        book.slots
+            .iter()
+            .find(|slot| slot.id == parent)
+            .map_or(0, |slot| slot.level)
+    };
+    let fling = linked_rank(AbilityId::DIVIDED_WE_STAND);
+    let cleanse = linked_rank(AbilityId::DEMONIC_PURGE);
+    let native_companions = [
+        (AbilityId::WOLF_BITE, linked_rank(AbilityId::SHAPESHIFT)),
+        (
+            AbilityId::PSIONIC_PROJECTION,
+            linked_rank(AbilityId::PSIONIC_TRAP),
+        ),
+        (
+            AbilityId::MINEFIELD_SIGN,
+            linked_rank(AbilityId::PROXIMITY_MINES),
+        ),
+    ];
     let edda = book.edda_skill;
     let parent_level = |id| {
         linked_levels
@@ -90,23 +109,41 @@ fn sync_ability_levels(
             continue;
         };
         let before = *slot;
-        if def.granted_by_shard && def.granted_by_scepter && ad {
+        if !ad
+            && native_companions
+                .iter()
+                .any(|&(id, rank)| id == slot.id && rank > 0)
+        {
+            slot.level = slot.level.max(1);
+        }
+        if !ad && slot.id == AbilityId::FLING_RELEASE {
+            slot.level = fling;
+        } else if !ad && slot.id == AbilityId::DEMONIC_CLEANSE {
+            if has_shard {
+                slot.level = cleanse.max(1);
+            }
+        } else if def.granted_by_shard && def.granted_by_scepter && ad {
             slot.level = u8::from(has_shard || has_scepter);
         } else if def.granted_by_shard {
             enable_lh |= slot.id == AbilityId::LIGHTNING_HANDS && slot.level == 0 && has_shard;
             slot.level = if slot.id == AbilityId::THROUGH_THE_REALM {
                 realm
             } else {
-                u8::from(has_shard)
+                u8::from(has_shard).max(if ad { 0 } else { slot.level })
             };
         } else if slot.id == AbilityId::UNBURROW {
-            slot.level = u8::from(can_unburrow);
+            slot.level = u8::from(can_unburrow).max(if ad { 0 } else { slot.level });
         } else if slot.id == AbilityId::TIME_LAPSE_ALLY {
-            let parent = time_lapse.filter(|_| has_scepter);
-            slot.level = parent.map_or(0, |held| held.level.min(def.max_level));
-            slot.cooldown = parent.map_or(0, |held| held.cooldown);
+            let parent = time_lapse.filter(|_| has_scepter || !ad);
+            slot.level = parent
+                .map_or(0, |held| held.level.min(def.max_level))
+                .max(u8::from(has_scepter && !ad))
+                .max(if ad { 0 } else { slot.level });
+            if has_scepter && let Some(parent) = parent {
+                slot.cooldown = parent.cooldown;
+            }
         } else if def.granted_by_scepter || (ad && slot.id == AbilityId::SIDE_GUNNER) {
-            slot.level = u8::from(has_scepter);
+            slot.level = u8::from(has_scepter).max(if ad { 0 } else { slot.level });
         } else if slot.id == AbilityId::REALITY {
             slot.level = reality;
         } else if slot.id == AbilityId::REEL_IN {
@@ -134,7 +171,7 @@ fn edda_rank(edda: Option<AbilityId>, companion: AbilityId, def: &bota_core::Abi
 }
 
 fn through_the_realm_level(book: &AbilityBook, ad: bool, has_shard: bool) -> u8 {
-    if !has_shard {
+    if ad && !has_shard {
         return 0;
     }
     let minimum = u8::from(ad);

@@ -497,13 +497,17 @@ impl World {
         );
     }
 
-    /// Which level of an ability an entity has learned. Zero for one that
-    /// does not carry it at all.
+    /// The active rank of a carried ability. A retained grant rank has no effect without its upgrade.
     pub fn carried_level(&self, entity: Entity, id: AbilityId) -> u8 {
+        if !self.ability_upgrade_enabled(entity, id) {
+            return 0;
+        }
         self.abilities.get(entity).map_or(0, |book| {
             book.active_entries()
                 .find(|(_, slot)| slot.id == id)
-                .map_or(0, |(_, slot)| slot.level)
+                .map_or(0, |(_, slot)| {
+                    slot.level + self.scepter_ability_levels(entity, slot.id)
+                })
         })
     }
 

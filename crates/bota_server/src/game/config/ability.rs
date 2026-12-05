@@ -46,7 +46,7 @@ pub(crate) fn plain(went: bool) -> Option<CooldownAdjust> {
 }
 
 /// Which level of an ability its caster has learned, counted from zero,
-/// clamped to `max_level - 1`.
+/// clamped to the last rank, the Scepter's extra ranks included.
 pub(crate) fn level_of(world: &World, caster: Entity, id: AbilityId) -> usize {
     let level = world.carried_level(caster, id);
     if level == 5
@@ -55,11 +55,12 @@ pub(crate) fn level_of(world: &World, caster: Entity, id: AbilityId) -> usize {
     {
         return 4;
     }
-    let cap = world
+    let book_cap = world
         .abilities
         .get(caster)
-        .map_or(0, |book| book.max_level(id))
-        .max(1);
+        .map_or(0, |book| book.max_level(id));
+    // The Scepter's extra ranks sit above the book's last learnable rank.
+    let cap = (book_cap + world.scepter_ability_levels(caster, id)).max(1);
     usize::from(level.clamp(1, cap) - 1)
 }
 

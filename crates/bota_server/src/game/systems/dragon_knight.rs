@@ -31,7 +31,7 @@ impl World {
     /// `3` = Black Dragon with Aghanim's Scepter).
     pub(crate) fn elder_dragon_form_level(&self, u: Entity) -> usize {
         let base = usize::from(self.carried_level(u, Ab::ELDER_DRAGON_FORM).max(1) - 1);
-        (base + usize::from(self.has_scepter(u))).min(3)
+        base.min(3)
     }
 
     /// Q — Breathe Fire: expanding cone Magical wave that reduces enemy total attack damage.

@@ -579,12 +579,7 @@ impl World {
         let Some(from) = self.pos(hero) else {
             return;
         };
-        let bonus = if self.has_scepter(hero) {
-            self.lv_int(hero, &BREWMASTER_PRIMAL_SPLIT_V.scepter_bonus_levels, level)
-        } else {
-            0
-        };
-        let rank = (level + usize::try_from(bonus).unwrap_or(0)).min(3);
+        let rank = level.min(3);
         let brewlings: Vec<Entity> = (0..BREWLING_UNITS.len())
             .filter_map(|priority| {
                 let (x, y) = BREWLING_OFFSETS[priority];

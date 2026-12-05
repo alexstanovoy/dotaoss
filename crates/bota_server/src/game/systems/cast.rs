@@ -655,6 +655,9 @@ impl World {
         ability: crate::game::AbilityState,
         def: &bota_core::AbilityDef,
     ) -> Option<RejectReason> {
+        if !self.ability_upgrade_enabled(entity, ability.id) {
+            return Some(RejectReason::NotCastable);
+        }
         if let Some(reason) = self.ability_specific_refusal(entity, ability.id) {
             return Some(reason);
         }
@@ -663,16 +666,9 @@ impl World {
         if ability.id == AbilityId::BERSERKERS_BLOOD && !self.has_shard(entity) {
             return Some(RejectReason::NotCastable);
         }
-        let has_shard = self.has_shard(entity);
-        let effective_def = if (ability.id == AbilityId::OVERLOAD && has_shard)
-            || World::is_visage_shard_cloak(ability.id, has_shard)
-        {
-            bota_core::AbilityDef {
-                passive: false,
-                ..*def
-            }
-        } else {
-            *def
+        let effective_def = bota_core::AbilityDef {
+            passive: bota_core::ability_passive(ability.id, self.effective_upgrades_of(entity)),
+            ..*def
         };
         bota_core::cast_refusal(
             &effective_def,
@@ -888,5 +884,9 @@ impl World {
         book.slot(index)
             .filter(|_| book.is_entry_active(index))
             .copied()
+            .map(|mut held| {
+                held.level += self.scepter_ability_levels(entity, held.id);
+                held
+            })
     }
 }
