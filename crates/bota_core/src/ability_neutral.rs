@@ -965,6 +965,38 @@ const fn cast(
     }
 }
 
+const fn imported_neutral_def(id: AbilityId, script: &ScriptData, engine: AbilityDef) -> AbilityDef {
+    let mut index = 0;
+    while index < script::CAST_ROWS.len() {
+        let row = &script::CAST_ROWS[index];
+        if crate::item_data::str_eq(script.key, row.key) {
+            let imported = crate::ability_from_data(id, row);
+            let explicit_team = matches!(
+                row.target_team,
+                Some(crate::TargetTeam::Enemy | crate::TargetTeam::Friendly | crate::TargetTeam::Both)
+            );
+            return AbilityDef {
+                aim: if imported.behavior.has(crate::Behavior::VECTOR_TARGETING)
+                    || imported.behavior.has(crate::Behavior::POINT)
+                {
+                    imported.aim
+                } else {
+                    engine.aim
+                },
+                at_an_enemy: if explicit_team { imported.at_an_enemy } else { engine.at_an_enemy },
+                target_team: imported.target_team,
+                targets: imported.targets,
+                target_types: imported.target_types,
+                target_flags: imported.target_flags,
+                duration: if imported.duration > 0 { imported.duration } else { engine.duration },
+                ..engine
+            };
+        }
+        index += 1;
+    }
+    engine
+}
+
 /// One entry, its ability carrying the aura its spell is, if it is one.
 const fn entry(
     id: AbilityId,
@@ -981,11 +1013,7 @@ const fn entry(
         }
         None => None,
     };
-    let def = if matches!(ability, NeutralAbility::Purge) {
-        def.with_target_team(crate::TargetTeam::Both)
-    } else {
-        def
-    };
+    let def = imported_neutral_def(id, data, def);
     NeutralAbilityDef {
         ability,
         cast_animation_slot,
@@ -2367,9 +2395,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         90,
         script::RADIGULL_EGGSTREMISM,
         Eggstremism,
-        cast_of!(D, Aim::Unit, true)
-            .with_aim(Aim::Point)
-            .with_behavior_flags(crate::Behavior::UNIT_TARGET),
+        cast_of!(D, Aim::Point, true),
         Spell::Cast {
             act: Act::Eggs(Eggs {
                 count: D.int("egg_count"),

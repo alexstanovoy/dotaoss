@@ -69,7 +69,8 @@
 //! - retired black_dragon_fireball, frozen: Fireball's former cast timing and cost. Searing Swoop uses a separate identity.
 
 use crate::{
-    Behavior as B, Dec as D, NeutralUnitData, ScriptData, UnitAttack, UnitHull, UnitMovement,
+    AbilityData, Behavior as B, Dec as D, Ms, NeutralUnitData, ScriptData, TargetFlags as F,
+    TargetTeam, UnitAttack, UnitHull, UnitMovement, UnitTargets as T,
 };
 
 macro_rules! ability {
@@ -2166,6 +2167,542 @@ ability! { RETIRED_BLACK_DRAGON_FIREBALL = "black_dragon_fireball", B::POINT;
     ("AbilityCastPoint", [300]),
     ("AbilityCastBackswing", [1100]),
 }
+
+/// Cast definitions from the same rows as the neutral spell mechanics.
+pub(crate) const CAST_ROWS: &[AbilityData] = &[
+    AbilityData {
+        key: KOBOLD_TUNNELER_PROSPECTING.key,
+        behavior: KOBOLD_TUNNELER_PROSPECTING.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: NEUTRAL_UPGRADE.key,
+        behavior: NEUTRAL_UPGRADE.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: BOTA_KOBOLD_STEAL_WEAPON.key,
+        behavior: BOTA_KOBOLD_STEAL_WEAPON.behavior,
+        cast_point: &[Ms(1000)],
+        cast_range: &[500],
+        cooldown: &[Ms(9000)],
+        mana: &[0],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: KOBOLD_TASKMASTER_SPEED_AURA.key,
+        behavior: KOBOLD_TASKMASTER_SPEED_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: CREEP_PIERCING.key,
+        behavior: CREEP_PIERCING.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FOREST_TROLL_HIGH_PRIEST_HEAL.key,
+        behavior: FOREST_TROLL_HIGH_PRIEST_HEAL.behavior,
+        cast_point: &[Ms(500)],
+        cast_range: &[350, 375, 400, 450],
+        cooldown: &[Ms(10000), Ms(9000), Ms(8000), Ms(6000)],
+        mana: &[60],
+        target_team: Some(TargetTeam::Friendly),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA.key,
+        behavior: FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: GNOLL_ASSASSIN_ENVENOMED_WEAPON.key,
+        behavior: GNOLL_ASSASSIN_ENVENOMED_WEAPON.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FEL_BEAST_HAUNT.key,
+        behavior: FEL_BEAST_HAUNT.behavior,
+        cast_point: &[Ms(0)],
+        cast_range: &[600],
+        cooldown: &[Ms(15000), Ms(13000), Ms(11000), Ms(7000)],
+        mana: &[75],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: GHOST_FROST_ATTACK.key,
+        behavior: GHOST_FROST_ATTACK.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: HARPY_SCOUT_TAKE_OFF.key,
+        behavior: HARPY_SCOUT_TAKE_OFF.behavior,
+        cast_point: &[Ms(1500)],
+        cast_range: &[0],
+        cooldown: &[Ms(10000)],
+        mana: &[20],
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: HARPY_STORM_CHAIN_LIGHTNING.key,
+        behavior: HARPY_STORM_CHAIN_LIGHTNING.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[900],
+        cooldown: &[Ms(4000)],
+        mana: &[60],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: MUDGOLEM_CLOAK_AURA.key,
+        behavior: MUDGOLEM_CLOAK_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: CENTAUR_KHAN_WAR_STOMP.key,
+        behavior: CENTAUR_KHAN_WAR_STOMP.behavior,
+        cast_point: &[Ms(400)],
+        cast_range: &[0],
+        cooldown: &[Ms(12000)],
+        mana: &[50],
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: GIANT_WOLF_INTIMIDATE.key,
+        behavior: GIANT_WOLF_INTIMIDATE.behavior,
+        cast_point: &[Ms(200)],
+        cast_range: &[0],
+        cooldown: &[Ms(16000)],
+        mana: &[50],
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: ALPHA_WOLF_CRITICAL_STRIKE.key,
+        behavior: ALPHA_WOLF_CRITICAL_STRIKE.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: ALPHA_WOLF_COMMAND_AURA.key,
+        behavior: ALPHA_WOLF_COMMAND_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: SATYR_TRICKSTER_PURGE.key,
+        behavior: SATYR_TRICKSTER_PURGE.behavior,
+        cast_point: &[Ms(200)],
+        cast_range: &[400, 450, 500, 600],
+        cooldown: &[Ms(8000)],
+        mana: &[120, 115, 110, 100],
+        target_team: Some(TargetTeam::Both),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: SATYR_SOULSTEALER_MANA_BURN.key,
+        behavior: SATYR_SOULSTEALER_MANA_BURN.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[600],
+        cooldown: &[Ms(18000)],
+        mana: &[50],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FOREST_TROLL_HIGH_PRIEST_MANA_AURA.key,
+        behavior: FOREST_TROLL_HIGH_PRIEST_MANA_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: SATYR_HELLCALLER_SHOCKWAVE.key,
+        behavior: SATYR_HELLCALLER_SHOCKWAVE.behavior,
+        cast_point: &[Ms(500)],
+        cast_range: &[700],
+        cooldown: &[Ms(8000)],
+        mana: &[100],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::CREEP),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: SATYR_HELLCALLER_UNHOLY_AURA.key,
+        behavior: SATYR_HELLCALLER_UNHOLY_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: OGRE_BRUISER_OGRE_SMASH.key,
+        behavior: OGRE_BRUISER_OGRE_SMASH.behavior,
+        cast_point: &[Ms(2800)],
+        cast_range: &[0],
+        cooldown: &[Ms(12000)],
+        mana: &[0],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: OGRE_MAGI_FROST_ARMOR.key,
+        behavior: OGRE_MAGI_FROST_ARMOR.behavior,
+        cast_point: &[Ms(560)],
+        cast_range: &[800],
+        cooldown: &[Ms(5000)],
+        mana: &[40],
+        target_team: Some(TargetTeam::Friendly),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: MUD_GOLEM_HURL_BIG_BOULDER.key,
+        behavior: MUD_GOLEM_HURL_BIG_BOULDER.behavior,
+        cast_point: &[Ms(1000)],
+        cast_range: &[800],
+        cooldown: &[Ms(15000)],
+        mana: &[0],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: MUD_GOLEM_ROCK_DESTROY.key,
+        behavior: MUD_GOLEM_ROCK_DESTROY.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: MUD_GOLEM_HURL_BOULDER.key,
+        behavior: MUD_GOLEM_HURL_BOULDER.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[800],
+        cooldown: &[Ms(30000)],
+        mana: &[0],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::CREEP),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: CENTAUR_KHAN_ENDURANCE_AURA.key,
+        behavior: CENTAUR_KHAN_ENDURANCE_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FURBOLG_ENRAGE_ATTACK_SPEED.key,
+        behavior: FURBOLG_ENRAGE_ATTACK_SPEED.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.key,
+        behavior: POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.behavior,
+        cast_point: &[Ms(400)],
+        cast_range: &[0],
+        cooldown: &[Ms(12000), Ms(11000), Ms(10000), Ms(9000)],
+        mana: &[50],
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FURBOLG_ENRAGE_DAMAGE.key,
+        behavior: FURBOLG_ENRAGE_DAMAGE.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: ENRAGED_WILDKIN_TORNADO.key,
+        behavior: ENRAGED_WILDKIN_TORNADO.behavior,
+        cast_point: &[Ms(400)],
+        cast_range: &[500],
+        channel: &[Ms(10000)],
+        cooldown: &[Ms(40000), Ms(36000), Ms(32000), Ms(26000)],
+        mana: &[100],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: ENRAGED_WILDKIN_HURRICANE.key,
+        behavior: ENRAGED_WILDKIN_HURRICANE.behavior,
+        cast_point: &[Ms(0)],
+        cast_range: &[400, 500, 600, 750],
+        cooldown: &[Ms(30000), Ms(28000), Ms(26000), Ms(22000)],
+        mana: &[100],
+        target_team: Some(TargetTeam::Both),
+        target_types: T::HERO.and(T::CREEP),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: ENRAGED_WILDKIN_TOUGHNESS_AURA.key,
+        behavior: ENRAGED_WILDKIN_TOUGHNESS_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: DARK_TROLL_WARLORD_ENSNARE.key,
+        behavior: DARK_TROLL_WARLORD_ENSNARE.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[550, 625, 700, 825],
+        cooldown: &[Ms(15000)],
+        mana: &[75],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: DARK_TROLL_WARLORD_RAISE_DEAD.key,
+        behavior: DARK_TROLL_WARLORD_RAISE_DEAD.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[0],
+        cooldown: &[Ms(20000)],
+        mana: &[50],
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: BOTA_ODOBENUS_SNOWBALL_SHOT.key,
+        behavior: BOTA_ODOBENUS_SNOWBALL_SHOT.behavior,
+        cast_point: &[Ms(200)],
+        cast_range: &[575],
+        cooldown: &[Ms(15000)],
+        mana: &[100],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::CREEP),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA.key,
+        behavior: BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: BOTA_BLACK_DRAGON_SEARING_SWOOP.key,
+        behavior: BOTA_BLACK_DRAGON_SEARING_SWOOP.behavior,
+        cast_point: &[Ms(600)],
+        cast_range: &[1000],
+        cooldown: &[Ms(15000)],
+        mana: &[200],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: BLACK_DRAGON_SPLASH_ATTACK.key,
+        behavior: BLACK_DRAGON_SPLASH_ATTACK.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: BLACK_DRAGON_DRAGONHIDE_AURA.key,
+        behavior: BLACK_DRAGON_DRAGONHIDE_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: ANCIENT_ROCK_GOLEM_WEAKENING_AURA.key,
+        behavior: ANCIENT_ROCK_GOLEM_WEAKENING_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: GRANITE_GOLEM_HP_AURA.key,
+        behavior: GRANITE_GOLEM_HP_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: BIG_THUNDER_LIZARD_WARDRUMS_AURA.key,
+        behavior: BIG_THUNDER_LIZARD_WARDRUMS_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: BIG_THUNDER_LIZARD_SLAM.key,
+        behavior: BIG_THUNDER_LIZARD_SLAM.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[0],
+        cooldown: &[Ms(15000)],
+        mana: &[50],
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: BIG_THUNDER_LIZARD_FRENZY.key,
+        behavior: BIG_THUNDER_LIZARD_FRENZY.behavior,
+        cast_point: &[Ms(0)],
+        cast_range: &[900],
+        cooldown: &[Ms(8000)],
+        mana: &[75],
+        target_team: Some(TargetTeam::Friendly),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FROSTBITTEN_GOLEM_TIME_WARP_AURA.key,
+        behavior: FROSTBITTEN_GOLEM_TIME_WARP_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: ICE_SHAMAN_INCENDIARY_BOMB.key,
+        behavior: ICE_SHAMAN_INCENDIARY_BOMB.behavior,
+        cast_point: &[Ms(350)],
+        cast_range: &[700, 725, 750, 800],
+        cooldown: &[Ms(30000)],
+        mana: &[100, 95, 90, 80],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC).and(T::BUILDING),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: SPAWNLORD_AURA.key,
+        behavior: SPAWNLORD_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: SPAWNLORD_MASTER_STOMP.key,
+        behavior: SPAWNLORD_MASTER_STOMP.behavior,
+        cast_point: &[Ms(400)],
+        cast_range: &[0],
+        cooldown: &[Ms(12000)],
+        mana: &[100],
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: SPAWNLORD_MASTER_FREEZE.key,
+        behavior: SPAWNLORD_MASTER_FREEZE.behavior,
+        cast_range: &[150],
+        cooldown: &[Ms(15000)],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        target_flags: F::MAGIC_IMMUNE_ENEMIES,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FROGMEN_RIVERBORN_AURA.key,
+        behavior: FROGMEN_RIVERBORN_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FROGMEN_ARM_OF_THE_DEEP.key,
+        behavior: FROGMEN_ARM_OF_THE_DEEP.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[275],
+        cooldown: &[Ms(16000)],
+        mana: &[40],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FROGMEN_TENDRILS_OF_THE_DEEP.key,
+        behavior: FROGMEN_TENDRILS_OF_THE_DEEP.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[300],
+        cooldown: &[Ms(18000)],
+        mana: &[50],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FROGMEN_CONGREGATION_OF_THE_DEEP.key,
+        behavior: FROGMEN_CONGREGATION_OF_THE_DEEP.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[0],
+        cooldown: &[Ms(20000)],
+        mana: &[70],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FROGMEN_WATER_BUBBLE_SMALL.key,
+        behavior: FROGMEN_WATER_BUBBLE_SMALL.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[550],
+        cooldown: &[Ms(16000)],
+        mana: &[90],
+        target_team: Some(TargetTeam::Friendly),
+        target_types: T::HERO.and(T::BASIC),
+        target_flags: F::NOT_MAGIC_IMMUNE_ALLIES,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FROGMEN_WATER_BUBBLE_MEDIUM.key,
+        behavior: FROGMEN_WATER_BUBBLE_MEDIUM.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[550],
+        cooldown: &[Ms(16000)],
+        mana: &[100],
+        target_team: Some(TargetTeam::Friendly),
+        target_types: T::HERO.and(T::BASIC),
+        target_flags: F::NOT_MAGIC_IMMUNE_ALLIES,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: FROGMEN_WATER_BUBBLE_LARGE.key,
+        behavior: FROGMEN_WATER_BUBBLE_LARGE.behavior,
+        cast_point: &[Ms(300)],
+        cast_range: &[550],
+        cooldown: &[Ms(16000)],
+        mana: &[110],
+        target_team: Some(TargetTeam::Friendly),
+        target_types: T::HERO.and(T::BASIC),
+        target_flags: F::NOT_MAGIC_IMMUNE_ALLIES,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: HILL_TROLL_RALLY.key,
+        behavior: HILL_TROLL_RALLY.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: TORNADO_TEMPEST.key,
+        behavior: TORNADO_TEMPEST.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: RADIGULL_EGGSTREMISM.key,
+        behavior: RADIGULL_EGGSTREMISM.behavior,
+        cast_point: &[Ms(400)],
+        cast_range: &[400],
+        cooldown: &[Ms(15000)],
+        mana: &[75],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: ODOBENUS_BLIGHT.key,
+        behavior: ODOBENUS_BLIGHT.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: EIMERMOLE_MINERS_AURA.key,
+        behavior: EIMERMOLE_MINERS_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: EIMERMOLE_MINERS_SLAM.key,
+        behavior: EIMERMOLE_MINERS_SLAM.behavior,
+        cast_point: &[Ms(1000)],
+        cast_range: &[0],
+        cooldown: &[Ms(12000)],
+        mana: &[50],
+        target_team: Some(TargetTeam::Enemy),
+        target_types: T::HERO.and(T::BASIC),
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: OGRE_SEAL_FLOP.key,
+        behavior: OGRE_SEAL_FLOP.behavior,
+        cast_point: &[Ms(600)],
+        cast_range: &[0],
+        cooldown: &[Ms(25000)],
+        mana: &[25],
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: OGRE_SEAL_PUP_DISAPPROVAL_AURA.key,
+        behavior: OGRE_SEAL_PUP_DISAPPROVAL_AURA.behavior,
+        ..AbilityData::DEFAULT
+    },
+    AbilityData {
+        key: NEUTRAL_GOLD_UPGRADE_ABILITY.key,
+        behavior: NEUTRAL_GOLD_UPGRADE_ABILITY.behavior,
+        ..AbilityData::DEFAULT
+    },
+];
 
 /// Every neutral unit row above, in the registry's order.
 pub(crate) const UNIT_ROWS: &[&NeutralUnitData] = &[

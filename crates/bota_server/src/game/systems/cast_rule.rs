@@ -56,14 +56,18 @@ impl World {
                 self.pick(&seen, rule.pick, allies.filter(fits))
             }
         }?;
-        self.aimed(ability.entry().def.aim, unit)
+        self.aimed(&seen, ability.entry().def.aim, unit)
     }
 
     /// How a spell of an aim is pointed at a unit.
-    fn aimed(&self, aim: Aim, at: Entity) -> Option<Target> {
+    fn aimed(&self, seen: &Seen, aim: Aim, at: Entity) -> Option<Target> {
         match aim {
             Aim::Unit => Some(Target::Unit(wire_id(at))),
             Aim::Point => self.pos(at).map(Target::Pos),
+            Aim::Vector => self.pos(at).map(|point| Target::VectorUnit {
+                unit: wire_id(at),
+                end: point + (point - seen.at),
+            }),
             _ => Some(Target::None),
         }
     }
@@ -157,7 +161,7 @@ impl World {
         }
     }
 
-    /// The unit a pick takes of the ones that qualify; ties go to the first.
+    /// The unit a pick takes of the ones that qualify.
     fn pick(
         &self,
         seen: &Seen,
@@ -166,8 +170,8 @@ impl World {
     ) -> Option<Entity> {
         match pick {
             Pick::First => units.next(),
-            Pick::Nearest => units.min_by_key(|unit| {
-                self.pos(*unit)
+            Pick::Nearest => self.best_ranked(seen.caster, None, units, |unit| {
+                self.pos(unit)
                     .map_or(i64::MAX, |pos| pos.distance_squared(seen.at))
             }),
             Pick::LeastHp => units

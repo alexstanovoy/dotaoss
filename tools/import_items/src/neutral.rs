@@ -334,6 +334,7 @@ pub fn table(
             hero_files.push(entry.path());
         }
     }
+    let mut cast_rows = String::new();
     for key in &ability_keys {
         let mut borrowed = None;
         let block = match abilities.get(key) {
@@ -365,7 +366,8 @@ pub fn table(
                 locate(root, key)?.ok_or("located above")?
             }
         };
-        write_ability(&mut out, key, block)?;
+        let numbers = write_ability(&mut out, key, block)?;
+        write_cast_row(&mut cast_rows, key, block, &numbers)?;
     }
     for retired in overrides::RETIRED {
         if ability_keys
@@ -380,6 +382,9 @@ pub fn table(
         write_retired(&mut out, retired)?;
     }
     overrides::check_abilities(&ability_keys)?;
+    out.push_str("\n/// Cast definitions from the same rows as the neutral spell mechanics.\npub(crate) const CAST_ROWS: &[AbilityData] = &[\n");
+    out.push_str(&cast_rows);
+    out.push_str("];\n");
     let _ = write!(
         out,
         "\n/// Every neutral unit row above, in the registry's order.\npub(crate) const UNIT_ROWS: &[&NeutralUnitData] = &[{}];\n\n/// Every neutral ability row above.\npub(crate) const ABILITY_ROWS: &[&ScriptData] = &[{}];\n",
@@ -411,7 +416,7 @@ fn header() -> String {
     out.push_str(&overrides::describe());
     out.push_str(&overrides::describe_retired());
     out.push_str(
-        "\nuse crate::{Behavior as B, Dec as D, NeutralUnitData, ScriptData, UnitAttack, UnitHull, UnitMovement};\n\n\
+        "\nuse crate::{AbilityData, Behavior as B, Dec as D, Ms, NeutralUnitData, ScriptData, TargetFlags as F, TargetTeam, UnitAttack, UnitHull, UnitMovement, UnitTargets as T};\n\n\
          macro_rules! ability {\n    \
          ($name:ident = $key:literal, $behavior:expr; $(($k:literal, [$($v:expr),* $(,)?])),* $(,)?) => {\n        \
          pub(crate) const $name: ScriptData = ScriptData::new($key, &[$(($k, &[$(D($v)),*])),*]).with_behavior($behavior);\n    \
@@ -726,18 +731,9 @@ pub const ABILITY_POLICY: Policy = Policy {
             "AbilityUnitDamageType",
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
-        (
-            "AbilityUnitTargetFlags",
-            Fate::LeftOut(Reason::ModelledElsewhere),
-        ),
-        (
-            "AbilityUnitTargetTeam",
-            Fate::LeftOut(Reason::ModelledElsewhere),
-        ),
-        (
-            "AbilityUnitTargetType",
-            Fate::LeftOut(Reason::ModelledElsewhere),
-        ),
+        ("AbilityUnitTargetFlags", Fate::Read),
+        ("AbilityUnitTargetTeam", Fate::Read),
+        ("AbilityUnitTargetType", Fate::Read),
         ("AbilityValues", Fate::Read),
         ("FightRecapLevel", Fate::LeftOut(Reason::Presentation)),
         ("Modelscale", Fate::LeftOut(Reason::Presentation)),
@@ -817,7 +813,8 @@ fn ability_numbers(key: &str, block: &Kv) -> Result<Vec<(String, Vec<i64>)>, Str
             continue;
         }
         if coverage::admit(&ABILITY_POLICY, key, name)? != Fate::Read
-            || matches!(name.as_str(), "AbilityValues" | "AbilityBehavior")
+            || matches!(name.as_str(), "AbilityValues" | "AbilityBehavior"
+                | "AbilityUnitTargetFlags" | "AbilityUnitTargetTeam" | "AbilityUnitTargetType")
         {
             continue;
         }
@@ -861,7 +858,9 @@ fn ability_numbers(key: &str, block: &Kv) -> Result<Vec<(String, Vec<i64>)>, Str
     Ok(numbers)
 }
 
-fn write_ability(out: &mut String, key: &str, block: &Kv) -> Result<(), String> {
+type AbilityNumbers = Vec<(String, Vec<i64>)>;
+
+fn write_ability(out: &mut String, key: &str, block: &Kv) -> Result<AbilityNumbers, String> {
     let mut numbers = ability_numbers(key, block)?;
     let behavior = behavior(key, block)?;
     let cast = !behavior.contains(&"PASSIVE") && !behavior.contains(&"AUTOCAST");
@@ -902,7 +901,58 @@ fn write_ability(out: &mut String, key: &str, block: &Kv) -> Result<(), String> 
             ));
         }
     }
-    write_row(out, ability_identity(key), &behavior, &numbers)
+    write_row(out, ability_identity(key), &behavior, &numbers)?;
+    Ok(numbers)
+}
+
+fn write_cast_row(
+    out: &mut String,
+    key: &str,
+    block: &Kv,
+    numbers: &[(String, Vec<i64>)],
+) -> Result<(), String> {
+    let text = |field| match block.get(field) {
+        Some(Kv::Text(value)) => Ok(Some(value.as_str())),
+        Some(Kv::Block(_)) => Err(format!("{key}: {field} is a block")),
+        None => Ok(None),
+    };
+    let row = ability_identity(key).to_uppercase();
+    let _ = writeln!(out, "    AbilityData {{\n        key: {row}.key,\n        behavior: {row}.behavior,");
+    for (field, member, is_time) in [
+        ("AbilityCastPoint", "cast_point", true),
+        ("AbilityCastRange", "cast_range", false),
+        ("AbilityChannelTime", "channel", true),
+        ("AbilityCooldown", "cooldown", true),
+        ("AbilityManaCost", "mana", false),
+    ] {
+        if let Some((_, levels)) = numbers.iter().find(|(name, _)| name == field) {
+            let levels = levels.iter().map(|&level| {
+                if is_time { format!("Ms({level})") } else { (level / 1000).to_string() }
+            }).collect::<Vec<_>>().join(", ");
+            let _ = writeln!(out, "        {member}: &[{levels}],");
+        }
+    }
+    if let Some(team) = text("AbilityUnitTargetTeam")? {
+        let team = match crate::ability::team(team)? {
+            "FRIENDLY" => "Friendly",
+            "ENEMY" => "Enemy",
+            "CUSTOM" => "Custom",
+            _ => "Both",
+        };
+        let _ = writeln!(out, "        target_team: Some(TargetTeam::{team}),");
+    }
+    for (field, prefix, known, member, ty) in [
+        ("AbilityUnitTargetType", "DOTA_UNIT_TARGET_", &crate::ability::TARGET_TYPES[..], "target_types", "T"),
+        ("AbilityUnitTargetFlags", "DOTA_UNIT_TARGET_FLAG_", &crate::ability::TARGET_FLAGS[..], "target_flags", "F"),
+    ] {
+        if let Some(value) = text(field)? {
+            let flags = crate::ability::flags(value, prefix, known)?;
+            let flags = flag_chain(&flags, ty, &format!("{ty}::NONE"));
+            let _ = writeln!(out, "        {member}: {flags},");
+        }
+    }
+    out.push_str("        ..AbilityData::DEFAULT\n    },\n");
+    Ok(())
 }
 
 /// The row of a retired ability, frozen at its last live values.

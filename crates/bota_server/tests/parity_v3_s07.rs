@@ -317,7 +317,6 @@ fn tusk_tag_team_does_not_proc_on_another_heros_summoned_wolf_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dominated_enraged_wildkin_pushes_allies_and_enemies_along_the_cast_vector() {
     let results = [0, 1].map(|seat| {
         let mut scenario = Match::new(&[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)]);

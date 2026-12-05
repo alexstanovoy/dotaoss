@@ -5,7 +5,7 @@ use bota_core::{
     Act, ModifierKind, at_level, clamp_to_map, jungle_upgrades, point_ahead, point_along, rules,
     ticks_of_ms,
 };
-use bota_proto::{Angle, Inflictor, Target, Vec2};
+use bota_proto::{Angle, Inflictor, Target};
 
 use crate::game::{CampHome, LandingBody, Modifier, StatBonus, World};
 
@@ -149,8 +149,7 @@ impl World {
         true
     }
 
-    /// Starts carrying the target away from the caster, along the line from
-    /// the caster through it.
+    /// Starts carrying the target along the direction chosen by the cast.
     ///
     /// Dota's push is forced movement that crosses cliffs and trees; the
     /// target here is held still while it is carried, as a hook's catch is,
@@ -159,7 +158,8 @@ impl World {
         let Act::Push { distance, speed } = act else {
             return false;
         };
-        let Some(on) = self.unit_aimed_at(target) else {
+        let resolved = self.cast_commit(cast.caster, cast.ability.id(), target);
+        let Some((on, at)) = resolved.unit.zip(resolved.point) else {
             return false;
         };
         if self.stats.get(on).is_some_and(|s| s.forced_move_immune)
@@ -167,14 +167,18 @@ impl World {
         {
             return true;
         }
-        let (Some(from), Some(at)) = (self.pos(cast.caster), self.pos(on)) else {
-            return false;
+        let away = match target {
+            Target::VectorUnit { .. } => resolved.vector_end.unwrap_or(at),
+            // Old neutral AI rules provide only the victim. Their direction is radial.
+            Target::Unit(_) => {
+                let Some(from) = self.pos(cast.caster) else { return false };
+                at + (at - from)
+            }
+            _ => return false,
         };
-        let away: Vec2 = if from == at {
-            at + Vec2::from_ints(1, 0)
-        } else {
-            at + (at - from)
-        };
+        if away == at {
+            return true;
+        }
         let aim = clamp_to_map(point_along(at, away, rules::units(distance)));
         let push = self.push_from(
             cast.caster,

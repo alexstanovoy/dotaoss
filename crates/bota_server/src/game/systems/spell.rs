@@ -534,14 +534,11 @@ impl World {
         let Act::Bubble { absorb, ms, .. } = act else {
             return false;
         };
-        let Some(ally) = self.unit_aimed_at(target) else {
+        let Some(ally) = self.validate_unit_cast(cast.caster, cast.ability.id(), target, None, false) else {
             return false;
         };
-        if self.team.get(ally) != self.team.get(cast.caster) {
-            return false;
-        }
         let soak = u16::try_from(at_level(&absorb, cast.level)).unwrap_or(u16::MAX);
-        self.wear(cast, ally, ms, soak)
+        self.wear(cast, ally.target, ms, soak)
     }
 
     /// Takes the buffs a basic dispel takes off the target, and slows it,

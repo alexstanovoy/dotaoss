@@ -818,7 +818,6 @@ fn ancient_apparition_without_the_bone_chill_talent_does_not_mark_a_centaur_outr
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dominated_froglet_mage_cannot_cast_water_bubble_on_an_allied_ward() {
     let mut game = Match::duel(HeroId::CRYSTAL_MAIDEN, HeroId::AXE);
     let helm = game.give(
