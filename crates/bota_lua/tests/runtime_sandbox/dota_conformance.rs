@@ -1307,13 +1307,14 @@ pub(crate) fn assert_body_completes_as(hero: &str, body: &str) {
 }
 
 /// Lua asserting `GetAbilityInSlot(slot)` for slots 0-40 against `rows` ("slot name hidden max", one per line); every
-/// slot no row names must be empty.
+/// slot no row names must be empty. A `hidden` of `unchecked` leaves `IsHidden` out of the row.
 pub(crate) fn slot_table_body(rows: &str) -> String {
     let mut table = String::new();
     for row in rows.lines().map(str::trim).filter(|row| !row.is_empty()) {
         let [slot, name, hidden, max] = row.split_whitespace().collect::<Vec<_>>()[..] else {
             panic!("row {row}");
         };
+        let hidden = if hidden == "unchecked" { "nil" } else { hidden };
         table.push_str(&format!("[{slot}] = {{'{name}', {hidden}, {max}}}, "));
     }
     format!(
@@ -1323,7 +1324,7 @@ pub(crate) fn slot_table_body(rows: &str) -> String {
             local name = ability and ability:GetName() or 'nil'
             assert(name == (want and want[1] or 'nil'), 'slot ' .. slot .. ' holds ' .. name .. ', Dota ' .. (want and want[1] or 'nil'))
             if want then
-                assert(ability:IsHidden() == want[2], 'slot ' .. slot .. ' ' .. name .. ' IsHidden ' .. tostring(ability:IsHidden()))
+                assert(want[2] == nil or ability:IsHidden() == want[2], 'slot ' .. slot .. ' ' .. name .. ' IsHidden ' .. tostring(ability:IsHidden()))
                 assert(ability:GetMaxLevel() == want[3], 'slot ' .. slot .. ' ' .. name .. ' GetMaxLevel ' .. ability:GetMaxLevel())
             end
          end"

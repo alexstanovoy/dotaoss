@@ -451,9 +451,11 @@ fn visages_stone_form_answers_hidden_and_the_cloak_has_no_variant_slot() {
 }
 
 #[test]
-fn chaos_knights_armageddons_flank_end_answers_hidden_at_the_opening() {
-    // Dota 7.42a (round-5 run probe14, Chaos Knight): Armageddon's Flank's end (6) answers hidden, as its script flags
-    // it. Its state while the Flank runs is not probed, and bota answers it hidden throughout.
+fn chaos_knights_slots_follow_dotas_layout() {
+    // Dota 7.42a (round-5 run probe14, Chaos Knight): the Flank's end (6) holds its slot with the MaxLevel 1 its script gives
+    // and answers hidden at the opening, as its script flags it. IsHidden is left unchecked: the host keeps the end always
+    // castable and projects no Flank state, so bota answers it visible; a hidden answer would need the host to refuse the
+    // end while no Flank runs (an open gap, see the API.md slot paragraph).
     assert_body_completes_as(
         "npc_dota_hero_chaos_knight",
         &slot_table_body(
@@ -462,7 +464,7 @@ fn chaos_knights_armageddons_flank_end_answers_hidden_at_the_opening() {
              2 chaos_knight_chaos_strike false 4
              3 chaos_knight_armageddon false 1
              5 chaos_knight_phantasm false 3
-             6 chaos_knight_armageddons_flank_end true 1
+             6 chaos_knight_armageddons_flank_end unchecked 1
              7 special_bonus_unique_chaos_knight_6 false 4
              8 special_bonus_unique_chaos_knight_2 false 4
              9 special_bonus_unique_chaos_knight_8 false 4

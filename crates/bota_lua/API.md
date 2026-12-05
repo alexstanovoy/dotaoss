@@ -812,11 +812,12 @@ gives it (4 where it gives none). The script's placeholder keys (`rubick_empty1`
 except the `rubick_hidden` ones, and no order takes them. The Attribute Bonus, `special_bonus_attributes`, takes
 the slot after the last one the script lists unless the script lists all 24 (Invoker has none), and the
 abilities the host's book holds beyond the script's follow it. `IsHidden()` is true for what the script flags
-hidden (Keen Scope, Wrath of God, Armageddon's Flank end) and for an ability the Shard or the Scepter grants
+hidden (Keen Scope, Wrath of God) and for an ability the Shard or the Scepter grants
 while the hero does not have it; Death Charge, Retribution and Blur are not hidden. An ability the host keeps
 out of its book answers by the same rule (Troll Warlord's melee Whirling Axes and Morphling's Attribute Shift
 Strength stay visible), except that a command no point learns (Visage's stone form) and the ability a sub-ability
-has swapped out (Icarus Dive while its stop is in the slot) are hidden.
+has swapped out (Icarus Dive while its stop is in the slot) are hidden. Open: Dota answers Armageddon's Flank end
+hidden at the opening, bota visible, because the host keeps that end always castable and projects no Flank state.
 `GetAbilityByName('special_bonus_attributes')` and
 `ActionImmediate_LevelAbility` of it learn the Attribute Bonus.
 Orders still use the ability's actual received slot. `GetAbilityByName` also

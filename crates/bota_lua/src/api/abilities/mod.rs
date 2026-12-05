@@ -334,7 +334,7 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
 }
 
 /// Whether the hero's script flags an ability `DOTA_ABILITY_BEHAVIOR_HIDDEN`, which Dota 7.42a answers `IsHidden()` true for (round-5
-/// run probes 8 and 14: Keen Scope, Wrath of God, Tailwind and Armageddon's Flank end, but not Death Charge, Retribution or Blur).
+/// run probes 8 and 14: Keen Scope, Wrath of God and Tailwind, but not Death Charge, Retribution or Blur).
 /// A kit row may drop the flag from its behavior, so the script's own row is read; the host's own `hidden` is no answer of Dota's.
 fn flagged_hidden(definition: &bota_core::AbilityDef) -> bool {
     bota_core::ability_data(definition.key).map_or(definition.hidden, |data| {
