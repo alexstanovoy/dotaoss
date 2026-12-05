@@ -367,11 +367,9 @@ fn scepter_morph_keeps_excluded_spells_on_the_ordered_target() {
         scene.cast(0, AbilityId::MORPH, Target::Unit(selected));
         scene.wait(30);
         assert!(has_effect(scene.hero(0), EffectId::MORPH));
-        let start = scene.hero(0).pos;
         scene.cast(0, spell, Target::Unit(selected));
         let mut primary = false;
         let mut secondary = false;
-        let mut first_landing = None;
         let observe_ticks = match spell {
             AbilityId::PHANTOM_STRIKE => 25,
             AbilityId::ENCHANT => 60,
@@ -388,11 +386,17 @@ fn scepter_morph_keeps_excluded_spells_on_the_ordered_target() {
                     .unit(bystander)
                     .is_some_and(|unit| has_effect(unit, mark));
             } else {
-                let at = scene.hero(0).pos;
-                if at != start {
-                    let first = *first_landing.get_or_insert(at);
-                    primary = true;
-                    secondary |= !at.within(first, Fixed::from_ratio(1, 100));
+                let view = scene.view(0);
+                let caster = scene.hero(0);
+                if has_effect(caster, EffectId::PHANTOM_STRIKE) {
+                    // The attack-speed buff proves a blink happened. A landing
+                    // belongs to its nearer hero, even as nearby hulls separate.
+                    let selected_at = view.unit(selected).expect("primary remains visible").pos;
+                    let bystander_at = view.unit(bystander).expect("bystander remains visible").pos;
+                    let to_primary = caster.pos.distance_squared(selected_at);
+                    let to_bystander = caster.pos.distance_squared(bystander_at);
+                    primary |= to_primary < to_bystander;
+                    secondary |= to_bystander < to_primary;
                 }
             }
             scene.wait(1);
