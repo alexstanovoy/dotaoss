@@ -1434,37 +1434,174 @@ fn a_move_queued_behind_a_town_portal_channel_is_handed_to_the_unit_queued_and_w
     );
 }
 
+/// The orders of `turns` that move the hero.
+fn moves_of(turns: &[(u32, Vec<IssuedOrder>)]) -> Vec<(u32, IssuedOrder)> {
+    turns
+        .iter()
+        .flat_map(|(tick, orders)| orders.iter().map(move |order| (*tick, *order)))
+        .filter(|(_, order)| matches!(order.order, Order::Move { .. }))
+        .collect()
+}
+
 #[test]
-fn a_move_that_replaces_a_town_portal_channel_is_sent_unqueued_and_breaks_the_channel_off() {
+fn a_move_that_replaces_a_town_portal_channel_waits_for_the_landing_and_is_then_sent_unqueued() {
+    // Dota 7.42a (round-5 runs probe8 to probe10): the move does not break the read; the hero lands, then walks it.
+    // The server breaks every channel an unqueued order meets, so the client holds the order back until the read ends.
     use bota_proto::StatusFlags;
     let (turns, session) = play_scroll_script(
         b"local issued, moved = false, false
         function Think()
             local bot = GetBot()
+            local tower = GetTower(GetTeam(), TOWER_MID_1):GetLocation()
             if not issued then
                 issued = true
-                bot:Action_UseAbilityOnLocation(bot:GetItemInSlot(15), GetTower(GetTeam(), TOWER_MID_1):GetLocation())
+                bot:Action_UseAbilityOnLocation(bot:GetItemInSlot(15), tower)
             elseif bot:IsChanneling() and not moved then
                 moved = true
+                bot:Action_MoveToLocation(tower + Vector(300, 0, 0))
+            end
+        end",
+        240,
+    );
+    let read_began = turns[0].0;
+    let moves = moves_of(&turns);
+    assert_eq!(moves.len(), 1, "one move is sent: {turns:?}");
+    let (sent_at, sent) = moves[0];
+    assert!(
+        sent_at >= read_began + 90,
+        "the move waits for the 3 s read to end: read at tick {read_began}, move sent at tick {sent_at}"
+    );
+    assert!(!sent.queue, "the unit is free when it is sent");
+    let hero = session.own_hero().unwrap();
+    assert_eq!(hero.statuses.bits & StatusFlags::CHANNELLING, 0);
+    let Order::Move {
+        target: bota_proto::Target::Pos(goal),
+    } = sent.order
+    else {
+        panic!("a move to a point");
+    };
+    assert!(
+        hero.pos.within(goal, Fixed::from_int(25)),
+        "the hero landed, then walked the move: {:?}",
+        hero.pos
+    );
+}
+
+#[test]
+fn moves_given_every_frame_of_a_town_portal_read_leave_one_move_for_the_landing() {
+    // A pack's mode issues a move each frame. Dota keeps the read and the last order given stands once it is over; the
+    // server's queue of 32 is not filled with a move per frame.
+    let (turns, session) = play_scroll_script(
+        b"local issued, frames = false, 0
+        function Think()
+            local bot = GetBot()
+            local tower = GetTower(GetTeam(), TOWER_MID_1):GetLocation()
+            if not issued then
+                issued = true
+                bot:Action_UseAbilityOnLocation(bot:GetItemInSlot(15), tower)
+            elseif bot:IsChanneling() then
+                frames = frames + 1
+                local side = frames % 2 == 0 and 300 or -300
+                bot:Action_MoveToLocation(tower + Vector(side, 0, 0))
+            end
+        end",
+        240,
+    );
+    let moves = moves_of(&turns);
+    assert_eq!(moves.len(), 1, "one move is sent: {turns:?}");
+    assert!(!moves[0].1.queue);
+    let Order::Move {
+        target: bota_proto::Target::Pos(goal),
+    } = moves[0].1.order
+    else {
+        panic!("a move to a point");
+    };
+    let hero = session.own_hero().unwrap();
+    assert!(
+        hero.pos.within(goal, Fixed::from_int(25)),
+        "the hero walked the last move given: {:?} to {goal:?}",
+        hero.pos
+    );
+}
+
+#[test]
+fn a_move_given_during_a_spell_channel_still_breaks_it_off() {
+    // Dota 7.42a (round-5 runs probe9 and probe10): Action_MoveToLocation one second into Freezing Field breaks it,
+    // unlike a Town Portal read. A spell's channel shows in the view, an item's does not.
+    use bota_proto::{AbilitySlot, Target};
+    let maiden = HeroId::CRYSTAL_MAIDEN;
+    let (mut local, mut sessions) = support::local_with_modifiers(
+        &[(Team::Radiant, maiden), (Team::Dire, HeroId::SHADOW_FIEND)],
+        Vec::new(),
+    );
+    let world = local.world_mut();
+    world.cheats = true;
+    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
+    let hero = world.seats[0].unit.expect("Crystal Maiden");
+    for cheat in [Cheat::Levels { count: 5 }, Cheat::Refresh] {
+        world.cheat(SlotId(0), Some(hero), cheat, &mut Vec::new());
+    }
+    step(&mut local, &mut sessions, &[]);
+    let field = sessions[0]
+        .own_hero()
+        .unwrap()
+        .abilities
+        .iter()
+        .position(|ability| ability.id == bota_proto::AbilityId::FREEZING_FIELD)
+        .expect("Freezing Field") as u8;
+    let learn = IssuedOrder::hero(Order::Learn {
+        slot: AbilitySlot(field),
+    });
+    step(&mut local, &mut sessions, &[learn]);
+    let cast = IssuedOrder::hero(Order::Cast {
+        slot: AbilitySlot(field),
+        target: Target::None,
+    });
+    let streams = step(&mut local, &mut sessions, &[cast]);
+    assert!(
+        !streams[0]
+            .iter()
+            .any(|message| matches!(message, bota_proto::ServerMsg::OrderRejected { .. })),
+        "learned and cast: {streams:?}"
+    );
+    let mut channelling = false;
+    for _ in 0..120 {
+        step(&mut local, &mut sessions, &[]);
+        if sessions[0].own_hero().unwrap().channel.is_some() {
+            channelling = true;
+            break;
+        }
+    }
+    assert!(channelling, "Freezing Field channels");
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        maiden,
+        Limits::DEFAULT,
+        support::DEFAULT_KEYS,
+    );
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "controller",
+        b"local sent = false
+        function Think()
+            local bot = GetBot()
+            if not sent and bot:IsChanneling() then
+                sent = true
                 bot:Action_MoveToLocation(bot:GetLocation() + Vector(300, 0, 0))
             end
         end",
-        60,
-    );
-    let moves: Vec<_> = turns
-        .iter()
-        .flat_map(|(_, orders)| orders)
-        .filter(|order| matches!(order.order, Order::Move { .. }))
-        .collect();
-    assert_eq!(moves.len(), 1, "one move is sent: {turns:?}");
+    )
+    .unwrap();
+    for _ in 0..3 {
+        let turn = lua.think(&sessions[0]).unwrap();
+        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        step(&mut local, &mut sessions, &turn.bots[0].orders);
+    }
     assert!(
-        !moves[0].queue,
-        "a replacing action interrupts the channel as an ordinary order"
-    );
-    assert_eq!(
-        session.own_hero().unwrap().statuses.bits & StatusFlags::CHANNELLING,
-        0,
-        "the channel was broken off"
+        sessions[0].own_hero().unwrap().channel.is_none(),
+        "the move broke the spell channel off"
     );
 }
 

@@ -1,6 +1,7 @@
 //! Controller intent belongs to the client that issues it, independently of unit animation.
 use bota_proto::{
-    AbilityId, EntityId, EventKind, Fixed, Inflictor, ItemId, Order, StatusFlags, Target, UnitView,
+    AbilityId, EntityId, EventKind, Fixed, Inflictor, ItemId, Order, StatusFlags, Target,
+    UnitActionPhase, UnitView,
 };
 
 /// Maximum waiting entries per controlled body.
@@ -27,6 +28,22 @@ impl BotActionType {
             kind => kind,
         }
     }
+    /// Whether the action walks the unit, as opposed to casting, using or attacking a target.
+    const fn walks(self) -> bool {
+        matches!(
+            self,
+            Self::MoveTo | Self::MoveToWaypoint | Self::MoveDirectly | Self::AttackMove
+        )
+    }
+}
+
+/// Whether a unit stands in an item's channel, such as a Town Portal read. A spell's channel shows a
+/// [`ChannelView`](bota_proto::ChannelView); an item's does not.
+fn reads_item_channel(unit: &UnitView) -> bool {
+    unit.channel.is_none()
+        && unit
+            .action_phase
+            .is_some_and(|action| action.phase == UnitActionPhase::Channel)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BotActionMode {
@@ -75,6 +92,10 @@ pub struct BotActions {
     len: usize,
     current: Option<RunningBotAction>,
     deaths: Option<u16>,
+    /// The walking order of an action that started while the unit read an item channel. The read is
+    /// not broken by it: the unit takes the order up when the read ends, and a later one given
+    /// meanwhile stands in its place, as in Dota.
+    held: Option<Order>,
 }
 impl Default for BotActions {
     fn default() -> Self {
@@ -84,6 +105,7 @@ impl Default for BotActions {
             len: 0,
             current: None,
             deaths: None,
+            held: None,
         }
     }
 }
@@ -173,6 +195,7 @@ impl BotActions {
         self.waiting.fill(None);
         self.len = 0;
         self.current = None;
+        self.held = None;
         stop.then_some(Order::Move {
             target: Target::None,
         })
@@ -343,6 +366,9 @@ impl BotActions {
     /// O(capacity * unit lookup). Start newly requested work after a callback, without
     /// consuming the same received completion evidence a second time.
     pub fn start_ready(&mut self, view: &impl BotActionView) -> Option<Order> {
+        if let Some(order) = self.release_held(view) {
+            return Some(order);
+        }
         if self.current.is_some() || self.len == 0 {
             return None;
         }
@@ -358,7 +384,19 @@ impl BotActions {
                 self.complete();
                 continue;
             }
-            let busy = view.visible_unit(source).is_some_and(|unit| {
+            let unit = view.visible_unit(source);
+            // Dota hands a move given during an item's channel (a Town Portal read) to the unit without
+            // breaking the channel, and the unit walks it once the channel is over. The server breaks
+            // every channel an unqueued order meets, so the order waits here until the channel ends.
+            if next.mode != BotActionMode::Queue
+                && next.action.kind.walks()
+                && unit.is_some_and(reads_item_channel)
+            {
+                self.held = Some(order);
+                return None;
+            }
+            self.held = None;
+            let busy = unit.is_some_and(|unit| {
                 unit.cast.is_some()
                     || unit.channel.is_some()
                     || unit.statuses.bits & (StatusFlags::CASTING | StatusFlags::CHANNELLING) != 0
@@ -369,6 +407,16 @@ impl BotActions {
             return Some(order);
         }
         None
+    }
+    /// The walking order held behind an item channel, once the unit no longer stands in one.
+    fn release_held(&mut self, view: &impl BotActionView) -> Option<Order> {
+        let held = self.held?;
+        let unit = view.visible_unit(self.owner?)?;
+        if unit.hp <= 0 || reads_item_channel(unit) {
+            return None;
+        }
+        self.held = None;
+        Some(held)
     }
     fn invalid_target(&self, view: &impl BotActionView, action: BotAction) -> bool {
         match action.order {

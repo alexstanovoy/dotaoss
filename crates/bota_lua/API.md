@@ -701,6 +701,11 @@ Queued movement follows the impact. A continuous attack stays current through wi
 and backswing. Visible dead/missing targets and dead/replaced controlled bodies release
 their controller work. Direct moves finish within 10 units. Attack-move and `Action_MovePath` waypoints finish within
 25 units of their destinations.
+A move, attack-move, direct move or path step that starts while the hero reads an item channel (a Town Portal
+Scroll) does not break the read, as in Dota 7.42a: the order is sent once the read ends, the last one given
+meanwhile standing, and `Action_ClearActions` drops it (true also sends Stop, which breaks the read as in Dota).
+The action itself reads and finishes as any other. A spell's channel is still broken by such an order, and a
+queued move is handed over queued behind the read.
 `Action_MoveToLocation` remains current through its issue frame. On the next frame a single move reads IDLE with zero
 queued even while the hero walks. Consecutive queued moves hand off one per frame. With two queued moves, callbacks
 see MOVE_TO with two and then one queued action before seeing IDLE with zero. Spell actions use observed cast/channel identity
