@@ -477,9 +477,9 @@ neutral_ability	AbilityTextureName	left_out:presentation	3
 neutral_ability	AbilitySound	left_out:presentation	4
 neutral_ability	AbilityType	left_out:modelled_elsewhere	5
 neutral_ability	AbilityUnitDamageType	left_out:modelled_elsewhere	30
-neutral_ability	AbilityUnitTargetFlags	left_out:modelled_elsewhere	4
-neutral_ability	AbilityUnitTargetTeam	left_out:modelled_elsewhere	27
-neutral_ability	AbilityUnitTargetType	left_out:modelled_elsewhere	27
+neutral_ability	AbilityUnitTargetFlags	read	4
+neutral_ability	AbilityUnitTargetTeam	read	27
+neutral_ability	AbilityUnitTargetType	read	27
 neutral_ability	AbilityValues	read	67
 neutral_ability	FightRecapLevel	left_out:presentation	5
 neutral_ability	Modelscale	left_out:presentation	1
