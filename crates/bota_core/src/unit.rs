@@ -665,7 +665,7 @@ pub const DIRE_ANCIENT: UnitDef = UnitDef {
 /// The Ancient a side raises. The jungle raises the Radiant one.
 pub fn ancient_of(team: Team) -> &'static UnitDef {
     match team {
-        Team::Radiant | Team::Neutral => &RADIANT_ANCIENT,
+        Team::Radiant | Team::Neutral | Team::Demo => &RADIANT_ANCIENT,
         Team::Dire => &DIRE_ANCIENT,
     }
 }
@@ -724,7 +724,7 @@ pub const DIRE_FOUNTAIN: UnitDef = UnitDef {
 pub fn fountain_of(team: Team) -> &'static UnitDef {
     match team {
         Team::Dire => &DIRE_FOUNTAIN,
-        Team::Radiant | Team::Neutral => &FOUNTAIN,
+        Team::Radiant | Team::Neutral | Team::Demo => &FOUNTAIN,
     }
 }
 
@@ -1097,4 +1097,33 @@ pub const NECRONOMICON_ARCHER: UnitDef = UnitDef {
     bounty_gold: GoldRange::exactly(150),
     bounty_xp: 150,
     ..BARE_UNIT
+};
+
+/// Hero Demo's target dummy (7.42a, build 6997 hero NPC data and inherited base fields).
+pub const TARGET_DUMMY: UnitDef = UnitDef {
+    kind: UnitKind::TargetDummy,
+    attributes: Attributes {
+        strength: Fixed::from_int(31),
+        agility: Fixed::ZERO,
+        intelligence: Fixed::ZERO,
+    },
+    primary: Some(Attribute::Agility),
+    max_hp: 5000,
+    max_mana: 5000,
+    hp_regen: Fixed::from_ratio(1, 4 * rules::TICKS_PER_SECOND as i32),
+    mana_regen: Fixed::from_ratio(100, rules::TICKS_PER_SECOND as i32),
+    damage: 0,
+    damage_spread: 0,
+    acquisition: 0,
+    attack_range: 700,
+    attack_time: 1700,
+    attack_point: 500,
+    projectile_speed: Some(900),
+    armor: 0,
+    magic_resist_pct: 25,
+    move_speed: 270,
+    day_vision: 1,
+    night_vision: 1,
+    per_level: NO_GROWTH,
+    ..HERO
 };

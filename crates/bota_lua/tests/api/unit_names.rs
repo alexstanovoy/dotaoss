@@ -66,3 +66,64 @@ fn the_first_solo_mid_wave_reports_canonical_creep_names() {
     let turn = lua.think(&sessions[0]).expect("think");
     support::assert_ran_clean(&turn);
 }
+
+#[test]
+fn demo_creeps_keep_their_npc_faction_and_upgrade_names_on_the_custom_team() {
+    use bota_client_core::IssuedOrder;
+    use bota_proto::{Cheat, CreepTier, DemoUnit, Order, UnitKind};
+    let (mut local, mut sessions) = support::local_hero_demo_with_cheats(&[Team::Radiant]);
+    for tier in [CreepTier::Normal, CreepTier::Super, CreepTier::Mega] {
+        support::step_issued(
+            &mut local,
+            &mut sessions,
+            0,
+            &[IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::DemoSpawnUnit {
+                    unit: DemoUnit::LaneCreep {
+                        kind: UnitKind::CreepRanged,
+                        tier,
+                    },
+                },
+            })],
+        );
+    }
+    let hero = sessions[0]
+        .current()
+        .unwrap()
+        .player(SlotId(0))
+        .unwrap()
+        .hero;
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        hero,
+        Limits::DEFAULT,
+        support::DEFAULT_KEYS,
+    );
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "demo_unit_names",
+        br#"
+        function Think()
+            local expected = {
+                npc_dota_creep_goodguys_ranged = true,
+                npc_dota_creep_goodguys_ranged_upgraded = true,
+                npc_dota_creep_goodguys_ranged_upgraded_mega = true,
+            }
+            local count = 0
+            for _,unit in ipairs(GetUnitList(UNIT_LIST_ALL)) do
+                if unit:GetTeam() == 6 then
+                    local name = unit:GetUnitName()
+                    assert(expected[name], 'demo NPC name: '..tostring(name))
+                    expected[name] = nil
+                    count = count + 1
+                end
+            end
+            assert(count == 3, 'all three creep tiers are visible')
+        end
+    "#,
+    )
+    .expect("script");
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+}

@@ -38,6 +38,7 @@ struct Controller {
     unit: Entity,
     hero: HeroId,
     upgrades: HeroUpgrades,
+    created: bool,
 }
 
 impl Controller {
@@ -47,6 +48,7 @@ impl Controller {
             unit: seat.unit?,
             hero: seat.hero,
             upgrades: seat.upgrades,
+            created: seat.created,
         })
     }
 }
@@ -107,8 +109,20 @@ fn set_bit(bits: &mut SlotBits, slot: Index, value: bool) {
 macro_rules! stat_inputs {
     ($name:ident) => {
         $name!(
-            stats, def, applied, team, level, upgrades, stat_bonus, modifiers, hero, owner,
-            illusion, inventory, abilities
+            stats,
+            def,
+            applied,
+            team,
+            level,
+            upgrades,
+            stat_bonus,
+            modifiers,
+            hero,
+            owner,
+            illusion,
+            inventory,
+            abilities,
+            demo_shared
         )
     };
 }
@@ -441,6 +455,7 @@ impl World {
             .0
             .iter()
             .flat_map(|summon| [summon.entity, summon.owner])
+            .chain(self.demo_hidden.iter().map(|(unit, _)| unit))
             .chain(self.wisp.tethers.iter().map(|link| link.caster))
             .chain(self.viper.corrosive_boosts.iter().map(|boost| boost.viper))
             .chain(self.weaver.threads.iter().map(|link| link.caster))

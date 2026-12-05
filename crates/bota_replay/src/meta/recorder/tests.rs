@@ -332,6 +332,7 @@ fn test_unit(
         active_item: None,
         controllable_by: None,
         is_illusion: false,
+        model_team_override: None,
         neutral: None,
     }
 }

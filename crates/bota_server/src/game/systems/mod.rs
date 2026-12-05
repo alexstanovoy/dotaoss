@@ -37,6 +37,7 @@ mod cheats;
 mod chen;
 mod clinkz;
 mod control;
+mod demo;
 pub use control::{Reach, order_reach};
 mod courier;
 mod crystal_maiden;

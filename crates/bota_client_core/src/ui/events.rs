@@ -112,7 +112,7 @@ impl App {
                 let lost = match team {
                     Team::Radiant => Team::Dire,
                     Team::Dire => Team::Radiant,
-                    Team::Neutral => return,
+                    Team::Neutral | Team::Demo => return,
                 };
                 self.cue(CueKind::MegaCreeps(team), 1.0, None);
                 // The installed Ancient sound-event names do not specify emitter coordinates.

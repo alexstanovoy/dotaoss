@@ -291,7 +291,8 @@ pub enum Cheat {
     /// duration, through a timed modifier. Nothing aimed means the addressed unit.
     SpellImmunity { target: Target, ticks: u32 },
     /// The hero the order is for, which a cheat created, leaves the match with its seat and
-    /// everything its seat drives (Dota's Hero Demo's Remove). Refused with
+    /// everything its seat drives (Dota's Hero Demo's Remove). Shared demo units are removed
+    /// directly, without a seat. Refused with
     /// [`RejectReason::BadCheat`](crate::RejectReason::BadCheat) for a hero no cheat created.
     RemoveHero,
     /// Every ability of the hero the order is for goes up as far as its level and its points
@@ -343,6 +344,32 @@ pub enum Cheat {
     /// Dota's Hero Demo's Refresh: the hero the order is for gets its spells and items ready
     /// (`spells`) and its health and mana full (`health`). At least one is asked.
     RefreshHero { spells: bool, health: bool },
+    /// Hero Demo's two mid tier-one towers are shown and active, or hidden.
+    DemoTowers { on: bool },
+    /// Hero Demo's selected unit changes side. A hero's player gains 99,999 gold.
+    DemoSwapTeam,
+    /// A shared target dummy at the player's hero, on the demo's third team.
+    DemoDummy,
+    /// Replace the player's hero with the picked hero's default kit.
+    DemoChangeHero { hero: HeroId },
+    /// Hero Demo's wave switch: enabling spawns now; disabling removes uncontrolled creeps.
+    DemoCreeps { on: bool },
+    /// A rune 200 units ahead of the player's hero, separated from other runes.
+    DemoRune { kind: RuneKind },
+    /// One shared creep on the demo's third team at the player's hero.
+    DemoSpawnUnit { unit: DemoUnit },
+}
+
+/// Single units offered by Hero Demo's spawning flyout.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DemoUnit {
+    LaneCreep {
+        kind: crate::UnitKind,
+        tier: crate::CreepTier,
+    },
+    Neutral {
+        id: crate::NeutralId,
+    },
 }
 
 /// The most experience one [`Cheat::Experience`] puts into a hero: more than every level holds.
@@ -692,7 +719,14 @@ impl Order {
                     | Cheat::Madstone { .. }
                     | Cheat::SetGameTime { .. }
                     | Cheat::ToggleUpgrade { .. }
-                    | Cheat::RefreshHero { .. },
+                    | Cheat::RefreshHero { .. }
+                    | Cheat::DemoTowers { .. }
+                    | Cheat::DemoSwapTeam
+                    | Cheat::DemoDummy
+                    | Cheat::DemoChangeHero { .. }
+                    | Cheat::DemoCreeps { .. }
+                    | Cheat::DemoRune { .. }
+                    | Cheat::DemoSpawnUnit { .. },
             }
             | Order::Buy { .. }
             | Order::Sell { .. }
@@ -777,7 +811,14 @@ impl Order {
                     | Cheat::Madstone { .. }
                     | Cheat::SetGameTime { .. }
                     | Cheat::ToggleUpgrade { .. }
-                    | Cheat::RefreshHero { .. },
+                    | Cheat::RefreshHero { .. }
+                    | Cheat::DemoTowers { .. }
+                    | Cheat::DemoSwapTeam
+                    | Cheat::DemoDummy
+                    | Cheat::DemoChangeHero { .. }
+                    | Cheat::DemoCreeps { .. }
+                    | Cheat::DemoRune { .. }
+                    | Cheat::DemoSpawnUnit { .. },
             }
             | Order::Buy { .. }
             | Order::Sell { .. }

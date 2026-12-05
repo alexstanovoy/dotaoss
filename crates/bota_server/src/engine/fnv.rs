@@ -74,6 +74,7 @@ impl Fnv {
             Team::Radiant => 0,
             Team::Dire => 1,
             Team::Neutral => 2,
+            Team::Demo => 3,
         });
     }
 

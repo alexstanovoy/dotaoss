@@ -108,7 +108,7 @@ pub(crate) fn classify_structure(
     let side = match team {
         Team::Radiant => 0,
         Team::Dire => 1,
-        Team::Neutral => return (None, None, None),
+        Team::Neutral | Team::Demo => return (None, None, None),
     };
     match kind {
         UnitKind::Tower => {

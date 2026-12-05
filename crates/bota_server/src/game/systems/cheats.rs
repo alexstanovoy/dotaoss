@@ -43,6 +43,17 @@ impl World {
             Some(unit) => self.seats.iter().position(|seat| seat.unit == Some(unit)),
         };
         match cheat {
+            Cheat::DemoTowers { on } => self.demo_towers(on),
+            Cheat::DemoCreeps { on } => self.demo_creeps(on),
+            Cheat::DemoRune { kind } => self.demo_rune(giver, kind),
+            Cheat::DemoSpawnUnit { unit } => self.demo_spawn_unit(giver, unit),
+            Cheat::DemoSwapTeam => {
+                if let Some(unit) = unit {
+                    self.demo_swap_team(unit);
+                }
+            }
+            Cheat::DemoDummy => self.demo_dummy(giver),
+            Cheat::DemoChangeHero { hero, .. } => self.demo_change_hero(giver, hero),
             Cheat::Control {
                 target,
                 control,
@@ -215,7 +226,10 @@ impl World {
                 }
             }
             Cheat::RemoveHero => {
-                if let Some(seat) = hero_seat {
+                if let Some(unit) = unit.filter(|unit| self.demo_shared.contains(*unit)) {
+                    self.despawn(unit);
+                    self.settle();
+                } else if let Some(seat) = hero_seat {
                     self.remove_created_seat(seat);
                 }
             }
@@ -401,6 +415,23 @@ impl World {
             Ok(())
         };
         match cheat {
+            Cheat::DemoTowers { .. } | Cheat::DemoCreeps { .. } => {}
+            Cheat::DemoSwapTeam => {
+                unit.ok_or(RejectReason::HeroDead)?;
+            }
+            Cheat::DemoDummy
+            | Cheat::DemoChangeHero { .. }
+            | Cheat::DemoRune { .. }
+            | Cheat::DemoSpawnUnit { .. } => {
+                if seat.unit.is_none() {
+                    return Err(RejectReason::HeroDead);
+                }
+                if let Cheat::DemoSpawnUnit { unit } = cheat
+                    && super::demo::demo_unit_def(*unit).is_none()
+                {
+                    return Err(RejectReason::BadCheat);
+                }
+            }
             Cheat::Stun { target, .. } | Cheat::Control { target, .. } => {
                 let mark = self.cheat_target(living(unit)?, *target)?;
                 living(Some(mark))?;
@@ -469,6 +500,9 @@ impl World {
             }
             Cheat::RemoveHero => {
                 let unit = unit.ok_or(RejectReason::HeroDead)?;
+                if self.demo_shared.contains(unit) {
+                    return Ok(());
+                }
                 hero_unit(Some(unit))?;
                 if !self
                     .seats
@@ -877,7 +911,13 @@ impl World {
         self.raise_fallen_hero(seat, at);
     }
 
-    fn reset_seat_progress(&mut self, seat: usize, slot: SlotId, team: Team, hero: HeroId) {
+    pub(super) fn reset_seat_progress(
+        &mut self,
+        seat: usize,
+        slot: SlotId,
+        team: Team,
+        hero: HeroId,
+    ) {
         let mut fresh = Seat::new(slot, team, hero, rules::STARTING_GOLD, rules::STASH_SLOTS);
         let old = &self.seats[seat];
         fresh.unit = old.unit;

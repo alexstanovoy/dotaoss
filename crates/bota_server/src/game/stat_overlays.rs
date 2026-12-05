@@ -10,10 +10,16 @@ use super::{Entity, Stats, Table, World};
 /// One kit's change to a unit's freshly derived stats.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum StatOverlay {
+    DemoHidden,
+    DemoPassive,
     /// Kez's discipline: the Sai's range and Base Attack Time, or the Katana's base damage.
-    Stance { sai: bool },
+    Stance {
+        sai: bool,
+    },
     /// Kez's Falcon Rush: its slow resistance, in basis points, and its phase.
-    FalconRush { resist_bp: i32 },
+    FalconRush {
+        resist_bp: i32,
+    },
     /// Kez's Raven's Veil: its loss of vision.
     Blind,
     /// Morphling's Ebb and Flow, its shares in hundredths: Agility as attack range and
@@ -41,6 +47,13 @@ pub(super) fn settle_stat_overlays(overlays: &[(Entity, StatOverlay)], stats: &m
             continue;
         };
         match overlay {
+            StatOverlay::DemoPassive => now.acquisition = bota_proto::Fixed::ZERO,
+            StatOverlay::DemoHidden => {
+                now.hidden_body = true;
+                now.hides = true;
+                now.invulnerable = true;
+                now.vision = bota_proto::Fixed::ZERO;
+            }
             StatOverlay::Stance { sai } => super::discipline_stats(now, sai),
             StatOverlay::FalconRush { resist_bp } => {
                 now.slow_resist_bp = bota_core::resist_both(
@@ -76,6 +89,25 @@ impl World {
         let mut overlays = Vec::new();
         self.gather_discipline_overlays(only, &mut overlays);
         self.gather_ebb_and_flow(only, &mut overlays);
+        overlays.extend(
+            self.demo_shared
+                .iter()
+                .map(|(unit, _)| unit)
+                .chain(
+                    self.seats
+                        .iter()
+                        .filter(|seat| seat.created)
+                        .filter_map(|seat| seat.unit),
+                )
+                .filter(|unit| in_batch(only, *unit))
+                .map(|unit| (unit, StatOverlay::DemoPassive)),
+        );
+        overlays.extend(
+            self.demo_hidden
+                .iter()
+                .filter(|(unit, _)| in_batch(only, *unit))
+                .map(|(unit, _)| (unit, StatOverlay::DemoHidden)),
+        );
         overlays
     }
 }

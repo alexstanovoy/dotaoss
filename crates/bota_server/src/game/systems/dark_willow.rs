@@ -130,7 +130,7 @@ impl World {
         match self.team.get(entity).copied()? {
             Team::Radiant => Some(self.map.fountains[0]),
             Team::Dire => Some(self.map.fountains[1]),
-            Team::Neutral => None,
+            Team::Neutral | Team::Demo => None,
         }
     }
 

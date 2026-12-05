@@ -1043,3 +1043,24 @@ variant UpgradeKind 0 Scepter
 variant UpgradeKind 1 Shard
 field HeroUpgrades 3 scepter_option: u8
 field HeroUpgrades 4 shard_option: u8
+variant Cheat 40 DemoTowers {}
+field Cheat::DemoTowers 0 on: bool
+variant Cheat 41 DemoSwapTeam
+variant Cheat 42 DemoDummy
+variant Cheat 43 DemoChangeHero {}
+field Cheat::DemoChangeHero 0 hero: HeroId
+variant Cheat 44 DemoCreeps {}
+field Cheat::DemoCreeps 0 on: bool
+variant Cheat 45 DemoRune {}
+field Cheat::DemoRune 0 kind: RuneKind
+variant Cheat 46 DemoSpawnUnit {}
+field Cheat::DemoSpawnUnit 0 unit: DemoUnit
+variant DemoUnit 0 LaneCreep {}
+field DemoUnit::LaneCreep 0 kind: UnitKind
+field DemoUnit::LaneCreep 1 tier: CreepTier
+variant DemoUnit 1 Neutral {}
+field DemoUnit::Neutral 0 id: NeutralId
+variant Team 3 Demo
+variant UnitKind 25 TargetDummy
+field CheatSwitches 3 towers: bool
+field UnitView 56 model_team_override: Option<Team>

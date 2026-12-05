@@ -13,7 +13,7 @@ pub fn fountain_pos(map: &MapDef, team: Team) -> Vec2 {
     match team {
         Team::Radiant => map.fountains[0],
         Team::Dire => map.fountains[1],
-        Team::Neutral => Vec2::from_ints(rules::MAP_SIZE / 2, rules::MAP_SIZE / 2),
+        Team::Neutral | Team::Demo => Vec2::from_ints(rules::MAP_SIZE / 2, rules::MAP_SIZE / 2),
     }
 }
 
@@ -37,7 +37,7 @@ pub fn at_home_shop(map: &impl ShopGeometry, team: Team, pos: Vec2) -> bool {
     let fountain = match team {
         Team::Radiant => map.shop_fountains()[0],
         Team::Dire => map.shop_fountains()[1],
-        Team::Neutral => Vec2::from_ints(rules::MAP_SIZE / 2, rules::MAP_SIZE / 2),
+        Team::Neutral | Team::Demo => Vec2::from_ints(rules::MAP_SIZE / 2, rules::MAP_SIZE / 2),
     };
     pos.within(fountain, rules::units(map.shop_range()))
 }
@@ -53,7 +53,7 @@ pub fn hero_starts(map: &MapDef, team: Team) -> &'static [HeroStart] {
     match team {
         Team::Radiant => map.hero_starts[0],
         Team::Dire => map.hero_starts[1],
-        Team::Neutral => &[],
+        Team::Neutral | Team::Demo => &[],
     }
 }
 
@@ -84,7 +84,7 @@ pub fn fountain_landing_aim(map: &MapDef, team: Team) -> Vec2 {
     let offset = match team {
         Team::Radiant => Vec2::from_ints(rules::HERO_SPAWN_OFFSET, rules::HERO_SPAWN_OFFSET),
         Team::Dire => Vec2::from_ints(-rules::HERO_SPAWN_OFFSET, -rules::HERO_SPAWN_OFFSET),
-        Team::Neutral => Vec2::ZERO,
+        Team::Neutral | Team::Demo => Vec2::ZERO,
     };
     fountain_pos(map, team) + offset
 }
@@ -142,7 +142,7 @@ pub fn tower_tier_at(map: &MapDef, team: Team, pos: Vec2) -> Option<u8> {
     let table = match team {
         Team::Radiant => map.radiant_towers,
         Team::Dire => map.dire_towers,
-        Team::Neutral => return None,
+        Team::Neutral | Team::Demo => return None,
     };
     table
         .iter()
@@ -157,7 +157,7 @@ pub fn barracks_ranged_at(map: &MapDef, team: Team, pos: Vec2) -> Option<bool> {
     let table = match team {
         Team::Radiant => map.barracks[0],
         Team::Dire => map.barracks[1],
-        Team::Neutral => return None,
+        Team::Neutral | Team::Demo => return None,
     };
     table
         .iter()
@@ -239,7 +239,7 @@ pub fn creep_spawn_pos(map: &MapDef, team: Team, lane: u8) -> Vec2 {
 #[inline]
 pub fn team_index(team: Team) -> usize {
     match team {
-        Team::Radiant | Team::Neutral => 0,
+        Team::Radiant | Team::Neutral | Team::Demo => 0,
         Team::Dire => 1,
     }
 }
@@ -250,7 +250,7 @@ pub fn side_index(team: Team) -> Option<usize> {
     match team {
         Team::Radiant => Some(0),
         Team::Dire => Some(1),
-        Team::Neutral => None,
+        Team::Neutral | Team::Demo => None,
     }
 }
 

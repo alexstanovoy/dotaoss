@@ -244,6 +244,6 @@ const fn opposing(team: Team) -> Option<Team> {
     match team {
         Team::Radiant => Some(Team::Dire),
         Team::Dire => Some(Team::Radiant),
-        Team::Neutral => None,
+        Team::Neutral | Team::Demo => None,
     }
 }

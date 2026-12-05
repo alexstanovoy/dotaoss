@@ -1538,7 +1538,8 @@ impl HitCx<'_> {
                 })
             })
             || kind.get(blow.target).is_some_and(|k| {
-                (immortal_structures && kind_def(*k).structure)
+                kind_def(*k).minimum_health_bp > 0
+                    || (immortal_structures && kind_def(*k).structure)
                     || (immortal_heroes && *k == UnitKind::Hero)
             })
     }
@@ -1911,7 +1912,14 @@ impl HitCx<'_> {
         spared: bool,
         enemy_player: bool,
     ) {
-        let mut lost = loss.lost;
+        let minimum = self
+            .kind
+            .get(blow.target)
+            .map_or(0, |kind| kind_def(*kind).minimum_health_bp);
+        let mut lost = loss.lost.min(
+            (landed.target_hp_before - stat.max_hp.mul_ratio(minimum, rules::NOMINAL_BP))
+                .max(Fixed::ZERO),
+        );
         let mut negated = false;
         let hp = landed.target_hp_before;
         let passives_broken = self

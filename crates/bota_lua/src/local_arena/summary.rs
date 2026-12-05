@@ -169,7 +169,7 @@ impl Measurements {
         let losers: &[usize] = match winner {
             Team::Radiant => &[1],
             Team::Dire => &[0],
-            Team::Neutral => &[0, 1],
+            Team::Neutral | Team::Demo => &[0, 1],
         };
         let tower_trigger =
             rules.tower_ends_it && losers.iter().any(|&loser| self.teams[1 - loser].towers > 0);

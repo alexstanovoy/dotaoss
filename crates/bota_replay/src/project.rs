@@ -894,7 +894,7 @@ fn project_view_inner(
         match team {
             Team::Radiant => l.alive_known_by.dire = false,
             Team::Dire => l.alive_known_by.radiant = false,
-            Team::Neutral => l.alive_known_by = SeenBy::default(),
+            Team::Neutral | Team::Demo => l.alive_known_by = SeenBy::default(),
         }
         if !has_prognosticate {
             l.predicted_respawn_at = None;
@@ -1594,6 +1594,7 @@ impl TeamProjector {
             Team::Radiant => 0x517C_C1B7_2722_0A95,
             Team::Dire => 0x94D0_49BB_1331_11EB,
             Team::Neutral => 0xBF58_476D_1CE4_E5B9,
+            Team::Demo => 0x38D7_3A5F_06AC_BCE2,
         };
         Self {
             team,
@@ -2158,6 +2159,7 @@ mod tests {
             active_item: None,
             controllable_by: None,
             is_illusion: false,
+            model_team_override: None,
             neutral: None,
         }
     }

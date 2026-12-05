@@ -34,6 +34,7 @@ pub fn unit_definition(map: &MapDef, unit: UnitIdentity) -> Option<&'static Unit
             }
         }
         UnitKind::Ancient => crate::ancient_of(unit.team),
+        UnitKind::TargetDummy => &crate::TARGET_DUMMY,
         UnitKind::Fountain => &crate::FOUNTAIN,
         UnitKind::Filler => &crate::FILLER,
         UnitKind::Courier => &crate::COURIER,

@@ -1057,7 +1057,8 @@ impl World {
     /// Whether an entity is disarmed: it cannot begin a swing.
     /// Ghost Form and other ethereal effects also disarm.
     pub fn disarmed(&self, entity: Entity) -> bool {
-        self.controlled(entity, bota_core::Control::Disarm)
+        self.demo_hidden.contains(entity)
+            || self.controlled(entity, bota_core::Control::Disarm)
             || (self.attack_immune(entity)
                 && !self.wears_effect(entity, bota_proto::EffectId::PIERCE_THE_VEIL))
             || self.beyond_attack_leash(entity)
@@ -1144,9 +1145,15 @@ impl World {
     /// Whether an entity wears what keeps it from taking anybody on of its
     /// own accord ([`ModifierKind::disables_auto_attack`]).
     pub fn auto_attack_disabled(&self, entity: Entity) -> bool {
-        self.modifiers
-            .get(entity)
-            .is_some_and(|on_it| on_it.active().any(|held| held.kind.disables_auto_attack()))
+        self.demo_shared.contains(entity)
+            || self
+                .seats
+                .iter()
+                .any(|seat| seat.created && seat.unit == Some(entity))
+            || self
+                .modifiers
+                .get(entity)
+                .is_some_and(|on_it| on_it.active().any(|held| held.kind.disables_auto_attack()))
     }
 
     /// Whoever a feared entity runs from, while that one is still known.

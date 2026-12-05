@@ -169,6 +169,7 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
         queue: Vec::new(),
         controllable_by: None,
         is_illusion: false,
+        model_team_override: None,
         neutral: None,
     }
 }

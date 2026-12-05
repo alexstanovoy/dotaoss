@@ -426,7 +426,7 @@ impl World {
         let loser = match self.winner? {
             Team::Radiant => Team::Dire,
             Team::Dire => Team::Radiant,
-            Team::Neutral => return None,
+            Team::Neutral | Team::Demo => return None,
         };
         self.entities.iter().find(|entity| {
             self.kind.get(*entity) == Some(&UnitKind::Ancient)
@@ -1056,6 +1056,6 @@ pub(super) fn other_side(team: Team) -> Team {
     match team {
         Team::Radiant => Team::Dire,
         Team::Dire => Team::Radiant,
-        Team::Neutral => Team::Neutral,
+        Team::Neutral | Team::Demo => Team::Neutral,
     }
 }

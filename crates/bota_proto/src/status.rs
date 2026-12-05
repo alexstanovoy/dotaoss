@@ -86,7 +86,9 @@ impl UnitView {
 
     /// The faction of the model, which a lane creep retains when it changes allegiance.
     pub const fn model_team(&self) -> Team {
-        if self.statuses.bits & StatusFlags::OPPOSITE_CREEP_MODEL != 0 {
+        if let Some(team) = self.model_team_override {
+            team
+        } else if self.statuses.bits & StatusFlags::OPPOSITE_CREEP_MODEL != 0 {
             self.team.enemy()
         } else {
             self.team

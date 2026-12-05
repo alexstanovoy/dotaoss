@@ -15,21 +15,21 @@ const UNITS_1V1: u32 = 25;
 /// Ticks per second the server runs at.
 const TICK_RATE: usize = 30;
 
-// The wire v3 illusion marker adds one byte to each UnitView.
+// Wire v5 appends one model-faction option tag to each UnitView; None costs one byte.
 /// Full-view hero with three abilities, inventory, two effects and a queued order.
 #[test]
-fn a_hero_with_an_active_item_lifetime_fits_316_bytes() {
+fn a_hero_with_an_active_item_lifetime_fits_317_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("fixture item").expires_in = Some(300 * TICK_RATE as u32);
     let len = encoded_len(&hero);
-    assert!(len <= 316, "hero unit grew to {len} bytes");
+    assert!(len <= 317, "hero unit grew to {len} bytes");
 }
 
 /// Full-view creep with present vision and true-sight radii.
 #[test]
-fn a_creep_fits_97_bytes() {
+fn a_creep_fits_98_bytes() {
     let len = encoded_len(&creep_unit(1));
-    assert!(len <= 97, "creep unit grew to {len} bytes");
+    assert!(len <= 98, "creep unit grew to {len} bytes");
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn an_empty_view_costs_almost_nothing() {
 
 /// The hero fixture with a forced-movement phase and an active channel.
 #[test]
-fn a_hero_with_active_motion_channel_and_item_lifetime_fits_324_bytes() {
+fn a_hero_with_active_motion_channel_and_item_lifetime_fits_325_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("item").expires_in = Some(300 * TICK_RATE as u32);
     hero.forced = Some(crate::ForcedView {
@@ -168,7 +168,7 @@ fn a_hero_with_active_motion_channel_and_item_lifetime_fits_324_bytes() {
         elapsed: 80,
     });
     let len = encoded_len(&hero);
-    assert!(len <= 324, "active hero unit grew to {len} bytes");
+    assert!(len <= 325, "active hero unit grew to {len} bytes");
 }
 
 #[test]

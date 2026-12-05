@@ -556,6 +556,7 @@ mod tests {
             active_item: None,
             controllable_by: None,
             is_illusion: false,
+            model_team_override: None,
             neutral: None,
         }
     }
@@ -594,6 +595,7 @@ mod tests {
             all_vision: true,
             creeps: true,
             free_spells: false,
+            towers: true,
         });
         assert!(
             ground.sees(&view, Team::Radiant, far_dire),

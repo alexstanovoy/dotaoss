@@ -32,6 +32,8 @@ pub enum Team {
     Dire,
     /// The jungle's own: hostile to both sides. No seat plays for it.
     Neutral,
+    /// Hero Demo's third team (DOTA_TEAM_CUSTOM_1), hostile to both sides and the jungle.
+    Demo,
 }
 
 impl Team {
@@ -41,6 +43,7 @@ impl Team {
             Team::Radiant => Team::Dire,
             Team::Dire => Team::Radiant,
             Team::Neutral => Team::Neutral,
+            Team::Demo => Team::Demo,
         }
     }
 }
@@ -238,6 +241,8 @@ pub enum UnitKind {
     CreepHero,
     /// A player-owned summoned creep.
     Summon,
+    /// Hero Demo's hero-class target dummy; no player seat.
+    TargetDummy,
 }
 
 /// How strong a lane creep spawned: Dota's plain, super and mega creeps, each a unit of its own

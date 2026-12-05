@@ -443,7 +443,7 @@ fn disguises_into(world: &World, disguised: &mut Vec<Disguise>) {
         let enemy = match team {
             Team::Radiant => Team::Dire,
             Team::Dire => Team::Radiant,
-            Team::Neutral => continue,
+            Team::Neutral | Team::Demo => continue,
         };
         if !world.mischief_disguises(Some(enemy), entity) {
             continue;

@@ -162,10 +162,11 @@ impl World {
     /// other side: a unit of a seat that `team`'s players may order.
     pub(crate) fn driven_from(&self, team: Team, entity: Entity) -> bool {
         self.cheats
-            && self
-                .owner_seat_of(entity)
-                .and_then(|slot| self.seat(slot))
-                .is_some_and(|seat| self.seat_driven_from(team, seat))
+            && ((self.demo_shared.contains(entity) && self.has_player_on(team))
+                || self
+                    .owner_seat_of(entity)
+                    .and_then(|slot| self.seat(slot))
+                    .is_some_and(|seat| self.seat_driven_from(team, seat)))
     }
 
     /// The seat whose named unit the player may drive via shared ally control or Hero Demo.

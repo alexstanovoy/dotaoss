@@ -171,5 +171,6 @@ fn team_number(team: Team) -> f64 {
         Team::Radiant => 2.0,
         Team::Dire => 3.0,
         Team::Neutral => 4.0,
+        Team::Demo => 6.0,
     }
 }

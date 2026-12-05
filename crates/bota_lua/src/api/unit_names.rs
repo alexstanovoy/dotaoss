@@ -32,16 +32,21 @@ pub(super) fn key(state: &State, id: EntityId) -> Option<String> {
         UnitKind::WardSentry => return Some("npc_dota_sentry_wards".to_owned()),
         _ => {}
     }
-    let faction = match unit.team {
+    let faction = match unit.model_team() {
         Team::Radiant => "goodguys",
         Team::Dire => "badguys",
-        Team::Neutral => return None,
+        Team::Neutral | Team::Demo => return None,
     };
     if let Some(&(_, suffix, creep_prefix)) =
         LANE_UNITS.iter().find(|&&(kind, _, _)| kind == unit.kind)
     {
+        let upgrade = match unit.creep_tier {
+            Some(bota_proto::CreepTier::Super) => "_upgraded",
+            Some(bota_proto::CreepTier::Mega) => "_upgraded_mega",
+            _ => "",
+        };
         return Some(format!(
-            "npc_dota_{}{faction}_{suffix}",
+            "npc_dota_{}{faction}_{suffix}{upgrade}",
             if creep_prefix { "creep_" } else { "" }
         ));
     }

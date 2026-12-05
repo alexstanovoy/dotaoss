@@ -75,10 +75,10 @@ impl World {
             .iter()
             .filter(|&entity| {
                 self.rune.get(entity).is_some_and(|rune| {
-                    matches!(
-                        self.map.rune_spots[usize::from(rune.spot)].kind,
-                        RuneSpotKind::River
-                    )
+                    self.map
+                        .rune_spots
+                        .get(usize::from(rune.spot))
+                        .is_some_and(|spot| spot.kind == RuneSpotKind::River)
                 })
             })
             .collect();

@@ -202,7 +202,7 @@ impl World {
         let their = match team {
             Team::Radiant => Team::Dire,
             Team::Dire => Team::Radiant,
-            Team::Neutral => return false,
+            Team::Neutral | Team::Demo => return false,
         };
         let listed = self.map.barracks[team_index(their)];
         !listed.is_empty()
@@ -229,7 +229,7 @@ impl World {
         let their = match team {
             Team::Radiant => Team::Dire,
             Team::Dire => Team::Radiant,
-            Team::Neutral => return [CreepTier::Normal; 3],
+            Team::Neutral | Team::Demo => return [CreepTier::Normal; 3],
         };
         if self.map.barracks[team_index(their)].is_empty() {
             return [CreepTier::Normal; 3];

@@ -461,6 +461,7 @@ pub(super) mod tests {
             effects: Vec::new(),
             controllable_by: None,
             is_illusion: false,
+            model_team_override: None,
             neutral: None,
         }
     }

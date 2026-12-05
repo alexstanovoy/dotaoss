@@ -175,6 +175,7 @@ impl World {
             all_vision: self.all_vision,
             creeps: !self.creeps_halted,
             free_spells: self.wtf,
+            towers: !self.demo_settings.towers_disabled,
         });
         debug_assert!(within_limits(view), "a view past the protocol's bounds");
     }
@@ -859,12 +860,14 @@ impl World {
             kind,
             gold: (kind == bota_proto::RuneKind::Bounty).then_some(gold),
             seen_by: self.seen_by_sides(viewer, entity, false),
-            expires_at: bota_core::rune_expires_at(
-                self.map.rune_spots[usize::from(spot)].kind,
-                self.clock(),
-                self.schedule(),
-                self.rules.opening_runes,
-            ),
+            expires_at: self.map.rune_spots.get(usize::from(spot)).and_then(|spot| {
+                bota_core::rune_expires_at(
+                    spot.kind,
+                    self.clock(),
+                    self.schedule(),
+                    self.rules.opening_runes,
+                )
+            }),
         })
     }
 
@@ -1135,6 +1138,7 @@ impl World {
             .flatten();
         self.project_equipment(entity, own_side, &mut view, &mut scratch.ability_slots);
         view.seen_by = self.seen_by_sides(viewer, entity, true);
+        view.model_team_override = self.model_team.get(entity).copied();
         let mut statuses = self.statuses_of(entity, stats);
         if kind_def(kind).lane_creep
             && self.infest_host_original_team(entity) == Some(view.team.enemy())
@@ -1271,6 +1275,7 @@ impl World {
             queue: Vec::new(),
             controllable_by: None,
             is_illusion: false,
+            model_team_override: None,
             neutral: None,
         }
     }
@@ -1324,6 +1329,14 @@ impl World {
         view: &UnitView,
         viewer: Option<Team>,
     ) -> Option<u16> {
+        if self.cheats && self.demo_shared.contains(entity) {
+            return Some(
+                self.seats
+                    .iter()
+                    .filter(|seat| !seat.created && !seat.abandoned)
+                    .fold(0, |mask, seat| mask | (1u16 << seat.slot.0)),
+            );
+        }
         let owner = view.owner?;
         let owner_seat = self.seat(owner)?;
         if !owner_seat.abandoned && !self.shared_by_cheat(owner_seat) {
@@ -1936,6 +1949,7 @@ fn keep_to_its_side(unit: &mut UnitView) {
         controllable_by,
         neutral,
         is_illusion: _,
+        model_team_override: _,
     } = unit;
     *vision_radius = None;
     *true_sight_radius = None;

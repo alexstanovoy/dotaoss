@@ -220,7 +220,7 @@ impl SeenBy {
         match team {
             Team::Radiant => self.radiant,
             Team::Dire => self.dire,
-            Team::Neutral => false,
+            Team::Neutral | Team::Demo => false,
         }
     }
 }
@@ -395,6 +395,8 @@ pub struct UnitView {
     pub neutral: Option<NeutralEquipmentView>,
     /// Whether this viewer is shown the unit as an illusion.
     pub is_illusion: bool,
+    /// Original model faction when it differs from allegiance, including custom-team creeps.
+    pub model_team_override: Option<Team>,
 }
 
 /// A body's current action stage, with no information about whom it acts on.
@@ -1043,6 +1045,8 @@ pub struct CheatSwitches {
     pub creeps: bool,
     /// Spells cost no mana and wait for no cooldown (`Wtf`).
     pub free_spells: bool,
+    /// The demo mid tier-one towers are enabled.
+    pub towers: bool,
 }
 
 /// How far cheats moved the clocks of a match: the game clock (`-startgame`)

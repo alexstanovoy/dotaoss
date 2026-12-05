@@ -74,6 +74,12 @@ impl crate::engine::StateHash for DarkAscensionNight {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(ext = 0xA2)]
+pub(crate) struct DemoSettings {
+    pub(crate) towers_disabled: bool,
+}
+
 world_tables! {
     /// Everything a match is made of.
     ///
@@ -117,6 +123,7 @@ world_tables! {
         pub creeps_halted: bool = false;
         /// Whether each side sees what either sees (the `-allvision` cheat).
         pub all_vision: bool = false;
+        pub(crate) demo_settings: DemoSettings = DemoSettings::default();
         /// How far cheats moved the game clock and the time of day ahead of the
         /// tick (`-startgame`, the night toggle).
         pub clock_shift: bota_proto::ClockShift = bota_proto::ClockShift::default();
@@ -662,6 +669,14 @@ world_tables! {
         pub(crate) tracking_damage_fraction: u16;
         /// Echo origin for effects that resolve when a tracking missile lands.
         pub(crate) tracking_cast_origin: (bota_proto::AbilityId, crate::game::CastOrigin);
+        /// Units shared with every demo player, without a player seat.
+        pub demo_shared: bool = stat_tracked;
+        /// Hero Demo towers hidden by the panel.
+        pub demo_hidden: bool;
+        /// The NPC model's original faction, independent of allegiance.
+        pub(crate) model_team: Team;
+        /// Hero Demo buttons also work while the player's body is off the map.
+        pub(crate) demo_last_transform: Transform;
     }
 
     derived {
@@ -1548,6 +1563,12 @@ impl World {
     /// removal, or despawn): cancels active actions/auras/swallow/warp, releases catching hooks
     /// and owned marks, and clears every body-ephemeral table declared in `world_tables!`.
     pub(crate) fn detach_body(&mut self, unit: Entity) {
+        if self.cheats
+            && self.is_primary_hero(unit)
+            && let Some(place) = self.transform.get(unit).copied()
+        {
+            self.demo_last_transform.insert(unit, place);
+        }
         self.eject_allies_of(unit);
         self.release_stormbolt_of(unit);
         self.cancel_action(unit);

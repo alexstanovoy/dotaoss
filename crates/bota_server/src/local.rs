@@ -591,6 +591,11 @@ impl LocalMatch {
     /// Appends the finished tick. Every seat of a side is told the same view and events,
     /// projected once in that side's names.
     fn publish(&mut self, streams: &mut [Vec<LocalMessage>], events: &[Event]) {
+        for (slot, team) in self.seats.iter().zip(&mut self.teams) {
+            if let Some(seat) = self.world.seat(*slot) {
+                *team = seat.team;
+            }
+        }
         let tick = self.world.tick;
         self.handles.learn_disguises(&self.world);
         let mut told = [None, None, None];
@@ -750,6 +755,7 @@ mod tests {
             all_vision: true,
             creeps: true,
             free_spells: true,
+            towers: true,
         });
         view.pause = Some(PauseView {
             paused_by: Some(SlotId(0)),

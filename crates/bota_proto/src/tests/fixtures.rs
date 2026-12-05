@@ -173,6 +173,7 @@ pub fn hero_unit() -> UnitView {
         ],
         controllable_by: None,
         is_illusion: false,
+        model_team_override: None,
         neutral: None,
     }
 }
@@ -234,6 +235,7 @@ pub fn creep_unit(idx: u32) -> UnitView {
         effects: Vec::new(),
         controllable_by: None,
         is_illusion: false,
+        model_team_override: None,
         neutral: None,
     }
 }
@@ -393,6 +395,7 @@ pub fn world_view(creeps: u32) -> WorldView {
             all_vision: true,
             creeps: false,
             free_spells: true,
+            towers: true,
         }),
         lairs: vec![LairView {
             predicted_respawn_at: Some(9000),
@@ -667,6 +670,23 @@ fn cheat_orders() -> Vec<Order> {
         },
         Cheat::Madstone { amount: 6 },
         Cheat::SetGameTime { seconds: 900 },
+        Cheat::DemoTowers { on: false },
+        Cheat::DemoSwapTeam,
+        Cheat::DemoDummy,
+        Cheat::DemoChangeHero { hero: HeroId(0) },
+        Cheat::DemoCreeps { on: true },
+        Cheat::DemoRune {
+            kind: RuneKind::Haste,
+        },
+        Cheat::DemoSpawnUnit {
+            unit: DemoUnit::LaneCreep {
+                kind: UnitKind::CreepRanged,
+                tier: CreepTier::Mega,
+            },
+        },
+        Cheat::DemoSpawnUnit {
+            unit: DemoUnit::Neutral { id: NeutralId(0) },
+        },
     ]
     .into_iter()
     .map(|cheat| Order::Cheat { cheat })

@@ -158,6 +158,7 @@ pub(crate) fn a_unit() -> UnitView {
         effects: Vec::new(),
         controllable_by: None,
         is_illusion: false,
+        model_team_override: None,
         neutral: None,
     }
 }

@@ -369,6 +369,7 @@ impl World {
                 facing: Angle::default(),
             },
         );
+        self.demo_last_transform.remove(unit);
         self.set_team(unit, team);
         self.give_hull(unit, body);
         self.give_action(unit);
@@ -857,7 +858,7 @@ impl World {
         }
         let side_cap = match side {
             Team::Radiant | Team::Dire => MAX_SIDE_TIMED_SUMMONS,
-            Team::Neutral => MAX_NEUTRAL_TIMED_SUMMONS,
+            Team::Neutral | Team::Demo => MAX_NEUTRAL_TIMED_SUMMONS,
         };
         let side_count = existing
             .iter()
@@ -1184,8 +1185,7 @@ impl World {
     /// Puts one unit of any kind on the map with what its numbers call for:
     /// a hull for a collision size, an action for damage, orders for a speed,
     /// a march for a lane creep kind.
-    #[cfg(test)]
-    pub fn spawn_unit(&mut self, def: &'static UnitDef, team: Team, pos: Vec2) -> Entity {
+    pub(crate) fn spawn_unit(&mut self, def: &'static UnitDef, team: Team, pos: Vec2) -> Entity {
         let entity = self.spawn_body(def, team, pos);
         if def.collision > 0 {
             self.give_hull(entity, def);

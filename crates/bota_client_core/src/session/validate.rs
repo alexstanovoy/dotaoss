@@ -28,6 +28,29 @@ pub(crate) struct Expect<'a> {
     pub last_event_tick: Option<u32>,
 }
 
+impl<'a> Expect<'a> {
+    fn in_demo_view(&self, view: &WorldView) -> Self {
+        let changed = self
+            .owner
+            .and_then(|owner| view.player(owner.slot))
+            .filter(|row| {
+                self.statics.metadata().cheats
+                    && matches!(row.team, Team::Radiant | Team::Dire)
+                    && bota_core::hero_def(row.hero).is_some()
+            });
+        Self {
+            statics: self.statics,
+            owner: self.owner.map(|owner| Owner {
+                team: changed.map_or(owner.team, |row| row.team),
+                ..owner
+            }),
+            hero: changed.map(|row| row.hero).or(self.hero),
+            current_tick: self.current_tick,
+            last_event_tick: self.last_event_tick,
+        }
+    }
+}
+
 /// What the fold of a snapshot relies on, checked again after an observer
 /// reshaped the snapshot: its bounds, its skipped ticks, its units sorted
 /// and within their bounds, and the units its aggro names. The fold reads
@@ -43,13 +66,18 @@ pub(crate) fn reshaped(expect: &Expect<'_>, view: &WorldView) -> Result<(), Sess
 }
 
 pub(crate) fn snapshot(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
+    let expect = &expect.in_demo_view(view);
     snapshot_header(expect, view)?;
     snapshot_limits(view)?;
     ground_zones_and_pause(expect.statics, view)?;
     lairs(expect, view)?;
     player_order(view)?;
     seen_by(view)?;
-    withheld(view, |slot| expect.statics.is_created_seat(view, slot))?;
+    withheld(
+        view,
+        |slot| expect.statics.is_created_seat(view, slot),
+        expect.statics.metadata().cheats,
+    )?;
     skipped_ticks(expect, view)?;
     snapshot_positions(expect.statics.metadata().terrain_cells, view)?;
     units(expect.statics, view)?;
@@ -67,6 +95,7 @@ pub(crate) fn snapshot(expect: &Expect<'_>, view: &WorldView) -> Result<(), Sess
 }
 
 pub(super) fn shared_seat(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
+    let expect = &expect.in_demo_view(view);
     let Some(owner) = expect.owner else {
         return Err(SessionError::Stream("a shared team view requires a seat"));
     };
@@ -187,7 +216,11 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
 /// unauthorized Prognosticate predictions, and a hold on a unit the
 /// view does not carry. A seat that `driven` names (a hero a cheat created, which every
 /// player of a cheat match orders) is the viewer's to be told of in full, on either side.
-fn withheld(view: &WorldView, driven: impl Fn(SlotId) -> bool) -> Result<(), SessionError> {
+fn withheld(
+    view: &WorldView,
+    driven: impl Fn(SlotId) -> bool,
+    cheats: bool,
+) -> Result<(), SessionError> {
     for entry in &view.aggro {
         if entry.target.is_none() && entry.held_for.is_some() {
             return Err(SessionError::Stream("a hold on nobody in view is told"));
@@ -224,7 +257,11 @@ fn withheld(view: &WorldView, driven: impl Fn(SlotId) -> bool) -> Result<(), Ses
         || view
             .units
             .iter()
-            .filter(|unit| unit.team != team && !unit.owner.is_some_and(&driven))
+            .filter(|unit| {
+                unit.team != team
+                    && !unit.owner.is_some_and(&driven)
+                    && !(cheats && unit.controllable_by.is_some())
+            })
             .any(enemy_unit_leaks)
         || view.tethers.iter().any(|tether| tether.viewer != team)
         || (!has_prognosticate
@@ -604,6 +641,11 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
             {
                 team_slots |= slots_of(viewer);
             }
+            if statics.metadata().cheats {
+                team_slots = view.players.iter().fold(0u16, |mask, player| {
+                    mask | 1u16.checked_shl(u32::from(player.slot.0)).unwrap_or(0)
+                });
+            }
             if mask & !team_slots != 0 {
                 return Err(SessionError::Stream(
                     "unit control includes a seat on another side",
@@ -883,14 +925,17 @@ fn roster_rows(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionErr
             }
             return Err(SessionError::UnknownRosterPlayer(player.slot.0));
         };
-        if player.team != pick.team {
+        let mutable = statics.metadata().cheats
+            && matches!(player.team, Team::Radiant | Team::Dire)
+            && bota_core::hero_def(player.hero).is_some();
+        if player.team != pick.team && !mutable {
             return Err(SessionError::WrongRosterTeam {
                 slot: player.slot.0,
                 actual: player.team,
                 expected: pick.team,
             });
         }
-        if player.hero != pick.hero {
+        if player.hero != pick.hero && !mutable {
             return Err(SessionError::WrongRosterHero {
                 slot: player.slot.0,
                 actual: player.hero,
@@ -1123,7 +1168,7 @@ pub fn validate_snapshot(view: &WorldView) -> Result<(), SessionError> {
     }
     player_order(view)?;
     seen_by(view)?;
-    withheld(view, |_| false)?;
+    withheld(view, |_| false, false)?;
     aggro(view)?;
     casts(view)?;
     effects(view)?;
@@ -1158,7 +1203,7 @@ fn lairs(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
         if view.viewer.is_some_and(|team| match team {
             Team::Radiant => lair.alive_known_by.dire,
             Team::Dire => lair.alive_known_by.radiant,
-            Team::Neutral => lair.alive_known_by.radiant || lair.alive_known_by.dire,
+            Team::Neutral | Team::Demo => lair.alive_known_by.radiant || lair.alive_known_by.dire,
         }) {
             return Err(SessionError::LairAudience(lair.lair));
         }
@@ -1271,6 +1316,7 @@ mod leak_tests {
             active_item: None,
             controllable_by: None,
             is_illusion: false,
+            model_team_override: None,
             neutral: None,
         }
     }

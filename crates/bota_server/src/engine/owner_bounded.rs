@@ -235,8 +235,9 @@ impl<T, const PER_OWNER: usize, const GLOBAL: usize> OwnerBoundedVec<T, PER_OWNE
             Team::Radiant => 0,
             Team::Dire => 1,
             Team::Neutral => 2,
+            Team::Demo => 3,
         };
-        let mut team_counts = [0; 3];
+        let mut team_counts = [0; 4];
         for entry in &self.entries {
             team_counts[team_index(entry.team)] += 1;
         }

@@ -2257,6 +2257,12 @@ impl Server {
     ) {
         let before = world.tick;
         let (commands, events) = inbox.line.advance(world, refused);
+        for seat in &mut self.roster.seats {
+            if let Some(current) = world.seat(seat.slot) {
+                seat.team = current.team;
+                seat.hero = Some(current.hero);
+            }
+        }
         self.world_tick.store(world.tick, Ordering::Relaxed);
         self.refuse(refused);
         let taken: Vec<SlotOrder> = commands.iter().map(Command::told).collect();

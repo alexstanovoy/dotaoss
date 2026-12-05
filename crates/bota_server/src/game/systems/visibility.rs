@@ -524,7 +524,7 @@ impl SightScratch {
             };
             *slot = seen;
             if !row.true_sight_immune && row.at.is_some() {
-                for side in [Team::Radiant, Team::Dire, Team::Neutral] {
+                for side in [Team::Radiant, Team::Dire, Team::Neutral, Team::Demo] {
                     if row.target_reveal.by(side) {
                         slot.add(side);
                     }
@@ -657,7 +657,9 @@ impl SightScratch {
         if row.team == Some(team) {
             return true;
         }
-        if team != Team::Neutral && row.kind.is_some_and(|kind| kind_def(kind).always_seen) {
+        if matches!(team, Team::Radiant | Team::Dire)
+            && row.kind.is_some_and(|kind| kind_def(kind).always_seen)
+        {
             return true;
         }
         let Some(at) = row.at else {
@@ -703,7 +705,7 @@ impl SightScratch {
             let Some(Exposure(cells)) = exposure.get(row.entity) else {
                 continue;
             };
-            for (side, cell) in [Team::Radiant, Team::Dire, Team::Neutral]
+            for (side, cell) in [Team::Radiant, Team::Dire, Team::Neutral, Team::Demo]
                 .into_iter()
                 .zip(cells)
             {
@@ -887,7 +889,7 @@ fn hide_row(row: &mut SightRow, true_viewers: &[SightViewer]) {
     let mut seen = Visibility::NONE;
     seen.add(side);
     if !row.true_sight_immune {
-        for team in [Team::Radiant, Team::Dire, Team::Neutral] {
+        for team in [Team::Radiant, Team::Dire, Team::Neutral, Team::Demo] {
             if team != side && already.by(team) && row.detected_by(team, at, true_viewers) {
                 seen.add(team);
             }
@@ -1175,7 +1177,7 @@ impl World {
             row.seen = Some(seen);
             if let Some(slot) = self.visibility.get_mut(row.entity) {
                 *slot = seen;
-                for side in [Team::Radiant, Team::Dire, Team::Neutral] {
+                for side in [Team::Radiant, Team::Dire, Team::Neutral, Team::Demo] {
                     if row.target_reveal.by(side) {
                         slot.add(side);
                     }
@@ -1403,7 +1405,7 @@ impl World {
     /// The sides that see a judged row, see [`World::judge`].
     fn judge_row(&self, row: &SightRow) -> Visibility {
         let mut seen = Visibility::NONE;
-        for team in [Team::Radiant, Team::Dire, Team::Neutral] {
+        for team in [Team::Radiant, Team::Dire, Team::Neutral, Team::Demo] {
             if self.sight_scratch.sees_row(team, row, &self.sight_block) {
                 seen.add(team);
             }

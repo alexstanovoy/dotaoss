@@ -598,6 +598,13 @@ impl ClientSession {
         viewer_changed: bool,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
+        if self.statics.metadata().cheats
+            && let Some(owner) = &mut self.owner
+            && let Some(row) = view.player(owner.slot)
+        {
+            owner.team = row.team;
+            self.hero = Some(row.hero);
+        }
         if viewer_changed {
             self.reset_viewer_caches(&view);
         }
@@ -1386,6 +1393,7 @@ pub(crate) mod tests {
             active_item: None,
             controllable_by: None,
             is_illusion: false,
+            model_team_override: None,
             neutral: None,
         }
     }

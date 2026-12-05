@@ -122,8 +122,8 @@ impl crate::engine::StateHash for ModifierRuntime {
 }
 
 /// Lifecycle flags and the resolved allegiance, packed into a single word.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
-pub struct ModifierFlags(pub u16);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
+pub struct ModifierFlags(pub u32);
 
 impl ModifierFlags {
     pub const NONE: Self = Self(0);
@@ -134,20 +134,23 @@ impl ModifierFlags {
     pub const REQUIRES_ACTIVE_ITEM: Self = Self(1 << 4);
     pub const DYNAMIC_ALLEGIANCE: Self = Self(1 << 5);
     const TICK_SCHEDULE_SHIFT: u32 = 6;
-    const TICK_SCHEDULE_MASK: u16 = 0b11 << Self::TICK_SCHEDULE_SHIFT;
+    const TICK_SCHEDULE_MASK: u32 = 0b11 << Self::TICK_SCHEDULE_SHIFT;
     pub const LEASHED: Self = Self(1 << 8);
     pub(crate) const PAUSES_WHILE_DISRUPTED: Self = Self(1 << 13);
     pub(crate) const SECONDARY_CONTROL: Self = Self(1 << 14);
     /// The admission beat of a periodic modifier has already been paid.
     pub(crate) const INITIAL_BEAT_PAID: Self = Self(1 << 15);
-    const FRIENDLY: u16 = 1 << 9;
-    const HOSTILE: u16 = 1 << 10;
-    const ALLEGIANCE_MASK: u16 = Self::FRIENDLY | Self::HOSTILE;
+    const FRIENDLY: u32 = 1 << 9;
+    const HOSTILE: u32 = 1 << 10;
+    const ALLEGIANCE_MASK: u32 = Self::FRIENDLY | Self::HOSTILE;
     // An active effect can outlive its caster and even the caster's entity slot.
     const CASTER_TEAM_SHIFT: u32 = 11;
-    const CASTER_TEAM_MASK: u16 = 0b11 << Self::CASTER_TEAM_SHIFT;
+    const CASTER_TEAM_MASK: u32 = 0b11 << Self::CASTER_TEAM_SHIFT;
 
     pub(crate) fn caster_team(self) -> Option<Team> {
+        if self.0 & (1 << 16) != 0 {
+            return Some(Team::Demo);
+        }
         match (self.0 & Self::CASTER_TEAM_MASK) >> Self::CASTER_TEAM_SHIFT {
             1 => Some(Team::Radiant),
             2 => Some(Team::Dire),
@@ -157,8 +160,12 @@ impl ModifierFlags {
     }
 
     pub(crate) fn set_caster_team(&mut self, team: Team) {
-        self.0 =
-            (self.0 & !Self::CASTER_TEAM_MASK) | (((team as u16) + 1) << Self::CASTER_TEAM_SHIFT);
+        self.0 &= !(Self::CASTER_TEAM_MASK | (1 << 16));
+        self.0 |= if team == Team::Demo {
+            1 << 16
+        } else {
+            ((team as u32) + 1) << Self::CASTER_TEAM_SHIFT
+        };
     }
 
     #[inline]
@@ -198,8 +205,18 @@ impl ModifierFlags {
     #[must_use]
     pub const fn with_tick_schedule(self, schedule: TickSchedule) -> Self {
         Self(
-            (self.0 & !Self::TICK_SCHEDULE_MASK) | ((schedule as u16) << Self::TICK_SCHEDULE_SHIFT),
+            (self.0 & !Self::TICK_SCHEDULE_MASK) | ((schedule as u32) << Self::TICK_SCHEDULE_SHIFT),
         )
+    }
+}
+
+impl crate::engine::StateHash for ModifierFlags {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        (self.0 as u16).state_hash(fnv);
+        if self.0 >> 16 != 0 {
+            fnv.u8(0xD6);
+            (self.0 >> 16).state_hash(fnv);
+        }
     }
 }
 
@@ -1829,7 +1846,7 @@ impl Modifier {
         self.inflictor.state_hash(fnv);
         self.ticks_left.state_hash(fnv);
         self.ticks_total.state_hash(fnv);
-        (self.flags.0 & !ModifierFlags::ALLEGIANCE_MASK).state_hash(fnv);
+        ModifierFlags(self.flags.0 & !ModifierFlags::ALLEGIANCE_MASK).state_hash(fnv);
         let allegiance = self.explicit_allegiance();
         if allegiance.is_some() {
             fnv.u8(0xB6);

@@ -1094,7 +1094,9 @@ impl World {
     }
 
     pub fn is_hero(&self, entity: Entity) -> bool {
-        self.kind.get(entity) == Some(&UnitKind::Hero)
+        self.kind.get(entity).is_some_and(|kind| {
+            bota_core::kind_def(*kind).target_class == bota_core::TargetClass::Hero
+        })
     }
 
     /// Takes a risen hero's fountain invulnerability off once the

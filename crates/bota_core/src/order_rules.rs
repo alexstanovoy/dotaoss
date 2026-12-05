@@ -762,7 +762,9 @@ pub fn cheat_refusal(
         | Cheat::Control { ticks, .. }
         | Cheat::SpellImmunity { ticks, .. } => bota_proto::modifier_ticks_bounded(ticks),
         Cheat::Item { item } => catalogue.item(item).is_some(),
-        Cheat::CreateHero { hero, .. } => crate::hero_def(hero).is_some(),
+        Cheat::DemoChangeHero { hero, .. } | Cheat::CreateHero { hero, .. } => {
+            crate::hero_def(hero).is_some()
+        }
         Cheat::SpawnRune { .. } => has_rune_spots,
         Cheat::RefreshHero { spells, health } => spells || health,
         Cheat::Experience { amount } => (1..=bota_proto::MAX_CHEAT_EXPERIENCE).contains(&amount),
@@ -806,7 +808,13 @@ pub fn cheat_refusal(
         | Cheat::MaxAbilities
         | Cheat::UnlearnAbilities
         | Cheat::Destroy { .. }
-        | Cheat::ToggleUpgrade { .. } => true,
+        | Cheat::ToggleUpgrade { .. }
+        | Cheat::DemoTowers { .. }
+        | Cheat::DemoSwapTeam
+        | Cheat::DemoDummy
+        | Cheat::DemoCreeps { .. }
+        | Cheat::DemoRune { .. }
+        | Cheat::DemoSpawnUnit { .. } => true,
     };
     if valid {
         Ok(())

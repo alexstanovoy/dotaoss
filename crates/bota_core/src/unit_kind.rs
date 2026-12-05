@@ -22,6 +22,8 @@ pub struct KindDef {
     pub npc: Option<&'static str>,
     /// The kind's hit-count rule, if its health is counted in hits.
     pub hit_count: Option<crate::HitCount>,
+    /// Minimum health in basis points of maximum health; damage cannot cross it.
+    pub minimum_health_bp: i32,
     /// A building: it stands still and blocks the ground.
     pub structure: bool,
     /// Both sides always know where it is, whatever their vision.
@@ -100,6 +102,7 @@ const PLAIN: KindDef = KindDef {
 
     npc: None,
     hit_count: None,
+    minimum_health_bp: 0,
     structure: false,
     always_seen: false,
     lane_creep: false,
@@ -185,7 +188,7 @@ const OBSERVER: KindDef = KindDef {
 };
 
 /// Every kind of unit, indexed by its wire variant.
-pub const UNIT_KINDS: [KindDef; 25] = [
+pub const UNIT_KINDS: [KindDef; 26] = [
     KindDef {
         kind: UnitKind::Hero,
         attack_class: AttackClass::Hero,
@@ -322,6 +325,16 @@ pub const UNIT_KINDS: [KindDef; 25] = [
         creep: true,
         ..PLAIN
     },
+    KindDef {
+        kind: UnitKind::TargetDummy,
+        minimum_health_bp: 5_000,
+        npc: Some("npc_dota_hero_target_dummy"),
+        attack_class: AttackClass::Hero,
+        defense_class: AttackClass::Hero,
+        target_class: TargetClass::Hero,
+        leaves_a_death: false,
+        ..PLAIN
+    },
 ];
 
 const _: () = {
@@ -374,7 +387,8 @@ const fn row(kind: UnitKind) -> usize {
         | UnitKind::WardSentry
         | UnitKind::WardCombat
         | UnitKind::CreepHero
-        | UnitKind::Summon => kind as usize,
+        | UnitKind::Summon
+        | UnitKind::TargetDummy => kind as usize,
     }
 }
 

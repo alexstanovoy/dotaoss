@@ -3581,3 +3581,365 @@ fn a_client_still_refuses_a_view_that_tells_a_rivals_hero_beside_a_created_hero_
         )))
     ));
 }
+
+#[test]
+fn demo_panel_towers_hide_restore_and_respawn_the_mid_tier_one_pair() {
+    let mut demo = Demo::hero_demo();
+    demo.run(1);
+    let towers: Vec<_> = demo
+        .view()
+        .units
+        .iter()
+        .filter(|u| u.kind == UnitKind::Tower)
+        .map(|u| u.id)
+        .collect();
+    assert_eq!(towers.len(), 2);
+    demo.cheat(Cheat::DemoTowers { on: false });
+    demo.run(1);
+    assert!(!demo.view().cheats.unwrap().towers);
+    assert!(
+        !demo
+            .view()
+            .units
+            .iter()
+            .any(|unit| unit.kind == UnitKind::Tower && unit.has_world_body())
+    );
+    let own_hidden = demo
+        .view()
+        .units
+        .iter()
+        .find(|unit| unit.kind == UnitKind::Tower && unit.team == demo.me().team)
+        .expect("own hidden tower's sheet");
+    assert_eq!(
+        own_hidden.statuses.bits & bota_proto::StatusFlags::OUT_OF_GAME,
+        0
+    );
+    assert_ne!(
+        own_hidden.statuses.bits & bota_proto::StatusFlags::DISARMED,
+        0
+    );
+    assert_eq!(own_hidden.vision_radius, Some(bota_proto::Fixed::ZERO));
+    demo.cheat(Cheat::DemoTowers { on: true });
+    demo.run(1);
+    for id in &towers {
+        assert!(!(demo.unit(*id).statuses.bits & bota_proto::StatusFlags::HIDDEN_BODY != 0));
+    }
+    demo.cheat(Cheat::Destroy {
+        target: Target::Unit(towers[0]),
+    });
+    demo.cheat(Cheat::DemoTowers { on: true });
+    demo.run(1);
+    assert_eq!(
+        demo.view()
+            .units
+            .iter()
+            .filter(|u| u.kind == UnitKind::Tower && u.hp > 0)
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn demo_panel_swap_team_changes_the_selected_hero_and_grants_its_player_gold() {
+    let mut demo = Demo::hero_demo();
+    demo.run(1);
+    demo.cheat(Cheat::Levels { count: 2 });
+    demo.cheat(Cheat::Item {
+        item: ItemId::BLINK_DAGGER,
+    });
+    let hero = demo.me().unit.unwrap();
+    let before = demo.me().clone();
+    demo.cheat(Cheat::DemoSwapTeam);
+    demo.run(1);
+    assert_eq!(demo.me().team, before.team.enemy());
+    let new_hero = demo.me().unit.expect("replacement hero");
+    assert_ne!(new_hero, hero);
+    // Handles belong to each team's view; a switch can reuse an old handle for another body.
+    assert_eq!(demo.unit(new_hero).team, before.team.enemy());
+    assert_eq!(demo.me().gold, Some(rules::MAX_HELD_GOLD));
+    assert_eq!(demo.me().level, before.level);
+    assert!(
+        demo.unit(new_hero)
+            .items
+            .iter()
+            .flatten()
+            .any(|item| item.id == ItemId::BLINK_DAGGER)
+    );
+    assert_eq!(demo.seat_session().team(), before.team.enemy());
+    demo.cheat(Cheat::DemoSwapTeam);
+    demo.run(1);
+    assert_eq!(demo.me().team, before.team);
+    assert_eq!(demo.seat_session().team(), before.team);
+}
+
+#[test]
+fn demo_panel_dummy_is_a_shared_stationary_target_at_the_players_hero() {
+    let mut demo = Demo::hero_demo();
+    demo.run(1);
+    let before: Vec<_> = demo.view().units.iter().map(|u| u.id).collect();
+    let at = demo.hero().unwrap().pos;
+    demo.cheat(Cheat::DemoDummy);
+    demo.run(1);
+    let dummy = demo
+        .view()
+        .units
+        .iter()
+        .find(|u| !before.contains(&u.id))
+        .expect("one dummy appears")
+        .clone();
+    assert_eq!(dummy.kind, UnitKind::TargetDummy);
+    assert_eq!(dummy.team, Team::Demo);
+    assert_eq!(dummy.hp, 5620);
+    assert_eq!(dummy.max_hp, 5620);
+    assert_eq!(dummy.armor, bota_proto::Fixed::ZERO);
+    assert_eq!(dummy.magic_resist, bota_proto::Fixed::from_ratio(1, 4));
+    assert_eq!(dummy.move_speed, bota_proto::Fixed::from_int(270));
+    assert_eq!(dummy.controllable_by, Some(1));
+    assert!(dummy.pos.distance_squared(at) <= i64::from(200 * 200) << 32);
+    demo.run(90);
+    assert_eq!(demo.unit(dummy.id).pos, dummy.pos, "no idle acquisition");
+    for _ in 0..6 {
+        demo.cheat_at(
+            dummy.id,
+            Cheat::Damage {
+                target: Target::None,
+                amount: 1000,
+                kind: DamageKind::Pure,
+            },
+        );
+    }
+    demo.run(1);
+    assert_eq!(
+        demo.unit(dummy.id).hp,
+        2810,
+        "the target's health floor is half its maximum"
+    );
+    demo.seat_session();
+    demo.cheat_at(dummy.id, Cheat::RemoveHero);
+    assert!(
+        demo.view().unit(dummy.id).is_none(),
+        "Remove destroys the unkillable target"
+    );
+    let fell_at = demo.hero().unwrap().pos;
+    demo.cheat(Cheat::Suicide);
+    assert!(demo.me().respawn_left > 0);
+    demo.cheat(Cheat::DemoDummy);
+    let after_death = demo
+        .view()
+        .units
+        .iter()
+        .find(|unit| unit.kind == UnitKind::TargetDummy)
+        .expect("the panel still spawns at its player's fallen hero");
+    assert!(near(after_death.pos, fell_at, 200));
+}
+
+#[test]
+fn demo_panel_change_my_hero_replaces_the_players_body_with_the_picked_kit() {
+    let mut demo = Demo::hero_demo();
+    demo.run(1);
+    demo.cheat(Cheat::Levels { count: 8 });
+    demo.cheat(Cheat::Item {
+        item: ItemId::BLINK_DAGGER,
+    });
+    demo.cheat(Cheat::Gold { amount: 1000 });
+    demo.run(1);
+    let gold = demo.me().gold;
+    let pos = demo.hero().unwrap().pos;
+    let before = demo.me().unit.unwrap();
+    let chosen = bota_core::HEROES
+        .iter()
+        .find(|h| h.id != demo.me().hero)
+        .unwrap()
+        .id;
+    demo.cheat(Cheat::DemoChangeHero { hero: chosen });
+    demo.run(1);
+    assert_eq!(demo.me().hero, chosen);
+    assert_eq!(demo.me().level, 1);
+    assert_eq!(demo.me().gold, gold);
+    assert_eq!(demo.hero().unwrap().pos, pos);
+    assert!(
+        !demo
+            .hero()
+            .unwrap()
+            .items
+            .iter()
+            .flatten()
+            .any(|item| item.id == ItemId::BLINK_DAGGER)
+    );
+    demo.seat_session();
+    assert_ne!(demo.me().unit, Some(before));
+    assert!(demo.view().unit(before).is_none());
+    assert_eq!(demo.hero().unwrap().hero, Some(chosen));
+    assert_eq!(
+        demo.hero().unwrap().abilities[0].id,
+        bota_core::hero_def(chosen).unwrap().abilities[0]
+    );
+}
+
+#[test]
+fn demo_panel_creep_switch_spawns_immediately_and_removes_only_uncontrolled_creeps() {
+    let mut demo = Demo::hero_demo();
+    demo.run(1);
+    demo.cheat(Cheat::AllVision { on: true });
+    demo.cheat(Cheat::CreepSpawning { on: false });
+    demo.cheat(Cheat::KillCreeps {
+        which: bota_proto::CreepSide::All,
+    });
+    demo.cheat(Cheat::DemoCreeps { on: true });
+    demo.run(1);
+    assert_eq!(
+        demo.view()
+            .units
+            .iter()
+            .filter(|u| bota_core::kind_def(u.kind).lane_creep)
+            .count(),
+        8,
+        "one 3 melee + 1 ranged wave on each side"
+    );
+    demo.cheat(Cheat::DemoSpawnUnit {
+        unit: bota_proto::DemoUnit::LaneCreep {
+            kind: UnitKind::CreepMelee,
+            tier: bota_proto::CreepTier::Normal,
+        },
+    });
+    let kept = demo
+        .view()
+        .units
+        .iter()
+        .find(|unit| unit.kind == UnitKind::CreepMelee && unit.controllable_by == Some(1))
+        .expect("a controlled creep")
+        .id;
+    demo.cheat(Cheat::DemoCreeps { on: false });
+    demo.run(1);
+    let creeps: Vec<_> = demo
+        .view()
+        .units
+        .iter()
+        .filter(|u| bota_core::kind_def(u.kind).creep)
+        .map(|u| u.id)
+        .collect();
+    assert_eq!(creeps, [kept], "only the player-controlled creep remains");
+    assert!(!demo.view().cheats.unwrap().creeps);
+    demo.seat_session();
+}
+
+#[test]
+fn demo_panel_rune_flyout_places_each_rune_ahead_and_separates_duplicates() {
+    let mut demo = Demo::hero_demo();
+    demo.run(1);
+    let origin = demo.hero().unwrap().pos;
+    for kind in [bota_proto::RuneKind::Haste, bota_proto::RuneKind::Arcane] {
+        demo.cheat(Cheat::DemoRune { kind });
+    }
+    demo.run(1);
+    let runes: Vec<_> = demo
+        .view()
+        .runes
+        .iter()
+        .filter(|r| {
+            matches!(
+                r.kind,
+                bota_proto::RuneKind::Haste | bota_proto::RuneKind::Arcane
+            )
+        })
+        .collect();
+    assert_eq!(runes.len(), 2);
+    assert_ne!(runes[0].pos, runes[1].pos);
+    assert!(runes[0].pos.distance_squared(origin) <= i64::from(300 * 300) << 32);
+    demo.seat_session();
+}
+
+#[test]
+fn demo_panel_creep_flyout_spawns_one_shared_creep_that_stands_in_place() {
+    let mut demo = Demo::hero_demo();
+    demo.run(1);
+    demo.cheat(Cheat::DemoSpawnUnit {
+        unit: bota_proto::DemoUnit::LaneCreep {
+            kind: UnitKind::CreepRanged,
+            tier: bota_proto::CreepTier::Normal,
+        },
+    });
+    demo.run(1);
+    let creep = demo
+        .view()
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::CreepRanged && u.controllable_by == Some(1))
+        .expect("shared ranged creep")
+        .clone();
+    assert_eq!(creep.team, Team::Demo);
+    assert_eq!(
+        creep.model_team(),
+        Team::Radiant,
+        "the addon creates the goodguys NPC"
+    );
+    let world = demo.local.world();
+    for (body, _) in world.demo_shared.iter() {
+        assert_eq!(
+            world.stats.get(body).unwrap().acquisition,
+            bota_proto::Fixed::ZERO,
+            "the addon sets acquisition range to zero"
+        );
+        assert!(
+            world.auto_attack_disabled(body),
+            "the addon disables idle acquisition independently of the standing order"
+        );
+    }
+    demo.run(90);
+    assert_eq!(demo.unit(creep.id).pos, creep.pos);
+    demo.seat_session();
+}
+
+#[test]
+fn demo_panel_neutral_flyout_spawns_the_selected_neutral_with_control_and_its_abilities() {
+    let mut demo = Demo::hero_demo();
+    demo.run(1);
+    let chosen = &bota_core::NEUTRALS[0];
+    demo.cheat(Cheat::DemoSpawnUnit {
+        unit: bota_proto::DemoUnit::Neutral {
+            id: bota_proto::NeutralId(0),
+        },
+    });
+    demo.run(1);
+    let neutral = demo
+        .view()
+        .units
+        .iter()
+        .find(|u| u.neutral_creep == Some(bota_proto::NeutralId(0)) && u.controllable_by == Some(1))
+        .expect("shared neutral");
+    assert_eq!(neutral.hp, chosen.def.max_hp);
+    assert_eq!(neutral.abilities.len(), chosen.abilities.len());
+    assert_eq!(neutral.team, Team::Demo);
+    demo.seat_session();
+}
+
+#[test]
+fn demo_panel_rules_require_cheats() {
+    let cfg = MatchConfig {
+        map: DEMO_ID,
+        cheats: false,
+        ..config()
+    };
+    let mut demo = Demo::from_config(&cfg);
+    demo.run(1);
+    for cheat in [
+        Cheat::DemoTowers { on: false },
+        Cheat::DemoSwapTeam,
+        Cheat::DemoDummy,
+        Cheat::DemoChangeHero {
+            hero: bota_core::HEROES[0].id,
+        },
+        Cheat::DemoCreeps { on: false },
+        Cheat::DemoRune {
+            kind: bota_proto::RuneKind::Haste,
+        },
+        Cheat::DemoSpawnUnit {
+            unit: bota_proto::DemoUnit::Neutral {
+                id: bota_proto::NeutralId(0),
+            },
+        },
+    ] {
+        demo.step(&[Order::Cheat { cheat }]);
+        assert_eq!(demo.rejected[0], [RejectReason::NoCheats], "{cheat:?}");
+    }
+}

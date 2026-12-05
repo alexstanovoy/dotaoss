@@ -2968,7 +2968,7 @@ impl Converter {
                 match pick.team {
                     Team::Radiant => format!("Radiant {}", pick.slot.0 + 1),
                     Team::Dire => format!("Dire {}", pick.slot.0.saturating_sub(4)),
-                    Team::Neutral => format!("Seat {}", pick.slot.0 + 1),
+                    Team::Neutral | Team::Demo => format!("Seat {}", pick.slot.0 + 1),
                 }
             } else {
                 format!("Player {}", pick.slot.0 + 1)
@@ -3277,7 +3277,7 @@ impl Converter {
             let (td_paths, td_ent) = match seat.team {
                 Team::Radiant => (&self.radiant_data, rad_ent),
                 Team::Dire => (&self.dire_data, dire_ent),
-                Team::Neutral => (&self.radiant_data, None),
+                Team::Neutral | Team::Demo => (&self.radiant_data, None),
             };
             let ts = seat.team_slot;
             let (last_hits, denies, net_worth, hero_damage, structure_damage, current_net_worth) =
@@ -3452,7 +3452,7 @@ impl Converter {
             let (td_paths, td_ent) = match seat.team {
                 Team::Radiant => (&self.radiant_data, rad_ent),
                 Team::Dire => (&self.dire_data, dire_ent),
-                Team::Neutral => (&self.radiant_data, None),
+                Team::Neutral | Team::Demo => (&self.radiant_data, None),
             };
             if let Some(td) = td_ent
                 && let Some(ch) = td_paths.courier_handle[seat.team_slot]
@@ -4755,7 +4755,7 @@ impl Converter {
                 && npc_name.is_some_and(|key| match team {
                     Team::Radiant => key.contains("_badguys_"),
                     Team::Dire => key.contains("_goodguys_"),
-                    Team::Neutral => false,
+                    Team::Neutral | Team::Demo => false,
                 })
             {
                 status_bits |= StatusFlags::OPPOSITE_CREEP_MODEL;
@@ -4902,6 +4902,7 @@ impl Converter {
                 active_item: None,
                 controllable_by,
                 is_illusion,
+                model_team_override: None,
                 neutral: hero_neutral_snap,
             });
         }
@@ -5188,7 +5189,7 @@ impl Converter {
             let (td_paths, td_ent) = match seat.team {
                 Team::Radiant => (&self.radiant_data, rad_ent),
                 Team::Dire => (&self.dire_data, dire_ent),
-                Team::Neutral => (&self.radiant_data, None),
+                Team::Neutral | Team::Demo => (&self.radiant_data, None),
             };
             let ts = seat.team_slot;
 
@@ -5818,7 +5819,7 @@ impl Converter {
             let (td_paths, td_ent) = match seat.team {
                 Team::Radiant => (&self.radiant_data, rad_ent),
                 Team::Dire => (&self.dire_data, dire_ent),
-                Team::Neutral => continue,
+                Team::Neutral | Team::Demo => continue,
             };
             let Some(td) = td_ent else { continue };
             let Some(cur) = td_paths
@@ -6198,7 +6199,7 @@ impl Converter {
                         stats.enemy_hero_obs_hidden += 1;
                     }
                 }
-                Team::Neutral => {}
+                Team::Neutral | Team::Demo => {}
             }
         } else if matches!(
             kind,
@@ -6217,7 +6218,7 @@ impl Converter {
                         stats.enemy_ward_obs_visible += 1;
                     }
                 }
-                Team::Neutral => {}
+                Team::Neutral | Team::Demo => {}
             }
         } else if kind == UnitKind::CreepNeutral {
             stats.neutral_obs_total += 1;
@@ -6453,7 +6454,7 @@ impl Converter {
             let (td_paths, td_ent) = match seat.team {
                 Team::Radiant => (&self.radiant_data, rad_ent),
                 Team::Dire => (&self.dire_data, dire_ent),
-                Team::Neutral => continue,
+                Team::Neutral | Team::Demo => continue,
             };
             let Some(td) = td_ent else {
                 continue;
@@ -7487,6 +7488,7 @@ mod tests {
                 active_item: None,
                 controllable_by: None,
                 is_illusion: false,
+                model_team_override: None,
                 neutral: None,
             },
             UnitView {
@@ -7545,6 +7547,7 @@ mod tests {
                 active_item: None,
                 controllable_by: None,
                 is_illusion: false,
+                model_team_override: None,
                 neutral: None,
             },
         ];
@@ -7967,6 +7970,7 @@ mod tests {
             action_phase: None,
             controllable_by: None,
             is_illusion: false,
+            model_team_override: None,
             neutral: None,
         };
         let units = vec![

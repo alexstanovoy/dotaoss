@@ -595,7 +595,7 @@ fn result_line(
     let winner = match winner {
         Team::Radiant => "0",
         Team::Dire => "1",
-        Team::Neutral => "draw",
+        Team::Neutral | Team::Demo => "draw",
     };
     let (duration_ms, hex) = report_fields(report);
     let left = left.map_or_else(String::new, |slot| format!(" left={slot}"));

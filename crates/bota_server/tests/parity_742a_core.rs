@@ -95,7 +95,7 @@ impl CoreHarness {
                     dire_i += 1;
                     p
                 }
-                Team::Neutral => Vec2::from_ints(8000, 5200),
+                Team::Neutral | Team::Demo => Vec2::from_ints(8000, 5200),
             };
             h.teleport(seat, pos);
         }

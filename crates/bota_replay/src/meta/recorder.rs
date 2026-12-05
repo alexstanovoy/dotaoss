@@ -114,7 +114,7 @@ fn side(team: Team) -> Option<u8> {
     match team {
         Team::Radiant => Some(0),
         Team::Dire => Some(1),
-        Team::Neutral => None,
+        Team::Neutral | Team::Demo => None,
     }
 }
 

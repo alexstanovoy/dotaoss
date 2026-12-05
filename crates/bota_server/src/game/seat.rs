@@ -360,6 +360,11 @@ impl Seat {
         self.gold += adjustment;
     }
 
+    pub(crate) fn keep_purse(&mut self, previous: &Self) {
+        self.gold = previous.gold;
+        self.reliable_gold = previous.reliable_gold;
+    }
+
     /// Whether its hero lies dead, waiting to stand again.
     pub fn dead(&self) -> bool {
         self.respawn_left > 0

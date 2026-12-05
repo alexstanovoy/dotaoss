@@ -202,6 +202,6 @@ pub(super) fn team_name(team: Team) -> &'static str {
     match team {
         Team::Radiant => "radiant",
         Team::Dire => "dire",
-        Team::Neutral => "draw",
+        Team::Neutral | Team::Demo => "draw",
     }
 }

@@ -100,7 +100,7 @@ pub fn sight(viewing: Option<Team>) -> usize {
         Some(Team::Radiant) => 1,
         Some(Team::Dire) => 2,
         // Seats never sit on the jungle's side.
-        Some(Team::Neutral) | None => 0,
+        Some(Team::Neutral | Team::Demo) | None => 0,
     }
 }
 

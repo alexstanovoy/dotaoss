@@ -176,7 +176,7 @@ fn a_match_played_to_its_end_says_its_result_on_one_line_and_exits_0() {
     let winner = match first.winner {
         Team::Radiant => "winner=0",
         Team::Dire => "winner=1",
-        Team::Neutral => "winner=draw",
+        Team::Neutral | Team::Demo => "winner=draw",
     };
     assert_eq!(told_winner, winner);
     let report = hex_bytes(report.strip_prefix("report=").expect("the report"));

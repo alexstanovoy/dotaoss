@@ -485,29 +485,29 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
 
 #[test]
 fn migrated_effects_replay_to_pinned_gameplay_streams() {
-    // These pins cover encoded snapshots and events on wire version 4.
+    // These pins cover encoded snapshots and events on wire version 5.
     let cases: [(HeroId, Option<AbilityId>, u64); 5] = [
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
-            0xd321_7daf_4cb3_9c61,
+            0x7571_43e9_9096_c665,
         ),
         (
             HeroId::BLOODSEEKER,
             Some(AbilityId::BLOOD_RITE),
-            0x083b_b61f_e816_add1,
+            0x5219_dab4_09de_a14f,
         ),
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
-            0xe9cf_3ae8_8595_4de5,
+            0x92a3_5ec9_a9d0_11cf,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
-            0x1dbf_6c91_34a1_9f26,
+            0xb89c_04cc_2155_d2a4,
         ),
-        (HeroId::SVEN, None, 0xa230_0b8a_2c27_013d),
+        (HeroId::SVEN, None, 0x57fe_87c4_cfbf_0617),
     ];
     let actual = cases.map(|(hero, ability, _)| migrated_effect_stream(hero, ability));
     assert_eq!(

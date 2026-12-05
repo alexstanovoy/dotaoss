@@ -52,8 +52,20 @@ pub struct ExposureCell {
 
 /// What an entity has shown each side by striking at it, indexed by the
 /// side shown. At most one circle a side.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
-pub struct Exposure(pub [Option<ExposureCell>; 3]);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
+pub struct Exposure(pub [Option<ExposureCell>; 4]);
+
+impl StateHash for Exposure {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        for cell in &self.0[..3] {
+            cell.state_hash(fnv);
+        }
+        if let Some(cell) = self.0[3] {
+            fnv.u8(0xD7);
+            cell.state_hash(fnv);
+        }
+    }
+}
 
 /// Sight a side is given around a spot for a while, by nothing that stands
 /// there: Dota's FOW viewer (`AddFOWViewer`), unobstructed when `flying`.
