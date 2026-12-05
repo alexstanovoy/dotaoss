@@ -28,6 +28,8 @@ pub struct NeutralCraftingEmitted {
     pub recrafts: u16,
     pub craft_cost: Option<u16>,
     pub offer: Option<NeutralOffer>,
+    /// Whether the options of the offer were told: see [`bota_core::neutral_offer_open`].
+    pub open: bool,
 }
 
 /// One seat's Madstone balance, tier progression, and current offer.

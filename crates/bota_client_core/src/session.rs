@@ -1160,7 +1160,8 @@ impl ClientSession {
         self.my_neutral_crafting().map(|nc| nc.madstone)
     }
 
-    /// This seat's current neutral crafting offer `(tier, artifacts, enchantments)`, if open.
+    /// This seat's current neutral crafting offer `(tier, artifacts, enchantments)`, while it can
+    /// craft one of them: the server tells the options of an offer only then.
     pub fn my_neutral_offer(
         &self,
     ) -> Option<(
@@ -1169,6 +1170,9 @@ impl ClientSession {
         &[bota_proto::NeutralEnchantmentView],
     )> {
         let nc = self.my_neutral_crafting()?;
+        if nc.artifacts.is_empty() {
+            return None;
+        }
         Some((nc.offer_tier?, &nc.artifacts, &nc.enchantments))
     }
 

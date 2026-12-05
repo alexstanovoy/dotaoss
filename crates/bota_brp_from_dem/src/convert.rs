@@ -6530,6 +6530,10 @@ impl Converter {
             );
             let has_offer = !raw_artifacts.is_empty() && !raw_enchs.is_empty();
             let offer_tier = has_offer.then_some(next_tier).flatten();
+            // Dota fills every tier's choices when pregame starts; a bota client is told the
+            // options of an offer only while it can craft one.
+            let told_options =
+                bota_core::neutral_offer_open(game_secs, madstone, crafted_tier, recrafts);
             let view = NeutralCraftingView {
                 slot: seat.slot,
                 madstone,
@@ -6538,12 +6542,12 @@ impl Converter {
                 recrafts,
                 offer_tier,
                 craft_cost: offer_tier.and(craft_cost),
-                artifacts: if offer_tier.is_some() {
+                artifacts: if offer_tier.is_some() && told_options {
                     raw_artifacts
                 } else {
                     Vec::new()
                 },
-                enchantments: if offer_tier.is_some() {
+                enchantments: if offer_tier.is_some() && told_options {
                     raw_enchs
                 } else {
                     Vec::new()

@@ -460,6 +460,33 @@ pub const fn craft_neutral_refusal(
     Ok(())
 }
 
+/// Whether a seat in this state may craft some choice of its next offer now: the tier is
+/// unlocked and the Madstone covers the cost.
+///
+/// A side is told what its offer holds only then, so it learns no option of a tier before it can
+/// take one (the hidden-information rule of [`NeutralCraftingView`]).
+///
+/// [`NeutralCraftingView`]: bota_proto::NeutralCraftingView
+pub const fn neutral_offer_open(
+    game_seconds: Option<u32>,
+    madstone: u16,
+    crafted_tier: u8,
+    recrafts: u16,
+) -> bool {
+    craft_neutral_refusal(
+        true,
+        game_seconds,
+        madstone,
+        crafted_tier,
+        recrafts,
+        1,
+        1,
+        0,
+        0,
+    )
+    .is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

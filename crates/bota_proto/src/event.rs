@@ -407,12 +407,14 @@ pub struct NeutralCraftingView {
     pub offer_tier: Option<u8>,
     /// Madstone cost of the current offer, including any recraft increment.
     pub craft_cost: Option<u16>,
-    /// Offered artifact items, in selection index order.
+    /// Offered artifact items, in selection index order. Empty until the seat can craft one of
+    /// them (the tier unlocked and the Madstone in hand): a side learns no option of a tier before
+    /// it can take one.
     #[serde(
         deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_NEUTRAL_ARTIFACTS }>"
     )]
     pub artifacts: Vec<ItemId>,
-    /// Offered enchantments, in selection index order.
+    /// Offered enchantments, in selection index order. Empty as long as `artifacts` is.
     #[serde(
         deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_NEUTRAL_ENCHANTMENTS }>"
     )]

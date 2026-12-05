@@ -680,7 +680,10 @@ fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
     let picks = [(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)];
     let (mut m, offer_index) = (0..12)
         .find_map(|seed| {
-            let m = Scenario::start(&picks, seed, true);
+            let mut m = Scenario::start(&picks, seed, true);
+            // The options of an offer are told once the seat can craft one.
+            m.cheat(0, Cheat::SetGameTime { seconds: 480 });
+            m.cheat(0, Cheat::Madstone { amount: 35 });
             let offer_index = m.events[0].iter().find_map(|(_, event)| match event {
                 EventKind::NeutralCrafting(offer) if offer.slot == SlotId(0) => {
                     offer.artifacts.iter().position(|&item| item == kit)
@@ -694,8 +697,6 @@ fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
         })
         .expect("a deterministic tier-one offer includes Forager's Kit");
 
-    m.cheat(0, Cheat::SetGameTime { seconds: 480 });
-    m.cheat(0, Cheat::Madstone { amount: 35 });
     let branch = m.item(0, "item_branches");
     m.place(0, ARENA);
     let plant_at = m.hero(0).pos + Vec2::from_ints(85, 0);

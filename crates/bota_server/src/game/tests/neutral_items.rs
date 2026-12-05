@@ -963,6 +963,300 @@ fn wire_hides_opponent_madstone_client_session_derives_legality_and_replay_repro
     assert!(replay.neutral_crafting(DIRE).is_some());
 }
 
+/// What one seat's wire says about neutral items: every crafting state it is told, and how many
+/// neutral artifacts its snapshots show on units.
+struct NeutralTold {
+    crafting: Vec<bota_proto::NeutralCraftingView>,
+    equipped: usize,
+}
+
+impl NeutralTold {
+    fn of(wire: &[ServerMsg]) -> Self {
+        let mut told = NeutralTold {
+            crafting: Vec::new(),
+            equipped: 0,
+        };
+        for msg in wire {
+            match msg {
+                ServerMsg::Events { events, .. } => {
+                    told.crafting
+                        .extend(events.iter().filter_map(|event| match event {
+                            EventKind::NeutralCrafting(view) => Some((**view).clone()),
+                            _ => None,
+                        }));
+                }
+                ServerMsg::Snapshot { view } => {
+                    told.equipped += view
+                        .units
+                        .iter()
+                        .filter(|unit| unit.neutral.is_some())
+                        .count();
+                }
+                _ => {}
+            }
+        }
+        told
+    }
+
+    /// Whether any crafting state told so far names an option of an offer.
+    fn names_an_option(&self) -> bool {
+        self.crafting
+            .iter()
+            .any(|view| !view.artifacts.is_empty() || !view.enchantments.is_empty())
+    }
+}
+
+/// A recorded two-seat match with neutral items, and what each seat's wire carried so far.
+struct NeutralWire {
+    local: LocalMatch,
+    told: [Vec<ServerMsg>; 2],
+    seq: u32,
+}
+
+impl NeutralWire {
+    fn new() -> Self {
+        let mut cfg = mid_config();
+        cfg.cheats = true;
+        cfg.neutral_items = true;
+        let (local, opening) =
+            LocalMatch::new_recorded(&cfg, &[OrderDelay::NONE, OrderDelay::NONE]).expect("match");
+        let told = [opening[0].clone(), opening[1].clone()];
+        NeutralWire {
+            local,
+            told,
+            seq: 0,
+        }
+    }
+
+    /// One tick, the Radiant seat sending `orders`.
+    fn step(&mut self, orders: &[Order]) {
+        let tick = self.local.tick();
+        let sent: Vec<_> = orders
+            .iter()
+            .map(|order| {
+                self.seq += 1;
+                OutgoingOrder {
+                    seq: self.seq,
+                    unit: None,
+                    order: *order,
+                    seen: tick,
+                    queue: false,
+                }
+            })
+            .collect();
+        let streams = self.local.step(&[&sent, &[]]).expect("a tick");
+        for (seat, stream) in streams.into_iter().enumerate() {
+            self.told[seat].extend(stream);
+        }
+    }
+
+    fn cheat(&mut self, cheat: Cheat) {
+        self.step(&[Order::Cheat { cheat }]);
+    }
+
+    fn told(&self, seat: usize) -> NeutralTold {
+        NeutralTold::of(&self.told[seat])
+    }
+
+    /// A client session of a seat that has been told everything its wire carried so far.
+    fn client(&self, seat: usize) -> ClientSession {
+        let ServerMsg::MatchStart { info } = &self.told[seat][0] else {
+            panic!("a wire starts with the match");
+        };
+        let mut session = ClientSession::seat(
+            MatchStatic::new(info).expect("statics"),
+            SlotId(seat as u8),
+            None,
+            SessionOptions {
+                ack: AckPolicy::Never,
+                ..SessionOptions::default()
+            },
+        )
+        .expect("session");
+        for msg in &self.told[seat][1..] {
+            session.ingest(msg.clone(), &mut ()).expect("ingest");
+        }
+        session
+    }
+}
+
+#[test]
+fn a_side_is_told_no_neutral_option_in_pregame_and_the_opponent_none_of_its_state_ever() {
+    let mut wire = NeutralWire::new();
+    assert!(wire.local.world().clock() < wire.local.world().schedule().horn);
+    wire.step(&[]);
+    wire.step(&[]);
+
+    for (seat, own) in [(0, RADIANT), (1, DIRE)] {
+        let told = wire.told(seat);
+        assert!(
+            !told.crafting.is_empty(),
+            "seat {seat} is told its own Madstone state"
+        );
+        for view in &told.crafting {
+            assert_eq!(view.slot, own, "seat {seat} is told nobody else's state");
+            assert_eq!(view.offer_tier, Some(1));
+            assert_eq!(view.craft_cost, Some(6));
+            assert_eq!(view.madstone, 0);
+        }
+        assert!(
+            !told.names_an_option(),
+            "seat {seat} is told no option before it can craft"
+        );
+        assert_eq!(
+            told.equipped, 0,
+            "seat {seat} sees no neutral item on any unit"
+        );
+    }
+}
+
+#[test]
+fn the_tier_one_options_are_told_once_the_horn_has_sounded_and_the_cost_is_in_hand_not_before() {
+    let mut wire = NeutralWire::new();
+    wire.cheat(Cheat::Madstone { amount: 6 });
+    assert!(
+        !wire.told(0).names_an_option(),
+        "six Madstone in pregame: the tier is still locked"
+    );
+    wire.cheat(Cheat::StartGame);
+    wire.step(&[]);
+    let own = wire.told(0);
+    let last = own.crafting.last().expect("told its state");
+    assert_eq!(last.offer_tier, Some(1));
+    assert_eq!(
+        last.artifacts.len(),
+        NEUTRAL_CRAFTING.tiers[0].artifact_pools.len()
+    );
+    assert_eq!(last.enchantments.len(), 4);
+    assert!(
+        !wire.told(1).names_an_option(),
+        "the opponent is told nothing of the other side's options"
+    );
+}
+
+#[test]
+fn the_tier_one_options_wait_for_the_madstone_even_after_the_horn() {
+    let mut wire = NeutralWire::new();
+    wire.cheat(Cheat::StartGame);
+    wire.step(&[]);
+    assert!(
+        !wire.told(0).names_an_option(),
+        "no Madstone: nothing to craft yet"
+    );
+    wire.cheat(Cheat::Madstone { amount: 5 });
+    assert!(!wire.told(0).names_an_option(), "five of six Madstone");
+    wire.cheat(Cheat::Madstone { amount: 1 });
+    assert!(
+        wire.told(0).names_an_option(),
+        "the sixth Madstone opens the offer"
+    );
+}
+
+#[test]
+fn a_later_tier_is_not_told_before_it_unlocks_though_the_cost_is_in_hand_and_then_is() {
+    let mut wire = NeutralWire::new();
+    wire.cheat(Cheat::StartGame);
+    wire.cheat(Cheat::Madstone { amount: 6 });
+    wire.step(&[Order::CraftNeutral {
+        artifact: 0,
+        enchantment: 0,
+    }]);
+    wire.cheat(Cheat::SetGameTime { seconds: 899 });
+    wire.cheat(Cheat::Madstone { amount: 20 });
+    let early = wire.told(0);
+    let tier_two = early.crafting.last().expect("told its state");
+    assert_eq!((tier_two.crafted_tier, tier_two.offer_tier), (1, Some(2)));
+    assert!(
+        tier_two.artifacts.is_empty() && tier_two.enchantments.is_empty(),
+        "at 14:59 the tier-two options are not told: {tier_two:?}"
+    );
+    wire.cheat(Cheat::SetGameTime { seconds: 900 });
+    wire.step(&[]);
+    let opened = wire.told(0);
+    let tier_two = opened.crafting.last().expect("told its state");
+    assert_eq!(tier_two.offer_tier, Some(2));
+    assert!(!tier_two.artifacts.is_empty() && !tier_two.enchantments.is_empty());
+}
+
+#[test]
+fn a_client_can_show_a_later_tier_only_from_the_moment_it_can_craft_it() {
+    let mut wire = NeutralWire::new();
+    wire.cheat(Cheat::StartGame);
+    wire.cheat(Cheat::Madstone { amount: 6 });
+    wire.step(&[Order::CraftNeutral {
+        artifact: 0,
+        enchantment: 0,
+    }]);
+    wire.cheat(Cheat::SetGameTime { seconds: 899 });
+    wire.cheat(Cheat::Madstone { amount: 20 });
+    let early = wire.client(0);
+    let tier_two = early.my_neutral_crafting().expect("told its state");
+    assert_eq!((tier_two.crafted_tier, tier_two.offer_tier), (1, Some(2)));
+    assert_eq!(
+        early.my_neutral_offer(),
+        None,
+        "nothing of tier two to show at 14:59"
+    );
+    assert_eq!(
+        early.can_craft_neutral(0, 0),
+        Verdict::Illegal(RejectReason::NeutralTierLocked)
+    );
+
+    wire.cheat(Cheat::SetGameTime { seconds: 900 });
+    wire.step(&[]);
+    let opened = wire.client(0);
+    let (tier, artifacts, enchantments) = opened.my_neutral_offer().expect("tier two at 15:00");
+    assert_eq!(tier, 2);
+    assert_eq!(
+        artifacts.len(),
+        NEUTRAL_CRAFTING.tiers[1].artifact_pools.len() + 1,
+        "one option per pool, and the tier-one artifact in hand"
+    );
+    assert!(!enchantments.is_empty());
+    assert_eq!(opened.can_craft_neutral(0, 0), Verdict::Legal);
+}
+
+#[test]
+fn a_spectator_joining_early_is_told_no_option_and_a_late_one_the_options_of_a_craftable_offer() {
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    cfg.neutral_items = true;
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.settle();
+    let options = |world: &World, viewing| -> usize {
+        world
+            .neutral_crafting_catchup_events(viewing)
+            .iter()
+            .map(|event| match event {
+                EventKind::NeutralCrafting(view) => view.artifacts.len() + view.enchantments.len(),
+                _ => 0,
+            })
+            .sum()
+    };
+    assert_eq!(
+        options(&world, None),
+        0,
+        "pregame, a spectator of the whole map"
+    );
+    assert_eq!(
+        options(&world, Some(Team::Radiant)),
+        0,
+        "pregame, a spectator of one side"
+    );
+    start_game(&mut world);
+    grant_madstone(&mut world, RADIANT, 6);
+    assert_eq!(
+        options(&world, Some(Team::Radiant)),
+        NEUTRAL_CRAFTING.tiers[0].artifact_pools.len() + 4,
+        "the side that can craft"
+    );
+    assert_eq!(
+        options(&world, Some(Team::Dire)),
+        0,
+        "the side that cannot, and the fog of the other"
+    );
+}
+
 #[test]
 fn revenants_brooch_in_neutral_slot_procs_phantom_crit() {
     // Pick a seed where Tier 3 offers Revenant's Brooch (#121), craft it into the neutral slot,
