@@ -198,16 +198,6 @@ impl Push {
         )
     }
 
-    /// Whether this push is blocked by lock-in-place controls (Chronosphere, Duel, Black Hole, Root).
-    pub const fn respects_lock_in_place(self) -> bool {
-        use bota_proto::{AbilityId, ItemId};
-        matches!(
-            self.inflictor,
-            Inflictor::Item(ItemId::FORCE_STAFF | ItemId::HURRICANE_PIKE | ItemId::CADUCEUS)
-                | Inflictor::Ability(AbilityId::GEOMAGNETIC_GRIP)
-        )
-    }
-
     /// Whether this push passes over Earthshaker Fissure walls.
     pub const fn crosses_fissure(self) -> bool {
         use bota_proto::ItemId;

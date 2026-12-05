@@ -230,9 +230,6 @@ impl World {
         if !self.alive(on) || self.held_by_hook(on) || self.is_out_of_world(on) {
             return false;
         }
-        if push.respects_lock_in_place() && (self.locked_in_place(on) || self.rooted(on)) {
-            return false;
-        }
         if let PushPhase::Follow { control, .. } = push.phase
             && self.follow_interrupted(on, control)
         {

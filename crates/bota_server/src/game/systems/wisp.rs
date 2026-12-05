@@ -2,7 +2,7 @@
 //! Spirits Out, Overcharge, Relocate, and Equilibrium (Innate).
 
 use bota_core::heroes::wisp::data::WISP_TETHER;
-use bota_core::{ModFlags, ModifierKind, StatDelta, isqrt64, move_towards, per_tick, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, isqrt64, per_tick, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};

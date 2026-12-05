@@ -1,6 +1,6 @@
 //! Blink upgrades, forced displacement, and temporary movement effects.
 
-use bota_core::{BlinkLand, ForceKind, ModifierKind, item_def, rules};
+use bota_core::{BlinkLand, ForceKind, ModifierKind, UseSpec, item_def, rules};
 use bota_proto::{EffectId, Fixed, Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
 use crate::game::{Dispel, DispelPower, Entity, Modifier, World, wire_id};
@@ -178,7 +178,7 @@ impl World {
         let effective_reach = match kind {
             ForceKind::Harpoon { .. } if !enemy => return false,
             ForceKind::Force { .. } | ForceKind::Pike { .. }
-                if self.locked_in_place(on) || self.rooted(on) =>
+                if self.force_item_body_blocked(on) =>
             {
                 return false;
             }
@@ -345,7 +345,17 @@ impl World {
         distance: i32,
         duration: u32,
     ) -> bool {
+        if item_def(item).is_some_and(|def| matches!(
+            def.effect,
+            UseSpec::ForcePush(ForceKind::Force { .. } | ForceKind::Pike { .. })
+        )) && self.force_item_body_blocked(on) {
+            return false;
+        }
         self.start_linear_displacement(source, Inflictor::Item(item), on, dir, distance, duration)
+    }
+
+    fn force_item_body_blocked(&self, on: Entity) -> bool {
+        self.rooted(on) || self.locked_in_place(on)
     }
 
     fn nullifier_force_reduction_pct(&self, on: Entity) -> i32 {
