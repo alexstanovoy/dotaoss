@@ -3943,3 +3943,44 @@ fn demo_panel_rules_require_cheats() {
         assert_eq!(demo.rejected[0], [RejectReason::NoCheats], "{cheat:?}");
     }
 }
+
+/// A client gathers bodies by what the view tells it the player drives, so each clone of a Meepo
+/// the panel made must be told as the hero is, or a box and a Ctrl-click never reach the clones.
+#[test]
+fn every_clone_of_an_ally_meepo_the_player_controls_is_told_as_the_player_to_drive() {
+    let mut demo = Demo::hero_demo();
+    demo.cheat(Cheat::AllVision { on: true });
+    demo.create_hero(HeroId::MEEPO, false, rules::DEMO_LANE_CORNERS[1]);
+    let meepo = demo.created_hero();
+    let divide = ability_slot_of(demo.unit(meepo), bota_proto::AbilityId::DIVIDED_WE_STAND);
+    for _ in 0..3 {
+        demo.cheat_at(meepo, Cheat::LearnAbility { slot: divide.0 });
+    }
+    demo.run(40);
+    let bodies: Vec<_> = demo
+        .view()
+        .units
+        .iter()
+        .filter(|unit| unit.hero == Some(HeroId::MEEPO))
+        .map(|unit| (unit.id, unit.owner, unit.controllable_by))
+        .collect();
+    assert!(bodies.len() > 1, "the hero divided into clones: {bodies:?}");
+    for (id, owner, controllable_by) in &bodies {
+        let drives = controllable_by.map_or(*owner == Some(SlotId(0)), |seats| seats & 1 != 0);
+        assert!(
+            drives,
+            "{id:?} owned by {owner:?} is told controllable by {controllable_by:?}"
+        );
+    }
+}
+
+impl Demo {
+    /// The hero the last created seat stands in, as the player is told of it.
+    fn created_hero(&self) -> EntityId {
+        self.view()
+            .players
+            .last()
+            .and_then(|row| row.unit)
+            .expect("the created hero")
+    }
+}
