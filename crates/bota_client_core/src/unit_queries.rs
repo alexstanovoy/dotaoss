@@ -88,40 +88,6 @@ impl crate::EntityTrack {
             .and_then(|fight| fight.target.filter(|_| fight.engaged))
     }
 }
-/// O(1) linear prediction from observed displacement. Before a second sample the observed
-/// velocity is zero; a malformed or unrepresentable prediction is unknown.
-#[expect(
-    clippy::float_arithmetic,
-    reason = "observed velocity is projected and rounded to fixed coordinates"
-)]
-pub fn project_observed_position(
-    position: bota_proto::Vec2,
-    velocity: Option<crate::VelocityEstimate>,
-    delay: f64,
-) -> Option<bota_proto::Vec2> {
-    if !delay.is_finite() {
-        return None;
-    }
-    let Some(velocity) = velocity else {
-        return Some(position);
-    };
-    if velocity.elapsed_ticks == 0 || !delay.is_finite() {
-        return None;
-    }
-    let ratio =
-        delay * f64::from(bota_core::rules::TICKS_PER_SECOND) / f64::from(velocity.elapsed_ticks);
-    let component = |origin: i32, delta: i32| {
-        let origin = f64::from(origin) / 65536.0;
-        let delta = f64::from(delta) / 65536.0;
-        let raw = ((origin + delta * ratio) * 65536.0).round_ties_even();
-        (raw.is_finite() && raw >= f64::from(i32::MIN) && raw <= f64::from(i32::MAX))
-            .then_some(bota_proto::Fixed { raw: raw as i32 })
-    };
-    Some(bota_proto::Vec2 {
-        x: component(position.x.raw, velocity.delta.x.raw)?,
-        y: component(position.y.raw, velocity.delta.y.raw)?,
-    })
-}
 
 /// A finite path expressed through the ordinary ordered movement queue. O(MAX_QUEUED_ORDERS).
 /// The first waypoint interrupts; each following one waits for its predecessor to finish.
