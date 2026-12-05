@@ -376,12 +376,7 @@ fn pit_of_malice_dormant_root_resumes_after_avatar() {
             f.foe,
             Some(Inflictor::Ability(Ab::PIT_OF_MALICE)),
         ),
-        Some(super::hero_harness::reported_damage(
-            50,
-            bota_proto::DamageKind::Magical,
-            Fixed::ZERO,
-            resist
-        ))
+        Some(15) // pit_damage 50 × 0.73 × 0.4 = 14.6.
     );
     assert!(f.has_effect(f.foe, Ef::PIT_OF_MALICE_ROOT));
     assert!(!f.world.rooted(f.foe));

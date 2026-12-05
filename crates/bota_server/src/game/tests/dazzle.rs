@@ -83,7 +83,6 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
 
     let extra_creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(500, 80));
     let foe_armor_before = stats_of(&f.world, f.foe).armor;
-    let foe_hp_before = f.hp(f.foe);
 
     // Cast L3 Poison Touch (slot 0, base slow -19%, bonus_slow -3.5% per attack) on `f.foe`.
     assert!(
@@ -114,9 +113,15 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
 
     // Step 60 ticks so Poison Touch ticks damage and duration counts down, then land two Dazzle attacks.
     // At L3 (-19% base, -3.5% per attack), 2 attacks must accumulate exact -7% -> -26% slow!
-    f.step(60);
-    // Held for W0: 40 Physical through 13/6 - 1.7 armor is a fractional amount.
-    assert!(f.hp(f.foe) < foe_hp_before);
+    // Rank-three Poison Touch deals 40 Physical per second through 13/6 − 1.7 armor.
+    assert_eq!(
+        f.step_hits_of(
+            60,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::POISON_TOUCH)
+        ),
+        [39; 2]
+    );
     f.world.on_attack_landed_poison_touch(f.hero, f.foe);
     f.world.on_attack_landed_poison_touch(f.hero, f.foe);
 
@@ -241,7 +246,6 @@ fn shadow_wave_heals_allies_deals_overlapping_physical_damage_and_scepter_bounce
         Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(300)),
     );
     f.world.refresh_stats();
-    let foe_hp_before = f.hp(f.foe);
     let base_cd = f.world.ability_cooldown(f.hero, AbilityId::SHADOW_WAVE, 4);
 
     // Without Scepter, casting Shadow Wave directly on an enemy is refused.
@@ -258,11 +262,14 @@ fn shadow_wave_heals_allies_deals_overlapping_physical_damage_and_scepter_bounce
     // L4 Shadow Wave heals 145 at cast.
     assert_eq!(f.hp(f.hero), Fixed::from_int(345));
     assert_eq!(f.hp(ally), Fixed::from_int(345));
-    f.step(2);
-    // Held for W0: 145 * 0.885 = 128.3 Physical per healed ally, twice.
-    assert!(
-        f.hp(f.foe) < foe_hp_before - Fixed::from_int(150),
-        "Enemy near two healed allies must take two overlapping instances of Physical damage through BKB"
+    // Two healed allies each deal 145 Physical through Pudge’s 13/6 armor.
+    assert_eq!(
+        f.step_hits_of(
+            2,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::SHADOW_WAVE)
+        ),
+        [129; 2]
     );
 
     // With Aghanim's Scepter (7.42a), Shadow Wave cooldown stays unchanged (7s at L4), can target
@@ -286,8 +293,16 @@ fn shadow_wave_heals_allies_deals_overlapping_physical_damage_and_scepter_bounce
         Fixed::from_int(245),
         "Scepter Shadow Wave must not double-heal Dazzle when bouncing to a nearby enemy"
     );
-    f.step(2);
-    // Held for W0: three 128.3 Physical instances.
+    // Scepter adds an enemy wave to the two allied bounces. Each deals 145
+    // Physical through Pudge’s 13/6 armor, separate from the instant attack.
+    assert_eq!(
+        f.step_hits_of(
+            2,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::SHADOW_WAVE)
+        ),
+        [129; 3]
+    );
     assert!(
         f.hp(f.foe) < foe_hp_scepter,
         "Scepter Shadow Wave must allow targeting enemies and deal bounce damage + instant attack"
@@ -505,10 +520,13 @@ fn poison_touch_impact_deals_no_instant_damage() {
         hp_before,
         f.hp(f.foe)
     );
-    f.step(30);
-    // Held for W0: 52 Physical through 13/6 - 1.7 armor is a fractional amount.
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "the first beat lands a second later"
+    // Rank-four Poison Touch deals 52 Physical through 13/6 − 1.7 armor on its first beat.
+    assert_eq!(
+        f.step_hits_of(
+            30,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::POISON_TOUCH)
+        ),
+        [51]
     );
 }

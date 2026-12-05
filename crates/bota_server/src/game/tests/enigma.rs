@@ -2,7 +2,8 @@
 
 use bota_core::{CellGrid, ModifierKind, rules};
 use bota_proto::{
-    AbilityId, Angle, Cheat, Fixed, HeroId, ItemId, Order, SlotId, TalentSlot, Target, Team, Vec2,
+    AbilityId, Angle, Cheat, Fixed, HeroId, Inflictor, ItemId, Order, SlotId, TalentSlot, Target,
+    Team, Vec2,
 };
 
 use super::hero_harness::{
@@ -114,13 +115,15 @@ fn enigma_malefice_procs_dispel_bkb_linkens_lotus_shard_and_l25() {
     );
     f.world.refresh_stats();
 
-    // Held for W0: 100 * 0.73 * 0.40 = 29.2 (fractional).
-    let hp_bkb = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(15);
-    assert!(
-        f.hp(f.foe) < hp_bkb,
-        "7.42 Malefice magical damage must hit BKB'd enemy"
+    // Rank-four Malefice deals 100 Magical through 27% resistance and Avatar’s 60%.
+    assert_eq!(
+        f.step_hits_of(
+            15,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::MALEFICE)
+        ),
+        [30]
     );
     assert!(!f.world.held(f.foe), "Malefice stun must NOT pierce BKB");
     assert!(
@@ -258,15 +261,12 @@ fn enigma_midnight_pulse_current_hp_dot_bkb_and_l20_radius() {
 
     let e_slot = enigma_slot_index(&f.world, f.hero, AbilityId::MIDNIGHT_PULSE);
     let foe_pos = f.world.pos(f.foe).unwrap();
-    let hp_before = f.hp(f.foe);
 
     f.cast(0, e_slot, Target::Pos(foe_pos));
-    f.step(65); // ~2 seconds = 4 pulses of 0.5s.
-    // Held for W0: first pulse (20 + 10% of 700 health) * 0.73 = 65.7 (fractional).
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Midnight Pulse must deal current-HP% Magical DoT through BKB"
-    );
+    let damage = f.step_hits_of(65, f.foe, Inflictor::Ability(AbilityId::MIDNIGHT_PULSE));
+    // The first half-second of 20 + 10% of 700 current HP deals 45 Magical
+    // through Pudge’s 27% resistance and Avatar’s 60%.
+    assert_eq!(damage.first(), Some(&14));
 
     // L20R (+200 radius -> 800 total) hits enemy at 720u away (placed 420u behind Enigma, inside 700 cast range).
     grant_talent(&mut f.world, f.hero, 5); // L20R: +200 Midnight Pulse radius
@@ -605,8 +605,8 @@ fn malefice_stun_landing_under_avatar_takes_hold_when_avatar_ends() {
             break;
         }
     }
-    // Held for W0: level 1 damage 55 Magical * 0.73 * 0.40 = 16.06 (fractional).
-    assert!(!pulse.is_empty(), "the first pulse deals damage");
+    // Rank-one Malefice deals 55 Magical through 27% MR and Avatar’s 60%.
+    assert_eq!(pulse, [17], "the first Malefice pulse deals damage");
     let hp_after_pulse = f.hp(f.foe);
     assert!(!f.world.held(f.foe), "Avatar keeps the pulse stun dormant");
 

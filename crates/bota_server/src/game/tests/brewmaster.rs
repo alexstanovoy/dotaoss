@@ -134,9 +134,21 @@ fn brewmaster_kit_follows_the_6997_slots_and_draft_pool() {
 fn thunder_clap_hurts_and_slows_the_enemies_around_brewmaster() {
     let mut f = brewmaster(300, 7, [4, 0, 0, 1, 0]);
     let speed = stats_of(&f.world, f.foe).move_speed;
-    let hp = f.hp(f.foe);
-    assert!(cast_hero(&mut f, THUNDER_CLAP, Target::None));
-    assert!(f.hp(f.foe) < hp - Fixed::from_int(200));
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(THUNDER_CLAP), Target::None)
+    );
+    let events = steps(&mut f, 1);
+    // Rank-four damage 320 through Pudge's 27% resistance reports 234.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::THUNDER_CLAP)),
+        ),
+        Some(234),
+    );
     assert!(f.has_effect(f.foe, EffectId::THUNDER_CLAP));
     assert_eq!(
         stats_of(&f.world, f.foe).move_speed,
@@ -169,11 +181,16 @@ fn cinder_brew_douses_and_spell_damage_ignites_it() {
     assert!(cast_hero(&mut f, THUNDER_CLAP, Target::None));
     f.step(1);
     assert!(f.has_effect(f.foe, EffectId::CINDER_BREW_IGNITE));
-    let hp = f.hp(f.foe);
-    f.step(40);
-    assert!(
-        f.hp(f.foe) < hp - Fixed::from_int(20),
-        "300 over eight seconds, before magic resistance"
+    let events = steps(&mut f, 40);
+    // Rank-four total_ignite_damage 300 over eight beats, through Pudge's 27%.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::CINDER_BREW)),
+        ),
+        Some(28),
     );
 }
 
@@ -640,18 +657,27 @@ fn the_cinder_brew_barrel_strikes_enemies_on_its_path_and_douses_the_spill() {
     for unit in [f.hero, on_path, beside_path, in_spill] {
         hold_still(&mut f, unit);
     }
-    let path_hp = f.hp(on_path);
     let aim = Target::Pos(from + Vec2::from_ints(900, 0));
     assert!(f.world.begin_ability(f.hero, AbilitySlot(CINDER_BREW), aim));
     let mut events = steps(&mut f, 17);
     assert!(f.has_effect(on_path, EffectId::CINDER_BREW));
     assert!(f.has_effect(beside_path, EffectId::CINDER_BREW));
-    assert!(f.hp(on_path) < path_hp, "the barrel hits before the spill");
+    // The rank-four barrel_impact_damage of 130 is Physical. Two creep armor
+    // leaves 130 / 1.12 = 116.071…, reported as 117.
+    assert_eq!(
+        taken(&events, on_path),
+        117,
+        "the barrel hits before the spill"
+    );
     assert!(!f.has_effect(in_spill, EffectId::CINDER_BREW));
     events.extend(steps(&mut f, 29));
     assert!(f.has_effect(on_path, EffectId::CINDER_BREW));
     assert!(f.has_effect(in_spill, EffectId::CINDER_BREW));
-    assert!(f.hp(on_path) < path_hp);
+    assert_eq!(
+        taken(&events, on_path),
+        117,
+        "the spill does not repeat the barrel hit"
+    );
     assert_eq!(
         taken(&events, beside_path),
         0,

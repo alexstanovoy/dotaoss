@@ -70,13 +70,15 @@ fn assert_thunder_strike_bkb_damage_without_slow() {
     );
     f.world.refresh_stats();
     let bkb_ms = f.world.stats.get(f.foe).unwrap().move_speed;
-    // Held for W0: 120 Magical * 0.73 * 0.40 = 35.04 (fractional).
-    let bkb_hp = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(10);
-    assert!(
-        f.hp(f.foe) < bkb_hp,
-        "7.42 BKB enemy must still take Thunder Strike Magical damage"
+    // Rank-four Thunder Strike deals 120 Magical through 27% resistance and Avatar’s 60%.
+    assert_eq!(
+        f.step_hits_of(
+            10,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::THUNDER_STRIKE)
+        ),
+        [36]
     );
     assert_eq!(
         f.world.stats.get(f.foe).unwrap().move_speed,
@@ -168,20 +170,19 @@ fn glimpse_backtrack_4s_distance_damage_scaling_range_l25_charges_and_bkb() {
     }
     f.step(15);
 
-    let hp_before = f.hp(f.foe);
     f.cast(0, 1, Target::Unit(wire_id(f.foe)));
-    f.step(60);
+    let damage = f.step_hits_of(
+        60,
+        f.foe,
+        bota_proto::Inflictor::Ability(AbilityId::GLIMPSE),
+    );
     assert_eq!(
         f.pos(f.foe),
         origin,
         "Glimpse must return enemy to their 4s-ago position"
     );
-    // Held for W0: 900 units * 35% = 315 capped at max_damage 280 Magical * 0.73 = 204.4.
-    let dealt = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        dealt >= 150,
-        "Glimpse over 900u at L4 must deal max_damage (~204 post-MR), got {dealt}"
-    );
+    // Rank-four Glimpse caps 900 × 35% at 280 Magical, through 27% resistance.
+    assert_eq!(damage, [205]);
 
     // L25R (+2 Glimpse Charges) allows casting twice back-to-back.
     let mut f = disruptor_arena(400);
@@ -344,7 +345,6 @@ fn electromagnetic_repulsion_innate_threshold_cooldown_break_and_reset_teardown(
     set_disruptor_skills(&mut f, 18, 0, 0, 0, 0);
     disarm_both(&mut f, 600);
 
-    let foe_hp_before = f.hp(f.foe);
     let dist_before = dist_int(f.pos(f.foe), f.pos(f.hero));
     f.world.hits.push_back(Hit::spell(
         Some(f.foe),
@@ -354,11 +354,14 @@ fn electromagnetic_repulsion_innate_threshold_cooldown_break_and_reset_teardown(
         DamageKind::Pure,
         rules::NOMINAL_BP,
     ));
-    f.step(10);
-    // Held for W0: damage_per_int 1.5 * 70.3 intelligence = 105.45 Magical * 0.73 = 76.98.
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
-        "Electromagnetic Repulsion must deal Magical damage on >= 250 damage taken"
+    // Electromagnetic Repulsion deals 1.5 damage per INT; 70.3 INT through 27% MR.
+    assert_eq!(
+        f.step_hits_of(
+            10,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::ELECTROMAGNETIC_REPULSION)
+        ),
+        [77]
     );
     let dist_after = dist_int(f.pos(f.foe), f.pos(f.hero));
     assert!(

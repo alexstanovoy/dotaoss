@@ -336,7 +336,6 @@ fn assert_thunderhide_drum(fx: &mut HeroTestFixture, hide: Entity) {
 fn assert_thunderhide_slam(fx: &mut HeroTestFixture, hide: Entity) {
     fx.step(150);
     assert!(!fx.has_effect(fx.foe, EffectId::THUNDERHIDE_SLAM));
-    let foe_hp = fx.hp(fx.foe);
     let slam = Order::Cast {
         slot: AbilitySlot(0),
         target: Target::None,
@@ -353,16 +352,19 @@ fn assert_thunderhide_slam(fx: &mut HeroTestFixture, hide: Entity) {
         queue: false,
         seq: 0,
     }]);
-    // Held for W0: 175 Magical per pulse on a level-30 Pudge (33.525% resistance) = 116.3 each
-    // (fractional); three pulses, 0.3s apart.
-    fx.step(10);
-    assert!(fx.hp(fx.foe) < foe_hp);
-    let first = fx.hp(fx.foe);
-    fx.step(9);
-    assert!(fx.hp(fx.foe) < first);
-    let second = fx.hp(fx.foe);
-    fx.step(9);
-    assert!(fx.hp(fx.foe) < second);
+    // Thunderhide Slam deals 175 Magical per pulse through level-30 Pudge’s
+    // 33.525% resistance. Three pulses land at 0.3 s intervals.
+    let foe = fx.foe;
+    for ticks in [10, 9, 9] {
+        assert_eq!(
+            fx.step_hits_of(
+                ticks,
+                foe,
+                bota_proto::Inflictor::Ability(bota_core::NeutralAbility::Slam.id())
+            ),
+            [117]
+        );
+    }
     // Kept weak: the creep hero's mana regeneration is not in the data.
     assert!(fx.world.mana.get(hide).unwrap().mana.to_int() < 355);
     let slow = fx
@@ -445,7 +447,6 @@ fn beastmaster_primal_roar_bkb_pierce_knockback_haste_lotus_and_reset() {
     let banished_pos = fx.pos(banished);
     let banished_hp = fx.hp(banished);
 
-    let primary_hp_before = fx.hp(fx.foe);
     let sec_pos_before = fx.pos(secondary);
     let immune = fx.spawn_seated(3, Team::Dire, HeroId::LION, (250, -50));
     give_item(&mut fx.world, immune, SlotId(3), bkb_id());
@@ -455,17 +456,22 @@ fn beastmaster_primal_roar_bkb_pierce_knockback_haste_lotus_and_reset() {
     let immune_pos = fx.pos(immune);
     let immune_hp = fx.hp(immune);
     fx.cast(0, PRIMAL_ROAR, Target::Unit(wire_id(fx.foe)));
-    fx.step(20);
+    let events: Vec<_> = (0..20).flat_map(|_| fx.world.step()).collect();
 
     assert!(
         fx.has_effect(fx.foe, EffectId::STUNNED),
         "Primal Roar must stun through BKB"
     );
-    // Held for W0: damage level 3 = 300 Magical * 0.73 = 219 on the primary; side_damage 300 *
-    // 0.72625 = 217.875 on the Lion (fractional).
-    assert!(
-        fx.hp(fx.foe) < primary_hp_before,
-        "Primal Roar must damage primary through BKB"
+    // Rank-three Primal Roar deals 300 Magical. Pudge resists 27%, then Avatar
+    // another 60%; the unprotected Lion resists 27.375%.
+    let roar = Some(bota_proto::Inflictor::Ability(AbilityId::PRIMAL_ROAR));
+    assert_eq!(
+        super::hero_harness::damage_from(&events, fx.hero, fx.foe, roar),
+        Some(88)
+    );
+    assert_eq!(
+        super::hero_harness::damage_from(&events, fx.hero, secondary, roar),
+        Some(218)
     );
     assert!(
         fx.has_effect(secondary, EffectId::PRIMAL_ROAR_SLOW),
@@ -505,17 +511,16 @@ fn beastmaster_primal_roar_bkb_pierce_knockback_haste_lotus_and_reset() {
     give_item(&mut fx.world, fx.foe, SlotId(1), lotus_id());
     fx.use_item_on(1, 1, fx.foe);
     fx.step(2);
-    let bm_hp_before = fx.hp(fx.hero);
     fx.cast(0, PRIMAL_ROAR, Target::Unit(wire_id(fx.foe)));
-    fx.step(20);
+    let events: Vec<_> = (0..20).flat_map(|_| fx.world.step()).collect();
     assert!(
         fx.has_effect(fx.hero, EffectId::STUNNED),
         "Lotus Orb must reflect Primal Roar stun back onto Beastmaster"
     );
-    // Held for W0: 300 Magical on level-25 Beastmaster (32.7% resistance) = 201.9 (fractional).
-    assert!(
-        fx.hp(fx.hero) < bm_hp_before,
-        "Lotus Orb must reflect Primal Roar damage back onto Beastmaster"
+    // Reflection hits level-25 Beastmaster through 32.7% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(&events, fx.foe, fx.hero, roar),
+        Some(202)
     );
 
     // L15L (+200 cast range).

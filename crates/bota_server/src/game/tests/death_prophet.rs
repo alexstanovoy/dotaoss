@@ -76,14 +76,16 @@ fn crypt_swarm_cone_wave_l20_talent_and_shard_charges_slow() {
             target: Target::None,
         },
     );
-    let foe_hp_before = fx.hp(fx.foe);
     let foe_pos = fx.world.pos(fx.foe).expect("foe pos");
     fx.cast(0, 0, Target::Pos(foe_pos));
-    fx.step(20);
-    let dealt_base = foe_hp_before - fx.hp(fx.foe);
-    assert!(
-        dealt_base > Fixed::from_int(200),
-        "L4 Crypt Swarm hits: {dealt_base:?}"
+    // Crypt Swarm rank four deals 325 Magical through 27% resistance.
+    assert_eq!(
+        fx.step_hits_of(
+            20,
+            fx.foe,
+            bota_proto::Inflictor::Ability(AbilityId::CRYPT_SWARM)
+        ),
+        [238]
     );
 
     let mut fx2 = HeroTestFixture::new(HeroId::DEATH_PROPHET, 550);
@@ -96,15 +98,21 @@ fn crypt_swarm_cone_wave_l20_talent_and_shard_charges_slow() {
             target: Target::None,
         },
     );
+    fx2.world.put_modifier(
+        fx2.hero,
+        crate::game::Modifier::new(ModifierKind::Disarmed, None, None, Some(120)),
+    );
     fx2.step(1);
-    let hp_before = fx2.hp(fx2.foe);
     let pos2 = fx2.world.pos(fx2.foe).expect("foe pos");
     fx2.cast(0, 0, Target::Pos(pos2));
-    fx2.step(20);
-    let dealt_talented = hp_before - fx2.hp(fx2.foe);
-    assert!(
-        dealt_talented > dealt_base + Fixed::from_int(60),
-        "L20 talent increases Crypt Swarm damage: {dealt_talented:?} vs {dealt_base:?}"
+    // The level-20 talent adds 110 Magical.
+    assert_eq!(
+        fx2.step_hits_of(
+            20,
+            fx2.foe,
+            bota_proto::Inflictor::Ability(AbilityId::CRYPT_SWARM)
+        ),
+        [318]
     );
     assert!(
         fx2.has_modifier(fx2.foe, |m| m.kind.effect_id()
@@ -113,12 +121,14 @@ fn crypt_swarm_cone_wave_l20_talent_and_shard_charges_slow() {
     );
     // With Shard (2 charges, 1s use CD), can cast a second time after 1s without waiting 7s.
     fx2.step(35);
-    let hp_mid = fx2.hp(fx2.foe);
     fx2.cast(0, 0, Target::Pos(pos2));
-    fx2.step(30);
-    assert!(
-        fx2.hp(fx2.foe) < hp_mid,
-        "Shard second Crypt Swarm charge fires after 1s use cooldown"
+    assert_eq!(
+        fx2.step_hits_of(
+            30,
+            fx2.foe,
+            bota_proto::Inflictor::Ability(AbilityId::CRYPT_SWARM)
+        ),
+        [318]
     );
 }
 
@@ -181,12 +191,15 @@ fn spirit_siphon_drains_heals_breaks_on_range_and_scepter_steals_as() {
     fx.world.refresh_stats();
     fx.world.health.get_mut(fx.hero).expect("hp").hp -= Fixed::from_int(300);
     let dp_hp_start = fx.hp(fx.hero);
-    let foe_hp_start = fx.hp(fx.foe);
     let dp_as_before = stats_of(&fx.world, fx.hero).attack_speed;
     let foe_as_before = stats_of(&fx.world, fx.foe).attack_speed;
 
     fx.cast(0, 2, Target::Unit(wire_id(fx.foe)));
-    fx.step(12);
+    let mut pulses = fx.step_hits_of(
+        12,
+        fx.foe,
+        bota_proto::Inflictor::Ability(AbilityId::SPIRIT_SIPHON),
+    );
     assert!(
         fx.has_modifier(fx.foe, |m| matches!(
             m.kind,
@@ -205,8 +218,13 @@ fn spirit_siphon_drains_heals_breaks_on_range_and_scepter_steals_as() {
         "Scepter Spirit Siphon slows enemy hero AS by 120"
     );
 
-    fx.step(60);
-    assert!(fx.hp(fx.foe) < foe_hp_start, "Spirit Siphon damages enemy");
+    pulses.extend(fx.step_hits_of(
+        60,
+        fx.foe,
+        bota_proto::Inflictor::Ability(AbilityId::SPIRIT_SIPHON),
+    ));
+    // Rank-four 100 DPS plus 2% of 700 maximum HP, at four ticks/s through 27% MR.
+    assert_eq!(pulses, [21; 9]);
     assert!(
         fx.hp(fx.hero) > dp_hp_start,
         "Spirit Siphon heals Death Prophet"
@@ -722,19 +740,17 @@ fn crypt_swarm_casts_at_eldwurms_edda_rank_and_outdamages_rank_four() {
                 target: Target::None,
             },
         );
-        let before = fx.hp(fx.foe);
         let at = fx.world.pos(fx.foe).expect("foe pos");
         fx.cast(0, 0, Target::Pos(at));
-        fx.step(20);
-        before - fx.hp(fx.foe)
+        fx.step_hits_of(
+            20,
+            fx.foe,
+            bota_proto::Inflictor::Ability(AbilityId::CRYPT_SWARM),
+        )
     };
-    let rank_four = dealt(false);
-    let rank_five = dealt(true);
-    assert!(rank_four > Fixed::ZERO, "rank four Crypt Swarm lands");
-    assert!(
-        rank_five > rank_four,
-        "Edda's Crypt Swarm is cast and hits harder: {rank_five:?} vs {rank_four:?}"
-    );
+    // Rank five continues Crypt Swarm’s damage progression to 362.5 Magical.
+    assert_eq!(dealt(false), [238]);
+    assert_eq!(dealt(true), [265]);
 }
 
 #[test]

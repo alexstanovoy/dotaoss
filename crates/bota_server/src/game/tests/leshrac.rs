@@ -85,15 +85,18 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
 
     let q_slot = slot_of(&f.world, f.hero, AbilityId::SPLIT_EARTH);
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::Pos(foe_pos));
     // Cast point (0.7s = 21 ticks) + delay (0.35s = 11 ticks).
-    f.step(35);
-
-    // Held for W0: AbilityDamage level 4 = 280 Magical * 0.73 = 204.4 (fractional).
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Split Earth must deal Magical damage"
+    let events: Vec<_> = (0..35).flat_map(|_| f.world.step()).collect();
+    // Rank-four Split Earth deals 280 Magical through 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH))
+        ),
+        Some(205)
     );
     assert!(f.world.held(f.foe), "Split Earth must stun non-BKB enemy");
 
@@ -107,29 +110,20 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
     f.world.put_modifier(
         f.foe,
-        Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::STUNNED,
-                stackable: false,
-                delta: StatDelta {
-                    magic_resist_pct: 60,
-                    ..StatDelta::ZERO
-                },
-                flags: ModFlags::DEBUFF_IMMUNE.and(bota_core::ModFlags::UNDISPELLABLE),
-            },
-            None,
-            None,
-            Some(45),
-        ),
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(45)),
     );
     f.world.refresh_stats();
-    // Held for W0: 280 * 0.73 * 0.40 = 81.76 (fractional).
-    let hp_bkb_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::Pos(foe_pos));
-    f.step(35);
-    assert!(
-        f.hp(f.foe) < hp_bkb_before,
-        "Split Earth magical damage must pierce BKB (mitigated by +60% MR)"
+    let events: Vec<_> = (0..35).flat_map(|_| f.world.step()).collect();
+    // Avatar reduces the rank-four 280 Magical by another 60% after 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH))
+        ),
+        Some(82)
     );
     assert!(
         !f.world.held(f.foe),
@@ -154,16 +148,20 @@ fn assert_shard_split_earth_repeats(f: &mut HeroTestFixture, q_slot: u8, foe_pos
     grant_shard(&mut f.world, f.hero);
     f.cast(0, q_slot, Target::Pos(foe_pos));
     f.step(35);
-    let hp_after_first = f.hp(f.foe);
     assert!(
         !f.world.owned_effects.records.split_earths.is_empty(),
         "Shard Split Earth must queue expanding repeat pulses"
     );
-    // Held for W0: the second ring (shard_secondary_delay 5s) deals 280 * 0.73 = 204.4 again.
-    f.step(155);
-    assert!(
-        f.hp(f.foe) < hp_after_first,
-        "Second Shard Split Earth ring must deal additional damage after 5s"
+    let events: Vec<_> = (0..155).flat_map(|_| f.world.step()).collect();
+    // Rank-four Split Earth deals 280 Magical through 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH))
+        ),
+        Some(205)
     );
 }
 
@@ -267,12 +265,8 @@ fn lightning_storm_chains_slows_and_respects_bkb_and_linkens() {
     let e_slot = slot_of(&f.world, f.hero, AbilityId::LIGHTNING_STORM);
     let events = f.cast_events((0, e_slot, Target::Unit(wire_id(f.foe))), 25);
 
-    // Held for W0: 320 Magical (240 + 80 L15R) * 0.73 = 233.6 on the Pudge (fractional); the
-    // lane creep resists none, so it takes the whole 320.
-    assert!(
-        !hits_on(&events, f.foe).collect::<Vec<_>>().is_empty(),
-        "Primary target must take Lightning Storm damage"
-    );
+    // Rank-four Lightning Storm 240 + 80 talent through 27% resistance.
+    assert_eq!(hits_on(&events, f.foe).collect::<Vec<_>>(), [234]);
     assert!(
         f.has_effect(f.foe, EffectId::LESHRAC_LIGHTNING_STORM_SLOW),
         "Primary target must receive Lightning Storm slow"
@@ -414,11 +408,8 @@ fn pulse_nova_toggle_drain_auto_off_bkb_and_talents() {
     f.world.refresh_stats();
 
     let r_slot = slot_of(&f.world, f.hero, AbilityId::PULSE_NOVA);
-    // Held for W0: damage level 3 = 180 + 30 (L20L) = 210 Magical * 0.73 = 153.3 (fractional).
-    assert!(
-        !f.cast_hits((0, r_slot, Target::None), 2, f.foe).is_empty(),
-        "Pulse Nova must immediately deal Magical damage on toggle on"
-    );
+    // Rank-three Pulse Nova 180 + 30 talent through 27% resistance.
+    assert_eq!(f.cast_hits((0, r_slot, Target::None), 2, f.foe), [154]);
 
     assert!(
         f.has_effect(f.hero, EffectId::LESHRAC_PULSE_NOVA),

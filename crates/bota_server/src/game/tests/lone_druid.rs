@@ -781,16 +781,19 @@ fn demolish_adds_twenty_percent_of_the_blow_against_buildings() {
         .spawn_unit(&bota_core::BARRACKS_MELEE, Team::Dire, at);
     fx.world.refresh_stats();
     let mut control = fx.world.clone();
-    let before = fx.hp(barracks);
-    push_attack_hit(&mut fx.world, bear, barracks, 100);
-    push_attack_hit(&mut control, fx.hero, barracks, 100);
-    fx.world.step();
-    let with = before - fx.hp(barracks);
-    let without = before - hp_of(&control, barracks);
-    // Kept weak: armor 15 leaves 52.63 of 100, fractional (held for W0). The extra blow is a
-    // separate whole-point hit, so the sum is within a point of +20%.
-    assert!((hundredths(with) - hundredths(without * Fixed::from_ratio(6, 5))).abs() <= 100);
-    assert!(with > without);
+    let mut events = super::hero_harness::attack_hit_events(&mut fx.world, bear, barracks, 100);
+    events.extend(fx.world.step());
+    let control_events =
+        super::hero_harness::attack_hit_events(&mut control, fx.hero, barracks, 100);
+    // Barracks armor is 15: the base 100 and Demolish’s separate 20 both pay 1/1.9.
+    assert_eq!(
+        super::hero_harness::hits_on(&control_events, barracks).collect::<Vec<_>>(),
+        [53]
+    );
+    assert_eq!(
+        super::hero_harness::hits_on(&events, barracks).collect::<Vec<_>>(),
+        [53, 11]
+    );
 }
 
 #[test]
@@ -908,12 +911,12 @@ fn diffusal_blade_active_on_the_bear_slows_and_starts_a_fifteen_second_cooldown(
 #[test]
 fn radiance_on_the_bear_burns_nearby_enemies_and_toggles_off() {
     let (mut fx, bear) = bear_at_the_foe();
-    let mut control = fx.world.clone();
     arm(&mut fx, bear, "item_radiance");
-    fx.step(60);
-    super::hero_harness::step_ticks(&mut control, 60);
-    // Kept weak: 60 * 0.73 = 43.8 a pulse is fractional (held for W0).
-    assert!(fx.hp(fx.foe) < hp_of(&control, fx.foe));
+    let radiance = bota_core::item_by_key("item_radiance").expect("Radiance");
+    // Radiance’s 60 Magical per second through Pudge’s 27% resistance.
+    let damage = fx.step_hits_of(60, fx.foe, bota_proto::Inflictor::Item(radiance));
+    assert!(!damage.is_empty());
+    assert!(damage.iter().all(|&amount| amount == 44), "{damage:?}");
     assert!(
         fx.world.inventory.get(bear).expect("bag").slots[0]
             .expect("item")
@@ -1519,16 +1522,16 @@ fn the_demolish_talent_takes_the_building_bonus_to_thirty_five_percent() {
         .world
         .spawn_unit(&bota_core::BARRACKS_MELEE, Team::Dire, at);
     fx.world.refresh_stats();
-    let without = bear_blow(&fx.world, bear, barracks);
+    let blows = |world: &World| {
+        let mut world = world.clone();
+        let mut events = super::hero_harness::attack_hit_events(&mut world, bear, barracks, 100);
+        events.extend(world.step());
+        super::hero_harness::hits_on(&events, barracks).collect::<Vec<_>>()
+    };
+    // Separate 20 and 35 bonus damage packets both pay the barracks’ 15 armor.
+    assert_eq!(blows(&fx.world), [53, 11]);
     assert!(fx.world.learn_bear_talent(bear, TalentSlot(7)));
-    let with = bear_blow(&fx.world, bear, barracks);
-    // Kept weak: armor 15 leaves 52.63% of each blow, fractional (held for W0). Each bonus is
-    // a separate whole-point hit: 135 of the blow against 120.
-    assert!(
-        (with * 120 - without * 135).abs() <= 2 * 100 * 120,
-        "{with} / {without}"
-    );
-    assert!(with > without);
+    assert_eq!(blows(&fx.world), [53, 19]);
 }
 
 /// The entangled talent: the bear's attacks deal 15% more to an entangled unit, none more to
@@ -1551,14 +1554,18 @@ fn the_entangled_talent_adds_fifteen_percent_against_entangled_units() {
         }
         assert!(world.wears_effect(fx.foe, EffectId::LONE_DRUID_ENTANGLED));
     }
-    let with = bear_blow(&fx.world, bear, fx.foe);
-    let without = bear_blow(&plain, bear, fx.foe);
-    // Kept weak: armor and the melee-hero block leave a fractional share (held for W0).
-    assert!(
-        (with * 100 - without * 115).abs() <= 2 * 100 * 100,
-        "{with} / {without}"
-    );
-    assert!(with > without);
+    let bonus = |world: &mut World| {
+        let mut events = super::hero_harness::attack_hit_events(world, bear, fx.foe, 100);
+        events.extend(world.step());
+        let inflictor = Some(bota_proto::Inflictor::Ability(
+            AbilityId::SPIRIT_BEAR_DEMOLISH,
+        ));
+        super::hero_harness::damage_from(&events, bear, fx.foe, inflictor)
+    };
+    // The talent adds a separate 15% attack packet. The 15 Physical
+    // through Pudge’s 13/6 armor reports 14.
+    assert_eq!(bonus(&mut plain), None);
+    assert_eq!(bonus(&mut fx.world), Some(14));
 }
 
 #[test]

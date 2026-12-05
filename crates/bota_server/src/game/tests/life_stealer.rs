@@ -103,11 +103,21 @@ fn open_wounds_decaying_slow_allied_lifesteal_and_scaling_cast_range() {
     assert_eq!(ms_early, 140, "Open Wounds starts at -50%");
     assert_eq!(ms_later, 224, "and has eased to -20% four seconds on");
 
+    // Sample the spell in isolation so a simultaneous ordinary attack cannot
+    // contribute another Open Wounds heal during the two watched ticks.
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(30)),
+        );
+    }
+    f.world.refresh_stats();
     // Lifestealer heals for 50% of damage dealt to Open Wounds target.
     if let Some(h) = f.world.health.get_mut(f.hero) {
         h.hp = Fixed::from_int(300);
     }
-    let hp_before = f.hp(f.hero).to_int();
+    let hp_before = f.hp(f.hero);
+    let regeneration = regeneration_over(&f, f.hero, 2);
     f.world.push_spell_hit(
         Some(f.hero),
         AbilityId::INFEST,
@@ -117,9 +127,10 @@ fn open_wounds_decaying_slow_allied_lifesteal_and_scaling_cast_range() {
         rules::NOMINAL_BP,
     );
     f.step(2);
-    assert!(
-        f.hp(f.hero).to_int() >= hp_before + 95,
-        "Open Wounds must heal attacker for 50% of damage dealt"
+    assert_eq!(
+        f.hp(f.hero) - hp_before - regeneration,
+        Fixed::from_int(100),
+        "Open Wounds heals exactly half the 200 Pure damage"
     );
 }
 
@@ -225,7 +236,6 @@ fn infest_and_consume_creep_scepter_enemy_hero_shard_dot_and_teardown() {
         h.hp = Fixed::from_int(300);
     }
     let hp_before = f.hp(f.hero).to_int();
-    let foe_hp_before = f.hp(f.foe).to_int();
 
     let r = slot_of(&f.world, f.hero, AbilityId::INFEST);
     let consume = slot_of(&f.world, f.hero, AbilityId::CONSUME);
@@ -234,8 +244,7 @@ fn infest_and_consume_creep_scepter_enemy_hero_shard_dot_and_teardown() {
     assert!(f.has_effect(f.hero, EffectId::INFEST));
     assert!(f.world.is_infesting(f.hero));
 
-    f.cast(0, consume, Target::None);
-    f.step(5);
+    let events = f.cast_events((0, consume, Target::None), 5);
     assert!(!f.world.is_infesting(f.hero));
     assert!(
         !f.world.alive(creep),
@@ -245,9 +254,15 @@ fn infest_and_consume_creep_scepter_enemy_hero_shard_dot_and_teardown() {
         f.hp(f.hero).to_int() > hp_before + 100,
         "Consume must heal Lifestealer for consumed creep HP"
     );
-    assert!(
-        f.hp(f.foe).to_int() < foe_hp_before - 200,
-        "Consume explosion must deal AoE Magical damage"
+    // Rank-three Infest bursts for 400 Magical through 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::INFEST))
+        ),
+        Some(292)
     );
     assert!(
         f.has_effect(f.foe, EffectId::INFEST_DOT),
@@ -468,7 +483,11 @@ fn open_wounds_resumes_after_immunity_and_does_not_heal_reflected_damage() {
     hit.reflected = false;
     f.world.hits.push_back(hit);
     f.step(1);
-    assert!(f.hp(f.hero) > Fixed::from_int(330));
+    // Open Wounds heals half the exact 73 health removed by the third spell.
+    assert_eq!(
+        f.hp(f.hero),
+        Fixed::from_int(300) + regen * Fixed::from_int(3) + Fixed::from_ratio(73, 2)
+    );
 }
 
 #[test]

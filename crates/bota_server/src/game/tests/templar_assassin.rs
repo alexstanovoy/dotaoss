@@ -282,7 +282,7 @@ fn meld_invis_armor_before_damage_true_strike_and_talents() {
             target: Target::Unit(wire_id(f.foe)),
         },
     );
-    f.step(20);
+    let events = step_events(&mut f, 20);
     assert!(!f.has_effect(f.hero, Ef::MELD), "attacking must break Meld");
     assert!(
         f.has_effect(f.foe, Ef::MELD_ARMOR),
@@ -291,6 +291,17 @@ fn meld_invis_armor_before_damage_true_strike_and_talents() {
     let foe_armor_after = f.world.stats.get(f.foe).unwrap().armor;
     // L4 (-8) + L20L (-4) = -12 armor.
     assert_eq!(foe_armor_before - foe_armor_after, Fixed::from_int(12));
+    // The rank-four 200 Physical packet hits after the cut: 13/6 − 12 armor
+    // multiplies damage by 2 − 100/159.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(Ab::MELD)),
+        ),
+        Some(275)
+    );
     assert!(
         f.hp(f.foe) < foe_hp_before - Fixed::from_int(200),
         "Meld strike must hit through 100% evasion and deal bonus Physical damage"

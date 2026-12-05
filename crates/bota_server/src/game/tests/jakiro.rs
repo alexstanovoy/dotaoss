@@ -132,12 +132,16 @@ fn ice_path_delayed_stun_and_damage_with_dormant_bkb_stun() {
     f.world.refresh_stats();
 
     let w_slot = slot_of(&f.world, f.hero, AbilityId::ICE_PATH);
-    let hp_before = f.hp(f.foe);
     f.cast(0, w_slot, Target::Pos(f.pos(f.foe)));
-    f.step(35);
-
-    // Held for W0: ice_path damage 50 Magical * 0.73 = 36.5 (fractional).
-    assert!(f.hp(f.foe) < hp_before, "Ice Path must deal Magical damage");
+    // Ice Path deals 50 Magical through 27% resistance.
+    assert_eq!(
+        f.step_hits_of(
+            35,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::ICE_PATH)
+        ),
+        [37]
+    );
     assert!(
         f.world.has_effect(f.foe, EffectId::ICE_PATH_STUN),
         "Ice Path must apply stun debuff"
@@ -156,13 +160,15 @@ fn ice_path_delayed_stun_and_damage_with_dormant_bkb_stun() {
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(45)),
     );
     f.world.refresh_stats();
-    // Held for W0: 50 * 0.73 * 0.40 = 14.6 (fractional).
-    let hp_bkb = f.hp(f.foe);
     f.cast(0, w_slot, Target::Pos(f.pos(f.foe)));
-    f.step(35);
-    assert!(
-        f.hp(f.foe) < hp_bkb,
-        "Ice Path Magical damage must hit BKB'd enemy under 7.42"
+    // Avatar reduces the same 50 Magical by another 60%.
+    assert_eq!(
+        f.step_hits_of(
+            35,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::ICE_PATH)
+        ),
+        [15]
     );
     assert!(
         !f.world.held(f.foe),
@@ -387,9 +393,10 @@ fn liquid_ice_attack_bonus_resumes_after_debuff_immunity() {
     f.step(15);
     assert!(!f.world.is_debuff_immune(f.foe));
     assert!(f.world.has_effect(f.foe, EffectId::LIQUID_ICE_DEBUFF));
-    // Held for W0: liquid_ice damage level 4 = 32 Magical * 0.73 = 23.36 (fractional).
-    assert!(
-        attack_bonus(&mut f.world).is_some_and(|dmg| dmg > 0),
+    // Rank-four Liquid Ice deals 32 Magical through 27% resistance.
+    assert_eq!(
+        attack_bonus(&mut f.world),
+        Some(24),
         "the same debuff procs once immunity lifts"
     );
 }

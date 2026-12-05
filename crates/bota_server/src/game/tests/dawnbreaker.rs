@@ -106,10 +106,10 @@ fn break_of_dawn_grants_daytime_damage_and_vision_respects_break() {
         "Break must suppress Break of Dawn"
     );
     let broken_dmg = stats_of(&f.world, f.hero).damage;
-    assert!(
-        broken_dmg < day_dmg,
-        "Broken Dawnbreaker must lose Break of Dawn bonus damage ({broken_dmg} vs {day_dmg})"
-    );
+    // Level-ten Dawnbreaker has 30 minimum weapon damage plus 55 whole STR.
+    // At sunrise, Break of Dawn adds 18% to the base damage.
+    assert_eq!(broken_dmg, 85);
+    assert_eq!(day_dmg, 100);
 }
 
 #[test]
@@ -117,14 +117,34 @@ fn starbreaker_three_stage_combo_smash_stun_and_shard_debuff_immunity() {
     let mut f = db_arena(140);
     set_db_skills(&mut f, 10, 4, 0, 0, 0);
     let q = slot_of(&f.world, f.hero, AbilityId::STARBREAKER);
-    let hp_before = f.hp(f.foe);
     let foe_pos = f.pos(f.foe);
-    f.cast(0, q, Target::Pos(foe_pos));
-    f.step(40);
-
+    let events = f.cast_events((0, q, Target::Pos(foe_pos)), 40);
+    let damage: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                source: Some(from),
+                target,
+                amount,
+                kind: bota_proto::DamageKind::Physical,
+                ..
+            } if from == crate::game::wire_id(f.hero) && target == crate::game::wire_id(f.foe) => {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .collect();
+    // Rank-four Starbreaker adds 65 to each of three physical attacks.
+    // Level-ten Dawnbreaker rolls 30–34 + 55 STR. Pudge may block 16 before
+    // applying 13/6 armor, so each receipt must be one of these legal rolls.
+    let reports: Vec<_> = [0, 16]
+        .into_iter()
+        .flat_map(|block| (150..=154).map(move |raw| ((raw - block) * 100 + 112) / 113))
+        .collect();
+    assert_eq!(damage.len(), 3);
     assert!(
-        f.hp(f.foe) < hp_before - Fixed::from_int(100),
-        "Starbreaker 3-hit combo must deal substantial damage"
+        damage.iter().all(|amount| reports.contains(amount)),
+        "{damage:?}"
     );
     assert!(
         f.has_effect(f.foe, EffectId::STARBREAKER_SMASH_STUN),
@@ -155,7 +175,6 @@ fn celestial_hammer_outbound_converge_fire_trail_and_bkb_damage() {
 
     let start_pos = f.pos(f.hero);
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
 
     // Throw hammer past foe.
     f.cast(
@@ -166,10 +185,16 @@ fn celestial_hammer_outbound_converge_fire_trail_and_bkb_damage() {
             y: foe_pos.y,
         }),
     );
-    f.step(20);
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Celestial Hammer outbound flight must deal Magical damage"
+    let events = (0..20).flat_map(|_| f.world.step()).collect::<Vec<_>>();
+    // Rank-four hammer_damage 140, through Pudge's 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::CELESTIAL_HAMMER)),
+        ),
+        Some(103),
     );
 
     // Cast Converge to pull Dawnbreaker and hammer together, leaving fire trail.
@@ -191,13 +216,18 @@ fn celestial_hammer_outbound_converge_fire_trail_and_bkb_damage() {
     set_db_skills(&mut fb, 12, 0, 4, 0, 0);
     apply_bkb(&mut fb.world, fb.foe);
     let wb = slot_of(&fb.world, fb.hero, AbilityId::CELESTIAL_HAMMER);
-    let hp_bkb = fb.hp(fb.foe);
     let p_bkb = fb.pos(fb.foe);
     fb.cast(0, wb, Target::Pos(p_bkb));
-    fb.step(20);
-    assert!(
-        fb.hp(fb.foe) < hp_bkb,
-        "Under 7.42 BKB, Celestial Hammer Magical damage must hit BKB'd enemy"
+    let events = (0..20).flat_map(|_| fb.world.step()).collect::<Vec<_>>();
+    // Avatar applies its 60% to the remaining damage, so 140 × 0.73 × 0.4 reports 41.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            fb.hero,
+            fb.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::CELESTIAL_HAMMER)),
+        ),
+        Some(41),
     );
 }
 
@@ -265,13 +295,12 @@ fn solar_guardian_global_channel_heal_landing_stun_scepter_land_and_teardown() {
         h.hp = Fixed::from_int(250);
     }
     let ally_hp_before = f.hp(ally);
-    let foe_hp_before = f.hp(f.foe);
 
     let r = slot_of(&f.world, f.hero, AbilityId::SOLAR_GUARDIAN);
     let land = slot_of(&f.world, f.hero, AbilityId::DAWNBREAKER_LAND);
 
     f.cast(0, r, Target::Pos(foe_pos));
-    f.step(62);
+    let events = (0..62).flat_map(|_| f.world.step()).collect::<Vec<_>>();
     assert!(
         f.has_effect(f.hero, EffectId::SOLAR_GUARDIAN_AIR),
         "Dawnbreaker must be airborne after Solar Guardian channel completes"
@@ -282,10 +311,20 @@ fn solar_guardian_global_channel_heal_landing_stun_scepter_land_and_teardown() {
         f.hp(ally) > ally_hp_before,
         "Solar Guardian pulses must heal allied hero"
     );
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
-        "Solar Guardian pulses must damage enemy hero"
-    );
+    // Rank-three base_damage 70 through Pudge's 27% resistance reports 52 per pulse.
+    let pulses: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::SOLAR_GUARDIAN)),
+                ..
+            } if target == wire_id(f.foe) => Some(amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pulses, [52; 4]);
 
     // Cast Land early (Scepter).
     f.cast(0, land, Target::None);

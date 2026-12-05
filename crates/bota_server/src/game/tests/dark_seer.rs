@@ -136,11 +136,12 @@ fn vacuum_pulls_damages_destroys_trees_bkb_and_l15_cooldown_talent() {
     );
 
     let q_slot = slot_of(&f.world, f.hero, AbilityId::VACUUM);
-    let hp_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::Pos(center));
-    f.step(35);
-
-    assert!(f.hp(f.foe) < hp_before, "Vacuum must deal Magical damage");
+    // Rank-four Vacuum deals 250 Magical through 27% resistance.
+    assert_eq!(
+        f.step_hits_of(35, f.foe, bota_proto::Inflictor::Ability(AbilityId::VACUUM)),
+        [183]
+    );
     assert_eq!(
         f.pos(f.foe),
         center,
@@ -182,12 +183,11 @@ fn vacuum_pulls_damages_destroys_trees_bkb_and_l15_cooldown_talent() {
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
     );
     f.world.refresh_stats();
-    let hp_bkb = f.hp(f.foe);
     f.cast(0, q_slot, Target::Pos(center));
-    f.step(20);
-    assert!(
-        f.hp(f.foe) < hp_bkb,
-        "7.42 BKB: Vacuum Magical damage must still hit debuff-immune enemy"
+    // Avatar reduces the same hit by another 60%.
+    assert_eq!(
+        f.step_hits_of(20, f.foe, bota_proto::Inflictor::Ability(AbilityId::VACUUM)),
+        [73]
     );
     assert!(
         f.world.dark_seer.pulls.is_empty(),
@@ -219,17 +219,18 @@ fn ion_shell_ally_enemy_periodic_damage_bkb_talents_and_charges() {
     f.world.refresh_stats();
 
     let w_slot = slot_of(&f.world, f.hero, AbilityId::ION_SHELL);
-    let hp_before = f.hp(f.foe);
     f.cast(0, w_slot, Target::Unit(wire_id(f.hero)));
-    f.step(40);
+    let damage = f.step_hits_of(
+        40,
+        f.foe,
+        bota_proto::Inflictor::Ability(AbilityId::ION_SHELL),
+    );
     assert!(
         f.has_effect(f.hero, EffectId::DARK_SEER_ION_SHELL),
         "Ion Shell buff must be active on Dark Seer"
     );
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Ion Shell on ally must damage nearby enemy hero"
-    );
+    // Rank-four Ion Shell deals 90 Magical per second at 0.2 s intervals.
+    assert_eq!(damage, [14; 5]);
 
     // Ion Shell cast on an ENEMY unit must NOT damage that enemy bearer itself,
     // while still damaging other enemies near it.
@@ -370,7 +371,6 @@ fn surge_friendly_only_haste_phased_shard_trail_and_l25_aoe() {
 
     // Walk past enemy hero so Aghanim's Shard trail drops a damaging/slowing puddle on them.
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
     f.order(
         0,
         Order::Move {
@@ -380,11 +380,10 @@ fn surge_friendly_only_haste_phased_shard_trail_and_l25_aoe() {
             }),
         },
     );
-    f.step(60);
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Shard Surge trail must damage enemy hero standing in trail"
-    );
+    // The shard trail deals 40 Magical per second in half-second pulses.
+    let damage = f.step_hits_of(60, f.foe, bota_proto::Inflictor::Ability(AbilityId::SURGE));
+    assert!(!damage.is_empty());
+    assert!(damage.iter().all(|&amount| amount == 15), "{damage:?}");
 
     // L25 Left talent (`special_bonus_unique_dark_seer_3`, slot 6): 350 AoE Surge hits nearby allies.
     grant_talent(&mut f.world, f.hero, 6);
@@ -509,13 +508,15 @@ fn wall_of_replica_spawns_enemy_illusions_slows_damages_talents_and_teardown() {
     f.world.refresh_stats();
     let r_slot = slot_of(&f.world, f.hero, AbilityId::WALL_OF_REPLICA);
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
     f.cast(0, r_slot, Target::Pos(foe_pos));
-    f.step(20);
-
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Wall of Replica must deal wall_damage to crossing enemy hero"
+    // Rank-three Wall deals 55 Magical through Pudge’s 27% and Avatar’s 60%.
+    assert_eq!(
+        f.step_hits_of(
+            20,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::WALL_OF_REPLICA)
+        ),
+        [17]
     );
     assert!(
         f.has_effect(f.foe, EffectId::DARK_SEER_WALL_SLOW),

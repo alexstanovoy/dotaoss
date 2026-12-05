@@ -233,13 +233,19 @@ fn centaur_double_edge_str_nuke_nonlethal_self_bkb_and_shard() {
         h.hp = Fixed::from_int(10);
     }
     let str_before = stats_of(&f.world, f.hero).attributes.strength.to_int();
-    let foe_hp = f.hp(f.foe).to_int();
     let w_slot = slot_of(&f.world, f.hero, AbilityId::DOUBLE_EDGE);
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
     // The tick the self-damage lands, a lethal one is spared at 1 HP.
     let mut hp_after_self_damage = None;
+    let mut foe_damage = Vec::new();
     for _ in 0..15 {
         let events = f.world.advance_trusted(&[]);
+        foe_damage.extend(super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::DOUBLE_EDGE)),
+        ));
         let hurt = events.iter().any(|event| {
             matches!(
                 event.kind(),
@@ -260,10 +266,8 @@ fn centaur_double_edge_str_nuke_nonlethal_self_bkb_and_shard() {
         Some(1),
         "Non-lethal Double Edge self-damage leaves Centaur alive at 1 HP"
     );
-    assert!(
-        f.hp(f.foe).to_int() < foe_hp - 200,
-        "Double Edge must deal heavy STR-scaled damage"
-    );
+    // Rank-four Double Edge 330 + 160% of 88.2 STR, through 27% resistance.
+    assert_eq!(foe_damage, [344]);
     assert!(
         f.has_effect(f.foe, EffectId::DOUBLE_EDGE_SLOW),
         "Shard Double Edge must slow enemy"
@@ -289,7 +293,14 @@ fn centaur_double_edge_str_nuke_nonlethal_self_bkb_and_shard() {
     f.world.fill_pools(f.foe);
     apply_bkb(&mut f.world, f.foe);
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
-    f.step(15);
+    assert_eq!(
+        f.step_hits_of(
+            15,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::DOUBLE_EDGE)
+        ),
+        [138] // Avatar reduces the same hit by another 60%.
+    );
     assert!(
         f.has_effect(f.hero, EffectId::DOUBLE_EDGE_BUFF),
         "Shard Double Edge must grant STR stack even when hitting a BKB'd enemy hero"
@@ -311,17 +322,20 @@ fn centaur_retaliate_return_damage_break_and_talent() {
     );
     f.world.refresh_stats();
 
-    let foe_hp = f.hp(f.foe);
     f.order(
         1,
         Order::Attack {
             target: Target::Unit(wire_id(f.hero)),
         },
     );
-    f.step(30);
-    assert!(
-        f.hp(f.foe) < foe_hp,
-        "Retaliate must deal Physical return damage when enemy attacks Centaur"
+    // Rank-four Retaliate 90 + 35% of 109.7 STR through 13/6 armor.
+    assert_eq!(
+        f.step_hits_of(
+            30,
+            f.foe,
+            bota_proto::Inflictor::Ability(AbilityId::RETALIATE)
+        ),
+        [114]
     );
 
     // Break disables Retaliate.

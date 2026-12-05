@@ -171,7 +171,7 @@ fn a_raze_stands_through_its_cast_point_and_lands_when_it_is_over() {
     let events = world.step();
     assert_eq!(
         burns_on(&events, mark),
-        vec![in_presence(rules::RAZE_DAMAGE[0])],
+        vec![89],
         "it lands on the tick its cast point runs out"
     );
     assert!(
@@ -285,11 +285,7 @@ fn a_move_in_the_cast_point_lets_the_raze_land_and_walks_from_that_tick() {
                     walked_by = Some(tick);
                 }
             }
-            assert_eq!(
-                burnt,
-                vec![in_presence(rules::RAZE_DAMAGE[0])],
-                "{order:?}: it lands"
-            );
+            assert_eq!(burnt, vec![89], "{order:?}: it lands");
             // Gone off 17 ticks after the cast, 49 of the 66 ticks ago.
             assert_eq!(
                 cooldown(&world, fiend, RAZE_NEAR_SLOT),
@@ -421,13 +417,13 @@ fn a_stun_in_the_cast_point_breaks_the_raze_off_and_the_waiting_move_runs_after(
 
 #[test]
 fn every_soul_held_adds_two_to_a_raze() {
-    for held in [0, 7, NECRO_SOUL_CAP] {
+    for (held, expected) in [(0, 89), (7, 103), (NECRO_SOUL_CAP, 130)] {
         let (mut world, fiend, mark) = fiend_and_a_mark(RAZE_DISTANCE[1]);
         hand_souls(&mut world, fiend, held);
         let events = cast_through(&mut world, RAZE_MID_SLOT, RAZE_CAST_POINT_MS);
         assert_eq!(
             burns_on(&events, mark),
-            vec![in_presence(85 + 2 * held as i32)],
+            vec![expected],
             "{held} souls, a creep with no magic resistance in his presence"
         );
     }
@@ -788,11 +784,7 @@ fn a_requiem_lets_a_line_fly_for_every_soul_and_a_line_burns_what_it_crosses_onc
     for _ in 0..60 {
         burns.extend(burns_on(&world.step(), mark));
     }
-    assert_eq!(
-        burns,
-        vec![in_presence(rules::REQUIEM_LINE_DAMAGE[0])],
-        "one line's worth, once"
-    );
+    assert_eq!(burns, vec![84], "one line's worth, once");
     assert!(hp(&world, mark) < full, "and it was felt");
     assert_eq!(flying(&world), 0, "and the lines have flown out");
 }
@@ -1188,8 +1180,10 @@ fn scepter_requiem_reduces_cooldown_and_returns_lines_with_heal() {
         .filter(|(ret, _)| *ret)
         .map(|(_, a)| *a)
         .sum();
-    assert!(outward_hits > 0, "outward wave must deal damage");
-    assert!(return_hits > 0, "returning wave must deal damage");
+    // Rank-one Requiem deals 80 Magical, with 4% Presence amplification
+    // through Pudge’s 27% resistance. The return deals the same damage.
+    assert_eq!(outward_hits, 61);
+    assert_eq!(return_hits, 61);
     assert!(
         hp_after_return > hp_before_return.unwrap(),
         "returning wave must heal SF on arrival (before={:?}, after={:?}, return_dmg={return_hits})",

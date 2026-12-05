@@ -7,9 +7,7 @@ use bota_proto::{
 
 use crate::game::wire_id;
 
-use super::hero_harness::{
-    HeroTestFixture, give_item, grant_scepter, grant_shard, push_attack_hit, stats_of,
-};
+use super::hero_harness::{HeroTestFixture, give_item, grant_scepter, grant_shard, stats_of};
 use bota_core::heroes::largo::data::LARGO_AMPHIBIAN_RHAPSODY_V;
 
 const CATCHY_LICK: u8 = 0;
@@ -107,28 +105,35 @@ fn catchy_lick_pulls_dispels_damages_regen_and_charges_talent() {
         120,
     );
     let dist_before = fx.pos(fx.foe).x - fx.pos(fx.hero).x;
-    let hp_before = fx.hp(fx.foe);
     fx.cast(0, CATCHY_LICK, Target::Unit(wire_id(fx.foe)));
-    fx.step(17);
+    let damage = fx.step_hits_of(
+        17,
+        fx.foe,
+        bota_proto::Inflictor::Ability(AbilityId::CATCHY_LICK),
+    );
 
     let dist_after = fx.pos(fx.foe).x - fx.pos(fx.hero).x;
     assert!(
         dist_after < dist_before - Fixed::from_int(200),
         "Catchy Lick should pull enemy toward Largo"
     );
-    assert!(fx.hp(fx.foe) < hp_before, "Catchy Lick should damage enemy");
+    // Rank-four Catchy Lick deals 340 Magical through 27% resistance.
+    assert_eq!(damage, [249]);
     assert!(
         fx.has_effect(fx.hero, EffectId::LARGO_CATCHY_LICK_BUFF),
         "dispelling an enemy buff should grant Catchy Lick HP regen"
     );
 
     // Second charge can be cast immediately (L20R).
-    let hp_mid = fx.hp(fx.foe);
     fx.cast(0, CATCHY_LICK, Target::Unit(wire_id(fx.foe)));
-    fx.step(10);
-    assert!(
-        fx.hp(fx.foe) < hp_mid,
-        "second Catchy Lick charge should fire"
+    // The second charge deals the same damage.
+    assert_eq!(
+        fx.step_hits_of(
+            10,
+            fx.foe,
+            bota_proto::Inflictor::Ability(AbilityId::CATCHY_LICK)
+        ),
+        [249]
     );
 }
 
@@ -142,16 +147,19 @@ fn frogstomp_pulses_damage_ministun_slow_bkb_and_l25_talent() {
         .get(fx.hero)
         .unwrap()
         .talents
-        .with(TalentSlot(0)) // L10R +15 Frogstomp damage
+        .with(TalentSlot(1)) // L10R +15 Frogstomp damage
         .with(TalentSlot(6)); // L25L 2x stomps / 0.5x interval
 
-    let hp_before = fx.hp(fx.foe);
     let foe_pos = fx.pos(fx.foe);
     fx.cast(0, FROGSTOMP, Target::Pos(foe_pos));
-    fx.step(30);
-    assert!(
-        fx.hp(fx.foe) < hp_before,
-        "Frogstomp should deal pulse damage"
+    // Rank-four Frogstomp 72 + 15 talent through 27% resistance.
+    assert_eq!(
+        fx.step_hits_of(
+            30,
+            fx.foe,
+            bota_proto::Inflictor::Ability(AbilityId::FROGSTOMP)
+        ),
+        [64]
     );
     assert!(
         fx.has_effect(fx.foe, EffectId::LARGO_FROGSTOMP_SLOW),
@@ -162,11 +170,14 @@ fn frogstomp_pulses_damage_ministun_slow_bkb_and_l25_talent() {
     give_item(&mut fx.world, fx.foe, SlotId(1), bkb_id());
     fx.use_item(1, 0, Target::None);
     fx.step(1);
-    let hp_bkb = fx.hp(fx.foe);
-    fx.step(20);
-    assert!(
-        fx.hp(fx.foe) < hp_bkb,
-        "Frogstomp magical pulse should still damage BKB'd enemy"
+    // Avatar reduces the pulse by another 60%.
+    assert_eq!(
+        fx.step_hits_of(
+            20,
+            fx.foe,
+            bota_proto::Inflictor::Ability(AbilityId::FROGSTOMP)
+        ),
+        [26; 2]
     );
     assert!(
         !fx.world.held(fx.foe),
@@ -200,9 +211,15 @@ fn croak_of_genius_reduces_mana_cost_and_reverberates_spell_damage() {
         fx.has_effect(fx.foe, EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF),
         "spell damage under Croak of Genius should apply reverb debuff"
     );
-    let hp_after_hit = fx.hp(fx.foe);
-    fx.step(35);
-    assert!(fx.hp(fx.foe) < hp_after_hit, "Croak reverb ticks damage");
+    // Croak splits 40% of the landed 248.2 into five Magical beats through 27% resistance.
+    assert_eq!(
+        fx.step_hits_of(
+            35,
+            fx.foe,
+            bota_proto::Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)
+        ),
+        [15]
+    );
     fx.world.push_spell_hit(
         Some(fx.hero),
         AbilityId::FROGSTOMP,
@@ -307,12 +324,14 @@ fn amphibian_rhapsody_stance_songs_groovin_scepter_and_reset() {
     );
 
     // Strum Bullbelly Blitz (Fight Song) on beat -> deals damage, grants Groovin' stack + ally buff.
-    let foe_hp = fx.hp(fx.foe);
-    fx.cast(0, SONG_FIGHT, Target::None);
-    fx.step(1);
-    assert!(
-        fx.hp(fx.foe) < foe_hp,
-        "Bullbelly Blitz should damage nearby enemy"
+    let events = fx.cast_events((0, SONG_FIGHT, Target::None), 1);
+    // Bullbelly Blitz’s 50 Magical through Pudge’s 27% resistance.
+    let song = Some(bota_proto::Inflictor::Ability(
+        AbilityId::LARGO_SONG_FIGHT_SONG,
+    ));
+    assert_eq!(
+        super::hero_harness::damage_from(&events, fx.hero, fx.foe, song),
+        Some(37)
     );
     assert_eq!(fx.world.groovin_stacks(fx.hero), 1);
     assert!(stats_of(&fx.world, fx.hero).armor > base_armor);
@@ -326,9 +345,26 @@ fn amphibian_rhapsody_stance_songs_groovin_scepter_and_reset() {
 
     // Attack from buffed ally deals bonus magic damage.
     let hp_before_atk = fx.hp(fx.foe);
-    push_attack_hit(&mut fx.world, ally, fx.foe, 100);
-    fx.step(2);
+    let mut events = super::hero_harness::attack_hit_events(&mut fx.world, ally, fx.foe, 100);
+    events.extend(fx.world.step());
+    events.extend(fx.world.step());
     assert!(fx.hp(fx.foe) < hp_before_atk - Fixed::from_int(70));
+    // The song repeats 30% of the 100 attack, amplified by the on-beat 10%,
+    // as Magical damage through Pudge’s 27% resistance.
+    let magic: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                kind: bota_proto::DamageKind::Magical,
+                inflictor,
+                ..
+            } if target == wire_id(fx.foe) && inflictor == song => Some(amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(magic, [25]);
 
     let rank = fx
         .world

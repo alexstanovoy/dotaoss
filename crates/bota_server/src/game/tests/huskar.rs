@@ -100,7 +100,6 @@ fn huskar_base_stats_and_blood_magic_innate_zero_mana_hp_cost_and_ad_decoupling(
         !f.world.short_of_mana_for(f.hero, ItemId::DAGON),
         "Blood Magic unit is never short of mana for items"
     );
-    let hp_before = f.hp(f.hero);
     let foe = wire_id(f.foe);
     let events = item_events(&mut f, 0, Target::Unit(foe), 5);
     // Dagon 400 magical against Pudge L1 (27% resistance).
@@ -109,11 +108,8 @@ fn huskar_base_stats_and_blood_magic_innate_zero_mana_hp_cost_and_ad_decoupling(
         [292],
         "Huskar must be able to cast Dagon via Blood Magic"
     );
-    // Kept weak: 120 * 0.72 = 86.4 of self-damage is fractional (held for W0).
-    assert!(
-        f.hp(f.hero) < hp_before,
-        "Blood Magic must convert Dagon's mana cost into self HP loss"
-    );
+    // Dagon costs 120 and adds 6 INT to Huskar’s 18, so he resists 28%.
+    assert_eq!(hits_on(&events, f.hero).collect::<Vec<_>>(), [87]);
 
     // Blood Magic self-damage is non-lethal (cannot deny self even at 10 HP).
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(10);
@@ -159,21 +155,12 @@ fn inner_fire_hp_cost_damage_disarm_knockback_bkb_and_l10_talent() {
     f.world.refresh_stats();
 
     let q_slot = slot_of(&f.world, f.hero, AbilityId::INNER_FIRE);
-    let caster_hp_before = f.hp(f.hero);
-    let foe_hp_before = f.hp(f.foe);
     let foe_pos_before = f.pos(f.foe);
-    f.cast(0, q_slot, Target::None);
-    f.step(20);
-
-    // Kept weak: 150 * 0.7275 and 320 * 0.73 are fractional (held for W0).
-    assert!(
-        f.hp(f.hero) < caster_hp_before,
-        "Inner Fire must pay HP cost"
-    );
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
-        "Inner Fire must deal Magical damage"
-    );
+    let events = f.cast_events((0, q_slot, Target::None), 20);
+    // Rank-four Inner Fire costs 150 HP through 27.25% self MR and deals
+    // 320 Magical to Pudge through his 27% resistance.
+    assert_eq!(hits_on(&events, f.hero).collect::<Vec<_>>(), [110]);
+    assert_eq!(hits_on(&events, f.foe).collect::<Vec<_>>(), [234]);
     assert!(
         f.has_effect(f.foe, EffectId::HUSKAR_INNER_FIRE_DISARM),
         "Inner Fire must apply its silence debuff to nearby enemy"

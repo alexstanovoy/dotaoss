@@ -103,18 +103,23 @@ fn sprout_ring_of_trees_aoe_damage_linkens_and_expiry() {
     );
 
     let planted_before = f.world.trees.planted().len();
-    let foe_hp_before = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(15);
+    let events: Vec<_> = (0..15).flat_map(|_| f.world.step()).collect();
 
     assert_eq!(
         f.world.trees.planted().len(),
         planted_before + 8,
         "Sprout must plant a ring of 8 temporary trees"
     );
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
-        "Sprout must deal AoE Magical damage to enemies"
+    // Rank-four Sprout deals 280 Magical through 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(Ab::SPROUT))
+        ),
+        Some(205)
     );
 
     // Trees auto-expire after Sprout duration (4.0s = 120 ticks at L4).
@@ -267,16 +272,21 @@ fn curse_of_the_forest_shard_passive_applies_on_hero_attack() {
     f.step(1);
 
     assert_eq!(f.world.carried_level(f.hero, Ab::CURSE_OF_THE_FOREST), 1);
-    let foe_hp_before = f.hp(f.foe);
     let foe_ms_before = f.world.stats.get(f.foe).unwrap().move_speed;
 
     f.world.on_attack_landed_furion(f.hero, f.foe);
-    f.step(35);
+    let events: Vec<_> = (0..35).flat_map(|_| f.world.step()).collect();
 
     assert!(f.has_effect(f.foe, Ef::CURSE_OF_THE_FOREST));
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
-        "Curse of the Oldgrowth must deal Magical DoT"
+    // Curse deals 24 Magical per second through 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(Ab::CURSE_OF_THE_FOREST))
+        ),
+        Some(18)
     );
     assert!(
         f.world.stats.get(f.foe).unwrap().move_speed < foe_ms_before,
@@ -312,27 +322,34 @@ fn wrath_of_nature_global_bounces_ramping_damage_scepter_root_and_teardown() {
     f.world.all_vision = true;
     f.step(1);
 
-    let hp1_before = f.hp(f.foe);
-    let hp2_before = f.hp(foe2);
-
     // Wrath of Nature is slot 4 (hidden innate SPIRIT_OF_THE_FOREST is at tail slot 5).
     f.cast(0, 4, Target::Unit(wire_id(f.foe)));
+    let mut events = Vec::new();
+    let wrath = Some(bota_proto::Inflictor::Ability(Ab::WRATH_OF_NATURE));
     for _ in 0..30 {
-        f.step(1);
-        if f.hp(foe2) < hp2_before {
+        events.extend(f.world.step());
+        if super::hero_harness::damage_from(&events, f.hero, foe2, wrath).is_some() {
             break;
         }
     }
-
-    let dmg1 = hp1_before - f.hp(f.foe);
-    let dmg2 = hp2_before - f.hp(foe2);
-    assert!(
-        dmg1 > Fixed::ZERO && dmg2 > Fixed::ZERO,
-        "Wrath of Nature must bounce between visible enemies"
+    // Rank-three Wrath 180 + 30 talent, with 10% growth per bounce and 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(Ab::WRATH_OF_NATURE))
+        ),
+        Some(154)
     );
-    assert!(
-        dmg2 > dmg1,
-        "Wrath of Nature bounce 2 must deal more damage than bounce 1 (dmg1={dmg1}, dmg2={dmg2})"
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            foe2,
+            Some(bota_proto::Inflictor::Ability(Ab::WRATH_OF_NATURE))
+        ),
+        Some(169)
     );
     assert!(
         f.has_effect(f.foe, Ef::WRATH_OF_NATURE_ENTANGLE),
@@ -570,24 +587,21 @@ fn sprout_magical_damage_pays_debuff_immunity_magic_resistance() {
             );
             f.world.refresh_stats();
         }
-        let hp_before = f.hp(f.foe);
         assert!(
             f.world
                 .begin_ability(f.hero, AbilitySlot(0), Target::Unit(wire_id(f.foe)))
         );
-        f.step(2);
-        (hp_before - f.hp(f.foe)).to_int()
+        let events: Vec<_> = (0..2).flat_map(|_| f.world.step()).collect();
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(Ab::SPROUT)),
+        )
     };
-    let normal = sample(false);
-    let under_avatar = sample(true);
-    assert!(
-        normal >= 45,
-        "normal Sprout damage should land, got {normal}"
-    );
-    assert!(
-        under_avatar > 0 && under_avatar <= normal / 2,
-        "Sprout Magical damage under Avatar must apply 60% Debuff Immunity MR (normal={normal}, avatar={under_avatar})"
-    );
+    // Rank-one Sprout deals 70 Magical through 27% resistance and Avatar’s 60%.
+    assert_eq!(sample(false), Some(52));
+    assert_eq!(sample(true), Some(21));
 }
 
 #[test]

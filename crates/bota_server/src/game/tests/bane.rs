@@ -271,6 +271,7 @@ fn brain_sap_pure_damage_heal_bkb_pierce_shard_aoe_and_talents() {
     f.world.refresh_stats();
     f.world.health.get_mut(f.foe).unwrap().hp = f.max_hp(f.foe);
 
+    let regeneration = regeneration_over(&f, f.hero, 13);
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
     let mut secondary = Vec::new();
     for _ in 0..12 {
@@ -284,10 +285,10 @@ fn brain_sap_pure_damage_heal_bkb_pierce_shard_aoe_and_talents() {
     }
     // 300 + 275 damage on both.
     assert_eq!(secondary, [575], "shard secondary damage");
-    let healed = (f.hp(f.hero) - Fixed::from_int(200)).to_int();
-    assert!(
-        (745..=754).contains(&healed),
-        "primary plus 30% secondary heal was {healed}"
+    // Bane heals 575 from the main target and 30% of 575 from the secondary.
+    assert_eq!(
+        f.hp(f.hero),
+        Fixed::from_int(200 + 575) + Fixed::from_ratio(345, 2) + regeneration
     );
 }
 
@@ -710,9 +711,14 @@ fn bane_and_the_drafter_can_hit_the_drafted_nightmare_without_transferring_it() 
     f.step(31);
 
     for attacker in [f.hero, bane] {
-        let before = f.hp(f.foe);
-        super::hero_harness::push_attack_hit(&mut f.world, attacker, f.foe, 25);
-        assert!(f.hp(f.foe) < before);
+        let block = super::support::next_innate_block(&f.world, f.foe);
+        let events = super::hero_harness::attack_hit_events(&mut f.world, attacker, f.foe, 25);
+        // The fixed attack spends Pudge’s innate block, if rolled, then pays 13/6 armor.
+        let expected = ((25 - block) * 100 + 112) / 113;
+        assert_eq!(
+            super::hero_harness::damage_from(&events, attacker, f.foe, None),
+            Some(expected)
+        );
         assert!(f.has_effect(f.foe, Ef::BANE_NIGHTMARE));
         assert!(!f.has_effect(attacker, Ef::BANE_NIGHTMARE));
     }

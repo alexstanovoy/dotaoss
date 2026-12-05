@@ -399,15 +399,13 @@ fn a_queued_click_on_a_rotated_slot_is_refused_after_invoke_moves_it() {
 fn cold_snap_freezes_again_on_damage_once_its_freeze_cooldown_passes() {
     let mut fx = invoker(500);
     invoke(&mut fx, [QUAS, QUAS, QUAS]);
-    let hp0 = fx.hp(fx.foe);
     let target = Target::Unit(wire_id(fx.foe));
     press(&mut fx, FRONT, target);
-    fx.step(3);
+    let damage = fx.step_hits_of(3, fx.foe, bota_proto::Inflictor::Ability(Ab::COLD_SNAP));
     assert!(fx.has_effect(fx.foe, Ef::COLD_SNAP));
     assert!(fx.wears(fx.foe, bota_core::ModifierKind::Stunned));
-    // Kept weak: freeze_damage 76 * 0.73 = 55.48 is fractional (held for W0).
-    let first = hp0 - fx.hp(fx.foe);
-    assert!(first > Fixed::ZERO, "the first freeze deals its damage");
+    // Cold Snap’s freeze damage of 76 Magical through 27% resistance.
+    assert_eq!(damage, [56]);
     fx.step(30);
     let before = fx.hp(fx.foe);
     super::hero_harness::push_attack_hit(&mut fx.world, fx.hero, fx.foe, 50);
@@ -450,10 +448,10 @@ fn tornado_lifts_dispels_and_damages_on_landing() {
     fx.step(20);
     assert!(fx.has_effect(fx.foe, Ef::INVOKER_TORNADO), "lifted");
     assert_eq!(fx.hp(fx.foe), hp0, "no damage while airborne");
-    fx.step(90);
+    let damage = fx.step_hits_of(90, fx.foe, bota_proto::Inflictor::Ability(Ab::TORNADO));
     assert!(!fx.has_effect(fx.foe, Ef::INVOKER_TORNADO));
-    // Kept weak: (50 + 315) * 0.73 = 266.45 is fractional (held for W0).
-    assert!(fx.hp(fx.foe) < hp0, "landing damage");
+    // Tornado lands for 50 + 315 Magical through 27% resistance.
+    assert_eq!(damage, [267]);
     assert!(fx.world.invoker.is_idle());
 }
 
@@ -695,24 +693,29 @@ fn ice_wall_slows_and_burns_enemies_on_it() {
     invoke(&mut fx, [QUAS, QUAS, EXORT]);
     let facing = bota_core::facing_towards(fx.pos(fx.hero), fx.pos(fx.foe));
     fx.world.transform.get_mut(fx.hero).unwrap().facing = facing;
-    let hp0 = fx.hp(fx.foe);
     press(&mut fx, FRONT, Target::None);
-    fx.step(20);
+    let damage = fx.step_hits_of(20, fx.foe, bota_proto::Inflictor::Ability(Ab::ICE_WALL));
     assert!(fx.has_effect(fx.foe, Ef::ICE_WALL_SLOW));
-    // Kept weak: 33 * 0.73 = 24.09 a beat is fractional (held for W0).
-    assert!(fx.hp(fx.foe) < hp0);
+    // Ice Wall deals 33 Magical per beat through 27% resistance.
+    assert_eq!(damage, [25; 2]);
 }
 
 #[test]
 fn deafening_blast_damages_knocks_back_and_disarms() {
     let mut fx = invoker(400);
     invoke(&mut fx, [QUAS, WEX, EXORT]);
-    let (hp0, at0) = (fx.hp(fx.foe), fx.pos(fx.foe));
+    let at0 = fx.pos(fx.foe);
     let target = at_foe(&fx);
     press(&mut fx, FRONT, target);
-    fx.step(20);
-    // Kept weak: 310 * 0.73 = 226.3 is fractional (held for W0).
-    assert!(fx.hp(fx.foe) < hp0);
+    // Deafening Blast deals 310 Magical through 27% resistance.
+    assert_eq!(
+        fx.step_hits_of(
+            20,
+            fx.foe,
+            bota_proto::Inflictor::Ability(Ab::DEAFENING_BLAST)
+        ),
+        [227]
+    );
     assert!(fx.has_effect(fx.foe, Ef::DEAFENING_BLAST_DISARM));
     assert!(fx.pos(fx.foe).x > at0.x, "pushed away from Invoker");
 }

@@ -135,7 +135,7 @@ fn strafe_grants_attack_speed_range_and_talents() {
 #[test]
 fn searing_arrows_manual_orb_and_autocast_deal_bonus_damage() {
     use crate::game::UnitOrder;
-    use bota_proto::{AbilitySlot, DamageKind, EventKind};
+    use bota_proto::{AbilitySlot, EventKind};
 
     static FIXED_DAMAGE_CLINKZ: bota_core::UnitDef = bota_core::UnitDef {
         damage_spread: 0,
@@ -168,14 +168,10 @@ fn searing_arrows_manual_orb_and_autocast_deal_bonus_damage() {
             }
         };
         let attacker = *f.world.stats.get(f.hero).unwrap();
-        let defender = *f.world.stats.get(f.foe).unwrap();
         let block = super::support::next_innate_block(&f.world, f.foe);
-        let expected = super::hero_harness::reported_damage(
-            attacker.damage + 65 - block,
-            DamageKind::Physical,
-            defender.armor,
-            defender.magic_resist_bp,
-        );
+        // Clinkz has 19 minimum weapon damage plus 41 whole AGI at level seven.
+        // Searing Arrows adds 65; Pudge pays 13/6 armor after innate block.
+        let expected = ((125 - block) * 100 + 112) / 113;
         let mana_before = f.world.mana.get(f.hero).unwrap().mana;
         let mut damage = Vec::new();
         let mut launched = None;
@@ -464,8 +460,7 @@ fn skeleton_walk_expiry_spawns_archers_with_owner_range_and_running_strafe() {
 
 #[test]
 fn infernal_shred_reduces_armor_only_for_its_source_even_during_break() {
-    use super::hero_harness::push_attack_hit;
-    use bota_proto::DamageKind;
+    use super::hero_harness::{attack_hit_events, damage_from};
 
     let mut f = HeroTestFixture::new(HeroId::CLINKZ, 1000);
     let unrelated = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (0, 150));
@@ -483,36 +478,23 @@ fn infernal_shred_reduces_armor_only_for_its_source_even_during_break() {
         None,
     );
     f.world.ensure_stats(f.foe);
-    let armor = f.world.stats.get(f.foe).unwrap().armor;
-    let damage = 500;
-    // What a strike takes of `damage` through `armor`, after the foe's own block of it.
-    let strike = |world: &mut World, by, on, armor| {
+    let strike = |world: &mut World, by, on, armor_denominator| {
         let max_hp = world.stats.get(on).unwrap().max_hp;
         world.health.get_mut(on).unwrap().hp = max_hp;
-        let own = super::support::next_innate_block(world, on);
-        push_attack_hit(world, by, on, damage);
-        let taken = (max_hp - world.health.get(on).unwrap().hp).to_int();
-        (
-            taken,
-            bota_core::mitigate(damage - own, DamageKind::Physical, armor, 0),
-        )
+        let block = super::support::next_innate_block(world, on);
+        let events = attack_hit_events(world, by, on, 500);
+        let expected = ((500 - block) * 10_000 + armor_denominator - 1) / armor_denominator;
+        assert_eq!(damage_from(&events, by, on, None), Some(expected));
     };
-    let unshredded = bota_core::mitigate(damage, DamageKind::Physical, armor, 0);
-    let (taken, expected) = strike(&mut f.world, f.hero, f.foe, armor);
-    assert_eq!(taken, expected);
+    // Pudge’s 13/6 armor plus 25 gives a physical divisor of 2.63.
+    strike(&mut f.world, f.hero, f.foe, 26_300);
     assert!(f.has_effect(f.foe, Ef::CLINKZ_INFERNAL_SHRED));
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(f.foe), Ab::POWER_COGS, Some(90));
-    let (taken, expected) = strike(&mut f.world, unrelated, f.foe, armor);
-    assert_eq!(taken, expected, "unshredded for another source");
-    let pierced = Fixed {
-        raw: (i64::from(armor.raw) * 97 / 100) as i32,
-    };
-    let shredded = bota_core::mitigate(damage, DamageKind::Physical, pierced, 0);
-    assert!(shredded > unshredded);
+    strike(&mut f.world, unrelated, f.foe, 26_300);
+    // Infernal Shred removes 3% of that armor only for Clinkz, divisor 2.5811.
     for _ in 0..2 {
-        let (taken, expected) = strike(&mut f.world, f.hero, f.foe, pierced);
-        assert_eq!(taken, expected, "shredded for its source");
+        strike(&mut f.world, f.hero, f.foe, 25_811);
     }
 }
 
