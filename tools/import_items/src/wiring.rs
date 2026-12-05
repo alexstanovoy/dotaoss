@@ -2,7 +2,8 @@
 //! keys with their fates, each carried by some admitted block, and no value of an imported
 //! ability is unwired (read by no rule of the server, the client library or the core crate)
 //! beyond those of `unwired.txt`, a baseline that may only shrink, nor beyond the baseline of
-//! the reviewed base (`origin/main`, or the file `BOTA_UNWIRED_BASE_FILE` names).
+//! the reviewed base (`origin/main`, or the file `BOTA_UNWIRED_BASE_FILE` names). Known values
+//! still in the scripts after their gameplay was removed are listed in `RETIRED_VALUES`.
 //!
 //! A value is wired by a read the scanner resolves to its row:
 //! - a field of its typed values, `ROW_V.field`, named directly, through a renamed import (in
@@ -1997,16 +1998,31 @@ fn scan_sources(
     (readers, wired)
 }
 
-/// Every value no hand source wires, as `ROW_V.field`, the files of `overrides` read as given.
+/// Values still imported from the scripts for mechanics that Dota removed.
+const RETIRED_VALUES: &[&str] = &[
+    // 7.40 removed Shard Fissure walking. Build 6997 keeps its linger value
+    // with application radius zero and omits walking from the Shard tooltip.
+    "EARTHSHAKER_FISSURE_V.free_pathing_linger_duration",
+];
+
+/// Every active value no hand source wires, as `ROW_V.field`, the files of `overrides` read as given.
 fn unwired_with(overrides: &BTreeMap<PathBuf, String>) -> BTreeSet<String> {
     let rows = rows();
     let (readers, mut wired) = scan_sources(overrides, &rows);
     wired.extend(dynamic_reads(&readers, &rows));
-    rows.values()
+    let mut unwired: BTreeSet<String> = rows
+        .values()
         .flat_map(|row| row.values.iter().map(move |(_, field)| (row, field)))
         .filter(|(row, field)| !wired.contains(&(row.name.clone(), (*field).clone())))
         .map(|(row, field)| format!("{}_V.{field}", row.name))
-        .collect()
+        .collect();
+    for retired in RETIRED_VALUES {
+        assert!(
+            unwired.remove(*retired),
+            "retired value {retired} is absent from the import or has a live reader"
+        );
+    }
+    unwired
 }
 
 /// The baseline as its file writes it: one line a row, its unwired fields after it.
