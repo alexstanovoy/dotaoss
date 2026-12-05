@@ -975,7 +975,9 @@ fn a_public_split_earth_echo_does_not_reveal_its_caster() {
         .expect("Dire receives the pending echo");
     assert_eq!(marker.remaining_ticks, 0);
     assert!(
-        view.units.iter().all(|unit| unit.hero != Some(HeroId::LESHRAC)),
+        view.units
+            .iter()
+            .all(|unit| unit.hero != Some(HeroId::LESHRAC)),
         "the marker reveals neither Leshrac nor his position"
     );
 }
