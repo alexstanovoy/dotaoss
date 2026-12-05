@@ -20,6 +20,7 @@ abilities!(
     ROLLUP_STOP
         .with_shard(true)
         .with_hidden(false)
+        .with_bar(crate::BarRule::WhileEffect(bota_proto::EffectId::ROLLUP))
         .with_behavior_flags(crate::Behavior::IMMEDIATE)
         .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     FORTUNE_FAVORS_THE_BOLD,

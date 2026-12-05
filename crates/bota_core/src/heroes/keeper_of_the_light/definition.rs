@@ -32,7 +32,10 @@ abilities!(
     BLINDING_LIGHT.with_cast_range(CastRange::Levels(
         data::KEEPER_OF_THE_LIGHT_BLINDING_LIGHT.cast_range,
     )),
-    SOLAR_BIND.with_hidden(false).with_block(BlockTiming::Cast),
+    SOLAR_BIND
+        .with_hidden(false)
+        .with_block(BlockTiming::Cast)
+        .with_bar(crate::BarRule::WhileEffect(bota_proto::EffectId::SPIRIT_FORM)),
     WILL_O_WISP.with_scepter(true).with_hidden(false),
     ILLUMINATE_END
         .with_hidden(false)

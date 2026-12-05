@@ -112,6 +112,21 @@ pub enum BlockTiming {
     Impact,
 }
 
+/// When Dota's own bar shows an ability that its script reveals later than the hero's spawn,
+/// beyond the grant flags that [`AbilityDef::granted_by_scepter`] and `granted_by_shard` carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarRule {
+    /// By the ordinary rules: the grant flags, its parent's button, the hero's level.
+    Ordinary,
+    /// Once the hero holds the upgrade, though the upgrade does not grant the ability: Dota
+    /// keeps an innate hidden until then.
+    WithUpgrade(crate::HeroUpgrade),
+    /// While the unit wears the effect, as a stop or a toggle is shown while it applies.
+    WhileEffect(bota_proto::EffectId),
+    /// Never on its own: the button of its parent takes its place.
+    InParentButton,
+}
+
 /// What a hostile spell shield does with the cast.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReflectPolicy {
@@ -247,6 +262,8 @@ pub struct AbilityDef {
     pub granted_by_shard: bool,
     /// Whether this ability is unlocked at level 1 by Aghanim's Scepter (`IsGrantedByScepter = 1`).
     pub granted_by_scepter: bool,
+    /// When the bar shows it, apart from the two grants above.
+    pub bar: BarRule,
     /// Maximum charges per level for charge-based abilities, when configured on the definition.
     pub max_charges: &'static [u8],
     /// Ticks to restore one charge per level for charge-based abilities, when configured.
@@ -309,6 +326,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     procs_magic_stick: true,
     granted_by_shard: false,
     granted_by_scepter: false,
+    bar: BarRule::Ordinary,
     max_charges: &[],
     charge_restore_time: &[],
     target_team: None,
@@ -989,6 +1007,12 @@ impl AbilityDef {
     #[must_use]
     pub const fn with_granted_by_scepter(mut self, granted_by_scepter: bool) -> Self {
         self.granted_by_scepter = granted_by_scepter;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_bar(mut self, bar: BarRule) -> Self {
+        self.bar = bar;
         self
     }
 

@@ -5,7 +5,10 @@ abilities!(
     MIND_FLARE.with_block(BlockTiming::Cast),
     SPIKED_CARAPACE,
     BURROW.with_scepter(true).with_hidden(false),
-    UNBURROW.with_scepter(true).with_hidden(false),
+    UNBURROW
+        .with_scepter(true)
+        .with_hidden(false)
+        .with_bar(crate::BarRule::InParentButton),
     VENDETTA,
     SCARAB_METABOLISM,
 );

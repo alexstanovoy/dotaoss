@@ -934,6 +934,15 @@ impl World {
         id == AbilityId::EMPTY_SOUVENIR || Self::is_ringmaster_souvenir(id)
     }
 
+    /// The ability the hero script lists in the place of a souvenir slot, whichever souvenir it holds.
+    pub(crate) fn souvenir_script_ability(id: AbilityId) -> AbilityId {
+        if Self::is_souvenir_slot(id) {
+            AbilityId::EMPTY_SOUVENIR
+        } else {
+            id
+        }
+    }
+
     fn set_souvenir_slot(&mut self, unit: Entity, id: AbilityId) {
         if let Some(book) = self.abilities.get_mut(unit)
             && let Some(slot) = book

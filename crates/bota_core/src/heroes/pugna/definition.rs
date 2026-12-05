@@ -41,7 +41,7 @@ abilities!(
     NETHER_WARD.with_cast_range(CastRange::Value(
         &data::PUGNA_NETHER_WARD_V.ability_cast_range
     ),),
-    OBLIVION_SAVANT,
+    OBLIVION_SAVANT.with_bar(crate::BarRule::WithUpgrade(crate::HeroUpgrade::Scepter)),
 );
 
 pub const LIFE_DRAIN: AbilityDef = AbilityDef {

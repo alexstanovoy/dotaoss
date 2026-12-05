@@ -401,25 +401,20 @@ impl World {
     ) -> bota_proto::Kit {
         let bag = self.inventory.get(hero);
         bota_proto::Kit {
-            abilities: self.abilities.get(hero).map_or_else(Vec::new, |book| {
-                let view_entry = |(index, held): (usize, &crate::game::AbilityState)| {
-                    let can_learn = book.can_raise(index, seat.level);
-                    let mut view = ability_view(held, false, can_learn, mana_rate, seat.upgrades);
-                    self.project_cast_range(hero, held, &mut view, false);
-                    view.max_level = book.max_level(held.id);
-                    view
-                };
-                if let Some(entries) = book.hud_entries() {
-                    entries
-                        .map(|entry| entry.map_or_else(empty_ability_view, view_entry))
-                        .collect()
-                } else {
-                    self.visible_ability_slots(hero, book)
-                        .into_iter()
-                        .map(|index| view_entry((index, &book.slots[index])))
-                        .collect()
-                }
-            }),
+            abilities: {
+                let mut abilities = Vec::new();
+                self.ability_views(
+                    hero,
+                    AbilityProjectionMode::Own {
+                        level: seat.level,
+                        mana_rate,
+                        upgrades: self.effective_upgrades_of(hero),
+                    },
+                    &mut abilities,
+                    &mut Vec::new(),
+                );
+                abilities
+            },
             items: bag.map_or_else(Vec::new, |bag| {
                 item_views(bag, mana_rate, clocks, self.tick)
             }),
@@ -2033,7 +2028,11 @@ fn has_hidden_before_shown(book: &crate::game::AbilityBook) -> bool {
 
 fn has_contextual_hud(book: &crate::game::AbilityBook) -> bool {
     book.slots.iter().any(|held| {
-        matches!(
+        bota_core::ability_def(held.id).is_some_and(|def| {
+            def.granted_by_scepter
+                || def.granted_by_shard
+                || def.bar != bota_core::BarRule::Ordinary
+        }) || matches!(
             held.id,
             AbilityId::CHAKRAM
                 | AbilityId::TINY_TOSS_TREE
@@ -2129,6 +2128,11 @@ impl World {
         held: &crate::game::AbilityState,
         own_side: bool,
     ) -> bool {
+        if !self.drafted_kits.enabled
+            && let Some(shown) = self.native_upgrade_slot_shown(entity, held)
+        {
+            return shown;
+        }
         if !self.bear_cast_slot_visible(entity, held.id) {
             return false;
         }
@@ -2174,6 +2178,41 @@ impl World {
             return true;
         }
         self.ad_drafted_slot_shown(entity, held, own_side)
+    }
+
+    /// Dota's own bar hides what an upgrade grants until the upgrade is acquired, and what the
+    /// script reveals later than the spawn until then. None leaves the ordinary rules to decide.
+    fn native_upgrade_slot_shown(
+        &self,
+        entity: Entity,
+        held: &crate::game::AbilityState,
+    ) -> Option<bool> {
+        if Self::is_souvenir_slot(held.id) {
+            return Some(true);
+        }
+        let def = bota_core::ability_def(held.id)?;
+        match def.bar {
+            bota_core::BarRule::Ordinary => {}
+            bota_core::BarRule::WithUpgrade(bota_core::HeroUpgrade::Scepter) => {
+                return Some(self.has_scepter(entity));
+            }
+            bota_core::BarRule::WithUpgrade(bota_core::HeroUpgrade::Shard) => {
+                return Some(self.has_shard(entity));
+            }
+            bota_core::BarRule::WithUpgrade(bota_core::HeroUpgrade::MoonShard) => {
+                return Some(false);
+            }
+            bota_core::BarRule::WhileEffect(effect) => {
+                return Some(self.has_effect(entity, effect));
+            }
+            bota_core::BarRule::InParentButton => return Some(false),
+        }
+        // A granted ability that only its own state brings forward (a release, a detonation)
+        // stays off the bar until then.
+        (def.granted_by_shard || def.granted_by_scepter).then(|| {
+            self.ability_upgrade_enabled(entity, held.id)
+                && self.ability_slot_available(entity, *held)
+        })
     }
 
     fn ad_drafted_slot_shown(
@@ -2359,6 +2398,11 @@ impl World {
         self.project_familiar_command(entity, &mut view);
         let edda_extended = ability.level == 5 && book.edda_level(ability.id) != 0;
         self.project_cast_range(entity, ability, &mut view, edda_extended);
+        let levels = self.scepter_ability_levels(entity, ability.id);
+        if levels > 0 {
+            view.level = Some(ability.level + levels);
+            view.max_level += levels;
+        }
         view
     }
 
@@ -2436,9 +2480,25 @@ impl World {
                         .then_some(index)
                 }),
         );
+        if !self.drafted_kits.enabled
+            && has_contextual_hud(book)
+            && let Some(data) = self
+                .hero
+                .get(entity)
+                .and_then(|hero| bota_core::hero_data(*hero))
+        {
+            shown.sort_by_key(|&index| {
+                let id = book.slots[index].id;
+                let id = Self::souvenir_script_ability(id);
+                let key = bota_core::ability_def(id).map(|def| def.key);
+                data.abilities
+                    .iter()
+                    .position(|held| Some(*held) == key)
+                    .unwrap_or(usize::MAX)
+            });
+        }
         let ability = |index: usize| &book.slots[index];
         if own_side
-            && self.drafted_kits.enabled
             && self.is_burrowed(entity)
             && let Some(button) = shown
                 .iter_mut()
@@ -2585,40 +2645,40 @@ impl World {
                 Some(index)
             }
         } else {
+            // An ability the bar shows on its own is that button, ahead of a stand-in for it.
+            if let Some(own) = shown.iter().position(|&at| at == index) {
+                return Some(own);
+            }
             shown.iter().enumerate().position(|(shown_pos, &at)| {
                 let held = &book.slots[at];
-                at == index
-                    || (casting
-                        && book.slot(index).is_some_and(|action| {
-                            crate::game::LARGO_SONGS
-                                .iter()
-                                .position(|&song| song == action.id)
-                                == Some(shown_pos)
-                                || Self::ad_contextual_hud_pair(held.id, action.id)
-                                || matches!(
-                                    (held.id, action.id),
-                                    (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
-                                        | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
-                                        | (
-                                            AbilityId::REACTIVE_TAZER,
-                                            AbilityId::REACTIVE_TAZER_STOP
-                                        )
-                                        | (
-                                            AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
-                                            AbilityId::FOCUSED_DETONATE
-                                        )
-                                        | (AbilityId::ILLUMINATE, AbilityId::ILLUMINATE_END)
-                                        | (AbilityId::ANCESTRAL_SPIRIT, AbilityId::RETURN_SPIRIT)
-                                        | (AbilityId::SPIRIT_FORM, AbilityId::SOLAR_BIND)
-                                        | (
-                                            AbilityId::TAME_THE_BEASTS,
-                                            AbilityId::TAME_THE_BEASTS_CRACK
-                                        )
-                                        | (AbilityId::WISP_TETHER, AbilityId::WISP_TETHER_BREAK)
-                                        | (AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT)
-                                        | (AbilityId::WISP_SPIRITS_OUT, AbilityId::WISP_SPIRITS_IN)
-                                )
-                        }))
+                casting
+                    && book.slot(index).is_some_and(|action| {
+                        crate::game::LARGO_SONGS
+                            .iter()
+                            .position(|&song| song == action.id)
+                            == Some(shown_pos)
+                            || Self::ad_contextual_hud_pair(held.id, action.id)
+                            || matches!(
+                                (held.id, action.id),
+                                (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
+                                    | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
+                                    | (AbilityId::REACTIVE_TAZER, AbilityId::REACTIVE_TAZER_STOP)
+                                    | (
+                                        AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
+                                        AbilityId::FOCUSED_DETONATE
+                                    )
+                                    | (AbilityId::ILLUMINATE, AbilityId::ILLUMINATE_END)
+                                    | (AbilityId::ANCESTRAL_SPIRIT, AbilityId::RETURN_SPIRIT)
+                                    | (AbilityId::SPIRIT_FORM, AbilityId::SOLAR_BIND)
+                                    | (
+                                        AbilityId::TAME_THE_BEASTS,
+                                        AbilityId::TAME_THE_BEASTS_CRACK
+                                    )
+                                    | (AbilityId::WISP_TETHER, AbilityId::WISP_TETHER_BREAK)
+                                    | (AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT)
+                                    | (AbilityId::WISP_SPIRITS_OUT, AbilityId::WISP_SPIRITS_IN)
+                            )
+                    })
             })
         }
     }

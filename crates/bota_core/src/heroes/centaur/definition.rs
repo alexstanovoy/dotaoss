@@ -14,7 +14,10 @@ abilities!(
     imported,
     DOUBLE_EDGE.with_block(BlockTiming::Cast),
     WORK_HORSE.with_scepter(true).with_hidden(false),
-    CENTAUR_MOUNT.with_scepter(true).with_hidden(false),
+    CENTAUR_MOUNT
+        .with_scepter(true)
+        .with_hidden(false)
+        .with_bar(crate::BarRule::WhileEffect(bota_proto::EffectId::CENTAUR_WORK_HORSE)),
 );
 
 const ABILITY_IDS: &[AbilityId] = &[

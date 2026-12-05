@@ -66,6 +66,7 @@ pub const MUTUALLY_ASSURED_DESTRUCTION: AbilityDef = AbilityDef {
         AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
         &data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION,
     )
+    .with_bar(crate::BarRule::WithUpgrade(crate::HeroUpgrade::Shard))
 };
 
 const ABILITY_IDS: &[AbilityId] = &[

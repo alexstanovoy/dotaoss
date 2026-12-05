@@ -21,7 +21,9 @@ abilities!(
     OVERCLOCKING.with_scepter(true).with_hidden(false),
     JETPACK.with_shard(true).with_hidden(false),
     HOOKSHOT.with_cast_range(CastRange::Levels(data::RATTLETRAP_HOOKSHOT.cast_range)),
-    JETPACK_TOGGLE.with_hidden(false),
+    JETPACK_TOGGLE
+        .with_hidden(false)
+        .with_bar(crate::BarRule::WhileEffect(bota_proto::EffectId::JETPACK)),
 );
 
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, ARMOR_POWER, None);
