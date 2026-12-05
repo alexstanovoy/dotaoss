@@ -3,7 +3,7 @@
 use bota_core::{ModifierKind as Mk, QUARTERS_A_PIP};
 use bota_proto::{
     AbilityId as Ab, AbilitySlot, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, Inflictor,
-    ItemId, Order, RejectReason, SlotId, TalentSlot, Target, Team, Vec2,
+    ItemId, SlotId, TalentSlot, Target, Team, Vec2,
 };
 
 use super::hero_harness::{HeroTestFixture, give_item, grant_scepter, grant_shard, spawn_creep};
@@ -343,8 +343,8 @@ fn undying_bite_unlocks_with_shard_and_is_blocked_by_linkens() {
     let mut f = HeroTestFixture::new(HeroId::UNDYING, 300);
     set_undying_skills(&mut f, 7, 0, 0, 0, 0, 0);
 
-    // P0 #2 regression: UNDYING_BITE is Shard-granted, non-hidden in slot 3, cannot be learned
-    // with skill points, and refuses cast before Shard is granted.
+    // P0 #2 regression: UNDYING_BITE is Shard-granted, cannot be learned with skill points, is not
+    // on Dota's bar and refuses cast before the Shard is bought.
     let bite_def = bota_core::ability_def(Ab::UNDYING_BITE).unwrap();
     assert!(bite_def.granted_by_shard);
     assert!(!bite_def.hidden);
@@ -353,20 +353,11 @@ fn undying_bite_unlocks_with_shard_and_is_blocked_by_linkens() {
         !f.world
             .cast_undying_bite(f.hero, 0, Target::Unit(wire_id(f.foe)))
     );
-    assert_eq!(
-        f.world.validate_order(
-            SlotId(0),
-            None,
-            &Order::Cast {
-                slot: AbilitySlot(3),
-                target: Target::Unit(wire_id(f.foe)),
-            },
-        ),
-        Err(RejectReason::NotLearned)
-    );
+    assert!(!super::hero_harness::bar_of(&f.world, f.hero).contains(&Ab::UNDYING_BITE));
 
-    grant_shard(&mut f.world, f.hero);
+    super::hero_harness::purchase_shard(&mut f.world, f.hero);
     assert_eq!(f.world.carried_level(f.hero, Ab::UNDYING_BITE), 1);
+    assert!(super::hero_harness::bar_of(&f.world, f.hero).contains(&Ab::UNDYING_BITE));
 
     let pos_before = f.pos(f.hero);
     let hp_before = f.hp(f.foe);

@@ -99,12 +99,13 @@ fn lich_base_stats_and_sacrifice_denies_without_a_passive() {
 
     // Rejects enemy creep target (friendly non-hero creep only).
     let enemy_creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(200, 100));
+    let death_charge = super::hero_harness::button_of_book_slot(&f.world, 0, 4);
     assert_eq!(
         f.world.validate_order(
             SlotId(0),
             None,
             &Order::Cast {
-                slot: AbilitySlot(4),
+                slot: death_charge,
                 target: Target::Unit(wire_id(enemy_creep)),
             },
         ),

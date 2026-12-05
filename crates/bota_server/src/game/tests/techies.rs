@@ -455,7 +455,8 @@ fn techies_queued_mad_cast_uses_the_projected_slot() {
     let mut fx = techies_fixture(230);
     grant_shard(&mut fx.world, fx.hero);
     let slot = projected_slot(&fx.world, fx.hero, AbilityId::MUTUALLY_ASSURED_DESTRUCTION);
-    assert_eq!(slot, AbilitySlot(5));
+    // The bar shows the Shard's ability after the three abilities Dota shows before it.
+    assert_eq!(slot, AbilitySlot(3));
     fx.world.set_order(fx.hero, crate::game::UnitOrder::Hold);
     let order = Order::Cast {
         slot,

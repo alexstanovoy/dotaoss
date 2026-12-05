@@ -1531,7 +1531,14 @@ fn flaming_lasso_primal_roar_and_nether_strike_emit_non_piercing_magical_hits() 
             Modifier::new(ModifierKind::SpellImmunity, Some(fx.foe), None, Some(300)),
         );
         fx.world.refresh_stats();
-        let slot = fx.projected_slot(ability);
+        // `begin_ability` takes a book place, which is not the bar button of a hero whose bar hides an upgrade's ability.
+        let slot = bota_proto::AbilitySlot(
+            fx.world
+                .abilities
+                .get(fx.hero)
+                .and_then(|book| book.slots.iter().position(|held| held.id == ability))
+                .expect("the ability is in the book") as u8,
+        );
         assert!(
             fx.world
                 .begin_ability(fx.hero, slot, Target::Unit(wire_id(fx.foe)))

@@ -360,9 +360,13 @@ fn sunder_refuses_debuff_immune_targets_before_windup() {
             raw: f.max_hp(f.hero).raw / 5,
         };
         f.world.fill_pools(mark);
+        let button = super::hero_harness::button_of_book_slot(&f.world, 0, SUNDER);
         let slot = AbilitySlot(SUNDER);
         let target = Target::Unit(wire_id(mark));
-        let order = Order::Cast { slot, target };
+        let order = Order::Cast {
+            slot: button,
+            target,
+        };
         assert_eq!(
             f.world.check_order(SlotId(0), None, &order, false),
             Err(RejectReason::WrongTargetKind)

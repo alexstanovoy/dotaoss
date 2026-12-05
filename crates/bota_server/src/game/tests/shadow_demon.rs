@@ -532,7 +532,7 @@ fn disrupted_enemy_takes_poison_and_can_be_purged_in_fog_mode() {
 
     assert!(!f.world.shows(Team::Radiant, f.foe));
     let purge = Order::Cast {
-        slot: AbilitySlot(5),
+        slot: super::hero_harness::button_of_book_slot(&f.world, 0, 5),
         target: foe,
     };
     assert_eq!(f.world.validate_order(SlotId(0), None, &purge), Ok(()));

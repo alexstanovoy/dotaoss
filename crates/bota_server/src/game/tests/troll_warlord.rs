@@ -12,7 +12,7 @@ use super::hero_harness::{HeroTestFixture, give_item, grant_scepter, grant_shard
 
 const SWITCH_STANCE: u8 = 0;
 const WHIRLING_AXES_RANGED: u8 = 1;
-const TRANCE_BUTTON: u8 = 4;
+const BATTLE_TRANCE_SLOT: u8 = 5;
 
 fn troll_fixture(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::TROLL_WARLORD, enemy_offset)
@@ -377,7 +377,7 @@ fn battle_trance_immortal_floor_lifesteal_forced_attack_l20_ally_l25_stun_and_re
         fx.world.refresh_stats();
         assert!(fx.world.held(fx.hero));
 
-        fx.cast(0, TRANCE_BUTTON, Target::None);
+        fx.cast(0, BATTLE_TRANCE_SLOT, Target::None);
         assert!(fx.has_effect(fx.hero, EffectId::BATTLE_TRANCE));
         assert!(
             !fx.world.held(fx.hero),
@@ -441,7 +441,7 @@ fn battle_trance_locks_orders_and_reveals_target_while_ignoring_slows() {
     fx.world.all_vision = false;
     fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 0, 0, 1]);
     fx.world.settle();
-    fx.cast(0, TRANCE_BUTTON, Target::None);
+    fx.cast(0, BATTLE_TRANCE_SLOT, Target::None);
     fx.step(2);
     let valid = |world: &crate::game::World, order| world.validate_order(SlotId(0), None, &order);
     let aim = Target::Pos(fx.mid + bota_proto::Vec2::from_ints(-400, 0));
@@ -506,7 +506,7 @@ fn allied_battle_trance_survives_enemy_dispel() {
     f.set_level_and_skills(f.hero, 20, [1, 0, 0, 0, 0, 3]);
     f.world.learn_talent(f.hero, TalentSlot(5));
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (0, 100));
-    f.cast(0, TRANCE_BUTTON, Target::None);
+    f.cast(0, BATTLE_TRANCE_SLOT, Target::None);
     assert!(f.has_effect(ally, EffectId::BATTLE_TRANCE_ALLY));
     f.world.dispel(
         ally,

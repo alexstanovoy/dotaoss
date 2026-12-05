@@ -2,8 +2,7 @@
 
 use bota_core::{ModifierKind as Mk, rules as r};
 use bota_proto::{
-    AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, ItemId, Order, RejectReason,
-    SlotId, TalentSlot, Target, Team, Vec2,
+    AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, SlotId, TalentSlot, Target, Team, Vec2,
 };
 
 use super::hero_harness::{HeroTestFixture, give_item, grant_scepter, grant_shard};
@@ -206,25 +205,17 @@ fn fireball_shard_unlock_order_cast_ground_zone_lingering_burn_and_zone_cap() {
     let mut f = HeroTestFixture::new(HeroId::DRAGON_KNIGHT, 350);
     let foe_pos = f.pos(f.foe);
 
-    // P0 #1 regression: FIREBALL is non-hidden in slot 3, starts unlearned (level 0), and
-    // Order::Cast on slot 3 is refused with NotLearned before Shard is granted.
+    // Fireball is the Shard's ability: Dota's bar shows it only once the Shard is bought, and
+    // no button of the bar casts it before.
     let fireball_def = bota_core::ability_def(Ab::FIREBALL).unwrap();
     assert!(fireball_def.granted_by_shard);
     assert!(!fireball_def.hidden);
-    assert_eq!(
-        f.world.validate_order(
-            SlotId(0),
-            None,
-            &Order::Cast {
-                slot: AbilitySlot(3),
-                target: Target::Pos(foe_pos),
-            },
-        ),
-        Err(RejectReason::NotLearned)
-    );
+    assert!(!super::hero_harness::bar_of(&f.world, f.hero).contains(&Ab::FIREBALL));
+    assert_eq!(f.world.carried_level(f.hero, Ab::FIREBALL), 0);
 
-    grant_shard(&mut f.world, f.hero);
+    super::hero_harness::purchase_shard(&mut f.world, f.hero);
     assert_eq!(f.world.carried_level(f.hero, Ab::FIREBALL), 1);
+    assert!(super::hero_harness::bar_of(&f.world, f.hero).contains(&Ab::FIREBALL));
 
     // Cast Fireball via real Order::Cast on slot 3.
     let hp_before = f.hp(f.foe);

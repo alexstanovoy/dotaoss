@@ -8,7 +8,9 @@ use bota_proto::{
 
 use crate::game::{Dispel, DispelPower, Entity, wire_id};
 
-use super::hero_harness::{HeroTestFixture, give_item, grant_scepter, grant_shard, stats_of};
+use super::hero_harness::{
+    HeroTestFixture, give_item, grant_scepter, grant_shard, projected_slot, stats_of,
+};
 
 const FIREBLAST: u8 = 0;
 const IGNITE: u8 = 1;
@@ -414,7 +416,7 @@ fn ogre_magi_p0_p1_order_cast_learn_multicast_item_multicast_and_cast_speed() {
     let mut fx = ogre_fixture(350);
     let (hero, foe) = (fx.hero, fx.foe);
 
-    // P0 #2: Level 6 Ogre Magi can learn MULTICAST at projected slot 5 via Order::Learn.
+    // P0 #2: Level 6 Ogre Magi can learn MULTICAST at its projected slot via Order::Learn.
     fx.world.level.insert(hero, crate::game::Level(6));
     if let Some(seat) = fx.world.seats.iter_mut().find(|s| s.unit == Some(hero)) {
         seat.level = 6;
@@ -423,13 +425,13 @@ fn ogre_magi_p0_p1_order_cast_learn_multicast_item_multicast_and_cast_speed() {
     fx.order(
         0,
         bota_proto::Order::Learn {
-            slot: AbilitySlot(5),
+            slot: projected_slot(&fx.world, hero, AbilityId::MULTICAST),
         },
     );
     assert_eq!(
         fx.world.carried_level(hero, AbilityId::MULTICAST),
         1,
-        "MULTICAST must be learnable at projected slot 5 via Order::Learn"
+        "MULTICAST must be learnable at its projected slot via Order::Learn"
     );
 
     // P0 #1 + P1 #6: Scepter UNREFINED_FIREBLAST and Shard FIRE_SHIELD cast cleanly via Order::Cast,

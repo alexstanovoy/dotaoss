@@ -544,12 +544,20 @@ fn psionic_trap_spring_charge_cap_scepter_projection_and_reset() {
 fn psionic_trap_learn_order_spends_one_point_for_parent_and_link() {
     let mut f = HeroTestFixture::new(HeroId::TEMPLAR_ASSASSIN, 400);
     set_ta_skills(&mut f, 6, 3, 2, 0, 0);
-    let trap = AbilitySlot(slot_of(&f.world, f.hero, Ab::PSIONIC_TRAP));
+    let trap = super::hero_harness::button_of_book_slot(
+        &f.world,
+        0,
+        slot_of(&f.world, f.hero, Ab::PSIONIC_TRAP),
+    );
     f.order(0, Order::Learn { slot: trap });
     assert_eq!(f.world.carried_level(f.hero, Ab::PSIONIC_TRAP), 1);
     assert_eq!(f.world.carried_level(f.hero, Ab::PSIONIC_TRAP_SPRING), 1);
     assert_eq!(f.world.abilities.get(f.hero).unwrap().points_spent(), 6);
-    let psi_blades = AbilitySlot(slot_of(&f.world, f.hero, Ab::PSI_BLADES));
+    let psi_blades = super::hero_harness::button_of_book_slot(
+        &f.world,
+        0,
+        slot_of(&f.world, f.hero, Ab::PSI_BLADES),
+    );
     f.order(0, Order::Learn { slot: psi_blades });
     assert_eq!(f.world.carried_level(f.hero, Ab::PSI_BLADES), 0);
 }

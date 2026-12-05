@@ -73,9 +73,9 @@ fn pangolier_spawn_stats_slots_and_fortune_favors_the_bold_innate() {
             Ab::SWASHBUCKLE,
             Ab::SHIELD_CRASH,
             Ab::LUCKY_SHOT,
-            Ab::ROLLUP,
             Ab::GYROSHELL
-        ]
+        ],
+        "Roll Up is the Shard's ability and the bar shows it only once the Shard is acquired"
     );
     let odds = bota_core::Odds::percent(17);
     assert_eq!(
@@ -244,6 +244,11 @@ fn pangolier_shield_crash_hop_damage_barrier_and_scepter_slashes() {
     );
 }
 
+/// The bar button a player presses for the ability at `book_slot`.
+fn button(world: &World, book_slot: AbilitySlot) -> AbilitySlot {
+    super::hero_harness::button_of_book_slot(world, 0, book_slot.0)
+}
+
 #[test]
 fn pangolier_rolling_thunder_dispel_stun_rollup_pause_and_stop() {
     let mut f = HeroTestFixture::new(HeroId::PANGOLIER, 250);
@@ -274,7 +279,7 @@ fn pangolier_rolling_thunder_dispel_stun_rollup_pause_and_stop() {
     f.order(
         0,
         Order::Cast {
-            slot: gyro_slot,
+            slot: button(&f.world, gyro_slot),
             target: Target::None,
         },
     );
@@ -304,7 +309,7 @@ fn pangolier_rolling_thunder_dispel_stun_rollup_pause_and_stop() {
     f.order(
         0,
         Order::Cast {
-            slot: rollup_slot,
+            slot: button(&f.world, rollup_slot),
             target: Target::None,
         },
     );
@@ -319,7 +324,7 @@ fn pangolier_rolling_thunder_dispel_stun_rollup_pause_and_stop() {
     f.order(
         0,
         Order::Cast {
-            slot: rollup_stop_slot,
+            slot: button(&f.world, rollup_stop_slot),
             target: Target::None,
         },
     );
@@ -332,7 +337,7 @@ fn pangolier_rolling_thunder_dispel_stun_rollup_pause_and_stop() {
     f.order(
         0,
         Order::Cast {
-            slot: gyro_stop_slot,
+            slot: button(&f.world, gyro_stop_slot),
             target: Target::None,
         },
     );

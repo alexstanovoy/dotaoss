@@ -416,10 +416,11 @@ fn lina_projected_view_slot_indices_learn_and_cast_laguna_blade() {
         .iter()
         .position(|a| a.id == AbilityId::LAGUNA_BLADE)
         .expect("Laguna Blade in view") as u8;
+    let ult_book_slot = slot_of(&f.world, f.hero, AbilityId::LAGUNA_BLADE);
     assert_eq!(
-        ult_view_idx,
-        slot_of(&f.world, f.hero, AbilityId::LAGUNA_BLADE),
-        "projected view index must match AbilityBook slot 1-to-1"
+        AbilitySlot(ult_view_idx),
+        super::hero_harness::button_of_book_slot(&f.world, 0, ult_book_slot),
+        "the bar shows Laguna Blade at the button its book slot maps to"
     );
 
     f.order(
@@ -432,7 +433,7 @@ fn lina_projected_view_slot_indices_learn_and_cast_laguna_blade() {
     assert_eq!(f.world.carried_level(f.hero, AbilityId::LAGUNA_BLADE), 1);
 
     let hp_before = f.hp(f.foe).to_int();
-    f.cast(0, ult_view_idx, Target::Unit(wire_id(f.foe)));
+    f.cast(0, ult_book_slot, Target::Unit(wire_id(f.foe)));
     f.step(25);
     assert!(
         f.hp(f.foe).to_int() < hp_before,

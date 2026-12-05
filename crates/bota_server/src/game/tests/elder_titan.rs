@@ -14,7 +14,7 @@ use super::hero_harness::{
 
 const ECHO_STOMP: u8 = 0;
 const ANCESTRAL_SPIRIT: u8 = 1;
-const EARTH_SPLITTER: u8 = 4;
+const EARTH_SPLITTER: u8 = 5;
 
 fn et_fixture(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::ELDER_TITAN, enemy_offset)

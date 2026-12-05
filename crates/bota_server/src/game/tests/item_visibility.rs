@@ -662,7 +662,7 @@ fn invisibility_entry_disjoints_projectiles_per_team_and_exempts_assassinate() {
 
 #[test]
 fn queued_assassinate_does_not_start_windup_or_reveal_target_lost_to_fog() {
-    use bota_proto::{AbilitySlot, Angle, EffectId, HeroId, SlotId};
+    use bota_proto::{Angle, EffectId, HeroId, SlotId};
 
     let mut world = World::new();
     let origin = Vec2::from_ints(5000, 5000);
@@ -681,11 +681,12 @@ fn queued_assassinate_does_not_start_windup_or_reveal_target_lost_to_fog() {
     assert!(world.can_see(Team::Radiant, foe));
 
     // Queue Assassinate while visible (Sniper must turn first), then move foe into fog in range.
+    let assassinate = super::hero_harness::button_of_book_slot(&world, 0, 4);
     advance_validated(
         &mut world,
         None,
         Order::Cast {
-            slot: AbilitySlot(4),
+            slot: assassinate,
             target: Target::Unit(crate::game::wire_id(foe)),
         },
     );
@@ -706,7 +707,7 @@ fn queued_assassinate_does_not_start_windup_or_reveal_target_lost_to_fog() {
 
 #[test]
 fn visible_assassinate_windup_keeps_revealing_target_moving_into_fog() {
-    use bota_proto::{AbilitySlot, EffectId, HeroId, SlotId};
+    use bota_proto::{EffectId, HeroId, SlotId};
 
     let mut world = World::new();
     let origin = Vec2::from_ints(5000, 5000);
@@ -721,11 +722,12 @@ fn visible_assassinate_windup_keeps_revealing_target_moving_into_fog() {
         pool.mana = bota_proto::Fixed::from_int(500);
     }
     world.settle();
+    let assassinate = super::hero_harness::button_of_book_slot(&world, 0, 4);
     advance_validated(
         &mut world,
         None,
         Order::Cast {
-            slot: AbilitySlot(4),
+            slot: assassinate,
             target: Target::Unit(crate::game::wire_id(foe)),
         },
     );
@@ -826,7 +828,7 @@ fn corrosive_haze_on_neutral_creep_retains_radiant_sight_after_source_despawn() 
 
 #[test]
 fn pending_unit_cast_does_not_reveal_hidden_range_without_sight_pass() {
-    use bota_proto::{AbilitySlot, Angle, HeroId, SlotId};
+    use bota_proto::{Angle, HeroId, SlotId};
 
     let mut base = World::new();
     let origin = Vec2::from_ints(5000, 5000);
@@ -845,11 +847,12 @@ fn pending_unit_cast_does_not_reveal_hidden_range_without_sight_pass() {
         pool.mana = bota_proto::Fixed::from_int(500);
     }
     base.settle();
+    let assassinate = super::hero_harness::button_of_book_slot(&base, 0, 4);
     advance_validated(
         &mut base,
         None,
         Order::Cast {
-            slot: AbilitySlot(4),
+            slot: assassinate,
             target: Target::Unit(crate::game::wire_id(foe)),
         },
     );

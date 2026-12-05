@@ -527,9 +527,13 @@ fn drow_ranger_projected_view_slot_order_allows_learning_marksmanship() {
         .position(|a| a.id == AbilityId::MARKSMANSHIP)
         .expect("MARKSMANSHIP visible in view") as u8;
     assert_eq!(
-        ult_view_idx,
-        slot_of(&f.world, f.hero, AbilityId::MARKSMANSHIP),
-        "Projected view index for MARKSMANSHIP must equal AbilityBook slot index"
+        bota_proto::AbilitySlot(ult_view_idx),
+        super::hero_harness::button_of_book_slot(
+            &f.world,
+            0,
+            slot_of(&f.world, f.hero, AbilityId::MARKSMANSHIP)
+        ),
+        "the bar shows MARKSMANSHIP at the button its book slot maps to"
     );
     f.order(
         0,
