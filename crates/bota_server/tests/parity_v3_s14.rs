@@ -259,6 +259,7 @@ fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
     let fire_start = game.unit(0, fire).pos;
     let axe_start = game.unit(0, axe).pos;
     let slot = game.slot_of(0, fire, AbilityId::CINDER_DASH);
+    let since = game.game.tick();
     let mut rejected = game.issue(
         0,
         Some(fire),
@@ -270,7 +271,23 @@ fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
             },
         },
     );
-    rejected.extend(game.idle(45));
+    let mut committed = None;
+    for _ in 0..30 {
+        committed = game.events[0].iter().find_map(|(tick, event)| {
+            (*tick >= since && matches!(event, EventKind::AbilityCast {
+                ability: AbilityId::CINDER_DASH, ..
+            })).then_some(*tick)
+        });
+        if committed.is_some() {
+            break;
+        }
+        rejected.extend(game.idle(1));
+    }
+    let committed = committed.expect("Cinder Dash committed");
+    // `pull_duration` is 0.5 s. Sample the landing tick before either body
+    // has taken up a new walk or attack.
+    let lands = committed + rules::TICKS_PER_SECOND / 2;
+    rejected.extend(game.idle(lands - game.game.tick()));
     let axe_end = game.unit(0, axe).pos;
     let fire_end = game.unit(0, fire).pos;
     // Rule (KV `brewmaster_fire_pull`, VECTOR_TARGETING; L: "Pulls the target and the Fire

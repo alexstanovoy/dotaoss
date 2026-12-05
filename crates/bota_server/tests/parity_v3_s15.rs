@@ -503,6 +503,9 @@ fn damage_savory_shield() -> (Match, u32) {
 fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
     let mut game = Match::duel(HeroId::LONE_DRUID, HeroId::AXE);
     let atos = game.give(1, "item_rod_of_atos");
+    // Cast within Atos range and outside the bear's acquisition range, so
+    // normal pursuit after the root expires cannot move the bear.
+    game.place(1, east(950));
     game.cast(0, AbilityId::SPIRIT_BEAR, Target::None);
     let find_bear = |viewer| {
         game.view(viewer)
@@ -564,6 +567,7 @@ fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
         0,
         "setup: Atos rooted the living bear"
     );
+    assert!(game.unit(0, bear_id).channel.is_none(), "root ends Return on impact");
     game.wait(95);
     let actual = game.unit(0, bear_id).pos;
     assert_eq!(
