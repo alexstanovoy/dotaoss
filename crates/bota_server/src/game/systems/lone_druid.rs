@@ -16,9 +16,9 @@ use bota_core::heroes::lone_druid::data::{
 use bota_core::heroes::lone_druid::{
     LONE_DRUID_SAVAGE_ROAR_BEAR_BONUS_SPEED, LONE_DRUID_SAVAGE_ROAR_BEAR_DURATION,
     LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS, LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS,
-    LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS, SPIRIT_BEAR_TALENTS, SPIRIT_BEAR_UNIT,
+    LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS,
     LONE_DRUID_SPIRIT_BEAR_SUMMON_DRUID as SUMMON_DRUID_DATA,
-    SPIRIT_BEAR_SUMMON_DRUID as SUMMON_DRUID,
+    SPIRIT_BEAR_SUMMON_DRUID as SUMMON_DRUID, SPIRIT_BEAR_TALENTS, SPIRIT_BEAR_UNIT,
 };
 use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
 use bota_proto::{
@@ -208,14 +208,19 @@ impl World {
     }
 
     fn spirit_bear_scepter(&self, bear: Entity) -> Option<&ItemStack> {
-        self.inventory.get(bear)?.slots
+        self.inventory
+            .get(bear)?
+            .slots
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
             .find(|stack| {
                 stack.id == bota_core::SCEPTER_ITEM
                     && stack.mute == 0
-                    && !super::gear::item_muted_for_foreign_owner(self.owner.get(bear).copied(), stack)
+                    && !super::gear::item_muted_for_foreign_owner(
+                        self.owner.get(bear).copied(),
+                        stack,
+                    )
             })
     }
 
@@ -224,9 +229,10 @@ impl World {
     }
 
     pub(crate) fn druid_spirit_stored(&self, druid: Entity) -> bool {
-        self.lone_druid.bears.iter().any(|slot| {
-            slot.druid == druid && slot.stored_since.is_some()
-        })
+        self.lone_druid
+            .bears
+            .iter()
+            .any(|slot| slot.druid == druid && slot.stored_since.is_some())
     }
 
     pub(super) fn try_store_lone_druid(&mut self, druid: Entity) -> bool {
@@ -236,12 +242,17 @@ impl World {
         let leash = SUMMON_DRUID_DATA.value("attack_leash_range_tooltip").levels[0].int();
         if self.alive(druid)
             || self.druid_spirit_stored(druid)
-            || !self.pos(druid).zip(self.pos(bear)).is_some_and(|(from, at)| {
-                from.within(at, rules::units(leash))
-            })
-            || self.spirit_bear_scepter(bear).is_none_or(|stack| stack.cooldown > 0)
+            || !self
+                .pos(druid)
+                .zip(self.pos(bear))
+                .is_some_and(|(from, at)| from.within(at, rules::units(leash)))
+            || self
+                .spirit_bear_scepter(bear)
+                .is_none_or(|stack| stack.cooldown > 0)
             || self.abilities.get(bear).is_some_and(|book| {
-                book.slots.iter().any(|slot| slot.id == SUMMON_DRUID.id && slot.cooldown > 0)
+                book.slots
+                    .iter()
+                    .any(|slot| slot.id == SUMMON_DRUID.id && slot.cooldown > 0)
             })
         {
             return false;
@@ -250,7 +261,12 @@ impl World {
             return false;
         };
         pool.hp = Fixed::ONE;
-        if let Some(slot) = self.lone_druid.bears.iter_mut().find(|slot| slot.druid == druid) {
+        if let Some(slot) = self
+            .lone_druid
+            .bears
+            .iter_mut()
+            .find(|slot| slot.druid == druid)
+        {
             slot.stored_since = Some(self.tick);
         }
         self.clear_displaced_orders(druid);
@@ -277,13 +293,21 @@ impl World {
 
     fn stored_druid_ready(&self, bear: Entity) -> Option<Entity> {
         self.spirit_bear_scepter(bear)?;
-        let slot = self.lone_druid.bears.iter().find(|slot| slot.bear == Some(bear))?;
+        let slot = self
+            .lone_druid
+            .bears
+            .iter()
+            .find(|slot| slot.bear == Some(bear))?;
         let since = slot.stored_since?;
         let lockout = bota_core::ticks_of_ms(SUMMON_DRUID_DATA.value("summon_lockout").levels[0].0);
         (self.tick >= since + lockout).then_some(slot.druid)
     }
 
-    pub(super) fn summon_druid_refusal(&self, bear: Entity, ability: AbilityId) -> Option<RejectReason> {
+    pub(super) fn summon_druid_refusal(
+        &self,
+        bear: Entity,
+        ability: AbilityId,
+    ) -> Option<RejectReason> {
         (ability == SUMMON_DRUID.id && self.stored_druid_ready(bear).is_none())
             .then_some(RejectReason::Disabled)
     }
@@ -309,7 +333,11 @@ impl World {
     }
 
     fn unstore_druid(&mut self, bear: Entity) -> Option<Entity> {
-        let slot = self.lone_druid.bears.iter_mut().find(|slot| slot.bear == Some(bear))?;
+        let slot = self
+            .lone_druid
+            .bears
+            .iter_mut()
+            .find(|slot| slot.bear == Some(bear))?;
         slot.stored_since.take()?;
         let druid = slot.druid;
         self.remove_stat_modifiers_where(druid, RemovalReason::Removed, |held| {

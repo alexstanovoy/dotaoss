@@ -265,7 +265,9 @@ impl World {
 
     fn resolve_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
         if let Some((ability, origin)) = self.tracking_cast_origin.get(missile).copied() {
-            self.with_cast_origin(proj.owner, ability, origin, |world| world.dispatch_tracking_impact(missile, proj));
+            self.with_cast_origin(proj.owner, ability, origin, |world| {
+                world.dispatch_tracking_impact(missile, proj)
+            });
         } else {
             self.dispatch_tracking_impact(missile, proj);
         }

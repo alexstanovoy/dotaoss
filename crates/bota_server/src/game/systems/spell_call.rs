@@ -2,8 +2,8 @@
 //! up, a target carried off.
 
 use bota_core::{
-    Act, ModifierKind, NeutralAbility, NeutralKind, at_level, clamp_to_map, jungle_upgrades, point_ahead, point_along, rules,
-    ticks_of_ms,
+    Act, ModifierKind, NeutralAbility, NeutralKind, at_level, clamp_to_map, jungle_upgrades,
+    point_ahead, point_along, rules, ticks_of_ms,
 };
 use bota_proto::{Angle, Inflictor, Target};
 
@@ -105,8 +105,7 @@ impl World {
     /// Stands a tornado at a spot for a while. It cannot be hurt, and stays
     /// where it was put.
     pub(super) fn tornado(&mut self, cast: Cast, act: Act, target: Target) -> bool {
-        let Act::Tornado { kind, speed, .. } = act
-        else {
+        let Act::Tornado { kind, speed, .. } = act else {
             return false;
         };
         let Some((_, at, side)) =
@@ -151,18 +150,35 @@ impl World {
     pub(super) fn tornado_of(&self, caster: Entity, ability: NeutralAbility) -> Option<Entity> {
         let spell = Some(Inflictor::Ability(ability.id()));
         self.neutral.iter().find_map(|(unit, &kind)| {
-            (kind == NeutralKind::WildkinTornado && self.modifiers.get(unit).is_some_and(|mods| {
-                mods.active().any(|held| held.kind == ModifierKind::TimedLife && held.source == Some(caster) && held.inflictor == spell)
-            })).then_some(unit)
+            (kind == NeutralKind::WildkinTornado
+                && self.modifiers.get(unit).is_some_and(|mods| {
+                    mods.active().any(|held| {
+                        held.kind == ModifierKind::TimedLife
+                            && held.source == Some(caster)
+                            && held.inflictor == spell
+                    })
+                }))
+            .then_some(unit)
         })
     }
 
-    pub(super) fn set_tornado_lifetime(&mut self, caster: Entity, ability: NeutralAbility, channel_left: u32) {
-        let Some(tornado) = self.tornado_of(caster, ability) else { return };
+    pub(super) fn set_tornado_lifetime(
+        &mut self,
+        caster: Entity,
+        ability: NeutralAbility,
+        channel_left: u32,
+    ) {
+        let Some(tornado) = self.tornado_of(caster, ability) else {
+            return;
+        };
         let clock = channel_left + TORNADO_LINGER_TICKS;
         if let Some(mods) = self.modifiers.get_mut(tornado) {
             let spell = Some(Inflictor::Ability(ability.id()));
-            for held in mods.0.iter_mut().filter(|held| held.source == Some(caster) && held.inflictor == spell) {
+            for held in mods
+                .0
+                .iter_mut()
+                .filter(|held| held.source == Some(caster) && held.inflictor == spell)
+            {
                 held.ticks_left = Some(clock);
                 held.ticks_total = Some(clock);
             }

@@ -106,7 +106,8 @@ impl World {
         }
         let scepter_charge = scepter && !self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
         let carrying_sven = scepter_charge
-            && self.cast_origin_for(Some(caster), Some(AbilityId::STORM_BOLT)) == crate::game::CastOrigin::Primary;
+            && self.cast_origin_for(Some(caster), Some(AbilityId::STORM_BOLT))
+                == crate::game::CastOrigin::Primary;
         let damage = bota_core::ability_rank_value(&rules::STORM_BOLT_DAMAGE, level)
             + if scepter_charge {
                 rules::STORM_BOLT_SCEPTER_BONUS_DAMAGE

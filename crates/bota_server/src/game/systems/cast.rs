@@ -33,7 +33,13 @@ impl CastOutcome {
 }
 
 impl World {
-    pub(super) fn with_cast_origin<T>(&mut self, source: Entity, ability: AbilityId, origin: CastOrigin, dispatch: impl FnOnce(&mut Self) -> T) -> T {
+    pub(super) fn with_cast_origin<T>(
+        &mut self,
+        source: Entity,
+        ability: AbilityId,
+        origin: CastOrigin,
+        dispatch: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let previous = self.cast_origin.take();
         if origin != CastOrigin::Primary {
             self.cast_origin = Some((source, ability, origin));
@@ -43,8 +49,15 @@ impl World {
         result
     }
 
-    pub(super) fn cast_origin_for(&self, source: Option<Entity>, ability: Option<AbilityId>) -> CastOrigin {
-        self.cast_origin.filter(|&(caster, id, _)| source == Some(caster) && ability.is_none_or(|ability| ability == id))
+    pub(super) fn cast_origin_for(
+        &self,
+        source: Option<Entity>,
+        ability: Option<AbilityId>,
+    ) -> CastOrigin {
+        self.cast_origin
+            .filter(|&(caster, id, _)| {
+                source == Some(caster) && ability.is_none_or(|ability| ability == id)
+            })
             .map_or(CastOrigin::Primary, |(_, _, origin)| origin)
     }
 
@@ -505,11 +518,26 @@ impl World {
         self.apply_ability_cast_from(entity, ability, level, target, CastOrigin::Primary)
     }
 
-    pub(super) fn apply_ability_cast_from(&mut self, entity: Entity, ability: AbilityId, level: u8, target: Target, origin: CastOrigin) -> Option<crate::game::CooldownAdjust> {
-        self.with_cast_origin(entity, ability, origin, |world| world.dispatch_ability_cast(entity, ability, level, target))
+    pub(super) fn apply_ability_cast_from(
+        &mut self,
+        entity: Entity,
+        ability: AbilityId,
+        level: u8,
+        target: Target,
+        origin: CastOrigin,
+    ) -> Option<crate::game::CooldownAdjust> {
+        self.with_cast_origin(entity, ability, origin, |world| {
+            world.dispatch_ability_cast(entity, ability, level, target)
+        })
     }
 
-    fn dispatch_ability_cast(&mut self, entity: Entity, ability: AbilityId, level: u8, target: Target) -> Option<crate::game::CooldownAdjust> {
+    fn dispatch_ability_cast(
+        &mut self,
+        entity: Entity,
+        ability: AbilityId,
+        level: u8,
+        target: Target,
+    ) -> Option<crate::game::CooldownAdjust> {
         if let Some(spell) = NeutralAbility::of(ability) {
             let cast = if spell == NeutralAbility::Slam {
                 self.cast_thunderhide_slam(entity, target)

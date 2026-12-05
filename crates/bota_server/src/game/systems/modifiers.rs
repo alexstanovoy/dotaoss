@@ -1283,7 +1283,8 @@ impl World {
         }
         if let Some(Inflictor::Ability(ability)) = modifier.inflictor {
             let origin = self.cast_origin_for(modifier.source, Some(ability));
-            let scale = |ticks: u32| origin.scale(i64::from(ticks)).max(i64::from(ticks > 0)) as u32;
+            let scale =
+                |ticks: u32| origin.scale(i64::from(ticks)).max(i64::from(ticks > 0)) as u32;
             modifier.ticks_left = modifier.ticks_left.map(scale);
             modifier.ticks_total = modifier.ticks_total.map(scale);
         }

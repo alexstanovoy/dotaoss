@@ -12,8 +12,8 @@ use bota_core::{
 };
 use bota_proto::{
     AbilityId, AbilitySlot, Cheat, ControlKind, CreepSide, EffectId, EntityId, EventKind, HeroId,
-    Inflictor, ItemSlot, ModifierSpec, Order, OutgoingOrder, RejectReason, ReplayRecord, ServerMsg,
-    RulePreset, SlotId, TalentSlot, Target, Team, UnitKind, UnitView, Vec2, WorldView,
+    Inflictor, ItemSlot, ModifierSpec, Order, OutgoingOrder, RejectReason, ReplayRecord,
+    RulePreset, ServerMsg, SlotId, TalentSlot, Target, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 use bota_replay::{project::TeamProjector, reader::ReplayPlayer, writer::ReplayWriter};
 use bota_server::{game::OrderDelay, local::LocalMatch};
@@ -321,10 +321,14 @@ fn dark_seer_shard_surge_accepts_alt_cast_to_disable_its_trail() {
             rules_for(DOTA_ID, RulePreset::SoloMid),
             Catalogue::FULL,
             false,
-        ).check(None, order, false)
+        )
+        .check(None, order, false)
     };
     assert_eq!(client(&game), Verdict::Illegal(RejectReason::NotCastable));
-    assert_eq!(game.step(Some((0, None, order))), [RejectReason::NotCastable]);
+    assert_eq!(
+        game.step(Some((0, None, order))),
+        [RejectReason::NotCastable]
+    );
     game.cheat(0, Cheat::ToggleUpgrade { scepter: false });
     assert!(
         game.view(0)
@@ -340,15 +344,36 @@ fn dark_seer_shard_surge_accepts_alt_cast_to_disable_its_trail() {
         "Shard Surge must accept alt-cast to turn off its trail, received {rejected:?}"
     );
     game.place(1, ARENA + Vec2::from_ints(200, 0));
-    game.order(1, Order::Move { target: Target::None });
+    game.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
     game.cast(0, AbilityId::SURGE, Target::Unit(game.handle(0, 0)));
     game.advance(15);
-    assert!(game.hero(0).effects.iter().any(|effect| effect.id == EffectId::DARK_SEER_SURGE));
-    game.order(0, Order::Move { target: Target::Pos(ARENA + Vec2::from_ints(450, 0)) });
+    assert!(
+        game.hero(0)
+            .effects
+            .iter()
+            .any(|effect| effect.id == EffectId::DARK_SEER_SURGE)
+    );
+    game.order(
+        0,
+        Order::Move {
+            target: Target::Pos(ARENA + Vec2::from_ints(450, 0)),
+        },
+    );
     for _ in 0..SECOND * 2 {
         game.advance(1);
         assert!(!game.events(1).any(|event| {
-            matches!(event, EventKind::Damaged { inflictor: Some(Inflictor::Ability(AbilityId::SURGE)), .. })
+            matches!(
+                event,
+                EventKind::Damaged {
+                    inflictor: Some(Inflictor::Ability(AbilityId::SURGE)),
+                    ..
+                }
+            )
         }));
     }
 }

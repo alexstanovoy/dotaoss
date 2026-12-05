@@ -620,7 +620,12 @@ fn killing_the_bear_that_is_holding_lone_druids_spirit_credits_both_falls() {
         .find(|unit| unit.kind == UnitKind::CreepHero)
         .expect("enemy sees the bear holding Lone Druid")
         .id;
-    scenario.cheat(1, Cheat::Destroy { target: Target::Unit(bear) });
+    scenario.cheat(
+        1,
+        Cheat::Destroy {
+            target: Target::Unit(bear),
+        },
+    );
     assert_eq!(scenario.views[0].players[0].deaths, 1);
     assert_eq!(scenario.views[1].players[1].kills, 1);
     assert!(scenario.views[1].unit(bear).is_none());

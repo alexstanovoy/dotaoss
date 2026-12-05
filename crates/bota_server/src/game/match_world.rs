@@ -1530,8 +1530,13 @@ impl World {
                 .then_some(())
                 .ok_or(RejectReason::WrongTargetKind);
         }
-        if self.persuasion_dismissal_target(unit, ability.id, Target::Unit(target)).is_some() {
-            return (!self.persuasion_dismissal_locked(unit, mark)).then_some(()).ok_or(RejectReason::Disabled);
+        if self
+            .persuasion_dismissal_target(unit, ability.id, Target::Unit(target))
+            .is_some()
+        {
+            return (!self.persuasion_dismissal_locked(unit, mark))
+                .then_some(())
+                .ok_or(RejectReason::Disabled);
         }
         if self.refuses_immune_target(def, Target::Unit(target))
             || !self.marci_unit_target_allowed(unit, ability.id, mark)

@@ -1011,11 +1011,19 @@ impl World {
     }
 
     pub(crate) fn persuasion_record(&self, unit: Entity) -> Option<&PersuasionRecord> {
-        self.specialist.persuaded.iter().find(|record| record.unit == unit)
+        self.specialist
+            .persuaded
+            .iter()
+            .find(|record| record.unit == unit)
     }
 
     pub(crate) fn note_persuaded_damage(&mut self, unit: Entity) {
-        if let Some(record) = self.specialist.persuaded.iter_mut().find(|record| record.unit == unit) {
+        if let Some(record) = self
+            .specialist
+            .persuaded
+            .iter_mut()
+            .find(|record| record.unit == unit)
+        {
             record.last_damage_tick = Some(self.tick);
         }
     }

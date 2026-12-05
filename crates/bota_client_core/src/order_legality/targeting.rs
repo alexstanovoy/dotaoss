@@ -21,7 +21,11 @@ pub(super) fn uncertain_book_slot(body: &UnitView, slot: AbilitySlot, shown: Abi
     })
 }
 
-pub(super) fn toggle_auto(body: &UnitView, slot: AbilitySlot, upgrades: Option<HeroUpgrades>) -> Verdict {
+pub(super) fn toggle_auto(
+    body: &UnitView,
+    slot: AbilitySlot,
+    upgrades: Option<HeroUpgrades>,
+) -> Verdict {
     if !observed_control(body).allows(Act::Toggle) {
         return Verdict::Illegal(RejectReason::Disabled);
     }
@@ -34,12 +38,15 @@ pub(super) fn toggle_auto(body: &UnitView, slot: AbilitySlot, upgrades: Option<H
     {
         return Verdict::Unknown(UnknownReason::HiddenState);
     }
-    let Some(def) = ability_def(ability.id).filter(|_| ability.level.is_some_and(|level| level > 0)) else {
+    let Some(def) =
+        ability_def(ability.id).filter(|_| ability.level.is_some_and(|level| level > 0))
+    else {
         return Verdict::Illegal(RejectReason::NotCastable);
     };
-    bota_core::ability_alt_cast(def, upgrades).map_or(Verdict::Unknown(UnknownReason::HiddenState), |allowed| {
-        Verdict::from_check(allowed, RejectReason::NotCastable)
-    })
+    bota_core::ability_alt_cast(def, upgrades)
+        .map_or(Verdict::Unknown(UnknownReason::HiddenState), |allowed| {
+            Verdict::from_check(allowed, RejectReason::NotCastable)
+        })
 }
 
 pub(super) fn cast_readiness(

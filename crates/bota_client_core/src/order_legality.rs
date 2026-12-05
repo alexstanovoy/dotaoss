@@ -580,7 +580,9 @@ impl OrderContext<'_> {
                     RejectReason::Disabled,
                 ))
             }
-            Order::ToggleAuto { slot } => targeting::toggle_auto(body, slot, self.upgrades_for(body)),
+            Order::ToggleAuto { slot } => {
+                targeting::toggle_auto(body, slot, self.upgrades_for(body))
+            }
             Order::Disassemble { slot } => self.inventory(body).disassemble(slot),
             Order::SetCombineLock { slot, .. } => self.inventory(body).lock(slot),
             Order::ConsumeEdda { slot } => self.consume_edda(body, slot),

@@ -377,7 +377,9 @@ impl World {
                 target,
                 ability,
                 due_at: self.tick + (index as u32 + 1) * delay,
-                origin: crate::game::CastOrigin::Echo { potency_pct: (first - index * falloff).clamp(0, 100) as u8 },
+                origin: crate::game::CastOrigin::Echo {
+                    potency_pct: (first - index * falloff).clamp(0, 100) as u8,
+                },
                 retarget_radius,
                 center,
                 side,
@@ -400,7 +402,9 @@ impl World {
                     .iter()
                     .any(|form| form.owner == echo.caster && form.worn)
             {
-                self.with_cast_origin(echo.caster, echo.ability, echo.origin, |world| world.cast_morph_echo(echo, level));
+                self.with_cast_origin(echo.caster, echo.ability, echo.origin, |world| {
+                    world.cast_morph_echo(echo, level)
+                });
             }
             false
         });

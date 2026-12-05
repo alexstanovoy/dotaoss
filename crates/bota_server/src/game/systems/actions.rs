@@ -507,7 +507,10 @@ impl World {
         match pending {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
-                if self.persuasion_dismissal_target(entity, id, target).is_some() {
+                if self
+                    .persuasion_dismissal_target(entity, id, target)
+                    .is_some()
+                {
                     return 0;
                 }
                 if id == bota_proto::AbilityId::SPIN_WEB
@@ -546,7 +549,9 @@ impl World {
                 if self
                     .held_in_bag(entity, usize::from(slot.0))
                     .is_some_and(|s| s.id == bota_core::SCEPTER_ITEM)
-                    && self.unit_aimed_at(target).is_some_and(|on| self.can_gift_scepter(entity, on))
+                    && self
+                        .unit_aimed_at(target)
+                        .is_some_and(|on| self.can_gift_scepter(entity, on))
                 {
                     return 0;
                 }
@@ -1511,7 +1516,8 @@ impl World {
                     super::cast::CastOutcome::Applied => {
                         if timing.duration > 0
                             && let PendingCast::Ability { slot, .. } = what
-                            && let Some(ability) = bota_core::NeutralAbility::of(self.ability_in(entity, slot))
+                            && let Some(ability) =
+                                bota_core::NeutralAbility::of(self.ability_in(entity, slot))
                         {
                             self.start_native_channel(entity, ability, timing.duration);
                         }
