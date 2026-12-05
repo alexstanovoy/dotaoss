@@ -128,6 +128,20 @@ pub const fn cast_unit_refusal(
     None
 }
 
+/// Whether this spell exposes its alternate mode with the holder's upgrades.
+pub const fn ability_alt_cast(def: &AbilityDef, upgrades: Option<HeroUpgrades>) -> Option<bool> {
+    if def.alt_cast() {
+        Some(true)
+    } else if matches!(def.id, AbilityId::SURGE) {
+        match upgrades {
+            Some(upgrades) => Some(upgrades.shard),
+            None => None,
+        }
+    } else {
+        Some(false)
+    }
+}
+
 /// Spells excluded from Morph's Scepter echoes by the 7.42a interaction rules.
 pub const fn morph_echoable(ability: AbilityId) -> bool {
     !matches!(

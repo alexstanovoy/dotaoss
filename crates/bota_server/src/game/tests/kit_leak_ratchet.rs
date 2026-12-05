@@ -15,7 +15,7 @@ use syn::parse::{Parse, ParseStream, Parser};
 const CEILINGS: [(&str, usize, usize); 11] = [
     ("config/ability.rs", 765, 0),
     ("project.rs", 175, 7),
-    ("systems/actions.rs", 57, 6),
+    ("systems/actions.rs", 56, 6),
     ("systems/cast.rs", 39, 0),
     ("systems/hitting.rs", 20, 26),
     ("systems/modifiers.rs", 8, 53),

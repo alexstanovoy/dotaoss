@@ -412,7 +412,6 @@ fn astral_spirit_moves_at_elder_titans_speed_with_wind_lace() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn chen_can_unsummon_his_out_of_range_kobold_soldier() {
     let mut scenario = Match::duel(HeroId::CHEN, HeroId::AXE);
     let fountain = scenario.hero(0).pos;

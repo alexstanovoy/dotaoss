@@ -263,7 +263,6 @@ fn lone_druid_scepter_puts_the_item_on_six_second_cooldown_when_given_to_bear() 
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lone_druid_is_saved_from_lethal_damage_by_nearby_bear_with_ready_scepter() {
     let mut scenario = lone_druid_with_bear();
     pass_scepter_to_bear(&mut scenario);
@@ -569,7 +568,7 @@ fn spirit_bear_releases_lone_druid_with_full_pools_after_storage() {
         .find(|unit| unit.kind == UnitKind::CreepHero)
         .expect("Spirit Bear is still alive");
     let bear_id = bear.id;
-    let summon = AbilityId(911);
+    let summon = AbilityId::SPIRIT_BEAR_SUMMON_DRUID;
     let slot = bear
         .abilities
         .iter()
@@ -602,4 +601,27 @@ fn spirit_bear_releases_lone_druid_with_full_pools_after_storage() {
             .cooldown_left,
         120 * SECOND
     );
+}
+
+#[test]
+fn killing_the_bear_that_is_holding_lone_druids_spirit_credits_both_falls() {
+    let mut scenario = lone_druid_with_bear();
+    pass_scepter_to_bear(&mut scenario);
+    scenario.advance(6 * SECOND + 1);
+    scenario.learn(1, AbilityId::BRAIN_SAP);
+    scenario.cheat(0, Cheat::SetPools { health: 1, mana: 1 });
+    let druid = scenario.target(1, 0);
+    scenario.cast(1, AbilityId::BRAIN_SAP, druid);
+    scenario.advance(SECOND);
+    assert_eq!(scenario.views[0].players[0].deaths, 0);
+    let bear = scenario.views[1]
+        .units
+        .iter()
+        .find(|unit| unit.kind == UnitKind::CreepHero)
+        .expect("enemy sees the bear holding Lone Druid")
+        .id;
+    scenario.cheat(1, Cheat::Destroy { target: Target::Unit(bear) });
+    assert_eq!(scenario.views[0].players[0].deaths, 1);
+    assert_eq!(scenario.views[1].players[1].kills, 1);
+    assert!(scenario.views[1].unit(bear).is_none());
 }

@@ -120,6 +120,25 @@ pub const LONE_DRUID_SPIRIT_BEAR_RETURN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// Summon Lone Druid, granted to Spirit Bear by its equipped Scepter in build 6997.
+pub const LONE_DRUID_SPIRIT_BEAR_SUMMON_DRUID: AbilityData = AbilityData {
+    key: "lone_druid_spirit_bear_summon_druid",
+    behavior: B::NO_TARGET.and(B::NOT_LEARNABLE),
+    max_level: 1,
+    cast_point: &[Ms::secs("0.5")],
+    cooldown: &[Ms::secs("120")],
+    mana: &[100],
+    values: &[
+        V::plain("AbilityCooldown", &[D::of("120")]),
+        V::plain("summon_health_pct", &[D::of("100")]),
+        V::plain("summon_mana_pct", &[D::of("100")]),
+        V::plain("summon_lockout", &[D::of("0.5")]),
+        V::plain("bonus_attack_leash_range", &[D::of("200")]),
+        V::plain("attack_leash_range_tooltip", &[D::of("1300")]),
+    ],
+    ..AbilityData::DEFAULT
+};
+
 /// `lone_druid_spirit_bear_entangle` (Entangling Claws) from the hero script.
 pub const LONE_DRUID_SPIRIT_BEAR_ENTANGLE: AbilityData = AbilityData {
     key: "lone_druid_spirit_bear_entangle",
@@ -246,6 +265,10 @@ pub const SPIRIT_BEAR_RETURN: AbilityDef = ability_from_data(
     AbilityId::SPIRIT_BEAR_RETURN,
     &LONE_DRUID_SPIRIT_BEAR_RETURN,
 );
+pub const SPIRIT_BEAR_SUMMON_DRUID: AbilityDef = ability_from_data(
+    AbilityId::SPIRIT_BEAR_SUMMON_DRUID,
+    &LONE_DRUID_SPIRIT_BEAR_SUMMON_DRUID,
+);
 pub const SPIRIT_BEAR_ENTANGLE: AbilityDef = ability_from_data(
     AbilityId::SPIRIT_BEAR_ENTANGLE,
     &LONE_DRUID_SPIRIT_BEAR_ENTANGLE,
@@ -273,15 +296,17 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(buff, LONE_DRUID_TRUE_FORM)
     },
     effect!(buff, SPIRIT_BEAR_RETURN),
+    effect!(buff, LONE_DRUID_STORED_SPIRIT),
 ];
 
-const EXTRA_ROWS: [&AbilityData; 6] = [
+const EXTRA_ROWS: [&AbilityData; 7] = [
     &LONE_DRUID_SPIRIT_BEAR_RETURN,
     &LONE_DRUID_SPIRIT_BEAR_ENTANGLE,
     &LONE_DRUID_SAVAGE_ROAR_BEAR,
     &LONE_DRUID_SPIRIT_BEAR_DEMOLISH,
     &LONE_DRUID_SPIRIT_BEAR_SPIRIT_LINK,
     &SPECIAL_BONUS_HP_500,
+    &LONE_DRUID_SPIRIT_BEAR_SUMMON_DRUID,
 ];
 
 const ABILITY_DATA: [&AbilityData; data::ABILITY_ROWS.len() + EXTRA_ROWS.len()] = {
@@ -312,6 +337,7 @@ pub const HERO: HeroEntry = HeroEntry {
         SAVAGE_ROAR_BEAR,
         SPIRIT_BEAR_DEMOLISH,
         SPIRIT_BEAR_SPIRIT_LINK,
+        SPIRIT_BEAR_SUMMON_DRUID,
     ],
     effects: EFFECTS,
     data: &data::NPC_DOTA_HERO_LONE_DRUID,

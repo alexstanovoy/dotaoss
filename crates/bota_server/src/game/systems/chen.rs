@@ -152,6 +152,13 @@ impl World {
         level: usize,
         target: Target,
     ) -> Option<CooldownAdjust> {
+        if let Some(convert) = self.persuasion_dismissal_target(caster, AbilityId::HOLY_PERSUASION, target) {
+            if self.persuasion_dismissal_locked(caster, convert) {
+                return None;
+            }
+            self.remove_persuaded_record(convert);
+            return self.despawn(convert).then(|| CooldownAdjust::Set(self.recall_cooldown(caster, level)));
+        }
         let cast =
             self.validate_unit_cast(caster, AbilityId::HOLY_PERSUASION, target, None, false)?;
         if cast.target == caster {
@@ -160,6 +167,24 @@ impl World {
         }
         let foe = self.team.get(cast.target) != Some(&cast.side) && !self.is_hero(cast.target);
         (foe && self.persuade_creep(caster, cast.target, level)).then_some(CooldownAdjust::None)
+    }
+
+    pub(crate) fn persuasion_dismissal_target(&self, caster: Entity, ability: AbilityId, target: Target) -> Option<Entity> {
+        if ability != AbilityId::HOLY_PERSUASION {
+            return None;
+        }
+        let unit = self.unit_aimed_at(target)?;
+        let record = self.persuasion_record(unit)?;
+        (self.owner.get(caster) == Some(&record.seat)
+            && self.owner.get(unit) == Some(&record.seat)
+            && matches!(record.family, AbilityId::HOLY_PERSUASION | AbilityId::HAND_OF_GOD))
+            .then_some(unit)
+    }
+
+    pub(crate) fn persuasion_dismissal_locked(&self, caster: Entity, convert: Entity) -> bool {
+        let window = self.talented(caster, CHEN_HOLY_PERSUASION.value("unsummon_time"), 0).secs().ticks();
+        self.persuasion_record(convert).and_then(|record| record.last_damage_tick)
+            .is_some_and(|last| self.tick.saturating_sub(last) < window)
     }
 
     /// A recall's cooldown: Persuasion's own less `unsummon_cooldown_reduction`, 15 - 12 = 3 s.

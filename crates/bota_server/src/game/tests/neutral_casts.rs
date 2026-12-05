@@ -805,8 +805,8 @@ fn a_ripper_dying_in_a_camp_sometimes_has_the_wildwing_raise_a_tornado() {
         if let Some(tornado) = tornado {
             raised += 1;
             let left = life_left(&world, tornado).expect("it stands a while");
-            // duration 15 of the Tornado.
-            assert_eq!(left, ticks_of_ms(15_000));
+            // At commitment it has the KV 10-second channel plus its 10-second linger.
+            assert_eq!(left, 20 * rules::TICKS_PER_SECOND);
             assert!(
                 world
                     .pos(tornado)

@@ -1342,7 +1342,10 @@ impl World {
 
     /// [`World::shows`] with the match's end lifting the fog or not.
     fn shows_in(&self, team: Team, entity: Entity, lifted: bool) -> bool {
-        if self.specialist_substituted(entity) || !self.snapshot_revealed(entity) {
+        if self.specialist_substituted(entity)
+            || !self.snapshot_revealed(entity)
+            || (self.team.get(entity) != Some(&team) && self.druid_spirit_stored(entity))
+        {
             return false;
         }
         if self.trance_reveals(team, entity) {

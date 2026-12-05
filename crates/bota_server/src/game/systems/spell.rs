@@ -29,6 +29,34 @@ impl Cast {
 }
 
 impl World {
+    pub(super) fn start_native_channel(&mut self, caster: Entity, ability: NeutralAbility, duration: u32) {
+        if matches!(ability.spell(), Spell::Cast { act: Act::Tornado { .. }, .. }) {
+            self.set_tornado_lifetime(caster, ability, duration);
+        }
+    }
+
+    pub(super) fn native_channel_holds(&self, caster: Entity, ability: NeutralAbility, target: Target) -> bool {
+        match ability.spell() {
+            Spell::Cast { act: Act::Grab(_), .. } => self.grab_channel_holds(caster, ability, target),
+            Spell::Cast { act: Act::Tornado { .. }, .. } => self.tornado_of(caster, ability).is_some(),
+            _ => true,
+        }
+    }
+
+    pub(super) fn finish_native_channel(&mut self, caster: Entity, ability: NeutralAbility, target: Target, end: super::actions::ChannelEnd, ended_at: u32) {
+        use super::actions::ChannelEnd::{Completed, Interrupted};
+
+        match (ability.spell(), end) {
+            (Spell::Cast { act: Act::Grab(_), .. }, Completed | Interrupted) => {
+                self.end_grab_channel(caster, ability, target);
+            }
+            (Spell::Cast { act: Act::Tornado { .. }, .. }, Completed | Interrupted) => {
+                self.set_tornado_lifetime(caster, ability, ended_at.saturating_sub(self.tick));
+            }
+            _ => {}
+        }
+    }
+
     /// Lets one neutral spell go off from `caster` at `target`, at `level`.
     /// False when it found nothing to do, and then nothing is spent.
     pub fn cast_spell(

@@ -346,11 +346,11 @@ const fn hero_ability_count() -> usize {
 /// How many abilities the game has: every table indexed by [`AbilityId`] is
 /// this long.
 pub const ABILITY_COUNT: usize =
-    SYSTEM_ABILITIES.len() + hero_ability_count() + NEUTRAL_ABILITIES.len();
+    SYSTEM_ABILITIES.len() + hero_ability_count() + NEUTRAL_ABILITIES.len() + REPLAY_ABILITY_IDS.len();
 
 /// Every ability, indexed by [`AbilityId`]: each entry placed at the id it
-/// carries, the heroes', the couriers' and the neutrals' alike. Every id
-/// below [`ABILITY_COUNT`] holds exactly one entry.
+/// carries, the heroes', the couriers' and the neutrals' alike. Replay-only
+/// ids reserve unavailable slots so their existing ids can gain gameplay.
 #[allow(clippy::large_const_arrays)]
 pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
     let mut every = [BARE_ABILITY; ABILITY_COUNT];
@@ -393,14 +393,21 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
         every[id] = def.finalized();
         neutral += 1;
     }
+    let mut replay = 0;
+    while replay < REPLAY_ABILITY_IDS.len() {
+        let id = REPLAY_ABILITY_IDS[replay].0;
+        assert!(!placed[id.0 as usize], "replay ability also has a gameplay row");
+        placed[id.0 as usize] = true;
+        every[id.0 as usize] = AbilityDef { id, retired: true, ..BARE_ABILITY };
+        replay += 1;
+    }
     every
 };
 
 /// Registered Source 2 abilities whose execution the simulator does not implement.
-pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 19] = [
+pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 18] = [
     (AbilityId(909), "abyssal_underlord_portal_warp"),
     (AbilityId(910), "lone_druid_spirit_bear_fetch"),
-    (AbilityId(911), "lone_druid_spirit_bear_summon_druid"),
     (AbilityId(912), "beastmaster_boar_poison"),
     (AbilityId(913), "beastmaster_thunderhide_drum"),
     (AbilityId(914), "beastmaster_hawk_dive"),

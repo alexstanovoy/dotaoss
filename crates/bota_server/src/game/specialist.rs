@@ -154,6 +154,8 @@ pub struct PersuasionRecord {
     pub family: AbilityId,
     #[state_hash(ext = 0xe9)]
     pub bonus_hp: i32,
+    #[state_hash(ext = 0xea)]
+    pub last_damage_tick: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1008,6 +1010,16 @@ impl World {
             .any(|record| record.unit == unit)
     }
 
+    pub(crate) fn persuasion_record(&self, unit: Entity) -> Option<&PersuasionRecord> {
+        self.specialist.persuaded.iter().find(|record| record.unit == unit)
+    }
+
+    pub(crate) fn note_persuaded_damage(&mut self, unit: Entity) {
+        if let Some(record) = self.specialist.persuaded.iter_mut().find(|record| record.unit == unit) {
+            record.last_damage_tick = Some(self.tick);
+        }
+    }
+
     /// Whether `entity` is a Dota creep-hero (`ConsideredHero = 1`: Spirit Bear, Primal Split
     /// Brewling, Visage Familiar, Warlock Golem, Astral Spirit, or a Helm-dominated creep).
     pub fn is_creep_hero(&self, entity: Entity) -> bool {
@@ -1105,6 +1117,7 @@ impl World {
             hp_floor: spec.hp_floor,
             family: spec.family,
             bonus_hp,
+            last_damage_tick: None,
         });
         self.refresh_sight();
         true

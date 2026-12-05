@@ -2,14 +2,17 @@
 //! up, a target carried off.
 
 use bota_core::{
-    Act, ModifierKind, at_level, clamp_to_map, jungle_upgrades, point_ahead, point_along, rules,
+    Act, ModifierKind, NeutralAbility, NeutralKind, at_level, clamp_to_map, jungle_upgrades, point_ahead, point_along, rules,
     ticks_of_ms,
 };
 use bota_proto::{Angle, Inflictor, Target};
 
-use crate::game::{CampHome, LandingBody, Modifier, StatBonus, World};
+use crate::game::{CampHome, Entity, LandingBody, Modifier, StatBonus, World};
 
 use super::spell::Cast;
+
+/// 7.42a Tornado remains for ten seconds from the channel's actual end.
+const TORNADO_LINGER_TICKS: u32 = 10 * rules::TICKS_PER_SECOND;
 
 impl World {
     /// Raises units of a kind round the caster, each with the health and the
@@ -102,11 +105,7 @@ impl World {
     /// Stands a tornado at a spot for a while. It cannot be hurt, and stays
     /// where it was put.
     pub(super) fn tornado(&mut self, cast: Cast, act: Act, target: Target) -> bool {
-        let Act::Tornado {
-            kind,
-            life_ms,
-            speed,
-        } = act
+        let Act::Tornado { kind, speed, .. } = act
         else {
             return false;
         };
@@ -117,7 +116,7 @@ impl World {
         };
         let home = self.camp_home.get(cast.caster).copied();
         let owner = self.owner.get(cast.caster).copied();
-        let ticks = ticks_of_ms(life_ms);
+        let ticks = TORNADO_LINGER_TICKS;
         let Some(at) = self.place_body(LandingBody::of_def(kind.def(), side), clamp_to_map(at))
         else {
             return false;
@@ -147,6 +146,27 @@ impl World {
         );
         self.settle();
         true
+    }
+
+    pub(super) fn tornado_of(&self, caster: Entity, ability: NeutralAbility) -> Option<Entity> {
+        let spell = Some(Inflictor::Ability(ability.id()));
+        self.neutral.iter().find_map(|(unit, &kind)| {
+            (kind == NeutralKind::WildkinTornado && self.modifiers.get(unit).is_some_and(|mods| {
+                mods.active().any(|held| held.kind == ModifierKind::TimedLife && held.source == Some(caster) && held.inflictor == spell)
+            })).then_some(unit)
+        })
+    }
+
+    pub(super) fn set_tornado_lifetime(&mut self, caster: Entity, ability: NeutralAbility, channel_left: u32) {
+        let Some(tornado) = self.tornado_of(caster, ability) else { return };
+        let clock = channel_left + TORNADO_LINGER_TICKS;
+        if let Some(mods) = self.modifiers.get_mut(tornado) {
+            let spell = Some(Inflictor::Ability(ability.id()));
+            for held in mods.0.iter_mut().filter(|held| held.source == Some(caster) && held.inflictor == spell) {
+                held.ticks_left = Some(clock);
+                held.ticks_total = Some(clock);
+            }
+        }
     }
 
     /// Starts carrying the target along the direction chosen by the cast.

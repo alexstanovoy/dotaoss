@@ -228,7 +228,8 @@ impl World {
 
         for ally in allies {
             self.apply_surge_haste(caster, ally, dur);
-            if trail_r > 0
+            if !self.ability_auto_cast(caster, Ab::SURGE)
+                && trail_r > 0
                 && trail_dur > 0
                 && let Some(pos) = self.pos(ally)
             {

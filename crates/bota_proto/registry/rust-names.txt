@@ -202,7 +202,8 @@ ability courier_return_stash_items COURIER_RETURN_STASH
 ability courier_transfer_items_to_other_player COURIER_TRANSFER_TO_OTHER
 ability abyssal_underlord_portal_warp -
 ability lone_druid_spirit_bear_fetch -
-ability lone_druid_spirit_bear_summon_druid -
+ability lone_druid_spirit_bear_summon_druid SPIRIT_BEAR_SUMMON_DRUID
+effect modifier_lone_druid_summon_druid_death_deferral LONE_DRUID_STORED_SPIRIT
 ability beastmaster_boar_poison -
 ability beastmaster_thunderhide_drum -
 ability beastmaster_hawk_dive -

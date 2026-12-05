@@ -539,7 +539,7 @@ impl World {
         };
         self.start_forced_motion(on, push)
     }
-    pub(super) fn spell_channel_holds(
+    pub(super) fn grab_channel_holds(
         &self,
         caster: Entity,
         ability: NeutralAbility,
@@ -554,7 +554,7 @@ impl World {
                 && push.carries()
         })
     }
-    pub(super) fn cancel_spell_channel(
+    pub(super) fn end_grab_channel(
         &mut self,
         caster: Entity,
         ability: NeutralAbility,

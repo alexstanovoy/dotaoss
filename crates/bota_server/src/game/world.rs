@@ -660,6 +660,8 @@ world_tables! {
         pub(crate) attack_windup: crate::game::AttackWindup;
         /// The fractional payload of a homing spell with precise damage.
         pub(crate) tracking_damage_fraction: u16;
+        /// Echo origin for effects that resolve when a tracking missile lands.
+        pub(crate) tracking_cast_origin: (bota_proto::AbilityId, crate::game::CastOrigin);
     }
 
     derived {
@@ -670,6 +672,8 @@ world_tables! {
     }
 
     scratch {
+        /// Origin of the effect currently being dispatched through a legacy hook.
+        pub(super) cast_origin: Option<(Entity, bota_proto::AbilityId, crate::game::CastOrigin)> = None;
         pub(super) planar_redirect: Option<(Entity, bota_proto::AbilityId)> = None;
         pub(super) dirty_stats: crate::game::dirty_stats::DirtyStats = crate::game::dirty_stats::DirtyStats::default();
         pub(crate) building_tick_view: bool = false;

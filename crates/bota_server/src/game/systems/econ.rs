@@ -794,6 +794,9 @@ impl World {
     pub fn note_hurt(&mut self, felt: &[Landed]) {
         for blow in felt {
             self.note_hero_contribution(blow.source, blow.target, blow.amount > 0);
+            if blow.health_lost > bota_proto::Fixed::ZERO {
+                self.note_persuaded_damage(blow.target);
+            }
         }
         self.settle_lone_druid_blows(felt);
     }

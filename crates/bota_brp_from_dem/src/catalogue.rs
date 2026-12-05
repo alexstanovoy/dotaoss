@@ -55,7 +55,9 @@ impl CatalogueIndex {
 
         let mut abilities_by_key = FxHashMap::default();
         for ability in &bota_core::ABILITIES {
-            abilities_by_key.insert(ability.key, ability.id);
+            if !ability.key.is_empty() {
+                abilities_by_key.insert(ability.key, ability.id);
+            }
         }
         for (id, key) in bota_core::REPLAY_ABILITY_IDS {
             abilities_by_key.insert(key, id);

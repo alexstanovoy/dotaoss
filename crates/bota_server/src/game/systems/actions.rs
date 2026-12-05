@@ -33,6 +33,13 @@ use bota_core::heroes::techies::data::{
 use bota_core::heroes::tinker::data::TINKER_WARP_GRENADE_V;
 use bota_core::heroes::void_spirit::data::VOID_SPIRIT_ASTRAL_STEP_V;
 
+/// How a committed channel ended. The action owns the transition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ChannelEnd {
+    Interrupted,
+    Completed,
+}
+
 /// What one swing deals, rolled when it lands.
 #[derive(Clone)]
 pub(super) struct Swing {
@@ -500,6 +507,9 @@ impl World {
         match pending {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
+                if self.persuasion_dismissal_target(entity, id, target).is_some() {
+                    return 0;
+                }
                 if id == bota_proto::AbilityId::SPIN_WEB
                     && let bota_proto::Target::Pos(at) = target
                     && self.touches_spin_web(entity, at)
@@ -536,9 +546,9 @@ impl World {
                 if self
                     .held_in_bag(entity, usize::from(slot.0))
                     .is_some_and(|s| s.id == bota_core::SCEPTER_ITEM)
-                    && self.carried_level(entity, bota_proto::AbilityId::GOBLINS_GREED) > 0
+                    && self.unit_aimed_at(target).is_some_and(|on| self.can_gift_scepter(entity, on))
                 {
-                    return 600;
+                    return 0;
                 }
                 let Some(def) = self.item_def_in(entity, usize::from(slot.0)) else {
                     return 0;
@@ -761,7 +771,7 @@ impl World {
                 if let ActionPhase::During { .. } = phase
                     && let Some(what) = what_of(action.state)
                 {
-                    self.call_cancel(entity, what);
+                    self.finish_channel(entity, what, ChannelEnd::Interrupted);
                 } else if let ActionState::CastAbility {
                     slot,
                     target,
@@ -1192,7 +1202,7 @@ impl World {
             ActionPhase::During { progress } => {
                 let during_interrupt = during_interrupt || self.channel_held(entity);
                 if during_interrupt || !self.call_during(entity, what) {
-                    self.call_cancel(entity, what);
+                    self.finish_channel(entity, what, ChannelEnd::Interrupted);
                     // Some channels lose their target modifier in upkeep on the final tick.
                     if !during_interrupt && let PendingCast::Ability { slot, .. } = what {
                         self.trigger_last_word_after_channel(entity, self.ability_in(entity, slot));
@@ -1499,6 +1509,12 @@ impl World {
                         return false;
                     }
                     super::cast::CastOutcome::Applied => {
+                        if timing.duration > 0
+                            && let PendingCast::Ability { slot, .. } = what
+                            && let Some(ability) = bota_core::NeutralAbility::of(self.ability_in(entity, slot))
+                        {
+                            self.start_native_channel(entity, ability, timing.duration);
+                        }
                         if self.is_tidebringer_cast(entity, what)
                             && let Some(launched) = self.action.get(entity)
                         {
@@ -1516,7 +1532,7 @@ impl World {
                 let Some(over) = cross(progress, timing.duration * BEATS_PER_TICK) else {
                     return false;
                 };
-                self.call_complete(entity, what);
+                self.finish_channel(entity, what, ChannelEnd::Completed);
                 if timing.duration > 0
                     && let PendingCast::Ability { slot, .. } = what
                 {
@@ -2044,7 +2060,7 @@ impl World {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
                 if let Some(ability) = bota_core::NeutralAbility::of(id) {
-                    return self.spell_channel_holds(entity, ability, target);
+                    return self.native_channel_holds(entity, ability, target);
                 }
                 let Some(hooks) = ability_hooks(id) else {
                     return false;
@@ -2061,41 +2077,28 @@ impl World {
         }
     }
 
-    /// Tells what runs on that it was broken off.
-    fn call_cancel(&mut self, entity: Entity, what: PendingCast) {
+    /// Settles an active channel once, from the tick when its ending is published.
+    fn finish_channel(&mut self, entity: Entity, what: PendingCast, end: ChannelEnd) {
         match what {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
                 if let Some(ability) = bota_core::NeutralAbility::of(id) {
-                    self.cancel_spell_channel(entity, ability, target);
+                    let ended_at = self.tick + u32::from(!self.building_tick_view);
+                    self.finish_native_channel(entity, ability, target, end, ended_at);
                 } else if let Some(hooks) = ability_hooks(id) {
-                    (hooks.on_cancel)(self, entity, target);
+                    match end {
+                        ChannelEnd::Interrupted => (hooks.on_cancel)(self, entity, target),
+                        ChannelEnd::Completed => (hooks.on_complete)(self, entity, target),
+                    }
                 }
             }
             PendingCast::Item { slot, .. } => {
                 let at = usize::from(slot.0);
                 if let Some(def) = self.active_item_def(entity, at) {
-                    self.use_breaks_off(entity, at, def);
-                }
-            }
-        }
-    }
-
-    /// Tells what ran on that it ran to the end.
-    fn call_complete(&mut self, entity: Entity, what: PendingCast) {
-        match what {
-            PendingCast::Ability { slot, target } => {
-                let id = self.ability_in(entity, slot);
-                if let Some(ability) = bota_core::NeutralAbility::of(id) {
-                    self.cancel_spell_channel(entity, ability, target);
-                } else if let Some(hooks) = ability_hooks(id) {
-                    (hooks.on_complete)(self, entity, target);
-                }
-            }
-            PendingCast::Item { slot, .. } => {
-                let at = usize::from(slot.0);
-                if let Some(def) = self.active_item_def(entity, at) {
-                    self.use_completes(entity, at, def);
+                    match end {
+                        ChannelEnd::Interrupted => self.use_breaks_off(entity, at, def),
+                        ChannelEnd::Completed => self.use_completes(entity, at, def),
+                    }
                 }
             }
         }

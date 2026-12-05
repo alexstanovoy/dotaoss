@@ -7,9 +7,7 @@
 //!
 //! Not implemented, by design of this pass:
 //! - Fetch (Aghanim's Shard): the bear does not bring items or targets back to the druid.
-//! - Summon Druid (Aghanim's Scepter): the druid cannot be brought to the bear.
 //! - Savage Roar's Shard effect is not applied.
-//! - The Scepter's cooldown on item transfer to the bear is not applied.
 
 use bota_core::heroes::lone_druid::data::{
     LONE_DRUID_ENTANGLE_V, LONE_DRUID_SAVAGE_ROAR_V, LONE_DRUID_SPIRIT_BEAR_V,
@@ -19,10 +17,13 @@ use bota_core::heroes::lone_druid::{
     LONE_DRUID_SAVAGE_ROAR_BEAR_BONUS_SPEED, LONE_DRUID_SAVAGE_ROAR_BEAR_DURATION,
     LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS, LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS,
     LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS, SPIRIT_BEAR_TALENTS, SPIRIT_BEAR_UNIT,
+    LONE_DRUID_SPIRIT_BEAR_SUMMON_DRUID as SUMMON_DRUID_DATA,
+    SPIRIT_BEAR_SUMMON_DRUID as SUMMON_DRUID,
 };
 use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
 use bota_proto::{
-    AbilityId, DamageKind, EffectId, Inflictor, TalentSlot, Talents, Target, UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, RejectReason, TalentSlot, Talents, Target,
+    UnitKind, Vec2,
 };
 
 use crate::game::{
@@ -195,9 +196,150 @@ impl World {
         else {
             return false;
         };
+        let bonus = if self.spirit_bear_scepter(unit).is_some() {
+            SUMMON_DRUID_DATA.value("bonus_attack_leash_range").levels[0].int()
+        } else {
+            0
+        };
         match (self.pos(unit), self.pos(main)) {
-            (Some(here), Some(there)) => !here.within(there, rules::units(attack_leash)),
+            (Some(here), Some(there)) => !here.within(there, rules::units(attack_leash + bonus)),
             _ => false,
+        }
+    }
+
+    fn spirit_bear_scepter(&self, bear: Entity) -> Option<&ItemStack> {
+        self.inventory.get(bear)?.slots
+            .iter()
+            .take(rules::INVENTORY_SLOTS)
+            .flatten()
+            .find(|stack| {
+                stack.id == bota_core::SCEPTER_ITEM
+                    && stack.mute == 0
+                    && !super::gear::item_muted_for_foreign_owner(self.owner.get(bear).copied(), stack)
+            })
+    }
+
+    pub(crate) fn bear_cast_slot_visible(&self, bear: Entity, ability: AbilityId) -> bool {
+        ability != SUMMON_DRUID.id || self.spirit_bear_scepter(bear).is_some()
+    }
+
+    pub(crate) fn druid_spirit_stored(&self, druid: Entity) -> bool {
+        self.lone_druid.bears.iter().any(|slot| {
+            slot.druid == druid && slot.stored_since.is_some()
+        })
+    }
+
+    pub(super) fn try_store_lone_druid(&mut self, druid: Entity) -> bool {
+        let Some(bear) = self.spirit_bear_of(druid) else {
+            return false;
+        };
+        let leash = SUMMON_DRUID_DATA.value("attack_leash_range_tooltip").levels[0].int();
+        if self.alive(druid)
+            || self.druid_spirit_stored(druid)
+            || !self.pos(druid).zip(self.pos(bear)).is_some_and(|(from, at)| {
+                from.within(at, rules::units(leash))
+            })
+            || self.spirit_bear_scepter(bear).is_none_or(|stack| stack.cooldown > 0)
+            || self.abilities.get(bear).is_some_and(|book| {
+                book.slots.iter().any(|slot| slot.id == SUMMON_DRUID.id && slot.cooldown > 0)
+            })
+        {
+            return false;
+        }
+        let Some(pool) = self.health.get_mut(druid) else {
+            return false;
+        };
+        pool.hp = Fixed::ONE;
+        if let Some(slot) = self.lone_druid.bears.iter_mut().find(|slot| slot.druid == druid) {
+            slot.stored_since = Some(self.tick);
+        }
+        self.clear_displaced_orders(druid);
+        self.drop_rapiers_on_death(druid);
+        self.on_death_drop_gem(druid);
+        let flags = ModFlags::OUT_OF_WORLD
+            .and(ModFlags::STUNNED)
+            .and(ModFlags::DISARMED)
+            .and(ModFlags::SILENCED)
+            .and(ModFlags::MUTED)
+            .and(ModFlags::UNDISPELLABLE)
+            .and(ModFlags::DISABLE_HEALING)
+            .and(ModFlags::ZERO_VISION);
+        self.apply_ability_stat_mod(
+            druid,
+            ModifierKind::state(EffectId::LONE_DRUID_STORED_SPIRIT, flags),
+            Some(bear),
+            SUMMON_DRUID.id,
+            None,
+        );
+        self.refresh_sight();
+        true
+    }
+
+    fn stored_druid_ready(&self, bear: Entity) -> Option<Entity> {
+        self.spirit_bear_scepter(bear)?;
+        let slot = self.lone_druid.bears.iter().find(|slot| slot.bear == Some(bear))?;
+        let since = slot.stored_since?;
+        let lockout = bota_core::ticks_of_ms(SUMMON_DRUID_DATA.value("summon_lockout").levels[0].0);
+        (self.tick >= since + lockout).then_some(slot.druid)
+    }
+
+    pub(super) fn summon_druid_refusal(&self, bear: Entity, ability: AbilityId) -> Option<RejectReason> {
+        (ability == SUMMON_DRUID.id && self.stored_druid_ready(bear).is_none())
+            .then_some(RejectReason::Disabled)
+    }
+
+    pub(crate) fn cast_summon_lone_druid(&mut self, bear: Entity) -> bool {
+        let Some((druid, at)) = self.stored_druid_ready(bear).zip(self.pos(bear)) else {
+            return false;
+        };
+        self.unstore_druid(bear);
+        self.place_bear_beside(druid, at);
+        let Some(stats) = self.stats.get(druid).copied() else {
+            return false;
+        };
+        if let Some(pool) = self.health.get_mut(druid) {
+            let pct = SUMMON_DRUID_DATA.value("summon_health_pct").levels[0].int();
+            pool.hp = stats.max_hp.scale_pct(pct);
+        }
+        if let Some(pool) = self.mana.get_mut(druid) {
+            let pct = SUMMON_DRUID_DATA.value("summon_mana_pct").levels[0].int();
+            pool.mana = stats.max_mana.scale_pct(pct);
+        }
+        true
+    }
+
+    fn unstore_druid(&mut self, bear: Entity) -> Option<Entity> {
+        let slot = self.lone_druid.bears.iter_mut().find(|slot| slot.bear == Some(bear))?;
+        slot.stored_since.take()?;
+        let druid = slot.druid;
+        self.remove_stat_modifiers_where(druid, RemovalReason::Removed, |held| {
+            held.kind.effect_id() == EffectId::LONE_DRUID_STORED_SPIRIT
+        });
+        Some(druid)
+    }
+
+    pub(super) fn fall_of_stored_druid(&mut self, bear: Entity) -> Option<Entity> {
+        let druid = self.unstore_druid(bear)?;
+        if let Some(at) = self.pos(bear)
+            && let Some(transform) = self.transform.get_mut(druid)
+        {
+            transform.pos = at;
+        }
+        self.health.get_mut(druid)?.hp = Fixed::ZERO;
+        Some(druid)
+    }
+
+    fn sync_summon_druid(&mut self, bear: Entity) {
+        if self.spirit_bear_scepter(bear).is_some()
+            && let Some(book) = self.abilities.get_mut(bear)
+            && !book.slots.iter().any(|slot| slot.id == SUMMON_DRUID.id)
+        {
+            book.slots.push(AbilityState {
+                id: SUMMON_DRUID.id,
+                level: 1,
+                cooldown: 0,
+                auto_cast: false,
+            });
         }
     }
 
@@ -286,6 +428,7 @@ impl World {
                     stashed_at: 0,
                     talents: Talents::default(),
                     bkb_uses: 0,
+                    stored_since: None,
                 });
                 Talents::default()
             }
@@ -295,6 +438,7 @@ impl World {
             .insert(bear, self.level.get(druid).copied().unwrap_or(Level(1)));
         self.sync_bear_levels(druid, bear);
         self.sync_bear_neutral(druid, bear);
+        self.sync_summon_druid(bear);
         self.ensure_stats(bear);
         self.fill_pools(bear);
         self.refresh_sight();
@@ -905,6 +1049,7 @@ impl World {
         if let Some(bear) = bear {
             self.sync_bear_levels(druid, bear);
             self.sync_bear_neutral(druid, bear);
+            self.sync_summon_druid(bear);
         }
         let level = self.carried_level(druid, AbilityId::LONE_DRUID_SPIRIT_LINK);
         let linked = bear.is_some() && self.alive(druid) && !self.broken(druid);

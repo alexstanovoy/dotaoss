@@ -21,7 +21,7 @@ pub(super) fn uncertain_book_slot(body: &UnitView, slot: AbilitySlot, shown: Abi
     })
 }
 
-pub(super) fn toggle_auto(body: &UnitView, slot: AbilitySlot) -> Verdict {
+pub(super) fn toggle_auto(body: &UnitView, slot: AbilitySlot, upgrades: Option<HeroUpgrades>) -> Verdict {
     if !observed_control(body).allows(Act::Toggle) {
         return Verdict::Illegal(RejectReason::Disabled);
     }
@@ -34,11 +34,12 @@ pub(super) fn toggle_auto(body: &UnitView, slot: AbilitySlot) -> Verdict {
     {
         return Verdict::Unknown(UnknownReason::HiddenState);
     }
-    Verdict::from_check(
-        ability.level.is_some_and(|level| level > 0)
-            && ability_def(ability.id).is_some_and(|def| def.alt_cast()),
-        RejectReason::NotCastable,
-    )
+    let Some(def) = ability_def(ability.id).filter(|_| ability.level.is_some_and(|level| level > 0)) else {
+        return Verdict::Illegal(RejectReason::NotCastable);
+    };
+    bota_core::ability_alt_cast(def, upgrades).map_or(Verdict::Unknown(UnknownReason::HiddenState), |allowed| {
+        Verdict::from_check(allowed, RejectReason::NotCastable)
+    })
 }
 
 pub(super) fn cast_readiness(
@@ -91,7 +92,13 @@ pub(super) fn unit_target(
 ) -> Verdict {
     let allied = body.team == mark.team;
     let self_target = body.id == mark.id;
+    if let Some(reason) = bota_core::cast_unit_refusal(def.id, self_target, allied, mark.statuses) {
+        return Verdict::Illegal(reason);
+    }
     let rejected = match def.id {
+        AbilityId::HOLY_PERSUASION if allied && !self_target => {
+            return Verdict::Unknown(UnknownReason::HiddenState);
+        }
         AbilityId::MANA_DRAIN | AbilityId::BLINK_STRIKE | AbilityId::PHANTOM_STRIKE => self_target,
         AbilityId::BLOODLUST | AbilityId::FIRE_SHIELD => {
             !allied

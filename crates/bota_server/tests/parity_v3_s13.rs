@@ -258,7 +258,6 @@ mod s13 {
 
     /// 7.38: "Aghanim's Scepter granting range increased from 600 to Global".
     #[test]
-    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn alchemist_grants_aghanims_scepter_to_an_ally_across_the_map() {
         let mut m = Match::new(
             &[HeroId::ALCHEMIST, HeroId::AXE],

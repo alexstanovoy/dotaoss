@@ -170,6 +170,11 @@ impl World {
         amount: Fixed,
         source: Option<(Entity, Inflictor)>,
     ) -> Fixed {
+        let amount = if let Some((caster, Inflictor::Ability(ability))) = source {
+            Fixed { raw: self.cast_origin_for(Some(caster), Some(ability)).scale(i64::from(amount.raw)) as i32 }
+        } else {
+            amount
+        };
         let restored = self.restore_mana_via(target, amount, ManaRestore::Ordinary);
         if let Some(source) = source {
             self.tell_healed(source, target, 0, restored.to_int());
@@ -423,6 +428,7 @@ impl World {
         ability: AbilityId,
         amount: Fixed,
     ) -> Fixed {
+        let amount = Fixed { raw: self.cast_origin_for(Some(source), Some(ability)).scale(i64::from(amount.raw)) as i32 };
         if amount <= Fixed::ZERO {
             return Fixed::ZERO;
         }

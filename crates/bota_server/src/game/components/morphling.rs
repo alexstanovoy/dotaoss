@@ -82,12 +82,29 @@ pub struct MorphedChargeHistory {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub enum CastOrigin {
+    #[state_hash(tag = 0)]
+    Primary,
+    #[state_hash(tag = 1)]
+    Echo { potency_pct: u8 },
+}
+
+impl CastOrigin {
+    pub fn scale(self, value: i64) -> i64 {
+        match self {
+            Self::Primary => value,
+            Self::Echo { potency_pct } => value * i64::from(potency_pct) / 100,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MorphEcho {
     pub caster: Entity,
     pub target: Entity,
     pub ability: bota_proto::AbilityId,
     pub due_at: u32,
-    pub potency: i32,
+    pub origin: CastOrigin,
     pub retarget_radius: bota_proto::Fixed,
     pub center: bota_proto::Vec2,
     pub side: bota_proto::Team,
@@ -103,7 +120,6 @@ pub struct MorphlingState {
     pub forms: Vec<MorphForm>,
     pub charge_history: Vec<MorphedChargeHistory>,
     pub echoes: Vec<MorphEcho>,
-    pub echo_cast: Option<(Entity, i32)>,
 }
 
 impl MorphlingState {
@@ -117,14 +133,12 @@ impl MorphlingState {
             forms,
             charge_history,
             echoes,
-            echo_cast,
         } = self;
         waveforms.is_empty()
             && strikes.is_empty()
             && forms.is_empty()
             && charge_history.is_empty()
             && echoes.is_empty()
-            && echo_cast.is_none()
     }
 
     pub fn remember_charges(&mut self, held: MorphedChargeHistory) {

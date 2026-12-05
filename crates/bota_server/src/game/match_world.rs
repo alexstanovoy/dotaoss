@@ -1530,6 +1530,9 @@ impl World {
                 .then_some(())
                 .ok_or(RejectReason::WrongTargetKind);
         }
+        if self.persuasion_dismissal_target(unit, ability.id, Target::Unit(target)).is_some() {
+            return (!self.persuasion_dismissal_locked(unit, mark)).then_some(()).ok_or(RejectReason::Disabled);
+        }
         if self.refuses_immune_target(def, Target::Unit(target))
             || !self.marci_unit_target_allowed(unit, ability.id, mark)
             || !self.valid_disruption_target(unit, ability.id, mark)
@@ -1666,7 +1669,7 @@ impl World {
         let resolved = reel_in.map_or(slot, |index| bota_proto::AbilitySlot(index as u8));
         let ability = self.slot_ability(unit, resolved)?;
         let def = bota_core::ability_def(ability.id).ok_or(RejectReason::EmptySlot)?;
-        if !def.alt_cast()
+        if bota_core::ability_alt_cast(def, Some(self.effective_upgrades_of(unit))) != Some(true)
             || (ability.id == bota_proto::AbilityId::SHADOW_POISON && !self.drafted_kits.enabled)
             || ability.level == 0
         {

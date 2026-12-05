@@ -5,13 +5,15 @@ mod pv3_w3;
 
 use std::time::Duration;
 
+use bota_client_core::order_legality::{OrderContext, Verdict};
 use bota_core::{
-    DOTA_ID, DOTA_LOTUS_POOLS, DOTA_OUTPOSTS, DOTA_SHRINES, NeutralKind, item_by_key, map_of, rules,
+    Catalogue, DOTA_ID, DOTA_LOTUS_POOLS, DOTA_OUTPOSTS, DOTA_SHRINES, NeutralKind, item_by_key,
+    map_of, rules, rules_for,
 };
 use bota_proto::{
     AbilityId, AbilitySlot, Cheat, ControlKind, CreepSide, EffectId, EntityId, EventKind, HeroId,
     Inflictor, ItemSlot, ModifierSpec, Order, OutgoingOrder, RejectReason, ReplayRecord, ServerMsg,
-    SlotId, TalentSlot, Target, Team, UnitKind, UnitView, Vec2, WorldView,
+    RulePreset, SlotId, TalentSlot, Target, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 use bota_replay::{project::TeamProjector, reader::ReplayPlayer, writer::ReplayWriter};
 use bota_server::{game::OrderDelay, local::LocalMatch};
@@ -298,7 +300,6 @@ fn dark_seer_wall_replica_burns_twenty_four_mana_with_copied_diffusal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dark_seer_shard_surge_accepts_alt_cast_to_disable_its_trail() {
     let mut game = Match::new(
         &[
@@ -309,6 +310,21 @@ fn dark_seer_shard_surge_accepts_alt_cast_to_disable_its_trail() {
     );
     game.place(0, ARENA);
     let slot = game.learn(0, AbilityId::SURGE);
+    let order = Order::ToggleAuto { slot };
+    let client = |game: &Match| {
+        let view = game.view(0);
+        let player = view.player(SlotId(0)).unwrap();
+        OrderContext::new(
+            view,
+            player,
+            map_of(DOTA_ID),
+            rules_for(DOTA_ID, RulePreset::SoloMid),
+            Catalogue::FULL,
+            false,
+        ).check(None, order, false)
+    };
+    assert_eq!(client(&game), Verdict::Illegal(RejectReason::NotCastable));
+    assert_eq!(game.step(Some((0, None, order))), [RejectReason::NotCastable]);
     game.cheat(0, Cheat::ToggleUpgrade { scepter: false });
     assert!(
         game.view(0)
@@ -317,11 +333,24 @@ fn dark_seer_shard_surge_accepts_alt_cast_to_disable_its_trail() {
             .is_some_and(|upgrades| upgrades.shard),
         "Dark Seer holds Aghanim's Shard"
     );
-    let rejected = game.step(Some((0, None, Order::ToggleAuto { slot })));
+    assert_eq!(client(&game), Verdict::Legal);
+    let rejected = game.step(Some((0, None, order)));
     assert!(
         rejected.is_empty(),
         "Shard Surge must accept alt-cast to turn off its trail, received {rejected:?}"
     );
+    game.place(1, ARENA + Vec2::from_ints(200, 0));
+    game.order(1, Order::Move { target: Target::None });
+    game.cast(0, AbilityId::SURGE, Target::Unit(game.handle(0, 0)));
+    game.advance(15);
+    assert!(game.hero(0).effects.iter().any(|effect| effect.id == EffectId::DARK_SEER_SURGE));
+    game.order(0, Order::Move { target: Target::Pos(ARENA + Vec2::from_ints(450, 0)) });
+    for _ in 0..SECOND * 2 {
+        game.advance(1);
+        assert!(!game.events(1).any(|event| {
+            matches!(event, EventKind::Damaged { inflictor: Some(Inflictor::Ability(AbilityId::SURGE)), .. })
+        }));
+    }
 }
 
 fn pool_count_at(view: &WorldView, at: Vec2) -> u8 {

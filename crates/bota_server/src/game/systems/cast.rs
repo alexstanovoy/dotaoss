@@ -4,7 +4,7 @@
 use bota_core::{NeutralAbility, ability_def, at_base_shop, item_def, rules};
 use bota_proto::{AbilityId, AbilitySlot, Fixed, RejectReason, Target, UnitKind, Vec2};
 
-use crate::game::{Entity, World, ability_hooks};
+use crate::game::{CastOrigin, Entity, World, ability_hooks};
 
 use super::spell_block::SpellShield;
 
@@ -33,6 +33,21 @@ impl CastOutcome {
 }
 
 impl World {
+    pub(super) fn with_cast_origin<T>(&mut self, source: Entity, ability: AbilityId, origin: CastOrigin, dispatch: impl FnOnce(&mut Self) -> T) -> T {
+        let previous = self.cast_origin.take();
+        if origin != CastOrigin::Primary {
+            self.cast_origin = Some((source, ability, origin));
+        }
+        let result = dispatch(self);
+        self.cast_origin = previous;
+        result
+    }
+
+    pub(super) fn cast_origin_for(&self, source: Option<Entity>, ability: Option<AbilityId>) -> CastOrigin {
+        self.cast_origin.filter(|&(caster, id, _)| source == Some(caster) && ability.is_none_or(|ability| ability == id))
+            .map_or(CastOrigin::Primary, |(_, _, origin)| origin)
+    }
+
     pub(super) fn cast_commit(
         &self,
         caster: Entity,
@@ -487,6 +502,14 @@ impl World {
         level: u8,
         target: Target,
     ) -> Option<crate::game::CooldownAdjust> {
+        self.apply_ability_cast_from(entity, ability, level, target, CastOrigin::Primary)
+    }
+
+    pub(super) fn apply_ability_cast_from(&mut self, entity: Entity, ability: AbilityId, level: u8, target: Target, origin: CastOrigin) -> Option<crate::game::CooldownAdjust> {
+        self.with_cast_origin(entity, ability, origin, |world| world.dispatch_ability_cast(entity, ability, level, target))
+    }
+
+    fn dispatch_ability_cast(&mut self, entity: Entity, ability: AbilityId, level: u8, target: Target) -> Option<crate::game::CooldownAdjust> {
         if let Some(spell) = NeutralAbility::of(ability) {
             let cast = if spell == NeutralAbility::Slam {
                 self.cast_thunderhide_slam(entity, target)
@@ -645,6 +668,9 @@ impl World {
     }
 
     fn ability_specific_refusal(&self, entity: Entity, ability: AbilityId) -> Option<RejectReason> {
+        if let Some(reason) = self.summon_druid_refusal(entity, ability) {
+            return Some(reason);
+        }
         if self.drafted_kits.enabled
             && matches!(
                 ability,

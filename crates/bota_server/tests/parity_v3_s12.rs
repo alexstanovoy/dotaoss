@@ -382,7 +382,6 @@ fn mars_dauntless_keeps_the_same_regen_when_an_allied_hero_arrives() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn scepter_morph_echo_hex_expires_before_the_primary_hex() {
     let mut scenario = Scenario::new(&[
         (Team::Radiant, HeroId::MORPHLING),

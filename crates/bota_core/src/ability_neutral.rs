@@ -603,9 +603,10 @@ pub enum Act {
         rate: i32,
         ms: i32,
     },
-    /// A tornado of `kind` stands at the target for `life_ms`.
+    /// A tornado of `kind` stands at the target until its channel and linger end.
     Tornado {
         kind: NeutralKind,
+        /// The script's displayed duration. Runtime uses the channel and its linger.
         life_ms: i32,
         speed: FourLevels,
     },

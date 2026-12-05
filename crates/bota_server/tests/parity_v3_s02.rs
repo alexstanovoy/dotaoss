@@ -513,9 +513,7 @@ fn helm_of_the_hivemind_counts_the_spirit_bear_that_wears_its_copy() {
     );
 }
 
-#[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
-fn wildkin_tornado_channels_then_expires_ten_seconds_after_stop() {
+fn channelling_wildkin() -> (Match, EntityId, EntityId) {
     let mut game = Match::duel(HeroId::AXE, HeroId::SVEN);
     let mark = game.dominate(NeutralKind::Wildkin);
     let at = game.views[0].unit(mark).expect("caster in view").pos;
@@ -532,7 +530,12 @@ fn wildkin_tornado_channels_then_expires_ten_seconds_after_stop() {
         .game
         .handle_of(0, tornado)
         .expect("controlled Tornado in view");
+    (game, mark, tornado)
+}
 
+#[test]
+fn wildkin_tornado_channels_then_expires_ten_seconds_after_stop() {
+    let (mut game, mark, tornado) = channelling_wildkin();
     let caster = game.views[0].unit(mark).expect("caster in view");
     let channel_before_stop = (
         caster.statuses.bits & StatusFlags::CHANNELLING != 0,
@@ -570,6 +573,26 @@ fn wildkin_tornado_channels_then_expires_ten_seconds_after_stop() {
         linger - 1,
         game.views[0].tick - stopped_at
     );
+}
+
+#[test]
+fn wildkin_tornado_lingers_for_ten_seconds_after_channel_completion() {
+    let (mut game, mark, tornado) = channelling_wildkin();
+    let channel = game.views[0].unit(mark).unwrap().channel.unwrap();
+    assert_eq!(channel.ability, NeutralAbility::Tornado.id());
+    // The build-6997 channel and the post-channel linger each last 10 seconds.
+    let duration = 10 * rules::TICKS_PER_SECOND;
+    game.wait(duration - channel.elapsed - 1);
+    assert_eq!(
+        game.views[0].unit(mark).unwrap().channel.unwrap().elapsed,
+        duration - 1
+    );
+    game.wait(1);
+    assert_eq!(game.views[0].unit(mark).unwrap().channel, None);
+    game.wait(duration - 1);
+    assert!(game.views[0].unit(tornado).is_some());
+    game.wait(1);
+    assert!(game.views[0].unit(tornado).is_none());
 }
 
 #[test]

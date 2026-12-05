@@ -624,10 +624,6 @@ impl World {
         {
             return false;
         }
-        let reach = bota_core::rules::units(self.reach_of(caster, 600));
-        if !self.within_reach(caster, ally, reach) {
-            return false;
-        }
         if !self.grant_upgrade_on(ally, bota_core::HeroUpgrade::Scepter) {
             return false;
         }

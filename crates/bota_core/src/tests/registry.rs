@@ -30,6 +30,7 @@ fn every_row_is_its_registry_line() {
         IdSpace::Ability,
         ABILITIES
             .iter()
+            .filter(|row| !row.key.is_empty())
             .map(|row| (row.id.0, row.key, row.retired))
             .chain(
                 crate::REPLAY_ABILITY_IDS

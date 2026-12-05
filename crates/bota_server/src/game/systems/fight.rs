@@ -265,7 +265,15 @@ impl World {
     }
 
     /// Clears away what has fallen and tells who may know.
-    pub fn bury(&mut self, fallen: Vec<(Entity, Option<Entity>)>, events: &mut Vec<Event>) {
+    pub fn bury(&mut self, mut fallen: Vec<(Entity, Option<Entity>)>, events: &mut Vec<Event>) {
+        for at in 0..fallen.len() {
+            let (body, killer) = fallen[at];
+            if let Some(druid) = self.fall_of_stored_druid(body)
+                && !fallen.iter().any(|&(unit, _)| unit == druid)
+            {
+                fallen.push((druid, killer));
+            }
+        }
         let fallen = self.hold_linked_wraiths(fallen);
         let prepared = self.prepare_specialist_deaths(fallen);
         self.bury_reported(prepared.reports, events);
@@ -312,7 +320,8 @@ impl World {
             if self.bury_ground_item(entity, killer, events) {
                 continue;
             }
-            if self.begin_reincarnation(entity)
+            if self.try_store_lone_druid(entity)
+                || self.begin_reincarnation(entity)
                 || self.try_skeleton_respawn_or_wraith_delay(entity, killer_entity)
             {
                 continue;

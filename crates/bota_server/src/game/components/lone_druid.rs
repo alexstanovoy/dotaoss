@@ -34,6 +34,9 @@ pub struct BearSlot {
     /// Spirit Bear's own Black King Bar duration-tier counter, independent of the druid's.
     #[state_hash(ext = 0x02)]
     pub bkb_uses: u8,
+    /// The tick the bear took in its druid's spirit, if it is still holding it.
+    #[state_hash(ext = 0x03)]
+    pub stored_since: Option<u32>,
 }
 
 impl BearSlot {

@@ -2147,6 +2147,9 @@ impl World {
         held: &crate::game::AbilityState,
         own_side: bool,
     ) -> bool {
+        if !self.bear_cast_slot_visible(entity, held.id) {
+            return false;
+        }
         if let Some(shown) = self.ad_slot_visibility(held.id) {
             return shown;
         }

@@ -75,10 +75,9 @@ impl World {
             .filter(|source| self.entities.contains(*source))
             .and_then(|source| self.stats.get(source))
             .map_or(rules::NOMINAL_BP, |stats| stats.spell_damage_amp_bp(kind));
-        if let Some((caster, potency)) = self.morphling.echo_cast
-            && source == Some(caster)
-        {
-            return (i64::from(base) * i64::from(potency) / 100) as i32;
+        let origin = self.cast_origin_for(source, None);
+        if origin != crate::game::CastOrigin::Primary {
+            return origin.scale(i64::from(base)) as i32;
         }
         if self.grimstroke.duplicating_soulbind && !self.item_wave_c.reflecting {
             base.saturating_add(self.grimstroke.soulbind_bonus_amp_bp)

@@ -40,13 +40,15 @@ impl World {
     /// Toggles alt-cast / autocast on `slot` of `unit`.
     pub(crate) fn toggle_auto_cast(&mut self, unit: Entity, slot: usize) {
         let draft = self.drafted_kits.enabled;
+        let upgrades = self.effective_upgrades_of(unit);
         let held = self.abilities.get(unit).and_then(|book| book.slot(slot));
         if held.is_some_and(|held| self.toggle_refusal(unit, held).is_some()) {
             return;
         }
         if let Some(book) = self.abilities.get_mut(unit)
             && let Some(held) = book.slots.get_mut(slot)
-            && ability_def(held.id).is_some_and(|def| def.alt_cast())
+            && ability_def(held.id)
+                .is_some_and(|def| bota_core::ability_alt_cast(def, Some(upgrades)) == Some(true))
             && (draft || held.id != AbilityId::SHADOW_POISON)
             && held.level > 0
         {
@@ -103,7 +105,8 @@ impl World {
             return false;
         }
         let scepter_charge = scepter && !self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
-        let carrying_sven = scepter_charge && self.morphling.echo_cast.is_none();
+        let carrying_sven = scepter_charge
+            && self.cast_origin_for(Some(caster), Some(AbilityId::STORM_BOLT)) == crate::game::CastOrigin::Primary;
         let damage = bota_core::ability_rank_value(&rules::STORM_BOLT_DAMAGE, level)
             + if scepter_charge {
                 rules::STORM_BOLT_SCEPTER_BONUS_DAMAGE

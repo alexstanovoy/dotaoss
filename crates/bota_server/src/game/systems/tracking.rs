@@ -15,6 +15,12 @@ impl World {
         proj: TrackingProjectile,
     ) -> Entity {
         let missile = self.spawn_placed(from, facing_towards(from, proj.last_pos), side);
+        if let Inflictor::Ability(ability) = proj.payload.inflictor() {
+            let origin = self.cast_origin_for(Some(proj.owner), Some(ability));
+            if origin != crate::game::CastOrigin::Primary {
+                self.tracking_cast_origin.insert(missile, (ability, origin));
+            }
+        }
         if matches!(
             proj.payload,
             TrackingPayload::SpellHit {
@@ -258,6 +264,14 @@ impl World {
     }
 
     fn resolve_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
+        if let Some((ability, origin)) = self.tracking_cast_origin.get(missile).copied() {
+            self.with_cast_origin(proj.owner, ability, origin, |world| world.dispatch_tracking_impact(missile, proj));
+        } else {
+            self.dispatch_tracking_impact(missile, proj);
+        }
+    }
+
+    fn dispatch_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
         match proj.payload {
             TrackingPayload::Neutral { .. } => self.neutral_tracking_impact(missile, proj),
             TrackingPayload::GrapplingClaw { level, reflected } => {

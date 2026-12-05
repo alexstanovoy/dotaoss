@@ -377,7 +377,7 @@ impl World {
                 target,
                 ability,
                 due_at: self.tick + (index as u32 + 1) * delay,
-                potency: (first - index * falloff).clamp(0, 100),
+                origin: crate::game::CastOrigin::Echo { potency_pct: (first - index * falloff).clamp(0, 100) as u8 },
                 retarget_radius,
                 center,
                 side,
@@ -400,9 +400,7 @@ impl World {
                     .iter()
                     .any(|form| form.owner == echo.caster && form.worn)
             {
-                self.morphling.echo_cast = Some((echo.caster, echo.potency));
-                self.cast_morph_echo(echo, level);
-                self.morphling.echo_cast = None;
+                self.with_cast_origin(echo.caster, echo.ability, echo.origin, |world| world.cast_morph_echo(echo, level));
             }
             false
         });
@@ -440,7 +438,7 @@ impl World {
                 .block_aimed_ability(echo.caster, def, target, false)
                 .is_some_and(|shield| !shield.blocked)
         {
-            self.apply_ability_cast(echo.caster, echo.ability, level, target);
+            self.apply_ability_cast_from(echo.caster, echo.ability, level, target, echo.origin);
         }
     }
 

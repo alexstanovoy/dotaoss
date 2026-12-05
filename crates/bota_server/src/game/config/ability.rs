@@ -1770,6 +1770,10 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         |_, _, _| {},
         World::bear_returns
     ),
+    cast_self!(
+        no_level: bota_core::heroes::lone_druid::SPIRIT_BEAR_SUMMON_DRUID.id,
+        cast_summon_lone_druid
+    ),
     cast_self!(AbilityId::SAVAGE_ROAR_BEAR, cast_savage_roar_bear),
     cast_targeted!(AbilityId::PENITENCE, cast_penitence),
     cast_adjust!(AbilityId::HOLY_PERSUASION, cast_holy_persuasion),
