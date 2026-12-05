@@ -9,12 +9,12 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::time::{Duration, Instant};
 
 use bota_proto::{LEN_PREFIX, MAX_PAYLOAD_LEN, ServerMsg};
-use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, ServerName};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{Connector, Message, WebSocket};
+use tungstenite::{Message, WebSocket};
 
 use super::frames::{FrameSink, FrameSource, FrameStream, io_context};
 use super::tcp::open_tcp;
@@ -97,32 +97,57 @@ impl WsFrames {
         };
         let host = uri.host().ok_or_else(bad_url)?;
         let stream = open_tcp(&format!("{host}:{port}"), connect_timeout, io_timeout)?;
+        let stream = match uri.scheme_str() {
+            Some("wss") => tls_over(host, tls, stream)?,
+            _ => MaybeTlsStream::Plain(stream),
+        };
         let max = MAX_PAYLOAD_LEN + LEN_PREFIX;
         let config = WebSocketConfig::default()
             .max_message_size(Some(max))
             .max_frame_size(Some(max));
-        let (ws, _) = tungstenite::client_tls_with_config(
-            request,
-            stream,
-            Some(config),
-            Some(Connector::Rustls(Arc::clone(&tls.config))),
-        )
-        .map_err(|error| {
-            io_context(
-                &format!("failed to open the WebSocket {url}"),
-                match error {
-                    tungstenite::HandshakeError::Failure(error) => ws_error(error),
-                    tungstenite::HandshakeError::Interrupted(_) => {
-                        std::io::Error::new(ErrorKind::TimedOut, "the handshake was interrupted")
-                    }
-                },
-            )
-        })?;
+        let (ws, _) = tungstenite::client::client_with_config(request, stream, Some(config))
+            .map_err(|error| {
+                io_context(
+                    &format!("failed to open the WebSocket {url}"),
+                    match error {
+                        tungstenite::HandshakeError::Failure(error) => ws_error(error),
+                        tungstenite::HandshakeError::Interrupted(_) => std::io::Error::new(
+                            ErrorKind::TimedOut,
+                            "the handshake was interrupted",
+                        ),
+                    },
+                )
+            })?;
         Ok(Self {
             ws,
             wait: Duration::ZERO,
         })
     }
+}
+
+/// A TLS client over `stream` to `host` as a URL writes it. Done here and not by tungstenite, which
+/// names the server by the URL's host as it stands: an IPv6 address comes in brackets there, which
+/// no server name takes, so `wss://[::1]:port` never connected.
+fn tls_over(
+    host: &str,
+    tls: &TlsConfig,
+    stream: TcpStream,
+) -> std::io::Result<MaybeTlsStream<TcpStream>> {
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host);
+    let name = ServerName::try_from(bare.to_owned()).map_err(|_| {
+        std::io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("{host} is neither a DNS name nor an IP address"),
+        )
+    })?;
+    let connection = rustls::ClientConnection::new(Arc::clone(&tls.config), name)
+        .map_err(std::io::Error::other)?;
+    Ok(MaybeTlsStream::Rustls(rustls::StreamOwned::new(
+        connection, stream,
+    )))
 }
 
 /// The socket under a connection, to set its timeouts.

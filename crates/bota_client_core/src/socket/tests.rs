@@ -465,3 +465,52 @@ fn message_weight_counts_decoded_heap_for_wire_compact_events() {
         "byte cap engages well before message count cap"
     );
 }
+
+/// A game link named by an IPv6 address, `wss://[::1]:port`, connects: the server's name for TLS
+/// is the address without its brackets, checked against the certificate's address.
+#[cfg(feature = "websocket")]
+#[test]
+fn a_link_opens_to_a_wss_server_named_by_an_ipv6_address() {
+    use std::sync::Arc;
+
+    use rustls::pki_types::PrivateKeyDer;
+    use rustls::pki_types::pem::PemObject;
+
+    let cert_pem = include_str!("../../tests/tls/ip_loopback_cert.pem");
+    let key_pem = include_str!("../../tests/tls/ip_loopback_key.pem");
+    let chain = rustls::pki_types::CertificateDer::pem_slice_iter(cert_pem.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .expect("the certificate");
+    let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes()).expect("the key");
+    let server_config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_protocol_versions(&[&rustls::version::TLS13])
+    .expect("TLS 1.3")
+    .with_no_client_auth()
+    .with_single_cert(chain, key)
+    .expect("a certificate that fits its key");
+    let listener = TcpListener::bind("[::1]:0").expect("bind the IPv6 loopback");
+    let port = listener.local_addr().expect("address").port();
+    let (done, finished) = mpsc::channel::<()>();
+    let server = thread::spawn(move || {
+        let (tcp, _) = listener.accept().expect("accept");
+        let connection =
+            rustls::ServerConnection::new(Arc::new(server_config)).expect("a connection");
+        let stream = rustls::StreamOwned::new(connection, tcp);
+        let socket = tungstenite::accept(stream).map_err(|error| error.to_string());
+        let _ = finished.recv_timeout(Duration::from_secs(10));
+        socket.map(|_| ())
+    });
+    let tls = crate::TlsConfig::trust_pem(cert_pem).expect("the certificate is trusted");
+    let endpoint = Endpoint::parse(&format!("wss://[::1]:{port}"))
+        .expect("an endpoint")
+        .with_tls(tls);
+
+    let opened = Link::open(endpoint, Duration::from_secs(10));
+    let opened = opened.err().map(|error| error.to_string());
+    done.send(()).expect("the server waits");
+
+    assert_eq!(opened, None, "the client could not open the link");
+    assert_eq!(server.join().expect("the server thread"), Ok(()));
+}
