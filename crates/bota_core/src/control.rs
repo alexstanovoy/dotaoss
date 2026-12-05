@@ -112,6 +112,11 @@ impl ActionControl {
     pub const fn interrupts_channel(self) -> bool {
         self.dead || self.held || self.feared || self.taunted || self.hexed
     }
+
+    /// A movement channel also ends when its caster is rooted.
+    pub const fn interrupts_movement_channel(self) -> bool {
+        self.rooted || self.interrupts_channel()
+    }
 }
 
 /// What controls say of an act when some are known and others may hold unseen.

@@ -833,8 +833,7 @@ impl World {
                     };
                     let reach =
                         self.widened_of(ball.owner, ball.grab_radius) + self.area_bound(ally);
-                    (!ball.launched
-                        && ball.passengers.len() < MAX_SNOWBALL_PASSENGERS
+                    (ball.passengers.len() < MAX_SNOWBALL_PASSENGERS
                         && self.pos(ally).is_some_and(|at| at.within(ball.pos, reach)))
                     .then_some((
                         index,

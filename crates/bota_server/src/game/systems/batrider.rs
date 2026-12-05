@@ -522,9 +522,7 @@ impl World {
     }
 
     fn place_dragged(&mut self, unit: Entity, at: Vec2) {
-        if let Some(transform) = self.transform.get_mut(unit) {
-            transform.pos = at;
-        }
+        self.move_pushed_unit(unit, at);
         self.forget_walk(unit);
     }
 
@@ -767,6 +765,26 @@ impl World {
         }
     }
 
+    /// The tether constrains the victim after the caster has taken this tick's step.
+    pub(crate) fn drag_lassos_after_walk(&mut self) {
+        for index in 0..self.batrider.lassos.len() {
+            let lasso = self.batrider.lassos[index];
+            let Some(at) = self.pos(lasso.caster) else { continue };
+            if !self.lasso_holds(&lasso, lasso.primary)
+                || !at.within(lasso.caster_prev, r::units(lasso.break_distance))
+            {
+                continue;
+            }
+            let distance = r::units(lasso.drag_distance);
+            self.drag_lasso_victim(lasso.primary, at, distance);
+            if let Some(secondary) = lasso.secondary.filter(|&unit| self.lasso_holds(&lasso, unit))
+                && let Some(anchor) = self.pos(lasso.primary)
+            {
+                self.drag_lasso_victim(secondary, anchor, distance);
+            }
+        }
+    }
+
     fn step_one_lasso(&mut self, lasso: &mut FlamingLasso) -> bool {
         let Some(at) = self.pos(lasso.caster) else {
             return false;
@@ -779,17 +797,11 @@ impl World {
             return false;
         }
         lasso.caster_prev = at;
-        let drag = r::units(lasso.drag_distance);
-        self.drag_lasso_victim(lasso.primary, at, drag);
-        if let Some(secondary) = lasso.secondary {
-            if self.lasso_holds(lasso, secondary)
-                && let Some(anchor) = self.pos(lasso.primary)
-            {
-                self.drag_lasso_victim(secondary, anchor, drag);
-            } else {
-                self.release_lasso_victim(lasso.caster, secondary);
-                lasso.secondary = None;
-            }
+        if let Some(secondary) = lasso.secondary
+            && !self.lasso_holds(lasso, secondary)
+        {
+            self.release_lasso_victim(lasso.caster, secondary);
+            lasso.secondary = None;
         }
         lasso.remaining_ticks -= 1;
         lasso.next_tick_in -= 1;

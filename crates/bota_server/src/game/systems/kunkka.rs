@@ -464,11 +464,14 @@ impl World {
         if !rec.is_ally && self.blocks_instant_effect(rec.target, false) {
             return;
         }
-        let landing = self.resolve_landing_for(rec.target, rec.mark_pos).at;
-        if let Some(tr) = self.transform.get_mut(rec.target) {
-            tr.pos = landing;
-        }
-        self.forget_walk(rec.target);
+        self.relocate_unit(
+            rec.target,
+            rec.mark_pos,
+            crate::game::RelocateSpec {
+                interrupt_channel: true,
+                ..Default::default()
+            },
+        );
         self.ensure_stats(rec.target);
     }
 

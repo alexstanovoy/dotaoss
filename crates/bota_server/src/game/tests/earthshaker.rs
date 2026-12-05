@@ -158,7 +158,7 @@ fn fissure_damage_stun_push_wall_blocking_and_talents() {
 }
 
 #[test]
-fn fissure_shard_cd_free_pathing_and_fissure_aftershock() {
+fn fissure_shard_keeps_the_wall_cooldown_reduction_and_aftershock() {
     let mut fx = es_fixture(900);
     grant_shard(&mut fx.world, fx.hero);
     fx.set_level_and_skills(fx.hero, 4, [1, 1, 1, 0]);
@@ -169,16 +169,16 @@ fn fissure_shard_cd_free_pathing_and_fissure_aftershock() {
     let cd = peak_cooldown(&mut fx, FISSURE, 25);
     assert_eq!(cd, 16 * rules::TICKS_PER_SECOND, "Shard Fissure cooldown");
 
-    // Earthshaker has free pathing across his own Shard Fissure.
-    assert!(has_effect(&fx, fx.hero, EffectId::FISSURE_SHARD_PATHING));
+    // Shard keeps Fissure's wall solid for Earthshaker.
+    assert!(!has_effect(&fx, fx.hero, EffectId::FISSURE_SHARD_PATHING));
     let wall = fx.world.fissures[0];
     let mid_x = (wall.start.x.to_int() + wall.end.x.to_int()) / 2;
     let north = Vec2::from_ints(mid_x, wall.start.y.to_int() + 180);
     let south = Vec2::from_ints(mid_x, wall.start.y.to_int() - 180);
     let ob_es = fx.world.walking_obstacles(fx.hero, &[]);
     assert!(
-        ob_es.clear(north, south, Fixed::from_int(24)),
-        "Earthshaker with Shard must have free pathing across his own Fissure"
+        !ob_es.clear(north, south, Fixed::from_int(24)),
+        "Earthshaker's own Fissure must still block movement with Shard"
     );
 
     // Clear enemy's stun, keep enemy near Fissure (far from Earthshaker: 900 > 350 Aftershock range).

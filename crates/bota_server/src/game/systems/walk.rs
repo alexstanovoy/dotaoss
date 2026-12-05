@@ -73,7 +73,7 @@ impl World {
             base_blockers: self.walking_base_blockers(entity),
             team: self.team.get(entity).copied().unwrap_or(Team::Neutral),
             fissures: &self.fissures,
-            skip_fissure_of: self.has_fissure_free_pathing(entity).then_some(entity),
+            skip_fissure_of: None,
         }
     }
 
@@ -308,6 +308,7 @@ impl World {
         self.recycle_entity_snapshot(entities);
         self.local_scratch = scratch;
         self.end_the_walk();
+        self.drag_lassos_after_walk();
     }
 
     /// One entity's tick of walking, as its [`World::walk_goal`] says.
@@ -1415,7 +1416,7 @@ impl World {
             base_blockers: self.walking_base_blockers(entity),
             team: self.team.get(entity).copied().unwrap_or(Team::Neutral),
             fissures: &self.fissures,
-            skip_fissure_of: self.has_fissure_free_pathing(entity).then_some(entity),
+            skip_fissure_of: None,
         };
         let kept = keeps_route(
             &Obstacles {

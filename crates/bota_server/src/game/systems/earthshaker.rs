@@ -1,7 +1,7 @@
 //! Earthshaker's abilities: Fissure, Enchant Totem, Aftershock, Echo Slam, and innate Slugger.
 
 use bota_core::{
-    Buff, Control, ModifierKind, facing_towards, kind_def, rules, segment_distance_squared,
+    Control, ModifierKind, facing_towards, kind_def, rules, segment_distance_squared,
     slugger_body_damage,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Team, UnitKind, Vec2};
@@ -82,10 +82,6 @@ impl World {
             self.fissures.remove(0);
         }
         self.fissures.push(wall);
-        if shard {
-            self.grant_fissure_shard_pathing(caster);
-        }
-
         // Replay-verified 7.42 order: Aftershock fires on the same tick right before Fissure.
         self.trigger_aftershock(caster);
 
@@ -421,39 +417,10 @@ impl World {
         self.es_hit(by, AbilityId::SLUGGER, on, dmg, amp);
     }
 
-    /// Expires finished Fissures and refreshes Shard free-pathing linger near own Shard Fissure.
+    /// Expires finished Fissures.
     pub(crate) fn tick_earthshaker(&mut self) {
         let now = self.tick;
         self.fissures.retain(|f| now < f.expires_at);
-        let r2 = rules::units(rules::FISSURE_RADIUS).squared_raw();
-        let refresh: Vec<Entity> = self
-            .fissures
-            .iter()
-            .filter(|f| f.shard && self.alive(f.caster))
-            .filter(|f| {
-                self.pos(f.caster)
-                    .is_some_and(|at| segment_distance_squared(at, f.start, f.end) <= r2)
-            })
-            .map(|f| f.caster)
-            .collect();
-        for caster in refresh {
-            self.grant_fissure_shard_pathing(caster);
-        }
-    }
-
-    fn grant_fissure_shard_pathing(&mut self, caster: Entity) {
-        let kind = crate::game::StatBuff {
-            effect: EffectId::FISSURE_SHARD_PATHING,
-            buff: Buff::EMPTY,
-            undispellable: true,
-        };
-        self.apply_ability_mod(
-            caster,
-            kind,
-            Some(caster),
-            AbilityId::FISSURE,
-            Some(rules::FISSURE_SHARD_LINGER_TICKS),
-        );
     }
 
     fn safe_fissure_push(
@@ -484,11 +451,4 @@ impl World {
         None
     }
 
-    pub(crate) fn has_fissure_free_pathing(&self, entity: Entity) -> bool {
-        self.has_shard(entity)
-            || self.modifiers.get(entity).is_some_and(|m| {
-                m.active()
-                    .any(|h| h.kind.effect_id() == EffectId::FISSURE_SHARD_PATHING)
-            })
-    }
 }
