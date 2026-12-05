@@ -75,20 +75,6 @@ impl World {
         side: Team,
         mut wave: GroundWave,
     ) -> Entity {
-        if self.ground_wave.iter().count() >= MAX_GROUND_WAVES {
-            let (evicted, owner, on_arrive) = self
-                .ground_wave
-                .iter()
-                .min_by_key(|(entity, held)| (held.launch_at, entity.index().0))
-                .map(|(entity, held)| (entity, held.owner, held.on_arrive))
-                .expect("the pool reached capacity");
-            if matches!(on_arrive, Some(WaveArrival::DeathSeeker { .. }))
-                && let Some(at) = self.pos(evicted)
-            {
-                self.release_death_seeker(owner, at);
-            }
-            self.discard(evicted);
-        }
         if matches!(wave.payload, WavePayload::Gust(_)) {
             let gusts = self.ground_wave.iter().filter_map(|(entity, current)| {
                 matches!(current.payload, WavePayload::Gust(_))
@@ -105,6 +91,20 @@ impl World {
             {
                 self.discard(oldest);
             }
+        }
+        if self.ground_wave.iter().count() >= MAX_GROUND_WAVES {
+            let (evicted, owner, on_arrive) = self
+                .ground_wave
+                .iter()
+                .min_by_key(|(entity, held)| (held.launch_at, entity.index().0))
+                .map(|(entity, held)| (entity, held.owner, held.on_arrive))
+                .expect("the pool reached capacity");
+            if matches!(on_arrive, Some(WaveArrival::DeathSeeker { .. }))
+                && let Some(at) = self.pos(evicted)
+            {
+                self.release_death_seeker(owner, at);
+            }
+            self.discard(evicted);
         }
         wave.launch_at = wave.launch_at.max(self.tick);
         let entity = self.spawn_placed(wave.origin, facing, side);

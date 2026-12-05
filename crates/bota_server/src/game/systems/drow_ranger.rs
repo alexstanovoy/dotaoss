@@ -690,8 +690,7 @@ impl World {
         }
     }
 
-    /// Per-tick Drow Ranger update: advances Gust waves, Multishot arrows, Glacier hills,
-    /// Precision Aura (innate), and Marksmanship active indicator.
+    /// Updates Glacier hills, Precision Aura, and the Marksmanship indicator.
     pub(crate) fn tick_drow_ranger(&mut self) {
         self.tick_drow_glaciers();
         self.tick_drow_passives();
