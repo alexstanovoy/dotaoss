@@ -79,6 +79,10 @@ pub struct HeroData {
     /// The abilities of its slots `Ability1` to `Ability9`, in slot order, Dota's empty
     /// `generic_hidden` slots left out.
     pub abilities: &'static [&'static str],
+    /// Every key of its script's ability slots (`Ability1` to `Ability24`) in slot order, the
+    /// empty ones left out: its abilities, Dota's empty `generic_hidden` fillers, which keep
+    /// their place, and its eight talents. Dota seats the hero's abilities in this order.
+    pub script_slots: &'static [&'static str],
     /// Its talents in [`TalentSlot`](bota_proto::TalentSlot) order: tier by tier, the left one
     /// (Dota's odd `AbilityN`) first.
     pub talents: [&'static str; 8],

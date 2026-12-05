@@ -25,6 +25,9 @@ pub struct Hero {
     pub move_speed_modifiers: Vec<(String, i32)>,
     /// The abilities of the slots `Ability1` to `Ability9`, in slot order.
     pub abilities: Vec<Ability>,
+    /// Every key the script lists in its `Ability1` to `Ability24` slots, in slot order: the
+    /// abilities, Dota's empty `generic_hidden` fillers and the talents in script order.
+    pub slots: Vec<String>,
     /// The talents in bota's slot order: each tier's left talent (the odd `AbilityN`) first.
     pub talents: Vec<String>,
     /// The generic talents' own blocks, from `npc_abilities.txt`.
@@ -278,6 +281,7 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
     let mut abilities = slotted_abilities(hero, key, talent_start, &dropped)?;
     abilities.extend(unslotted_ability_reads(source, hero, key, &dropped)?);
     let talents = talents_of(hero, key, talent_start)?;
+    let slots = slot_names(hero, key)?;
     let shared_talents = talents
         .iter()
         .filter_map(|talent| source.shared_ability(talent).map(|block| (talent, block)))
@@ -292,6 +296,7 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         small_hull,
         move_speed_modifiers,
         abilities,
+        slots,
         talents,
         shared_talents,
     })
@@ -414,6 +419,16 @@ fn slot_name(hero: &Kv, key: &str, n: u32) -> Result<Option<String>, String> {
             .map_err(|e| failing(key)(format!("Ability{n}: {e}"))),
         _ => Ok(None),
     }
+}
+
+/// Every key of the slots `Ability1` to `Ability24`, in slot order, the empty ones left out: the
+/// list Dota builds the hero's ability slots from, `generic_hidden` fillers and talents among them.
+fn slot_names(hero: &Kv, key: &str) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    for n in 1..=MAX_SLOT {
+        names.extend(slot_name(hero, key, n)?);
+    }
+    Ok(names)
 }
 
 /// The abilities of the slots outside the talents, in slot order.
@@ -603,5 +618,70 @@ mod tests {
         assert_eq!(parsed.talents.len(), 8);
         assert_eq!(parsed.talents[0], "special_bonus_unique_x_2");
         assert_eq!(parsed.talents[1], "special_bonus_unique_x_1");
+    }
+
+    /// Dota seats a hero's abilities in the order its script lists them: an empty `generic_hidden`
+    /// slot holds its place, a slot the script leaves out or leaves blank takes none, and the
+    /// talents stand where the script puts them, whatever `AbilityTalentStart` is.
+    #[test]
+    fn slot_list_keeps_fillers_and_talents_in_script_order_and_skips_blank_and_missing_slots() {
+        let numbers: String = super::NUMBERS
+            .iter()
+            .map(|key| format!("\"{key}\" \"1\" "))
+            .collect();
+        let base = format!(
+            r#""DOTAHeroes" {{ "npc_dota_hero_base" {{ {numbers} "AttributePrimary" "DOTA_ATTRIBUTE_STRENGTH" "AttackCapabilities" "DOTA_UNIT_CAP_MELEE_ATTACK" }} }}"#
+        );
+        let hero = r#""DOTAHeroes" {
+            "npc_dota_hero_x" {
+                "HeroID" "1"
+                "Ability1" "x_one"
+                "Ability2" "generic_hidden"
+                "Ability3" "generic_hidden"
+                "Ability4" "x_four"
+                "Ability5" ""
+                "Ability10" "special_bonus_unique_x_1"
+                "Ability11" "special_bonus_unique_x_2"
+                "Ability12" "special_bonus_unique_x_3"
+                "Ability13" "special_bonus_unique_x_4"
+                "Ability14" "special_bonus_unique_x_5"
+                "Ability15" "special_bonus_unique_x_6"
+                "Ability16" "special_bonus_unique_x_7"
+                "Ability17" "special_bonus_unique_x_8"
+                "Ability18" "x_after"
+                "AbilityDefinitions" {
+                    "x_one" { "AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE" }
+                    "x_four" { "AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE" }
+                    "x_after" { "AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE" }
+                }
+            }
+        }"#;
+        let abilities = r#""DOTAAbilities" { }"#;
+        let source = HeroSource::new(
+            "fixture".into(),
+            &base,
+            &[("npc_dota_hero_x", hero)],
+            abilities,
+        )
+        .expect("parses");
+        let parsed = super::read(&source, "npc_dota_hero_x").expect("reads hero");
+        assert_eq!(
+            parsed.slots,
+            [
+                "x_one",
+                "generic_hidden",
+                "generic_hidden",
+                "x_four",
+                "special_bonus_unique_x_1",
+                "special_bonus_unique_x_2",
+                "special_bonus_unique_x_3",
+                "special_bonus_unique_x_4",
+                "special_bonus_unique_x_5",
+                "special_bonus_unique_x_6",
+                "special_bonus_unique_x_7",
+                "special_bonus_unique_x_8",
+                "x_after",
+            ]
+        );
     }
 }

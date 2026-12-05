@@ -308,7 +308,7 @@ fn write_hero(out: &mut String, hero: &Hero) -> Result<(), String> {
          acquisition: {acq},\n    projectile_speed: {proj},\n    health: {hp},\n    \
          health_regen: {hp_regen},\n    mana: {mana},\n    mana_regen: {mana_regen},\n    \
          move_speed: {speed},\n    turn_rate: {turn},\n    day_vision: {day},\n    \
-         night_vision: {night},\n    abilities: &[{abilities}],\n    talents: [{talents}],\n}};\n",
+         night_vision: {night},\n    abilities: &[{abilities}],\n    script_slots: &[{slots}],\n    talents: [{talents}],\n}};\n",
         name = hero.key.to_uppercase(),
         key = hero.key,
         str = dec("AttributeBaseStrength"),
@@ -336,6 +336,7 @@ fn write_hero(out: &mut String, hero: &Hero) -> Result<(), String> {
         day = whole("VisionDaytimeRange")?,
         night = whole("VisionNighttimeRange")?,
         abilities = quoted(&mut hero.abilities.iter().map(|a| a.key.as_str())),
+        slots = quoted(&mut hero.slots.iter().map(String::as_str)),
         talents = quoted(&mut hero.talents.iter().map(String::as_str)),
     );
     Ok(())
