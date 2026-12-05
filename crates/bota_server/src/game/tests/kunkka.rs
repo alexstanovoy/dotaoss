@@ -126,12 +126,13 @@ fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
         "Torrent stun must not pierce BKB"
     );
     events.extend(run(&mut f, 50));
-    // Held for W0: the seven ticks' amounts are fractional.
-    let ticks = losses_of(&events, f.foe)
+    // Each of seven beats deals 320/7 through 30.15% resistance and Avatar's 60%.
+    let ticks: Vec<_> = losses_of(&events, f.foe)
         .iter()
         .filter(|loss| loss.0 == Some(Inflictor::Ability(AbilityId::TORRENT)))
-        .count();
-    assert_eq!(ticks, 7);
+        .map(|loss| loss.1)
+        .collect();
+    assert_eq!(ticks, [13; 7]);
     assert!(
         f.hp(f.foe) < bkb_hp_before,
         "Torrent magical damage must hit BKB'd enemy in 7.42"
@@ -147,17 +148,27 @@ fn tidebringer_cleaves_adds_bonus_damage_l10_slow_and_respects_break() {
 
     let behind = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(350, 0));
 
-    let behind_hp_before = f.hp(behind);
-    let foe_hp_before = f.hp(f.foe);
+    let block = super::support::next_innate_block(&f.world, f.foe);
     f.world
         .perform_instant_attack(InstantAttackSpec::with_procs(f.hero, f.foe));
-    f.step(2);
-
-    // Held for W0: the swing's amounts through armor are fractional.
-    assert!(f.hp(f.foe) < foe_hp_before - Fixed::from_int(100));
-    assert!(
-        f.hp(behind) < behind_hp_before,
-        "Tidebringer must cleave enemies behind the primary target"
+    let events = run(&mut f, 2);
+    // The fixed swing uses 30 weapon damage, 74 whole STR and rank-four
+    // Tidebringer’s 140 bonus. Pudge’s 13/6 armor applies after innate block.
+    let main_hit = ((244 - block) * 100 + 112) / 113;
+    assert_eq!(
+        super::hero_harness::damage_from(&events, f.hero, f.foe, None),
+        Some(main_hit)
+    );
+    // Cleave takes 150% of 244 before the primary target’s defenses and
+    // pays the melee creep’s 2 armor.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            behind,
+            Some(Inflictor::Ability(AbilityId::TIDEBRINGER))
+        ),
+        Some(327)
     );
     assert!(
         f.has_effect(f.foe, EffectId::TIDEBRINGER_SLOW),
@@ -189,10 +200,16 @@ fn manual_tidebringer_with_autocast_off_hits_after_its_attack_windup() {
     f.step(3);
     assert_eq!(f.hp(f.foe), hp);
     assert_eq!(tidebringer_cooldown(&f), 0);
-    f.step(15);
-
-    // Held for W0: the swing's amounts through armor are fractional.
-    assert!(f.hp(f.foe) < hp - Fixed::from_int(150));
+    let block = super::support::next_innate_block(&f.world, f.foe);
+    let events = run(&mut f, 15);
+    // Level-seven Kunkka rolls 30–36 weapon damage plus 45 whole STR
+    // and 140 bonus damage. Pudge’s 13/6 armor applies after innate block.
+    let reports = (215..=221).map(|raw| ((raw - block) * 100 + 112) / 113);
+    let damage = super::hero_harness::damage_from(&events, f.hero, f.foe, None);
+    assert!(
+        reports.into_iter().any(|amount| damage == Some(amount)),
+        "{damage:?}"
+    );
     assert!(tidebringer_cooldown(&f) > 0);
     assert!(f.world.action.get(f.hero).expect("action").attack_cooldown > 0);
 }
@@ -358,6 +375,7 @@ fn tidal_wave_shard_pushes_and_damages_and_hits_bkb_for_magical_damage() {
     let mut f = HeroTestFixture::new(HeroId::KUNKKA, 400);
     f.set_level_and_skills(f.hero, 7, [1, 1, 1, 1, 1, 1, 1]);
     grant_shard(&mut f.world, f.hero);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
 
     let foe_start = f.world.pos(f.foe).expect("foe pos");
 
@@ -370,19 +388,27 @@ fn tidal_wave_shard_pushes_and_damages_and_hits_bkb_for_magical_damage() {
         f.world.kunkka.tidal_waves[0].pos,
         f.mid - Vec2::from_ints(750, 0)
     );
-    let events = run(&mut f, 55);
-    let foe_after = f.world.pos(f.foe).expect("foe pos after");
-    // Held for W0: 180 Magical through Pudge's 27% is the fractional 131.4.
+    let mut events = Vec::new();
+    let mut pushed = false;
+    for _ in 0..120 {
+        events.extend(f.world.step());
+        let moving = f.world.push.contains(f.foe) || f.world.horizontal_push.contains(f.foe);
+        if pushed && !moving {
+            break;
+        }
+        pushed |= moving;
+    }
+    assert!(pushed && !f.world.push.contains(f.foe) && !f.world.horizontal_push.contains(f.foe));
+    // Tidal Wave's knockback_distance is 600. Its 180 Magical through 27% reports 132.
+    assert_eq!(f.pos(f.foe), foe_start + Vec2::from_ints(600, 0));
     assert_eq!(
-        losses_of(&events, f.foe)
-            .iter()
-            .filter(|loss| loss.0 == Some(Inflictor::Ability(AbilityId::TIDAL_WAVE)))
-            .count(),
-        1
-    );
-    assert!(
-        foe_after.x > foe_start.x + Fixed::from_int(100),
-        "Tidal Wave must push non-BKB enemy forward"
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(AbilityId::TIDAL_WAVE)),
+        ),
+        Some(132)
     );
 }
 

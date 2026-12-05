@@ -118,9 +118,9 @@ fn puck_spawn_stats_and_puckish_innate() {
             _ => None,
         })
         .collect();
-    // 9% of the 1200 max HP is 108. Held for W0: 9% of the 987 max Mana is the fractional 88.83.
+    // Dodging a spell restores 9% of each pool. The heal event truncates the 88.83 Mana.
     assert_eq!(max_hp, Fixed::from_int(1200));
-    assert_eq!(mends.iter().map(|mend| mend.0).collect::<Vec<_>>(), [108]);
+    assert_eq!(mends, [(108, 88)]);
     assert!(
         f.world.mana.get(f.hero).unwrap().mana.to_int() > mp_before + 20,
         "Puckish must restore Mana when disjointing a spell projectile"

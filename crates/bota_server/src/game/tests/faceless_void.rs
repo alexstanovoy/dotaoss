@@ -131,7 +131,7 @@ fn faceless_void_spawn_stats_and_distortion_field_innate() {
 
 #[test]
 fn time_walk_moves_without_backtracking_hp_under_ice_blast() {
-    let mut f = HeroTestFixture::new(HeroId::FACELESS_VOID, 1000);
+    let mut f = HeroTestFixture::new(HeroId::FACELESS_VOID, 1500);
     set_fv_skills(&mut f, 1, 1, 0, 0, 0);
     f.world.apply_ability_mod(
         f.hero,
@@ -145,14 +145,27 @@ fn time_walk_moves_without_backtracking_hp_under_ice_blast() {
         bota_proto::AbilityId::ICE_BLAST,
         Some(300),
     );
+    f.world.set_order(f.hero, UnitOrder::Stand);
     f.world.push_hit(Some(f.foe), f.hero, 200, Dk::Pure, None);
     f.step(1);
     let before = f.hp(f.hero);
     let start = f.pos(f.hero);
-    f.cast(0, 0, Target::Pos(start + Vec2::from_ints(400, 0)));
-    f.step(24);
+    let aim = start + Vec2::from_ints(400, 0);
+    f.cast(0, 0, Target::Pos(aim));
+    let mut dashed = false;
+    for _ in 0..60 {
+        f.step(1);
+        if f.world.faceless_void.dashes.is_empty() {
+            if dashed {
+                break;
+            }
+        } else {
+            dashed = true;
+        }
+    }
     assert_eq!(f.hp(f.hero), before);
-    assert!(f.pos(f.hero).x > start.x + Fixed::from_int(300));
+    assert!(dashed && f.world.faceless_void.dashes.is_empty());
+    assert_eq!(f.pos(f.hero), aim);
 }
 
 #[test]
