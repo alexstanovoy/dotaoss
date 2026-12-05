@@ -865,10 +865,12 @@ mod digest_pin_tests {
                 .digest),
             [
                 0xc6a6_f31b_ae50_051e,
-                0x3a47_c127_fb74_3bf8,
-                0x3431_277b_0982_fe0b,
-                0xc60b_dce2_7efd_c62c,
-                0x0461_5a2d_d856_bdec,
+                // These prefixes contain Harmonizer, whose mana discount is
+                // now computed from the holder's ready abilities.
+                0xd6b7_4f86_05f5_e69b,
+                0x37e4_e952_c7a2_79f4,
+                0x24a1_5ab1_99d9_9d1f,
+                0xb534_fc00_edd6_40a3,
             ]
         );
     }
