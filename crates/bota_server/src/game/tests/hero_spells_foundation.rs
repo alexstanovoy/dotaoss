@@ -1388,6 +1388,30 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
     let full = world.view_full().ground_zones;
     assert_eq!(full.len(), cap);
     assert_eq!((full[0].team, full[0].center), (Team::Dire, near));
+
+    // Preserve even an echo on its last tick when both snapshots reach the zone cap.
+    world.spawn_ground_zone(
+        GroundZone::new(foe, Team::Dire, AbilityId::SPLIT_EARTH, far, 100, 1).with_impact(
+            world.tick,
+            crate::game::GroundImpactPayload::SplitEarth {
+                repeats_left: 0,
+                interval: 0,
+                radius_increase: 0,
+            },
+        ),
+    );
+    let full = world.view_full().ground_zones;
+    let radiant = world.view(Team::Radiant).ground_zones;
+    assert_eq!((full.len(), radiant.len()), (cap, cap));
+    assert_eq!(full[0].ability, AbilityId::SPLIT_EARTH);
+    assert_eq!(full[0].remaining_ticks, 1);
+    assert_eq!(
+        radiant[0],
+        bota_proto::GroundZoneView {
+            remaining_ticks: 0,
+            ..full[0]
+        }
+    );
 }
 
 #[test]

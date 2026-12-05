@@ -457,7 +457,8 @@ impl World {
         }
     }
 
-    /// Authorized zones in priority order. Pool order breaks equal-duration ties newest first.
+    /// Authorize the same public prefix in the recording and every live view.
+    /// Ordinary zones prioritize allies, then time left, then newest first.
     fn project_ground_zones(
         &self,
         viewer: Option<Team>,
@@ -470,11 +471,15 @@ impl World {
             .records
             .publish_ground(self, viewer, views);
         views.sort_unstable_by_key(|zone| {
-            (
-                viewer != Some(zone.team),
-                Reverse(zone.remaining_ticks),
-                Reverse(zone.id),
-            )
+            if bota_core::visibility::ground_zone_is_public(zone.ability) {
+                (0, Reverse(0), Reverse(zone.id))
+            } else {
+                (
+                    1 + u8::from(viewer != Some(zone.team)),
+                    Reverse(zone.remaining_ticks),
+                    Reverse(zone.id),
+                )
+            }
         });
         views.truncate(bota_proto::MAX_GROUND_ZONES_VIEW);
         for (index, zone) in views.iter_mut().enumerate() {

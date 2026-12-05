@@ -949,37 +949,98 @@ fn shard_split_earth_marks_the_pending_echo_for_both_teams() {
 }
 
 #[test]
-fn a_public_split_earth_echo_does_not_reveal_its_caster() {
+fn a_public_split_earth_echo_matches_live_and_replay_through_fog() {
     let mut game = Match::new(
-        &[(Team::Radiant, HeroId::LESHRAC), (Team::Dire, HeroId::AXE)],
-        false,
+        &[(Team::Radiant, HeroId::LESHRAC), (Team::Dire, HeroId::RIKI)],
+        true,
     );
-    game.place(1, WEST + Vec2::from_ints(0, 3500));
+    game.place(1, Vec2::from_ints(15528, 15304));
+    game.learn(1, AbilityId::SMOKE_SCREEN);
+    let smoke_at = game.hero(1).pos;
+    game.cast(1, AbilityId::SMOKE_SCREEN, Target::Pos(smoke_at));
+
     let ability = AbilityId::SPLIT_EARTH;
     game.learn(0, ability);
     game.cheat(0, Cheat::ToggleUpgrade { scepter: false });
-    let center = WEST + Vec2::from_ints(225, 0);
+    let center = game.hero(0).pos + Vec2::from_ints(225, 0);
     game.cast(0, ability, Target::Pos(center));
-    let sees_marker = |game: &Match| {
-        game.view(1)
+    let marker = |view: &WorldView| {
+        view.ground_zones
+            .iter()
+            .find(|zone| zone.ability == ability && zone.center == center)
+            .copied()
+    };
+    assert!(game.wait_for(2 * SECOND, |game| marker(game.view(1)).is_some()));
+    let dire = game.view(1);
+    let echo = marker(dire).expect("Dire receives the echo");
+    assert_eq!(echo.remaining_ticks, 0);
+    assert!(
+        !game
+            .game
+            .world()
+            .can_see_circle(Team::Dire, center, echo.radius)
+    );
+    assert!(
+        dire.ground_zones
+            .iter()
+            .any(|zone| zone.ability == AbilityId::SMOKE_SCREEN)
+    );
+    assert!(
+        dire.units
+            .iter()
+            .all(|unit| unit.hero != Some(HeroId::LESHRAC))
+    );
+    assert!(
+        game.view(0)
             .ground_zones
             .iter()
-            .any(|zone| zone.ability == ability && zone.center == center)
-    };
-    assert!(game.wait_for(2 * SECOND, sees_marker));
-    let view = game.view(1);
-    let marker = view
-        .ground_zones
-        .iter()
-        .find(|zone| zone.ability == ability && zone.center == center)
-        .expect("Dire receives the pending echo");
-    assert_eq!(marker.remaining_ticks, 0);
-    assert!(
-        view.units
-            .iter()
-            .all(|unit| unit.hero != Some(HeroId::LESHRAC)),
-        "the marker reveals neither Leshrac nor his position"
+            .all(|zone| zone.ability != AbilityId::SMOKE_SCREEN)
     );
+
+    // Build 6997 gives the Shard two echoes, each five seconds apart.
+    game.advance(11 * SECOND);
+    assert!(marker(game.view(0)).is_none());
+    assert!(marker(game.view(1)).is_none());
+    let records = replay_records(&mut game);
+    for (seat, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
+        let mut replay = TeamProjector::new(team);
+        let mut saw_marker = false;
+        let mut saw_expire = false;
+        for record in &records {
+            let Some(ServerMsg::Snapshot { view }) = replay.project_record(record) else {
+                continue;
+            };
+            let Some(live) = game.history[seat]
+                .iter()
+                .find(|live| live.tick == view.tick)
+            else {
+                continue;
+            };
+            let expected = marker(live);
+            assert_eq!(marker(&view), expected, "{team:?} at tick {}", view.tick);
+            if expected.is_some() {
+                if team == Team::Dire {
+                    assert!(
+                        view.units
+                            .iter()
+                            .all(|unit| unit.hero != Some(HeroId::LESHRAC))
+                    );
+                } else {
+                    assert!(
+                        view.ground_zones
+                            .iter()
+                            .all(|zone| zone.ability != AbilityId::SMOKE_SCREEN)
+                    );
+                }
+            }
+            saw_expire |= saw_marker && expected.is_none();
+            saw_marker |= expected.is_some();
+        }
+        assert!(
+            saw_marker && saw_expire,
+            "{team:?} replay covers the echo's lifetime"
+        );
+    }
 }
 
 #[test]

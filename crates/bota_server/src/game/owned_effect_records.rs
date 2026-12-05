@@ -1,5 +1,6 @@
 //! Bounded records for effects that run in their existing kit or world phase.
 
+use bota_core::visibility::project_ground_zone;
 use bota_proto::{AbilityId, Fixed, GroundZoneView, Team};
 
 use crate::engine::{OwnerBoundedVec, Specimen, StateHash, TeardownPolicy, TeardownReason};
@@ -244,18 +245,19 @@ impl OwnedEffectRecords {
                 OwnedPublication::Zone(zone) => publish_zone(world, viewer, zone, views),
                 OwnedPublication::Swoop(swoop) => {
                     for fire in swoop.fires.iter().filter(|fire| fire.until > world.tick) {
-                        let radius = swoop.fire_radius.to_int();
-                        if sees_ground(world, viewer, swoop.team, fire.at, radius) {
-                            push_ground(
-                                views,
-                                viewer,
-                                swoop.team,
-                                swoop.ability,
-                                fire.at,
-                                radius,
-                                fire.until - world.tick,
-                            );
-                        }
+                        push_ground(
+                            world,
+                            viewer,
+                            views,
+                            GroundZoneView {
+                                id: 0,
+                                ability: swoop.ability,
+                                team: swoop.team,
+                                center: fire.at,
+                                radius: swoop.fire_radius.to_int(),
+                                remaining_ticks: fire.until - world.tick,
+                            },
+                        );
                     }
                 }
                 OwnedPublication::Private => {}
@@ -270,62 +272,47 @@ fn publish_zone(
     zone: &GroundZone,
     views: &mut Vec<GroundZoneView>,
 ) {
-    if zone.remaining_ticks == 0 {
+    if zone.remaining_ticks == 0
+        || matches!(
+            zone.impact.map(|impact| impact.payload),
+            Some(
+                crate::game::GroundImpactPayload::Starfall { .. }
+                    | crate::game::GroundImpactPayload::Turret { .. }
+                    | crate::game::GroundImpactPayload::Mad(_),
+            )
+        )
+    {
         return;
     }
-    let public = match zone.impact.map(|impact| impact.payload) {
-        Some(crate::game::GroundImpactPayload::SplitEarth { .. }) => true,
-        Some(
-            crate::game::GroundImpactPayload::Starfall { .. }
-            | crate::game::GroundImpactPayload::Turret { .. }
-            | crate::game::GroundImpactPayload::Mad(_),
-        ) => return,
-        _ => false,
-    };
-    if public || sees_ground(world, viewer, zone.team, zone.center, zone.radius) {
-        push_ground(
-            views,
-            viewer,
-            zone.team,
-            zone.ability,
-            zone.center,
-            zone.radius,
-            zone.remaining_ticks,
-        );
-    }
-}
-
-fn sees_ground(
-    world: &World,
-    viewer: Option<Team>,
-    team: Team,
-    at: bota_proto::Vec2,
-    radius: i32,
-) -> bool {
-    viewer.is_none_or(|viewer| viewer == team || world.can_see_circle(viewer, at, radius))
+    push_ground(
+        world,
+        viewer,
+        views,
+        GroundZoneView {
+            id: 0,
+            ability: zone.ability,
+            team: zone.team,
+            center: zone.center,
+            radius: zone.radius,
+            remaining_ticks: zone.remaining_ticks,
+        },
+    );
 }
 
 fn push_ground(
-    views: &mut Vec<GroundZoneView>,
+    world: &World,
     viewer: Option<Team>,
-    team: Team,
-    ability: AbilityId,
-    center: bota_proto::Vec2,
-    radius: i32,
-    remaining_ticks: u32,
+    views: &mut Vec<GroundZoneView>,
+    mut zone: GroundZoneView,
 ) {
-    views.push(GroundZoneView {
-        id: views.len() as u32,
-        ability,
-        team,
-        center,
-        radius,
-        remaining_ticks: if viewer.is_some_and(|side| side != team) {
-            0
-        } else {
-            remaining_ticks
-        },
-    });
+    if viewer.is_none_or(|team| {
+        project_ground_zone(&mut zone, team, |at, radius| {
+            world.can_see_circle(team, at, radius)
+        })
+    }) {
+        zone.id = views.len() as u32;
+        views.push(zone);
+    }
 }
 
 impl World {

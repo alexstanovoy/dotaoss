@@ -1,7 +1,8 @@
 //! Disclosure rules shared by live views and replay projection.
 
 use bota_proto::{
-    Angle, EffectId, EntityId, Fixed, HeroId, ItemId, Team, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, Angle, EffectId, EntityId, Fixed, GroundZoneView, HeroId, ItemId, Team, UnitKind,
+    UnitView, Vec2, WorldView,
 };
 
 use crate::{Behavior, item_def};
@@ -64,6 +65,27 @@ pub fn teleport_visible_to(
     sees_destination: impl FnOnce() -> bool,
 ) -> bool {
     viewer == caster || sees_destination()
+}
+
+/// Split Earth ground-zone views represent pending Shard echoes.
+pub fn ground_zone_is_public(ability: AbilityId) -> bool {
+    ability == AbilityId::SPLIT_EARTH
+}
+
+/// Public markers and zones in sight are visible to opponents with their timers removed.
+pub fn project_ground_zone(
+    zone: &mut GroundZoneView,
+    viewer: Team,
+    sees_circle: impl FnOnce(Vec2, i32) -> bool,
+) -> bool {
+    if zone.team == viewer {
+        return true;
+    }
+    if !ground_zone_is_public(zone.ability) && !sees_circle(zone.center, zone.radius) {
+        return false;
+    }
+    zone.remaining_ticks = 0;
+    true
 }
 
 /// A real opposing hero, tower, or fountain close enough sees through Mischief.

@@ -14,8 +14,9 @@ use bota_core::disclosure::{
     objective_actor, sees_rooted_tree, wearer_only_stun, wearer_statuses,
 };
 use bota_core::visibility::{
-    breaks_disguise, item_used_visibility, mischief_disguise, mischief_revealed_to,
-    redact_item_used, team_knows_prognosticate, teleport_visible_to,
+    breaks_disguise, ground_zone_is_public, item_used_visibility, mischief_disguise,
+    mischief_revealed_to, project_ground_zone, redact_item_used, team_knows_prognosticate,
+    teleport_visible_to,
 };
 use bota_proto::{
     AbilityId, AbilityView, Aim, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard,
@@ -899,13 +900,13 @@ fn project_view_inner(
         })
     });
 
+    v.ground_zones.retain_mut(|zone| {
+        project_ground_zone(zone, team, |at, radius| oracle.sees_circle(at, radius))
+    });
     v.ground_zones
-        .retain(|z| z.team == team || oracle.sees_circle(z.center, z.radius));
+        .sort_by_key(|zone| !ground_zone_is_public(zone.ability));
     for (idx, zone) in v.ground_zones.iter_mut().enumerate() {
         zone.id = idx as u32;
-        if zone.team != team {
-            zone.remaining_ticks = 0;
-        }
     }
 
     let scoreboard_units: BTreeSet<EntityId> = src.players.iter().filter_map(|p| p.unit).collect();
