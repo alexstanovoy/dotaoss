@@ -764,13 +764,12 @@ fn helm_dominated_hosts_follow_hero_eligibility_and_keep_the_dominators_control(
             .world
             .spawn_neutral(bota_core::NeutralKind::Kobold, at, 0, 0);
         f.world.settle();
-        f.use_item_on(2, 0, host);
-        f.step(2);
+        let aim = Target::Unit(wire_id(host));
+        assert!(f.world.use_item(dominator, 0, aim, &mut Vec::new()));
         assert!(f.world.is_creep_hero(host));
         assert_eq!(f.world.team.get(host), Some(&side));
         assert_eq!(f.world.owner.get(host), Some(&SlotId(2)));
 
-        let aim = Target::Unit(wire_id(host));
         if side == Team::Dire {
             assert!(!f.world.cast_infest(f.hero, 0, aim));
             grant_scepter(&mut f.world, f.hero);
