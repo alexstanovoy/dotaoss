@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::{Team, UnitView};
+
 /// Conditions currently affecting a unit, as a bit set of the associated
 /// constants.
 #[derive(
@@ -66,10 +68,30 @@ impl StatusFlags {
     pub const OUT_OF_GAME: u32 = 1 << 27;
     /// Cannot be revealed by true sight. Own side and full views only.
     pub const TRUESIGHT_IMMUNE: u32 = 1 << 28;
+    /// This unit has no visible world model. Its own side can still hold its unit sheet.
+    pub const HIDDEN_BODY: u32 = 1 << 29;
+    /// A converted lane creep still has the model of its spawning side.
+    pub const OPPOSITE_CREEP_MODEL: u32 = 1 << 30;
     /// Conditions restricted to the body's side and full views.
     pub const PRIVATE: u32 = Self::FLYING_VISION | Self::TRUESIGHT_IMMUNE;
     /// Every bit currently assigned a wire meaning.
-    pub const KNOWN: u32 = ((1 << 29) - 1) & !0b1110;
+    pub const KNOWN: u32 = ((1 << 31) - 1) & !0b1110;
+}
+
+impl UnitView {
+    /// Whether the model can be drawn and picked in the scene.
+    pub const fn has_world_body(&self) -> bool {
+        self.statuses.bits & StatusFlags::HIDDEN_BODY == 0
+    }
+
+    /// The faction of the model, which a lane creep retains when it changes allegiance.
+    pub const fn model_team(&self) -> Team {
+        if self.statuses.bits & StatusFlags::OPPOSITE_CREEP_MODEL != 0 {
+            self.team.enemy()
+        } else {
+            self.team
+        }
+    }
 }
 
 /// A bounded control applied by the simulator's test/demo cheat, through normal modifier rules.

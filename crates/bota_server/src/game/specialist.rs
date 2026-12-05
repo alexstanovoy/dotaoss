@@ -322,6 +322,7 @@ impl SpecialistState {
                 && let Some(stats) = stats.get_mut_untracked(original)
             {
                 stats.hides = true;
+                stats.hidden_body = true;
                 stats.true_sight_immune = true;
                 stats.invulnerable = true;
                 stats.out_of_world = true;
@@ -924,6 +925,20 @@ impl World {
             .substitutions
             .iter()
             .any(|active| active.group.original == unit)
+    }
+
+    /// Camera anchor for the original's sheet while its world body is replaced.
+    pub(super) fn substitute_sheet_transform(&self, original: Entity) -> Option<Transform> {
+        let active = self
+            .specialist
+            .substitutions
+            .iter()
+            .find(|active| active.group.original == original)?;
+        Some(
+            self.living_substitutes(original)
+                .find_map(|unit| self.transform.get(unit).copied())
+                .unwrap_or(active.original_transform),
+        )
     }
 
     pub(crate) fn tick_substitutions(&mut self) {

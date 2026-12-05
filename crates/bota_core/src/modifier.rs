@@ -1184,11 +1184,13 @@ macro_rules! with_modifier_kinds {
             },
             264 =>
             /// Lifestealer's Infest host modifier (`modifier_life_stealer_infest_effect`):
-            /// grants allied hosts bonus max HP and move speed, or disarms Scepter enemy hosts.
+            /// Grants allied hosts bonus max HP and move speed. Controlled creeps share the
+            /// passenger's movement speed before the bonus.
             InfestHost {
                 bonus_hp: u16,
                 bonus_ms_pct: u8,
                 disarmed: bool,
+                controller_speed: Option<Fixed>,
             },
             265 =>
             /// Ancient Apparition's Bone Chill stacking Strength reduction and optional L15R slow

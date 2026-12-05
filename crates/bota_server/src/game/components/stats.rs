@@ -183,6 +183,8 @@ pub struct Stats {
     pub true_sight: Fixed,
     /// Whether the other side sees it only through true sight.
     pub hides: bool,
+    /// Whether the body disappears from the scene even to its own side.
+    pub hidden_body: bool,
     /// Whether True Sight leaves this hidden unit unrevealed.
     pub true_sight_immune: bool,
     pub pit_blind: bool,
@@ -197,10 +199,11 @@ pub struct Stats {
     pub forced_move_immune: bool,
     /// Whether it walks through the bodies in its way.
     pub phased: bool,
-    /// Whether it is banished out of the world (Swallowed, StormboltHide, VoodooSwitcheroo,
-    /// DeathSeekerHide, MantaPhase, TricksOfTheTradePhase): implies invulnerable, hidden,
-    /// true-sight-immune, untargetable, and phased.
+    /// Temporarily outside normal targeting and damage resolution.
+    /// A movable Astral Imprisonment can still show its body.
     pub out_of_world: bool,
+    /// A banished unit still blocks other bodies with its hull.
+    pub banished_hull: bool,
     /// Whether Disruption is the only source of banishment or invulnerability.
     pub disrupted: bool,
     /// Whether it is currently lifted in a Cyclone (Eul's Scepter or Wind Waker).

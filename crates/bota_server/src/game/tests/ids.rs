@@ -577,6 +577,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             bonus_hp: 400,
             bonus_ms_pct: 15,
             disarmed: false,
+            controller_speed: None,
         },
         ModifierKind::BoneChill {
             stacks: 2,

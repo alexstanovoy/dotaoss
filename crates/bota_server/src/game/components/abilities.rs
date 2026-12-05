@@ -47,6 +47,8 @@ pub enum SlotProvenance {
     },
     #[state_hash(tag = 4)]
     MorphedOverlay { original_slot: u8 },
+    #[state_hash(tag = 5)]
+    InfestHost,
 }
 
 impl SlotProvenance {
@@ -252,6 +254,12 @@ impl AbilityBook {
         self.layout.hud.as_ref()
     }
 
+    pub(crate) fn clear_explicit_hud(&mut self) {
+        if self.layout.hud.take().is_some() {
+            self.advance_layout_epoch();
+        }
+    }
+
     /// Invoked, stance-bound and morphed entries can be dormant. Native entries stay active off the HUD.
     /// Morphed entries ride with their form: active while the HUD shows any of them, so the
     /// innate a form carries hidden is held while that form is worn.
@@ -259,9 +267,9 @@ impl AbilityBook {
         self.slots.get(index).is_some()
             && match self.provenance(index) {
                 SlotProvenance::NativeFixed | SlotProvenance::Stolen { .. } => true,
-                SlotProvenance::DynamicInvoked { .. } | SlotProvenance::StanceBound { .. } => {
-                    self.shows_entry(index)
-                }
+                SlotProvenance::DynamicInvoked { .. }
+                | SlotProvenance::StanceBound { .. }
+                | SlotProvenance::InfestHost => self.shows_entry(index),
                 SlotProvenance::MorphedOverlay { .. } => (0..self.slots.len()).any(|at| {
                     matches!(self.provenance(at), SlotProvenance::MorphedOverlay { .. })
                         && self.shows_entry(at)

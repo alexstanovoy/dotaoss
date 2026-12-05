@@ -350,7 +350,7 @@ impl OrderContext<'_> {
 
     /// Whether the seat drives `body`: its own, or one it is told it shares, which may stand on
     /// the other side only in a cheat match, where it is a hero a cheat created.
-    pub(super) fn controls(&self, body: &UnitView) -> bool {
+    pub fn controls(&self, body: &UnitView) -> bool {
         body.controllable_by.map_or(
             body.team == self.player.team && body.owner == Some(self.player.slot),
             |mask| {

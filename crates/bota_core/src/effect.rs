@@ -37,6 +37,7 @@ pub enum EffectAudience {
     Public,
     WearerSide,
     CasterSide,
+    WearerOrCasterSide,
 }
 
 impl EffectAudience {
@@ -50,6 +51,7 @@ impl EffectAudience {
             Self::Public => true,
             Self::WearerSide => wearer == Some(viewer),
             Self::CasterSide => caster() == Some(viewer),
+            Self::WearerOrCasterSide => wearer == Some(viewer) || caster() == Some(viewer),
         }
     }
 }

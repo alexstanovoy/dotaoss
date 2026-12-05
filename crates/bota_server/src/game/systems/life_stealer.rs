@@ -1,16 +1,16 @@
 //! Lifestealer (`npc_dota_hero_life_stealer`) abilities: Rage, Open Wounds, Feast,
 //! Ghoul Frenzy (innate), Infest, and Consume.
 
-use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, rules};
+use bota_core::{Damage, ModFlags, ModifierKind as Mk, StatDelta, rules};
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, SlotId, Target, Team, UnitKind, Vec2,
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    ActionState, Dispel, DispelPower, Errand, InstantAttackSpec, Landed, RemovalReason, UnitOrder,
-    World,
+    AbilityState, ActionState, Dispel, DispelPower, Errand, HudSlots, InstantAttackSpec, Landed,
+    LaneAi, March, NeutralAi, RemovalReason, SlotProvenance, UnitOrder, World,
 };
 use bota_core::heroes::life_stealer::data::{
     LIFE_STEALER_FEAST_V, LIFE_STEALER_INFEST_V, LIFE_STEALER_OPEN_WOUNDS_V, LIFE_STEALER_RAGE_V,
@@ -30,6 +30,18 @@ fn is_creep_unit(kind: UnitKind) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+struct InfestHostControl {
+    controller: SlotId,
+    team: Team,
+    original_team: Team,
+    original_owner: Option<SlotId>,
+    march: Option<March>,
+    lane_ai: Option<LaneAi>,
+    neutral_ai: Option<NeutralAi>,
+    explicit_hud: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct InfestLink {
     pub caster: Entity,
     pub host: Entity,
@@ -38,8 +50,9 @@ pub struct InfestLink {
     pub is_enemy_hero: bool,
     pub remaining_ticks: u16,
     pub attack_timer: u8,
-    pub regen_timer: u8,
     pub drain_timer: u8,
+    #[state_hash(ext = 0xD8)]
+    control: Option<InfestHostControl>,
 }
 
 /// Match-scoped Lifestealer runtime state; contributes zero bytes to `StateHash` when empty.
@@ -61,6 +74,19 @@ impl World {
         self.modifiers
             .get(unit)
             .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::INFEST))
+    }
+
+    pub(crate) fn infest_controls_host(&self, host: Entity) -> bool {
+        self.infest_host_original_team(host).is_some()
+    }
+
+    pub(crate) fn infest_host_original_team(&self, host: Entity) -> Option<Team> {
+        self.life_stealer
+            .infests
+            .iter()
+            .find(|link| link.host == host)?
+            .control
+            .map(|control| control.original_team)
     }
 
     /// Q — Rage: Basic Dispel + Debuff Immunity + +80% Magic Resistance + bonus move speed.
@@ -261,17 +287,23 @@ impl World {
             return false;
         };
         let host = uc.target;
-        if host == caster || self.is_infesting(host) {
+        if host == caster || self.is_infesting(host) || self.infest_controls_host(host) {
             return false;
         }
-        let Some(host_kind) = self.kind.get(host).copied() else {
+        let hero_host = self.is_hero_or_creep_hero(host);
+        let ordinary_creep = !hero_host
+            && self
+                .kind
+                .get(host)
+                .is_some_and(|&kind| is_creep_unit(kind) || kind == UnitKind::Summon);
+        if !hero_host && !ordinary_creep {
+            return false;
+        }
+        let Some(&host_team) = self.team.get(host) else {
             return false;
         };
-        if host_kind != UnitKind::Hero && !is_creep_unit(host_kind) {
-            return false;
-        }
-        let same_team = self.team.get(host) == self.team.get(caster);
-        let is_enemy_hero = !same_team && host_kind == UnitKind::Hero;
+        let same_team = host_team == uc.side;
+        let is_enemy_hero = !same_team && hero_host;
         let enemy_dur = self.lv_ticks(caster, &LIFE_STEALER_INFEST_V.infest_duration_enemy, lvl);
         if is_enemy_hero && enemy_dur == 0 {
             return false;
@@ -287,6 +319,11 @@ impl World {
             return true;
         }
 
+        let control = if ordinary_creep {
+            self.begin_infest_host_control(caster, host, uc.side, host_team, lvl)
+        } else {
+            None
+        };
         let link = InfestLink {
             caster,
             host,
@@ -303,14 +340,116 @@ impl World {
             } else {
                 0
             },
-            regen_timer: rules::TICKS_PER_SECOND as u8,
             drain_timer: rules::TICKS_PER_SECOND as u8,
+            control,
         };
         self.enter_infest(caster, uc.to);
         self.apply_infest_modifiers(link, same_team);
         self.life_stealer.infests.push(link);
         self.ensure_stats(caster);
         true
+    }
+
+    fn begin_infest_host_control(
+        &mut self,
+        caster: Entity,
+        host: Entity,
+        team: Team,
+        original_team: Team,
+        level: usize,
+    ) -> Option<InfestHostControl> {
+        let controller = self.owner_seat_of(caster)?;
+        let control = InfestHostControl {
+            controller,
+            team,
+            original_team,
+            original_owner: self.owner.get(host).copied(),
+            march: self.march.remove(host),
+            lane_ai: self.lane_ai.remove(host),
+            neutral_ai: self.neutral_ai.remove(host),
+            explicit_hud: self
+                .abilities
+                .get(host)
+                .is_some_and(|book| book.explicit_hud().is_some()),
+        };
+        self.clear_displaced_orders(host);
+        self.neutral_cast_wait.remove(host);
+        self.route.remove(host);
+        self.owner.insert(host, controller);
+        self.change_infest_host_team(host, team);
+        self.grant_infest_host_consume(host, (level + 1) as u8);
+        Some(control)
+    }
+
+    fn grant_infest_host_consume(&mut self, host: Entity, level: u8) {
+        self.edit_ability_book(host, |book| {
+            let mut hud: HudSlots = book.explicit_hud().copied().unwrap_or_else(|| {
+                std::array::from_fn(|slot| (slot < book.slots.len()).then_some(slot as u8))
+            });
+            let Some(button) = (1..hud.len()).chain([0]).find(|&at| hud[at].is_none()) else {
+                return false;
+            };
+            let Some(entry) = book.push_entry(
+                AbilityState {
+                    id: Ab::CONSUME,
+                    level,
+                    cooldown: 0,
+                    auto_cast: false,
+                },
+                SlotProvenance::InfestHost,
+            ) else {
+                return false;
+            };
+            hud[button] = Some(entry);
+            book.set_hud_slots(hud)
+        });
+    }
+
+    fn remove_infest_host_consume(&mut self, host: Entity, control: InfestHostControl) {
+        self.edit_ability_book(host, |book| {
+            book.remove_grants(|source| source == SlotProvenance::InfestHost);
+            if !control.explicit_hud {
+                book.clear_explicit_hud();
+            }
+            true
+        });
+    }
+
+    fn change_infest_host_team(&mut self, host: Entity, team: Team) {
+        if self.team.get(host) != Some(&team) {
+            self.visibility.remove(host);
+            self.set_team(host, team);
+            self.call_off_aims(host, |side| side == team);
+        }
+    }
+
+    fn restore_infest_host_control(&mut self, host: Entity, control: InfestHostControl) {
+        if !self.alive(host)
+            || self.owner.get(host) != Some(&control.controller)
+            || self.team.get(host) != Some(&control.team)
+        {
+            return;
+        }
+        self.clear_displaced_orders(host);
+        self.route.remove(host);
+        if let Some(owner) = control
+            .original_owner
+            .filter(|owner| self.seat(*owner).is_some())
+        {
+            self.owner.insert(host, owner);
+        } else {
+            self.owner.remove(host);
+        }
+        if let Some(march) = control.march {
+            self.march.insert(host, march);
+        }
+        if let Some(ai) = control.lane_ai {
+            self.lane_ai.insert(host, ai);
+        }
+        if let Some(ai) = control.neutral_ai {
+            self.neutral_ai.insert(host, ai);
+        }
+        self.change_infest_host_team(host, control.original_team);
     }
 
     fn apply_infest_modifiers(&mut self, link: InfestLink, same_team: bool) {
@@ -320,31 +459,46 @@ impl World {
             level,
             ..
         } = link;
-        self.apply_ability_mod(
+        let level = usize::from(level);
+        let hp_regen_pct =
+            self.lv_int(caster, &LIFE_STEALER_INFEST_V.self_regen, level) as i16 * 100;
+        self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::INFEST, ModFlags::INVULNERABLE),
+            Mk::stat_mod(
+                Ef::INFEST,
+                StatDelta {
+                    hp_regen_pct,
+                    ..StatDelta::ZERO
+                },
+                ModFlags::INVULNERABLE,
+            ),
             Some(caster),
             Ab::INFEST,
             None,
         );
-        let (bonus_hp, bonus_ms_pct) = if same_team {
-            let level = usize::from(level);
-            let hp = self
-                .lv_int(caster, &LIFE_STEALER_INFEST_V.bonus_health, level)
-                .clamp(0, i32::from(u16::MAX)) as u16;
-            let ms = self
-                .lv_int(caster, &LIFE_STEALER_INFEST_V.bonus_movement_speed, level)
-                .clamp(0, i32::from(u8::MAX)) as u8;
-            (hp, ms)
+        let boosted_host = same_team || link.control.is_some();
+        let bonus_hp = if boosted_host {
+            self.lv_int(caster, &LIFE_STEALER_INFEST_V.bonus_health, level)
+                .clamp(0, i32::from(u16::MAX)) as u16
         } else {
-            (0, 0)
+            0
         };
+        let bonus_ms_pct = if boosted_host {
+            self.lv_int(caster, &LIFE_STEALER_INFEST_V.bonus_movement_speed, level)
+                .clamp(0, i32::from(u8::MAX)) as u8
+        } else {
+            0
+        };
+        let controller_speed = link
+            .control
+            .and_then(|_| self.stats.get(caster).map(|stats| stats.move_speed));
         self.apply_ability_stat_mod(
             host,
             Mk::InfestHost {
                 bonus_hp,
                 bonus_ms_pct,
                 disarmed: false,
+                controller_speed,
             },
             Some(caster),
             Ab::INFEST,
@@ -377,13 +531,24 @@ impl World {
         }
     }
 
-    /// Sub-ability — Consume: emerges from the Infest host, dealing AoE Magical damage (and
-    /// consuming enemy/neutral creeps for healing).
+    /// Sub-ability — Consume: emerges with an area damage burst and kills a controlled creep host.
     pub(crate) fn cast_consume(&mut self, caster: Entity) -> bool {
-        if !self.life_stealer.infests.iter().any(|l| l.caster == caster) {
+        let Some(rider) = self.life_stealer.infests.iter().find_map(|link| {
+            if link.caster == caster
+                || (link.host == caster
+                    && link.control.is_some_and(|control| {
+                        self.owner.get(caster) == Some(&control.controller)
+                            && self.team.get(caster) == Some(&control.team)
+                    }))
+            {
+                Some(link.caster)
+            } else {
+                None
+            }
+        }) else {
             return false;
-        }
-        self.exit_infest(caster, true);
+        };
+        self.exit_infest(rider, true);
         true
     }
 
@@ -401,6 +566,8 @@ impl World {
             .pos(link.host)
             .or_else(|| self.pos(caster))
             .unwrap_or(Vec2::ZERO);
+        let consume =
+            explode && self.alive(caster) && self.alive(link.host) && link.control.is_some();
 
         self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::INFEST
@@ -408,6 +575,12 @@ impl World {
         self.remove_modifiers_where(link.host, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::INFEST_EFFECT && h.source == Some(caster)
         });
+        if let Some(control) = link.control {
+            self.remove_infest_host_consume(link.host, control);
+            if !consume {
+                self.restore_infest_host_control(link.host, control);
+            }
+        }
         self.ensure_stats(caster);
         let landing = self.resolve_landing_for(caster, at);
         let at = if landing.cleared {
@@ -428,36 +601,16 @@ impl World {
         }
 
         if explode && self.alive(caster) {
-            let consumed_hp = self.consume_infest_host(link);
+            let consumed_hp = consume.then(|| self.consume_infest_host(link));
             self.damage_infest_exit(caster, at, usize::from(link.level), consumed_hp);
         }
     }
 
-    fn consume_infest_host(&mut self, link: InfestLink) -> Option<i32> {
+    fn consume_infest_host(&mut self, link: InfestLink) -> i32 {
         let InfestLink { caster, host, .. } = link;
-        if self.team.get(host) == self.team.get(caster)
-            || !self.kind.get(host).copied().is_some_and(is_creep_unit)
-            || !self.alive(host)
-        {
-            return None;
-        }
         let creep_hp = self.health.get(host).map_or(Fixed::ZERO, |h| h.hp);
-        if creep_hp > Fixed::ZERO {
-            self.mend_part(caster, caster, creep_hp);
-        }
-        let lethal_damage = self
-            .stats
-            .get(host)
-            .map_or(10_000, |s| s.max_hp.to_int().saturating_add(1000));
-        self.push_spell_hit(
-            Some(caster),
-            Ab::INFEST,
-            host,
-            lethal_damage,
-            Dk::Pure,
-            rules::NOMINAL_BP,
-        );
-        Some(creep_hp.to_int())
+        self.kill_by_hp_removal(caster, host);
+        creep_hp.to_int()
     }
 
     fn damage_infest_exit(
@@ -638,9 +791,9 @@ impl World {
         let mut links = std::mem::take(&mut self.life_stealer.infests);
         let mut to_exit = Vec::new();
         for link in &mut links {
-            let caster_alive = self.alive(link.caster);
-            if !caster_alive || !self.alive(link.host) || self.tick_infest_link(link) {
-                to_exit.push((link.caster, caster_alive));
+            let still_inside = self.alive(link.caster) && self.is_infesting(link.caster);
+            if !still_inside || !self.alive(link.host) || self.tick_infest_link(link) {
+                to_exit.push((link.caster, still_inside));
             }
         }
         self.life_stealer.infests = links;
@@ -656,33 +809,35 @@ impl World {
         {
             transform.pos = position;
         }
-        self.tick_infest_regen(link);
         if link.is_enemy_hero {
             return self.tick_infest_attacks(link);
         }
-        if self.team.get(link.host) != self.team.get(link.caster) {
+        if link.control.is_some() {
+            self.update_infest_host_speed(link);
             self.tick_infest_creep_drain(link);
         }
         false
     }
 
-    fn tick_infest_regen(&mut self, link: &mut InfestLink) {
-        link.regen_timer = link.regen_timer.saturating_sub(1);
-        if link.regen_timer > 0 {
+    fn update_infest_host_speed(&mut self, link: &InfestLink) {
+        self.ensure_stats(link.caster);
+        let Some(speed) = self.stats.get(link.caster).map(|stats| stats.move_speed) else {
             return;
-        }
-        link.regen_timer = rules::TICKS_PER_SECOND as u8;
-        let regen_pct = self.lv_int(
-            link.caster,
-            &LIFE_STEALER_INFEST_V.self_regen,
-            usize::from(link.level),
-        );
-        if regen_pct > 0
-            && let Some(stats) = self.stats.get(link.caster)
-        {
-            let heal = (i64::from(stats.max_hp.to_int()) * i64::from(regen_pct) / 100) as i32;
-            if heal > 0 {
-                self.mend_part(link.caster, link.caster, Fixed::from_int(heal));
+        };
+        let Some(host) = self.modifiers.get_mut_untracked(link.host) else {
+            return;
+        };
+        for held in &mut host.0 {
+            if held.source == Some(link.caster)
+                && let Mk::InfestHost {
+                    controller_speed, ..
+                } = &mut held.kind
+                && *controller_speed != Some(speed)
+            {
+                *controller_speed = Some(speed);
+                self.modifiers.mark_changed(link.host);
+                self.ensure_stats(link.host);
+                break;
             }
         }
     }
@@ -703,9 +858,8 @@ impl World {
         if drain_milli > 0
             && let Some(stats) = self.stats.get(link.host)
         {
-            let drain =
-                (i64::from(stats.max_hp.to_int()) * i64::from(drain_milli) / 100_000).max(1) as i32;
-            self.push_spell_hit(
+            let drain = Damage::fixed(stats.max_hp).ratio(i64::from(drain_milli), 100_000);
+            self.push_spell_damage(
                 Some(link.caster),
                 Ab::INFEST,
                 link.host,

@@ -66,6 +66,10 @@ fn observe_channel(h: &mut ContractHarness, ability: AbilityId, target: Target, 
     let slot = ability_slot(h, 0, ability);
     h.step_orders(&[(0, None, Order::Cast { slot, target })]);
     let limit = max_channel_ticks(ability).min(600) + 40;
+    let hides_caster = matches!(
+        ability,
+        AbilityId::TRICKS_OF_THE_TRADE | AbilityId::PHASE_SHIFT
+    );
     let mut max_seen_own = 0u32;
     let mut max_seen_enemy = 0u32;
     let mut started = false;
@@ -73,24 +77,31 @@ fn observe_channel(h: &mut ContractHarness, ability: AbilityId, target: Target, 
         h.step_idle(1);
         let own_uid = h.seat_view(0).player(SlotId(0)).unwrap().unit.unwrap();
         let own_ch = h.seat_view(0).unit(own_uid).and_then(|u| u.channel);
-        let foe_elapsed = h
-            .seat_view(1)
+        let foe = h.seat_view(1);
+        let mut foe_bodies = foe
             .units
             .iter()
-            .filter(|u| u.owner == Some(SlotId(0)) && u.kind == UnitKind::Hero)
-            .filter_map(|u| u.channel)
-            .filter(|ch| ch.ability == ability)
-            .map(|ch| ch.elapsed)
-            .max();
+            .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero);
         if let Some(ch) = own_ch
             && ch.ability == ability
         {
             started = true;
             max_seen_own = max_seen_own.max(ch.elapsed);
+            if hides_caster {
+                assert!(
+                    foe.player(SlotId(0)).unwrap().unit.is_none() && foe_bodies.next().is_none(),
+                    "{ability:?}: enemy received the hidden caster or its channel"
+                );
+            }
         } else if started {
             break;
         }
-        if let Some(elapsed) = foe_elapsed {
+        if let Some(elapsed) = foe_bodies
+            .filter_map(|u| u.channel)
+            .filter(|ch| ch.ability == ability)
+            .map(|ch| ch.elapsed)
+            .max()
+        {
             max_seen_enemy = max_seen_enemy.max(elapsed);
         }
     }
@@ -98,10 +109,14 @@ fn observe_channel(h: &mut ContractHarness, ability: AbilityId, target: Target, 
         max_seen_own >= min_elapsed,
         "{ability:?}: own max elapsed {max_seen_own} < expected {min_elapsed}"
     );
-    assert!(
-        max_seen_enemy >= min_elapsed,
-        "{ability:?}: enemy max elapsed {max_seen_enemy} < expected {min_elapsed}"
-    );
+    if hides_caster {
+        assert_eq!(max_seen_enemy, 0, "{ability:?}: enemy channel elapsed");
+    } else {
+        assert!(
+            max_seen_enemy >= min_elapsed,
+            "{ability:?}: enemy max elapsed {max_seen_enemy} < expected {min_elapsed}"
+        );
+    }
 }
 
 #[derive(Clone, Copy)]

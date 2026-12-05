@@ -596,6 +596,16 @@ impl<'a, 'data> Derivation<'a, 'data> {
     ) -> Self {
         let modifiers = cx.modifiers.get(entity);
         let (mut now, levels, steps) = base_stat_block(cx, entity, kind, modifiers);
+        if let Some(speed) = modifiers.and_then(|row| {
+            row.active().find_map(|held| match held.kind {
+                ModifierKind::InfestHost {
+                    controller_speed, ..
+                } => controller_speed,
+                _ => None,
+            })
+        }) {
+            now.move_speed = speed;
+        }
         let illusion = modifiers
             .is_some_and(|row| row.active().any(|held| held.kind == ModifierKind::Illusion));
         let pace_scale_bp = cx
@@ -2489,10 +2499,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.attack_range += self.now.chilling_touch_range;
         }
         self.now.disrupted &= !self.now.invulnerable && !self.now.out_of_world;
-        self.now.out_of_world |= self.now.disrupted;
-        self.now.invulnerable |= self.now.disrupted;
-        self.now.hides |= self.now.disrupted;
-        self.now.true_sight_immune |= self.now.disrupted;
+        if self.now.disrupted {
+            banish_out_of_world(&mut self.now, false);
+        }
     }
 }
 
@@ -3544,11 +3553,16 @@ fn bright_speed_bonus(
     }
 }
 
+fn hide_body(now: &mut Stats) {
+    now.hidden_body = true;
+    now.hides = true;
+    now.true_sight_immune = true;
+}
+
 fn banish_out_of_world(now: &mut Stats, phased: bool) {
     now.out_of_world = true;
     now.invulnerable = true;
-    now.hides = true;
-    now.true_sight_immune = true;
+    hide_body(now);
     now.phased |= phased;
 }
 
@@ -4395,21 +4409,22 @@ fn fold_stat_mod(
                     / total.max(1) as i32) as i16;
             }
         }
-        EffectId::PHASE_SHIFT
-        | EffectId::DISSIMILATE_PHASE
-        | EffectId::DOPPELGANGER_PHASE
-        | EffectId::SUPERNOVA_HIDING => {
+        EffectId::PHASE_SHIFT => {
+            // Phase Shift's 6997 tooltip explicitly retains Puck's collision size.
+            banish_out_of_world(now, false);
+            now.banished_hull = true;
+        }
+        EffectId::DISSIMILATE_PHASE | EffectId::DOPPELGANGER_PHASE | EffectId::SUPERNOVA_HIDING => {
             banish_out_of_world(now, false);
         }
         EffectId::SLEIGHT_OF_FIST_CASTER => {
             now.invulnerable = true;
-            now.hides = true;
-            now.true_sight_immune = true;
+            hide_body(now);
         }
         EffectId::TUSK_SNOWBALL_MOVEMENT | EffectId::SNAPFIRE_GOBBLE_UP_UNIT => {
             now.out_of_world = true;
-            now.hides = true;
             now.phased = true;
+            hide_body(now);
         }
         EffectId::CENTAUR_STAMPEDE => {
             sums.min_pace_floor = sums.min_pace_floor.max(HASTE_RUNE_SPEED);
@@ -4690,8 +4705,7 @@ fn apply_presence_flags(now: &mut Stats, sums: &mut Sums, flags: bota_core::ModF
         now.out_of_world = true;
         now.invulnerable = true;
         if !flags.has(bota_core::ModFlags::VISIBLE_OUT_OF_WORLD) {
-            now.hides = true;
-            now.true_sight_immune = true;
+            hide_body(now);
         }
         now.phased = true;
     }
@@ -5031,6 +5045,7 @@ const BASE_STATS: Stats = Stats {
     vision: Fixed::ZERO,
     true_sight: Fixed::ZERO,
     hides: false,
+    hidden_body: false,
     true_sight_immune: false,
     pit_blind: false,
     neutral_ward_target: false,
@@ -5041,6 +5056,7 @@ const BASE_STATS: Stats = Stats {
     forced_move_immune: false,
     phased: false,
     out_of_world: false,
+    banished_hull: false,
     disrupted: false,
     cyclone: false,
     invulnerable: false,

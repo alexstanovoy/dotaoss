@@ -322,3 +322,223 @@ fn diagonal_move_direction_across_full_map_succeeds_without_overflow() {
         "diagonal MoveDirection advances north exactly: {before:?} -> {after:?}"
     );
 }
+
+#[test]
+fn infest_hides_the_body_and_keeps_the_rider_available_for_consume() {
+    let picks = vec![
+        pick(0, Team::Radiant, HeroId::LIFE_STEALER),
+        pick(1, Team::Radiant, HeroId::SVEN),
+        pick(2, Team::Dire, HeroId::AXE),
+    ];
+    let mut game = ContractHarness::new(config_for(MAP0, picks, true));
+    game.cheat(0, Cheat::CreepSpawning { on: false });
+    for (seat, offset) in [0, 100, 400].into_iter().enumerate() {
+        game.cheat(
+            seat,
+            Cheat::Teleport {
+                at: Vec2::from_ints(8_000 + offset, 5_000),
+            },
+        );
+    }
+
+    for seat in 0..3 {
+        game.step_orders(&[(
+            seat,
+            None,
+            Order::Move {
+                target: Target::None,
+            },
+        )]);
+    }
+
+    let rider = game.local.hero_of(0).expect("Lifestealer");
+    let host = game.local.hero_of(1).expect("Sven");
+    let rider_id = game.handle_of(0, rider).expect("own hero handle");
+    let host_id = game.handle_of(0, host).expect("ally hero handle");
+    assert!(
+        game.seat_view(2).player(SlotId(0)).unwrap().unit.is_some(),
+        "Dire sees Lifestealer before Infest"
+    );
+
+    let infest = ability_slot(&game, 0, AbilityId::INFEST);
+    game.cheat(0, Cheat::LearnAbility { slot: infest.0 });
+    game.step_orders(&[(
+        0,
+        None,
+        Order::Cast {
+            slot: infest,
+            target: Target::Unit(host_id),
+        },
+    )]);
+    // Build 6997 Infest cast point is 0.2 s.
+    game.step_idle(rules::TICKS_PER_SECOND / 5);
+
+    let own = game.seat_view(0);
+    let sheet = own.unit(rider_id).expect("own HUD retains Lifestealer");
+    assert!(!sheet.has_world_body());
+    let host_sheet = own.unit(host_id).expect("the host remains in the world");
+    assert!(host_sheet.has_world_body());
+    assert_eq!(sheet.pos, host_sheet.pos);
+    let mark = host_sheet
+        .effects
+        .iter()
+        .find(|effect| effect.id == bota_proto::EffectId::INFEST_EFFECT)
+        .expect("the host carries the modifier for the overhead marker");
+    assert_eq!(
+        (mark.caster, mark.inflictor),
+        (
+            Some(rider_id),
+            Some(bota_proto::Inflictor::Ability(AbilityId::INFEST))
+        )
+    );
+    assert!(
+        bota_client_core::ui::bodies(own, None, 1.0)
+            .iter()
+            .all(|body| body.unit.id != rider_id)
+    );
+    assert!(game.seat_view(2).player(SlotId(0)).unwrap().unit.is_none());
+
+    let enemy_view = game.seat_view(2);
+    let visible_host = enemy_view.player(SlotId(1)).unwrap().unit.unwrap();
+    assert!(
+        enemy_view
+            .unit(visible_host)
+            .unwrap()
+            .effects
+            .iter()
+            .all(|effect| { effect.id != bota_proto::EffectId::INFEST_EFFECT })
+    );
+
+    let full = game.local.world().view_full();
+    let replay = bota_replay::project::project_view_for_team(&full, Team::Radiant, None);
+    let rider_in_replay = replay.player(SlotId(0)).unwrap().unit.unwrap();
+    assert!(!replay.unit(rider_in_replay).unwrap().has_world_body());
+    let host_in_replay = replay.player(SlotId(1)).unwrap().unit.unwrap();
+    assert!(
+        replay
+            .unit(host_in_replay)
+            .unwrap()
+            .effects
+            .iter()
+            .any(|effect| {
+                effect.id == bota_proto::EffectId::INFEST_EFFECT
+                    && effect.caster == Some(rider_in_replay)
+            })
+    );
+    let replay = bota_replay::project::project_view_for_team(&full, Team::Dire, None);
+    assert!(replay.player(SlotId(0)).unwrap().unit.is_none());
+    let host_in_replay = replay.player(SlotId(1)).unwrap().unit.unwrap();
+    assert!(
+        replay
+            .unit(host_in_replay)
+            .unwrap()
+            .effects
+            .iter()
+            .all(|effect| { effect.id != bota_proto::EffectId::INFEST_EFFECT })
+    );
+
+    let consume = ability_slot(&game, 0, AbilityId::CONSUME);
+    game.step_orders(&[(
+        0,
+        None,
+        Order::Cast {
+            slot: consume,
+            target: Target::None,
+        },
+    )]);
+    game.step_idle(1);
+    let own = game.seat_view(0);
+    assert!(own.unit(rider_id).unwrap().has_world_body());
+    assert!(
+        own.unit(host_id)
+            .unwrap()
+            .effects
+            .iter()
+            .all(|effect| effect.id != bota_proto::EffectId::INFEST_EFFECT)
+    );
+}
+
+#[test]
+fn infest_creep_keeps_its_spawn_model_without_revealing_the_rider_to_dire() {
+    let picks = vec![
+        pick(0, Team::Radiant, HeroId::LIFE_STEALER),
+        pick(1, Team::Dire, HeroId::AXE),
+    ];
+    let mut game = ContractHarness::new(config_for(MAP0, picks, true));
+    game.cheat(0, Cheat::CreepSpawning { on: false });
+    let at = Vec2::from_ints(8_000, 5_000);
+    game.cheat(0, Cheat::Teleport { at });
+    game.cheat(
+        1,
+        Cheat::Teleport {
+            at: at + Vec2::from_ints(400, 0),
+        },
+    );
+    let melee = bota_core::lane_creep_def(bota_proto::UnitKind::CreepMelee).unwrap();
+    let host =
+        game.local
+            .world_mut()
+            .spawn_creep(melee, Team::Dire, at + Vec2::from_ints(100, 0), 1, 0);
+    let infest = ability_slot(&game, 0, AbilityId::INFEST);
+    game.cheat(0, Cheat::LearnAbility { slot: infest.0 });
+    let own_host = game
+        .handle_of(0, host)
+        .expect("Radiant sees the target creep");
+    let dire_host = game
+        .handle_of(1, host)
+        .expect("Dire sees its own lane creep");
+    game.step_orders(&[(
+        0,
+        None,
+        Order::Cast {
+            slot: infest,
+            target: Target::Unit(own_host),
+        },
+    )]);
+    game.step_idle(rules::TICKS_PER_SECOND / 5);
+
+    let own = game
+        .seat_view(0)
+        .unit(own_host)
+        .expect("Radiant keeps the host");
+    assert_eq!((own.team, own.model_team()), (Team::Radiant, Team::Dire));
+    assert_eq!(own.owner, Some(SlotId(0)));
+    // Rank one gains 400 max HP on top of the melee creep's 550.
+    assert_eq!(own.max_hp, 950);
+    assert_eq!(own.abilities[1].id, AbilityId::CONSUME);
+    let dire_view = game.seat_view(1);
+    let dire = dire_view
+        .unit(dire_host)
+        .expect("Dire keeps sight of the host");
+    assert_eq!((dire.team, dire.model_team()), (Team::Radiant, Team::Dire));
+    assert_eq!(dire.owner, None);
+    assert!(
+        dire.abilities.is_empty(),
+        "Dire does not receive the Consume grant"
+    );
+    assert!(dire_view.player(SlotId(0)).unwrap().unit.is_none());
+    assert!(
+        dire.effects
+            .iter()
+            .all(|e| e.id != bota_proto::EffectId::INFEST_EFFECT)
+    );
+    let replay = bota_replay::project::project_view_for_team(
+        &game.local.world().view_full(),
+        Team::Dire,
+        None,
+    );
+    let replay_host = replay
+        .units
+        .iter()
+        .find(|u| u.kind == bota_proto::UnitKind::CreepMelee && u.team == Team::Radiant)
+        .expect("Dire replay shows the converted creep");
+    assert_eq!(replay_host.model_team(), Team::Dire);
+    assert_eq!(replay_host.owner, None);
+    assert!(replay_host.abilities.is_empty());
+    assert!(
+        replay_host
+            .effects
+            .iter()
+            .all(|e| e.id != bota_proto::EffectId::INFEST_EFFECT)
+    );
+}

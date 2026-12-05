@@ -3714,29 +3714,37 @@ mod shard_11 {
         battle.learn(0, AbilityId::DEMONIC_PURGE);
 
         let axe_handle = battle.handle(0, 1);
-        let events_before = battle.events[0].len();
+        let events_before = [battle.events[0].len(), battle.events[1].len()];
 
         // Cast Demonic Purge (5.0s = 150 ticks), then Disrupt Axe ~3.7s later so Purge ends while Disrupted.
         battle.cast(0, AbilityId::DEMONIC_PURGE, Target::Unit(axe_handle));
         battle.advance(110);
         let axe_handle = battle.handle(0, 1);
         battle.cast(0, AbilityId::DISRUPTION, Target::Unit(axe_handle));
-        battle.advance(110);
+        battle.advance(40);
+        assert!(!battle.hero(1).has_world_body());
+        assert!(battle.view(0).unit(axe_handle).is_none());
+        battle.advance(70);
 
-        let purge_dmg: i32 = battle.events[0][events_before..]
-            .iter()
-            .filter_map(|e| match e {
-                EventKind::Damaged {
-                    amount,
-                    inflictor: Some(Inflictor::Ability(AbilityId::DEMONIC_PURGE)),
-                    ..
-                } => Some(*amount),
-                _ => None,
-            })
-            .sum();
+        let purge_damage = |seat: usize| {
+            battle.events[seat][events_before[seat]..]
+                .iter()
+                .filter_map(|e| match e {
+                    EventKind::Damaged {
+                        amount,
+                        inflictor: Some(Inflictor::Ability(AbilityId::DEMONIC_PURGE)),
+                        ..
+                    } => Some(*amount),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // Rank one deals 300. Axe has 25% base resistance and 18 × 0.125% from
+        // intelligence, so the defender receives 218.25 fixed-point damage and a 219 report.
+        assert_eq!(purge_damage(1), [219]);
         assert!(
-            purge_dmg >= 150,
-            "Demonic Purge's final burst damage (300 raw -> ~225 after 25% MR) must hit a target hidden by Disruption, got purge_dmg={purge_dmg}"
+            purge_damage(0).is_empty(),
+            "the hidden hit stays with the defender"
         );
     }
 

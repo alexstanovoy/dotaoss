@@ -2,11 +2,14 @@
 
 use bota_core::{ModifierKind, rules};
 use bota_proto::{
-    AbilityId, Cheat, DamageKind, EffectId, Fixed, HeroId, Order, Target, Team, Vec2,
+    AbilityId, AbilitySlot, Cheat, DamageKind, EffectId, Fixed, HeroId, Order, RejectReason,
+    SlotId, Target, Team, Vec2,
 };
 
-use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
-use crate::game::{Entity, InstantAttackSpec, Modifier, World, wire_id};
+use super::hero_harness::{
+    HeroTestFixture, give_item_key, grant_scepter, grant_shard, spawn_creep, stats_of,
+};
+use crate::game::{Command, Entity, InstantAttackSpec, Modifier, World, wire_id};
 
 fn ls_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::LIFE_STEALER, enemy_offset)
@@ -219,7 +222,8 @@ fn ghoul_frenzy_innate_scales_with_hero_level_and_respects_break() {
 
 #[test]
 fn infest_and_consume_creep_scepter_enemy_hero_shard_dot_and_teardown() {
-    // 1. Infest enemy creep -> Consume kills creep, heals Lifestealer, explodes AoE Magical damage + Shard DoT.
+    // 1. Infest regenerates Lifestealer inside. Consume kills the creep and deals magical damage
+    //    with the Shard's additional periodic damage.
     let mut f = ls_arena(250);
     set_ls_skills(&mut f, 18, 0, 0, 0, 3);
     grant_shard(&mut f.world, f.hero);
@@ -235,7 +239,9 @@ fn infest_and_consume_creep_scepter_enemy_hero_shard_dot_and_teardown() {
     if let Some(h) = f.world.health.get_mut(f.hero) {
         h.hp = Fixed::from_int(300);
     }
-    let hp_before = f.hp(f.hero).to_int();
+    let normal_regen = stats_of(&f.world, f.hero).hp_regen;
+    // Infest rank three regenerates 4% of maximum HP per second.
+    let occupied_regen = normal_regen + bota_core::per_tick(f.max_hp(f.hero).scale_pct(4));
 
     let r = slot_of(&f.world, f.hero, AbilityId::INFEST);
     let consume = slot_of(&f.world, f.hero, AbilityId::CONSUME);
@@ -243,16 +249,24 @@ fn infest_and_consume_creep_scepter_enemy_hero_shard_dot_and_teardown() {
     f.step(10);
     assert!(f.has_effect(f.hero, EffectId::INFEST));
     assert!(f.world.is_infesting(f.hero));
+    let hp_before = f.hp(f.hero);
+    f.step(1);
+    assert_eq!(f.hp(f.hero), hp_before + occupied_regen);
 
+    let hp_before_exit = f.hp(f.hero);
     let events = f.cast_events((0, consume, Target::None), 5);
     assert!(!f.world.is_infesting(f.hero));
     assert!(
         !f.world.alive(creep),
         "Consume must kill infested enemy creep"
     );
-    assert!(
-        f.hp(f.hero).to_int() > hp_before + 100,
-        "Consume must heal Lifestealer for consumed creep HP"
+    // Native Consume adds no heal of its own. This cast still heals 20% of the burst's
+    // 400 × 73% post-resistance damage through Shard Open Wounds. The command tick regenerates
+    // before executing the cast, then the five following ticks use ordinary regen.
+    let wounds_heal = Fixed::from_int(292).scale_pct(20);
+    assert_eq!(
+        f.hp(f.hero),
+        hp_before_exit + occupied_regen + normal_regen * Fixed::from_int(5) + wounds_heal
     );
     // Rank-three Infest bursts for 400 Magical through 27% resistance.
     assert_eq!(
@@ -283,6 +297,13 @@ fn infest_and_consume_creep_scepter_enemy_hero_shard_dot_and_teardown() {
     f2.cast(0, r2, Target::Unit(wire_id(f2.foe)));
     f2.step(45);
     assert!(f2.world.is_infesting(f2.hero));
+    let move_host = Order::MoveDirection { toward: f2.mid };
+    let host = Some(wire_id(f2.foe));
+    assert_eq!(
+        f2.world.validate_order(SlotId(0), host, &move_host),
+        Err(RejectReason::NotYourUnit)
+    );
+    assert_eq!(f2.world.validate_order(SlotId(1), host, &move_host), Ok(()));
     assert!(
         !f2.world.disarmed(f2.foe),
         "7.42a: Scepter Infest must NOT disarm enemy hero host"
@@ -350,6 +371,13 @@ fn infest_hides_and_disables_the_passenger_and_scales_the_hosts_health_once() {
     let new_max = old_max + Fixed::from_int(1200);
     assert_eq!(stats_of(&f.world, ally).max_hp, new_max);
     assert!((f.hp(ally) - new_max / Fixed::from_int(2)).abs() <= Fixed::EPSILON);
+    let host = Some(wire_id(ally));
+    let move_host = Order::MoveDirection { toward: f.mid };
+    assert_eq!(
+        f.world.validate_order(SlotId(0), host, &move_host),
+        Err(RejectReason::NotYourUnit)
+    );
+    assert_eq!(f.world.validate_order(SlotId(2), host, &move_host), Ok(()));
     let st = stats_of(&f.world, f.hero);
     assert!(st.out_of_world && st.invulnerable && st.hides && st.true_sight_immune && st.phased);
 
@@ -366,6 +394,410 @@ fn infest_hides_and_disables_the_passenger_and_scales_the_hosts_health_once() {
     f.step(1);
     assert!(!f.world.is_out_of_world(f.hero));
     assert!(f.world.landing_clear(f.hero, f.pos(f.hero)));
+}
+
+fn order_infest_host(f: &mut HeroTestFixture, host: Entity, speed: i32, max_hp: i32) {
+    // Isolate the transfer from Ghoul Frenzy. Lifestealer's base movement speed is 320.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, None, None, None),
+    );
+    f.world.refresh_stats();
+    assert_eq!(stats_of(&f.world, f.hero).move_speed, Fixed::from_int(320));
+    f.world.set_order(host, crate::game::UnitOrder::Stand);
+    let order = Order::MoveDirection {
+        toward: f.mid + Vec2::from_ints(600, 0),
+    };
+    let seat = SlotId(0);
+    let handle = Some(wire_id(host));
+    assert_eq!(
+        f.world.validate_order(seat, handle, &order),
+        Err(RejectReason::NotYourUnit)
+    );
+
+    let infest = slot_of(&f.world, f.hero, AbilityId::INFEST);
+    f.cast(0, infest, Target::Unit(wire_id(host)));
+    f.step(8);
+    assert!(f.world.is_infesting(f.hero));
+    assert_eq!(f.world.validate_order(seat, handle, &order), Ok(()));
+    let host_view = f.world.view(Team::Radiant);
+    let host_view = host_view.unit(wire_id(host)).expect("host");
+    assert_eq!(host_view.owner, Some(seat));
+    assert_eq!(host_view.team, Team::Radiant);
+    let speed = Fixed::from_int(speed);
+    assert_eq!(stats_of(&f.world, host).move_speed, speed);
+    assert_eq!(stats_of(&f.world, host).max_hp, Fixed::from_int(max_hp));
+
+    let start = f.pos(host);
+    f.world.advance_checked(&[Command {
+        slot: seat,
+        unit: handle,
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+    assert!(f.world.refused.is_empty(), "{:?}", f.world.refused);
+    assert_eq!(
+        f.pos(host),
+        Vec2 {
+            x: start.x + bota_core::per_tick(speed),
+            y: start.y,
+        }
+    );
+    let order = Order::Attack {
+        target: Target::Unit(wire_id(f.foe)),
+    };
+    assert_eq!(f.world.validate_order(seat, handle, &order), Ok(()));
+    f.world.advance_checked(&[Command {
+        slot: seat,
+        unit: handle,
+        order,
+        queue: false,
+        seq: 1,
+    }]);
+    assert!(f.world.refused.is_empty(), "{:?}", f.world.refused);
+    assert_eq!(f.world.target_of(host), Some(f.foe));
+}
+
+#[test]
+fn infest_automatically_controls_an_enemy_creep_until_consume() {
+    let mut f = ls_arena(650);
+    set_ls_skills(&mut f, 6, 0, 0, 0, 1);
+    let at = f.mid + Vec2::from_ints(100, 0);
+    let host = spawn_creep(&mut f.world, Team::Dire, at);
+    // Build 6997 uses Lifestealer's 320 pace with rank-one Infest's +15%, and a
+    // 550-HP melee lane creep gains 400 max HP.
+    order_infest_host(&mut f, host, 368, 950);
+
+    let consume = slot_of(&f.world, f.hero, AbilityId::CONSUME);
+    f.cast(0, consume, Target::None);
+    f.step(1);
+    assert!(!f.world.is_infesting(f.hero));
+    assert!(!f.world.alive(host));
+}
+
+#[test]
+fn infest_automatically_controls_a_neutral_creep_and_restores_it_on_reset() {
+    let mut f = ls_arena(650);
+    set_ls_skills(&mut f, 6, 0, 0, 0, 1);
+    let at = f.mid + Vec2::from_ints(100, 0);
+    let host = f
+        .world
+        .spawn_neutral(bota_core::NeutralKind::Kobold, at, 0, 0);
+    f.world.settle();
+    // The Kobold's 290 pace becomes 320 × 1.15. Its 280 max HP gains 400.
+    order_infest_host(&mut f, host, 368, 680);
+
+    f.world.cheats = true;
+    f.order(
+        0,
+        Order::Cheat {
+            cheat: Cheat::ResetHero,
+        },
+    );
+    assert!(f.world.alive(host));
+    assert!(!f.world.is_infesting(f.hero));
+    assert_eq!(f.world.team.get(host), Some(&Team::Neutral));
+    assert_eq!(f.world.driven_by(SlotId(0), Some(wire_id(host))), None);
+    assert_eq!(stats_of(&f.world, host).move_speed, Fixed::from_int(290));
+    assert!(
+        f.world
+            .view_full()
+            .unit(wire_id(host))
+            .expect("restored host")
+            .abilities
+            .iter()
+            .all(|entry| entry.id != AbilityId::CONSUME)
+    );
+}
+
+#[test]
+fn losing_infest_restores_the_living_host_without_consuming_it() {
+    let mut f = ls_arena(650);
+    set_ls_skills(&mut f, 6, 0, 0, 0, 1);
+    let at = f.mid + Vec2::from_ints(100, 0);
+    let host = spawn_creep(&mut f.world, Team::Dire, at);
+    order_infest_host(&mut f, host, 368, 950);
+
+    assert!(f.world.edit_ability_book_losing(f.hero, |book| {
+        book.slots
+            .retain(|slot| !matches!(slot.id, AbilityId::INFEST | AbilityId::CONSUME));
+        true
+    }));
+    f.step(1);
+    assert!(!f.world.is_out_of_world(f.hero));
+    assert!(!f.world.infest_controls_host(host));
+    assert_eq!(f.world.team.get(host), Some(&Team::Dire));
+    assert_eq!(f.world.driven_by(SlotId(0), Some(wire_id(host))), None);
+    assert_eq!(f.hp(host), Fixed::from_int(550));
+    assert_eq!(stats_of(&f.world, host).move_speed, Fixed::from_int(325));
+}
+
+#[test]
+fn infested_allied_lane_creep_steers_drains_and_can_cast_consume() {
+    let mut f = ls_arena(900);
+    set_ls_skills(&mut f, 6, 0, 0, 0, 1);
+    let at = f.mid + Vec2::from_ints(100, 0);
+    let host = spawn_creep(&mut f.world, Team::Radiant, at);
+    order_infest_host(&mut f, host, 368, 950);
+    f.world.set_order(host, crate::game::UnitOrder::Stand);
+    // Boots acquired while Lifestealer is already inside add 45 to the rider's 320, so the
+    // controlled host now moves at 365 × 1.15 = 419.75.
+    give_item_key(&mut f.world, f.hero, 0, "item_boots");
+    f.step(1);
+    assert_eq!(
+        stats_of(&f.world, host).move_speed,
+        Fixed::from_ratio(1679, 4)
+    );
+    let before = f.hp(host);
+    // The first 30-tick beat drains exactly 1.5% of the 950 max HP, and W0
+    // rounds the event amount up to 15.
+    let beat = (0..30).map(|_| f.step_damage(1, host)).find(|&n| n > 0);
+    assert_eq!(beat, Some(15));
+    assert_eq!(f.hp(host), before - Fixed::from_ratio(57, 4));
+
+    let handle = Some(wire_id(host));
+    assert_eq!(
+        super::hero_harness::projected_slot(&f.world, host, AbilityId::CONSUME),
+        AbilitySlot(1)
+    );
+    let order = Order::Cast {
+        slot: AbilitySlot(1),
+        target: Target::None,
+    };
+    assert_eq!(f.world.validate_order(SlotId(0), handle, &order), Ok(()));
+    f.world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: handle,
+        order,
+        queue: false,
+        seq: 2,
+    }]);
+    assert!(f.world.refused.is_empty(), "{:?}", f.world.refused);
+    assert!(!f.world.alive(host));
+    assert!(!f.world.is_infesting(f.hero));
+}
+
+#[test]
+fn infest_takes_an_already_owned_allied_creep_then_restores_its_player() {
+    let mut f = ls_arena(650);
+    set_ls_skills(&mut f, 12, 0, 0, 0, 2);
+    f.spawn_seated(2, Team::Radiant, HeroId::CHEN, (-140, 0));
+    let at = f.mid + Vec2::from_ints(100, 0);
+    let host = f
+        .world
+        .spawn_neutral(bota_core::NeutralKind::Kobold, at, 0, 0);
+    f.world.set_team(host, Team::Radiant);
+    f.world.owner.insert(host, SlotId(2));
+    f.world.settle();
+    let handle = Some(wire_id(host));
+    let old_owner = SlotId(2);
+    let move_host = Order::MoveDirection { toward: f.mid };
+    assert_eq!(
+        f.world.validate_order(old_owner, handle, &move_host),
+        Ok(())
+    );
+    // Rank two grants 20% of Lifestealer's 320 pace and adds 800 to Kobold's 280 HP.
+    order_infest_host(&mut f, host, 384, 1080);
+    assert_eq!(
+        f.world.validate_order(old_owner, handle, &move_host),
+        Err(RejectReason::NotYourUnit)
+    );
+
+    f.world.cheats = true;
+    f.order(
+        0,
+        Order::Cheat {
+            cheat: Cheat::ResetHero,
+        },
+    );
+    assert!(f.world.alive(host));
+    assert_eq!(
+        f.world.validate_order(old_owner, handle, &move_host),
+        Ok(())
+    );
+    assert_eq!(stats_of(&f.world, host).move_speed, Fixed::from_int(290));
+    assert_eq!(stats_of(&f.world, host).max_hp, Fixed::from_int(280));
+}
+
+#[test]
+fn infest_controls_ordinary_summons_but_does_not_take_the_allied_golems_player() {
+    let mut f = ls_arena(900);
+    set_ls_skills(&mut f, 6, 0, 0, 0, 1);
+    f.spawn_seated(2, Team::Radiant, HeroId::WARLOCK, (-400, 0));
+    let at = f.mid + Vec2::from_ints(100, 0);
+    let wolf = f.world.spawn_unit(
+        &bota_core::heroes::lycan::LYCAN_WOLF_UNITS[0],
+        Team::Radiant,
+        at,
+    );
+    f.world.owner.insert(wolf, SlotId(2));
+    f.world.settle();
+    // The summoned wolf's 400 pace becomes 320 × 1.15, and it gains 400 HP over its 325 base.
+    order_infest_host(&mut f, wolf, 368, 725);
+
+    let mut f = ls_arena(900);
+    set_ls_skills(&mut f, 6, 0, 0, 0, 1);
+    f.spawn_seated(2, Team::Radiant, HeroId::WARLOCK, (-400, 0));
+    let at = f.mid + Vec2::from_ints(100, 0);
+    let golem = f.world.spawn_unit(
+        &bota_core::heroes::warlock::WARLOCK_GOLEM_UNITS[0],
+        Team::Radiant,
+        at,
+    );
+    f.world.owner.insert(golem, SlotId(2));
+    f.world.settle();
+    f.cast(
+        0,
+        slot_of(&f.world, f.hero, AbilityId::INFEST),
+        Target::Unit(wire_id(golem)),
+    );
+    f.step(8);
+    assert!(f.world.is_infesting(f.hero));
+    let movement = Order::MoveDirection { toward: f.mid };
+    let handle = Some(wire_id(golem));
+    assert_eq!(
+        f.world.validate_order(SlotId(0), handle, &movement),
+        Err(RejectReason::NotYourUnit)
+    );
+    assert_eq!(f.world.validate_order(SlotId(2), handle, &movement), Ok(()));
+    assert_eq!(stats_of(&f.world, golem).max_hp, Fixed::from_int(1900));
+    assert_eq!(stats_of(&f.world, golem).move_speed, Fixed::from_int(368));
+    f.step(30);
+    assert_eq!(f.hp(golem), Fixed::from_int(1900));
+    f.cast(
+        0,
+        slot_of(&f.world, f.hero, AbilityId::CONSUME),
+        Target::None,
+    );
+    assert!(f.world.alive(golem));
+    assert_eq!(f.world.owner.get(golem), Some(&SlotId(2)));
+    assert_eq!(stats_of(&f.world, golem).max_hp, Fixed::from_int(1500));
+    assert_eq!(stats_of(&f.world, golem).move_speed, Fixed::from_int(320));
+}
+
+#[test]
+fn spirit_bear_uses_hero_eligibility_and_never_transfers_its_owner() {
+    for side in [Team::Radiant, Team::Dire] {
+        let mut f = ls_arena(900);
+        set_ls_skills(&mut f, 6, 0, 0, 0, 1);
+        let druid = f.spawn_seated(2, side, HeroId::LONE_DRUID, (-300, 0));
+        f.cast(
+            2,
+            slot_of(&f.world, druid, AbilityId::SPIRIT_BEAR),
+            Target::None,
+        );
+        f.step(20);
+        let bear = f.world.spirit_bear_of(druid).expect("Summon Spirit Bear");
+        f.world.transform.get_mut(bear).expect("bear on map").pos = f.mid + Vec2::from_ints(100, 0);
+        f.world.refresh_sight();
+        let aim = Target::Unit(wire_id(bear));
+        if side == Team::Dire {
+            assert!(!f.world.cast_infest(f.hero, 0, aim));
+            grant_scepter(&mut f.world, f.hero);
+        }
+        f.cast(0, slot_of(&f.world, f.hero, AbilityId::INFEST), aim);
+        f.step(8);
+        assert!(f.world.is_infesting(f.hero));
+        let order = Order::MoveDirection { toward: f.mid };
+        let handle = Some(wire_id(bear));
+        assert_eq!(
+            f.world.validate_order(SlotId(0), handle, &order),
+            Err(RejectReason::NotYourUnit)
+        );
+        assert_eq!(f.world.validate_order(SlotId(2), handle, &order), Ok(()));
+        let stats = stats_of(&f.world, bear);
+        // The allied bear gains +400 HP and 15% of its own 310 pace. Scepter Infest
+        // on the enemy bear instead preserves both of these stats.
+        if side == Team::Radiant {
+            assert_eq!(stats.max_hp, Fixed::from_int(1900));
+            assert_eq!(stats.move_speed, Fixed::from_ratio(713, 2));
+        } else {
+            assert_eq!(stats.max_hp, Fixed::from_int(1500));
+            assert_eq!(stats.move_speed, Fixed::from_int(310));
+        }
+        f.cast(
+            0,
+            slot_of(&f.world, f.hero, AbilityId::CONSUME),
+            Target::None,
+        );
+        assert!(f.world.alive(bear));
+        assert!(!f.world.is_infesting(f.hero));
+    }
+}
+
+#[test]
+fn scepter_enables_infest_on_an_enemy_warlock_golem_without_control() {
+    let mut f = ls_arena(900);
+    set_ls_skills(&mut f, 6, 0, 0, 0, 1);
+    f.spawn_seated(2, Team::Dire, HeroId::WARLOCK, (-400, 0));
+    let at = f.mid + Vec2::from_ints(100, 0);
+    let golem = f.world.spawn_unit(
+        &bota_core::heroes::warlock::WARLOCK_GOLEM_UNITS[0],
+        Team::Dire,
+        at,
+    );
+    f.world.owner.insert(golem, SlotId(2));
+    f.world.settle();
+    let aim = Target::Unit(wire_id(golem));
+    assert!(!f.world.cast_infest(f.hero, 0, aim));
+    grant_scepter(&mut f.world, f.hero);
+    f.cast(0, slot_of(&f.world, f.hero, AbilityId::INFEST), aim);
+    f.step(8);
+    assert!(f.world.is_infesting(f.hero));
+    assert!(!f.world.infest_controls_host(golem));
+    assert_eq!(f.world.team.get(golem), Some(&Team::Dire));
+    assert_eq!(f.world.owner.get(golem), Some(&SlotId(2)));
+    assert_eq!(stats_of(&f.world, golem).max_hp, Fixed::from_int(1500));
+    assert_eq!(stats_of(&f.world, golem).move_speed, Fixed::from_int(320));
+}
+
+#[test]
+fn helm_dominated_hosts_follow_hero_eligibility_and_keep_the_dominators_control() {
+    for side in [Team::Radiant, Team::Dire] {
+        let mut f = ls_arena(900);
+        set_ls_skills(&mut f, 6, 0, 0, 0, 1);
+        let dominator = f.spawn_seated(2, side, HeroId::WARLOCK, (-100, 0));
+        give_item_key(&mut f.world, dominator, 0, "item_helm_of_the_dominator");
+        let at = f.mid + Vec2::from_ints(100, 0);
+        let host = f
+            .world
+            .spawn_neutral(bota_core::NeutralKind::Kobold, at, 0, 0);
+        f.world.settle();
+        f.use_item_on(2, 0, host);
+        f.step(2);
+        assert!(f.world.is_creep_hero(host));
+        assert_eq!(f.world.team.get(host), Some(&side));
+        assert_eq!(f.world.owner.get(host), Some(&SlotId(2)));
+
+        let aim = Target::Unit(wire_id(host));
+        if side == Team::Dire {
+            assert!(!f.world.cast_infest(f.hero, 0, aim));
+            grant_scepter(&mut f.world, f.hero);
+        }
+        f.cast(0, slot_of(&f.world, f.hero, AbilityId::INFEST), aim);
+        f.step(8);
+        assert!(f.world.is_infesting(f.hero));
+        assert!(!f.world.infest_controls_host(host));
+        assert_eq!(f.world.owner.get(host), Some(&SlotId(2)));
+        let stats = stats_of(&f.world, host);
+        // Helm gives the Kobold 1000 max HP and 370 pace. Only the allied host gets
+        // Infest's +400 max HP and +15% of its own pace.
+        if side == Team::Radiant {
+            assert_eq!(stats.max_hp, Fixed::from_int(1400));
+            assert_eq!(stats.move_speed, Fixed::from_ratio(851, 2));
+        } else {
+            assert_eq!(stats.max_hp, Fixed::from_int(1000));
+            assert_eq!(stats.move_speed, Fixed::from_int(370));
+        }
+        f.cast(
+            0,
+            slot_of(&f.world, f.hero, AbilityId::CONSUME),
+            Target::None,
+        );
+        assert!(f.world.alive(host));
+        assert_eq!(f.world.owner.get(host), Some(&SlotId(2)));
+    }
 }
 
 #[test]

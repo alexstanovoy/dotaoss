@@ -285,13 +285,12 @@ pub struct UnitView {
     pub primary: Option<Attribute>,
     /// Which hero this is, when `kind` is [`UnitKind::Hero`].
     pub hero: Option<HeroId>,
-    /// Which seat controls it: set for a hero and a courier.
+    /// The seat that owns the unit, for heroes, couriers and controlled units.
     pub owner: Option<SlotId>,
     /// Its level: a hero's own, a courier's its owner's, which it levels
     /// with. Zero for units that do not level.
     pub level: u8,
-    /// Ability slots, in slot order. Empty for anything but a hero or a
-    /// courier.
+    /// Ability slots, in slot order, for units that have abilities.
     #[serde(
         deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_ABILITY_SLOTS }>"
     )]
@@ -387,7 +386,8 @@ pub struct UnitView {
     pub ability_layout_epoch: u32,
     /// Item slot in its cast point or channel, to its own side and full viewers.
     pub active_item: Option<crate::ItemSlot>,
-    /// Shared control, by seat bit. Absent for owner-only control and on the opposing side, but
+    /// Explicit control, by seat bit. Zero means no seat can drive the unit.
+    /// Absent for owner-only control and on the opposing side, but
     /// for a hero a cheat created (every player of a cheat match drives it, from either side),
     /// which names the viewer's own seats as well.
     pub controllable_by: Option<u16>,

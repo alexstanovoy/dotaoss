@@ -134,14 +134,15 @@ fn unit_is_illusion(unit: &UnitView) -> bool {
 }
 
 fn is_unrevealable_enemy(unit: &UnitView, team: Team, all_vision: bool) -> bool {
-    !all_vision
-        && unit.team != team
-        && unit.effects.iter().any(|e| {
-            matches!(
-                e.id,
-                EffectId::SHADOW_DANCE | EffectId::BLUR_ACTIVE | EffectId::RUNE_DISGUISE
-            )
-        })
+    unit.team != team
+        && (!unit.has_world_body()
+            || (!all_vision
+                && unit.effects.iter().any(|e| {
+                    matches!(
+                        e.id,
+                        EffectId::SHADOW_DANCE | EffectId::BLUR_ACTIVE | EffectId::RUNE_DISGUISE
+                    )
+                })))
 }
 
 fn is_mischief_enemy(unit: &UnitView, team: Team, raw: &WorldView) -> bool {
@@ -495,6 +496,20 @@ fn project_view_inner(
         visible_disguise_illusions,
     } = unit_visibility(src, team, facts);
     v.units.retain(|u| visible_units.contains(&u.id));
+    for u in v.units.iter_mut().filter(|u| u.team != team) {
+        // Consume on the bearer identifies a controlled creep, unlike a hero host.
+        if u.effects
+            .iter()
+            .any(|effect| effect.id == EffectId::INFEST_EFFECT)
+            && u.abilities
+                .iter()
+                .any(|ability| ability.id == AbilityId::CONSUME)
+        {
+            u.owner = None;
+            u.abilities
+                .retain(|ability| !matches!(ability.id, AbilityId::CONSUME | AbilityId::EMPTY));
+        }
+    }
     if let Some(facts) = facts {
         tell_enemy_bars(&mut v.units, team, &facts.enemy_bars);
     }
@@ -5027,6 +5042,38 @@ mod tests {
             let own = TeamProjector::new(Team::Dire).project_view(&raw).units[0].abilities[0];
             assert_eq!((own.aim, own.passive), (aim, passive));
         }
+    }
+
+    #[test]
+    fn a_hidden_body_stays_on_its_own_side_even_when_the_recording_marks_it_seen() {
+        let seen = SeenBy {
+            radiant: true,
+            dire: true,
+        };
+        let hidden = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let visible = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        let mut rider = test_hero(hidden, Team::Radiant, SlotId(0), HeroId::PUCK, seen);
+        rider.statuses.bits = StatusFlags::HIDDEN_BODY | StatusFlags::OUT_OF_GAME;
+        let mut moving_astral = test_hero(visible, Team::Dire, SlotId(1), HeroId::SVEN, seen);
+        moving_astral.statuses.bits = StatusFlags::OUT_OF_GAME;
+        let raw = WorldView {
+            units: vec![rider, moving_astral],
+            ..Default::default()
+        };
+        let radiant = project_view_for_team(&raw, Team::Radiant, None);
+        assert_eq!(radiant.units.len(), 2);
+        assert!(!radiant.units[0].has_world_body());
+        assert!(radiant.units[1].has_world_body());
+        let dire = project_view_for_team(&raw, Team::Dire, None);
+        assert_eq!(dire.units.len(), 1);
+        assert_eq!(dire.units[0].team, Team::Dire);
+        assert!(dire.units[0].has_world_body());
     }
 
     #[test]

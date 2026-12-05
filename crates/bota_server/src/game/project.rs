@@ -563,7 +563,7 @@ impl World {
             && self.snapshot_revealed(entity)
             && (self.viewer_sees(viewer, entity) || self.own_to(viewer, entity))
             && self.kind.contains(entity)
-            && self.transform.contains(entity)
+            && (self.transform.contains(entity) || self.specialist_substituted(entity))
             && self.stats.contains(entity)
     }
 
@@ -905,6 +905,9 @@ impl World {
         if viewer.is_none() || self.own_to(viewer, entity) {
             return Some(unit);
         }
+        if self.infest_controls_host(entity) {
+            unit.owner = None;
+        }
         // The sheet first, so that nothing it copies from the hero escapes
         // what is kept from the other side below. Only a hero the viewer
         // sees lends its sheet: one in the fog would tell, through its
@@ -1079,7 +1082,10 @@ impl World {
             return None;
         }
         let stats = self.stats.get(entity)?;
-        let transform = self.transform.get(entity)?;
+        let world_transform = self.transform.get(entity);
+        let transform = world_transform
+            .copied()
+            .or_else(|| self.substitute_sheet_transform(entity))?;
         let kind = *self.kind.get(entity)?;
         if self.mischief_disguises(viewer, entity) {
             let team = self.team.get(entity).copied().unwrap_or(Team::Neutral);
@@ -1094,14 +1100,19 @@ impl World {
             || scratch.units.pop().unwrap_or_default(),
             UnitBuffers::take,
         );
-        let mut view = self.project_body(entity, stats, transform, kind);
+        let mut view = self.project_body(entity, stats, &transform, kind);
         buffers.put_into(&mut view);
-        view.vision_radius = Some(bota_core::pit_vision(
-            stats.vision,
-            stats.pit_blind,
-            transform.pos,
-            self.map.boss_zones,
-        ));
+        view.vision_radius = Some(world_transform.map_or(Fixed::ZERO, |_| {
+            bota_core::pit_vision(
+                stats.vision,
+                stats.pit_blind,
+                transform.pos,
+                self.map.boss_zones,
+            )
+        }));
+        if world_transform.is_none() {
+            view.true_sight_radius = Some(Fixed::ZERO);
+        }
         view.owner = self
             .owner
             .get(entity)
@@ -1120,11 +1131,22 @@ impl World {
         }
         let own_side = viewer.is_none() || self.own_to(viewer, entity);
         view.controllable_by = own_side
-            .then(|| self.project_control_mask(entity, &view, viewer))
+            .then(|| {
+                if world_transform.is_none() {
+                    Some(0)
+                } else {
+                    self.project_control_mask(entity, &view, viewer)
+                }
+            })
             .flatten();
         self.project_equipment(entity, own_side, &mut view, &mut scratch.ability_slots);
         view.seen_by = self.seen_by_sides(viewer, entity, true);
-        let statuses = self.statuses_of(entity, stats);
+        let mut statuses = self.statuses_of(entity, stats);
+        if kind_def(kind).lane_creep
+            && self.infest_host_original_team(entity) == Some(view.team.enemy())
+        {
+            statuses |= StatusFlags::OPPOSITE_CREEP_MODEL;
+        }
         let private_stun = self.modifiers.get(entity).and_then(|modifiers| {
             modifiers
                 .active()
@@ -2208,14 +2230,18 @@ impl World {
             return;
         };
         let own_side = matches!(mode, AbilityProjectionMode::Own { .. });
+        let hide_host_grant = !own_side && self.infest_controls_host(entity);
         let points_spent = std::cell::OnceCell::new();
-        if let Some(entries) = book.hud_entries() {
+        if let Some(entries) = book.hud_entries().filter(|_| !hide_host_grant) {
             views.extend(entries.map(|entry| match entry {
                 Some(entry) => self.project_ability_entry(entity, book, entry, mode, &points_spent),
                 None => empty_ability_view(),
             }));
         } else {
             self.native_visible_ability_slots(entity, book, own_side, slots);
+            if hide_host_grant {
+                slots.retain(|&at| book.provenance(at) != crate::game::SlotProvenance::InfestHost);
+            }
             views.extend(slots.iter().map(|&index| {
                 let ability = if own_side {
                     self.contextual_ability(entity, book, index).1
@@ -3149,6 +3175,7 @@ impl World {
             (self.is_untargetable(entity), StatusFlags::UNTARGETABLE),
             (stats.out_of_world, StatusFlags::OUT_OF_GAME),
             (stats.true_sight_immune, StatusFlags::TRUESIGHT_IMMUNE),
+            (stats.hidden_body, StatusFlags::HIDDEN_BODY),
         ] {
             if set {
                 bits |= flag;

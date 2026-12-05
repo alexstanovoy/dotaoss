@@ -30,9 +30,11 @@ impl World {
             let Some(at) = self.transform.get(entity) else {
                 continue;
             };
+            let stats = self.stats.get(entity);
+            let banished = stats.is_some_and(|stats| stats.out_of_world);
             let Some(hull) = self.hull.get(entity).filter(|_| {
                 !self.walked_through(entity)
-                    && !self.is_out_of_world(entity)
+                    && (!banished || stats.is_some_and(|stats| stats.banished_hull))
                     && self.health.get(entity).is_none_or(|h| h.hp > Fixed::ZERO)
             }) else {
                 if let Some(extras) = &mut area_extras {
@@ -40,10 +42,7 @@ impl World {
                 }
                 continue;
             };
-            let fixed = self
-                .stats
-                .get(entity)
-                .is_none_or(|stats| stats.move_speed == Fixed::ZERO);
+            let fixed = banished || stats.is_none_or(|stats| stats.move_speed == Fixed::ZERO);
             let kind = self.kind.get(entity).copied();
             let is_hero = kind == Some(UnitKind::Hero);
             let is_creep = kind.is_some_and(|k| kind_def(k).creep);

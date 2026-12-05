@@ -974,6 +974,21 @@ fn is_exempt_tactical_summon(class: &str) -> bool {
     )
 }
 
+/// The converter retains the sheets of live actors whose model can briefly disappear.
+fn can_hide_world_body(layout: &UnitClassLayout) -> bool {
+    matches!(
+        layout.kind,
+        ClassKind::Hero(_)
+            | ClassKind::Courier
+            | ClassKind::SpiritBear
+            | ClassKind::LaneCreep
+            | ClassKind::SiegeCreep
+            | ClassKind::NeutralCreep
+    ) || (layout.kind == ClassKind::Summon
+        && is_known_summon_class(&layout.class_name)
+        && !is_exempt_tactical_summon(&layout.class_name))
+}
+
 /// Cached paths on `CDOTAGamerulesProxy`.
 #[derive(Default)]
 struct GamerulesPaths {
@@ -3575,9 +3590,8 @@ impl Converter {
                     continue;
                 }
             } else {
-                // Skip dead, nodraw, or out-of-game non-hero entities (and zero-HP helpers),
-                // while keeping map objectives and exempt tactical summons (ES stones, Brood webs,
-                // Largo froglings, Techies sign, Elder Titan spirit).
+                // Keep the sheets of live actors during banishment. Hidden helpers are not
+                // actor rows. Objectives and tactical summons also have zero-HP representations.
                 if life_state != 0 {
                     continue;
                 }
@@ -3589,9 +3603,10 @@ impl Converter {
                         | ClassKind::Watcher
                         | ClassKind::Outpost
                 ) && !is_exempt_tactical_summon(&layout.class_name)
-                    && (effects_bits & unit_state::EF_NODRAW != 0
-                        || state64 & unit_state::OUT_OF_GAME != 0
-                        || max_hp <= 0)
+                    && (max_hp <= 0
+                        || (!can_hide_world_body(layout)
+                            && (effects_bits & unit_state::EF_NODRAW != 0
+                                || state64 & unit_state::OUT_OF_GAME != 0)))
                 {
                     continue;
                 }
@@ -4733,6 +4748,18 @@ impl Converter {
                 channel.is_some(),
             );
 
+            if can_hide_world_body(layout) && effects_bits & unit_state::EF_NODRAW != 0 {
+                status_bits |= StatusFlags::HIDDEN_BODY;
+            }
+            if creep_tier.is_some()
+                && npc_name.is_some_and(|key| match team {
+                    Team::Radiant => key.contains("_badguys_"),
+                    Team::Dire => key.contains("_goodguys_"),
+                    Team::Neutral => false,
+                })
+            {
+                status_bits |= StatusFlags::OPPOSITE_CREEP_MODEL;
+            }
             if flying_vision {
                 status_bits |= StatusFlags::FLYING_VISION;
             }

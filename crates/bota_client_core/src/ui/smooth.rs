@@ -84,6 +84,7 @@ pub struct Flight {
 /// the view: sorted by id.
 pub fn bodies<'a>(view: &'a WorldView, prev: Option<&WorldView>, k: f32) -> Vec<Body<'a>> {
     units_at(prev, view, k)
+        .filter(|drawn| drawn.unit.has_world_body())
         .map(|drawn| Body {
             unit: drawn.unit,
             x: drawn.pos[0],

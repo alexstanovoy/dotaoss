@@ -234,6 +234,8 @@ const _: () = assert_distinct_bits(&[
     bota_proto::StatusFlags::UNTARGETABLE,
     bota_proto::StatusFlags::OUT_OF_GAME,
     bota_proto::StatusFlags::TRUESIGHT_IMMUNE,
+    bota_proto::StatusFlags::HIDDEN_BODY,
+    bota_proto::StatusFlags::OPPOSITE_CREEP_MODEL,
 ]);
 
 /// Whether a button's toggle state is public to the opposing team.

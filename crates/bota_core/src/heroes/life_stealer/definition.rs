@@ -24,7 +24,10 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, OPEN_WOUNDS),
     effect!(gathered, FEAST),
     effect!(buff, INFEST),
-    effect!(buff, INFEST_EFFECT),
+    EffectDef {
+        audience: crate::EffectAudience::WearerOrCasterSide,
+        ..effect!(buff, INFEST_EFFECT)
+    },
     effect!(dispellable_debuff, INFEST_DOT),
 ];
 

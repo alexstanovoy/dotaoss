@@ -1342,9 +1342,13 @@ impl World {
 
     /// [`World::shows`] with the match's end lifting the fog or not.
     fn shows_in(&self, team: Team, entity: Entity, lifted: bool) -> bool {
+        let side = self.team.get(entity).copied();
+        let stats = self.stats.get(entity);
         if self.specialist_substituted(entity)
             || !self.snapshot_revealed(entity)
-            || (self.team.get(entity) != Some(&team) && self.druid_spirit_stored(entity))
+            || (side != Some(team)
+                && (self.druid_spirit_stored(entity)
+                    || stats.is_some_and(|stats| stats.hidden_body)))
         {
             return false;
         }
@@ -1358,9 +1362,7 @@ impl World {
             return true;
         }
         let at = self.pos(entity);
-        let side = self.team.get(entity).copied();
         let sight = &self.sight_scratch;
-        let stats = self.stats.get(entity);
         let seen = if sight
             .row_of(entity)
             .is_some_and(|row| row.current(at, side, stats))
@@ -1610,6 +1612,13 @@ impl World {
         }
         if self.team.get(target) == Some(&viewer) {
             return true;
+        }
+        if self
+            .stats
+            .get(target)
+            .is_some_and(|stats| stats.hidden_body)
+        {
+            return false;
         }
         if self.trance_reveals(viewer, target) {
             return true;
