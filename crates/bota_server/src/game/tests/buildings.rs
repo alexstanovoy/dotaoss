@@ -240,10 +240,7 @@ fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_qu
         );
     }
     // The quarter is applied to the exact shot damage before either result is displayed.
-    let quarters: Vec<bota_proto::Fixed> = shots
-        .iter()
-        .map(|&dealt| dealt.scale_pct(25))
-        .collect();
+    let quarters: Vec<bota_proto::Fixed> = shots.iter().map(|&dealt| dealt.scale_pct(25)).collect();
     assert_eq!(
         splashes,
         quarters[..splashes.len()],
