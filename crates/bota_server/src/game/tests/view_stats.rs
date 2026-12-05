@@ -143,3 +143,124 @@ fn the_view_shows_drows_stream_speed_in_the_tick_a_teleport_cheat_puts_him_in_a_
         "he stands in the stream and rides its flow in the tick that put him there"
     );
 }
+
+/// What the view shows of a regeneration, per second, as `(health, mana)`.
+fn shown_regeneration(world: &crate::game::World, hero: crate::game::Entity) -> (Fixed, Fixed) {
+    world
+        .view(bota_proto::Team::Radiant)
+        .unit(wire_id(hero))
+        .map(|unit| (unit.hp_regen, unit.mana_regen))
+        .expect("the hero is shown")
+}
+
+/// Zeus on the big map, his match's first ticks played out in his fountain, with cheats on.
+fn zeus_in_his_fountain() -> (crate::game::World, crate::game::Entity) {
+    let mut config = super::support::config_on(bota_proto::MapId(0));
+    config.cheats = true;
+    config.picks[0].hero = HeroId::ZEUS;
+    let mut world = crate::game::World::for_match(&config, config.rng());
+    let hero = world.seats[0].unit.expect("Zeus is stood up");
+    world.cheats = true;
+    super::support::run(&mut world, 30);
+    (world, hero)
+}
+
+/// Compares what the view shows with what Dota's floats gave, in thousandths: ours is the per-tick
+/// fixed-point regeneration, a second's worth of which lies within a hundredth of Dota's.
+fn assert_shown_within_a_hundredth(shown: (Fixed, Fixed), dota: (i32, i32), why: &str) {
+    let hundredth = Fixed::from_ratio(1, 100);
+    for (ours, theirs) in [(shown.0, dota.0), (shown.1, dota.1)] {
+        let gap = ours - Fixed::from_ratio(theirs, 1000);
+        assert!(
+            gap.raw.abs() < hundredth.raw,
+            "{why}: {shown:?} against Dota's {dota:?} thousandths"
+        );
+    }
+}
+
+/// Dota 7.42a (real server, `GetHealthRegen` and `GetManaRegen` of Zeus in his fountain): 33.350 /
+/// 22.210 at level 1, 44.400 / 34.555 at level 6 in the tick `HeroLevelUp` ran five times. The
+/// reference harness's hero never stood in the fountain, which is why its HUD read +3.4 / +2.0.
+#[test]
+fn the_view_shows_zeus_fountain_regeneration_of_the_levels_the_cheat_gave_him_in_the_same_tick() {
+    let (mut world, hero) = zeus_in_his_fountain();
+    watch_view_stats();
+    assert_shown_within_a_hundredth(
+        shown_regeneration(&world, hero),
+        (33_350, 22_210),
+        "level 1 in the fountain",
+    );
+    super::hero_harness::order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: bota_proto::Cheat::Levels { count: 5 },
+        },
+    );
+    assert_shown_within_a_hundredth(
+        shown_regeneration(&world, hero),
+        (44_400, 34_555),
+        "level 6 in the tick the cheat gave the levels",
+    );
+}
+
+/// Dota 7.42a: the fountain's buff stays on a hero moved out of the fountain as long as a modifier
+/// of three seconds put on in the same tick (the same tick or one later: 121 or 122 against 121),
+/// and the regeneration it gives goes with it, back to 3.400 / 1.975 at level 6.
+#[test]
+fn the_view_keeps_the_fountains_regeneration_for_its_three_seconds_after_a_teleport_out_of_it() {
+    let (mut world, hero) = zeus_in_his_fountain();
+    watch_view_stats();
+    let command = |cheat| crate::game::Command {
+        slot: bota_proto::SlotId(0),
+        unit: None,
+        order: Order::Cheat { cheat },
+        queue: false,
+        seq: 0,
+    };
+    let [radiant, dire] = world.map.fountains;
+    let away = Vec2::from_ints(
+        (radiant.x.to_int() + dire.x.to_int()) / 2,
+        (radiant.y.to_int() + dire.y.to_int()) / 2,
+    );
+    world.advance_trusted(&[
+        command(bota_proto::Cheat::Levels { count: 5 }),
+        command(bota_proto::Cheat::Stun {
+            target: Target::None,
+            ticks: 3 * bota_core::rules::TICKS_PER_SECOND,
+        }),
+        command(bota_proto::Cheat::Teleport { at: away }),
+    ]);
+    assert!(world.refused.is_empty(), "refused: {:?}", world.refused);
+    let stunned = |world: &crate::game::World| {
+        world.modifiers.get(hero).is_some_and(|held| {
+            held.active()
+                .any(|modifier| matches!(modifier.kind, bota_core::ModifierKind::Stunned))
+        })
+    };
+    let mut stun_ended = None;
+    let mut fountain_ended = None;
+    for tick in 0..120 {
+        let (health, _) = shown_regeneration(&world, hero);
+        if stun_ended.is_none() && !stunned(&world) {
+            stun_ended = Some(tick);
+        }
+        if fountain_ended.is_none() && health < Fixed::from_int(10) {
+            fountain_ended = Some(tick);
+        }
+        world.step();
+    }
+    let (stun_ended, fountain_ended) = (
+        stun_ended.expect("the stun of three seconds ended"),
+        fountain_ended.expect("the fountain's regeneration ended"),
+    );
+    assert!(
+        (stun_ended..=stun_ended + 1).contains(&fountain_ended),
+        "the fountain's regeneration ended in tick {fountain_ended} after the stun of three seconds in tick {stun_ended}"
+    );
+    assert_shown_within_a_hundredth(
+        shown_regeneration(&world, hero),
+        (3_400, 1_975),
+        "level 6 out of the fountain",
+    );
+}
