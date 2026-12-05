@@ -1524,6 +1524,94 @@ fn moves_given_every_frame_of_a_town_portal_read_leave_one_move_for_the_landing(
     );
 }
 
+/// A human client reads its opening scroll to the Radiant tower nearest the middle of the map through the ordinary order
+/// path, no bot action layer in between, gives a move to a point 300 from the tower 30 ticks into the read (`queue`
+/// is its Shift), and plays on to 240 ticks. Returns the hero, as it stands then, with the tower and the point, and
+/// whether it still channelled two ticks after the move.
+fn human_town_portal_read_with_a_move(queue: bool) -> (bota_proto::UnitView, Vec2, Vec2, bool) {
+    use bota_proto::{ItemId, ItemSlot, StatusFlags, Target, UnitKind};
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    step(
+        &mut local,
+        &mut sessions,
+        &[
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Item {
+                    item: ItemId::TOWN_PORTAL_SCROLL,
+                },
+            }),
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Refresh,
+            }),
+        ],
+    );
+    let tower = sessions[0]
+        .current()
+        .unwrap()
+        .units
+        .iter()
+        .filter(|unit| unit.kind == UnitKind::Tower && unit.team == Team::Radiant)
+        .min_by_key(|unit| unit.pos.distance_squared(support::OPEN_MID))
+        .map(|unit| (unit.id, unit.pos))
+        .expect("a Radiant tower");
+    let goal = tower.1 + Vec2::from_ints(300, 0);
+    step(
+        &mut local,
+        &mut sessions,
+        &[IssuedOrder::hero(Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Unit(tower.0),
+        })],
+    );
+    let channelling = |session: &bota_client_core::ClientSession| {
+        session.own_hero().unwrap().statuses.bits & StatusFlags::CHANNELLING != 0
+    };
+    for _ in 0..30 {
+        step(&mut local, &mut sessions, &[]);
+    }
+    assert!(channelling(&sessions[0]), "the read has begun");
+    let walk = IssuedOrder {
+        queue,
+        ..IssuedOrder::hero(Order::Move {
+            target: Target::Pos(goal),
+        })
+    };
+    step(&mut local, &mut sessions, &[walk]);
+    step(&mut local, &mut sessions, &[]);
+    let kept = channelling(&sessions[0]);
+    for _ in 0..208 {
+        step(&mut local, &mut sessions, &[]);
+    }
+    (sessions[0].own_hero().unwrap().clone(), tower.1, goal, kept)
+}
+
+#[test]
+fn an_unqueued_move_of_a_human_client_breaks_a_town_portal_read_off() {
+    // The server's rule, which the bot action layer's hold does not touch: in Dota a player's plain move order cancels a
+    // Town Portal read. The hero never lands, and walks the move from where it stood.
+    let (hero, tower, _, kept) = human_town_portal_read_with_a_move(false);
+    assert!(!kept, "the move broke the read off");
+    assert!(
+        !hero.pos.within(tower, Fixed::from_int(700)),
+        "the hero never landed at the tower: {:?}",
+        hero.pos
+    );
+}
+
+#[test]
+fn a_queued_move_of_a_human_client_waits_for_a_town_portal_read_to_land() {
+    // The server's rule, which the bot action layer's hold does not touch: a shift-queued move waits for the read, and
+    // the hero walks it after the landing.
+    let (hero, _, goal, kept) = human_town_portal_read_with_a_move(true);
+    assert!(kept, "the read runs on");
+    assert!(
+        hero.pos.within(goal, Fixed::from_int(25)),
+        "the hero landed, then walked the queued move: {:?}",
+        hero.pos
+    );
+}
+
 #[test]
 fn a_move_given_during_a_spell_channel_still_breaks_it_off() {
     // Dota 7.42a (round-5 runs probe9 and probe10): Action_MoveToLocation one second into Freezing Field breaks it,
