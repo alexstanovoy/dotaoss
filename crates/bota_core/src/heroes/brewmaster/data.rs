@@ -523,12 +523,18 @@ pub struct BrewmasterLiquidCourageValues {
     pub status_resist: Lv,
     /// `max_speed`.
     pub max_speed: Lv,
+    /// `drink_duration`.
+    pub drink_duration: Lv,
     /// `AbilityCooldown`.
     pub ability_cooldown: Lv,
     /// `AbilityCastPoint`.
     pub ability_cast_point: Lv,
     /// `AbilityManaCost`.
     pub ability_mana_cost: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `max_hp_regen`.
+    pub max_hp_regen: Lv,
 }
 
 /// The values of [`BREWMASTER_LIQUID_COURAGE`].
@@ -540,9 +546,12 @@ pub const BREWMASTER_LIQUID_COURAGE_V: BrewmasterLiquidCourageValues =
         trigger_cooldown: Lv::plain(&BREWMASTER_LIQUID_COURAGE.values[3]),
         status_resist: Lv::new(&BREWMASTER_LIQUID_COURAGE.values[4], &[R::HeroLevel]),
         max_speed: Lv::new(&BREWMASTER_LIQUID_COURAGE.values[6], &[R::Shard]),
+        drink_duration: Lv::new(&BREWMASTER_LIQUID_COURAGE.values[8], &[R::Shard]),
         ability_cooldown: Lv::new(&BREWMASTER_LIQUID_COURAGE.values[9], &[R::Shard]),
         ability_cast_point: Lv::new(&BREWMASTER_LIQUID_COURAGE.values[10], &[R::Shard]),
         ability_mana_cost: Lv::new(&BREWMASTER_LIQUID_COURAGE.values[11], &[R::Shard]),
+        projectile_speed: Lv::new(&BREWMASTER_LIQUID_COURAGE.values[13], &[R::Shard]),
+        max_hp_regen: Lv::new(&BREWMASTER_LIQUID_COURAGE.values[14], &[R::Shard]),
     };
 
 pub const BREWMASTER_PRIMAL_SPLIT: AbilityData = AbilityData {
