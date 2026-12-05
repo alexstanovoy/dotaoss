@@ -213,7 +213,11 @@
 //! view radii, control permissions and the flying vision and true-sight immunity flags are
 //! private. A side sees only its own talent trees, reliable gold and fallen kits.
 //! An enemy hero's [`AggroView::draw_wait`] is also private, and so is its [`AggroView::target`] until it has
-//! begun to swing at it, as Dota's `GetAttackTarget` names it.
+//! begun to swing at it, as Dota's `GetAttackTarget` names it. How a hero carries itself is not private:
+//! [`AggroView::aggressive`] (an enemy its side sees stands within its attack range and 250 units more, the
+//! enemy's hull counted in) and [`AggroView::chasing`] (it walks up to an enemy hero at a quarter of its health
+//! or less) are on the unit and every client that sees the unit plays them, so both are told for every hero
+//! the view carries, whatever its side. Both may hold at once: which sequence a model plays then is the model's.
 //! [`AggroView`]: crate::AggroView
 //!
 //! # What a cheat match tells of the heroes every player drives

@@ -1153,3 +1153,5 @@ field GroundZoneView 6 formation_ticks: u32
 field UnitView 60 control_host: Option<EntityId>
 newtype UnitTemplateId u16
 field UnitView 61 template: Option<UnitTemplateId>
+field AggroView 7 aggressive: bool
+field AggroView 8 chasing: bool

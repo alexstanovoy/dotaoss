@@ -129,6 +129,7 @@ fn by_place(mut view: WorldView) -> WorldView {
         };
     });
     view.units.sort_unstable_by_key(|unit| unit.id);
+    view.aggro.sort_unstable_by_key(|entry| entry.unit);
     view
 }
 

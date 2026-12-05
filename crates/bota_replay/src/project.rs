@@ -718,6 +718,8 @@ fn project_view_inner(
         }
         let quiet = entry.target.is_none()
             && entry.swing.is_none()
+            && !entry.aggressive
+            && !entry.chasing
             && entry.draw_wait.is_none_or(|w| w == 0)
             && !entry.returning;
         !quiet
@@ -2549,6 +2551,8 @@ mod tests {
                 held_for: Some(5),
                 draw_wait: Some(15),
                 engaged: true,
+                aggressive: false,
+                chasing: false,
             }],
             tethers: vec![TetherView {
                 id: EntityId {
@@ -2720,6 +2724,35 @@ mod tests {
         walking.aggro[0].engaged = false;
         let rad_walking = project_view_for_team(&walking, Team::Radiant, None);
         assert!(rad_walking.aggro.is_empty());
+        // How it carries itself is on the unit, told with it, though what it walks toward is not; and a hero in
+        // the fog tells nothing of it.
+        let mut posing = walking.clone();
+        posing.aggro[0].aggressive = true;
+        posing.aggro[0].chasing = true;
+        posing.aggro.push(AggroView {
+            unit: enemy_fog_id,
+            target: None,
+            swing: None,
+            returning: false,
+            held_for: None,
+            draw_wait: None,
+            engaged: false,
+            aggressive: true,
+            chasing: true,
+        });
+        let rad_posing = project_view_for_team(&posing, Team::Radiant, None);
+        let [posing_foe] = rad_posing.aggro.as_slice() else {
+            panic!("the enemy in sight alone: {:?}", rad_posing.aggro);
+        };
+        assert_eq!(
+            (
+                posing_foe.unit,
+                posing_foe.target,
+                posing_foe.aggressive,
+                posing_foe.chasing
+            ),
+            (enemy_id, None, true, true)
+        );
         assert!(rad.tethers.is_empty());
         assert!(!rad.lairs[0].alive_known_by.dire);
         assert!(rad.lairs[0].alive_known_by.radiant);

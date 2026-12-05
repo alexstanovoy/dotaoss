@@ -1132,6 +1132,10 @@ pub const ACQUISITION_RANGE: i32 = 600;
 /// Candidates within this many world units of each other rank as equally
 /// close, and what a hero is doing breaks the tie.
 pub const AGGRO_TIE_RANGE: i32 = 100;
+/// How far past its attack range an enemy still makes a hero carry itself aggressively
+/// (Dota's `idle_aggressive`, `run_aggressive`): measured on the real client, a hero's
+/// attack range plus this and the enemy's hull.
+pub const AGGRESSIVE_STANCE_MARGIN: i32 = 250;
 /// Ticks before an attack order may re-aim the same creep or tower again,
 /// 3 seconds.
 pub const ORDER_AGGRO_COOLDOWN_TICKS: u32 = 90;

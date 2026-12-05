@@ -2,10 +2,11 @@
 
 use bota_core::MELEE_CREEP;
 use bota_proto::{
-    AggroView, EventKind, FrameReader, ServerMsg, Team, Vec2, WorldView, encode_frame_to_vec,
+    AggroView, EventKind, Fixed, FrameReader, HeroId, ItemId, Order, ServerMsg, SlotId, Target,
+    Team, Vec2, WorldView, encode_frame_to_vec,
 };
 
-use crate::game::{Entity, World, wire_id};
+use crate::game::{Entity, UnitOrder, World, wire_id};
 
 use super::support::*;
 
@@ -507,4 +508,198 @@ fn an_enemy_hero_is_told_to_name_its_target_only_from_its_first_swing_on() {
         swung > 0,
         "the hero walked up and swung within five seconds"
     );
+}
+
+/// A Radiant Sniper and a Dire Axe `apart` units from each other in the open, each standing.
+fn a_sniper_and_an_axe(apart: i32) -> (World, Entity, Entity) {
+    let mut world = World::new();
+    let sniper = seated_hero(&mut world, Vec2::from_ints(1000, 1000), HeroId::SNIPER);
+    world.set_order(sniper, UnitOrder::Stand);
+    let axe = world.spawn_hero(
+        Team::Dire,
+        Vec2::from_ints(1000 + apart, 1000),
+        SlotId(1),
+        HeroId::AXE,
+    );
+    world.set_order(axe, UnitOrder::Stand);
+    world.settle();
+    world.step();
+    (world, sniper, axe)
+}
+
+const PLAIN: (bool, bool) = (false, false);
+const AGGRESSIVE: (bool, bool) = (true, false);
+const CHASING: (bool, bool) = (false, true);
+
+/// Asserts that every view of the Radiant side, the Dire side and the spectators that carries a unit tells
+/// whether it is aggressive and whether it chases as `expected`, in that order. The own side's and the
+/// spectators' views always carry it. A side that cannot see the unit has no view of it to tell anything.
+#[track_caller]
+fn assert_told(world: &World, unit: Entity, expected: (bool, bool), context: &str) {
+    let told: Vec<(bool, bool)> = [Some(Team::Radiant), Some(Team::Dire), None]
+        .into_iter()
+        .filter_map(|viewer| {
+            let view = received(world, viewer);
+            let carried = view.units.iter().any(|carried| carried.id == wire_id(unit));
+            carried.then(|| {
+                told_of(&view, unit).map_or(PLAIN, |entry| (entry.aggressive, entry.chasing))
+            })
+        })
+        .collect();
+    assert!(
+        told.len() >= 2,
+        "{context}: the own side and the spectators carry the unit, got {told:?}"
+    );
+    assert!(
+        told.iter().all(|stance| *stance == expected),
+        "{context}: every view that carries the unit tells {expected:?}, got {told:?}"
+    );
+}
+
+#[test]
+fn a_hero_is_aggressive_exactly_within_its_attack_range_and_250_more_of_an_enemy_hero_it_sees() {
+    // Sniper reaches 550 and Axe 150, and the other's hull of 24 counts in.
+    for (apart, sniper_stance, axe_stance) in [
+        (424, AGGRESSIVE, AGGRESSIVE),
+        (425, AGGRESSIVE, PLAIN),
+        (824, AGGRESSIVE, PLAIN),
+        (825, PLAIN, PLAIN),
+    ] {
+        let (world, sniper, axe) = a_sniper_and_an_axe(apart);
+        assert_told(
+            &world,
+            sniper,
+            sniper_stance,
+            &format!("Sniper, {apart} apart"),
+        );
+        assert_told(&world, axe, axe_stance, &format!("Axe, {apart} apart"));
+    }
+}
+
+#[test]
+fn an_attack_range_an_item_lengthens_lengthens_the_aggressive_reach_with_it() {
+    // Probed on the real client (Dota 7.42a): a Sniper's reach is the range its unit reports, a Dragon Lance's
+    // bonus counted, plus 250 and the enemy's hull, as with its base range.
+    for (apart, expected) in [(954, AGGRESSIVE), (955, PLAIN)] {
+        let (mut world, sniper, _axe) = a_sniper_and_an_axe(apart);
+        hand_item(&mut world, sniper, ItemId::DRAGON_LANCE, 0);
+        world.step();
+        assert_eq!(
+            world.stats.get(sniper).expect("derived").attack_range,
+            Fixed::from_int(550 + 130),
+            "the lance's range bonus is in the stats"
+        );
+        assert_told(
+            &world,
+            sniper,
+            expected,
+            &format!("Sniper with a Dragon Lance, {apart} apart"),
+        );
+    }
+}
+
+#[test]
+fn a_creep_provokes_a_hero_but_a_neutral_a_tower_and_an_invulnerable_hero_do_not() {
+    let (mut world, sniper, axe) = a_sniper_and_an_axe(2000);
+    let near = |along: i32| Vec2::from_ints(1000 + along, 1000);
+    let neutral = world.spawn_unit(&MELEE_CREEP, Team::Neutral, near(100));
+    let tower = world.spawn_unit(&bota_core::TOWERS[0], Team::Dire, near(200));
+    world.settle();
+    world.step();
+    assert_told(&world, sniper, PLAIN, "a neutral and a tower");
+    let at = world.pos(axe).expect("standing");
+    world.transform.get_mut(axe).expect("standing").pos = near(300);
+    cyclone(&mut world, axe, 300);
+    world.step();
+    assert_told(&world, sniper, PLAIN, "an invulnerable hero");
+    world.transform.get_mut(axe).expect("standing").pos = at;
+    let creep = world.spawn_unit(&MELEE_CREEP, Team::Dire, near(400));
+    world.settle();
+    world.step();
+    assert_told(&world, sniper, AGGRESSIVE, "a creep of the other side");
+    assert_told(&world, creep, PLAIN, "a creep carries itself plainly");
+    assert_told(&world, neutral, PLAIN, "a neutral");
+    assert_told(&world, tower, PLAIN, "a tower");
+}
+
+#[test]
+fn a_hero_walking_up_to_an_enemy_hero_at_a_quarter_of_its_health_chases_it() {
+    // Told at once after the order, before the prey's regeneration lifts it over the line.
+    for (hundredths, order, expected) in [
+        (25, "attack", CHASING),
+        (26, "attack", PLAIN),
+        (25, "move", PLAIN),
+    ] {
+        let (mut world, axe, prey) = an_axe_and_a_prey(700);
+        let order = match order {
+            "attack" => Order::Attack {
+                target: Target::Unit(wire_id(prey)),
+            },
+            _ => Order::Move {
+                target: Target::Pos(Vec2::from_ints(1700, 1000)),
+            },
+        };
+        seat_order(&mut world, order);
+        wear_down(&mut world, prey, hundredths);
+        assert_told(
+            &world,
+            axe,
+            expected,
+            &format!("{hundredths} hundredths, {order:?}"),
+        );
+    }
+}
+
+#[test]
+fn a_chasing_hero_stops_chasing_and_is_aggressive_the_moment_it_stands_within_reach_of_its_prey() {
+    let (mut world, axe, prey) = an_axe_and_a_prey(700);
+    attack_click(&mut world, prey);
+    let mut chased = 0;
+    for _ in 0..300 {
+        wear_down(&mut world, prey, 24);
+        world.step();
+        if !world.in_reach(axe, prey) {
+            continue;
+        }
+        chased += 1;
+        assert_told(
+            &world,
+            axe,
+            AGGRESSIVE,
+            "in reach of the prey, with the chase over",
+        );
+        if chased == 3 {
+            return;
+        }
+    }
+    panic!("the axe reaches its prey within ten seconds");
+}
+
+#[test]
+fn a_hero_chasing_prey_inside_its_aggressive_reach_is_told_both_for_the_model_to_choose() {
+    let (mut world, axe, prey) = an_axe_and_a_prey(380);
+    seat_order(
+        &mut world,
+        Order::Attack {
+            target: Target::Unit(wire_id(prey)),
+        },
+    );
+    wear_down(&mut world, prey, 25);
+    assert_told(&world, axe, (true, true), "chasing within aggressive reach");
+}
+
+/// Seat 0's Axe and a Dire Shadow Fiend `apart` units east of it, both standing, one tick on.
+fn an_axe_and_a_prey(apart: i32) -> (World, Entity, Entity) {
+    let mut world = World::new();
+    let axe = seated_hero(&mut world, Vec2::from_ints(1000, 1000), HeroId::AXE);
+    let prey = world.spawn_hero(
+        Team::Dire,
+        Vec2::from_ints(1000 + apart, 1000),
+        SlotId(1),
+        HeroId::SHADOW_FIEND,
+    );
+    world.set_order(prey, UnitOrder::Stand);
+    world.settle();
+    world.step();
+    (world, axe, prey)
 }

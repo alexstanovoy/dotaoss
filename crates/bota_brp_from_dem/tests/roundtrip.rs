@@ -941,6 +941,8 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             held_for: Some(10),
             draw_wait: Some(20),
             engaged: true,
+            aggressive: false,
+            chasing: false,
         }],
         talents: vec![
             TalentView {

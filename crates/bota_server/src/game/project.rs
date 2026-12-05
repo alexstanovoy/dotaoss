@@ -609,8 +609,13 @@ impl World {
                 target: wire_id(on),
                 strike_in,
             });
+        let is_hero = kind == UnitKind::Hero;
+        let aggressive = is_hero && self.provoked(entity);
+        let chasing = is_hero && self.hunting_weak_hero(entity);
         let quiet = target.is_none()
             && swing.is_none()
+            && !aggressive
+            && !chasing
             && draw_wait.is_none_or(|wait| wait == 0)
             && !returning;
         (!quiet).then(|| AggroView {
@@ -621,6 +626,59 @@ impl World {
             held_for,
             draw_wait,
             engaged,
+            aggressive,
+            chasing,
+        })
+    }
+
+    /// Whether the hero walks up to an enemy hero at a quarter of its health or less, to attack it (probed on the real
+    /// client, Dota 7.42a: from an attack order or an acquired target alike, not from a move order, not for a creep or
+    /// ward, and only while the prey's health stays at or below a quarter).
+    fn hunting_weak_hero(&self, entity: Entity) -> bool {
+        self.target_of(entity).is_some_and(|prey| {
+            self.is_hero(prey)
+                && self.team.get(prey) != self.team.get(entity)
+                && self
+                    .health
+                    .get(prey)
+                    .zip(self.stats.get(prey))
+                    .is_some_and(|(health, stats)| {
+                        health.hp > Fixed::ZERO
+                            && i64::from(health.hp.raw) * 4 <= i64::from(stats.max_hp.raw)
+                    })
+        }) && self.walking(entity)
+    }
+
+    /// Whether an enemy its side sees stands within the hero's attack range and
+    /// [`rules::AGGRESSIVE_STANCE_MARGIN`] more, edge to edge (probed on the real client, Dota 7.42a: a hero, creep,
+    /// ward or courier; never a neutral, a building, an invisible, an invulnerable or a dead one).
+    fn provoked(&self, entity: Entity) -> bool {
+        let (Some(at), Some(stats)) = (self.pos(entity), self.stats.get(entity)) else {
+            return false;
+        };
+        let reach = stats.attack_range + rules::units(rules::AGGRESSIVE_STANCE_MARGIN);
+        // Read off the bodies themselves, and sight as the view tells it: a view must not depend
+        // on the spatial index or on what hostility cached, which a write between two settles leaves
+        // behind.
+        self.entities.iter().any(|other| {
+            self.team.get(other) != Some(&Team::Neutral)
+                && self
+                    .kind
+                    .get(other)
+                    .is_some_and(|kind| !kind_def(*kind).structure)
+                && self.pos(other).is_some_and(|there| {
+                    there.within(
+                        at,
+                        Fixed {
+                            raw: reach.raw.saturating_add(self.area_bound(other).raw),
+                        },
+                    )
+                })
+                && self.hostile_unseen(entity, other)
+                && self
+                    .team
+                    .get(entity)
+                    .is_some_and(|&side| self.shows(side, other))
         })
     }
 

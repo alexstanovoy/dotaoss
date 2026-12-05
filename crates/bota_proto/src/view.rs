@@ -595,6 +595,16 @@ pub struct AggroView {
     /// wait between swings included. Dota names a unit's attack target
     /// exactly then. False when `target` is absent.
     pub engaged: bool,
+    /// Whether an enemy its side sees stands in reach of the hero: within its attack range and
+    /// 250 units more, the enemy's hull counted in. What Dota's server sets on the unit,
+    /// and every client that sees it plays, as the model's aggressive idle and run. Told for
+    /// every unit the view carries, whatever its side: the animation is on the unit and not in
+    /// its owner's orders. A model with no aggressive sequence plays its plain one.
+    pub aggressive: bool,
+    /// Whether the hero walks up to an enemy hero at a quarter of its health or less, to attack
+    /// it, as the model's chase run shows. Told as `aggressive` is, and independent of it: what
+    /// a model plays when both hold is the model's, not the simulation's.
+    pub chasing: bool,
 }
 
 /// A missile in flight, or what an ability shows where it stands, that the

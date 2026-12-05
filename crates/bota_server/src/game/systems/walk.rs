@@ -535,7 +535,7 @@ impl World {
     /// round it (Liquipedia, *Pathfinding*): one that could not take its last
     /// step, pressed against others or the ground, stands there as much as
     /// one told to.
-    pub(super) fn walking(&self, entity: Entity) -> bool {
+    pub(in crate::game) fn walking(&self, entity: Entity) -> bool {
         self.walk_unfinished(entity)
             && self
                 .motion

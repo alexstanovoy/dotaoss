@@ -1010,8 +1010,19 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
     ability.level = 1;
     let mut fresh = stale.clone();
     fresh.world_mut().settle();
-    let stale_view = snapshot(&mut stale);
-    let fresh_view = snapshot(&mut fresh);
+    let mut stale_view = snapshot(&mut stale);
+    let mut fresh_view = snapshot(&mut fresh);
+    // No unit holds a target or swings here: what the aggro entries tell is the stance of a hero,
+    // which reads the sight its own side holds of the enemy, the cache this test leaves stale.
+    for view in [&mut stale_view, &mut fresh_view] {
+        assert!(
+            view.aggro
+                .iter()
+                .all(|entry| entry.target.is_none() && entry.swing.is_none()),
+            "only a stance is told"
+        );
+        view.aggro.clear();
+    }
     let target = stale_view
         .units
         .iter()
