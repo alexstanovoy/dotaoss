@@ -677,6 +677,7 @@ world_tables! {
         pub(crate) model_team: Team;
         /// Hero Demo buttons also work while the player's body is off the map.
         pub(crate) demo_last_transform: Transform;
+        pub(crate) linear_flight: crate::game::LinearFlight;
     }
 
     derived {
@@ -1527,6 +1528,9 @@ impl World {
                 })
                 .collect();
             for (m, p) in tracked {
+                if let Some(at) = self.pos(m) {
+                    self.tell_flight_end(m, at, None, bota_proto::FlightEnd::Expired);
+                }
                 if matches!(p.payload, crate::game::TrackingPayload::Assassinate { .. }) {
                     self.clear_assassinate_mark(p.owner, p.target);
                 }
@@ -2191,6 +2195,7 @@ impl World {
         self.block_arena_projectiles();
         let distortion_fields = self.active_distortion_fields();
         let mut orphans = Vec::new();
+        let mut resolved = Vec::new();
         missile_system(MissileCx {
             entities: &mut self.entities,
             projectile: &mut self.projectile,
@@ -2203,8 +2208,18 @@ impl World {
             ground: &self.ground,
             hits: &mut self.hits,
             orphans: &mut orphans,
+            resolved: &mut resolved,
             distortion_fields: &distortion_fields,
         });
+        for flight in resolved {
+            self.tell_resolved_attack_flight(
+                flight.missile,
+                flight.team,
+                flight.at,
+                flight.target,
+                flight.reason,
+            );
+        }
         self.let_loose_orphans(orphans);
         events.append(&mut self.events);
     }

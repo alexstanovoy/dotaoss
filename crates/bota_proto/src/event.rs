@@ -5,8 +5,8 @@
 //! dealt them only a dealer it sees.
 
 use crate::{
-    AbilityId, Angle, EntityId, Inflictor, ItemId, LotusTier, ObjectiveKind, RuneKind, SeenBy,
-    SlotId, Team, UnitKind, Vec2,
+    AbilityId, Angle, EntityId, Fixed, Inflictor, ItemId, LotusTier, ObjectiveKind, RuneKind,
+    SeenBy, SlotId, Team, UnitKind, Vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +37,14 @@ pub struct GoldAward {
     pub team: Team,
     pub kind: GoldAwardKind,
     pub amount: i32,
+}
+
+/// How a projectile left the simulation.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FlightEnd {
+    Expired,
+    Impact,
+    Disjointed,
 }
 
 /// The permissions at the instant of a spatial event, for replay projection.
@@ -425,6 +433,27 @@ pub enum EventKind {
         /// The ability or item behind the jump, when one is: the Blink Dagger of a blink, the
         /// scroll of a teleport. Absent to a side that is not told the unit's own cast.
         inflictor: Option<Inflictor>,
+    },
+    /// A newly launched projectile. Its owner and homing target are named only in sight.
+    ProjectileLaunched {
+        missile: EntityId,
+        team: Team,
+        source: Option<Box<EntityId>>,
+        target: Option<Box<EntityId>>,
+        inflictor: Option<Inflictor>,
+        from: Vec2,
+        facing: Angle,
+        speed: Fixed,
+        audience: Option<SceneAudience>,
+    },
+    /// A projectile's flight ended. A piercing hit does not end the flight.
+    ProjectileEnded {
+        missile: EntityId,
+        team: Team,
+        at: Vec2,
+        target: Option<EntityId>,
+        reason: FlightEnd,
+        audience: Option<SceneAudience>,
     },
 }
 

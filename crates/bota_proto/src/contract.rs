@@ -107,6 +107,15 @@
 //! side learns of an aim from what it sees (a missile, a ring, a body) and
 //! never from the order.
 //!
+//! A flight is told when it starts and when it ends, to its own side and to
+//! every side that sees the spot as it happens ([`ProjectileLaunched`]: where
+//! it left from, its heading and pace; [`ProjectileEnded`]: where it was, and
+//! whether it expired, struck or was disjointed). The thrower and the homing
+//! target are named only to a side that sees them. A skillshot's flight (a
+//! spear, an arrow, a hook, a Powershot) is also a [`ProjectileView`] with the
+//! ability as its `inflictor`, from its launch to its end, as every other
+//! missile.
+//!
 //! [`Damaged`]: crate::EventKind::Damaged
 //! [`Missed`]: crate::EventKind::Missed
 //! [`Healed`]: crate::EventKind::Healed
@@ -117,6 +126,9 @@
 //! [`StructureDestroyed`]: crate::EventKind::StructureDestroyed
 //! [`ItemBought`]: crate::EventKind::ItemBought
 //! [`ProjectileView::model`]: crate::ProjectileView::model
+//! [`ProjectileLaunched`]: crate::EventKind::ProjectileLaunched
+//! [`ProjectileEnded`]: crate::EventKind::ProjectileEnded
+//! [`ProjectileView`]: crate::ProjectileView
 //!
 //! # Effects on a unit
 //!

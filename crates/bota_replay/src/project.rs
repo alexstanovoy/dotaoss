@@ -1126,6 +1126,9 @@ fn project_events_inner(
                     true
                 }
             }
+            EventKind::ProjectileLaunched { .. } | EventKind::ProjectileEnded { .. } => {
+                bota_core::visibility::project_scene_event(&mut ev, ctx.team)
+            }
             EventKind::AbilityCast {
                 caster, audience, ..
             } => {

@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use bota_core::{facing_towards, move_towards, per_tick};
-use bota_proto::{DamageKind, Fixed, Inflictor, Team, UnitKind, Vec2};
+use bota_proto::{DamageKind, Fixed, FlightEnd, Inflictor, Team, UnitKind, Vec2};
 
 use crate::game::{
     Entity, EntityAllocator, Ground, Health, Hit, Projectile, Stats, Table, Transform, Visibility,
@@ -16,6 +16,15 @@ pub struct DistortionField {
     pub ally_radius: Fixed,
     pub target_radius: Fixed,
     pub speed_pct: i32,
+}
+
+/// The last position of a retired flight, before its handle is reclaimed.
+pub struct ResolvedMissile {
+    pub missile: Entity,
+    pub team: Team,
+    pub at: Vec2,
+    pub target: Option<Entity>,
+    pub reason: FlightEnd,
 }
 
 /// What flight reads and writes.
@@ -42,6 +51,7 @@ pub struct MissileCx<'a> {
     /// Where an attack's missile whose target fell before it arrived leaves the procs it
     /// carried.
     pub orphans: &'a mut Vec<crate::game::Orphan>,
+    pub resolved: &'a mut Vec<ResolvedMissile>,
     pub distortion_fields: &'a [DistortionField],
 }
 
@@ -97,7 +107,7 @@ fn step_missile(cx: &mut MissileCx<'_>, missile: Entity) {
                 riders,
             });
         }
-        give_up(cx, missile);
+        give_up(cx, missile, None, FlightEnd::Expired);
         return;
     };
     let Some(at) = cx.transform.get_mut(missile) else {
@@ -132,7 +142,7 @@ fn step_missile(cx: &mut MissileCx<'_>, missile: Entity) {
         .is_some_and(|&kind| bota_core::kind_def(kind).structure);
     let uphill = (!shot.pierces || building) && thrown_uphill(&shot, to, cx.stats, cx.ground);
     land(&shot, uphill, cx.team.get(missile).copied(), cx.hits);
-    give_up(cx, missile);
+    give_up(cx, missile, Some(target), FlightEnd::Impact);
 }
 
 /// Lays the blows a missile that arrived deals: its own, and the magical
@@ -187,7 +197,16 @@ fn thrown_uphill(
 }
 
 /// Takes a missile out of the air and out of the world.
-fn give_up(cx: &mut MissileCx<'_>, missile: Entity) {
+fn give_up(cx: &mut MissileCx<'_>, missile: Entity, target: Option<Entity>, reason: FlightEnd) {
+    if let (Some(&team), Some(at)) = (cx.team.get(missile), cx.transform.get(missile)) {
+        cx.resolved.push(ResolvedMissile {
+            missile,
+            team,
+            at: at.pos,
+            target,
+            reason,
+        });
+    }
     crate::game::free_missile_after_teardown(
         missile,
         cx.entities,

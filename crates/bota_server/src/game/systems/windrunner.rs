@@ -6,7 +6,8 @@ use bota_core::{
     segment_distance_squared,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Inflictor, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, FlightEnd, Inflictor, Target, Team,
+    UnitKind, Vec2,
 };
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
@@ -46,6 +47,7 @@ pub struct PowershotChannel {
 
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PowershotArrow {
+    pub body: Option<Entity>,
     pub caster: Entity,
     pub team: Team,
     pub origin: Vec2,
@@ -364,10 +366,25 @@ impl World {
             return;
         };
         let channel = self.windrunner.powershot_channels.remove(idx);
-        let Some(arrow) = self.charged_powershot_arrow(channel) else {
+        let Some(mut arrow) = self.charged_powershot_arrow(channel) else {
             return;
         };
-        self.register_owned_record(arrow);
+        let fallback = self
+            .transform
+            .get(arrow.caster)
+            .map_or(bota_proto::Angle::default(), |body| body.facing);
+        let (_, _, facing) = unit_dir_milli(arrow.origin, channel.target_pos, fallback);
+        arrow.body = Some(self.launch_linear_flight(
+            arrow.caster,
+            Ab::POWERSHOT,
+            arrow.origin,
+            facing,
+            arrow.team,
+            Fixed::from_int(arrow.speed),
+        ));
+        if let Some(oldest) = self.owned_effects.records.powershot_arrows.register(arrow) {
+            self.end_powershot_flight(&oldest);
+        }
     }
 
     fn charged_powershot_arrow(&self, channel: PowershotChannel) -> Option<PowershotArrow> {
@@ -399,6 +416,7 @@ impl World {
         };
 
         Some(PowershotArrow {
+            body: None,
             caster,
             team,
             origin,
@@ -674,8 +692,20 @@ impl World {
     fn tick_powershot_arrows(&mut self) {
         self.advance_owned_records(|world, arrow: &mut PowershotArrow| {
             world.advance_powershot(arrow);
-            arrow.traveled < arrow.max_range
+            let still_flying = arrow.traveled < arrow.max_range;
+            if !still_flying {
+                world.end_powershot_flight(arrow);
+            }
+            still_flying
         });
+    }
+
+    pub(in crate::game) fn end_powershot_flight(&mut self, arrow: &PowershotArrow) {
+        if let Some(body) = arrow.body
+            && let Some(at) = self.pos(body)
+        {
+            self.finish_linear_flight(body, at, None, FlightEnd::Expired);
+        }
     }
 
     fn advance_powershot(&mut self, arrow: &mut PowershotArrow) {
@@ -686,6 +716,9 @@ impl World {
         let step = (arrow.speed / rules::TICKS_PER_SECOND as i32).max(1);
         arrow.traveled = arrow.traveled.saturating_add(step).min(arrow.max_range);
         let to = position(arrow.traveled);
+        if let Some(body) = arrow.body {
+            self.move_linear_flight(body, to);
+        }
         self.fell_trees_along(from, to, arrow.tree_width, arrow.caster);
         if arrow.vision_radius > 0 && arrow.vision_ticks > 0 {
             self.add_fow_viewer(

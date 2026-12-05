@@ -1,6 +1,6 @@
 use bota_proto::{
-    AbilityId, AbilitySlot, Angle, Cheat, EntityId, EventKind, HeroId, Order, ServerMsg, Target,
-    Team, Vec2,
+    AbilityId, AbilitySlot, Angle, Cheat, EntityId, EventKind, Fixed, FlightEnd, HeroId, Inflictor,
+    ItemId, ItemSlot, Order, ServerMsg, Target, Team, Vec2,
 };
 use bota_replay::project::TeamProjector;
 
@@ -58,6 +58,75 @@ fn cast(game: &mut ContractHarness, ability: AbilityId, target: Target) {
     };
     assert_eq!(game.server_admission(0, None, order), Ok(()));
     game.step_orders(&[(0, None, order)]);
+}
+
+#[test]
+fn linear_skillshots_publish_stable_flights_at_their_authored_paces() {
+    for (hero, ability, cast_ticks, speed) in [
+        (HeroId::MARS, AbilityId::MARS_SPEAR, 8, 1400),
+        (HeroId::MIRANA, AbilityId::SACRED_ARROW, 15, 900),
+        (HeroId::PUDGE, AbilityId::MEAT_HOOK, 9, 1600),
+    ] {
+        let mut game = caster_room(hero);
+        let aim = Vec2::from_ints(7800, 7500);
+        cast(&mut game, ability, Target::Pos(aim));
+        game.step_idle(cast_ticks);
+        let launch = game.sessions[0]
+            .recent_events()
+            .iter()
+            .find_map(|event| match event.kind {
+                EventKind::ProjectileLaunched {
+                    missile,
+                    inflictor: Some(Inflictor::Ability(id)),
+                    speed: pace,
+                    facing,
+                    ..
+                } if id == ability => Some((missile, pace, facing)),
+                _ => None,
+            })
+            .expect("the skillshot publishes its launch");
+        assert_eq!(
+            (launch.1, launch.2),
+            (Fixed::from_int(speed), Angle::default())
+        );
+        let projectile = *game
+            .seat_view(0)
+            .projectile(launch.0)
+            .expect("the skillshot has a published body");
+        assert_eq!(projectile.inflictor, Some(Inflictor::Ability(ability)));
+        assert_eq!(projectile.team, Team::Radiant);
+        assert!(
+            !game
+                .seat_view(1)
+                .projectiles
+                .iter()
+                .any(|shot| shot.inflictor == projectile.inflictor)
+        );
+        assert!(!projectile.homing);
+        assert_eq!(projectile.target, None);
+        assert_eq!(projectile.pos.y, aim.y);
+        game.step_idle(1);
+        let continued = game
+            .seat_view(0)
+            .projectile(projectile.id)
+            .expect("the flight retains its id");
+        assert_eq!(
+            continued.pos - projectile.pos,
+            Vec2 {
+                x: bota_core::per_tick(Fixed::from_int(speed)),
+                y: Fixed::ZERO
+            }
+        );
+        for _ in 0..150 {
+            if game.seat_view(0).projectile(projectile.id).is_none() {
+                break;
+            }
+            game.step_idle(1);
+        }
+        assert!(game.seat_view(0).projectile(projectile.id).is_none());
+        assert_eq!(game.sessions[0].recent_events().iter().filter(|event| matches!(event.kind,
+            EventKind::ProjectileEnded { missile, target: None, reason: FlightEnd::Expired, .. } if missile == projectile.id)).count(), 1);
+    }
 }
 
 fn replay_events(game: &mut ContractHarness) -> [(Vec<EventKind>, TeamProjector); 2] {
@@ -162,4 +231,112 @@ fn a_unit_cast_identifies_its_target_to_the_casting_team() {
             (expect.0, target, expect.2, expect.3)
         );
     }
+}
+
+#[test]
+fn powershot_publishes_the_whole_flight_after_the_channel() {
+    let mut game = caster_room(HeroId::WINDRUNNER);
+    let from = Vec2::from_ints(7500, 7500);
+    let ability = AbilityId::POWERSHOT;
+    cast(&mut game, ability, Target::Pos(Vec2::from_ints(7800, 7500)));
+    // Build 6997 Powershot: 1 s channel, 3000 speed and 3000 range.
+    game.step_idle(30);
+    let flight = game.sessions[0]
+        .recent_events()
+        .iter()
+        .find_map(|event| match event.kind {
+            EventKind::ProjectileLaunched {
+                missile,
+                inflictor: Some(Inflictor::Ability(AbilityId::POWERSHOT)),
+                from,
+                speed,
+                facing,
+                ..
+            } => Some((missile, from, speed, facing)),
+            _ => None,
+        })
+        .expect("Powershot launches a flight at the end of its channel");
+    assert_eq!(
+        (flight.1, flight.2, flight.3),
+        (from, Fixed::from_int(3000), Angle::default())
+    );
+    game.step_idle(30);
+    assert!(game.seat_view(0).projectile(flight.0).is_none());
+    let end = from + Vec2::from_ints(3000, 0);
+    assert!(
+        game.sessions[0]
+            .recent_events()
+            .iter()
+            .any(|e| matches!(e.kind,
+        EventKind::ProjectileEnded { missile, at, target: None, reason: FlightEnd::Expired, .. }
+        if missile == flight.0 && at == end))
+    );
+}
+
+#[test]
+fn blink_disjoints_a_ranged_attack_at_its_last_airborne_position() {
+    let mut game = caster_room(HeroId::DROW_RANGER);
+    let axe_at = Vec2::from_ints(8000, 7500);
+    game.cheat(
+        1,
+        Cheat::Item {
+            item: ItemId::BLINK_DAGGER,
+        },
+    );
+    game.cheat(1, Cheat::Teleport { at: axe_at });
+    let defender = game.local.hero_of(1).unwrap();
+    let target = game.handle_of(0, defender).unwrap();
+    let drow = game.handle_of(1, game.local.hero_of(0).unwrap()).unwrap();
+    let axe_id = game.handle_of(1, defender).unwrap();
+    game.step_orders(&[(
+        0,
+        None,
+        Order::Attack {
+            target: Target::Unit(target),
+        },
+    )]);
+    let shot = (0..30)
+        .find_map(|_| {
+            let missile = game
+                .seat_view(1)
+                .projectiles
+                .iter()
+                .find(|shot| {
+                    shot.source == Some(drow)
+                        && shot.target == Some(axe_id)
+                        && shot.inflictor.is_none()
+                })
+                .copied();
+            if missile.is_none() {
+                game.step_idle(1);
+            }
+            missile
+        })
+        .expect("Drow's attack is in flight across the gap");
+    let axe = game.sessions[1].own_hero().unwrap();
+    let (id, hp) = (axe.id, axe.hp);
+    let blink = axe
+        .items
+        .iter()
+        .position(|row| row.is_some_and(|item| item.id == ItemId::BLINK_DAGGER))
+        .unwrap();
+    let aim = bota_core::point_ahead(axe.pos, axe.facing, Fixed::from_int(300));
+    let order = Order::Use {
+        slot: ItemSlot(blink as u8),
+        target: Target::Pos(aim),
+    };
+    assert_eq!(game.server_admission(1, None, order), Ok(()));
+    game.step_orders(&[(1, None, order)]);
+    assert_eq!(game.sessions[1].own_hero().unwrap().pos, aim);
+    assert_eq!(game.sessions[1].own_hero().unwrap().hp, hp);
+    assert!(game.seat_view(1).projectile(shot.id).is_none());
+    let delivered = |event: &EventKind| {
+        matches!(event,
+        EventKind::ProjectileEnded { at, reason: FlightEnd::Disjointed, audience: None, .. }
+        if *at == shot.pos)
+    };
+    assert!(game.sessions[1].recent_events().iter().any(|event| delivered(&event.kind)
+        && matches!(event.kind, EventKind::ProjectileEnded { missile, target: Some(unit), .. } if (missile, unit) == (shot.id, id))));
+    let replay = replay_events(&mut game);
+    assert_eq!(replay[1].0.iter().filter(|e| delivered(e)).count(), 1);
 }

@@ -27,6 +27,8 @@ pub struct Hook {
     pub damage_amp_bp: i32,
     /// The mana it cost, given back when it latches onto a rune.
     pub mana: i32,
+    /// What the hook struck, even if the impact left nothing to drag.
+    pub impact: Option<Entity>,
     /// What it caught, while it is dragging it.
     pub caught: Option<Entity>,
     /// Whether it is on its way back.

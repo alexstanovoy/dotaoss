@@ -1109,3 +1109,23 @@ field EventKind::AbilityCast 3 target: Option<EntityId>
 field EventKind::AbilityCast 4 facing: Option<Angle>
 field EventKind::AbilityCast 5 level: Option<u8>
 field EventKind::AbilityCast 6 audience: Option<SceneAudience>
+variant FlightEnd 0 Expired
+variant FlightEnd 1 Impact
+variant FlightEnd 2 Disjointed
+variant EventKind 34 ProjectileLaunched {}
+field EventKind::ProjectileLaunched 0 missile: EntityId
+field EventKind::ProjectileLaunched 1 team: Team
+field EventKind::ProjectileLaunched 2 source: Option<EntityId>
+field EventKind::ProjectileLaunched 3 target: Option<EntityId>
+field EventKind::ProjectileLaunched 4 inflictor: Option<Inflictor>
+field EventKind::ProjectileLaunched 5 from: Vec2
+field EventKind::ProjectileLaunched 6 facing: Angle
+field EventKind::ProjectileLaunched 7 speed: Fixed
+field EventKind::ProjectileLaunched 8 audience: Option<SceneAudience>
+variant EventKind 35 ProjectileEnded {}
+field EventKind::ProjectileEnded 0 missile: EntityId
+field EventKind::ProjectileEnded 1 team: Team
+field EventKind::ProjectileEnded 2 at: Vec2
+field EventKind::ProjectileEnded 3 target: Option<EntityId>
+field EventKind::ProjectileEnded 4 reason: FlightEnd
+field EventKind::ProjectileEnded 5 audience: Option<SceneAudience>

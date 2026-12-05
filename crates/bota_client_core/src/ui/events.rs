@@ -274,6 +274,8 @@ impl App {
             EventKind::GateWarped { .. }
             | EventKind::RetiredItemState { .. }
             | EventKind::Scan { .. }
+            | EventKind::ProjectileLaunched { .. }
+            | EventKind::ProjectileEnded { .. }
             | EventKind::NeutralCrafting(_) => {}
         }
     }

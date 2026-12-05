@@ -1,7 +1,9 @@
 //! Shared homing spell projectile system (`TrackingProjectile`).
 
 use bota_core::{facing_towards, move_towards, per_tick, rules};
-use bota_proto::{EventKind, Inflictor, Team, Vec2};
+use bota_proto::{
+    AbilityId, Angle, EventKind, Fixed, FlightEnd, Inflictor, SceneAudience, Team, Vec2,
+};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -9,6 +11,162 @@ use crate::game::{
 };
 
 impl World {
+    pub(super) fn launch_linear_flight(
+        &mut self,
+        owner: Entity,
+        ability: AbilityId,
+        from: Vec2,
+        facing: Angle,
+        team: Team,
+        speed: Fixed,
+    ) -> Entity {
+        let missile = self.spawn_placed(from, facing, team);
+        self.linear_flight
+            .insert(missile, crate::game::LinearFlight { owner, ability });
+        self.tell_flight_launch(
+            missile,
+            owner,
+            None,
+            Some(Inflictor::Ability(ability)),
+            speed,
+        );
+        missile
+    }
+
+    pub(super) fn move_linear_flight(&mut self, missile: Entity, at: Vec2) {
+        if let Some(transform) = self.transform.get_mut(missile) {
+            transform.step_to(at);
+        }
+    }
+
+    pub(super) fn finish_linear_flight(
+        &mut self,
+        missile: Entity,
+        at: Vec2,
+        target: Option<Entity>,
+        reason: FlightEnd,
+    ) {
+        if self.linear_flight.remove(missile).is_some() {
+            self.tell_flight_end(missile, at, target, reason);
+            self.discard(missile);
+        }
+    }
+
+    pub(super) fn tell_flight_launch(
+        &mut self,
+        missile: Entity,
+        owner: Entity,
+        target: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        speed: Fixed,
+    ) {
+        let (Some(at), Some(&team)) =
+            (self.transform.get(missile).copied(), self.team.get(missile))
+        else {
+            return;
+        };
+        let visible_to = self.flight_visible_to(missile, at.pos, team);
+        let source_told_to = self.scene_actor_audience(owner);
+        let audience = self.flight_audience(visible_to, source_told_to, target);
+        self.events.push(Event::Fact {
+            kind: EventKind::ProjectileLaunched {
+                missile: wire_id(missile),
+                team,
+                source: Some(Box::new(wire_id(owner))),
+                target: target.map(|unit| Box::new(wire_id(unit))),
+                inflictor,
+                from: at.pos,
+                facing: at.facing,
+                speed,
+                audience: Some(audience),
+            },
+            visible_to,
+            gold_hidden_from: None,
+            source_told_to,
+        });
+    }
+
+    pub(in crate::game) fn tell_flight_end(
+        &mut self,
+        missile: Entity,
+        at: Vec2,
+        target: Option<Entity>,
+        reason: FlightEnd,
+    ) {
+        let Some(&team) = self.team.get(missile) else {
+            return;
+        };
+        let visible_to = self.flight_visible_to(missile, at, team);
+        self.tell_resolved_flight(missile, team, at, target, reason, visible_to);
+    }
+
+    pub(in crate::game) fn tell_resolved_attack_flight(
+        &mut self,
+        missile: Entity,
+        team: Team,
+        at: Vec2,
+        target: Option<Entity>,
+        reason: FlightEnd,
+    ) {
+        let visible_to = self.who_sees_spot(at, team);
+        self.tell_resolved_flight(missile, team, at, target, reason, visible_to);
+    }
+
+    fn tell_resolved_flight(
+        &mut self,
+        missile: Entity,
+        team: Team,
+        at: Vec2,
+        target: Option<Entity>,
+        reason: FlightEnd,
+        visible_to: EventVisibility,
+    ) {
+        let audience = self.flight_audience(visible_to, EventVisibility::Everyone, target);
+        self.events.push(Event::Fact {
+            kind: EventKind::ProjectileEnded {
+                missile: wire_id(missile),
+                team,
+                at,
+                target: target.map(wire_id),
+                reason,
+                audience: Some(audience),
+            },
+            visible_to,
+            gold_hidden_from: None,
+            source_told_to: EventVisibility::Everyone,
+        });
+    }
+
+    fn flight_visible_to(&self, missile: Entity, at: Vec2, side: Team) -> EventVisibility {
+        let spatial = self.who_sees_spot(at, side);
+        let told = |viewer| {
+            spatial.tells(viewer)
+                && self.tracking.get(missile).is_none_or(|shot| {
+                    !shot.payload.hides_fogged_target() || self.carried(Some(viewer), shot.target)
+                })
+        };
+        EventVisibility::of(told(Team::Radiant), told(Team::Dire))
+    }
+
+    fn flight_audience(
+        &self,
+        visible_to: EventVisibility,
+        source_told_to: EventVisibility,
+        target: Option<Entity>,
+    ) -> SceneAudience {
+        SceneAudience {
+            event: visible_to.seen_by(),
+            point: visible_to.seen_by(),
+            source: source_told_to.seen_by(),
+            target: target
+                .map_or(EventVisibility::Nobody, |unit| {
+                    self.scene_actor_audience(unit)
+                })
+                .seen_by(),
+            level: EventVisibility::Nobody.seen_by(),
+        }
+    }
+
     /// Spawns a homing [`TrackingProjectile`] at `from` belonging to `side`.
     pub(crate) fn spawn_tracking_projectile(
         &mut self,
@@ -62,6 +220,9 @@ impl World {
         if count >= cap
             && let Some((_, oldest)) = oldest
         {
+            if let Some(at) = self.pos(oldest) {
+                self.tell_flight_end(oldest, at, None, FlightEnd::Expired);
+            }
             self.discard(oldest);
         }
     }
@@ -242,6 +403,17 @@ impl World {
             }
 
             if next == proj.last_pos {
+                let target = proj
+                    .payload
+                    .targets_unit()
+                    .then_some(proj.target)
+                    .filter(|&unit| self.alive(unit));
+                let reason = if !proj.payload.targets_unit() || target.is_some() {
+                    FlightEnd::Impact
+                } else {
+                    FlightEnd::Expired
+                };
+                self.tell_flight_end(entity, next, target, reason);
                 self.resolve_tracking_impact(entity, proj);
                 self.cleanup_tracking_missile(entity, proj);
             } else {
@@ -288,6 +460,9 @@ impl World {
                 if source_side.is_some_and(|side| self.target_visible_to_side(unit, side)) {
                     continue;
                 }
+            }
+            if let Some(at) = self.pos(entity) {
+                self.tell_flight_end(entity, at, Some(unit), FlightEnd::Disjointed);
             }
             if self.team.get(proj.owner).copied() != my_team {
                 dodged_spells = dodged_spells.saturating_add(1);

@@ -102,8 +102,21 @@ impl World {
             let evicted = self.mars.spears.remove(0);
             self.release_spear_skewered(&evicted, false, evicted.pos);
         }
+        let body = self.launch_linear_flight(
+            caster,
+            Ab::MARS_SPEAR,
+            from,
+            if to == from {
+                fallback
+            } else {
+                bota_core::facing_towards(from, to)
+            },
+            side,
+            rules::units(speed),
+        );
         self.mars.spears.push(MarsSpear {
             owner: caster,
+            body,
             team: side,
             pos: from,
             dir,
@@ -439,6 +452,7 @@ impl World {
                 },
             });
             sp.pos = next;
+            self.move_linear_flight(sp.body, next);
             sp.distance_left = (sp.distance_left - step).max(Fixed::ZERO);
 
             let vis_r = self.widened_of(sp.owner, sp.vision_radius).to_int();
@@ -614,6 +628,16 @@ impl World {
 
     /// Lets the skewered go at `at`, each settled on ground it can stand on.
     fn release_spear_skewered(&mut self, sp: &MarsSpear, impale: bool, at: Vec2) {
+        self.finish_linear_flight(
+            sp.body,
+            at,
+            impale.then(|| sp.skewered.first().copied()).flatten(),
+            if impale {
+                bota_proto::FlightEnd::Impact
+            } else {
+                bota_proto::FlightEnd::Expired
+            },
+        );
         for &v in &sp.skewered {
             self.remove_modifiers_where(v, RemovalReason::Teardown, |h| {
                 h.kind.effect_id() == Ef::MARS_SPEAR_IMPALE && h.source == Some(sp.owner)
@@ -849,6 +873,7 @@ impl World {
                         <= arena.radius.squared_raw()
             });
             if blocked {
+                self.tell_flight_end(missile, m_pos, None, bota_proto::FlightEnd::Expired);
                 self.projectile.remove(missile);
                 self.discard(missile);
             }

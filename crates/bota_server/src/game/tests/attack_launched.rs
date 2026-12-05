@@ -282,6 +282,7 @@ fn fire_accurate_shot(
         ground: &world.ground,
         hits: &mut world.hits,
         orphans: &mut orphans,
+        resolved: &mut Vec::new(),
         distortion_fields: &[],
     });
     world

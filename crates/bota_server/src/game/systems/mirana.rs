@@ -28,6 +28,9 @@ const MAX_MOONLIGHT_BUFFS: usize = 20;
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SacredArrow {
     pub caster: Entity,
+    /// Set when a copy of the shot is launched in its direction.
+    #[state_hash(ext = 0x68)]
+    pub body: Option<Entity>,
     pub team: Team,
     pub pos: Vec2,
     pub dir_x_milli: i16,
@@ -247,9 +250,20 @@ impl World {
             let ahead = point_ahead(from, angle, rules::units(1000));
             let (dx, dy, _) = unit_dir_milli(from, ahead, angle);
             if self.mirana.arrows.len() >= MAX_SACRED_ARROWS {
-                self.mirana.arrows.remove(0);
+                let evicted = self.mirana.arrows.remove(0);
+                self.finish_sacred_arrow(&evicted, None);
             }
+            let speed = self.lv_int(caster, &MIRANA_ARROW_V.arrow_speed, lvl).max(1);
+            let body = self.launch_linear_flight(
+                caster,
+                Ab::SACRED_ARROW,
+                from,
+                angle,
+                side,
+                rules::units(speed),
+            );
             self.mirana.arrows.push(SacredArrow {
+                body: Some(body),
                 dir_x_milli: dx as i16,
                 dir_y_milli: dy as i16,
                 scepter_radius: if index == 0 {
@@ -290,6 +304,7 @@ impl World {
             };
         SacredArrow {
             caster,
+            body: None,
             team,
             pos,
             dir_x_milli: 0,
@@ -640,6 +655,7 @@ impl World {
     fn advance_sacred_arrow(&mut self, arrow: &mut SacredArrow) -> bool {
         let remaining = arrow.max_range - arrow.traveled;
         if remaining <= Fixed::ZERO {
+            self.finish_sacred_arrow(arrow, None);
             return false;
         }
         let prev = arrow.pos;
@@ -655,6 +671,9 @@ impl World {
             },
         };
         arrow.pos = next;
+        if let Some(body) = arrow.body {
+            self.move_linear_flight(body, next);
+        }
         arrow.traveled += step;
 
         if arrow.vision_radius > 0 {
@@ -678,10 +697,26 @@ impl World {
             .map(|(_, _, unit)| unit);
 
         if let Some(victim) = victim {
+            self.finish_sacred_arrow(arrow, Some(victim));
             self.resolve_sacred_arrow_hit(arrow, victim);
             false
         } else {
-            arrow.traveled < arrow.max_range
+            let flying = arrow.traveled < arrow.max_range;
+            if !flying {
+                self.finish_sacred_arrow(arrow, None);
+            }
+            flying
+        }
+    }
+
+    fn finish_sacred_arrow(&mut self, arrow: &SacredArrow, victim: Option<Entity>) {
+        if let Some(body) = arrow.body {
+            let reason = if victim.is_some() {
+                bota_proto::FlightEnd::Impact
+            } else {
+                bota_proto::FlightEnd::Expired
+            };
+            self.finish_linear_flight(body, arrow.pos, victim, reason);
         }
     }
 
@@ -865,7 +900,14 @@ impl World {
             matches!(m.kind.effect_id(), Ef::MIRANA_LEAP | Ef::MOONLIGHT_SHADOW)
         });
         if full {
-            self.mirana.arrows.retain(|a| a.caster != entity);
+            let dropped: Vec<_> = self
+                .mirana
+                .arrows
+                .extract_if(.., |arrow| arrow.caster == entity)
+                .collect();
+            for arrow in dropped {
+                self.finish_sacred_arrow(&arrow, None);
+            }
             self.mirana.quiver_charges.retain(|c| c.unit != entity);
         }
     }

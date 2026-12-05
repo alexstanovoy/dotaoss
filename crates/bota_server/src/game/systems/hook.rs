@@ -3,7 +3,7 @@
 use bota_core::{
     ModifierKind, facing_towards, kind_def, move_towards, per_tick, point_ahead, point_along, rules,
 };
-use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Vec2};
+use bota_proto::{AbilityId, DamageKind, Fixed, FlightEnd, Inflictor, Target, Vec2};
 
 use crate::game::{Hook, Modifier, Transform, World};
 use bota_core::heroes::pudge::data::PUDGE_MEAT_HOOK_V;
@@ -53,11 +53,13 @@ impl World {
                 damage: self.talented(caster, rules::HOOK_DAMAGE_VALUE, level).int(),
                 damage_amp_bp,
                 mana: self.ability_mana_cost(caster, AbilityId::MEAT_HOOK, level as u8 + 1),
+                impact: None,
                 caught: None,
                 returning: false,
                 links,
             },
         );
+        self.tell_flight_launch(hook, caster, None, with, Fixed::from_int(rules::HOOK_SPEED));
         true
     }
 
@@ -139,6 +141,7 @@ impl World {
     /// the spot, and what it caught is executed, or held and hurt.
     fn hook_hit(&mut self, hook: &mut Hook, caught: Entity) {
         hook.returning = true;
+        hook.impact = Some(caught);
         for &(kind, _) in bota_core::ability_def(AbilityId::MEAT_HOOK)
             .into_iter()
             .flat_map(|def| def.caster_modifiers)
@@ -317,6 +320,14 @@ impl World {
     /// Takes a hook and its chain out of the world.
     pub(crate) fn let_go(&mut self, hook: Entity) {
         if let Some(flown) = self.hook.remove(hook) {
+            if let Some(at) = self.pos(hook) {
+                let reason = if flown.impact.is_some() {
+                    FlightEnd::Impact
+                } else {
+                    FlightEnd::Expired
+                };
+                self.tell_flight_end(hook, at, flown.impact, reason);
+            }
             if let Some(caught) = flown.caught.filter(|unit| self.hull.contains(*unit))
                 && let Some(at) = self.pos(caught)
             {

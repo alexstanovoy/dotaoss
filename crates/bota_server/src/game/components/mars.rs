@@ -19,6 +19,7 @@ pub const MAX_ARENAS: usize = 16;
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MarsSpear {
     pub owner: Entity,
+    pub body: Entity,
     pub team: Team,
     pub pos: Vec2,
     pub dir: Vec2,

@@ -37,6 +37,22 @@ impl EventKind {
                 caster.iter_mut().for_each(&mut *visit);
                 target.iter_mut().for_each(visit);
             }
+            EventKind::ProjectileLaunched {
+                missile,
+                source,
+                target,
+                ..
+            } => {
+                visit(missile);
+                source.as_deref_mut().into_iter().for_each(&mut *visit);
+                target.as_deref_mut().into_iter().for_each(visit);
+            }
+            EventKind::ProjectileEnded {
+                missile, target, ..
+            } => {
+                visit(missile);
+                target.iter_mut().for_each(visit);
+            }
             EventKind::Captured { unit, by, .. } | EventKind::ShrineActivated { unit, by, .. } => {
                 visit(unit);
                 by.iter_mut().for_each(visit);

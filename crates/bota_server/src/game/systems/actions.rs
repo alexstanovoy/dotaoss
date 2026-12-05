@@ -684,6 +684,9 @@ impl World {
                 if self.team.get(entity).copied() != my_team && striker != Striker::Structure {
                     dodged_attacks = dodged_attacks.saturating_add(1);
                 }
+                if let Some(at) = self.pos(entity) {
+                    self.tell_flight_end(entity, at, Some(unit), bota_proto::FlightEnd::Disjointed);
+                }
                 self.projectile.remove(entity);
                 self.discard(entity);
                 continue;
@@ -2926,6 +2929,7 @@ impl World {
                 tidebringer: swing.tidebringer,
             },
         );
+        self.tell_flight_launch(missile, attacker, Some(on), None, speed);
     }
 
     /// How a ranged swing's missile looks: Dota's `ProjectileModel` of the

@@ -147,6 +147,34 @@ pub fn project_scene_event(event: &mut bota_proto::EventKind, viewer: Team) -> b
             }
             seen.is_none_or(|seen| seen.event.by(viewer))
         }
+        EventKind::ProjectileLaunched {
+            source,
+            target,
+            audience,
+            ..
+        } => {
+            let Some(seen) = audience.take() else {
+                return false;
+            };
+            if !seen.source.by(viewer) {
+                *source = None;
+            }
+            if !seen.target.by(viewer) {
+                *target = None;
+            }
+            seen.event.by(viewer)
+        }
+        EventKind::ProjectileEnded {
+            target, audience, ..
+        } => {
+            let Some(seen) = audience.take() else {
+                return false;
+            };
+            if !seen.target.by(viewer) {
+                *target = None;
+            }
+            seen.event.by(viewer)
+        }
         _ => false,
     }
 }

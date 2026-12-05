@@ -493,6 +493,8 @@ impl Tracks {
             | EventKind::GateWarped { .. }
             | EventKind::PositionDiscontinuity { .. }
             | EventKind::RetiredItemState { .. }
+            | EventKind::ProjectileLaunched { .. }
+            | EventKind::ProjectileEnded { .. }
             | EventKind::NeutralCrafting(_) => {}
         }
     }

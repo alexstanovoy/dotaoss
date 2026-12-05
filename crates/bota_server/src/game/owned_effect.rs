@@ -218,6 +218,16 @@ impl World {
     }
 
     pub fn teardown_owned_effects(&mut self, entity: Entity, reason: TeardownReason) {
+        if matches!(reason, TeardownReason::Reset | TeardownReason::Despawn) {
+            let arrows = self
+                .owned_effects
+                .records
+                .powershot_arrows
+                .extract(|arrow| arrow.caster == entity);
+            for arrow in arrows {
+                self.end_powershot_flight(&arrow);
+            }
+        }
         self.owned_effects.records.teardown(entity, reason);
         if self.owned_effects.entities_are_idle() {
             return;

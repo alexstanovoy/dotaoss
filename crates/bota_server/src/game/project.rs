@@ -705,6 +705,14 @@ impl World {
                 missile.model,
                 missile.striker.is_some(),
             )
+        } else if let Some(flight) = self.linear_flight.get(entity) {
+            (
+                ability(flight.ability),
+                Some(flight.owner),
+                None,
+                None,
+                false,
+            )
         } else if let Some(mark) = self.mark.get(entity) {
             // Chain links have a fixed fractional spacing that would disclose the chain's
             // hidden endpoints. Opponents receive only the visible spans.

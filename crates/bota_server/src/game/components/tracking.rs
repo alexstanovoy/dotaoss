@@ -14,6 +14,13 @@ pub struct TrackingProjectile {
     pub payload: TrackingPayload,
 }
 
+/// The published body of a projectile whose path is advanced by its spell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(crate) struct LinearFlight {
+    pub owner: Entity,
+    pub ability: bota_proto::AbilityId,
+}
+
 /// Summon values fixed when the original Spirit Lance leaves the caster.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpiritLanceSummon {

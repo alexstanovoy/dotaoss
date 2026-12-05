@@ -146,11 +146,11 @@ impl<T, const CAPACITY: usize> OwnedEffectPool<T, CAPACITY> {
 }
 
 impl<T: OwnedRecord<CAPACITY>, const CAPACITY: usize> OwnedEffectPool<T, CAPACITY> {
-    fn register(&mut self, data: T) {
+    pub(super) fn register(&mut self, data: T) -> Option<T> {
         let (owner, team) = data.owner_and_team();
-        let _ = self
-            .0
-            .push_owned_fifo(owner, team, TeardownPolicy::UNTIL_DESPAWN, data);
+        self.0
+            .push_owned_fifo(owner, team, TeardownPolicy::UNTIL_DESPAWN, data)
+            .map(|entry| entry.data)
     }
 }
 
@@ -344,7 +344,7 @@ impl World {
         &mut self,
         data: T,
     ) {
-        T::pool(&mut self.owned_effects.records).register(data);
+        let _ = T::pool(&mut self.owned_effects.records).register(data);
     }
 
     /// Runs a phase's records in insertion order, retaining only those still active.
