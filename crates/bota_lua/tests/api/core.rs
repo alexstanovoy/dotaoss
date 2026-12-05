@@ -428,12 +428,14 @@ fn damage_estimate_availability_flag_does_not_disable_ordinary_attacks() {
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
+    // Shadow Fiend averages 44 attack damage, deals 80% through 25/6 armor,
+    // and attacks every 1.28 s. The API truncates the final one-second estimate.
     lua.add_script(SlotId(0), ScriptKind::Takeover, "damage_availability", br#"
         function Think()
             local bot = GetBot()
             local available = bot:GetEstimatedDamageToTarget(true, bot, 1, DAMAGE_TYPE_PHYSICAL)
             local potential = bot:GetEstimatedDamageToTarget(false, bot, 1, DAMAGE_TYPE_PHYSICAL)
-            assert(available > 0 and potential == available, 'availability does not disable attacks')
+            assert(available == 27 and potential == available, 'availability does not disable attacks')
         end
     "#).expect("script");
     let turn = lua.think(&sessions[0]).expect("think");

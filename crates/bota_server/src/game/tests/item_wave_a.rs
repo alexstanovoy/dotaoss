@@ -274,7 +274,6 @@ fn reactive_magical_damage_triggers_neither_blade_mail_nor_spell_lifesteal() {
     use_item(&mut fx, 1, 0, Target::None);
     fx.world.health.get_mut(fx.foe).unwrap().hp = Fixed::from_int(300);
     let source_before = fx.hp(fx.foe);
-    let target_before = fx.hp(fx.hero);
     fx.world.hits.push_back(
         Hit::spell(
             Some(fx.foe),
@@ -286,8 +285,12 @@ fn reactive_magical_damage_triggers_neither_blade_mail_nor_spell_lifesteal() {
         )
         .with_reactive(),
     );
-    fx.step(2);
-    assert!(fx.hp(fx.hero) < target_before);
+    let events = run(&mut fx, 2);
+    // 200 Magical through Sven’s 27% resistance, with 8% Bloodstone vulnerability.
+    assert_eq!(
+        super::hero_harness::damage_from(&events, fx.foe, fx.hero, None),
+        Some(158)
+    );
     assert!((fx.hp(fx.foe) - source_before).to_int().abs() <= 1);
 }
 
@@ -401,11 +404,7 @@ fn crimson_guard_grants_max_hp_scaled_damage_block_and_lockout() {
     let events = run(&mut fx, 1);
     // What is left of 200 meets the ally's 13 / 6 armor plus the aura's 2: a 0.8 multiplier.
     let on_ally: Vec<_> = blows_on(&events, ally).iter().map(|b| (b.1, b.2)).collect();
-    // Held: 160 exactly in Dota; bota reports 161 (its 13 / 6 armor rounds the multiplier up).
-    assert!(
-        matches!(on_ally.as_slice(), [(DamageKind::Physical, 160 | 161)]),
-        "{on_ally:?}"
-    );
+    assert_eq!(on_ally, [(DamageKind::Physical, 160)]);
 }
 
 #[test]
@@ -676,6 +675,12 @@ fn orchid_silences_and_bursts_30pct_damage_at_expiry() {
     give_item(&mut fx.world, fx.hero, 0, "item_orchid");
     full_mana(&mut fx.world, fx.hero);
 
+    for unit in [fx.hero, fx.foe] {
+        fx.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+        );
+    }
     let foe = fx.foe;
     use_item_on(&mut fx, 0, 0, foe);
     assert!(fx.world.silenced(fx.foe));
@@ -691,16 +696,15 @@ fn orchid_silences_and_bursts_30pct_damage_at_expiry() {
         rules::NOMINAL_BP,
     ));
     fx.step(1);
-    let hp_before_burst = fx.hp(fx.foe);
     // Advance past 5.0s duration (150 ticks).
-    fx.step(152);
-    assert!(!fx.world.silenced(fx.foe));
-    // 30% of 400 = 120 Magical damage (~90 after 25% base magic resist).
-    let burst_lost = (hp_before_burst - fx.hp(fx.foe)).to_int();
-    assert!(
-        burst_lost >= 60,
-        "Orchid end-burn should deal 30% of 400 as Magical damage, lost {burst_lost}"
+    let damage = fx.step_hits_of(
+        152,
+        fx.foe,
+        bota_proto::Inflictor::Item(item_by_key("item_orchid").unwrap()),
     );
+    assert!(!fx.world.silenced(fx.foe));
+    // Soul Burn deals 30% of 400 through 27% resistance.
+    assert_eq!(damage, [88]);
 }
 
 #[test]
@@ -737,6 +741,12 @@ fn bloodthorn_grants_true_strike_and_bonus_magic_without_amplifying_spell_damage
         "True Strike beats Butterfly's evasion"
     );
     assert!(fx.hp(fx.foe) < fx.max_hp(fx.foe));
+    // Bloodthorn’s 50 Magical attack rider through 27% resistance.
+    let magic: Vec<_> = blows_on(&events, fx.foe)
+        .iter()
+        .filter_map(|&(_, kind, amount)| (kind == DamageKind::Magical).then_some(amount))
+        .collect();
+    assert_eq!(magic, [37]);
 }
 
 #[test]
@@ -746,13 +756,18 @@ fn ethereal_blade_enemy_applies_ethereal_slow_nuke_and_ally_is_safe() {
     give_item(&mut fx.world, fx.hero, 0, "item_ethereal_blade");
     full_mana(&mut fx.world, fx.hero);
 
-    let foe_hp_before = fx.hp(fx.foe);
     let foe = fx.foe;
     use_item_on(&mut fx, 0, 0, foe);
-    fx.step(20);
+    let damage = fx.step_hits_of(
+        20,
+        fx.foe,
+        bota_proto::Inflictor::Item(item_by_key("item_ethereal_blade").unwrap()),
+    );
     assert!(fx.world.stats.get(fx.foe).unwrap().ethereal);
     assert!(has_effect(&fx.world, fx.foe, EffectId(190)));
-    assert!(fx.hp(fx.foe) < foe_hp_before, "Ether Blast damages enemy");
+    // 50 base + 1× Lion’s total attributes (18 + 18 + 19, plus 25 each from the
+    // item), with 30% vulnerability through Pudge’s 27% resistance.
+    assert_eq!(damage, [171]);
 
     // Reset cooldown & cast on ally -> Ethereal with no damage.
     super::support::clear_item_cooldown(&mut fx.world, fx.hero, 0);
@@ -910,7 +925,11 @@ fn a_voodoo_mask_mends_nothing_of_a_pure_spell_but_for_a_succubus() {
         "no mend of pure damage without a Succubus"
     );
     assert!(
-        lion(DamageKind::Magical, true) > lion(DamageKind::Magical, false) + Fixed::from_int(10)
+        near(
+            lion(DamageKind::Magical, true) - lion(DamageKind::Magical, false),
+            Fixed::from_ratio(219, 10)
+        ),
+        "Voodoo Mask heals 15% of the exact 146 Magical loss"
     );
     let queen = |mask| spell_blow_mends(HeroId::QUEEN_OF_PAIN, DamageKind::Pure, mask);
     let (with, without) = (queen(true), queen(false));
