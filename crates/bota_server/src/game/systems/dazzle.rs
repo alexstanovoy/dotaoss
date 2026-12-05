@@ -765,17 +765,29 @@ impl World {
                 idx,
             )
             .max(500);
-        let speed_per_tick = per_tick(Fixed::from_int(speed));
+        let speed = Fixed::from_int(speed);
         let body = self.dazzle.projections[link_idx].body;
+        if self.rooted_or_leashed(body) {
+            return false;
+        }
         if self
             .pos(caster)
             .zip(self.pos(body))
-            .is_none_or(|(s, b)| s.within(b, speed_per_tick))
+            .is_none_or(|(s, b)| s.within(b, per_tick(speed)))
         {
             self.finish_nothl_projection(caster, false);
-        } else {
-            self.dazzle.projections[link_idx].phase_code = -speed_per_tick.raw.max(1);
+        } else if self.start_body_follow(
+            body,
+            caster,
+            AbilityId::THROUGH_THE_REALM,
+            speed,
+            Fixed::ZERO,
+            crate::game::FollowControl::RootOrLeash,
+        ) {
+            self.dazzle.projections[link_idx].phase_code = -speed.raw;
             self.extend_nothl_modifiers(caster, body, 120);
+        } else {
+            return false;
         }
         true
     }
@@ -987,16 +999,14 @@ impl World {
             }
 
             if link.phase_code < 0 {
-                // Through the Realm: pulling body smoothly at `500` speed toward the soul.
-                let step = Fixed {
-                    raw: (-link.phase_code).max(1),
-                };
-                let next_body_pos = clamp_to_map(move_towards(body_pos, soul_pos, step));
-                if let Some(tr) = self.transform.get_mut(body) {
-                    tr.pos = next_body_pos;
+                if self.body_follows(body, AbilityId::THROUGH_THE_REALM) {
+                    continue;
                 }
-                if next_body_pos == soul_pos {
+                let speed = Fixed { raw: -link.phase_code };
+                if body_pos.within(soul_pos, per_tick(speed)) && !self.rooted_or_leashed(body) {
                     self.finish_nothl_projection(soul, false);
+                } else if let Some(l) = self.dazzle.projections.iter_mut().find(|l| l.soul == soul) {
+                    l.phase_code = 0;
                 }
                 continue;
             }

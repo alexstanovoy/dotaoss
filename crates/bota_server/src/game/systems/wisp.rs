@@ -267,10 +267,19 @@ impl World {
         }
         let ms_bonus = self.lv_int(caster, &WISP_TETHER_V.movespeed, idx) as i16;
         let latch_dist = self.lv_int(caster, &WISP_TETHER_V.latch_distance, idx);
-        let latching = match (self.pos(caster), self.pos(ally)) {
+        let needs_latch = match (self.pos(caster), self.pos(ally)) {
             (Some(a), Some(b)) => dist_units(a, b) > latch_dist,
             _ => false,
         };
+        let latching = needs_latch
+            && self.start_body_follow(
+                caster,
+                ally,
+                AbilityId::WISP_TETHER,
+                Fixed::from_int(self.lv_int(caster, &WISP_TETHER_V.latch_speed, idx)),
+                rules::units(TETHER_LATCH_STOP_DIST),
+                crate::game::FollowControl::HardInterrupt,
+            );
         self.put_modifier(
             caster,
             Modifier::new(
@@ -331,6 +340,7 @@ impl World {
             return;
         };
         let link = self.wisp.tethers.remove(pos);
+        self.stop_body_follow(caster, AbilityId::WISP_TETHER);
         if let Some(pool) = self.mana.get_mut(caster) {
             pool.tether_restoration = None;
         }
@@ -711,21 +721,8 @@ impl World {
             return false;
         };
         let lvl_idx = usize::from(link.level.saturating_sub(1)).min(3);
+        link.latching = self.body_follows(link.caster, AbilityId::WISP_TETHER);
         if link.latching {
-            if dist_units(c_pos, a_pos) <= TETHER_LATCH_STOP_DIST {
-                link.latching = false;
-            } else {
-                let speed =
-                    Fixed::from_int(self.lv_int(link.caster, &WISP_TETHER_V.latch_speed, lvl_idx));
-                let step_pos = move_towards(c_pos, a_pos, per_tick(speed));
-                let landed = self.resolve_landing_for(link.caster, step_pos).at;
-                if let Some(t) = self.transform.get_mut(link.caster) {
-                    t.pos = landed;
-                }
-                if step_pos == a_pos || dist_units(landed, a_pos) <= TETHER_LATCH_STOP_DIST {
-                    link.latching = false;
-                }
-            }
             return true;
         }
         let break_r = self.lv_aoe(link.caster, &WISP_TETHER_V.radius, lvl_idx);

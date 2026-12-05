@@ -247,7 +247,7 @@ impl World {
                 self.push_item_pair(
                     user,
                     item,
-                    [on, user],
+                    [Some(on), Some(user)],
                     (from, to),
                     enemy_length,
                     enemy_push_ticks,
@@ -284,7 +284,8 @@ impl World {
                 }
                 .max(0);
                 if each > 0 {
-                    self.push_item_pair(user, item, [user, on], (from, to), each, pull_ticks);
+                    let caster_leg = (!self.rooted_or_leashed(user)).then_some(user);
+                    self.push_item_pair(user, item, [caster_leg, Some(on)], (from, to), each, pull_ticks);
                 }
                 true
             }
@@ -317,7 +318,7 @@ impl World {
         &mut self,
         user: Entity,
         item: ItemId,
-        [first, second]: [Entity; 2],
+        [first, second]: [Option<Entity>; 2],
         (from, to): (Vec2, Vec2),
         distance: i32,
         ticks: u32,
@@ -328,8 +329,11 @@ impl World {
             x: -direction.x,
             y: -direction.y,
         };
-        self.start_linear_push(user, item, first, Some(direction), distance, ticks);
-        self.start_linear_push(user, item, second, Some(opposite), distance, ticks);
+        for (unit, dir) in [(first, direction), (second, opposite)] {
+            if let Some(unit) = unit {
+                self.start_linear_push(user, item, unit, Some(dir), distance, ticks);
+            }
+        }
     }
 
     pub(crate) fn start_linear_push(

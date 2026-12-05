@@ -34,6 +34,15 @@ pub enum PushKind {
     Displace,
 }
 
+/// Controls that govern a body pulled toward another unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub enum FollowControl {
+    #[state_hash(tag = 0)]
+    RootOrLeash,
+    #[state_hash(tag = 1)]
+    HardInterrupt,
+}
+
 impl StateHash for PushKind {
     fn state_hash(&self, h: &mut Fnv) {
         (*self == Self::Carry).state_hash(h);
@@ -82,6 +91,11 @@ impl RelocateOutcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum PushPhase {
     Ground,
+    Follow {
+        anchor: Entity,
+        gap: Fixed,
+        control: FollowControl,
+    },
     Grip {
         started: u32,
         level: u8,
@@ -167,7 +181,7 @@ impl Push {
                 | AbilityId::GRAPPLING_CLAW,
             ) => MotionPriority::Medium,
             _ => match self.phase {
-                PushPhase::Grip { .. } | PushPhase::ReboundDash { .. } => MotionPriority::Medium,
+                PushPhase::Grip { .. } | PushPhase::ReboundDash { .. } | PushPhase::Follow { .. } => MotionPriority::Medium,
                 PushPhase::Ground | PushPhase::Arc { .. } => match self.kind {
                     PushKind::Displace => MotionPriority::Medium,
                     PushKind::Carry => MotionPriority::Low,
@@ -237,7 +251,7 @@ impl Push {
             PushPhase::ReboundDash { .. } => return None,
             PushPhase::Grip { .. } => ForcedPhase::Held,
             PushPhase::Arc { .. } => airborne,
-            PushPhase::Ground => ForcedPhase::Pushed,
+            PushPhase::Ground | PushPhase::Follow { .. } => ForcedPhase::Pushed,
         };
         Some(ForcedView {
             ability,
@@ -277,6 +291,12 @@ impl StateHash for PushPhase {
     fn state_hash(&self, h: &mut Fnv) {
         match self {
             Self::Ground => h.u8(0),
+            Self::Follow { anchor, gap, control } => {
+                h.u8(0x39);
+                anchor.state_hash(h);
+                gap.state_hash(h);
+                control.state_hash(h);
+            }
             Self::ReboundDash {
                 anchor,
                 origin,

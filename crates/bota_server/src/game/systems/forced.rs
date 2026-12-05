@@ -1,13 +1,17 @@
 //! Grips and airborne movement share the ordinary push owner and the normal damage queue.
 use super::spell::Cast;
 use crate::game::{
-    ActionState, AreaQuery, Entity, Hit, HitEffect, Landing, Leaping, Obstacles, Pierce, Push,
+    ActionState, AreaQuery, Entity, FollowControl, Hit, HitEffect, Landing, Leaping, Obstacles, Pierce, Push,
     PushKind, PushPhase, RelocateOutcome, RelocateSpec, World, wire_id,
 };
 use bota_core::{Act, Grab, NeutralAbility, Spell, point_ahead, rules, ticks_of_ms};
 use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 impl World {
+    pub(super) fn rooted_or_leashed(&self, unit: Entity) -> bool {
+        self.rooted(unit) || self.leashed(unit)
+    }
+
     /// Validates a landing before committing any movement, disjoint, or tree destruction.
     pub fn relocate_unit(
         &mut self,
@@ -28,7 +32,7 @@ impl World {
         let Some(from) = self.pos(unit).filter(|_| self.alive(unit)) else {
             return RelocateOutcome::Blocked;
         };
-        if (spec.blocked_by_root_or_leash && (self.rooted(unit) || self.leashed(unit)))
+        if (spec.blocked_by_root_or_leash && self.rooted_or_leashed(unit))
             || (spec.respect_forced_move_immune && self.forced_move_immune(unit))
         {
             return RelocateOutcome::Blocked;
@@ -229,6 +233,11 @@ impl World {
         if push.respects_lock_in_place() && (self.locked_in_place(on) || self.rooted(on)) {
             return false;
         }
+        if let PushPhase::Follow { control, .. } = push.phase
+            && self.follow_interrupted(on, control)
+        {
+            return false;
+        }
         let self_cast_carry = push.source == on && push.kind == PushKind::Carry;
         if !self_cast_carry && self.forced_move_immune(on) {
             return false;
@@ -247,6 +256,67 @@ impl World {
             return true;
         }
         push.priority() >= existing.priority()
+    }
+
+    fn follow_interrupted(&self, on: Entity, rule: FollowControl) -> bool {
+        match rule {
+            FollowControl::RootOrLeash => self.rooted_or_leashed(on),
+            FollowControl::HardInterrupt => bota_core::control::ActionControl {
+                held: self.controlled(on, bota_core::Control::Stun),
+                ..self.action_control(on)
+            }.interrupts_channel(),
+        }
+    }
+
+    pub(super) fn start_body_follow(
+        &mut self,
+        on: Entity,
+        anchor: Entity,
+        ability: bota_proto::AbilityId,
+        speed: Fixed,
+        gap: Fixed,
+        control: FollowControl,
+    ) -> bool {
+        let Some((from, aim)) = self.pos(on).zip(self.pos(anchor)) else {
+            return false;
+        };
+        let mut push = self.push_from(on, Inflictor::Ability(ability), [from, aim], speed);
+        push.phase = PushPhase::Follow { anchor, gap, control };
+        self.start_forced_motion(on, push)
+    }
+
+    pub(super) fn body_follows(&self, on: Entity, ability: bota_proto::AbilityId) -> bool {
+        self.push.get(on).is_some_and(|push| {
+            push.inflictor == Inflictor::Ability(ability)
+                && matches!(push.phase, PushPhase::Follow { .. })
+        })
+    }
+
+    pub(super) fn stop_body_follow(&mut self, on: Entity, ability: bota_proto::AbilityId) {
+        if self.body_follows(on, ability) {
+            self.push.remove(on);
+        }
+    }
+
+    pub(super) fn tick_body_follow(&mut self, on: Entity, at: Vec2, mut push: Push) {
+        let PushPhase::Follow { anchor, gap, control } = push.phase else { return };
+        let Some(to) = self.pos(anchor).filter(|_| self.alive(anchor)) else {
+            self.push.remove(on);
+            return;
+        };
+        if self.is_out_of_world(on) || self.held_by_hook(on) || self.follow_interrupted(on, control) {
+            self.push.remove(on);
+            return;
+        }
+        let end = bota_core::move_towards(to, at, gap);
+        let next = bota_core::move_towards(at, end, bota_core::per_tick(push.speed));
+        self.move_pushed_unit(on, next);
+        if next == end {
+            self.finish_push_position(on, next);
+        } else {
+            push.aim = end;
+            self.push.insert(on, push);
+        }
     }
 
     fn scale_push_knockback(&self, on: Entity, push: &mut Push) {

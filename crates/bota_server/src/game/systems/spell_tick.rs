@@ -270,6 +270,7 @@ impl World {
             self.break_teleport(on);
         }
         match push.phase {
+            crate::game::PushPhase::Follow { .. } => self.tick_body_follow(on, at, push),
             crate::game::PushPhase::ReboundDash { .. } => self.tick_rebound_dash(on, at, push),
             crate::game::PushPhase::Grip { .. } => self.tick_grip(on, push),
             crate::game::PushPhase::Arc { .. } => self.tick_arc(on, push),
