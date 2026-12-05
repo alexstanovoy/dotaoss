@@ -113,6 +113,85 @@ fn aoe_future_delay_projects_only_the_observed_enemy_motion() {
     support::assert_ran_clean(&turn);
 }
 
+/// One `Think` of `body` for the Radiant hero, with the Dire hero in sight and moving; `body` sees it as `enemy`.
+#[track_caller]
+fn think_with_a_moving_enemy_in_sight(body: &str) {
+    let session = a_session_with_a_visible_moving_opponent();
+    let source = format!(
+        "function Think() local bot = GetBot() local enemy = bot:GetNearbyHeroes(1600, true, BOT_MODE_NONE)[1] \
+         assert(enemy ~= nil and enemy:GetExtrapolatedLocation(1).x ~= enemy:GetLocation().x, 'a moving enemy in sight') \
+         {body} end"
+    );
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        Limits::DEFAULT,
+        support::DEFAULT_KEYS,
+    );
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "far_prediction",
+        source.as_bytes(),
+    )
+    .expect("script");
+    support::assert_ran_clean(&lua.think(&session).expect("think"));
+}
+
+#[test]
+fn an_extrapolation_far_off_the_map_is_the_linear_prediction() {
+    // Dota 7.42a (round-5 run p6aoe): GetExtrapolatedLocation(1e6) of a walking hero was its location plus its
+    // velocity times a million, 2.3e8 units from the map; bota answered nil.
+    think_with_a_moving_enemy_in_sight(
+        "local at, next, later = enemy:GetLocation(), enemy:GetExtrapolatedLocation(1), enemy:GetExtrapolatedLocation(1e6) \
+         assert(later ~= nil, 'a prediction far off the map') \
+         assert(math.abs(later.x - (at.x + (next.x - at.x) * 1e6)) < 1, 'x ' .. later.x) \
+         assert(math.abs(later.y - (at.y + (next.y - at.y) * 1e6)) < 1, 'y ' .. later.y)",
+    );
+}
+
+#[test]
+fn an_extrapolation_by_a_delay_that_is_no_number_is_no_number() {
+    // Dota 7.42a (round-5 run p6aoe): an infinite delay gave (inf, inf) for a walking hero; bota refused it.
+    think_with_a_moving_enemy_in_sight(
+        "local later = enemy:GetExtrapolatedLocation(math.huge) \
+         assert(later.x - later.x ~= 0 and later.y - later.y ~= 0, 'finite ' .. later.x .. ', ' .. later.y)",
+    );
+}
+
+#[test]
+fn an_area_search_does_not_raise_for_a_prediction_far_off_the_map() {
+    // The same unit predicted 3e7 units away is out of every reach; bota raised "predicted location is outside
+    // protocol coordinates". Dota 7.42a answered a count for every delay from 1e3 to 3e6 (round-5 runs p6aoe and p6aoe2).
+    think_with_a_moving_enemy_in_sight(
+        "local area = bot:FindAoELocation(true, true, bot:GetLocation(), 1600, 200, 1e5, 0) \
+         assert(area.count == 0, 'count ' .. area.count)",
+    );
+}
+
+#[test]
+fn an_area_search_counts_a_unit_at_its_predicted_place_far_off_the_map() {
+    // Dota 7.42a (round-5 run p6aoe): FindAoELocation(false, true, base, 32767, 200, -100, 0) counted the walking hero
+    // alone and named its place 100 s before, 30 km off the map; the search must reach such a place, not raise.
+    think_with_a_moving_enemy_in_sight(
+        "local there = enemy:GetExtrapolatedLocation(1e3) \
+         local area = bot:FindAoELocation(true, true, there, 0, 200, 1e3, 0) \
+         assert(area.count == 1, 'count ' .. area.count) \
+         assert((area.targetloc - there):Length2D() < 0.01, 'target ' .. area.targetloc.x .. ', ' .. area.targetloc.y)",
+    );
+}
+
+#[test]
+fn an_area_search_with_a_negative_delay_looks_back_along_the_velocity() {
+    // Dota 7.42a (round-5 run p6aoe): a delay of -100 counted the walking hero at its place 100 s before.
+    think_with_a_moving_enemy_in_sight(
+        "local before = enemy:GetExtrapolatedLocation(-100) \
+         local area = bot:FindAoELocation(true, true, before, 0, 200, -100, 0) \
+         assert(area.count == 1, 'count ' .. area.count)",
+    );
+}
+
 #[test]
 fn nearby_enemy_hero_queries_ignore_the_allied_mode_filter() {
     let session = a_session_with_a_visible_moving_opponent();

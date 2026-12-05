@@ -194,8 +194,10 @@ views can correspond to different engine answers. Neither method promises that
 an order will execute or have an effect.
 
 Nearby and AoE queries consider only current visible units. AoE delay extrapolates
-the observed displacement between visible samples; it reads no standing enemy
-order. Remembered observations stop updating in fog. Private inventory, gold and
+the observed displacement between visible samples, a negative delay looks back
+along it and nothing bounds the prediction (a place far off the map is a place);
+it reads no standing enemy order. An AoE search with no unit in reach answers
+count `0` and the zero vector, as Dota 7.42a does. Remembered observations stop updating in fog. Private inventory, gold and
 talent eligibility are copied only for the receiving side. Stock and catalogue
 information come from the received view and announced match catalogue.
 
@@ -595,7 +597,7 @@ documented answer and a counted decline.
 | `IsInAbilityPhase` | The identified spell is in its cast point; an item cast cannot identify its item, so `nil`; a body out of view `nil`. | Seat. |
 | `GetPowerTreadsStat` | Selected attribute in Dota 2's toggle-cycle order `0/1/2` (Strength/Intelligence/Agility); other items `-1`. An enemy's mode is shown while the carrier is in view; a carrier that is neither the seat's team's nor in view answers `-1`, counted (`GetPowerTreadsStat_item_not_seen`). A mode the seat was not told is `nil`, counted (`GetPowerTreadsStat_mode_not_received`). | Reference (cycle index and seen gate, `-1`); the server sends the bag of every body in view. |
 | `GetAttackTarget` | The unit a body in view has begun to swing at, from the aggro the seat is told: `nil` while it only walks up to its target, from its first swing on the target, kept between swings (Dota 7.42a), `nil` once the target is gone; `nil` for a body out of view (it has no current aggro here). An enemy hero in view names the unit it swings at too, the bot included, from its first swing (its windup stays its own side's). A receiver that is neither the seat's team's nor in view is also counted (`GetAttackTarget_target_not_seen`). The host adds no check on the target: a target the seat is not told about is simply not in the aggro it receives (the server tells a seat only a target its view carries), as the reference makes no check on the target either. | Reference (teammate-or-seen gate on the receiver), seat. |
-| `GetExtrapolatedLocation` | Linear projection from observed displacement; `nil` out of view. | Seat. |
+| `GetExtrapolatedLocation` | `location + velocity * delay` from the observed displacement, as Dota 7.42a computes it: a delay of a million seconds is a place 2e8 units away and an infinite one has infinite coordinates (the height stays `0`); `nil` out of view. | Seat; Dota 7.42a. |
 | `WasRecentlyDamagedByCreep`, `WasRecentlyDamagedByHero` | See below. | Reference. |
 | `GetNearbyLaneCreeps`, `GetNearbyNeutralCreeps` (*bot*) | Visible living units, sorted by distance then identity; radius capped at 1600 (inclusive). A receiver the seat may not ask about answers the reference's empty table, counted `..._not_seen`; a receiver that is not a declared bot hero (an ally's creep, an enemy, a neutral) answers the empty table too, counted `..._not_a_bot`. Both gates and the empty table are as in the reference, established for the lane and for the neutral variant separately. | Reference (both variants), seat. |
 | `GetHeightLevel`, `GetTimeOfDay`, `GetItemSlotType`, `DistanceFromSecretShop` | Published terrain tier; day fraction of the shared clock; storage class (dedicated slot 15 is `-1`); shop geometry (`nil` out of view). | Published map and rules. |

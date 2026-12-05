@@ -10,6 +10,7 @@ use super::{
         ApiContext, register_global, register_named_units, register_tagged_units, register_unit,
         register_units,
     },
+    geometry,
     globals::{
         boolean, clamped_radius_fixed, distance, exact_integer, fixed_f64, integer,
         push_unit_handles, seconds,
@@ -767,15 +768,18 @@ fn attack_target(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
 
 fn extrapolated(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let delay = vector::number(vm, args, 1)?;
+    let delay = vector::float(vm, args, 1)?;
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + snapshot.units.len() as u64)?;
-    let position = state.visible_unit(id).and_then(|known| {
-        bota_client_core::project_observed_position(known.unit.pos, known.velocity, delay)
-    });
-    let value = match position {
-        Some(position) => context.vectors.location(vm, position)?,
+    let value = match state.visible_unit(id) {
+        Some(known) => geometry::extrapolated_vector(
+            context.vectors,
+            vm,
+            known.unit.pos,
+            known.velocity,
+            delay,
+        )?,
         None => Value::Nil,
     };
     vm.results(&[value])

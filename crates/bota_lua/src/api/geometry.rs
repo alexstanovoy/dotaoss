@@ -1,16 +1,19 @@
-//! Bounded circle and segment projection queries over visible protocol positions.
+//! Bounded circle and segment projection queries over visible positions and their linear predictions.
 
 #![allow(
     clippy::float_arithmetic,
     reason = "circle intersection candidates and line projections use finite binary64 coordinates"
 )]
 
-use bota_proto::{Fixed, UnitKind, Vec2};
+use std::cmp::Ordering;
+
+use bota_client_core::VelocityEstimate;
+use bota_proto::{UnitKind, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
     context::{ApiContext, register_global, register_unit},
-    globals::{boolean, distance, fixed_f64, integer},
+    globals::{boolean, fixed_f64, integer},
 };
 use crate::{
     BindingError,
@@ -22,22 +25,65 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     register_global(lua, context, "PointToLineDistance", point_to_line)
 }
 
+/// A position in the protocol's plane (the script's coordinates shifted by [`vector::origin`]). Predictions and
+/// search results are not bounded by the protocol's fixed-point range: Dota 7.42a answers for places far off its map.
 type Point = [f64; 2];
 
 fn point(value: Vec2) -> Point {
     [fixed_f64(value.x), fixed_f64(value.y)]
 }
 
-fn fixed(value: Point) -> Option<Vec2> {
+/// The point on the protocol's 1/65536 grid nearest `value`, or none where a coordinate is not finite.
+fn snap(value: Point) -> Option<Point> {
     let component = |number: f64| {
-        let raw = (number * 65536.0).round_ties_even();
-        (raw.is_finite() && raw >= f64::from(i32::MIN) && raw <= f64::from(i32::MAX))
-            .then_some(Fixed { raw: raw as i32 })
+        let snapped = (number * 65536.0).round_ties_even() / 65536.0;
+        snapped.is_finite().then_some(snapped)
     };
-    Some(Vec2 {
-        x: component(value[0])?,
-        y: component(value[1])?,
-    })
+    Some([component(value[0])?, component(value[1])?])
+}
+
+/// What a script sees at `point`: its coordinates and no height.
+fn script_vector(vectors: Vectors, vm: &mut Vm, point: Point) -> Result<Value, LuaError> {
+    let origin = point_of_origin();
+    vectors.value(vm, [point[0] - origin[0], point[1] - origin[1], 0.0])
+}
+
+fn point_of_origin() -> Point {
+    point(vector::origin())
+}
+
+/// Where Dota 7.42a puts a unit `delay` seconds on: `position + velocity * delay`, in the plane and bounded by
+/// nothing. A prediction far off the map is a point like any other, a negative delay looks back, and a delay that is
+/// not finite gives coordinates that are not (a unit with no observed motion has zero velocity, so its coordinates are
+/// not numbers then).
+pub(super) fn extrapolated(
+    position: Vec2,
+    velocity: Option<VelocityEstimate>,
+    delay: f64,
+) -> Point {
+    let per_second = |delta: bota_proto::Fixed, ticks: u32| {
+        fixed_f64(delta) * f64::from(bota_core::rules::TICKS_PER_SECOND) / f64::from(ticks)
+    };
+    let [x, y] = match velocity.filter(|estimate| estimate.elapsed_ticks > 0) {
+        Some(estimate) => [
+            per_second(estimate.delta.x, estimate.elapsed_ticks),
+            per_second(estimate.delta.y, estimate.elapsed_ticks),
+        ],
+        None => [0.0; 2],
+    };
+    let position = point(position);
+    [position[0] + x * delay, position[1] + y * delay]
+}
+
+/// [`extrapolated`] as the vector a script reads.
+pub(super) fn extrapolated_vector(
+    vectors: Vectors,
+    vm: &mut Vm,
+    position: Vec2,
+    velocity: Option<VelocityEstimate>,
+    delay: f64,
+) -> Result<Value, LuaError> {
+    script_vector(vectors, vm, extrapolated(position, velocity, delay))
 }
 
 fn squared(a: Point, b: Point) -> f64 {
@@ -69,8 +115,8 @@ struct CircleSearch<'a> {
     origin: Point,
     range: f64,
     radius: f64,
-    units: &'a [Vec2],
-    best: (Vec2, usize),
+    units: &'a [Point],
+    best: (Point, usize),
 }
 
 impl CircleSearch<'_> {
@@ -80,11 +126,10 @@ impl CircleSearch<'_> {
         charge: &mut impl FnMut(u64) -> Result<(), LuaError>,
     ) -> Result<(), LuaError> {
         charge(1)?;
-        let Some(candidate) = fixed(candidate) else {
+        let Some(candidate) = snap(candidate) else {
             return Ok(());
         };
-        let candidate_point = point(candidate);
-        if squared(self.origin, candidate_point) > self.range * self.range {
+        if squared(self.origin, candidate) > self.range * self.range {
             return Ok(());
         }
         // Only reachable candidates scan targets, and that scan is paid before it runs.
@@ -92,11 +137,14 @@ impl CircleSearch<'_> {
         let count = self
             .units
             .iter()
-            .filter(|&&unit| squared(point(unit), candidate_point) <= self.radius * self.radius)
+            .filter(|&&unit| squared(unit, candidate) <= self.radius * self.radius)
             .count();
-        if count > self.best.1
-            || (count == self.best.1
-                && (candidate.x.raw, candidate.y.raw) < (self.best.0.x.raw, self.best.0.y.raw))
+        let (best, best_count) = self.best;
+        if count > best_count
+            || (count == best_count
+                && (candidate[0], candidate[1])
+                    .partial_cmp(&(best[0], best[1]))
+                    .is_some_and(Ordering::is_lt))
         {
             self.best = (candidate, count);
         }
@@ -105,25 +153,24 @@ impl CircleSearch<'_> {
 }
 
 fn best_circle(
-    base: Vec2,
+    origin: Point,
     range: f64,
     radius: f64,
-    units: &[Vec2],
+    units: &[Point],
     charge: &mut impl FnMut(u64) -> Result<(), LuaError>,
-) -> Result<(Vec2, usize), LuaError> {
-    let origin = point(base);
+) -> Result<(Point, usize), LuaError> {
     let mut search = CircleSearch {
         origin,
         range,
         radius,
         units,
-        best: (base, 0),
+        best: (origin, 0),
     };
     search.consider(origin, charge)?;
     for (index, &unit) in units.iter().enumerate() {
         // Fixed-size intersection arithmetic is independent of the following containment scans.
         charge(8)?;
-        let center = point(unit);
+        let center = unit;
         search.consider(center, charge)?;
         let distance = squared(origin, center).sqrt();
         if distance > 0.0 {
@@ -143,7 +190,7 @@ fn best_circle(
         }
         for &other in &units[..index] {
             charge(8)?;
-            if let Some(points) = intersections(center, radius, point(other), radius) {
+            if let Some(points) = intersections(center, radius, other, radius) {
                 for point in points {
                     search.consider(point, charge)?;
                 }
@@ -153,17 +200,18 @@ fn best_circle(
     Ok(search.best)
 }
 
+/// Dota 7.42a (runs p6aoe and p6aoe2) names no place when nothing is in reach: the target is the zero vector.
 fn aoe_result(
     vm: &mut Vm,
     vectors: Vectors,
     count: usize,
-    target: Option<Vec2>,
+    target: Point,
 ) -> Result<usize, LuaError> {
     let table = vm.new_table()?;
     vm.raw_set_field(table, b"count", Value::Number(count as f64))?;
-    let loc = match target {
-        Some(target) => vectors.location(vm, target)?,
-        None => vectors.value(vm, [0.0; 3])?,
+    let loc = match count {
+        0 => vectors.value(vm, [0.0; 3])?,
+        _ => script_vector(vectors, vm, target)?,
     };
     vm.raw_set_field(table, b"targetloc", loc)?;
     vm.results(&[Value::Table(table)])
@@ -173,14 +221,16 @@ fn aoe(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError>
     let own = context.receiver(vm, args)?;
     let enemies = boolean(vm, args, 1)?;
     let heroes = boolean(vm, args, 2)?;
-    let base = vector::position(vm, vm.arg(args, 3))?;
+    let [base_x, base_y, _] = vector::read(vm, vm.arg(args, 3))?;
+    let origin = point_of_origin();
+    let base = [base_x + origin[0], base_y + origin[1]];
     let range = vector::number(vm, args, 4)?.clamp(0.0, 32767.0);
     let radius = vector::number(vm, args, 5)?.clamp(0.0, 1600.0);
-    let delay = vector::number(vm, args, 6)?.max(0.0);
+    let delay = vector::float(vm, args, 6)?;
     let health = integer(vm, args, 7)?;
     let state = context.state.borrow();
     let Some(unit) = state.or_stale_unit(vm, state.unit(own).map(Some), None)? else {
-        return aoe_result(vm, context.vectors, 0, None);
+        return aoe_result(vm, context.vectors, 0, base);
     };
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(1 + snapshot.units.len() as u64 / 4)?;
@@ -201,20 +251,15 @@ fn aoe(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError>
         {
             continue;
         }
-        let position = bota_client_core::project_observed_position(
-            known.last_visible.1,
-            known.velocity,
-            delay,
-        )
-        .ok_or_else(|| vm.error("predicted location is outside protocol coordinates"))?;
-        if distance(base, position) <= range + radius {
+        let position = extrapolated(known.last_visible.1, known.velocity, delay);
+        if squared(base, position) <= (range + radius).powi(2) {
             points.push(position);
         }
     }
     let (target, count) = best_circle(base, range, radius, &points, &mut |fuel| {
         vm.charge_fuel(fuel)
     })?;
-    aoe_result(vm, context.vectors, count, Some(target))
+    aoe_result(vm, context.vectors, count, target)
 }
 
 fn point_to_line(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

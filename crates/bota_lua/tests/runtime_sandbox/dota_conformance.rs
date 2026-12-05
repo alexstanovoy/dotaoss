@@ -1063,6 +1063,17 @@ fn a_creep_and_a_courier_of_the_asking_team_answer_zero_last_hits_and_denies_and
 }
 
 #[test]
+fn an_area_search_with_nothing_in_reach_names_the_zero_vector() {
+    // Dota 7.42a (round-5 runs p6aoe and p6aoe2): FindAoELocation answered count 0 with the target (0, 0, 0)
+    // whenever no unit was in reach; bota named the base it was asked about.
+    assert_body_completes(
+        "local area = bot:FindAoELocation(true, true, bot:GetLocation(), 700, 250, 0, 0) \
+         assert(area.count == 0, 'count ' .. area.count) \
+         assert(area.targetloc.x == 0 and area.targetloc.y == 0, 'target ' .. area.targetloc.x .. ', ' .. area.targetloc.y)",
+    );
+}
+
+#[test]
 fn a_courier_that_stands_again_after_its_death_reads_at_base() {
     // Dota 7.42a (round-5 runs probe8 to probe11): a courier that fell (after an errand in probe11) stood again 50 s
     // later at its fountain and read COURIER_STATE_MOVING for two frames, then COURIER_STATE_AT_BASE for good.
