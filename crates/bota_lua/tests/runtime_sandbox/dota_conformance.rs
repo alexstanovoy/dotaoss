@@ -1286,7 +1286,7 @@ fn the_height_level_of_a_place_far_off_the_map_is_that_of_any_place_off_the_map(
 
 /// One `Think` of `body` for a Radiant `hero` (key as Dota names it) at the opening; the body must return.
 #[track_caller]
-fn assert_body_completes_as(hero: &str, body: &str) {
+pub(crate) fn assert_body_completes_as(hero: &str, body: &str) {
     let hero = bota_core::hero_by_key(hero).expect("hero key");
     let (_, sessions) =
         support::local_with_modifiers(&[(Team::Radiant, hero), (Team::Dire, hero)], Vec::new());
@@ -1308,7 +1308,7 @@ fn assert_body_completes_as(hero: &str, body: &str) {
 
 /// Lua asserting `GetAbilityInSlot(slot)` for slots 0-20 against `rows` ("slot name hidden max", one per line); every
 /// slot no row names must be empty.
-fn slot_table_body(rows: &str) -> String {
+pub(crate) fn slot_table_body(rows: &str) -> String {
     let mut table = String::new();
     for row in rows.lines().map(str::trim).filter(|row| !row.is_empty()) {
         let [slot, name, hidden, max] = row.split_whitespace().collect::<Vec<_>>()[..] else {

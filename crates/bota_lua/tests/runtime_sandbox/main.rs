@@ -1,6 +1,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod ability_slots;
 mod callback_commits;
 #[cfg(feature = "native")]
 mod census;
