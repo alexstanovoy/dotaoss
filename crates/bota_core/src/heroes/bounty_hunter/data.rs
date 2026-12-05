@@ -326,6 +326,7 @@ pub const BOUNTY_HUNTER_WIND_WALK_ALLY: AbilityData = AbilityData {
         .and(B::IMMEDIATE)
         .and(B::IGNORE_CHANNEL)
         .and(B::NOT_LEARNABLE),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
     cast_range: &[650],

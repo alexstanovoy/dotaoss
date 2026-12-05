@@ -404,6 +404,7 @@ pub const SHADOW_SHAMAN_FOWL_PLAY_V: ShadowShamanFowlPlayValues = ShadowShamanFo
 pub const SHADOW_SHAMAN_URNACONDA: AbilityData = AbilityData {
     key: "shadow_shaman_urnaconda",
     behavior: B::POINT.and(B::AOE).and(B::NOT_LEARNABLE),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.3")],
     cast_range: &[650],

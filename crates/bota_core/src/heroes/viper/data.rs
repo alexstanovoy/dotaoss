@@ -356,6 +356,7 @@ pub const VIPER_CORROSIVE_SKIN_V: ViperCorrosiveSkinValues = ViperCorrosiveSkinV
 pub const VIPER_NOSE_DIVE: AbilityData = AbilityData {
     key: "viper_nose_dive",
     behavior: B::POINT.and(B::AOE).and(B::ROOT_DISABLES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.1")],
     cast_range: &[700],

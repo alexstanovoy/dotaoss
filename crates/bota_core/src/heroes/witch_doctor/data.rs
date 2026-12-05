@@ -381,6 +381,7 @@ pub const WITCH_DOCTOR_MALEDICT_V: WitchDoctorMaledictValues = WitchDoctorMaledi
 pub const WITCH_DOCTOR_VOODOO_SWITCHEROO: AbilityData = AbilityData {
     key: "witch_doctor_voodoo_switcheroo",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.1")],
     cooldown: &[Ms::secs("50")],

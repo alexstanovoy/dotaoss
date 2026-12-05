@@ -339,6 +339,7 @@ pub const TUSK_TAG_TEAM_V: TuskTagTeamValues = TuskTagTeamValues {
 pub const TUSK_DRINKING_BUDDIES: AbilityData = AbilityData {
     key: "tusk_drinking_buddies",
     behavior: B::UNIT_TARGET.and(B::ROOT_DISABLES),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.1")],
     cast_range: &[1000],
@@ -395,6 +396,7 @@ pub const TUSK_WALRUS_KICK: AbilityData = AbilityData {
         .and(B::VECTOR_TARGETING)
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[250],

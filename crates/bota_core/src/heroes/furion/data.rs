@@ -336,6 +336,7 @@ pub const FURION_FORCE_OF_NATURE_V: FurionForceOfNatureValues = FurionForceOfNat
 pub const FURION_CURSE_OF_THE_FOREST: AbilityData = AbilityData {
     key: "furion_curse_of_the_forest",
     behavior: B::PASSIVE,
+    granted_by_shard: true,
     max_level: 1,
     damage: Some(DamageKind::Magical),
     pierces_immunity: Some(false),

@@ -410,6 +410,7 @@ pub const KEEPER_OF_THE_LIGHT_RADIANT_BIND_V: KeeperOfTheLightRadiantBindValues 
 pub const KEEPER_OF_THE_LIGHT_WILL_O_WISP: AbilityData = AbilityData {
     key: "keeper_of_the_light_will_o_wisp",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.1")],
     cast_range: &[800],

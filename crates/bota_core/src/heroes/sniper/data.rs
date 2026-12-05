@@ -304,6 +304,7 @@ pub const SNIPER_TAKE_AIM_V: SniperTakeAimValues = SniperTakeAimValues {
 pub const SNIPER_CONCUSSIVE_GRENADE: AbilityData = AbilityData {
     key: "sniper_concussive_grenade",
     behavior: B::POINT.and(B::AOE),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.1")],
     cast_range: &[600],

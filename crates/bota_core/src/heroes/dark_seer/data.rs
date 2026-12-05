@@ -309,6 +309,7 @@ pub const DARK_SEER_SURGE_V: DarkSeerSurgeValues = DarkSeerSurgeValues {
 pub const DARK_SEER_NORMAL_PUNCH: AbilityData = AbilityData {
     key: "dark_seer_normal_punch",
     behavior: B::PASSIVE.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cooldown: &[Ms::secs("10")],
     pierces_immunity: Some(false),

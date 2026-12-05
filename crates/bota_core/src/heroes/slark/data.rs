@@ -301,6 +301,7 @@ pub const SLARK_SALTWATER_SHIV_V: SlarkSaltwaterShivValues = SlarkSaltwaterShivV
 pub const SLARK_DEPTH_SHROUD: AbilityData = AbilityData {
     key: "slark_depth_shroud",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.1")],
     cast_range: &[400],

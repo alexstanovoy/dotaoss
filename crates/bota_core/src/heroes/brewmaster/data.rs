@@ -1014,6 +1014,7 @@ pub const BREWMASTER_FIRE_PHASE_V: BrewmasterFirePhaseValues = BrewmasterFirePha
 pub const BREWMASTER_PRIMAL_SPLIT_CANCEL: AbilityData = AbilityData {
     key: "brewmaster_primal_split_cancel",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cooldown: &[Ms::secs("3")],
     ..AbilityData::DEFAULT

@@ -550,6 +550,7 @@ pub const RINGMASTER_EMPTY_SOUVENIR: AbilityData = AbilityData {
 pub const RINGMASTER_SPOTLIGHT: AbilityData = AbilityData {
     key: "ringmaster_spotlight",
     behavior: B::POINT.and(B::AOE),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.5")],
     cast_range: &[1500],

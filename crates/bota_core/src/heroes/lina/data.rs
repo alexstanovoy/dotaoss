@@ -252,6 +252,7 @@ pub const LINA_FIERY_SOUL_V: LinaFierySoulValues = LinaFierySoulValues {
 pub const LINA_FLAME_CLOAK: AbilityData = AbilityData {
     key: "lina_flame_cloak",
     behavior: B::IMMEDIATE.and(B::NO_TARGET),
+    granted_by_scepter: true,
     max_level: 1,
     cooldown: &[Ms::secs("25")],
     mana: &[50],

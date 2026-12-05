@@ -399,6 +399,7 @@ pub const DROW_RANGER_MULTISHOT_V: DrowRangerMultishotValues = DrowRangerMultish
 pub const DROW_RANGER_GLACIER: AbilityData = AbilityData {
     key: "drow_ranger_glacier",
     behavior: B::NO_TARGET,
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[
         Ms::secs("0.1"),

@@ -378,6 +378,7 @@ pub const GYROCOPTER_AFTERBURNER_V: GyrocopterAfterburnerValues = GyrocopterAfte
 pub const GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY: AbilityData = AbilityData {
     key: "gyrocopter_side_gunner_spawn_ability",
     behavior: B::PASSIVE,
+    granted_by_scepter: true,
     max_level: 1,
     cast_range: &[700],
     damage: Some(DamageKind::Physical),

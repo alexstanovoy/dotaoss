@@ -316,6 +316,7 @@ pub const BROODMOTHER_STICKY_SNARE: AbilityData = AbilityData {
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES)
         .and(B::CHANNELLED),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[600],

@@ -350,6 +350,7 @@ pub const WEAVER_TIME_LAPSE_ALLY: AbilityData = AbilityData {
         .and(B::DONT_RESUME_ATTACK)
         .and(B::IGNORE_BACKSWING)
         .and(B::NOT_LEARNABLE),
+    granted_by_scepter: true,
     max_level: 3,
     cast_range: &[500],
     target_team: Some(TargetTeam::Friendly),

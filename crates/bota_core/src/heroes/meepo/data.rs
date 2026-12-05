@@ -216,6 +216,7 @@ pub const MEEPO_PETRIFY: AbilityData = AbilityData {
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES)
         .and(B::ROOT_DISABLES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cooldown: &[Ms::secs("40")],
@@ -340,6 +341,7 @@ pub const MEEPO_FLING_RELEASE: AbilityData = AbilityData {
         .and(B::AOE)
         .and(B::HIDDEN)
         .and(B::NOT_LEARNABLE),
+    granted_by_shard: true,
     cast_point: &[Ms::secs("0.2")],
     damage: Some(DamageKind::Magical),
     pierces_immunity: Some(false),

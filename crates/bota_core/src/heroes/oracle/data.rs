@@ -283,6 +283,7 @@ pub const ORACLE_PURIFYING_FLAMES_V: OraclePurifyingFlamesValues = OraclePurifyi
 pub const ORACLE_RAIN_OF_DESTINY: AbilityData = AbilityData {
     key: "oracle_rain_of_destiny",
     behavior: B::POINT.and(B::AOE),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[650],

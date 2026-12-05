@@ -348,6 +348,7 @@ pub const LICH_ICE_SPIRE: AbilityData = AbilityData {
         .and(B::HIDDEN)
         .and(B::IGNORE_BACKSWING)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.3")],
     cast_range: &[750],

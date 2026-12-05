@@ -319,6 +319,7 @@ pub const UNDYING_TOMBSTONE_V: UndyingTombstoneValues = UndyingTombstoneValues {
 pub const UNDYING_BITE: AbilityData = AbilityData {
     key: "undying_bite",
     behavior: B::UNIT_TARGET.and(B::ATTACK),
+    granted_by_shard: true,
     max_level: 1,
     cast_range: &[400],
     cooldown: &[Ms::secs("18")],

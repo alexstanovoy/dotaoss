@@ -423,6 +423,7 @@ pub const RATTLETRAP_OVERCLOCKING: AbilityData = AbilityData {
         .and(B::IMMEDIATE)
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cooldown: &[Ms::secs("45")],
     pierces_immunity: Some(true),
@@ -512,6 +513,7 @@ pub const RATTLETRAP_OVERCLOCKING_V: RattletrapOverclockingValues = RattletrapOv
 pub const RATTLETRAP_JETPACK: AbilityData = AbilityData {
     key: "rattletrap_jetpack",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cooldown: &[Ms::secs("16")],
     mana: &[75],

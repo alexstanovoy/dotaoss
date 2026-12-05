@@ -277,6 +277,7 @@ pub const NECROLYTE_DEATH_SEEKER: AbilityData = AbilityData {
         .and(B::ROOT_DISABLES)
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[600],

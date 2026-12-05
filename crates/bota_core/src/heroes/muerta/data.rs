@@ -397,6 +397,7 @@ pub const MUERTA_GUNSLINGER_V: MuertaGunslingerValues = MuertaGunslingerValues {
 pub const MUERTA_SPECTRAL_SLUG: AbilityData = AbilityData {
     key: "muerta_spectral_slug",
     behavior: B::UNIT_TARGET,
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[575],

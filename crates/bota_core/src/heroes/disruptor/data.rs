@@ -388,6 +388,7 @@ pub const DISRUPTOR_KINETIC_FENCE: AbilityData = AbilityData {
         .and(B::VECTOR_TARGETING)
         .and(B::IGNORE_BACKSWING)
         .and(B::HIDDEN),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.05")],
     cast_range: &[1200],

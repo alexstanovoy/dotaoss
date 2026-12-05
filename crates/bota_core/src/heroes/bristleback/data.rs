@@ -323,6 +323,7 @@ pub const BRISTLEBACK_BRISTLEBACK_V: BristlebackBristlebackValues = BristlebackB
 pub const BRISTLEBACK_HAIRBALL: AbilityData = AbilityData {
     key: "bristleback_hairball",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.1")],
     cast_range: &[750],

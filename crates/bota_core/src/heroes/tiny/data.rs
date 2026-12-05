@@ -322,6 +322,7 @@ pub const TINY_TREE_CHANNEL: AbilityData = AbilityData {
         .and(B::AOE)
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[1200],

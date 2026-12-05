@@ -216,8 +216,8 @@ pub struct AbilityDef {
     /// Whether the entry is retired: its id keeps its place, but nothing
     /// carries it and the wire never names it again.
     pub retired: bool,
-    /// Whether it is Dota's `DOTA_ABILITY_BEHAVIOR_HIDDEN`: never shown in a
-    /// view, never learned and never cast by an order naming its slot. An
+    /// Dota's initial `DOTA_ABILITY_BEHAVIOR_HIDDEN` flag. Upgrade grants and
+    /// contextual commands may reveal the ability at runtime. An
     /// order at a unit whose kind names it as its
     /// [`interact`](crate::KindDef::interact) casts it.
     pub hidden: bool,

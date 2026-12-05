@@ -461,6 +461,7 @@ pub const PRIMAL_BEAST_UPROAR_V: PrimalBeastUproarValues = PrimalBeastUproarValu
 pub const PRIMAL_BEAST_ROCK_THROW: AbilityData = AbilityData {
     key: "primal_beast_rock_throw",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.25")],
     cast_range: &[1800],

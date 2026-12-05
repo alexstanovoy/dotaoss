@@ -370,6 +370,7 @@ pub const DAZZLE_SHADOW_WAVE_V: DazzleShadowWaveValues = DazzleShadowWaveValues 
 pub const DAZZLE_THROUGH_THE_REALM: AbilityData = AbilityData {
     key: "dazzle_through_the_realm",
     behavior: B::NO_TARGET.and(B::IMMEDIATE).and(B::NOT_LEARNABLE),
+    granted_by_shard: true,
     max_level: 3,
     ..AbilityData::DEFAULT
 };

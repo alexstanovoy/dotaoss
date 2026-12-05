@@ -264,6 +264,7 @@ pub const NYX_ASSASSIN_SPIKED_CARAPACE_V: NyxAssassinSpikedCarapaceValues =
 pub const NYX_ASSASSIN_BURROW: AbilityData = AbilityData {
     key: "nyx_assassin_burrow",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("1.5")],
     dispel: Dispel::No,

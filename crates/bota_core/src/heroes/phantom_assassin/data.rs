@@ -373,6 +373,7 @@ pub const PHANTOM_ASSASSIN_BLUR_V: PhantomAssassinBlurValues = PhantomAssassinBl
 pub const PHANTOM_ASSASSIN_FAN_OF_KNIVES: AbilityData = AbilityData {
     key: "phantom_assassin_fan_of_knives",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.15")],
     cooldown: &[Ms::secs("14")],

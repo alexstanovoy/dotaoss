@@ -355,6 +355,7 @@ pub const TERRORBLADE_METAMORPHOSIS_V: TerrorbladeMetamorphosisValues =
 pub const TERRORBLADE_DEMON_ZEAL: AbilityData = AbilityData {
     key: "terrorblade_demon_zeal",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cooldown: &[Ms::secs("45")],
@@ -405,6 +406,7 @@ pub const TERRORBLADE_DEMON_ZEAL_V: TerrorbladeDemonZealValues = TerrorbladeDemo
 pub const TERRORBLADE_TERROR_WAVE: AbilityData = AbilityData {
     key: "terrorblade_terror_wave",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
+    granted_by_scepter: true,
     max_level: 1,
     cooldown: &[Ms::secs("85")],
     mana: &[75],

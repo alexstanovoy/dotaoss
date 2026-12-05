@@ -357,6 +357,7 @@ pub const SHADOW_DEMON_SHADOW_POISON_RELEASE: AbilityData = AbilityData {
 pub const SHADOW_DEMON_DEMONIC_CLEANSE: AbilityData = AbilityData {
     key: "shadow_demon_demonic_cleanse",
     behavior: B::UNIT_TARGET.and(B::NOT_LEARNABLE),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.3")],
     cast_range: &[800],

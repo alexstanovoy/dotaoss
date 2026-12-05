@@ -51,8 +51,8 @@ ability	HasScepterUpgrade	left_out:modelled_elsewhere	137
 ability	HasShardUpgrade	left_out:modelled_elsewhere	108
 ability	HotKeyOverride	left_out:presentation	10
 ability	InitialAbilityCharges	left_out:modelled_elsewhere	4
-ability	IsGrantedByScepter	left_out:modelled_elsewhere	32
-ability	IsGrantedByShard	left_out:modelled_elsewhere	39
+ability	IsGrantedByScepter	read	32
+ability	IsGrantedByShard	read	39
 ability	IsShardUpgrade	left_out:modelled_elsewhere	2
 ability	LevelsBetweenUpgrades	left_out:modelled_elsewhere	1
 ability	OnCastbar	left_out:presentation	1

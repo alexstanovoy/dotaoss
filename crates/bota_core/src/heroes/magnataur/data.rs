@@ -408,6 +408,7 @@ pub const MAGNATAUR_SKEWER_V: MagnataurSkewerValues = MagnataurSkewerValues {
 pub const MAGNATAUR_HORN_TOSS: AbilityData = AbilityData {
     key: "magnataur_horn_toss",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cooldown: &[Ms::secs("30")],

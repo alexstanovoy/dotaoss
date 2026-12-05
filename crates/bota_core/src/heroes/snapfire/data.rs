@@ -429,6 +429,7 @@ pub const SNAPFIRE_GOBBLE_UP: AbilityData = AbilityData {
         .and(B::DONT_RESUME_ATTACK)
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.3")],
     cast_range: &[150],
@@ -462,6 +463,7 @@ pub const SNAPFIRE_SPIT_CREEP: AbilityData = AbilityData {
         .and(B::AOE)
         .and(B::DONT_RESUME_MOVEMENT)
         .and(B::DONT_RESUME_ATTACK),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.3")],
     cast_range: &[3000],

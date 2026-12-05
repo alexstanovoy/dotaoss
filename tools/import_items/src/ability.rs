@@ -20,6 +20,8 @@ pub struct Ability {
     pub behavior: Vec<&'static str>,
     pub kind: Kind,
     pub innate: bool,
+    pub granted_by_scepter: bool,
+    pub granted_by_shard: bool,
     /// `MaxLevel`, or Dota's default for the kind.
     pub max_level: i64,
     /// Seconds in thousandths, or world units, a level.
@@ -277,11 +279,8 @@ pub const POLICY: Policy = Policy {
             "InitialAbilityCharges",
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
-        (
-            "IsGrantedByScepter",
-            Fate::LeftOut(Reason::ModelledElsewhere),
-        ),
-        ("IsGrantedByShard", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("IsGrantedByScepter", Fate::Read),
+        ("IsGrantedByShard", Fate::Read),
         ("IsShardUpgrade", Fate::LeftOut(Reason::ModelledElsewhere)),
         // With `RequiredLevel`, the one learn schedule Dota's heroes override (Divided We
         // Stand's), which `bota_core::ability` states with its source.
@@ -375,6 +374,8 @@ fn read_block(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Abilit
             .map_err(|e| format!("AbilityBehavior: {e}"))?,
         kind,
         innate: innate_of(block)?,
+        granted_by_scepter: boolean_of(block, "IsGrantedByScepter")?,
+        granted_by_shard: boolean_of(block, "IsGrantedByShard")?,
         max_level,
         cast_point: text_of(block, "AbilityCastPoint")?
             .map_or(Ok(vec![0]), ability_levels)
@@ -548,10 +549,14 @@ fn target_flags_of(block: &Kv) -> Result<&str, String> {
 }
 
 fn innate_of(block: &Kv) -> Result<bool, String> {
-    match text_of(block, "Innate")? {
+    boolean_of(block, "Innate")
+}
+
+fn boolean_of(block: &Kv, key: &str) -> Result<bool, String> {
+    match text_of(block, key)? {
         None | Some("0") => Ok(false),
         Some("1") => Ok(true),
-        Some(other) => Err(format!("Innate {other:?}")),
+        Some(other) => Err(format!("{key} {other:?}")),
     }
 }
 
@@ -926,6 +931,17 @@ mod tests {
         assert!(
             ability(r#""AbilityDraftExtraAbilities" { "snapfire_gobble_up" "talent" }"#).is_err()
         );
+    }
+
+    #[test]
+    fn upgrade_grant_flags_are_read_and_reject_invalid_values() {
+        let scepter = ability(r#""IsGrantedByScepter" "1""#).unwrap();
+        assert!(scepter.granted_by_scepter);
+        assert!(!scepter.granted_by_shard);
+        let shard = ability(r#""IsGrantedByShard" "1""#).unwrap();
+        assert!(shard.granted_by_shard);
+        assert!(!shard.granted_by_scepter);
+        assert_eq!(ability(r#""IsGrantedByShard" "2""#).unwrap_err(), "IsGrantedByShard \"2\"");
     }
 
     /// Every way a script writes a talent's or an upgrade's bonus reads as what it does.

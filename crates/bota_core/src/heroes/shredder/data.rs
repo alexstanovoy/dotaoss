@@ -391,6 +391,7 @@ pub const SHREDDER_FLAMETHROWER: AbilityData = AbilityData {
         .and(B::IMMEDIATE)
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cooldown: &[Ms::secs("20")],
     mana: &[100],

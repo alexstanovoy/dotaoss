@@ -464,6 +464,7 @@ pub const GRIMSTROKE_SPIRIT_WALK_V: GrimstrokeSpiritWalkValues = GrimstrokeSpiri
 pub const GRIMSTROKE_DARK_PORTRAIT: AbilityData = AbilityData {
     key: "grimstroke_dark_portrait",
     behavior: B::UNIT_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_range: &[1200],
     cooldown: &[Ms::secs("40")],

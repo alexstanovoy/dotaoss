@@ -296,6 +296,7 @@ pub const CLINKZ_BURNING_BARRAGE: AbilityData = AbilityData {
         .and(B::DIRECTIONAL)
         .and(B::SHOW_IN_GUIDES)
         .and(B::CHANNELLED),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     channel: &[Ms::secs("2")],
@@ -342,6 +343,7 @@ pub const CLINKZ_BURNING_BARRAGE_V: ClinkzBurningBarrageValues = ClinkzBurningBa
 pub const CLINKZ_BURNING_ARMY: AbilityData = AbilityData {
     key: "clinkz_burning_army",
     behavior: B::POINT.and(B::VECTOR_TARGETING).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_range: &[600],
     cooldown: &[Ms::secs("70")],

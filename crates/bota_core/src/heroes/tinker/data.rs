@@ -435,6 +435,7 @@ pub const TINKER_WARP_GRENADE: AbilityData = AbilityData {
         .and(B::DONT_ALERT_TARGET)
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[700],

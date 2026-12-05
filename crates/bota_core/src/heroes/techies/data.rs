@@ -440,6 +440,7 @@ pub const TECHIES_MINEFIELD_SIGN: AbilityData = AbilityData {
         .and(B::SHOW_IN_GUIDES)
         .and(B::NOT_LEARNABLE)
         .and(B::HIDDEN),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("1.25")],
     cast_range: &[10],

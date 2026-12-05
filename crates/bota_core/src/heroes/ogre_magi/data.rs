@@ -278,6 +278,7 @@ pub const OGRE_MAGI_BLOODLUST_V: OgreMagiBloodlustValues = OgreMagiBloodlustValu
 pub const OGRE_MAGI_UNREFINED_FIREBLAST: AbilityData = AbilityData {
     key: "ogre_magi_unrefined_fireblast",
     behavior: B::UNIT_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.45")],
     cast_range: &[525],
@@ -326,6 +327,7 @@ pub const OGRE_MAGI_UNREFINED_FIREBLAST_V: OgreMagiUnrefinedFireblastValues =
 pub const OGRE_MAGI_SMASH: AbilityData = AbilityData {
     key: "ogre_magi_smash",
     behavior: B::UNIT_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[600],

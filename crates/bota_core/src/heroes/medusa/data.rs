@@ -366,6 +366,7 @@ pub const MEDUSA_GORGON_GRASP_V: MedusaGorgonGraspValues = MedusaGorgonGraspValu
 pub const MEDUSA_COLD_BLOODED: AbilityData = AbilityData {
     key: "medusa_cold_blooded",
     behavior: B::PASSIVE.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cooldown: &[Ms::secs("12")],
     damage: Some(DamageKind::Magical),

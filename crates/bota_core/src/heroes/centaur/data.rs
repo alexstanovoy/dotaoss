@@ -257,6 +257,7 @@ pub const CENTAUR_RETURN_V: CentaurReturnValues = CentaurReturnValues {
 pub const CENTAUR_WORK_HORSE: AbilityData = AbilityData {
     key: "centaur_work_horse",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
+    granted_by_scepter: true,
     max_level: 1,
     cooldown: &[Ms::secs("35")],
     mana: &[75],

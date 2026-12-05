@@ -329,6 +329,7 @@ pub const ZUUS_HEAVENLY_JUMP_V: ZuusHeavenlyJumpValues = ZuusHeavenlyJumpValues 
 pub const ZUUS_CLOUD: AbilityData = AbilityData {
     key: "zuus_cloud",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cooldown: &[Ms::secs("45")],
@@ -376,6 +377,7 @@ pub const ZUUS_LIGHTNING_HANDS: AbilityData = AbilityData {
         .and(B::SHOW_IN_GUIDES)
         .and(B::IGNORE_SILENCE)
         .and(B::IGNORE_INVISIBLE),
+    granted_by_shard: true,
     max_level: 1,
     damage: Some(DamageKind::Magical),
     pierces_immunity: Some(false),

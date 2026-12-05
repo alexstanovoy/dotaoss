@@ -321,6 +321,7 @@ pub const TREANT_EYES_IN_THE_FOREST: AbilityData = AbilityData {
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES)
         .and(B::AOE),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[350],

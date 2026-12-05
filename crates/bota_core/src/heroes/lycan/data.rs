@@ -336,6 +336,7 @@ pub const LYCAN_WOLF_BITE: AbilityData = AbilityData {
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES)
         .and(B::NOT_LEARNABLE),
+    granted_by_scepter: true,
     max_level: 3,
     cast_point: &[
         Ms::secs("0.3"),

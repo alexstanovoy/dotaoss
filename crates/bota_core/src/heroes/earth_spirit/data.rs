@@ -446,6 +446,7 @@ pub const EARTH_SPIRIT_STONE_CALLER_V: EarthSpiritStoneCallerValues =
 pub const EARTH_SPIRIT_PETRIFY: AbilityData = AbilityData {
     key: "earth_spirit_petrify",
     behavior: B::UNIT_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[175],

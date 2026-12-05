@@ -305,6 +305,7 @@ pub const TEMPLAR_ASSASSIN_TRAP_TELEPORT: AbilityData = AbilityData {
         .and(B::SHOW_IN_GUIDES)
         .and(B::CHANNELLED)
         .and(B::NOT_LEARNABLE),
+    granted_by_scepter: true,
     max_level: 3,
     cast_point: &[Ms::secs("0.2")],
     channel: &[Ms::secs("2")],

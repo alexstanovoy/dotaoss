@@ -292,6 +292,7 @@ pub const CRYSTAL_MAIDEN_CRYSTAL_CLONE: AbilityData = AbilityData {
         .and(B::IGNORE_BACKSWING)
         .and(B::IGNORE_CHANNEL)
         .and(B::IMMEDIATE),
+    granted_by_shard: true,
     max_level: 1,
     cast_range: &[-1],
     cooldown: &[Ms::secs("12")],

@@ -429,6 +429,7 @@ pub const BEASTMASTER_INNER_BEAST_V: BeastmasterInnerBeastValues = BeastmasterIn
 pub const BEASTMASTER_SUMMON_THUNDERHIDE: AbilityData = AbilityData {
     key: "beastmaster_summon_thunderhide",
     behavior: B::NO_TARGET,
+    granted_by_scepter: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.3")],
     cooldown: &[Ms::secs("60")],

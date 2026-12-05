@@ -346,6 +346,7 @@ pub const TIDEHUNTER_ANCHOR_SMASH_V: TidehunterAnchorSmashValues = TidehunterAnc
 pub const TIDEHUNTER_DEAD_IN_THE_WATER: AbilityData = AbilityData {
     key: "tidehunter_dead_in_the_water",
     behavior: B::UNIT_TARGET,
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.3")],
     cast_range: &[350],

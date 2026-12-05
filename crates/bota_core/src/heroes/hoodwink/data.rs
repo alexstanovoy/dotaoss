@@ -339,6 +339,7 @@ pub const HOODWINK_DECOY: AbilityData = AbilityData {
         .and(B::IMMEDIATE)
         .and(B::HIDDEN)
         .and(B::NOT_LEARNABLE),
+    granted_by_scepter: true,
     max_level: 1,
     cooldown: &[Ms::secs("30")],
     mana: &[60],
@@ -395,6 +396,7 @@ pub const HOODWINK_HUNTERS_BOOMERANG: AbilityData = AbilityData {
         .and(B::UNIT_TARGET)
         .and(B::HIDDEN)
         .and(B::NOT_LEARNABLE),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0.2")],
     cast_range: &[1100],

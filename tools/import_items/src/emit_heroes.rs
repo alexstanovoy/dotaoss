@@ -371,6 +371,12 @@ fn write_cost_fields(out: &mut String, ability: &Ability) -> Result<(), String> 
     if ability.innate {
         out.push_str("    innate: true,\n");
     }
+    if ability.granted_by_scepter {
+        out.push_str("    granted_by_scepter: true,\n");
+    }
+    if ability.granted_by_shard {
+        out.push_str("    granted_by_shard: true,\n");
+    }
     // Keep Divided We Stand's explicit script cap in the generated declaration.
     if ability.max_level != 4 || ability.key == "meepo_divided_we_stand" {
         let _ = writeln!(out, "    max_level: {},", ability.max_level);

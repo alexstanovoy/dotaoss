@@ -318,6 +318,7 @@ pub const FACELESS_VOID_TIME_WALK_REVERSE: AbilityData = AbilityData {
         .and(B::HIDDEN)
         .and(B::ROOT_DISABLES)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cooldown: &[Ms::secs("0.5")],
     pierces_immunity: Some(true),

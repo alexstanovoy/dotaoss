@@ -432,6 +432,7 @@ pub const SPIRIT_BREAKER_GREATER_BASH_V: SpiritBreakerGreaterBashValues =
 pub const SPIRIT_BREAKER_PLANAR_POCKET: AbilityData = AbilityData {
     key: "spirit_breaker_planar_pocket",
     behavior: B::UNIT_TARGET.and(B::IMMEDIATE),
+    granted_by_shard: true,
     max_level: 1,
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
     cast_range: &[700],

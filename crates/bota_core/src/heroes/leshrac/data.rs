@@ -308,6 +308,7 @@ pub const LESHRAC_GREATER_LIGHTNING_STORM: AbilityData = AbilityData {
         .and(B::IMMEDIATE)
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_scepter: true,
     max_level: 1,
     cooldown: &[Ms::secs("25")],
     mana: &[125],

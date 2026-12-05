@@ -397,6 +397,7 @@ pub const ENCHANTRESS_BUNNY_HOP: AbilityData = AbilityData {
         .and(B::IMMEDIATE)
         .and(B::HIDDEN)
         .and(B::SHOW_IN_GUIDES),
+    granted_by_shard: true,
     max_level: 1,
     cooldown: &[Ms::secs("10")],
     mana: &[60],
@@ -438,6 +439,7 @@ pub const ENCHANTRESS_BUNNY_HOP_V: EnchantressBunnyHopValues = EnchantressBunnyH
 pub const ENCHANTRESS_LITTLE_FRIENDS: AbilityData = AbilityData {
     key: "enchantress_little_friends",
     behavior: B::UNIT_TARGET.and(B::AOE).and(B::IGNORE_BACKSWING),
+    granted_by_scepter: true,
     max_level: 1,
     cast_range: &[750],
     cooldown: &[Ms::secs("20")],

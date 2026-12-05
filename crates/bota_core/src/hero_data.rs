@@ -95,6 +95,9 @@ pub struct AbilityData {
     pub ultimate: bool,
     /// `Innate`.
     pub innate: bool,
+    /// `IsGrantedByScepter` and `IsGrantedByShard`: acquisition grants this ability.
+    pub granted_by_scepter: bool,
+    pub granted_by_shard: bool,
     /// `MaxLevel`, or Dota's default: 3 for an ultimate, 1 for a talent, 4 for any other.
     pub max_level: u8,
     /// `AbilityCastPoint` a level.
@@ -293,6 +296,8 @@ impl AbilityData {
         behavior: Behavior::NONE,
         ultimate: false,
         innate: false,
+        granted_by_scepter: false,
+        granted_by_shard: false,
         max_level: 4,
         cast_point: &[Ms(0)],
         cast_range: &[0],
@@ -880,6 +885,8 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         dispel: data.dispel,
         granted_at,
         hidden: b.has(Behavior::HIDDEN),
+        granted_by_scepter: data.granted_by_scepter,
+        granted_by_shard: data.granted_by_shard,
         block: BlockTiming::Never,
         targets,
         target_team: data.target_team,
@@ -898,6 +905,8 @@ pub const fn imported_facts(data: &'static AbilityData) -> AbilityDef {
     let row = ability_from_data(BARE_ABILITY.id, data);
     AbilityDef {
         behavior: row.behavior.without(Behavior::TARGETING),
+        granted_by_scepter: row.granted_by_scepter,
+        granted_by_shard: row.granted_by_shard,
         damage: row.damage,
         dispel: row.dispel,
         breakable: row.breakable,
@@ -1039,6 +1048,25 @@ mod tests {
         assert!(curse.takes(UnitKind::Hero, false));
         assert!(curse.takes(UnitKind::CreepNeutral, false));
         assert!(!curse.takes(UnitKind::Courier, false));
+    }
+
+    #[test]
+    fn every_imported_upgrade_grant_reaches_the_ability_definition() {
+        for def in crate::ABILITIES.iter().filter(|def| !def.retired) {
+            let Some(data) = ability_data(def.key) else {
+                continue;
+            };
+            assert!(
+                !data.granted_by_scepter || def.granted_by_scepter,
+                "{} Scepter grant",
+                def.key
+            );
+            assert!(
+                !data.granted_by_shard || def.granted_by_shard,
+                "{} Shard grant",
+                def.key
+            );
+        }
     }
 
     #[test]
