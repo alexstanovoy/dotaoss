@@ -123,7 +123,6 @@ fn a_unit_vector_cast_reflects_back_from_echo_shell() {
         f.foe,
         crate::game::Modifier::new(ModifierKind::EchoShell, Some(f.foe), None, Some(100)),
     );
-    let hp = f.hp(f.hero);
     f.world.reflect_ability_if_echo_shell(
         f.hero,
         bota_proto::AbilityId::WALRUS_KICK,
@@ -133,8 +132,15 @@ fn a_unit_vector_cast_reflects_back_from_echo_shell() {
             end: f.pos(f.foe) + Vec2::from_ints(200, 0),
         },
     );
-    f.step(2);
-    assert!(f.hp(f.hero) < hp);
+    // Walrus Kick deals 550 Magical through level-one Tusk’s 27.25% resistance.
+    assert_eq!(
+        f.step_hits_of(
+            2,
+            f.hero,
+            bota_proto::Inflictor::Ability(bota_proto::AbilityId::WALRUS_KICK)
+        ),
+        [401]
+    );
 }
 
 #[test]

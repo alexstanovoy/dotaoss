@@ -41,12 +41,6 @@ fn magic_blow(world: &mut World, by: Entity, on: Entity, amount: i32) -> i32 {
         .expect("the blow is told")
 }
 
-/// What `on`'s magic resistance leaves of `amount`.
-fn after_resistance(world: &World, on: Entity, amount: i32) -> i32 {
-    let resist = world.stats.get(on).expect("derived").magic_resist_bp;
-    super::hero_harness::reported_damage(amount, DamageKind::Magical, Fixed::ZERO, resist)
-}
-
 /// What the carrier's magic resistance leaves of a blow that leaves a whole number: the Shadow
 /// Fiend's 25% and 0.125% of his 16 intelligence make 27%.
 fn whole_after_resistance(world: &World, on: Entity, amount: i32) -> i32 {
@@ -104,7 +98,7 @@ fn infused_raindrops_answer_to_a_blow_of_75_before_reductions_and_not_74() {
     let (mut world, hero, enemy, _) = carrier(6);
     assert_eq!(
         magic_blow(&mut world, enemy, hero, 74),
-        after_resistance(&world, hero, 74)
+        55 // 74 Magical through the Shadow Fiend’s 27% resistance.
     );
     assert_eq!(charges(&world, hero), Some(6), "nothing spent");
     assert_eq!(magic_blow(&mut world, enemy, hero, 75), 0);
@@ -277,15 +271,7 @@ fn piercing_magic_pays_combined_immunity_and_carried_resistance() {
                 }
                 _ => None,
             });
-        assert_eq!(
-            taken,
-            Some(super::hero_harness::reported_damage(
-                100,
-                DamageKind::Magical,
-                Fixed::ZERO,
-                combined
-            ))
-        );
+        assert_eq!(taken, Some(24));
     }
 }
 
@@ -312,12 +298,14 @@ fn magical_projectiles_and_unit_spells_pay_immunity_resistance() {
     use bota_core::ModifierKind;
     use bota_proto::{AbilityId as Ab, HeroId, Inflictor, Target};
 
-    for (hero, ability, dragon_form) in [
-        (HeroId::DRAGON_KNIGHT, Ab::DRAGON_TAIL, false),
-        (HeroId::DRAGON_KNIGHT, Ab::DRAGON_TAIL, true),
-        (HeroId::UNDYING, Ab::SOUL_RIP, false),
-        (HeroId::PHANTOM_LANCER, Ab::SPIRIT_LANCE, false),
-        (HeroId::VISAGE, Ab::SOUL_ASSUMPTION, false),
+    // Rank-one KV damage: Dragon Tail 60, Soul Rip 14 per unit (one donor),
+    // Spirit Lance 100, Soul Assumption 20. Pudge resists 27%, then Avatar another 60%.
+    for (hero, ability, dragon_form, expected) in [
+        (HeroId::DRAGON_KNIGHT, Ab::DRAGON_TAIL, false, (44, 18)),
+        (HeroId::DRAGON_KNIGHT, Ab::DRAGON_TAIL, true, (44, 18)),
+        (HeroId::UNDYING, Ab::SOUL_RIP, false, (11, 5)),
+        (HeroId::PHANTOM_LANCER, Ab::SPIRIT_LANCE, false, (73, 30)),
+        (HeroId::VISAGE, Ab::SOUL_ASSUMPTION, false, (15, 6)),
     ] {
         let damage = |immune| {
             let mut fx = HeroTestFixture::new(hero, 130);
@@ -356,12 +344,10 @@ fn magical_projectiles_and_unit_spells_pay_immunity_resistance() {
                 })
                 .expect("magic spell lands")
         };
-        let ordinary = damage(false);
-        let protected = damage(true);
-        assert!(ordinary > 0);
-        assert!(
-            (protected * 5 - ordinary * 2).abs() <= 4,
-            "{ability:?} {dragon_form} {ordinary} {protected}"
+        assert_eq!(
+            (damage(false), damage(true)),
+            expected,
+            "{ability:?} {dragon_form}"
         );
     }
 }
@@ -397,13 +383,5 @@ fn piercing_magical_damage_still_pays_debuff_immunity_magic_resistance() {
             EventKind::Damaged { target, amount, .. } if target == wire_id(hero) => Some(amount),
             _ => None,
         });
-    assert_eq!(
-        taken,
-        Some(super::hero_harness::reported_damage(
-            100,
-            DamageKind::Magical,
-            Fixed::ZERO,
-            combined
-        ))
-    );
+    assert_eq!(taken, Some(24));
 }

@@ -566,9 +566,22 @@ fn the_stormcrafter_chains_lightning_off_a_weakened_attacker() {
         other,
         "it has not reached it yet"
     );
-    run(&mut world, 12);
-    // Held for W0: the jump's 90 magical through 27% resistance is 65.7, a fractional amount.
-    assert!(health_of(&world, second) < other, "and then it leaps");
+    let damage: Vec<_> = (0..12)
+        .flat_map(|_| world.step())
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(id)),
+                ..
+            } if target == wire_id(second) && id == NeutralAbility::ChainLightning.id() => {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .collect();
+    // The rank-one chain deals 90 Magical through Shadow Fiend’s 27% resistance.
+    assert_eq!(damage, [66]);
 }
 
 /// A neutral's Chain Lightning leaps on after its caster falls (its chain outlives its source, as
@@ -604,13 +617,25 @@ fn the_stormcrafters_lightning_leaps_on_after_it_falls() {
         0,
     );
     world.set_order(watcher, UnitOrder::Stand);
-    let other = health_of(&world, second);
     world.push_hit(None, harpy, 1_000_000, DamageKind::Pure, None);
     world.step();
     assert!(!world.alive(harpy));
-    run(&mut world, 12);
-    // Held for W0: the jump's 90 magical through 27% resistance is 65.7, a fractional amount.
-    assert!(health_of(&world, second) < other, "the lightning leapt on");
+    let damage: Vec<_> = (0..12)
+        .flat_map(|_| world.step())
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(id)),
+                ..
+            } if target == wire_id(second) && id == NeutralAbility::ChainLightning.id() => {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .collect();
+    // The rank-one chain deals 90 Magical through Shadow Fiend’s 27% resistance.
+    assert_eq!(damage, [66]);
 }
 
 #[test]
@@ -642,24 +667,21 @@ fn the_bruiser_smashes_ahead_of_itself_when_hurt() {
     let hero = bystander(&mut world, CAMP + Vec2::from_ints(150, 0));
     world.settle();
     set_health_pct(&mut world, ogre, 60);
-    let before = health_of(&world, hero);
     rouse(&mut world, ogre, hero);
     // Dota 7.42: it tries at a 25% chance and waits eight seconds after a miss, so one attempt
     // falls every eight seconds. The match is seeded, so this is deterministic; the bound is the
     // rule's: sixteen attempts all missing would be a 1% chance.
     let attempts = 16;
-    assert!(until_cast(
-        &mut world,
-        ogre,
-        NeutralAbility::OgreSmash,
-        attempts * ticks_of_ms(8000)
-    ));
+    let smash = NeutralAbility::OgreSmash.id();
+    let damage = (0..attempts * ticks_of_ms(8000)).find_map(|_| {
+        // Ogre Smash uses the victim’s current HP. Level-one Shadow Fiend
+        // has 200 base plus 20 × 19 STR, for 580 full HP.
+        world.health.get_mut(hero).unwrap().hp = Fixed::from_int(580);
+        super::hero_harness::damage_from(&world.step(), ogre, hero, Some(Inflictor::Ability(smash)))
+    });
     assert!(carries(&world, hero, ModifierKind::Stunned));
-    // Held for W0: (200 + 8% of current health) magical through 27% resistance is fractional.
-    assert!(
-        before - health_of(&world, hero) >= 100,
-        "magic damage, a share of the health"
-    );
+    // (200 + 8% of 580) Magical through 27% MR leaves 179.872.
+    assert_eq!(damage, Some(180));
 }
 
 #[test]
@@ -824,7 +846,7 @@ fn a_kobold_soldier_casts_steal_weapon_down_a_line_breaking_and_hurting_everyone
     let behind = bystander(&mut world, CAMP + Vec2::from_ints(400, 0));
     let aside = bystander(&mut world, CAMP + Vec2::from_ints(300, 400));
     world.settle();
-    let before = [front, behind, aside].map(|hero| health_of(&world, hero));
+    let aside_hp = health_of(&world, aside);
     rouse(&mut world, soldier, front);
     assert!(
         until_cast(
@@ -844,8 +866,9 @@ fn a_kobold_soldier_casts_steal_weapon_down_a_line_breaking_and_hurting_everyone
         })
     };
     let mut first_left = None;
+    let mut events = Vec::new();
     for _ in 0..7 {
-        world.step();
+        events.extend(world.step());
         first_left = first_left.or_else(|| break_left(&world, front));
     }
     assert_eq!(
@@ -865,10 +888,23 @@ fn a_kobold_soldier_casts_steal_weapon_down_a_line_breaking_and_hurting_everyone
         !carries(&world, aside, ModifierKind::Broken),
         "one off the line is not"
     );
-    // Held for W0: 50 magical through 27% resistance is 36.5, a fractional amount.
-    assert!(health_of(&world, front) < before[0] - 30, "the line hurts");
-    assert!(health_of(&world, behind) < before[1] - 30, "all along it");
-    assert_eq!(health_of(&world, aside), before[2], "and only it");
+    // Steal Weapon deals 50 Magical through Shadow Fiend’s 27% resistance.
+    for target in [front, behind] {
+        assert_eq!(
+            super::hero_harness::damage_from(
+                &events,
+                soldier,
+                target,
+                Some(Inflictor::Ability(NeutralAbility::StealWeaponCast.id())),
+            ),
+            Some(37)
+        );
+    }
+    assert_eq!(
+        health_of(&world, aside),
+        aside_hp,
+        "and only the line takes damage"
+    );
 }
 
 /// Dota 7.42, Mud Golem: "Hurl Boulder ability replaced with Hurl Big Boulder. After a 1s windup,
@@ -935,8 +971,7 @@ fn a_mud_golem_hurls_a_big_boulder_that_stuns_everyone_within_175_of_where_it_la
         "not the one 500 away"
     );
     // base_damage 75 physical through the hero's armor of 4.1667 (25 agility / 6): 60 in Dota.
-    // Held: bota reports 61 (its 25 / 6 armor rounds the multiplier up).
-    assert!(blow > 50, "it hurts: {blow}");
+    assert_eq!(blow, 60);
     let (_, remaining) = world
         .modifiers
         .get(hit)

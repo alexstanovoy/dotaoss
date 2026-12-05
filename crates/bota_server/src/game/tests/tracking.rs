@@ -237,7 +237,6 @@ fn non_piercing_magical_spell_projectile_hits_bkb_with_dormant_debuff_and_non_pi
         Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(30)),
     );
     f.world.refresh_stats();
-    let hp_before = f.hp(f.foe);
     let from = f.pos(f.hero);
     let to = f.pos(f.foe);
     f.world.spawn_tracking_projectile(
@@ -266,10 +265,16 @@ fn non_piercing_magical_spell_projectile_hits_bkb_with_dormant_debuff_and_non_pi
             },
         },
     );
-    f.step(5);
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "non-piercing Magical projectile must still deal Magical damage through Debuff Immunity"
+    let events: Vec<_> = (0..5).flat_map(|_| f.world.step()).collect();
+    // The 200 Magical packet pays Pudge’s 27% resistance and Avatar’s 60%.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(AbilityId::DRAGON_TAIL))
+        ),
+        Some(59)
     );
     assert!(
         !f.world.held(f.foe),
@@ -334,7 +339,6 @@ fn non_piercing_physical_concoction_tracking_hits_avatar() {
         Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(30)),
     );
     f.world.refresh_stats();
-    let hp_before = f.hp(f.foe);
     f.world.spawn_tracking_projectile(
         f.pos(f.hero),
         Team::Radiant,
@@ -361,10 +365,18 @@ fn non_piercing_physical_concoction_tracking_hits_avatar() {
             },
         },
     );
-    f.step(5);
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "non-piercing Physical tracking hit must damage Avatar target"
+    let events: Vec<_> = (0..5).flat_map(|_| f.world.step()).collect();
+    // The 250 Physical packet faces 13/6 armor, unaffected by Avatar.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(bota_proto::Inflictor::Ability(
+                AbilityId::UNSTABLE_CONCOCTION
+            ))
+        ),
+        Some(222)
     );
     assert!(!f.world.held(f.foe), "stun stays dormant during Avatar");
     f.step(30);

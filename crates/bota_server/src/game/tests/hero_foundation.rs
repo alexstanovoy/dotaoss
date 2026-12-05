@@ -354,6 +354,29 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
     assert!(!f.world.held(f.foe));
 }
 
+/// Give the periodic-hit fixture a fractional health pool with no natural regeneration.
+fn low_hp_without_regen(f: &mut HeroTestFixture) {
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::WARCRY,
+                delta: StatDelta {
+                    hp_regen_amp_pct: -100,
+                    ..StatDelta::ZERO
+                },
+                stackable: false,
+                flags: ModFlags::UNDISPELLABLE,
+            },
+            None,
+            None,
+            Some(40),
+        ),
+    );
+    f.world.refresh_stats();
+    f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_ratio(201, 4);
+}
+
 #[test]
 fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     let mut f = HeroTestFixture::new(HeroId::CRYSTAL_MAIDEN, 500);
@@ -403,7 +426,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     assert_eq!(losses_of(&events, f.foe), [100, 100, 100]);
 
     // 2. Non-lethal Periodic DoT (`lethal: false`) never kills a target at low HP (stops at >= 1 HP).
-    f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(50);
+    low_hp_without_regen(&mut f);
     let non_lethal = ModifierKind::Periodic {
         effect: EffectId::BATTLE_HUNGER,
         interval_ticks: 10,
@@ -424,9 +447,9 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
         f.world.alive(f.foe),
         "non-lethal Periodic DoT must not kill"
     );
-    // The first beat takes what leaves 1 HP (held: a fractional amount reported rounded up).
-    assert!(!losses_of(&events, f.foe).is_empty());
-    assert!(f.hp(f.foe) >= Fixed::ONE);
+    // The beat removes exactly 49.25 from 50.25 HP, reporting 50.
+    assert_eq!(losses_of(&events, f.foe), [50]);
+    assert_eq!(f.hp(f.foe), Fixed::ONE);
 
     // 3. Periodic Heal (`is_heal: true`): 3 beats of 80 HP every 15 ticks over 45 ticks = +240 HP.
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
@@ -485,7 +508,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     f.world.refresh_stats();
     assert!(stats_of(&f.world, f.foe).spell_immune);
 
-    f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(50);
+    low_hp_without_regen(&mut f);
     let piercing_non_lethal = ModifierKind::Periodic {
         effect: EffectId::BATTLE_HUNGER,
         interval_ticks: 10,
@@ -511,13 +534,9 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
         f.world.alive(f.foe),
         "non-lethal piercing Periodic DoT must not kill the BKB target"
     );
-    // Held: the beat takes what leaves 1 HP, a fractional amount reported rounded up.
-    assert!(
-        f.hp(f.foe) < Fixed::from_int(10),
-        "non-lethal piercing Periodic Pure DoT must pierce Debuff Immunity down to the 1 HP floor: {:?}",
-        losses_of(&events, f.foe)
-    );
-    assert!(f.hp(f.foe) >= Fixed::ONE);
+    // The beat removes exactly 49.25 from 50.25 HP, reporting 50.
+    assert_eq!(losses_of(&events, f.foe), [50]);
+    assert_eq!(f.hp(f.foe), Fixed::ONE);
 
     // 2. The same non-lethal piercing Periodic DoT benefits from outgoing spell amp (+25%)
     //    and is absorbed by a Barrier (proving `removal = false`, NOT HP Removal).

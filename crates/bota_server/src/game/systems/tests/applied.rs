@@ -84,10 +84,8 @@ fn apply(world: &mut World, on: Entity, spec: ModifierSpec, ticks: u32) {
 
 /// Damage one blow of a kind takes off a target, through a whole tick.
 fn dealt(world: &mut World, from: Entity, to: Entity, amount: i32, kind: DamageKind) -> i32 {
-    let before = world.health.get(to).expect("standing").hp;
     world.push_hit(Some(from), to, amount, kind, None);
-    world.step();
-    (before - world.health.get(to).expect("standing").hp).to_int()
+    crate::game::tests::hero_harness::damage_on(&world.step(), to)
 }
 
 /// A requiem line in flight at a creep, its source carrying double
@@ -213,7 +211,8 @@ fn damage_modifiers_scale_and_resist_only_their_own_kind() {
     use DamageKind::{Magical, Physical, Pure};
     let (mut world, hero, creep) = arena();
     let physical = dealt(&mut world, hero, creep, 100, Physical);
-    assert!(physical > 0, "armor leaves something of a physical blow");
+    // A melee creep has 2 armor: 100 / (1 + 0.06 × 2) reports 90.
+    assert_eq!(physical, 90);
     let nominal = ModifierSpec::NOMINAL;
     let half_resist = spec(|s| s.magic_resist = 5_000);
     let immune = spec(|s| s.magic_resist = 10_000);
@@ -239,7 +238,7 @@ fn damage_modifiers_scale_and_resist_only_their_own_kind() {
             physical_x2,
             nominal,
             Physical,
-            2 * physical,
+            179, // 200 / (1 + 0.06 × 2)
             "amplified physical",
         ),
         (

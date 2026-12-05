@@ -12,7 +12,7 @@ use bota_proto::{
     ModifierSpec, Order, SlotId, Target, Team, Vec2,
 };
 
-use super::hero_harness::{cast_for, give_item, hp_of, order_for, spawn_seated, stats_of};
+use super::hero_harness::{cast_for, give_item, order_for, spawn_seated, stats_of};
 use crate::game::{
     AppliedModifier, AppliedModifiers, AppliedOrigin, AreaQuery, Dispel, DispelPower, Entity, Hit,
     Modifier, Pierce, UnitOrder, World, wire_id,
@@ -391,13 +391,18 @@ fn lotus_orb_reflects_block_timing_impact_at_impact_not_cast() {
     super::support::put_from(&mut world, foe, ModifierKind::EchoShell, foe, 150);
     world.refresh_stats();
 
-    let sven_hp_before = hp_of(&world, sven);
-    for _ in 0..40 {
-        world.advance_trusted(&[]);
-    }
-    assert!(
-        hp_of(&world, sven) < sven_hp_before,
-        "Echo Shell applied mid-flight reflects BlockTiming::Impact projectile at impact"
+    let events: Vec<_> = (0..40).flat_map(|_| world.step()).collect();
+    // Storm Bolt rank one deals 80 Magical against Sven's 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            foe,
+            sven,
+            Some(bota_proto::Inflictor::Ability(
+                bota_proto::AbilityId::STORM_BOLT
+            )),
+        ),
+        Some(59)
     );
 }
 
@@ -682,13 +687,18 @@ fn lotus_impact_reflection_bypasses_fog_and_cast_range() {
         "foe must not see Sven in fog before impact"
     );
 
-    let sven_hp_before = hp_of(&world, sven);
-    for _ in 0..150 {
-        world.advance_trusted(&[]);
-    }
-    assert!(
-        hp_of(&world, sven) < sven_hp_before,
-        "Lotus Orb impact-time reflection must launch and hit Sven despite fog & out-of-range"
+    let events: Vec<_> = (0..150).flat_map(|_| world.step()).collect();
+    // Storm Bolt rank one deals 80 Magical against Sven's 27% resistance.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            foe,
+            sven,
+            Some(bota_proto::Inflictor::Ability(
+                bota_proto::AbilityId::STORM_BOLT
+            )),
+        ),
+        Some(59)
     );
 }
 

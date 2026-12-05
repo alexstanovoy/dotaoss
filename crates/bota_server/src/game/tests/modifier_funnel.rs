@@ -420,15 +420,11 @@ fn dispelled_spike_and_ravage_damage_debuff_immune_heroes() {
             Modifier::new(ModifierKind::SpellImmunity, None, None, Some(90)),
         );
         f.world.ensure_stats(f.foe);
-        let hp = f.hp(f.foe);
-        let resist = f.world.stats.get(f.foe).unwrap().magic_resist_bp;
         f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Strong);
-        f.step(1);
-        let lost = (hp - f.hp(f.foe)).to_int();
-        // Held for W0: 100 * 0.73 * 0.4 under the immunity's 60% is 29.2, fractional.
+        // The injected 100 Magical hit pays Pudge’s 27% resistance and Avatar’s 60%.
         assert_eq!(
-            lost,
-            bota_core::amplify(100, rules::NOMINAL_BP - resist),
+            f.step_hits_of(1, f.foe, Inflictor::Ability(ability)),
+            [30],
             "{ability:?}"
         );
     }

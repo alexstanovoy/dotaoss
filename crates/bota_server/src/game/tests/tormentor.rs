@@ -4,8 +4,7 @@
 use bota_client_core::order_legality::{OrderContext, Verdict};
 use bota_core::{
     Catalogue, HeroUpgrade, ModFlags, ModifierKind, StatDelta, TORMENTOR_DAY_CHASM,
-    TORMENTOR_NIGHT_CHASM, map_of, mitigate, rules, tormentor_reflect_permille,
-    tormentor_shield_cap_fixed,
+    TORMENTOR_NIGHT_CHASM, map_of, rules, tormentor_reflect_permille, tormentor_shield_cap_fixed,
 };
 use bota_proto::{
     AbilityId, AbilitySlot, CreepTier, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor,
@@ -742,19 +741,27 @@ fn reflect_counts_debuff_immune_hero_in_split_with_exact_typed_losses() {
     let inf = Some(Inflictor::Ability(AbilityId::SONIC_WAVE));
 
     // 240 input × 15% ÷ two eligible heroes leaves an 18-point pre-mitigation share.
-    // Sniper pays his share through 4.5 armor or 26.5% resistance.
-    for kind in [DamageKind::Pure, DamageKind::Physical, DamageKind::Magical] {
-        let stats = world.stats.get(sniper).unwrap();
-        let expected = bota_core::Damage::whole(18)
-            .mitigate(kind, stats.armor, stats.magic_resist_bp)
-            .health();
+    // Sniper has 27 AGI (4.5 armor) and 15 INT (26.875% magic resistance).
+    for (kind, expected, report) in [
+        (DamageKind::Pure, Fixed::from_int(18), 18),
+        (DamageKind::Physical, Fixed::from_ratio(1800, 127), 15),
+        (DamageKind::Magical, Fixed::from_ratio(1053, 80), 14),
+    ] {
         world.health.get_mut(sniper).unwrap().hp = sniper_max;
         world
             .hits
             .push_back(Hit::spell(Some(sniper), inf, tormentor, 240, kind, 10_000));
-        world.step();
+        let events = world.step();
         assert_eq!(world.health.get(axe).unwrap().hp, axe_max);
-        assert_eq!(sniper_max - world.health.get(sniper).unwrap().hp, expected);
+        assert_eq!(
+            super::hero_harness::hits_on(&events, sniper).collect::<Vec<_>>(),
+            [report]
+        );
+        let lost = sniper_max - world.health.get(sniper).unwrap().hp;
+        assert!(
+            (lost - expected).abs() <= Fixed::from_ratio(1, 1000),
+            "{lost:?} vs {expected:?}"
+        );
     }
     assert_eq!(tormentor_reflect_permille(15, 6), 675);
     assert_eq!(tormentor_reflect_permille(15, 10), 675);
@@ -1178,22 +1185,22 @@ fn the_shining_splits_10_every_6_ticks_within_1024u_and_hits_bkb_with_exact_mr()
     for u in [creep, h1024, h1025, h_bkb] {
         world.health.get_mut(u).unwrap().hp = world.stats.get(u).unwrap().max_hp;
     }
-    let mag_of = |w: &World, u: Entity| Fixed {
-        raw: mitigate(
-            Fixed::from_int(2).raw,
-            DamageKind::Magical,
-            Fixed::ZERO,
-            w.stats.get(u).unwrap().magic_resist_bp,
-        ),
-    };
-    let (exp_1024, exp_bkb) = (mag_of(&world, h1024), mag_of(&world, h_bkb));
-    world.step();
-    let lost = |w: &World, u: Entity| w.stats.get(u).unwrap().max_hp - w.health.get(u).unwrap().hp;
-    assert_eq!(lost(&world, creep), Fixed::from_int(2));
-    assert_eq!(lost(&world, h1024), exp_1024);
-    assert_eq!(lost(&world, h_bkb), exp_bkb);
-    assert!(exp_bkb > Fixed::ZERO && exp_bkb < exp_1024);
-    assert_eq!(lost(&world, h1025), Fixed::ZERO);
+    let events = world.step();
+    let lost = |u| world.stats.get(u).unwrap().max_hp - world.health.get(u).unwrap().hp;
+    // Five recipients share the 10-point tick. The creep has no MR, Axe
+    // resists 27.25%, and Lina resists 28.5% followed by Avatar’s 60%.
+    for (unit, exact, reports) in [
+        (creep, Fixed::from_int(2), &[2][..]),
+        (h1024, Fixed::from_ratio(1455, 1000), &[2][..]),
+        (h_bkb, Fixed::from_ratio(572, 1000), &[1][..]),
+        (h1025, Fixed::ZERO, &[][..]),
+    ] {
+        assert_eq!(
+            super::hero_harness::hits_on(&events, unit).collect::<Vec<_>>(),
+            reports
+        );
+        assert!((lost(unit) - exact).abs() <= Fixed::from_ratio(1, 1000));
+    }
 }
 
 #[test]
