@@ -183,12 +183,307 @@ fn vengeful_spirits_ability_slots_follow_dotas_layout() {
     );
 }
 
-/// Lua asserting that the slots of `hero` hold what its script lists, in order: `GetAbilityInSlot` answers an ability or talent
-/// the registry knows under its key, nil for a script slot Dota keeps empty (`generic_hidden`) or an ability bota carries no
-/// row for, the Attribute Bonus right after the script's last slot, and every talent as one with a maximum level of four.
+#[test]
+fn rubicks_slots_seat_dotas_empty_and_hidden_placeholders() {
+    // Dota 7.42a (round-5 run probe14, Rubick): the script's empty1 and empty2 (3, 4) and hidden1 to hidden5 (7, 8,
+    // 19-21) answer as abilities no point learns: empty ones visible, hidden ones hidden, all of maximum level 0; the
+    // Attribute Bonus follows the last script key (22).
+    assert_body_completes_as(
+        "npc_dota_hero_rubick",
+        &slot_table_body(
+            "0 rubick_telekinesis false 4
+             1 rubick_fade_bolt false 4
+             2 rubick_arcane_supremacy false 4
+             3 rubick_empty1 false 0
+             4 rubick_empty2 false 0
+             5 rubick_spell_steal false 3
+             6 rubick_telekinesis_land true 1
+             7 rubick_hidden1 true 0
+             8 rubick_hidden2 true 0
+             9 rubick_curiosity true 1
+             10 rubick_telekinesis_land_self true 1
+             11 special_bonus_unique_rubick_4 false 4
+             12 special_bonus_hp_200 false 4
+             13 special_bonus_unique_rubick_6 false 4
+             14 special_bonus_unique_rubick_3 false 4
+             15 special_bonus_unique_rubick_fade_bolt_spell_reduction false 4
+             16 special_bonus_unique_rubick_8 false 4
+             17 special_bonus_unique_rubick_curiosity_factor false 4
+             18 special_bonus_unique_rubick_5 false 4
+             19 rubick_hidden3 true 0
+             20 rubick_hidden4 true 0
+             21 rubick_hidden5 true 0
+             22 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn ringmasters_slots_follow_dotas_layout() {
+    // Dota 7.42a (round-5 run probe14, Ringmaster): the five abilities the script lists after the talents (15-19)
+    // follow them and the Attribute Bonus comes after those (20); Tame the Beasts' Crack answers the MaxLevel 4 its
+    // script gives it.
+    assert_body_completes_as(
+        "npc_dota_hero_ringmaster",
+        &slot_table_body(
+            "0 ringmaster_tame_the_beasts false 4
+             1 ringmaster_the_box false 4
+             2 ringmaster_impalement false 4
+             3 ringmaster_empty_souvenir false 1
+             4 ringmaster_spotlight true 1
+             5 ringmaster_wheel false 3
+             6 ringmaster_tame_the_beasts_crack true 4
+             7 special_bonus_unique_ringmaster_dagger_charge false 4
+             8 special_bonus_unique_ringmaster_whip_radius false 4
+             9 special_bonus_unique_ringmaster_dagger_penetrates false 4
+             10 special_bonus_unique_ringmaster_whip_debuff_immunity false 4
+             11 special_bonus_unique_ringmaster_dagger_bleed_and_slow_duration false 4
+             12 special_bonus_unique_ringmaster_whip_damage false 4
+             13 special_bonus_unique_ringmaster_wheel_radius false 4
+             14 special_bonus_unique_ringmaster_the_box_strong_dispel_and_flying false 4
+             15 ringmaster_dark_carnival_souvenirs true 1
+             16 ringmaster_funhouse_mirror true 1
+             17 ringmaster_strongman_tonic true 1
+             18 ringmaster_whoopee_cushion true 1
+             19 ringmaster_summon_unicycle true 1
+             20 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn kezs_slots_follow_dotas_layout() {
+    // Dota 7.42a (round-5 run probe14, Kez): the script's empty slot 4 answers nil and the hidden Sai abilities answer
+    // the MaxLevel their script gives (4, Raven's Veil 3).
+    assert_body_completes_as(
+        "npc_dota_hero_kez",
+        &slot_table_body(
+            "0 kez_echo_slash false 4
+             1 kez_grappling_claw false 4
+             2 kez_kazurai_katana false 4
+             3 kez_switch_weapons false 1
+             5 kez_raptor_dance false 3
+             6 kez_falcon_rush true 4
+             7 kez_talon_toss true 4
+             8 kez_shodo_sai true 4
+             9 kez_ravens_veil true 3
+             10 kez_shodo_sai_parry_cancel true 1
+             11 special_bonus_unique_kez_switch_weapons_swap_bonus false 4
+             12 special_bonus_unique_kez_raptor_dance_radius false 4
+             13 special_bonus_unique_kez_falcon_rush_duration false 4
+             14 special_bonus_unique_kez_raptor_dance_strikes false 4
+             15 special_bonus_unique_kez_kazura_katana_bleed_damage false 4
+             16 special_bonus_unique_kez_falcon_rush_attack_speed false 4
+             17 special_bonus_unique_kez_mark_damage false 4
+             18 special_bonus_unique_kez_echo_slash_strike_count false 4
+             19 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn doom_bringers_slots_seat_dotas_empty_placeholders() {
+    // Dota 7.42a (round-5 run probe14, Doom): the script's empty1 and empty2 (3, 4) answer as visible abilities of
+    // maximum level 0.
+    assert_body_completes_as(
+        "npc_dota_hero_doom_bringer",
+        &slot_table_body(
+            "0 doom_bringer_devour false 4
+             1 doom_bringer_scorched_earth false 4
+             2 doom_bringer_infernal_blade false 4
+             3 doom_bringer_empty1 false 0
+             4 doom_bringer_empty2 false 0
+             5 doom_bringer_doom false 3
+             6 doom_bringer_lvl_pain true 1
+             7 special_bonus_magic_resistance_10 false 4
+             8 special_bonus_unique_doom_4 false 4
+             9 special_bonus_unique_doom_6 false 4
+             10 special_bonus_unique_doom_1 false 4
+             11 special_bonus_unique_doom_9 false 4
+             12 special_bonus_attack_damage_66 false 4
+             13 special_bonus_unique_doom_10 false 4
+             14 special_bonus_unique_doom_11 false 4
+             15 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn invokers_slots_seat_dotas_empty_placeholders_and_no_attribute_bonus() {
+    // Dota 7.42a (round-5 run probe14, Invoker): the script's empty1 and empty2 (3, 4) answer as visible abilities of
+    // maximum level 0, and the script's 24 keys leave no slot for an Attribute Bonus: GetAbilityInSlot answers nil
+    // after the last talent.
+    assert_body_completes_as(
+        "npc_dota_hero_invoker",
+        &slot_table_body(
+            "0 invoker_quas false 8
+             1 invoker_wex false 8
+             2 invoker_exort false 8
+             3 invoker_empty1 false 0
+             4 invoker_empty2 false 0
+             5 invoker_invoke false 1
+             6 invoker_cold_snap true 1
+             7 invoker_ghost_walk true 1
+             8 invoker_tornado true 1
+             9 invoker_emp true 1
+             10 invoker_alacrity true 1
+             11 invoker_chaos_meteor true 1
+             12 invoker_sun_strike true 1
+             13 invoker_forge_spirit true 1
+             14 invoker_ice_wall true 1
+             15 invoker_deafening_blast true 1
+             16 special_bonus_unique_invoker_ice_wall_dps false 4
+             17 special_bonus_unique_invoker_3 false 4
+             18 special_bonus_unique_invoker_5 false 4
+             19 special_bonus_unique_invoker_9 false 4
+             20 special_bonus_unique_invoker_13 false 4
+             21 special_bonus_unique_invoker_forged_spirit_armor_reduction false 4
+             22 special_bonus_unique_invoker_2 false 4
+             23 special_bonus_unique_invoker_additional_chaos_meteors false 4",
+        ),
+    );
+}
+
+#[test]
+fn troll_warlords_melee_whirling_axes_answer_visible_at_the_opening() {
+    // Dota 7.42a (round-5 run probe14, Troll Warlord): the melee Whirling Axes, which bota keeps out of its book while
+    // the hero throws, answer visible with the MaxLevel 4 their script gives.
+    assert_body_completes_as(
+        "npc_dota_hero_troll_warlord",
+        &slot_table_body(
+            "0 troll_warlord_switch_stance false 1
+             1 troll_warlord_whirling_axes_ranged false 4
+             2 troll_warlord_whirling_axes_melee false 4
+             3 troll_warlord_fervor false 4
+             4 troll_warlord_berserkers_rage false 4
+             5 troll_warlord_battle_trance false 3
+             6 special_bonus_unique_troll_warlord_whirling_axes_debuff_duration false 4
+             7 special_bonus_unique_troll_warlord_2 false 4
+             8 special_bonus_unique_troll_warlord_5 false 4
+             9 special_bonus_unique_troll_warlord false 4
+             10 special_bonus_unique_troll_warlord_battle_trance_movespeed false 4
+             11 special_bonus_unique_troll_warlord_3 false 4
+             12 special_bonus_unique_troll_warlord_6 false 4
+             13 special_bonus_unique_troll_warlord_4 false 4
+             14 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn oracles_diviners_deck_answers_hidden_without_the_scepter() {
+    // Dota 7.42a (round-5 run probe14, Oracle): Diviner's Deck, the innate at 4, answers hidden.
+    assert_body_completes_as(
+        "npc_dota_hero_oracle",
+        &slot_table_body(
+            "0 oracle_fortunes_end false 4
+             1 oracle_fates_edict false 4
+             2 oracle_purifying_flames false 4
+             3 oracle_rain_of_destiny true 1
+             4 oracle_diviners_deck true 1
+             5 oracle_false_promise false 3
+             6 oracle_prognosticate false 1
+             7 special_bonus_unique_oracle_2 false 4
+             8 special_bonus_unique_oracle_9 false 4
+             9 special_bonus_unique_oracle_3 false 4
+             10 special_bonus_unique_oracle_8 false 4
+             11 special_bonus_unique_oracle_6 false 4
+             12 special_bonus_unique_oracle_5 false 4
+             13 special_bonus_unique_oracle_7 false 4
+             14 special_bonus_unique_oracle false 4
+             15 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn morphlings_attribute_shift_strength_answers_visible() {
+    // Dota 7.42a (round-5 run probe14, Morphling): Attribute Shift (Strength Gain) answers visible, as the Agility one
+    // does, and Morph Replicate answers its MaxLevel 3.
+    assert_body_completes_as(
+        "npc_dota_hero_morphling",
+        &slot_table_body(
+            "0 morphling_waveform false 4
+             1 morphling_adaptive_strike_agi false 4
+             3 morphling_morph_agi false 4
+             4 morphling_morph_str false 4
+             5 morphling_replicate false 3
+             6 morphling_morph_replicate true 3
+             8 morphling_ebb_and_flow true 1
+             9 special_bonus_magic_resistance_15 false 4
+             10 special_bonus_unique_morphling_8 false 4
+             11 special_bonus_unique_morphling_1 false 4
+             12 special_bonus_attack_range_75 false 4
+             13 special_bonus_unique_morphling_7 false 4
+             14 special_bonus_agility_15 false 4
+             15 special_bonus_unique_morphling_waveform_cooldown false 4
+             16 special_bonus_strength_35 false 4
+             17 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn visages_stone_form_answers_hidden_and_the_cloak_has_no_variant_slot() {
+    // Dota 7.42a (round-5 run probe14, Visage): Stone Form (6) answers hidden although its script lacks the flag, with
+    // the MaxLevel 3 its script gives, and no slot follows the Attribute Bonus.
+    assert_body_completes_as(
+        "npc_dota_hero_visage",
+        &slot_table_body(
+            "0 visage_grave_chill false 4
+             1 visage_soul_assumption false 4
+             2 visage_gravekeepers_cloak false 4
+             3 visage_stone_form_self_cast false 3
+             4 visage_silent_as_the_grave false 1
+             5 visage_summon_familiars false 3
+             6 visage_summon_familiars_stone_form true 3
+             7 special_bonus_unique_visage_soul_assumption_cooldown false 4
+             8 special_bonus_unique_visage_7 false 4
+             9 special_bonus_unique_visage_grave_chill_duration false 4
+             10 special_bonus_unique_visage_3 false 4
+             11 special_bonus_unique_visage_4 false 4
+             12 special_bonus_unique_visage_1 false 4
+             13 special_bonus_unique_visage_cloak_recovery_time false 4
+             14 special_bonus_unique_visage_6 false 4
+             15 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn chaos_knights_armageddons_flank_end_answers_hidden_at_the_opening() {
+    // Dota 7.42a (round-5 run probe14, Chaos Knight): Armageddon's Flank's end (6) answers hidden, as its script flags
+    // it. Its state while the Flank runs is not probed, and bota answers it hidden throughout.
+    assert_body_completes_as(
+        "npc_dota_hero_chaos_knight",
+        &slot_table_body(
+            "0 chaos_knight_chaos_bolt false 4
+             1 chaos_knight_reality_rift false 4
+             2 chaos_knight_chaos_strike false 4
+             3 chaos_knight_armageddon false 1
+             5 chaos_knight_phantasm false 3
+             6 chaos_knight_armageddons_flank_end true 1
+             7 special_bonus_unique_chaos_knight_6 false 4
+             8 special_bonus_unique_chaos_knight_2 false 4
+             9 special_bonus_unique_chaos_knight_8 false 4
+             10 special_bonus_strength_10 false 4
+             11 special_bonus_unique_chaos_knight_3 false 4
+             12 special_bonus_unique_chaos_knight false 4
+             13 special_bonus_unique_chaos_knight_5 false 4
+             14 special_bonus_unique_chaos_knight_7 false 4
+             15 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+/// Lua asserting that the slots of `hero` hold what its script lists, in order: `GetAbilityInSlot` answers an ability, placeholder or
+/// talent under the key the script lists, nil for a slot Dota keeps empty (`generic_hidden`), the Attribute Bonus right after the
+/// script's last slot when the script leaves room for one, and every talent as one with a maximum level of four.
 fn script_order_body(data: &bota_core::HeroData) -> String {
     let seated = |key: &&str| {
-        data.talents.contains(key) || ABILITIES.iter().any(|ability| ability.key == *key)
+        data.talents.contains(key)
+            || ABILITIES.iter().any(|ability| ability.key == *key)
+            || bota_core::ability_data(key).is_some()
     };
     let rows: String = data
         .script_slots
@@ -202,6 +497,13 @@ fn script_order_body(data: &bota_core::HeroData) -> String {
         .iter()
         .map(|key| format!("['{key}'] = true, "))
         .collect();
+    let bonus = if data.script_slots.len() < 24 {
+        "assert(bonus ~= nil and bonus:GetName() == 'special_bonus_attributes', 'no Attribute Bonus after the script')
+         assert(bot:GetAbilityByName('special_bonus_attributes') ~= nil, 'no Attribute Bonus by name')"
+    } else {
+        "assert(bonus == nil, 'an Attribute Bonus where the script lists every slot')
+         assert(bot:GetAbilityByName('special_bonus_attributes') == nil, 'an Attribute Bonus by name')"
+    };
     format!(
         "local expected, talents = {{{rows}}}, {{{talents}}}
          for slot = 0, {last} do
@@ -213,7 +515,7 @@ fn script_order_body(data: &bota_core::HeroData) -> String {
             end
          end
          local bonus = bot:GetAbilityInSlot({len})
-         assert(bonus ~= nil and bonus:GetName() == 'special_bonus_attributes', '{hero} has no Attribute Bonus after its script')
+         {bonus}
          assert(bot:GetAbilityInSlot({len} + 1) == nil, '{hero} holds an ability its script never names')",
         hero = data.key,
         last = data.script_slots.len() - 1,
@@ -226,5 +528,36 @@ fn every_heros_slots_follow_the_order_of_its_script() {
     for hero in bota_core::HEROES.iter() {
         let data = bota_core::hero_data(hero.id).expect("hero data");
         assert_body_completes_as(hero.key, &script_order_body(data));
+    }
+}
+
+#[test]
+fn a_placeholder_key_resolves_by_name_to_an_ability_no_point_learns() {
+    // Dota 7.42a (round-5 run probe14): GetAbilityByName found every one of these, empty ones visible and hidden ones
+    // hidden, all of maximum level 0 and level 0.
+    for (hero, key, hidden) in [
+        ("npc_dota_hero_rubick", "rubick_empty1", false),
+        ("npc_dota_hero_rubick", "rubick_empty2", false),
+        ("npc_dota_hero_rubick", "rubick_hidden1", true),
+        ("npc_dota_hero_rubick", "rubick_hidden2", true),
+        ("npc_dota_hero_rubick", "rubick_hidden3", true),
+        ("npc_dota_hero_rubick", "rubick_hidden4", true),
+        ("npc_dota_hero_rubick", "rubick_hidden5", true),
+        ("npc_dota_hero_doom_bringer", "doom_bringer_empty1", false),
+        ("npc_dota_hero_doom_bringer", "doom_bringer_empty2", false),
+        ("npc_dota_hero_invoker", "invoker_empty1", false),
+        ("npc_dota_hero_invoker", "invoker_empty2", false),
+    ] {
+        assert_body_completes_as(
+            hero,
+            &format!(
+                "local ability = bot:GetAbilityByName('{key}')
+                 assert(ability ~= nil, '{key} is not found')
+                 assert(ability:GetName() == '{key}')
+                 assert(ability:IsHidden() == {hidden}, '{key} IsHidden ' .. tostring(ability:IsHidden()))
+                 assert(ability:GetMaxLevel() == 0, '{key} GetMaxLevel ' .. ability:GetMaxLevel())
+                 assert(ability:GetLevel() == 0 and not ability:IsTalent() and not ability:CanAbilityBeUpgraded())"
+            ),
+        );
     }
 }

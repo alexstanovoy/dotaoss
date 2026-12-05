@@ -1306,7 +1306,7 @@ pub(crate) fn assert_body_completes_as(hero: &str, body: &str) {
     );
 }
 
-/// Lua asserting `GetAbilityInSlot(slot)` for slots 0-20 against `rows` ("slot name hidden max", one per line); every
+/// Lua asserting `GetAbilityInSlot(slot)` for slots 0-40 against `rows` ("slot name hidden max", one per line); every
 /// slot no row names must be empty.
 pub(crate) fn slot_table_body(rows: &str) -> String {
     let mut table = String::new();
@@ -1318,7 +1318,7 @@ pub(crate) fn slot_table_body(rows: &str) -> String {
     }
     format!(
         "local expected = {{{table}}}
-         for slot = 0, 20 do
+         for slot = 0, 40 do
             local ability, want = bot:GetAbilityInSlot(slot), expected[slot]
             local name = ability and ability:GetName() or 'nil'
             assert(name == (want and want[1] or 'nil'), 'slot ' .. slot .. ' holds ' .. name .. ', Dota ' .. (want and want[1] or 'nil'))
