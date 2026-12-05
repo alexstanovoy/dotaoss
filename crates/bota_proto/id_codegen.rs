@@ -15,7 +15,7 @@ pub struct Id {
 
 pub type Ids = [Vec<Id>; TYPES.len()];
 
-const SPACES: [&str; 5] = ["hero", "ability", "item", "effect", "neutral"];
+const SPACES: [&str; 6] = ["hero", "ability", "item", "effect", "neutral", "unit"];
 
 #[derive(Default)]
 struct Names<'a> {

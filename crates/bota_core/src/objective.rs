@@ -93,6 +93,7 @@ pub const OUTPOST_OPENS: Until = Until::AnyOf(&[
 /// own (7.33: "Outposts no longer provide vision"), on the filler hull
 /// [U:3853-3879].
 pub const OUTPOST: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_watch_tower"),
     kind: UnitKind::Outpost,
     max_hp: OUTPOST_HP,
     collision: rules::FILLER_COLLISION,
@@ -155,6 +156,7 @@ pub use crate::map_data::DOTA_WATCHERS;
 /// [U:21460-21482]. Its sight is the neutral team's; a side sees through it
 /// only while it is lit for that side.
 pub const WATCHER: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_lantern"),
     kind: UnitKind::Watcher,
     max_hp: WATCHER_HP,
     day_vision: WATCHER_DAY_VISION,
@@ -221,6 +223,7 @@ pub use crate::map_data::DOTA_SHRINES;
 /// blocks nothing there; its kind is `walkable`), with the filler's bound
 /// [LIQ Shrine of Wisdom].
 pub const SHRINE: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_xp_fountain"),
     kind: UnitKind::Shrine,
     max_hp: SHRINE_HP,
     collision: 0,
@@ -331,6 +334,7 @@ pub use crate::map_data::DOTA_TWIN_GATES;
 /// A Twin Gate: an invulnerable building of the neutral team on the filler
 /// hull, with no attack and no mana [U:20700-20788; LIQ Twin Gate].
 pub const TWIN_GATE: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_unit_twin_gate"),
     kind: UnitKind::TwinGate,
     max_hp: TWIN_GATE_HP,
     day_vision: TWIN_GATE_VISION,
@@ -467,6 +471,7 @@ pub use crate::map_data::{TORMENTOR_DAY_CHASM, TORMENTOR_NIGHT_CHASM};
 /// The Tormentor (`npc_dota_miniboss`): immobile ancient boss with 1 HP, 20 HP/s base regen,
 /// 20 armor (floored at 0), 55% magic resistance, 0% status resistance, and no attack.
 pub const TORMENTOR: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_miniboss"),
     kind: UnitKind::Tormentor,
     forced_move_immune: true,
     base_level: 1,

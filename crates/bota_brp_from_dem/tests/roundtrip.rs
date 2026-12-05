@@ -846,6 +846,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         is_illusion: false,
         neutral: None,
         control_host: None,
+        template: None,
         summoned_by: None,
     };
 

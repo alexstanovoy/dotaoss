@@ -110,6 +110,7 @@ mod unit;
 mod unit_definition;
 mod unit_kind;
 mod unit_neutral;
+mod unit_template;
 mod upgrades;
 mod wave;
 mod wave_data;
@@ -176,6 +177,7 @@ pub use unit::*;
 pub use unit_definition::*;
 pub use unit_kind::*;
 pub use unit_neutral::*;
+pub use unit_template::*;
 pub use wave::*;
 
 const fn step_distinct_bit(seen: u64, bit: u64) -> u64 {

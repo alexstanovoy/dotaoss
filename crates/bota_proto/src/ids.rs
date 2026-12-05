@@ -60,6 +60,55 @@ include!(concat!(env!("OUT_DIR"), "/HeroId.rs"));
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NeutralId(pub u16);
 
+/// Selects the unit of Dota's a body is: the template its model, animations and
+/// sounds belong to (`npc_dota_lone_druid_bear1`, `npc_dota_goodguys_tower2_mid`,
+/// `npc_dota_hero_pudge`), by the key of `registry/ids.txt`'s `unit` space. A
+/// summon, a creep, a building, a ward, a courier and an illusion of a hero
+/// each have one; what [`UnitView::kind`](crate::UnitView::kind) tells apart is
+/// only the sort of unit.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UnitTemplateId(pub u16);
+
+impl UnitTemplateId {
+    /// The template Dota's `key` names, if the registry has one.
+    #[must_use]
+    pub fn of_key(key: &str) -> Option<Self> {
+        let by_key = &templates().by_key;
+        by_key
+            .binary_search_by(|&(held, _)| held.cmp(key))
+            .ok()
+            .map(|at| Self(by_key[at].1))
+    }
+
+    /// Dota's key of this template, if the registry has the id.
+    #[must_use]
+    pub fn key(self) -> Option<&'static str> {
+        templates().by_id.get(usize::from(self.0)).copied()
+    }
+}
+
+/// The registry's unit space, by id and by key, read once.
+struct Templates {
+    by_id: Vec<&'static str>,
+    by_key: Vec<(&'static str, u16)>,
+}
+
+fn templates() -> &'static Templates {
+    static TEMPLATES: std::sync::OnceLock<Templates> = std::sync::OnceLock::new();
+    TEMPLATES.get_or_init(|| {
+        let mut by_key: Vec<(&'static str, u16)> =
+            crate::registry::registered(crate::IdSpace::Unit)
+                .map(|entry| (entry.name, entry.id))
+                .collect();
+        by_key.sort_unstable();
+        let mut by_id = vec![""; by_key.len()];
+        for &(name, id) in &by_key {
+            by_id[usize::from(id)] = name;
+        }
+        Templates { by_id, by_key }
+    })
+}
+
 /// Selects one specific ability, independent of which hero owns it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AbilityId(pub u16);

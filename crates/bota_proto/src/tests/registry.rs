@@ -104,6 +104,7 @@ fn every_id_space_is_numbered_densely_once() {
         IdSpace::Item,
         IdSpace::Effect,
         IdSpace::Neutral,
+        IdSpace::Unit,
     ] {
         let entries: Vec<RegisteredId> = registered(space).collect();
         let mut ids: Vec<u16> = entries.iter().map(|entry| entry.id).collect();
@@ -135,6 +136,7 @@ fn is_dota_key(space: IdSpace, name: &str) -> bool {
         IdSpace::Item => &["item_"],
         IdSpace::Effect => &["modifier_", "bota_"],
         IdSpace::Neutral => &["npc_dota_"],
+        IdSpace::Unit => &["npc_dota_", "ent_dota_"],
     };
     !name.is_empty()
         && name

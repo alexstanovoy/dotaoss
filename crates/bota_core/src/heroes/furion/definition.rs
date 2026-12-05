@@ -3,6 +3,7 @@ unit!(600);
 /// Base Treant summoned by Nature's Call (`npc_dota_furion_treant`).
 /// Level-scaled HP, damage, armor, and move speed are applied via `StatBonus` / `StatMod` on spawn.
 pub const TREANT_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_furion_treant"),
     kind: UnitKind::CreepNeutral,
     max_hp: 550,
     hp_regen: crate::hero_data::per_tick_of(crate::Dec::of("2.5")),

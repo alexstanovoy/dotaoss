@@ -2,6 +2,7 @@ unit!(600);
 
 /// Immobile Skeleton Archer summoned by Skeleton Walk and Burning Army.
 pub static SKELETON_ARCHER_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_clinkz_skeleton_archer"),
     kind: UnitKind::Ward,
     max_hp: 8,
     max_mana: 0,

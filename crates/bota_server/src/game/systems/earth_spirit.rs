@@ -294,7 +294,13 @@ impl World {
         let dur = self
             .lv_ticks(caster, &EARTH_SPIRIT_STONE_CALLER_V.duration, 0)
             .max(1);
-        let id = self.spawn_remnant_unit(caster, AbilityId::STONE_CALLER, aim, dur);
+        let id = self.spawn_remnant_unit(
+            caster,
+            &bota_core::REMNANT_UNIT,
+            AbilityId::STONE_CALLER,
+            aim,
+            dur,
+        );
         self.earth_spirit.stones.push(StoneRemnant {
             id,
             owner: caster,

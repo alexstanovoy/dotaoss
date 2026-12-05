@@ -2,6 +2,7 @@ unit!(850);
 
 /// Destroyable Ignis Fatuus beacon summoned by Aghanim's Scepter Will-O-Wisp.
 pub const WILL_O_WISP_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_ignis_fatuus"),
     kind: UnitKind::Ward,
     max_hp: 8,
     max_mana: 0,

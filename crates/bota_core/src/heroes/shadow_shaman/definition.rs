@@ -11,6 +11,7 @@ unit!(500);
 
 /// Immobile Serpent Ward summoned by Mass Serpent Ward (and scaled 4x by Urnaconda).
 pub const SERPENT_WARD_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_shadow_shaman_ward_1"),
     facing_class: Some(crate::UnitFacingClass::SerpentWard),
     kind: UnitKind::Ward,
     max_hp: 8,

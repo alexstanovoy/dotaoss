@@ -36,6 +36,7 @@ fn body(
 ) -> TokenStream {
     quote! {
         UnitDef {
+            template: crate::Template::Unit(DATA.key),
             attributes: Attributes {
                 strength: fixed(DATA.strength),
                 agility: fixed(DATA.agility),

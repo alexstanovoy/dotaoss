@@ -2,6 +2,7 @@ unit!(500);
 
 /// Invisible destroyable Proximity Mine (1 attack to destroy).
 pub const PROXIMITY_MINE_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_techies_land_mine"),
     kind: UnitKind::Ward,
     blocks_camp: false,
     max_hp: 1,

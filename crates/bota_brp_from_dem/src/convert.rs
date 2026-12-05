@@ -4945,6 +4945,7 @@ impl Converter {
                 model_team_override: None,
                 neutral: hero_neutral_snap,
                 control_host: None,
+                template: None,
                 summoned_by: None,
             });
         }
@@ -7576,6 +7577,7 @@ mod tests {
                 model_team_override: None,
                 neutral: None,
                 control_host: None,
+                template: None,
                 summoned_by: None,
             },
             UnitView {
@@ -7639,6 +7641,7 @@ mod tests {
                 model_team_override: None,
                 neutral: None,
                 control_host: None,
+                template: None,
                 summoned_by: None,
             },
         ];
@@ -8067,6 +8070,7 @@ mod tests {
             model_team_override: None,
             neutral: None,
             control_host: None,
+            template: None,
             summoned_by: None,
         };
         let units = vec![

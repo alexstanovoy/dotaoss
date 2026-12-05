@@ -35,6 +35,7 @@ pub const CRYSTAL_MAIDEN: UnitDef = hero_body!(
 
 /// Attackable, spell-targetable frozen clone statue spawned by Aghanim's Shard Crystal Clone.
 pub static CRYSTAL_CLONE_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_hero_crystal_maiden"),
     kind: UnitKind::CreepMelee,
     max_hp: CRYSTAL_CLONE_HEALTH,
     collision: 24,

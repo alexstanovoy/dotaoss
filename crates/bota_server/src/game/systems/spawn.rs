@@ -971,12 +971,13 @@ impl World {
     pub(super) fn spawn_remnant_unit(
         &mut self,
         owner: Entity,
+        def: &'static bota_core::UnitDef,
         ability: AbilityId,
         at: Vec2,
         ticks: u32,
     ) -> Entity {
         let team = self.team.get(owner).copied().unwrap_or(Team::Neutral);
-        let entity = self.spawn_body(&bota_core::REMNANT_UNIT, team, at);
+        let entity = self.spawn_body(def, team, at);
         if let Some(slot) = self.owner.get(owner).copied() {
             self.owner.insert(entity, slot);
         }

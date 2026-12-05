@@ -21,6 +21,7 @@ abilities!(PRIMAL_SPLIT_CANCEL);
 
 /// One Brewling at one level, as `npc_units.txt` writes it for build 6997.
 struct Brewling {
+    template: &'static str,
     hp: i32,
     regen: &'static str,
     mana: i32,
@@ -42,6 +43,7 @@ pub const BREWLING_LEVELS: [u8; 4] = [7, 8, 8, 8];
 
 const fn brewling_unit(b: Brewling) -> UnitDef {
     UnitDef {
+        template: crate::Template::Unit(b.template),
         kind: UnitKind::CreepNeutral,
         creep_hero: true,
         max_hp: b.hp,
@@ -80,6 +82,7 @@ const fn earth(level: usize) -> UnitDef {
     let armor = [3, 5, 7, 9];
     let speed = [330, 355, 380, 380];
     brewling_unit(Brewling {
+        template: ["npc_dota_brewmaster_earth_1", "npc_dota_brewmaster_earth_2", "npc_dota_brewmaster_earth_3", "npc_dota_brewmaster_earth_4"][level],
         hp: hp[level],
         regen: regen[level],
         mana: 400,
@@ -101,6 +104,7 @@ const fn storm(level: usize) -> UnitDef {
     let regen = ["2", "4", "6", "8"];
     let damage = [(25, 35), (45, 55), (65, 75), (85, 95)];
     brewling_unit(Brewling {
+        template: ["npc_dota_brewmaster_storm_1", "npc_dota_brewmaster_storm_2", "npc_dota_brewmaster_storm_3", "npc_dota_brewmaster_storm_4"][level],
         hp: hp[level],
         regen: regen[level],
         mana: 900,
@@ -123,6 +127,7 @@ const fn fire(level: usize) -> UnitDef {
     let damage = [(65, 75), (110, 120), (155, 165), (200, 210)];
     let armor = [0, 8, 16, 24];
     brewling_unit(Brewling {
+        template: ["npc_dota_brewmaster_fire_1", "npc_dota_brewmaster_fire_2", "npc_dota_brewmaster_fire_3", "npc_dota_brewmaster_fire_4"][level],
         hp: hp[level],
         regen: regen[level],
         mana: 750,

@@ -24,6 +24,7 @@ const fn razorback_unit(level: usize) -> UnitDef {
         .at(level)
         .int();
     UnitDef {
+        template: crate::Template::Unit("npc_dota_beastmaster_boar"),
         kind: UnitKind::CreepNeutral,
         max_hp: hp,
         hp_regen: regen_per_tick(15),
@@ -84,6 +85,7 @@ const fn raptor_unit(level: usize) -> UnitDef {
         .at(0)
         .int();
     UnitDef {
+        template: crate::Template::Unit("npc_dota_beastmaster_hawk"),
         kind: UnitKind::CreepNeutral,
         max_hp: hp,
         hp_regen: regen_per_tick(15),
@@ -118,6 +120,7 @@ pub const RAPTOR_UNITS: [UnitDef; 4] = [
 ];
 
 pub const THUNDERHIDE_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_beastmaster_thunderhide"),
     kind: UnitKind::CreepNeutral,
     ancient: true,
     creep_hero: true,

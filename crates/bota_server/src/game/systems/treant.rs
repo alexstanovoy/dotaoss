@@ -30,6 +30,7 @@ const MAX_ENCHANTED_TREES: usize = 16;
 const MAX_LIVING_ARMORS: usize = 32;
 const MAX_LEECH_PULSES: usize = 512;
 const FOREST_EYE: bota_core::UnitDef = bota_core::UnitDef {
+    template: bota_core::Template::Unit("npc_dota_treant_eyes"),
     day_vision: 0,
     night_vision: 0,
     hit_count: Some(bota_core::HitCount::pips(false)),

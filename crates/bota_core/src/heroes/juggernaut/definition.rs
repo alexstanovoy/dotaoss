@@ -9,6 +9,7 @@ data_refs!(
 unit!(840);
 
 pub const HEALING_WARD_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_juggernaut_healing_ward"),
     kind: UnitKind::Ward,
     blocks_camp: true,
     max_hp: 4,

@@ -5,6 +5,7 @@ unit!(540);
 /// and gains 4.5 / 4.5 / 0.5 per druid level; universal, so its primary attribute is absent.
 /// The script has no attack backswing, so the rest of the 1.5 s attack time is used.
 pub const SPIRIT_BEAR_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_lone_druid_bear1"),
     kind: UnitKind::CreepNeutral,
     creep_hero: true,
     attributes: Attributes::ZERO,

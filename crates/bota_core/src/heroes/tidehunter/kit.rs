@@ -39,6 +39,7 @@ pub const TIDEHUNTER: UnitDef = hero_body!(
 
 /// Destructible anchor unit spawned by Dead in the Water (`4` hero attacks to destroy).
 pub const DEAD_IN_THE_WATER_ANCHOR: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_unit_tidehunter_anchor"),
     neutral_ward_target: false,
     kind: UnitKind::Ward,
     max_hp: DEAD_IN_THE_WATER_ATTACKS as i32,
@@ -55,7 +56,9 @@ pub const DEAD_IN_THE_WATER_ANCHOR: UnitDef = UnitDef {
 };
 
 /// Destructible fish unit spawned by Leviathan's Catch (`1` attack to destroy).
+/// Dota's unit data has no unit for it, so it has no template.
 pub const LEVIATHANS_CATCH_FISH: UnitDef = UnitDef {
+    template: crate::Template::None,
     neutral_ward_target: false,
     kind: UnitKind::Ward,
     max_hp: 1,

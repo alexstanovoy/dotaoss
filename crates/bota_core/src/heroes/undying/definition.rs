@@ -7,6 +7,7 @@ use crate::unit_data::{
 
 const fn tombstone(row: crate::ScriptData) -> UnitDef {
     UnitDef {
+        template: crate::Template::Unit(row.key),
         facing_class: Some(crate::UnitFacingClass::Tombstone),
         kind: UnitKind::Ward,
         max_hp: row.first("StatusHealth").int(),
@@ -37,6 +38,7 @@ const fn zombie_value(key: &str) -> i32 {
 
 /// Undying's Tombstone Zombie (`npc_dota_unit_undying_zombie`).
 pub static TOMBSTONE_ZOMBIE_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_unit_undying_zombie"),
     kind: UnitKind::CreepNeutral,
     max_hp: zombie_value("StatusHealth"),
     damage: zombie_value("AttackDamageMin"),

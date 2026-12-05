@@ -243,3 +243,4 @@ mod tormentor;
 mod specialist;
 
 mod tree_identity;
+mod unit_template;

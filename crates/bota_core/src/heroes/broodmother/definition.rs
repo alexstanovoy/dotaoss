@@ -16,6 +16,7 @@ const fn spiderling_unit(level: usize) -> UnitDef {
         .at(level)
         .int();
     UnitDef {
+        template: crate::Template::Unit("npc_dota_broodmother_spiderling"),
         kind: UnitKind::CreepNeutral,
         max_hp: base_hp,
         hp_regen: regen_per_tick(20),
@@ -46,6 +47,7 @@ pub const SPIDERLING_UNITS: [UnitDef; 3] =
     [spiderling_unit(0), spiderling_unit(1), spiderling_unit(2)];
 
 pub const SPIDERITE_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_broodmother_spiderite"),
     kind: UnitKind::CreepNeutral,
     max_hp: 120,
     hp_regen: regen_per_tick(20),
@@ -74,6 +76,7 @@ pub const SPIDERITE_UNIT: UnitDef = UnitDef {
 abilities!(INSATIABLE_HUNGER);
 
 pub const WEB_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_broodmother_web"),
     kind: UnitKind::Ward,
     blocks_camp: false,
     max_hp: 1,

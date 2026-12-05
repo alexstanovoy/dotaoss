@@ -2,6 +2,7 @@ unit!(500);
 
 /// Grimstroke's Phantom's Embrace summon (`npc_dota_grimstroke_ink_creature`).
 pub const PHANTOM_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_grimstroke_ink_creature"),
     kind: UnitKind::Ward,
     blocks_camp: false,
     max_hp: 12,

@@ -2,6 +2,7 @@ unit!(500);
 
 /// Uncontrollable missile-firing Turret deployed by Deploy Turrets.
 pub const TURRET_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_tinker_turret1"),
     kind: UnitKind::Ward,
     max_hp: 40,
     max_mana: 0,

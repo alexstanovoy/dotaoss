@@ -10,6 +10,7 @@ unit!(700);
 
 /// Immobile magic-immune Plague Ward summoned by `venomancer_plague_ward` (and Gale Shard).
 pub const PLAGUE_WARD_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_venomancer_plague_ward"),
     facing_class: Some(crate::UnitFacingClass::PlagueWard),
     kind: UnitKind::Ward,
     max_hp: 150,

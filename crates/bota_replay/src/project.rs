@@ -2221,6 +2221,7 @@ mod tests {
             model_team_override: None,
             neutral: None,
             control_host: None,
+            template: None,
             summoned_by: None,
         }
     }
@@ -5401,6 +5402,11 @@ mod tests {
         let mk_v = rad.unit(mk_id).expect("disguised MK visible");
         let creep = bota_core::lane_creep_def(UnitKind::CreepMelee).expect("melee lane creep");
         assert_eq!(mk_v.kind, UnitKind::CreepMelee);
+        assert_eq!(
+            mk_v.template,
+            bota_proto::UnitTemplateId::of_key("npc_dota_creep_badguys_melee"),
+            "a Dire hero poses as a Dire creep"
+        );
         assert_eq!(mk_v.hp, creep.max_hp);
         assert_eq!(mk_v.max_hp, creep.max_hp);
         assert_eq!(mk_v.move_speed, Fixed::from_int(creep.move_speed));
@@ -5408,6 +5414,40 @@ mod tests {
         assert_eq!(mk_v.attack_damage_min, creep.damage);
         assert_eq!(mk_v.attack_damage_max, creep.damage + creep.damage_spread);
         assert_eq!(mk_v.hero, None);
+    }
+
+    #[test]
+    fn a_disguising_enemy_illusion_is_told_as_the_unit_of_the_hero_it_images() {
+        let ids = [1, 2, 500].map(|idx| EntityId { idx, generation: 1 });
+        let seen_by = SeenBy {
+            radiant: true,
+            dire: true,
+        };
+        let own = test_hero(ids[0], Team::Radiant, SlotId(0), HeroId::PUDGE, seen_by);
+        let mut real = test_hero(ids[1], Team::Dire, SlotId(5), HeroId::LINA, seen_by);
+        real.effects.clear();
+        real.template = bota_proto::UnitTemplateId::of_key("npc_dota_hero_lina");
+        assert!(real.template.is_some());
+        let mut illusion = test_hero(ids[2], Team::Dire, SlotId(5), HeroId::LINA, seen_by);
+        illusion
+            .effects
+            .retain(|effect| effect.id == EffectId::ILLUSION);
+        illusion.template = bota_proto::UnitTemplateId::of_key("npc_dota_hero_pudge");
+        let raw = WorldView {
+            tick: 10,
+            viewer: None,
+            units: vec![own, real, illusion],
+            players: vec![
+                test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, ids[0]),
+                test_player(SlotId(5), Team::Dire, HeroId::LINA, ids[1]),
+            ],
+            ..Default::default()
+        };
+        let told = project_view_for_team(&raw, Team::Radiant, None);
+        assert_eq!(
+            told.unit(ids[2]).expect("the illusion is seen").template,
+            bota_proto::UnitTemplateId::of_key("npc_dota_hero_lina")
+        );
     }
 
     #[test]

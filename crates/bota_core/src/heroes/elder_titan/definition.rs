@@ -3,6 +3,7 @@ unit!(970);
 const ASTRAL_SPIRIT: crate::ScriptData = crate::unit_data::ELDER_TITAN_ANCESTRAL_SPIRIT_UNIT;
 
 pub const ASTRAL_SPIRIT_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_elder_titan_ancestral_spirit"),
     kind: UnitKind::CreepNeutral,
     creep_hero: true,
     blocks_camp: false,

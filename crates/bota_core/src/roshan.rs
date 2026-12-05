@@ -24,6 +24,7 @@ use crate::{GoldRange, HomeDef, LairDef, NeutralKind, UnitDef, rules};
 /// receives its separate award from the installed patch note. Attacks reach him
 /// only from inside a pit [LIQ Roshan], and he is ancient [U:12100].
 pub const ROSHAN: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_roshan"),
     kind: UnitKind::Roshan,
     tree_walking: true,
     forced_move_immune: true,

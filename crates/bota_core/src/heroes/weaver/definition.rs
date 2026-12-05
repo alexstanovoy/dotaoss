@@ -2,6 +2,7 @@ unit!(500);
 
 /// Swarm beetle summon latching onto an enemy unit (destroyable by fixed hero/creep attacks).
 pub const SWARM_BEETLE_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_weaver_swarm"),
     kind: UnitKind::Ward,
     blocks_camp: false,
     max_hp: 6,

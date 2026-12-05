@@ -33,6 +33,7 @@ pub const MAX_DARK_PORTALS: usize = 8;
 pub(super) const PORTAL_USE_RADIUS: i32 = 300;
 
 static FIENDS_GATE_ENDPOINT: bota_core::UnitDef = bota_core::UnitDef {
+    template: bota_core::Template::Unit("npc_dota_unit_underlord_portal"),
     day_vision: 0,
     night_vision: 0,
     collision: 0,

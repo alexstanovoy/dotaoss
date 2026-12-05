@@ -543,6 +543,7 @@ mod tests {
             model_team_override: None,
             neutral: None,
             control_host: None,
+            template: None,
             summoned_by: None,
         }
     }

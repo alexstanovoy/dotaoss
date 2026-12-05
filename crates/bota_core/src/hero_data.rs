@@ -673,6 +673,7 @@ pub const fn unit_from_hero_data(data: &'static HeroData, attack_backswing: u32)
         crate::unit::HERO_HULL
     };
     UnitDef {
+        template: crate::Template::Unit(data.key),
         attributes: Attributes {
             strength: fixed(data.strength),
             agility: fixed(data.agility),

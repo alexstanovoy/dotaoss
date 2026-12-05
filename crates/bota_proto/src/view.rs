@@ -478,6 +478,11 @@ pub struct UnitView {
     /// The visible host that this hidden body's controller drives during occupancy.
     /// Private to the controlling side and full views.
     pub control_host: Option<EntityId>,
+    /// Which unit of Dota's it is, whose model and animations it wears. Public
+    /// to every viewer that sees the unit: an illusion shows its original's, and
+    /// a disguise the template it poses as. Absent for a body that stands for no
+    /// unit of Dota's.
+    pub template: Option<crate::UnitTemplateId>,
 }
 
 /// A body's current action stage, with no information about whom it acts on.
@@ -588,7 +593,7 @@ pub struct AggroView {
     /// opposed to walking up to it: from the start of its first swing until
     /// the target dies or the unit is set on another, the recovery and the
     /// wait between swings included. Dota names a unit's attack target
-    /// exactly then. False when `target` is absent. Last on the wire.
+    /// exactly then. False when `target` is absent.
     pub engaged: bool,
 }
 

@@ -520,6 +520,11 @@ fn mischief_projects_a_disguise_and_creep_damage_reverts_it() {
         .find(|unit| unit.id == wire_id(fx.hero))
         .unwrap();
     assert_eq!(unit.kind, bota_proto::UnitKind::CreepMelee);
+    assert_eq!(
+        unit.template,
+        bota_proto::UnitTemplateId::of_key("npc_dota_creep_goodguys_melee"),
+        "the disguise is a creep of the hero's own side, template and all"
+    );
     assert!(unit.hero.is_none());
     assert!(unit.owner.is_none());
     assert!(
@@ -541,13 +546,16 @@ fn mischief_projects_a_disguise_and_creep_damage_reverts_it() {
 
     fx.world.transform.get_mut(fx.foe).unwrap().pos = fx.mid + Vec2::from_ints(190, 0);
     let near = fx.world.view(Team::Dire);
+    let revealed = near
+        .units
+        .iter()
+        .find(|unit| unit.id == wire_id(fx.hero))
+        .unwrap();
+    assert_eq!(revealed.hero, Some(HeroId::MONKEY_KING));
     assert_eq!(
-        near.units
-            .iter()
-            .find(|unit| unit.id == wire_id(fx.hero))
-            .unwrap()
-            .hero,
-        Some(HeroId::MONKEY_KING)
+        revealed.template,
+        bota_proto::UnitTemplateId::of_key("npc_dota_hero_monkey_king"),
+        "the disguise gives way to the hero's own unit"
     );
     fx.step(4);
     let creep = fx

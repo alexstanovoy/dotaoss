@@ -3,6 +3,7 @@ unit!(510);
 /// Templar Assassin's Psionic Trap ward (`npc_dota_templar_assassin_psionic_trap`).
 /// Two fragile pips.
 pub const PSIONIC_TRAP_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_templar_assassin_psionic_trap"),
     kind: UnitKind::Ward,
     max_hp: 8,
     day_vision: 250,

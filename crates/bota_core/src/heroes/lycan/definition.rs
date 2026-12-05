@@ -7,6 +7,7 @@ const fn wolf_unit(level: usize) -> UnitDef {
     let speed = [400, 420, 440, 460][level];
     let bounty = [21, 26, 36, 41][level];
     UnitDef {
+        template: crate::Template::Unit(["npc_dota_lycan_wolf1", "npc_dota_lycan_wolf2", "npc_dota_lycan_wolf3", "npc_dota_lycan_wolf4"][level]),
         kind: UnitKind::CreepNeutral,
         max_hp: hp,
         hp_regen: bota_proto::Fixed::from_ratio(1, 2),

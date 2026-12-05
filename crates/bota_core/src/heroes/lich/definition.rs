@@ -12,6 +12,7 @@ unit!(540);
 
 /// Shard Ice Spire unit (`4` hero hits / `16` creep hits to destroy).
 pub const ICE_SPIRE_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_lich_ice_spire"),
     kind: UnitKind::Ward,
     max_hp: 4 * QUARTERS_A_PIP,
     hit_count: Some(HitCount::pips(false)),

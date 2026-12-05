@@ -341,6 +341,7 @@ const fn unit_def(data: &NeutralUnitData) -> UnitDef {
         (0, 0)
     };
     UnitDef {
+        template: crate::Template::Unit(data.key),
         base_level: data.creep_level,
         max_hp: data.health,
         hp_regen: regen(data.health_regen),

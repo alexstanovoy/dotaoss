@@ -2,6 +2,7 @@ unit!(500);
 
 /// Immobile Nether Ward summoned by `pugna_nether_ward`.
 pub const NETHER_WARD_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_pugna_nether_ward"),
     kind: UnitKind::Ward,
     max_hp: 3,
     max_mana: 0,

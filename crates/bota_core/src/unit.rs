@@ -54,11 +54,29 @@ pub enum BackdoorWatch {
     InBase,
 }
 
+/// Which unit of Dota's a definition stands for, by the keys of the wire's unit registry
+/// (`registry/ids.txt`): what its model, animations and sounds are named after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Template {
+    /// No unit of Dota's: a definition a test makes up.
+    None,
+    /// One unit, whichever side it fights for.
+    Unit(&'static str),
+    /// A unit of each side, Radiant's first (`npc_dota_goodguys_*`, then `npc_dota_badguys_*`).
+    Sided(&'static str, &'static str),
+    /// A lane tower, which its place on the map names ([`tower_key`](crate::tower_key)).
+    Tower,
+    /// A barracks, which its place on the map names ([`barracks_key`](crate::barracks_key)).
+    Barracks,
+}
+
 /// The plain form of one kind of unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnitDef {
     /// What kind of thing it is.
     pub kind: UnitKind,
+    /// Which unit of Dota's it is.
+    pub template: Template,
     /// The NPC level at creation, before player experience.
     pub base_level: u8,
     /// How strong it is, for a lane creep. Absent for any other unit.
@@ -270,6 +288,7 @@ pub(crate) const NO_GROWTH: Growth = Growth {
 /// Nothing at all, so a definition names only the fields that differ.
 pub(crate) const BARE_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
+    template: crate::Template::None,
     base_level: 1,
     tier: None,
     attributes: Attributes::ZERO,
@@ -334,6 +353,10 @@ pub(crate) const BARE_UNIT: UnitDef = UnitDef {
 
 /// A melee lane creep.
 pub const MELEE_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_creep_goodguys_melee",
+        "npc_dota_creep_badguys_melee",
+    ),
     kind: UnitKind::CreepMelee,
     base_level: crate::creep_data::GOODGUYS_MELEE.first("Level").int() as u8,
     tier: Some(CreepTier::Normal),
@@ -388,6 +411,10 @@ const FLAGBEARER_AURAS: [Aura; 1] = [Aura {
 
 /// A melee lane creep carrying the flag. Upgrades as a melee creep does.
 pub const FLAGBEARER_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_creep_goodguys_flagbearer",
+        "npc_dota_creep_badguys_flagbearer",
+    ),
     kind: UnitKind::CreepFlagbearer,
     magic_resist_pct: rules::FLAGBEARER_MAGIC_RESIST_PCT,
     bounty_xp: rules::FLAGBEARER_XP,
@@ -398,6 +425,10 @@ pub const FLAGBEARER_CREEP: UnitDef = UnitDef {
 /// A super flagbearer creep: what spawns once the enemy melee barracks of
 /// the lane has fallen.
 pub const SUPER_FLAGBEARER_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_creep_goodguys_flagbearer_upgraded",
+        "npc_dota_creep_badguys_flagbearer_upgraded",
+    ),
     kind: UnitKind::CreepFlagbearer,
     magic_resist_pct: rules::FLAGBEARER_MAGIC_RESIST_PCT,
     bounty_xp: rules::SUPER_FLAGBEARER_XP,
@@ -407,6 +438,10 @@ pub const SUPER_FLAGBEARER_CREEP: UnitDef = UnitDef {
 
 /// A mega flagbearer creep, once every enemy barracks has fallen.
 pub const MEGA_FLAGBEARER_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_creep_goodguys_flagbearer_upgraded_mega",
+        "npc_dota_creep_badguys_flagbearer_upgraded_mega",
+    ),
     kind: UnitKind::CreepFlagbearer,
     magic_resist_pct: rules::FLAGBEARER_MAGIC_RESIST_PCT,
     bounty_xp: rules::SUPER_FLAGBEARER_XP,
@@ -416,6 +451,10 @@ pub const MEGA_FLAGBEARER_CREEP: UnitDef = UnitDef {
 
 /// A ranged lane creep.
 pub const RANGED_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_creep_goodguys_ranged",
+        "npc_dota_creep_badguys_ranged",
+    ),
     kind: UnitKind::CreepRanged,
     base_level: crate::creep_data::GOODGUYS_RANGED.first("Level").int() as u8,
     max_mana: crate::creep_data::GOODGUYS_RANGED.first("StatusMana").int(),
@@ -452,6 +491,10 @@ pub const RANGED_CREEP: UnitDef = UnitDef {
 /// A super melee creep: what spawns once the enemy melee barracks of the
 /// lane has fallen.
 pub const SUPER_MELEE_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_creep_goodguys_melee_upgraded",
+        "npc_dota_creep_badguys_melee_upgraded",
+    ),
     tier: Some(CreepTier::Super),
     base_level: crate::creep_data::GOODGUYS_MELEE_UPGRADED
         .first("Level")
@@ -474,6 +517,10 @@ pub const SUPER_MELEE_CREEP: UnitDef = UnitDef {
 /// A mega melee creep, once every enemy barracks has fallen: a fully
 /// upgraded super one whose bounty alone still grows.
 pub const MEGA_MELEE_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_creep_goodguys_melee_upgraded_mega",
+        "npc_dota_creep_badguys_melee_upgraded_mega",
+    ),
     tier: Some(CreepTier::Mega),
     max_hp: rules::MEGA_MELEE_HP,
     damage: rules::MEGA_MELEE_ATTACK_DAMAGE,
@@ -485,6 +532,10 @@ pub const MEGA_MELEE_CREEP: UnitDef = UnitDef {
 };
 
 pub const SUPER_RANGED_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_creep_goodguys_ranged_upgraded",
+        "npc_dota_creep_badguys_ranged_upgraded",
+    ),
     tier: Some(CreepTier::Super),
     max_hp: rules::SUPER_RANGED_HP,
     damage: rules::SUPER_RANGED_ATTACK_DAMAGE,
@@ -504,6 +555,10 @@ pub const SUPER_RANGED_CREEP: UnitDef = UnitDef {
 /// A mega ranged creep, once every enemy barracks has fallen: a fully
 /// upgraded super one whose bounty alone still grows.
 pub const MEGA_RANGED_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_creep_goodguys_ranged_upgraded_mega",
+        "npc_dota_creep_badguys_ranged_upgraded_mega",
+    ),
     tier: Some(CreepTier::Mega),
     max_hp: rules::MEGA_RANGED_HP,
     damage: rules::MEGA_RANGED_ATTACK_DAMAGE,
@@ -516,6 +571,7 @@ pub const MEGA_RANGED_CREEP: UnitDef = UnitDef {
 
 /// A siege creep. Takes no upgrades.
 pub const SIEGE_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided("npc_dota_goodguys_siege", "npc_dota_badguys_siege"),
     kind: UnitKind::CreepSiege,
     base_level: crate::creep_data::GOODGUYS_SIEGE.first("Level").int() as u8,
     max_hp: rules::SIEGE_CREEP_HP,
@@ -580,6 +636,10 @@ pub const HERO: UnitDef = UnitDef {
 
 /// A super siege creep: the same wagon hitting harder.
 pub const SUPER_SIEGE_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_goodguys_siege_upgraded",
+        "npc_dota_badguys_siege_upgraded",
+    ),
     tier: Some(CreepTier::Super),
     base_level: crate::creep_data::GOODGUYS_SIEGE_UPGRADED
         .first("Level")
@@ -593,11 +653,16 @@ pub const SUPER_SIEGE_CREEP: UnitDef = UnitDef {
 /// (Liquipedia, *Siege Creep*: "the same unit with a different name"; `npc_units.txt` gives
 /// both the same numbers).
 pub const MEGA_SIEGE_CREEP: UnitDef = UnitDef {
+    template: crate::Template::Sided(
+        "npc_dota_goodguys_siege_upgraded_mega",
+        "npc_dota_badguys_siege_upgraded_mega",
+    ),
     tier: Some(CreepTier::Mega),
     ..SUPER_SIEGE_CREEP
 };
 
 pub const BARRACKS_MELEE: UnitDef = UnitDef {
+    template: crate::Template::Barracks,
     kind: UnitKind::Barracks,
     max_hp: rules::RAX_MELEE_HP,
     hp_regen: rules::RAX_MELEE_HP_REGEN,
@@ -613,6 +678,7 @@ pub const BARRACKS_MELEE: UnitDef = UnitDef {
 };
 
 pub const BARRACKS_RANGED: UnitDef = UnitDef {
+    template: crate::Template::Barracks,
     kind: UnitKind::Barracks,
     max_hp: rules::RAX_RANGED_HP,
     armor: rules::RAX_RANGED_ARMOR,
@@ -628,6 +694,7 @@ pub const BARRACKS_RANGED: UnitDef = UnitDef {
 
 /// A filler statue: it pays its bounty when it falls and does nothing else.
 pub const FILLER: UnitDef = UnitDef {
+    template: crate::Template::Sided("npc_dota_goodguys_fillers", "npc_dota_badguys_fillers"),
     kind: UnitKind::Filler,
     max_hp: rules::FILLER_HP,
     armor: rules::FILLER_ARMOR,
@@ -641,6 +708,7 @@ pub const FILLER: UnitDef = UnitDef {
 };
 
 pub const RADIANT_ANCIENT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_goodguys_fort"),
     kind: UnitKind::Ancient,
     max_hp: rules::ANCIENT_HP,
     hp_regen: rules::ANCIENT_HP_REGEN,
@@ -657,6 +725,7 @@ pub const RADIANT_ANCIENT: UnitDef = UnitDef {
 
 /// The Dire Ancient: the same building on a wider footprint.
 pub const DIRE_ANCIENT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_badguys_fort"),
     collision: rules::DIRE_ANCIENT_COLLISION,
     bound: rules::DIRE_ANCIENT_BOUND,
     ..RADIANT_ANCIENT
@@ -694,6 +763,7 @@ const DIRE_FOUNTAIN_AURAS: [Aura; 1] = [Aura {
 }];
 
 pub const FOUNTAIN: UnitDef = UnitDef {
+    template: crate::Template::Unit("ent_dota_fountain_good"),
     kind: UnitKind::Fountain,
     max_hp: rules::FOUNTAIN_HP,
     auras: &FOUNTAIN_AURAS,
@@ -716,6 +786,7 @@ pub const FOUNTAIN: UnitDef = UnitDef {
 };
 
 pub const DIRE_FOUNTAIN: UnitDef = UnitDef {
+    template: crate::Template::Unit("ent_dota_fountain_bad"),
     auras: &DIRE_FOUNTAIN_AURAS,
     ..FOUNTAIN
 };
@@ -733,6 +804,7 @@ pub fn fountain_of(team: Team) -> &'static UnitDef {
 /// on (`modifier_courier_flying`); `modifier_courier_passive_bonus` adds to
 /// its pace and its bounty with every level (Liquipedia, Courier).
 pub const COURIER: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_courier"),
     pit_blind: true,
     blocks_camp: false,
     ancient: true,
@@ -777,6 +849,7 @@ pub const COURIER_ABILITIES: [AbilityId; 8] = [
 
 /// An observer ward: it sees far and the other side cannot see it.
 pub const OBSERVER_WARD: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_observer_wards"),
     facing_class: Some(crate::UnitFacingClass::ObserverWard),
     neutral_ward_target: true,
     kind: UnitKind::Ward,
@@ -790,6 +863,7 @@ pub const OBSERVER_WARD: UnitDef = UnitDef {
 
 /// A sentry ward: it sees nothing of itself, and what it gives is true sight.
 pub const SENTRY_WARD: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_sentry_wards"),
     facing_class: Some(crate::UnitFacingClass::SentryWard),
     neutral_ward_target: true,
     kind: UnitKind::Ward,
@@ -804,6 +878,7 @@ pub const SENTRY_WARD: UnitDef = UnitDef {
 
 /// A projected, non-interactive Stone or Fire Remnant.
 pub static REMNANT_UNIT: UnitDef = UnitDef {
+    template: Template::Unit("npc_dota_earth_spirit_stone"),
     kind: UnitKind::WardCombat,
     max_hp: 1,
     invulnerable: true,
@@ -811,8 +886,21 @@ pub static REMNANT_UNIT: UnitDef = UnitDef {
     ..BARE_UNIT
 };
 
+/// Ember Spirit's Fire Remnant, which looks and is handled like the Stone one.
+pub static FIRE_REMNANT_UNIT: UnitDef = UnitDef {
+    template: Template::Unit("npc_dota_ember_spirit_remnant"),
+    ..REMNANT_UNIT
+};
+
+/// Whether a definition is one of the projected, non-interactive remnants.
+#[must_use]
+pub fn is_remnant(def: &UnitDef) -> bool {
+    core::ptr::eq(def, &REMNANT_UNIT) || core::ptr::eq(def, &FIRE_REMNANT_UNIT)
+}
+
 /// Death Ward uses its own spell-attributed, pure-damage attacks.
 pub const DEATH_WARD_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_witch_doctor_death_ward"),
     kind: UnitKind::Summon,
     ..REMNANT_UNIT
 };
@@ -842,6 +930,7 @@ const fn tower_aura(index: usize) -> [Aura; 1] {
 /// A lane tower, by tier less one.
 const fn tower_of(index: usize) -> UnitDef {
     UnitDef {
+        template: Template::Tower,
         kind: UnitKind::Tower,
         auras: &TOWER_AURAS[index],
         true_sight: rules::TOWER_TRUE_SIGHT,
@@ -1002,6 +1091,7 @@ pub const UNBREAKABLE_ITEM: UnitDef = UnitDef {
 
 /// The Radigull's one-pip egg. An illusion attack spends a quarter-pip.
 pub const RADIGULL_EGG: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_radigull_egg"),
     max_hp: crate::QUARTERS_A_PIP,
     hit_count: Some(HitCount::pips(false)),
     ..GROUND_ITEM
@@ -1015,6 +1105,7 @@ pub const RADIGULL_EGG: UnitDef = UnitDef {
 
 /// A Demonic Warrior (`npc_dota_necronomicon_warrior_3`).
 pub const NECRONOMICON_WARRIOR: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_necronomicon_warrior_1"),
     kind: UnitKind::CreepNeutral,
     max_hp: 1600,
     hp_regen: crate::hero_data::per_tick_of(crate::Dec::of("5")),
@@ -1073,6 +1164,7 @@ const DEMONIC_ARCHER_AURAS: [Aura; 1] = [Aura {
 
 /// A Demonic Archer (`npc_dota_necronomicon_archer_3`).
 pub const NECRONOMICON_ARCHER: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_necronomicon_archer_1"),
     auras: &DEMONIC_ARCHER_AURAS,
     kind: UnitKind::CreepNeutral,
     max_hp: 1300,

@@ -407,7 +407,13 @@ impl World {
                 .unwrap_or(0);
             self.remove_fire_remnant(victim);
         }
-        let id = self.spawn_remnant_unit(caster, AbilityId::FIRE_REMNANT, origin, u32::from(dur));
+        let id = self.spawn_remnant_unit(
+            caster,
+            &bota_core::FIRE_REMNANT_UNIT,
+            AbilityId::FIRE_REMNANT,
+            origin,
+            u32::from(dur),
+        );
         self.ember_spirit.remnants.push(FireRemnant {
             id,
             owner: caster,

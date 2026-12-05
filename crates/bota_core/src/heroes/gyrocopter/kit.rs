@@ -30,6 +30,7 @@ pub const GYROCOPTER: UnitDef =
 
 /// Destroyable Homing Missile unit: 3 hero attacks to kill (creeps/illusions deal 25%).
 pub const HOMING_MISSILE_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_gyrocopter_homing_missile"),
     kind: UnitKind::Ward,
     blocks_camp: false,
     max_hp: HOMING_MISSILE_HITS_TO_KILL * QUARTERS_A_PIP,

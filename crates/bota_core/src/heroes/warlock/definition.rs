@@ -26,6 +26,7 @@ const fn golem_unit(level: usize, scepter: bool) -> UnitDef {
         .at(level)
         .int();
     UnitDef {
+        template: crate::Template::Unit("npc_dota_warlock_golem"),
         kind: UnitKind::CreepNeutral,
         ancient: true,
         creep_hero: true,
@@ -79,6 +80,7 @@ pub const WARLOCK_GOLEM_SCEPTER_UNITS: [UnitDef; 3] = [
 ];
 
 pub const WARLOCK_IMP_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_warlock_minor_imp"),
     kind: UnitKind::CreepNeutral,
     max_hp: 5,
     max_mana: 0,

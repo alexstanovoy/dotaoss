@@ -61,6 +61,7 @@ pub use crate::map_data::DOTA_LOTUS_POOLS;
 /// A Lotus Pool: an invulnerable building of the neutral team on the filler
 /// hull that sees 500 round it by day and by night [U].
 pub const LOTUS_POOL: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_lotus_pool"),
     kind: UnitKind::LotusPool,
     max_hp: POOL_HP,
     day_vision: 500,

@@ -93,6 +93,7 @@ const fn unit_value(key: &str) -> i32 {
 /// and attack range follow Quas, its damage, mana and armor Exort.
 const fn forged_spirit(quas: usize, exort: usize) -> UnitDef {
     UnitDef {
+        template: crate::Template::Unit("npc_dota_invoker_forged_spirit"),
         kind: UnitKind::CreepNeutral,
         max_hp: spirit_value(&data::INVOKER_FORGE_SPIRIT_V.spirit_hp, quas),
         max_mana: spirit_value(&data::INVOKER_FORGE_SPIRIT_V.spirit_mana, exort),

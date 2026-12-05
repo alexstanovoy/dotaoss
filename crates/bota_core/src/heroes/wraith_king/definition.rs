@@ -9,6 +9,7 @@ data_refs!(
 unit!(440);
 
 pub const SKELETON_WARRIOR_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_wraith_king_skeleton_warrior"),
     kind: UnitKind::CreepNeutral,
     max_hp: 175,
     max_mana: 0,

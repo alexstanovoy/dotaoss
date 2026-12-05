@@ -2,6 +2,7 @@ unit!(560);
 
 /// Immobile Power Cog summoned in a ring around Clockwerk.
 pub static POWER_COG_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_rattletrap_cog"),
     kind: UnitKind::Ward,
     blocks_camp: false,
     max_hp: 8,

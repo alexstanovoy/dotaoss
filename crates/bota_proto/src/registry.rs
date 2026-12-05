@@ -17,6 +17,8 @@ pub enum IdSpace {
     Effect,
     /// [`NeutralId`](crate::NeutralId)s.
     Neutral,
+    /// [`UnitTemplateId`](crate::UnitTemplateId)s.
+    Unit,
 }
 
 /// One id as the registry has it.
@@ -59,6 +61,7 @@ fn parse(line: &'static str) -> Option<RegisteredId> {
         "item" => IdSpace::Item,
         "effect" => IdSpace::Effect,
         "neutral" => IdSpace::Neutral,
+        "unit" => IdSpace::Unit,
         _ => return None,
     };
     let id = words.next()?.parse().ok()?;

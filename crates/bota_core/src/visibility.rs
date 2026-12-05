@@ -284,6 +284,7 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
         model_team_override: None,
         neutral: None,
         control_host: None,
+        template: crate::template_key(def, team).and_then(bota_proto::UnitTemplateId::of_key),
         summoned_by: None,
     }
 }

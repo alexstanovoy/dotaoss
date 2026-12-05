@@ -2,6 +2,7 @@ unit!(770);
 
 /// Ranged Eidolon summoned by Demonic Summoning (and Shard Malefice).
 pub const EIDOLON_UNIT: UnitDef = UnitDef {
+    template: crate::Template::Unit("npc_dota_eidolon"),
     kind: UnitKind::CreepNeutral,
     max_hp: 180,
     max_mana: 0,

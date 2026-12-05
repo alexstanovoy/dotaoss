@@ -3824,6 +3824,33 @@ fn demo_panel_creep_switch_spawns_immediately_and_removes_only_uncontrolled_cree
 }
 
 #[test]
+fn a_demo_lane_creep_is_told_as_the_unit_of_the_side_whose_model_it_wears() {
+    let mut demo = Demo::hero_demo();
+    demo.run(1);
+    demo.cheat(Cheat::CreepSpawning { on: false });
+    demo.cheat(Cheat::DemoSpawnUnit {
+        unit: bota_proto::DemoUnit::LaneCreep {
+            kind: UnitKind::CreepMelee,
+            tier: bota_proto::CreepTier::Normal,
+        },
+    });
+    demo.run(1);
+    let creep = demo
+        .view()
+        .units
+        .iter()
+        .find(|unit| unit.kind == UnitKind::CreepMelee && unit.controllable_by == Some(1))
+        .expect("the panel's creep");
+    assert_eq!(creep.team, Team::Demo);
+    assert_eq!(creep.model_team_override, Some(Team::Radiant));
+    assert_eq!(
+        creep.template,
+        bota_proto::UnitTemplateId::of_key("npc_dota_creep_goodguys_melee")
+    );
+    demo.seat_session();
+}
+
+#[test]
 fn demo_panel_rune_flyout_places_each_rune_ahead_and_separates_duplicates() {
     let mut demo = Demo::hero_demo();
     demo.run(1);

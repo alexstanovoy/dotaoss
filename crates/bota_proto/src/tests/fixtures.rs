@@ -184,6 +184,7 @@ pub fn hero_unit() -> UnitView {
         model_team_override: None,
         neutral: None,
         control_host: None,
+        template: None,
         summoned_by: None,
     }
 }
@@ -250,6 +251,7 @@ pub fn creep_unit(idx: u32) -> UnitView {
         model_team_override: None,
         neutral: None,
         control_host: None,
+        template: None,
         summoned_by: None,
     }
 }

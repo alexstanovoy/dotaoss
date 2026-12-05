@@ -18,6 +18,7 @@ const fn banner(level: usize) -> crate::UnitDef {
     let pips = ITEM_ROSHANS_BANNER.value("health")[level].int();
     assert!(ITEM_ROSHANS_BANNER.value("health_tooltip")[level].int() == pips);
     crate::UnitDef {
+        template: crate::Template::Unit("npc_dota_unit_roshans_banner"),
         kind: bota_proto::UnitKind::Banner,
         base_level: U.first("Level").int() as u8,
         max_hp: QUARTERS_A_PIP * pips,
