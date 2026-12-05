@@ -298,12 +298,37 @@ fn firesnap_cookie_leaves_the_ally_in_place_until_the_projectile_arrives() {
         game.wait(1);
         None
     });
-    // KV projectile_speed 1200: 480 units take 0.4 s = 12 ticks; the hop starts on the impact tick.
+    // KV projectile_speed 1200. Tracking follows the target's center,
+    // advancing 40 units on each tick after the cast. The hop starts on contact.
+    let flight = 480 * 30 / 1200;
     assert_eq!(
         first_move,
-        Some(12),
+        Some(flight),
         "expected Axe 480 units away to start the Firesnap Cookie hop on tick 12 after the cast, got {first_move:?}"
     );
+}
+
+#[test]
+fn a_straight_illusory_orb_deals_its_contact_damage_once() {
+    let mut game = Match::new(&[(Team::Radiant, HeroId::PUCK), (Team::Dire, HeroId::SVEN)]);
+    game.place(1, east(350));
+    game.cheat(0, Cheat::Levels { count: 9 });
+    for _ in 0..4 {
+        game.learn(0, AbilityId::ILLUSORY_ORB);
+    }
+    game.order(0, Order::LearnTalent { talent: bota_proto::TalentSlot(1) });
+    let Target::Unit(target) = game.target(0, 1) else { unreachable!() };
+    game.cast(0, AbilityId::ILLUSORY_ORB, Target::Pos(east(700)));
+    game.wait(65);
+    let damage: Vec<_> = game.events[0].iter().filter_map(|(_, event)| match event {
+        EventKind::Damaged {
+            target: on, amount, inflictor: Some(Inflictor::Ability(AbilityId::ILLUSORY_ORB)), ..
+        } if *on == target => Some(*amount),
+        _ => None,
+    }).collect();
+    // The straight flight uses damage 280 + 35 talent. Sven's 25% base MR
+    // plus 0.125% × 16 INT leaves 229.95, reported as 230.
+    assert_eq!(damage, [230]);
 }
 
 #[test]

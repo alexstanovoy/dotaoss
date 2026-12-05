@@ -290,23 +290,29 @@ fn magnetic_field_draws_a_visible_haste_rune_from_outside_its_evasion_radius() {
     assert!(rune.pos.within(center, Fixed::from_int(800)));
 
     m.cast(0, AbilityId::MAGNETIC_FIELD, Target::Pos(center));
-    m.advance(75);
-    assert!(m.cast_seen(AbilityId::MAGNETIC_FIELD));
-
-    let current = m.views[0].runes.iter().find(|now| now.id == rune.id);
+    assert!(m.until(30, |m| m.cast_seen(AbilityId::MAGNETIC_FIELD)));
+    let cast = m.events[0].iter().find_map(|(tick, event)| match event {
+        EventKind::AbilityCast { ability: AbilityId::MAGNETIC_FIELD, .. } => Some(*tick),
+        _ => None,
+    }).unwrap();
+    // The cast completes after the effects phase. The next 45 ticks
+    // integrate pull acceleration 100 at 30 Hz, below the 400 speed cap.
+    // 100 × (1 + ... + 45) / 30² = 115 units, still outside 300 + 30.
+    m.advance(cast + 45 - m.views[0].tick);
+    let current = m.views[0].runes.iter().find(|now| now.id == rune.id)
+        .expect("the rune is still outside the activation radius after 45 pulls");
+    let expected = rune.pos + Vec2::from_ints(115, 0);
+    assert_eq!(current.pos.y, expected.y);
+    assert!((current.pos.x - expected.x).abs() <= Fixed::from_ratio(1, 1000),
+        "Magnetic Field should pull the Haste Rune to {expected:?}, got {:?}", current.pos);
+    // Pull 46 puts the rune inside the KV's 30-unit activation buffer.
+    m.advance(1);
     let arc = m.handle(0, 0);
-    let activated = m.events[0].iter().any(|(_, event)| {
-        matches!(event, EventKind::RuneActivated { unit, kind: RuneKind::Haste, .. } if *unit == arc)
-    });
-    assert!(
-        activated
-            || current.is_some_and(
-                |now| now.pos.distance_squared(center) < rune.pos.distance_squared(center)
-            ),
-        "rank-one Magnetic Field should draw the Haste Rune toward the center or activate it, got position {:?} from {:?} and no activation",
-        current.map(|now| now.pos),
-        rune.pos
-    );
+    assert!(m.events[0].iter().any(|(tick, event)| {
+        *tick == cast + 46 && matches!(event, EventKind::RuneActivated {
+            unit, kind: RuneKind::Haste, ..
+        } if *unit == arc)
+    }));
 }
 
 #[test]
@@ -486,9 +492,7 @@ fn turret_hits(m: &Scenario, victim: EntityId) -> Vec<u32> {
 fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
     let (mut m, drop) = turret_match();
     let axe = m.handle(0, 1);
-    // Out of the turrets' reach until they stand, then equidistant from all three (they stand
-    // around the drop point), so the impacts differ only by the activation delays.
-    m.place(1, drop + Vec2::from_ints(1400, 0));
+    // Axe starts outside the drop's 250 radius and in range of all three turrets.
     m.cast(0, AbilityId::DEPLOY_TURRETS, Target::Pos(drop));
     assert!(
         m.until(60, |m| m.views[0]
@@ -499,7 +503,7 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
                 && unit.pos.within(drop, bota_core::rules::units(150)))),
         "the turrets stand around the drop point"
     );
-    m.place(1, drop);
+    let first_launch = m.views[0].tick;
     let target = m.hero(1).pos;
     let mut turrets: Vec<_> = m.views[0]
         .units
@@ -513,30 +517,22 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
         .collect();
     turrets.sort_by_key(|&(id, _)| id);
     assert_eq!(turrets.len(), 3, "fixture: one drop stands three turrets");
-    // Whole world units from the target, in spawn (activation) order.
-    let reach: Vec<i64> = turrets
-        .iter()
-        .map(|&(_, at)| bota_core::isqrt64(at.distance_squared(target)) >> 16)
-        .collect();
+    // Each missile advances on its launch tick at 1350 u/s = 45 units per tick.
+    // Contact occurs at missile_width 70 plus Axe's 24-unit hull. The drops'
+    // launch ticks follow activation_time 0 and the 7.41 stagger of 0.5 s.
+    let contact = i64::from(Fixed::from_int(70 + 24).raw);
+    let step = i64::from(Fixed::from_int(45).raw);
+    let expected: Vec<_> = turrets.iter().zip([0, 15, 30]).map(|(&(_, at), stagger)| {
+        let distance = bota_core::isqrt64(at.distance_squared(target));
+        let flight = ((distance - contact).max(1) as u64).div_ceil(step as u64) as u32;
+        first_launch + stagger + flight - 1
+    }).collect();
     assert!(
         m.until(85, |m| turret_hits(m, axe).len() >= 3),
         "three opening missiles reach the only enemy in range"
     );
     let hits = turret_hits(&m, axe);
-    // Activation every 0.5 s = 15 ticks (7.41 notes, `activation_time` 0); missiles fly 1350/s =
-    // 45 units a tick. The only slack is the rounding of a flight to whole ticks.
-    for i in 0..2 {
-        let gap = i64::from(hits[i + 1] - hits[i]);
-        let expected_x45 = 15 * 45 + reach[i + 1] - reach[i];
-        assert!(
-            (gap * 45 - expected_x45).abs() <= 45,
-            "Deploy Turrets activate one turret every 15 ticks, so impact {} should follow impact {} by 15 ticks plus the flight difference ({} units at 45 a tick), got hits at {:?}",
-            i + 2,
-            i + 1,
-            reach[i + 1] - reach[i],
-            &hits[..3]
-        );
-    }
+    assert_eq!(hits[..3], expected, "each opening missile lands at its launch plus flight");
 }
 
 #[test]
