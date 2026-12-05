@@ -78,6 +78,7 @@ pub const HERO_DEF: HeroDef = HeroDef {
         AbilityId::HOMING_MISSILE,
         AbilityId::FLAK_CANNON,
         AbilityId::CALL_DOWN,
+        AbilityId::SIDE_GUNNER,
     ],
     innate: Some(AbilityId::AFTERBURNER),
     talents: Some(&GYROCOPTER_TALENTS),

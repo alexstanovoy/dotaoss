@@ -119,10 +119,9 @@ pub const HERO_DEF: HeroDef = hero_def!(
         GRAVE_CHILL,
         SOUL_ASSUMPTION,
         GRAVEKEEPERS_CLOAK,
-        CLOAK_STONE_FORM,
+        STONE_FORM_SELF_CAST,
         SILENT_AS_THE_GRAVE,
         SUMMON_FAMILIARS,
-        STONE_FORM_SELF_CAST,
     ],
     SILENT_AS_THE_GRAVE,
     None

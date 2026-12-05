@@ -14,6 +14,7 @@ abilities!(
     SHADOW_POISON.with_behavior_flags(crate::Behavior::ALT_CASTABLE),
     SHADOW_POISON_RELEASE.with_hidden(false),
     DEMONIC_CLEANSE
+        .with_max_level(data::SHADOW_DEMON_DEMONIC_PURGE.max_level)
         .with_shard(true)
         .with_hidden(false)
         .with_targets(TargetFilter::HEROES_AND_BASIC),

@@ -29,11 +29,6 @@ impl World {
             .then(|| VISAGE_GRAVEKEEPERS_CLOAK_V.shard_manacost.at(0).int())
     }
 
-    /// Whether `id` is Visage's Gravekeeper's Cloak activated by Aghanim's Shard.
-    pub(crate) fn is_visage_shard_cloak(id: AbilityId, shard: bool) -> bool {
-        id == AbilityId::GRAVEKEEPERS_CLOAK && shard
-    }
-
     /// Returns all currently alive Visage Familiars owned by `owner`.
     pub(crate) fn visage_familiars_of(&self, owner: Entity) -> Vec<Entity> {
         self.timed_summons

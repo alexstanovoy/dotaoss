@@ -19,7 +19,7 @@ abilities!(
         .with_block(BlockTiming::Cast)
         .with_targets(TargetFilter::HEROES_AND_BASIC),
     RAIN_OF_DESTINY.with_shard(true).with_hidden(false),
-    DIVINERS_DECK.with_scepter(true).with_hidden(false),
+    DIVINERS_DECK.with_scepter(true).with_granted_at(1).with_hidden(false),
     FALSE_PROMISE
         .with_targets(TargetFilter::of(&[UnitKind::Hero], true))
         .with_cast_range(CastRange::Levels(data::ORACLE_FALSE_PROMISE.cast_range)),
