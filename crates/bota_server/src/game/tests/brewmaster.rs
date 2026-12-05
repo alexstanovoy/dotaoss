@@ -605,7 +605,7 @@ fn cinder_dash_moves_both_bodies_and_damages_on_arrival() {
         } else {
             Target::Unit(victim)
         };
-        assert!(cast(&mut f, fire, 0, target));
+        assert!(f.world.begin_ability(fire, AbilitySlot(0), target));
         // Rank 3 carries both bodies 600 units in 0.5 seconds (7.42a KV).
         let delta = if vector {
             Vec2::from_ints(0, 600)
