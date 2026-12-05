@@ -252,13 +252,15 @@ fn flux_ends_when_a_dispel_takes_its_modifier_off() {
 
 // Magnetic Field
 
-fn field_fixture() -> (HeroTestFixture, Entity, Entity) {
+fn field_fixture(cast_field: bool) -> (HeroTestFixture, Entity, Entity) {
     let mut fx = fixture(0, 1, 0, 0);
     let outside = creep_at(&mut fx, Team::Dire, (900, 0));
     let inside = creep_at(&mut fx, Team::Dire, (150, 0));
-    cast_pos(&mut fx, MAGNETIC_FIELD, (0, 0));
+    if cast_field {
+        cast_pos(&mut fx, MAGNETIC_FIELD, (0, 0));
+    }
     fx.step(12);
-    assert_eq!(fx.world.arc_warden.fields.len(), 1);
+    assert_eq!(fx.world.arc_warden.fields.len(), usize::from(cast_field));
     (fx, outside, inside)
 }
 
@@ -270,18 +272,17 @@ fn hero_loss_from(fx: &HeroTestFixture, attacker: Entity) -> Option<i32> {
 
 #[test]
 fn magnetic_field_makes_an_attacker_outside_miss_an_ally_inside() {
-    let (fx, outside, _) = field_fixture();
+    let (fx, outside, _) = field_fixture(true);
     assert_eq!(hero_loss_from(&fx, outside), None);
 }
 
 #[test]
 fn magnetic_field_lets_an_attacker_inside_hit_normally() {
-    let (mut fx, _, inside) = field_fixture();
-    let with_field = hero_loss_from(&fx, inside);
-    fx.world.arc_warden.fields.clear();
+    let (fx, _, inside) = field_fixture(true);
+    let (control, _, control_inside) = field_fixture(false);
     // The 100 Physical hit faces Arc Warden’s 14.4667 armor.
-    assert_eq!(with_field, Some(54));
-    assert_eq!(with_field, hero_loss_from(&fx, inside));
+    assert_eq!(hero_loss_from(&fx, inside), Some(54));
+    assert_eq!(hero_loss_from(&control, control_inside), Some(54));
 }
 
 #[test]
@@ -328,7 +329,7 @@ fn magnetic_field_expires_after_its_rank_duration_and_takes_its_bonus_along() {
 
 #[test]
 fn magnetic_field_ignores_a_true_strike_attack_from_outside() {
-    let (mut fx, outside, _) = field_fixture();
+    let (mut fx, outside, _) = field_fixture(true);
     let mut hit = Hit::spell(
         Some(outside),
         None,
@@ -1554,9 +1555,29 @@ fn tempest_double_expiry_keeps_live_magnetic_field_and_spark_wraiths() {
         "the double's time ran out"
     );
     let hero = fx.hero;
+    let field = fx
+        .world
+        .arc_warden
+        .fields
+        .iter()
+        .find(|field| field.owner == hero)
+        .expect("the Magnetic Field stands on under Arc Warden");
+    let center = field.center;
+    fx.world.runes = bota_proto::RuneSet::of(bota_proto::RuneKind::Haste);
+    fx.world.put_rune(bota_proto::RuneKind::Haste, 0);
+    let rune = fx
+        .world
+        .rune
+        .iter()
+        .find(|(_, rune)| rune.kind == bota_proto::RuneKind::Haste)
+        .map(|(unit, _)| unit)
+        .expect("setup: Haste rune spawned");
+    fx.world.transform.get_mut(rune).unwrap().pos = center;
+    fx.world.refresh_sight();
+    fx.step(1);
     assert!(
-        fx.world.arc_warden.fields.iter().any(|f| f.owner == hero),
-        "the Magnetic Field stands on under Arc Warden"
+        fx.world.wears(hero, ModifierKind::RuneHaste),
+        "the surviving field activates a rune for the main hero"
     );
     assert!(
         fx.world.arc_warden.wraiths.iter().any(|w| w.owner == hero),
