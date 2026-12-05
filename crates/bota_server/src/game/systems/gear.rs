@@ -869,17 +869,20 @@ impl World {
         hero: Entity,
         ability: bota_proto::AbilityId,
     ) -> u8 {
-        if !matches!(
-            ability,
-            bota_proto::AbilityId::ELDER_DRAGON_FORM | bota_proto::AbilityId::PRIMAL_SPLIT
-        ) || !self.has_scepter(hero)
-        {
+        let bonus = match ability {
+            bota_proto::AbilityId::ELDER_DRAGON_FORM => {
+                &bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V
+                    .scepter_bonus_levels
+            }
+            bota_proto::AbilityId::PRIMAL_SPLIT => {
+                &bota_core::heroes::brewmaster::data::BREWMASTER_PRIMAL_SPLIT_V.scepter_bonus_levels
+            }
+            _ => return 0,
+        };
+        if !self.has_scepter(hero) {
             return 0;
         }
-        bota_core::ability_def(ability)
-            .and_then(|def| bota_core::ability_data(def.key))
-            .and_then(|data| data.find("scepter_bonus_levels"))
-            .map_or(0, |bonus| bonus.at(0).int() as u8)
+        u8::try_from(self.lv_int(hero, bonus, 0).max(0)).unwrap_or(0)
     }
 
     /// Grants the upgrade to the hero's seat; false when the hero has no seat or the seat already holds it.
