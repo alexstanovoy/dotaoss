@@ -309,26 +309,31 @@ fn firesnap_cookie_leaves_the_ally_in_place_until_the_projectile_arrives() {
 }
 
 #[test]
-fn a_straight_illusory_orb_deals_its_contact_damage_once() {
-    let mut game = Match::new(&[(Team::Radiant, HeroId::PUCK), (Team::Dire, HeroId::SVEN)]);
-    game.place(1, east(350));
-    game.cheat(0, Cheat::Levels { count: 9 });
-    for _ in 0..4 {
-        game.learn(0, AbilityId::ILLUSORY_ORB);
-    }
-    game.order(0, Order::LearnTalent { talent: bota_proto::TalentSlot(1) });
-    let Target::Unit(target) = game.target(0, 1) else { unreachable!() };
-    game.cast(0, AbilityId::ILLUSORY_ORB, Target::Pos(east(700)));
-    game.wait(65);
-    let damage: Vec<_> = game.events[0].iter().filter_map(|(_, event)| match event {
-        EventKind::Damaged {
-            target: on, amount, inflictor: Some(Inflictor::Ability(AbilityId::ILLUSORY_ORB)), ..
-        } if *on == target => Some(*amount),
-        _ => None,
-    }).collect();
-    // The straight flight uses damage 280 + 35 talent. Sven's 25% base MR
-    // plus 0.125% × 16 INT leaves 229.95, reported as 230.
-    assert_eq!(damage, [230]);
+fn illusory_orb_pulses_around_its_current_position() {
+    let damage_at = |distance| {
+        let mut game = Match::new(&[(Team::Radiant, HeroId::PUCK), (Team::Dire, HeroId::SVEN)]);
+        game.place(1, east(distance));
+        game.cheat(0, Cheat::Levels { count: 9 });
+        for _ in 0..4 {
+            game.learn(0, AbilityId::ILLUSORY_ORB);
+        }
+        game.order(0, Order::LearnTalent { talent: bota_proto::TalentSlot(1) });
+        let Target::Unit(target) = game.target(0, 1) else { unreachable!() };
+        game.cast(0, AbilityId::ILLUSORY_ORB, Target::Pos(east(700)));
+        game.wait(65);
+        game.events[0].iter().filter_map(|(_, event)| match event {
+            EventKind::Damaged {
+                target: on, amount, inflictor: Some(Inflictor::Ability(AbilityId::ILLUSORY_ORB)), ..
+            } if *on == target => Some(*amount),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    // The 225-radius orb moves 25 units per tick. At the first 0.5 s pulse,
+    // its center is 375 from the origin. Sven's 24-unit hull at 115 is out
+    // of range, though the previous center (350) was in range.
+    // Contact: (280 + 35 talent) × .73 reports 230. A valid 3% pulse reports 7.
+    assert_eq!(damage_at(115), [230]);
+    assert_eq!(damage_at(350), [230, 7]);
 }
 
 #[test]
