@@ -2357,6 +2357,8 @@ mod shard_11 {
         // Place Ancient Frog at ARENA facing +x (default facing 0) and enemy Lina 270 units ahead
         // (within the 300-unit range, well outside the 100-unit projectile width at origin).
         battle.place(&[(0, 350), (270, 0)]);
+        // Before 15:00 the Frog spawns with rank one. Helm of the Overlord’s
+        // creep_ability_level_increase raises it to rank two on domination.
         let (_raw, frog) = battle.dominate_neutral(0, NeutralKind::AncientFrog, ARENA, true);
 
         let lina_before = battle.hero(1).hp;
@@ -2364,6 +2366,7 @@ mod shard_11 {
         let unit = battle.view(0).unit(frog).expect("dominated Ancient Frog");
         let ability = NeutralAbility::CongregationsOfTheDeep.entry().def.id;
         let slot = Match::slot(unit, ability);
+        assert_eq!(unit.abilities[slot.0 as usize].level, Some(2));
         battle.order(
             0,
             Some(frog),
@@ -2396,11 +2399,21 @@ mod shard_11 {
 
         // After another 16 ticks (~0.53s total travel), the 725 u/s projectile reaches 270 units.
         battle.advance(16);
-        let lina_after = battle.hero(1).hp;
-        assert!(
-            lina_after < lina_before,
-            "Congregation of the Deep projectile must strike Lina once it travels 270 units ({lina_before} -> {lina_after})"
-        );
+        let lina = battle.hero(1).id;
+        let damage: Vec<_> = battle.events[1]
+            .iter()
+            .filter_map(|event| match event {
+                bota_proto::EventKind::Damaged {
+                    target,
+                    amount,
+                    inflictor: Some(bota_proto::Inflictor::Ability(id)),
+                    ..
+                } if *target == lina && *id == ability => Some(*amount),
+                _ => None,
+            })
+            .collect();
+        // Rank-two Congregation damage is 275 Magical; Lina's 28 INT gives 28.5% MR.
+        assert_eq!(damage, [197]);
     }
 
     // =============================================================================

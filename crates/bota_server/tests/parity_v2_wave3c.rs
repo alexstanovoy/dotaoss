@@ -819,7 +819,7 @@ mod shard_02 {
         duel.advance(75);
         duel.cast(None, AbilityId::THUNDER_CLAP, Target::None);
         let mut burn_ticks = Vec::new();
-        let mut total_burn = 0i32;
+        let mut burn_reports = Vec::new();
         for _ in 0..200 {
             let before = duel.events[0].len();
             duel.advance(1);
@@ -834,7 +834,7 @@ mod shard_02 {
                     && *target == wildkin
                 {
                     burn_ticks.push(duel.views[0].tick);
-                    total_burn += *amount;
+                    burn_reports.push(*amount);
                 }
             }
         }
@@ -853,10 +853,10 @@ mod shard_02 {
                 && intervals
                     .iter()
                     .all(|interval| (16..=23).contains(interval))
-                && total_burn >= 72,
-            "late-ignited rank-1 Cinder Brew must deliver all 8 burn ticks (~75 total damage) compressed into remaining duration (~19-tick intervals), observed {} ticks, total {total_burn}, intervals {intervals:?}",
-            burn_ticks.len()
+            , "Cinder Brew compresses eight pulses into the remaining duration"
         );
+        // Rank-one Cinder Brew splits 75 Magical damage across eight pulses.
+        assert_eq!(burn_reports, [10; 8]);
     }
 }
 
