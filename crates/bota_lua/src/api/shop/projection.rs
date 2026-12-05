@@ -158,14 +158,10 @@ impl Inventory {
             ),
             hero_shop: hero
                 .filter(|known| known.visible && known.unit.hp > 0 && player.respawn_left == 0)
-                .map(|known| {
-                    super::carrier(snapshot.map, snapshot.rules().shop_range, &known.unit).shops
-                }),
+                .map(|known| super::carrier(snapshot.map, &snapshot.rules(), &known.unit).shops),
             courier_shop: courier
                 .filter(|known| known.visible && known.unit.hp > 0)
-                .map(|known| {
-                    super::carrier(snapshot.map, snapshot.rules().shop_range, &known.unit).shops
-                }),
+                .map(|known| super::carrier(snapshot.map, &snapshot.rules(), &known.unit).shops),
         })
     }
 

@@ -1989,7 +1989,7 @@ impl World {
 
     /// Shop geometry for this world's map and active shop range.
     pub fn shop_geometry(&self) -> bota_core::MapShop<'static> {
-        bota_core::MapShop::new(self.map, self.rules.shop_range)
+        bota_core::MapShop::new(self.map, &self.rules)
     }
 
     /// Permanent team-conditioned base blockers active under this match's rules.

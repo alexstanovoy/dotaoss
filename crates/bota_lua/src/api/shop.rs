@@ -127,10 +127,10 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
 /// shop or a secret shop, a courier within its authored home-shop trigger or a secret shop.
 fn carrier<'a>(
     map: &bota_core::MapDef,
-    shop_range: i32,
+    rules: &bota_proto::MatchRules,
     unit: &'a UnitView,
 ) -> PurchaseCarrier<'a, bota_proto::ItemView> {
-    let shop = bota_core::MapShop { map, shop_range };
+    let shop = bota_core::MapShop::new(map, rules);
     PurchaseCarrier {
         bag: Shelf {
             slots: &unit.items,
@@ -155,12 +155,13 @@ mod tests {
     fn a_hero_buys_at_either_base_and_a_courier_at_its_home_trigger() {
         let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
         let map = bota_core::map_of(sessions[0].statics().metadata().map);
-        let shop_range = sessions[0].statics().metadata().rules.shop_range;
-        let shop = bota_core::MapShop { map, shop_range };
+        let rules = sessions[0].statics().metadata().rules;
+        let shop_range = rules.shop_range;
+        let shop = bota_core::MapShop::new(map, &rules);
         let mut hero = sessions[0].own_hero().expect("own hero").clone();
         hero.pos = bota_core::fountain_pos(map, Team::Dire);
         assert!(
-            carrier(map, shop_range, &hero).shops.base,
+            carrier(map, &rules, &hero).shops.base,
             "the other side's base shop serves a hero"
         );
         let fountain = bota_core::fountain_pos(map, Team::Radiant);
@@ -170,10 +171,10 @@ mod tests {
         courier.kind = UnitKind::Courier;
         courier.pos = trigger_only;
         assert_eq!(
-            carrier(map, shop_range, &courier).shops.base,
+            carrier(map, &rules, &courier).shops.base,
             bota_core::reaches_stash(&shop, courier.pos, courier.bound),
             "a courier's shop is its authored home trigger"
         );
-        assert!(carrier(map, shop_range, &courier).shops.base);
+        assert!(carrier(map, &rules, &courier).shops.base);
     }
 }

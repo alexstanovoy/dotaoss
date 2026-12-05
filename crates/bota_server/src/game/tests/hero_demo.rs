@@ -2,6 +2,7 @@
 //! in-process match of one seat with cheats on, driven by orders and cheats through the order
 //! path, every check read from what the seat was sent.
 
+use bota_client_core::{ClientSession, MatchStatic, SessionOptions, shop};
 use bota_core::{
     DEMO_ID, DOTA_ID, attackable_from, default_rules, hero_demo_rules, map_of, rules, rules_for,
 };
@@ -26,6 +27,7 @@ const DEMO_WAIT: u32 = 4 * rules::TICKS_PER_SECOND;
 /// A one-seat match, as a Demo Hero is started, and what its seat was last sent.
 struct Demo {
     driver: LocalDriver<1>,
+    info: bota_proto::MatchInfo,
 }
 
 impl std::ops::Deref for Demo {
@@ -45,6 +47,7 @@ impl Demo {
     fn from_config(cfg: &MatchConfig) -> Demo {
         Demo {
             driver: LocalDriver::new(cfg, false, false),
+            info: cfg.info(),
         }
     }
 
@@ -152,6 +155,30 @@ impl Demo {
         self.view().unit(self.me().unit?)
     }
 
+    /// Which shops the seat's own client finds in range of its hero, read from what it was sent.
+    fn shops_in_range(&mut self) -> ShopsInRange {
+        let mut session = ClientSession::seat(
+            MatchStatic::new(&self.info).expect("the match's statics"),
+            SlotId(0),
+            None,
+            SessionOptions::default(),
+        )
+        .expect("a seat session");
+        for message in self.driver.local.restate().remove(0) {
+            session
+                .ingest(message, &mut ())
+                .expect("the projected seat stream");
+        }
+        let statics = session.statics().clone();
+        let view = session.current().expect("a snapshot");
+        let hero = session.own_hero().expect("the seat's hero stands");
+        ShopsInRange {
+            home: shop::unit_at_home_shop(hero, &statics),
+            secret: shop::unit_at_secret_shop(hero, &statics),
+            stash: shop::stash_accessible(view, view.player(SlotId(0)).expect("the row"), &statics),
+        }
+    }
+
     fn units(&self, kind: UnitKind) -> impl Iterator<Item = &UnitView> {
         self.view()
             .units
@@ -166,6 +193,14 @@ impl Demo {
         assert!(self.me().respawn_left > 0, "the hero lies dead");
         fell
     }
+}
+
+/// The shops a client finds in range of a hero: the home shop, a secret shop and the stash.
+#[derive(Debug, PartialEq, Eq)]
+struct ShopsInRange {
+    home: bool,
+    secret: bool,
+    stash: bool,
 }
 
 fn lane_creep(kind: UnitKind) -> bool {
@@ -2622,6 +2657,195 @@ fn a_hero_far_from_the_shops_of_the_dota_map_still_buys_into_the_stash() {
         (false, true),
         "outside the hero demo a shop is where it stands"
     );
+}
+
+/// Dota's Hero Demo turns `dota_easybuy` on: "all shops are in range". `IsInRangeOfShop` answered
+/// true for the home, side and secret shops at every point of a 14,000-unit square of the real demo.
+const EVERY_SHOP: ShopsInRange = ShopsInRange {
+    home: true,
+    secret: true,
+    stash: true,
+};
+
+#[test]
+fn the_hero_demo_puts_every_shop_in_range_of_a_hero_standing_far_from_both_fountains() {
+    let mut demo = Demo::hero_demo();
+    demo.run(1);
+    demo.teleport(FAR_FROM_SHOPS);
+    demo.run(1);
+    assert_eq!(demo.shops_in_range(), EVERY_SHOP);
+}
+
+#[test]
+fn the_hero_demo_puts_every_shop_in_range_of_a_hero_in_the_middle_of_the_dota_map() {
+    let mut demo = Demo::on_preset(DOTA_ID, RulePreset::HeroDemo);
+    demo.run(1);
+    demo.teleport(DOTA_MIDDLE);
+    demo.run(1);
+    assert_eq!(demo.shops_in_range(), EVERY_SHOP);
+}
+
+/// A Demo Hero as the Dota map plays it: its default rules, with every shop in range or not.
+fn dota_map_demo(easy_buy: bool) -> Demo {
+    let mut rules = default_rules(map_of(DOTA_ID));
+    rules.easy_buy = easy_buy;
+    let cfg = MatchConfig {
+        map: DOTA_ID,
+        rules,
+        cheats: true,
+        ..config()
+    };
+    let mut demo = Demo::from_config(&cfg);
+    demo.run(1);
+    demo.cheat(Cheat::StartGame);
+    demo.cheat(Cheat::Gold { amount: 90_000 });
+    demo
+}
+
+/// An item whose recipe holds a part only the secret shop sells.
+fn secret_compound() -> ItemId {
+    bota_core::sold_items()
+        .filter_map(bota_core::item_def)
+        .find(|def| {
+            def.stock.is_none()
+                && def
+                    .components
+                    .iter()
+                    .any(|part| bota_core::item_def(*part).is_some_and(|part| part.secret_shop))
+        })
+        .expect("a catalogued item with a secret-shop part")
+        .id
+}
+
+/// Where a bought item landed, and what the seat was told when it was refused.
+#[derive(Debug, PartialEq, Eq)]
+struct Landing {
+    carried: bool,
+    stashed: bool,
+    refused: Vec<RejectReason>,
+}
+
+/// Walks the hero to `at` and buys `item`: what the seat's views then show of it.
+fn buy_at(demo: &mut Demo, at: Vec2, item: ItemId) -> Landing {
+    demo.teleport(at);
+    demo.run(1);
+    demo.step(&[Order::Buy { item }]);
+    let refused = demo.rejected[0].clone();
+    demo.run(1);
+    Landing {
+        carried: demo
+            .hero()
+            .is_some_and(|unit| unit.items.iter().flatten().any(|held| held.id == item)),
+        stashed: demo
+            .me()
+            .stash
+            .iter()
+            .flatten()
+            .flatten()
+            .any(|held| held.id == item),
+        refused,
+    }
+}
+
+const IN_THE_BAG: fn() -> Landing = || Landing {
+    carried: true,
+    stashed: false,
+    refused: Vec::new(),
+};
+
+#[test]
+fn with_every_shop_in_range_home_and_secret_items_bought_in_the_middle_of_the_dota_map_go_into_the_bag()
+ {
+    for item in [ItemId::BLINK_DAGGER, secret_item(), secret_compound()] {
+        let mut demo = dota_map_demo(true);
+        assert_eq!(
+            buy_at(&mut demo, DOTA_MIDDLE, item),
+            IN_THE_BAG(),
+            "{item:?} bought in the middle of the Dota map"
+        );
+    }
+}
+
+#[test]
+fn with_every_shop_in_range_no_item_the_shops_sell_waits_in_the_stash_wherever_the_hero_buys() {
+    let spots = [
+        DOTA_MIDDLE,
+        Vec2::from_ints(4000, 12000),
+        Vec2::from_ints(12000, 4000),
+    ];
+    // What opens its stock later in the game (Aghanim's Shard) is not on sale at the start.
+    let on_sale: Vec<_> = bota_core::sold_items()
+        .filter(|item| {
+            bota_core::item_def(*item)
+                .is_some_and(|def| def.stock.is_none_or(|stock| stock.opens_ticks == 0))
+        })
+        .collect();
+    for at in spots {
+        for &item in &on_sale {
+            let mut demo = dota_map_demo(true);
+            let landing = buy_at(&mut demo, at, item);
+            assert_eq!(landing.refused, [], "{item:?} bought at {at:?}");
+            assert!(
+                !landing.stashed,
+                "{item:?} bought at {at:?} waits in the stash"
+            );
+        }
+    }
+}
+
+#[test]
+fn without_every_shop_in_range_a_home_item_bought_in_the_middle_of_the_dota_map_waits_in_the_stash()
+{
+    let mut demo = dota_map_demo(false);
+    assert_eq!(
+        buy_at(&mut demo, DOTA_MIDDLE, ItemId::BLINK_DAGGER),
+        Landing {
+            carried: false,
+            stashed: true,
+            refused: Vec::new(),
+        }
+    );
+}
+
+#[test]
+fn without_every_shop_in_range_a_secret_item_bought_in_the_middle_of_the_dota_map_is_refused() {
+    let mut demo = dota_map_demo(false);
+    assert_eq!(
+        buy_at(&mut demo, DOTA_MIDDLE, secret_item()),
+        Landing {
+            carried: false,
+            stashed: false,
+            refused: vec![RejectReason::NotAtShop],
+        }
+    );
+}
+
+#[test]
+fn the_client_finds_a_secret_item_legal_where_the_server_delivers_it_to_the_bag() {
+    use bota_client_core::order_legality::Verdict;
+    let item = secret_item();
+    let mut demo = dota_map_demo(true);
+    demo.teleport(DOTA_MIDDLE);
+    demo.run(1);
+    let mut session = ClientSession::seat(
+        MatchStatic::new(&demo.info).expect("the match's statics"),
+        SlotId(0),
+        None,
+        SessionOptions::default(),
+    )
+    .expect("a seat session");
+    for message in demo.driver.local.restate().remove(0) {
+        session
+            .ingest(message, &mut ())
+            .expect("the projected seat stream");
+    }
+    let verdict = session.order_context().expect("the seat's context").check(
+        None,
+        Order::Buy { item },
+        false,
+    );
+    assert_eq!(verdict, Verdict::Legal, "the client's verdict");
+    assert_eq!(buy_at(&mut demo, DOTA_MIDDLE, item), IN_THE_BAG());
 }
 
 /// A hero demo whose player drives `hero`.

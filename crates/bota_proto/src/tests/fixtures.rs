@@ -455,6 +455,7 @@ pub fn match_info() -> MatchInfo {
             universal_shop: true,
             shop_range: 1000,
             free_purchases: false,
+            easy_buy: false,
             death_limit: 0,
             tower_ends_it: false,
             side_towers_invulnerable: false,

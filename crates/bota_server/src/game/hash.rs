@@ -44,7 +44,8 @@ state_hash!(MatchRules {
     fixed_respawn_ticks,
     respawn_where_fell,
     use_hero_starts,
-    needs_cheats
+    needs_cheats,
+    easy_buy
 });
 state_hash!(PowerCycle { spawned, last });
 state_hash!(ClockShift { game, day });

@@ -1032,3 +1032,4 @@ field SideFacts 2 enemy_bars: Vec<(EntityId, Vec<AbilityId>)>
 variant Order 24 EjectFromStash {}
 field Order::EjectFromStash 0 slot: ItemSlot
 field AggroView 6 engaged: bool
+field MatchRules 19 easy_buy: bool

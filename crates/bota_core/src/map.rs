@@ -345,6 +345,7 @@ const MAP_TABLE: [MapEntry; 2] = [
             respawn_where_fell: false,
             use_hero_starts: true,
             needs_cheats: false,
+            easy_buy: false,
         },
     },
     MapEntry {
@@ -370,6 +371,7 @@ const MAP_TABLE: [MapEntry; 2] = [
             respawn_where_fell: false,
             use_hero_starts: false,
             needs_cheats: false,
+            easy_buy: false,
         },
     },
 ];
@@ -418,13 +420,15 @@ pub const fn solo_mid_rules(map: &MapDef) -> MatchRules {
         respawn_where_fell: false,
         use_hero_starts: map.id.0 == DOTA_ID.0,
         needs_cheats: false,
+        easy_buy: false,
     }
 }
 
 /// Dota's Hero Demo (`dota_addons/hero_demo`) rules layered on top of a map
 /// (normally `demo`): Roshan in his pit, no pregame (`SetPreGameTime(0)`),
 /// fixed 4s respawn (`SetFixedRespawnTime(4)`) where the hero fell, free
-/// universal map-wide shop, player-start spawns, and cheats required.
+/// universal shop (`SetUseUniversalShopMode(true)`) with every shop in range everywhere
+/// (`dota_easybuy 1`), player-start spawns, and cheats required.
 pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
     MatchRules {
         preset: RulePreset::HeroDemo,
@@ -435,8 +439,7 @@ pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
         // No pregame: the horn sounds on the match's first tick.
         pregame_ticks: 1,
         universal_shop: true,
-        // Hero Demo's shops stand everywhere: any point of the map is within this of a fountain.
-        shop_range: rules::HERO_DEMO_SHOP_RANGE,
+        shop_range: rules::SHOP_RANGE,
         free_purchases: true,
         death_limit: 0,
         tower_ends_it: false,
@@ -448,6 +451,8 @@ pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
         respawn_where_fell: true,
         use_hero_starts: true,
         needs_cheats: true,
+        // The addon's `SendToServerConsole("dota_easybuy 1")`.
+        easy_buy: true,
     }
 }
 

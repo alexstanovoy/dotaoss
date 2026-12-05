@@ -316,7 +316,7 @@ impl<'a> OrderContext<'a> {
     }
 
     pub(super) fn shop(&self) -> bota_core::MapShop<'a> {
-        bota_core::MapShop::new(self.map, self.rules.shop_range)
+        bota_core::MapShop::new(self.map, &self.rules)
     }
 }
 

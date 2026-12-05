@@ -2283,8 +2283,8 @@ impl Converter {
                 return None;
             }
             let pos = entity_pos_of_index(actor)?;
-            let shop =
-                bota_core::MapShop::new(bota_core::map_of(bota_core::DOTA_ID), rules::SHOP_RANGE);
+            let map = bota_core::map_of(bota_core::DOTA_ID);
+            let shop = bota_core::MapShop::new(map, &bota_core::default_rules(map));
             (!bota_core::at_any_shop(&shop, pos, state.bound)).then_some((
                 item,
                 state.slot,

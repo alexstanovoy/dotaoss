@@ -2,6 +2,8 @@
 
 use bota_proto::{Fixed, ShopZoneView, Vec2};
 
+use bota_proto::MatchRules;
+
 use crate::{MapDef, ShopAccess, rules, segment_distance_squared};
 
 /// A shopkeeper and the counter-clockwise footprint of its trigger volume.
@@ -24,6 +26,8 @@ impl ShopZone {
 pub trait ShopGeometry {
     fn shop_fountains(&self) -> [Vec2; 2];
     fn shop_range(&self) -> i32;
+    /// Whether every shop is in range of every unit everywhere (`MatchRules::easy_buy`).
+    fn easy_buy(&self) -> bool;
     fn secret_shop_corners(&self) -> impl Iterator<Item = &[Vec2]>;
     /// The home shops' volumes, where a unit reaches its stash.
     fn home_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
@@ -31,17 +35,22 @@ pub trait ShopGeometry {
     }
 }
 
-/// Map geometry paired with a match's effective home-shop range.
+/// Map geometry paired with the shop rules of a match.
 #[derive(Clone, Copy, Debug)]
 pub struct MapShop<'a> {
     pub map: &'a MapDef,
     pub shop_range: i32,
+    pub easy_buy: bool,
 }
 
 impl<'a> MapShop<'a> {
     #[inline]
-    pub const fn new(map: &'a MapDef, shop_range: i32) -> Self {
-        Self { map, shop_range }
+    pub const fn new(map: &'a MapDef, rules: &MatchRules) -> Self {
+        Self {
+            map,
+            shop_range: rules.shop_range,
+            easy_buy: rules.easy_buy,
+        }
     }
 }
 
@@ -51,6 +60,9 @@ impl ShopGeometry for MapShop<'_> {
     }
     fn shop_range(&self) -> i32 {
         self.shop_range
+    }
+    fn easy_buy(&self) -> bool {
+        self.easy_buy
     }
     fn secret_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
         self.map.secret_shops.iter().map(|shop| shop.corners)
@@ -107,9 +119,12 @@ const fn cross(a: Vec2, b: Vec2, p: Vec2) -> i128 {
         - (b.y.raw as i128 - a.y.raw as i128) * (p.x.raw as i128 - a.x.raw as i128)
 }
 
+/// Whether a unit touches a secret shop: anywhere, when every shop is in range.
 pub fn at_secret_shop(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> bool {
-    map.secret_shop_corners()
-        .any(|corners| shop_zone_touches(corners, pos, bound))
+    map.easy_buy()
+        || map
+            .secret_shop_corners()
+            .any(|corners| shop_zone_touches(corners, pos, bound))
 }
 
 pub fn shop_access(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> ShopAccess {
@@ -127,12 +142,16 @@ pub fn courier_shop_access(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> 
     }
 }
 
-/// Home-shop contact gives inventory delivery and access to the buyer's stash.
+/// Home-shop contact gives inventory delivery and access to the buyer's stash: anywhere, when
+/// every shop is in range.
 ///
-/// Preserves map-wide shop range (e.g. Hero Demo `shop_range = 20_000`) when
-/// `shop_range` exceeds the default `rules::SHOP_RANGE`; otherwise uses the
-/// authored `trigger_shop` convex polygons (`DOTA_HOME_SHOPS` / `DEMO_HOME_SHOPS`).
+/// Otherwise a `shop_range` wider than the default `rules::SHOP_RANGE` is a radius around each
+/// fountain; the default is the authored `trigger_shop` convex polygons (`DOTA_HOME_SHOPS` /
+/// `DEMO_HOME_SHOPS`).
 pub fn reaches_stash(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> bool {
+    if map.easy_buy() {
+        return true;
+    }
     if map.shop_range() > rules::SHOP_RANGE {
         return map
             .shop_fountains()

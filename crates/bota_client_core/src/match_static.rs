@@ -48,6 +48,7 @@ pub struct MatchStatic {
     secret_shops: Vec<ShopZoneView>,
     fountains: [Vec2; 2],
     shop_range: i32,
+    easy_buy: bool,
     catalogue: Catalogue,
 }
 
@@ -57,6 +58,9 @@ impl bota_core::ShopGeometry for MatchStatic {
     }
     fn shop_range(&self) -> i32 {
         self.shop_range
+    }
+    fn easy_buy(&self) -> bool {
+        self.easy_buy
     }
     fn secret_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
         self.secret_shops.iter().map(|shop| shop.corners.as_slice())
@@ -97,6 +101,7 @@ impl MatchStatic {
             secret_shops: info.secret_shops.clone(),
             fountains: info.fountains,
             shop_range: info.rules.shop_range,
+            easy_buy: info.rules.easy_buy,
         }))
     }
 

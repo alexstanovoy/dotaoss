@@ -28,9 +28,12 @@ pub fn may_scroll_to_fountain(from: Vec2, fountain: Vec2) -> bool {
 }
 
 /// Whether a unit of `team` standing at `pos` is in its home shop: within the
-/// shop range of its own fountain.
+/// shop range of its own fountain, or anywhere when every shop is in range.
 #[inline]
 pub fn at_home_shop(map: &impl ShopGeometry, team: Team, pos: Vec2) -> bool {
+    if map.easy_buy() {
+        return true;
+    }
     let fountain = match team {
         Team::Radiant => map.shop_fountains()[0],
         Team::Dire => map.shop_fountains()[1],

@@ -303,7 +303,7 @@ pub enum RulePreset {
     /// two hero deaths or first tower ends the match, 30s pregame, Shadow Fiend default hero.
     SoloMid,
     /// Dota's Hero Demo rules: Roshan, no pregame, fixed 4s respawn where fallen,
-    /// free universal map-wide shop, cheats required.
+    /// free universal shop with every shop in range everywhere, cheats required.
     HeroDemo,
 }
 
@@ -372,7 +372,8 @@ pub struct MatchRules {
     pub pregame_ticks: u32,
     /// Whether each shop sells every item (`SetUseUniversalShopMode`).
     pub universal_shop: bool,
-    /// How close to a fountain the base shop, stash and selling work, in world units.
+    /// How close to a fountain the base shop, stash and selling work, in world units, unless
+    /// [`MatchRules::easy_buy`] puts every shop in range.
     pub shop_range: i32,
     /// Whether every shop purchase costs nothing (Hero Demo).
     pub free_purchases: bool,
@@ -398,4 +399,8 @@ pub struct MatchRules {
     pub use_hero_starts: bool,
     /// Whether the match may only be played with cheats enabled (Hero Demo sandbox).
     pub needs_cheats: bool,
+    /// Whether every shop (home, secret) is in range of every unit everywhere: Dota's
+    /// `dota_easybuy`, which the Hero Demo's addon turns on. A purchase then lands in the buyer's
+    /// inventory wherever it stands, and the stash, selling and the backpack work everywhere.
+    pub easy_buy: bool,
 }
