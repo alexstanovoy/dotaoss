@@ -1518,3 +1518,96 @@ fn a_teammates_item_use_is_observed_on_its_track_by_every_session_of_the_team() 
         "a use by one body is no use by another"
     );
 }
+
+/// Reads a Town Portal Scroll to the own tier-1 mid tower, gives `breaker` 30 frames into the channel, and asserts in
+/// Lua that the hero stood within 700 of the tower 110 frames after the cast (the 3 s read landed).
+fn assert_town_portal_lands_despite(breaker: &str) {
+    let source = format!(
+        "local frames, cast = 0, nil
+        function Think()
+            local bot = GetBot()
+            local tower = GetTower(GetTeam(), TOWER_MID_1)
+            frames = frames + 1
+            if cast == nil then
+                cast = frames
+                bot:Action_UseAbilityOnLocation(bot:GetItemInSlot(15), tower:GetLocation())
+            elseif frames - cast == 30 then
+                assert(bot:IsChanneling(), 'the read has begun')
+                {breaker}
+            elseif frames - cast == 110 then
+                local d = GetUnitToUnitDistance(bot, tower)
+                assert(d < 700, 'the read was broken off: the hero stands ' .. math.floor(d) .. ' from the tower')
+            end
+        end"
+    );
+    use bota_proto::ItemId;
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    step(
+        &mut local,
+        &mut sessions,
+        &[
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Item {
+                    item: ItemId::TOWN_PORTAL_SCROLL,
+                },
+            }),
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Refresh,
+            }),
+        ],
+    );
+    // A Workshop pack: the dota surface (ActionPush_MoveToLocation and the rest) is installed for it alone.
+    let mut modules = bota_lua::ModuleBank::new(bota_lua::SCRIPT_LIMITS);
+    modules.prepare_workshop();
+    modules
+        .insert("bot_generic", source.as_bytes())
+        .expect("bot_generic");
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        bota_lua::SCRIPT_LIMITS,
+        support::DEFAULT_KEYS,
+    );
+    lua.set_modules(modules).expect("modules");
+    lua.load_pack().expect("pack");
+    for _ in 0..120 {
+        let turn = lua.think(&sessions[0]).unwrap();
+        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        let orders = turn.bots[0].orders.clone();
+        step(&mut local, &mut sessions, &orders);
+    }
+}
+
+#[test]
+fn a_move_given_during_a_town_portal_channel_waits_for_the_landing() {
+    // Dota 7.42a (round-5 runs probe8 and probe9): Action_MoveToLocation one second into a Town Portal read did not
+    // break it; the hero landed at the tower and then walked the move. bota sends the move unqueued and breaks the
+    // channel, so a pack whose mode issues a move each frame never arrives.
+    assert_town_portal_lands_despite(
+        "bot:Action_MoveToLocation(bot:GetLocation() + Vector(200, 0, 0))",
+    );
+}
+
+#[test]
+fn an_attack_move_given_during_a_town_portal_channel_waits_for_the_landing() {
+    // Dota 7.42a (round-5 run probe9): Action_AttackMove one second into the read: the hero landed, then attack-moved.
+    assert_town_portal_lands_despite(
+        "bot:Action_AttackMove(bot:GetLocation() + Vector(-200, 0, 0))",
+    );
+}
+
+#[test]
+fn a_pushed_move_given_during_a_town_portal_channel_waits_for_the_landing() {
+    // Dota 7.42a (round-5 run probe9): ActionPush_MoveToLocation one second into the read: the hero landed, then walked.
+    assert_town_portal_lands_despite(
+        "bot:ActionPush_MoveToLocation(bot:GetLocation() + Vector(200, 0, 0))",
+    );
+}
+
+#[test]
+fn a_town_portal_read_left_alone_lands_within_one_hundred_and_ten_frames() {
+    // The control of the three tests above: with nothing given during the read, the hero lands.
+    assert_town_portal_lands_despite("");
+}
