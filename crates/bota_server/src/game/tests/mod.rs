@@ -2,6 +2,7 @@ mod abaddon;
 mod ability_draft;
 mod abyssal_underlord;
 mod aggro_view;
+mod agha_grants;
 mod alchemist;
 mod ally_use;
 mod ancient_apparition;

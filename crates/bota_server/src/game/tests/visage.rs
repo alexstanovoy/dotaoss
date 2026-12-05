@@ -14,10 +14,10 @@ use super::hero_harness::{
 
 const GRAVE_CHILL: u8 = 0;
 const SOUL_ASSUMPTION: u8 = 1;
-const CLOAK_STONE_FORM: u8 = 3;
+const CLOAK_STONE_FORM: u8 = 2;
 const SILENT_AS_THE_GRAVE: u8 = 4;
 const SUMMON_FAMILIARS: u8 = 5;
-const STONE_FORM_SELF_CAST: u8 = 6;
+const STONE_FORM_SELF_CAST: u8 = 3;
 
 /// The damage the events say `unit` took.
 fn damage_taken(events: &[crate::game::Event], unit: crate::game::Entity) -> i32 {
@@ -358,8 +358,8 @@ fn stone_form_self_cast_shard_and_silent_as_the_grave_innate_scepter() {
     fx.step(1);
     assert!(stats_of(&fx.world, fx.hero).hides);
 
-    // Shard unlocks Stone Form self-cast (65s CD, 125 mana, invulnerable + AoE stun/damage).
-    grant_shard(&mut fx.world, fx.hero);
+    // Shard activates Gravekeeper's Cloak (65s CD, 125 mana, invulnerability and AoE).
+    super::hero_harness::purchase_shard(&mut fx.world, fx.hero);
     fx.step(1);
     assert_eq!(
         fx.world

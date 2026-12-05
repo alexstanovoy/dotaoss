@@ -86,7 +86,7 @@ fn concussive_grenade_requires_cast_range_at_release() {
     use bota_proto::{AbilityId, AbilitySlot, HeroId, Target, Vec2};
 
     let mut f = HeroTestFixture::new(HeroId::SNIPER, 1600);
-    super::hero_harness::grant_shard(&mut f.world, f.hero);
+    super::hero_harness::purchase_shard(&mut f.world, f.hero);
     f.step(1);
     let book = f.world.abilities.get_mut(f.hero).unwrap();
     let slot = book
@@ -94,7 +94,7 @@ fn concussive_grenade_requires_cast_range_at_release() {
         .iter()
         .position(|held| held.id == AbilityId::CONCUSSIVE_GRENADE)
         .unwrap();
-    book.slots[slot].level = 1;
+    assert_eq!(book.slots[slot].level, 1);
     let slot = AbilitySlot(slot as u8);
     let mana = f.world.mana.get(f.hero).unwrap().mana;
     let aim = |distance| Target::Pos(f.mid + Vec2::from_ints(distance, 0));

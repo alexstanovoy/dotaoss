@@ -9,9 +9,7 @@ use bota_proto::{
 
 use crate::game::{Entity, Event, HeroBodyRole, World, wire_id};
 
-use super::hero_harness::{
-    HeroTestFixture, give_item_key, grant_scepter, grant_shard, spawn_creep, stats_of,
-};
+use super::hero_harness::{HeroTestFixture, give_item_key, grant_shard, spawn_creep, stats_of};
 
 const THUNDER_CLAP: u8 = 0;
 const CINDER_BREW: u8 = 1;
@@ -411,7 +409,7 @@ fn a_split_seat_earns_xp_once_from_a_kill_beside_a_brewling() {
 #[test]
 fn scepter_brewlings_rank_up_and_cancel_returns_brewmaster_early() {
     let mut f = brewmaster(4000, 18, [0, 0, 0, 1, 3]);
-    grant_scepter(&mut f.world, f.hero);
+    super::hero_harness::purchase_upgrade(&mut f.world, f.hero, bota_core::SCEPTER_ITEM);
     let [earth, storm, _] = split(&mut f);
     assert_eq!(f.max_hp(earth), Fixed::from_int(3800));
     let at = f.pos(earth);

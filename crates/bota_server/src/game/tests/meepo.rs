@@ -310,8 +310,16 @@ fn clones_follow_the_main_s_level_and_ranks() {
 #[test]
 fn scepter_dig_makes_an_invulnerable_stone_that_restores_health() {
     let mut f = meepo(300, 12, [0, 0, 0], 0);
-    grant_scepter(&mut f.world, f.hero);
-    f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(PETRIFY)].level = 1;
+    super::hero_harness::purchase_upgrade(&mut f.world, f.hero, bota_core::SCEPTER_ITEM);
+    let view = f.world.view(Team::Radiant);
+    let dig = view
+        .unit(wire_id(f.hero))
+        .unwrap()
+        .abilities
+        .iter()
+        .find(|ability| ability.id == AbilityId::MEEPO_PETRIFY)
+        .expect("purchased Dig in HUD");
+    assert_eq!(dig.level, Some(1));
     f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(100);
     let hero = f.hero;
     assert!(cast(&mut f, hero, PETRIFY, Target::None));

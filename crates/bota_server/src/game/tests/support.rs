@@ -529,7 +529,7 @@ pub(crate) fn seat_order(world: &mut World, order: Order) -> Vec<Event> {
 
 /// Seat 0 casts one of its hero's slots, and the world advances one tick.
 pub(crate) fn cast(world: &mut World, slot: u8, target: Target) -> Vec<Event> {
-    let slot = AbilitySlot(slot);
+    let slot = super::hero_harness::button_of_book_slot(world, 0, slot);
     seat_order(world, Order::Cast { slot, target })
 }
 

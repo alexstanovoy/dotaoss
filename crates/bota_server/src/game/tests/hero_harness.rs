@@ -233,11 +233,12 @@ impl HeroTestFixture {
         (slot, ability, target): (u8, u8, Target),
         ticks: u32,
     ) -> Vec<Event> {
+        let button = button_of_book_slot(&self.world, slot, ability);
         let mut events = self.world.advance_trusted(&[Command {
             slot: SlotId(slot),
             unit: None,
             order: Order::Cast {
-                slot: AbilitySlot(ability),
+                slot: button,
                 target,
             },
             queue: false,
@@ -323,21 +324,25 @@ impl HeroTestFixture {
 }
 
 #[track_caller]
-pub(crate) fn projected_slot(
-    world: &World,
-    unit: Entity,
-    id: bota_proto::AbilityId,
-) -> AbilitySlot {
+/// The abilities a hero's bar shows, in the order it shows them.
+pub(crate) fn bar_of(world: &World, unit: Entity) -> Vec<bota_proto::AbilityId> {
     let view = world.view_full();
     let unit = view
         .units
         .iter()
         .find(|view| view.id == wire_id(unit))
         .unwrap();
-    let index = unit
-        .abilities
+    unit.abilities.iter().map(|ability| ability.id).collect()
+}
+
+pub(crate) fn projected_slot(
+    world: &World,
+    unit: Entity,
+    id: bota_proto::AbilityId,
+) -> AbilitySlot {
+    let index = bar_of(world, unit)
         .iter()
-        .position(|ability| ability.id == id)
+        .position(|&shown| shown == id)
         .unwrap_or_else(|| panic!("ability {id:?} missing from projection"));
     AbilitySlot(index as u8)
 }
@@ -469,6 +474,25 @@ pub(crate) fn order_for(world: &mut World, slot: u8, order: Order) {
     );
 }
 
+/// The bar button of the ability at `book_slot` of seat `seat`'s hero. Tests name an ability by
+/// its place in the book; a bar that hides a grant until its upgrade is acquired no longer
+/// keeps that place as the button. An ability the bar does not show keeps its number.
+pub(crate) fn button_of_book_slot(world: &World, seat: u8, book_slot: u8) -> AbilitySlot {
+    let order = Order::Cast {
+        slot: AbilitySlot(book_slot),
+        target: Target::None,
+    };
+    let unit = world
+        .seats
+        .iter()
+        .find(|held| held.slot == SlotId(seat))
+        .and_then(|held| held.unit);
+    match unit.and_then(|unit| world.map_ability_order(unit, order, false)) {
+        Some(Order::Cast { slot, .. }) => slot,
+        _ => AbilitySlot(book_slot),
+    }
+}
+
 /// Orders the seat's hero to cast, having it face what it casts at: the cast takes the ability's
 /// own time, not also the turn from wherever the hero happened to stand (`turning.rs` pins that).
 pub(crate) fn cast_for(world: &mut World, slot: u8, ability: u8, target: Target) {
@@ -490,7 +514,7 @@ pub(crate) fn cast_for(world: &mut World, slot: u8, ability: u8, target: Target)
         world,
         slot,
         Order::Cast {
-            slot: AbilitySlot(ability),
+            slot: button_of_book_slot(world, slot, ability),
             target,
         },
     );
@@ -529,7 +553,10 @@ pub(crate) fn set_level_and_skills(
     }
     if let Some(book) = world.abilities.get_mut(hero) {
         for (i, &lvl) in skills.as_ref().iter().enumerate() {
-            if let Some(slot) = book.slots.get_mut(i) {
+            if let Some(slot) = book.slots.get_mut(i)
+                && bota_core::ability_def(slot.id)
+                    .is_none_or(|def| !def.granted_by_scepter && !def.granted_by_shard)
+            {
                 slot.level = lvl;
             }
         }
@@ -554,6 +581,51 @@ pub(crate) fn grant_talent(world: &mut World, hero: Entity, talent: Talent) {
         .expect("talent in hero tree");
     book.talents = book.talents.with(TalentSlot(idx as u8));
     world.refresh_stats();
+}
+
+/// Acquire an upgrade through the shop, then restore the arena position.
+pub(crate) fn purchase_upgrade(world: &mut World, hero: Entity, item: ItemId) {
+    let owner = *world.owner.get(hero).unwrap();
+    let position = world.pos(hero).unwrap();
+    world
+        .seats
+        .iter_mut()
+        .find(|seat| seat.slot == owner)
+        .unwrap()
+        .gold = 100_000;
+    if item == bota_core::SCEPTER_ITEM && !world.map.secret_shops.is_empty() {
+        world.transform.get_mut(hero).unwrap().pos = world.map.secret_shops[0].pos;
+        let booster = bota_core::item_by_key("item_point_booster").unwrap();
+        assert!(
+            world.buy(owner, booster, &mut Vec::new()),
+            "buy Point Booster"
+        );
+    }
+    world.transform.get_mut(hero).unwrap().pos =
+        bota_core::fountain_landing_aim(world.map, Team::Radiant);
+    if let Some(stock) = bota_core::item_def(item).and_then(|def| def.stock) {
+        world.advance_shop_stock(stock.opens_ticks);
+    }
+    assert!(world.buy(owner, item, &mut Vec::new()), "buy {item:?}");
+    world.step();
+    world.transform.get_mut(hero).unwrap().pos = position;
+    world.settle();
+    assert!(
+        world
+            .inventory
+            .get(hero)
+            .unwrap()
+            .held()
+            .any(|stack| stack.id == item)
+            || world.has_shard(hero),
+        "purchased {item:?}"
+    );
+}
+
+/// Buys Aghanim's Shard through the shop, the way a player acquires it.
+pub(crate) fn purchase_shard(world: &mut World, hero: Entity) {
+    let shard = bota_core::item_by_key("item_aghanims_shard").expect("the Shard is in the shop");
+    purchase_upgrade(world, hero, shard);
 }
 
 pub(crate) fn grant_scepter(world: &mut World, hero: Entity) {
