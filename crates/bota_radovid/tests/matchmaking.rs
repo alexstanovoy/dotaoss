@@ -429,26 +429,75 @@ fn a_bot_cannot_enter_humans_and_no_bots_only_queue_exists() {
 }
 
 #[test]
-fn consuming_one_linked_search_preserves_another_concurrent_search() {
+fn a_human_searches_for_one_match_at_a_time() {
     let env = start();
     let mut human = env.account("human", AccountKind::Human);
-    let (mut first_bot, mut second_bot) = (env.bot("firstbot"), env.bot("secondbot"));
     let first = queue_audiences(&mut human, &[Audience::HumansOnly, Audience::Everyone]);
-    let second = queue_audiences(&mut human, &[Audience::HumansOnly, Audience::Everyone]);
-    first_bot.queue();
-    second_bot.queue();
+    let refused = |human: &mut Account, request: bota_radovid::proto::ClientMsg| {
+        assert_eq!(
+            human.ask(request),
+            Err(Error::TooManyGames { limit: 1 }),
+            "a second search is refused while one waits"
+        );
+    };
+    refused(
+        &mut human,
+        bota_radovid::proto::ClientMsg::QueueJoin { ruleset: solo() },
+    );
+    refused(
+        &mut human,
+        bota_radovid::proto::ClientMsg::QueueJoinAudiences {
+            ruleset: solo(),
+            audiences: vec![Audience::Everyone],
+        },
+    );
+    let waiting = env.activities("human").queued;
+    assert_eq!(waiting.len(), 2, "the refusals left the first search whole");
+    assert!(waiting.iter().all(|entry| entry.search == first[0].search));
+    let seq = human
+        .client
+        .leave_queue(first[0].entry)
+        .expect("leave the search");
+    human.reply(seq).expect("left");
+    settle(&mut [&mut human], |account| {
+        account.client.searches().entries().is_empty()
+    });
+    let again = queue_audiences(&mut human, &[Audience::Everyone]);
+    assert_eq!(again.len(), 1, "the human searches again once it has left");
+}
+
+#[test]
+fn consuming_one_search_of_a_bot_preserves_its_other_concurrent_search() {
+    let env = start();
+    let (mut first_human, mut second_human) = (
+        env.account("firsthuman", AccountKind::Human),
+        env.account("secondhuman", AccountKind::Human),
+    );
+    let mut bot = env.bot("bot");
+    // The humans take whatever is offered; the bot answers only the search it names.
+    first_human.client.set_auto_accept(true);
+    second_human.client.set_auto_accept(true);
+    bot.client.set_auto_accept(false);
+    let first = bot.queue();
+    let second = bot.queue();
+    assert_ne!(
+        first.search, second.search,
+        "a bot's searches are independent"
+    );
+    first_human.queue();
+    second_human.queue();
     settle(
-        &mut [&mut human, &mut first_bot, &mut second_bot],
+        &mut [&mut first_human, &mut second_human, &mut bot],
         |account| {
             account.client.searches().offers().count()
                 == if account.client.me().expect("signed in").kind == AccountKind::Human {
-                    2
-                } else {
                     1
+                } else {
+                    2
                 }
         },
     );
-    let snapshot = env.activities("human");
+    let snapshot = env.activities("bot");
     assert_eq!(
         snapshot.proposals.len(),
         2,
@@ -457,48 +506,43 @@ fn consuming_one_linked_search_preserves_another_concurrent_search() {
     let proposal = snapshot
         .proposals
         .iter()
-        .find(|proposal| proposal.search == first[0].search)
+        .find(|proposal| proposal.search == first.search)
         .expect("first search")
         .proposal;
-    let seq = human.client.accept(proposal).expect("accept first search");
-    human.reply(seq).expect("accepted");
-    settle(
-        &mut [&mut human, &mut first_bot, &mut second_bot],
-        |account| {
-            account.client.me().expect("signed in").kind != AccountKind::Human
-                || account.client.searches().groups().len() == 1
-        },
-    );
-    let snapshot = env.activities("human");
-    assert_eq!(snapshot.queued.len(), 2);
+    let seq = bot.client.accept(proposal).expect("accept first search");
+    bot.reply(seq).expect("accepted");
+    settle(&mut [&mut bot], |account| {
+        account.client.searches().groups().len() == 1
+    });
+    let snapshot = env.activities("bot");
+    assert_eq!(snapshot.queued.len(), 1);
     assert!(
         snapshot
             .queued
             .iter()
-            .all(|entry| entry.search == second[0].search)
+            .all(|entry| entry.search == second.search)
     );
     assert_eq!(
-        human.client.searches().entries().len(),
-        2,
+        bot.client.searches().entries().len(),
+        1,
         "waiting updates consume only their own search"
     );
     assert!(
-        human
-            .client
+        bot.client
             .searches()
             .entries()
             .iter()
-            .all(|entry| entry.search == second[0].search)
+            .all(|entry| entry.search == second.search)
     );
-    let seq = human
+    let seq = bot
         .client
-        .leave_queue(second[0].entry)
-        .expect("cancel the reserved sibling");
-    human.reply(seq).expect("cancelled");
-    settle(&mut [&mut human], |account| {
+        .leave_queue(second.entry)
+        .expect("cancel the reserved search");
+    bot.reply(seq).expect("cancelled");
+    settle(&mut [&mut bot], |account| {
         account.client.searches().entries().is_empty()
     });
-    assert!(env.activities("human").queued.is_empty());
+    assert!(env.activities("bot").queued.is_empty());
 }
 
 #[test]
