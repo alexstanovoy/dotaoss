@@ -505,6 +505,7 @@ fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
     // Cast within Atos range and outside the bear's acquisition range, so
     // normal pursuit after the root expires cannot move the bear.
     game.place(1, east(950));
+    game.cheat(0, Cheat::AllVision { on: true });
     game.cast(0, AbilityId::SPIRIT_BEAR, Target::None);
     let find_bear = |viewer| {
         game.view(viewer)

@@ -254,6 +254,29 @@ fn split_brewmaster_beside_axe() -> (Match, EntityId) {
 #[test]
 fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
     let (mut game, fire) = split_brewmaster_beside_axe();
+    let pull = Vec2::from_ints(0, 400);
+    let offset = Vec2::from_ints(120, 0);
+    // Both routes must be open. A forced landing that ends inside terrain
+    // resolves to clear ground, which would confound the vector-distance check.
+    let clear = &game.game.world().clearance;
+    let radius = rules::units(rules::HERO_COLLISION);
+    let start = (-6..=6)
+        .flat_map(|y| (-6..=6).map(move |x| ARENA + Vec2::from_ints(x * 128, y * 128)))
+        .find(|&at| {
+            [at, at + offset].into_iter().all(|from| {
+                clear.point_clear(from, radius) && clear.capsule_clear(from, from + pull, radius)
+            })
+        })
+        .expect("two open northbound Cinder Dash lanes near the arena");
+    let setup = game.issue(
+        0,
+        Some(fire),
+        Order::Cheat {
+            cheat: Cheat::Teleport { at: start },
+        },
+    );
+    assert!(setup.is_empty());
+    game.place(1, start + offset);
     let axe = game.handle(0, 1);
     let fire_start = game.unit(0, fire).pos;
     let axe_start = game.unit(0, axe).pos;
@@ -298,7 +321,6 @@ fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
     // Rule (KV `brewmaster_fire_pull`, VECTOR_TARGETING; L: "Pulls the target and the Fire
     // Brewling in the target direction"): both move the rank-one `pull_distance`, 400, along the
     // aimed direction, here due north. Only float rounding is tolerated.
-    let pull = Vec2::from_ints(0, 400);
     let epsilon = bota_proto::Fixed::from_ratio(1, 100);
     let off = |actual: Vec2, expected: Vec2| {
         (actual.x - expected.x).abs() >= epsilon || (actual.y - expected.y).abs() >= epsilon
