@@ -2,10 +2,9 @@
 
 use bota_core::{ModifierKind, ability_mana_cost, effect_def, kind_def, phase_ticks_left, rules};
 use bota_proto::{
-    AbilityId, AbilitySlot, AbilityView, AggroView, CastView, CreepTier, EffectView, Fixed,
-    Inflictor, ItemView, Order, PlayerView, ProjectileView, SideFacts, StatusFlags, SwingView,
-    TalentSlot, TalentView, Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView,
-    WorldView,
+    AbilityId, AbilityView, AggroView, CastView, CreepTier, EffectView, Fixed, Inflictor, ItemView,
+    Order, PlayerView, ProjectileView, SideFacts, StatusFlags, SwingView, TalentSlot, TalentView,
+    Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView, WorldView,
 };
 
 use crate::game::{
@@ -2603,18 +2602,24 @@ impl World {
         to_book: bool,
     ) -> Option<Order> {
         let casting = matches!(order, Order::Cast { .. });
-        let Some(slot) = crate::game::order_ability_slot(&mut order) else {
-            return Some(order);
+        let slot: &mut u8 = match &mut order {
+            Order::Cheat {
+                cheat: bota_proto::Cheat::LearnAbility { slot },
+            } => slot,
+            other => match crate::game::order_ability_slot(other) {
+                Some(slot) => &mut slot.0,
+                None => return Some(order),
+            },
         };
         let Some(book) = self.abilities.get(entity) else {
             return Some(order);
         };
-        let index = usize::from(slot.0);
+        let index = usize::from(*slot);
         let mapped = if let Some(hud) = book.explicit_hud() {
             if to_book {
                 usize::from((*hud.get(index)?)?)
             } else {
-                hud.iter().position(|&entry| entry == Some(slot.0))?
+                hud.iter().position(|&entry| entry == Some(*slot))?
             }
         } else if self.drafted_kits.enabled
             || has_contextual_hud(book)

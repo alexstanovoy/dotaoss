@@ -326,9 +326,10 @@ pub enum Cheat {
     /// taken: a structure falls by the match's rules, and an Ancient ends the match. Nothing aimed
     /// means the addressed unit.
     Destroy { target: Target },
-    /// A simulator extension: the ability in `slot` of the hero the order is for goes up one
-    /// level, without a point or the hero level its next level waits for, to its last level at
-    /// most. It lets a tester set up an enemy hero's abilities by hand.
+    /// A simulator extension: the ability on button `slot` of the bar the hero shows (numbered
+    /// as for [`Order::Learn`]) goes up one level, without a point or the hero level its next
+    /// level waits for, to its last level at most. It lets a tester set up an enemy hero's
+    /// abilities by hand.
     LearnAbility { slot: u8 },
     /// A simulator extension: grants Madstone to the hero's seat (`1..=MAX_CHEAT_MADSTONE`).
     Madstone { amount: u16 },

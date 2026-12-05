@@ -261,7 +261,16 @@ impl CoreHarness {
             if cur >= max_lvl {
                 break;
             }
-            self.cheat(seat, Cheat::LearnAbility { slot: book_idx });
+            let button = self
+                .hero(seat)
+                .abilities
+                .iter()
+                .position(|entry| {
+                    bota_core::ability_def(entry.id).is_some_and(|def| def.key == key)
+                })
+                .unwrap_or_else(|| panic!("seat {seat} shows no ability {key:?}"))
+                as u8;
+            self.cheat(seat, Cheat::LearnAbility { slot: button });
         }
         self.advance(1);
     }

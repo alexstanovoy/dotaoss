@@ -1,7 +1,7 @@
 //! Acquisition and loss, through the player order path, against build 6997 observations.
 
 use bota_core::{HEROES, SCEPTER_ITEM, ability_def, item_by_key};
-use bota_proto::{HeroId, ItemId, ItemSlot, Order, Pick, SlotId, Target, Team};
+use bota_proto::{AbilityId, Cheat, HeroId, ItemId, ItemSlot, Order, Pick, SlotId, Target, Team};
 
 use super::support::{LocalDriver, config_with_rules};
 use crate::game::{Entity, World, wire_id};
@@ -468,4 +468,56 @@ fn every_hero_buys_aghanim_upgrades_with_the_observed_grants_and_views() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// Sniper's book keeps Concussive Grenade, its Shard's, between Take Aim and Assassinate, and its
+/// bar hides it until the Shard is bought: Assassinate is the fourth button but the sixth entry.
+/// Every order of a seat names the button, the tester's cheat included.
+#[test]
+fn the_learn_ability_cheat_raises_the_ability_on_the_button_it_names() {
+    let mut game = game(HeroId::SNIPER);
+    let unit = game.local.world().seats[0].unit.unwrap();
+    let button = game
+        .view(0)
+        .unit(game.view(0).player(SlotId(0)).unwrap().unit.unwrap())
+        .unwrap()
+        .abilities
+        .iter()
+        .position(|ability| ability.id == AbilityId::ASSASSINATE)
+        .expect("the bar shows Assassinate");
+    let entry = game
+        .local
+        .world()
+        .abilities
+        .get(unit)
+        .unwrap()
+        .slots
+        .iter()
+        .position(|held| held.id == AbilityId::ASSASSINATE)
+        .expect("the book holds Assassinate");
+    assert_ne!(button, entry, "the hidden Shard grant sits between them");
+    game.give(
+        0,
+        None,
+        Order::Cheat {
+            cheat: Cheat::LearnAbility {
+                slot: u8::try_from(button).unwrap(),
+            },
+        },
+    );
+    assert!(game.rejected[0].is_empty(), "{:?}", game.rejected[0]);
+    game.run(1);
+    assert_eq!(
+        game.local
+            .world()
+            .carried_level(unit, AbilityId::ASSASSINATE),
+        1
+    );
+    let shown = game
+        .view(0)
+        .unit(game.view(0).player(SlotId(0)).unwrap().unit.unwrap())
+        .unwrap()
+        .abilities[button]
+        .level;
+    assert_eq!(shown, Some(1), "the button named is the one that rose");
 }

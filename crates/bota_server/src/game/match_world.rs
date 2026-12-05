@@ -874,6 +874,9 @@ impl World {
                 | Order::Learn { .. }
                 | Order::ToggleAuto { .. }
                 | Order::ConsumeEdda { .. }
+                | Order::Cheat {
+                    cheat: bota_proto::Cheat::LearnAbility { .. }
+                }
         ) {
             return Ok(order);
         }

@@ -431,7 +431,8 @@ impl ParityHarness {
             if cur >= max_lvl {
                 break;
             }
-            self.cheat(seat, Cheat::LearnAbility { slot: book_idx });
+            let button = ability_slot(self.hero(seat), key).0;
+            self.cheat(seat, Cheat::LearnAbility { slot: button });
         }
         self.advance(1);
     }
