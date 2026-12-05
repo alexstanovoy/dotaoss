@@ -73,6 +73,12 @@
 //! to a side that sees the dealer as it happens, and is `None` to the
 //! others.
 //!
+//! A death's gold is told twice, and by the same rules: what the purse took ([`Died`]'s `bounty`, and `amount` of
+//! each [`GoldAward`]) and what it was worth before the purse's cap ([`Died`]'s `bounty_gross`, and `gross` of each
+//! [`GoldAward`]), as Dota's client shows the earned gold, with the floater, the coins and the sound, to a hero
+//! whose purse is full and takes none of it. The two are told to the same sides and are equal when the purse
+//! had room.
+//!
 //! A missile is told as Dota draws it, to every side whose view holds it: an
 //! attack's missile with its look ([`ProjectileView::model`]: the
 //! `ProjectileModel` of the kind of unit that let it go, of the missile's
@@ -131,6 +137,7 @@
 //! [`Missed`]: crate::EventKind::Missed
 //! [`Healed`]: crate::EventKind::Healed
 //! [`Died`]: crate::EventKind::Died
+//! [`GoldAward`]: crate::GoldAward
 //! [`AbilityCast`]: crate::EventKind::AbilityCast
 //! [`GateWarped`]: crate::EventKind::GateWarped
 //! [`LevelUp`]: crate::EventKind::LevelUp

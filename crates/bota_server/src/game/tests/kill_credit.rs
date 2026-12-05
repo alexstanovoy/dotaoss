@@ -368,19 +368,22 @@ fn kill_credit_awards_report_scaled_assist_gold_and_filter_it_by_recipient_team(
                 recipient: SlotId(0),
                 team: Team::Radiant,
                 kind: GoldAwardKind::KillBounty,
-                amount: 245
+                amount: 245,
+                gross: 245,
             },
             GoldAward {
                 recipient: SlotId(0),
                 team: Team::Radiant,
                 kind: GoldAwardKind::AssistGold,
-                amount: 66
+                amount: 66,
+                gross: 66,
             },
             GoldAward {
                 recipient: SlotId(2),
                 team: Team::Radiant,
                 kind: GoldAwardKind::AssistGold,
-                amount: 132
+                amount: 132,
+                gross: 132,
             },
         ]
     );
@@ -954,10 +957,12 @@ fn kill_credit_ten_hero_fight_event_budget_roundtrips_without_drops() {
                     recipient: bota_proto::SlotId(0),
                     team: Team::Radiant,
                     kind: bota_proto::GoldAwardKind::AssistGold,
-                    amount: 1
+                    amount: 1,
+                    gross: 1,
                 };
                 bota_proto::MAX_DEATH_GOLD_AWARDS
             ])),
+            bounty_gross: None,
         };
     }
     let message = ServerMsg::Events { tick: 1, events };

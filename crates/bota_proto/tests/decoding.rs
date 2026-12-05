@@ -210,6 +210,7 @@ fn a_full_frame_of_death_awards_fits_the_same_decoded_memory_budget() {
         team: Team::Radiant,
         kind: GoldAwardKind::FlagbearerBonus,
         amount: 49,
+        gross: 49,
     };
     let event = EventKind::Died {
         credited_hero: Some(Box::new(EntityId {
@@ -226,6 +227,7 @@ fn a_full_frame_of_death_awards_fits_the_same_decoded_memory_budget() {
         bounty: Some(86),
         assists: 0,
         awards: Some(Box::new(vec![award; MAX_DEATH_GOLD_AWARDS])),
+        bounty_gross: None,
     };
     let size = postcard::to_allocvec(&event)
         .expect("an encoded death")

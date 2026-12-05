@@ -363,6 +363,7 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
             assists,
             awards,
             credited_hero,
+            bounty_gross,
         } => {
             if hide_dealer {
                 *killer = None;
@@ -373,6 +374,7 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
             }
             if event.gold_hidden_from() == Some(mine) {
                 *bounty = None;
+                *bounty_gross = None;
             }
             if let Some(disclosed) = awards {
                 disclosed.retain(|award| award.team == mine);

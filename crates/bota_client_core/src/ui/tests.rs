@@ -1643,7 +1643,9 @@ fn death_awards_keep_one_hero_feed_line_and_do_not_repeat_its_gold_caption_guard
                 team,
                 kind: GoldAwardKind::KillBounty,
                 amount: 200,
+                gross: 200,
             }])),
+            bounty_gross: None,
         }],
     });
     assert_eq!(app.feed.len(), 1, "one death makes one feed line");
@@ -1689,7 +1691,9 @@ fn an_unseen_kill_award_floats_over_its_recipients_own_hero() {
                 team,
                 kind: GoldAwardKind::KillBounty,
                 amount: 37,
+                gross: 37,
             }])),
+            bounty_gross: None,
         }],
     });
     let captions: Vec<_> = app
@@ -1720,6 +1724,7 @@ fn a_hero_slain_in_the_fog_is_fed_by_its_seat_with_its_killer() {
             bounty: Some(200),
             assists: 0b100,
             awards: None,
+            bounty_gross: None,
         }],
     });
     assert_eq!(
@@ -1783,6 +1788,7 @@ fn a_fallen_tower_is_fed_with_the_hero_that_brought_it_down() {
                 assists: 0,
                 awards: None,
                 credited_hero: None,
+                bounty_gross: None,
             },
             EventKind::StructureDestroyed {
                 unit: tower,
@@ -1848,6 +1854,7 @@ fn our_hero_slain_from_the_fog_names_the_hero_the_feed_announced() {
             bounty: Some(200),
             assists: 0,
             awards: None,
+            bounty_gross: None,
         }],
     });
     let line = app.feed.last().map(|line| line.kind.clone()).expect("fed");
@@ -1881,6 +1888,7 @@ fn our_kill_of_a_creep_never_in_sight_sounds_its_last_hit() {
             bounty: Some(40),
             assists: 0,
             awards: None,
+            bounty_gross: None,
         }],
     });
     app.pump(0.0);
@@ -1908,6 +1916,7 @@ fn a_hero_falling_cues_its_death_for_that_hero() {
             bounty: Some(200),
             assists: 0,
             awards: None,
+            bounty_gross: None,
         }],
     });
     app.pump(0.0);
@@ -1935,6 +1944,7 @@ fn events_read_in_one_pump_keep_the_tick_each_happened_on() {
         bounty: None,
         assists: 0,
         awards: None,
+        bounty_gross: None,
     };
     app.handle(bota_proto::ServerMsg::Events {
         tick: 10,
@@ -2831,14 +2841,17 @@ fn assist_gold_floats_over_its_recipient_when_the_victim_is_unseen() {
                     team: Team::Radiant,
                     kind: GoldAwardKind::AssistGold,
                     amount: 77,
+                    gross: 77,
                 },
                 GoldAward {
                     recipient: SlotId(1),
                     team: Team::Dire,
                     kind: GoldAwardKind::AssistGold,
                     amount: 99,
+                    gross: 99,
                 },
             ])),
+            bounty_gross: None,
         }],
     });
     let gold: Vec<_> = app
@@ -2873,7 +2886,9 @@ fn shared_kill_gold_floats_over_its_recipient_when_no_hero_lands_the_last_blow()
                 team: Team::Radiant,
                 kind: GoldAwardKind::KillBounty,
                 amount: 133,
+                gross: 133,
             }])),
+            bounty_gross: None,
         }],
     });
     let gold: Vec<_> = app
@@ -2910,6 +2925,7 @@ fn a_credited_tower_kill_names_the_hero_but_tracks_the_physical_attacker() {
             assists: 0,
             awards: None,
             credited_hero: Some(Box::new(us)),
+            bounty_gross: None,
         }],
     });
     assert!(
@@ -4372,6 +4388,7 @@ fn a_page_hidden_across_a_kill_a_purchase_and_a_level_up_ends_where_one_that_saw
                 bounty: Some(200),
                 assists: 0,
                 awards: None,
+                bounty_gross: None,
             }],
         ),
         (

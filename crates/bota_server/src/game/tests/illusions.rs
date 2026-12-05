@@ -755,6 +755,7 @@ fn hidden_dealer_non_hero_death_clears_credited_hero() {
             assists: 0b10,
             awards: None,
             credited_hero: Some(Box::new(id(2))),
+            bounty_gross: None,
         },
         visible_to: EventVisibility::Everyone,
         gold_hidden_from: Some(Team::Dire),

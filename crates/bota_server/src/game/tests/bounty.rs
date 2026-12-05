@@ -201,6 +201,111 @@ fn a_hero_kills_gold_is_public() {
     assert_eq!(told, [Some(Some(earned)); 3]);
 }
 
+/// Buries a Dire creep worth exactly `bounty` under a Radiant hero whose purse has `room` left
+/// and answers the events told, the hero's gold change and the creep's handle.
+fn kill_with_room_in_the_purse(room: i32, bounty: i32) -> (Vec<crate::game::Event>, i32) {
+    let mut world = World::new();
+    let killer = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(5000, 5000));
+    seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(5100, 5000));
+    let prey = world.spawn_creep(&MELEE_CREEP, Team::Dire, Vec2::from_ints(5050, 5000), 0, 0);
+    world.settle();
+    world
+        .bounty
+        .get_mut(prey)
+        .expect("a creep has a bounty")
+        .gold = GoldRange::exactly(bounty);
+    world.seats[0].gold = rules::MAX_HELD_GOLD - room;
+    world.seats[0].net_worth = world.seats[0].gold;
+    world.health.insert(prey, health(0));
+    let mut events = Vec::new();
+    world.bury(vec![(prey, Some(killer))], &mut events);
+    let taken = world.seats[0].gold - (rules::MAX_HELD_GOLD - room);
+    (events, taken)
+}
+
+/// What a viewer is told of a death's gold: what the purse took and what it was worth.
+fn told_pay(events: &[crate::game::Event], viewing: Option<Team>) -> (Option<i32>, Option<u16>) {
+    visible_events(events, viewing)
+        .into_iter()
+        .find_map(|kind| match kind {
+            EventKind::Died {
+                bounty,
+                bounty_gross,
+                ..
+            } => Some((bounty, bounty_gross)),
+            _ => None,
+        })
+        .expect("a death is told")
+}
+
+#[test]
+fn a_full_purse_takes_none_of_a_bounty_and_the_death_tells_what_it_was_worth() {
+    let (events, taken) = kill_with_room_in_the_purse(0, 40);
+    assert_eq!(taken, 0, "the purse is full");
+    assert_eq!(told_pay(&events, Some(Team::Radiant)), (Some(0), Some(40)));
+}
+
+#[test]
+fn a_purse_with_less_room_than_the_bounty_takes_the_room_and_tells_the_whole_bounty() {
+    let (events, taken) = kill_with_room_in_the_purse(15, 40);
+    assert_eq!(taken, 15);
+    assert_eq!(told_pay(&events, Some(Team::Radiant)), (Some(15), Some(40)));
+}
+
+#[test]
+fn a_purse_with_room_tells_the_gross_bounty_as_the_paid_one() {
+    let (events, taken) = kill_with_room_in_the_purse(500, 40);
+    assert_eq!(taken, 40);
+    assert_eq!(told_pay(&events, Some(Team::Radiant)), (Some(40), Some(40)));
+}
+
+#[test]
+fn the_gross_bounty_of_a_creep_is_withheld_from_the_side_that_did_not_earn_it() {
+    let (events, _) = kill_with_room_in_the_purse(0, 40);
+    assert_eq!(told_pay(&events, Some(Team::Dire)), (None, None));
+    assert_eq!(told_pay(&events, None), (Some(0), Some(40)), "a full view");
+}
+
+#[test]
+fn a_full_purse_is_told_what_each_component_of_a_flagbearers_fall_was_worth() {
+    use bota_proto::{GoldAward, GoldAwardKind, SlotId};
+    let mut world = World::new();
+    let at = Vec2::from_ints(5000, 5000);
+    let killer = seat_hero(&mut world, 0, Team::Radiant, at);
+    seat_hero(&mut world, 1, Team::Dire, at);
+    let flag = world.spawn_creep(&FLAGBEARER_CREEP, Team::Dire, at, 0, 0);
+    world.settle();
+    let promised = world.bounty.get(flag).expect("flag bounty").bonus;
+    world.bounty.get_mut(flag).expect("a bounty").gold = GoldRange::exactly(40);
+    world.seats[0].gold = rules::MAX_HELD_GOLD;
+    world.seats[0].net_worth = rules::MAX_HELD_GOLD;
+    world.health.insert(flag, health(0));
+    let mut events = Vec::new();
+    world.bury(vec![(flag, Some(killer))], &mut events);
+    let own = visible_events(&events, Some(Team::Radiant));
+    let awards = own
+        .iter()
+        .find_map(|event| match event {
+            EventKind::Died { awards, .. } => awards.as_deref().cloned(),
+            _ => None,
+        })
+        .expect("the earning side is told its awards");
+    let award = |kind, gross| GoldAward {
+        recipient: SlotId(0),
+        team: Team::Radiant,
+        kind,
+        amount: 0,
+        gross,
+    };
+    assert_eq!(
+        awards,
+        [
+            award(GoldAwardKind::KillBounty, 40),
+            award(GoldAwardKind::FlagbearerBonus, promised),
+        ]
+    );
+}
+
 #[test]
 fn flagbearer_income_requires_player_kill_and_stays_private_to_earning_side() {
     // 7.42a: non-player kills (none, unowned lane creep, neutral) award 0 Flagbearer bonus gold.
@@ -265,6 +370,7 @@ fn death_gold_awards_disclose_each_recipients_income_only_to_its_own_side() {
         team,
         kind: GoldAwardKind::FlagbearerBonus,
         amount,
+        gross: amount,
     };
     let receipts = vec![
         receipt(0, Team::Radiant, 45),
@@ -284,6 +390,7 @@ fn death_gold_awards_disclose_each_recipients_income_only_to_its_own_side() {
             bounty: Some(82),
             assists: 0,
             awards: Some(Box::new(receipts.clone())),
+            bounty_gross: None,
         },
         visible_to: EventVisibility::Everyone,
         gold_hidden_from: Some(Team::Dire),
@@ -303,6 +410,7 @@ fn death_gold_awards_disclose_each_recipients_income_only_to_its_own_side() {
             bounty: Some(0),
             assists: 0,
             awards: Some(Box::new(receipts[..2].to_vec())),
+            bounty_gross: None,
         },
         gold_hidden_from: None,
         visible_to: event.visible_to(),

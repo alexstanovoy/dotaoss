@@ -24,6 +24,27 @@ struct Worths {
     killer_side: i64,
 }
 
+/// What a payment gave a seat: what its purse took, and what the gold was worth before the
+/// purse's cap, which is more only when the purse was full.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Payout {
+    pub paid: i32,
+    pub gross: i32,
+}
+
+impl std::ops::AddAssign for Payout {
+    fn add_assign(&mut self, other: Payout) {
+        self.paid = self.paid.saturating_add(other.paid);
+        self.gross = self.gross.saturating_add(other.gross);
+    }
+}
+
+/// Every seat's gold and the worth of its credits before the cap, at one moment.
+struct GoldMarks {
+    gold: Vec<i32>,
+    gross: Vec<i64>,
+}
+
 /// Who receives a hero's bounty and whether this death ends a killing streak.
 struct HeroCredit {
     credited: Option<usize>,
@@ -178,7 +199,7 @@ impl World {
     ) -> i32 {
         let killer = killer.map(|unit| self.killer(unit));
         let fallen = self.fallen_body(fallen, fallen, None, crate::game::DeathCause::Killed);
-        self.pay_for_report(&fallen, killer, events).0
+        self.pay_for_report(&fallen, killer, events).0.paid
     }
 
     /// The same credits, with the factual components to attach to the death event: the fall's
@@ -188,7 +209,7 @@ impl World {
         fall: &crate::game::FallenBody,
         killer: Option<Killer>,
         events: &mut Vec<Event>,
-    ) -> (i32, Option<Vec<GoldAward>>) {
+    ) -> (Payout, Option<Vec<GoldAward>>) {
         let fallen = fall.root;
         let at = self.pos(fall.body).or(fall.pos).unwrap_or(Vec2::ZERO);
         let credit = self.hero_credit(fallen, killer);
@@ -201,7 +222,7 @@ impl World {
         let counts_as_kill = credit.as_ref().is_some_and(|credit| credit.counts_as_kill);
         let Some((mut bounty, fallen_seat, worths)) = self.price_of_fall(fallen, counts_as_kill)
         else {
-            return (0, None);
+            return (Payout::default(), None);
         };
         let camp_stack = self.camp_home.get(fallen).copied();
         if camp_stack.is_some_and(|ch| ch.stacked) {
@@ -214,7 +235,7 @@ impl World {
             bounty.xp = 0;
         }
         let Some(side) = self.team.get(fallen).copied() else {
-            return (0, None);
+            return (Payout::default(), None);
         };
         let killer_team = killer.and_then(|killer| killer.team);
         let denied = killer_team == Some(side);
@@ -238,7 +259,9 @@ impl World {
             self.pay_death_components((fallen, at), reward_source, bounty, credit.as_ref(), worths);
         if bounty.team > 0 {
             let earners = team_bounty_earners(side, killer_team);
-            paid += self.pay_team_bounty(earners, denied, bounty.team, striker_seat);
+            paid += self.payout_to(striker_seat, |world| {
+                world.pay_team_bounty(earners, denied, bounty.team, striker_seat)
+            });
         }
         if denied {
             self.award_denial_xp(fallen, at, side, bounty.xp, events);
@@ -250,7 +273,7 @@ impl World {
             && killer_team == Some(self.seats[stacker_idx].team)
             && striker_seat != Some(stacker_idx)
         {
-            let stack_gold = paid * 30 / 100;
+            let stack_gold = paid.paid * 30 / 100;
             if stack_gold > 0 {
                 self.award_gold(stacker_idx, stack_gold, GoldPool::Unreliable);
             }
@@ -318,21 +341,24 @@ impl World {
         bounty: Bounty,
         credit: Option<&HeroCredit>,
         worths: Option<Worths>,
-    ) -> (i32, Option<Vec<GoldAward>>) {
+    ) -> (Payout, Option<Vec<GoldAward>>) {
         let side = *self.team.get(fallen).expect("a priced fall has a side");
         let denied = killer.and_then(|killer| killer.team) == Some(side);
         let striker_seat = killer.and_then(|killer| self.attributed_combat_seat(killer));
         let detailed = !denied && (credit.is_some() || bounty.bonus > 0);
-        let before = detailed.then(|| self.gold_balances());
+        let before = detailed.then(|| self.gold_marks());
         let bh_before = (!denied && worths.is_some()).then(|| self.gold_balances());
-        let mut paid = self.credit_killer(
-            killer.map(|killer| killer.entity),
-            striker_seat,
-            denied,
-            worths.is_some(),
-            self.kind.get(fallen) != Some(&UnitKind::Courier),
-            bounty.gold,
-        );
+        let counts_last_hit = self.kind.get(fallen) != Some(&UnitKind::Courier);
+        let mut paid = self.payout_to(striker_seat, |world| {
+            world.credit_killer(
+                killer.map(|killer| killer.entity),
+                striker_seat,
+                denied,
+                worths.is_some(),
+                counts_last_hit,
+                bounty.gold,
+            )
+        });
         if striker_seat.is_none()
             && let Some(credit) = credit
             && !credit.earners.is_empty()
@@ -347,8 +373,10 @@ impl World {
             && credit.is_some()
         {
             worths.killer_side = self.side_worth(other_side(side));
-            let before = self.gold_balances();
-            paid += self.pay_assist_gold(fallen, at, other_side(side), worths, striker_seat);
+            let before = self.gold_marks();
+            paid += self.payout_to(striker_seat, |world| {
+                world.pay_assist_gold(fallen, at, other_side(side), worths, striker_seat)
+            });
             Self::append_gold_awards(
                 &mut awards,
                 self.gold_awards_since(&before, GoldAwardKind::AssistGold),
@@ -358,9 +386,13 @@ impl World {
             self.award_bounty_hunter_kill_bonuses(fallen, at, &bh_before);
         }
         if !denied && bounty.bonus > 0 && striker_seat.is_some() {
-            let (bonus, breakdown) =
-                self.report_flag_bonus(at, other_side(side), bounty.bonus, striker_seat);
-            paid += bonus;
+            let mut breakdown = Vec::new();
+            paid += self.payout_to(striker_seat, |world| {
+                let (bonus, shown) =
+                    world.report_flag_bonus(at, other_side(side), bounty.bonus, striker_seat);
+                breakdown = shown;
+                bonus
+            });
             Self::append_gold_awards(&mut awards, breakdown);
         }
         if worths.is_some()
@@ -369,11 +401,17 @@ impl World {
         {
             // There is no personal aggregate for a shared kill: the feed tells
             // the total actually paid, while awards retain every recipient.
-            paid = awards
-                .iter()
-                .map(|award| i64::from(award.amount))
-                .sum::<i64>()
-                .min(i64::from(i32::MAX)) as i32;
+            let total = |amount: fn(&GoldAward) -> i32| {
+                awards
+                    .iter()
+                    .map(|award| i64::from(amount(award)))
+                    .sum::<i64>()
+                    .min(i64::from(i32::MAX)) as i32
+            };
+            paid = Payout {
+                paid: total(|award| award.amount),
+                gross: total(|award| award.gross),
+            };
         }
         (paid, awards)
     }
@@ -707,7 +745,7 @@ impl World {
         bonus: i32,
         killer_seat: Option<usize>,
     ) -> (i32, Vec<GoldAward>) {
-        let before = self.gold_balances();
+        let before = self.gold_marks();
         let paid = self.pay_flag_bonus(at, earners, bonus, killer_seat);
         (
             paid,
@@ -719,6 +757,25 @@ impl World {
         self.seats.iter().map(|seat| seat.gold).collect()
     }
 
+    fn gold_marks(&self) -> GoldMarks {
+        GoldMarks {
+            gold: self.gold_balances(),
+            gross: self.seats.iter().map(|seat| seat.gold_gross()).collect(),
+        }
+    }
+
+    /// Runs one payment to `seat` and answers what it gave the seat's purse and what that gold
+    /// was worth before the purse's cap: `paid` is what the payment reports.
+    fn payout_to(&mut self, seat: Option<usize>, payment: impl FnOnce(&mut Self) -> i32) -> Payout {
+        let before = seat.map(|seat| self.seats[seat].gold_gross());
+        let paid = payment(self);
+        let gross = seat.zip(before).map_or(paid, |(seat, before)| {
+            let earned = self.seats[seat].gold_gross().saturating_sub(before);
+            i32::try_from(earned).unwrap_or(i32::MAX)
+        });
+        Payout { paid, gross }
+    }
+
     fn append_gold_awards(awards: &mut Option<Vec<GoldAward>>, more: Vec<GoldAward>) {
         let awards = awards.get_or_insert_with(Vec::new);
         assert!(awards.len() + more.len() <= bota_proto::MAX_DEATH_GOLD_AWARDS);
@@ -726,18 +783,20 @@ impl World {
     }
 
     /// Reports each stage's actual income-scaled credits, once per recipient.
-    fn gold_awards_since(&self, before: &[i32], kind: GoldAwardKind) -> Vec<GoldAward> {
-        assert_eq!(before.len(), self.seats.len());
+    fn gold_awards_since(&self, before: &GoldMarks, kind: GoldAwardKind) -> Vec<GoldAward> {
+        assert_eq!(before.gold.len(), self.seats.len());
+        assert_eq!(before.gross.len(), self.seats.len());
         self.seats
             .iter()
-            .zip(before)
-            .filter_map(|(seat, before)| {
-                let amount = seat.gold - before;
-                (amount > 0).then_some(GoldAward {
+            .zip(before.gold.iter().zip(&before.gross))
+            .filter_map(|(seat, (gold, gross))| {
+                let credited = seat.gold_gross().saturating_sub(*gross);
+                (credited > 0).then_some(GoldAward {
                     recipient: seat.slot,
                     team: seat.team,
                     kind,
-                    amount,
+                    amount: seat.gold - gold,
+                    gross: i32::try_from(credited).unwrap_or(i32::MAX),
                 })
             })
             .collect()

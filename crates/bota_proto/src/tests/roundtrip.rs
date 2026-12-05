@@ -249,6 +249,7 @@ fn death_gold_awards_are_bounded_before_decoding() {
         team: Team::Radiant,
         kind: GoldAwardKind::FlagbearerBonus,
         amount: 49,
+        gross: 49,
     };
     let death = |count| EventKind::Died {
         credited_hero: None,
@@ -259,6 +260,7 @@ fn death_gold_awards_are_bounded_before_decoding() {
         bounty: Some(86),
         assists: 0,
         awards: Some(Box::new(vec![award; count])),
+        bounty_gross: None,
     };
     let maximum = death(MAX_DEATH_GOLD_AWARDS);
     assert_eq!(roundtrip(&maximum), maximum);
@@ -288,6 +290,7 @@ fn assist_gold_appends_tag_two_without_changing_existing_award_tags() {
         team: Team::Radiant,
         kind,
         amount: 77,
+        gross: 77,
     };
     assert_eq!(roundtrip(&award), award);
 }
@@ -306,6 +309,7 @@ fn death_gold_awards_hold_each_component_for_every_seat() {
                 team: Team::Radiant,
                 kind,
                 amount: 66,
+                gross: 66,
             });
         }
     }
@@ -318,6 +322,7 @@ fn death_gold_awards_hold_each_component_for_every_seat() {
         bounty: Some(133),
         assists: 0,
         awards: Some(Box::new(awards)),
+        bounty_gross: None,
     };
     assert_eq!(roundtrip(&death), death);
     let mut oversized = death;
@@ -341,6 +346,47 @@ fn death_gold_awards_hold_each_component_for_every_seat() {
 }
 
 #[test]
+fn gross_bounty_is_appended_after_the_credited_hero() {
+    let original = (
+        3u32,
+        entity(100),
+        Some(entity(7)),
+        false,
+        0i32,
+        Some(0i32),
+        0u16,
+        None::<Box<Vec<GoldAward>>>,
+        None::<Box<EntityId>>,
+    );
+    let mut payload = postcard::to_allocvec(&original).expect("the death before the gross bounty");
+    payload.extend(postcard::to_allocvec(&Some(40u16)).expect("the gross bounty"));
+    let (death, rest) =
+        postcard::take_from_bytes::<EventKind>(&payload).expect("decode the extended death");
+    assert!(rest.is_empty(), "the gross bounty is field 8, the last");
+    assert!(matches!(
+        death,
+        EventKind::Died {
+            bounty: Some(0),
+            bounty_gross: Some(40),
+            ..
+        }
+    ));
+    assert_eq!(postcard::to_allocvec(&death).unwrap(), payload);
+}
+
+#[test]
+fn gold_award_gross_is_appended_after_the_amount() {
+    let original = (SlotId(2), Team::Dire, GoldAwardKind::KillBounty, 0i32);
+    let mut payload = postcard::to_allocvec(&original).expect("the award before the gross");
+    payload.extend(postcard::to_allocvec(&123i32).expect("the gross"));
+    let (award, rest) =
+        postcard::take_from_bytes::<GoldAward>(&payload).expect("decode the extended award");
+    assert!(rest.is_empty(), "the gross is field 4, the last");
+    assert_eq!((award.amount, award.gross), (0, 123));
+    assert_eq!(postcard::to_allocvec(&award).unwrap(), payload);
+}
+
+#[test]
 fn credited_hero_is_appended_after_legacy_death_fields_and_remapped() {
     // Died remains variant 3; its original fields 0..6 retain their byte order.
     let original = (
@@ -355,6 +401,7 @@ fn credited_hero_is_appended_after_legacy_death_fields_and_remapped() {
     );
     let mut payload = postcard::to_allocvec(&original).expect("legacy death prefix");
     payload.extend(postcard::to_allocvec(&Some(entity(8))).expect("new optional hero"));
+    payload.extend(postcard::to_allocvec(&None::<u16>).expect("the gross bounty after it"));
     let (mut death, rest) =
         postcard::take_from_bytes::<EventKind>(&payload).expect("decode extended death");
     assert!(

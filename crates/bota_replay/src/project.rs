@@ -1081,6 +1081,7 @@ fn project_events_inner(
                 unit,
                 killer,
                 bounty,
+                bounty_gross,
                 assists,
                 awards,
                 credited_hero,
@@ -1128,6 +1129,7 @@ fn project_events_inner(
                     }
                     if !is_seated_hero && !killed_by_own && awards.is_none() {
                         *bounty = None;
+                        *bounty_gross = None;
                         *assists = 0;
                         if killer.is_none() {
                             *credited_hero = None;
@@ -2976,15 +2978,18 @@ mod tests {
                         team: Team::Radiant,
                         kind: GoldAwardKind::KillBounty,
                         amount: 250,
+                        gross: 250,
                     },
                     GoldAward {
                         recipient: SlotId(5),
                         team: Team::Dire,
                         kind: GoldAwardKind::AssistGold,
                         amount: 50,
+                        gross: 50,
                     },
                 ])),
                 credited_hero: Some(Box::new(own_id)),
+                bounty_gross: None,
             },
         ];
 
@@ -3267,6 +3272,7 @@ mod tests {
                 assists: 0,
                 awards: None,
                 credited_hero: None,
+                bounty_gross: None,
             },
             EventKind::Teleported {
                 slot: SlotId(6),
@@ -4256,6 +4262,7 @@ mod tests {
             assists: 0,
             awards: None,
             credited_hero: None,
+            bounty_gross: None,
         }]);
         assert!(
             died.is_empty(),
@@ -5447,6 +5454,76 @@ mod tests {
         assert_eq!(mk_v.attack_damage_min, creep.damage);
         assert_eq!(mk_v.attack_damage_max, creep.damage + creep.damage_spread);
         assert_eq!(mk_v.hero, None);
+    }
+
+    #[test]
+    fn a_creep_kills_gross_bounty_is_told_to_the_side_that_earned_it_alone() {
+        let hero_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let creep_id = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        let seen_by = SeenBy {
+            radiant: true,
+            dire: true,
+        };
+        let hero = test_hero(hero_id, Team::Radiant, SlotId(0), HeroId::PUDGE, seen_by);
+        let mut creep = test_hero(creep_id, Team::Dire, SlotId(5), HeroId::LINA, seen_by);
+        creep.kind = UnitKind::CreepMelee;
+        let raw = WorldView {
+            tick: 100,
+            viewer: None,
+            units: vec![hero, creep],
+            players: vec![test_player(
+                SlotId(0),
+                Team::Radiant,
+                HeroId::PUDGE,
+                hero_id,
+            )],
+            ..Default::default()
+        };
+        let died = EventKind::Died {
+            unit: creep_id,
+            killer: Some(hero_id),
+            denied: false,
+            gold: 0,
+            bounty: Some(0),
+            assists: 0,
+            awards: None,
+            credited_hero: None,
+            bounty_gross: Some(40),
+        };
+        let told = |team| {
+            let seen = project_view_for_team(&raw, team, None);
+            project_events_for_team(std::slice::from_ref(&died), &seen, team)
+        };
+        let killers = told(Team::Radiant);
+        assert!(
+            matches!(
+                killers.as_slice(),
+                [EventKind::Died {
+                    bounty: Some(0),
+                    bounty_gross: Some(40),
+                    ..
+                }]
+            ),
+            "the side that earned it is told what a full purse took and what it was worth: {killers:?}"
+        );
+        let fallen = told(Team::Dire);
+        assert!(
+            matches!(
+                fallen.as_slice(),
+                [EventKind::Died {
+                    bounty: None,
+                    bounty_gross: None,
+                    ..
+                }]
+            ),
+            "the side that lost the creep is told neither: {fallen:?}"
+        );
     }
 
     #[test]

@@ -201,6 +201,10 @@ pub struct Seat {
     /// The part protected from the death penalty.
     #[state_hash(ext = 0xDB)]
     reliable_gold: i32,
+    /// Gold every credit was worth before the purse's cap, summed over the match: what the
+    /// events tell of a credit a full purse took none of.
+    #[state_hash(skip = "told in events only: nothing in the game reads it")]
+    gold_gross: i64,
     /// Number of Black King Bar Avatar activations used by this hero (tracks 9/8/7s decay).
     #[state_hash(ext = 0xDB)]
     pub bkb_uses: u8,
@@ -271,6 +275,7 @@ impl Seat {
             unit: None,
             gold,
             reliable_gold: 0,
+            gold_gross: 0,
             net_worth: gold,
             upgrades: bota_proto::HeroUpgrades::default(),
             bkb_uses: 0,
@@ -307,6 +312,11 @@ impl Seat {
         self.reliable_gold
     }
 
+    /// Gold every credit of the seat was worth before the purse's cap, over the match.
+    pub(crate) fn gold_gross(&self) -> i64 {
+        self.gold_gross
+    }
+
     /// Gold that may be lost on death.
     pub(crate) fn unreliable_gold(&self) -> i32 {
         self.gold.saturating_sub(self.reliable_gold).max(0)
@@ -326,6 +336,7 @@ impl Seat {
             .gold_headroom()
             .min(i32::MAX.saturating_sub(self.net_worth));
         let paid = amount.min(capacity);
+        self.gold_gross = self.gold_gross.saturating_add(i64::from(amount));
         self.gold += paid;
         self.net_worth += paid;
         if pool == GoldPool::Reliable {

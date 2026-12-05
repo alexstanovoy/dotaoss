@@ -1155,3 +1155,5 @@ newtype UnitTemplateId u16
 field UnitView 61 template: Option<UnitTemplateId>
 field AggroView 7 aggressive: bool
 field AggroView 8 chasing: bool
+field GoldAward 4 gross: i32
+field EventKind::Died 8 bounty_gross: Option<u16>

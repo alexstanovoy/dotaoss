@@ -231,18 +231,21 @@ fn assert_award_breakdown(
             team: Team::Radiant,
             kind: GoldAwardKind::KillBounty,
             amount: kill,
+            gross: kill,
         },
         GoldAward {
             recipient: SlotId(0),
             team: Team::Radiant,
             kind: GoldAwardKind::FlagbearerBonus,
             amount: bonus,
+            gross: bonus,
         },
         GoldAward {
             recipient: SlotId(2),
             team: Team::Radiant,
             kind: GoldAwardKind::FlagbearerBonus,
             amount: bonus,
+            gross: bonus,
         },
     ];
     for (seat, name) in [(0, names[0]), (2, names[0])] {

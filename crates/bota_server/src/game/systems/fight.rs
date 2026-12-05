@@ -11,6 +11,7 @@ use crate::game::{
     UnitOrder, World, wire_id,
 };
 
+use super::econ::Payout;
 use super::neutral_crafting::CampKillCredit;
 
 /// How a body left the fight.
@@ -526,10 +527,11 @@ impl World {
                 killer: credit.killer.map(wire_id),
                 denied,
                 gold: 0,
-                bounty: Some(paid),
+                bounty: Some(paid.paid),
                 assists,
                 awards: awards.map(Box::new),
                 credited_hero: credit.credited_hero.map(|hero| Box::new(wire_id(hero))),
+                bounty_gross: Some(u16::try_from(paid.gross).unwrap_or(u16::MAX)),
             },
             visible_to: told.fall,
             gold_hidden_from: if self.seat_of(entity).is_some() {
@@ -688,7 +690,7 @@ impl World {
         fallen: &FallenBody,
         credit: &FallCredit,
         events: &mut Vec<Event>,
-    ) -> (i32, Option<Vec<GoldAward>>, u16) {
+    ) -> (Payout, Option<Vec<GoldAward>>, u16) {
         let (credited_hero, killer) = (credit.credited_hero, credit.killer);
         let (paid, awards) = self.pay_for_report(fallen, credit.attribution, events);
         let assists = self.credit_assists(fallen.root, credited_hero.or(killer));

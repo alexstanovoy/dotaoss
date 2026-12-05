@@ -569,12 +569,22 @@ fn add_kill_gold(
     last_hit: bool,
     amount: i32,
 ) {
-    let EventKind::Died { bounty, awards, .. } = event else {
+    let EventKind::Died {
+        bounty,
+        bounty_gross,
+        awards,
+        ..
+    } = event
+    else {
         unreachable!()
     };
+    // The combat log tells what was earned and not what a full purse left of it: both are
+    // the logged amount.
     let kind = if last_hit {
         let total = bounty.get_or_insert(0);
         *total = total.saturating_add(amount);
+        let gross = bounty_gross.get_or_insert(0);
+        *gross = gross.saturating_add(u16::try_from(amount).unwrap_or(u16::MAX));
         GoldAwardKind::KillBounty
     } else {
         GoldAwardKind::AssistGold
@@ -582,12 +592,14 @@ fn add_kill_gold(
     let awards = awards.get_or_insert_with(|| Box::new(Vec::new()));
     if let Some(award) = awards.iter_mut().find(|award| award.recipient == recipient) {
         award.amount = award.amount.saturating_add(amount);
+        award.gross = award.gross.saturating_add(amount);
     } else {
         awards.push(GoldAward {
             recipient,
             team,
             kind,
             amount,
+            gross: amount,
         });
     }
 }
@@ -873,6 +885,7 @@ fn project_combat_log_entry_inner(
                     assists,
                     awards: None,
                     credited_hero,
+                    bounty_gross: None,
                 });
                 return;
             }

@@ -122,6 +122,7 @@ fn event_batch_clamping_keeps_higher_priority_facts_in_chronological_order() {
         bounty: Some(250),
         assists: 0,
         awards: None,
+        bounty_gross: None,
     };
     let bought = EventKind::ItemBought {
         slot: bota_proto::SlotId(0),

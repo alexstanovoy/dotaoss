@@ -36,7 +36,12 @@ pub struct GoldAward {
     /// The recipient's side, for independent income privacy when a death rewards both sides.
     pub team: Team,
     pub kind: GoldAwardKind,
+    /// Gold the recipient's purse took.
     pub amount: i32,
+    /// Gold the credit was worth before the purse's cap, after the recipient's income: the
+    /// amount Dota's client shows as earned (its floater, coins and sound) when a full purse
+    /// takes none of it.
+    pub gross: i32,
 }
 
 /// How a projectile left the simulation.
@@ -143,9 +148,14 @@ pub enum EventKind {
         awards: Option<Box<Vec<GoldAward>>>,
         /// The publicly announced hero awarded credit for a real hero death.
         /// May differ from the physical killer. None for other unit deaths or
-        /// when no individual hero receives the kill. Last on the wire.
+        /// when no individual hero receives the kill.
         // Keep the optional handle out of the common event footprint.
         credited_hero: Option<Box<EntityId>>,
+        /// What `bounty` was worth before the purse's cap: gold the credited hero's seat was
+        /// due, counted as `bounty` counts it, whether or not a full purse took it. Told as
+        /// `bounty` is. Saturates at `u16::MAX`, far above what one fall pays, which keeps the
+        /// event no larger than the limits of a batch allow.
+        bounty_gross: Option<u16>,
     },
     /// A unit's ability took effect.
     ///

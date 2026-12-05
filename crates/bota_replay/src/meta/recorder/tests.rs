@@ -501,6 +501,7 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
                 assists: 0,
                 awards: None,
                 credited_hero: None,
+                bounty_gross: None,
             },
             // Real Axe killed by PL's summon -> killer must be Hero(0), not Other!
             EventKind::Died {
@@ -512,6 +513,7 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
                 assists: 0,
                 awards: None,
                 credited_hero: None,
+                bounty_gross: None,
             },
         ],
     );
@@ -580,6 +582,7 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
             assists: 0,
             awards: None,
             credited_hero: Some(Box::new(pl)),
+            bounty_gross: None,
         }],
     );
 
