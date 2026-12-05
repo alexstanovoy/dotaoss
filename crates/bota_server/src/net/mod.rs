@@ -27,4 +27,4 @@ pub use stream::*;
 pub use ws::*;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

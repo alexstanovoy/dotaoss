@@ -514,3 +514,156 @@ fn a_link_opens_to_a_wss_server_named_by_an_ipv6_address() {
     assert_eq!(opened, None, "the client could not open the link");
     assert_eq!(server.join().expect("the server thread"), Ok(()));
 }
+
+#[test]
+fn a_full_threaded_inbox_keeps_its_connection_past_the_idle_bound() {
+    use std::sync::{Arc, Mutex};
+
+    use super::{FrameSink, FrameSource, INBOX_RECHECK, MAX_INBOX_BYTES, Shared, UP};
+
+    // Like the WebSocket carrier, writing through the sink only queues bytes. The
+    // reader must flush them even though it stopped reading from the connection.
+    #[derive(Clone, Default)]
+    struct Wire(Arc<Mutex<Line>>);
+
+    #[derive(Default)]
+    struct Line {
+        pongs_queued: usize,
+        now: Duration,
+        last_pong: Duration,
+        pongs_delivered: usize,
+    }
+
+    impl FrameSink for Wire {
+        fn send_frames(&mut self, frames: &[Vec<u8>]) -> std::io::Result<()> {
+            assert_eq!(frames, [encode_frame_to_vec(&ClientMsg::Pong).unwrap()]);
+            self.0.lock().unwrap().pongs_queued += 1;
+            Ok(())
+        }
+
+        fn abort(&mut self) {
+            panic!("the connection stayed up");
+        }
+    }
+
+    impl FrameSource for Wire {
+        fn read_message(&mut self) -> std::io::Result<Option<ServerMsg>> {
+            panic!("the reader is held by the caller's full inbox");
+        }
+
+        fn write_queued(&mut self) -> std::io::Result<()> {
+            let mut line = self.0.lock().unwrap();
+            assert_eq!(line.pongs_queued, 1);
+            line.pongs_queued = 0;
+            line.last_pong = line.now;
+            line.pongs_delivered += 1;
+            Ok(())
+        }
+    }
+
+    let mut wire = Wire::default();
+    let shared = Shared::new(
+        Box::new(wire.clone()),
+        Redial::DEFAULT,
+        super::DEFAULT_IO_TIMEOUT,
+    );
+    let _caller = Arc::clone(&shared);
+    let (tx, inbox) = mpsc::sync_channel(1);
+    let before = ServerMsg::Echo { id: 1 };
+    let after = ServerMsg::Echo { id: 2 };
+    tx.send((Ok(before.clone()), MAX_INBOX_BYTES)).unwrap();
+    *shared.held.lock().unwrap() = MAX_INBOX_BYTES;
+    let now = Instant::now();
+    let line = Arc::clone(&wire.0);
+    let hold = Duration::from_secs(5);
+    let idle = Duration::from_secs(2);
+    assert!(shared.hand_over_with(
+        &tx,
+        &mut wire,
+        after.clone(),
+        || now + line.lock().unwrap().now,
+        |held| {
+            drop(held);
+            let mut line = line.lock().unwrap();
+            line.now += INBOX_RECHECK;
+            assert!(
+                line.now - line.last_pong < idle,
+                "the server would release its seat"
+            );
+            if line.now >= hold {
+                let (queued, bytes) = inbox.recv().unwrap();
+                assert_eq!(queued.unwrap(), before);
+                shared.release(bytes);
+            }
+        }
+    ));
+    assert_eq!(inbox.try_recv().unwrap().0.unwrap(), after);
+    assert_eq!(shared.state.load(std::sync::atomic::Ordering::Acquire), UP);
+    assert_eq!(line.lock().unwrap().pongs_delivered, 10);
+}
+
+#[test]
+fn a_threaded_clients_ping_and_order_latency_track_the_lines_round_trip() {
+    use super::{FrameSink, Shared};
+    use bota_proto::{LEN_PREFIX, Order, Target, decode_payload};
+
+    struct Sink(mpsc::Sender<ClientMsg>);
+
+    impl FrameSink for Sink {
+        fn send_frames(&mut self, frames: &[Vec<u8>]) -> std::io::Result<()> {
+            for frame in frames {
+                self.0
+                    .send(decode_payload(&frame[LEN_PREFIX..]).unwrap())
+                    .unwrap();
+            }
+            Ok(())
+        }
+
+        fn abort(&mut self) {
+            panic!("the test transport did not fail");
+        }
+    }
+
+    for delay_ms in [25, 35] {
+        let one_way = Duration::from_millis(delay_ms);
+        let (send, wire) = mpsc::channel();
+        let shared = Shared::new(Box::new(Sink(send)), Redial::OFF, super::DEFAULT_IO_TIMEOUT);
+        let (_sender, inbox) = mpsc::sync_channel(1);
+        let mut net = Net {
+            shared,
+            inbox,
+            failure: None,
+        };
+        let receipt_tick = 2;
+        for seq in 1..=4 {
+            let sent = Duration::from_secs(u64::from(seq));
+            *net.shared.test_elapsed.lock().unwrap() = Some(sent);
+            assert!(net.poll().is_empty());
+            let ClientMsg::Probe { id } = wire.try_recv().unwrap() else {
+                panic!("the client sent a probe");
+            };
+            net.send(&ClientMsg::Order {
+                seq,
+                unit: None,
+                order: Order::Move {
+                    target: Target::None,
+                },
+                seen: Some(1),
+                queue: false,
+            })
+            .unwrap();
+            assert!(
+                matches!(wire.try_recv().unwrap(), ClientMsg::Order { seq: actual, .. } if actual == seq)
+            );
+            assert_eq!(net.pending_orders(), 1);
+            // Both replies take one trip each way, with the match held at tick 1.
+            *net.shared.test_elapsed.lock().unwrap() = Some(sent + one_way * 2);
+            net.shared.echoed(id);
+            net.shared.order_received(seq, receipt_tick);
+            assert_eq!(net.pending_orders(), 0);
+        }
+        assert_eq!(net.ping(), Some(one_way * 2));
+        assert_eq!(net.order_latency(), Some(one_way * 2));
+        assert_eq!(net.last_receipt().unwrap().tick, receipt_tick);
+    }
+}

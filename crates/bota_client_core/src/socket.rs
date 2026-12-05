@@ -208,6 +208,7 @@ const CLOSED: u8 = 2;
 /// reader thread.
 struct Shared {
     out: Mutex<Outgoing>,
+    io_timeout: Duration,
     state: AtomicU8,
     close_status: std::sync::atomic::AtomicU16,
     /// Counted bytes (wire or decoded heap weight) of the messages in the inbox.
@@ -216,6 +217,8 @@ struct Shared {
     taken: Condvar,
     /// The clock the meter is stamped on: monotonic, from the connection's start.
     epoch: Instant,
+    #[cfg(test)]
+    test_elapsed: Mutex<Option<Duration>>,
     /// The round trip, timed with probes and their echoes.
     meter: Mutex<PingMeter>,
     /// The orders sent and their receipts.
@@ -255,6 +258,28 @@ impl Outgoing {
 }
 
 impl Shared {
+    fn new(sink: Box<dyn FrameSink>, redial: Redial, io_timeout: Duration) -> Arc<Self> {
+        Arc::new(Self {
+            out: Mutex::new(Outgoing {
+                sink,
+                redial,
+                rejoin: Rejoin::new(),
+                broken: false,
+            }),
+            io_timeout,
+            state: AtomicU8::new(UP),
+            close_status: std::sync::atomic::AtomicU16::new(0),
+            held: Mutex::new(0),
+            taken: Condvar::new(),
+            epoch: Instant::now(),
+            #[cfg(test)]
+            test_elapsed: Mutex::default(),
+            meter: Mutex::new(PingMeter::default()),
+            receipts: Mutex::new(OrderReceipts::default()),
+            waker: Mutex::new(None),
+        })
+    }
+
     fn lock(&self) -> MutexGuard<'_, Outgoing> {
         self.out.lock().expect("net lock")
     }
@@ -268,10 +293,27 @@ impl Shared {
         self: &Arc<Self>,
         tx: &SyncSender<Inbound>,
         stream: &mut dyn FrameSource,
+        msg: ServerMsg,
+    ) -> bool {
+        self.hand_over_with(tx, stream, msg, Instant::now, |held| {
+            drop(
+                self.taken
+                    .wait_timeout(held, INBOX_RECHECK)
+                    .expect("inbox lock"),
+            );
+        })
+    }
+
+    fn hand_over_with(
+        self: &Arc<Self>,
+        tx: &SyncSender<Inbound>,
+        stream: &mut dyn FrameSource,
         mut msg: ServerMsg,
+        now: impl Fn() -> Instant,
+        mut wait: impl FnMut(MutexGuard<'_, usize>),
     ) -> bool {
         let bytes = message_weight(&msg);
-        let mut last_word = Instant::now();
+        let mut last_word = now();
         loop {
             let mut held = self.held.lock().expect("inbox lock");
             if *held == 0 || *held + bytes <= MAX_INBOX_BYTES {
@@ -293,15 +335,11 @@ impl Shared {
             if Arc::strong_count(self) == 1 {
                 return false;
             }
-            drop(
-                self.taken
-                    .wait_timeout(held, INBOX_RECHECK)
-                    .expect("inbox lock"),
-            );
+            wait(held);
             // A caller that does not take messages (a minimised window draws no frames) must not
             // cost the seat: the server lets go of a client it has not heard from, and this thread
             // answers its pings only while it reads.
-            if last_word.elapsed() >= KEEP_ALIVE {
+            if now().duration_since(last_word) >= KEEP_ALIVE {
                 if !self.answer_ping() {
                     // The connection is broken and is dialed again: what it was to hand over
                     // belongs to it and goes with it, and the next read tells the reader so.
@@ -311,7 +349,7 @@ impl Shared {
                     self.lock().break_off();
                     return true;
                 }
-                last_word = Instant::now();
+                last_word = now();
             }
         }
     }
@@ -337,13 +375,17 @@ impl Shared {
             .is_ok()
     }
 
+    fn elapsed(&self) -> Duration {
+        #[cfg(test)]
+        if let Some(elapsed) = *self.test_elapsed.lock().expect("clock lock") {
+            return elapsed;
+        }
+        self.epoch.elapsed()
+    }
+
     /// Sends a probe when one is due, stamped as the socket takes it.
     fn probe_if_due(&self) {
-        let due = self
-            .meter
-            .lock()
-            .expect("meter lock")
-            .probe(self.epoch.elapsed());
+        let due = self.meter.lock().expect("meter lock").probe(self.elapsed());
         if let Some(probe) = due {
             let mut out = self.lock();
             if send_message(&mut *out.sink, &probe).is_err() {
@@ -354,7 +396,7 @@ impl Shared {
 
     /// Stamps the receipt of order `seq` the moment the reader has it.
     fn order_received(&self, seq: u32, tick: u32) {
-        let now = self.epoch.elapsed();
+        let now = self.elapsed();
         self.receipts
             .lock()
             .expect("receipts lock")
@@ -363,7 +405,7 @@ impl Shared {
 
     /// Stamps the echo of probe `id` the moment the reader has it.
     fn echoed(&self, id: u32) {
-        let now = self.epoch.elapsed();
+        let now = self.elapsed();
         self.meter.lock().expect("meter lock").echoed(id, now);
     }
 
@@ -400,7 +442,7 @@ impl Shared {
             policy,
             &mut spent,
             cause,
-            || endpoint.open(DEFAULT_IO_TIMEOUT, DEFAULT_IO_TIMEOUT),
+            || endpoint.open(self.io_timeout, self.io_timeout),
             |mut stream| {
                 let mut out = self.lock();
                 out.rejoin.greet(&mut *stream)?;
@@ -451,25 +493,22 @@ impl Net {
     /// Connects to `endpoint` and starts reading; a break is dialed again by
     /// `redial`.
     pub fn open(endpoint: Endpoint, redial: Redial) -> std::io::Result<Net> {
-        let stream = endpoint.open(DEFAULT_IO_TIMEOUT, DEFAULT_IO_TIMEOUT)?;
+        Self::open_with_timeout(endpoint, redial, DEFAULT_IO_TIMEOUT)
+    }
+
+    /// Uses the given timeout for connecting and for I/O, including after a redial.
+    pub fn open_with_timeout(
+        endpoint: Endpoint,
+        redial: Redial,
+        timeout: Duration,
+    ) -> std::io::Result<Net> {
+        if timeout.is_zero() {
+            return Err(std::io::Error::other("server I/O timeout must be positive"));
+        }
+        let stream = endpoint.open(timeout, timeout)?;
         let (reader, sink) = stream.split()?;
         let (tx, inbox) = sync_channel(MAX_INBOX);
-        let shared = Arc::new(Shared {
-            out: Mutex::new(Outgoing {
-                sink,
-                redial,
-                rejoin: Rejoin::new(),
-                broken: false,
-            }),
-            state: AtomicU8::new(UP),
-            close_status: std::sync::atomic::AtomicU16::new(0),
-            held: Mutex::new(0),
-            taken: Condvar::new(),
-            epoch: Instant::now(),
-            meter: Mutex::new(PingMeter::default()),
-            receipts: Mutex::new(OrderReceipts::default()),
-            waker: Mutex::new(None),
-        });
+        let shared = Shared::new(sink, redial, timeout);
         let thread_shared = Arc::clone(&shared);
         thread::spawn(move || read_on(thread_shared, &endpoint, reader, &tx));
         Ok(Net {
@@ -656,7 +695,7 @@ impl Transport for Net {
     /// marks the connection closed.
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
         if let ClientMsg::Order { seq, .. } = msg {
-            let now = self.shared.epoch.elapsed();
+            let now = self.shared.elapsed();
             self.shared
                 .receipts
                 .lock()

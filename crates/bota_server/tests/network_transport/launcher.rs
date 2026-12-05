@@ -6,9 +6,9 @@ use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use bota_client_core::{ClientSession, IssuedOrder, Link, Outcome, PlayError};
+use bota_client_core::{ClientSession, Endpoint, IssuedOrder, Link, Outcome, Redial};
 use bota_core::fountain_pos;
 use bota_proto::{
     AbortReason, HeroId, MatchReport, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target,
@@ -25,6 +25,7 @@ struct Server {
     child: Child,
     addr: String,
     stdout: mpsc::Receiver<String>,
+    stdout_closed: mpsc::Receiver<()>,
 }
 
 impl Drop for Server {
@@ -42,30 +43,25 @@ impl Server {
 
     /// Waits for the exit, within `limit`.
     fn exit(&mut self, limit: Duration) -> ExitStatus {
-        let deadline = Instant::now() + limit;
-        loop {
-            if let Some(status) = self.child.try_wait().expect("waited on") {
-                return status;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "the server exits within {limit:?}"
-            );
-            thread::sleep(Duration::from_millis(20));
-        }
+        self.stdout_closed
+            .recv_timeout(limit)
+            .expect("the server closes stdout");
+        self.child.wait().expect("the server exits")
     }
 }
 
-fn lines_of(pipe: impl Read + Send + 'static) -> mpsc::Receiver<String> {
+fn lines_of(pipe: impl Read + Send + 'static) -> (mpsc::Receiver<String>, mpsc::Receiver<()>) {
     let (tx, rx) = mpsc::channel();
+    let (closed, eof) = mpsc::channel();
     thread::spawn(move || {
         for line in BufReader::new(pipe).lines().map_while(Result::ok) {
             if tx.send(line).is_err() {
                 return;
             }
         }
+        let _ = closed.send(());
     });
-    rx
+    (rx, eof)
 }
 
 /// Starts the binary on a loopback port with both seats reserved, slot 0 on
@@ -108,6 +104,8 @@ fn start_with(args: &[&str], fsize_kib: Option<u32>, env: &[(&str, &str)]) -> Se
             "dota",
             "--rules",
             "solo_mid",
+            "--idle-timeout-secs",
+            "0",
         ])
         .args(args)
         .env("BOTA_SEATS", seats)
@@ -117,11 +115,12 @@ fn start_with(args: &[&str], fsize_kib: Option<u32>, env: &[(&str, &str)]) -> Se
         .stderr(Stdio::null())
         .spawn()
         .expect("the server binary starts");
-    let stdout = lines_of(child.stdout.take().expect("piped"));
+    let (stdout, stdout_closed) = lines_of(child.stdout.take().expect("piped"));
     let mut server = Server {
         child,
         addr: String::new(),
         stdout,
+        stdout_closed,
     };
     let listening = server.line(WAIT);
     server.addr = listening
@@ -142,7 +141,7 @@ fn attack_move(session: &ClientSession) -> Option<IssuedOrder> {
 
 fn play(addr: String, key: SeatKey, hero: HeroId) -> thread::JoinHandle<Outcome> {
     thread::spawn(move || {
-        let (mut link, seated) = Link::join(&addr, "bot", hero, Some(key)).expect("a seat");
+        let (mut link, seated) = join_seat(&addr, hero, key);
         bota_client_core::play(&mut link, seated, &mut (), attack_move)
             .expect("the match is played to its end")
     })
@@ -302,18 +301,18 @@ fn play_until_told(
 ) -> (thread::JoinHandle<Option<AbortReason>>, mpsc::Receiver<()>) {
     let (started, ticking) = mpsc::channel();
     let seat = thread::spawn(move || {
-        let (mut link, seated) = Link::join(&addr, "bot", hero, Some(key)).expect("a seat");
-        // Standing still: the match is not over before the service ends it.
-        let mut told = false;
-        match bota_client_core::play(&mut link, seated, &mut (), |_: &ClientSession| {
-            if !std::mem::replace(&mut told, true) {
-                let _ = started.send(());
+        let (mut link, seated) = join_seat(&addr, hero, key);
+        let mut seat = bota_client_core::Seat::new(seated, Default::default());
+        let mut started = Some(started);
+        loop {
+            match seat.ingest(link_recv(&mut link), &mut ()).unwrap() {
+                bota_client_core::Ingested::TickComplete { tick: 1 } => {
+                    started.take().unwrap().send(()).unwrap();
+                }
+                bota_client_core::Ingested::Aborted { reason, .. } => return Some(reason),
+                bota_client_core::Ingested::Over { .. } => return None,
+                _ => {}
             }
-            None::<IssuedOrder>
-        }) {
-            Err(PlayError::Aborted(reason)) => Some(reason),
-            Ok(_) => None,
-            Err(error) => panic!("the stream broke instead of ending: {error}"),
         }
     });
     (seat, ticking)
@@ -325,7 +324,7 @@ fn play_until_told(
 /// nobody played, and no result is said. What a match that began says at its limit (the result
 /// line, the code for a launcher that cannot read it) is `aborted_tests` of the binary; what its
 /// players are told and what its replay holds is `time_limit.rs`, on a clock they move by hand.
-// This is the one test of the unit that waits for real time, and it cannot be otherwise: the limit
+// This test exercises the CLI with its real clock: the limit
 // is a wall-clock limit of another process, and 0 is no limit (the flag refuses it, and a limit
 // that counted 0 as expired would end every match of a misconfigured service at once), so the
 // least limit there is, one second, is waited out. Its outcome cannot depend on the machine's
@@ -347,14 +346,8 @@ fn the_limit_a_launcher_gave_is_read_and_ends_a_match_nobody_came_to_as_a_time_l
 #[test]
 fn a_launcher_that_asks_with_sigterm_gets_the_match_ended_as_stopped() {
     let mut server = start_env(
-        &[
-            // Paced by the clock, so that a match of seats that stand still cannot reach the
-            // map's own end (a draw at its tick cap) between the first tick and the signal.
-            "--mode",
-            "realtime",
-            "--immortal-structures",
-            "--immortal-heroes",
-        ],
+        // Both clients withhold their acknowledgements at the first tick.
+        &["--mode", "lockstep", "--ack-timeout-ticks", "1000000"],
         &[("RADOVID_RESULT_VERSION", "3")],
     );
     let (first, first_ticking) = play_until_told(server.addr.clone(), KEYS[0], HeroId::PUDGE);
@@ -388,75 +381,32 @@ fn a_match_nobody_came_to_is_abandoned_with_exit_code_3() {
     );
 }
 
-/// The service reserves a seat for every player it pairs; one who never connected must not be
-/// played against an idle hero the server drew for them. The seat that did come gets no match,
-/// and the launcher is told which seat was absent, so that it can send the player who came back
-/// to the queue.
 #[test]
-fn a_match_whose_second_seat_never_joined_is_abandoned_not_started_with_a_drawn_hero() {
-    let mut server = start(&["--start-after-secs", "2", "--abandon-unjoined"]);
-    let (mut link, _) =
-        Link::join(&server.addr, "first", HeroId::PUDGE, Some(KEYS[0])).expect("a seat");
-    assert_eq!(
-        server.exit(WAIT).code(),
-        Some(3),
-        "a match with an absent seat is abandoned, not started"
-    );
-    let output: Vec<_> = server.stdout.iter().collect();
-    assert_eq!(
-        output,
-        ["ABANDONED absent=1"],
-        "the launcher is told the absent seat, and no result is said for a match nobody played"
-    );
-    let mut heard = Vec::new();
-    while let Ok(Some(msg)) = bota_client_core::Transport::recv(&mut link) {
-        heard.push(msg);
-    }
-    assert!(
-        !heard.iter().any(|msg| matches!(
-            msg,
-            ServerMsg::MatchStart { .. } | ServerMsg::Snapshot { .. }
-        )),
-        "the seat that came is never given a match: {heard:?}"
-    );
-}
-
-/// With every reserved seat held at the start time the match starts as before.
-#[test]
-fn a_match_whose_seats_all_joined_still_starts_when_its_start_time_comes() {
-    let mut server = start(&["--start-after-secs", "2", "--abandon-unjoined"]);
-    let (mut first, _) =
-        Link::join(&server.addr, "first", HeroId::PUDGE, Some(KEYS[0])).expect("a seat");
-    let (_second, _) =
-        Link::join(&server.addr, "second", HeroId::PUDGE, Some(KEYS[1])).expect("the other seat");
+fn a_match_everyone_left_is_abandoned_with_exit_code_3() {
+    let mut server = start(&["--empty-after-secs", "1"]);
+    let (mut first, _) = join_seat(&server.addr, HeroId::PUDGE, KEYS[0]);
+    let (second, _) = join_seat(&server.addr, HeroId::SHADOW_FIEND, KEYS[1]);
     while !matches!(link_recv(&mut first), ServerMsg::Snapshot { .. }) {}
-    assert!(
-        server.child.try_wait().expect("waited on").is_none(),
-        "a match that began is not abandoned"
-    );
-}
-
-#[test]
-fn a_match_everyone_left_is_abandoned_once_it_stood_empty_long_enough() {
-    let mut server = start(&["--start-after-secs", "1", "--empty-after-secs", "1"]);
-    // One seat comes, waits for the start (the other seat's hero is drawn),
-    // then leaves for good.
-    let (mut link, _) =
-        Link::join(&server.addr, "bot", HeroId::PUDGE, Some(KEYS[0])).expect("a seat");
-    while !matches!(link_recv(&mut link), ServerMsg::Snapshot { .. }) {}
-    let left = Instant::now();
-    drop(link);
+    drop(first);
+    drop(second);
     assert_eq!(server.exit(WAIT).code(), Some(3));
-    assert!(
-        left.elapsed() >= Duration::from_secs(1),
-        "{:?}",
-        left.elapsed()
-    );
     assert_eq!(
         server.stdout.recv_timeout(WAIT),
         Err(mpsc::RecvTimeoutError::Disconnected),
         "no result"
     );
+}
+
+fn join_seat(addr: &str, hero: HeroId, key: SeatKey) -> (Link, bota_client_core::Seated) {
+    Link::join_at(
+        Endpoint::parse(addr).unwrap(),
+        "bot",
+        hero,
+        Some(key),
+        WAIT,
+        Redial::DEFAULT,
+    )
+    .expect("a seat")
 }
 
 fn link_recv(link: &mut Link) -> ServerMsg {

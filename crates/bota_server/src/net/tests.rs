@@ -370,7 +370,7 @@ fn hello_as_bot(mut client: TestClient, name: &str) -> (TestClient, Option<SlotI
 /// enough to run out any idle time and cost a seat. The tick rate is low for the same reason: the
 /// server cuts off a client that has skipped 900 ticks in a row, so a client left unread for
 /// fifteen seconds at 60 a second would go, and at 20 it keeps its place for three-quarters of a minute.
-fn realtime(seed: u64) -> ServerOpts {
+pub(crate) fn realtime(seed: u64) -> ServerOpts {
     ServerOpts {
         pick_time: Duration::from_secs(bota_core::rules::PICK_SECS),
         pick_penalty_time: Duration::from_secs(bota_core::rules::PICK_PENALTY_SECS),

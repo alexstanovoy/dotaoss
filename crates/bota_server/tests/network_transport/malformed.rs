@@ -72,6 +72,8 @@ fn listener_args(wire: Wire) -> Vec<&'static str> {
 fn start(wire: Wire, args: &[&str]) -> Server {
     let mut child = Command::new(env!("CARGO_BIN_EXE_bota_server"))
         .args(listener_args(wire))
+        // These raw clients never answer pings. Only their protocol breach may close them.
+        .args(["--idle-timeout-secs", "0"])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -123,11 +125,13 @@ fn greet(stream: &mut TcpStream) -> Option<SlotId> {
     let mut reader = FrameReader::new();
     let mut buf = [0u8; 4096];
     loop {
-        if let Some(ServerMsg::Welcome { slot, .. }) = reader
+        while let Some(msg) = reader
             .next_message::<ServerMsg>()
             .expect("the server speaks the protocol")
         {
-            return slot;
+            if let ServerMsg::Welcome { slot, .. } = msg {
+                return slot;
+            }
         }
         let n = stream.read(&mut buf).expect("read");
         assert!(n > 0, "the server hung up before it welcomed");
@@ -219,8 +223,13 @@ fn a_flooding_peer_is_cut_off_alone(wire: Wire) {
     let mut leaving = connect(&server);
     assert_eq!(greet(&mut leaving), Some(SlotId(1)));
 
-    let pong = encode_frame_to_vec(&ClientMsg::Pong).expect("encode");
-    leaving.write_all(&pong.repeat(100)).expect("send");
+    let pongs = encode_frame_to_vec(&ClientMsg::Pong)
+        .expect("encode")
+        .repeat(100);
+    let mut writer = leaving.try_clone().expect("the flood's sending half");
+    // Keep flooding until the server closes the connection. A finite burst could be
+    // split by scheduler stalls and let the allowance refill before it is exhausted.
+    let flooding = thread::spawn(move || while writer.write_all(&pongs).is_ok() {});
     let line = server.log.recv_timeout(WAIT).expect("the flood is logged");
     assert!(line.contains("seat 1"), "the seat is named: {line}");
     assert!(
@@ -228,6 +237,8 @@ fn a_flooding_peer_is_cut_off_alone(wire: Wire) {
         "and the failure is said: {line}"
     );
     assert_cut_off(&mut leaving);
+    let _ = leaving.shutdown(std::net::Shutdown::Both);
+    flooding.join().expect("the flood sender stopped");
 
     let mut again = connect(&server);
     assert_eq!(greet(&mut again), Some(SlotId(1)));

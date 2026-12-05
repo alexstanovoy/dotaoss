@@ -34,6 +34,8 @@ use crate::game::perspective::{seat_orders, side_events, visible_events, write_s
 mod chat;
 mod participants;
 mod pause;
+#[cfg(test)]
+mod transport_tests;
 
 /// How long a connection may stay silent before it is dropped as dead.
 /// WebSocket control replies count as traffic even while the client app is busy.
@@ -403,10 +405,6 @@ fn run_inner(
     #[cfg(test)] hooks: TestHooks,
 ) -> std::io::Result<MatchEnd> {
     check_opts(&opts).map_err(std::io::Error::other)?;
-    #[cfg(test)]
-    let clock = hooks.clock;
-    #[cfg(not(test))]
-    let clock = Clock::Wall;
     let secrets = draw_secrets(opts.seed, opts.match_id)?;
     let replay = ReplayWriter::open_with_profiles(
         opts.replay.as_deref(),
@@ -417,6 +415,33 @@ fn run_inner(
     )?;
     let (tx, rx) = channel();
     listeners.into().start(&tx)?;
+    let mut server = configured_server(
+        opts,
+        secrets,
+        replay,
+        (tx, rx),
+        outside,
+        ability_draft,
+        #[cfg(test)]
+        hooks,
+    );
+    let lobby = server.lobby_phase();
+    server.after_lobby(lobby)
+}
+
+fn configured_server(
+    opts: ServerOpts,
+    secrets: MatchSecrets,
+    replay: ReplayWriter,
+    (tx, rx): (Sender<NetEvent>, Receiver<NetEvent>),
+    outside: Outside,
+    ability_draft: bool,
+    #[cfg(test)] hooks: TestHooks,
+) -> Server {
+    #[cfg(test)]
+    let clock = hooks.clock;
+    #[cfg(not(test))]
+    let clock = Clock::Wall;
     let roster = match_roster(&opts);
     let delayed = opts.spectators.delay_ticks().map(DelayedFeed::new);
     if opts.spectators == Spectators::Open {
@@ -424,7 +449,7 @@ fn run_inner(
             "bota_server: --spectators open: anyone may watch the whole map live; for local use only"
         );
     }
-    let mut server = Server {
+    Server {
         scenery: scenery(opts.map),
         rates: Rates::new(Instant::now()),
         heard: Vec::new(),
@@ -460,9 +485,7 @@ fn run_inner(
         hold: hooks.hold,
         #[cfg(test)]
         hello_deadline: hooks.hello_deadline.unwrap_or(HELLO_DEADLINE),
-    };
-    let lobby = server.lobby_phase();
-    server.after_lobby(lobby)
+    }
 }
 
 /// The seats of a match: its reservations when it has any, else open ones.
@@ -933,6 +956,18 @@ struct Pace {
     period: Duration,
     /// Lockstep: how long to wait for a straggler's acknowledgement.
     ack_timeout: Duration,
+    #[cfg(test)]
+    now: Option<Instant>,
+}
+
+impl Pace {
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(now) = self.now {
+            return now;
+        }
+        Instant::now()
+    }
 }
 
 impl Server {
@@ -1187,7 +1222,15 @@ impl Server {
             eprintln!("bota_server: player id space exhausted; refusing connection");
             return;
         };
-        let terms = Terms {
+        let spawned = Connection::spawn(id, stream, &self.connection_terms());
+        match spawned {
+            Ok(conn) => self.conns.push(conn),
+            Err(error) => eprintln!("bota_server: could not take a connection ({error})"),
+        }
+    }
+
+    fn connection_terms(&self) -> Terms<'_> {
+        Terms {
             inbound: &self.inbound,
             events: &self.tx,
             idle_timeout: self.opts.idle_timeout,
@@ -1195,11 +1238,6 @@ impl Server {
             world_tick: &self.world_tick,
             live: &self.live,
             linger: &self.linger,
-        };
-        let spawned = Connection::spawn(id, stream, &terms);
-        match spawned {
-            Ok(conn) => self.conns.push(conn),
-            Err(error) => eprintln!("bota_server: could not take a connection ({error})"),
         }
     }
 
@@ -1649,22 +1687,9 @@ impl Server {
                 .chain(self.outside_looks_again(self.clock.now()))
                 .min();
             let Some(event) = self.lobby_event(deadline) else {
-                let now = self.clock.now();
-                if abandon_by.is_some_and(|by| now >= by) {
-                    let absent = self.roster.absent(&self.opts.reserved);
-                    if !self.roster.anyone_seated() || !absent.is_empty() {
-                        eprintln!(
-                            "bota_server: the lobby ran out of time with {} reserved seat(s) not \
-                             held; the match is abandoned",
-                            absent.len()
-                        );
-                        return Lobby::Abandoned { absent };
-                    }
-                    abandon_by = None;
-                }
-                if start_by.is_some_and(|by| now >= by) {
-                    self.draw_missing_picks(self.pick_clock.late_secs(now));
-                    return self.close_lobby();
+                if let Some(ended) = self.expire_lobby(self.clock.now(), start_by, &mut abandon_by)
+                {
+                    return ended;
                 }
                 continue;
             };
@@ -1672,6 +1697,30 @@ impl Server {
                 return ended;
             }
         }
+    }
+
+    fn expire_lobby(
+        &mut self,
+        now: Instant,
+        start_by: Option<Instant>,
+        abandon_by: &mut Option<Instant>,
+    ) -> Option<Lobby> {
+        if abandon_by.is_some_and(|by| now >= by) {
+            let absent = self.roster.absent(&self.opts.reserved);
+            if !self.roster.anyone_seated() || !absent.is_empty() {
+                eprintln!(
+                    "bota_server: the lobby ran out of time with {} reserved seat(s) not held; the match is abandoned",
+                    absent.len()
+                );
+                return Some(Lobby::Abandoned { absent });
+            }
+            *abandon_by = None;
+        }
+        if start_by.is_some_and(|by| now >= by) {
+            self.draw_missing_picks(self.pick_clock.late_secs(now));
+            return Some(self.close_lobby());
+        }
+        None
     }
 
     fn drain_lobby_batch(&mut self, first: NetEvent) -> Option<Lobby> {
@@ -2074,17 +2123,29 @@ impl Server {
         world: &mut World,
         replay: &mut ReplayWriter,
     ) -> MatchEnd {
+        let (mut pace, mut inbox) = self.begin_match(cfg, world, replay);
+        self.run_ticks(cfg, world, replay, &mut pace, &mut inbox)
+    }
+
+    fn begin_match(
+        &mut self,
+        cfg: &MatchConfig,
+        world: &World,
+        replay: &mut ReplayWriter,
+    ) -> (Pace, Inbox) {
         let start = ServerMsg::MatchStart { info: cfg.info() };
         self.broadcast(&start);
         replay.record(&ReplayRecord::Msg(start));
         self.record_identities(replay);
         let period = Duration::from_nanos(1_000_000_000 / u64::from(self.opts.tick_rate.max(1)));
-        let mut pace = Pace {
+        let pace = Pace {
             started: Instant::now(),
             period,
             ack_timeout: period * self.opts.ack_timeout_ticks.max(1),
+            #[cfg(test)]
+            now: None,
         };
-        let mut inbox = Inbox {
+        let inbox = Inbox {
             line: DelayLine::new(cfg, &self.opts.order_delays)
                 .expect("check_opts checked the order delays"),
             acks: AckLedger::new(self.roster.seats.len()),
@@ -2098,7 +2159,7 @@ impl Server {
                 .collect(),
             views: TickViews::default(),
         };
-        self.run_ticks(cfg, world, replay, &mut pace, &mut inbox)
+        (pace, inbox)
     }
 
     fn run_ticks(
@@ -2126,7 +2187,10 @@ impl Server {
             }
             recorded_leaves = self.left.len();
             let forfeit = self.forfeit(inbox);
-            if world.victor().is_none() && forfeit.is_none() && self.deserted(&mut empty_since) {
+            if world.victor().is_none()
+                && forfeit.is_none()
+                && self.deserted(&mut empty_since, pace.now())
+            {
                 eprintln!("bota_server: every seat is empty; the match is abandoned");
                 break MatchEnd::Abandoned {
                     leaves: self.left.clone(),
@@ -2315,7 +2379,7 @@ impl Server {
     /// and none may be taken back, or every seat has been empty for longer
     /// than [`ServerOpts::empty_after`]. Otherwise a player who may come back
     /// keeps an empty match going to its end.
-    fn deserted(&self, empty_since: &mut Option<Instant>) -> bool {
+    fn deserted(&self, empty_since: &mut Option<Instant>, now: Instant) -> bool {
         if self.remaining_seats().any(|seat| seat.player.is_some()) {
             *empty_since = None;
             return false;
@@ -2323,10 +2387,10 @@ impl Server {
         if !self.returnable() {
             return true;
         }
-        let since = *empty_since.get_or_insert_with(Instant::now);
+        let since = *empty_since.get_or_insert(now);
         self.opts
             .empty_after
-            .is_some_and(|after| since.elapsed() >= after)
+            .is_some_and(|after| now.duration_since(since) >= after)
     }
 
     /// Holds a tick back for the late spectators and shows them the ticks
@@ -2646,7 +2710,7 @@ impl Server {
         replay: &mut ReplayWriter,
     ) -> Option<AbortReason> {
         self.drop_strangers();
-        let now = Instant::now();
+        let now = pace.now();
         let deadline = if let Some(active) = &inbox.pause.active {
             let poll = now + Duration::from_millis(100);
             active.resume_at.map_or(poll, |resume| poll.min(resume))
@@ -2666,30 +2730,49 @@ impl Server {
             {
                 return None;
             }
-            let now = Instant::now();
+            let now = pace.now();
             if now >= deadline {
                 return None;
             }
+            #[cfg(test)]
+            assert!(
+                pace.now.is_none(),
+                "a driven tick unexpectedly waited for input"
+            );
             let wake = deadline.min(self.outside_looks_again(now).unwrap_or(deadline));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(event) => {
-                    if let Some((id, msg)) = self.hear(event, true) {
-                        if self.pause_message(id, &msg, world, &mut inbox.pause) {
-                            return None;
-                        }
-                        self.receive_in_match(id, msg, world, cfg, inbox, replay);
-                    } else {
-                        for team in [Team::Radiant, Team::Dire] {
-                            inbox
-                                .pause
-                                .sync_team_disconnect(team, self.has_disconnected(team));
-                        }
+                    if self.match_event(event, world, cfg, inbox, replay) {
+                        return None;
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return None,
             }
         }
+    }
+
+    fn match_event(
+        &mut self,
+        event: NetEvent,
+        world: &World,
+        cfg: &MatchConfig,
+        inbox: &mut Inbox,
+        replay: &mut ReplayWriter,
+    ) -> bool {
+        if let Some((id, msg)) = self.hear(event, true) {
+            if self.pause_message(id, &msg, world, &mut inbox.pause) {
+                return true;
+            }
+            self.receive_in_match(id, msg, world, cfg, inbox, replay);
+        } else {
+            for team in [Team::Radiant, Team::Dire] {
+                inbox
+                    .pause
+                    .sync_team_disconnect(team, self.has_disconnected(team));
+            }
+        }
+        false
     }
 
     fn pause_message(

@@ -1,39 +1,34 @@
 //! What the server binary does before it announces its port.
 
 use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
 
 #[test]
 fn a_replay_that_cannot_be_written_fails_before_the_port_is_announced() {
     // A path through a file cannot be created on any platform.
     let replay = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml/match.brp");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_bota_server"))
-        .args(["--port", "0", "--replay", replay])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the server starts");
-    let deadline = Instant::now() + Duration::from_secs(300);
-    while child.try_wait().expect("the server is waited on").is_none() {
-        if Instant::now() > deadline {
-            child.kill().expect("the server is stopped");
-            panic!("the server kept running with an unwritable replay");
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    let output = child.wait_with_output().expect("the output is read");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success());
-    assert!(!stdout.contains("listening on"), "stdout: {stdout}");
-    assert!(stderr.contains(replay), "stderr: {stderr}");
+    let started = start(&["--replay", replay], &[]);
+    assert!(!started.success);
+    assert!(!started.ready, "{:?}", started.stdout);
+    assert!(
+        started
+            .stdout
+            .iter()
+            .all(|line| !line.contains("listening on")),
+        "{:?}",
+        started.stdout
+    );
+    assert!(
+        started.stderr.contains(replay),
+        "stderr: {}",
+        started.stderr
+    );
 }
 
 /// What the binary printed before it said `READY` (then it is stopped) or
 /// exited, and whether it got that far.
 struct Start {
     ready: bool,
+    success: bool,
     stdout: Vec<String>,
     stderr: String,
 }
@@ -61,12 +56,13 @@ fn start(args: &[&str], env: &[(&str, &str)]) -> Start {
         }
         stdout.push(line);
     }
-    child.wait().expect("the server is waited on");
+    let success = child.wait().expect("the server is waited on").success();
     let mut stderr = String::new();
     let mut pipe = child.stderr.take().expect("piped");
     pipe.read_to_string(&mut stderr).expect("stderr is text");
     Start {
         ready,
+        success,
         stdout,
         stderr,
     }

@@ -1219,7 +1219,7 @@ paths = [
     "crates/bota_server/tests/tls/**",
     "crates/bota_server/src/outside.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop::", "outside::", "replay::", "chat::spot_ping_grid"], args = ["--include-ignored"] }]
+tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop::tests::", "game_loop::chat::", "game_loop::participants::", "game_loop::pause::", "outside::", "replay::", "chat::spot_ping_grid"], args = ["--include-ignored"] }]
 
 [[route]]
 paths = ["crates/bota_server/tests/common/**"]
@@ -1237,6 +1237,10 @@ groups = ["server_launch", "server_transport", "game_determinism", "admitted_bui
 paths = ["crates/bota_server/tests/match_lifecycle/main.rs"]
 groups = ["server_matches", "server_practice"]
 
+[[route]]
+paths = ["crates/bota_server/src/game_loop/transport_tests.rs"]
+groups = ["server_launch", "server_transport"]
+
 [[group]]
 name = "server_launch"
 about = "the server binary: its arguments, starting up, a launched match's lifecycle and exit"
@@ -1249,6 +1253,7 @@ paths = [
 ]
 tests = [
     { crate = "bota_server", target = "bin:bota_server" },
+    { crate = "bota_server", target = "lib", filters = ["game_loop::transport_tests::launcher::"] },
     { crate = "bota_server", target = "test:network_transport", filters = ["startup::", "launcher::", "replay_cap::"] },
 ]
 
@@ -1263,6 +1268,12 @@ paths = [
     "crates/bota_server/tests/tls/**",
 ]
 tests = [
+    { crate = "bota_server", target = "lib", filters = [
+        "game_loop::transport_tests::a_stalled_client",
+        "game_loop::transport_tests::a_half_open_connection",
+        "game_loop::transport_tests::a_match_over_slow",
+        "game_loop::transport_tests::lockstep_never_waits",
+    ] },
     { crate = "bota_server", target = "test:network_transport", filters = ["malformed::", "bad_links::"] },
     { crate = "bota_server", target = "test:network_transport", filters = ["replaced_wire::"], before = [["tools/replaced_client.sh"]] },
 ]

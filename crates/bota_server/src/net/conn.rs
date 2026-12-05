@@ -191,6 +191,33 @@ impl Connection {
         Ok(connection)
     }
 
+    #[cfg(test)]
+    pub(crate) fn without_writer(id: PlayerId, terms: &Terms<'_>) -> Self {
+        let (_, socket) = test_socket_pair();
+        Self {
+            id,
+            opened: Instant::now(),
+            peer: None,
+            socket,
+            outbox: Outbox::new(terms.linger),
+            budget: terms.inbound.peer(terms.idle_timeout),
+            ticks_sent: Arc::new(AtomicU32::new(0)),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_input(&self, msg: ClientMsg) -> NetEvent {
+        NetEvent::Msg(
+            self.id,
+            self.budget.queue(msg).expect("input queue has room"),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_output(&self) -> Option<Vec<u8>> {
+        self.outbox.take_for_test()
+    }
+
     /// Promotes a greeted non-seat peer (spectator or referee) from its one-frame handshake slot
     /// onto the shared unseated queue.
     pub fn greet(&self) {
@@ -381,4 +408,12 @@ pub(super) fn accept_pending(
             Err(_) => thread::sleep(ACCEPT_RETRY),
         }
     }
+}
+
+/// For test transports that carry their data in memory but need a socket for the abort handle.
+#[cfg(test)]
+pub(crate) fn test_socket_pair() -> (TcpStream, TcpStream) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
+    (client, listener.accept().expect("accept").0)
 }

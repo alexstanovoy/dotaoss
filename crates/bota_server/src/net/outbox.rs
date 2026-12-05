@@ -312,6 +312,23 @@ impl Outbox {
         self.lock().queue.is_empty()
     }
 
+    /// Takes one entry from the real queue when a simulated wire has room for it.
+    #[cfg(test)]
+    pub(crate) fn take_for_test(&self) -> Option<Vec<u8>> {
+        let mut state = self.lock();
+        assert!(!state.aborted, "the simulated transport was aborted");
+        match state
+            .urgent
+            .pop_front()
+            .map(Queued::Frame)
+            .or_else(|| state.queue.pop_front())?
+        {
+            Queued::Frame(bytes) | Queued::Lobby(bytes) | Queued::Chat(bytes) => Some(bytes),
+            Queued::Tick(tick) => Some(tick_frames(*tick).expect("test tick encodes")),
+            Queued::Compress => panic!("test transport sends uncompressed frames"),
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, OutboxState> {
         self.state.lock().expect("outbox lock")
     }

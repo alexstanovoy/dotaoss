@@ -418,7 +418,7 @@ class SourceListing(unittest.TestCase):
         tests = listings[test_groups.plain_build(CRATES["bota_server"])].tests
         self.assertEqual(unexpanded, [])
         self.assertIn("net::tests::reserved::over_wss::a_seat_key_admits_only_so_many_spectators_at_once", tests["lib"])
-        self.assertIn("bad_links::over_tcp::a_half_open_connection_is_released_and_its_client_comes_back", tests["test:network_transport"])
+        self.assertIn("bad_links::over_tcp::a_dropped_link_reconnects_to_the_same_seat_and_hero", tests["test:network_transport"])
         self.assertIn("game::world::fingerprint::every_part_of_the_world_moves_the_fingerprint", tests["lib"])
 
     def test_a_new_test_module_is_in_no_group(self):
