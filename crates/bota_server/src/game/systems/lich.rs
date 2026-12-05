@@ -7,13 +7,17 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 use crate::engine::Entity;
 use crate::game::owned_effect_records::ChainFrostLinger;
 use crate::game::{
-    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Def, Event, Pierce, TrackingPayload,
-    TrackingProjectile, World, wire_id,
+    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Def, Event, Modifier, ModifierExtra,
+    Pierce, TrackingPayload, TrackingProjectile, World, wire_id,
 };
 use bota_core::heroes::lich::data::{
     LICH_CHAIN_FROST_V, LICH_DEATH_CHARGE_V, LICH_FROST_NOVA_V, LICH_FROST_SHIELD_V,
     LICH_ICE_SPIRE_V, LICH_SINISTER_GAZE_V,
 };
+
+/// Dota's server (`wsb_per2`): Frost Shield first pulses the third tick after the cast takes
+/// effect, a whole second ahead of its interval, and every second after.
+const FROST_SHIELD_FIRST_PULSE_TICKS: u16 = 3;
 
 impl World {
     pub(crate) fn is_own_ice_spire(&self, lich: Entity, unit: Entity) -> bool {
@@ -183,7 +187,17 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_stat_mod(on, kind, Some(caster), AbilityId::FROST_SHIELD, Some(dur));
+        let shield = Modifier::new(
+            kind,
+            Some(caster),
+            Some(Inflictor::Ability(AbilityId::FROST_SHIELD)),
+            Some(dur),
+        )
+        .with_extra(ModifierExtra {
+            periodic_first_beat: FROST_SHIELD_FIRST_PULSE_TICKS,
+            ..ModifierExtra::default()
+        });
+        self.put_stat_modifier(on, shield);
         Some(cd)
     }
 

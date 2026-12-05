@@ -363,7 +363,9 @@ fn a_hook_passes_invulnerable_and_fortified_creeps_of_either_side() {
 fn a_hook_that_catches_nothing_comes_back_by_itself_with_its_chain() {
     let (mut world, pudge, _mark) = pudge_and_a_mark(600);
     // Thrown the other way, so it flies out over open ground and returns.
-    cast(&mut world, 0, Target::Pos(Vec2::from_ints(4000, 5000)));
+    let away = Vec2::from_ints(4000, 5000);
+    super::hero_harness::face_toward(&mut world, pudge, away);
+    cast(&mut world, 0, Target::Pos(away));
     until_the_hook_flies(&mut world);
     let chained = |world: &World| {
         world
@@ -1710,11 +1712,19 @@ fn a_dismember_bites_six_times_by_strength_pulls_and_heals_by_every_bite() {
         (bite * 6..=bite * 6 + regen.to_int() + 1).contains(&healed),
         "and the one eating mends by all of it, his own regeneration aside: {healed}"
     );
-    let apart = world.transform.get(mark).expect("standing").pos
-        - world.transform.get(pudge).expect("standing").pos;
+    // The creep walked off its line before the cast, so the pull is measured along the way it
+    // went, between the two centers.
+    let (pudge_at, mark_at) = (
+        world.pos(pudge).expect("standing"),
+        world.pos(mark).expect("standing"),
+    );
     assert!(
-        (124..=126).contains(&apart.x.to_int()),
-        "what it held was pulled in to 125: {apart:?}"
+        mark_at.within(pudge_at, Fixed::from_int(126)),
+        "what it held was pulled in to 125: {pudge_at:?} {mark_at:?}"
+    );
+    assert!(
+        !mark_at.within(pudge_at, Fixed::from_int(124)),
+        "and no nearer than 125: {pudge_at:?} {mark_at:?}"
     );
 }
 

@@ -225,11 +225,12 @@ pub fn order_on_map(mut order: Order) -> Order {
 
 /// The shortest signed rotation from one facing to another, in brads.
 ///
-/// An exactly opposite facing turns counter-clockwise.
+/// An exactly opposite facing turns clockwise, as Dota's yaw difference lands in [-180, 180)
+/// (measured: units told to walk straight behind them turned the negative way every time).
 #[inline]
 pub fn angle_delta(from: Angle, to: Angle) -> i32 {
     let d = (i32::from(to.brads) - i32::from(from.brads)) & 0xFFFF;
-    if d > 32768 { d - 65536 } else { d }
+    if d >= 32768 { d - 65536 } else { d }
 }
 
 /// One tick of turning from a facing towards another, clamped by the rate.
@@ -241,9 +242,175 @@ pub fn turn_towards(from: Angle, to: Angle, rate: u16) -> Angle {
     }
 }
 
-/// One tick of Valve's angular acceleration/deceleration turning curve:
-/// accelerates from `vel` (signed brads/tick) up to `rate` (`max_vel`) and snaps
-/// cleanly without overshoot upon reaching `to`. Returns `(next_facing, next_vel)`.
+/// Brads a body's yaw moves in the first tick of a turn, whatever its rate (it is the rate itself
+/// for a slower body): 14.81 degrees, measured on Dota's server for every `MovementTurnRate`
+/// from 0.5 up, in wards, creeps and heroes alike.
+pub const FIRST_TURN_STEP_BRADS: u16 = 2696;
+
+/// The rate the measured closing tables are for: 19.2 degrees a tick, a `MovementTurnRate` of 0.5.
+const TABLE_RATE_BRADS: i32 = 3495;
+
+/// What a closing step is, by what remains of a turn at full pace, in `(remaining, step)` brads of
+/// a body turning at [`TABLE_RATE_BRADS`]; between two points the step is on the straight line
+/// between them, and no step is taken up to the first. A body of another rate takes the same shape
+/// with remaining and step both scaled by its rate (measured on heroes of rates 0.6 to 1 and units
+/// of 0.9, 1.4 and 2.5, to 0.1 degree). Measured per frame on Dota's server, see `evidence/turn/`.
+const CLOSING_STEPS: [(i32, i32); 25] = [
+    (1738, 0),
+    (1791, 87),
+    (1819, 137),
+    (1848, 189),
+    (1964, 384),
+    (1995, 435),
+    (2044, 508),
+    (2110, 599),
+    (2215, 737),
+    (2454, 1007),
+    (2476, 1029),
+    (2576, 1123),
+    (2620, 1163),
+    (2632, 1174),
+    (3144, 1553),
+    (3202, 1587),
+    (3275, 1629),
+    (3481, 1740),
+    (3603, 1799),
+    (3639, 1817),
+    (4140, 2019),
+    (4731, 2205),
+    (4877, 2243),
+    (5023, 2279),
+    (5097, 2297),
+];
+
+/// The same, for the tick after a turn's first step, for a body of [`TABLE_RATE_BRADS`]: it has
+/// not reached its pace, and brakes later and less.
+const AFTER_FIRST_STEPS: [(i32, i32); 5] = [
+    (1092, 0),
+    (1673, 522),
+    (2401, 1183),
+    (2989, 1482),
+    (3058, 1511),
+];
+
+/// How far the closing of a body of another rate moves along the remaining angle than a body of
+/// [`TABLE_RATE_BRADS`] does after its first step, per brad of rate, in thousandths.
+const AFTER_FIRST_SHIFT_PER_BRAD: i32 = 133;
+
+/// Remaining angle, in brads, from which a body of [`TABLE_RATE_BRADS`] lands in one tick after its
+/// first step, instead of closing in over two: 16.8 degrees. A faster body lands from less of it,
+/// [`LANDING_FALL_PER_BRAD`] thousandths of a brad per brad of rate.
+const AFTER_FIRST_LANDING_BRADS: i32 = 3058;
+const LANDING_FALL_PER_BRAD: i32 = 1200;
+
+/// How far past a full step a body at its pace still takes full steps before closing in, in
+/// `(rate, brads)` points: a body of [`TABLE_RATE_BRADS`] closes in once what remains is within 9.19
+/// degrees of its step, a body of rate 0.6 within 7.41 and of rate 1 or more within 0.29 (measured
+/// on Dota's server where a turn is seen to close in and where to go on, per rate); a slower body's
+/// is in proportion to the square of its rate.
+const BRAKING_MARGINS: [(i32, i32); 3] = [(3495, 1673), (3932, 1349), (4588, 53)];
+
+/// Where a turn stands between two ticks, kept with the signed step in a body's angular velocity:
+/// `step + (phase << PHASE_SHIFT)`, negative for a turn to the right.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TurnPhase {
+    /// Not turning (or the last tick turned the other way): the next step is a first one.
+    Rest = 0,
+    /// The first step was taken: the pace is not yet reached.
+    First = 1,
+    /// Whole steps at the body's rate.
+    Cruise = 2,
+    /// The closing step was taken: the next tick lands.
+    Closed = 3,
+}
+
+const PHASE_SHIFT: u32 = 16;
+
+impl TurnPhase {
+    fn of(vel: i32) -> Self {
+        match vel.unsigned_abs() >> PHASE_SHIFT {
+            1 => Self::First,
+            2 => Self::Cruise,
+            3 => Self::Closed,
+            _ => Self::Rest,
+        }
+    }
+}
+
+/// `table` read at `at`: the line between the two points about it, its first step before the
+/// first point and its last after the last.
+fn read_table(table: &[(i32, i32)], at: i32) -> i32 {
+    let Some(&(first_at, first_step)) = table.first() else {
+        return 0;
+    };
+    if at <= first_at {
+        return first_step;
+    }
+    for pair in table.windows(2) {
+        let [(from, low), (to, high)] = *pair else {
+            continue;
+        };
+        if at <= to {
+            return low + (high - low) * (at - from) / (to - from);
+        }
+    }
+    table.last().map_or(0, |&(_, step)| step)
+}
+
+/// The closing step of a body at full pace, with `remaining` brads to go, by [`CLOSING_STEPS`]
+/// scaled to its rate.
+fn closing_step(remaining: i32, rate: i32) -> i32 {
+    let scaled = i64::from(remaining) * i64::from(TABLE_RATE_BRADS) / i64::from(rate);
+    let step = i64::from(read_table(&CLOSING_STEPS, scaled as i32));
+    (step * i64::from(rate) / i64::from(TABLE_RATE_BRADS)) as i32
+}
+
+/// How much past its rate a body at full pace still takes whole steps: what remains must be above
+/// its rate by this to go on at pace.
+fn braking_margin(rate: i32) -> i32 {
+    let [(slow_rate, slow_margin), ..] = BRAKING_MARGINS;
+    if rate < slow_rate {
+        let ratio = i64::from(rate);
+        return (i64::from(slow_margin) * ratio * ratio
+            / (i64::from(slow_rate) * i64::from(slow_rate))) as i32;
+    }
+    for pair in BRAKING_MARGINS.windows(2) {
+        let [(from, near), (to, far)] = *pair else {
+            continue;
+        };
+        if rate <= to {
+            return near + (far - near) * (rate - from) / (to - from);
+        }
+    }
+    BRAKING_MARGINS.last().map_or(0, |&(_, margin)| margin)
+}
+
+/// The step after a first one, with `remaining` brads to go for a body of `rate`, and the phase it
+/// leaves the turn in: a whole step while more than a step remains; one landing step for a
+/// turn nearly done; otherwise the first of two closing steps, nothing at all for a short one.
+fn step_after_first(remaining: i32, rate: i32) -> (i32, TurnPhase) {
+    if remaining > rate {
+        return (rate, TurnPhase::Cruise);
+    }
+    if rate <= i32::from(FIRST_TURN_STEP_BRADS) {
+        return (remaining, TurnPhase::Rest);
+    }
+    let faster = rate - TABLE_RATE_BRADS;
+    let landing = (AFTER_FIRST_LANDING_BRADS - faster * LANDING_FALL_PER_BRAD / 1000).max(0);
+    if remaining >= landing {
+        return (remaining, TurnPhase::Rest);
+    }
+    let shift = faster * AFTER_FIRST_SHIFT_PER_BRAD / 1000;
+    let step = read_table(&AFTER_FIRST_STEPS, remaining - shift);
+    (step.min(remaining), TurnPhase::Closed)
+}
+
+/// One tick of Dota's turning, measured on its server at 30 Hz: the yaw moves
+/// [`FIRST_TURN_STEP_BRADS`] (or the rate, when that is less) from rest; then `rate` brads a tick
+/// while the angle left is more than the rate and its braking margin; then a closing step by
+/// what is left ([`closing_step`]) and the rest in the tick after. A turn the other way starts
+/// afresh. `vel` is the signed value the last tick returned: `step + (phase << 16)`, or 0 for
+/// a body at rest. Returns `(next_facing, next_vel)`.
 #[inline]
 pub fn turn_step_curve(from: Angle, to: Angle, rate: u16, vel: i32) -> (Angle, i32) {
     if rate == 0 {
@@ -253,24 +420,51 @@ pub fn turn_step_curve(from: Angle, to: Angle, rate: u16, vel: i32) -> (Angle, i
     if delta == 0 {
         return (to, 0);
     }
-    let max_vel = i32::from(rate);
-    let start = (max_vel * 965 / 1000).max(1);
-    let accel = (max_vel * 20 / 1000).max(1);
-    let dir = delta.signum();
-    let dist = delta.abs();
-    let aligned = (vel * dir).max(0);
-    let speed = if aligned == 0 {
-        start
+    let direction = delta.signum();
+    let remaining = delta.abs();
+    let rate = i32::from(rate);
+    let phase = if vel.signum() == direction {
+        TurnPhase::of(vel)
     } else {
-        (aligned + accel).min(max_vel)
+        TurnPhase::Rest
     };
-    if dist <= speed {
-        return (to, 0);
-    }
-    let next = Angle {
-        brads: (i32::from(from.brads) + dir * speed) as u16,
+    let (step, next) = match phase {
+        TurnPhase::Rest => {
+            let first = rate.min(i32::from(FIRST_TURN_STEP_BRADS));
+            if remaining <= first {
+                (remaining, TurnPhase::Rest)
+            } else {
+                (first, TurnPhase::First)
+            }
+        }
+        TurnPhase::First => step_after_first(remaining, rate),
+        TurnPhase::Cruise => {
+            if remaining > rate + braking_margin(rate) {
+                (rate, TurnPhase::Cruise)
+            } else {
+                (
+                    closing_step(remaining, rate).min(remaining),
+                    TurnPhase::Closed,
+                )
+            }
+        }
+        TurnPhase::Closed => {
+            if remaining <= rate {
+                (remaining, TurnPhase::Rest)
+            } else {
+                (rate, TurnPhase::Cruise)
+            }
+        }
     };
-    (next, dir * speed)
+    let facing = Angle {
+        brads: (i32::from(from.brads) + direction * step) as u16,
+    };
+    let next_vel = if next == TurnPhase::Rest {
+        0
+    } else {
+        direction * (step + ((next as i32) << PHASE_SHIFT))
+    };
+    (facing, next_vel)
 }
 
 /// How far a facing is from another, in brads, ignoring direction.
@@ -279,27 +473,34 @@ pub fn facing_gap(a: Angle, b: Angle) -> u16 {
     angle_delta(a, b).unsigned_abs() as u16
 }
 
-/// Ticks a body turning at a rate takes to face within the angle an attack
-/// allows ([`rules::ATTACK_ANGLE_BRADS`]) of a wanted facing.
+/// Ticks a body at rest takes, turning at a rate, to face within the angle an attack allows
+/// ([`rules::ATTACK_ANGLE_BRADS`]) of a wanted facing.
 #[inline]
 pub fn aim_ticks(facing: Angle, wanted: Angle, rate: u16) -> u32 {
     turn_ticks(facing, wanted, rate, rules::ATTACK_ANGLE_BRADS)
 }
 
-/// Ticks a body turning at a rate stands before it may walk off in a new
-/// direction: it walks once within [`rules::MOVE_ANGLE_BRADS`] of it.
+/// Ticks a body at rest, turning at a rate, stands before it may walk off in a new direction: it
+/// walks once within [`rules::MOVE_ANGLE_BRADS`] of it.
 #[inline]
 pub fn stall_ticks(facing: Angle, wanted: Angle, rate: u16) -> u32 {
     turn_ticks(facing, wanted, rate, rules::MOVE_ANGLE_BRADS)
 }
 
-/// Ticks turning at a rate takes to bring a facing within `tolerance` of a
-/// wanted one.
-#[inline]
+/// Most ticks any turn takes: half a turn at the least rate a unit has, with room to spare.
+const TURN_TICKS_LIMIT: u32 = 256;
+
+/// Ticks a body at rest, turning at a rate, takes to bring a facing within `tolerance` of a wanted
+/// one, by [`turn_step_curve`] itself. A body that cannot turn never does, and takes the limit.
 fn turn_ticks(facing: Angle, wanted: Angle, rate: u16, tolerance: u16) -> u32 {
-    u32::from(facing_gap(facing, wanted))
-        .saturating_sub(u32::from(tolerance))
-        .div_ceil(u32::from(rate).max(1))
+    let (mut at, mut vel) = (facing, 0);
+    for ticks in 0..TURN_TICKS_LIMIT {
+        if facing_gap(at, wanted) <= tolerance {
+            return ticks;
+        }
+        (at, vel) = turn_step_curve(at, wanted, rate, vel);
+    }
+    TURN_TICKS_LIMIT
 }
 
 /// Squared distance from a point to a segment, in the raw units of

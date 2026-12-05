@@ -1382,7 +1382,7 @@ fn a_crowded_scepter_requiem_burns_the_same_units_in_the_same_order_every_tick()
     );
     assert_eq!(
         (count, burns.done()),
-        (359, 16_698_398_844_186_946_101),
+        (360, 8_801_421_564_408_980_140),
         "who burns, when, in which order"
     );
 }

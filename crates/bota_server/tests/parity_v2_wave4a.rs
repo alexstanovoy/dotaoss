@@ -588,7 +588,8 @@ mod shard_02 {
                 target: Target::Pos(Vec2::from_ints(8600, 5000)),
             },
         );
-        duel.advance(5);
+        // A turn from the spawn's heading takes the first 14.81 degrees, then 21.6 a tick.
+        duel.advance(12);
         duel.order(
             1,
             None,

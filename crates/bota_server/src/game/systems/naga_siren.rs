@@ -17,6 +17,16 @@ pub(crate) const MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER: usize = 6;
 
 /// Song of the Siren aura linger duration (0.4s = 12 ticks, matching Dota 7.42).
 const SONG_LINGER_TICKS: u32 = 12;
+/// Song of the Siren heals a tenth of a second at a time, each beat a tenth of its percent a second
+/// (Dota's server, `wsb_per1`: 500 of an ally's 500000 a beat at 1%, beats at 1, 4, 7, ... ticks
+/// after the cast).
+const SONG_HEAL_BEAT_TICKS: u32 = 3;
+const SONG_PERCENT_DENOMINATOR: i32 = 100 * (rules::TICKS_PER_SECOND / SONG_HEAL_BEAT_TICKS) as i32;
+
+/// Whether the beat of Song of the Siren's healing falls `elapsed` ticks into the song.
+fn song_heals_at(elapsed: u32) -> bool {
+    elapsed % SONG_HEAL_BEAT_TICKS == 1
+}
 
 /// Pending Mirror Image split resolving after `invuln_duration`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -578,11 +588,11 @@ impl World {
             }
             if let Some(st) = self.stats.get(ally).copied() {
                 if heal_pct > 0 {
-                    let heal = st.max_hp.scale_pct(heal_pct);
+                    let heal = st.max_hp.mul_ratio(heal_pct, SONG_PERCENT_DENOMINATOR);
                     self.heal_from_ability(caster, ally, AbilityId::SONG_OF_THE_SIREN, heal);
                 }
                 if mana_pct > 0 {
-                    let mana_add = st.max_mana.scale_pct(mana_pct);
+                    let mana_add = st.max_mana.mul_ratio(mana_pct, SONG_PERCENT_DENOMINATOR);
                     self.restore_mana_from_ability(
                         caster,
                         ally,
@@ -669,11 +679,7 @@ impl World {
             self.cast_song_of_the_siren_cancel(caster);
         } else if let (Some(left), Some(total)) = (aura.ticks_left, aura.ticks_total) {
             let elapsed = total.saturating_sub(left);
-            self.pulse_song_of_the_siren(
-                caster,
-                level,
-                elapsed > 0 && elapsed.is_multiple_of(rules::TICKS_PER_SECOND),
-            );
+            self.pulse_song_of_the_siren(caster, level, song_heals_at(elapsed));
         }
     }
 

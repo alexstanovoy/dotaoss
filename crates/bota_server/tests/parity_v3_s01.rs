@@ -757,6 +757,7 @@ fn starforge_burn_starts_when_hex_expires_during_the_same_casters_stun() {
     game.give(0, starforge);
     game.give(0, scythe);
     let axe = game.hero_as_seen_by(0, 1).expect("Axe visible").id;
+    common::face_hero(&mut game.game, 0, ARENA + Vec2::from_ints(200, 0));
     game.use_item(0, scythe, Target::Unit(axe));
     assert!(
         has_status(game.hero(1), StatusFlags::HEXED),
@@ -837,6 +838,9 @@ fn rocket_barrage_target_draws_leave_a_separate_fights_hit_order_unchanged() {
             (1, None, game.use_order(1, dagon, target(1))),
             (2, None, game.use_order(2, dagon, target(2))),
         ];
+        let sven_at = other_fight + Vec2::from_ints(150, 0);
+        common::face_hero(&mut game.game, 1, sven_at);
+        common::face_hero(&mut game.game, 2, sven_at);
         let start = game.events[1].len();
         game.issue_together(&commands);
         assert!(game.hero(4).hp > 0, "fixture Sven survived both hits");

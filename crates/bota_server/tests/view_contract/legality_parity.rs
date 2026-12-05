@@ -166,6 +166,11 @@ fn infest_returns_disabled_except_consume_and_matches_server() {
     ]);
     let troll_id = h.handle_of(1, h.local.hero_of(0).unwrap()).unwrap();
     let infest = ability_slot(&h, 1, AbilityId::INFEST);
+    // Life Stealer enters Troll at once only facing him: a turn from the spawn's heading would
+    // take ticks of its own.
+    let stealer = h.local.hero_of(1).unwrap();
+    let body = h.local.world_mut().transform.get_mut(stealer).unwrap();
+    body.facing = bota_core::facing_towards(body.pos, mid);
     h.step_orders(&[(
         1,
         None,

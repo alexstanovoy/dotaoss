@@ -408,6 +408,8 @@ fn culling_blade_hits_shield_and_kills_only_on_overflow_without_cd_reset() {
         TORMENTOR_DAY_CHASM - Vec2::from_ints(120, 0),
     );
     world.set_order(axe, UnitOrder::Hold);
+    let tormentor_at = world.pos(tormentor).expect("the tormentor stands");
+    super::hero_harness::face_toward(&mut world, axe, tormentor_at);
     let cull_slot = world
         .abilities
         .get(axe)

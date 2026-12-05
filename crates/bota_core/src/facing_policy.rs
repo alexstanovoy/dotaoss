@@ -21,10 +21,23 @@ pub struct ClassFacing {
 include!("facing_policy_data.rs");
 
 /// Whether a class begins its swing before it has come round to its target and turns on while
-/// the attack winds up, as Dota's Serpent Wards do (their launch never waits for the turn).
+/// the attack winds up, as Dota's Serpent and Plague Wards do (neither waits for the turn to
+/// begin its attack animation).
 #[must_use]
 pub const fn swings_while_turning(class: UnitFacingClass) -> bool {
-    matches!(class, UnitFacingClass::SerpentWard)
+    matches!(
+        class,
+        UnitFacingClass::SerpentWard | UnitFacingClass::PlagueWard
+    )
+}
+
+/// Whether a class's attack animation runs at half pace for as long as it is not yet facing its
+/// target. A Plague Ward's first blow came 0.15 to 0.17 s later for every 100 degrees it had to
+/// turn through (Dota's server, `wsb_turn2`: 15 frames from rest, 20 from 180 degrees round)
+/// while a Serpent Ward's never did.
+#[must_use]
+pub const fn winds_up_slowly_off_target(class: UnitFacingClass) -> bool {
+    matches!(class, UnitFacingClass::PlagueWard)
 }
 
 /// A subtype selects its native class; otherwise only an explicit kind default applies.

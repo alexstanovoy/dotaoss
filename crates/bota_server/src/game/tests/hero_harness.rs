@@ -57,6 +57,7 @@ impl HeroTestFixture {
         world.set_order(hero, crate::game::UnitOrder::Stand);
         world.set_order(foe, crate::game::UnitOrder::Stand);
         world.all_vision = true;
+        face_each_other(&mut world, hero, foe);
         world.refresh_stats();
         world.refresh_sight();
         Self {
@@ -124,6 +125,7 @@ impl HeroTestFixture {
             foe_id,
             mid + Vec2::from_ints(enemy_offset, 0),
         );
+        face_each_other(&mut world, hero, foe);
         world.refresh_stats();
         world.refresh_sight();
         Self {
@@ -183,6 +185,22 @@ impl HeroTestFixture {
     }
 
     pub fn use_item(&mut self, player_slot: u8, item_slot: u8, target: Target) {
+        // As a cast does, an item's user already faces what it is aimed at.
+        let user = self
+            .world
+            .seats
+            .get(usize::from(player_slot))
+            .and_then(|seat| seat.unit);
+        let spot = match target {
+            Target::Pos(spot) => Some(spot),
+            Target::Unit(id) => self.world.of_wire(id).and_then(|unit| self.world.pos(unit)),
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
+        };
+        if let (Some(user), Some(spot)) = (user, spot)
+            && self.world.pos(user).is_some_and(|at| at != spot)
+        {
+            face_toward(&mut self.world, user, spot);
+        }
         self.order(
             player_slot,
             Order::Use {
@@ -324,6 +342,27 @@ pub(crate) fn projected_slot(
     AbilitySlot(index as u8)
 }
 
+/// Turns `unit` to face a spot at once: a test of how long an ability takes means that of the
+/// ability, not also of the turn from the spawn's heading (`turning.rs` pins the turns).
+pub(crate) fn face_toward(world: &mut World, unit: Entity, toward: Vec2) {
+    let at = world.pos(unit).expect("the unit stands");
+    world
+        .transform
+        .get_mut(unit)
+        .expect("the unit stands")
+        .facing = bota_core::facing_towards(at, toward);
+}
+
+/// [`face_toward`] for two units, each towards the other.
+pub(crate) fn face_each_other(world: &mut World, one: Entity, other: Entity) {
+    let (one_at, other_at) = (
+        world.pos(one).expect("one stands"),
+        world.pos(other).expect("the other stands"),
+    );
+    face_toward(world, one, other_at);
+    face_toward(world, other, one_at);
+}
+
 pub(crate) fn spawn_seated(
     world: &mut World,
     slot: u8,
@@ -430,7 +469,23 @@ pub(crate) fn order_for(world: &mut World, slot: u8, order: Order) {
     );
 }
 
+/// Orders the seat's hero to cast, having it face what it casts at: the cast takes the ability's
+/// own time, not also the turn from wherever the hero happened to stand (`turning.rs` pins that).
 pub(crate) fn cast_for(world: &mut World, slot: u8, ability: u8, target: Target) {
+    let caster = world
+        .seats
+        .get(usize::from(slot))
+        .and_then(|seat| seat.unit);
+    let spot = match target {
+        Target::Pos(spot) => Some(spot),
+        Target::Unit(id) => world.of_wire(id).and_then(|unit| world.pos(unit)),
+        Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
+    };
+    if let (Some(caster), Some(spot)) = (caster, spot)
+        && world.pos(caster).is_some_and(|at| at != spot)
+    {
+        face_toward(world, caster, spot);
+    }
     order_for(
         world,
         slot,

@@ -23,6 +23,9 @@ use crate::game::area_scratch::AreaTargets;
 use crate::game::{AreaQuery, HitEffect, Landed, Pierce, RemovalReason, World};
 
 const MAX_FIREFLY_CASTS: usize = 512;
+/// Dota's Firefly burns for the first time the third tick after it is cast, a whole beat before
+/// its half second interval first falls (`wsb_per1`: ticks 3, 18, 33, ... from the cast's own).
+const FIREFLY_FIRST_PULSE_TICKS: u32 = 3;
 const MAX_FIREFLY_PATH: usize = 15 * r::TICKS_PER_SECOND as usize + 1;
 const MAX_LASSOS: usize = 16;
 
@@ -684,7 +687,10 @@ impl World {
                     trail.path.push(at);
                 }
             }
-            if age > 0 && age.is_multiple_of(trail.interval) {
+            if age
+                .checked_sub(FIREFLY_FIRST_PULSE_TICKS)
+                .is_some_and(|since_first| since_first.is_multiple_of(trail.interval))
+            {
                 self.pulse_firefly(trail);
             }
             age < trail.duration

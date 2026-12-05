@@ -2482,6 +2482,11 @@ fn wave_17a_upgrades_keep_ad_cast_and_learn_slots_stable_through_loss() {
         target: Target::Pos(origin + Vec2::from_ints(400, 0)),
     };
     assert_eq!(world.validate_order(SlotId(0), None, &time_walk), Ok(()));
+    crate::game::tests::hero_harness::face_toward(
+        &mut world,
+        hero,
+        origin + Vec2::from_ints(400, 0),
+    );
     order_for(&mut world, 0, time_walk);
     step_ticks(&mut world, 16);
     assert_eq!(
@@ -2516,6 +2521,11 @@ fn wave_17a_upgrades_keep_ad_cast_and_learn_slots_stable_through_loss() {
     );
     assert_eq!(projected_slot(&world, hero, Ab::TIME_WALK), time_walk_slot);
 
+    crate::game::tests::hero_harness::face_toward(
+        &mut world,
+        hero,
+        origin + Vec2::from_ints(400, 0),
+    );
     order_for(&mut world, 0, time_walk);
     step_ticks(&mut world, 16);
     assert_eq!(

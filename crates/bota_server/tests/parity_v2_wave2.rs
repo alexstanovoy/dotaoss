@@ -1514,6 +1514,7 @@ mod shard_08 {
         scenario.place(0, ARENA);
         scenario.cheat(0, Cheat::TimeOfDay { night: false });
         let branch = scenario.give(0, "item_branches");
+        common::face_hero(&mut scenario.game, 0, ARENA + Vec2::from_ints(120, 0));
         scenario.use_item(0, branch, Target::Pos(ARENA + Vec2::from_ints(120, 0)));
         let tree = *scenario.views[0]
             .planted_trees

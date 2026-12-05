@@ -663,6 +663,19 @@ pub fn step_issued(
     step_accepted(local, sessions, &batches);
 }
 
+/// Turns the hero of `seat` to face a spot at once: a test of what a script sees of an order means
+/// the order, not also the turn from the spawn's heading (`turning.rs` of `bota_server` pins turns).
+#[allow(dead_code, reason = "shared among the tests that stage heroes")]
+pub fn face_toward(local: &mut LocalMatch, seat: usize, toward: Vec2) {
+    let hero = local.hero_of(seat).expect("the seat has a hero");
+    let body = local
+        .world_mut()
+        .transform
+        .get_mut(hero)
+        .expect("the hero to turn stands");
+    body.facing = bota_core::facing_towards(body.pos, toward);
+}
+
 #[allow(dead_code, reason = "shared no-order tick advance helper")]
 pub fn advance_sessions(local: &mut LocalMatch, sessions: &mut [ClientSession], ticks: u32) {
     let empty: Vec<&[bota_proto::OutgoingOrder]> = vec![&[]; sessions.len()];

@@ -1164,8 +1164,10 @@ impl World {
                     action.orb = None;
                     return true;
                 }
+                let slow = self.winds_up_slowly_off_target(entity)
+                    && !self.faces(entity, self.pos(target));
                 ActionPhase::Before {
-                    progress: progress + gain,
+                    progress: progress + if slow { gain / 2 } else { gain },
                 }
             }
             ActionPhase::During { progress } => ActionPhase::During {
@@ -1316,9 +1318,12 @@ impl World {
         cycle: u32,
         carry: u32,
     ) {
+        let head_start = self.slow_windup_head_start(entity, target);
         action.state = ActionState::Attack {
             target,
-            phase: ActionPhase::Before { progress: carry },
+            phase: ActionPhase::Before {
+                progress: carry + head_start,
+            },
         };
         action.orb = orb;
         self.capture_attack_windup(entity, target);
@@ -1469,7 +1474,12 @@ impl World {
         match phase {
             ActionPhase::Before { progress } => {
                 let point = self.vendetta_attack_point(entity, stats.attack_point);
-                let Some(over) = cross(progress, beats(point)) else {
+                let head_start_made_up = if self.winds_up_slowly_off_target(entity) {
+                    self.attack_gain_against(entity, stats)
+                } else {
+                    0
+                };
+                let Some(over) = cross(progress, beats(point) + head_start_made_up) else {
                     return false;
                 };
                 if !self.release_swing(entity, action, target, stats) {
@@ -3051,6 +3061,34 @@ impl World {
                 .facing_class
                 .is_some_and(bota_core::swings_while_turning)
         })
+    }
+
+    /// Whether an attacker's swing runs at half pace until it faces its target.
+    fn winds_up_slowly_off_target(&self, attacker: Entity) -> bool {
+        self.def.get(attacker).is_some_and(|def| {
+            def.0
+                .facing_class
+                .is_some_and(bota_core::winds_up_slowly_off_target)
+        })
+    }
+
+    /// What a swing that winds up at half pace while its swinger is off its target counts for the
+    /// tick it begins in: Dota's counts that tick too, at the pace its facing then allows, and a
+    /// tick's more of attack point makes up for the beat every other swing does not count
+    /// (`swing_due`). Nothing for a swinger that does not wind up so.
+    fn slow_windup_head_start(&self, attacker: Entity, target: Entity) -> u32 {
+        if !self.winds_up_slowly_off_target(attacker) {
+            return 0;
+        }
+        let Some(stats) = self.stats.get(attacker) else {
+            return 0;
+        };
+        let gain = self.attack_gain_against(attacker, stats);
+        if self.faces(attacker, self.pos(target)) {
+            gain
+        } else {
+            gain / 2
+        }
     }
 
     fn swing_range(&self, attacker: Entity, target: Entity, stats: &Stats) -> Fixed {

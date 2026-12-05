@@ -22,6 +22,29 @@ use bota_core::heroes::ancient_apparition::data::{
 pub(crate) const MAX_ICE_VORTICES: usize = 16;
 const MAX_ICE_BLASTS: usize = 16;
 const COLD_FEET_TICK_INTERVAL: u32 = 15; // 0.5s
+/// Dota's Cold Feet slows to the 121st tick after it landed and freezes on that tick, a tick over
+/// its 4 s (`wsb_per1`); the freeze is applied one tick before the slow runs out.
+const COLD_FEET_OUTLASTS_DURATION_TICKS: u32 = 2;
+
+/// The beat of Cold Feet that falls `elapsed` ticks after it was applied. The cast deals the first
+/// on application (elapsed 0); the next falls 16 ticks on (the half second and the frame the
+/// modifier needs to begin), then every half second: Dota's server dealt 12 or 13 damage at 0, 16,
+/// 31, 46, ... 106 ticks (`wsb_per1`), then froze at 121 with no beat of its own.
+fn cold_feet_beat_at(elapsed: u32) -> Option<u32> {
+    let after_first = elapsed.checked_sub(1)?;
+    (elapsed > 1 && after_first.is_multiple_of(COLD_FEET_TICK_INTERVAL))
+        .then_some(after_first / COLD_FEET_TICK_INTERVAL)
+}
+
+/// What beat number `beat` of Cold Feet deals: whole damage due through it less what was due
+/// through the beat before, so that an odd damage a second loses no fraction.
+fn cold_feet_beat_damage(dps: u16, beat: u32) -> i32 {
+    let through = |beats: u32| {
+        i64::from(dps) * i64::from(beats * COLD_FEET_TICK_INTERVAL)
+            / i64::from(rules::TICKS_PER_SECOND)
+    };
+    i32::try_from(through(beat + 1) - through(beat)).unwrap_or(i32::MAX)
+}
 const ICE_VORTEX_TICK_INTERVAL: u16 = 15; // 0.5s
 const ICE_VORTEX_LINGER_TICKS: u32 = 15; // 0.5s
 const ICE_BLAST_DOT_INTERVAL: u32 = 30; // 1.0s
@@ -216,7 +239,8 @@ impl World {
                 &ANCIENT_APPARITION_COLD_FEET_V.ability_duration,
                 lvl,
             )
-            .max(1);
+            .max(1)
+            + COLD_FEET_OUTLASTS_DURATION_TICKS;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let victims = if aoe > 0 {
@@ -248,8 +272,25 @@ impl World {
                 Ab::COLD_FEET,
                 Some(duration),
             );
+            if dps > 0 && self.has_cold_feet(victim) {
+                self.hits.push_back(Hit::spell(
+                    Some(caster),
+                    Some(Inflictor::Ability(Ab::COLD_FEET)),
+                    victim,
+                    cold_feet_beat_damage(dps, 0),
+                    Dk::Magical,
+                    amp,
+                ));
+            }
         }
         true
+    }
+
+    fn has_cold_feet(&self, unit: Entity) -> bool {
+        self.modifiers.get(unit).is_some_and(|mods| {
+            mods.active()
+                .any(|held| matches!(held.kind, Mk::ColdFeet { .. }))
+        })
     }
 
     /// W — Ice Vortex: places a ground zone granting vision, reducing enemy Magic Resistance,
@@ -766,6 +807,10 @@ impl World {
         self.hits.extend(ticks.dot_hits);
         for (target, caster, stun_ticks) in ticks.freezes {
             if self.alive(target) {
+                // The freeze takes the slow's place on the tick it runs out.
+                self.remove_stat_modifiers_where(target, RemovalReason::Expired, |held| {
+                    matches!(held.kind, Mk::ColdFeet { .. })
+                });
                 self.apply_ability_stat_mod(
                     target,
                     Mk::state(Ef::COLD_FEET_FREEZE, ModFlags::STUNNED),
@@ -804,37 +849,22 @@ impl World {
                     return;
                 }
                 let elapsed = self.tick.saturating_sub(since);
-                let last = held.ticks_left == Some(1);
-                // A beat every half second, and the last one as the freeze takes hold: whole
-                // damage due through it less what was due through the beat before, so an odd
-                // DPS loses no fraction and the debuff pays its whole duration.
-                let paid_to = if last {
-                    held.ticks_total
-                        .map_or(elapsed + 1, |total| total.max(elapsed))
-                } else {
-                    elapsed
-                };
-                if elapsed > 0
-                    && dps > 0
-                    && (last || elapsed.is_multiple_of(COLD_FEET_TICK_INTERVAL))
+                let freezes = held.ticks_left == Some(1);
+                // The freeze takes the place of the beat that would fall with it.
+                if dps > 0
+                    && !freezes
+                    && let Some(beat) = cold_feet_beat_at(elapsed)
                 {
-                    let through = |ticks: u32| {
-                        i64::from(dps) * i64::from(ticks) / i64::from(rules::TICKS_PER_SECOND)
-                    };
-                    let paid_before =
-                        (elapsed - 1) / COLD_FEET_TICK_INTERVAL * COLD_FEET_TICK_INTERVAL;
-                    let damage = through(paid_to) - through(paid_before);
-                    let damage = i32::try_from(damage).unwrap_or(i32::MAX);
                     ticks.dot_hits.push(Hit::spell(
                         held.source,
                         Some(Inflictor::Ability(Ab::COLD_FEET)),
                         target,
-                        damage,
+                        cold_feet_beat_damage(dps, beat),
                         Dk::Magical,
                         damage_amp_bp,
                     ));
                 }
-                if held.ticks_left == Some(1) {
+                if freezes {
                     ticks
                         .freezes
                         .push((target, held.source, u32::from(stun_ticks)));

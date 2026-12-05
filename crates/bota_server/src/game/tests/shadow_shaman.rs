@@ -753,6 +753,9 @@ fn serpent_ward_launches(ticks: u32) -> Vec<Vec<u32>> {
     f.world.fill_pools(f.hero);
     let r_slot = slot_of(&f.world, f.hero, AbilityId::MASS_SERPENT_WARD);
     let aim = f.pos(f.foe);
+    // The caster already faces the spot, so that the cast point starts with the order.
+    f.world.transform.get_mut(f.hero).expect("hero").facing =
+        bota_core::facing_towards(f.pos(f.hero), aim);
     let mut events = f.cast_events((0, r_slot, Target::Pos(aim)), 0);
     let mut wards: Vec<(u32, Vec<u32>)> = Vec::new();
     for tick in 0..ticks {
@@ -794,4 +797,70 @@ fn mass_serpent_wards_launch_again_every_1600_ms() {
     let launches = serpent_ward_launches(80);
 
     assert_eq!(launches, vec![vec![19, 67]; 10]);
+}
+
+/// Where Mass Serpent Ward's wards stand, as the angle each lies from the spot cast on, after a
+/// cast `toward` from the caster, with the ward's facing and the caster's.
+fn serpent_ring_after_a_cast(toward: Vec2) -> (Vec<u16>, Vec<u16>, u16) {
+    let mut f = ss_arena(900);
+    set_ss_skills(&mut f, 6, 1, 1, 1, 1);
+    f.world.fill_pools(f.hero);
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::MASS_SERPENT_WARD);
+    let aim = f.pos(f.hero) + toward;
+    f.world.transform.get_mut(f.hero).expect("hero").facing =
+        bota_core::facing_towards(f.pos(f.hero), aim);
+    f.cast(0, r_slot, Target::Pos(aim));
+    while !f
+        .world
+        .timed_summons
+        .iter()
+        .any(|s| s.ability == AbilityId::MASS_SERPENT_WARD)
+    {
+        f.step(1);
+    }
+    let wards: Vec<Entity> = f
+        .world
+        .timed_summons
+        .iter()
+        .filter(|s| s.owner == f.hero && s.ability == AbilityId::MASS_SERPENT_WARD)
+        .map(|s| s.entity)
+        .collect();
+    assert_eq!(wards.len(), 10, "the ring has ten wards");
+    let angles = wards
+        .iter()
+        .map(|&ward| bota_core::facing_towards(aim, f.pos(ward)).brads)
+        .collect();
+    let facings = wards
+        .iter()
+        .map(|&ward| f.world.transform.get(ward).expect("ward").facing.brads)
+        .collect();
+    let casters = f.world.transform.get(f.hero).expect("hero").facing.brads;
+    (angles, facings, casters)
+}
+
+#[test]
+fn mass_serpent_ward_ring_starts_in_the_direction_of_the_cast_and_its_wards_face_as_the_caster() {
+    // Dota 7.42a, `wsb_ring1` on the server: casts 300 units east, north, west and south put the
+    // ten wards 150 from the spot at 36 degrees apart, one of them straight on the way of the
+    // cast (0, 90, 180 and -90 degrees from the spot), every ward facing the way the caster did.
+    for toward in [
+        Vec2::from_ints(300, 0),
+        Vec2::from_ints(0, 300),
+        Vec2::from_ints(-300, 0),
+        Vec2::from_ints(0, -300),
+    ] {
+        let (angles, facings, caster) = serpent_ring_after_a_cast(toward);
+        let direction = bota_core::facing_towards(Vec2::ZERO, toward).brads;
+        for angle in angles {
+            let from_direction = i32::from(angle.wrapping_sub(direction)) % 6554;
+            assert!(
+                from_direction <= 8 || 6554 - from_direction <= 8,
+                "a ward stands {from_direction} brads off the ring of the cast {toward:?}"
+            );
+        }
+        assert!(
+            facings.iter().all(|&facing| facing == caster),
+            "every ward faces the way the caster does, {caster}: {facings:?}"
+        );
+    }
 }

@@ -2310,6 +2310,7 @@ mod shard_11 {
             };
             let helm = self.give_key(seat, helm_key);
             let handle = self.game.handle_of(seat, raw).expect("neutral visible");
+            common::face_hero(&mut self.game, seat, at);
             self.use_item(seat, helm, Target::Unit(handle));
             self.advance(3);
             let handle = self

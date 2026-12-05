@@ -742,6 +742,9 @@ fn lane_creep_bodies_respect_team_fields_while_using_the_same_walk_planner() {
                 let mut previous = at(&world, unit);
                 let mut reached = false;
                 for _ in 0..120 {
+                    // The walk is the subject: a tower of the base shooting the creep on its way
+                    // through must not end it before the crossing.
+                    world.fill_pools(unit);
                     world.step();
                     let next = at(&world, unit);
                     if team != owner {
@@ -796,6 +799,7 @@ fn blink_crosses_base_fields_but_cannot_land_inside_an_enemy_field() {
                         },
                     },
                 );
+                super::hero_harness::face_toward(&mut world, unit, target);
                 issue(
                     &mut world,
                     seat,

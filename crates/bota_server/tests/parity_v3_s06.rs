@@ -338,6 +338,7 @@ fn lone_druid_entangle_roots_every_lane_creep_in_its_area() {
             },
         );
     }
+    common::face_hero(&mut scenario.game, 0, center);
     scenario.cast(0, AbilityId::LONE_DRUID_ENTANGLE, Target::Pos(center));
     scenario.advance(10);
     let inside: Vec<_> = scenario.views[0]

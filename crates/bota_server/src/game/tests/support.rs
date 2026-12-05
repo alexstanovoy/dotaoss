@@ -415,6 +415,8 @@ pub(crate) fn hero_ordered_at_an_enemy(apart: i32) -> (World, Entity, Entity) {
         Vec2::from_ints(5000 + apart, 5000),
     );
     world.settle();
+    // The hero already faces what it is ordered at: the order's tick starts the swing.
+    super::hero_harness::face_toward(&mut world, hero, Vec2::from_ints(5000 + apart, 5000));
     attack_click(&mut world, mark);
     (world, hero, mark)
 }
@@ -771,6 +773,8 @@ pub(crate) fn pudge_and_a_mark(apart: i32) -> (World, Entity, Entity) {
         Vec2::from_ints(5000 + apart, 5000),
     );
     set_level(&mut world, pudge, 0, 1);
+    // Pudge already faces the mark, so that a hook leaves after its own cast point.
+    super::hero_harness::face_toward(&mut world, pudge, Vec2::from_ints(5000 + apart, 5000));
     world.settle();
     world.step();
     (world, pudge, mark)

@@ -3018,6 +3018,7 @@ mod shard_11 {
             };
             let helm = self.give_key(seat, helm_key);
             let handle = self.game.handle_of(seat, raw).expect("neutral visible");
+            common::face_hero(&mut self.game, seat, at);
             self.use_item(seat, helm, Target::Unit(handle));
             self.advance(3);
             let handle = self
@@ -4478,6 +4479,8 @@ mod shard_14 {
         game.level(2);
         game.give(0, "item_starforge");
         let sheepstick = game.give(0, "item_sheepstick");
+        common::face_hero(&mut game.game, 0, east(160));
+        common::face_hero(&mut game.game, 1, east(160));
         game.use_item(0, sheepstick, game.target(0, 2));
         assert_ne!(
             game.hero(2).statuses.bits & StatusFlags::HEXED,

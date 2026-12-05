@@ -721,8 +721,14 @@ impl World {
             )
         } else {
             let tail = exact_total && elapsed >= full;
-            let interval_ms = self.modifiers.extra(modifier).periodic_interval_ms;
-            let on_beat = if interval_ms == 0 {
+            let extra = self.modifiers.extra(modifier);
+            let (interval_ms, first_beat) = (
+                extra.periodic_interval_ms,
+                u32::from(extra.periodic_first_beat),
+            );
+            let on_beat = if first_beat != 0 {
+                elapsed >= first_beat && (elapsed - first_beat).is_multiple_of(interval)
+            } else if interval_ms == 0 {
                 elapsed.is_multiple_of(interval)
             } else {
                 // At 30 Hz an exact 250 ms interval first crosses a beat at tick 8,
@@ -732,9 +738,12 @@ impl World {
                 let period = u64::from(interval_ms) * u64::from(rules::TICKS_PER_SECOND);
                 phase % period < millis_per_second
             };
-            if elapsed < u32::from(schedule.phase().delay(interval_ticks.max(1)))
-                || !(on_beat || tail)
-            {
+            let delay = if first_beat != 0 {
+                first_beat
+            } else {
+                u32::from(schedule.phase().delay(interval_ticks.max(1)))
+            };
+            if elapsed < delay || !(on_beat || tail) {
                 return;
             }
             (amount, budget)

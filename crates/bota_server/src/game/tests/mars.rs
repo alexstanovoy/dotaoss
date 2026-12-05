@@ -787,7 +787,7 @@ fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
     bag.slots[blink].as_mut().unwrap().cooldown = 0;
     f.world.seats[1].item_clocks.clear();
     f.use_item(1, blink as u8, Target::Pos(center));
-    f.step(3);
+    // It lands on the order's own tick; the body of Mars beside it then eases it off a little.
     assert_eq!(f.pos(f.foe), center);
     f.order(
         1,

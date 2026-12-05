@@ -573,20 +573,36 @@ pub const fn ints_of<const N: usize>(levels: &[i32]) -> [i32; N] {
     out
 }
 
-/// A `MovementTurnRate` (radians per 0.03 seconds) in brads a tick, rounded up: how
-/// [`rules::TURN_RATE_BRADS`] reads 0.5.
+/// How fast a body turns, in brads a tick, at a `MovementTurnRate`: what Dota's server was
+/// measured to turn at, once a turn is under way, in turns a second:
+/// `0.6 + 2 * rate` from 0.5 to 0.6 (19.2 degrees a tick at 0.5, 21.6 at 0.6), `1.35 + 0.75 *
+/// rate` from there to 1 (24.3 at 0.9, 25.2 at 1), and no faster for any rate above. Measured at
+/// 0.5, 0.55, 0.6, 0.9, 1, 1.4 and 2.5 on units and at 0.2 on a wisp of a unit, 8.775 degrees;
+/// between 0.2 and 0.5 the rate is on the straight line, and below 0.2 it is in proportion.
+/// The value is not the rate in radians: Valve's wiki reads it so, and Dota's yaw moves by a
+/// good deal less.
 pub const fn turn_rate_brads(rate: Dec) -> u16 {
-    // Brads a radian, 65536 / 2π, in billionths.
-    const BRADS_PER_RADIAN_E9: u64 = 10_430_378_350_470;
     assert!(rate.0 > 0, "a unit that cannot turn");
-    // Thousandths of a radian per 0.03 seconds, over 30 of those a second, are radians a tick
-    // over 900 at 30 ticks a second.
-    let per_tick_e9 = rate.0 as u64 * BRADS_PER_RADIAN_E9 / 30 / rules::TICKS_PER_SECOND as u64;
-    let brads = per_tick_e9.div_ceil(1_000_000_000);
+    let milli = rate.0 as u64;
+    // Turns a second, in thousandths.
+    let turns_milli = if milli >= 1000 {
+        2100
+    } else if milli >= 600 {
+        1350 + milli * 3 / 4
+    } else if milli >= 500 {
+        600 + milli * 2
+    } else if milli >= 200 {
+        731 + (milli - 200) * (1600 - 731) / 300
+    } else {
+        milli * 731 / 200
+    };
+    // A tick is 1/30 s, a turn 65536 brads; rounded to the nearest.
+    let brads = (turns_milli * 65_536 + 15_000) / (1000 * rules::TICKS_PER_SECOND as u64);
     assert!(
         brads <= u16::MAX as u64,
         "a turn past a whole circle a tick"
     );
+    assert!(brads > 0, "a rate that turns no brad a tick");
     brads as u16
 }
 
@@ -594,6 +610,7 @@ const _: () = {
     assert!(turn_rate_brads(Dec::of("0.5")) == rules::TURN_RATE_BRADS);
     assert!(turn_rate_brads(Dec::of("0.9")) == rules::FAST_TURN_RATE_BRADS);
     assert!(turn_rate_brads(Dec::of("1")) == rules::TOWER_TURN_RATE_BRADS);
+    assert!(turn_rate_brads(Dec::of("2.5")) == rules::TOWER_TURN_RATE_BRADS);
 };
 
 pub mod hero_hulls {

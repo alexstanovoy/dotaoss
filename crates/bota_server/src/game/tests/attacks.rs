@@ -543,6 +543,8 @@ fn the_attack_cycle_keeps_dotas_timings() {
             hp: Fixed::from_int(250),
         },
     );
+    let mark_at = world.pos(mark).expect("the mark stands");
+    super::hero_harness::face_toward(&mut world, fiend, mark_at);
     world.step();
     assert_eq!(swinging(&world, fiend), None, "idle until ordered");
     attack_click(&mut world, mark);
@@ -587,6 +589,8 @@ fn pudge_recovers_from_a_swing_for_1_17_seconds() {
             hp: Fixed::from_int(250),
         },
     );
+    let mark_at = world.pos(mark).expect("the mark stands");
+    super::hero_harness::face_toward(&mut world, pudge, mark_at);
     world.step();
     attack_click(&mut world, mark);
     assert_eq!(

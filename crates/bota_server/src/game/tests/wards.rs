@@ -864,6 +864,7 @@ fn roshans_banner_can_be_planted_directly_from_the_backpack() {
         target: Target::Pos(at),
     };
     assert_eq!(world.validate_order(SlotId(0), None, &order), Ok(()));
+    super::hero_harness::face_toward(&mut world, hero, at);
     advance_validated(&mut world, None, order);
     assert!(world.entities.iter().any(|entity| {
         world.kind.get(entity) == Some(&UnitKind::Banner) && world.pos(entity) == Some(at)
@@ -950,6 +951,7 @@ fn banner_stays_ready_when_swapped_between_backpack_and_active_inventory() {
         check_banner_order_as_seen_by_its_owner(&world, use_banner),
         Verdict::Legal
     );
+    super::hero_harness::face_toward(&mut world, hero, at);
     advance_validated(&mut world, None, use_banner);
     assert!(world.entities.iter().any(|entity| {
         world.kind.get(entity) == Some(&UnitKind::Banner) && world.pos(entity) == Some(at)

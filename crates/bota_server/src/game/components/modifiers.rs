@@ -241,6 +241,9 @@ pub(crate) struct ModifierExtra {
     pub move_speed_bp: i16,
     /// A periodic interval in milliseconds when the cadence spans fractional ticks.
     pub periodic_interval_ms: u32,
+    /// Ticks after its application a periodic modifier first beats, when that is not a whole
+    /// interval: the beats then fall at that tick and every interval after it.
+    pub periodic_first_beat: u16,
     /// Additional flat points of attack speed and movement speed.
     pub attack_speed_flat: Fixed,
     pub move_speed_flat: Fixed,
@@ -258,6 +261,7 @@ impl ModifierExtra {
         cached_radius: None,
         move_speed_bp: 0,
         periodic_interval_ms: 0,
+        periodic_first_beat: 0,
         attack_speed_flat: Fixed::ZERO,
         move_speed_flat: Fixed::ZERO,
         slow_resist_bp: 0,
@@ -1854,6 +1858,10 @@ impl Modifier {
         if extra.periodic_interval_ms != 0 {
             fnv.u8(0xD6);
             extra.periodic_interval_ms.state_hash(fnv);
+        }
+        if extra.periodic_first_beat != 0 {
+            fnv.u8(0xD4);
+            extra.periodic_first_beat.state_hash(fnv);
         }
         if self.damage_fraction != 0 {
             fnv.u8(0xD5);

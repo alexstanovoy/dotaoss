@@ -836,9 +836,10 @@ pub const TOWER_DAMAGE_SPREAD: i32 = 4;
 pub const TOWER_TIER_ARMOR: [i32; 4] = [12, 16, 16, 21];
 /// A tower's attack speed.
 pub const TOWER_ATTACK_SPEED: i32 = 110;
-/// Raw tower KV `MovementTurnRate` 1, in brads per tick. The tower class does not apply it;
+/// A `MovementTurnRate` of 1 or more, in brads per tick (25.2 degrees a tick: no rate turns a body
+/// faster). A tower's KV carries it, but the tower class does not apply it;
 /// [`crate::unit_facing_policy`] determines whether this value reaches derived stats.
-pub const TOWER_TURN_RATE_BRADS: u16 = 11_590;
+pub const TOWER_TURN_RATE_BRADS: u16 = 4588;
 /// Gold paid to the hero that strikes a tower down, on top of its team
 /// bounty, indexed by tier minus one: fixed since Dota 7.42 ("Buildings no longer have variable
 /// last hit bounties"; Tier 1 "decreased from 110-130 to 100", Tier 2 "130-150 to 125", Tier 3
@@ -1183,12 +1184,12 @@ pub const TOWER_ATTACK_BACKSWING: u32 = TOWER_ATTACK_TIME - TOWER_ATTACK_POINT;
 /// Milliseconds the fountain recovers after a shot: none (Liquipedia,
 /// *Fountain*: attack animation 0+0); its cadence is its attack time alone.
 pub const FOUNTAIN_ATTACK_BACKSWING: u32 = 0;
-/// How fast a unit turns, in brads per tick: a `MovementTurnRate` of 0.5,
-/// read as radians per 0.03 seconds.
-pub const TURN_RATE_BRADS: u16 = 5795;
+/// How fast a unit turns, in brads per tick: a `MovementTurnRate` of 0.5, as
+/// [`crate::turn_rate_brads`] reads it (19.2 degrees a tick).
+pub const TURN_RATE_BRADS: u16 = 3495;
 /// How fast a quick unit turns, in brads per tick: a `MovementTurnRate` of
-/// 0.9, read the same way.
-pub const FAST_TURN_RATE_BRADS: u16 = 10431;
+/// 0.9, read the same way (24.3 degrees a tick).
+pub const FAST_TURN_RATE_BRADS: u16 = 4424;
 /// A unit starts a swing or non-instant cast only when facing within this error
 /// of its target, in brads: 11.5 degrees.
 pub const ATTACK_ANGLE_BRADS: u16 = 2094;

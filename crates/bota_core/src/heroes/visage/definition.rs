@@ -42,7 +42,7 @@ const fn familiar_unit(level: usize) -> UnitDef {
         armor,
         magic_resist_pct: 35,
         move_speed: if ms > 0 { ms } else { 430 },
-        turn_rate: crate::rules::TURN_RATE_BRADS,
+        turn_rate: crate::rules::FAST_TURN_RATE_BRADS, // KV 0.9 of `npc_dota_visage_familiar*`
         day_vision: 400,
         night_vision: 400,
         collision: crate::rules::MELEE_CREEP_COLLISION,

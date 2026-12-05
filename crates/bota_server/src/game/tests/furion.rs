@@ -382,9 +382,12 @@ fn sprout_accepts_ground_and_allies_and_reset_removes_only_the_casters_trees() {
     f.world.trees.plant(point, f.world.tick + 600);
     f.world.wtf = true;
 
+    super::hero_harness::face_toward(&mut f.world, f.hero, point);
     f.cast(0, 0, Target::Pos(point));
     f.step(15);
     assert_eq!(f.world.trees.planted().len(), 9);
+    let ally_at = f.pos(ally);
+    super::hero_harness::face_toward(&mut f.world, f.hero, ally_at);
     f.cast(0, 0, Target::Unit(wire_id(ally)));
     f.step(15);
     assert_eq!(f.world.trees.planted().len(), 17);

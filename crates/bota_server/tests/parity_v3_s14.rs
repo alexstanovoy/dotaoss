@@ -831,6 +831,7 @@ fn enemy_terrorblade_seat_hero_handle_with_a_conjure_image_matches_live_and_team
     game.cheat(1, Cheat::MaxAbilities);
     game.place(1, east(400));
     game.wait(3);
+    common::face_hero_toward_hero(&mut game.game, 1, 0);
     game.cast(1, AbilityId::CONJURE_IMAGE, Target::None);
     game.wait(10);
     let live = game.view(0).clone();

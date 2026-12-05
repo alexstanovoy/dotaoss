@@ -719,6 +719,8 @@ fn courier_main_slot_and_stashed_tp_scroll_tick_cooldown_at_full_rate() {
     );
     let blink_slot = h.give(0, "item_blink");
     let pos = h.hero(0).pos;
+    let hero = h.hero_entity(0);
+    common::face_toward(h.game.world_mut(), hero, pos + Vec2::from_ints(400, 0));
     h.order(
         0,
         Order::Use {
@@ -4107,7 +4109,8 @@ fn hero_turn_rate_uses_angular_acceleration_curve_not_constant_step() {
     }
     h.advance(1);
     let start_pos = h.hero(0).pos;
-    // Order Axe to move due West (180° turn = 32768 brads).
+    let f_rest = h.game.world().transform.get(axe_ent).unwrap().facing.brads;
+    // Order Axe to move due West (180° turn = 32768 brads); the order's own tick turns him.
     h.order(
         0,
         Order::Move {
@@ -4120,16 +4123,22 @@ fn hero_turn_rate_uses_angular_acceleration_curve_not_constant_step() {
     h.advance(1);
     let f2 = h.game.world().transform.get(axe_ent).unwrap().facing.brads;
 
+    let d0 = f0.wrapping_sub(f_rest).min(f_rest.wrapping_sub(f0));
     let d1 = f1.wrapping_sub(f0).min(f0.wrapping_sub(f1));
     let d2 = f2.wrapping_sub(f1).min(f1.wrapping_sub(f2));
     assert!(
-        d1 > 0 && d2 > 0,
-        "precondition: Axe is turning (d1={d1}, d2={d2})"
+        d0 > 0 && d1 > 0 && d2 > 0,
+        "precondition: Axe is turning (d0={d0}, d1={d1}, d2={d2})"
     );
-    assert_ne!(
-        d1, d2,
-        "PATH-06: hero turn rate must accelerate/decelerate across ticks instead of constant step (got d1={d1}, d2={d2} brads/tick)"
+    // Dota's server (`wsb_turn`): the first step of every turn is 14.81 degrees, the rest of a
+    // hero of rate 0.6 turn 21.6 degrees a tick until the turn closes.
+    assert!(
+        d0 < d1,
+        "PATH-06: the first step is shorter than the mid-turn one"
     );
+    assert_eq!(d0, 2696, "PATH-06: the first step of a turn from rest");
+    assert_eq!(d1, 3932, "PATH-06: the steady step of a 0.6 hero");
+    assert_eq!(d1, d2, "PATH-06: the steady step holds across ticks");
 }
 
 /// PATH-07: Medusa Stone Gaze must reduce an affected enemy's `turn_rate` (unified turn-rate
@@ -5627,6 +5636,8 @@ fn gem_active_scan_reveals_units_without_lighting_terrain_fow() {
         "precondition: scan point behind tree is in Radiant fog"
     );
 
+    let axe_ent = h.hero_entity(0);
+    common::face_toward(h.game.world_mut(), axe_ent, scan_pt);
     h.order(
         0,
         Order::Use {
@@ -5638,10 +5649,10 @@ fn gem_active_scan_reveals_units_without_lighting_terrain_fow() {
     let gem_cd = h.hero(0).items[usize::from(gem.0)]
         .expect("gem")
         .cooldown_left;
-    // item_gem: AbilityCooldown 12s = 360 ticks, whole as the order resolves on the first
-    // stepped tick, counted down on the four after it.
+    // item_gem: AbilityCooldown 12s = 360 ticks, whole on the order's tick, counted down on the
+    // five after it.
     assert_eq!(
-        gem_cd, 356,
+        gem_cd, 355,
         "precondition: Gem active scan actually cast (cd={gem_cd})"
     );
 
@@ -7476,6 +7487,8 @@ fn banish_ignores_status_resistance_and_dots_preserve_total_damage() {
 
     let sb_h = h.handle_as(0, 1).expect("SB handle");
     let astral = h.ability_slot(0, "obsidian_destroyer_astral_imprisonment");
+    let (od_ent, sb_at) = (h.hero_entity(0), h.hero(1).pos);
+    common::face_toward(h.game.world_mut(), od_ent, sb_at);
     h.order(
         0,
         Order::Cast {

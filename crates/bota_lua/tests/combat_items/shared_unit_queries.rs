@@ -141,14 +141,16 @@ fn populated_nearby_queries_and_attack_target_follow_a_received_encounter() {
         support::fold(session, stream);
     }
     check(&sessions[0],0,b"function Think() assert(#GetBot():GetNearbyLaneCreeps(1600,true)>0,'lane'); assert(#GetBot():GetNearbyNeutralCreeps(1600)>0,'neutral') end");
-    let target = sessions[0]
+    let creep = sessions[0]
         .current()
         .unwrap()
         .units
         .iter()
         .find(|unit| unit.team == Team::Dire && bota_core::kind_def(unit.kind).lane_creep)
         .unwrap()
-        .id;
+        .clone();
+    let target = creep.id;
+    support::face_toward(&mut local, 0, creep.pos);
     let attack = sessions[0]
         .issue(IssuedOrder::hero(Order::Attack {
             target: Target::Unit(target),

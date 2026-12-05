@@ -73,6 +73,8 @@ fn sven(fx: &mut HeroTestFixture) -> Entity {
 }
 
 fn morph_into(fx: &mut HeroTestFixture, target: Entity) {
+    let at = fx.pos(target);
+    super::hero_harness::face_toward(&mut fx.world, fx.hero, at);
     press(fx, MORPH, Target::Unit(wire_id(target)));
     fx.step(10);
 }

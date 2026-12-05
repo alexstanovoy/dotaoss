@@ -45,7 +45,7 @@ pub const ROSHAN: UnitDef = UnitDef {
     armor: U.first("ArmorPhysical").int(),
     magic_resist_pct: U.first("MagicalResistance").int(),
     move_speed: U.first("MovementSpeed").int(),
-    turn_rate: rules::FAST_TURN_RATE_BRADS,
+    turn_rate: rules::TOWER_TURN_RATE_BRADS, // KV 1 of `npc_dota_roshan`
     day_vision: U.first("VisionDaytimeRange").int(),
     night_vision: U.first("VisionNighttimeRange").int(),
     collision: rules::HERO_COLLISION,

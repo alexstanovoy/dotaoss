@@ -197,11 +197,14 @@ fn paralyzing_cask_lone_target_no_double_hit_non_disjointable_and_talents() {
         "L15L talent must cut L1 Cask CD from 600 to 510 ticks"
     );
 
+    // The foe blinks the way it faces, so that no turn comes before it.
+    let away = fx.mid + Vec2::from_ints(900, 0);
+    super::hero_harness::face_toward(&mut fx.world, fx.foe, away);
     fx.order(
         1,
         Order::Use {
             slot: ItemSlot(0),
-            target: Target::Pos(fx.mid + Vec2::from_ints(900, 0)),
+            target: Target::Pos(away),
         },
     );
     fx.step(40);

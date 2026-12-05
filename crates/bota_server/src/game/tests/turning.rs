@@ -1,34 +1,29 @@
 //! Turning: a body comes round at its hero's turn rate, whatever orders arrive while it does.
 
-use bota_core::{ModifierKind, angle_delta, facing_gap, rules};
+use bota_core::{Dec, ModifierKind, angle_delta, facing_gap, rules};
 
 use crate::game::{Entity, World};
 use bota_proto::{HeroId, ItemId, ItemSlot, Order, Target, Team, UnitKind, Vec2};
 
 use super::support::*;
 
-/// `MovementTurnRate` of the heroes these tests turn (KV `npc_dota_hero_*`), in tenths.
-fn dota_turn_rate_tenths(hero_id: HeroId) -> u64 {
+/// `MovementTurnRate` of the heroes these tests turn (KV `npc_dota_hero_*`).
+fn dota_turn_rate(hero_id: HeroId) -> Dec {
     if hero_id == HeroId::SHADOW_FIEND {
-        9
+        Dec::of("0.9")
     } else if hero_id == HeroId::PUDGE {
-        7
+        Dec::of("0.7")
+    } else if hero_id == HeroId::JUGGERNAUT {
+        Dec::of("0.6")
     } else {
         panic!("no turn rate recorded for {hero_id:?}")
     }
 }
 
-/// π as 355/113, close to a ten-millionth: no tick count or brad below moves by it.
-const PI_NUMERATOR: u64 = 355;
-const PI_DENOMINATOR: u64 = 113;
-
-/// Brads a tick the hero turns at, rounded up to a whole one as a body stores it. A
-/// `MovementTurnRate` is radians per 0.03 s (Liquipedia, *Turn Rate*): over 1/30 s it is
-/// `tenths / 9` radians, and a whole turn of 2π radians is 65536 brads.
+/// Brads a tick the hero turns at, once a turn is under way: Dota's server turns 24.3 degrees a
+/// tick at 0.9, 22.5 at 0.7 and 21.6 at 0.6 (`wsb_turn3`, `wsb_turn4`).
 fn rate_brads(hero_id: HeroId) -> i32 {
-    let numerator = dota_turn_rate_tenths(hero_id) * 65_536 * PI_DENOMINATOR;
-    let denominator = 9 * 2 * PI_NUMERATOR;
-    i32::try_from(numerator.div_ceil(denominator)).expect("a tick turns less than a circle")
+    i32::from(bota_core::turn_rate_brads(dota_turn_rate(hero_id)))
 }
 
 fn facing_of(world: &World, hero: Entity) -> u16 {
@@ -36,78 +31,88 @@ fn facing_of(world: &World, hero: Entity) -> u16 {
 }
 
 #[test]
-fn measured_quarter_and_half_turns_match_dotas_formula_before_attacking() {
-    // Valve's MovementTurnRate and https://liquipedia.net/dota2/Turn_Rate:
-    // time = 0.03 * angle / rate, rounded up to whole simulation ticks.
-    for (hero_id, dota_rate) in [(HeroId::SHADOW_FIEND, 0.9_f64), (HeroId::PUDGE, 0.7)] {
-        for (degrees, offset) in [
-            (90, Vec2::from_ints(0, 120)),
-            (180, Vec2::from_ints(-120, 0)),
-        ] {
-            let mut world = World::new();
-            let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
-            world.transform.get_mut(hero).expect("hero").facing = bota_proto::Angle::default();
-            let enemy = seat_hero(
-                &mut world,
-                1,
-                Team::Dire,
-                Vec2::from_ints(6000, 6000) + offset,
-            );
-            world.settle();
-            let target = bota_core::facing_towards(
-                world.pos(hero).expect("hero"),
-                world.pos(enemy).expect("enemy"),
-            );
-            let seconds = 0.03 * f64::from(degrees).to_radians() / dota_rate;
-            let expected = (seconds * 30.0).ceil() as u32;
-            let mut trace = Vec::new();
-            let mut previous = world.transform.get(hero).expect("hero").facing;
-            let mut began = None;
-            let mut first_permitted = None;
-            let mut completed = None;
-            for tick in 1..=12 {
-                if tick == 1 {
-                    attack_click(&mut world, enemy);
-                } else {
-                    world.step();
-                }
-                let now = world.transform.get(hero).expect("hero").facing;
-                let step = bota_core::angle_delta(previous, now).abs();
-                assert!(
-                    step <= rate_brads(hero_id),
-                    "one tick respects the hero's rate"
-                );
-                trace.push(now.brads);
-                if facing_gap(now, target) <= rules::ATTACK_ANGLE_BRADS {
-                    first_permitted.get_or_insert(tick);
-                }
-                if swinging(&world, hero).is_some() {
-                    assert!(
-                        facing_gap(now, target) <= rules::ATTACK_ANGLE_BRADS,
-                        "windup waits for the allowed angle"
-                    );
-                    began.get_or_insert(tick);
-                }
-                if facing_gap(now, target) == 0 {
-                    completed = Some(tick);
-                    break;
-                }
-                previous = now;
+fn quarter_and_half_turns_take_the_ticks_dotas_server_measured_before_attacking() {
+    // Per hero and turn: the tick the swing may begin (facing within 11.5 degrees, which is where
+    // a turn of the first step and whole steps ends up) and the tick the facing is complete (a
+    // closing step, a held tick, the rest). Dota's yaw of a unit of rate 0.9 told to face 180
+    // degrees round: 14.81, six of 24.3, 9.07, 10.32 (`wsb_turn3`, eidolon); a rate 0.6 one: 14.81,
+    // seven of 21.6, 4.92, 9.07 (`wsb_turn3`, boar); of 90 degrees, 0.9: 14.81, three of 24.3, a
+    // held tick, the rest (`wsb_turn3`).
+    for (hero_id, degrees, offset, swing_tick, done_tick) in [
+        (HeroId::SHADOW_FIEND, 90, Vec2::from_ints(0, 120), 4, 6),
+        (HeroId::SHADOW_FIEND, 180, Vec2::from_ints(-120, 0), 8, 9),
+        (HeroId::PUDGE, 90, Vec2::from_ints(0, 120), 4, 6),
+        (HeroId::PUDGE, 180, Vec2::from_ints(-120, 0), 8, 10),
+        (HeroId::JUGGERNAUT, 90, Vec2::from_ints(0, 120), 4, 6),
+        (HeroId::JUGGERNAUT, 180, Vec2::from_ints(-120, 0), 9, 10),
+    ] {
+        let mut world = World::new();
+        let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
+        world.transform.get_mut(hero).expect("hero").facing = bota_proto::Angle::default();
+        let enemy = seat_hero(
+            &mut world,
+            1,
+            Team::Dire,
+            Vec2::from_ints(6000, 6000) + offset,
+        );
+        world.settle();
+        let target = bota_core::facing_towards(
+            world.pos(hero).expect("hero"),
+            world.pos(enemy).expect("enemy"),
+        );
+        let mut began = None;
+        let mut first_permitted = None;
+        let mut completed = None;
+        for tick in 1..=14 {
+            if tick == 1 {
+                attack_click(&mut world, enemy);
+            } else {
+                world.step();
             }
-            eprintln!(
-                "TURN {hero_id:?} {degrees}deg formula={seconds:.6}s expected={expected}ticks measured={completed:?} windup={began:?} facing_brads={trace:?}"
-            );
-            assert_eq!(
-                completed,
-                Some(expected),
-                "full turn matches the formula at 30 Hz"
-            );
-            assert!(began.is_some(), "windup starts once facing permits");
-            assert_eq!(
-                began, first_permitted,
-                "{hero_id:?} {degrees} degrees: windup begins on the first permitted tick"
-            );
+            let now = world.transform.get(hero).expect("hero").facing;
+            if facing_gap(now, target) <= rules::ATTACK_ANGLE_BRADS {
+                first_permitted.get_or_insert(tick);
+            }
+            if swinging(&world, hero).is_some() {
+                assert!(
+                    facing_gap(now, target) <= rules::ATTACK_ANGLE_BRADS,
+                    "windup waits for the allowed angle"
+                );
+                began.get_or_insert(tick);
+            }
+            if facing_gap(now, target) == 0 {
+                completed = Some(tick);
+                break;
+            }
         }
+        assert_eq!(
+            began,
+            Some(swing_tick),
+            "{hero_id:?} {degrees} degrees: the swing begins"
+        );
+        assert_eq!(
+            began, first_permitted,
+            "{hero_id:?} {degrees} degrees: windup begins on the first permitted tick"
+        );
+        assert_eq!(
+            completed,
+            Some(done_tick),
+            "{hero_id:?} {degrees} degrees: the facing is complete"
+        );
+    }
+}
+
+#[test]
+fn heroes_turn_at_the_rate_their_kv_turn_rate_gives() {
+    for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE, HeroId::JUGGERNAUT] {
+        let mut world = World::new();
+        let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
+        world.settle();
+        assert_eq!(
+            i32::from(world.stats.get(hero).expect("settled").turn_rate),
+            rate_brads(hero_id),
+            "{hero_id:?}"
+        );
     }
 }
 
@@ -116,13 +121,19 @@ fn spot_beside(world: &World, hero: Entity, dx: i32, dy: i32) -> Target {
     Target::Pos(at + Vec2::from_ints(dx, dy))
 }
 
-/// Ticks a hero takes to come round from facing straight away to within the
-/// 11.5 degrees a swing or a cast allows (Liquipedia, *Turn Rate*): π (180 - 11.5) / 180
-/// radians at `tenths / 9` radians a tick.
+/// Ticks a hero takes, from rest, to come round from facing straight away to within the 11.5
+/// degrees a swing or a cast allows: the first step, whole steps, and the closing step that brings
+/// it within. Dota's server, a rate 0.9 unit: 14.81, six of 24.3, 9.07, 10.32 left (`wsb_turn3`);
+/// 0.6: 14.81, seven of 21.6, 4.92, 9.07 left (`wsb_turn3`); 0.7: 14.81, six of 22.5, 7.49, 9.37
+/// left of 166.67 degrees (`wsb_turn4`, dazzle).
 fn half_turn_ticks(hero_id: HeroId) -> u32 {
-    let numerator = PI_NUMERATOR * 1685 * 9;
-    let denominator = PI_DENOMINATOR * 1800 * dota_turn_rate_tenths(hero_id);
-    u32::try_from(numerator.div_ceil(denominator)).expect("a few ticks")
+    if hero_id == HeroId::SHADOW_FIEND || hero_id == HeroId::PUDGE {
+        8
+    } else if hero_id == HeroId::JUGGERNAUT {
+        9
+    } else {
+        panic!("no turn recorded for {hero_id:?}")
+    }
 }
 
 /// Tens of orders, sides alternating every `period` ticks: no tick turns the
@@ -182,18 +193,18 @@ fn attack_move_and_stop_orders_never_snap_the_facing() {
 
 #[test]
 fn a_hero_sent_the_other_way_comes_round_in_dotas_time_and_walks_off_after() {
-    // Dota 7.42: a unit turns `MovementTurnRate` radians every 0.03 s and
-    // begins walking as soon as yaw error enters ~115° (MOVE_ANGLE_BRADS = 2.0 rad).
-    for (hero_id, dota_rate) in [(HeroId::SHADOW_FIEND, 0.9_f64), (HeroId::PUDGE, 0.7)] {
+    // Dota's server: a hero begins walking as soon as its yaw error enters ~115 degrees
+    // (MOVE_ANGLE_BRADS = 2.0 rad), after the first step and whole steps of its rate: of 180
+    // degrees, 165.19 left after the first tick, then 140.89, 116.59 and 92.29 at 0.9; so the
+    // fourth tick turns it within, at every rate from 0.6 to 0.9 (`wsb_turn4`: 14.81 then 21.6,
+    // 22.5, 23.4, 24.3 a tick).
+    let expected = 4;
+    for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE, HeroId::JUGGERNAUT] {
         let mut world = World::new();
         let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
         world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
         world.settle();
         let start = world.transform.get(hero).expect("alive").pos;
-        let radians_a_tick = dota_rate * (1.0 / 30.0) / 0.03;
-        let move_cone_rad = f64::from(rules::MOVE_ANGLE_BRADS) * std::f64::consts::TAU / 65536.0;
-        let to_walk = (std::f64::consts::PI - move_cone_rad) / radians_a_tick;
-        let expected = to_walk.ceil() as u32;
         let mut stood = 0u32;
         let target = spot_beside(&world, hero, -2000, 0);
         seat_order(&mut world, Order::Move { target });
@@ -358,7 +369,7 @@ fn ticks_turning_until(
 fn an_attack_ordered_from_behind_in_reach_swings_only_once_come_round_at_the_rate() {
     // Liquipedia, *Turn Rate*: a unit attacking a target first turns until
     // it faces it within 11.5 degrees, then begins its attack point.
-    for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE] {
+    for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE, HeroId::JUGGERNAUT] {
         let mut world = World::new();
         let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
         world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
@@ -402,7 +413,7 @@ fn a_blink_aimed_behind_goes_off_only_once_the_hero_has_come_round() {
     // Dagger changelog, 18 Jan 2011: "Heroes using the item's ability now
     // turn to face the blink direction"), though Blink has no cast point;
     // only an immediate item (a Healing Salve, a Clarity) goes off unturned.
-    for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE] {
+    for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE, HeroId::JUGGERNAUT] {
         let mut world = World::new();
         let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
         world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
@@ -454,7 +465,7 @@ fn a_blink_aimed_behind_goes_off_only_once_the_hero_has_come_round() {
 fn a_rooted_hero_comes_round_to_a_ward_placed_behind_and_places_it() {
     // A root stops the walk, not the turn: the hero turns where it stands
     // and the ward goes down once it faces the spot.
-    for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE] {
+    for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE, HeroId::JUGGERNAUT] {
         let mut world = World::new();
         let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
         world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
@@ -652,14 +663,74 @@ fn ward_with_an_enemy_behind(def: &'static bota_core::UnitDef) -> (World, Entity
     (world, ward)
 }
 
+/// Ticks from a Plague Ward taking its target to the blow landing, with the enemy `offset` away
+/// from a ward facing east.
+fn plague_ward_first_blow(offset: Vec2) -> u32 {
+    let mut world = World::new();
+    let at = Vec2::from_ints(5000, 5000);
+    let ward = world.spawn_creep(
+        &bota_core::heroes::venomancer::PLAGUE_WARD_UNIT,
+        Team::Radiant,
+        at,
+        0,
+        0,
+    );
+    let enemy = world.spawn_creep(&bota_core::MELEE_CREEP, Team::Dire, at + offset, 0, 0);
+    world.transform.get_mut(ward).expect("ward").facing = bota_proto::Angle::default();
+    world.settle();
+    world.set_target(ward, enemy);
+    world.set_order(
+        ward,
+        crate::game::UnitOrder::Attack {
+            target: enemy,
+            last_seen: at + offset,
+        },
+    );
+    let unhurt = world.health.get(enemy).expect("enemy").hp;
+    for tick in 1..=40 {
+        world.step();
+        if tick == 1 {
+            assert!(
+                swinging(&world, ward).is_some(),
+                "a Plague Ward begins its swing as it takes its target, however far round it is"
+            );
+        }
+        if world.health.get(enemy).expect("enemy").hp < unhurt {
+            return tick;
+        }
+    }
+    panic!("the Plague Ward never struck an enemy at {offset:?}");
+}
+
 #[test]
-fn immobile_plague_ward_still_turns_before_attacking() {
+fn plague_ward_first_blow_comes_later_the_further_it_has_to_turn() {
+    // Dota 7.42a, `wsb_turn2` on the server: a Plague Ward's attack animation starts as it takes its
+    // target and runs at half pace while it is not yet facing it, so the first blow at 300 units
+    // landed 15 frames after the ward spawned with the enemy ahead (16 degrees), 17 to 19 with it
+    // at a right angle (80 and 100 degrees), and 20 behind it, each give or take a frame for where in the frame the
+    // ward was taken (bota's own tick lies one before Dota's frame, as for casts).
+    for (label, offset, tick) in [
+        ("ahead", Vec2::from_ints(300, 0), 14),
+        ("to the left", Vec2::from_ints(0, 300), 16),
+        ("to the right", Vec2::from_ints(0, -300), 16),
+        ("behind", Vec2::from_ints(-300, 0), 19),
+    ] {
+        assert_eq!(
+            plague_ward_first_blow(offset),
+            tick,
+            "the first blow of a Plague Ward with the enemy {label}"
+        );
+    }
+}
+
+#[test]
+fn plague_ward_turns_while_its_swing_winds_up() {
     let (mut world, ward) =
         ward_with_an_enemy_behind(&bota_core::heroes::venomancer::PLAGUE_WARD_UNIT);
     world.step();
     assert!(
-        swinging(&world, ward).is_none(),
-        "MOVE_NONE does not remove the facing requirement"
+        swinging(&world, ward).is_some(),
+        "MOVE_NONE does not make a Plague Ward wait for its turn"
     );
     for _ in 0..12 {
         world.step();
@@ -667,7 +738,7 @@ fn immobile_plague_ward_still_turns_before_attacking() {
     assert_ne!(
         facing_of(&world, ward),
         0,
-        "stationary attack wards turn toward targets"
+        "a stationary attack ward turns toward its target"
     );
 }
 

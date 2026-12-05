@@ -17,7 +17,7 @@ pub const EIDOLON_UNIT: UnitDef = UnitDef {
     armor: 2,
     magic_resist_pct: 30,
     move_speed: 280,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
+    turn_rate: crate::rules::FAST_TURN_RATE_BRADS, // KV 0.9 of `npc_dota_eidolon`
     day_vision: 1200,
     night_vision: 800,
     collision: crate::rules::MELEE_CREEP_COLLISION,

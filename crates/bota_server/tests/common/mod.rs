@@ -162,3 +162,35 @@ pub fn reserved_seat(key: u8, name: &str, team: Team) -> ReservedSeat {
         kind: None,
     }
 }
+
+/// Turns a unit to face a spot at once: a test of how long an ability or an item takes means its
+/// own time, not also the turn from the spawn's heading (`turning.rs` pins the turns).
+pub fn face_toward(
+    world: &mut bota_server::game::World,
+    unit: bota_server::game::Entity,
+    toward: bota_proto::Vec2,
+) {
+    let body = world
+        .transform
+        .get_mut(unit)
+        .expect("the unit to turn stands");
+    body.facing = bota_core::facing_towards(body.pos, toward);
+}
+
+/// [`face_toward`] for the hero of a seat.
+pub fn face_hero(game: &mut bota_server::local::LocalMatch, seat: usize, toward: bota_proto::Vec2) {
+    let hero = game.hero_of(seat).expect("the seat has a hero");
+    face_toward(game.world_mut(), hero, toward);
+}
+
+/// [`face_hero`] towards the hero of another seat.
+pub fn face_hero_toward_hero(game: &mut bota_server::local::LocalMatch, seat: usize, other: usize) {
+    let other = game.hero_of(other).expect("the other seat has a hero");
+    let toward = game
+        .world()
+        .transform
+        .get(other)
+        .expect("the other hero stands")
+        .pos;
+    face_hero(game, seat, toward);
+}

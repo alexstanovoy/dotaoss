@@ -822,6 +822,8 @@ fn artifact01_possessed_mask_does_not_heal_against_tower_ward_or_fortified_targe
         "Possessed Mask must not heal when hitting a Fortified/0-damage target"
     );
 
+    // The glyphed creep fights on and would strike the hero while the next attack is measured.
+    world.despawn(creep);
     // 2. Enemy ward -> heals 0 HP.
     let ward = world.spawn_unit(
         OBSERVER_WARDS[0].unit(),

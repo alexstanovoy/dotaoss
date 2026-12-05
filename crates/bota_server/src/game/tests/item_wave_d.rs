@@ -37,6 +37,18 @@ fn heroes_on_spot(spec: &[(Team, HeroId, i32)]) -> (World, Vec<Entity>) {
             u
         })
         .collect();
+    // Each faces the first hero of the other side, so that a cast takes its own time.
+    for (&unit, &(team, _, _)) in units.iter().zip(spec) {
+        let opposed = units
+            .iter()
+            .zip(spec)
+            .find(|&(_, &(other, _, _))| other != team)
+            .map(|(&other, _)| other);
+        if let Some(other) = opposed {
+            let at = world.pos(other).expect("hero stands");
+            super::hero_harness::face_toward(&mut world, unit, at);
+        }
+    }
     world.step();
     (world, units)
 }

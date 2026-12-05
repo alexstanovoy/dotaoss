@@ -40,7 +40,7 @@ const fn razorback_unit(level: usize) -> UnitDef {
         armor: 1,
         magic_resist_pct: 0,
         move_speed: ms,
-        turn_rate: rules::TURN_RATE_BRADS,
+        turn_rate: crate::turn_rate_brads(crate::Dec::of("0.6")), // KV of `npc_dota_beastmaster_boar`
         day_vision: 1400,
         night_vision: 800,
         collision: rules::MELEE_CREEP_COLLISION,
@@ -99,7 +99,7 @@ const fn raptor_unit(level: usize) -> UnitDef {
         armor: 6,
         magic_resist_pct: mr,
         move_speed: ms,
-        turn_rate: rules::TURN_RATE_BRADS,
+        turn_rate: crate::turn_rate_brads(crate::Dec::of("0.6")), // KV 0.6 of the family (`npc_dota_beastmaster_hawk`)
         day_vision: vision,
         night_vision: vision,
         collision: rules::MELEE_CREEP_COLLISION,
@@ -146,7 +146,7 @@ pub const THUNDERHIDE_UNIT: UnitDef = UnitDef {
         .value("thunderhide_base_movespeed")
         .at(0)
         .int(),
-    turn_rate: rules::TURN_RATE_BRADS,
+    turn_rate: rules::FAST_TURN_RATE_BRADS, // KV 0.9 of `npc_dota_beastmaster_thunderhide`
     day_vision: 1400,
     night_vision: 800,
     collision: rules::HERO_COLLISION,

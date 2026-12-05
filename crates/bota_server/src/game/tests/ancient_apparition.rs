@@ -426,6 +426,9 @@ fn assert_reset_clears_ice_blast_and_vortex() {
     let mut f = aa_arena(600);
     set_aa_skills(&mut f, 25, 4, 4, 0, 3);
     let foe_pos = f.pos(f.foe);
+    // Facing the spot already, so that both casts begin at once.
+    f.world.transform.get_mut(f.hero).expect("hero").facing =
+        bota_core::facing_towards(f.pos(f.hero), foe_pos);
     f.cast(0, 1, Target::Pos(foe_pos));
     f.cast(0, 3, Target::Pos(foe_pos));
     f.step(2);
@@ -597,6 +600,75 @@ fn cold_feet_deals_every_point_of_an_odd_damage_per_second() {
         }
     }
     assert_eq!(dealt, 25 * 4, "25 damage a second for four seconds");
+}
+
+/// What Dota's server did to a creep a Cold Feet landed on (`wsb_per1`, level 1): 12 or 13 damage
+/// on the tick it landed, 16 ticks later, then every 15 ticks until the eighth beat, 106 ticks
+/// after it landed, and the freeze 121 ticks after it landed with no beat of its own.
+#[test]
+fn cold_feet_beats_follow_the_landing_by_one_then_sixteen_then_fifteen_ticks_each_and_freezes_at_121()
+ {
+    let mut f = aa_arena(1500);
+    set_aa_skills(&mut f, 25, 1, 0, 0, 0);
+    disarm_both(&mut f, 600);
+    let at = f.pos(f.hero) + Vec2::from_ints(300, 0);
+    let creep = spawn_creep(&mut f.world, Team::Dire, at);
+    f.world.set_order(creep, crate::game::UnitOrder::Hold);
+    f.world.stats.get_mut(creep).expect("creep").magic_resist_bp = 0;
+    f.cast(0, 0, Target::Unit(wire_id(creep)));
+    let cold_feet = Some(bota_proto::Inflictor::Ability(AbilityId::COLD_FEET));
+    let mut landed = None;
+    let mut frozen = None;
+    let mut ended = None;
+    let mut beats = Vec::new();
+    for tick in 0..200u32 {
+        for event in f.world.step() {
+            if let bota_proto::EventKind::Damaged {
+                amount,
+                target,
+                inflictor,
+                ..
+            } = event.kind()
+                && target == wire_id(creep)
+                && inflictor == cold_feet
+            {
+                beats.push((tick, amount));
+            }
+        }
+        if landed.is_none() && f.has_effect(creep, EffectId::COLD_FEET) {
+            landed = Some(tick);
+        }
+        if frozen.is_none() && f.has_effect(creep, EffectId::COLD_FEET_FREEZE) {
+            frozen = Some(tick);
+        }
+        if landed.is_some() && ended.is_none() && !f.has_effect(creep, EffectId::COLD_FEET) {
+            ended = Some(tick);
+        }
+    }
+    let landed = landed.expect("the creep took Cold Feet");
+    let beats: Vec<(u32, i32)> = beats
+        .into_iter()
+        .map(|(tick, amount)| (tick - landed, amount))
+        .collect();
+    assert_eq!(
+        beats,
+        [
+            (0, 12),
+            (16, 13),
+            (31, 12),
+            (46, 13),
+            (61, 12),
+            (76, 13),
+            (91, 12),
+            (106, 13)
+        ]
+    );
+    assert_eq!(frozen.map(|tick| tick - landed), Some(121));
+    assert_eq!(
+        ended.map(|tick| tick - landed),
+        Some(121),
+        "the slow lasts until the freeze takes its place"
+    );
 }
 
 #[test]

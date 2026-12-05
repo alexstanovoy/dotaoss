@@ -468,6 +468,18 @@ impl ParityHarness {
         self.game.hero_of(seat).expect("hero entity")
     }
 
+    /// Turns the hero of `seat` to face a spot at once, so that a timing under test is the
+    /// ability's or the item's, not also the turn from the spawn's heading.
+    fn face_toward(&mut self, seat: usize, toward: Vec2) {
+        let hero = self.hero_entity(seat);
+        common::face_toward(self.game.world_mut(), hero, toward);
+    }
+
+    fn face_seat(&mut self, seat: usize, other: usize) {
+        let toward = self.hero(other).pos;
+        self.face_toward(seat, toward);
+    }
+
     fn hero(&self, seat: usize) -> &UnitView {
         let ent = self.hero_entity(seat);
         let handle = self.game.handle_of(seat, ent).expect("hero handle");
@@ -1274,6 +1286,7 @@ fn balmhook_triggers_on_healing_salve_and_stacks_without_overwriting() {
     );
     m.advance(1);
     let ally_seen = m.hero_id_as_seen_by(0, 1);
+    m.face_seat(0, 1);
     m.use_item(0, "item_flask", Target::Unit(ally_seen));
     m.advance(5);
     let has_salve = m.has_effect(1, "modifier_flask_healing");
@@ -8019,6 +8032,7 @@ fn crimson_guard_damage_block_does_not_block_plague_ward_attacks() {
     m.give(0, "item_crimson_guard");
 
     let pw_slot = ability_slot(m.hero(2), "venomancer_plague_ward");
+    m.face_toward(2, RIVER + Vec2::from_ints(200, 110));
     m.order(
         2,
         Order::Cast {
@@ -8749,6 +8763,11 @@ fn tp_scroll_is_spent_when_a_cancelled_channel_ends() {
         .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Tower)
         .expect("precondition: Radiant tower exists")
         .id;
+    let tower_at = m.views[0]
+        .unit(tower_id)
+        .expect("precondition: Radiant tower in view")
+        .pos;
+    m.face_toward(0, tower_at);
     m.order(
         0,
         Order::Use {

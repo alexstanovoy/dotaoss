@@ -443,6 +443,48 @@ fn naga_siren_song_of_the_siren_sleep_heal_shard_cancel_and_reset() {
     assert!(fx.world.naga_siren.splits.is_empty());
 }
 
+/// Dota's server (`wsb_per1`): Song of the Siren heals its allies a tenth of its percent a second
+/// every third tick, the first the tick after it is cast.
+#[test]
+fn song_of_the_siren_heals_every_third_tick_from_the_one_after_the_cast() {
+    let mut fx = naga_fixture(400);
+    fx.set_level_and_skills(fx.hero, 20, [1, 0, 0, 0, 1, 3, 0]);
+    fx.step(1);
+    let hero = fx.hero;
+    set_hp(&mut fx, hero, 300);
+    if let Some(m) = fx.world.mana.get_mut(fx.hero) {
+        m.mana = Fixed::from_int(500);
+    }
+    let mut landed = None;
+    let mut beats = Vec::new();
+    // The cast point is a second, and ten beats are thirty ticks past it (ticks 30 to 59).
+    for tick in 0..60u32 {
+        let commands = [Command {
+            slot: SlotId(0),
+            unit: None,
+            order: Order::Cast {
+                slot: AbilitySlot(SONG),
+                target: Target::None,
+            },
+            queue: false,
+            seq: 0,
+        }];
+        let before = fx.hp(fx.hero);
+        fx.world
+            .advance_trusted(if tick == 0 { &commands } else { &[] });
+        if landed.is_none() && fx.has_effect(fx.hero, EffectId::SONG_OF_THE_SIREN_AURA) {
+            landed = Some(tick);
+        }
+        // A beat is a few points at once; regeneration is a tenth of a point a tick.
+        if fx.hp(fx.hero) - before > Fixed::ONE {
+            beats.push(tick);
+        }
+    }
+    let landed = landed.expect("the song began");
+    let beats: Vec<u32> = beats.iter().map(|tick| tick - landed).collect();
+    assert_eq!(beats, [1, 4, 7, 10, 13, 16, 19, 22, 25, 28]);
+}
+
 #[test]
 fn naga_siren_song_starts_sleep_when_bkb_ends_and_accepts_ensnare_orders() {
     let mut fx = naga_fixture(250);

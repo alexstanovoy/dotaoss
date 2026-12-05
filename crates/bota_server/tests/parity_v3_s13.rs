@@ -267,6 +267,7 @@ mod s13 {
         m.wait(2);
         let scepter = item_by_key("item_ultimate_scepter").expect("Aghanim's Scepter");
         let slot = m.give(0, scepter);
+        common::face_hero(&mut m.game, 0, ARENA + Vec2::from_ints(-3000, 0));
         let rejects = m.try_order(
             0,
             Order::Use {

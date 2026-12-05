@@ -293,6 +293,7 @@ fn luna_lucent_beam_talent_selects_the_two_closest_units() {
     );
     let primary = game.handle(0, 1);
     let farther_hero = game.handle(0, 2);
+    common::face_hero_toward_hero(&mut game.game, 0, 1);
     game.cast(0, AbilityId::LUCENT_BEAM, Target::Unit(primary));
     for _ in 0..20 {
         if ability_damage(&game.events[0], AbilityId::LUCENT_BEAM, primary) > 0 {
@@ -554,6 +555,7 @@ fn bloodthorn_soul_rend_gives_lycan_wolves_true_strike() {
         },
     );
     let axe = game.handle(0, 1);
+    common::face_hero_toward_hero(&mut game.game, 0, 1);
     game.use_item(0, bloodthorn, Target::Unit(axe));
     assert!(
         game.hero(1)
@@ -732,6 +734,7 @@ fn replay_metadata_counts_damage_on_the_minute_boundary() {
     let dagon = game.give(0, ItemId::DAGON);
     let axe = game.handle(0, 1);
     game.cheat(0, Cheat::StartGame);
+    common::face_hero_toward_hero(&mut game.game, 0, 1);
     let use_tick = game.game.tick();
     let dagon_hits = |game: &Match| -> Vec<(u32, i32)> {
         game.events[0]
@@ -837,6 +840,7 @@ fn dominated_froglet_mage_cannot_cast_water_bubble_on_an_allied_ward() {
     );
     game.cheat(0, Cheat::SpawnNeutrals);
     let (frog_id, spot) = game.neutral(NeutralKind::FrogletMage);
+    common::face_hero(&mut game.game, 0, spot);
     game.use_item(0, helm, Target::Unit(frog_id));
     game.wait(4);
     let frog = game.views[0]

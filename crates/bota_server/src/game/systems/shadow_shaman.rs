@@ -532,11 +532,30 @@ impl World {
         let dur = self
             .lv_ticks(caster, &MASS_SERPENT_WARD_V.duration, level)
             .max(1);
+        // Dota's ring starts in the direction of the cast, every `360 / count` degrees from there
+        // and `spawn_radius` from the spot, and its wards all face the way the caster does
+        // (`wsb_ring1` on the server, casts at 0, 90, 180 and -90 degrees).
+        let (Some(at), Some(facing)) = (
+            self.pos(caster),
+            self.transform.get(caster).map(|t| t.facing),
+        ) else {
+            return false;
+        };
+        let cast_direction = if at == to {
+            facing
+        } else {
+            bota_core::facing_towards(at, to)
+        };
         for i in 0..count {
-            let brads = ((i as i32) * 65_536 / (count as i32)) as u16;
+            let brads = cast_direction
+                .brads
+                .wrapping_add(((i as i32) * 65_536 / (count as i32)) as u16);
             let spot =
                 bota_core::clamp_to_map(point_ahead(to, Angle { brads }, rules::units(spawn_r)));
-            self.spawn_serpent_ward(caster, Ab::MASS_SERPENT_WARD, spot, level, dur, 1);
+            let ward = self.spawn_serpent_ward(caster, Ab::MASS_SERPENT_WARD, spot, level, dur, 1);
+            if let Some(transform) = self.transform.get_mut(ward) {
+                transform.facing = facing;
+            }
         }
         true
     }

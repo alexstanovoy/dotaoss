@@ -23,7 +23,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, DEVOUR),
     effect!(buff, SCORCHED_EARTH),
     effect!(dispellable_debuff, INFERNAL_BLADE_BURN),
-    effect!(debuff, DOOM),
+    effect!(debuff, DOOM).with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
     effect!(buff, DOOM_AURA_SELF),
     EffectDef {
         per_source: true,

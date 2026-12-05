@@ -679,6 +679,7 @@ fn controlled_ghost_damage_locks_monkey_kings_tree_dance() {
         .min_by_key(|unit| unit.pos.distance_squared(at))
         .expect("Ghost visible next to the Helm carrier")
         .id;
+    common::face_hero(&mut game.game, 0, at);
     game.order(
         0,
         Order::Use {

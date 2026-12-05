@@ -167,6 +167,8 @@ fn devour_shard_widens_and_amplifies_only_the_stolen_spell() {
     );
     assert!(f.world.begin_ability(f.hero, AbilitySlot(4), Target::None));
     assert!(f.world.begin_ability(f.hero, AbilitySlot(1), Target::None));
+    // Scorched Earth deals nothing on the cast; this is the pulse a second on.
+    f.world.pulse_scorched_earth(f.hero, 3);
 
     let amp = |ability| {
         f.world
@@ -210,6 +212,107 @@ fn scorched_earth_buffs_speed_regen_and_damages_enemies_through_bkb() {
     assert!(
         f.hp(f.foe) < hp_before,
         "Scorched Earth must deal Magical AoE damage through 7.42 BKB"
+    );
+}
+
+/// Dota's server (`wsb_per1`, 20 a pulse): nothing on the cast, then a pulse every 30 ticks from
+/// the cast's own tick.
+#[test]
+fn scorched_earth_pulses_every_30_ticks_from_the_cast_and_none_on_it() {
+    let mut f = HeroTestFixture::new(HeroId::DOOM_BRINGER, 3000);
+    f.set_level_and_skills(f.hero, 7, [1, 1, 1, 1, 1]);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(2000)),
+    );
+    f.world.refresh_stats();
+    f.world.fill_pools(f.hero);
+    let at = f.pos(f.hero) + Vec2::from_ints(300, 0);
+    let creep = spawn_creep(&mut f.world, Team::Dire, at);
+    f.world.set_order(creep, UnitOrder::Hold);
+    f.world.stats.get_mut(creep).expect("creep").magic_resist_bp = 0;
+    let scorched = Some(Inflictor::Ability(AbilityId::SCORCHED_EARTH));
+    let mut pulses = Vec::new();
+    for tick in 0..125u32 {
+        f.world.fill_pools(creep);
+        let cast = [crate::game::Command {
+            slot: SlotId(0),
+            unit: None,
+            order: Order::Cast {
+                slot: bota_proto::AbilitySlot(1),
+                target: Target::None,
+            },
+            queue: false,
+            seq: 0,
+        }];
+        for event in f.world.advance_trusted(if tick == 0 { &cast } else { &[] }) {
+            if let EventKind::Damaged {
+                amount,
+                target,
+                inflictor,
+                ..
+            } = event.kind()
+                && target == wire_id(creep)
+                && inflictor == scorched
+            {
+                pulses.push((tick, amount));
+            }
+        }
+    }
+    assert_eq!(pulses, [(30, 20), (60, 20), (90, 20), (120, 20)]);
+}
+
+/// Dota's server (`wsb_per2`): Doom burns for the first time the very tick it takes hold and then
+/// every 30 ticks, not after the first second.
+#[test]
+fn doom_burns_on_the_tick_it_takes_hold_then_every_30_ticks() {
+    let mut f = HeroTestFixture::new(HeroId::DOOM_BRINGER, 300);
+    f.set_level_and_skills(f.hero, 12, [0, 0, 0, 1, 0]);
+    f.world.fill_pools(f.hero);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(2000)),
+    );
+    f.world.refresh_stats();
+    let doom = Some(Inflictor::Ability(AbilityId::DOOM));
+    let mut burns = Vec::new();
+    for tick in 0..125u32 {
+        f.world.fill_pools(f.foe);
+        let cast = [crate::game::Command {
+            slot: SlotId(0),
+            unit: None,
+            order: Order::Cast {
+                slot: AbilitySlot(3),
+                target: Target::Unit(wire_id(f.foe)),
+            },
+            queue: false,
+            seq: 0,
+        }];
+        for event in f.world.advance_trusted(if tick == 0 { &cast } else { &[] }) {
+            if let EventKind::Damaged {
+                amount,
+                target,
+                inflictor,
+                ..
+            } = event.kind()
+                && target == wire_id(f.foe)
+                && inflictor == doom
+            {
+                burns.push((tick, amount));
+            }
+        }
+    }
+    let first = burns.first().expect("Doom burned").0;
+    assert_eq!(
+        first,
+        ticks_of_ms(500),
+        "the first burn is the cast point's end"
+    );
+    let beats: Vec<u32> = burns.iter().map(|(tick, _)| tick - first).collect();
+    assert_eq!(beats, [0, 30, 60, 90]);
+    assert!(
+        burns.iter().all(|&(_, amount)| amount == burns[0].1),
+        "{burns:?}"
     );
 }
 

@@ -131,6 +131,7 @@ fn dagon_tiers_scale_damage_stats_cast_range_and_kill_illusions() {
     let mid = Vec2::from_ints(5000, 5000);
     world.transform.get_mut(hero).expect("pos").pos = mid;
     let victim = foe_hero(&mut world, mid + Vec2::from_ints(200, 0));
+    super::hero_harness::face_toward(&mut world, hero, mid + Vec2::from_ints(200, 0));
     hand_item(&mut world, victim, ItemId::VITALITY_BOOSTER, 0);
     // Disarm hero during vision settle so auto-attack does not alter victim HP before Dagon cast.
     put_on(&mut world, hero, ModifierKind::Disarmed, 60);

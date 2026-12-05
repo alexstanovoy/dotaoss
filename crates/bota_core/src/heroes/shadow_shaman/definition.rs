@@ -27,7 +27,7 @@ pub const SERPENT_WARD_UNIT: UnitDef = UnitDef {
     armor: 0,
     magic_resist_pct: 0,
     move_speed: 0,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
+    turn_rate: crate::rules::TOWER_TURN_RATE_BRADS, // KV 1, as `npc_dota_shadow_shaman_ward_*` carry
     day_vision: 1200,
     night_vision: 800,
     collision: crate::rules::COURIER_COLLISION,

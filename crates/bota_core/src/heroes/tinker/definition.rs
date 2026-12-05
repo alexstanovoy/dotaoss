@@ -12,7 +12,7 @@ pub const TURRET_UNIT: UnitDef = UnitDef {
     armor: 0,
     magic_resist_pct: 0,
     move_speed: 0,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
+    turn_rate: crate::turn_rate_brads(crate::Dec::of("0.55")), // KV of `npc_dota_tinker_turret*`
     day_vision: 600,
     night_vision: 600,
     collision: crate::rules::COURIER_COLLISION,

@@ -330,6 +330,55 @@ fn frost_shield_attack_reduction_pulses_and_l10_l20_l25_talents() {
     assert!(f.has_effect(f.foe, EffectId::LICH_FROST_SHIELD_SLOW));
 }
 
+/// Dota's server (`wsb_per2`): Frost Shield first pulses the third tick after it takes hold and
+/// then every 30 ticks, not after the first second.
+#[test]
+fn frost_shield_pulses_on_the_third_tick_after_it_takes_hold_then_every_30_ticks() {
+    let mut f = lich_arena(300);
+    set_lich_skills(&mut f, 25, 0, 4, 0, 0);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(2000)),
+        );
+    }
+    f.world.refresh_stats();
+    let shield = Some(Inflictor::Ability(AbilityId::FROST_SHIELD));
+    let (mut held_at, mut pulses) = (None, Vec::new());
+    for tick in 0..100u32 {
+        f.world.fill_pools(f.foe);
+        let cast = [crate::game::Command {
+            slot: SlotId(0),
+            unit: None,
+            order: Order::Cast {
+                slot: AbilitySlot(1),
+                target: Target::Unit(wire_id(f.hero)),
+            },
+            queue: false,
+            seq: 0,
+        }];
+        for event in f.world.advance_trusted(if tick == 0 { &cast } else { &[] }) {
+            if let bota_proto::EventKind::Damaged {
+                amount,
+                target,
+                inflictor,
+                ..
+            } = event.kind()
+                && target == wire_id(f.foe)
+                && inflictor == shield
+            {
+                pulses.push((tick, amount));
+            }
+        }
+        if held_at.is_none() && f.has_effect(f.hero, EffectId::LICH_FROST_SHIELD) {
+            held_at = Some(tick);
+        }
+    }
+    let held_at = held_at.expect("the shield took hold");
+    let beats: Vec<u32> = pulses.iter().map(|(tick, _)| tick - held_at).collect();
+    assert_eq!(beats, [3, 33, 63, 93]);
+}
+
 #[test]
 fn sinister_gaze_pull_mana_drain_l15_talent_and_scepter_aoe_cast_while_channeling() {
     let mut f = lich_arena(400);

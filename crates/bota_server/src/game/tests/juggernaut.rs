@@ -742,3 +742,194 @@ fn blade_fury_order_during_omnislash_is_refused_and_the_slash_keeps_running() {
         "a refused Blade Fury must not go on cooldown"
     );
 }
+
+/// A Juggernaut twenty ticks into Blade Fury or Omnislash, ordered about on the tick of the
+/// caller's choosing.
+struct Spin {
+    f: HeroTestFixture,
+}
+
+impl Spin {
+    /// A level-six Juggernaut in `context`, twenty ticks into it, mana full.
+    fn begin(context: Context) -> Self {
+        let mut f = jugg_arena(1200);
+        set_jugg_skills(&mut f, 6, 1, 1, 0, 1);
+        let creep = spin_creep(&mut f);
+        super::hero_harness::full_mana(&mut f.world, f.hero);
+        match context {
+            Context::BladeFury => f.cast(0, 0, Target::None),
+            Context::Omnislash => f.cast(0, 4, Target::Unit(wire_id(creep))),
+        }
+        f.step(20);
+        Self { f }
+    }
+
+    /// Orders the cast injected on this very tick, the way a player's click arrives.
+    fn order_now(&mut self, order: Order) -> Vec<crate::game::Event> {
+        self.f.world.advance_trusted(&[crate::game::Command {
+            slot: SlotId(0),
+            unit: None,
+            order,
+            queue: false,
+            seq: 0,
+        }])
+    }
+
+    /// The tick, counted from the order's own, the ward first stands.
+    fn ward_after_order(&mut self, ward_at: Vec2) -> Option<u32> {
+        let order = Order::Cast {
+            slot: bota_proto::AbilitySlot(1),
+            target: Target::Pos(ward_at),
+        };
+        self.order_now(order);
+        let hero = self.f.hero;
+        for tick in 0..40u32 {
+            if find_healing_ward(&self.f.world, hero).is_some() {
+                return Some(tick);
+            }
+            self.f.step(1);
+        }
+        None
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Context {
+    BladeFury,
+    Omnislash,
+}
+
+/// Dota's server (`wsb_jugg2b`): Healing Ward is cast in either, the ward stands after a turn of
+/// the facing and its 0.3 s cast point (13 ticks in the probe's Blade Fury, 10 in its Omnislash),
+/// the spell goes on running, and the ward's own mana is paid. The probe reads the ward a tick
+/// later than the world does here (12 for a quarter turn, 9 with none to make).
+#[test]
+fn healing_ward_is_cast_during_blade_fury_and_omnislash_after_the_turn_and_the_cast_point() {
+    for (context, expected_ticks) in [(Context::BladeFury, 12), (Context::Omnislash, 9)] {
+        let mut spin = Spin::begin(context);
+        let hero_at = spin.f.pos(spin.f.hero);
+        let ward_at = hero_at + Vec2::from_ints(0, 150);
+        // The ward is asked for to the side of where the hero faces (a quarter turn: a first
+        // step of 14.8 degrees and three of 25.2 cover 90).
+        let facing = bota_core::facing_towards(hero_at, hero_at + Vec2::from_ints(150, 0));
+        if let Context::BladeFury = context {
+            spin.f
+                .world
+                .transform
+                .get_mut(spin.f.hero)
+                .expect("hero")
+                .facing = facing;
+        } else {
+            super::hero_harness::face_toward(&mut spin.f.world, spin.f.hero, ward_at);
+        }
+        let mana = spin.f.world.mana.get(spin.f.hero).expect("mana").mana;
+        let stood = spin.ward_after_order(ward_at);
+        assert_eq!(stood, Some(expected_ticks), "{context:?}: the ward's tick");
+        assert!(
+            spin.f.world.refused.is_empty(),
+            "{:?}",
+            spin.f.world.refused
+        );
+        let spent = mana - spin.f.world.mana.get(spin.f.hero).expect("mana").mana;
+        assert!(
+            spent > Fixed::from_int(100),
+            "{context:?}: the ward's mana is paid: {spent}"
+        );
+        match context {
+            Context::BladeFury => assert!(spin.f.world.has_blade_fury(spin.f.hero)),
+            Context::Omnislash => assert!(spin.f.world.has_omnislash(spin.f.hero)),
+        }
+    }
+}
+
+/// Dota's server (`wsb_jugg2b`): while Blade Fury runs Black King Bar, Phase Boots, Blink Dagger
+/// and Force Staff all work; while Omnislash runs only Black King Bar and Phase Boots do, the two
+/// that move him are not used and take no cooldown.
+#[test]
+fn items_during_blade_fury_all_work_and_during_omnislash_only_those_that_do_not_move_him() {
+    use super::hero_harness::give_item_key;
+    // The cooldown left forty ticks after the order, or none where the item was not used.
+    let cooldown_after = |context: Context, key: &str| -> u32 {
+        let mut spin = Spin::begin(context);
+        let hero = spin.f.hero;
+        give_item_key(&mut spin.f.world, hero, 0, key);
+        let here = spin.f.pos(hero);
+        let target = match key {
+            "item_blink" => Target::Pos(here + Vec2::from_ints(0, 400)),
+            "item_force_staff" => Target::Unit(wire_id(hero)),
+            _ => Target::None,
+        };
+        if let Target::Pos(spot) = target {
+            super::hero_harness::face_toward(&mut spin.f.world, hero, spot);
+        }
+        spin.order_now(Order::Use {
+            slot: bota_proto::ItemSlot(0),
+            target,
+        });
+        spin.f.step(40);
+        spin.f
+            .world
+            .inventory
+            .get(hero)
+            .and_then(|bag| bag.slots[0].map(|item| item.cooldown))
+            .expect("the item stands")
+    };
+    let expected = [
+        ("item_black_king_bar", 2810, 2810),
+        ("item_phase_boots", 200, 200),
+        ("item_blink", 410, 0),
+        ("item_force_staff", 530, 0),
+    ];
+    for (key, blade_fury, omnislash) in expected {
+        assert_eq!(
+            cooldown_after(Context::BladeFury, key),
+            blade_fury,
+            "{key} in Blade Fury"
+        );
+        assert_eq!(
+            cooldown_after(Context::Omnislash, key),
+            omnislash,
+            "{key} in Omnislash"
+        );
+    }
+}
+
+/// Dota's server (`wsb_jugg2b`): a move, an attack, a stop or a hold ordered mid-Omnislash does
+/// not end it; it runs its length out (98 ticks after the cast order), and then the order's
+/// result shows: a move walks to its spot, the rest leave him where the slashes did.
+#[test]
+fn orders_during_omnislash_wait_for_it_to_end_and_then_take_effect() {
+    for (what, ends_at) in [("move", -400), ("attack", 46), ("stop", 46), ("hold", 46)] {
+        let mut f = jugg_arena(1200);
+        set_jugg_skills(&mut f, 6, 1, 1, 0, 1);
+        let creep = spin_creep(&mut f);
+        spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(260, 80));
+        f.cast(0, 4, Target::Unit(wire_id(creep)));
+        f.step(20);
+        let order = match what {
+            "move" => Order::Move {
+                target: Target::Pos(f.mid + Vec2::from_ints(-400, 0)),
+            },
+            "attack" => Order::Attack {
+                target: Target::Unit(wire_id(creep)),
+            },
+            "stop" => Order::Move {
+                target: Target::None,
+            },
+            _ => Order::Attack {
+                target: Target::None,
+            },
+        };
+        f.order(0, order);
+        let mut ended = None;
+        for tick in 21..=200u32 {
+            f.step(1);
+            if ended.is_none() && !f.world.has_omnislash(f.hero) {
+                ended = Some(tick);
+            }
+        }
+        assert_eq!(ended, Some(98), "{what}: the slash runs its length out");
+        let offset = f.pos(f.hero).x.to_int() - f.mid.x.to_int();
+        assert_eq!(offset, ends_at, "{what}: where he stands after it");
+    }
+}

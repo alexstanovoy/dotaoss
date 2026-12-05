@@ -233,6 +233,7 @@ impl Scenario {
             .game
             .handle_of(0, neutral)
             .expect("the hero can see the neutral after moving to its camp");
+        common::face_hero(&mut self.game, 0, pos);
         self.use_item(0, helm, Target::Unit(id));
         assert!(
             self.until(35, |m| m.views[0]
@@ -824,6 +825,10 @@ fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
 
     m.place(0, ARENA + Vec2::from_ints(240, 0));
     m.place(1, ARENA + Vec2::from_ints(550, 0));
+    common::face_hero(&mut m.game, 1, ARENA + Vec2::from_ints(240, 0));
+    // The view held a move speed of 321 for the ticks after the teleport and shows 310 from the tick
+    // after his body is touched: the speeds Drow starts from are read once that has settled.
+    m.advance(1);
     let axe = m.handle(1, 0);
     let drow = m.handle(1, 1);
     let before = (m.hero(1).move_speed, m.hero(1).attack_speed);

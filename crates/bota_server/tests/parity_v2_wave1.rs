@@ -256,8 +256,12 @@ mod shard_01 {
         let abyssal = m.item(1, "item_abyssal_blade");
         m.cast(0, AbilityId::COUNTERSPELL, Target::None);
         m.until(15, |m| m.effect(0, EffectId::COUNTERSPELL).is_some());
+        let antimage_at = m.hero(0).pos;
+        common::face_hero(&mut m.game, 1, antimage_at);
         m.use_item(1, abyssal, Target::Unit(m.handle(1, 0)));
-        m.advance(6);
+        // Lina walks round an obstacle to Antimage and turns to face him before the cast starts:
+        // two ticks later than when a cast took no facing.
+        m.until(12, |m| m.hero(1).statuses.bits & StatusFlags::STUNNED != 0);
         assert_ne!(
             m.hero(1).statuses.bits & StatusFlags::STUNNED,
             0,
@@ -383,6 +387,7 @@ mod shard_01 {
                 .spawn_neutral(priest_kind, WEST + Vec2::from_ints(120, 0), 0, 0);
         m.advance(2);
         let priest = m.game.handle_of(0, entity).expect("priest visible");
+        common::face_hero(&mut m.game, 0, WEST + Vec2::from_ints(120, 0));
         m.use_item(0, helm, Target::Unit(priest));
         let controlled = m.view(0).unit(priest).expect("dominated priest");
         assert_eq!(controlled.team, Team::Radiant);
@@ -2764,8 +2769,11 @@ mod shard_09 {
         }
 
         fn dominate_ancient(&mut self, seat: usize, kind: NeutralKind) -> EntityId {
-            let position = self.hero(seat).pos + Vec2::from_ints(100, 0);
+            let hero_at = self.hero(seat).pos;
+            let position = hero_at + Vec2::from_ints(100, 0);
             let creep = self.game.world_mut().spawn_neutral(kind, position, 0, 0);
+            common::face_toward(self.game.world_mut(), creep, hero_at);
+            common::face_hero(&mut self.game, seat, position);
             self.advance(1);
             let id = self
                 .game

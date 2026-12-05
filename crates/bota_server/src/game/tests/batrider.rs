@@ -48,7 +48,15 @@ fn napalm_casts_without_turning_and_only_earlier_stacks_amplify_application() {
     let facing = Angle { brads: 32768 };
     f.world.transform.get_mut(f.hero).unwrap().facing = facing;
     let before = f.hp(f.foe);
-    f.cast(0, 0, Target::Pos(target));
+    // Ordered as it is, without the harness turning the caster to its aim first.
+    super::hero_harness::order_for(
+        &mut f.world,
+        0,
+        Order::Cast {
+            slot: bota_proto::AbilitySlot(0),
+            target: Target::Pos(target),
+        },
+    );
     assert_eq!(f.world.transform.get(f.hero).unwrap().facing, facing);
     assert!(f.has_effect(f.foe, Ef::STICKY_NAPALM));
     assert_eq!(
@@ -172,6 +180,35 @@ fn firefly_ramps_speed_and_burns_the_start_of_a_long_path_after_death() {
         damage_from(&f.world.step(), f.foe, Inflictor::Ability(Ab::FIREFLY)),
         0
     );
+}
+
+/// Dota's server (`wsb_per1`): Firefly burns a foe in its trail on the third tick after the cast
+/// and then every half second, not at the end of the first interval.
+#[test]
+fn firefly_burns_on_the_third_tick_after_the_cast_then_every_fifteenth() {
+    let mut f = fixture(150);
+    teach(&mut f, 0, 0, 4, 0);
+    let mut burns = Vec::new();
+    for tick in 0..50u32 {
+        let commands = [crate::game::Command {
+            slot: SlotId(0),
+            unit: None,
+            order: Order::Cast {
+                slot: bota_proto::AbilitySlot(2),
+                target: Target::None,
+            },
+            queue: false,
+            seq: 0,
+        }];
+        let events = f
+            .world
+            .advance_trusted(if tick == 0 { &commands } else { &[] });
+        let amount = damage_from(&events, f.foe, Inflictor::Ability(Ab::FIREFLY));
+        if amount > 0 {
+            burns.push((tick, amount));
+        }
+    }
+    assert_eq!(burns, [(3, 30), (18, 30), (33, 30), (48, 30)]);
 }
 
 #[test]

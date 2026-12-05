@@ -266,6 +266,7 @@ mod shard_01 {
             m.hero(1).max_mana - before > 20,
             "Mana Break left room to restore mana"
         );
+        common::face_hero(&mut m.game, 1, Vec2::from_ints(8400, 5000));
         m.use_item(1, blink, Target::Pos(Vec2::from_ints(8400, 5000)));
         m.advance(4);
         assert_eq!(
@@ -291,6 +292,7 @@ mod shard_01 {
         m.learn(1, AbilityId::DRAGON_SLAVE);
         m.place(1, Vec2::from_ints(8075, 5150));
         m.place(2, Vec2::from_ints(8550, 5000));
+        common::face_hero(&mut m.game, 0, Vec2::from_ints(8550, 5000));
         m.cast(0, AbilityId::ICE_BLAST, Target::Pos(m.hero(2).pos));
         m.advance(14);
         m.cast(0, AbilityId::ICE_BLAST_RELEASE, Target::None);
@@ -305,6 +307,7 @@ mod shard_01 {
         let victim = m.handle(0, 2);
         let ally = m.handle(0, 1);
         m.events[0].clear();
+        common::face_hero(&mut m.game, 1, Vec2::from_ints(8550, 5000));
         m.cast(1, AbilityId::DRAGON_SLAVE, Target::Pos(m.hero(2).pos));
         m.until(35, |m| {
             m.events[0].iter().any(|event| {
@@ -1550,6 +1553,7 @@ mod shard_05 {
             .handle_of(0, ogre)
             .expect("the Ogre Frostmage is visible");
         let dominator = game.give(0, "item_helm_of_the_dominator");
+        common::face_hero(&mut game.game, 0, Vec2::from_ints(8000, 5120));
         game.use_item(0, dominator, Target::Unit(ogre_id));
         game.advance(2);
         assert_eq!(

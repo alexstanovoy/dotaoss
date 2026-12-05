@@ -1982,6 +1982,7 @@ fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldo
         bag.slots[slot] = crate::game::ItemStack::bought(ItemId::BLOOD_GRENADE, SlotId(0), tick);
     }
     let at = local.world().transform.get(hero).expect("hero").pos + Vec2::from_ints(300, 0);
+    super::hero_harness::face_toward(local.world_mut(), hero, at);
     let throw = |slot| Order::Use {
         slot: ItemSlot(slot),
         target: Target::Pos(at),

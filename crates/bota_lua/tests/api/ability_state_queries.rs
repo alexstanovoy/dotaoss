@@ -298,6 +298,7 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
             .unwrap() as u8,
     );
     let target = Target::Pos(hero.pos + Vec2::from_ints(300, 0));
+    support::face_toward(&mut local, 0, hero.pos + Vec2::from_ints(300, 0));
     support::step_issued(
         &mut local,
         &mut sessions,

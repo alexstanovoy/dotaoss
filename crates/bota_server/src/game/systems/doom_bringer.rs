@@ -312,12 +312,10 @@ impl World {
         );
         let m = m.with_cached_radius(Some(self.tick as i32));
         self.put_stat_modifier(caster, m);
-        // Immediate pulse on cast.
-        self.pulse_scorched_earth(caster, idx);
         true
     }
 
-    fn pulse_scorched_earth(&mut self, caster: Entity, lvl: usize) {
+    pub(crate) fn pulse_scorched_earth(&mut self, caster: Entity, lvl: usize) {
         let Some(pos) = self.pos(caster) else {
             return;
         };
