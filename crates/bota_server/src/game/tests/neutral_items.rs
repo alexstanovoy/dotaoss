@@ -2857,7 +2857,8 @@ fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
     // Harmonizer's KV gives 7 percentage points per ready ability, plus 9% spell lifesteal.
     equip(&mut world, rad, "item_harmonizer", "item_enhancement_vital");
     assert_eq!(world.mana_cost_rate_of(Some(rad)), 10_000);
-    cheat(&mut world, RADIANT, Cheat::LearnAbility { slot: 0 });
+    let slot = super::hero_harness::projected_slot(&world, rad, bota_proto::AbilityId::REQUIEM).0;
+    cheat(&mut world, RADIANT, Cheat::LearnAbility { slot });
     assert_eq!(world.mana_cost_rate_of(Some(rad)), 9_300);
     assert_eq!(world.stats.get(rad).unwrap().spell_lifesteal_pct, 9);
 
