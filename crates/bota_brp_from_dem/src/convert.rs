@@ -57,6 +57,7 @@ use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
 use crate::orders::{OrderContext, OrderDecoder, ProjectileAim};
 use crate::projectiles::ProjectileTracker;
 use crate::stats::{ConvertStats, VisibilityStats};
+use crate::upgrade_choice::{OrbSample, ScepterChoiceWatch};
 use crate::{ConvertError, ConvertOptions};
 
 mod source_events;
@@ -476,6 +477,7 @@ struct UnitClassLayout {
     int_total: Option<FieldPath>,
     primary_attr: Option<FieldPath>,
     ability_points: Option<FieldPath>,
+    total_ability_points: Option<FieldPath>,
     player_owner: Option<FieldPath>,
     hero_player_id: Option<FieldPath>,
     controllable_by_player64: Option<FieldPath>,
@@ -690,6 +692,7 @@ impl UnitClassLayout {
             owner_npc,
             respawn_penalty,
             reincarnating,
+            total_ability_points,
         ] = if needs_unit {
             paths(
                 entities,
@@ -702,10 +705,11 @@ impl UnitClassLayout {
                     "m_hOwnerNPC",
                     "m_flRespawnTimePenalty",
                     "m_bReincarnating",
+                    "m_iTotalAbilityPoints",
                 ],
             )
         } else {
-            [None; 7]
+            [None; 8]
         };
 
         let abilities = if matches!(
@@ -771,6 +775,7 @@ impl UnitClassLayout {
             int_total,
             primary_attr,
             ability_points,
+            total_ability_points,
             player_owner,
             hero_player_id,
             controllable_by_player64,
@@ -1664,6 +1669,9 @@ struct Converter {
     // Remember previous talent/attribute-bonus state to synthesize `Order::LearnTalent` and
     // `Order::LearnAttributeBonus` (which Source 2 7.42a omits from `SpectatorUnitOrders`).
     prev_talents: FxHashMap<SlotId, (Talents, u8)>,
+    // Follows each Invoker's orbs until the numbered Scepter option it chose shows (the replay has
+    // no order for it): see `upgrade_choice`.
+    scepter_choices: FxHashMap<SlotId, ScepterChoiceWatch>,
     // Remember per-entity visible ability ID sequence for `UnitView::ability_layout_epoch`.
     prev_ability_layout: FxHashMap<u32, (Vec<AbilityId>, u32)>,
     // Remember Bottle stored rune timestamps (`item_ent_idx -> (rune_kind, stored_at_secs)`).
@@ -1779,6 +1787,7 @@ impl Converter {
             prev_neutral_crafts: FxHashMap::default(),
             prev_hero_level: FxHashMap::default(),
             prev_talents: FxHashMap::default(),
+            scepter_choices: FxHashMap::default(),
             prev_ability_layout: FxHashMap::default(),
             bottle_rune_since: FxHashMap::default(),
             backpack_seen_items: FxHashMap::default(),
@@ -3095,6 +3104,7 @@ impl Converter {
         self.admitted_ticks = 0;
         self.last_emitted_tick = None;
         self.prev_talents.clear();
+        self.scepter_choices.clear();
         self.prev_ability_layout.clear();
         self.prev_hero_level.clear();
         self.prev_neutral_crafting.clear();
@@ -3679,6 +3689,20 @@ impl Converter {
                 self.stats.items_unmapped += kit_snap.items_unmapped;
                 self.stats.abilities_mapped += kit_snap.abilities_mapped;
                 self.stats.abilities_unmapped += kit_snap.abilities_unmapped;
+                if let Some(option) = observe_scepter_choice(
+                    &mut self.scepter_choices,
+                    (seat.slot, seat.hero),
+                    (
+                        read_i32(ent, layout.total_ability_points.as_ref()).unwrap_or(0),
+                        ab_pts,
+                    ),
+                    &kit_snap,
+                ) {
+                    self.orders
+                        .push_synthetic(seat.slot, scepter_choice_order(option));
+                    self.stats.orders.total_messages += 1;
+                    self.stats.orders.record_mapped("CHOOSE_UPGRADE_SYNTH");
+                }
                 for (ab_ent, ab_slot) in kit_snap.ability_entity_to_slot {
                     self.unit_ability_entity_map
                         .insert((h_idx, ab_ent), (AbilitySlot(ab_slot), false));
@@ -4099,6 +4123,20 @@ impl Converter {
                 self.stats.items_unmapped += kit_snap.items_unmapped;
                 self.stats.abilities_mapped += kit_snap.abilities_mapped;
                 self.stats.abilities_unmapped += kit_snap.abilities_unmapped;
+                if let Some(option) = observe_scepter_choice(
+                    &mut self.scepter_choices,
+                    (slot, hid),
+                    (
+                        read_i32(ent, layout.total_ability_points.as_ref()).unwrap_or(0),
+                        ab_pts,
+                    ),
+                    &kit_snap,
+                ) {
+                    self.orders
+                        .push_synthetic(slot, scepter_choice_order(option));
+                    self.stats.orders.total_messages += 1;
+                    self.stats.orders.record_mapped("CHOOSE_UPGRADE_SYNTH");
+                }
                 for (ab_ent, ab_slot) in kit_snap.ability_entity_to_slot {
                     self.unit_ability_entity_map
                         .insert((idx, ab_ent), (AbilitySlot(ab_slot), false));
@@ -5306,8 +5344,11 @@ impl Converter {
             let stash = seat_stash
                 .remove(&seat.slot)
                 .unwrap_or_else(|| vec![None; STASH_SLOTS]);
-            let (upgrades, scepter_active) =
+            let (mut upgrades, scepter_active) =
                 hero_upgrades.get(&seat.slot).copied().unwrap_or_default();
+            if let Some(watch) = self.scepter_choices.get(&seat.slot) {
+                upgrades.scepter_option = watch.option();
+            }
             let bb_ready_left = deadline_to_ticks_left(bb_cd_time, now_secs);
             let bb_ready_at = if bb_ready_left > 0 {
                 bota_tick.saturating_add(bb_ready_left)
@@ -7032,6 +7073,44 @@ fn structure_kind_from_name(name: &str) -> Option<UnitKind> {
         Some(UnitKind::Filler)
     } else {
         None
+    }
+}
+
+/// What an Invoker's orbs say of its Scepter option this sample: the option, once, the sample it
+/// shows chosen (Source 2 sends no order for it, see `upgrade_choice`).
+fn observe_scepter_choice(
+    watches: &mut FxHashMap<SlotId, ScepterChoiceWatch>,
+    (slot, hero): (SlotId, HeroId),
+    (total_points, unspent_points): (i32, i32),
+    kit: &crate::kit::HeroKitSnapshot,
+) -> Option<u8> {
+    if hero != HeroId::INVOKER {
+        return None;
+    }
+    let level_of = |orb: AbilityId| {
+        kit.abilities
+            .iter()
+            .find(|view| view.id == orb)
+            .and_then(|view| view.level)
+    };
+    let (quas, wex, exort) = (
+        level_of(AbilityId::QUAS)?,
+        level_of(AbilityId::WEX)?,
+        level_of(AbilityId::EXORT)?,
+    );
+    let sample = OrbSample {
+        orbs: [quas, wex, exort],
+        spent: total_points - unspent_points,
+        elsewhere: i32::try_from(kit.talents.learned.bits.count_ones()).unwrap_or(0)
+            + i32::from(kit.talents.attribute_bonus),
+    };
+    watches.entry(slot).or_default().observe(sample)
+}
+
+fn scepter_choice_order(option: u8) -> Order {
+    Order::ChooseUpgrade {
+        upgrade: bota_proto::UpgradeKind::Scepter,
+        option,
     }
 }
 
