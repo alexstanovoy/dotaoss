@@ -599,6 +599,8 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// `dota`, which differs from 3000.
 /// Hurricane's vector aim changes the terminal view in solo-mid seeds 5 and 7 when the
 /// Wildkins become visible.
+/// Iron Branch provenance moves the world hash while its tree stands in seed 2 at
+/// tick 15000 and seed 4 at tick 9000.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -636,7 +638,7 @@ const PINS: [Pinned; 7] = [
             (10500, 0x2bed_a3ba_06de_3722, 0x293d_8e09_1c97_4fbe),
             (12000, 0xf781_678d_d092_8d09, 0xbde8_e91f_c22b_ad37),
             (13500, 0x914d_1810_4a64_5b9f, 0x8bbc_d38e_406b_a5d8),
-            (15000, 0x71c5_2679_d19a_b3f4, 0x4477_be2a_2649_8c80),
+            (15000, 0x052d_5c70_87d7_82e4, 0x4477_be2a_2649_8c80),
             (16500, 0x230b_a352_8363_fff6, 0x7f95_8483_a778_f760),
             (18000, 0x0d30_4de3_8faa_51aa, 0xec31_1fc6_248b_fc1a),
         ],
@@ -674,7 +676,7 @@ const PINS: [Pinned; 7] = [
             (4500, 0xabcc_ecd9_f421_cd9c, 0xb900_3754_2231_94fc),
             (6000, 0x7174_f4ee_6c49_69f2, 0x14a4_2fd3_0156_74d8),
             (7500, 0xd9f9_c5a0_1d74_0db1, 0xc79c_6c04_4d73_27a3),
-            (9000, 0x2811_bf26_1140_8f2c, 0xf404_3ef1_ddb8_523b),
+            (9000, 0x4f61_321a_eff5_da12, 0xf404_3ef1_ddb8_523b),
             (10500, 0x39c6_3553_d8c7_cf6f, 0x0ad5_48b6_fb24_aef3),
             (12000, 0xbe34_ba2e_40c9_914d, 0x5a16_f170_46dd_ebf7),
             (13500, 0xb540_e397_98e2_c28c, 0x5b98_8579_e404_cee3),
