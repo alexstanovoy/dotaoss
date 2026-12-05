@@ -1015,10 +1015,14 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         "enemy order_delays must be stripped"
     );
     assert!(rad.tethers.is_empty(), "enemy tethers must be stripped");
-    assert!(
-        rad.aggro.is_empty(),
-        "enemy hero target/swing/draw_wait aggro must be stripped"
-    );
+    // The enemy hero swings at a unit of Radiant: it is told whom, not the windup nor the wait.
+    let [foe] = rad.aggro.as_slice() else {
+        panic!("one aggro entry, the enemy hero's: {:?}", rad.aggro);
+    };
+    assert_eq!(foe.unit, enemy_vis_id);
+    assert_eq!(foe.target, Some(own_id), "enemy hero swung target is told");
+    assert_eq!(foe.swing, None, "enemy hero swing must be stripped");
+    assert_eq!(foe.draw_wait, None, "enemy hero draw_wait must be stripped");
     assert_eq!(
         rad.player(SlotId(6)).unwrap().unit,
         None,
