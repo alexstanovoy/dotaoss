@@ -2854,9 +2854,11 @@ fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
         "Dandelion Amulet must go on cooldown after blocking"
     );
 
-    // Harmonizer: 7% mana cost cut + 9% spell lifesteal.
+    // Harmonizer's KV gives 7 percentage points per ready ability, plus 9% spell lifesteal.
     equip(&mut world, rad, "item_harmonizer", "item_enhancement_vital");
-    assert_eq!(world.stats.get(rad).unwrap().mana_cost_rate_bp, 9_300);
+    assert_eq!(world.mana_cost_rate_of(Some(rad)), 10_000);
+    cheat(&mut world, RADIANT, Cheat::LearnAbility { slot: 0 });
+    assert_eq!(world.mana_cost_rate_of(Some(rad)), 9_300);
     assert_eq!(world.stats.get(rad).unwrap().spell_lifesteal_pct, 9);
 
     // Enchanter's Bauble: amplifies enchantment stats!
