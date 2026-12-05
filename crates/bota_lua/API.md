@@ -499,7 +499,9 @@ returns false.
 bot eligibility and received timestamps as the existing damage-history queries.
 
 `bot:ActionImmediate_Courier(courier, action)` accepts the active bot's
-visible, living courier. Return moves it toward the fountain. The host also
+visible, living courier. Return moves it toward the fountain, except that a
+courier bound for or standing at a secret shop refuses it (`false`) and stays,
+as in Dota 7.42a. The host also
 maps return-stash, transfer, burst and take-and-transfer to ordinary orders.
 Trailing nil arguments are accepted. Burst requires a learned ability with
 zero remaining cooldown. It returns false for foreign couriers and unsupported
@@ -587,7 +589,7 @@ documented answer and a counted decline.
 | `GetActualIncomingDamage` | Damage after the receiver's armor or magic resistance, for physical (1), magical (2), pure (4), none (0 → `0`), all (7 → unmitigated), or hp-removal (8 → unmitigated); any other type raises. A receiver that is neither the seat's team's nor in view answers `-1` and is counted (`GetActualIncomingDamage_target_not_seen`). | Reference (teammate-or-seen gate, `-1`), seat. |
 | `GetStashValue` | Sum of catalogue costs of the stash (charges ignored) of a teammate bot. Anyone else answers `-1` and is counted (`GetStashValue_not_a_bot_teammate`). A stash the seat was never told is `nil` (`GetStashValue_stash_not_received`). | Reference (*bot* gate, `-1`), seat. |
 | `GetItemStockCount` | Remaining public stock for the receiving team; an item the shops keep no stock of is unlimited: `-1` in a strict embedding, `0` for a Workshop pack (Dota 7.42a answers `0` for those, and `0` is also what an unpriced or unavailable entry reads as). | Seat; Dota 7.42a. |
-| `GetLastHits`, `GetDenies` | The last hits and denies on the scoreboard of the teammate hero asked; `-1` for a unit that is no hero, and for an enemy hero, whose creep score the seat is not told (counted: `GetLastHits_not_told`, `GetDenies_not_told`). | Seat (the player records). |
+| `GetLastHits`, `GetDenies` | The last hits and denies on the scoreboard of the teammate hero asked; `0` for a tower, creep or courier of the seat's team (Dota 7.42a); `-1` for an enemy hero, whose creep score the seat is not told (counted: `GetLastHits_not_told`, `GetDenies_not_told`), and for any unit of the other team that is no hero (unobserved in Dota). | Seat (the player records); Dota 7.42a. |
 | `GetXPNeededToLevel` | Experience the hero still needs for its next level (250 at the first level, `0` at the last); `-1` for a unit that is no hero, and for an enemy hero, whose experience the seat is not told (counted: `GetXPNeededToLevel_not_told`). | Seat; the rules' experience table. |
 | `GetChannelTime` | Catalogue channel time; imported milliseconds keep sub-tick precision. This replaces the buff-duration read behind the existing `AbilityChannelTime` key. | Catalogue. |
 | `IsInAbilityPhase` | The identified spell is in its cast point; an item cast cannot identify its item, so `nil`; a body out of view `nil`. | Seat. |

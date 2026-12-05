@@ -1009,3 +1009,127 @@ fn an_enemy_hero_attacking_the_bot_names_it_as_its_attack_target() {
         support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
     }
 }
+
+#[test]
+fn a_building_answers_zero_last_hits_and_denies_and_no_experience_to_level() {
+    // Dota 7.42a (round-5 run probe8): an own tier-1 tower, an own creep and a courier answered GetLastHits() 0,
+    // GetDenies() 0 and GetXPNeededToLevel() -1; bota answers -1 to all three for every non-hero.
+    assert_body_completes(
+        "local tower = GetTower(GetTeam(), TOWER_MID_1) \
+         assert(tower:GetLastHits() == 0, 'tower last hits ' .. tower:GetLastHits()) \
+         assert(tower:GetDenies() == 0, 'tower denies ' .. tower:GetDenies()) \
+         assert(tower:GetXPNeededToLevel() == -1, 'tower xp to level ' .. tower:GetXPNeededToLevel())",
+    );
+}
+
+#[test]
+fn a_creep_and_a_courier_of_the_asking_team_answer_zero_last_hits_and_denies_and_no_experience_to_level()
+ {
+    // Dota 7.42a (round-5 run probe8): the asking team's creep and courier answered 0, 0 and -1, as its tower did.
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let spot = sessions[0].own_hero().expect("hero").pos + Vec2::from_ints(200, 0);
+    let world = local.world_mut();
+    world.cheats = true;
+    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
+    world.cheat(
+        SlotId(0),
+        None,
+        Cheat::CreateCreeps {
+            enemy: false,
+            at: spot,
+        },
+        &mut Vec::new(),
+    );
+    world.settle();
+    support::advance_sessions(&mut local, &mut sessions, 3);
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        r#"
+        function Think()
+            local bot = GetBot()
+            local creeps = bot:GetNearbyCreeps(1600, false)
+            assert(#creeps > 0, 'no creep of the asking team in view')
+            for name, unit in pairs({ creep = creeps[1], courier = GetCourier(0) }) do
+                assert(unit:GetLastHits() == 0, name .. ' last hits ' .. unit:GetLastHits())
+                assert(unit:GetDenies() == 0, name .. ' denies ' .. unit:GetDenies())
+                assert(unit:GetXPNeededToLevel() == -1, name .. ' xp to level ' .. unit:GetXPNeededToLevel())
+            end
+        end
+        "#,
+    );
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+}
+
+#[test]
+fn a_courier_that_stands_again_after_its_death_reads_at_base() {
+    // Dota 7.42a (round-5 runs probe8 to probe11): a courier that fell (after an errand in probe11) stood again 50 s
+    // later at its fountain and read COURIER_STATE_MOVING for two frames, then COURIER_STATE_AT_BASE for good.
+    run_until_the_second_seats_courier_falls_and_stands_again(
+        br#"
+        local sent, last = false, nil
+        function Think()
+            if GetBot():GetPlayerID() ~= 1 then return end
+            local courier = GetCourierForPlayer(1)
+            if not sent then
+                sent = true
+                GetBot():ActionImmediate_Courier(courier, COURIER_ACTION_SECRET_SHOP)
+                return
+            end
+            local state = GetCourierState(courier)
+            if state ~= COURIER_STATE_DEAD and state ~= COURIER_STATE_MOVING and last == COURIER_STATE_DEAD then
+                assert(state == COURIER_STATE_AT_BASE, 'a courier standing again reads ' .. state)
+            end
+            if state == COURIER_STATE_DEAD then last = state end
+        end
+        "#,
+    );
+}
+
+#[test]
+fn a_courier_at_the_secret_shop_refuses_a_return_and_stays() {
+    // Dota 7.42a (round-5 runs probe11 and probe12): ActionImmediate_Courier(courier, COURIER_ACTION_RETURN) answered
+    // false on the way to the secret shop and twice once there; the courier stayed AT_SECRET_SHOP for the next 90 s.
+    // bota accepts the order and walks the courier home. The courier starts outside the shop's zone: one placed inside
+    // it wanders about the shopkeeper's footprint, which is a different matter.
+    let (mut local, mut sessions) = courier_trip(secret_shop() + Vec2::from_ints(-1200, 0));
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        r#"
+        local frames, returned = 0, nil
+        function Think()
+            frames = frames + 1
+            local courier = GetCourierForPlayer(GetBot():GetPlayerID())
+            if frames == 1 then
+                assert(GetBot():ActionImmediate_Courier(courier, COURIER_ACTION_SECRET_SHOP))
+            elseif returned == nil and GetCourierState(courier) == COURIER_STATE_AT_SECRET_SHOP then
+                returned = frames
+                local accepted = GetBot():ActionImmediate_Courier(courier, COURIER_ACTION_RETURN)
+                assert(accepted == false, 'RETURN at the secret shop answered ' .. tostring(accepted))
+            elseif returned ~= nil then
+                assert(GetCourierState(courier) == COURIER_STATE_AT_SECRET_SHOP, 'the courier left: ' .. GetCourierState(courier))
+            end
+        end
+        "#,
+    );
+    let mut reached = false;
+    for _ in 0..600 {
+        let turn = lua.think(&sessions[0]).expect("think");
+        support::assert_ran_clean(&turn);
+        let orders: Vec<_> = turn.bots[0]
+            .orders
+            .iter()
+            .map(|&order| sessions[0].issue(order).expect("issue"))
+            .collect();
+        support::step_accepted(&mut local, &mut sessions, &[&orders, &[]]);
+        reached |= sessions[0].own_courier().is_some_and(|courier| {
+            courier
+                .pos
+                .within(secret_shop(), bota_proto::Fixed::from_int(400))
+        });
+    }
+    assert!(reached, "the courier reached the secret shop");
+}

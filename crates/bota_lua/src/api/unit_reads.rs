@@ -633,12 +633,20 @@ fn sheet_read(
                 .flatten()
                 .map_or(-1.0, |def| fixed_f64(bota_core::base_damage_variance(def))),
         ),
-        "GetLastHits" => Some(f64::from(creep_count(&state, player, name, |score| {
-            score.last_hits
-        }))),
-        "GetDenies" => Some(f64::from(creep_count(&state, player, name, |score| {
-            score.denies
-        }))),
+        "GetLastHits" => Some(f64::from(creep_count(
+            &state,
+            known,
+            player,
+            name,
+            |score| score.last_hits,
+        ))),
+        "GetDenies" => Some(f64::from(creep_count(
+            &state,
+            known,
+            player,
+            name,
+            |score| score.denies,
+        ))),
         "GetXPNeededToLevel" => Some(f64::from(xp_needed_to_level(&state, player))),
         _ => unreachable!(),
     };
@@ -673,9 +681,11 @@ fn teammate_hero<'a>(
     hero
 }
 
-/// The last hits or denies of a hero of the seat's own team; `-1` where it is not told.
+/// The last hits or denies of a hero of the seat's own team; `-1` where it is not told. A unit of the seat's own team
+/// that is no hero (a tower, a creep, a courier) has no score to tell, and Dota 7.42a answers `0` for it.
 fn creep_count(
     state: &State,
+    known: Option<&KnownUnit>,
     player: Option<&Player>,
     name: &'static str,
     count: impl FnOnce(bota_proto::CreepScore) -> u16,
@@ -685,6 +695,10 @@ fn creep_count(
     } else {
         "GetDenies_not_told"
     };
+    if known.is_some_and(|known| known.unit.team == state.team && known.unit.kind != UnitKind::Hero)
+    {
+        return 0;
+    }
     teammate_hero(state, player, declined)
         .and_then(|hero| hero.creep_score)
         .map_or(-1, |score| i32::from(count(score)))

@@ -98,7 +98,12 @@ fn courier_state(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
-    let value = snapshot
+    let value = own_courier_state(&state, snapshot, id).unwrap_or(COURIER_STATE_DEAD);
+    vm.results(&[Value::Number(value)])
+}
+
+fn own_courier_state(state: &State, snapshot: &Snapshot, id: EntityId) -> Option<f64> {
+    snapshot
         .units
         .iter()
         .find(|known| {
@@ -107,11 +112,11 @@ fn courier_state(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
                 && known.unit.id == id
                 && known.unit.kind == UnitKind::Courier
         })
-        .map_or(COURIER_STATE_DEAD, |known| {
-            classify_courier_state(&state, snapshot, known)
-        });
-    vm.results(&[Value::Number(value)])
+        .map(|known| classify_courier_state(state, snapshot, known))
 }
+
+/// `COURIER_ACTION_RETURN`: the courier walks home.
+const COURIER_ACTION_RETURN: i32 = 0;
 
 /// What a script reads for no courier at all.
 const COURIER_STATE_INIT: f64 = -1.0;
@@ -229,6 +234,15 @@ fn courier_action(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     } else {
         return vm.results(&[Value::Boolean(false)]);
     };
+    // Dota 7.42a (probes 11 and 12): a courier bound for or standing at the secret shop refuses a return and stays.
+    if action == COURIER_ACTION_RETURN
+        && own_courier_state(&state, snapshot, courier).is_some_and(|courier_state| {
+            courier_state == COURIER_STATE_GOING_TO_SECRET_SHOP
+                || courier_state == COURIER_STATE_AT_SECRET_SHOP
+        })
+    {
+        return vm.results(&[Value::Boolean(false)]);
+    }
     let Some(order) = resolve_courier_order(&state, snapshot, courier, action) else {
         return vm.results(&[Value::Boolean(false)]);
     };
