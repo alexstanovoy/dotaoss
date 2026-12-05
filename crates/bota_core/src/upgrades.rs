@@ -111,10 +111,17 @@ pub fn ability_aim(id: AbilityId, upgrades: HeroUpgrades) -> bota_proto::Aim {
 
 /// Whether an ability has no active cast with these Aghanim upgrades.
 pub fn ability_passive(id: AbilityId, upgrades: HeroUpgrades) -> bool {
-    (crate::ability_def(id).is_some_and(|def| def.passive)
-        && !(matches!(id, AbilityId::OVERLOAD | AbilityId::GRAVEKEEPERS_CLOAK) && upgrades.shard))
-        || (id == AbilityId::BRISTLEBACK && !upgrades.scepter_blessing)
-        || (id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !upgrades.shard)
+    match id {
+        AbilityId::BRISTLEBACK | AbilityId::REACTIVE_ARMOR => !upgrades.scepter_blessing,
+        AbilityId::BERSERKERS_BLOOD
+        | AbilityId::DISPERSION
+        | AbilityId::JUXTAPOSE
+        | AbilityId::DIVIDED_WE_STAND
+        | AbilityId::LIQUID_COURAGE => !upgrades.shard,
+        AbilityId::OVERLOAD | AbilityId::GRAVEKEEPERS_CLOAK if upgrades.shard => false,
+        AbilityId::MUTUALLY_ASSURED_DESTRUCTION => !upgrades.shard,
+        _ => crate::ability_def(id).is_some_and(|def| def.passive),
+    }
 }
 
 /// Public ability state shared by live views and projected spectator recordings.
@@ -152,6 +159,18 @@ pub fn ability_range_for(id: AbilityId, upgrades: HeroUpgrades, allied_target: b
     if id == AbilityId::SPELL_STEAL && upgrades.scepter_blessing {
         return crate::heroes::rubick::data::RUBICK_SPELL_STEAL
             .value("cast_range_scepter")
+            .talented(0, |bonus| bonus == "special_bonus_scepter")
+            .int();
+    }
+    if id == AbilityId::LIQUID_COURAGE && upgrades.shard {
+        return crate::heroes::brewmaster::data::BREWMASTER_LIQUID_COURAGE
+            .value("AbilityCastRange")
+            .talented(0, |bonus| bonus == "special_bonus_shard")
+            .int();
+    }
+    if id == AbilityId::ELECTRIC_VORTEX && upgrades.scepter_blessing {
+        return crate::heroes::storm_spirit::data::STORM_SPIRIT_ELECTRIC_VORTEX
+            .value("radius_scepter")
             .talented(0, |bonus| bonus == "special_bonus_scepter")
             .int();
     }

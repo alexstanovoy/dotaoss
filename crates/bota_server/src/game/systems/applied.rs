@@ -117,6 +117,9 @@ impl World {
             return 0;
         }
         if id == AbilityId::BRISTLEBACK {
+            if !self.has_scepter(entity) {
+                return 0;
+            }
             let at = usize::from(level.max(1) - 1);
             let base = self.lv_int(entity, &BRISTLEBACK_V.activation_manacost, at);
             return self.cost_after_rate(entity, base);
@@ -194,6 +197,31 @@ impl World {
             ),
             _ => (id, level),
         };
+        // These upgrades separate the recharge period from the between-charge cooldown
+        // (build 6997 GetCooldown); their charge specifications carry the former.
+        if matches!(
+            id,
+            AbilityId::POUNCE
+                | AbilityId::RUPTURE
+                | AbilityId::DEMONIC_PURGE
+                | AbilityId::RESONANT_PULSE
+        ) && let Some(spec) = bota_core::ability_charges::ability_charge_spec(id)
+            && self.lv_int(entity, spec.capacity, usize::from(level.max(1) - 1)) > 1
+            && let Some(interval) = bota_core::ability_charges::charged_cast_interval(id)
+        {
+            return self.cooldown_after_rate(entity, interval);
+        }
+        if id == AbilityId::ARCTIC_BURN && self.has_scepter(entity) {
+            return 0;
+        }
+        if id == AbilityId::BERSERKERS_BLOOD {
+            let value =
+                &bota_core::heroes::huskar::data::HUSKAR_BERSERKERS_BLOOD_V.activation_cooldown;
+            return self.cooldown_after_rate(
+                entity,
+                self.lv_ticks(entity, value, usize::from(level.max(1) - 1)),
+            );
+        }
         if id == AbilityId::GUSH && self.has_scepter(entity) {
             return self.cooldown_after_rate(entity, rules::GUSH_SCEPTER_COOLDOWN_TICKS);
         }
@@ -229,6 +257,9 @@ impl World {
             return self.cooldown_after_rate(entity, duration);
         }
         if id == AbilityId::BRISTLEBACK {
+            if !self.has_scepter(entity) {
+                return 0;
+            }
             let at = usize::from(level.max(1) - 1);
             let base = self.lv_ticks(entity, &BRISTLEBACK_V.activation_cooldown, at);
             return self.cooldown_after_rate(entity, base);

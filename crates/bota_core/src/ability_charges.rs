@@ -58,7 +58,9 @@ pub const fn charged_cast_interval(ability: A) -> Option<u32> {
         A::CRYPT_SWARM => crate::rules::TICKS_PER_SECOND,
         A::ESCAPE_ACT => 15,
         A::ROCKET_FLARE => crate::ticks_of_ms(250),
-        A::DEMONIC_PURGE | A::DEMONIC_CLEANSE | A::DEAD_SHOT | A::SPECTRAL_SLUG => 1,
+        A::RUPTURE | A::RESONANT_PULSE => crate::ticks_of_ms(250),
+        A::DEMONIC_PURGE | A::DEMONIC_CLEANSE => 0,
+        A::DEAD_SHOT | A::SPECTRAL_SLUG => 1,
         _ => 0,
     })
 }

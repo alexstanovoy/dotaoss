@@ -10,6 +10,9 @@ abilities!(
     DOPPELGANGER.with_cast_range(CastRange::Value(
         &data::PHANTOM_LANCER_DOPPELWALK_V.ability_cast_range
     ),),
+    PHANTOM_RUSH.with_cast_range(CastRange::Value(
+        &data::PHANTOM_LANCER_PHANTOM_EDGE_V.max_distance
+    ),),
     ILLUSORY_ARMAMENTS.with_granted_at(1),
     JUXTAPOSE.with_passive(false).with_aim(Aim::Own),
 );

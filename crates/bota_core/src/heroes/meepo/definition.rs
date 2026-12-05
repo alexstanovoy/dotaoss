@@ -21,6 +21,9 @@ pub const DIVIDED_WE_STAND: crate::AbilityDef =
         .with_passive(false)
         .with_aim(bota_proto::Aim::Unit)
         .with_range(SHARD_PICK_UP_RANGE)
+        .with_cast_range(crate::CastRange::Value(
+            &data::MEEPO_DIVIDED_WE_STAND_V.ability_cast_range,
+        ))
         .unstealable();
 
 /// Divided We Stand's Shard cast range (`AbilityCastRange` `special_bonus_shard` 250).
