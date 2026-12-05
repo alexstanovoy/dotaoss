@@ -444,42 +444,18 @@ impl World {
         level: usize,
         target: Target,
     ) -> Option<CooldownAdjust> {
-        let Target::Unit(id) = target else {
-            return None;
-        };
-        let on = self.of_wire(id)?;
-        if !self.alive(caster) || !self.alive(on) || !self.can_see_of(caster, on) {
-            return None;
-        }
-        let has_scepter = self.has_scepter(caster);
-        let same_team = self.team.get(on) == self.team.get(caster);
-        if !same_team && !has_scepter {
-            return None;
-        }
-        let kind = self.kind.get(on).copied()?;
-        if !bota_core::TargetFilter::HEROES_AND_BASIC.takes(kind, true) {
-            return None;
-        }
-
         let data = &DAZZLE_SHADOW_WAVE_V;
         let range = self.lv_int(caster, &data.ability_cast_range, level);
-        if caster != on
-            && !self.within_reach(
-                caster,
-                on,
-                rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
-            )
-        {
-            return None;
-        }
+        let cast = self.validate_unit_cast(caster, AbilityId::SHADOW_WAVE, target, Some(range), true)?;
 
         let bounce_radius = self.lv_aoe(caster, &data.bounce_radius, level);
         let damage_radius = self.lv_int(caster, &data.damage_radius, level);
         let max_other_targets = self.lv_int(caster, &data.max_targets, level).max(1) as usize;
         let amount = self.lv_int(caster, &data.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
-        let chain =
-            self.shadow_wave_chain(caster, on, has_scepter, bounce_radius, max_other_targets);
+        let chain = self.shadow_wave_chain(
+            caster, cast.target, self.has_scepter(caster), bounce_radius, max_other_targets,
+        );
         self.apply_shadow_wave(caster, &chain, damage_radius, amount, amp);
         if self.is_in_nothl_projection(caster) {
             let np_lvl = self

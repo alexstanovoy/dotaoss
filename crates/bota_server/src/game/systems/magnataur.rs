@@ -214,14 +214,17 @@ impl World {
         true
     }
 
-    /// W — Empower: friendly-only buff granting bonus base attack damage and melee cleave.
-    /// Grants `+self_multiplier`% (+30%) stronger bonuses when applied to the caster.
+    /// W — Empower: friendly buff granting bonus base attack damage and melee cleave.
+    /// The caster's stronger bonus is passive.
     pub(crate) fn cast_empower(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         let Some(cast) = self.validate_unit_cast(caster, Ab::EMPOWER, target, None, false) else {
             return false;
         };
         let on = cast.target;
-        if self.team.get(on) != self.team.get(caster) {
+        if self.team.get(on) != self.team.get(caster)
+            || bota_core::cast_unit_refusal(Ab::EMPOWER, on == caster, true, Default::default())
+                .is_some()
+        {
             return false;
         }
         let valid_kind = self.kind.get(on).copied().is_some_and(|k| {
@@ -239,12 +242,6 @@ impl World {
             return false;
         }
         let base_dmg_pct = self.lv_int(caster, &MAGNATAUR_EMPOWER_V.bonus_damage_pct, level);
-        let self_mult = self.lv_int(caster, &MAGNATAUR_EMPOWER_V.self_multiplier, level);
-        let effective_pct = if on == caster {
-            base_dmg_pct * (100 + self_mult) / 100
-        } else {
-            base_dmg_pct
-        };
         let dur = self
             .lv_ticks(caster, &MAGNATAUR_EMPOWER_V.empower_duration, level)
             .max(1);
@@ -253,7 +250,7 @@ impl World {
             Mk::stat_mod(
                 Ef::MAGNATAUR_EMPOWER,
                 StatDelta {
-                    damage_pct: effective_pct.clamp(0, i32::from(i16::MAX)) as i16,
+                    damage_pct: base_dmg_pct.clamp(0, i32::from(i16::MAX)) as i16,
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,

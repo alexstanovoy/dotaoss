@@ -338,6 +338,9 @@ impl World {
         ability: Ab,
         target: Target,
     ) {
+        if !bota_core::morph_echoable(ability) {
+            return;
+        }
         let Some(target) = self
             .unit_aimed_at(target)
             .filter(|_| matches!(target, Target::Unit(_)))

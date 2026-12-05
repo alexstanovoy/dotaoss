@@ -208,7 +208,6 @@ fn disarmed_dazzle_deals_spell_damage_without_a_scepter_shadow_wave_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn scepter_shadow_wave_accepts_an_enemy_hero_as_its_primary_target() {
     let mut scenario = Scenario::duel(HeroId::DAZZLE, HeroId::AXE);
     scenario.prepare(0);
@@ -313,7 +312,6 @@ fn press_the_attack_keeps_each_overlapping_casts_movement_bonus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn scepter_press_the_attack_can_cleanse_an_ally_by_targeting_the_ground() {
     let mut scenario = Scenario::new(&[
         (Team::Radiant, HeroId::LEGION_COMMANDER),

@@ -1533,6 +1533,10 @@ impl World {
         if self.refuses_immune_target(def, Target::Unit(target))
             || !self.marci_unit_target_allowed(unit, ability.id, mark)
             || !self.valid_disruption_target(unit, ability.id, mark)
+            || bota_core::cast_unit_refusal(ability.id, mark == unit, false, Default::default())
+                .is_some()
+            || (ability.id == bota_proto::AbilityId::STATIC_LINK
+                && self.static_link_target(unit) == Some(mark))
         {
             return Err(RejectReason::WrongTargetKind);
         }

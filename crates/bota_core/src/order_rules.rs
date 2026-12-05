@@ -5,7 +5,8 @@ use crate::{
     control::{Act, ActionControl},
 };
 use bota_proto::{
-    AbilityId, Aim, EntityId, HeroUpgrades, ItemId, RejectReason, SlotId, Target, Team, Vec2,
+    AbilityId, Aim, EntityId, HeroUpgrades, ItemId, RejectReason, SlotId, StatusFlags, Target, Team,
+    Vec2,
 };
 
 /// Exact conditions that can bar an ability before its target or mana is checked.
@@ -84,6 +85,15 @@ pub fn effective_targeting(
             .with_aim(Aim::Point)
             .with_behavior_flags(Behavior::NO_TARGET.and(Behavior::UNIT_TARGET)),
         Ab::SHACKLES if scepter => def.with_target_team(TargetTeam::Both),
+        Ab::SHADOW_WAVE if scepter => def.with_target_team(TargetTeam::Both),
+        Ab::PRESS_THE_ATTACK if scepter => def.with_behavior_flags(Behavior::POINT),
+        Ab::SURGE if has_talent("special_bonus_unique_dark_seer_3") => {
+            def.with_behavior_flags(Behavior::POINT.and(Behavior::AOE))
+        }
+        Ab::TINY_TOSS if has_talent("special_bonus_unique_tiny_5") => {
+            def.with_behavior_flags(Behavior::POINT)
+        }
+        Ab::PRIMAL_SPRING_EARLY => def.with_behavior_flags(Behavior::POINT),
         Ab::MARCI_REBOUND if upgrades.shard => def.with_target_team(TargetTeam::Both),
         Ab::COLD_FEET if has_talent("special_bonus_unique_ancient_apparition_1") => def
             .with_aim(Aim::Point)
@@ -99,6 +109,38 @@ pub fn effective_targeting(
         Ab::OVERLOAD | Ab::GRAVEKEEPERS_CLOAK if upgrades.shard => def.with_aim(Aim::Own),
         _ => *def,
     }
+}
+
+/// Target restrictions that apply to the resolved body on admission and at commit.
+pub const fn cast_unit_refusal(
+    ability: AbilityId,
+    self_target: bool,
+    allied: bool,
+    status: StatusFlags,
+) -> Option<RejectReason> {
+    if (matches!(ability, AbilityId::EMPOWER) && self_target)
+        || (matches!(ability, AbilityId::GEOMAGNETIC_GRIP)
+            && allied
+            && status.bits & (StatusFlags::ROOTED | StatusFlags::LEASHED) != 0)
+    {
+        return Some(RejectReason::WrongTargetKind);
+    }
+    None
+}
+
+/// Spells excluded from Morph's Scepter echoes by the 7.42a interaction rules.
+pub const fn morph_echoable(ability: AbilityId) -> bool {
+    !matches!(
+        ability,
+        AbilityId::HOLY_PERSUASION
+            | AbilityId::ENCHANT
+            | AbilityId::PHANTOM_STRIKE
+            | AbilityId::GOBBLE_UP
+            | AbilityId::CHARGE_OF_DARKNESS
+            | AbilityId::PLANAR_POCKET
+            | AbilityId::DARK_PORTAL
+            | AbilityId::TWIN_GATE_WARP
+    )
 }
 
 /// Whether an order has a target shape supported by the effective ability.
@@ -666,6 +708,22 @@ pub fn ability_target_kind(
     kind: Option<bota_proto::UnitKind>,
     allied: bool,
 ) -> bool {
+    use bota_proto::UnitKind;
+    let kind = match kind {
+        Some(UnitKind::Summon) => {
+            if def.target_flags.has(crate::TargetFlags::NOT_SUMMONED) {
+                return false;
+            }
+            Some(UnitKind::CreepNeutral)
+        }
+        Some(UnitKind::Roshan) if def.target_types.has(crate::UnitTargets::CREEP) => {
+            if def.target_flags.has(crate::TargetFlags::NOT_ANCIENTS) {
+                return false;
+            }
+            Some(UnitKind::CreepNeutral)
+        }
+        other => other,
+    };
     (!matches!(def.target_team, Some(TargetTeam::Friendly)) || allied)
         && kind.map_or_else(
             || def.targets.any_kind(),

@@ -26,14 +26,15 @@ impl World {
     /// attack on enemies hit.
     pub(crate) fn cast_mist_coil(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         let range = self.ability_cast_range(caster, Ab::MIST_COIL, (level + 1) as u8, false);
-        let Some((on, ally)) =
-            self.resolve_ability_unit_target(caster, Ab::MIST_COIL, target, Some(range), true)
+        let Some(cast) = self.validate_unit_cast(caster, Ab::MIST_COIL, target, Some(range), false)
         else {
             return false;
         };
+        let on = cast.target;
         if on == caster {
             return false;
         }
+        let ally = self.team.get(on) == Some(&cast.side);
         let damage_heal = self.lv_int(caster, &MIST_COIL_V.damage_heal, level);
         let self_pct = self.lv_int(caster, &MIST_COIL_V.self_damage_pct, level);
         let self_damage = (i64::from(damage_heal) * i64::from(self_pct) / 100) as i32;

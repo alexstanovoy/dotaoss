@@ -184,16 +184,18 @@ fn empower_friendly_only_self_bonus_cleave_and_passive_always_on() {
         "Passive self Empower must increase Magnus's attack damage ({dmg_passive} > {dmg_no_w})"
     );
 
-    // Casting Empower on self must NOT double-stack the bonus damage.
+    // The passive supplies Magnus's own bonus. The active order refuses self.
     let emp_slot = slot_of(&f.world, f.hero, AbilityId::EMPOWER);
-    f.cast(0, emp_slot, Target::Unit(wire_id(f.hero)));
-    f.step(15);
-    assert!(f.has_effect(f.hero, EffectId::MAGNATAUR_EMPOWER));
+    let self_order = Order::Cast {
+        slot: AbilitySlot(emp_slot),
+        target: Target::Unit(wire_id(f.hero)),
+    };
     assert_eq!(
-        stats_of(&f.world, f.hero).damage,
-        dmg_passive,
-        "Active self Empower must not double-stack with passive always_on"
+        f.world.validate_order(SlotId(0), None, &self_order),
+        Err(bota_proto::RejectReason::WrongTargetKind),
     );
+    assert!(!f.has_effect(f.hero, EffectId::MAGNATAUR_EMPOWER));
+    assert_eq!(stats_of(&f.world, f.hero).damage, dmg_passive);
 
     // Casting Empower on an enemy must be rejected!
     let enemy_order = Order::Cast {

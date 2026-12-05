@@ -182,21 +182,31 @@ impl World {
     /// haste (550 move speed floor) and phased movement. With Aghanim's Shard, leaves a damaging
     /// and slowing trail behind surged units.
     pub(crate) fn cast_surge(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::SURGE, target, None, false) else {
-            return false;
-        };
-        if self.team.get(uc.target) != self.team.get(caster) {
-            return false;
-        }
-        let dur = self.lv_ticks(caster, &SURGE_V.duration, level).max(1);
         let aoe = self.lv_int(caster, &SURGE_V.aoe_radius, level);
-        let mut allies = if aoe > 0 {
-            self.allies_in_radius(caster, uc.to, aoe, true)
-        } else {
-            vec![uc.target]
+        let (center, side, primary) = match target {
+            Target::Pos(_) if aoe > 0 => {
+                let Some((_, center, side)) = self.validate_point_cast(caster, Ab::SURGE, target, None) else {
+                    return false;
+                };
+                (center, side, None)
+            }
+            _ => {
+                let Some(cast) = self.validate_unit_cast(caster, Ab::SURGE, target, None, false) else {
+                    return false;
+                };
+                (cast.to, cast.side, Some(cast.target))
+            }
         };
-        if !allies.contains(&uc.target) {
-            allies.push(uc.target);
+        let dur = self.lv_ticks(caster, &SURGE_V.duration, level).max(1);
+        let mut allies = if aoe > 0 {
+            self.allies_in_radius(caster, center, aoe, true)
+        } else {
+            Vec::new()
+        };
+        if let Some(primary) = primary
+            && !allies.contains(&primary)
+        {
+            allies.push(primary);
         }
         let trail_r = self.lv_int(caster, &SURGE_V.trail_radius, level);
         let trail_dur = self.lv_ticks(caster, &SURGE_V.trail_duration, level);
@@ -225,7 +235,7 @@ impl World {
                 }
                 self.dark_seer.surge_trails.push(SurgeTrail {
                     owner: caster,
-                    team: uc.side,
+                    team: side,
                     unit: ally,
                     last_pos: pos,
                     dist_accum: Fixed::ZERO,

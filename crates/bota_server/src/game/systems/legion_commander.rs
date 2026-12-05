@@ -229,6 +229,15 @@ impl World {
         lvl: usize,
         target: Target,
     ) -> bool {
+        if matches!(target, Target::Pos(_)) && self.has_scepter(caster) {
+            let Some((_, point, _)) =
+                self.validate_point_cast(caster, Ab::PRESS_THE_ATTACK, target, None)
+            else {
+                return false;
+            };
+            self.apply_press_the_attack_at(caster, lvl, caster, point);
+            return true;
+        }
         let Some(uc) = self.validate_unit_cast(caster, Ab::PRESS_THE_ATTACK, target, None, false)
         else {
             return false;

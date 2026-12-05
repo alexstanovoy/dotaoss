@@ -137,8 +137,13 @@ impl World {
     ) -> Option<EarthSpiritUnit> {
         let allied = self.team.get(unit)? == self.team.get(caster)?;
         let petrified = self.earth_spirit_petrified(unit);
+        let status = bota_proto::StatusFlags {
+            bits: (u32::from(self.rooted(unit)) * bota_proto::StatusFlags::ROOTED)
+                | (u32::from(self.leashed(unit)) * bota_proto::StatusFlags::LEASHED),
+        };
         if !self.alive(caster)
             || !self.alive(unit)
+            || bota_core::cast_unit_refusal(ability, unit == caster, allied, status).is_some()
             || (!self.item_wave_c.reflecting && !self.can_see_of(caster, unit))
             || (allied && caster != unit && self.blocks_ally_targeting(unit))
             || !self.spell_reaches(ability, unit)

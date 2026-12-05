@@ -235,7 +235,6 @@ fn earthshaker_with_shard_is_blocked_by_his_own_fissure() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn geomagnetic_grip_leaves_an_earthbound_ally_in_place() {
     let mut scene = Match::new(&[
         (Team::Radiant, HeroId::EARTH_SPIRIT),
@@ -315,7 +314,6 @@ fn recasting_time_dilation_leaves_the_first_debuff_active() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn scepter_morph_keeps_excluded_spells_on_the_ordered_target() {
     let cases = [
         (
@@ -414,7 +412,6 @@ fn scepter_morph_keeps_excluded_spells_on_the_ordered_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn empower_cannot_be_cast_on_magnus_himself() {
     let mut scene = Match::duel(HeroId::MAGNATAUR, HeroId::SVEN);
     scene.place(0, ARENA);
