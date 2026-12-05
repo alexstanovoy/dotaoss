@@ -594,6 +594,8 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// losses first move the world at tick 1500 in seeds 3, 4 and 6, then at tick 3000 in seeds
 /// 1, 2, 5 and 7. Hook still changes the combined `demo` seed 4 from tick 12000 on. The aggro view's
 /// `engaged` flag changes the encoded streams and final digests, not the world checkpoints.
+/// Hurricane's vector aim changes the terminal view in solo-mid seeds 5 and 7 when the
+/// Wildkins become visible.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -697,7 +699,7 @@ const PINS: [Pinned; 7] = [
             (15000, 0xec8d_4370_d6f6_c6eb, 0x36b6_509b_6e01_9fc2),
             (16500, 0x7150_ee6f_0fd6_0583, 0x6407_e1e6_5e9d_4a83),
         ],
-        last: 0xf7ae_5fda_723a_13d4,
+        last: 0xb676_d38f_1ecf_68f7,
     },
     Pinned {
         map: MapId(0),
@@ -727,6 +729,6 @@ const PINS: [Pinned; 7] = [
             (9000, 0x7430_ebb0_309c_bb0b, 0x7a32_546b_9a6c_160a),
             (10500, 0x3bef_0026_09c1_58ca, 0x65f8_3136_91e5_eb76),
         ],
-        last: 0xe6ee_024b_7c63_d31d,
+        last: 0x7306_215d_b337_079a,
     },
 ];
