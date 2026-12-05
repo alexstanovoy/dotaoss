@@ -10,7 +10,9 @@ use bota_proto::{
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
-use crate::game::{CooldownAdjust, Dispel, DispelPower, Hit, Modifier, RemovalReason, World};
+use crate::game::{
+    CooldownAdjust, Dispel, DispelPower, Hit, MadBarrel, Modifier, RemovalReason, World,
+};
 use bota_core::heroes::techies::data::{
     TECHIES_LAND_MINES_V, TECHIES_MINEFIELD_SIGN_V, TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V,
     TECHIES_REACTIVE_TAZER_V, TECHIES_STICKY_BOMB_V, TECHIES_SUICIDE_V,
@@ -20,6 +22,12 @@ use bota_core::heroes::techies::data::{
 pub(crate) const MAX_STICKY_BOMBS_PER_OWNER: usize = 8;
 /// Hard per-owner cap on active Proximity Mines.
 pub(crate) const MAX_PROXIMITY_MINES_PER_OWNER: usize = 20;
+// A planted barrel uses the standard invisibility and true-sight rules.
+static CONCEALED_MAD_BARREL: bota_core::UnitDef = bota_core::UnitDef {
+    hides: true,
+    ..MAD_BARREL_UNIT
+};
+
 /// Hard per-owner cap on active M.A.D. death barrels.
 const MAX_MAD_DEATH_BARRELS_PER_OWNER: usize = 2;
 
@@ -66,15 +74,6 @@ pub struct MinefieldSign {
     pub lifetime_ticks: u32,
     pub active_ticks: Option<u32>,
     pub tracked: Vec<SignMoveTrack>,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct MadBarrel {
-    pub owner: Entity,
-    pub unit: Option<Entity>,
-    pub pos: Vec2,
-    pub delay_ticks: Option<u16>,
-    pub max_mana_snapshot: i32,
-    pub shard: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TazerTracker {
@@ -529,7 +528,7 @@ impl World {
         let barrel = self.spawn_timed_summon(
             caster,
             Ab::MUTUALLY_ASSURED_DESTRUCTION,
-            &MAD_BARREL_UNIT,
+            &CONCEALED_MAD_BARREL,
             clamp_to_map(aim),
             u32::MAX / 2,
             Some(3),
@@ -543,31 +542,43 @@ impl World {
             owner: caster,
             unit: Some(barrel),
             pos: clamp_to_map(aim),
-            delay_ticks: None,
             max_mana_snapshot: max_mana,
             shard: true,
         });
         true
     }
 
-    /// Shard sub-ability — Focused Detonate: manually detonates caster's planted M.A.D. barrel.
+    /// Reveals the planted barrel and arms its M.A.D. explosion fuse.
     pub(crate) fn cast_focused_detonate(&mut self, caster: Entity) -> bool {
-        let Some(idx) = self
-            .techies
-            .mad_barrels
-            .iter()
-            .position(|b| b.owner == caster && b.unit.is_some_and(|u| self.alive(u)))
+        let Some((index, unit)) =
+            self.techies
+                .mad_barrels
+                .iter()
+                .enumerate()
+                .find_map(|(i, barrel)| {
+                    (barrel.owner == caster)
+                        .then_some(barrel.unit)
+                        .flatten()
+                        .filter(|&unit| self.alive(unit))
+                        .map(|unit| (i, unit))
+                })
         else {
             return false;
         };
-        let barrel = self.techies.mad_barrels.remove(idx);
-        if let Some(u) = barrel.unit
-            && self.alive(u)
-        {
-            self.despawn(u);
-        }
-        self.explode_mad_barrel(barrel);
+        let barrel = self.techies.mad_barrels.remove(index);
+        self.def.insert(unit, crate::game::Def(&MAD_BARREL_UNIT));
+        self.ensure_stats(unit);
+        self.arm_mad_barrel(barrel);
         true
+    }
+
+    fn mad_fuse(&self, owner: Entity) -> u16 {
+        self.lv_ticks(
+            owner,
+            &TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V.explosion_delay,
+            0,
+        )
+        .clamp(1, u32::from(u16::MAX)) as u16
     }
 
     /// M.A.D. drops an exploding barrel on death.
@@ -580,43 +591,53 @@ impl World {
         let Some(pos) = self.pos(fallen) else {
             return;
         };
-        let death_count = self
-            .techies
-            .mad_barrels
-            .iter()
-            .filter(|b| b.owner == fallen && b.unit.is_none())
-            .count();
-        if death_count >= MAX_MAD_DEATH_BARRELS_PER_OWNER
-            && let Some(idx) = self
-                .techies
-                .mad_barrels
-                .iter()
-                .position(|b| b.owner == fallen && b.unit.is_none())
-        {
-            self.techies.mad_barrels.remove(idx);
-        }
-        let delay = self
-            .lv_ticks(
-                fallen,
-                &TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V.explosion_delay,
-                0,
-            )
-            .clamp(1, u32::from(u16::MAX)) as u16;
+        self.owned_effects.records.ground_zones.trim_matches(
+            MAX_MAD_DEATH_BARRELS_PER_OWNER - 1,
+            |zone| {
+                zone.owner == fallen
+                    && matches!(
+                        zone.impact.map(|impact| impact.payload),
+                        Some(crate::game::GroundImpactPayload::Mad(barrel)) if barrel.unit.is_none()
+                    )
+            },
+        );
         let max_mana = self
             .stats
             .get(fallen)
             .map_or(0, |s| s.max_mana.to_int().max(0));
-        self.techies.mad_barrels.push(MadBarrel {
+        self.arm_mad_barrel(MadBarrel {
             owner: fallen,
             unit: None,
             pos,
-            delay_ticks: Some(delay),
             max_mana_snapshot: max_mana,
             shard: self.has_shard(fallen),
         });
     }
 
-    fn explode_mad_barrel(&mut self, barrel: MadBarrel) {
+    fn arm_mad_barrel(&mut self, barrel: MadBarrel) {
+        let Some(side) = self.team.get(barrel.owner).copied() else {
+            return;
+        };
+        self.spawn_ground_zone(
+            crate::game::GroundZone::new(
+                barrel.owner,
+                side,
+                Ab::MUTUALLY_ASSURED_DESTRUCTION,
+                barrel.pos,
+                0,
+                u32::from(self.mad_fuse(barrel.owner)),
+            )
+            .with_impact(self.tick, crate::game::GroundImpactPayload::Mad(barrel)),
+        );
+    }
+
+    pub(super) fn land_mad_barrel(&mut self, barrel: MadBarrel) {
+        if let Some(unit) = barrel.unit {
+            if !self.alive(unit) {
+                return;
+            }
+            self.despawn(unit);
+        }
         let base = self.lv_int(
             barrel.owner,
             &TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V.base_damage,
@@ -698,7 +719,6 @@ impl World {
         self.tick_blast_offs();
         self.tick_proximity_mines();
         self.tick_minefield_signs();
-        self.tick_mad_barrels();
     }
 
     fn tick_sticky_bombs(&mut self) {
@@ -1173,31 +1193,5 @@ impl World {
                 });
             }
         }
-    }
-
-    fn tick_mad_barrels(&mut self) {
-        if self.techies.mad_barrels.is_empty() {
-            return;
-        }
-        let mut barrels = std::mem::take(&mut self.techies.mad_barrels);
-        let mut kept = Vec::with_capacity(barrels.len());
-        for mut b in barrels.drain(..) {
-            if let Some(u) = b.unit {
-                // Planted Shard barrel: stays until manually detonated or killed.
-                if self.alive(u) {
-                    kept.push(b);
-                }
-                continue;
-            }
-            if let Some(left) = b.delay_ticks {
-                if left > 1 {
-                    b.delay_ticks = Some(left - 1);
-                    kept.push(b);
-                } else {
-                    self.explode_mad_barrel(b);
-                }
-            }
-        }
-        self.techies.mad_barrels = kept;
     }
 }

@@ -223,7 +223,14 @@ fn slardar_slithereen_crush_damage_stun_slow_puddle_bkb_shard_and_talents() {
     );
     assert!(fx.has_effect(fx.foe, EffectId::STUNNED));
     assert!(fx.has_effect(fx.foe, EffectId::SLITHEREEN_CRUSH_SLOW));
-    assert!(!fx.world.slardar.puddles.is_empty());
+    assert!(
+        !fx.world
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .all(|zone| zone.water.is_none())
+    );
 
     // BKB: Physical damage still lands, stun & slow are blocked, Shard Corrosive Haze pierces BKB!
     fx.world
@@ -374,7 +381,14 @@ fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_talents_and_teardown() {
         base_armor - Fixed::from_int(20)
     );
     assert_target_local_haze_reveal(&mut fx);
-    let puddles_initial = fx.world.slardar.puddles.len();
+    let puddles_initial = fx
+        .world
+        .owned_effects
+        .records
+        .ground_zones
+        .iter()
+        .filter(|zone| zone.water.is_some())
+        .count();
     assert_eq!(puddles_initial, 1, "one cast leaves one Water Puddle");
 
     assert_haze_leaves_a_puddle_trail(&mut fx, puddles_initial);
@@ -405,7 +419,14 @@ fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_talents_and_teardown() {
     let mut events = Vec::new();
     fx.world
         .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut events);
-    assert!(fx.world.slardar.puddles.is_empty());
+    assert!(
+        fx.world
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .all(|zone| zone.water.is_none())
+    );
     assert!(fx.world.slardar.haze_trails.is_empty());
 }
 
@@ -418,7 +439,14 @@ fn assert_haze_leaves_a_puddle_trail(fx: &mut HeroTestFixture, puddles_initial: 
     };
     fx.step(2);
     assert!(
-        fx.world.slardar.puddles.len() > puddles_initial,
+        fx.world
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .filter(|zone| zone.water.is_some())
+            .count()
+            > puddles_initial,
         "Corrosive Haze target movement must leave a Water Puddle trail"
     );
 }
@@ -447,7 +475,16 @@ fn slardar_corrosive_haze_lotus_single_reflection_and_linkens() {
     assert!(fx.has_effect(fx.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE));
     assert!(fx.has_effect(fx.hero, EffectId::SLARDAR_AMPLIFY_DAMAGE));
     // Single reflection creates 1 puddle on foe + 1 puddle on Slardar (2 total, not 3).
-    assert_eq!(fx.world.slardar.puddles.len(), 2);
+    assert_eq!(
+        fx.world
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .filter(|zone| zone.water.is_some())
+            .count(),
+        2
+    );
 
     // 2. Original caster's Linken's Sphere blocks the single Lotus reflection.
     let mut fx2 = slardar_fixture(500);

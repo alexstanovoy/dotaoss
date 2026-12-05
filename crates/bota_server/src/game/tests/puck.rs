@@ -139,14 +139,16 @@ fn illusory_orb_and_ethereal_jaunt_damage_and_root_lock() {
     let foe_pos = f.pos(f.foe);
 
     f.cast(0, q_slot, Target::Pos(foe_pos));
-    let hp_before = f.hp(f.foe);
-    f.step(20);
+    let losses = losses_of(&run(&mut f, 20), f.foe);
     assert!(f.world.latest_illusory_orb(f.hero).is_some());
-    // Held: 280 + 35 (L10R) through Pudge's 27 % is 229.95, reported 230 once; bota also lands a
-    // second Illusory Orb blow of 7.
-    assert!(
-        f.hp(f.foe) < hp_before - Fixed::from_int(200),
-        "L4 + L10R Illusory Orb must deal Magical damage along its path"
+    // Pudge is inside the passing Orb and within its radius at the first
+    // half-second beat. Base damage is 280 + 35 with the level 10 talent.
+    assert_eq!(
+        losses,
+        [
+            (Some(Inflictor::Ability(Ab::ILLUSORY_ORB)), 230),
+            (Some(Inflictor::Ability(Ab::ILLUSORY_ORB)), 7),
+        ]
     );
 
     // Rooted Puck cannot cast Ethereal Jaunt (ROOT_DISABLES).
@@ -418,17 +420,8 @@ fn orb_vector_bends_and_pulses_and_leaves_team_vision() {
             _ => None,
         })
         .collect();
-    let target = f.world.stats.get(f.foe).unwrap();
-    let expected = [280, 280 * 3 / 100].map(|dmg| {
-        super::hero_harness::reported_damage(
-            dmg,
-            DamageKind::Magical,
-            target.armor,
-            target.magic_resist_bp,
-        )
-    });
-    // Dota: 280 * 0.73 = 204.4 and 8.4 * 0.73 = 6.1 (bota truncates the pulse to 8 first: 5).
-    assert_eq!(damage, expected, "one impact and a separate 3% pulse");
+    // 280 impact damage and a 3% pulse through Pudge's 27% resistance.
+    assert_eq!(damage, [205, 7], "one impact and a separate 3% pulse");
     assert!(
         f.pos(f.world.latest_illusory_orb(f.hero).expect("in-flight orb"))
             .y

@@ -76,11 +76,10 @@ pub struct MarchBot {
     pub heal_per_sec: i32,
     pub heal_ticks: u16,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct TurretDrop {
+#[derive(Clone, Copy)]
+struct TurretDrop {
     pub owner: Entity,
     pub pos: Vec2,
-    pub delay_ticks: u16,
     pub level: u8,
     pub scepter: bool,
 }
@@ -91,6 +90,7 @@ pub struct DeployedTurret {
     pub level: u8,
     pub scepter: bool,
     pub fire_cd: u16,
+    pub activates_at: u32,
     /// The hero it keeps firing at while that hero stays in its range and in sight.
     pub held: Option<Entity>,
 }
@@ -128,7 +128,6 @@ pub struct KeenTeleportChannel {
 pub struct TinkerState {
     pub march_zones: Vec<MarchZone>,
     pub march_bots: Vec<MarchBot>,
-    pub turret_drops: Vec<TurretDrop>,
     pub turrets: Vec<DeployedTurret>,
     pub turret_missiles: Vec<TurretMissile>,
     pub keen_teleports: Vec<KeenTeleportChannel>,
@@ -139,14 +138,12 @@ impl TinkerState {
         let Self {
             march_zones,
             march_bots,
-            turret_drops,
             turrets,
             turret_missiles,
             keen_teleports,
         } = self;
         march_zones.is_empty()
             && march_bots.is_empty()
-            && turret_drops.is_empty()
             && turrets.is_empty()
             && turret_missiles.is_empty()
             && keen_teleports.is_empty()
@@ -162,10 +159,6 @@ impl StateHash for TinkerState {
         if !self.march_bots.is_empty() {
             fnv.u8(0x52);
             self.march_bots.state_hash(fnv);
-        }
-        if !self.turret_drops.is_empty() {
-            fnv.u8(0x53);
-            self.turret_drops.state_hash(fnv);
         }
         if !self.turrets.is_empty() {
             fnv.u8(0x54);
@@ -345,34 +338,39 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Some((_, aim, _)) = self.validate_point_cast(caster, Ab::DEPLOY_TURRETS, target, None)
+        let Some((_, aim, side)) =
+            self.validate_point_cast(caster, Ab::DEPLOY_TURRETS, target, None)
         else {
             return false;
         };
-        let owned = self
-            .tinker
-            .turret_drops
-            .iter()
-            .filter(|d| d.owner == caster)
-            .count();
-        if owned >= MAX_TURRET_DROPS_PER_OWNER
-            && let Some(idx) = self
-                .tinker
-                .turret_drops
-                .iter()
-                .position(|d| d.owner == caster)
-        {
-            self.tinker.turret_drops.remove(idx);
-        }
+        self.owned_effects.records.ground_zones.trim_matches(
+            MAX_TURRET_DROPS_PER_OWNER - 1,
+            |zone| {
+                zone.owner == caster && zone.ability == Ab::DEPLOY_TURRETS && zone.impact.is_some()
+            },
+        );
         let delay = self
             .lv_ticks(caster, &TINKER_DEPLOY_TURRETS_V.drop_delay, level)
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        self.tinker.turret_drops.push(TurretDrop {
-            owner: caster,
-            pos: clamp_to_map(aim),
-            delay_ticks: delay,
-            level: level as u8,
-            scepter: self.has_scepter(caster),
+            .max(1);
+        let radius = self.lv_int(caster, &TINKER_DEPLOY_TURRETS_V.drop_aoe_radius, level);
+        let scepter = self.has_scepter(caster);
+        self.spawn_ground_zone(crate::game::GroundZone {
+            fells_trees: true,
+            ..crate::game::GroundZone::new(
+                caster,
+                side,
+                Ab::DEPLOY_TURRETS,
+                clamp_to_map(aim),
+                radius,
+                delay,
+            )
+            .with_impact(
+                self.tick,
+                crate::game::GroundImpactPayload::Turret {
+                    level: level as u8,
+                    scepter,
+                },
+            )
         });
         true
     }
@@ -716,7 +714,6 @@ impl World {
         if full {
             self.tinker.march_zones.retain(|z| z.owner != entity);
             self.tinker.march_bots.retain(|b| b.owner != entity);
-            self.tinker.turret_drops.retain(|d| d.owner != entity);
             self.tinker.turret_missiles.retain(|m| m.owner != entity);
             let mut to_despawn = Vec::new();
             self.tinker.turrets.retain(|t| {
@@ -740,7 +737,6 @@ impl World {
     pub(crate) fn tick_tinker(&mut self) {
         self.tick_march_zones();
         self.tick_march_bots();
-        self.tick_turret_drops();
         self.tick_turrets();
         self.tick_turret_missiles();
     }
@@ -929,22 +925,20 @@ impl World {
         false
     }
 
-    fn tick_turret_drops(&mut self) {
-        if self.tinker.turret_drops.is_empty() {
-            return;
-        }
-        let mut drops = std::mem::take(&mut self.tinker.turret_drops);
-        let mut kept = Vec::with_capacity(drops.len());
-        for mut d in drops.drain(..) {
-            if d.delay_ticks > 1 {
-                d.delay_ticks -= 1;
-                kept.push(d);
-                continue;
-            }
-            self.impact_turret_drop(d);
-            self.spawn_deployed_turrets(d);
-        }
-        self.tinker.turret_drops = kept;
+    pub(super) fn land_turret_zone(
+        &mut self,
+        zone: &crate::game::GroundZone,
+        level: u8,
+        scepter: bool,
+    ) {
+        let drop = TurretDrop {
+            owner: zone.owner,
+            pos: zone.center,
+            level,
+            scepter,
+        };
+        self.impact_turret_drop(drop);
+        self.spawn_deployed_turrets(drop);
     }
 
     fn knockback_from_turret_drop(
@@ -1067,14 +1061,27 @@ impl World {
             }
             self.ensure_stats(turret);
             self.fill_pools(turret);
-            self.tinker.turrets.push(DeployedTurret {
+            let activation = self.lv_ticks(d.owner, &TINKER_DEPLOY_TURRETS_V.activation_time, lvl);
+            // 7.41: one turret activates every half-second. The first uses activation_time.
+            let stagger = i as u32 * (rules::TICKS_PER_SECOND / 2);
+            let mut turret = DeployedTurret {
                 unit: turret,
                 owner: d.owner,
                 level: d.level,
                 scepter: d.scepter,
                 fire_cd: 0,
+                activates_at: self.tick + activation + stagger,
                 held: None,
-            });
+            };
+            // The impact phase is after the ongoing turret phase. Integrate
+            // only the new opening missile here, in its own launch tick.
+            if turret.activates_at == self.tick
+                && let Some(mut missile) = self.try_fire_turret(&mut turret)
+                && self.advance_turret_missile(&mut missile)
+            {
+                self.tinker.turret_missiles.push(missile);
+            }
+            self.tinker.turrets.push(turret);
         }
     }
 
@@ -1090,18 +1097,18 @@ impl World {
             }
             if t.fire_cd > 0 {
                 t.fire_cd -= 1;
-            } else {
-                self.try_fire_turret(&mut t);
+            } else if self.tick >= t.activates_at
+                && let Some(missile) = self.try_fire_turret(&mut t)
+            {
+                self.tinker.turret_missiles.push(missile);
             }
             kept.push(t);
         }
         self.tinker.turrets = kept;
     }
 
-    fn try_fire_turret(&mut self, t: &mut DeployedTurret) {
-        let Some(tpos) = self.pos(t.unit) else {
-            return;
-        };
+    fn try_fire_turret(&mut self, t: &mut DeployedTurret) -> Option<TurretMissile> {
+        let tpos = self.pos(t.unit)?;
         let lvl = usize::from(t.level);
         let mut target_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_target_range, lvl);
         let mut missile_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_range, lvl);
@@ -1119,9 +1126,7 @@ impl World {
         }
         let aimed = self.turret_aim(t, tpos, target_r);
         t.held = aimed.map(|(target, _)| target);
-        let Some((_, aim)) = aimed else {
-            return;
-        };
+        let (_, aim) = aimed?;
         let owned_m = self
             .tinker
             .turret_missiles
@@ -1142,7 +1147,8 @@ impl World {
         let splash_pct = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.splash_pct, lvl);
         let splash_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.radius_explosion, lvl);
         let width = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_width, lvl);
-        self.tinker.turret_missiles.push(TurretMissile {
+        t.fire_cd = interval.clamp(1, u32::from(u16::MAX)) as u16;
+        Some(TurretMissile {
             owner: t.owner,
             pos: tpos,
             dir_x_milli: dx as i16,
@@ -1153,8 +1159,7 @@ impl World {
             splash_pct,
             splash_r,
             width,
-        });
-        t.fire_cd = interval.clamp(1, u32::from(u16::MAX)) as u16;
+        })
     }
 
     /// The hero a turret fires at and where it stands: the one it already fires at while it
@@ -1176,63 +1181,57 @@ impl World {
     }
 
     fn tick_turret_missiles(&mut self) {
-        if self.tinker.turret_missiles.is_empty() {
-            return;
-        }
         let mut missiles = std::mem::take(&mut self.tinker.turret_missiles);
-        let mut kept = Vec::with_capacity(missiles.len());
-        let one = i64::from(Fixed::ONE.raw);
-        for mut m in missiles.drain(..) {
-            m.pos = clamp_to_map(Vec2 {
-                x: Fixed {
-                    raw: m.pos.x.raw
-                        + (i64::from(m.dir_x_milli) * i64::from(m.speed_per_tick) * one / 1000)
-                            as i32,
-                },
-                y: Fixed {
-                    raw: m.pos.y.raw
-                        + (i64::from(m.dir_y_milli) * i64::from(m.speed_per_tick) * one / 1000)
-                            as i32,
-                },
-            });
-            m.dist_left -= m.speed_per_tick;
+        missiles.retain_mut(|missile| self.advance_turret_missile(missile));
+        self.tinker.turret_missiles = missiles;
+    }
 
-            let touched = self.enemy_area_targets(m.owner, m.pos, m.width, true);
-            let hit = self.best_ranked(m.owner, None, touched, |e| {
-                self.pos(e).map_or(i64::MAX, |p| p.distance_squared(m.pos))
-            });
-            if let Some(primary) = hit {
-                let amp = self.outgoing_spell_amp_bp(Some(m.owner), Dk::Magical);
-                self.push_spell_hit(
-                    Some(m.owner),
-                    Ab::DEPLOY_TURRETS,
-                    primary,
-                    m.damage,
-                    Dk::Magical,
-                    amp,
-                );
-                let splash_dmg = m.damage * m.splash_pct / 100;
-                if splash_dmg > 0 {
-                    let center = self.pos(primary).unwrap_or(m.pos);
-                    for enemy in self.enemy_area_targets(m.owner, center, m.splash_r, true) {
-                        if enemy != primary {
-                            self.push_spell_hit(
-                                Some(m.owner),
-                                Ab::DEPLOY_TURRETS,
-                                enemy,
-                                splash_dmg,
-                                Dk::Magical,
-                                amp,
-                            );
-                        }
+    fn advance_turret_missile(&mut self, m: &mut TurretMissile) -> bool {
+        let one = i64::from(Fixed::ONE.raw);
+        m.pos = clamp_to_map(Vec2 {
+            x: Fixed {
+                raw: m.pos.x.raw
+                    + (i64::from(m.dir_x_milli) * i64::from(m.speed_per_tick) * one / 1000) as i32,
+            },
+            y: Fixed {
+                raw: m.pos.y.raw
+                    + (i64::from(m.dir_y_milli) * i64::from(m.speed_per_tick) * one / 1000) as i32,
+            },
+        });
+        m.dist_left -= m.speed_per_tick;
+
+        let touched = self.enemy_area_targets(m.owner, m.pos, m.width, true);
+        let hit = self.best_ranked(m.owner, None, touched, |e| {
+            self.pos(e).map_or(i64::MAX, |p| p.distance_squared(m.pos))
+        });
+        if let Some(primary) = hit {
+            let amp = self.outgoing_spell_amp_bp(Some(m.owner), Dk::Magical);
+            self.push_spell_hit(
+                Some(m.owner),
+                Ab::DEPLOY_TURRETS,
+                primary,
+                m.damage,
+                Dk::Magical,
+                amp,
+            );
+            let splash_dmg = m.damage * m.splash_pct / 100;
+            if splash_dmg > 0 {
+                let center = self.pos(primary).unwrap_or(m.pos);
+                for enemy in self.enemy_area_targets(m.owner, center, m.splash_r, true) {
+                    if enemy != primary {
+                        self.push_spell_hit(
+                            Some(m.owner),
+                            Ab::DEPLOY_TURRETS,
+                            enemy,
+                            splash_dmg,
+                            Dk::Magical,
+                            amp,
+                        );
                     }
                 }
-                continue;
             }
-            if m.dist_left > 0 {
-                kept.push(m);
-            }
+            return false;
         }
-        self.tinker.turret_missiles = kept;
+        m.dist_left > 0
     }
 }

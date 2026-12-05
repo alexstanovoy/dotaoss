@@ -420,7 +420,6 @@ fn scepter_morph_echo_hex_expires_before_the_primary_hex() {
 const FUSE: u32 = 45;
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn techies_shard_mad_does_no_damage_until_the_detonation_fuse_runs_out() {
     let mut scenario = Scenario::duel(HeroId::TECHIES, HeroId::AXE);
     scenario.cheat(0, Cheat::ToggleUpgrade { scepter: false });
@@ -460,7 +459,6 @@ fn techies_shard_mad_does_no_damage_until_the_detonation_fuse_runs_out() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn techies_shard_mad_stays_hidden_from_enemies_before_detonation() {
     let mut scenario = Scenario::duel(HeroId::TECHIES, HeroId::AXE);
     scenario.cheat(0, Cheat::ToggleUpgrade { scepter: false });

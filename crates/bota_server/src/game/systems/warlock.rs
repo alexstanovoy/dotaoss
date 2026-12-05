@@ -368,12 +368,8 @@ impl World {
         let delay_ticks = self
             .lv_ticks(caster, &WARLOCK_RAIN_OF_CHAOS_V.stun_delay, level)
             .max(1);
-        let delay_u16 = delay_ticks.min(u32::from(u16::MAX)) as u16;
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: delay_u16,
-            next_tick_in: delay_u16,
-            damage: level as i32,
-            pierces_bkb: true,
+            fells_trees: true,
             modifier_ticks: stun_ticks,
             ..GroundZone::new(
                 caster,
@@ -383,21 +379,11 @@ impl World {
                 aoe,
                 delay_ticks,
             )
+            .with_impact(
+                self.tick,
+                crate::game::GroundImpactPayload::Offering { level: level as u8 },
+            )
         });
-        true
-    }
-
-    pub(crate) fn try_land_chaotic_offering(&mut self, zone: &crate::game::GroundZone) -> bool {
-        if zone.ability != AbilityId::CHAOTIC_OFFERING {
-            return false;
-        }
-        self.land_chaotic_offering(
-            zone.owner,
-            zone.damage.max(0) as usize,
-            zone.center,
-            zone.radius,
-            zone.modifier_ticks,
-        );
         true
     }
 

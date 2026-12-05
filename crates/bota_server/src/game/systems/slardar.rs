@@ -9,8 +9,8 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    HazeTrail, Hit, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, Modifier, ModifierExtra, RemovalReason,
-    WaterPuddle, World,
+    GroundWater, GroundZone, HazeTrail, Hit, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, Modifier,
+    ModifierExtra, RemovalReason, World,
 };
 use bota_core::heroes::slardar::data::{
     SLARDAR_AMPLIFY_DAMAGE_V as CORROSIVE_HAZE_V, SLARDAR_BASH_V as BASH_OF_THE_DEEP_V,
@@ -19,18 +19,30 @@ use bota_core::heroes::slardar::data::{
 };
 
 impl World {
-    fn spawn_water_puddle(&mut self, owner: Entity, center: Vec2, radius: Fixed, ticks: u32) {
+    fn spawn_water_puddle(
+        &mut self,
+        owner: Entity,
+        ability: Ab,
+        center: Vec2,
+        radius: Fixed,
+        ticks: u32,
+    ) {
+        let Some(team) = self.team.get(owner).copied() else {
+            return;
+        };
         if ticks == 0 || radius <= Fixed::ZERO {
             return;
         }
-        if self.slardar.puddles.len() >= MAX_SLARDAR_PUDDLES {
-            self.slardar.puddles.remove(0);
-        }
-        self.slardar.puddles.push(WaterPuddle {
-            owner,
-            center,
-            radius,
-            remaining_ticks: ticks,
+        self.owned_effects
+            .records
+            .ground_zones
+            .trim_matches(MAX_SLARDAR_PUDDLES - 1, |zone| zone.water.is_some());
+        self.spawn_ground_zone(GroundZone {
+            water: Some(GroundWater {
+                radius,
+                expires_at: self.tick + ticks,
+            }),
+            ..GroundZone::new(owner, team, ability, center, radius.to_int(), ticks)
         });
         self.dirty_stats.water_changed = true;
     }
@@ -82,7 +94,13 @@ impl World {
         let shard_amp_ticks = self.lv_ticks(caster, &SLITHEREEN_CRUSH_V.shard_amp_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
 
-        self.spawn_water_puddle(caster, pos, puddle_radius, puddle_ticks);
+        self.spawn_water_puddle(
+            caster,
+            Ab::SLITHEREEN_CRUSH,
+            pos,
+            puddle_radius,
+            puddle_ticks,
+        );
 
         // Physical spell damage hits BKB'd targets; stun and slow are blocked by Debuff Immunity.
         for enemy in self.enemy_area_targets(caster, pos, radius, true) {
@@ -211,7 +229,7 @@ impl World {
         );
         let puddle_ticks = self.lv_ticks(caster, &CORROSIVE_HAZE_V.puddle_duration, lvl);
         if let Some(pos) = self.pos(on) {
-            self.spawn_water_puddle(caster, pos, puddle_radius, puddle_ticks);
+            self.spawn_water_puddle(caster, Ab::CORROSIVE_HAZE, pos, puddle_radius, puddle_ticks);
             self.slardar.haze_trails.retain(|t| t.target != on);
             if self.slardar.haze_trails.len() >= MAX_HAZE_TRAILS {
                 self.slardar.haze_trails.remove(0);
@@ -305,22 +323,8 @@ impl World {
         }
     }
 
-    /// Per-tick Slardar update: expires Water Puddles, spawns Corrosive Haze puddle trails,
-    /// ends Guardian Sprint's 2.5s slow-immunity burst, and maintains Seaborn Sentinel innate.
+    /// Lays pools along Corrosive Haze trails and maintains Seaborn Sentinel.
     pub(crate) fn tick_slardar(&mut self) {
-        // 1. Decay Water Puddles.
-        let puddle_count = self.slardar.puddles.len();
-        self.slardar.puddles.retain_mut(|p| {
-            if p.remaining_ticks <= 1 {
-                false
-            } else {
-                p.remaining_ticks -= 1;
-                true
-            }
-        });
-        self.dirty_stats.water_changed |= self.slardar.puddles.len() != puddle_count;
-
-        // 2. Corrosive Haze puddle trails.
         if !self.slardar.haze_trails.is_empty() {
             let trails = std::mem::take(&mut self.slardar.haze_trails);
             let mut kept = Vec::with_capacity(trails.len());
@@ -332,7 +336,13 @@ impl World {
                 if let Some(pos) = self.pos(tr.target)
                     && !pos.within(tr.last_pos, tr.puddle_radius)
                 {
-                    self.spawn_water_puddle(tr.caster, pos, tr.puddle_radius, tr.puddle_ticks);
+                    self.spawn_water_puddle(
+                        tr.caster,
+                        Ab::CORROSIVE_HAZE,
+                        pos,
+                        tr.puddle_radius,
+                        tr.puddle_ticks,
+                    );
                     tr.last_pos = pos;
                 }
                 kept.push(tr);
@@ -344,7 +354,7 @@ impl World {
     }
 
     fn tick_seaborn_sentinel(&mut self) {
-        // 4. Seaborn Sentinel innate: active while in river or any Water Puddle (respects Break).
+        // Seaborn Sentinel: active while in river or any Water Puddle (respects Break).
         let candidates =
             self.snapshot_carrier(Carrier::Ability(Ab::SEABORN_SENTINEL), self.backwards);
         for u in candidates.iter().copied() {
@@ -403,9 +413,9 @@ impl World {
     pub(crate) fn teardown_slardar(&mut self, entity: Entity, full: bool) {
         self.slardar.haze_trails.retain(|t| t.target != entity);
         if full {
-            let puddle_count = self.slardar.puddles.len();
-            self.slardar.puddles.retain(|p| p.owner != entity);
-            self.dirty_stats.water_changed |= self.slardar.puddles.len() != puddle_count;
+            // Owned zones have already been removed by combat teardown.
+            // Units that could own them may have changed others' water stats.
+            self.dirty_stats.water_changed |= self.def.contains(entity);
             self.slardar.haze_trails.retain(|t| t.caster != entity);
         }
     }

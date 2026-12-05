@@ -3,7 +3,7 @@
 use bota_core::{ModifierKind, kind_def};
 use bota_proto::{AbilityId, Fixed, Inflictor, Team, UnitKind, Vec2};
 
-use crate::game::{Entity, GroundZone, Hit, World};
+use crate::game::{Entity, GroundImpact, GroundImpactPayload, GroundZone, Hit, World};
 
 impl World {
     /// Spawns a bounded [`GroundZone`], evicting the oldest active zone (FIFO) when at
@@ -12,13 +12,35 @@ impl World {
         if zone.remaining_ticks == 0 {
             return;
         }
+        let zones = &self.owned_effects.records.ground_zones;
+        let oldest = (zones.iter().len() >= crate::game::MAX_GROUND_ZONES)
+            .then(|| zones.iter().next().copied())
+            .flatten();
+        self.dirty_stats.water_changed |= oldest.is_some_and(|zone| zone.water.is_some());
         self.register_owned_record(zone);
+        if let Some(GroundImpact {
+            payload: GroundImpactPayload::Mad(barrel),
+            ..
+        }) = oldest.and_then(|zone| zone.impact)
+            && let Some(unit) = barrel.unit.filter(|&unit| self.alive(unit))
+        {
+            self.despawn(unit);
+        }
     }
 
     /// Advances all active [`GroundZone`] instances by one tick, firing periodic pulses and
     /// expiring zones whose `remaining_ticks` reach zero.
     pub(crate) fn tick_ground_zones(&mut self) {
         self.advance_owned_records(|world, zone: &mut GroundZone| {
+            if let Some(water) = zone.water {
+                zone.remaining_ticks = water.expires_at.saturating_sub(world.tick);
+                world.dirty_stats.water_changed |= zone.remaining_ticks == 0;
+                return zone.remaining_ticks != 0;
+            }
+            if let Some(impact) = zone.impact {
+                zone.remaining_ticks = impact.land_at.saturating_sub(world.tick);
+                return zone.remaining_ticks > 0 || world.land_ground_impact(zone, impact);
+            }
             if zone.remaining_ticks == 0 {
                 return false;
             }
@@ -31,6 +53,61 @@ impl World {
             zone.remaining_ticks -= 1;
             zone.remaining_ticks > 0
         });
+    }
+
+    fn land_ground_impact(&mut self, zone: &mut GroundZone, impact: GroundImpact) -> bool {
+        self.fell_ground_zone_trees(zone);
+        match impact.payload {
+            GroundImpactPayload::SplitEarth {
+                repeats_left,
+                interval,
+                radius_increase,
+            } => {
+                self.land_split_earth(
+                    zone.owner,
+                    zone.center,
+                    zone.radius,
+                    zone.damage,
+                    zone.damage_amp_bp,
+                    zone.modifier_ticks,
+                );
+                if repeats_left > 0 {
+                    zone.radius = zone.radius.saturating_add(radius_increase);
+                    zone.remaining_ticks = interval;
+                    zone.impact = Some(GroundImpact {
+                        land_at: self.tick + interval,
+                        payload: GroundImpactPayload::SplitEarth {
+                            repeats_left: repeats_left - 1,
+                            interval,
+                            radius_increase,
+                        },
+                    });
+                    return true;
+                }
+            }
+            GroundImpactPayload::Starfall { target } => self.land_starfall(zone, target),
+            GroundImpactPayload::Mad(barrel) => self.land_mad_barrel(barrel),
+            GroundImpactPayload::Turret { level, scepter } => {
+                self.land_turret_zone(zone, level, scepter)
+            }
+            GroundImpactPayload::Offering { level } => {
+                self.land_chaotic_offering(
+                    zone.owner,
+                    usize::from(level),
+                    zone.center,
+                    zone.radius,
+                    zone.modifier_ticks,
+                );
+            }
+        }
+        false
+    }
+
+    fn fell_ground_zone_trees(&mut self, zone: &GroundZone) {
+        if zone.fells_trees {
+            let reach = self.widened_units_of(zone.owner, zone.radius);
+            self.fell_trees_along(zone.center, zone.center, reach, zone.owner);
+        }
     }
 
     fn pulse_ground_zone(&mut self, zone: &GroundZone) {
@@ -46,9 +123,7 @@ impl World {
             }
             return;
         }
-        if self.try_land_chaotic_offering(zone) {
-            return;
-        }
+        self.fell_ground_zone_trees(zone);
         let reach = self.widened_of(zone.owner, zone.radius);
         let with = Inflictor::Ability(zone.ability);
         if zone.ability == bota_proto::AbilityId::MIDNIGHT_PULSE {

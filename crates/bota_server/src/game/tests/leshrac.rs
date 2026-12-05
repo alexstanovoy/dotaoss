@@ -149,7 +149,12 @@ fn assert_shard_split_earth_repeats(f: &mut HeroTestFixture, q_slot: u8, foe_pos
     f.cast(0, q_slot, Target::Pos(foe_pos));
     f.step(35);
     assert!(
-        !f.world.owned_effects.records.split_earths.is_empty(),
+        f.world
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .any(|zone| zone.ability == AbilityId::SPLIT_EARTH),
         "Shard Split Earth must queue expanding repeat pulses"
     );
     let events: Vec<_> = (0..155).flat_map(|_| f.world.step()).collect();

@@ -137,7 +137,7 @@ impl World {
                 damage,
                 damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
                 vision_ticks,
-                pulse_damage: damage * self.lv_int(caster, &data.damage_over_time_pct, lvl) / 100,
+                pulse_damage_pct: self.lv_int(caster, &data.damage_over_time_pct, lvl),
                 pulse_interval: interval,
                 next_pulse: self.tick + interval,
             }),

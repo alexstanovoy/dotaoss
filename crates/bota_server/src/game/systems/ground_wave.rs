@@ -89,6 +89,23 @@ impl World {
             }
             self.discard(evicted);
         }
+        if matches!(wave.payload, WavePayload::Gust(_)) {
+            let gusts = self.ground_wave.iter().filter_map(|(entity, current)| {
+                matches!(current.payload, WavePayload::Gust(_))
+                    .then_some((current.launch_at, entity))
+            });
+            let (count, oldest) = gusts.fold((0, None), |(count, oldest), flight| {
+                (
+                    count + 1,
+                    Some(oldest.map_or(flight, |held| flight.min(held))),
+                )
+            });
+            if count >= crate::game::MAX_DROW_GUSTS
+                && let Some((_, oldest)) = oldest
+            {
+                self.discard(oldest);
+            }
+        }
         wave.launch_at = wave.launch_at.max(self.tick);
         let entity = self.spawn_placed(wave.origin, facing, side);
         self.ground_wave.insert(entity, wave);
@@ -169,6 +186,19 @@ impl World {
         });
     }
 
+    pub(super) fn discard_ground_flights(&mut self, owner: Entity, ability: AbilityId) {
+        let flights: Vec<_> = self
+            .ground_wave
+            .iter()
+            .filter_map(|(entity, wave)| {
+                (wave.owner == owner && wave.payload.ability() == ability).then_some(entity)
+            })
+            .collect();
+        for entity in flights {
+            self.discard(entity);
+        }
+    }
+
     pub(in crate::game) fn teardown_ground_waves(&mut self, owner: Entity) {
         let waves = self.snapshot_component(|world| &world.ground_wave);
         for &entity in &waves {
@@ -203,6 +233,11 @@ impl World {
     }
 
     fn advance_ground_wave(&mut self, entity: Entity, wave: &mut GroundWave) -> bool {
+        if matches!(wave.payload, WavePayload::Hookshot { .. })
+            && (!self.alive(wave.owner) || self.is_out_of_world(wave.owner))
+        {
+            return false;
+        }
         let side = self.team.get(entity).copied().unwrap_or(Team::Neutral);
         let step = per_tick(rules::units(wave.speed)).max(Fixed::EPSILON);
         let remaining = (rules::units(wave.max_distance) - wave.traveled).max(Fixed::ZERO);
@@ -312,6 +347,22 @@ impl World {
             if !wave_hits(wave, at, prev, pos, hull) {
                 continue;
             }
+            // The initial impact sweeps over the path. A periodic pulse only
+            // touches units physically near the orb at that beat.
+            if let WavePayload::Orb(orb) = wave.payload
+                && self.tick >= orb.next_pulse
+                && orb.pulse_damage_pct > 0
+                && wave_hits(wave, at, at, pos, hull)
+            {
+                self.push_spell_damage(
+                    Some(wave.owner),
+                    AbilityId::ILLUSORY_ORB,
+                    unit,
+                    bota_core::Damage::whole(orb.damage).percent(orb.pulse_damage_pct),
+                    DamageKind::Magical,
+                    orb.damage_amp_bp,
+                );
+            }
             if wave.stop_on_first_hit {
                 let key = (pos.distance_squared(prev), unit.index().0);
                 if first.is_none_or(|(best, _)| key < best) {
@@ -342,7 +393,8 @@ impl World {
                             .is_some_and(|&side_of_unit| side_of_unit != side)
                         && self.stats.get(unit).is_some_and(|stats| stats.disrupted))
             }
-            WavePayload::Orb(_) => self.valid_area_enemy(side, unit, true),
+            WavePayload::Orb(_) | WavePayload::Gust(_) => self.valid_area_enemy(side, unit, true),
+            WavePayload::Hookshot { .. } => self.hookshot_latchable(wave.owner, unit),
             _ => {
                 self.alive(unit)
                     && self
@@ -359,19 +411,6 @@ impl World {
     }
 
     fn contact_ground_wave(&mut self, unit: Entity, wave: &mut GroundWave) {
-        if let WavePayload::Orb(orb) = wave.payload
-            && self.tick >= orb.next_pulse
-            && orb.pulse_damage > 0
-        {
-            self.push_spell_hit(
-                Some(wave.owner),
-                AbilityId::ILLUSORY_ORB,
-                unit,
-                orb.pulse_damage,
-                DamageKind::Magical,
-                orb.damage_amp_bp,
-            );
-        }
         if wave.struck.len() >= MAX_WAVE_STRUCK || wave.struck.contains(&unit) {
             return;
         }
@@ -418,6 +457,8 @@ impl World {
                 );
             }
             WavePayload::Travel(_) => {}
+            WavePayload::Gust(gust) => self.hit_with_gust(unit, wave, gust),
+            WavePayload::Hookshot { .. } => self.latch_hookshot(wave, unit),
         }
     }
 
@@ -510,6 +551,9 @@ fn wave_hits(wave: &GroundWave, cur_pos: Vec2, prev_pos: Vec2, vpos: Vec2, hull:
         }
         WaveShape::ExpandingRing => vpos.within(wave.origin, wave.traveled),
         WaveShape::TravelOnly => false,
+        WaveShape::Swept { radius } => {
+            segment_distance_squared(vpos, prev_pos, cur_pos) <= (radius + hull).squared_raw()
+        }
     }
 }
 

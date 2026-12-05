@@ -277,7 +277,6 @@ fn east(distance: i32) -> Vec2 {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn firesnap_cookie_leaves_the_ally_in_place_until_the_projectile_arrives() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::SNAPFIRE),
@@ -317,16 +316,29 @@ fn illusory_orb_pulses_around_its_current_position() {
         for _ in 0..4 {
             game.learn(0, AbilityId::ILLUSORY_ORB);
         }
-        game.order(0, Order::LearnTalent { talent: bota_proto::TalentSlot(1) });
-        let Target::Unit(target) = game.target(0, 1) else { unreachable!() };
+        game.order(
+            0,
+            Order::LearnTalent {
+                talent: bota_proto::TalentSlot(1),
+            },
+        );
+        let Target::Unit(target) = game.target(0, 1) else {
+            unreachable!()
+        };
         game.cast(0, AbilityId::ILLUSORY_ORB, Target::Pos(east(700)));
         game.wait(65);
-        game.events[0].iter().filter_map(|(_, event)| match event {
-            EventKind::Damaged {
-                target: on, amount, inflictor: Some(Inflictor::Ability(AbilityId::ILLUSORY_ORB)), ..
-            } if *on == target => Some(*amount),
-            _ => None,
-        }).collect::<Vec<_>>()
+        game.events[0]
+            .iter()
+            .filter_map(|(_, event)| match event {
+                EventKind::Damaged {
+                    target: on,
+                    amount,
+                    inflictor: Some(Inflictor::Ability(AbilityId::ILLUSORY_ORB)),
+                    ..
+                } if *on == target => Some(*amount),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
     };
     // The 225-radius orb moves 25 units per tick. At the first 0.5 s pulse,
     // its center is 375 from the origin. Sven's 24-unit hull at 115 is out
@@ -337,7 +349,6 @@ fn illusory_orb_pulses_around_its_current_position() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn starstorm_retargets_its_second_meteor_when_the_first_target_dies() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::MIRANA),
@@ -388,7 +399,6 @@ fn starstorm_retargets_its_second_meteor_when_the_first_target_dies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn solar_guardian_recalls_celestial_hammer_before_takeoff() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::DAWNBREAKER),
@@ -679,7 +689,6 @@ fn falcon_rush_echo_scales_with_bonus_attack_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn spit_out_burn_scales_with_mortimer_kisses_rank() {
     let burn_damage = |rank| {
         let mut game = Match::new(&[

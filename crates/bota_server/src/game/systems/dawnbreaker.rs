@@ -449,6 +449,9 @@ impl World {
         let (_, to, side) =
             self.validate_point_cast(caster, Ab::SOLAR_GUARDIAN, target, Some(0))?;
         let center = self.solar_guardian_center(caster, level, side, to)?;
+        self.dawnbreaker
+            .hammers
+            .retain(|hammer| hammer.owner != caster);
         let radius = self.lv_int(caster, &SOLAR_GUARDIAN_V.radius, level);
         let pulse_damage = self.lv_int(caster, &SOLAR_GUARDIAN_V.base_damage, level);
         let pulse_heal = self.lv_int(caster, &SOLAR_GUARDIAN_V.base_heal, level);

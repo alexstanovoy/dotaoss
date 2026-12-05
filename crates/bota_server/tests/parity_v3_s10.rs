@@ -261,7 +261,6 @@ impl Scenario {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn magnetic_field_draws_a_visible_haste_rune_from_outside_its_evasion_radius() {
     let mut m = Scenario::duel(HeroId::ARC_WARDEN, HeroId::LINA);
     m.cheat(0, Cheat::AllVision { on: true });
@@ -291,25 +290,38 @@ fn magnetic_field_draws_a_visible_haste_rune_from_outside_its_evasion_radius() {
 
     m.cast(0, AbilityId::MAGNETIC_FIELD, Target::Pos(center));
     assert!(m.until(30, |m| m.cast_seen(AbilityId::MAGNETIC_FIELD)));
-    let cast = m.events[0].iter().find_map(|(tick, event)| match event {
-        EventKind::AbilityCast { ability: AbilityId::MAGNETIC_FIELD, .. } => Some(*tick),
-        _ => None,
-    }).unwrap();
+    let cast = m.events[0]
+        .iter()
+        .find_map(|(tick, event)| match event {
+            EventKind::AbilityCast {
+                ability: AbilityId::MAGNETIC_FIELD,
+                ..
+            } => Some(*tick),
+            _ => None,
+        })
+        .unwrap();
     // The cast completes after the effects phase. The next 45 ticks
     // integrate pull acceleration 100 at 30 Hz, below the 400 speed cap.
     // 100 × (1 + ... + 45) / 30² = 115 units, still outside 300 + 30.
     m.advance(cast + 45 - m.views[0].tick);
-    let current = m.views[0].runes.iter().find(|now| now.id == rune.id)
+    let current = m.views[0]
+        .runes
+        .iter()
+        .find(|now| now.id == rune.id)
         .expect("the rune is still outside the activation radius after 45 pulls");
     let expected = rune.pos + Vec2::from_ints(115, 0);
     assert_eq!(current.pos.y, expected.y);
-    assert!((current.pos.x - expected.x).abs() <= Fixed::from_ratio(1, 1000),
-        "Magnetic Field should pull the Haste Rune to {expected:?}, got {:?}", current.pos);
+    assert!(
+        (current.pos.x - expected.x).abs() <= Fixed::from_ratio(1, 1000),
+        "Magnetic Field should pull the Haste Rune to {expected:?}, got {:?}",
+        current.pos
+    );
     // Pull 46 puts the rune inside the KV's 30-unit activation buffer.
     m.advance(1);
     let arc = m.handle(0, 0);
     assert!(m.events[0].iter().any(|(tick, event)| {
-        *tick == cast + 46 && matches!(event, EventKind::RuneActivated {
+        *tick == cast + 46
+            && matches!(event, EventKind::RuneActivated {
             unit, kind: RuneKind::Haste, ..
         } if *unit == arc)
     }));
@@ -488,7 +500,6 @@ fn turret_hits(m: &Scenario, victim: EntityId) -> Vec<u32> {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
     let (mut m, drop) = turret_match();
     let axe = m.handle(0, 1);
@@ -522,17 +533,25 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
     // launch ticks follow activation_time 0 and the 7.41 stagger of 0.5 s.
     let contact = i64::from(Fixed::from_int(70 + 24).raw);
     let step = i64::from(Fixed::from_int(45).raw);
-    let expected: Vec<_> = turrets.iter().zip([0, 15, 30]).map(|(&(_, at), stagger)| {
-        let distance = bota_core::isqrt64(at.distance_squared(target));
-        let flight = ((distance - contact).max(1) as u64).div_ceil(step as u64) as u32;
-        first_launch + stagger + flight - 1
-    }).collect();
+    let expected: Vec<_> = turrets
+        .iter()
+        .zip([0, 15, 30])
+        .map(|(&(_, at), stagger)| {
+            let distance = bota_core::isqrt64(at.distance_squared(target));
+            let flight = ((distance - contact).max(1) as u64).div_ceil(step as u64) as u32;
+            first_launch + stagger + flight - 1
+        })
+        .collect();
     assert!(
         m.until(85, |m| turret_hits(m, axe).len() >= 3),
         "three opening missiles reach the only enemy in range"
     );
     let hits = turret_hits(&m, axe);
-    assert_eq!(hits[..3], expected, "each opening missile lands at its launch plus flight");
+    assert_eq!(
+        hits[..3],
+        expected,
+        "each opening missile lands at its launch plus flight"
+    );
 }
 
 #[test]
@@ -632,7 +651,6 @@ fn pulled_lane_creep_after_invisible_hero_turns(turn: i32) -> Vec2 {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn deploy_turrets_destroys_a_tree_at_the_drop_impact() {
     let mut m = Scenario::duel(HeroId::TINKER, HeroId::AXE);
     m.cheat(0, Cheat::AllVision { on: true });

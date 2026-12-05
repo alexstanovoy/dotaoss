@@ -16,9 +16,7 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{
-    CooldownAdjust, Hit, HitEffect, MeteorPayload, PendingMeteor, Prefer, RemovalReason, World,
-};
+use crate::game::{CooldownAdjust, Hit, HitEffect, Prefer, RemovalReason, World};
 
 const MAX_SACRED_ARROWS: usize = 24;
 const MAX_SCEPTER_HITS_PER_ARROW: usize = 64;
@@ -150,37 +148,63 @@ impl World {
         let Some(&team) = self.team.get(caster) else {
             return false;
         };
-        // Cast-to-impact intervals observed in the 7.42a replay.
-        let primary_tick = self.tick + 16;
+        // Starstorm's first strike retains the target acquired at cast.
         for target in self.enemy_area_targets(caster, origin, primary_r, true) {
             if self.can_see_of(caster, target) {
-                self.register_owned_record(PendingMeteor {
-                    caster,
-                    team,
-                    land_tick: primary_tick,
+                self.spawn_ground_zone(crate::game::GroundZone {
+                    damage,
                     damage_amp_bp: amp,
-                    payload: MeteorPayload::Starfall { target, damage },
+                    ..crate::game::GroundZone::new(
+                        caster,
+                        team,
+                        Ab::STARFALL,
+                        origin,
+                        primary_r,
+                        16,
+                    )
+                    .with_impact(
+                        self.tick,
+                        crate::game::GroundImpactPayload::Starfall {
+                            target: Some(target),
+                        },
+                    )
                 });
             }
         }
-        let secondary_damage = (i64::from(damage) * i64::from(sec_pct) / 100) as i32;
-        if secondary_damage > 0
-            && let Some(target) = self
-                .enemy_area_query(caster, origin, secondary_r, true)
-                .and_then(|query| self.acquire(caster, query, Prefer::Nearest))
-        {
-            self.register_owned_record(PendingMeteor {
-                caster,
-                team,
-                land_tick: self.tick + 40,
-                damage_amp_bp: amp,
-                payload: MeteorPayload::Starfall {
-                    target,
-                    damage: secondary_damage,
-                },
-            });
-        }
+        let (damage, damage_fraction) = bota_core::Damage::whole(damage).percent(sec_pct).parts();
+        self.spawn_ground_zone(crate::game::GroundZone {
+            damage,
+            damage_fraction,
+            damage_amp_bp: amp,
+            ..crate::game::GroundZone::new(caster, team, Ab::STARFALL, origin, secondary_r, 40)
+                .with_impact(
+                    self.tick,
+                    crate::game::GroundImpactPayload::Starfall { target: None },
+                )
+        });
         true
+    }
+
+    pub(super) fn land_starfall(&mut self, zone: &crate::game::GroundZone, target: Option<Entity>) {
+        let target = target.or_else(|| {
+            let center = self.pos(zone.owner).unwrap_or(zone.center);
+            self.enemy_area_query(zone.owner, center, zone.radius, true)
+                .and_then(|query| {
+                    self.acquire(zone.owner, query.seen_by(zone.team), Prefer::Nearest)
+                })
+        });
+        if let Some(target) =
+            target.filter(|&target| self.valid_spell_hit_enemy(zone.team, target, true))
+        {
+            self.push_spell_damage(
+                Some(zone.owner),
+                Ab::STARFALL,
+                target,
+                bota_core::Damage::from_parts(zone.damage, zone.damage_fraction),
+                Dk::Magical,
+                zone.damage_amp_bp,
+            );
+        }
     }
 
     /// W — Sacred Arrow: directional linear skillshot scaling stun and bonus Magical damage with

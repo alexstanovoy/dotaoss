@@ -1,16 +1,16 @@
 //! Bounded records for effects that run in their existing kit or world phase.
 
-use bota_proto::{AbilityId, Team};
+use bota_proto::{AbilityId, Fixed, GroundZoneView, Team};
 
 use crate::engine::{OwnerBoundedVec, Specimen, StateHash, TeardownPolicy, TeardownReason};
 use crate::game::{
     BloodRite, CallDownStrike, DelayedPlasmaField, DepthShroudCloud, Entity, Fnv, GaleZone,
     GroundZone, IceVortexZone, MAX_BLOOD_RITES, MAX_CALL_DOWNS, MAX_DEPTH_SHROUDS,
     MAX_DUAL_BREATH_FIRES, MAX_GALE_ZONES, MAX_GROUND_ZONES, MAX_ICE_VORTICES, MAX_MACROPYRES,
-    MAX_NETHERTOXIN_POOLS, MAX_NETHERTOXIN_SHOTS, MAX_PENDING_METEORS, MAX_PLASMA_RINGS,
-    MAX_POWERSHOT_ARROWS, MAX_RAIN_ZONES, MAX_SEARING_SWOOPS, MAX_SHRAPNEL_ZONES, MAX_SPLIT_EARTHS,
-    MacropyreZone, NethertoxinPool, NethertoxinShot, PendingDualBreathFire, PendingMeteor,
-    PlasmaFieldRing, PowershotArrow, RainOfDestinyZone, SearingSwoop, ShrapnelZone,
+    MAX_MAGNETIC_FIELDS, MAX_NETHERTOXIN_POOLS, MAX_NETHERTOXIN_SHOTS, MAX_PENDING_METEORS,
+    MAX_PLASMA_RINGS, MAX_POWERSHOT_ARROWS, MAX_RAIN_ZONES, MAX_SEARING_SWOOPS, MAX_SHRAPNEL_ZONES,
+    MAX_SPLIT_EARTHS, MacropyreZone, NethertoxinPool, NethertoxinShot, PendingDualBreathFire,
+    PendingMeteor, PlasmaFieldRing, PowershotArrow, RainOfDestinyZone, SearingSwoop, ShrapnelZone,
     SplitEarthPulse, TrackingProjectile, World,
 };
 
@@ -27,9 +27,40 @@ pub(in crate::game) struct ChainFrostLinger {
     pub detached: bool,
 }
 
+/// Rune speeds belong to the Magnetic Field that is currently pulling them.
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(in crate::game) struct MagneticRuneMotion {
+    pub field: crate::game::MagneticField,
+    pub pull_radius: Fixed,
+    pub activation_radius: Fixed,
+    pub acceleration_per_tick: Fixed,
+    pub max_speed: Fixed,
+    pub falloff: i32,
+    pub speeds: Vec<(Entity, Fixed)>,
+}
+
 pub(in crate::game) trait OwnedRecord<const CAPACITY: usize>: Sized {
     fn pool(records: &mut OwnedEffectRecords) -> &mut OwnedEffectPool<Self, CAPACITY>;
     fn owner_and_team(&self) -> (Entity, Team);
+    fn publication(&self) -> OwnedPublication<'_>;
+}
+
+pub(in crate::game) enum OwnedPublication<'a> {
+    Private,
+    Zone(&'a GroundZone),
+    Swoop(&'a SearingSwoop),
+}
+
+macro_rules! record_publication {
+    (private, $record:expr) => {
+        OwnedPublication::Private
+    };
+    (zone, $record:expr) => {
+        OwnedPublication::Zone($record)
+    };
+    (swoop, $record:expr) => {
+        OwnedPublication::Swoop($record)
+    };
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,7 +154,7 @@ impl<T: OwnedRecord<CAPACITY>, const CAPACITY: usize> OwnedEffectPool<T, CAPACIT
 }
 
 macro_rules! owned_record_pools {
-    ($($tag:literal, $name:ident: $record:ty, $cap:ident, $($owner:ident).+, $($team:ident).+;)*) => {
+    ($($tag:literal, $name:ident: $record:ty, $cap:ident, $($owner:ident).+, $($team:ident).+, $publication:ident;)*) => {
         #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
         pub(in crate::game) struct OwnedEffectRecords {
             $(
@@ -163,32 +194,138 @@ macro_rules! owned_record_pools {
             fn owner_and_team(&self) -> (Entity, Team) {
                 (self.$($owner).+, self.$($team).+)
             }
+
+            fn publication(&self) -> OwnedPublication<'_> {
+                record_publication!($publication, self)
+            }
         })*
     };
 }
 
 owned_record_pools! {
-    2, shrouds: DepthShroudCloud, MAX_DEPTH_SHROUDS, owner, team;
-    3, shrapnel_zones: ShrapnelZone, MAX_SHRAPNEL_ZONES, owner, team;
-    4, nethertoxin_shots: NethertoxinShot, MAX_NETHERTOXIN_SHOTS, pool.owner, pool.team;
-    5, nethertoxin_pools: NethertoxinPool, MAX_NETHERTOXIN_POOLS, owner, team;
-    6, plasma_rings: PlasmaFieldRing, MAX_PLASMA_RINGS, owner, team;
-    7, delayed_plasma_rings: DelayedPlasmaField, MAX_PLASMA_RINGS, owner, team;
-    8, call_downs: CallDownStrike, MAX_CALL_DOWNS, owner, team;
-    9, blood_rites: BloodRite, MAX_BLOOD_RITES, owner, team;
-    10, dual_breath_fires: PendingDualBreathFire, MAX_DUAL_BREATH_FIRES, owner, team;
-    11, macropyres: MacropyreZone, MAX_MACROPYRES, owner, team;
-    12, split_earths: SplitEarthPulse, MAX_SPLIT_EARTHS, owner, team;
-    13, pending_meteors: PendingMeteor, MAX_PENDING_METEORS, caster, team;
-    14, powershot_arrows: PowershotArrow, MAX_POWERSHOT_ARROWS, caster, team;
-    15, gale_zones: GaleZone, MAX_GALE_ZONES, caster, team;
-    16, rain_zones: RainOfDestinyZone, MAX_RAIN_ZONES, caster, team;
-    17, vortices: IceVortexZone, MAX_ICE_VORTICES, owner, team;
-    18, ground_zones: GroundZone, MAX_GROUND_ZONES, owner, team;
-    20, searing_swoops: SearingSwoop, MAX_SEARING_SWOOPS, caster, team;
-    21, terrorizes: TerrorizeFlight, MAX_TERRORIZES, caster, team;
-    22, lvl_pain_curses: LvlPainCurse, MAX_LVL_PAIN_CURSES, caster, team;
-    23, chain_frost_lingers: ChainFrostLinger, MAX_CHAIN_FROST_LINGERS, projectile.owner, team;
+    2, shrouds: DepthShroudCloud, MAX_DEPTH_SHROUDS, owner, team, private;
+    3, shrapnel_zones: ShrapnelZone, MAX_SHRAPNEL_ZONES, owner, team, private;
+    4, nethertoxin_shots: NethertoxinShot, MAX_NETHERTOXIN_SHOTS, pool.owner, pool.team, private;
+    5, nethertoxin_pools: NethertoxinPool, MAX_NETHERTOXIN_POOLS, owner, team, private;
+    6, plasma_rings: PlasmaFieldRing, MAX_PLASMA_RINGS, owner, team, private;
+    7, delayed_plasma_rings: DelayedPlasmaField, MAX_PLASMA_RINGS, owner, team, private;
+    8, call_downs: CallDownStrike, MAX_CALL_DOWNS, owner, team, private;
+    9, blood_rites: BloodRite, MAX_BLOOD_RITES, owner, team, private;
+    10, dual_breath_fires: PendingDualBreathFire, MAX_DUAL_BREATH_FIRES, owner, team, private;
+    11, macropyres: MacropyreZone, MAX_MACROPYRES, owner, team, private;
+    12, split_earths: SplitEarthPulse, MAX_SPLIT_EARTHS, owner, team, private;
+    13, pending_meteors: PendingMeteor, MAX_PENDING_METEORS, caster, team, private;
+    14, powershot_arrows: PowershotArrow, MAX_POWERSHOT_ARROWS, caster, team, private;
+    15, gale_zones: GaleZone, MAX_GALE_ZONES, caster, team, private;
+    16, rain_zones: RainOfDestinyZone, MAX_RAIN_ZONES, caster, team, private;
+    17, vortices: IceVortexZone, MAX_ICE_VORTICES, owner, team, private;
+    18, ground_zones: GroundZone, MAX_GROUND_ZONES, owner, team, zone;
+    20, searing_swoops: SearingSwoop, MAX_SEARING_SWOOPS, caster, team, swoop;
+    21, terrorizes: TerrorizeFlight, MAX_TERRORIZES, caster, team, private;
+    22, lvl_pain_curses: LvlPainCurse, MAX_LVL_PAIN_CURSES, caster, team, private;
+    23, chain_frost_lingers: ChainFrostLinger, MAX_CHAIN_FROST_LINGERS, projectile.owner, team, private;
+    24, magnetic_runes: MagneticRuneMotion, MAX_MAGNETIC_FIELDS, field.owner, field.team, private;
+}
+
+impl OwnedEffectRecords {
+    pub(super) fn publish_ground(
+        &self,
+        world: &World,
+        viewer: Option<Team>,
+        views: &mut Vec<GroundZoneView>,
+    ) {
+        let published = self
+            .ground_zones
+            .iter()
+            .map(OwnedRecord::publication)
+            .chain(self.searing_swoops.iter().map(OwnedRecord::publication));
+        for publication in published {
+            match publication {
+                OwnedPublication::Zone(zone) => publish_zone(world, viewer, zone, views),
+                OwnedPublication::Swoop(swoop) => {
+                    for fire in swoop.fires.iter().filter(|fire| fire.until > world.tick) {
+                        let radius = swoop.fire_radius.to_int();
+                        if sees_ground(world, viewer, swoop.team, fire.at, radius) {
+                            push_ground(
+                                views,
+                                viewer,
+                                swoop.team,
+                                swoop.ability,
+                                fire.at,
+                                radius,
+                                fire.until - world.tick,
+                            );
+                        }
+                    }
+                }
+                OwnedPublication::Private => {}
+            }
+        }
+    }
+}
+
+fn publish_zone(
+    world: &World,
+    viewer: Option<Team>,
+    zone: &GroundZone,
+    views: &mut Vec<GroundZoneView>,
+) {
+    if zone.remaining_ticks == 0 {
+        return;
+    }
+    let public = match zone.impact.map(|impact| impact.payload) {
+        Some(crate::game::GroundImpactPayload::SplitEarth { .. }) => true,
+        Some(
+            crate::game::GroundImpactPayload::Starfall { .. }
+            | crate::game::GroundImpactPayload::Turret { .. }
+            | crate::game::GroundImpactPayload::Mad(_),
+        ) => return,
+        _ => false,
+    };
+    if public || sees_ground(world, viewer, zone.team, zone.center, zone.radius) {
+        push_ground(
+            views,
+            viewer,
+            zone.team,
+            zone.ability,
+            zone.center,
+            zone.radius,
+            zone.remaining_ticks,
+        );
+    }
+}
+
+fn sees_ground(
+    world: &World,
+    viewer: Option<Team>,
+    team: Team,
+    at: bota_proto::Vec2,
+    radius: i32,
+) -> bool {
+    viewer.is_none_or(|viewer| viewer == team || world.can_see_circle(viewer, at, radius))
+}
+
+fn push_ground(
+    views: &mut Vec<GroundZoneView>,
+    viewer: Option<Team>,
+    team: Team,
+    ability: AbilityId,
+    center: bota_proto::Vec2,
+    radius: i32,
+    remaining_ticks: u32,
+) {
+    views.push(GroundZoneView {
+        id: views.len() as u32,
+        ability,
+        team,
+        center,
+        radius,
+        remaining_ticks: if viewer.is_some_and(|side| side != team) {
+            0
+        } else {
+            remaining_ticks
+        },
+    });
 }
 
 impl World {

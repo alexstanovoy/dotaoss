@@ -3,11 +3,15 @@
 use bota_core::{CellGrid, cell_blocks_flight, cell_is_walkable, cell_is_water, cell_tier};
 use bota_proto::Vec2;
 
-use crate::game::{TERRAIN_CELLS, WaterPuddle, World};
+use crate::game::{GroundZone, TERRAIN_CELLS, World};
 
 impl World {
     pub fn in_water(&self, pos: Vec2) -> bool {
-        self.ground.in_water(pos, &self.slardar.puddles)
+        self.ground.in_water(
+            pos,
+            self.tick,
+            self.owned_effects.records.ground_zones.iter(),
+        )
     }
 }
 
@@ -53,11 +57,18 @@ impl Ground {
         cell_is_water(self.cell(pos))
     }
 
-    pub(super) fn in_water(&self, pos: Vec2, puddles: &[WaterPuddle]) -> bool {
+    pub(super) fn in_water<'a>(
+        &self,
+        pos: Vec2,
+        tick: u32,
+        mut zones: impl Iterator<Item = &'a GroundZone>,
+    ) -> bool {
         self.water(pos)
-            || puddles
-                .iter()
-                .any(|puddle| pos.within(puddle.center, puddle.radius))
+            || zones.any(|zone| {
+                zone.water.is_some_and(|water| {
+                    tick < water.expires_at && pos.within(zone.center, water.radius)
+                })
+            })
     }
 
     /// Whether a position is blocked to flying units (`dota.gnv` `0x04` perimeter or off-map).

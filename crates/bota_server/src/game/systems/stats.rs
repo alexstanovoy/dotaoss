@@ -263,7 +263,11 @@ pub struct StatsCx<'a> {
     pub rattletrap: &'a crate::game::RattletrapState,
     pub transform: &'a Table<crate::game::Transform>,
     pub ground: &'a crate::game::Ground,
-    pub puddles: &'a [crate::game::WaterPuddle],
+    pub(in crate::game) water_tick: u32,
+    pub(in crate::game) ground_zones: &'a crate::game::owned_effect_records::OwnedEffectPool<
+        crate::game::GroundZone,
+        { crate::game::MAX_GROUND_ZONES },
+    >,
     pub water_streams: &'static [&'static [bota_core::StreamNode]],
     /// Whether it is night, which every unit sees by.
     pub night: bool,
@@ -280,7 +284,8 @@ pub struct StatsCx<'a> {
 
 impl StatsCx<'_> {
     fn in_water(&self, pos: bota_proto::Vec2) -> bool {
-        self.ground.in_water(pos, self.puddles)
+        self.ground
+            .in_water(pos, self.water_tick, self.ground_zones.iter())
     }
 }
 

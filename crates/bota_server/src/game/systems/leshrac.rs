@@ -360,36 +360,72 @@ impl World {
             pulse.delay_left -= 1;
             return true;
         }
-        let tree_r = self.widened_of(pulse.owner, pulse.radius).to_int();
+        let tree_r = self.widened_units_of(pulse.owner, pulse.radius);
         self.fell_trees_along(pulse.center, pulse.center, tree_r, pulse.owner);
-        let victims = self.enemy_area_targets(pulse.owner, pulse.center, pulse.radius, true);
-        for victim in victims {
+        self.land_split_earth(
+            pulse.owner,
+            pulse.center,
+            pulse.radius,
+            pulse.damage,
+            pulse.damage_amp_bp,
+            pulse.stun_ticks,
+        );
+        if pulse.repeats_left > 0 && pulse.repeat_delay > 0 {
+            self.spawn_ground_zone(crate::game::GroundZone {
+                damage: pulse.damage,
+                damage_amp_bp: pulse.damage_amp_bp,
+                modifier_ticks: pulse.stun_ticks,
+                fells_trees: true,
+                ..crate::game::GroundZone::new(
+                    pulse.owner,
+                    pulse.team,
+                    Ab::SPLIT_EARTH,
+                    pulse.center,
+                    pulse.radius.saturating_add(pulse.radius_increase),
+                    pulse.repeat_delay,
+                )
+                .with_impact(
+                    self.tick,
+                    crate::game::GroundImpactPayload::SplitEarth {
+                        repeats_left: pulse.repeats_left - 1,
+                        interval: pulse.repeat_delay,
+                        radius_increase: pulse.radius_increase,
+                    },
+                )
+            });
+        }
+        false
+    }
+
+    pub(super) fn land_split_earth(
+        &mut self,
+        owner: Entity,
+        center: Vec2,
+        radius: i32,
+        damage: i32,
+        amp: i32,
+        stun_ticks: u32,
+    ) {
+        for victim in self.enemy_area_targets(owner, center, radius, true) {
             self.push_spell_hit(
-                Some(pulse.owner),
+                Some(owner),
                 Ab::SPLIT_EARTH,
                 victim,
-                pulse.damage,
+                damage,
                 Dk::Magical,
-                pulse.damage_amp_bp,
+                amp,
             );
-            // Dota 7.42: attach Stunned dormantly through BKB (excluding spell-immune couriers).
+            // The stun attaches dormantly through Avatar.
             if self.alive(victim) && !self.is_spell_blocked(victim, false) {
                 self.apply_ability_mod(
                     victim,
                     Mk::Stunned,
-                    Some(pulse.owner),
+                    Some(owner),
                     Ab::SPLIT_EARTH,
-                    Some(pulse.stun_ticks),
+                    Some(stun_ticks),
                 );
             }
         }
-        if pulse.repeats_left > 0 && pulse.repeat_delay > 0 {
-            pulse.repeats_left -= 1;
-            pulse.radius = pulse.radius.saturating_add(pulse.radius_increase);
-            pulse.delay_left = pulse.repeat_delay;
-            return true;
-        }
-        false
     }
 
     fn tick_diabolic_edicts(&mut self) {

@@ -4,7 +4,7 @@
 use bota_core::heroes::drow_ranger::MULTISHOT_DATA;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Odds, StatDelta, facing_towards, isqrt64,
-    kind_def, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
+    kind_def, move_towards, point_ahead, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -13,9 +13,9 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    CooldownAdjust, DrowGlacier, DrowGustWave, Hit, HitEffect, MAX_DROW_GLACIERS,
-    MAX_DROW_GLACIERS_PER_OWNER, MAX_DROW_GUSTS, MAX_MULTISHOT_CHANNELS, MultishotChannel,
-    PseudoRandom, Purpose, RemovalReason, WaveSpell, World, wire_id,
+    CooldownAdjust, DrowGlacier, GroundWave, GustImpact, Hit, HitEffect, MAX_DROW_GLACIERS,
+    MAX_DROW_GLACIERS_PER_OWNER, MAX_MULTISHOT_CHANNELS, MultishotChannel, PseudoRandom, Purpose,
+    RemovalReason, WavePayload, WaveShape, WaveSpell, World, wire_id,
 };
 
 use super::strike::Boost;
@@ -308,26 +308,29 @@ impl World {
             );
         }
 
-        if self.drow_ranger.gusts.len() >= MAX_DROW_GUSTS {
-            self.drow_ranger.gusts.remove(0);
-        }
-        self.drow_ranger.gusts.push(DrowGustWave {
-            owner: caster,
-            team: side,
-            origin: from,
-            pos: from,
-            dir,
-            distance_left: rules::units(length),
-            speed_per_tick: per_tick(rules::units(speed)),
-            width,
-            silence_ticks,
-            kb_dist_max,
-            kb_ticks_min,
-            kb_ticks_max,
-            wave_length: length,
-            reveals_invis,
-            hit: Vec::new(),
-        });
+        let radius = self.widened_of(caster, width);
+        let aim = bota_core::clamp_to_map(bota_core::point_along(
+            from,
+            from + dir,
+            rules::units(length),
+        ));
+        let mut wave = GroundWave::new(
+            caster,
+            from,
+            (0, 0),
+            length,
+            speed,
+            WaveShape::Swept { radius },
+            WavePayload::Gust(GustImpact {
+                silence_ticks,
+                kb_dist_max,
+                kb_ticks_min,
+                kb_ticks_max,
+                reveals_invis,
+            }),
+        );
+        wave.destination = Some(aim);
+        self.spawn_ground_wave(facing_towards(from, aim), side, wave);
         true
     }
 
@@ -690,86 +693,44 @@ impl World {
     /// Per-tick Drow Ranger update: advances Gust waves, Multishot arrows, Glacier hills,
     /// Precision Aura (innate), and Marksmanship active indicator.
     pub(crate) fn tick_drow_ranger(&mut self) {
-        self.tick_drow_gusts();
         self.tick_drow_glaciers();
         self.tick_drow_passives();
     }
 
-    fn tick_drow_gusts(&mut self) {
-        if self.drow_ranger.gusts.is_empty() {
+    pub(super) fn hit_with_gust(&mut self, victim: Entity, wave: &GroundWave, gust: GustImpact) {
+        let flags = if gust.reveals_invis {
+            ModFlags::SILENCED.and(ModFlags::REVEALED)
+        } else {
+            ModFlags::SILENCED
+        };
+        self.apply_ability_stat_mod(
+            victim,
+            Mk::state(Ef::GUST_SILENCE, flags),
+            Some(wave.owner),
+            Ab::GUST,
+            Some(gust.silence_ticks),
+        );
+
+        if self.blocks_instant_effect(victim, false) {
             return;
         }
-        let gusts = std::mem::take(&mut self.drow_ranger.gusts);
-        let mut kept = Vec::with_capacity(gusts.len());
-        for mut w in gusts {
-            if w.distance_left <= Fixed::ZERO {
-                continue;
-            }
-            let prev = w.pos;
-            let step = w.speed_per_tick.min(w.distance_left).max(Fixed::EPSILON);
-            let next = bota_core::clamp_to_map(Vec2 {
-                x: Fixed {
-                    raw: prev.x.raw
-                        + ((i64::from(w.dir.x.raw) * i64::from(step.raw)) >> Fixed::FRAC_BITS)
-                            as i32,
-                },
-                y: Fixed {
-                    raw: prev.y.raw
-                        + ((i64::from(w.dir.y.raw) * i64::from(step.raw)) >> Fixed::FRAC_BITS)
-                            as i32,
-                },
-            });
-            w.pos = next;
-            w.distance_left = (w.distance_left - step).max(Fixed::ZERO);
-
-            let reach = self.widened_of(w.owner, w.width);
-            let candidates = self.take_entity_snapshot();
-            for other in candidates.iter().copied() {
-                if w.hit.contains(&other) || !self.valid_area_enemy(w.team, other, true) {
-                    continue;
-                }
-                let Some(vpos) = self.pos(other) else {
-                    continue;
-                };
-                let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
-                if segment_distance_squared(vpos, prev, next) > (reach + hull).squared_raw() {
-                    continue;
-                }
-                w.hit.push(other);
-                let flags = if w.reveals_invis {
-                    ModFlags::SILENCED.and(ModFlags::REVEALED)
-                } else {
-                    ModFlags::SILENCED
-                };
-                self.apply_ability_stat_mod(
-                    other,
-                    Mk::state(Ef::GUST_SILENCE, flags),
-                    Some(w.owner),
-                    Ab::GUST,
-                    Some(w.silence_ticks),
-                );
-
-                if self.blocks_instant_effect(other, false) {
-                    continue;
-                }
-                // Knockback scales inversely with distance from cast origin.
-                let dist_int = isqrt64(vpos.distance_squared(w.origin)) >> Fixed::FRAC_BITS;
-                let max_len = i64::from(w.wave_length.max(1));
-                let factor_bp =
-                    ((max_len - dist_int.min(max_len)) * 10_000 / max_len).clamp(0, 10_000);
-                let kb_dist = (i64::from(w.kb_dist_max) * factor_bp / 10_000).max(50) as i32;
-                let kb_ticks = w.kb_ticks_min
-                    + ((u64::from(w.kb_ticks_max.saturating_sub(w.kb_ticks_min))
-                        * factor_bp as u64)
-                        / 10_000) as u32;
-                self.push_unit_away(w.owner, other, Ab::GUST, w.origin, kb_dist, kb_ticks.max(1));
-            }
-            self.recycle_entity_snapshot(candidates);
-            if w.distance_left > Fixed::ZERO {
-                kept.push(w);
-            }
-        }
-        self.drow_ranger.gusts = kept;
+        let Some(at) = self.pos(victim) else { return };
+        // Knockback scales inversely with distance from cast origin.
+        let distance = isqrt64(at.distance_squared(wave.origin)) >> Fixed::FRAC_BITS;
+        let length = i64::from(wave.max_distance.max(1));
+        let factor_bp = (length - distance.min(length)) * 10_000 / length;
+        let kb_dist = (i64::from(gust.kb_dist_max) * factor_bp / 10_000).max(50) as i32;
+        let kb_ticks = gust.kb_ticks_min
+            + (u64::from(gust.kb_ticks_max.saturating_sub(gust.kb_ticks_min)) * factor_bp as u64
+                / 10_000) as u32;
+        self.push_unit_away(
+            wave.owner,
+            victim,
+            Ab::GUST,
+            wave.origin,
+            kb_dist,
+            kb_ticks.max(1),
+        );
     }
 
     fn tick_drow_glaciers(&mut self) {
@@ -965,7 +926,6 @@ impl World {
     pub(crate) fn teardown_drow_ranger(&mut self, entity: Entity, full: bool) {
         self.multishot_ends(entity, Target::None);
         if full {
-            self.drow_ranger.gusts.retain(|g| g.owner != entity);
             self.drow_ranger.glaciers.retain(|g| g.owner != entity);
         }
     }

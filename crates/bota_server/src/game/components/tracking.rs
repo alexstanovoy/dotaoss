@@ -174,9 +174,48 @@ pub enum TrackingPayload {
     },
     #[state_hash(tag = 28)]
     GrapplingClaw { level: u8, reflected: bool },
+    #[state_hash(tag = 29)]
+    Point { spell: PointSpell, launched_at: u32 },
+    #[state_hash(tag = 30)]
+    Cookie {
+        level: u8,
+        team: Team,
+        amp: i32,
+        shard: bool,
+    },
+    #[state_hash(tag = 31)]
+    Shuriken(crate::game::ShurikenFlight),
+}
+
+/// Impact data for a projectile whose destination is a point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub enum PointSpell {
+    #[state_hash(tag = 0)]
+    Flamebreak { level: u8, damage_amp_bp: i32 },
+    #[state_hash(tag = 1)]
+    Silence { radius: i32, duration: u32 },
 }
 
 impl TrackingPayload {
+    pub(crate) const fn targets_unit(&self) -> bool {
+        !matches!(self, Self::ConcussiveGrenade { .. } | Self::Point { .. })
+    }
+
+    pub(crate) const fn flight_capacity(&self) -> Option<(usize, u32)> {
+        match *self {
+            Self::Point {
+                spell: PointSpell::Flamebreak { .. },
+                launched_at,
+            } => Some((32, launched_at)),
+            Self::Point {
+                spell: PointSpell::Silence { .. },
+                launched_at,
+            } => Some((crate::game::MAX_SILENCE_ORBS, launched_at)),
+            Self::Shuriken(flight) => Some((crate::game::MAX_SHURIKENS, flight.launched_at)),
+            _ => None,
+        }
+    }
+
     /// The missile's position and heading would disclose a target in fog.
     pub(crate) const fn hides_fogged_target(&self) -> bool {
         matches!(
@@ -211,6 +250,8 @@ impl TrackingPayload {
                     ..
                 }
                 | Self::ConcussiveGrenade { .. }
+                | Self::Cookie { .. }
+                | Self::Shuriken(_)
         )
     }
 
@@ -243,6 +284,12 @@ impl TrackingPayload {
             Self::WarpFlare(_) => Inflictor::Ability(AbilityId::WARP_GRENADE),
             Self::FortunesEnd(_) => Inflictor::Ability(AbilityId::FORTUNES_END),
             Self::SpellHit { ability, .. } => Inflictor::Ability(ability),
+            Self::Cookie { .. } => Inflictor::Ability(AbilityId::FIRESNAP_COOKIE),
+            Self::Shuriken(_) => Inflictor::Ability(AbilityId::SHURIKEN_TOSS),
+            Self::Point { spell, .. } => Inflictor::Ability(match spell {
+                PointSpell::Flamebreak { .. } => AbilityId::FLAMEBREAK,
+                PointSpell::Silence { .. } => AbilityId::SILENCE,
+            }),
         }
     }
 }

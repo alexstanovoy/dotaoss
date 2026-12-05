@@ -1,7 +1,7 @@
 //! Generic bounded ground zones and timed-summon tracking for hero spells.
 
 use bota_core::ModifierKind;
-use bota_proto::{AbilityId, DamageKind, Team, Vec2};
+use bota_proto::{AbilityId, DamageKind, Fixed, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
@@ -40,9 +40,23 @@ pub struct GroundZone {
     /// Fractional part of a damage beat for zones that settle precise packets.
     #[state_hash(ext = 0x9b)]
     pub damage_fraction: u16,
+    #[state_hash(ext = 0x9c)]
+    pub(in crate::game) water: Option<GroundWater>,
+    #[state_hash(ext = 0x9d)]
+    pub(in crate::game) impact: Option<GroundImpact>,
+    #[state_hash(ext = 0x9e)]
+    pub(in crate::game) fells_trees: bool,
 }
 
 impl GroundZone {
+    pub(in crate::game) fn with_impact(mut self, now: u32, payload: GroundImpactPayload) -> Self {
+        self.impact = Some(GroundImpact {
+            land_at: now + self.remaining_ticks,
+            payload,
+        });
+        self
+    }
+
     pub(crate) fn new(
         owner: Entity,
         team: Team,
@@ -73,8 +87,51 @@ impl GroundZone {
             vision_radius: 0,
             true_sight_radius: 0,
             damage_fraction: 0,
+            water: None,
+            impact: None,
+            fells_trees: false,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(in crate::game) struct GroundWater {
+    pub radius: Fixed,
+    pub expires_at: u32,
+}
+
+/// Delayed work carried by a zone, with the first tick when it is due.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(in crate::game) struct GroundImpact {
+    pub land_at: u32,
+    pub payload: GroundImpactPayload,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(in crate::game) enum GroundImpactPayload {
+    #[state_hash(tag = 0)]
+    SplitEarth {
+        repeats_left: u8,
+        interval: u32,
+        radius_increase: i32,
+    },
+    #[state_hash(tag = 1)]
+    Starfall { target: Option<Entity> },
+    #[state_hash(tag = 2)]
+    Turret { level: u8, scepter: bool },
+    #[state_hash(tag = 3)]
+    Offering { level: u8 },
+    #[state_hash(tag = 4)]
+    Mad(MadBarrel),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct MadBarrel {
+    pub owner: Entity,
+    pub unit: Option<Entity>,
+    pub pos: Vec2,
+    pub max_mana_snapshot: i32,
+    pub shard: bool,
 }
 
 /// Active hero timed summon or ward tracked for FIFO per-owner caps, hit-count health, and

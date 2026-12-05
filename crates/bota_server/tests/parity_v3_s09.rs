@@ -481,6 +481,44 @@ fn assert_published_flight(caster: HeroId, ability: AbilityId, arrived: impl Fn(
     );
 }
 
+#[test]
+fn enemy_fog_withholds_ground_aimed_flights_live_and_in_the_replay() {
+    for (hero, ability) in [
+        (HeroId::BATRIDER, AbilityId::FLAMEBREAK),
+        (HeroId::DEATH_PROPHET, AbilityId::SILENCE),
+        (HeroId::DROW_RANGER, AbilityId::GUST),
+        (HeroId::RATTLETRAP, AbilityId::HOOKSHOT),
+    ] {
+        let mut game = Match::new(&[(Team::Radiant, hero), (Team::Dire, HeroId::AXE)], true);
+        game.place(1, WEST + Vec2::from_ints(0, 3500));
+        game.learn(0, ability);
+        game.cast(0, ability, Target::Pos(WEST + Vec2::from_ints(600, 0)));
+        game.advance(15);
+        let in_flight = |view: &WorldView| {
+            view.projectiles
+                .iter()
+                .any(|view| view.inflictor == Some(Inflictor::Ability(ability)))
+        };
+        assert!(
+            game.history[0].iter().any(in_flight),
+            "{ability:?} must be published to its owner"
+        );
+        assert!(
+            !game.history[1].iter().any(in_flight),
+            "{ability:?} is in fog for Dire"
+        );
+        let mut projector = TeamProjector::new(Team::Dire);
+        for record in replay_records(&mut game) {
+            if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record) {
+                assert!(
+                    !in_flight(&view),
+                    "{ability:?} must also be withheld in the Dire replay"
+                );
+            }
+        }
+    }
+}
+
 fn was_damaged_by(game: &Match, ability: AbilityId) -> bool {
     game.events[1].iter().any(|event| {
         matches!(event, EventKind::Damaged {
@@ -490,7 +528,6 @@ fn was_damaged_by(game: &Match, ability: AbilityId) -> bool {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn death_prophet_silence_flight_is_visible_live_and_in_replay() {
     assert_published_flight(HeroId::DEATH_PROPHET, AbilityId::SILENCE, |game| {
         has_effect(game.hero(1), EffectId::DEATH_PROPHET_SILENCE)
@@ -498,7 +535,6 @@ fn death_prophet_silence_flight_is_visible_live_and_in_replay() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn flamebreak_flight_is_visible_live_and_in_replay() {
     assert_published_flight(HeroId::BATRIDER, AbilityId::FLAMEBREAK, |game| {
         was_damaged_by(game, AbilityId::FLAMEBREAK)
@@ -506,7 +542,6 @@ fn flamebreak_flight_is_visible_live_and_in_replay() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn gust_flight_is_visible_live_and_in_replay() {
     assert_published_flight(HeroId::DROW_RANGER, AbilityId::GUST, |game| {
         has_effect(game.hero(1), EffectId::GUST_SILENCE)
@@ -514,7 +549,6 @@ fn gust_flight_is_visible_live_and_in_replay() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn hookshot_flight_is_visible_live_and_in_replay() {
     assert_published_flight(HeroId::RATTLETRAP, AbilityId::HOOKSHOT, |game| {
         was_damaged_by(game, AbilityId::HOOKSHOT)
@@ -597,7 +631,6 @@ fn midnight_feast_heals_for_less_when_night_stalker_attacks_a_creep() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn chaotic_offering_fells_a_planted_tree_in_its_impact_area() {
     let mut game = Match::duel(HeroId::WARLOCK, HeroId::AXE);
     let tree = Vec2::from_ints(8032, 5024);
@@ -876,7 +909,6 @@ fn phantasms_of_two_same_hero_allies_read_the_same_live_and_in_both_team_replays
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn shard_split_earth_marks_the_pending_echo_for_both_teams() {
     let mut game = Match::duel(HeroId::LESHRAC, HeroId::AXE);
     let ability = AbilityId::SPLIT_EARTH;

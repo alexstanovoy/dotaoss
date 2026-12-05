@@ -105,12 +105,24 @@ fn slardar_puddle_expires_on_drafted_body_without_seaborn_sentinel() {
     let mut f = drafted_lina();
     assert!(!f.world.has_ability_or_innate(f.hero, Ab::SEABORN_SENTINEL));
     assert!(f.world.cast_slithereen_crush(f.hero, 0));
-    let [puddle] = f.world.slardar.puddles.as_mut_slice() else {
-        panic!("Slithereen Crush should leave one puddle");
-    };
-    puddle.remaining_ticks = 1;
-    f.world.step_kit_effects();
-    assert!(f.world.slardar.puddles.is_empty());
+    let puddle = f
+        .world
+        .owned_effects
+        .records
+        .ground_zones
+        .iter_mut()
+        .find_map(|zone| zone.water.as_mut())
+        .expect("one puddle");
+    puddle.expires_at = f.world.tick + 1;
+    f.step(1);
+    assert!(
+        f.world
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .all(|zone| zone.water.is_none())
+    );
 }
 
 #[test]

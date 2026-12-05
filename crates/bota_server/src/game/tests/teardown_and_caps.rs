@@ -2,7 +2,8 @@
 
 use bota_core::{ModifierKind, rules};
 use bota_proto::{
-    AbilityId, Cheat, EffectId, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, Vec2,
+    AbilityId, Cheat, EffectId, HeroId, Inflictor, ItemId, ItemSlot, Order, SlotId, Target, Team,
+    Vec2,
 };
 
 use super::hero_harness::{HeroTestFixture, give_item, grant_shard};
@@ -475,20 +476,17 @@ fn wtf_spam_respects_hard_capacity_caps() {
 fn assert_silence_orb_death_ward_and_seeds_caps() {
     // 6. Death Prophet Silence orbs & Witch Doctor Death Wards.
     let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
+    let center = Target::Pos(fx.mid + Vec2::from_ints(300, 0));
     for _ in 0..(MAX_SILENCE_ORBS + 10) {
-        fx.world.death_prophet.push_silence_orb(
-            fx.hero,
-            Team::Radiant,
-            fx.mid,
-            fx.mid + Vec2::from_ints(300, 0),
-            450,
-            105,
-        );
+        assert!(fx.world.cast_silence(fx.hero, 0, center));
     }
-    assert!(
-        fx.world.death_prophet.silence_orbs.len() <= MAX_SILENCE_ORBS,
-        "silence_orbs must be capped at {MAX_SILENCE_ORBS}"
-    );
+    let silence_flights = fx
+        .world
+        .tracking
+        .iter()
+        .filter(|(_, flight)| flight.payload.inflictor() == Inflictor::Ability(AbilityId::SILENCE))
+        .count();
+    assert_eq!(silence_flights, MAX_SILENCE_ORBS);
 
     let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
     fx.world.wtf = true;

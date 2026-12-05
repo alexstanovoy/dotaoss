@@ -7,7 +7,8 @@ use bota_core::{
     facing_towards, isqrt64, move_towards, point_ahead, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
+    UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
@@ -234,6 +235,74 @@ impl World {
         if self.team.get(jumper) != Some(&uc.side) {
             return false;
         }
+        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
+        let shard = self.has_shard(caster);
+        if jumper == caster {
+            self.start_cookie_hop(caster, jumper, (uc.side, uc.to), level, (amp, shard), false);
+        } else {
+            let speed = self.lv_int(caster, &FIRESNAP_COOKIE_V.projectile_speed, level);
+            self.spawn_tracking_projectile(
+                uc.from,
+                uc.side,
+                crate::game::TrackingProjectile {
+                    owner: caster,
+                    target: jumper,
+                    last_pos: uc.to,
+                    speed,
+                    disjointable: false,
+                    payload: crate::game::TrackingPayload::Cookie {
+                        level: level as u8,
+                        team: uc.side,
+                        amp,
+                        shard,
+                    },
+                },
+            );
+        }
+        true
+    }
+
+    pub(super) fn land_cookie_projectile(
+        &mut self,
+        missile: Entity,
+        projectile: crate::game::TrackingProjectile,
+        level: usize,
+        team: Team,
+        payload: (i32, bool),
+    ) {
+        let jumper = projectile.target;
+        if !self.alive(jumper)
+            || self.team.get(jumper) != Some(&team)
+            || self.is_out_of_world(jumper)
+        {
+            return;
+        }
+        self.emit_projectile_landed(
+            missile,
+            Inflictor::Ability(Ab::FIRESNAP_COOKIE),
+            projectile.owner,
+            jumper,
+            projectile.last_pos,
+        );
+        self.start_cookie_hop(
+            projectile.owner,
+            jumper,
+            (team, projectile.last_pos),
+            level,
+            payload,
+            true,
+        );
+    }
+
+    fn start_cookie_hop(
+        &mut self,
+        caster: Entity,
+        jumper: Entity,
+        (team, at): (Team, Vec2),
+        level: usize,
+        (amp, shard): (i32, bool),
+        advance_now: bool,
+    ) {
         self.heal_with_cookie(caster, jumper, level);
         let facing = self
             .transform
@@ -248,19 +317,18 @@ impl World {
         let stun_ticks = self
             .lv_ticks(caster, &FIRESNAP_COOKIE_V.impact_stun_duration, level)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        let end_pos = clamp_to_map(point_ahead(uc.to, facing, rules::units(jump_dist)));
+        let end_pos = clamp_to_map(point_ahead(at, facing, rules::units(jump_dist)));
         self.forget_walk(jumper);
         self.snapfire.hops.retain(|h| h.jumper != jumper);
         if self.snapfire.hops.len() >= MAX_COOKIE_HOPS {
             self.snapfire.hops.remove(0);
         }
-        self.snapfire.hops.push(CookieHop {
+        let mut hop = CookieHop {
             caster,
             jumper,
-            team: uc.side,
-            start_pos: uc.to,
+            team,
+            start_pos: at,
             end_pos,
             total_ticks: jump_ticks,
             elapsed_ticks: 0,
@@ -268,9 +336,11 @@ impl World {
             impact_damage,
             damage_amp_bp: amp,
             stun_ticks,
-            shard_glob: self.has_shard(caster),
-        });
-        true
+            shard_glob: shard,
+        };
+        if !advance_now || self.advance_cookie_hop(&mut hop) {
+            self.snapfire.hops.push(hop);
+        }
     }
 
     fn heal_with_cookie(&mut self, caster: Entity, jumper: Entity, level: usize) {
@@ -565,44 +635,17 @@ impl World {
         });
 
         let travel_ticks = self.magma_travel_ticks(caster, &SPIT_CREEP_TRAVEL, 0, from, to);
-        let impact_radius = self.lv_int(caster, &SPIT_CREEP_V.impact_radius, 0);
-        let burn_dps = self.lv_int(caster, &SPIT_CREEP_V.burn_damage, 0);
-        let burn_interval = self.lv_ticks(caster, &SPIT_CREEP_V.burn_interval, 0).max(1) as u16;
-        let burn_ground_ticks = self
-            .lv_ticks(caster, &SPIT_CREEP_V.burn_ground_duration, 0)
-            .max(1);
-        let burn_linger_ticks = self
-            .lv_ticks(caster, &SPIT_CREEP_V.burn_linger_duration, 0)
-            .max(1);
-        let move_slow_pct = self
-            .lv_int(caster, &SPIT_CREEP_V.move_slow_pct, 0)
-            .clamp(0, 100) as i16;
-        let stun_ticks = self.lv_ticks(caster, &SPIT_CREEP_V.stun_duration, 0).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-
-        if self.snapfire.globs.len() >= MAX_MAGMA_GLOBS {
-            let evicted = self.snapfire.globs.remove(0);
-            if let Some(p) = evicted.passenger {
-                self.release_gobble_unit(p, evicted.target_pos);
-            }
-        }
-        self.snapfire.globs.push(MagmaGlob {
-            owner: caster,
-            team: side,
-            target_pos: to,
+        let glob = MagmaGlob {
             ticks_left: travel_ticks,
-            impact_radius,
-            impact_damage: burn_dps,
-            damage_amp_bp: amp,
-            stun_ticks,
-            burn_dps,
-            burn_interval,
-            burn_ground_ticks,
-            burn_linger_ticks,
-            move_slow_pct,
+            impact_radius: self.lv_int(caster, &SPIT_CREEP_V.impact_radius, 0),
+            impact_damage: self.lv_int(caster, &SPIT_CREEP_V.burn_damage, 0),
+            stun_ticks: self.lv_ticks(caster, &SPIT_CREEP_V.stun_duration, 0).max(1),
             passenger: Some(belly.passenger),
             from_spit: true,
-        });
+            ..self.magma_glob(caster, (side, to), self.kisses_rank(caster), amp, 100)
+        };
+        self.push_magma_glob(glob);
         true
     }
 
@@ -747,45 +790,79 @@ impl World {
             from,
             chan.target_pos,
         );
-        let impact_radius = self.lv_int(chan.caster, &MORTIMER_KISSES_V.impact_radius, level);
-        let impact_damage = self.lv_int(chan.caster, &MORTIMER_KISSES_V.damage_per_impact, level);
-        let burn_dps = self.lv_int(chan.caster, &MORTIMER_KISSES_V.burn_damage, level);
-        let burn_interval = self
-            .lv_ticks(chan.caster, &MORTIMER_KISSES_V.burn_interval, level)
-            .max(1) as u16;
-        let burn_ground_ticks = self
-            .lv_ticks(chan.caster, &MORTIMER_KISSES_V.burn_ground_duration, level)
-            .max(1);
-        let burn_linger_ticks = self
-            .lv_ticks(chan.caster, &MORTIMER_KISSES_V.burn_linger_duration, level)
-            .max(1);
-        let move_slow_pct = self
-            .lv_int(chan.caster, &MORTIMER_KISSES_V.move_slow_pct, level)
-            .clamp(0, 100) as i16;
-
-        if self.snapfire.globs.len() >= MAX_MAGMA_GLOBS {
-            let evicted = self.snapfire.globs.remove(0);
-            if let Some(p) = evicted.passenger {
-                self.release_gobble_unit(p, evicted.target_pos);
-            }
-        }
-        self.snapfire.globs.push(MagmaGlob {
-            owner: chan.caster,
-            team: chan.team,
-            target_pos: chan.target_pos,
+        let glob = MagmaGlob {
             ticks_left: travel_ticks,
-            impact_radius,
-            impact_damage,
-            damage_amp_bp: chan.damage_amp_bp,
+            ..self.magma_glob(
+                chan.caster,
+                (chan.team, chan.target_pos),
+                level,
+                chan.damage_amp_bp,
+                100,
+            )
+        };
+        self.push_magma_glob(glob);
+    }
+
+    fn kisses_rank(&self, caster: Entity) -> usize {
+        usize::from(self.carried_level(caster, Ab::MORTIMER_KISSES).clamp(1, 3) - 1)
+    }
+
+    fn magma_glob(
+        &self,
+        owner: Entity,
+        (team, target_pos): (Team, Vec2),
+        level: usize,
+        damage_amp_bp: i32,
+        multiplier_pct: i32,
+    ) -> MagmaGlob {
+        let data = &MORTIMER_KISSES_V;
+        let mut glob = MagmaGlob {
+            owner,
+            team,
+            target_pos,
+            damage_amp_bp,
+            ticks_left: 1,
+            impact_radius: self.lv_int(owner, &data.impact_radius, level),
+            impact_damage: self.lv_int(owner, &data.damage_per_impact, level) * multiplier_pct
+                / 100,
             stun_ticks: 0,
-            burn_dps,
-            burn_interval,
-            burn_ground_ticks,
-            burn_linger_ticks,
-            move_slow_pct,
+            burn_dps: 0,
+            burn_interval: 0,
+            burn_ground_ticks: 0,
+            burn_linger_ticks: 0,
+            move_slow_pct: 0,
             passenger: None,
             from_spit: false,
-        });
+        };
+        self.set_magma_burn(&mut glob, level, multiplier_pct);
+        glob
+    }
+
+    fn set_magma_burn(&self, glob: &mut MagmaGlob, level: usize, multiplier_pct: i32) {
+        let data = &MORTIMER_KISSES_V;
+        let caster = glob.owner;
+        glob.burn_dps =
+            (self.lv_int(caster, &data.burn_damage, level) * multiplier_pct / 100).max(1);
+        glob.burn_interval = self.lv_ticks(caster, &data.burn_interval, level).max(1) as u16;
+        glob.burn_ground_ticks = self
+            .lv_ticks(caster, &data.burn_ground_duration, level)
+            .max(1);
+        glob.burn_linger_ticks = self
+            .lv_ticks(caster, &data.burn_linger_duration, level)
+            .max(1);
+        glob.move_slow_pct = self
+            .lv_int(caster, &data.move_slow_pct, level)
+            .clamp(0, 100) as i16;
+    }
+
+    fn push_magma_glob(&mut self, glob: MagmaGlob) {
+        if self.snapfire.globs.len() >= MAX_MAGMA_GLOBS {
+            let evicted = self.snapfire.globs.remove(0);
+            if let Some(passenger) = evicted.passenger {
+                self.release_gobble_unit(passenger, evicted.target_pos);
+            }
+        }
+        self.snapfire.globs.push(glob);
     }
 
     /// Per-tick Snapfire update: advances Firesnap Cookie hops, Gobble Up belly timers, and
@@ -807,66 +884,66 @@ impl World {
         if self.snapfire.hops.is_empty() {
             return;
         }
-        let hops = std::mem::take(&mut self.snapfire.hops);
-        let mut kept = Vec::with_capacity(hops.len());
-        for mut hop in hops {
-            if !self.alive(hop.jumper) {
-                continue;
-            }
-            hop.elapsed_ticks = hop.elapsed_ticks.saturating_add(1);
-            let frac_num = i64::from(hop.elapsed_ticks.min(hop.total_ticks));
-            let frac_den = i64::from(hop.total_ticks.max(1));
-            let pos = Vec2 {
-                x: Fixed {
-                    raw: hop.start_pos.x.raw
-                        + (i64::from(hop.end_pos.x.raw - hop.start_pos.x.raw) * frac_num / frac_den)
-                            as i32,
-                },
-                y: Fixed {
-                    raw: hop.start_pos.y.raw
-                        + (i64::from(hop.end_pos.y.raw - hop.start_pos.y.raw) * frac_num / frac_den)
-                            as i32,
-                },
-            };
-            if let Some(t) = self.transform.get_mut(hop.jumper) {
-                t.pos = clamp_to_map(pos);
-            }
-            self.forget_walk(hop.jumper);
+        let mut hops = std::mem::take(&mut self.snapfire.hops);
+        hops.retain_mut(|hop| self.advance_cookie_hop(hop));
+        self.snapfire.hops = hops;
+    }
 
-            if hop.elapsed_ticks >= hop.total_ticks {
-                let land_pos = self.resolve_landing_for(hop.jumper, pos).at;
-                if let Some(t) = self.transform.get_mut(hop.jumper) {
-                    t.pos = land_pos;
-                }
-                let victims =
-                    self.enemy_area_targets(hop.caster, land_pos, hop.impact_radius, true);
-                for v in victims {
-                    self.push_spell_hit(
+    fn advance_cookie_hop(&mut self, hop: &mut CookieHop) -> bool {
+        if !self.alive(hop.jumper) {
+            return false;
+        }
+        hop.elapsed_ticks = hop.elapsed_ticks.saturating_add(1);
+        let frac_num = i64::from(hop.elapsed_ticks.min(hop.total_ticks));
+        let frac_den = i64::from(hop.total_ticks.max(1));
+        let pos = Vec2 {
+            x: Fixed {
+                raw: hop.start_pos.x.raw
+                    + (i64::from(hop.end_pos.x.raw - hop.start_pos.x.raw) * frac_num / frac_den)
+                        as i32,
+            },
+            y: Fixed {
+                raw: hop.start_pos.y.raw
+                    + (i64::from(hop.end_pos.y.raw - hop.start_pos.y.raw) * frac_num / frac_den)
+                        as i32,
+            },
+        };
+        if let Some(t) = self.transform.get_mut(hop.jumper) {
+            t.pos = clamp_to_map(pos);
+        }
+        self.forget_walk(hop.jumper);
+
+        if hop.elapsed_ticks >= hop.total_ticks {
+            let land_pos = self.resolve_landing_for(hop.jumper, pos).at;
+            if let Some(t) = self.transform.get_mut(hop.jumper) {
+                t.pos = land_pos;
+            }
+            let victims = self.enemy_area_targets(hop.caster, land_pos, hop.impact_radius, true);
+            for v in victims {
+                self.push_spell_hit(
+                    Some(hop.caster),
+                    Ab::FIRESNAP_COOKIE,
+                    v,
+                    hop.impact_damage,
+                    Dk::Magical,
+                    hop.damage_amp_bp,
+                );
+                if self.alive(v) {
+                    self.apply_ability_stat_mod(
+                        v,
+                        Mk::Stunned,
                         Some(hop.caster),
                         Ab::FIRESNAP_COOKIE,
-                        v,
-                        hop.impact_damage,
-                        Dk::Magical,
-                        hop.damage_amp_bp,
+                        Some(hop.stun_ticks),
                     );
-                    if self.alive(v) {
-                        self.apply_ability_stat_mod(
-                            v,
-                            Mk::Stunned,
-                            Some(hop.caster),
-                            Ab::FIRESNAP_COOKIE,
-                            Some(hop.stun_ticks),
-                        );
-                    }
                 }
-                if hop.shard_glob {
-                    self.trigger_cookie_shard_glob(&hop, land_pos);
-                }
-            } else {
-                kept.push(hop);
             }
+            if hop.shard_glob {
+                self.trigger_cookie_shard_glob(hop, land_pos);
+            }
+            return false;
         }
-        self.snapfire.hops = kept;
+        true
     }
 
     fn trigger_cookie_shard_glob(&mut self, hop: &CookieHop, land_pos: Vec2) {
@@ -877,51 +954,14 @@ impl World {
                 0,
             )
             .clamp(0, 200);
-        let mk_lvl = usize::from(
-            self.carried_level(hop.caster, Ab::MORTIMER_KISSES)
-                .clamp(1, 3)
-                - 1,
+        let glob = self.magma_glob(
+            hop.caster,
+            (hop.team, land_pos),
+            self.kisses_rank(hop.caster),
+            hop.damage_amp_bp,
+            mult_pct,
         );
-        let impact_radius = self.lv_int(hop.caster, &MORTIMER_KISSES_V.impact_radius, mk_lvl);
-        let impact_damage =
-            self.lv_int(hop.caster, &MORTIMER_KISSES_V.damage_per_impact, mk_lvl) * mult_pct / 100;
-        let burn_dps =
-            self.lv_int(hop.caster, &MORTIMER_KISSES_V.burn_damage, mk_lvl) * mult_pct / 100;
-        let burn_interval = self
-            .lv_ticks(hop.caster, &MORTIMER_KISSES_V.burn_interval, mk_lvl)
-            .max(1) as u16;
-        let burn_ground_ticks = self
-            .lv_ticks(hop.caster, &MORTIMER_KISSES_V.burn_ground_duration, mk_lvl)
-            .max(1);
-        let burn_linger_ticks = self
-            .lv_ticks(hop.caster, &MORTIMER_KISSES_V.burn_linger_duration, mk_lvl)
-            .max(1);
-        let move_slow_pct = self
-            .lv_int(hop.caster, &MORTIMER_KISSES_V.move_slow_pct, mk_lvl)
-            .clamp(0, 100) as i16;
-        if self.snapfire.globs.len() >= MAX_MAGMA_GLOBS {
-            let evicted = self.snapfire.globs.remove(0);
-            if let Some(p) = evicted.passenger {
-                self.release_gobble_unit(p, evicted.target_pos);
-            }
-        }
-        self.snapfire.globs.push(MagmaGlob {
-            owner: hop.caster,
-            team: hop.team,
-            target_pos: land_pos,
-            ticks_left: 1,
-            impact_radius,
-            impact_damage,
-            damage_amp_bp: hop.damage_amp_bp,
-            stun_ticks: 0,
-            burn_dps: burn_dps.max(1),
-            burn_interval,
-            burn_ground_ticks,
-            burn_linger_ticks,
-            move_slow_pct,
-            passenger: None,
-            from_spit: false,
-        });
+        self.push_magma_glob(glob);
     }
 
     fn tick_snapfire_gobbles(&mut self) {
@@ -987,7 +1027,12 @@ impl World {
         self.snapfire.globs = kept;
     }
 
-    fn land_magma_glob(&mut self, g: MagmaGlob) {
+    fn land_magma_glob(&mut self, mut g: MagmaGlob) {
+        if g.from_spit {
+            // Spit Out takes its burn from the Kisses rank at impact.
+            let level = self.kisses_rank(g.owner);
+            self.set_magma_burn(&mut g, level, 100);
+        }
         if let Some(p) = g.passenger {
             self.release_gobble_unit(p, g.target_pos);
         }

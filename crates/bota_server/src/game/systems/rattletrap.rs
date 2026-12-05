@@ -75,16 +75,12 @@ pub struct RocketImpact {
 pub struct HookshotState {
     pub caster: Entity,
     pub team: Team,
-    pub pos: Vec2,
-    pub dir: Vec2,
     pub speed_per_tick: Fixed,
-    pub dist_left: Fixed,
-    pub latch_radius: i32,
     pub stun_radius: i32,
     pub stun_ticks: u32,
     pub damage: i32,
     pub damage_amp_bp: i32,
-    pub latched: Option<Entity>,
+    pub latched: Entity,
     pub hit: Vec<Entity>,
     pub pull_until: u32,
 }
@@ -487,22 +483,30 @@ impl World {
             tr.facing = facing_towards(from, from + dir);
         }
         self.stop_hookshots(c, false);
-        self.rattletrap.hooks.push(HookshotState {
-            caster: c,
-            team,
-            pos: from,
-            dir,
-            speed_per_tick: Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32),
-            dist_left: r::units(range),
-            latch_radius,
-            stun_radius,
-            stun_ticks,
-            damage,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), Dk::Magical),
-            latched: None,
-            hit: Vec::new(),
-            pull_until: 0,
-        });
+        let facing = facing_towards(from, from + dir);
+        let mut wave = crate::game::GroundWave::new(
+            c,
+            from,
+            (0, 0),
+            range,
+            speed,
+            crate::game::WaveShape::Swept {
+                radius: r::units(latch_radius),
+            },
+            crate::game::WavePayload::Hookshot {
+                stun_radius,
+                stun_ticks,
+                damage,
+                damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), Dk::Magical),
+            },
+        );
+        wave.destination = Some(bota_core::clamp_to_map(point_along(
+            from,
+            from + dir,
+            r::units(range),
+        )));
+        wave.stop_on_first_hit = true;
+        self.spawn_ground_wave(facing, team, wave);
         true
     }
 
@@ -839,46 +843,51 @@ impl World {
                 self.finish_hookshot(hook);
                 return false;
             }
-            if let Some(target) = hook.latched {
-                return self.tick_hookshot_pull(hook, target);
-            }
-            self.tick_hookshot_flight(hook)
+            self.tick_hookshot_pull(hook, hook.latched)
         });
         self.rattletrap.hooks = hooks;
     }
 
-    fn tick_hookshot_flight(&mut self, hook: &mut HookshotState) -> bool {
-        let step = hook.speed_per_tick.min(hook.dist_left);
-        let prev = hook.pos;
-        let next = point_along(prev, prev + hook.dir, step);
-        hook.pos = next;
-        hook.dist_left -= step;
-        let candidate = self
-            .entities
-            .iter()
-            .filter(|&unit| {
-                self.hookshot_latchable(hook.caster, unit)
-                    && self.swept_hit(unit, prev, next, r::units(hook.latch_radius))
-            })
-            .min_by_key(|&unit| self.pos(unit).map(|pos| pos.distance_squared(prev)));
-        if let Some(target) = candidate {
-            hook.latched = Some(target);
-            hook.pull_until = self.tick + 2 * r::TICKS_PER_SECOND;
-            self.apply_ability_mod(
-                hook.caster,
-                Mk::state(Ef::HOOKSHOT, ModFlags::PHASED),
-                Some(hook.caster),
-                Ab::HOOKSHOT,
-                None,
-            );
-            if self.foes(hook.caster, target) {
-                self.hookshot_hit(hook, target);
-            }
+    pub(super) fn latch_hookshot(&mut self, wave: &crate::game::GroundWave, target: Entity) {
+        let crate::game::WavePayload::Hookshot {
+            stun_radius,
+            stun_ticks,
+            damage,
+            damage_amp_bp,
+        } = wave.payload
+        else {
+            return;
+        };
+        let Some(team) = self.team.get(wave.owner).copied() else {
+            return;
+        };
+        let caster = wave.owner;
+        let mut hook = HookshotState {
+            caster,
+            team,
+            speed_per_tick: Fixed::from_ratio(wave.speed, r::TICKS_PER_SECOND as i32),
+            stun_radius,
+            stun_ticks,
+            damage,
+            damage_amp_bp,
+            latched: target,
+            hit: Vec::new(),
+            pull_until: self.tick + 2 * r::TICKS_PER_SECOND,
+        };
+        self.apply_ability_mod(
+            caster,
+            Mk::state(Ef::HOOKSHOT, ModFlags::PHASED),
+            Some(caster),
+            Ab::HOOKSHOT,
+            None,
+        );
+        if self.foes(caster, target) {
+            self.hookshot_hit(&mut hook, target);
         }
-        hook.latched.is_some() || hook.dist_left > Fixed::ZERO
+        self.rattletrap.hooks.push(hook);
     }
 
-    fn hookshot_latchable(&self, caster: Entity, target: Entity) -> bool {
+    pub(super) fn hookshot_latchable(&self, caster: Entity, target: Entity) -> bool {
         target != caster
             && self.alive(target)
             && self
@@ -944,20 +953,19 @@ impl World {
     }
 
     fn finish_hookshot(&mut self, hook: &HookshotState) {
-        if hook.latched.is_some() {
-            self.remove_stat_modifiers_where(hook.caster, RemovalReason::Replaced, |held| {
-                held.kind.effect_id() == Ef::HOOKSHOT
-            });
-            self.land_clockwerk_movement(hook.caster);
-        }
+        self.remove_stat_modifiers_where(hook.caster, RemovalReason::Replaced, |held| {
+            held.kind.effect_id() == Ef::HOOKSHOT
+        });
+        self.land_clockwerk_movement(hook.caster);
     }
 
     fn stop_hookshots(&mut self, unit: Entity, as_target: bool) {
+        self.discard_ground_flights(unit, Ab::HOOKSHOT);
         let stopped: Vec<_> = self
             .rattletrap
             .hooks
             .extract_if(.., |hook| {
-                hook.caster == unit || (as_target && hook.latched == Some(unit))
+                hook.caster == unit || (as_target && hook.latched == unit)
             })
             .collect();
         for hook in stopped {

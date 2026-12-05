@@ -482,7 +482,6 @@ fn brick_drains_marcis_shared_bodyguard_barrier_before_dealing_its_physical_dama
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn bounty_hunter_shuriken_toss_is_projected_while_flying_to_a_visible_enemy() {
     let mut scenario = Match::new(&[
         (Team::Radiant, HeroId::BOUNTY_HUNTER),
@@ -519,7 +518,6 @@ fn bounty_hunter_shuriken_toss_is_projected_while_flying_to_a_visible_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn slardar_slithereen_crush_publishes_the_active_water_puddle_to_its_team() {
     let mut scenario = Match::new(&[(Team::Radiant, HeroId::SLARDAR), (Team::Dire, HeroId::AXE)]);
     scenario.place(0, ARENA);

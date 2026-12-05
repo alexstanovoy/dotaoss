@@ -22,22 +22,9 @@ use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{AreaQuery, HitEffect, Landed, Pierce, RemovalReason, World};
 
-const MAX_FLAMEBREAKS: usize = 32;
 const MAX_FIREFLY_CASTS: usize = 512;
 const MAX_FIREFLY_PATH: usize = 15 * r::TICKS_PER_SECOND as usize + 1;
 const MAX_LASSOS: usize = 16;
-
-/// One Flamebreak projectile in flight toward its explosion point.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct FlamebreakShot {
-    pub owner: Entity,
-    pub team: Team,
-    pub level: u8,
-    pub pos: Vec2,
-    pub target: Vec2,
-    pub speed_per_tick: Fixed,
-    pub amp_bp: i32,
-}
 
 /// The burning path and values of one Firefly cast.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -75,7 +62,6 @@ pub struct FlamingLasso {
 /// Match-scoped runtime state for Batrider's abilities; emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct BatriderState {
-    pub flamebreaks: Vec<FlamebreakShot>,
     pub firefly_trails: Vec<FireflyTrail>,
     pub lassos: Vec<FlamingLasso>,
 }
@@ -83,20 +69,15 @@ pub struct BatriderState {
 impl BatriderState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            flamebreaks,
             firefly_trails,
             lassos,
         } = self;
-        flamebreaks.is_empty() && firefly_trails.is_empty() && lassos.is_empty()
+        firefly_trails.is_empty() && lassos.is_empty()
     }
 }
 
 impl StateHash for BatriderState {
     fn state_hash(&self, h: &mut Fnv) {
-        if !self.flamebreaks.is_empty() {
-            h.u8(0x20);
-            self.flamebreaks.state_hash(h);
-        }
         if !self.firefly_trails.is_empty() {
             h.u8(0x21);
             self.firefly_trails.state_hash(h);
@@ -247,41 +228,45 @@ impl World {
         let speed = self
             .lv_int(caster, &BATRIDER_FLAMEBREAK_V.speed, lvl)
             .max(1);
-        if self.batrider.flamebreaks.len() >= MAX_FLAMEBREAKS {
-            self.batrider.flamebreaks.remove(0);
-        }
-        self.batrider.flamebreaks.push(FlamebreakShot {
-            owner: caster,
-            team: side,
-            level: lvl as u8,
-            pos: from,
-            target: to,
-            speed_per_tick: Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32),
-            amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
-        });
+        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
+        self.spawn_point_tracking(
+            caster,
+            side,
+            (from, to),
+            speed,
+            crate::game::PointSpell::Flamebreak {
+                level: lvl as u8,
+                damage_amp_bp,
+            },
+        );
         true
     }
 
-    fn apply_flamebreak_knockback(&mut self, shot: FlamebreakShot, victim: Entity) {
+    fn apply_flamebreak_knockback(
+        &mut self,
+        caster: Entity,
+        side: Team,
+        at: Vec2,
+        level: usize,
+        victim: Entity,
+    ) {
         if self.blocks_instant_effect(victim, false) || !self.batrider_can_drag(victim) {
             return;
         }
         let Some(from) = self.pos(victim) else { return };
-        let caster = shot.owner;
         let data = &BATRIDER_FLAMEBREAK_V;
-        let level = usize::from(shot.level);
         let duration = self
             .lv_ticks(caster, &data.knockback_duration, level)
             .max(1);
         let height = self.lv_int(caster, &data.knockback_height, level);
         let distance = self.lv_aoe(caster, &data.knockback_distance, level);
-        let (dx, dy, _) = super::ground_wave::unit_dir_milli(shot.target, from, Angle::default());
+        let (dx, dy, _) = super::ground_wave::unit_dir_milli(at, from, Angle::default());
         let aim = clamp_to_map(Vec2 {
             x: from.x + Fixed::from_ratio(dx * distance, 1000),
             y: from.y + Fixed::from_ratio(dy * distance, 1000),
         });
         let push = crate::game::Push {
-            team: shot.team,
+            team: side,
             ..self
                 .push_from(
                     caster,
@@ -302,10 +287,15 @@ impl World {
         }
     }
 
-    fn explode_flamebreak(&mut self, shot: FlamebreakShot) {
+    pub(super) fn explode_flamebreak(
+        &mut self,
+        caster: Entity,
+        side: Team,
+        at: Vec2,
+        lvl: usize,
+        damage_amp_bp: i32,
+    ) {
         let d = &BATRIDER_FLAMEBREAK_V;
-        let lvl = usize::from(shot.level);
-        let caster = shot.owner;
         let radius = self.lv_int(caster, &d.explosion_radius, lvl);
         let dmg_impact = self.lv_int(caster, &d.damage_impact, lvl);
         let dps = self.lv_int(caster, &d.damage_per_second, lvl);
@@ -315,8 +305,8 @@ impl World {
         let napalm_lvl = usize::from(self.carried_level(caster, Ab::STICKY_NAPALM).clamp(1, 4) - 1);
 
         for v in self.walking_area_targets(AreaQuery::enemies(
-            shot.team,
-            shot.target,
+            side,
+            at,
             self.widened_of(caster, radius),
             Pierce::Bkb,
         )) {
@@ -327,7 +317,7 @@ impl World {
                     v,
                     dmg_impact,
                     Dk::Magical,
-                    shot.amp_bp,
+                    damage_amp_bp,
                 );
             }
             if burn_dur > 0 && (dps > 0 || slow > 0) {
@@ -347,7 +337,7 @@ impl World {
                 };
                 self.apply_ability_mod(v, burn, Some(caster), Ab::FLAMEBREAK, Some(burn_dur));
             }
-            self.apply_flamebreak_knockback(shot, v);
+            self.apply_flamebreak_knockback(caster, side, at, lvl, v);
             if napalm_stacks > 0 && self.carried_level(caster, Ab::STICKY_NAPALM) > 0 {
                 self.apply_sticky_napalm_stacks(caster, v, napalm_lvl, napalm_stacks);
             }
@@ -675,28 +665,6 @@ impl World {
         self.scale_napalm_damage(by, on, lvl, i32::from(stacks) * per_stack)
     }
 
-    fn tick_flamebreaks(&mut self) {
-        if self.batrider.flamebreaks.is_empty() {
-            return;
-        }
-        let shots = std::mem::take(&mut self.batrider.flamebreaks);
-        let mut keep = Vec::with_capacity(shots.len());
-        let mut exploded = Vec::new();
-        for mut shot in shots {
-            if shot.pos.within(shot.target, shot.speed_per_tick) {
-                shot.pos = shot.target;
-                exploded.push(shot);
-            } else {
-                shot.pos = move_towards(shot.pos, shot.target, shot.speed_per_tick);
-                keep.push(shot);
-            }
-        }
-        self.batrider.flamebreaks = keep;
-        for shot in exploded {
-            self.explode_flamebreak(shot);
-        }
-    }
-
     fn tick_firefly_trails(&mut self) {
         let mut trails = std::mem::take(&mut self.batrider.firefly_trails);
         trails.retain_mut(|trail| {
@@ -854,7 +822,6 @@ impl World {
 
     /// Per-tick update for Flamebreak projectiles, Firefly trails, and Flaming Lasso drags.
     pub(crate) fn tick_batrider(&mut self) {
-        self.tick_flamebreaks();
         self.tick_firefly_trails();
         self.tick_lassos();
     }
@@ -873,7 +840,6 @@ impl World {
             }
         }
         if full {
-            self.batrider.flamebreaks.retain(|s| s.owner != entity);
             self.batrider.firefly_trails.retain(|t| t.owner != entity);
             self.remove_batrider_debuffs(entity);
         }

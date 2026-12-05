@@ -27,6 +27,8 @@ pub enum WaveShape {
     ExpandingRing,
     #[state_hash(tag = 4)]
     TravelOnly,
+    #[state_hash(tag = 5)]
+    Swept { radius: Fixed },
 }
 
 /// Ability-specific payload carried by a [`GroundWave`].
@@ -70,6 +72,15 @@ pub enum WavePayload {
     Orb(OrbFlight),
     #[state_hash(tag = 8)]
     Travel(AbilityId),
+    #[state_hash(tag = 9)]
+    Gust(crate::game::GustImpact),
+    #[state_hash(tag = 10)]
+    Hookshot {
+        stun_radius: i32,
+        stun_ticks: u32,
+        damage: i32,
+        damage_amp_bp: i32,
+    },
 }
 
 impl WavePayload {
@@ -84,6 +95,8 @@ impl WavePayload {
             Self::Spell(spell) => spell.ability,
             Self::Orb(_) => AbilityId::ILLUSORY_ORB,
             Self::Travel(ability) => ability,
+            Self::Gust(_) => AbilityId::GUST,
+            Self::Hookshot { .. } => AbilityId::HOOKSHOT,
         }
     }
 }
@@ -120,7 +133,7 @@ pub struct OrbFlight {
     pub damage: i32,
     pub damage_amp_bp: i32,
     pub vision_ticks: u32,
-    pub pulse_damage: i32,
+    pub pulse_damage_pct: i32,
     pub pulse_interval: u32,
     pub next_pulse: u32,
 }

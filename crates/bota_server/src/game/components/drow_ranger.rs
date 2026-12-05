@@ -18,24 +18,14 @@ pub const MAX_DROW_GLACIERS: usize = 16;
 /// Maximum active Glacier hills per owner.
 pub const MAX_DROW_GLACIERS_PER_OWNER: usize = 2;
 
-/// In-flight Gust (`drow_ranger_wave_of_silence`) linear wave.
-#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct DrowGustWave {
-    pub owner: Entity,
-    pub team: Team,
-    pub origin: Vec2,
-    pub pos: Vec2,
-    pub dir: Vec2,
-    pub distance_left: Fixed,
-    pub speed_per_tick: Fixed,
-    pub width: i32,
+/// Values carried by Gust until it reaches a victim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct GustImpact {
     pub silence_ticks: u32,
     pub kb_dist_max: i32,
     pub kb_ticks_min: u32,
     pub kb_ticks_max: u32,
-    pub wave_length: i32,
     pub reveals_invis: bool,
-    pub hit: Vec<Entity>,
 }
 
 /// Active channeled Multishot volley firing waves of Frost-Arrow-enhanced arrows in a cone.
@@ -76,13 +66,12 @@ pub struct DrowGlacier {
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 #[state_hash(ext = 0xD0)]
 pub struct DrowRangerState {
-    pub gusts: Vec<DrowGustWave>,
     pub multishots: Vec<MultishotChannel>,
     pub glaciers: Vec<DrowGlacier>,
 }
 
 impl DrowRangerState {
     pub fn is_idle(&self) -> bool {
-        self.gusts.is_empty() && self.multishots.is_empty() && self.glaciers.is_empty()
+        self.multishots.is_empty() && self.glaciers.is_empty()
     }
 }

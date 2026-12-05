@@ -494,7 +494,12 @@ fn drow_ranger_teardown_and_determinism() {
         );
         f.step(2);
         assert!(
-            f.world.drow_ranger.glaciers.is_empty() && f.world.drow_ranger.gusts.is_empty(),
+            f.world.drow_ranger.glaciers.is_empty()
+                && !f
+                    .world
+                    .ground_wave
+                    .iter()
+                    .any(|(_, wave)| wave.payload.ability() == AbilityId::GUST),
             "ResetHero must clear Drow Ranger state"
         );
         h1

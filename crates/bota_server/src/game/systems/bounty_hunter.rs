@@ -2,17 +2,15 @@
 //! Shadow Walk, Friendly Shadow (Shard), Big Game Hunter (innate), and Track.
 
 use bota_core::heroes::bounty_hunter::WIND_WALK_ALLY_DATA;
-use bota_core::{
-    Control, ModFlags, ModifierKind as Mk, StatDelta, kind_def, move_towards, per_tick, rules,
-};
+use bota_core::{Control, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
 use crate::game::{
-    GoldPool, Hit, HitEffect, MAX_SHURIKEN_BOUNCES, MAX_SHURIKENS, MAX_WIND_WALKS, RemovalReason,
-    ShurikenFlight, WindWalkState, World,
+    GoldPool, Hit, HitEffect, MAX_SHURIKEN_BOUNCES, MAX_WIND_WALKS, RemovalReason, ShurikenFlight,
+    TrackingPayload, TrackingProjectile, WindWalkState, World,
 };
 use bota_core::heroes::bounty_hunter::data::{
     BOUNTY_HUNTER_BIG_GAME_HUNTER_V as BIG_GAME_HUNTER_V, BOUNTY_HUNTER_JINADA_V as JINADA_V,
@@ -45,28 +43,31 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let reflected = self.item_wave_c.reflecting;
 
-        if self.bounty_hunter.shurikens.len() >= MAX_SHURIKENS {
-            self.bounty_hunter.shurikens.remove(0);
-        }
-        self.bounty_hunter.shurikens.push(ShurikenFlight {
-            owner: caster,
-            team: uc.side,
-            target: uc.target,
-            pos: uc.from,
-            last_pos: uc.to,
-            speed_per_tick: per_tick(rules::units(speed)),
-            level: level as u8,
-            damage,
-            slow_pct,
-            slow_ticks,
-            bounce_aoe,
-            scepter_jinada,
-            damage_amp_bp: amp,
-            blockable: true,
-            reflected,
-            bounces_left: MAX_SHURIKEN_BOUNCES,
-            hit: Vec::new(),
-        });
+        self.spawn_tracking_projectile(
+            uc.from,
+            uc.side,
+            TrackingProjectile {
+                owner: caster,
+                target: uc.target,
+                last_pos: uc.to,
+                speed,
+                disjointable: false,
+                payload: TrackingPayload::Shuriken(ShurikenFlight {
+                    team: uc.side,
+                    launched_at: self.tick,
+                    damage,
+                    slow_pct,
+                    slow_ticks,
+                    bounce_aoe,
+                    scepter_jinada,
+                    damage_amp_bp: amp,
+                    blockable: true,
+                    reflected,
+                    bounces_left: MAX_SHURIKEN_BOUNCES,
+                    hit: [uc.target; MAX_SHURIKEN_BOUNCES as usize + 1],
+                }),
+            },
+        );
         true
     }
 
@@ -509,10 +510,9 @@ impl World {
         }
     }
 
-    /// Per-tick Bounty Hunter update: advances Shuriken Toss flights/bounces and Shadow Walk fade.
+    /// Per-tick Bounty Hunter update for Shadow Walk fade.
     pub(crate) fn tick_bounty_hunter(&mut self) {
         self.tick_wind_walks();
-        self.tick_shurikens();
     }
 
     fn tick_wind_walks(&mut self) {
@@ -558,113 +558,109 @@ impl World {
         self.bounty_hunter.wind_walks = kept;
     }
 
-    fn tick_shurikens(&mut self) {
-        if self.bounty_hunter.shurikens.is_empty() {
+    pub(super) fn land_shuriken(
+        &mut self,
+        missile: Entity,
+        projectile: TrackingProjectile,
+        mut f: ShurikenFlight,
+    ) {
+        // A reflection or bounce can launch more missiles during impact. Free
+        // this slot before either tries to take a slot of its own.
+        self.tracking.remove(missile);
+        let target = projectile.target;
+        if self.alive(target)
+            && !self
+                .stats
+                .get(target)
+                .is_some_and(|s| s.invulnerable || s.out_of_world)
+        {
+            if f.blockable
+                && !self.resolve_unit_spell_target(
+                    projectile.owner,
+                    target,
+                    Ab::SHURIKEN_TOSS,
+                    f.reflected,
+                )
+            {
+                return;
+            }
+            if f.damage > 0 {
+                self.push_spell_hit(
+                    Some(projectile.owner),
+                    Ab::SHURIKEN_TOSS,
+                    target,
+                    f.damage,
+                    Dk::Magical,
+                    f.damage_amp_bp,
+                );
+            }
+            if f.slow_ticks > 0 && f.slow_pct > 0 && self.alive(target) {
+                self.apply_ability_stat_mod(
+                    target,
+                    Mk::stat_mod(
+                        Ef::BOUNTY_HUNTER_WIND_WALK_SLOW,
+                        StatDelta {
+                            move_speed_pct: -f.slow_pct,
+                            ..StatDelta::ZERO
+                        },
+                        ModFlags::NONE,
+                    ),
+                    Some(projectile.owner),
+                    Ab::SHURIKEN_TOSS,
+                    Some(f.slow_ticks),
+                );
+            }
+            if f.scepter_jinada && self.alive(target) && self.entities.contains(projectile.owner) {
+                let j_lvl =
+                    usize::from(self.carried_level(projectile.owner, Ab::JINADA).max(1) - 1);
+                self.apply_jinada_hit(projectile.owner, target, j_lvl);
+            }
+        }
+        self.emit_projectile_landed(
+            missile,
+            Inflictor::Ability(Ab::SHURIKEN_TOSS),
+            projectile.owner,
+            target,
+            projectile.last_pos,
+        );
+        if f.bounces_left == 0 || f.bounce_aoe <= 0 {
             return;
         }
-        let flights = std::mem::take(&mut self.bounty_hunter.shurikens);
-        let mut kept = Vec::with_capacity(flights.len());
-        for mut f in flights {
-            if self.alive(f.target)
-                && let Some(p) = self.pos(f.target)
-            {
-                f.last_pos = p;
-            }
-            f.pos = move_towards(f.pos, f.last_pos, f.speed_per_tick);
-            if f.pos != f.last_pos {
-                kept.push(f);
-                continue;
-            }
-            let target = f.target;
-            if self.alive(target)
-                && !self
-                    .stats
-                    .get(target)
-                    .is_some_and(|s| s.invulnerable || s.out_of_world)
-            {
-                if f.blockable
-                    && !self.resolve_unit_spell_target(
-                        f.owner,
-                        target,
-                        Ab::SHURIKEN_TOSS,
-                        f.reflected,
-                    )
-                {
-                    continue;
-                }
-                if f.damage > 0 {
-                    self.push_spell_hit(
-                        Some(f.owner),
-                        Ab::SHURIKEN_TOSS,
-                        target,
-                        f.damage,
-                        Dk::Magical,
-                        f.damage_amp_bp,
-                    );
-                }
-                if f.slow_ticks > 0 && f.slow_pct > 0 && self.alive(target) {
-                    self.apply_ability_stat_mod(
-                        target,
-                        Mk::stat_mod(
-                            Ef::BOUNTY_HUNTER_WIND_WALK_SLOW,
-                            StatDelta {
-                                move_speed_pct: -f.slow_pct,
-                                ..StatDelta::ZERO
-                            },
-                            ModFlags::NONE,
-                        ),
-                        Some(f.owner),
-                        Ab::SHURIKEN_TOSS,
-                        Some(f.slow_ticks),
-                    );
-                }
-                if f.scepter_jinada && self.alive(target) && self.entities.contains(f.owner) {
-                    let j_lvl = usize::from(self.carried_level(f.owner, Ab::JINADA).max(1) - 1);
-                    self.apply_jinada_hit(f.owner, target, j_lvl);
-                }
-            }
-
-            f.hit.push(target);
-            if f.bounces_left > 0 && f.bounce_aoe > 0 {
-                let reach = rules::units(f.bounce_aoe);
-                let next_target = self
-                    .entities
-                    .iter()
-                    .filter(|&e| {
-                        !f.hit.contains(&e)
-                            && self.valid_area_enemy(f.team, e, true)
-                            && self.has_effect(e, Ef::BOUNTY_HUNTER_TRACK)
-                            && self.pos(e).is_some_and(|p| p.within(f.last_pos, reach))
-                    })
-                    .min_by_key(|&e| {
-                        let d2 = self
-                            .pos(e)
-                            .map_or(i64::MAX, |p| p.distance_squared(f.last_pos));
-                        (d2, e.index().0)
-                    });
-                if let Some(next) = next_target {
-                    let next_pos = self.pos(next).unwrap_or(f.last_pos);
-                    f.target = next;
-                    f.pos = f.last_pos;
-                    f.last_pos = next_pos;
-                    f.blockable = false;
-                    f.bounces_left -= 1;
-                    kept.push(f);
-                }
-            }
+        let visited = usize::from(MAX_SHURIKEN_BOUNCES - f.bounces_left);
+        f.hit[visited] = target;
+        let from = projectile.last_pos;
+        let reach = rules::units(f.bounce_aoe);
+        let next = self
+            .entities
+            .iter()
+            .filter_map(|entity| {
+                let pos = self.pos(entity)?;
+                (!f.hit[..=visited].contains(&entity)
+                    && self.valid_area_enemy(f.team, entity, true)
+                    && self.has_effect(entity, Ef::BOUNTY_HUNTER_TRACK)
+                    && pos.within(from, reach))
+                .then_some((entity, pos))
+            })
+            .min_by_key(|&(entity, pos)| (from.distance_squared(pos), entity.index().0));
+        if let Some((target, last_pos)) = next {
+            f.blockable = false;
+            f.bounces_left -= 1;
+            self.spawn_tracking_projectile(
+                from,
+                f.team,
+                TrackingProjectile {
+                    target,
+                    last_pos,
+                    payload: TrackingPayload::Shuriken(f),
+                    ..projectile
+                },
+            );
         }
-        // Shurikens thrown while these resolved (a Lotus Orb's reflection) fly on after them,
-        // within the same bound as any other throw.
-        kept.append(&mut self.bounty_hunter.shurikens);
-        let excess = kept.len().saturating_sub(MAX_SHURIKENS);
-        kept.drain(..excess);
-        self.bounty_hunter.shurikens = kept;
     }
 
     pub(crate) fn teardown_bounty_hunter(&mut self, entity: Entity, full: bool, reset: bool) {
         self.bounty_hunter.wind_walks.retain(|w| w.unit != entity);
         if full {
-            self.bounty_hunter.shurikens.retain(|s| s.owner != entity);
             self.bounty_hunter.wind_walks.retain(|w| w.caster != entity);
             let all = self.take_entity_snapshot();
             for unit in all.iter().copied() {

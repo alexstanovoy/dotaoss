@@ -4,7 +4,9 @@ use bota_core::{facing_towards, move_towards, per_tick, rules};
 use bota_proto::{EventKind, Inflictor, Team, Vec2};
 
 use crate::engine::Entity;
-use crate::game::{Event, EventVisibility, TrackingPayload, TrackingProjectile, World, wire_id};
+use crate::game::{
+    Event, EventVisibility, PointSpell, TrackingPayload, TrackingProjectile, World, wire_id,
+};
 
 impl World {
     /// Spawns a homing [`TrackingProjectile`] at `from` belonging to `side`.
@@ -14,6 +16,9 @@ impl World {
         side: Team,
         proj: TrackingProjectile,
     ) -> Entity {
+        if let Some((cap, _)) = proj.payload.flight_capacity() {
+            self.reserve_tracking_slot(proj.payload.inflictor(), cap);
+        }
         let missile = self.spawn_placed(from, facing_towards(from, proj.last_pos), side);
         if let Inflictor::Ability(ability) = proj.payload.inflictor() {
             let origin = self.cast_origin_for(Some(proj.owner), Some(ability));
@@ -35,6 +40,55 @@ impl World {
             self.record_reflected_missile(missile);
         }
         missile
+    }
+
+    fn reserve_tracking_slot(&mut self, cause: Inflictor, cap: usize) {
+        let flights = self.tracking.iter().filter_map(|(id, missile)| {
+            (missile.payload.inflictor() == cause)
+                .then(|| {
+                    missile
+                        .payload
+                        .flight_capacity()
+                        .map(|(_, launched)| (launched, id))
+                })
+                .flatten()
+        });
+        let (count, oldest) = flights.fold((0, None), |(count, oldest), flight| {
+            (
+                count + 1,
+                Some(oldest.map_or(flight, |held| flight.min(held))),
+            )
+        });
+        if count >= cap
+            && let Some((_, oldest)) = oldest
+        {
+            self.discard(oldest);
+        }
+    }
+
+    pub(super) fn spawn_point_tracking(
+        &mut self,
+        owner: Entity,
+        side: Team,
+        (from, to): (Vec2, Vec2),
+        speed: i32,
+        spell: PointSpell,
+    ) {
+        self.spawn_tracking_projectile(
+            from,
+            side,
+            TrackingProjectile {
+                owner,
+                target: owner,
+                last_pos: to,
+                speed,
+                disjointable: false,
+                payload: TrackingPayload::Point {
+                    spell,
+                    launched_at: self.tick,
+                },
+            },
+        );
     }
 
     pub(super) fn spawn_unit_tracking(
@@ -135,7 +189,7 @@ impl World {
             let Some(mut proj) = self.tracking.get(entity).copied() else {
                 continue;
             };
-            if !matches!(proj.payload, TrackingPayload::ConcussiveGrenade { .. })
+            if proj.payload.targets_unit()
                 && self.alive(proj.target)
                 && let Some(pos) = self.pos(proj.target)
             {
@@ -314,6 +368,50 @@ impl World {
                 ..
             } => self.strongman_tonic_lands(proj, buff, modifier_ticks, source_team),
             TrackingPayload::SpellHit { .. } => self.spell_hit_impact(missile, proj),
+            TrackingPayload::Cookie {
+                level,
+                team,
+                amp,
+                shard,
+            } => {
+                self.land_cookie_projectile(missile, proj, usize::from(level), team, (amp, shard));
+            }
+            TrackingPayload::Shuriken(flight) => self.land_shuriken(missile, proj, flight),
+            TrackingPayload::Point { spell, .. } => {
+                let Some(side) = self.team.get(missile).copied() else {
+                    return;
+                };
+                self.emit_point_projectile_landed(
+                    missile,
+                    proj.payload.inflictor(),
+                    proj.owner,
+                    proj.last_pos,
+                    side,
+                );
+                match spell {
+                    PointSpell::Flamebreak {
+                        level,
+                        damage_amp_bp,
+                    } => {
+                        self.explode_flamebreak(
+                            proj.owner,
+                            side,
+                            proj.last_pos,
+                            usize::from(level),
+                            damage_amp_bp,
+                        );
+                    }
+                    PointSpell::Silence { radius, duration } => {
+                        self.land_death_prophet_silence(
+                            proj.owner,
+                            side,
+                            proj.last_pos,
+                            radius,
+                            duration,
+                        );
+                    }
+                }
+            }
         }
     }
 

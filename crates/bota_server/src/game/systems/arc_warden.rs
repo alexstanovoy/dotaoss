@@ -7,8 +7,8 @@
 //! needs a per-body teleport protocol extension after 1.0.0.
 
 use bota_core::heroes::arc_warden::data::{
-    ARC_WARDEN_FLUX_V, ARC_WARDEN_MAGNETIC_FIELD_V, ARC_WARDEN_RUNIC_INFUSION_V,
-    ARC_WARDEN_SPARK_WRAITH_V, ARC_WARDEN_TEMPEST_DOUBLE_V,
+    ARC_WARDEN_FLUX_V, ARC_WARDEN_MAGNETIC_FIELD, ARC_WARDEN_MAGNETIC_FIELD_V,
+    ARC_WARDEN_RUNIC_INFUSION_V, ARC_WARDEN_SPARK_WRAITH_V, ARC_WARDEN_TEMPEST_DOUBLE_V,
 };
 use bota_core::{GoldRange, ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, RuneKind, Target};
@@ -200,6 +200,7 @@ impl World {
             fields.remove(0);
         }
         fields.push(field);
+        self.start_magnetic_runes(field, level);
         // The talent's cooldown cut lives in the value, which the shared cooldown read ignores.
         let cooldown = self.lv_ticks(caster, &data.ability_cooldown, level);
         Some(CooldownAdjust::Set(
@@ -213,7 +214,6 @@ impl World {
         for at in 0..self.arc_warden.fields.len() {
             let field = self.arc_warden.fields[at];
             let radius = rules::units(field.radius);
-            self.activate_field_rune(field, radius);
             let mut query =
                 AreaQuery::enemies(other_side(field.team), field.center, radius, Pierce::Bkb);
             query.kinds = FIELD_TARGETS;
@@ -225,22 +225,105 @@ impl World {
         }
     }
 
-    fn activate_field_rune(&mut self, field: MagneticField, radius: Fixed) {
-        if !self.alive(field.owner) {
-            return;
-        }
-        let candidate = self.rune.iter().find_map(|(entity, &rune)| {
-            (bota_core::POWER_RUNES.has(rune.kind)
-                && self
-                    .pos(entity)
-                    .is_some_and(|pos| pos.within(field.center, radius))
-                && self.shows(field.team, entity)
-                && !self.rune_is_dragged(entity))
-            .then_some((entity, rune))
+    fn start_magnetic_runes(&mut self, field: MagneticField, level: usize) {
+        use crate::game::owned_effect_records::MagneticRuneMotion;
+
+        let read = |key| ARC_WARDEN_MAGNETIC_FIELD.value(key).at(level).int();
+        let acceleration = read("rune_pull_strength");
+        let cap = read("rune_pull_max_speed_as_multiplier_of_pull_strength");
+        self.owned_effects
+            .records
+            .magnetic_runes
+            .retain(|motion| motion.field != field);
+        self.register_owned_record(MagneticRuneMotion {
+            field,
+            pull_radius: rules::units(read("rune_pull_radius")),
+            activation_radius: rules::units(field.radius + read("rune_activate_radius_buffer")),
+            acceleration_per_tick: Fixed::from_ratio(acceleration, rules::TICKS_PER_SECOND as i32),
+            max_speed: if cap > 0 {
+                rules::units(acceleration * cap)
+            } else {
+                Fixed::MAX
+            },
+            falloff: read("rune_pull_falloff_multiplier"),
+            speeds: Vec::new(),
         });
-        if let Some((entity, rune)) = candidate {
-            self.despawn(entity);
-            self.activate_rune(field.owner, rune.kind, rune.gold, false);
+    }
+
+    fn tick_magnetic_runes(&mut self) {
+        let fields: Vec<_> = self
+            .owned_effects
+            .records
+            .magnetic_runes
+            .iter()
+            .filter(|motion| {
+                self.arc_warden.fields.contains(&motion.field) && self.alive(motion.field.owner)
+            })
+            .map(|motion| (motion.field, motion.pull_radius))
+            .collect();
+        self.advance_owned_records(
+            |world, motion: &mut crate::game::owned_effect_records::MagneticRuneMotion| {
+                if !world.arc_warden.fields.contains(&motion.field) {
+                    return false;
+                }
+                world.move_magnetic_runes(motion, &fields);
+                true
+            },
+        );
+    }
+
+    fn move_magnetic_runes(
+        &mut self,
+        motion: &mut crate::game::owned_effect_records::MagneticRuneMotion,
+        fields: &[(MagneticField, Fixed)],
+    ) {
+        let field = motion.field;
+        let eligible = |world: &World, rune, at: bota_proto::Vec2| {
+            fields
+                .iter()
+                .filter(|(candidate, radius)| {
+                    (*radius <= Fixed::ZERO || at.within(candidate.center, *radius))
+                        && world.shows(candidate.team, rune)
+                })
+                .min_by_key(|(candidate, _)| at.distance_squared(candidate.center))
+                .is_some_and(|(candidate, _)| *candidate == field)
+        };
+        let runes: Vec<_> = self
+            .rune
+            .iter()
+            .filter_map(|(entity, &rune)| {
+                let at = self.pos(entity)?;
+                (bota_core::POWER_RUNES.has(rune.kind)
+                    && !self.rune_is_dragged(entity)
+                    && eligible(self, entity, at))
+                .then_some((entity, rune, at))
+            })
+            .collect();
+        let old = std::mem::take(&mut motion.speeds);
+        for (entity, rune, at) in runes {
+            let distance = Fixed {
+                raw: bota_core::isqrt64(at.distance_squared(field.center)) as i32,
+            };
+            let force = if motion.pull_radius > Fixed::ZERO {
+                ((motion.pull_radius - distance) / motion.pull_radius
+                    * Fixed::from_int(motion.falloff))
+                .clamp(Fixed::ZERO, Fixed::ONE)
+            } else {
+                Fixed::ONE
+            };
+            let previous = old
+                .iter()
+                .find(|(unit, _)| *unit == entity)
+                .map_or(Fixed::ZERO, |(_, speed)| *speed);
+            let speed = (previous + motion.acceleration_per_tick * force).min(motion.max_speed);
+            let next = bota_core::move_towards(at, field.center, bota_core::per_tick(speed));
+            if next.within(field.center, motion.activation_radius) {
+                self.despawn(entity);
+                self.activate_rune(field.owner, rune.kind, rune.gold, false);
+            } else if let Some(transform) = self.transform.get_mut(entity) {
+                transform.pos = next;
+                motion.speeds.push((entity, speed));
+            }
         }
     }
 
@@ -718,6 +801,7 @@ impl World {
     pub(crate) fn tick_arc_warden(&mut self) {
         self.tick_fluxes();
         self.tick_fields();
+        self.tick_magnetic_runes();
         self.tick_wraiths();
         self.tick_doubles();
     }

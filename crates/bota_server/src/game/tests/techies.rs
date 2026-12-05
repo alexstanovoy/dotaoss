@@ -61,7 +61,7 @@ fn techies_l1_stats_and_mad_passive_mana_regen_break_and_death_barrel() {
 
     let enemy_hp_before = fx.hp(fx.foe);
     fx.world.kill_by_hp_removal(fx.foe, fx.hero);
-    assert_eq!(fx.world.techies.mad_barrels.len(), 1);
+    assert_eq!(mad_fuses(&fx), 1);
     fx.step(50);
     assert!(
         fx.hp(fx.foe) < enemy_hp_before,
@@ -311,11 +311,21 @@ fn techies_shard_mad_barrel_focused_detonate_and_reset_cleanup() {
     fx.step(31);
     assert!(fx.world.has_planted_mad_barrel(fx.hero));
 
-    let hp_before = fx.hp(fx.foe);
+    let barrel = fx.world.techies.mad_barrels[0]
+        .unit
+        .expect("planted barrel");
     fx.cast_projected(fx.hero, AbilityId::FOCUSED_DETONATE, Target::None);
-    fx.step(2);
-    assert!(fx.hp(fx.foe) < hp_before);
     assert!(!fx.world.has_planted_mad_barrel(fx.hero));
+    assert!(
+        fx.world.alive(barrel),
+        "arming keeps the barrel in the world"
+    );
+    let damage = bota_proto::Inflictor::Ability(AbilityId::MUTUALLY_ASSURED_DESTRUCTION);
+    assert!(fx.step_hits_of(44, fx.foe, damage).is_empty());
+    assert!(fx.world.alive(barrel));
+    // 50 base plus 45% of 663 max mana, through Pudge's 27% magic resistance.
+    assert_eq!(fx.step_hits_of(1, fx.foe, damage), [255]);
+    assert!(!fx.world.alive(barrel));
 
     // View ability count stays within MAX_ABILITY_SLOTS = 8.
     let view = fx.world.view_full();
@@ -425,8 +435,19 @@ fn techies_drafted_body_can_plant_and_detonate_through_projected_slots() {
     );
     fx.step(35);
     assert!(fx.world.has_planted_mad_barrel(fx.hero));
+    let barrel = fx.world.techies.mad_barrels[0]
+        .unit
+        .expect("drafted barrel");
     fx.cast_projected(fx.hero, AbilityId::FOCUSED_DETONATE, Target::None);
     assert!(!fx.world.has_planted_mad_barrel(fx.hero));
+    assert!(
+        fx.world.alive(barrel),
+        "the slot switches before the barrel expires"
+    );
+    let damage = bota_proto::Inflictor::Ability(AbilityId::MUTUALLY_ASSURED_DESTRUCTION);
+    assert!(fx.step_hits_of(44, fx.foe, damage).is_empty());
+    assert_eq!(fx.step_hits_of(1, fx.foe, damage).len(), 1);
+    assert!(!fx.world.alive(barrel));
 }
 
 #[test]
@@ -509,6 +530,21 @@ fn techies_expanded_kit_keeps_unlocked_extras_at_the_wire_limit() {
     }
 }
 
+fn mad_fuses(fx: &HeroTestFixture) -> usize {
+    fx.world
+        .owned_effects
+        .records
+        .ground_zones
+        .iter()
+        .filter(|zone| {
+            matches!(
+                zone.impact.map(|impact| impact.payload),
+                Some(crate::game::GroundImpactPayload::Mad(_))
+            )
+        })
+        .count()
+}
+
 #[test]
 fn oracle_w23b_mad_skips_aegis_and_reincarnation_and_fires_on_true_death() {
     // 1. Aegis of the Immortal intercepts lethal blow without dropping a M.A.D. barrel;
@@ -527,7 +563,7 @@ fn oracle_w23b_mad_skips_aegis_and_reincarnation_and_fires_on_true_death() {
     fx.step(1);
     assert!(fx.world.seats[0].reincarnating_at.is_some());
     assert!(
-        fx.world.techies.mad_barrels.is_empty(),
+        mad_fuses(&fx) == 0,
         "Aegis reincarnation must not trigger M.A.D. death barrel"
     );
     fx.step(155);
@@ -542,7 +578,7 @@ fn oracle_w23b_mad_skips_aegis_and_reincarnation_and_fires_on_true_death() {
     ));
     fx.step(1);
     assert_eq!(
-        fx.world.techies.mad_barrels.len(),
+        mad_fuses(&fx),
         1,
         "true death after Aegis is consumed must drop one M.A.D. barrel"
     );
@@ -570,7 +606,7 @@ fn oracle_w23b_mad_skips_aegis_and_reincarnation_and_fires_on_true_death() {
     ad.step(1);
     assert!(ad.world.seats[0].reincarnating_at.is_some());
     assert!(
-        ad.world.techies.mad_barrels.is_empty(),
+        mad_fuses(&ad) == 0,
         "WK Reincarnation must not trigger M.A.D. death barrel"
     );
     ad.step(130);
@@ -585,7 +621,7 @@ fn oracle_w23b_mad_skips_aegis_and_reincarnation_and_fires_on_true_death() {
     ));
     ad.step(1);
     assert_eq!(
-        ad.world.techies.mad_barrels.len(),
+        mad_fuses(&ad),
         1,
         "true death while Reincarnation is on cooldown must drop one M.A.D. barrel"
     );

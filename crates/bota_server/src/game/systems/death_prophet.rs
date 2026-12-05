@@ -90,8 +90,16 @@ impl World {
         };
         let rad = self.widened_units_of(c, self.dp_int(c, r::DP_SILENCE_RADIUS_VALUE, lvl));
         let dur = bota_core::ability_rank_value(&r::DP_SILENCE_DURATION_TICKS, lvl);
-        self.death_prophet
-            .push_silence_orb(c, team, pos, spot, rad, dur);
+        self.spawn_point_tracking(
+            c,
+            team,
+            (pos, spot),
+            r::DP_SILENCE_PROJECTILE_SPEED,
+            crate::game::PointSpell::Silence {
+                radius: rad,
+                duration: dur,
+            },
+        );
         true
     }
 
@@ -207,24 +215,30 @@ impl World {
             .push_witchcraft_spirits(atk, team, pos, target, dmg, cnt);
     }
 
-    /// Advances all Death Prophet state each tick.
-    pub(crate) fn tick_death_prophet(&mut self) {
-        let spd = (r::DP_SILENCE_PROJECTILE_SPEED / r::TICKS_PER_SECOND as i32).max(1);
-        let k = Mk::Control {
+    pub(super) fn land_death_prophet_silence(
+        &mut self,
+        owner: Entity,
+        team: Team,
+        at: Vec2,
+        radius: i32,
+        duration: u32,
+    ) {
+        let silence = Mk::Control {
             control: Control::Silence,
             effect: EffectId::DEATH_PROPHET_SILENCE,
         };
-        for orb in self.death_prophet.advance_silence_orbs(r::units(spd)) {
-            let (o, d) = (Some(orb.owner), Some(orb.duration_ticks));
-            for v in self.area_targets(AreaQuery::enemies(
-                orb.team,
-                orb.target_pos,
-                r::units(orb.radius),
-                Pierce::NoBkb,
-            )) {
-                self.apply_ability_mod(v, k, o, Ab::SILENCE, d);
-            }
+        for unit in self.area_targets(AreaQuery::enemies(
+            team,
+            at,
+            r::units(radius),
+            Pierce::NoBkb,
+        )) {
+            self.apply_ability_mod(unit, silence, Some(owner), Ab::SILENCE, Some(duration));
         }
+    }
+
+    /// Advances all Death Prophet state each tick.
+    pub(crate) fn tick_death_prophet(&mut self) {
         self.tick_dp_siphons();
         self.tick_dp_exorcisms();
         self.tick_dp_spirits();
