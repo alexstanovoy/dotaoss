@@ -611,8 +611,14 @@ fn catchy_lick_on_a_rune_refunds_its_mana() {
     let cast_tick = game.events[0]
         .iter()
         .find_map(|(tick, event)| {
-            matches!(event, EventKind::AbilityCast { ability: AbilityId::CATCHY_LICK, .. })
-                .then_some(*tick)
+            matches!(
+                event,
+                EventKind::AbilityCast {
+                    ability: AbilityId::CATCHY_LICK,
+                    ..
+                }
+            )
+            .then_some(*tick)
         })
         .expect("the rune lick commits");
     // Build 6997 KV gives rank one a 15-second cooldown. The 7.41 refund
@@ -621,7 +627,11 @@ fn catchy_lick_on_a_rune_refunds_its_mana() {
         game.hero(0).abilities[slot.0 as usize].cooldown_left,
         15 * rules::TICKS_PER_SECOND - (game.game.tick() - cast_tick)
     );
-    assert_eq!(game.hero(0).mana, before, "refund the mana paid for the rune");
+    assert_eq!(
+        game.hero(0).mana,
+        before,
+        "refund the mana paid for the rune"
+    );
 }
 
 #[test]

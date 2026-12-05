@@ -1502,8 +1502,14 @@ fn ordered_telekinesis_lands_a_lifted_enemy_at_the_point() {
     assert!(f.has_effect(f.foe, Ef::TELEKINESIS));
     let origin = f.world.rubick.lifts[0].origin;
     // KV Telekinesis Land is POINT with a maximum rank-four displacement of 375.
-    f.cast_hero_projected(Ab::TELEKINESIS_LAND, Target::Pos(origin + Vec2::from_ints(0, 600)));
-    assert_eq!(f.world.rubick.lifts[0].land, origin + Vec2::from_ints(0, 375));
+    f.cast_hero_projected(
+        Ab::TELEKINESIS_LAND,
+        Target::Pos(origin + Vec2::from_ints(0, 600)),
+    );
+    assert_eq!(
+        f.world.rubick.lifts[0].land,
+        origin + Vec2::from_ints(0, 375)
+    );
 }
 
 #[test]

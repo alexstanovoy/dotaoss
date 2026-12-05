@@ -813,8 +813,14 @@ fn ability_numbers(key: &str, block: &Kv) -> Result<Vec<(String, Vec<i64>)>, Str
             continue;
         }
         if coverage::admit(&ABILITY_POLICY, key, name)? != Fate::Read
-            || matches!(name.as_str(), "AbilityValues" | "AbilityBehavior"
-                | "AbilityUnitTargetFlags" | "AbilityUnitTargetTeam" | "AbilityUnitTargetType")
+            || matches!(
+                name.as_str(),
+                "AbilityValues"
+                    | "AbilityBehavior"
+                    | "AbilityUnitTargetFlags"
+                    | "AbilityUnitTargetTeam"
+                    | "AbilityUnitTargetType"
+            )
         {
             continue;
         }
@@ -917,7 +923,10 @@ fn write_cast_row(
         None => Ok(None),
     };
     let row = ability_identity(key).to_uppercase();
-    let _ = writeln!(out, "    AbilityData {{\n        key: {row}.key,\n        behavior: {row}.behavior,");
+    let _ = writeln!(
+        out,
+        "    AbilityData {{\n        key: {row}.key,\n        behavior: {row}.behavior,"
+    );
     for (field, member, is_time) in [
         ("AbilityCastPoint", "cast_point", true),
         ("AbilityCastRange", "cast_range", false),
@@ -926,9 +935,17 @@ fn write_cast_row(
         ("AbilityManaCost", "mana", false),
     ] {
         if let Some((_, levels)) = numbers.iter().find(|(name, _)| name == field) {
-            let levels = levels.iter().map(|&level| {
-                if is_time { format!("Ms({level})") } else { (level / 1000).to_string() }
-            }).collect::<Vec<_>>().join(", ");
+            let levels = levels
+                .iter()
+                .map(|&level| {
+                    if is_time {
+                        format!("Ms({level})")
+                    } else {
+                        (level / 1000).to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
             let _ = writeln!(out, "        {member}: &[{levels}],");
         }
     }
@@ -942,8 +959,20 @@ fn write_cast_row(
         let _ = writeln!(out, "        target_team: Some(TargetTeam::{team}),");
     }
     for (field, prefix, known, member, ty) in [
-        ("AbilityUnitTargetType", "DOTA_UNIT_TARGET_", &crate::ability::TARGET_TYPES[..], "target_types", "T"),
-        ("AbilityUnitTargetFlags", "DOTA_UNIT_TARGET_FLAG_", &crate::ability::TARGET_FLAGS[..], "target_flags", "F"),
+        (
+            "AbilityUnitTargetType",
+            "DOTA_UNIT_TARGET_",
+            &crate::ability::TARGET_TYPES[..],
+            "target_types",
+            "T",
+        ),
+        (
+            "AbilityUnitTargetFlags",
+            "DOTA_UNIT_TARGET_FLAG_",
+            &crate::ability::TARGET_FLAGS[..],
+            "target_flags",
+            "F",
+        ),
     ] {
         if let Some(value) = text(field)? {
             let flags = crate::ability::flags(value, prefix, known)?;

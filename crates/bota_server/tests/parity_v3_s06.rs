@@ -552,24 +552,54 @@ fn spirit_bear_releases_lone_druid_with_full_pools_after_storage() {
     let enemy_druid = scenario.target(1, 0);
     scenario.cast(1, AbilityId::BRAIN_SAP, enemy_druid);
     scenario.advance(SECOND);
-    assert_eq!(scenario.views[0].players[0].deaths, 0, "storage preserves the seat");
-    assert!(scenario.views[1].units.iter().all(|unit| unit.hero != Some(HeroId::LONE_DRUID)),
-        "an enemy does not see the stored body");
-    let bear = scenario.views[0].units.iter().find(|unit| unit.kind == UnitKind::CreepHero)
+    assert_eq!(
+        scenario.views[0].players[0].deaths, 0,
+        "storage preserves the seat"
+    );
+    assert!(
+        scenario.views[1]
+            .units
+            .iter()
+            .all(|unit| unit.hero != Some(HeroId::LONE_DRUID)),
+        "an enemy does not see the stored body"
+    );
+    let bear = scenario.views[0]
+        .units
+        .iter()
+        .find(|unit| unit.kind == UnitKind::CreepHero)
         .expect("Spirit Bear is still alive");
     let bear_id = bear.id;
     let summon = AbilityId(911);
-    let slot = bear.abilities.iter().position(|ability| ability.id == summon)
+    let slot = bear
+        .abilities
+        .iter()
+        .position(|ability| ability.id == summon)
         .expect("the Scepter grants Summon Lone Druid during storage");
     let mana_before = bear.mana;
-    scenario.order_for(0, Some(bear_id), Order::Cast { slot: AbilitySlot(slot as u8), target: Target::None });
+    scenario.order_for(
+        0,
+        Some(bear_id),
+        Order::Cast {
+            slot: AbilitySlot(slot as u8),
+            target: Target::None,
+        },
+    );
     // Build 6997 grants a 0.5 s cast after a 0.5 s storage lockout, restores
     // 100% of both pools, and charges the Spirit Bear 100 mana.
     scenario.advance(SECOND / 2);
     let restored = scenario.hero(0);
-    assert_eq!((restored.id, restored.hp, restored.mana), (druid, restored.max_hp, restored.max_mana));
+    assert_eq!(
+        (restored.id, restored.hp, restored.mana),
+        (druid, restored.max_hp, restored.max_mana)
+    );
     let bear = scenario.views[0].unit(bear_id).expect("own Bear");
     assert_eq!(bear.mana, mana_before - 100);
-    assert_eq!(bear.abilities.iter().find(|ability| ability.id == summon)
-        .expect("the Scepter ability remains on its cooldown").cooldown_left, 120 * SECOND);
+    assert_eq!(
+        bear.abilities
+            .iter()
+            .find(|ability| ability.id == summon)
+            .expect("the Scepter ability remains on its cooldown")
+            .cooldown_left,
+        120 * SECOND
+    );
 }

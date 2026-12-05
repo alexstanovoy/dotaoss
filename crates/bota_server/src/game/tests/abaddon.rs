@@ -822,15 +822,24 @@ fn broken_abaddon_can_still_cast_borrowed_time_manually() {
 fn mist_coil_can_target_roshan_as_a_basic_enemy() {
     let mut f = abaddon_arena(800);
     set_abaddon_skills(&mut f, 7, 4, 0, 0, 0);
-    let roshan = f.world.spawn_unit(&bota_core::ROSHAN, Team::Neutral, f.mid + Vec2::from_ints(300, 0));
+    let roshan = f.world.spawn_unit(
+        &bota_core::ROSHAN,
+        Team::Neutral,
+        f.mid + Vec2::from_ints(300, 0),
+    );
     f.world.settle();
     f.cast_hero_projected(AbilityId::MIST_COIL, Target::Unit(wire_id(roshan)));
     let events: Vec<_> = (0..30).flat_map(|_| f.world.advance_checked(&[])).collect();
     // Roshan is an eligible enemy basic target. His independent spell block
     // can absorb the missile, so admission is witnessed by the committed cast.
-    let casts = events.iter().filter(|event| matches!(event.kind(),
+    let casts = events
+        .iter()
+        .filter(|event| {
+            matches!(event.kind(),
         bota_proto::EventKind::AbilityCast { caster, ability: AbilityId::MIST_COIL }
-        if caster == wire_id(f.hero))).count();
+        if caster == wire_id(f.hero))
+        })
+        .count();
     assert_eq!(casts, 1);
 }
 
@@ -838,18 +847,31 @@ fn mist_coil_can_target_roshan_as_a_basic_enemy() {
 fn mist_coil_heals_an_allied_forged_spirit() {
     let mut f = abaddon_arena(900);
     set_abaddon_skills(&mut f, 3, 1, 0, 0, 0);
-    let spirit = f.world.spawn_timed_summon(f.hero, AbilityId::FORGE_SPIRIT,
+    let spirit = f.world.spawn_timed_summon(
+        f.hero,
+        AbilityId::FORGE_SPIRIT,
         &bota_core::heroes::invoker::FORGED_SPIRIT_UNITS[0][0],
-        f.mid + Vec2::from_ints(250, 0), 300, None, 2);
+        f.mid + Vec2::from_ints(250, 0),
+        300,
+        None,
+        2,
+    );
     f.world.settle();
     f.world.health.get_mut(spirit).unwrap().hp = Fixed::from_int(100);
     f.cast_hero_projected(AbilityId::MIST_COIL, Target::Unit(wire_id(spirit)));
     let events: Vec<_> = (0..30).flat_map(|_| f.world.advance_checked(&[])).collect();
-    let heals: Vec<_> = events.iter().filter_map(|e| match e.kind() {
-        bota_proto::EventKind::Healed { target, amount, inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::MIST_COIL)), .. }
-            if target == wire_id(spirit) => Some(amount),
-        _ => None,
-    }).collect();
+    let heals: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e.kind() {
+            bota_proto::EventKind::Healed {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::MIST_COIL)),
+                ..
+            } if target == wire_id(spirit) => Some(amount),
+            _ => None,
+        })
+        .collect();
     // Rank-one KV `damage_heal` is 95, and a friendly basic unit receives the heal.
     assert_eq!(heals, [95]);
 }
@@ -864,11 +886,18 @@ fn scepter_mist_coil_heals_an_ally_near_the_primary_target_for_320() {
     f.world.health.get_mut(ally).unwrap().hp = Fixed::from_int(100);
     f.cast_hero_projected(AbilityId::MIST_COIL, Target::Unit(wire_id(f.foe)));
     let events: Vec<_> = (0..30).flat_map(|_| f.world.advance_checked(&[])).collect();
-    let healed: Vec<_> = events.iter().filter_map(|e| match e.kind() {
-        bota_proto::EventKind::Healed { target, amount, inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::MIST_COIL)), .. }
-            if target == wire_id(ally) => Some(amount),
-        _ => None,
-    }).collect();
+    let healed: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e.kind() {
+            bota_proto::EventKind::Healed {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::MIST_COIL)),
+                ..
+            } if target == wire_id(ally) => Some(amount),
+            _ => None,
+        })
+        .collect();
     // Build 6997 KV radius 400 includes the secondary ally. The rank-four 320
     // heal yields 420 HP from 100 before any regeneration.
     assert_eq!(healed, [320]);

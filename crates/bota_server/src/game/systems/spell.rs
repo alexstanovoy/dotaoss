@@ -534,7 +534,9 @@ impl World {
         let Act::Bubble { absorb, ms, .. } = act else {
             return false;
         };
-        let Some(ally) = self.validate_unit_cast(cast.caster, cast.ability.id(), target, None, false) else {
+        let Some(ally) =
+            self.validate_unit_cast(cast.caster, cast.ability.id(), target, None, false)
+        else {
             return false;
         };
         let soak = u16::try_from(at_level(&absorb, cast.level)).unwrap_or(u16::MAX);

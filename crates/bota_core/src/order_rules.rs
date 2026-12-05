@@ -5,8 +5,8 @@ use crate::{
     control::{Act, ActionControl},
 };
 use bota_proto::{
-    AbilityId, Aim, EntityId, HeroUpgrades, ItemId, RejectReason, SlotId, StatusFlags, Target, Team,
-    Vec2,
+    AbilityId, Aim, EntityId, HeroUpgrades, ItemId, RejectReason, SlotId, StatusFlags, Target,
+    Team, Vec2,
 };
 
 /// Exact conditions that can bar an ability before its target or mana is checked.

@@ -224,7 +224,9 @@ impl World {
             || !self.foes(caster, defender)
             || self.broken(defender)
             || self.wears_illusion(defender)
-            || commit.distance_squared.is_none_or(|distance| distance > range * range)
+            || commit
+                .distance_squared
+                .is_none_or(|distance| distance > range * range)
         {
             return;
         }

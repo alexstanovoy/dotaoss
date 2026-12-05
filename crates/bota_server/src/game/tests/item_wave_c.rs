@@ -302,9 +302,7 @@ fn force_staff_ordered_on_an_enemy_within_its_enemy_range_casts_without_walking(
     use_order_on(&mut world, 0, foe);
     let mut committed = false;
     for _ in 0..30 {
-        if world.inventory.get(hero).unwrap().slots[0]
-            .is_some_and(|stack| stack.cooldown > 0)
-        {
+        if world.inventory.get(hero).unwrap().slots[0].is_some_and(|stack| stack.cooldown > 0) {
             committed = true;
             break;
         }
@@ -312,7 +310,11 @@ fn force_staff_ordered_on_an_enemy_within_its_enemy_range_casts_without_walking(
     }
     assert!(committed, "Force Staff committed");
     // Build 6997 enemy_cast_range is 850, so the caster at 800 never closes in.
-    assert_eq!(world.pos(hero), Some(start), "Force Staff is already in range");
+    assert_eq!(
+        world.pos(hero),
+        Some(start),
+        "Force Staff is already in range"
+    );
     step_ticks(&mut world, 15);
     assert_ne!(
         world.pos(foe).expect("foe pos"),

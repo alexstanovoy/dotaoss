@@ -119,11 +119,14 @@ fn satyr_mana_burn_breaks_an_equal_distance_tie_with_the_match_seed() {
         world.settle();
         // Both heroes are within the KV range at equal distance. The match's
         // seeded tie order makes the same choice regardless of entity order.
-        let expected = usize::from(world.tie_key(satyr, candidates[1]) < world.tie_key(satyr, candidates[0]));
+        let expected =
+            usize::from(world.tie_key(satyr, candidates[1]) < world.tie_key(satyr, candidates[0]));
         winners[expected] = true;
         world.tick_neutral_spells();
-        assert_eq!(world.pending_cast(satyr).map(|cast| cast.target()),
-            Some(Target::Unit(wire_id(candidates[expected]))));
+        assert_eq!(
+            world.pending_cast(satyr).map(|cast| cast.target()),
+            Some(Target::Unit(wire_id(candidates[expected])))
+        );
         assert!(until_cast(&mut world, satyr, NeutralAbility::ManaBurn, 30));
     }
     assert_eq!(winners, [true, true]);

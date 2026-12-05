@@ -171,7 +171,9 @@ impl World {
             Target::VectorUnit { .. } => resolved.vector_end.unwrap_or(at),
             // Old neutral AI rules provide only the victim. Their direction is radial.
             Target::Unit(_) => {
-                let Some(from) = self.pos(cast.caster) else { return false };
+                let Some(from) = self.pos(cast.caster) else {
+                    return false;
+                };
                 at + (at - from)
             }
             _ => return false,

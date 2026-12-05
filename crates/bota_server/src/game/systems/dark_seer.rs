@@ -185,13 +185,16 @@ impl World {
         let aoe = self.lv_int(caster, &SURGE_V.aoe_radius, level);
         let (center, side, primary) = match target {
             Target::Pos(_) if aoe > 0 => {
-                let Some((_, center, side)) = self.validate_point_cast(caster, Ab::SURGE, target, None) else {
+                let Some((_, center, side)) =
+                    self.validate_point_cast(caster, Ab::SURGE, target, None)
+                else {
                     return false;
                 };
                 (center, side, None)
             }
             _ => {
-                let Some(cast) = self.validate_unit_cast(caster, Ab::SURGE, target, None, false) else {
+                let Some(cast) = self.validate_unit_cast(caster, Ab::SURGE, target, None, false)
+                else {
                     return false;
                 };
                 (cast.to, cast.side, Some(cast.target))

@@ -446,7 +446,8 @@ impl World {
     ) -> Option<CooldownAdjust> {
         let data = &DAZZLE_SHADOW_WAVE_V;
         let range = self.lv_int(caster, &data.ability_cast_range, level);
-        let cast = self.validate_unit_cast(caster, AbilityId::SHADOW_WAVE, target, Some(range), true)?;
+        let cast =
+            self.validate_unit_cast(caster, AbilityId::SHADOW_WAVE, target, Some(range), true)?;
 
         let bounce_radius = self.lv_aoe(caster, &data.bounce_radius, level);
         let damage_radius = self.lv_int(caster, &data.damage_radius, level);
@@ -454,7 +455,11 @@ impl World {
         let amount = self.lv_int(caster, &data.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
         let chain = self.shadow_wave_chain(
-            caster, cast.target, self.has_scepter(caster), bounce_radius, max_other_targets,
+            caster,
+            cast.target,
+            self.has_scepter(caster),
+            bounce_radius,
+            max_other_targets,
         );
         self.apply_shadow_wave(caster, &chain, damage_radius, amount, amp);
         if self.is_in_nothl_projection(caster) {

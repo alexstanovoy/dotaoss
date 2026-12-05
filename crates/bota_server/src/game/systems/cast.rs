@@ -33,17 +33,39 @@ impl CastOutcome {
 }
 
 impl World {
-    pub(super) fn cast_commit(&self, caster: Entity, ability: AbilityId, target: Target) -> CastCommit {
+    pub(super) fn cast_commit(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        target: Target,
+    ) -> CastCommit {
         let unit = self.unit_aimed_at(target);
         let (point, vector_end) = match target {
             Target::None => (None, None),
             Target::Unit(_) => (unit.and_then(|unit| self.pos(unit)), None),
             Target::Pos(point) => (Some(bota_core::clamp_to_map(point)), None),
-            Target::Vector { start, end } => (Some(bota_core::clamp_to_map(start)), Some(bota_core::clamp_to_map(end))),
-            Target::VectorUnit { end, .. } => (unit.and_then(|unit| self.pos(unit)), Some(bota_core::clamp_to_map(end))),
+            Target::Vector { start, end } => (
+                Some(bota_core::clamp_to_map(start)),
+                Some(bota_core::clamp_to_map(end)),
+            ),
+            Target::VectorUnit { end, .. } => (
+                unit.and_then(|unit| self.pos(unit)),
+                Some(bota_core::clamp_to_map(end)),
+            ),
         };
-        let distance_squared = self.pos(caster).zip(point).map(|(from, to)| from.distance_squared(to));
-        CastCommit { caster, ability, unit, point, vector_end, distance_squared, target }
+        let distance_squared = self
+            .pos(caster)
+            .zip(point)
+            .map(|(from, to)| from.distance_squared(to));
+        CastCommit {
+            caster,
+            ability,
+            unit,
+            point,
+            vector_end,
+            distance_squared,
+            target,
+        }
     }
 
     pub(crate) fn ability_is_toggle(&self, entity: Entity, id: AbilityId) -> bool {
@@ -449,7 +471,8 @@ impl World {
         }
         let cost = self.ability_mana_cost(caster, held.id, held.level);
         let cooldown = self.ability_cooldown(caster, held.id, held.level);
-        let committed = self.cast_commit(caster, held.id, Target::Unit(crate::game::wire_id(victim)));
+        let committed =
+            self.cast_commit(caster, held.id, Target::Unit(crate::game::wire_id(victim)));
         _ = self.pay_for_ability(committed, at, cost, Some(cooldown), None);
         Some(crate::game::HitEffect::Impetus {
             level: held.level - 1,
@@ -489,7 +512,12 @@ impl World {
         cooldown: Option<u32>,
         pre_paid_mana: Option<Fixed>,
     ) -> Fixed {
-        let CastCommit { caster: entity, ability, target, .. } = commit;
+        let CastCommit {
+            caster: entity,
+            ability,
+            target,
+            ..
+        } = commit;
         if ability != AbilityId::MISCHIEF {
             self.end_mischief(entity);
         }

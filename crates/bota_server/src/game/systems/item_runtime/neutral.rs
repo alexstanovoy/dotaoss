@@ -2120,7 +2120,12 @@ impl World {
     }
 
     #[cfg(test)]
-    pub(crate) fn on_spell_cast_neutral(&mut self, caster: Entity, mana_spent: i32, target: Target) {
+    pub(crate) fn on_spell_cast_neutral(
+        &mut self,
+        caster: Entity,
+        mana_spent: i32,
+        target: Target,
+    ) {
         self.on_spell_cast_neutral_to(caster, mana_spent, self.unit_aimed_at(target));
     }
 

@@ -434,8 +434,16 @@ fn talented_tiny_orders_toss_at_a_ground_point() {
         f.step(1);
     }
     // Point targeting comes from the level-20 talent. KV airtime is 1.1 s.
-    let flight = f.world.tiny.tosses.first().expect("the ordered Toss starts");
-    assert_eq!((flight.grabbed, flight.dest, flight.duration_ticks), (f.foe, point, 33));
+    let flight = f
+        .world
+        .tiny
+        .tosses
+        .first()
+        .expect("the ordered Toss starts");
+    assert_eq!(
+        (flight.grabbed, flight.dest, flight.duration_ticks),
+        (f.foe, point, 33)
+    );
     f.step(33);
     assert_eq!(f.pos(f.foe), expected);
 }

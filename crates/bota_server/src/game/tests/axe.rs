@@ -769,10 +769,22 @@ fn culling_blade_starts_full_cooldown_at_both_cast_commit_paths() {
         f.set_level_and_skills(f.hero, 6, [0, 0, 0, 1]);
         let ability = bota_proto::AbilityId::CULLING_BLADE;
         let target = Target::Unit(wire_id(f.foe));
-        let cooldown = |f: &HeroTestFixture| f.world.abilities.get(f.hero).unwrap()
-            .slots.iter().find(|held| held.id == ability).unwrap().cooldown;
+        let cooldown = |f: &HeroTestFixture| {
+            f.world
+                .abilities
+                .get(f.hero)
+                .unwrap()
+                .slots
+                .iter()
+                .find(|held| held.id == ability)
+                .unwrap()
+                .cooldown
+        };
         if !ordered {
-            assert!(f.world.begin_ability(f.hero, bota_proto::AbilitySlot(CULL), target));
+            assert!(
+                f.world
+                    .begin_ability(f.hero, bota_proto::AbilitySlot(CULL), target)
+            );
             return cooldown(&f);
         }
         f.cast_hero_projected(ability, target);
@@ -787,6 +799,8 @@ fn culling_blade_starts_full_cooldown_at_both_cast_commit_paths() {
         panic!("the ordered cast committed during its KV windup");
     };
     // Build 6997 KV gives rank one an 80-second cooldown.
-    assert_eq!((cooldown_after_commit(false), cooldown_after_commit(true)),
-        (80 * rules::TICKS_PER_SECOND, 80 * rules::TICKS_PER_SECOND));
+    assert_eq!(
+        (cooldown_after_commit(false), cooldown_after_commit(true)),
+        (80 * rules::TICKS_PER_SECOND, 80 * rules::TICKS_PER_SECOND)
+    );
 }

@@ -965,7 +965,11 @@ const fn cast(
     }
 }
 
-const fn imported_neutral_def(id: AbilityId, script: &ScriptData, engine: AbilityDef) -> AbilityDef {
+const fn imported_neutral_def(
+    id: AbilityId,
+    script: &ScriptData,
+    engine: AbilityDef,
+) -> AbilityDef {
     let mut index = 0;
     while index < script::CAST_ROWS.len() {
         let row = &script::CAST_ROWS[index];
@@ -973,7 +977,11 @@ const fn imported_neutral_def(id: AbilityId, script: &ScriptData, engine: Abilit
             let imported = crate::ability_from_data(id, row);
             let explicit_team = matches!(
                 row.target_team,
-                Some(crate::TargetTeam::Enemy | crate::TargetTeam::Friendly | crate::TargetTeam::Both)
+                Some(
+                    crate::TargetTeam::Enemy
+                        | crate::TargetTeam::Friendly
+                        | crate::TargetTeam::Both
+                )
             );
             return AbilityDef {
                 aim: if imported.behavior.has(crate::Behavior::VECTOR_TARGETING)
@@ -983,12 +991,20 @@ const fn imported_neutral_def(id: AbilityId, script: &ScriptData, engine: Abilit
                 } else {
                     engine.aim
                 },
-                at_an_enemy: if explicit_team { imported.at_an_enemy } else { engine.at_an_enemy },
+                at_an_enemy: if explicit_team {
+                    imported.at_an_enemy
+                } else {
+                    engine.at_an_enemy
+                },
                 target_team: imported.target_team,
                 targets: imported.targets,
                 target_types: imported.target_types,
                 target_flags: imported.target_flags,
-                duration: if imported.duration > 0 { imported.duration } else { engine.duration },
+                duration: if imported.duration > 0 {
+                    imported.duration
+                } else {
+                    engine.duration
+                },
                 ..engine
             };
         }
