@@ -828,6 +828,15 @@ impl World {
         {
             wraith.owner = main;
         }
+        let rune_motions = self
+            .owned_effects
+            .records
+            .magnetic_runes
+            .extract(|motion| motion.field.owner == double);
+        for mut motion in rune_motions {
+            motion.field.owner = main;
+            self.register_owned_record(motion);
+        }
         self.hand_double_wraith_effects_to(double, main);
         self.hand_double_spell_modifiers_to(double, main);
     }
