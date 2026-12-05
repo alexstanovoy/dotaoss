@@ -397,6 +397,10 @@ impl World {
         Some(cd_adjust)
     }
 
+    pub(super) fn rune_lick_refunds_mana(&self, caster: Entity, ability: AbilityId, target: Target) -> bool {
+        ability == AbilityId::CATCHY_LICK && self.lick_rune_target(caster, target).is_some()
+    }
+
     pub(super) fn lick_rune_target(&self, caster: Entity, target: Target) -> Option<Entity> {
         let Target::Unit(id) = target else {
             return None;
