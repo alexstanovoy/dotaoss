@@ -33,6 +33,7 @@ pub struct Planted {
     pub id: u32,
     pub at: Vec2,
     pub kind: TreeKind,
+    ironwood: bool,
     /// The tick it goes on its own.
     pub until: u32,
     pub owner: Option<crate::game::Entity>,
@@ -313,11 +314,24 @@ impl Forest {
     }
 
     pub(crate) fn plant_kind(&mut self, at: Vec2, until: u32, kind: TreeKind) {
-        self.plant_kind_owned(at, until, kind, None);
+        self.plant_kind_owned(at, until, kind, None, false);
     }
 
     pub(crate) fn plant_owned(&mut self, at: Vec2, until: u32, owner: Option<crate::game::Entity>) {
-        self.plant_kind_owned(at, until, TreeKind::Ordinary, owner);
+        self.plant_kind_owned(at, until, TreeKind::Ordinary, owner, false);
+    }
+
+    pub(crate) fn plant_ironwood(&mut self, at: Vec2, until: u32) {
+        self.plant_kind_owned(at, until, TreeKind::Ordinary, None, true);
+    }
+
+    pub(crate) fn is_ironwood(&self, tree: Tree) -> bool {
+        match tree {
+            Tree::Planted(id) => self
+                .planted_index(id)
+                .is_ok_and(|index| self.planted[index].ironwood),
+            Tree::Rooted(_) => false,
+        }
     }
 
     fn plant_kind_owned(
@@ -326,6 +340,7 @@ impl Forest {
         until: u32,
         kind: TreeKind,
         owner: Option<crate::game::Entity>,
+        ironwood: bool,
     ) {
         let id = self.next_planted_id;
         self.next_planted_id = id.checked_add(1).expect("planted tree IDs exhausted");
@@ -333,6 +348,7 @@ impl Forest {
             id,
             at,
             kind,
+            ironwood,
             until,
             owner,
         });
@@ -511,6 +527,9 @@ impl StateHash for Planted {
         self.kind.state_hash(fnv);
         self.at.state_hash(fnv);
         self.until.state_hash(fnv);
+        if self.ironwood {
+            fnv.u8(0x72);
+        }
         if let Some(owner) = self.owner {
             fnv.u8(0x70);
             owner.state_hash(fnv);
@@ -523,6 +542,7 @@ impl crate::engine::Specimen for Planted {
         Self {
             id: 0,
             kind: TreeKind::Ordinary,
+            ironwood: false,
             at: Vec2::ZERO,
             until: 0,
             owner: None,
@@ -533,6 +553,7 @@ impl crate::engine::Specimen for Planted {
         Self {
             id: 1,
             kind: TreeKind::Acorn,
+            ironwood: true,
             at: Vec2::from_ints(1, 2),
             until: 3,
             owner: Some(crate::engine::Specimen::high()),

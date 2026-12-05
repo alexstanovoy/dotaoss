@@ -1707,13 +1707,12 @@ impl World {
             return false;
         }
         // What eats a tree is paid for by one: with none in reach nothing is
-        // eaten and nothing is spent. One that was put up feeds twice as long
-        // as one the map grew.
+        // eaten and nothing is spent. A planted Ironwood Branch doubles the heal.
         if eats_a_tree {
             let Some(tree) = self.reach_a_tree(user, target, range) else {
                 return false;
             };
-            if matches!(tree, Tree::Planted(_)) {
+            if self.trees.is_ironwood(tree) {
                 ticks *= 2;
                 total *= 2;
             }
@@ -2380,7 +2379,7 @@ impl World {
             return false;
         }
         let until = self.tick + ticks;
-        self.trees.plant(pos, until);
+        self.trees.plant_ironwood(pos, until);
         self.lay_forest();
         self.resolve_npc_overlaps(pos, 80);
         true

@@ -388,7 +388,6 @@ mod s13 {
     /// 7.34c: "Trees created by Sprout now provide 1x healing when consumed with a Tango"; the
     /// Soothing Saplings facet that doubled it is deprecated in build 6997.
     #[test]
-    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn a_tango_off_a_sprout_tree_lasts_the_ordinary_16_seconds() {
         let mut m = Match::duel(HeroId::FURION, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(1500, 0));
@@ -490,7 +489,6 @@ mod s13 {
 
     /// 7.29: "The following abilities no longer destroy trees: ... Macropyre."
     #[test]
-    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn macropyre_leaves_trees_on_its_line_standing() {
         let mut m = Match::duel(HeroId::JAKIRO, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(3000, 0));

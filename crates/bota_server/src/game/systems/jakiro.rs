@@ -498,7 +498,7 @@ impl World {
         Some(pct)
     }
 
-    /// R — Macropyre: creates a linear burning ground zone destroying trees along its path.
+    /// R — Macropyre: creates a linear burning ground zone.
     /// With Scepter, converts to Pure damage piercing Debuff Immunity, extends duration, and
     /// adds slowing ice borders along both lateral edges.
     pub(crate) fn cast_macropyre(&mut self, caster: Entity, level: usize, target: Target) -> bool {
@@ -513,7 +513,6 @@ impl World {
         let end = clamp_to_map(advance_along(from, dir, rules::units(range.max(1))));
         let path_width = self.lv_int(caster, &MACROPYRE_V.path_width, level);
         let half_width = (path_width / 2).max(1);
-        self.fell_trees_along(from, end, half_width, caster);
 
         let dur_ticks = self
             .lv_ticks(caster, &MACROPYRE_V.duration, level)
