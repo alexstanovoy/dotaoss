@@ -61,6 +61,32 @@ fn cast(game: &mut ContractHarness, ability: AbilityId, target: Target) {
 }
 
 #[test]
+fn arena_is_told_at_its_cast_point_with_its_authored_radius() {
+    let mut game = caster_room(HeroId::MARS);
+    let center = Vec2::from_ints(7800, 7500);
+    cast(&mut game, AbilityId::ARENA_OF_BLOOD, Target::Pos(center));
+    game.step_idle(6);
+    let zone = game
+        .seat_view(0)
+        .ground_zones
+        .iter()
+        .find(|zone| zone.ability == AbilityId::ARENA_OF_BLOOD)
+        .expect("Arena of Blood has a published ring");
+    assert_eq!(
+        (zone.center, zone.radius, zone.remaining_ticks),
+        (center, 550, 165)
+    );
+    // The 0.1 s formation is three beats, separate from the arena's active life.
+    assert_eq!(zone.formation_ticks, 3);
+    assert!(
+        game.seat_view(1)
+            .ground_zones
+            .iter()
+            .all(|zone| zone.ability != AbilityId::ARENA_OF_BLOOD)
+    );
+}
+
+#[test]
 fn linear_skillshots_publish_stable_flights_at_their_authored_paces() {
     for (hero, ability, cast_ticks, speed) in [
         (HeroId::MARS, AbilityId::MARS_SPEAR, 8, 1400),

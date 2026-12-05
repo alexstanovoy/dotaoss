@@ -256,6 +256,7 @@ impl OwnedEffectRecords {
                                 center: fire.at,
                                 radius: swoop.fire_radius.to_int(),
                                 remaining_ticks: fire.until - world.tick,
+                                formation_ticks: 0,
                             },
                         );
                     }
@@ -295,6 +296,7 @@ fn publish_zone(
             center: zone.center,
             radius: zone.radius,
             remaining_ticks: zone.remaining_ticks,
+            formation_ticks: 0,
         },
     );
 }

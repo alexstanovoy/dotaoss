@@ -394,6 +394,7 @@ pub fn world_view(creeps: u32) -> WorldView {
             center: Vec2::from_ints(5, 10),
             radius: 50,
             remaining_ticks: 60,
+            formation_ticks: 0,
         }],
         pause: Some(PauseView {
             paused_by: Some(SlotId(0)),

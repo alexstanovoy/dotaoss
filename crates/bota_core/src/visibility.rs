@@ -117,6 +117,7 @@ pub fn project_ground_zone(
         return false;
     }
     zone.remaining_ticks = 0;
+    zone.formation_ticks = 0;
     true
 }
 

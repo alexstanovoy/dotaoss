@@ -342,6 +342,31 @@ impl World {
         target
     }
 
+    pub(in crate::game) fn project_arena_zones(
+        &self,
+        viewer: Option<bota_proto::Team>,
+        views: &mut Vec<bota_proto::GroundZoneView>,
+    ) {
+        for arena in &self.mars.arenas {
+            let mut zone = bota_proto::GroundZoneView {
+                id: views.len() as u32,
+                ability: Ab::ARENA_OF_BLOOD,
+                team: arena.team,
+                center: arena.center,
+                radius: arena.radius.to_int(),
+                remaining_ticks: arena.remaining_ticks,
+                formation_ticks: u32::from(arena.formation_left),
+            };
+            if viewer.is_none_or(|team| {
+                bota_core::visibility::project_ground_zone(&mut zone, team, |center, radius| {
+                    self.can_see_circle(team, center, radius)
+                })
+            }) {
+                views.push(zone);
+            }
+        }
+    }
+
     /// R — Arena of Blood: creates a circular barrier wall after 0.1s formation time that traps
     /// non-BKB enemies, spears wall contacts for Magical damage, and blocks enemy ranged attack
     /// projectiles crossing the wall.

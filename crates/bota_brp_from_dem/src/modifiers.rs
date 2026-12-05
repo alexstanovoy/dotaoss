@@ -525,6 +525,7 @@ impl ModifierTracker {
                 center: source2_to_vec2(x, y),
                 radius,
                 remaining_ticks,
+                formation_ticks: 0,
             });
         }
         out

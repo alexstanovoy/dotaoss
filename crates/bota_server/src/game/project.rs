@@ -465,6 +465,7 @@ impl World {
         self.owned_effects
             .records
             .publish_ground(self, viewer, views);
+        self.project_arena_zones(viewer, views);
         views.sort_unstable_by_key(|zone| {
             if bota_core::visibility::ground_zone_is_public(zone.ability) {
                 (0, Reverse(0), Reverse(zone.id))

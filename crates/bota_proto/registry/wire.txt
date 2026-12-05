@@ -1149,4 +1149,5 @@ field EventKind::UnitDeathPose 1 at: Vec2
 field EventKind::UnitDeathPose 2 facing: Angle
 field EventKind::UnitDeathPose 3 audience: Option<SceneAudience>
 field UnitView 59 summoned_by: Option<Inflictor>
+field GroundZoneView 6 formation_ticks: u32
 field UnitView 60 control_host: Option<EntityId>

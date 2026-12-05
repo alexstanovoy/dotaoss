@@ -2587,6 +2587,7 @@ mod tests {
                     center: Vec2::from_ints(14000, 14000),
                     radius: 260,
                     remaining_ticks: 100,
+                    formation_ticks: 0,
                 },
                 GroundZoneView {
                     id: 1,
@@ -2595,6 +2596,7 @@ mod tests {
                     center: own_pos,
                     radius: 260,
                     remaining_ticks: 100,
+                    formation_ticks: 0,
                 },
                 GroundZoneView {
                     id: 2,
@@ -2603,6 +2605,7 @@ mod tests {
                     center: own_pos,
                     radius: 260,
                     remaining_ticks: 75,
+                    formation_ticks: 0,
                 },
             ],
             time_of_day_override: Some(bota_proto::TimeOfDayOverride::Night),
@@ -5204,6 +5207,7 @@ mod tests {
                     center: Vec2::from_ints(1301, 500),
                     radius: 200,
                     remaining_ticks: 80,
+                    formation_ticks: 0,
                 },
                 GroundZoneView {
                     id: 39,
@@ -5212,6 +5216,7 @@ mod tests {
                     center: Vec2::from_ints(1300, 500),
                     radius: 200,
                     remaining_ticks: 95,
+                    formation_ticks: 0,
                 },
             ],
             ..Default::default()
@@ -5277,6 +5282,7 @@ mod tests {
                     center: Vec2::from_ints(10000, 10000),
                     radius: 300,
                     remaining_ticks: 60,
+                    formation_ticks: 0,
                 },
                 GroundZoneView {
                     id: 1,
@@ -5285,6 +5291,7 @@ mod tests {
                     center: Vec2::from_ints(1000, 1000),
                     radius: 300,
                     remaining_ticks: 60,
+                    formation_ticks: 0,
                 },
             ],
             planted_trees: vec![Vec2::from_ints(1100, 1100), Vec2::from_ints(10100, 10100)],

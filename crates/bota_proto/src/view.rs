@@ -1105,6 +1105,8 @@ pub struct GroundZoneView {
     pub center: Vec2,
     pub radius: i32,
     pub remaining_ticks: u32,
+    /// Time until this effect first becomes active, when its timer belongs to the view.
+    pub formation_ticks: u32,
 }
 
 /// Pause timers are measured in 30 Hz ticks while the simulation is stopped.
