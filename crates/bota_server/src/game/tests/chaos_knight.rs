@@ -1,6 +1,6 @@
 //! Chaos Knight (`npc_dota_hero_chaos_knight`) Dota 7.42 end-to-end tests.
 
-use bota_core::ModifierKind;
+use bota_core::{ModifierKind, rules};
 use bota_proto::{
     AbilityId, AbilitySlot, Cheat, EffectId, Fixed, HeroId, ItemId, SlotId, TalentSlot, Target,
     Team, Vec2,
@@ -102,11 +102,17 @@ fn chaos_knight_base_stats_and_armageddon_innate() {
     assert!(cast_ck(&mut fx, hero, PHANTASM, Target::None));
     fx.step(20);
 
-    // Active Armageddon charges forward, deals instant attack to enemy in path, and can be cancelled.
+    // 7.42 Armageddon has a one-second stationary preparation. Stop launches it early.
     let foe_pos = fx.pos(fx.foe);
     let hp_before = fx.hp(fx.foe);
     let hero = fx.hero;
     assert!(cast_ck(&mut fx, hero, ARMAGEDDON, Target::Pos(foe_pos)));
+    assert!(fx.has_effect(hero, EffectId::ARMAGEDDON_WINDUP));
+    let cast_at = fx.pos(hero);
+    fx.step(rules::TICKS_PER_SECOND - 1);
+    assert_eq!(fx.pos(hero), cast_at);
+    assert_eq!(fx.hp(fx.foe), hp_before);
+    fx.order(0, bota_proto::Order::Move { target: Target::None });
     assert!(fx.has_effect(hero, EffectId::ARMAGEDDON_CHARGE));
     fx.step(15);
     assert!(
@@ -382,6 +388,8 @@ fn chaos_knight_p0_p1_order_cast_strong_illusions_and_bkb_linkens() {
     let foe_pos = fx.pos(foe);
     fx.cast(0, ARMAGEDDON, Target::Pos(foe_pos));
     fx.step(15);
+    assert!(fx.has_effect(hero, EffectId::ARMAGEDDON_WINDUP));
+    fx.step(rules::TICKS_PER_SECOND);
     assert!(fx.has_effect(hero, EffectId::ARMAGEDDON_CHARGE));
     fx.cast(0, ARMAGEDDON_END, Target::None);
     fx.step(2);

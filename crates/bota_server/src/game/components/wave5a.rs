@@ -34,6 +34,10 @@ pub struct ArmageddonCharge {
     pub ticks_left: u16,
     pub illusions: Vec<Entity>,
     pub hit_targets: Vec<Entity>,
+    #[state_hash(ext = 1)]
+    pub windup_started: Option<u32>,
+    #[state_hash(ext = 2)]
+    pub speed_bonus: bota_proto::Fixed,
 }
 
 /// What a delayed Ogre Magi Multicast wave repeats.

@@ -731,6 +731,12 @@ impl World {
             | Order::Buy { .. }
             | Order::Cheat { .. } => return,
         };
+        if matches!(
+            order,
+            Order::Move { target: Target::None } | Order::Attack { target: Target::None }
+        ) {
+            self.stop_armageddon_order(unit);
+        }
         self.set_order(unit, wanted);
     }
 

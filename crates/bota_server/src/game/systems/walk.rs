@@ -407,6 +407,7 @@ impl World {
             return aim.map_or(Goal::Stand, Goal::Face);
         }
         if self.held(entity)
+            || self.armageddon_owns_movement(entity)
             || self.is_swallowed(entity)
             || self.is_charging_of_darkness(entity)
             || self.is_infesting(entity)
