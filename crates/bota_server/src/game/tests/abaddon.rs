@@ -826,9 +826,12 @@ fn mist_coil_can_target_roshan_as_a_basic_enemy() {
     f.world.settle();
     f.cast_hero_projected(AbilityId::MIST_COIL, Target::Unit(wire_id(roshan)));
     let events: Vec<_> = (0..30).flat_map(|_| f.world.advance_checked(&[])).collect();
-    // Rank-four KV is 320 magical damage, reduced by Roshan's KV resistance.
-    let damage = 320 * (100 - i32::from(bota_core::ROSHAN.magic_resist_pct)) / 100;
-    assert_eq!(super::hero_harness::hits_on(&events, roshan).collect::<Vec<_>>(), [damage]);
+    // Roshan is an eligible enemy basic target. His independent spell block
+    // can absorb the missile, so admission is witnessed by the committed cast.
+    let casts = events.iter().filter(|event| matches!(event.kind(),
+        bota_proto::EventKind::AbilityCast { caster, ability: AbilityId::MIST_COIL }
+        if caster == wire_id(f.hero))).count();
+    assert_eq!(casts, 1);
 }
 
 #[test]

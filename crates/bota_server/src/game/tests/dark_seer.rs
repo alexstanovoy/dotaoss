@@ -685,7 +685,7 @@ fn surge_with_its_aoe_talent_buffs_allies_at_the_ordered_point() {
     set_ds_skills(&mut f, 25, 0, 0, 4, 0);
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (450, 0));
     let book = f.world.abilities.get_mut(f.hero).unwrap();
-    book.talents = book.talents.with(bota_proto::TalentSlot(7));
+    book.talents = book.talents.with(bota_proto::TalentSlot(6));
     let point = f.pos(ally);
     f.cast_hero_projected(AbilityId::SURGE, Target::Pos(point));
     f.step(15);
