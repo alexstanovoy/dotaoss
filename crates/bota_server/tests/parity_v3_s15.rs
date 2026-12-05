@@ -706,9 +706,15 @@ fn spit_out_burn_scales_with_mortimer_kisses_rank() {
         let Target::Unit(sven) = game.target(0, 2) else {
             unreachable!()
         };
+        let speed_before = game.hero(2).move_speed;
         game.cast(0, AbilityId::GOBBLE_UP, ally);
         game.cast(0, AbilityId::SPIT_CREEP, Target::Pos(game.hero(2).pos));
         game.wait(70);
+        // Spit Out's own KV applies a 25% slow at every Kisses rank.
+        assert_eq!(
+            game.hero(2).move_speed,
+            speed_before * bota_proto::Fixed::from_ratio(3, 4),
+        );
         // The pool may be credited to Spit Out or to the Mortimer Kisses payload it reuses.
         game.events[0]
             .iter()
