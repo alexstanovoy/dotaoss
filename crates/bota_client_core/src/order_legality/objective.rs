@@ -308,6 +308,7 @@ mod tests {
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
+            courier_role: None,
         });
         assert_eq!(
             interaction_verdict(&costed, warp(), true, true),

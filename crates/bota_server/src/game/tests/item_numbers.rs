@@ -1133,6 +1133,7 @@ fn morbid_swing_heal(amount: i32, on: impl FnOnce(&mut World, Vec2) -> Entity) -
         chaos_strike: false,
         vendetta: None,
         tidebringer: None,
+        proc_item: None,
     });
     let events = world.step();
     let taken = events

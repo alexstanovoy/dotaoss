@@ -244,7 +244,7 @@ impl Push {
     pub fn forced_view(self, tick: u32) -> Option<ForcedView> {
         let (ability, airborne) = match self.inflictor {
             Inflictor::Ability(ability) => (ability, ForcedPhase::Airborne),
-            Inflictor::Item(_) => (AbilityId(0), ForcedPhase::Pushed),
+            Inflictor::Item(_) | Inflictor::MapRule(_) => (AbilityId(0), ForcedPhase::Pushed),
         };
         let phase = match self.phase {
             PushPhase::ReboundDash { .. } => return None,
@@ -256,6 +256,7 @@ impl Push {
             ability,
             phase,
             height: self.height(tick),
+            inflictor: Some(self.inflictor),
         })
     }
     pub fn height(self, tick: u32) -> Fixed {

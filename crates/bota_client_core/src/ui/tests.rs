@@ -231,6 +231,7 @@ fn an_ability(level: u8, cooldown: u32, mana_cost: i32, passive: bool, on: bool)
         learnable: Some(false),
         charges: 0,
         charge_restore_left: 0,
+        courier_role: None,
     }
 }
 
@@ -3312,6 +3313,9 @@ fn forced_height_interpolates_with_the_body_and_snaps_when_a_displacement_is_a_j
         ability: bota_core::NeutralAbility::GrabAndThrow.id(),
         phase: ForcedPhase::Airborne,
         height: Fixed::ZERO,
+        inflictor: Some(bota_proto::Inflictor::Ability(
+            bota_core::NeutralAbility::GrabAndThrow.id(),
+        )),
     });
     let mut new = old.clone();
     new.pos = Vec2::from_ints(1100, 1000);
@@ -3348,6 +3352,7 @@ fn forced_motion_and_channel_snapshots_reject_unknown_abilities_heights_and_inco
             ability,
             phase,
             height: Fixed::from_int(height),
+            inflictor: Some(bota_proto::Inflictor::Ability(ability)),
         });
         body.statuses.bits = if stunned { StatusFlags::STUNNED } else { 0 };
         app.handle(snapshot_of(

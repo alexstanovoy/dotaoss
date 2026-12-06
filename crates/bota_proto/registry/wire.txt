@@ -1163,3 +1163,25 @@ variant DenyEligibility 0 AnyAlly
 variant DenyEligibility 1 Only(Vec<EntityId>)
 field UnitView 62 objective_ready: Option<ObjectiveReadiness>
 field UnitView 63 deny: Option<DenyEligibility>
+variant MapRuleSource 0 FountainAura
+variant MapRuleSource 1 TowerGuard
+variant MapRuleSource 2 BackdoorProtection
+variant MapRuleSource 3 Fortified
+variant MapRuleSource 4 OutpostGuard
+variant Inflictor 2 MapRule(MapRuleSource)
+variant CourierAbilityRole 0 ReturnToBase
+variant CourierAbilityRole 1 GoToSecretShop
+variant CourierAbilityRole 2 ReturnStash
+variant CourierAbilityRole 3 TakeStash
+variant CourierAbilityRole 4 Deliver
+variant CourierAbilityRole 5 SpeedBurst
+variant CourierAbilityRole 6 Shield
+variant CourierAbilityRole 7 AutoDeliver
+variant CourierAbilityRole 8 RetrieveAndDeliver
+variant CourierAbilityRole 9 TransferToOther
+field AbilityView 15 courier_role: Option<CourierAbilityRole>
+field ForcedView 3 inflictor: Option<Inflictor>
+variant EventKind 39 ItemProc {}
+field EventKind::ItemProc 0 item: ItemId
+field EventKind::ItemProc 1 carrier: Option<EntityId>
+field EventKind::ItemProc 2 target: Option<EntityId>

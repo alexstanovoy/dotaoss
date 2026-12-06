@@ -181,6 +181,7 @@ const fn event_priority(event: &EventKind) -> u8 {
         | EventKind::TreeFelled { .. }
         | EventKind::TreeGrew { .. }
         | EventKind::PositionDiscontinuity { .. }
+        | EventKind::ItemProc { .. }
         | EventKind::GateWarped { .. } => 2,
         EventKind::Damaged { .. }
         | EventKind::Healed { .. }
@@ -317,6 +318,26 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
                     },
                 );
             }
+        }
+        EventKind::ItemProc {
+            item: _,
+            carrier,
+            target,
+        } => {
+            let (show_carrier, show_target) = match event {
+                Event::ItemProc {
+                    carrier_told_to,
+                    target_told_to,
+                    ..
+                } => (carrier_told_to.tells(mine), target_told_to.tells(mine)),
+                _ => (!hide_dealer, true),
+            };
+            return bota_core::visibility::redact_item_proc(
+                carrier,
+                target,
+                show_carrier,
+                show_target,
+            );
         }
         EventKind::AttackLaunched {
             attacker: _,
@@ -515,6 +536,7 @@ fn assert_passthrough_meta_event(kind: &EventKind) {
         | EventKind::TreeFelled { .. }
         | EventKind::ItemUsed { .. }
         | EventKind::PositionDiscontinuity { .. }
+        | EventKind::ItemProc { .. }
         | EventKind::AttackLaunched { .. }
         | EventKind::Captured { .. }
         | EventKind::ShrineActivated { .. }

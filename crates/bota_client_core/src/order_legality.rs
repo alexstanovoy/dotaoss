@@ -1433,6 +1433,7 @@ mod tests {
             learnable,
             charges: 0,
             charge_restore_left: 0,
+            courier_role: None,
         }
     }
 
@@ -1577,6 +1578,7 @@ mod tests {
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
+            courier_role: None,
         };
         let mut free_ability = ability;
         free_ability.id = unblocked.id;
@@ -1610,6 +1612,7 @@ mod tests {
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
+                courier_role: None,
             }
         };
         // Kez Sai stance, Invoker invoked spells, Morphling Attribute Shift Str, and Meepo Dig
@@ -1788,6 +1791,7 @@ mod tests {
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
+            courier_role: None,
         }];
         let mut edda_item = neutral_item;
         edda_item.id = ItemId::ELDWURMS_EDDA;
@@ -1848,6 +1852,7 @@ mod tests {
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
+            courier_role: None,
         }];
         let mut enemy_tower = dummy_body(0, false);
         enemy_tower.id = EntityId {

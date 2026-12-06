@@ -10,6 +10,7 @@ fn view(tick: u32, pos: [i32; 2], facing: u16, height: i32) -> WorldView {
         ability: AbilityId::MEAT_HOOK,
         phase: ForcedPhase::Airborne,
         height: Fixed::from_int(height),
+        inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::MEAT_HOOK)),
     });
     WorldView {
         tick,

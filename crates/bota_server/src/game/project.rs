@@ -2257,6 +2257,26 @@ fn shown(held: Fixed) -> i32 {
     }
 }
 
+/// Fallback inflictor for map-rule modifiers and item-backed modifier kinds that carry no stored
+/// `held.inflictor`.
+fn fallback_effect_inflictor(kind: ModifierKind) -> Option<bota_proto::Inflictor> {
+    use bota_proto::{Inflictor, MapRuleSource};
+    match kind {
+        ModifierKind::Fountain { .. } => Some(Inflictor::MapRule(MapRuleSource::FountainAura)),
+        ModifierKind::Guarded { .. } => Some(Inflictor::MapRule(MapRuleSource::TowerGuard)),
+        ModifierKind::BackdoorProtection => {
+            Some(Inflictor::MapRule(MapRuleSource::BackdoorProtection))
+        }
+        ModifierKind::Fortified => Some(Inflictor::MapRule(MapRuleSource::Fortified)),
+        ModifierKind::CaptureGuard => Some(Inflictor::MapRule(MapRuleSource::OutpostGuard)),
+        ModifierKind::Laid { item, .. }
+        | ModifierKind::ItemBuff { item, .. }
+        | ModifierKind::LaidMagicResist { item, .. }
+        | ModifierKind::UnholyStrength { item, .. } => Some(Inflictor::Item(item)),
+        _ => None,
+    }
+}
+
 /// One ability slot on the wire. Whether a toggle is running and whether a
 /// point could go into it come from the caller.
 fn ability_view(
@@ -2294,6 +2314,7 @@ fn ability_view(
         visible: true,
         enabled: None,
         alternate_action: None,
+        courier_role: def.and_then(|def| def.courier_role),
     }
 }
 
@@ -2353,6 +2374,7 @@ fn empty_ability_view() -> AbilityView {
         visible: false,
         enabled: Some(false),
         alternate_action: None,
+        courier_role: None,
     }
 }
 
@@ -3294,7 +3316,9 @@ impl World {
                         && (id != bota_proto::EffectId::NAGA_EELSKIN || self.own_to(viewer, by))
                 })
                 .map(wire_id),
-            inflictor: held.inflictor,
+            inflictor: held
+                .inflictor
+                .or_else(|| fallback_effect_inflictor(held.kind)),
             ticks_total,
         }
     }
@@ -3373,6 +3397,7 @@ impl World {
                     ability: AbilityId(0),
                     phase: bota_proto::ForcedPhase::Airborne,
                     height: Fixed { raw },
+                    inflictor: held.inflictor,
                 });
             }
         }
@@ -3408,10 +3433,12 @@ impl World {
                 / (i128::from(total) * i128::from(total)))
             .clamp(1, i128::from(POUNCE_HEIGHT) * i128::from(Fixed::ONE.raw))
                 as i32;
+            let ability = AbilityId::POUNCE;
             return Some(bota_proto::ForcedView {
-                ability: AbilityId::POUNCE,
+                ability,
                 phase: bota_proto::ForcedPhase::Airborne,
                 height: Fixed { raw },
+                inflictor: Some(bota_proto::Inflictor::Ability(ability)),
             });
         }
         // Crystal Maiden Crystal Clone hop arc (0..=50u).
@@ -3429,10 +3456,12 @@ impl World {
                 / (span * span))
                 .clamp(1, i128::from(CLONE_HOP_HEIGHT) * i128::from(Fixed::ONE.raw))
                 as i32;
+            let ability = AbilityId::CRYSTAL_CLONE;
             return Some(bota_proto::ForcedView {
-                ability: AbilityId::CRYSTAL_CLONE,
+                ability,
                 phase: bota_proto::ForcedPhase::Airborne,
                 height: Fixed { raw },
+                inflictor: Some(bota_proto::Inflictor::Ability(ability)),
             });
         }
         None

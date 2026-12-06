@@ -2325,6 +2325,7 @@ fn missile_tells_it_homes_while_its_unseen_target_is_withheld() {
             chaos_strike: false,
             vendetta: None,
             tidebringer: None,
+            crit_item: None,
         },
     );
     let mark = world.spawn();

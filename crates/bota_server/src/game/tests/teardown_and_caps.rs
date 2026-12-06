@@ -1031,6 +1031,7 @@ fn missile_give_up_clears_every_world_table() {
             no_lifesteal: false,
             chaos_strike: false,
             tidebringer: None,
+            crit_item: None,
         },
     );
     fx.step(1);

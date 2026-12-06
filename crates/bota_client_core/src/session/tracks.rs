@@ -492,6 +492,7 @@ impl Tracks {
             | EventKind::ItemTaken { .. }
             | EventKind::GateWarped { .. }
             | EventKind::PositionDiscontinuity { .. }
+            | EventKind::ItemProc { .. }
             | EventKind::RetiredItemState { .. }
             | EventKind::ProjectileLaunched { .. }
             | EventKind::ProjectileEnded { .. }

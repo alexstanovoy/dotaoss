@@ -165,6 +165,7 @@ fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque
         chaos_strike: shot.chaos_strike,
         vendetta: shot.vendetta,
         tidebringer: shot.tidebringer,
+        proc_item: shot.crit_item,
         ..Hit::spell(
             shot.source,
             shot.inflictor,

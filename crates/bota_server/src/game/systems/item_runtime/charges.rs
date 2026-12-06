@@ -332,6 +332,7 @@ impl World {
             },
             cb.duration_ticks,
         );
+        self.tell_item_proc(item, target, None);
     }
 
     pub(crate) fn tick_ground_distillers(&mut self) {

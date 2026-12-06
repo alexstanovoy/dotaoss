@@ -43,7 +43,9 @@ fn auras_and_shadowraze_project_distinct_ids_and_round_trip_together() {
             ticks_left: Some(15),
             stacks: None,
             caster: None,
-            inflictor: None,
+            inflictor: Some(bota_proto::Inflictor::MapRule(
+                bota_proto::MapRuleSource::TowerGuard,
+            )),
             ticks_total: Some(15),
         },
         EffectView {

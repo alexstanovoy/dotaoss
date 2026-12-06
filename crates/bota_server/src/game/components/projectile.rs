@@ -59,4 +59,7 @@ pub struct Projectile {
     pub vendetta: Option<VendettaStrike>,
     #[state_hash(ext = 0x91)]
     pub tidebringer: Option<crate::game::TidebringerStrike>,
+    /// Winning item physical crit carried to impact for `EventKind::ItemProc`.
+    #[state_hash(skip = "client item-proc event provenance")]
+    pub crit_item: Option<ItemId>,
 }

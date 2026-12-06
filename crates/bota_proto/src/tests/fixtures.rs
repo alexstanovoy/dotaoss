@@ -15,6 +15,7 @@ fn fixed(units: i32) -> Fixed {
 
 pub fn ability_view(slot: u16) -> AbilityView {
     AbilityView {
+        courier_role: None,
         alternate_action: None,
         enabled: None,
         visible: true,

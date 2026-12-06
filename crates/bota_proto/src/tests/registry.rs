@@ -296,6 +296,8 @@ fn trace_wire() -> Registry {
     trace::<AlternateAction>(&mut tracer, &mut enums);
     trace::<FlightEnd>(&mut tracer, &mut enums);
     trace::<DenyEligibility>(&mut tracer, &mut enums);
+    trace::<MapRuleSource>(&mut tracer, &mut enums);
+    trace::<CourierAbilityRole>(&mut tracer, &mut enums);
     let registry = tracer.registry().expect("every wire type traces whole");
     for (name, container) in &registry {
         if matches!(container, ContainerFormat::Enum(_)) {

@@ -136,6 +136,7 @@ fn workshop_slot_layout_never_exposes_four_ability_ultimate_in_bonus_slots() {
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
+                courier_role: None,
             })
             .collect();
     });
@@ -330,6 +331,7 @@ fn stage3_ability_reads_and_autocast_use_the_observed_ability_slots() {
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
+            courier_role: None,
         });
     });
     let poison_slot = rig

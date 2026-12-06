@@ -20,6 +20,7 @@ fn ability(id: AbilityId, level: u8) -> AbilityView {
         learnable: None,
         charges: 0,
         charge_restore_left: 0,
+        courier_role: bota_core::ability_def(id).and_then(|def| def.courier_role),
     }
 }
 
@@ -102,4 +103,37 @@ fn unavailable_courier_abilities_yield_no_order() {
     assert_eq!(CourierCommand::SpeedBurst.order(&session), None);
     let spectator = ClientSession::spectator(statics, SessionOptions::default());
     assert_eq!(CourierCommand::Shield.order(&spectator), None);
+}
+
+#[test]
+fn courier_commands_resolve_slots_by_courier_role_without_matching_ability_id() {
+    let mut courier = unit_row(2, UnitKind::Courier, 100);
+    let mut deliver = ability(AbilityId(9999), 1);
+    deliver.courier_role = Some(CourierAbilityRole::Deliver);
+    let mut burst = ability(AbilityId(9998), 1);
+    burst.courier_role = Some(CourierAbilityRole::SpeedBurst);
+    courier.abilities = vec![deliver, burst];
+    let id = courier.id;
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    let session = session_with_courier(&statics, courier);
+    assert_eq!(
+        CourierCommand::Deliver.order(&session),
+        Some(IssuedOrder::courier(
+            id,
+            Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::None,
+            },
+        ))
+    );
+    assert_eq!(
+        CourierCommand::SpeedBurst.order(&session),
+        Some(IssuedOrder::courier(
+            id,
+            Order::Cast {
+                slot: AbilitySlot(1),
+                target: Target::None,
+            },
+        ))
+    );
 }

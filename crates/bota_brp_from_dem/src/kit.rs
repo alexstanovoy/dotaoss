@@ -993,6 +993,7 @@ pub(crate) fn read_hero_kit(
             learnable,
             charges,
             charge_restore_left,
+            courier_role: bota_core::ability_def(ab_id).and_then(|d| d.courier_role),
         };
         if let Some(parent) = sub_parent {
             hidden_sub_entities.push((ab_ent.index(), s2_hidden, view, parent));
@@ -1308,6 +1309,7 @@ pub(crate) fn read_courier_kit(
                     learnable: Some(false),
                     charges: 0,
                     charge_restore_left: 0,
+                    courier_role: bota_core::ability_def(ab_id).and_then(|d| d.courier_role),
                 },
             ),
         );
@@ -1496,6 +1498,7 @@ pub(crate) fn read_controllable_unit_kit(
             learnable: Some(false),
             charges,
             charge_restore_left,
+            courier_role: bota_core::ability_def(ab_id).and_then(|d| d.courier_role),
         });
     }
 
@@ -3782,6 +3785,7 @@ const fn empty_ability_view() -> AbilityView {
         learnable: Some(false),
         charges: 0,
         charge_restore_left: 0,
+        courier_role: None,
     }
 }
 
@@ -4120,6 +4124,7 @@ mod tests {
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
+            courier_role: bota_core::ability_def(id).and_then(|d| d.courier_role),
         }
     }
 

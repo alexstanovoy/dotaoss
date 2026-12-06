@@ -712,7 +712,7 @@ fn inflictor_pierces_immunity(inflictor: Option<bota_proto::Inflictor>) -> bool 
                 .iter()
                 .any(|s| matches!(s, bota_core::Strike::Bash { .. }))
         }),
-        None => false,
+        Some(bota_proto::Inflictor::MapRule(_)) | None => false,
     }
 }
 

@@ -59,6 +59,7 @@ fn land(
         chaos_strike: false,
         vendetta: None,
         tidebringer: None,
+        proc_item: None,
     });
     let before = world.health.get(rax).expect("standing").hp;
     world.step();
@@ -217,6 +218,7 @@ fn backdoor_protection_heals_at_90_hp_per_second() {
         chaos_strike: false,
         vendetta: None,
         tidebringer: None,
+        proc_item: None,
     });
     world.step();
     let after_hit = world.health.get(t2).expect("standing").hp;

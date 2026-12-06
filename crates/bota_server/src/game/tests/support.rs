@@ -1351,6 +1351,7 @@ pub(crate) fn manual_projectile_damage(
                 chaos_strike: false,
                 vendetta: None,
                 tidebringer: None,
+                crit_item: None,
             },
         );
     }

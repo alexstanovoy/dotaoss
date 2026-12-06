@@ -62,7 +62,7 @@ fn row(
     let searches = match missile.inflictor {
         Some(Inflictor::Item(_)) => 36,
         Some(Inflictor::Ability(_)) => 12,
-        None => 2,
+        Some(Inflictor::MapRule(_)) | None => 2,
     };
     vm.charge_fuel(24 + searches * (snapshot.units.len() + snapshot.players.len()) as u64)?;
     let table = vm.new_table()?;
@@ -108,6 +108,7 @@ fn inflictor_identity(
                 id,
             })
         })),
+        Inflictor::MapRule(_) => Ok(None),
     }
 }
 
@@ -137,7 +138,7 @@ fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usiz
         let searches = match proj.inflictor {
             Some(Inflictor::Item(_)) => 36,
             Some(Inflictor::Ability(_)) => 12,
-            None => 2,
+            Some(Inflictor::MapRule(_)) | None => 2,
         };
         vm.charge_fuel(24 + searches * (snapshot.units.len() + snapshot.players.len()) as u64)?;
         let entry = vm.new_table()?;

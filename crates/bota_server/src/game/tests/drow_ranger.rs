@@ -438,6 +438,7 @@ fn marksmanship_procs_pierces_base_armor_disables_within_300_and_breaks() {
         let mut boost = crate::game::systems::strike::Boost {
             crit_pct: 100,
             critical: false,
+            crit_item: None,
             chaos_strike: false,
             phantom: None,
             chain: None,

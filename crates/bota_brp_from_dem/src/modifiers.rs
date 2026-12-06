@@ -703,7 +703,21 @@ impl ModifierTracker {
                 };
             let stacks = m.projected_stacks(effect_id, now_secs);
             let caster = m.caster_handle.and_then(&resolve_caster);
-            let inflictor = m.ability_handle.and_then(&resolve_inflictor);
+            let inflictor = m.ability_handle.and_then(&resolve_inflictor).or_else(|| {
+                use bota_proto::MapRuleSource;
+                match effect_id {
+                    EffectId::FOUNTAIN => Some(Inflictor::MapRule(MapRuleSource::FountainAura)),
+                    EffectId::GUARDED => Some(Inflictor::MapRule(MapRuleSource::TowerGuard)),
+                    EffectId::BACKDOOR_PROTECTION => {
+                        Some(Inflictor::MapRule(MapRuleSource::BackdoorProtection))
+                    }
+                    EffectId::FORTIFIED => Some(Inflictor::MapRule(MapRuleSource::Fortified)),
+                    EffectId::CAPTURE_GUARD => {
+                        Some(Inflictor::MapRule(MapRuleSource::OutpostGuard))
+                    }
+                    _ => None,
+                }
+            });
             ordered.insert(
                 (effect_id.0, m.mod_index, m.serial_num),
                 EffectView {

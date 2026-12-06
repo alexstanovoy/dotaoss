@@ -90,6 +90,22 @@ pub fn redact_jump(from: &mut Option<Vec2>, to: &mut Option<Vec2>, told: JumpVis
     }
 }
 
+/// Blanks unseen unit handles on an item proc and reports whether the event remains visible.
+pub fn redact_item_proc(
+    carrier: &mut Option<bota_proto::EntityId>,
+    target: &mut Option<bota_proto::EntityId>,
+    show_carrier: bool,
+    show_target: bool,
+) -> bool {
+    if !show_carrier {
+        *carrier = None;
+    }
+    if !show_target {
+        *target = None;
+    }
+    carrier.is_some() || target.is_some()
+}
+
 /// Opponents need sight of the landing point to learn where a channel goes.
 pub fn teleport_visible_to(
     viewer: Team,

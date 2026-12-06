@@ -244,7 +244,8 @@ impl App {
             | EventKind::TreeFelled { .. }
             | EventKind::TreeGrew { .. }
             | EventKind::PositionDiscontinuity { .. }
-            | EventKind::ItemUsed { .. } => {}
+            | EventKind::ItemUsed { .. }
+            | EventKind::ItemProc { .. } => {}
             EventKind::Captured { unit, team, .. } => {
                 let building = self
                     .freshest(unit)

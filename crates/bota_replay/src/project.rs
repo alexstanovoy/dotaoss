@@ -465,6 +465,7 @@ fn ability_in_bar(id: AbilityId) -> AbilityView {
         learnable: None,
         charges: 0,
         charge_restore_left: 0,
+        courier_role: bota_core::ability_def(id).and_then(|def| def.courier_role),
     }
 }
 
@@ -1229,6 +1230,21 @@ fn project_events_inner(
                     });
                     true
                 }
+            }
+            EventKind::ItemProc {
+                carrier, target, ..
+            } => {
+                let sees = |id: EntityId| {
+                    ctx.is_own_unit(id)
+                        || (ctx.was_visible(id)
+                            && !ctx.disguise_bodies.contains(&id)
+                            && !ctx.prev_disguise_bodies.is_some_and(|hidden| {
+                                !ctx.raw_unit_meta.contains_key(&id) && hidden.contains(&id)
+                            }))
+                };
+                let show_carrier = carrier.is_some_and(sees);
+                let show_target = target.is_some_and(sees);
+                bota_core::visibility::redact_item_proc(carrier, target, show_carrier, show_target)
             }
             EventKind::ItemUsed {
                 caster,
@@ -2165,6 +2181,7 @@ mod tests {
                 learnable: Some(true),
                 charges: 2,
                 charge_restore_left: 40,
+                courier_role: None,
             }],
             items: vec![Some(ItemView {
                 alternate_action: None,
@@ -4438,6 +4455,7 @@ mod tests {
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
+                courier_role: None,
             },
             AbilityView {
                 alternate_action: None,
@@ -4455,6 +4473,7 @@ mod tests {
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
+                courier_role: None,
             },
         ];
         own.town_portal.as_mut().unwrap().mana_cost = 55;
@@ -4487,6 +4506,7 @@ mod tests {
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
+                courier_role: None,
             },
             AbilityView {
                 alternate_action: None,
@@ -4504,6 +4524,7 @@ mod tests {
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
+                courier_role: None,
             },
             AbilityView {
                 alternate_action: None,
@@ -4521,6 +4542,7 @@ mod tests {
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
+                courier_role: None,
             },
         ];
         enemy.town_portal.as_mut().unwrap().mana_cost = 55;
@@ -5991,6 +6013,7 @@ mod tests {
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
+            courier_role: None,
         };
         let mut largo = test_hero(entity(1), Team::Dire, SlotId(1), HeroId::LARGO, seen_by);
         largo.effects.clear();

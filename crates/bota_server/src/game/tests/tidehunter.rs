@@ -203,6 +203,7 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
         chaos_strike: false,
         vendetta: None,
         tidebringer: None,
+        proc_item: None,
     });
     f.step(1);
     let taken_with_shell = (hp_before - f.hp(f.hero)).to_int();
@@ -246,6 +247,7 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
         chaos_strike: false,
         vendetta: None,
         tidebringer: None,
+        proc_item: None,
     });
     f.step(1);
     let taken_broken = (hp_before_broken - f.hp(f.hero)).to_int();
@@ -294,6 +296,7 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
         chaos_strike: false,
         vendetta: None,
         tidebringer: None,
+        proc_item: None,
     });
     f.step(1);
     let taken_vanguard = (hp_vanguard - f.hp(f.hero)).to_int();
@@ -585,6 +588,7 @@ fn dead_in_the_water_shard_leashes_clamps_speed_and_anchor_is_destructible() {
             chaos_strike: false,
             vendetta: None,
             tidebringer: None,
+            proc_item: None,
         });
         f.step(1);
     }

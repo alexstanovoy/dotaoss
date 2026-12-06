@@ -184,6 +184,11 @@ pub(crate) enum HitTrigger {
         reflected: bool,
         depleted: bool,
     },
+    ItemProc {
+        item: bota_proto::ItemId,
+        carrier: Entity,
+        target: Option<Entity>,
+    },
 }
 
 /// What resolving blows reads and writes.
@@ -1187,6 +1192,7 @@ impl HitCx<'_> {
             modifiers,
             mana,
             broodmother,
+            triggers,
             ..
         } = self;
         let tick = self.tick;
@@ -1200,7 +1206,7 @@ impl HitCx<'_> {
         };
         let attacker_amp = attacker_debuff_amp(stats, blow.source);
         let cut = lay(*blow, struck, attacker_amp, modifiers, tick);
-        let mana_burn_bonus = super::item_runtime::apply_mana_burn(
+        let (mana_burn_bonus, mana_burn_item) = super::item_runtime::apply_mana_burn(
             blow.source
                 .and_then(|attacker| self.abilities.get(attacker)),
             blow,
@@ -1210,6 +1216,13 @@ impl HitCx<'_> {
             mana,
             stat.mana_loss_rate_bp,
         );
+        if let (Some(item), Some(carrier)) = (mana_burn_item, blow.source) {
+            triggers.push(HitTrigger::ItemProc {
+                item,
+                carrier,
+                target: Some(blow.target),
+            });
+        }
         if mana_burn_bonus > 0 {
             let bonus = match blow.effect {
                 HitEffect::FractionalDamage => Damage::whole(mana_burn_bonus).health().raw,
@@ -1381,10 +1394,26 @@ impl HitCx<'_> {
             stats,
             modifiers,
             hits,
+            triggers,
             ..
         } = self;
+        if let (Some(item), Some(carrier)) = (blow.proc_item, blow.source) {
+            triggers.push(HitTrigger::ItemProc {
+                item,
+                carrier,
+                target: Some(blow.target),
+            });
+        }
         if let Some(proc) = blow.proc {
-            apply_attack_proc(blow, proc, stat, kind, stats, modifiers);
+            let applied = apply_attack_proc(blow, proc, stat, kind, stats, modifiers);
+            if applied && let (Inflictor::Item(item), Some(carrier)) = (proc.inflictor, blow.source)
+            {
+                triggers.push(HitTrigger::ItemProc {
+                    item,
+                    carrier,
+                    target: Some(blow.target),
+                });
+            }
         }
         // What the attack's procs land rides with it, felt after it.
         if foe && let Some((damage, amp_bp)) = blow.riders.shadow_realm {
@@ -1400,6 +1429,13 @@ impl HitCx<'_> {
         for rider in blow.riders.iter() {
             if let RiderKind::Magic { damage, amp_bp } = rider.kind {
                 hits.push_back(riding_magic(&blow, damage, rider.inflictor, amp_bp));
+                if let (Inflictor::Item(item), Some(carrier)) = (rider.inflictor, blow.source) {
+                    triggers.push(HitTrigger::ItemProc {
+                        item,
+                        carrier,
+                        target: Some(blow.target),
+                    });
+                }
             }
         }
         // The attack hit: Retaliate strikes back at its attacker, as reflected damage.
@@ -1419,12 +1455,18 @@ impl HitCx<'_> {
                 .map(|s| s.attack_magic_damage)
                 .filter(|&d| d > 0)
         {
+            let audacious = super::item_runtime::neutral::ENHANCEMENT_AUDACIOUS;
             hits.push_back(riding_magic(
                 &blow,
                 atk_magic,
-                Inflictor::Item(super::item_runtime::neutral::ENHANCEMENT_AUDACIOUS),
+                Inflictor::Item(audacious),
                 rules::NOMINAL_BP,
             ));
+            triggers.push(HitTrigger::ItemProc {
+                item: audacious,
+                carrier: src,
+                target: Some(blow.target),
+            });
         }
         self.queue_target_attack_proc(blow, stat);
     }
@@ -2915,7 +2957,15 @@ fn damage_taken<const AMPLIFIED: bool>(
     }
     if blow.kind == DamageKind::Magical {
         if !blow.removal {
-            taken = guard.block(taken, amount, stat.cooldown_rate_bp);
+            let (after, blocked_by) = guard.block(taken, amount, stat.cooldown_rate_bp);
+            taken = after;
+            if let Some(item) = blocked_by {
+                triggers.push(HitTrigger::ItemProc {
+                    item,
+                    carrier: blow.target,
+                    target: blow.source,
+                });
+            }
         }
         taken = taken.percent(100_i32.saturating_add(stat.magic_taken_pct));
     }
@@ -3364,7 +3414,7 @@ fn riding_magic(attack: &Hit, damage: i32, inflictor: Inflictor, amp_bp: i32) ->
         spell: false,
         category: match inflictor {
             Inflictor::Item(_) => Category::Critical,
-            Inflictor::Ability(_) => Category::Plain,
+            Inflictor::Ability(_) | Inflictor::MapRule(_) => Category::Plain,
         },
         ..Hit::spell(
             attack.source,
@@ -3552,15 +3602,15 @@ fn apply_attack_proc(
     kinds: &Table<UnitKind>,
     stats: &Table<Stats>,
     modifiers: &mut crate::game::ModifierTable,
-) {
+) -> bool {
     let Some(modifier) = proc.modifier else {
-        return;
+        return false;
     };
     if kinds
         .get(blow.target)
         .is_some_and(|kind| kind_def(*kind).target_class == bota_core::TargetClass::Ward)
     {
-        return;
+        return false;
     }
     let ticks = resisted_with_amp(
         stats.get(blow.target),
@@ -3572,6 +3622,7 @@ fn apply_attack_proc(
         blow.target,
         Modifier::new(modifier, blow.source, Some(proc.inflictor), Some(ticks)),
     );
+    true
 }
 
 /// The carried magic blocks of a blow's target, where they may answer to it.
@@ -3592,9 +3643,14 @@ impl MagicGuard<'_> {
     /// (Dota 7.41e: "Multiple instances of Infused Raindrops no longer lose Magical Damage Block
     /// charges simultaneously"; Liquipedia: "Neither consumes charges nor blocks any damage while
     /// on cooldown"). One whose last charge is spent is gone.
-    fn block(self, taken: Damage, dealt: Damage, cooldown_rate_bp: i32) -> Damage {
+    fn block(
+        self,
+        taken: Damage,
+        dealt: Damage,
+        cooldown_rate_bp: i32,
+    ) -> (Damage, Option<bota_proto::ItemId>) {
         let Some(bag) = self.bag else {
-            return taken;
+            return (taken, None);
         };
         let trigger = |stack: &mut crate::game::ItemStack| {
             let def = item_def(stack.id)?;
@@ -3623,17 +3679,18 @@ impl MagicGuard<'_> {
                 if def.charges > 0 && stack.charges == 0 {
                     *held = None;
                 }
-                return taken.subtract(Damage::whole(amount));
+                return (taken.subtract(Damage::whole(amount)), Some(def.id));
             }
         }
-        let amount = bag
+        if let Some((def, amount)) = bag
             .neutral
             .as_mut()
             .and_then(|slot| trigger(&mut slot.artifact))
-            .map_or(0, |(def, amount)| {
-                def.curio_value("magic_block", amount, self.artifact_potency)
-            });
-        taken.subtract(Damage::whole(amount))
+        {
+            let blocked = def.curio_value("magic_block", amount, self.artifact_potency);
+            return (taken.subtract(Damage::whole(blocked)), Some(def.id));
+        }
+        (taken, None)
     }
 }
 

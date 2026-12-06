@@ -1552,6 +1552,9 @@ impl World {
         let foes =
             self.area_targets(AreaQuery::enemies(side, at, reach, Pierce::NoBkb).seen_by(side));
         let amp_bp = self.item_magic_amp(source);
+        if !foes.is_empty() {
+            self.tell_item_proc(RATTLECAGE, source, None);
+        }
         for &foe in foes.iter().take(count) {
             self.push_item_magic_hit(source, def.id, foe, damage, amp_bp);
             self.put_item_modifier(source, def.id, foe, slow, duration);
@@ -1581,6 +1584,9 @@ impl World {
             foes.swap(index, roll.below(index as u32 + 1) as usize);
         }
         foes.sort_by_key(|&foe| !self.is_hero(foe));
+        if !foes.is_empty() {
+            self.tell_item_proc(RATTLECAGE, source, None);
+        }
         for &foe in foes.iter().take(count) {
             self.launch_neutral_missile(source, foe, def);
         }
@@ -1947,6 +1953,7 @@ impl World {
             cur_hp * self.neutral_value(attacker, def, "hp_dmg") / 100
         };
         if dmg > 0 {
+            self.tell_item_proc(SERRATED_SHIV, attacker, Some(victim));
             self.push_splash_hit(
                 Some(attacker),
                 victim,
@@ -1978,6 +1985,7 @@ impl World {
             effect: EffectId::SILENCED,
         };
         self.put_item_modifier(attacker, MIND_BREAKER, victim, kind, dur);
+        self.tell_item_proc(MIND_BREAKER, attacker, Some(victim));
     }
 
     pub(crate) fn on_damage_landed_neutral(&mut self, felt: &[Landed]) {
@@ -2090,6 +2098,9 @@ impl World {
         let amp_bp = self.item_magic_amp(caster);
         let foes =
             self.enemy_area_targets(caster, at, Radius::aoe(def.value_int("damage_aoe")), false);
+        if foes.iter().any(|&foe| foe != target) {
+            self.tell_item_proc(CONJURERS_CATALYST, caster, Some(target));
+        }
         for _ in 0..procs {
             for &foe in &foes {
                 if foe == target {

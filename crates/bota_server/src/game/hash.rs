@@ -164,6 +164,10 @@ impl StateHash for Inflictor {
                 fnv.u8(2);
                 id.state_hash(fnv);
             }
+            Inflictor::MapRule(rule) => {
+                fnv.u8(3);
+                (*rule as u8).state_hash(fnv);
+            }
         }
     }
 }

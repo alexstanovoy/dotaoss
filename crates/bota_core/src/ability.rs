@@ -258,6 +258,8 @@ pub struct AbilityDef {
     /// Whether a cast of it charges the enemy Magic Sticks about its caster:
     /// Dota's `ProcsMagicStick`, which most abilities do.
     pub procs_magic_stick: bool,
+    /// Functional role when this is a courier ability.
+    pub courier_role: Option<bota_proto::CourierAbilityRole>,
     /// Whether this ability is unlocked at level 1 by Aghanim's Shard (`IsGrantedByShard = 1`).
     pub granted_by_shard: bool,
     /// Whether this ability is unlocked at level 1 by Aghanim's Scepter (`IsGrantedByScepter = 1`).
@@ -324,6 +326,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     every_unit: false,
     teleport: false,
     procs_magic_stick: true,
+    courier_role: None,
     granted_by_shard: false,
     granted_by_scepter: false,
     bar: BarRule::Ordinary,
@@ -337,7 +340,12 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
 
 /// A courier's ability: one level, cast for no mana, held from its owner's
 /// first level.
-const fn courier(id: AbilityId, key: &'static str, cooldown: &'static [u32]) -> AbilityDef {
+const fn courier(
+    id: AbilityId,
+    key: &'static str,
+    cooldown: &'static [u32],
+    role: bota_proto::CourierAbilityRole,
+) -> AbilityDef {
     AbilityDef {
         id,
         key,
@@ -347,6 +355,7 @@ const fn courier(id: AbilityId, key: &'static str, cooldown: &'static [u32]) -> 
         mana: &[0],
         cooldown,
         granted_at: Some(1),
+        courier_role: Some(role),
         ..BARE_ABILITY
     }
 }
@@ -471,11 +480,27 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
             AbilityId::BURST,
             "courier_burst",
             &[rules::COURIER_BURST_COOLDOWN],
+            bota_proto::CourierAbilityRole::SpeedBurst,
         )
     },
-    courier(AbilityId::RETURN_ITEMS, "courier_return_to_base", &[0]),
-    courier(AbilityId::TAKE_STASH, "courier_take_stash_items", &[0]),
-    courier(AbilityId::DELIVER, "courier_transfer_items", &[0]),
+    courier(
+        AbilityId::RETURN_ITEMS,
+        "courier_return_to_base",
+        &[0],
+        bota_proto::CourierAbilityRole::ReturnToBase,
+    ),
+    courier(
+        AbilityId::TAKE_STASH,
+        "courier_take_stash_items",
+        &[0],
+        bota_proto::CourierAbilityRole::TakeStash,
+    ),
+    courier(
+        AbilityId::DELIVER,
+        "courier_transfer_items",
+        &[0],
+        bota_proto::CourierAbilityRole::Deliver,
+    ),
     AbilityDef {
         behavior: Behavior::IMMEDIATE,
         granted_at: Some(rules::COURIER_SHIELD_LEVEL),
@@ -483,6 +508,7 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
             AbilityId::SHIELD,
             "courier_shield",
             &[rules::COURIER_SHIELD_COOLDOWN],
+            bota_proto::CourierAbilityRole::Shield,
         )
     },
     // Additional courier abilities reserved on wire for M09B (`COUR-07`).
@@ -490,22 +516,31 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
         AbilityId::COURIER_GO_TO_SECRET_SHOP,
         "courier_go_to_secretshop",
         &[0],
+        bota_proto::CourierAbilityRole::GoToSecretShop,
     ),
-    courier(AbilityId::COURIER_AUTODELIVER, "courier_autodeliver", &[0]),
+    courier(
+        AbilityId::COURIER_AUTODELIVER,
+        "courier_autodeliver",
+        &[0],
+        bota_proto::CourierAbilityRole::AutoDeliver,
+    ),
     courier(
         AbilityId::COURIER_TAKE_STASH_AND_TRANSFER,
         "courier_take_stash_and_transfer_items",
         &[0],
+        bota_proto::CourierAbilityRole::RetrieveAndDeliver,
     ),
     courier(
         AbilityId::COURIER_RETURN_STASH,
         "courier_return_stash_items",
         &[0],
+        bota_proto::CourierAbilityRole::ReturnStash,
     ),
     courier(
         AbilityId::COURIER_TRANSFER_TO_OTHER,
         "courier_transfer_items_to_other_player",
         &[0],
+        bota_proto::CourierAbilityRole::TransferToOther,
     ),
     // Retired: a Blood Grenade in flight named a pseudo-ability; it names
     // its item now. Its id is never handed out again.

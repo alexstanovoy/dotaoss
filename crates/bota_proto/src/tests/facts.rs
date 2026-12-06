@@ -185,3 +185,51 @@ fn objective_readiness_and_deny_eligibility_roundtrip_visit_ids_and_keep_wire_ta
         Some(DenyEligibility::Only(vec![id(3), id(9)]))
     );
 }
+
+#[test]
+fn map_rule_sources_courier_roles_forced_inflictor_and_item_proc_roundtrip_and_visit_ids() {
+    for (tag, rule) in [
+        (0, MapRuleSource::FountainAura),
+        (1, MapRuleSource::TowerGuard),
+        (2, MapRuleSource::BackdoorProtection),
+        (3, MapRuleSource::Fortified),
+        (4, MapRuleSource::OutpostGuard),
+    ] {
+        assert_eq!(postcard::to_allocvec(&rule).unwrap(), [tag], "{rule:?}");
+        let inf = Inflictor::MapRule(rule);
+        assert_eq!(roundtrip(&inf), Some(inf));
+    }
+
+    for (tag, role) in [
+        (0, CourierAbilityRole::ReturnToBase),
+        (1, CourierAbilityRole::GoToSecretShop),
+        (2, CourierAbilityRole::ReturnStash),
+        (3, CourierAbilityRole::TakeStash),
+        (4, CourierAbilityRole::Deliver),
+        (5, CourierAbilityRole::SpeedBurst),
+        (6, CourierAbilityRole::Shield),
+        (7, CourierAbilityRole::AutoDeliver),
+        (8, CourierAbilityRole::RetrieveAndDeliver),
+        (9, CourierAbilityRole::TransferToOther),
+    ] {
+        assert_eq!(postcard::to_allocvec(&role).unwrap(), [tag], "{role:?}");
+    }
+
+    let forced = ForcedView {
+        ability: AbilityId(0),
+        phase: ForcedPhase::Pushed,
+        height: Fixed::ZERO,
+        inflictor: Some(Inflictor::Item(ItemId::FORCE_STAFF)),
+    };
+    assert_eq!(roundtrip(&forced), Some(forced));
+
+    let mut proc_ev = EventKind::ItemProc {
+        item: ItemId::MAELSTROM,
+        carrier: Some(id(7)),
+        target: Some(id(12)),
+    };
+    assert_eq!(roundtrip(&proc_ev), Some(proc_ev.clone()));
+    let mut visited = Vec::new();
+    proc_ev.visit_ids(&mut |e| visited.push(*e));
+    assert_eq!(visited, [id(7), id(12)]);
+}

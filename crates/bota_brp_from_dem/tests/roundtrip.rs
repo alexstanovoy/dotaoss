@@ -789,6 +789,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             learnable: Some(true),
             charges: 2,
             charge_restore_left: 45,
+            courier_role: None,
         }],
         items: vec![Some(ItemView {
             alternate_action: None,

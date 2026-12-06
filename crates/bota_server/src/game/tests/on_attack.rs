@@ -71,6 +71,7 @@ fn swing_laying(by: Entity, on: Entity, item: ItemId) -> Hit {
         chaos_strike: false,
         vendetta: None,
         tidebringer: None,
+        proc_item: None,
     }
 }
 

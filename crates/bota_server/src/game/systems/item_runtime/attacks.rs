@@ -21,9 +21,10 @@ pub(in crate::game::systems) fn apply_mana_burn(
     spell_immune: bool,
     mana: &mut Table<Mana>,
     loss_rate: i32,
-) -> i32 {
+) -> (i32, Option<ItemId>) {
     let mut best_burn = 0i32;
     let mut best_ratio_milli = 0i32;
+    let mut best_item = None;
     for item in blow.laid.items() {
         let Some(laid) = item_def(item).and_then(|def| def.on_attack) else {
             continue;
@@ -41,13 +42,14 @@ pub(in crate::game::systems) fn apply_mana_burn(
         if burn > best_burn {
             best_burn = burn;
             best_ratio_milli = laid.damage_per_burn_milli;
+            best_item = Some(item);
         }
     }
     if best_burn <= 0 {
-        return 0;
+        return (0, None);
     }
     let Some(pool) = mana.get_mut(blow.target) else {
-        return 0;
+        return (0, None);
     };
     // The carried-item share is a whole percentage, so carry the burn in
     // hundredths to preserve fractional mana when Meepo splits it.
@@ -62,8 +64,10 @@ pub(in crate::game::systems) fn apply_mana_burn(
     );
     let burned = burn.min(Fixed::from_int(pool.mana.to_int().max(0)));
     pool.mana -= burned;
-    (i64::from(burned.raw) * i64::from(best_ratio_milli) / (1000 * i64::from(Fixed::ONE.raw)))
-        as i32
+    let bonus = (i64::from(burned.raw) * i64::from(best_ratio_milli)
+        / (1000 * i64::from(Fixed::ONE.raw))) as i32;
+    let proc_item = (burned > Fixed::ZERO).then_some(best_item).flatten();
+    (bonus, proc_item)
 }
 
 /// Whether `laid` on `def` is gated by the item's passive cooldown (passive items only; active
@@ -477,6 +481,7 @@ impl World {
         };
         self.put_item_modifier(attacker, item, attacker, haste, 45);
         self.ensure_stats(attacker);
+        self.tell_item_proc(item, attacker, Some(target));
         Some(item)
     }
 
@@ -590,6 +595,7 @@ impl World {
         spec: SpellCastProc,
         enemy: bool,
     ) {
+        self.tell_item_proc(item, user, Some(on));
         let (kind, ticks) = if enemy {
             self.push_item_magic_hit(user, item, on, spec.enemy_damage, self.item_magic_amp(user));
             if spec.enemy_slow_pct <= 0 {

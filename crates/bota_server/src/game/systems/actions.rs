@@ -51,6 +51,8 @@ pub(super) struct Swing {
     pub(super) damage: i32,
     /// [`Category::Critical`] where it strikes critically, else [`Category::Plain`].
     pub(super) category: Category,
+    /// Item that won a physical critical strike roll on this swing, if any.
+    pub(super) crit_item: Option<ItemId>,
     /// Whether it goes through evasion for an accuracy aura's sake.
     pub(super) accurate: bool,
     /// The magical damage each pierce that landed adds, and the item that
@@ -2400,6 +2402,7 @@ impl World {
             } else {
                 Category::Plain
             },
+            crit_item: boost.crit_item,
             // A swing that lets loose chain lightning goes through evasion ("Lightning proc
             // pierces evasion").
             accurate: boost.accurate
@@ -2536,6 +2539,7 @@ impl World {
                     damage * share / 100
                 },
                 category: Category::Plain,
+                crit_item: None,
                 riders: Riders::NONE,
                 vendetta: None,
                 tidebringer: None,
@@ -2587,6 +2591,7 @@ impl World {
                         raw * share / 100
                     },
                     category: Category::Plain,
+                    crit_item: None,
                     accurate: *accurate,
                     pierced: Vec::new(),
                     physical_amp_bp: swing.physical_amp_bp,
@@ -2805,6 +2810,7 @@ impl World {
             chaos_strike: swing.chaos_strike,
             vendetta: swing.vendetta,
             tidebringer: swing.tidebringer,
+            proc_item: swing.crit_item,
             ..Hit::spell(
                 Some(attacker),
                 swing.inflictor,
@@ -2927,6 +2933,7 @@ impl World {
                 chaos_strike: swing.chaos_strike,
                 vendetta: swing.vendetta,
                 tidebringer: swing.tidebringer,
+                crit_item: swing.crit_item,
             },
         );
         self.tell_flight_launch(missile, attacker, Some(on), None, speed);

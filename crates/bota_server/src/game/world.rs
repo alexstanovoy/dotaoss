@@ -2465,6 +2465,11 @@ impl World {
                         self.consume_depleted_kit_barriers(target);
                     }
                 }
+                HitTrigger::ItemProc {
+                    item,
+                    carrier,
+                    target,
+                } => self.tell_item_proc(item, carrier, target),
             }
         }
     }

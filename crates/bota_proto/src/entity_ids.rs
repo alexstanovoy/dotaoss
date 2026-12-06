@@ -85,6 +85,12 @@ impl EventKind {
                 unit.iter_mut().for_each(visit);
             }
             EventKind::PositionDiscontinuity { entity, .. } => visit(entity),
+            EventKind::ItemProc {
+                carrier, target, ..
+            } => {
+                carrier.iter_mut().for_each(&mut *visit);
+                target.iter_mut().for_each(visit);
+            }
             EventKind::BossRoared { .. }
             | EventKind::ItemPlaced { .. }
             | EventKind::BossFell { .. }

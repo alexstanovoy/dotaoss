@@ -559,6 +559,7 @@ pub(super) mod tests {
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
+            courier_role: None,
         });
         let cup = neutral_view("item_kobold_cup");
         assert_eq!(

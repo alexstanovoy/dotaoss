@@ -421,6 +421,14 @@ pub enum Event {
         from_told_to: EventVisibility,
         to_told_to: EventVisibility,
     },
+    ItemProc {
+        item: bota_proto::ItemId,
+        carrier: EntityId,
+        target: Option<EntityId>,
+        visible_to: EventVisibility,
+        carrier_told_to: EventVisibility,
+        target_told_to: EventVisibility,
+    },
 }
 
 impl Event {
@@ -459,6 +467,16 @@ impl Event {
                 at: *at,
                 target: *target,
             },
+            Self::ItemProc {
+                item,
+                carrier,
+                target,
+                ..
+            } => EventKind::ItemProc {
+                item: *item,
+                carrier: Some(*carrier),
+                target: *target,
+            },
         }
     }
 
@@ -467,6 +485,7 @@ impl Event {
             Self::Fact { visible_to, .. }
             | Self::ItemUsed { visible_to, .. }
             | Self::Jump { visible_to, .. }
+            | Self::ItemProc { visible_to, .. }
             | Self::AttackLaunched { visible_to, .. } => *visible_to,
         }
     }
@@ -474,6 +493,9 @@ impl Event {
     pub fn source_told_to(&self) -> EventVisibility {
         match self {
             Self::AttackLaunched { visible_to, .. } | Self::Jump { visible_to, .. } => *visible_to,
+            Self::ItemProc {
+                carrier_told_to, ..
+            } => *carrier_told_to,
             Self::Fact { source_told_to, .. } | Self::ItemUsed { source_told_to, .. } => {
                 *source_told_to
             }
@@ -485,7 +507,10 @@ impl Event {
             Self::Fact {
                 gold_hidden_from, ..
             } => *gold_hidden_from,
-            Self::ItemUsed { .. } | Self::AttackLaunched { .. } | Self::Jump { .. } => None,
+            Self::ItemUsed { .. }
+            | Self::AttackLaunched { .. }
+            | Self::Jump { .. }
+            | Self::ItemProc { .. } => None,
         }
     }
 
@@ -501,6 +526,16 @@ impl Event {
                 *visible_to = told;
                 *from_told_to = told;
                 *to_told_to = told;
+            }
+            Self::ItemProc {
+                visible_to,
+                carrier_told_to,
+                target_told_to,
+                ..
+            } => {
+                *visible_to = told;
+                *carrier_told_to = told;
+                *target_told_to = told;
             }
             Self::Fact {
                 visible_to,

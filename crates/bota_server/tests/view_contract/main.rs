@@ -1,6 +1,7 @@
 mod activity;
 mod alternate_actions;
 mod barriers;
+mod buff_sources_and_courier_roles;
 mod channels;
 mod client_facts;
 mod control_table;
@@ -10,6 +11,7 @@ mod forced_motion;
 mod fow_and_bounds;
 mod harness;
 mod hidden_bodies;
+mod item_procs;
 mod legality_parity;
 mod objective_readiness;
 mod objectives;

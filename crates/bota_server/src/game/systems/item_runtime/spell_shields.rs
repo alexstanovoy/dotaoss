@@ -70,6 +70,7 @@ impl World {
             }
         });
         if took_block {
+            self.tell_item_proc(ItemId::LINKENS_SPHERE, target, None);
             return true;
         }
         // 2. Passive carried Linken's Sphere (real heroes only, unmuted, off cooldown).
@@ -101,6 +102,7 @@ impl World {
             stack.touched = true;
         }
         self.start_item_cooldown(target, ItemId::LINKENS_SPHERE, cooldown);
+        self.tell_item_proc(ItemId::LINKENS_SPHERE, target, None);
         true
     }
 
@@ -261,6 +263,8 @@ impl World {
     pub(crate) fn finish_spell_reflection(&mut self, caster: Entity, reflection: SpellReflection) {
         if reflection.counterspell {
             self.on_counterspell_reflect(reflection.target, caster);
+        } else {
+            self.tell_item_proc(ItemId::LOTUS_ORB, reflection.target, Some(caster));
         }
     }
 

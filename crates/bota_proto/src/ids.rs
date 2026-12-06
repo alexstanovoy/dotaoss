@@ -121,15 +121,33 @@ pub struct ItemId(pub u16);
 
 include!(concat!(env!("OUT_DIR"), "/ItemId.rs"));
 
-/// What did something: the ability or the item a unit used, as Dota's combat
-/// log names the inflictor of a blow. A blow, an effect, a missile or a
-/// landing names one; who used it travels beside it.
+/// A map-level game rule that produces a buff or protection effect without a unit ability or item.
+/// Variants are append-only.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MapRuleSource {
+    /// Fountain healing and mana restoration aura (`modifier_fountain_aura_buff`).
+    FountainAura,
+    /// Tower armor and health regeneration aura (`modifier_tower_aura_bonus`).
+    TowerGuard,
+    /// Structure backdoor protection (`modifier_backdoor_protection_active`).
+    BackdoorProtection,
+    /// Glyph of Fortification (`modifier_fountain_glyph`).
+    Fortified,
+    /// Outpost capture guard while tier-two towers stand (`modifier_watch_tower_invulnerable`).
+    OutpostGuard,
+}
+
+/// What did something: the ability, item, or map rule behind a blow, effect, forced motion,
+/// missile or landing. Who used it travels beside it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Inflictor {
     /// An ability: a hero's, a courier's or a neutral's, an innate included.
     Ability(AbilityId),
     /// An item, used or carried.
     Item(ItemId),
+    /// A map rule (fountain aura, tower guard, backdoor protection, Glyph fortification, or
+    /// outpost capture guard).
+    MapRule(MapRuleSource),
 }
 
 /// How an attack's missile looks: Dota's `ProjectileModel` of the kind of

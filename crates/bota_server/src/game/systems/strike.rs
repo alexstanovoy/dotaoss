@@ -180,6 +180,8 @@ pub(crate) struct Boost {
     /// Whether the roll that set [`Boost::crit_pct`] was a critical strike's: told by the roll
     /// itself, so that a multiplier of 100 or a source of another kind is no different.
     pub critical: bool,
+    /// The item whose physical critical strike won on this swing, if any.
+    pub crit_item: Option<ItemId>,
     /// True only when Chaos Knight's Chaos Strike was the winning critical strike.
     pub chaos_strike: bool,
     /// A critical strike landed as magic on top of the swing: the percent of its damage, and the
@@ -203,6 +205,7 @@ impl Boost {
     const PLAIN: Self = Self {
         crit_pct: 100,
         critical: false,
+        crit_item: None,
         chaos_strike: false,
         phantom: None,
         chain: None,
@@ -665,6 +668,7 @@ impl World {
             } else {
                 Category::Plain
             },
+            crit_item: boost.crit_item,
             accurate: spec.true_strike
                 || !spec.can_miss
                 || boost.accurate
@@ -1368,10 +1372,14 @@ impl World {
                         {
                             self.start_wait(attacker, on, source);
                         }
-                        if let Origin::Item { item, .. } = source.origin
-                            && magic
-                        {
-                            boost.phantom = Some((mult, item));
+                        if let Origin::Item { item, .. } = source.origin {
+                            if magic {
+                                boost.phantom = Some((mult, item));
+                            } else {
+                                boost.crit_pct = mult;
+                                boost.critical = true;
+                                boost.crit_item = Some(item);
+                            }
                         } else {
                             boost.crit_pct = mult;
                             boost.critical = true;
@@ -1661,7 +1669,7 @@ impl World {
                     by,
                     match rider.inflictor {
                         Inflictor::Item(item) => item,
-                        Inflictor::Ability(_) => continue,
+                        Inflictor::Ability(_) | Inflictor::MapRule(_) => continue,
                     },
                     on,
                     blow.at,
@@ -1954,7 +1962,7 @@ impl World {
                         },
                         Origin::Item { item, .. },
                     ) if allow_cleave => {
-                        self.cleave_cone(
+                        let cleaved = self.cleave_cone(
                             by,
                             Inflictor::Item(item),
                             blow,
@@ -1965,6 +1973,9 @@ impl World {
                                 Radius::fixed(distance),
                             ),
                         );
+                        if !cleaved.is_empty() {
+                            self.tell_item_proc(item, by, Some(on));
+                        }
                     }
                     (_, _) if blow.fatal => {}
                     (
@@ -2044,6 +2055,7 @@ impl World {
             })
         });
         if let Some(bolt) = chain {
+            self.tell_item_proc(item, by, Some(on));
             self.chain_from(by, Inflictor::Item(item), on, at, bolt);
         }
     }

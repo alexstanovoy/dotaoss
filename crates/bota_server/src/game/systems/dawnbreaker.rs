@@ -323,6 +323,7 @@ impl World {
         let mut boost = super::strike::Boost {
             crit_pct: existing_crit_pct,
             critical: existing_crit_pct > 100,
+            crit_item: None,
             phantom: None,
             chain: None,
             split: None,

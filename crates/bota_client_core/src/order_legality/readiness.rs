@@ -389,6 +389,7 @@ mod tests {
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
+            courier_role: None,
         });
         let bkb = bota_core::item_by_key("item_black_king_bar").expect("Black King Bar");
         for (bits, expected) in [

@@ -265,6 +265,7 @@ fn fire_accurate_shot(
             chaos_strike: false,
             vendetta: None,
             tidebringer: None,
+            crit_item: None,
             launch_tier: world.ground.tier(low),
             can_miss_uphill: true,
         },

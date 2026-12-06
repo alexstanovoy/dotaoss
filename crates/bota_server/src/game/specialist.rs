@@ -1777,6 +1777,7 @@ impl World {
         let origin = match key.origin {
             Inflictor::Ability(id) => u32::from(id.0),
             Inflictor::Item(id) => (1 << 16) | u32::from(id.0),
+            Inflictor::MapRule(rule) => (2 << 16) | u32::from(rule as u8),
         };
         let offset = (u64::from(origin) << 16) | u64::from(key.purpose);
         let bank = &mut self.specialist.prd;

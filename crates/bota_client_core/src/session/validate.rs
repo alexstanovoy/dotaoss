@@ -1260,6 +1260,7 @@ mod leak_tests {
             learnable: None,
             charges: 0,
             charge_restore_left: 0,
+            courier_role: None,
         }
     }
 

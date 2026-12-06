@@ -224,3 +224,29 @@ impl DenyEligibility {
         }
     }
 }
+
+/// The functional role of a courier ability slot so clients can bind courier commands and icons
+/// without hard-coding ability identifiers. Variants are append-only.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CourierAbilityRole {
+    /// Return to base and put carried cargo back in the owner's stash (`courier_return_to_base`).
+    ReturnToBase,
+    /// Move to the team's secret shop (`courier_go_to_secretshop`).
+    GoToSecretShop,
+    /// Put carried cargo back in the stash (`courier_return_stash_items`).
+    ReturnStash,
+    /// Retrieve items from the owner's stash (`courier_take_stash_items`).
+    TakeStash,
+    /// Deliver carried cargo to the owner (`courier_transfer_items`).
+    Deliver,
+    /// Speed burst (`courier_burst`).
+    SpeedBurst,
+    /// Invulnerability shield (`courier_shield`).
+    Shield,
+    /// Toggle automatic delivery (`courier_autodeliver`).
+    AutoDeliver,
+    /// Retrieve from stash and deliver to owner (`courier_take_stash_and_transfer_items`).
+    RetrieveAndDeliver,
+    /// Transfer carried items to another allied hero (`courier_transfer_items_to_other_player`).
+    TransferToOther,
+}

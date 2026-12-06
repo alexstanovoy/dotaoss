@@ -801,6 +801,7 @@ mod siege_tower_integer_loss {
                 chaos_strike: false,
                 vendetta: None,
                 tidebringer: None,
+                proc_item: None,
             });
             world.step();
             let loss = (full - world.health.get(tower).unwrap().hp).to_int();

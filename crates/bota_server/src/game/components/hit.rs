@@ -73,6 +73,9 @@ pub struct Hit {
     pub vendetta: Option<VendettaStrike>,
     #[state_hash(ext = 0x90)]
     pub tidebringer: Option<TidebringerStrike>,
+    /// Item proc attributed to this blow for client `EventKind::ItemProc` projection.
+    #[state_hash(skip = "client item-proc event provenance")]
+    pub proc_item: Option<ItemId>,
 }
 
 impl Hit {
@@ -111,6 +114,7 @@ impl Hit {
             chaos_strike: false,
             vendetta: None,
             tidebringer: None,
+            proc_item: None,
         }
     }
 
@@ -163,6 +167,7 @@ impl Hit {
     ) -> Self {
         Self {
             spell: false,
+            proc_item: Some(item),
             ..Self::spell(
                 source,
                 Some(Inflictor::Item(item)),
@@ -508,6 +513,10 @@ impl StateHash for Riders {
                 Inflictor::Ability(ability) => {
                     u16::MAX.state_hash(fnv);
                     ability.state_hash(fnv);
+                }
+                Inflictor::MapRule(rule) => {
+                    (u16::MAX - 1).state_hash(fnv);
+                    (rule as u8).state_hash(fnv);
                 }
             }
             match rider.kind {

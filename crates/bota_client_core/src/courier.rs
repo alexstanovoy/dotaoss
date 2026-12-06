@@ -1,7 +1,7 @@
 //! Orders for the seat's personal courier, resolved against the latest snapshot.
 
 use bota_core::{ShopGeometry, rules};
-use bota_proto::{AbilityId, AbilitySlot, Fixed, Order, Target, Team, Vec2};
+use bota_proto::{AbilityId, AbilitySlot, CourierAbilityRole, Fixed, Order, Target, Team, Vec2};
 
 use crate::{ClientSession, IssuedOrder};
 
@@ -27,9 +27,13 @@ impl CourierCommand {
     /// [`ClientSession::order_context`].
     pub fn order(self, session: &ClientSession) -> Option<IssuedOrder> {
         let courier = session.own_courier().filter(|unit| unit.hp > 0)?;
-        let order = if let Some(ability) = self.ability_id() {
+        let order = if let Some((role, fallback_id)) = self.ability_role() {
             let slot = courier.abilities.iter().position(|entry| {
-                entry.id == ability && entry.level.is_some_and(|level| level > 0)
+                let matches_role = match entry.courier_role {
+                    Some(entry_role) => entry_role == role,
+                    None => entry.id == fallback_id,
+                };
+                matches_role && entry.level.is_some_and(|level| level > 0)
             })?;
             Order::Cast {
                 slot: AbilitySlot(u8::try_from(slot).ok()?),
@@ -65,13 +69,15 @@ impl CourierCommand {
         Some(IssuedOrder::courier(courier.id, order))
     }
 
-    fn ability_id(self) -> Option<AbilityId> {
+    fn ability_role(self) -> Option<(CourierAbilityRole, AbilityId)> {
         Some(match self {
-            Self::Deliver | Self::TransferItems => AbilityId::DELIVER,
-            Self::Retrieve => AbilityId::TAKE_STASH,
-            Self::ReturnToBase => AbilityId::RETURN_ITEMS,
-            Self::SpeedBurst => AbilityId::BURST,
-            Self::Shield => AbilityId::SHIELD,
+            Self::Deliver | Self::TransferItems => {
+                (CourierAbilityRole::Deliver, AbilityId::DELIVER)
+            }
+            Self::Retrieve => (CourierAbilityRole::TakeStash, AbilityId::TAKE_STASH),
+            Self::ReturnToBase => (CourierAbilityRole::ReturnToBase, AbilityId::RETURN_ITEMS),
+            Self::SpeedBurst => (CourierAbilityRole::SpeedBurst, AbilityId::BURST),
+            Self::Shield => (CourierAbilityRole::Shield, AbilityId::SHIELD),
             Self::GoToSecretShop => return None,
         })
     }

@@ -72,6 +72,26 @@ impl World {
         });
     }
 
+    /// Tells a passive or reactive item trigger to the sides that see the carrier or target,
+    /// withholding any unit handle that side does not see.
+    pub(crate) fn tell_item_proc(&mut self, item: ItemId, carrier: Entity, target: Option<Entity>) {
+        let carrier_told_to = self.who_sees_actor_action(carrier);
+        let target_told_to =
+            target.map_or(EventVisibility::Nobody, |t| self.who_sees_actor_action(t));
+        let visible_to = EventVisibility::of(
+            carrier_told_to.tells(Team::Radiant) || target_told_to.tells(Team::Radiant),
+            carrier_told_to.tells(Team::Dire) || target_told_to.tells(Team::Dire),
+        );
+        self.events.push(Event::ItemProc {
+            item,
+            carrier: wire_id(carrier),
+            target: target.map(wire_id),
+            visible_to,
+            carrier_told_to,
+            target_told_to,
+        });
+    }
+
     /// A use that grants a permanent upgrade (Moon Shard): to the allied hero aimed at, where the
     /// item aims at units, otherwise to the user.
     fn grant_on_use(

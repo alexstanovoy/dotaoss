@@ -452,6 +452,14 @@
 //!   the unit under the simulation's attack rules (including hero-specific thresholds such as
 //!   Feast, owner-only Power Cogs, unsuppressed Doom/Shadow Strike, and ethereal attack forms).
 //!   Redacted to `None` on every unit of an opposing side.
+//! - [`EffectView::inflictor`](crate::EffectView::inflictor) names [`Inflictor::MapRule`] for
+//!   map-rule buffs (fountain aura, tower guard, backdoor protection, Glyph fortification, and
+//!   outpost capture guard) and [`Inflictor::Item`] for item actives and procs.
+//!   [`ForcedView::inflictor`](crate::ForcedView::inflictor) carries the driving ability or item.
+//! - [`AbilityView::courier_role`](crate::AbilityView::courier_role) labels each courier ability
+//!   slot's functional role publicly alongside its ability id.
+//! - [`EventKind::ItemProc`](crate::EventKind::ItemProc) reports passive and reactive item
+//!   triggers to sides seeing the carrier or target, withholding any unseen unit handle.
 //! - A [`LevelUp`](crate::EventKind::LevelUp) of a hero with illusions is told
 //!   to the other side once for the hero and once for every illusion of it,
 //!   in the order of their names.

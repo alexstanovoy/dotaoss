@@ -246,6 +246,7 @@ impl BotActionImpact {
                 let effect = match inflictor {
                     Inflictor::Ability(id) => BotActionEffect::Ability(*id),
                     Inflictor::Item(id) => BotActionEffect::Item(*id),
+                    Inflictor::MapRule(_) => return None,
                 };
                 (*source, effect)
             }

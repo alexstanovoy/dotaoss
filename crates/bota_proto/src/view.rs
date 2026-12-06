@@ -62,6 +62,9 @@ pub struct AbilityView {
     /// What an alternate press (double-tap or Alt+key) does under the unit's current rules.
     /// Own-side and full views only.
     pub alternate_action: Option<AlternateAction>,
+    /// Functional role when this slot holds a courier ability; absent on non-courier abilities.
+    /// Public alongside `id`.
+    pub courier_role: Option<crate::CourierAbilityRole>,
 }
 
 /// An effect currently on a visible unit.
@@ -80,8 +83,9 @@ pub struct EffectView {
     /// The unit that put it on, its bearer for an innate. Absent for one no
     /// unit put on and when that unit is not in the view.
     pub caster: Option<EntityId>,
-    /// The ability or item it came from. Absent for one that came from
-    /// neither, as the Glyph's.
+    /// The ability, item, or map rule it came from (including [`Inflictor::Item`] for item
+    /// actives and [`Inflictor::MapRule`] for fountain aura, tower guard, backdoor protection,
+    /// Glyph fortification, and outpost capture guard).
     pub inflictor: Option<Inflictor>,
     /// Ticks it was put on for, or last renewed for: what `ticks_left` counts
     /// down from. Absent exactly when `ticks_left` is.
@@ -538,6 +542,10 @@ pub struct ForcedView {
     pub ability: AbilityId,
     pub phase: ForcedPhase,
     pub height: Fixed,
+    /// The ability or item driving this forced motion (`Inflictor::Item` for Force Staff,
+    /// Hurricane Pike, Eul's Scepter, Wind Waker, and the like; `Inflictor::Ability` for
+    /// ability-driven motion).
+    pub inflictor: Option<Inflictor>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]

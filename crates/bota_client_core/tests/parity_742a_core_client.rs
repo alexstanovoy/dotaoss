@@ -94,6 +94,7 @@ fn blank_ability(id: AbilityId, level: u8, learnable: Option<bool>) -> AbilityVi
         learnable,
         charges: 0,
         charge_restore_left: 0,
+        courier_role: bota_core::ability_def(id).and_then(|def| def.courier_role),
     }
 }
 

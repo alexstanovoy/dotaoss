@@ -490,6 +490,21 @@ pub enum EventKind {
         facing: Angle,
         audience: Option<SceneAudience>,
     },
+    /// A passive or reactive item trigger fired on a unit (chain lightning, bash, critical
+    /// strike, pierce, cleave, split shot, echo strike, mana break, spell proc, spell block,
+    /// spell reflection, combo breaker, static charge, or cooldown on-hit proc).
+    ///
+    /// Told to the sides that see the carrier or the target (and to the carrier's own side);
+    /// each unit handle is withheld (`None`) from a side that does not see that unit.
+    ItemProc {
+        /// Which item triggered.
+        item: ItemId,
+        /// The unit carrying or wearing the triggered item; `None` to a side that does not see it.
+        carrier: Option<EntityId>,
+        /// The unit the trigger acted on, when targeted or distinct; `None` for self-only procs
+        /// or when unseen by this side.
+        target: Option<EntityId>,
+    },
 }
 
 /// How a unit's position came to jump. Variants are append-only.

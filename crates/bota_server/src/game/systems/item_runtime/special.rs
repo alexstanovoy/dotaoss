@@ -308,6 +308,7 @@ impl World {
             }
         }
         self.ensure_stats(hero);
+        self.tell_item_proc(ItemId::AEON_DISK, hero, None);
     }
 
     /// Transmute: an enemy creep that is no ancient and no other player's dominated unit
@@ -882,6 +883,7 @@ impl World {
             damage_amp_bp: amp,
         };
         self.put_item_modifier(source, ItemId::STARFORGE, victim, kind, dur + 1);
+        self.tell_item_proc(ItemId::STARFORGE, source, Some(victim));
     }
 
     /// Periodic 1.0s burn tick for Starforge passive Frostfire Burn.
@@ -952,6 +954,9 @@ impl World {
             .flatten()
             .unwrap_or(holder);
         let amp = self.item_magic_amp(caster);
+        if !enemies.is_empty() {
+            self.tell_item_proc(ItemId::MJOLLNIR, holder, Some(attacker));
+        }
         for target in enemies.into_iter().take(max_strikes) {
             self.push_item_magic_hit(caster, ItemId::MJOLLNIR, target, damage, amp);
         }
