@@ -948,7 +948,7 @@ host has no knowledge and answers as Dota does for a unit with nothing of the ki
 | `ActionPush_AttackMove`, `ActionPush_AttackUnit`, `ActionPush_MoveToLocation`, `ActionPush_MoveDirectly`, `ActionPush_MoveToUnit`, `ActionPush_MovePath`, `ActionQueue_MoveDirectly`, `ActionQueue_MoveToUnit`, `ActionQueue_MovePath` | the host's action queue, as `ActionPush_UseAbility` and `ActionQueue_MoveToLocation` already use it: a Push runs first and leaves the running action behind it, a Queue runs last. |
 | `ActionPush_PickUpItem`, `ActionPush_PickUpRune`, `ActionQueue_PickUpRune`, `ActionPush_DropItem`, `ActionQueue_DropItem` | the same orders as `Action_*`, queued or not. A Push is issued as a replacing order, not in front of the queue. |
 | `Action_Delay`, `ActionPush_Delay`, `Action_UseShrine`, `ActionPush_UseShrine`, `ActionQueue_UseShrine` | validated and without effect: the host has no delay order and no shrine. |
-| `ActionImmediate_SetItemCombineLock(item, locked)` | locks or unlocks the item's recipe combining; a `nil` item does nothing (Dota crashes). |
+| `ActionImmediate_SetItemCombineLock(item, locked)` | locks or unlocks combining and stack merging on recipe parts and stackable items (including Tango, Enchanted Mango, and wards); a `nil` item does nothing (Dota crashes). |
 | `GetAllTrees()` | the standing trees as Vectors, in the order of `GetTreeLocation(i)` (index `i + 1`). |
 | `GetOutpost(i)` | the outpost unit `i` (`0` the southern); `nil` past the last; `nil` as the index raises. |
 | `GetTowerAttackTarget(team, tower)` | the tower's visible attack target; `nil` when it has none. |

@@ -529,6 +529,21 @@ fn selling_away_from_the_shop_marks_the_stack_and_a_second_ask_unmarks_it() {
 }
 
 #[test]
+fn unsellable_item_away_from_shop_cannot_be_marked_for_sell() {
+    let (mut world, hero) = dota_hero_with_gold(0);
+    hand_item(&mut world, hero, ItemId::RAPIER, 0);
+    world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
+    assert!(
+        !world.sell_item(SlotId(0), hero, 0),
+        "an unsellable item must not be marked for sell away from shop"
+    );
+    assert!(
+        slot_of(&world, hero, 0).is_some_and(|stack| !stack.for_sale),
+        "for_sale must stay false on an unsellable item"
+    );
+}
+
+#[test]
 fn a_marked_stack_sells_the_moment_it_reaches_the_shop() {
     let (mut world, hero) = dota_hero_with_gold(0);
     world.inventory.get_mut(hero).expect("has a bag").slots[0] = Some(a_stack_of(ItemId::BOOTS, 0));

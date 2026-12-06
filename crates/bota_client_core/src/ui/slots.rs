@@ -100,11 +100,12 @@ impl App {
     }
 
     /// Whether what sits in an item slot is locked against combining, when
-    /// it can be locked at all: `None` for an empty slot, an item that is
-    /// part of no recipe, and a unit of another side.
+    /// it can be locked at all: `None` for an empty slot, an item that cannot
+    /// be combine-locked, and a unit of another side.
     pub fn combine_lock_of(&self, slot: u8) -> Option<bool> {
         let item = self.item_in(slot)?;
-        bota_core::is_part_of_a_recipe(item.id)
+        bota_core::lock_refusal(item.id)
+            .is_ok()
             .then_some(item.locked)
             .flatten()
     }

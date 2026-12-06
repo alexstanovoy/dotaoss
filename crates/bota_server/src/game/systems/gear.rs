@@ -111,7 +111,10 @@ fn build_by_charges(
         };
         let lowest = taken.lowest().expect("a build takes a part");
         let joins = held.iter().find(|(at, stack)| {
-            stack.id == def.id && stack.charges < def.stack_limit && taken.count(*at) == 0
+            stack.id == def.id
+                && !stack.locked
+                && stack.charges < def.stack_limit
+                && taken.count(*at) == 0
         });
         let freed = held.iter().find(|(at, stack)| {
             let count = taken.count(*at);
@@ -2052,6 +2055,9 @@ impl World {
         if held.free_charges > 0 || held.rune {
             return false;
         }
+        if stack.is_some_and(|stack| !self.sale_still_allowed(&stack)) {
+            return false;
+        }
         if !in_stash(at) && !self.at_any_shop(unit) {
             return !in_town_portal(at)
                 && self.slot_mut(unit, seat, at).is_some_and(|stack| {
@@ -2060,9 +2066,6 @@ impl World {
                 });
         }
         if stack.is_some_and(|stack| self.seats[seat].unsellable_while_down(&stack)) {
-            return false;
-        }
-        if stack.is_some_and(|stack| !self.sale_still_allowed(&stack)) {
             return false;
         }
         let Some(stack) = self.take_slot(unit, seat, at) else {

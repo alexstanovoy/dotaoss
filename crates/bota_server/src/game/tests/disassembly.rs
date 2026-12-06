@@ -450,7 +450,7 @@ fn a_locked_part_stays_out_of_the_build_when_the_courier_brings_the_rest() {
 }
 
 #[test]
-fn a_lock_is_set_not_flipped_and_only_an_item_that_is_a_part_of_a_recipe_takes_one() {
+fn a_lock_is_set_not_flipped_and_only_an_item_that_is_a_part_of_a_recipe_or_stackable_takes_one() {
     let (mut world, hero) = a_hero(true);
     lay(
         world.inventory.get_mut(hero).expect("bag"),
@@ -460,7 +460,7 @@ fn a_lock_is_set_not_flipped_and_only_an_item_that_is_a_part_of_a_recipe_takes_o
     lay(
         world.inventory.get_mut(hero).expect("bag"),
         1,
-        ItemId::TANGO,
+        ItemId::RAPIER,
     );
     for _ in 0..2 {
         advance_validated(&mut world, None, lock(0, true));
@@ -476,6 +476,67 @@ fn a_lock_is_set_not_flipped_and_only_an_item_that_is_a_part_of_a_recipe_takes_o
         refusal(&world, None, &lock(3, true)),
         Err(RejectReason::EmptySlot)
     );
+}
+
+#[test]
+fn stackable_consumables_tango_and_mango_can_be_combine_locked_and_do_not_merge_while_locked() {
+    let (mut world, hero) = a_hero(true);
+    world.seats[0].gold = 5000;
+    advance_validated(
+        &mut world,
+        None,
+        Order::Buy {
+            item: ItemId::TANGO,
+        },
+    );
+    advance_validated(
+        &mut world,
+        None,
+        Order::Buy {
+            item: ItemId::MANGO,
+        },
+    );
+
+    advance_validated(&mut world, None, lock(0, true));
+    advance_validated(&mut world, None, lock(1, true));
+    assert!(slot_of(&world, hero, 0).expect("tango").locked);
+    assert!(slot_of(&world, hero, 1).expect("mango").locked);
+
+    advance_validated(
+        &mut world,
+        None,
+        Order::Buy {
+            item: ItemId::TANGO,
+        },
+    );
+    advance_validated(
+        &mut world,
+        None,
+        Order::Buy {
+            item: ItemId::MANGO,
+        },
+    );
+    assert_eq!(
+        slot_of(&world, hero, 0).expect("locked tango").charges,
+        3,
+        "locked Tango stack must not absorb newly bought Tangos"
+    );
+    assert_eq!(
+        slot_of(&world, hero, 1).expect("locked mango").charges,
+        1,
+        "locked Enchanted Mango stack must not absorb newly bought Mangos"
+    );
+    assert_eq!(
+        slot_of(&world, hero, 2).map(|s| (s.id, s.charges)),
+        Some((ItemId::TANGO, 3))
+    );
+    assert_eq!(
+        slot_of(&world, hero, 3).map(|s| (s.id, s.charges)),
+        Some((ItemId::MANGO, 1))
+    );
+
+    advance_validated(&mut world, None, lock(0, false));
+    assert!(!slot_of(&world, hero, 0).expect("unlocked tango").locked);
 }
 
 #[test]

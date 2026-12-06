@@ -692,10 +692,8 @@ pub fn disassembly_refusal(
 
 pub fn lock_refusal(id: bota_proto::ItemId) -> Result<(), RejectReason> {
     if crate::is_part_of_a_recipe(id)
-        || matches!(
-            id,
-            bota_proto::ItemId::OBSERVER_WARD | bota_proto::ItemId::SENTRY_WARD
-        )
+        || (id != bota_proto::ItemId::TOWN_PORTAL_SCROLL
+            && crate::item_def(id).is_some_and(|def| def.stack_limit > 0))
     {
         Ok(())
     } else {
