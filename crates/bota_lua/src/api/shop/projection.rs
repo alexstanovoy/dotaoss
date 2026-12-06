@@ -118,6 +118,8 @@ struct Inventory {
     gold: i32,
     primary: Option<Attribute>,
     respawning: bool,
+    /// The hero's Shard offers numbered options, so one bought waits in its bag for the choice.
+    shard_waits_for_choice: bool,
     bag: Bag,
     stash: Bag,
     courier: Bag,
@@ -144,12 +146,25 @@ impl Inventory {
             .map(|kit| &kit.town_portal)
             .or_else(|| hero.map(|known| &known.unit.town_portal))
             .and_then(Option::as_ref);
+        let abilities = player
+            .kit
+            .as_ref()
+            .map(|kit| kit.abilities.as_slice())
+            .or_else(|| hero.map(|known| known.unit.abilities.as_slice()))
+            .unwrap_or_default();
+        let shard_waits_for_choice = bota_core::numbered_upgrade_options_among(
+            abilities
+                .iter()
+                .take(bota_proto::limits::MAX_ABILITY_SLOTS)
+                .map(|ability| ability.id),
+        ) > 0;
         Some(Self {
             slot: player.slot,
             gold: player.gold?,
             primary: bota_core::hero_def(player.hero).and_then(|hero| hero.unit.primary),
             respawning: player.respawn_left > 0
                 && player.kit.as_ref().is_some_and(|kit| !kit.reincarnating),
+            shard_waits_for_choice,
             bag: Bag::observed(bag, portal),
             stash: Bag::observed(player.stash.as_deref()?, None),
             courier: Bag::observed(
@@ -185,6 +200,7 @@ impl Inventory {
             stash: self.stash.shelf(false, false),
             universal_shop,
             respawning: self.respawning,
+            shard_waits_for_choice: self.shard_waits_for_choice,
         }
     }
 

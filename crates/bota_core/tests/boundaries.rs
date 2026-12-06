@@ -8,8 +8,8 @@ use bota_core::{
     talent_floor, tree_cells, whole_points,
 };
 use bota_proto::{
-    AbilityId, Angle, Cheat, DamageKind, Fixed, ItemId, MAX_MODIFIER_TICKS, MapId, RejectReason,
-    SlotId, TalentSlot, Talents, Target, Team, Vec2,
+    AbilityId, Angle, Attribute, Cheat, DamageKind, Fixed, ItemId, MAX_MODIFIER_TICKS, MapId,
+    RejectReason, SlotId, TalentSlot, Talents, Target, Team, Vec2,
 };
 
 #[test]
@@ -305,6 +305,7 @@ fn a_purchase_plan_reserves_charges_across_all_parts() {
         },
         universal_shop: false,
         respawning: false,
+        shard_waits_for_choice: false,
     };
     assert_eq!(
         place_shop_purchase(buyer, &[tango; 4], &context),
@@ -314,6 +315,72 @@ fn a_purchase_plan_reserves_charges_across_all_parts() {
             Berth::Bag(1),
             Berth::Bag(1)
         ])
+    );
+}
+
+type Held = (Counts, SlotId, Option<Attribute>);
+
+fn purchase_context(
+    bag: &[Option<Held>],
+    at_home_shop: bool,
+    shard_waits_for_choice: bool,
+) -> PurchaseContext<'_, Held> {
+    PurchaseContext {
+        hero: Some(PurchaseCarrier {
+            bag: Shelf {
+                slots: bag,
+                town_portal: None,
+                combines: true,
+            },
+            shops: ShopAccess {
+                base: at_home_shop,
+                secret: false,
+            },
+        }),
+        courier: None,
+        stash: Shelf {
+            slots: &[],
+            town_portal: None,
+            combines: false,
+        },
+        universal_shop: false,
+        respawning: false,
+        shard_waits_for_choice,
+    }
+}
+
+/// Dota 7.42a (build 6997), real client: an Invoker's Shard, bought at the home shop or far from
+/// every shop, took the first free bag slot and waited there for the option to be chosen; every
+/// other hero's was consumed at once.
+#[test]
+fn a_shard_takes_a_bag_slot_only_for_a_hero_whose_shard_offers_numbered_options() {
+    let buyer = SlotId(0);
+    let shard = [bota_core::SHARD_ITEM];
+    let free_slots = [None, None];
+    for at_home_shop in [true, false] {
+        assert_eq!(
+            place_shop_purchase(
+                buyer,
+                &shard,
+                &purchase_context(&free_slots, at_home_shop, false)
+            ),
+            Ok(vec![Berth::Consumed]),
+            "consumed at once, at home shop {at_home_shop}"
+        );
+        assert_eq!(
+            place_shop_purchase(
+                buyer,
+                &shard,
+                &purchase_context(&free_slots, at_home_shop, true)
+            ),
+            Ok(vec![Berth::Bag(0)]),
+            "waits in the first free slot, at home shop {at_home_shop}"
+        );
+    }
+    assert_eq!(
+        place_shop_purchase(buyer, &shard, &purchase_context(&[], true, true)),
+        Err(RejectReason::InventoryFull),
+        "a waiting Shard needs a place to wait"
     );
 }
 

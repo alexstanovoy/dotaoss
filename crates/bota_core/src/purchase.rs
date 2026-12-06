@@ -141,6 +141,10 @@ pub struct PurchaseContext<'a, P> {
     /// The hero is awaiting normal respawn, rather than reincarnating.
     /// Base purchases may enter its persistent inventory without a physical shop.
     pub respawning: bool,
+    /// The hero's Aghanim's Shard offers numbered options (see [`crate::numbered_upgrade_options_among`]),
+    /// so a Shard bought for it waits as an item until the option is chosen instead of being
+    /// consumed at once.
+    pub shard_waits_for_choice: bool,
 }
 
 impl HeldItem for bota_proto::ItemView {
@@ -512,10 +516,18 @@ pub fn place_shop_purchase_into<P: HeldItem>(
 
     for (count, &part) in parts.iter().enumerate() {
         let item = sold(part).ok_or(RejectReason::UnknownItem)?;
-        let berth = if item
+        let on_purchase = item
             .permanent
-            .is_some_and(|g| g.on == crate::UpgradeOn::Purchase)
-        {
+            .filter(|grant| grant.on == crate::UpgradeOn::Purchase)
+            .map(|grant| grant.upgrade);
+        let waits_for_choice =
+            on_purchase == Some(crate::HeroUpgrade::Shard) && context.shard_waits_for_choice;
+        let berth = if waits_for_choice {
+            // Anywhere, not by the shops: the Shard needs no carrier, only the hero's own bag.
+            context.hero.as_ref().ok_or(RejectReason::HeroDead)?;
+            hero.as_mut()
+                .and_then(|shelf| shelf.place(buyer, item).map(Berth::Bag))
+        } else if on_purchase.is_some() {
             context.hero.as_ref().ok_or(RejectReason::HeroDead)?;
             Some(Berth::Consumed)
         } else if item.secret_shop && !context.universal_shop {

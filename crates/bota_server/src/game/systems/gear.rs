@@ -773,9 +773,16 @@ impl World {
         seat: &crate::game::Seat,
         item: ItemId,
     ) -> bool {
+        let waiting_shard = seat
+            .unit
+            .is_some_and(|hero| self.carries_item_in_active_slot(hero, bota_core::SHARD_ITEM));
+        let held = bota_proto::HeroUpgrades {
+            shard: seat.upgrades.shard || waiting_shard,
+            ..seat.upgrades
+        };
         item_def(item)
             .and_then(|def| def.permanent)
-            .is_some_and(|grant| grant.upgrade.refuses_another(seat.upgrades))
+            .is_some_and(|grant| grant.upgrade.refuses_another(held))
     }
 
     /// The consumed upgrades of the seat [`World::upgrade_holder`] names for this body; none for
@@ -804,19 +811,24 @@ impl World {
     /// Whether the hero holds a Scepter, the consumed blessing or the item in an active slot,
     /// whether or not it has chosen the option it offers yet.
     pub(crate) fn holds_scepter(&self, hero: Entity) -> bool {
-        let holder = self.owner.get(hero).copied();
         self.upgrades_of(hero).scepter_blessing
-            || self.inventory.get(hero).is_some_and(|bag| {
-                bag.slots
-                    .iter()
-                    .take(rules::INVENTORY_SLOTS)
-                    .flatten()
-                    .any(|stack| {
-                        stack.id == bota_core::SCEPTER_ITEM
-                            && stack.mute == 0
-                            && !item_muted_for_foreign_owner(holder, stack)
-                    })
-            })
+            || self.carries_item_in_active_slot(hero, bota_core::SCEPTER_ITEM)
+    }
+
+    /// Whether `hero` carries `item` in an active slot, not muted.
+    fn carries_item_in_active_slot(&self, hero: Entity, item: ItemId) -> bool {
+        let holder = self.owner.get(hero).copied();
+        self.inventory.get(hero).is_some_and(|bag| {
+            bag.slots
+                .iter()
+                .take(rules::INVENTORY_SLOTS)
+                .flatten()
+                .any(|stack| {
+                    stack.id == item
+                        && stack.mute == 0
+                        && !item_muted_for_foreign_owner(holder, stack)
+                })
+        })
     }
 
     /// Effective upgrades of `hero`, including an active Aghanim's Scepter in inventory.
@@ -838,10 +850,36 @@ impl World {
         self.holds_shard(hero) && !self.awaits_upgrade_choice(hero, bota_proto::UpgradeKind::Shard)
     }
 
-    /// Whether the hero has consumed an Aghanim's Shard, whether or not it has chosen the option
-    /// it offers yet.
+    /// Whether the hero has consumed an Aghanim's Shard, or holds one that waits in an active slot
+    /// for the option it offers (a hero whose Shard offers none consumes it at purchase), whether
+    /// or not it has chosen that option yet.
     pub(crate) fn holds_shard(&self, hero: Entity) -> bool {
         self.upgrades_of(hero).shard
+            || self.carries_item_in_active_slot(hero, bota_core::SHARD_ITEM)
+    }
+
+    /// Consumes the Shard `hero` holds in an active slot, if one waits there, for the upgrade it
+    /// grants: the choice of its option ends the wait.
+    pub(crate) fn consume_waiting_shard(&mut self, hero: Entity) {
+        let Some(bag) = self.inventory.get_mut(hero) else {
+            return;
+        };
+        let Some(held) = bag
+            .slots
+            .iter_mut()
+            .take(rules::INVENTORY_SLOTS)
+            .find(|held| {
+                held.as_ref()
+                    .is_some_and(|stack| stack.id == bota_core::SHARD_ITEM)
+            })
+        else {
+            return;
+        };
+        *held = None;
+        // A hero that already consumed another Shard takes this one in without a second grant.
+        let _already_consumed = !self.grant_upgrade_on(hero, bota_core::HeroUpgrade::Shard);
+        self.sync_mirrored_inventories();
+        self.ensure_stats(hero);
     }
 
     /// Learned grant ranks survive removal of Scepter; their effects still require the upgrade.
@@ -1085,6 +1123,9 @@ impl World {
             stash: seat.stash.shelf(),
             universal_shop: self.rules.universal_shop,
             respawning: seat.dead() && seat.reincarnating_at.is_none(),
+            shard_waits_for_choice: seat
+                .unit
+                .is_some_and(|hero| self.numbered_upgrade_options_of(hero) > 0),
         };
         let berths = if self.catalogue.sells_every(&parts) {
             place_shop_purchase(seat.slot, &parts, &context)

@@ -69,7 +69,14 @@ impl OrderContext<'_> {
         let Some(def) = self.catalogue.sold(item) else {
             return Verdict::Illegal(RejectReason::UnknownItem);
         };
-        if bota_core::purchase_upgrade_restricted(def, self.player.upgrades) {
+        let held = self
+            .player
+            .upgrades
+            .map(|upgrades| bota_proto::HeroUpgrades {
+                shard: upgrades.shard || self.waiting_shard(),
+                ..upgrades
+            });
+        if bota_core::purchase_upgrade_restricted(def, held) {
             return Verdict::Illegal(RejectReason::ItemRestricted);
         }
         if self.player.stash.is_none() || self.player.gold.is_none() {
@@ -101,6 +108,24 @@ impl OrderContext<'_> {
             (&rebound_ctx, &rebound_buy)
         };
         self.buy_with_prepared(item, context, prepared)
+    }
+
+    /// Whether the player's hero holds a Shard that waits for its option to be chosen: the kit its
+    /// seat is told of while the hero lies dead, its body while it stands.
+    fn waiting_shard(&self) -> bool {
+        match (
+            &self.player.kit,
+            self.player.unit.and_then(|id| self.view.unit(id)),
+        ) {
+            (Some(kit), _) => kit
+                .items
+                .iter()
+                .take(bota_core::rules::INVENTORY_SLOTS)
+                .flatten()
+                .any(|item| item.id == bota_core::SHARD_ITEM && item.mute_left == 0),
+            (None, Some(unit)) => super::readiness::carries_shard(unit),
+            (None, None) => false,
+        }
     }
 
     fn buy_with_prepared(

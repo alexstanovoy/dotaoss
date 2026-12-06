@@ -3,6 +3,7 @@
 use bota_proto::{AbilityId, AbilityView, HeroUpgrades, ItemId};
 
 pub const SCEPTER_ITEM: ItemId = upgrade_row("item_ultimate_scepter").id;
+pub const SHARD_ITEM: ItemId = upgrade_row("item_aghanims_shard").id;
 const SHARD_COST: i32 = upgrade_row("item_aghanims_shard").cost;
 const BLESSING_COST: i32 = upgrade_row("item_ultimate_scepter_2").cost;
 const MOON_SHARD_COST: i32 = upgrade_row("item_moon_shard").cost;

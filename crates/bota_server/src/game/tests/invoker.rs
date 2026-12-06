@@ -894,7 +894,7 @@ fn purchased_upgrades_do_nothing_for_invoker_until_the_option_is_chosen() {
     purchase_upgrade(&mut fx.world, fx.hero, bota_core::SCEPTER_ITEM);
     purchase_shard(&mut fx.world, fx.hero);
     assert!(fx.world.holds_scepter(fx.hero), "the item is in the bag");
-    assert!(fx.world.holds_shard(fx.hero), "the Shard is consumed");
+    assert!(fx.world.holds_shard(fx.hero), "the Shard waits in the bag");
     assert!(!fx.world.has_scepter(fx.hero));
     assert!(!fx.world.has_shard(fx.hero));
     let levels = ORB_IDS.map(|orb| fx.world.orb_level(fx.hero, orb));
@@ -903,7 +903,10 @@ fn purchased_upgrades_do_nothing_for_invoker_until_the_option_is_chosen() {
     let own = view.player(SlotId(0)).unwrap();
     assert_eq!(own.scepter_active, Some(false), "HasScepter is false");
     let upgrades = own.upgrades.expect("the own seat's upgrades");
-    assert!(upgrades.shard, "the Shard is consumed");
+    assert!(
+        !upgrades.shard,
+        "the Shard is not consumed before the choice"
+    );
     assert_eq!((upgrades.scepter_option, upgrades.shard_option), (0, 0));
     choose(&mut fx, UpgradeKind::Scepter, 2);
     choose(&mut fx, UpgradeKind::Shard, 3);
@@ -916,6 +919,137 @@ fn purchased_upgrades_do_nothing_for_invoker_until_the_option_is_chosen() {
     assert_eq!(own.scepter_active, Some(true));
     let upgrades = own.upgrades.expect("the own seat's upgrades");
     assert_eq!((upgrades.scepter_option, upgrades.shard_option), (2, 3));
+}
+
+/// The bag slots the hero's waiting Shard occupies.
+fn shard_slots(fx: &HeroTestFixture) -> Vec<usize> {
+    let bag = fx.world.inventory.get(fx.hero).expect("a bag");
+    (0..bag.slots.len())
+        .filter(|&at| bag.slots[at].is_some_and(|stack| stack.id == bota_core::SHARD_ITEM))
+        .collect()
+}
+
+/// Dota 7.42a (build 6997), real client: an Invoker bought the Shard through the shop at the home
+/// shop with an empty bag. It sat in slot 0 under `modifier_item_aghanims_shard_wait_for_upgrade_
+/// selected` with its values untouched, until the option was chosen; then it was gone and
+/// `modifier_item_aghanims_shard` stood.
+#[test]
+fn a_bought_shard_waits_in_its_bag_slot_until_the_option_is_chosen() {
+    let mut fx = invoker(500);
+    purchase_shard(&mut fx.world, fx.hero);
+    assert_eq!(shard_slots(&fx), [0], "the first free slot");
+    fx.step(300);
+    assert_eq!(shard_slots(&fx), [0], "the wait has no end of its own");
+    assert!(fx.world.holds_shard(fx.hero));
+    assert!(!fx.world.has_shard(fx.hero), "it does nothing yet");
+    let own = fx
+        .world
+        .view(Team::Radiant)
+        .player(SlotId(0))
+        .unwrap()
+        .clone();
+    let upgrades = own.upgrades.expect("the own seat's upgrades");
+    assert!(!upgrades.shard, "not consumed");
+    choose(&mut fx, UpgradeKind::Shard, 2);
+    assert!(shard_slots(&fx).is_empty(), "the choice consumes the item");
+    assert!(fx.world.has_shard(fx.hero));
+    let own = fx
+        .world
+        .view(Team::Radiant)
+        .player(SlotId(0))
+        .unwrap()
+        .clone();
+    let upgrades = own.upgrades.expect("the own seat's upgrades");
+    assert!(upgrades.shard, "consumed");
+    assert_eq!(upgrades.shard_option, 2);
+}
+
+/// Dota 7.42a (build 6997), real client: bought by an Invoker 2800 units from the fountain, outside
+/// every shop, the Shard still took bag slot 0 under its wait, not the stash.
+#[test]
+fn a_shard_bought_far_from_every_shop_takes_the_bag_slot_not_the_stash() {
+    let mut fx = invoker(500);
+    let item = bota_core::SHARD_ITEM;
+    let stock = bota_core::item_def(item).and_then(|def| def.stock).unwrap();
+    fx.world.advance_shop_stock(stock.opens_ticks);
+    fx.world.seats[0].gold = 100_000;
+    assert!(
+        !fx.world.at_shop(fx.hero),
+        "the arena is away from the shops"
+    );
+    assert!(fx.world.buy(SlotId(0), item, &mut Vec::new()));
+    assert_eq!(shard_slots(&fx), [0]);
+    assert!(
+        fx.world.seats[0].stash.held().next().is_none(),
+        "not the stash"
+    );
+    assert!(fx.world.holds_shard(fx.hero) && !fx.world.has_shard(fx.hero));
+}
+
+#[test]
+fn a_second_shard_is_refused_while_the_first_waits_for_its_option() {
+    let mut fx = invoker(500);
+    purchase_shard(&mut fx.world, fx.hero);
+    let shard = bota_core::SHARD_ITEM;
+    assert_eq!(
+        fx.world
+            .validate_order(SlotId(0), None, &Order::Buy { item: shard }),
+        Err(RejectReason::ItemRestricted)
+    );
+    choose(&mut fx, UpgradeKind::Shard, 1);
+    assert_eq!(
+        fx.world
+            .validate_order(SlotId(0), None, &Order::Buy { item: shard }),
+        Err(RejectReason::ItemRestricted),
+        "nor once it is consumed"
+    );
+}
+
+/// The client's own check of an order, as its view shows the hero.
+fn client_verdict(fx: &HeroTestFixture, order: Order) -> bota_client_core::order_legality::Verdict {
+    let view = fx.world.view(Team::Radiant);
+    let player = &view.players[0];
+    bota_client_core::order_legality::OrderContext::new(
+        &view,
+        player,
+        fx.world.map,
+        fx.world.rules,
+        bota_core::Catalogue::FULL,
+        true,
+    )
+    .check(None, order, false)
+}
+
+#[test]
+fn the_client_reads_a_waiting_shard_as_held_and_a_second_as_refused() {
+    use bota_client_core::order_legality::Verdict;
+    let mut fx = invoker(500);
+    assert_eq!(
+        client_verdict(&fx, choice(UpgradeKind::Shard, 1)),
+        Verdict::Illegal(RejectReason::NoUpgradeToChoose),
+        "none held"
+    );
+    purchase_shard(&mut fx.world, fx.hero);
+    assert_eq!(
+        client_verdict(&fx, choice(UpgradeKind::Shard, 1)),
+        Verdict::Legal,
+        "the waiting item is held"
+    );
+    assert_eq!(
+        client_verdict(
+            &fx,
+            Order::Buy {
+                item: bota_core::SHARD_ITEM
+            }
+        ),
+        Verdict::Illegal(RejectReason::ItemRestricted)
+    );
+    choose(&mut fx, UpgradeKind::Shard, 1);
+    assert_eq!(
+        client_verdict(&fx, choice(UpgradeKind::Shard, 2)),
+        Verdict::Illegal(RejectReason::NoUpgradeToChoose),
+        "chosen for good"
+    );
 }
 
 #[test]

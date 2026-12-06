@@ -92,6 +92,12 @@ pub(crate) fn carries_scepter(unit: &UnitView) -> bool {
     active_items(unit).any(|item| item.id == bota_core::SCEPTER_ITEM)
 }
 
+/// Whether `unit` holds an Aghanim's Shard that waits in an active slot for its option to be
+/// chosen.
+pub(crate) fn carries_shard(unit: &UnitView) -> bool {
+    active_items(unit).any(|item| item.id == bota_core::SHARD_ITEM)
+}
+
 pub(super) fn knows_ability_or_innate(unit: &UnitView, id: AbilityId) -> bool {
     knows_ability(unit, id)
         || (!illusion(unit)

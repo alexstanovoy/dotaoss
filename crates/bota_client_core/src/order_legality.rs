@@ -1245,7 +1245,10 @@ impl OrderContext<'_> {
                 upgrades.scepter_blessing || readiness::carries_scepter(body),
                 upgrades.scepter_option,
             ),
-            UpgradeKind::Shard => (upgrades.shard, upgrades.shard_option),
+            UpgradeKind::Shard => (
+                upgrades.shard || readiness::carries_shard(body),
+                upgrades.shard_option,
+            ),
         };
         let offered = bota_core::numbered_upgrade_options_among(
             body.abilities

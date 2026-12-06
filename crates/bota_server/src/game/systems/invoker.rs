@@ -401,7 +401,10 @@ impl World {
         };
         match upgrade {
             UpgradeKind::Scepter => choices[at].scepter = option.get(),
-            UpgradeKind::Shard => choices[at].shard = option.get(),
+            UpgradeKind::Shard => {
+                choices[at].shard = option.get();
+                self.consume_waiting_shard(unit);
+            }
         }
         Ok(())
     }

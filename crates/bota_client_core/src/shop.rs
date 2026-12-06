@@ -326,6 +326,25 @@ pub(crate) fn purchase_context_on<'a>(
         universal_shop,
         respawning: player.respawn_left > 0
             && player.kit.as_ref().is_some_and(|kit| !kit.reincarnating),
+        shard_waits_for_choice: shard_waits_for_choice(hero, player),
+    }
+}
+
+/// Whether the hero's Shard offers numbered options, read off the abilities it shows: the hero's
+/// own body while it stands, the kit its seat is told of while it lies dead.
+fn shard_waits_for_choice(hero: Option<&UnitView>, player: &PlayerView) -> bool {
+    let offered = |abilities: &[bota_proto::AbilityView]| {
+        bota_core::numbered_upgrade_options_among(
+            abilities
+                .iter()
+                .take(bota_proto::limits::MAX_ABILITY_SLOTS)
+                .map(|ability| ability.id),
+        ) > 0
+    };
+    match (hero, &player.kit) {
+        (Some(unit), _) => offered(&unit.abilities),
+        (None, Some(kit)) => offered(&kit.abilities),
+        (None, None) => false,
     }
 }
 
