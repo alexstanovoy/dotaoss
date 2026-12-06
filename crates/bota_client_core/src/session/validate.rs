@@ -714,12 +714,10 @@ fn forced_movement(unit: &bota_proto::UnitView) -> Result<(), SessionError> {
     let Some(forced) = unit.forced else {
         return Ok(());
     };
-    let has_cyclone = unit.effects.iter().any(|e| {
-        matches!(
-            e.id,
-            bota_proto::EffectId::CYCLONE | bota_proto::EffectId::WIND_WAKER
-        )
-    });
+    let has_cyclone = unit
+        .effects
+        .iter()
+        .any(|e| bota_core::lifts_as_cyclone(e.id));
     let Some(bounds) = bota_core::forced_movement_bounds(forced.ability, forced.phase, has_cyclone)
     else {
         return Err(SessionError::ForcedOutOfRange(unit.id));

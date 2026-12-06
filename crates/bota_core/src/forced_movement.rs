@@ -3,7 +3,7 @@
 //! Both the server's forced-movement producers and the client session validator
 //! read their heights and disable requirements from here.
 
-use bota_proto::{AbilityId, ForcedPhase};
+use bota_proto::{AbilityId, EffectId, ForcedPhase};
 
 use crate::{Act, NeutralAbility, Spell, heroes, rules};
 
@@ -51,6 +51,19 @@ const _: () = {
         j += 1;
     }
 };
+
+/// Whether a unit wearing `effect` is lifted as Cyclone lifts it: every Cyclone-like modifier
+/// (Eul's Scepter, Wind Waker, Brewmaster Storm Cyclone, Invoker Tornado) wears one of these, and
+/// its lift is told as `AbilityId(0)` [`ForcedPhase::Airborne`] up to [`CYCLONE_FORCED_HEIGHT`].
+pub const fn lifts_as_cyclone(effect: EffectId) -> bool {
+    matches!(
+        effect,
+        EffectId::CYCLONE
+            | EffectId::WIND_WAKER
+            | EffectId::STORM_CYCLONE
+            | EffectId::INVOKER_TORNADO
+    )
+}
 
 /// Maximum allowed wire height and stun requirement for a [`bota_proto::ForcedView`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,10 +125,16 @@ pub fn forced_movement_bounds(
         AbilityId::BOUNDLESS_STRIKE | AbilityId::TREE_DANCE | AbilityId::PRIMAL_SPRING => {
             Some(ForcedMovementBounds::stunned(MONKEY_KING_LEAP_HEIGHT))
         }
+        // Timed displacements told flat: the victim is carried, and stunned, with no arc.
         AbilityId::PRIMAL_ROAR
         | AbilityId::BUNNY_HOP
         | AbilityId::DEPLOY_TURRETS
-        | AbilityId::CATCHY_LICK => Some(ForcedMovementBounds::stunned(0)),
+        | AbilityId::CATCHY_LICK
+        | AbilityId::CINDER_DASH
+        | AbilityId::WALRUS_KICK
+        | AbilityId::INNER_FIRE
+        | AbilityId::ARENA_OF_BLOOD
+        | AbilityId::SCATTERBLAST => Some(ForcedMovementBounds::stunned(0)),
         _ => None,
     }
 }
@@ -194,6 +213,11 @@ mod tests {
             (AbilityId::BUNNY_HOP, 0),
             (AbilityId::DEPLOY_TURRETS, 0),
             (AbilityId::CATCHY_LICK, 0),
+            (AbilityId::CINDER_DASH, 0),
+            (AbilityId::WALRUS_KICK, 0),
+            (AbilityId::INNER_FIRE, 0),
+            (AbilityId::ARENA_OF_BLOOD, 0),
+            (AbilityId::SCATTERBLAST, 0),
         ] {
             assert_eq!(
                 forced_movement_bounds(ability, ForcedPhase::Airborne, false),
@@ -210,6 +234,15 @@ mod tests {
             forced_movement_bounds(AbilityId::BERSERKERS_CALL, ForcedPhase::Airborne, false),
             None
         );
+        for lift in [
+            EffectId::CYCLONE,
+            EffectId::WIND_WAKER,
+            EffectId::STORM_CYCLONE,
+            EffectId::INVOKER_TORNADO,
+        ] {
+            assert!(lifts_as_cyclone(lift), "{lift:?}");
+        }
+        assert!(!lifts_as_cyclone(EffectId::SHADOW_DEMON_DISRUPTION));
         // A shove along the ground has no height and no stun to ask of, whoever shoves.
         for ability in [AbilityId(0), AbilityId::MEAT_HOOK, AbilityId::POUNCE] {
             assert_eq!(

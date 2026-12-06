@@ -3439,6 +3439,11 @@ impl World {
                 .find(|m| matches!(m.kind, ModifierKind::Cyclone { .. }))
         }) {
             const CYCLONE_HEIGHT: i32 = bota_core::CYCLONE_FORCED_HEIGHT;
+            debug_assert!(
+                bota_core::lifts_as_cyclone(held.kind.effect_id()),
+                "{:?} lifts as Cyclone but clients do not accept it as a Cyclone lift",
+                held.kind.effect_id()
+            );
             let total = held.ticks_total.unwrap_or(1).max(1);
             let left = held.ticks_left.unwrap_or(0).min(total);
             if left > 0 {

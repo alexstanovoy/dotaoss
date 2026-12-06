@@ -259,6 +259,22 @@ impl Push {
             inflictor: Some(self.inflictor),
         })
     }
+
+    /// Whether every view of this push, through its whole arc, is one a client session accepts
+    /// ([`bota_core::forced_movement_bounds`]): its ability may move a body in its phase, its peak
+    /// stays under the ability's height, and a carrying push stuns as the bound asks.
+    pub fn fits_client_bounds(self) -> bool {
+        let Some(view) = self.forced_view(0) else {
+            return true;
+        };
+        let peak = match self.phase {
+            PushPhase::Arc { height, .. } => height.max(0),
+            _ => 0,
+        };
+        bota_core::forced_movement_bounds(view.ability, view.phase, false).is_some_and(|bounds| {
+            peak <= bounds.max_height && (!bounds.needs_stun || self.carries())
+        })
+    }
     pub fn height(self, tick: u32) -> Fixed {
         let PushPhase::Arc {
             started,

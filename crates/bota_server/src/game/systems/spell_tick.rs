@@ -247,6 +247,11 @@ impl World {
             }
         }
         let Some(push) = current else { return };
+        debug_assert!(
+            push.fits_client_bounds(),
+            "forced motion {push:?} is outside bota_core::forced_movement_bounds, so every client \
+             session would refuse the views that show it"
+        );
         let Some(at) = self.pos(on).filter(|_| self.alive(on)) else {
             self.clear_grapple_pull(on);
             return;

@@ -903,8 +903,8 @@ fn flying_couriers_cross_enemy_fields_and_can_stop_over_them() {
     }
 }
 
-// Fixtures select the shared motion controller directly: the game currently
-// has no Force Staff item. Walking orders and the tick phases still run normally.
+// Fixtures select the shared motion controller directly. Walking orders and the tick phases
+// still run normally. The arc is Flamebreak's, so that clients accept every view of it.
 fn begin_motion(world: &mut World, on: Entity, aim: Vec2, arc: bool) {
     let source = world
         .seats
@@ -913,24 +913,30 @@ fn begin_motion(world: &mut World, on: Entity, aim: Vec2, arc: bool) {
         .find(|unit| *unit != on)
         .expect("source");
     let from = at(world, on);
-    let phase = if arc {
-        crate::game::PushPhase::Arc {
-            from,
-            started: world.tick,
-            duration: 12,
-            height: 100,
-            tree_radius: 0,
-            landing: None,
-        }
+    let (ability, phase) = if arc {
+        (
+            bota_proto::AbilityId::FLAMEBREAK,
+            crate::game::PushPhase::Arc {
+                from,
+                started: world.tick,
+                duration: 12,
+                height: bota_core::FLAMEBREAK_KNOCKBACK_HEIGHT,
+                tree_radius: 0,
+                landing: None,
+            },
+        )
     } else {
-        crate::game::PushPhase::Ground
+        (
+            bota_core::NeutralAbility::Hurricane.id(),
+            crate::game::PushPhase::Ground,
+        )
     };
     world.set_order(on, crate::game::UnitOrder::Stand);
     world.push.insert(
         on,
         crate::game::Push {
             source,
-            inflictor: bota_proto::Inflictor::Ability(bota_core::NeutralAbility::Hurricane.id()),
+            inflictor: bota_proto::Inflictor::Ability(ability),
             team: *world.team.get(source).expect("team"),
             aim,
             speed: rules::units(800),

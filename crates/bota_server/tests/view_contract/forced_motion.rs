@@ -1,6 +1,6 @@
 use bota_proto::{
-    AbilityId, AbilitySlot, Cheat, Fixed, ForcedPhase, HeroId, ItemId, ItemSlot, Order, SlotId,
-    Target, Team, Vec2,
+    AbilityId, AbilitySlot, Cheat, EffectId, EntityId, Fixed, ForcedPhase, HeroId, ItemId,
+    ItemSlot, Order, SlotId, TalentSlot, Target, Team, Vec2,
 };
 
 use crate::harness::{ContractHarness, MAP0, config_for, config_solo_mid, pick};
@@ -289,5 +289,237 @@ fn monkey_king_and_tinker_forced_arcs_validate_in_client_sessions() {
     assert_eq!(
         Fixed::from_int(bota_core::MARCI_FORCED_HEIGHT),
         Fixed::from_int(250)
+    );
+}
+
+fn assert_seen(seen: &[(AbilityId, ForcedPhase)], ability: AbilityId) {
+    assert!(
+        seen.contains(&(ability, ForcedPhase::Airborne)),
+        "expected an Airborne ForcedView of {ability:?} to be emitted and validated; saw {seen:?}"
+    );
+}
+
+/// Casts `ability` from the seat's hero, then records 45 ticks of forced motion.
+fn cast_and_record(
+    h: &mut ContractHarness,
+    ability: AbilityId,
+    target: Target,
+) -> Vec<(AbilityId, ForcedPhase)> {
+    let slot = slot_of_ability(h, 0, ability);
+    h.step_orders(&[(0, None, Order::Cast { slot, target })]);
+    let mut seen = Vec::new();
+    step_and_record(h, 45, &mut seen);
+    seen
+}
+
+#[test]
+fn huskar_inner_fire_knockback_validates_in_client_sessions() {
+    let (mut h, _) = prep_duel(HeroId::HUSKAR, HeroId::AXE);
+    h.cheat(0, Cheat::Refresh);
+    let seen = cast_and_record(&mut h, AbilityId::INNER_FIRE, Target::None);
+    assert_seen(&seen, AbilityId::INNER_FIRE);
+}
+
+#[test]
+fn tusk_walrus_kick_flight_validates_in_client_sessions() {
+    let (mut h, _) = prep_duel(HeroId::TUSK, HeroId::AXE);
+    h.cheat(0, Cheat::ToggleUpgrade { scepter: true });
+    h.cheat(0, Cheat::Refresh);
+    let axe = h
+        .handle_of(0, h.local.hero_of(1).expect("Axe"))
+        .expect("Axe handle");
+    let seen = cast_and_record(&mut h, AbilityId::WALRUS_KICK, Target::Unit(axe));
+    assert_seen(&seen, AbilityId::WALRUS_KICK);
+}
+
+#[test]
+fn mars_arena_spear_knockback_validates_in_client_sessions() {
+    let (mut h, mid) = prep_duel(HeroId::MARS, HeroId::AXE);
+    // In the band between Arena's wall and its spears' reach.
+    h.cheat(
+        1,
+        Cheat::Teleport {
+            at: mid + Vec2::from_ints(490, 120),
+        },
+    );
+    h.cheat(0, Cheat::Refresh);
+    let seen = cast_and_record(&mut h, AbilityId::ARENA_OF_BLOOD, Target::Pos(mid));
+    assert_seen(&seen, AbilityId::ARENA_OF_BLOOD);
+}
+
+#[test]
+fn snapfire_scatterblast_point_blank_knockback_validates_in_client_sessions() {
+    let (mut h, mid) = prep_duel(HeroId::SNAPFIRE, HeroId::AXE);
+    h.cheat(0, Cheat::Levels { count: 5 });
+    h.cheat(0, Cheat::MaxAbilities);
+    // The level-20 talent that knocks point-blank targets out to the point-blank boundary.
+    h.step_orders(&[(
+        0,
+        None,
+        Order::LearnTalent {
+            talent: TalentSlot(4),
+        },
+    )]);
+    h.cheat(0, Cheat::Refresh);
+    let seen = cast_and_record(
+        &mut h,
+        AbilityId::SCATTERBLAST,
+        Target::Pos(mid + Vec2::from_ints(650, 0)),
+    );
+    assert_seen(&seen, AbilityId::SCATTERBLAST);
+}
+
+/// Splits the seat-0 Brewmaster beside Axe and returns its brewling carrying `ability`.
+fn split_brewling_with(h: &mut ContractHarness, ability: AbilityId) -> EntityId {
+    let slot = slot_of_ability(h, 0, AbilityId::PRIMAL_SPLIT);
+    h.step_orders(&[(
+        0,
+        None,
+        Order::Cast {
+            slot,
+            target: Target::None,
+        },
+    )]);
+    h.step_idle(45);
+    h.seat_view(0)
+        .units
+        .iter()
+        .find(|unit| {
+            unit.owner == Some(SlotId(0)) && unit.abilities.iter().any(|row| row.id == ability)
+        })
+        .unwrap_or_else(|| panic!("seat 0 drives no brewling with {ability:?}"))
+        .id
+}
+
+fn brewling_cast_and_record(
+    h: &mut ContractHarness,
+    brewling: EntityId,
+    ability: AbilityId,
+    target: Target,
+) -> Vec<(AbilityId, ForcedPhase)> {
+    let view = h.seat_view(0);
+    let unit = view.unit(brewling).expect("own brewling");
+    let slot = unit
+        .abilities
+        .iter()
+        .position(|row| row.id == ability)
+        .expect("brewling ability");
+    h.step_orders(&[(
+        0,
+        Some(brewling),
+        Order::Cast {
+            slot: AbilitySlot(slot as u8),
+            target,
+        },
+    )]);
+    let mut seen = Vec::new();
+    step_and_record(h, 45, &mut seen);
+    seen
+}
+
+#[test]
+fn brewmaster_cinder_dash_pull_validates_in_client_sessions() {
+    let (mut h, _) = prep_duel(HeroId::BREWMASTER, HeroId::AXE);
+    let fire = split_brewling_with(&mut h, AbilityId::CINDER_DASH);
+    let axe = h
+        .handle_of(0, h.local.hero_of(1).expect("Axe"))
+        .expect("Axe handle");
+    let seen = brewling_cast_and_record(&mut h, fire, AbilityId::CINDER_DASH, Target::Unit(axe));
+    assert_seen(&seen, AbilityId::CINDER_DASH);
+}
+
+/// The lift effects worn by every unit the spectator sees lifted by a Cyclone-like modifier.
+fn record_lifts(h: &ContractHarness, lifts: &mut Vec<EffectId>) {
+    let view = h.spectator.current().expect("spectator");
+    for unit in &view.units {
+        let Some(forced) = unit.forced else { continue };
+        if forced.ability != AbilityId(0) || forced.phase != ForcedPhase::Airborne {
+            continue;
+        }
+        for effect in &unit.effects {
+            if !lifts.contains(&effect.id) {
+                lifts.push(effect.id);
+            }
+        }
+    }
+}
+
+fn step_and_record_lifts(h: &mut ContractHarness, ticks: u32) -> Vec<EffectId> {
+    let mut lifts = Vec::new();
+    for _ in 0..ticks {
+        h.step_idle(1);
+        record_lifts(h, &mut lifts);
+    }
+    lifts
+}
+
+#[test]
+fn brewmaster_storm_cyclone_lift_validates_in_client_sessions() {
+    let (mut h, _) = prep_duel(HeroId::BREWMASTER, HeroId::AXE);
+    let storm = split_brewling_with(&mut h, AbilityId::STORM_CYCLONE);
+    let axe = h
+        .handle_of(0, h.local.hero_of(1).expect("Axe"))
+        .expect("Axe handle");
+    let view = h.seat_view(0);
+    let slot = view
+        .unit(storm)
+        .expect("own brewling")
+        .abilities
+        .iter()
+        .position(|row| row.id == AbilityId::STORM_CYCLONE)
+        .expect("Storm Cyclone");
+    h.step_orders(&[(
+        0,
+        Some(storm),
+        Order::Cast {
+            slot: AbilitySlot(slot as u8),
+            target: Target::Unit(axe),
+        },
+    )]);
+    let lifts = step_and_record_lifts(&mut h, 45);
+    assert!(
+        lifts.contains(&EffectId::STORM_CYCLONE),
+        "expected Axe lifted by Storm Cyclone; lift effects seen {lifts:?}"
+    );
+}
+
+#[test]
+fn invoker_tornado_lift_validates_in_client_sessions() {
+    const QUAS: AbilitySlot = AbilitySlot(0);
+    const WEX: AbilitySlot = AbilitySlot(1);
+    const FRONT: AbilitySlot = AbilitySlot(3);
+    const INVOKE: AbilitySlot = AbilitySlot(5);
+    let (mut h, mid) = prep_duel(HeroId::INVOKER, HeroId::AXE);
+    h.cheat(0, Cheat::MaxAbilities);
+    h.cheat(0, Cheat::Refresh);
+    for slot in [WEX, WEX, QUAS, INVOKE] {
+        h.step_orders(&[(
+            0,
+            None,
+            Order::Cast {
+                slot,
+                target: Target::None,
+            },
+        )]);
+    }
+    let view = h.seat_view(0);
+    let hero = view.player(SlotId(0)).unwrap().unit.unwrap();
+    assert_eq!(
+        view.unit(hero).unwrap().abilities[usize::from(FRONT.0)].id,
+        AbilityId::TORNADO,
+        "setup: Wex Wex Quas invokes Tornado to the front slot"
+    );
+    h.step_orders(&[(
+        0,
+        None,
+        Order::Cast {
+            slot: FRONT,
+            target: Target::Pos(mid + Vec2::from_ints(220, 0)),
+        },
+    )]);
+    let lifts = step_and_record_lifts(&mut h, 45);
+    assert!(
+        lifts.contains(&EffectId::INVOKER_TORNADO),
+        "expected Axe lifted by Tornado; lift effects seen {lifts:?}"
     );
 }
