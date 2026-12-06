@@ -1880,3 +1880,119 @@ fn clearing_the_actions_during_a_town_portal_read_ends_it_spending_one_of_two_ch
         0,
     );
 }
+
+fn assert_town_portal_lands_despite_as(hero: HeroId, extra_setup: &[IssuedOrder], breaker: &str) {
+    use bota_proto::ItemId;
+    let (mut local, mut sessions) = support::local_with_modifiers(
+        &[(Team::Radiant, hero), (Team::Dire, HeroId::AXE)],
+        Vec::new(),
+    );
+    local.world_mut().cheats = true;
+    let mut setup = vec![
+        IssuedOrder::hero(Order::Cheat {
+            cheat: Cheat::Levels { count: 2 },
+        }),
+        IssuedOrder::hero(Order::Cheat {
+            cheat: Cheat::MaxAbilities,
+        }),
+        IssuedOrder::hero(Order::Cheat {
+            cheat: Cheat::Item {
+                item: ItemId::TOWN_PORTAL_SCROLL,
+            },
+        }),
+        IssuedOrder::hero(Order::Cheat {
+            cheat: Cheat::Refresh,
+        }),
+    ];
+    setup.extend_from_slice(extra_setup);
+    step(&mut local, &mut sessions, &setup);
+    let source = format!(
+        "local frames, cast = 0, nil
+        function Think()
+            local bot = GetBot()
+            local tower = GetTower(GetTeam(), TOWER_TOP_1)
+            frames = frames + 1
+            if cast == nil then
+                cast = frames
+                assert(GetUnitToUnitDistance(bot, tower) > 2000, 'starts far from target tower')
+                bot:Action_UseAbilityOnLocation(bot:GetItemInSlot(15), tower:GetLocation())
+            elseif frames - cast == 30 then
+                assert(bot:IsChanneling(), 'the read has begun')
+                {breaker}
+            elseif frames - cast == 110 then
+                local d = GetUnitToUnitDistance(bot, tower)
+                assert(d < 700, 'the read was broken off: the hero stands ' .. math.floor(d) .. ' from the tower')
+            end
+        end"
+    );
+    let mut modules = bota_lua::ModuleBank::new(bota_lua::SCRIPT_LIMITS);
+    modules.prepare_workshop();
+    modules
+        .insert("bot_generic", source.as_bytes())
+        .expect("bot_generic");
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        hero,
+        bota_lua::SCRIPT_LIMITS,
+        support::DEFAULT_KEYS,
+    );
+    lua.set_modules(modules).expect("modules");
+    lua.load_pack().expect("pack");
+    for _ in 0..120 {
+        let turn = lua.think(&sessions[0]).unwrap();
+        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        let orders = turn.bots[0].orders.clone();
+        step(&mut local, &mut sessions, &orders);
+    }
+}
+
+#[test]
+fn use_ability_during_a_town_portal_read_does_not_cancel_the_teleport() {
+    // Dota 7.42a (round-6 probe): Action_UseAbility(sven_warcry) during a Town Portal Scroll channel
+    // does not break the teleport; the hero stays channeling and lands at the target tower.
+    assert_town_portal_lands_despite_as(
+        HeroId::SVEN,
+        &[],
+        "local ab = bot:GetAbilityByName('sven_warcry')
+         assert(ab ~= nil and ab:IsFullyCastable(), 'warcry castable')
+         bot:Action_UseAbility(ab)",
+    );
+}
+
+#[test]
+fn use_ability_on_location_during_a_town_portal_read_does_not_cancel_the_teleport() {
+    // Dota 7.42a (round-6 probe): Action_UseAbilityOnLocation(lina_dragon_slave, ...) during a Town
+    // Portal Scroll channel does not break the teleport; the hero lands at the target tower.
+    assert_town_portal_lands_despite_as(
+        HeroId::LINA,
+        &[],
+        "local ab = bot:GetAbilityByName('lina_dragon_slave')
+         assert(ab ~= nil and ab:IsFullyCastable(), 'dragon slave castable')
+         bot:Action_UseAbilityOnLocation(ab, bot:GetLocation() + Vector(300, 0, 0))",
+    );
+}
+
+#[test]
+fn attack_unit_during_a_town_portal_read_does_not_cancel_the_teleport() {
+    // Dota 7.42a (round-6 probe): Action_AttackUnit on a nearby visible enemy during a Town Portal
+    // Scroll channel does not break the teleport; the hero lands at the target tower first.
+    let at = support::OPEN_MID;
+    assert_town_portal_lands_despite_as(
+        HeroId::SVEN,
+        &[
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Teleport { at },
+            }),
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::CreateCreeps {
+                    enemy: true,
+                    at: at + Vec2::from_ints(200, 0),
+                },
+            }),
+        ],
+        "local creeps = bot:GetNearbyCreeps(800, true)
+         assert(#creeps > 0, 'enemy creep visible')
+         bot:Action_AttackUnit(creeps[1], false)",
+    );
+}

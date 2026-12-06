@@ -38,6 +38,7 @@ mod native_worker;
 mod observation_invariance;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod pack_callback_contract;
+mod r6_actions_shop;
 mod scheduling;
 mod stage3_workshop;
 mod workshop_audit_regressions;
