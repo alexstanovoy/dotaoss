@@ -1050,14 +1050,24 @@ impl World {
         }
         let fwd = i32::from(ship.forward_cannon_count);
         if fwd > 0 {
-            let bow = step_along(ship.pos, ship.dir, rules::units(ship.distance_between_cannons));
+            let bow = step_along(
+                ship.pos,
+                ship.dir,
+                rules::units(ship.distance_between_cannons),
+            );
             let side_vec = Vec2 {
-                x: Fixed { raw: -ship.dir.y.raw },
+                x: Fixed {
+                    raw: -ship.dir.y.raw,
+                },
                 y: ship.dir.x,
             };
             let neg_side = Vec2 {
-                x: Fixed { raw: -side_vec.x.raw },
-                y: Fixed { raw: -side_vec.y.raw },
+                x: Fixed {
+                    raw: -side_vec.x.raw,
+                },
+                y: Fixed {
+                    raw: -side_vec.y.raw,
+                },
             };
             for i in 0..fwd {
                 let lateral = ((2 * i + 1) - fwd) * 50;

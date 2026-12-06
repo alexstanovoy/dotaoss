@@ -161,13 +161,9 @@ impl World {
                 (side, to, None)
             }
             _ => {
-                let Some((on, false)) = self.resolve_ability_unit_target(
-                    caster,
-                    AbilityId::HEX,
-                    target,
-                    range,
-                    false,
-                ) else {
+                let Some((on, false)) =
+                    self.resolve_ability_unit_target(caster, AbilityId::HEX, target, range, false)
+                else {
                     return false;
                 };
                 let (Some(side), Some(center)) = (self.team.get(caster).copied(), self.pos(on))

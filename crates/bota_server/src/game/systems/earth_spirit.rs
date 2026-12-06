@@ -938,8 +938,8 @@ impl World {
         } else {
             EffectId::EARTH_SPIRIT_MAGNETIZE
         };
-        let duration =
-            duration_override.unwrap_or_else(|| self.lv_ticks(source, &data.damage_duration, level));
+        let duration = duration_override
+            .unwrap_or_else(|| self.lv_ticks(source, &data.damage_duration, level));
         let interval = self.lv_ticks(source, &data.damage_interval, level).max(1);
         let dps = self.lv_int(source, &data.damage_per_second, level);
         let prior = self
@@ -1399,7 +1399,11 @@ impl World {
 
     fn spread_magnetize_aura(&mut self, clock: MagnetizeClock, at: Vec2) {
         let Some(self_left) = self
-            .magnetize_ticks_left(clock.unit, clock.source, EffectId::EARTH_SPIRIT_MAGNETIZE_SELF)
+            .magnetize_ticks_left(
+                clock.unit,
+                clock.source,
+                EffectId::EARTH_SPIRIT_MAGNETIZE_SELF,
+            )
             .filter(|&left| left > 0)
         else {
             return;

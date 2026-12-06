@@ -107,14 +107,7 @@ impl World {
                     let kb_ticks = min_kb_ticks
                         + max_kb_ticks.saturating_sub(min_kb_ticks) * distance / span as u32;
                     let kb_dist = (max_kb - dist).max(min_kb);
-                    self.push_unit_away(
-                        caster,
-                        victim,
-                        Ab::INNER_FIRE,
-                        origin,
-                        kb_dist,
-                        kb_ticks,
-                    );
+                    self.push_unit_away(caster, victim, Ab::INNER_FIRE, origin, kb_dist, kb_ticks);
                 }
             }
         }

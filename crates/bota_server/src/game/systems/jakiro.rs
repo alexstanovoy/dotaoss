@@ -474,9 +474,7 @@ impl World {
         attacker: Entity,
         target: Entity,
     ) -> Option<i32> {
-        if self.carried_level(attacker, Ab::DOUBLE_TROUBLE) == 0
-            || self.wears_illusion(attacker)
-        {
+        if self.carried_level(attacker, Ab::DOUBLE_TROUBLE) == 0 || self.wears_illusion(attacker) {
             return None;
         }
         let red = self

@@ -44,9 +44,7 @@ impl World {
         let delay = self.lv_ticks(caster, &SPLIT_EARTH_V.delay, level).max(1);
         let radius = self.lv_int(caster, &SPLIT_EARTH_V.radius, level);
         let damage = self.lv_int(caster, &SPLIT_EARTH_V.ability_damage, level);
-        let stun_ticks = self
-            .lv_ticks(caster, &SPLIT_EARTH_V.duration, level)
-            .max(1);
+        let stun_ticks = self.lv_ticks(caster, &SPLIT_EARTH_V.duration, level).max(1);
         let repeats = self
             .lv_int(caster, &SPLIT_EARTH_V.shard_max_count, level)
             .clamp(0, 8) as u8;

@@ -1654,7 +1654,12 @@ fn s05_27_equal_distance_target_ties_vary_by_match_seed_not_slot_index() {
             (3, axe_pos + Vec2::from_ints(0, -150)),
         ] {
             let e = game.game.hero_of(seat).expect("hero entity");
-            game.game.world_mut().transform.get_mut(e).expect("transform").pos = pos;
+            game.game
+                .world_mut()
+                .transform
+                .get_mut(e)
+                .expect("transform")
+                .pos = pos;
         }
         game.wait(1);
         assert_eq!(

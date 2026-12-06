@@ -655,7 +655,8 @@ impl World {
             // Dota 7.20+: Activate Fire Remnant deals damage along the dash path at half radius
             // (225 base) and at full radius (450 base) upon reaching each remnant, once per leg.
             let path_reach = self.widened_of(caster, radius / 2);
-            let path_hits = self.fire_remnant_dash_path_enemies(caster, cur_pos, next_pos, path_reach);
+            let path_hits =
+                self.fire_remnant_dash_path_enemies(caster, cur_pos, next_pos, path_reach);
             for victim in path_hits {
                 if !self.ember_spirit.dashes[pos_idx].hit.contains(&victim) {
                     self.ember_spirit.dashes[pos_idx].hit.push(victim);

@@ -475,7 +475,11 @@ fn ghostship_grants_rum_crashes_for_damage_and_stun_and_scepter_fires_fleet() {
         "Ghostship crash must deal 1 full Magical hit (got {ghostship_hits:?})"
     );
     assert!(
-        ghostship_hits.iter().filter(|&&dmg| dmg > 0 && dmg < 300).count() >= 6,
+        ghostship_hits
+            .iter()
+            .filter(|&&dmg| dmg > 0 && dmg < 300)
+            .count()
+            >= 6,
         "Scepter Ghostship forward cannonballs must strike foe straight ahead (got {ghostship_hits:?})"
     );
 }
