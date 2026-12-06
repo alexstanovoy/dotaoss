@@ -544,7 +544,7 @@ fn skypiercer_disarms_enemy_and_accelerates_cooldown_near_enemy_hero() {
 }
 
 #[test]
-fn skypiercer_clocks_tick_at_normal_rate_with_a_nearby_hero_in_fog() {
+fn skypiercer_clocks_accelerate_with_a_nearby_hero_in_fog() {
     use super::hero_harness::spawn_seated;
     use crate::game::World;
 
@@ -563,13 +563,15 @@ fn skypiercer_clocks_tick_at_normal_rate_with_a_nearby_hero_in_fog() {
     world.start_item_cooldown(hero, item, 100);
     world.step();
 
+    // Dota 7.42a: Skypiercer Riposte detects non-invisible enemy heroes in fog of war,
+    // advancing cooldowns at 2.25x speed (2 ticks on the first step: 100 -> 98).
     let wait_key = bota_core::item_wait_key(item);
-    assert_eq!(world.item_clocks_of(hero), &[(wait_key, 99)]);
+    assert_eq!(world.item_clocks_of(hero), &[(wait_key, 98)]);
     assert_eq!(
         world.inventory.get(hero).unwrap().slots[0]
             .unwrap()
             .cooldown,
-        99
+        98
     );
 }
 

@@ -1019,8 +1019,7 @@ fn treant_eyes_in_the_forest_awards_50_gold_bounty_when_destroyed() {
     );
 }
 
-// S15-15 · item_vile_phial Toxic Tincture scales heal_reduce by illusion ItemPotency (apply_effectiveness=1, Patch 7.42;
-// flagged as `DOTA_BUG` — real Dota 7.42a applies unscaled -35% from illusions despite KV `apply_effectiveness=1` and Patch 7.42 notes).
+// S15-15 · item_vile_phial Toxic Tincture scales heal_reduce by illusion ItemPotency (apply_effectiveness=1, Patch 7.42).
 #[test]
 fn vile_phial_toxic_tincture_scales_heal_reduction_by_illusion_item_potency() {
     let mut game = Match::with_neutral_artifact(
@@ -1097,10 +1096,10 @@ fn vile_phial_toxic_tincture_scales_heal_reduction_by_illusion_item_potency() {
             _ => None,
         })
         .sum();
-    // Mekansm heals 250 base; with 7% reduction (35% * 20% illusion potency) -> 232 HP; with unscaled 35% -> 162 HP.
-    assert!(
-        healed >= 225,
-        "Vile Phial heal_reduce (apply_effectiveness=1) on a 20%-potency illusion must reduce 250 Mekansm heal by 7% (~232 HP), not 35% (~162 HP); observed EventKind::Healed sum={healed} HP"
+    // Mekansm heals 250 base; with 7% reduction (35% * 20% illusion potency) -> floor(250 * 0.93) = 232 HP; with unscaled 35% -> 162 HP.
+    assert_eq!(
+        healed, 232,
+        "Vile Phial heal_reduce (apply_effectiveness=1) on a 20%-potency illusion must reduce 250 Mekansm heal by 7% to exact 232 HP, not 35% (162 HP); observed EventKind::Healed sum={healed} HP"
     );
 }
 
@@ -1173,11 +1172,13 @@ fn forest_troll_high_priest_heal_amp_aura_amplifies_outgoing_heals_not_passive_h
     // MODIFIER_PROPERTY_HEAL_AMPLIFY_PERCENTAGE_SOURCE (+15%):
     // 1) Outgoing Hand of God (200 base) onto distant Axe must be amplified to 230 (+15%).
     // 2) Chen's own passive hp_regen must NOT be amplified by +15%.
-    assert!(
-        healed >= 225 && regen_with_aura == regen_without_aura,
-        "Heal Amplification Aura is outgoing heal amp (SOURCE +15%), not incoming Health Restoration; distant Hand of God healed {healed} (expected ~230 from 200*1.15), Chen hp_regen changed {:?} -> {:?}",
-        regen_without_aura,
-        regen_with_aura
+    assert_eq!(
+        healed, 230,
+        "Heal Amplification Aura is outgoing heal amp (SOURCE +15%): distant Hand of God (200 base) must heal exact 230 HP, got {healed}"
+    );
+    assert_eq!(
+        regen_with_aura, regen_without_aura,
+        "Heal Amplification Aura must not amplify Chen's own passive hp_regen ({regen_without_aura:?} -> {regen_with_aura:?})"
     );
 }
 
@@ -1369,9 +1370,10 @@ fn aeon_disk_partial_clamp_still_grants_attack_lifesteal_on_dealt_damage() {
     );
     let sven_hp_after = game.hero(0).hp;
     let sven_gained = sven_hp_after - sven_hp_before;
-    // Satanic passive gives 25% lifesteal on dealt damage (>=37 HP on >=150 dealt), well above 1s passive regen (~5 HP).
+    // Satanic passive gives 25% lifesteal on the clamped damage actually dealt to Axe, plus minor passive regen during the swing.
+    let expected_lifesteal = damage_dealt * 25 / 100;
     assert!(
-        sven_gained >= 30,
-        "Aeon Disk partial clamp dealt {damage_dealt} real HP damage and must grant Satanic lifesteal on the dealt portion (Patch 7.41); Sven HP changed {sven_hp_before} -> {sven_hp_after} (delta {sven_gained})"
+        (expected_lifesteal..=expected_lifesteal + 10).contains(&sven_gained),
+        "Aeon Disk partial clamp dealt {damage_dealt} real HP damage and must grant exact 25% Satanic lifesteal ({expected_lifesteal} HP + minor regen); Sven HP changed {sven_hp_before} -> {sven_hp_after} (delta {sven_gained})"
     );
 }

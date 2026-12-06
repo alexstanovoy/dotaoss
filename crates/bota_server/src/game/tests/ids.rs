@@ -80,6 +80,12 @@ fn every_modifier() -> Vec<ModifierKind> {
             breaks: false,
         },
         ModifierKind::Clarity {
+            effect: EffectId::CLARITY,
+            per_tick: Fixed::ZERO,
+            breaks: false,
+        },
+        ModifierKind::Clarity {
+            effect: EffectId::MANA_DRAUGHT,
             per_tick: Fixed::ZERO,
             breaks: false,
         },
@@ -2058,7 +2064,8 @@ fn shown_effect(kind: &ModifierKind) -> (u16, String) {
         | ModifierKind::CaduceusSlow { effect, .. }
         | ModifierKind::SoulHeal { effect, .. }
         | ModifierKind::SoulDamage { effect, .. }
-        | ModifierKind::HealAmpBuff { effect, .. } => (
+        | ModifierKind::HealAmpBuff { effect, .. }
+        | ModifierKind::Clarity { effect, .. } => (
             effect.0,
             effect_def(*effect).expect("registered").key.to_owned(),
         ),
@@ -2094,6 +2101,13 @@ fn shown_neutral_effects(shown: &mut Vec<(u16, String)>) {
         } = *entry.ability.spell()
         {
             ids.extend([spec.grabbed_effect, spec.thrown_effect]);
+        }
+        if let bota_core::Spell::Cast {
+            act: bota_core::Act::TakeOff { .. },
+            ..
+        } = *entry.ability.spell()
+        {
+            ids.push(EffectId::HARPY_TAKE_OFF);
         }
         if let Some(policy) = bota_core::migration_of(entry.ability) {
             ids.extend([

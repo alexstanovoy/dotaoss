@@ -1153,6 +1153,7 @@ fn harmonizer_spell_lifesteal_scales_per_ability_on_cooldown() {
     let mut game = craft_harmonizer(&[(Team::Radiant, HeroId::LICH), (Team::Dire, HeroId::AXE)]);
     game.place(0, ARENA);
     game.place(1, Vec2::from_ints(8350, 5000));
+    game.advance(rules::FOUNTAIN_HEAL_LINGER_TICKS + 2);
     game.disarm(0);
     game.disarm(1);
     game.cheat(0, Cheat::Levels { count: 3 });
@@ -1213,8 +1214,8 @@ fn harmonizer_spell_lifesteal_scales_per_ability_on_cooldown() {
     let expected_two_cd = dagon_after_mr * 18 / 100; // 2 abilities on CD -> 18% spell lifesteal (~54)
 
     assert!(
-        gain_zero_cd <= 2 && gain_two_cd >= expected_two_cd - 8,
-        "Harmonizer spell lifesteal must be 0% at 0 abilities on CD and 18% at 2 abilities on CD (gain_zero_cd={gain_zero_cd}, gain_two_cd={gain_two_cd}, expected_two_cd~={expected_two_cd})"
+        gain_zero_cd <= 1 && (expected_two_cd - 2..=expected_two_cd + 2).contains(&gain_two_cd),
+        "Harmonizer spell lifesteal must be exact 0% at 0 abilities on CD and 18% at 2 abilities on CD (gain_zero_cd={gain_zero_cd}, gain_two_cd={gain_two_cd}, expected_two_cd={expected_two_cd})"
     );
 }
 

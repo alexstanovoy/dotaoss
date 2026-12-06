@@ -1510,8 +1510,8 @@ fn s03_26_crimson_guard_active_does_not_apply_ranged_hero_penalty_to_towers() {
     let tower_id = tower_view.id;
     let tower_armor = f64::from(tower_view.armor.raw) / f64::from(Fixed::ONE.raw);
     let armor_mult = 1.0 - (0.06 * tower_armor) / (1.0 + 0.06 * tower_armor);
-    let expected_min = (((atk_min - expected_block) as f64) * 0.5 * armor_mult).floor() as i32 - 1;
-    let expected_max = (((atk_max - expected_block) as f64) * 0.5 * armor_mult).ceil() as i32 + 1;
+    let expected_min = (((atk_min - expected_block) as f64) * 0.5 * armor_mult).floor() as i32;
+    let expected_max = (((atk_max - expected_block) as f64) * 0.5 * armor_mult).ceil() as i32;
     let tower_id_for_dire = arena
         .view(1)
         .units

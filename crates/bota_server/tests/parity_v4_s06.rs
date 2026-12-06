@@ -642,10 +642,15 @@ fn bounty_hunter_track_pays_bonus_gold_when_tracked_enemy_is_denied() {
     });
 
     let gold_after = game.player(0, 0).gold.expect("BH gold");
-    // Rank-1 Track self bonus is 150 gold regardless of how the tracked hero died (even when denied).
+    // Rank-1 Track self bonus (build 6997 KV bonus_gold_self: 80/160/240) is 80 gold regardless
+    // of how the tracked hero died (even when denied).
+    let expected_self_gold = bota_core::heroes::bounty_hunter::data::BOUNTY_HUNTER_TRACK_V
+        .bonus_gold_self
+        .first()
+        .int();
     assert!(
-        gold_after - gold_before >= 150,
-        "Bounty Hunter must receive Track bonus gold (+150) even when the Tracked enemy is denied (delta={})",
+        gold_after - gold_before >= expected_self_gold,
+        "Bounty Hunter must receive Track bonus gold (+{expected_self_gold}) even when the Tracked enemy is denied (delta={})",
         gold_after - gold_before
     );
 }
@@ -1730,8 +1735,10 @@ fn buckler_aura_does_not_buff_allied_lane_creeps() {
 #[test]
 fn manta_style_shuffles_real_hero_position_across_seeds() {
     let manta = item("item_manta");
-    let mut moved_from_origin = false;
-    for seed in 1..=12u8 {
+    let mut stayed_at_origin = 0usize;
+    let mut moved_from_origin = 0usize;
+    let mut distinct_positions = std::collections::BTreeSet::new();
+    for seed in 1..=24u8 {
         let mut game = Match::new(
             &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
             seed,
@@ -1741,14 +1748,18 @@ fn manta_style_shuffles_real_hero_position_across_seeds() {
         let origin = game.hero(0).pos;
         game.use_item(0, manta, Target::None);
         game.advance(10);
-        if game.hero(0).pos != origin {
-            moved_from_origin = true;
-            break;
+        let pos = game.hero(0).pos;
+        distinct_positions.insert((pos.x.raw, pos.y.raw));
+        if pos == origin {
+            stayed_at_origin += 1;
+        } else {
+            moved_from_origin += 1;
         }
     }
     assert!(
-        moved_from_origin,
-        "Manta Style must shuffle the real hero among the 3 formation spots rather than leaving it pinned at exact cast origin on every seed"
+        stayed_at_origin > 0 && moved_from_origin > 0 && distinct_positions.len() >= 3,
+        "Manta Style must shuffle the real hero across all 3 formation spots across seeds (stayed={stayed_at_origin}, moved={moved_from_origin}, distinct={})",
+        distinct_positions.len()
     );
 }
 

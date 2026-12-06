@@ -1290,11 +1290,11 @@ mod s13 {
             .cooldown_left;
         let ticked = cd_before.saturating_sub(cd_after);
 
-        // Dota 7.42a: Riposte (+125% cooldown acceleration -> 2.25x = ~270 ticks in 4s) activates for
+        // Dota 7.42a: Riposte (+125% cooldown acceleration -> 2.25x = 270 ticks in 4s) activates for
         // enemy heroes in Fog of War within 500 range.
         assert!(
-            ticked >= 240,
-            "Skypiercer Riposte must accelerate Disarm cooldown for enemy hero in Fog of War (expected ~270 ticks elapsed in 4s, got {ticked})"
+            (268..=272).contains(&ticked),
+            "Skypiercer Riposte must accelerate Disarm cooldown at 2.25x for enemy hero in Fog of War (expected 270 ticks elapsed in 4s, got {ticked})"
         );
     }
 
@@ -1355,8 +1355,8 @@ mod s13 {
         let dmg_after = m.hero(1).attack_damage;
         let expected = rapier_dmg_before * 40 / 100;
         assert!(
-            (expected - 2..=expected + 2).contains(&dmg_after),
-            "Giant Wolf Intimidate must reduce total attack damage (base + bonus) by 60%: before={rapier_dmg_before}, expected {expected}±2, got {dmg_after}"
+            (expected - 1..=expected + 1).contains(&dmg_after),
+            "Giant Wolf Intimidate must reduce total attack damage (base + bonus) by 60%: before={rapier_dmg_before}, expected {expected}±1, got {dmg_after}"
         );
     }
 
@@ -1683,7 +1683,6 @@ mod s13 {
         let mut m = Match::duel(HeroId::AXE, HeroId::PUDGE);
         m.cheat(0, Cheat::Levels { count: 15 }); // large mana pool so +340 temp mana doesn't cap
         let soul_ring = m.give_key(0, "item_soul_ring");
-        let refresher = m.give_key(0, "item_refresher");
         m.wait(5);
 
         m.cheat(
@@ -1695,11 +1694,14 @@ mod s13 {
         );
         let mana_baseline = m.hero(0).mana;
 
-        // First Soul Ring (+170 temp mana for 10s), immediately Refresh, second Soul Ring (+170 temp mana).
+        // First Soul Ring (+170 temp mana for 10s), immediately clear cooldowns, second Soul Ring (+170 temp mana).
         m.use_item(0, soul_ring, Target::None);
         m.wait(2);
-        // Restore mana to baseline + 170 after Refresher cost (set mana back to exact known level using Refresher first? No:
-        // Refresher costs 350 mana -> instead use Cheat::RefreshHero { spells: true, health: false } which only clears CDs!).
+        let mana_after_first = m.hero(0).mana;
+        assert!(
+            mana_after_first >= mana_baseline + 165,
+            "setup: first Soul Ring must grant +170 temporary mana (baseline={mana_baseline}, after_first={mana_after_first})"
+        );
         m.cheat(
             0,
             Cheat::RefreshHero {
@@ -1707,17 +1709,22 @@ mod s13 {
                 health: false,
             },
         );
-        let _ = refresher;
         m.use_item(0, soul_ring, Target::None);
-        m.wait(330); // 11s: well past 10s Soul Ring expiry (normal mana regen adds ~20-40 mana over 11s)
+        m.wait(2);
+        let mana_after_replace = m.hero(0).mana;
+        // Replacing Soul Ring must deduct the first +170 before granting the second +170 (no +340 stack).
+        assert!(
+            mana_after_replace <= mana_baseline + 180,
+            "Replacing active Soul Ring buff must deduct the first +170 immediately rather than stacking to +340 (baseline={mana_baseline}, after_replace={mana_after_replace})"
+        );
+        m.wait(330); // 11s: well past 10s Soul Ring expiry (normal Axe mana regen adds ~20-35 mana over 11s)
 
-        // Expected: first +170 deducted on replacement and second +170 deducted on expiry -> only ~11s of natural regen (~20-50).
-        // Buggy actual: first +170 is NEVER deducted -> net gain > 170!
+        // Expected: first +170 deducted on replacement and second +170 deducted on expiry -> only ~11s of natural regen.
         let mana_after = m.hero(0).mana;
-        let max_expected_with_regen = mana_baseline + 80;
+        let max_expected_with_regen = mana_baseline + 50;
         assert!(
             mana_after <= max_expected_with_regen,
-            "Replacing active Soul Ring buff must deduct the replaced temporary mana (baseline={mana_baseline}, after_11s={mana_after}, expected <= {max_expected_with_regen})"
+            "Replacing active Soul Ring buff must deduct both temporary mana grants by expiry (baseline={mana_baseline}, after_11s={mana_after}, expected <= {max_expected_with_regen})"
         );
     }
 }

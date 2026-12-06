@@ -518,6 +518,7 @@ fn drinks(world: &World, unit: Entity) -> (bool, bool) {
         breaks: false,
     };
     let mana = ModifierKind::Clarity {
+        effect: EffectId::CLARITY,
         per_tick: Fixed::ZERO,
         breaks: false,
     };

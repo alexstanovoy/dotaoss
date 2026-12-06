@@ -495,7 +495,8 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::BLOODSEEKER,
             Some(AbilityId::BLOOD_RITE),
-            0x89f5_d533_321b_4509,
+            // Blood Rite publishes its active ground zone in WorldView.ground_zones (W4 S01-01).
+            0xee3f_d790_f87e_3a3b,
         ),
         (
             HeroId::LESHRAC,

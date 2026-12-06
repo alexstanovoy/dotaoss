@@ -106,7 +106,7 @@ fn centaur_horsepower_innate_str_ms_cap_and_break() {
     let ms_broken = stats_of(&f.world, f.hero).move_speed.to_int();
     assert_eq!(ms_broken, 295, "Break must disable Horsepower bonus MS");
 
-    // High STR + speed items exceed standard 550 cap up to 600.
+    // High STR + speed items respect the standard 550 move speed cap (Patch 7.39b removed 600 cap).
     f.world
         .remove_modifiers_where(f.hero, crate::game::RemovalReason::Teardown, |_| true);
     set_centaur_skills(&mut f, 25, 0, 0, 0, 0);
@@ -121,8 +121,8 @@ fn centaur_horsepower_innate_str_ms_cap_and_break() {
     f.world.refresh_stats();
     let ms_capped = stats_of(&f.world, f.hero).move_speed.to_int();
     assert_eq!(
-        ms_capped, 600,
-        "Horsepower must raise MS cap above 550 to 600 (ms={ms_capped})"
+        ms_capped, 550,
+        "Horsepower must respect the standard 550 MS cap (ms={ms_capped})"
     );
 }
 

@@ -1384,20 +1384,28 @@ fn s05_20_crippling_crossbow_heal_reduction_scales_with_dormant_curio() {
             game.wait_for(30, |g| has_effect(g.hero(1), EffectId::CRIPPLING_CROSSBOW)),
             "fixture Crippling Crossbow debuff must land"
         );
-        // Apply a large instant heal (Mekansm: 275 HP) on the debuffed hero and measure HP gained.
+        // Apply Mekansm (KV heal_amount = 250) on the debuffed hero and read exact EventKind::Healed.
         let mek = game.give_key(1, "item_mekansm");
-        let hp_before = game.hero(1).hp;
+        let dire_self = game.hero(1).id;
+        let ev_start = game.events[1].len();
         game.use_item(1, mek, Target::None);
         game.wait(2);
-        game.hero(1).hp - hp_before
+        game.events[1][ev_start..]
+            .iter()
+            .filter_map(|(_, ev)| match ev {
+                EventKind::Healed { target, amount, .. } if *target == dire_self => Some(*amount),
+                _ => None,
+            })
+            .sum()
     };
 
-    let heal_plain = measure_heal(false); // 40% reduction -> ~165 HP healed
-    let heal_curio = measure_heal(true); // 40% * 1.30 = 52% reduction -> ~132 HP healed
+    let heal_plain = measure_heal(false); // 40% reduction: 250 * 0.60 = 150 HP
+    let heal_curio = measure_heal(true); // 40% * 1.30 = 52% reduction: 250 * 0.48 = 120 HP
 
-    assert!(
-        heal_curio + 15 < heal_plain,
-        "Crippling Crossbow heal_reduce (apply_curio_bonus: 1) must strengthen with Dormant Curio (plain_heal={heal_plain}, curio_heal={heal_curio})"
+    assert_eq!(
+        (heal_plain, heal_curio),
+        (150, 120),
+        "Crippling Crossbow heal_reduce (apply_curio_bonus: 1) must scale 40% -> 52% with Dormant Curio (plain_heal={heal_plain}, curio_heal={heal_curio})"
     );
 }
 

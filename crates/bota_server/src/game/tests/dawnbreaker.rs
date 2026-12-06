@@ -469,11 +469,20 @@ fn break_of_dawn_wears_down_over_a_natural_day_and_stays_full_in_her_own_day() {
 
     let full = at_day_tick(&mut f, 0).damage_pct;
     // dawnbreaker_break_of_dawn max_dmg_pct 8 + 1 per hero level, counted from level one: 18 at
-    // level 10.
+    // level 10; daytime vision decays over the natural day from +15% (2070) down toward 1800.
     assert_eq!(full, 18, "full at dawn");
+    let vis_dawn = stats_of(&f.world, f.hero).vision.to_int();
+    assert_eq!(vis_dawn, 2070, "full +15% daytime vision bonus at dawn");
     let noon = at_day_tick(&mut f, half_day / 2).damage_pct;
     assert_eq!(noon, 9, "half of 18 at noon");
+    let vis_noon = stats_of(&f.world, f.hero).vision.to_int();
+    assert_eq!(vis_noon, 1935, "half of +15% vision bonus at noon");
     assert_eq!(at_day_tick(&mut f, half_day - 20).damage_pct, 1);
+    let vis_dusk = stats_of(&f.world, f.hero).vision.to_int();
+    assert!(
+        vis_dusk < vis_noon && vis_dusk >= 1800,
+        "vision bonus must decay toward base 1800 near dusk (got {vis_dusk})"
+    );
 
     let until = f.world.tick + 100;
     f.world.dawnbreaker.solar_days.push(SolarDay {
@@ -481,6 +490,11 @@ fn break_of_dawn_wears_down_over_a_natural_day_and_stays_full_in_her_own_day() {
         until,
     });
     assert_eq!(at_day_tick(&mut f, half_day - 20).damage_pct, full);
+    assert_eq!(
+        stats_of(&f.world, f.hero).vision.to_int(),
+        vis_dawn,
+        "own Solar Day holds full +15% vision bonus"
+    );
     assert_eq!(
         break_of_dawn_delta(&f.world, f.hero).unwrap().heal_amp_pct,
         0

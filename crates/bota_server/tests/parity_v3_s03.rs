@@ -695,6 +695,40 @@ fn a_prowler_swing_started_above_ninety_percent_health_does_not_petrify() {
         });
     assert!(
         !petrified,
-        "expected no Petrify on the hit started above 90% HP, got Petrify"
+        "expected no Petrify on a wild Prowler hit started above 90% HP, got Petrify"
+    );
+
+    // Player-controlled Prowler Shaman is exempt from the wild 90% HP gate and petrifies at 100% HP.
+    let mut owned = Duel::new(HeroId::AXE, HeroId::LINA);
+    owned.cheat(0, Cheat::StartGame);
+    let (shaman, spot) = owned.spawn_camp_neutral(NeutralKind::ProwlerShaman);
+    owned.place(1, spot + Vec2::from_ints(100, 0));
+    owned.place(0, spot + Vec2::from_ints(-200, 0));
+    let world = owned.game.world_mut();
+    world.set_team(shaman, Team::Radiant);
+    world.owner.insert(shaman, bota_proto::SlotId(0));
+    world.fill_pools(shaman);
+    let shaman_id = owned
+        .game
+        .handle_of(0, shaman)
+        .expect("player-owned Prowler handle");
+    let lina_for_rad = owned
+        .game
+        .handle_of(0, owned.game.hero_of(1).expect("Lina"))
+        .expect("Lina visible to Radiant");
+    owned.order_from(
+        0,
+        Some(shaman_id),
+        Order::Attack {
+            target: Target::Unit(lina_for_rad),
+        },
+    );
+    assert!(
+        owned.until(90, |d| {
+            d.hero(1).effects.iter().any(|effect| {
+                effect.inflictor == Some(Inflictor::Ability(NeutralAbility::Petrify.id()))
+            })
+        }),
+        "expected player-controlled Prowler Shaman to trigger Petrify at 100% HP"
     );
 }

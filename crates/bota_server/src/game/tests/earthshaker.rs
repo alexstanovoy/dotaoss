@@ -1,13 +1,12 @@
 //! Earthshaker (`npc_dota_hero_earthshaker`) Dota 7.42 end-to-end tests.
 
 use bota_core::{ModifierKind, Odds, Talent, rules};
-use bota_proto::{DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId, Target, Team, Vec2};
+use bota_proto::{DamageKind, EffectId, Fixed, HeroId, Order, Target, Team, Vec2};
 
 use crate::game::{Dispel, DispelPower, Entity, Hit, World, wire_id};
 
 use super::hero_harness::{
-    HeroTestFixture, damage_on, give_item, grant_scepter, grant_shard, grant_talent, spawn_creep,
-    stats_of,
+    HeroTestFixture, damage_on, grant_scepter, grant_shard, grant_talent, spawn_creep, stats_of,
 };
 
 const FISSURE: u8 = 0;
@@ -203,14 +202,11 @@ fn fissure_shard_keeps_the_wall_cooldown_reduction_and_aftershock() {
 }
 
 #[test]
-fn enchant_totem_damage_range_true_strike_consumption_and_talents() {
+fn enchant_totem_damage_range_no_true_strike_consumption_and_talents() {
     let mut fx = es_fixture(220);
     fx.set_level_and_skills(fx.hero, 25, [0, 4, 0, 0]);
     grant_talent(&mut fx.world, fx.hero, Talent::EnchantTotemDamage);
     grant_talent(&mut fx.world, fx.hero, Talent::EnchantTotemCooldown);
-
-    // Give enemy Butterfly (evasion) to verify True Strike!
-    give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::BUTTERFLY);
 
     let base_dmg = stats_of(&fx.world, fx.hero).damage;
     fx.cast(0, TOTEM, Target::None);
@@ -218,11 +214,15 @@ fn enchant_totem_damage_range_true_strike_consumption_and_talents() {
     let cd = peak_cooldown(&mut fx, TOTEM, 18);
     assert_eq!(cd, 105, "L25L Enchant Totem cooldown");
 
-    // L4 (+400%) + L20L (+65%) = +465% base damage; +100 attack range = 250; True Strike (100%).
+    // L4 (+400%) + L20L (+65%) = +465% base damage; +100 attack range = 250; no True Strike (7.39+).
     let buffed = stats_of(&fx.world, fx.hero);
     assert_eq!(buffed.damage, base_dmg + base_dmg * 465 / 100);
     assert_eq!(buffed.attack_range, Fixed::from_int(250));
-    assert_eq!(buffed.accuracy, Odds::percent(100));
+    assert_eq!(
+        buffed.accuracy,
+        Odds::NEVER,
+        "Enchant Totem must not grant True Strike"
+    );
 
     // Attack enemy at 220 range (only reachable via +100 range!) and verify hit lands & consumes buff.
     let hp_before = fx.hp(fx.foe).to_int();
@@ -235,7 +235,7 @@ fn enchant_totem_damage_range_true_strike_consumption_and_talents() {
     fx.step(20);
     assert!(
         fx.hp(fx.foe).to_int() < hp_before,
-        "Enchant Totem True Strike attack must land through evasion"
+        "Enchant Totem attack must land at 220 range"
     );
     assert!(
         !has_effect(&fx, fx.hero, EffectId::ENCHANT_TOTEM),

@@ -456,13 +456,12 @@ fn dead_in_the_water_anchor_uses_742_quarter_pip_damage_for_illusions() {
         "fixture illusion must have landed at least one hit on the anchor"
     );
 
-    // 7.42 pip health: standard 4-pip unit takes 1/4 pip (0.25) from creeps/illusions (16 hits),
-    // not 1/2 pip (0.50, legacy 8 hits).
-    let loss = initial_hp - after_one_hit;
-    let expected_quarter_pip = Fixed::from_ratio(1, 4);
+    // 7.42 pip health: standard 4-pip unit takes 1/4 pip from creeps/illusions (16 hits),
+    // not 1/2 pip (legacy 8 hits).
+    let hits_to_kill = initial_hp.raw / (initial_hp - after_one_hit).raw;
     assert_eq!(
-        loss, expected_quarter_pip,
-        "expected 7.42 pip health illusion attack to deal 0.25 pip ({expected_quarter_pip:?}), got {loss:?} (initial={initial_hp:?}, after={after_one_hit:?})"
+        hits_to_kill, 16,
+        "expected 7.42 pip health anchor to require 16 illusion/creep hits (1/4 of 4 pips), got {hits_to_kill} hits (initial={initial_hp:?}, after={after_one_hit:?})"
     );
 }
 

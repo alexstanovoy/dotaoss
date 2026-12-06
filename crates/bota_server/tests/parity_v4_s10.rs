@@ -1778,6 +1778,10 @@ fn mana_draught_rejects_allied_lane_creep_target() {
         .find(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepMelee)
         .expect("allied creep spawned")
         .id;
+    let effects_before: Vec<EffectId> = m.views[0]
+        .unit(creep)
+        .map(|u| u.effects.iter().map(|e| e.id).collect())
+        .unwrap_or_default();
     let rejections = m.submit(
         0,
         Order::Use {
@@ -1791,8 +1795,12 @@ fn mana_draught_rejects_allied_lane_creep_target() {
         .map(|u| u.effects.iter().map(|e| e.id).collect())
         .unwrap_or_default();
     assert!(
-        !rejections.is_empty() && md_cd == 0 && creep_effects.is_empty(),
-        "S10-43: Mana Draught (DOTA_UNIT_TARGET_HERO) must reject an allied lane creep target without going on cooldown or buffing the creep (rejections={rejections:?}, md_cd={md_cd}, creep_effects={creep_effects:?})"
+        !rejections.is_empty()
+            && md_cd == 0
+            && creep_effects == effects_before
+            && !creep_effects.contains(&EffectId::MANA_DRAUGHT)
+            && !creep_effects.contains(&EffectId::CLARITY),
+        "S10-43: Mana Draught (DOTA_UNIT_TARGET_HERO) must reject an allied lane creep target without going on cooldown or buffing the creep (rejections={rejections:?}, md_cd={md_cd}, before={effects_before:?}, after={creep_effects:?})"
     );
 }
 
@@ -1823,7 +1831,7 @@ fn harpy_scout_take_off_drains_four_percent_max_mana_per_second() {
     let mana_after = m.views[0].unit(harpy).expect("harpy visible").mana;
     let net_loss = mana_before - mana_after;
     assert!(
-        net_loss >= 30,
-        "S10-44: Harpy Scout Take Off must drain 4% max mana/s (8/s minus 1/s regen = ~35 mana over 5s), got net_loss={net_loss} ({mana_before} -> {mana_after})"
+        (34..=36).contains(&net_loss),
+        "S10-44: Harpy Scout Take Off must drain exact 4% max mana/s (8/s minus 1/s regen = 35 mana over 5s), got net_loss={net_loss} ({mana_before} -> {mana_after})"
     );
 }

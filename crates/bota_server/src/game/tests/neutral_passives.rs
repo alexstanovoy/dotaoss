@@ -779,6 +779,38 @@ fn a_prowler_shaman_below_ninety_percent_roots_and_burns_its_target() {
     assert!(!world.rooted(hero), "and lets go after a second and a bit");
     assert!(world.tick > first);
     assert_ne!(world.pos(hero), Some(stood), "free, it walks");
+
+    // Contrast: a player-controlled Prowler Shaman is exempt from the wild 90% HP gate and
+    // petrifies even at full 100% HP.
+    let mut owned_world = day();
+    let foe = passive_hero(&mut owned_world, at(0));
+    let owned_shaman = awake(&mut owned_world, NeutralKind::ProwlerShaman, at(100));
+    owned_world.set_team(owned_shaman, Team::Dire);
+    owned_world
+        .owner
+        .insert(owned_shaman, bota_proto::SlotId(1));
+    owned_world.settle();
+    owned_world.fill_pools(foe);
+    owned_world.fill_pools(owned_shaman);
+    owned_world.set_order(
+        owned_shaman,
+        UnitOrder::Attack {
+            target: foe,
+            last_seen: at(0),
+        },
+    );
+    let mut petrified_at_full = false;
+    for _ in 0..120 {
+        owned_world.step();
+        if owned_world.rooted(foe) {
+            petrified_at_full = true;
+            break;
+        }
+    }
+    assert!(
+        petrified_at_full,
+        "player-controlled Prowler Shaman must trigger Petrify even at 100% HP"
+    );
 }
 
 #[test]

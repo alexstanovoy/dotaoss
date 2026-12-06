@@ -552,7 +552,8 @@ fn counter_helix_scepter_reduces_only_physical_damage_to_axe_after_block() {
 
     for (target, kind, attack, expected) in [
         (fx.hero, DamageKind::Physical, true, 20),
-        (fx.hero, DamageKind::Physical, false, 40),
+        // Dota 7.42a: Scepter Counter Helix reduces attack damage only, not physical spell damage.
+        (fx.hero, DamageKind::Physical, false, 100),
         (ally, DamageKind::Physical, false, 100),
         (fx.hero, DamageKind::Magical, true, 100),
         (fx.hero, DamageKind::Pure, true, 100),

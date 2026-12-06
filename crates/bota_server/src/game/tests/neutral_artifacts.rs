@@ -2118,7 +2118,12 @@ fn draught_on(world: &World, unit: Entity, item: ItemId) -> Option<Fixed> {
 fn mana_draught_restores_a_share_of_the_casters_mana_not_the_recipients() {
     let (mut world, hero, _, item) = armed_duel("item_mana_draught", false);
     let at = world.pos(hero).expect("standing") + Vec2::from_ints(100, 0);
-    let friend = bystander(&mut world, Team::Radiant, at);
+    // Dota 7.42a: Mana Draught targets heroes only, rejecting allied lane creeps.
+    let creep = bystander(&mut world, Team::Radiant, at + Vec2::from_ints(0, 100));
+    assert!(!world.use_neutral_active(hero, item, Target::Unit(wire_id(creep)), 600));
+    let friend = world.spawn_hero(Team::Radiant, at, SlotId(2), bota_proto::HeroId::SVEN);
+    world.ensure_stats(friend);
+    world.fill_pools(friend);
     world.stats.get_mut(hero).expect("stats").max_mana = Fixed::from_int(300);
     world.stats.get_mut(friend).expect("stats").max_mana = Fixed::from_int(1500);
     assert!(world.use_neutral_active(hero, item, Target::Unit(wire_id(friend)), 600));

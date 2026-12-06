@@ -615,6 +615,12 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// Redacting fogged Shrine readiness and sighted-only objective modifiers moves only the encoded
 /// stream digests and final digests of `dota+default` seeds 1 and 2, leaving all 62 world hashes
 /// and every `demo` and `solo_mid` digest bit-for-bit identical.
+/// W4 gameplay parity updates (Buckler hero/player-unit reach, Meteor Hammer tree felling,
+/// Shiva's caster-following vision, Manta formation shuffle, melee ward swing-range parity,
+/// Mana Draught/Harpy EffectIds, and combat/restoration fixes) leave `dota+default` seeds 1–2
+/// and `solo_mid` seed 6 bit-for-bit identical, move `demo` seed 3 from tick 10500 (world from
+/// 15000) and seed 4 from tick 7500 (world transiently at 12000), and move only the terminal
+/// digest of `solo_mid` seeds 5 and 7.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -670,14 +676,14 @@ const PINS: [Pinned; 7] = [
             (6000, 0xd338_5b33_539b_0855, 0x88d4_c408_81ec_3362),
             (7500, 0x1125_5ebf_2597_40aa, 0xcf3d_3450_113b_03f6),
             (9000, 0x280b_cdba_721b_75b9, 0x9938_bc06_4387_f3c4),
-            (10500, 0xcf9f_d451_1fba_c6a9, 0x57bd_bf94_166e_bece),
-            (12000, 0x6f1d_8596_0075_a614, 0x8490_ca6e_d13b_0da3),
-            (13500, 0x0f0c_c143_e4c7_dadc, 0x48fc_a83d_45a0_7603),
-            (15000, 0x3517_7d9a_cebc_9c5f, 0x7588_7c2d_8872_ea71),
-            (16500, 0x785a_cfca_5cd7_67ac, 0x1890_9692_af30_ddc7),
-            (18000, 0x5d36_f759_c174_99c9, 0xd87d_798c_e2b3_bad2),
+            (10500, 0xcf9f_d451_1fba_c6a9, 0xe7e8_d944_85c1_5bb8),
+            (12000, 0x6f1d_8596_0075_a614, 0x787b_7f57_d678_79a5),
+            (13500, 0x0f0c_c143_e4c7_dadc, 0xcd84_3c1a_fe11_e330),
+            (15000, 0xfee3_25b7_28d9_f842, 0x1049_1a16_ab11_ab50),
+            (16500, 0xa39d_d81f_0ec8_95c8, 0xa19c_43fd_b3cf_2e68),
+            (18000, 0x7a18_9ba5_d299_fa2d, 0x7c3b_96bf_9495_02ca),
         ],
-        last: 0xc7d3_1891_9489_0801,
+        last: 0xd2ee_ce1f_f0a0_e9b0,
     },
     Pinned {
         map: MapId(1),
@@ -689,16 +695,16 @@ const PINS: [Pinned; 7] = [
             (3000, 0x1d06_dc08_7192_d6fd, 0x0633_1912_d687_e2e1),
             (4500, 0x6ee1_7117_ffa9_5946, 0x3573_a39c_3a03_61ff),
             (6000, 0xa3db_aa5c_01c8_bdb3, 0xd199_e38c_84d6_dc09),
-            (7500, 0x3795_379a_aed7_52f4, 0xc146_bbdd_1cfb_57de),
-            (9000, 0x0d56_3758_ae67_b9ac, 0xa333_ebb7_769c_3426),
-            (10500, 0x97b8_4f69_3735_9ba8, 0xf3cc_eba6_104a_5952),
-            (12000, 0xdf78_d8f5_27bc_61fe, 0xe678_6600_c1f9_f42e),
-            (13500, 0x7079_1586_40d2_da3f, 0x0e62_1d7e_8b92_b445),
-            (15000, 0x12ee_447e_2ffd_a742, 0x043e_9e1c_509b_14f8),
-            (16500, 0x8489_4f5c_4d1c_0e08, 0x3b21_0bb5_51de_ca18),
-            (18000, 0x7cf2_475c_5e33_5832, 0x74da_3521_f7b9_6e29),
+            (7500, 0x3795_379a_aed7_52f4, 0x511e_eec0_6c0a_d577),
+            (9000, 0x0d56_3758_ae67_b9ac, 0x5038_588c_5a56_6497),
+            (10500, 0x97b8_4f69_3735_9ba8, 0xe2e1_de78_3bea_d973),
+            (12000, 0x0e08_765d_7465_2033, 0xaba3_4917_4dfc_d15c),
+            (13500, 0x7079_1586_40d2_da3f, 0x6d6a_d372_69ea_fb11),
+            (15000, 0x12ee_447e_2ffd_a742, 0x58ed_abcd_5377_7604),
+            (16500, 0x8489_4f5c_4d1c_0e08, 0x1f9f_335a_c70b_a978),
+            (18000, 0x7cf2_475c_5e33_5832, 0xcf18_9319_ed70_ea09),
         ],
-        last: 0xf096_f28f_9733_4bf6,
+        last: 0x9b63_7ec0_26b0_912c,
     },
     Pinned {
         map: MapId(0),
@@ -712,7 +718,7 @@ const PINS: [Pinned; 7] = [
             (6000, 0x9855_acfa_3117_8b79, 0xda97_3363_ffbf_6a5c),
             (7500, 0x98e6_d2f0_b749_466e, 0x9d64_bdf4_fabf_a2d9),
         ],
-        last: 0x3354_50a0_ecc6_d333,
+        last: 0xdf11_ff8a_91e6_b699,
     },
     Pinned {
         map: MapId(0),
@@ -739,6 +745,6 @@ const PINS: [Pinned; 7] = [
             (7500, 0x6f5c_6c1b_6db6_9628, 0xbea8_3b91_1ac4_7975),
             (9000, 0x564d_33a5_21d2_0972, 0x79b8_432f_a482_5097),
         ],
-        last: 0x2e9d_98ee_7540_ca3c,
+        last: 0xf05f_bbea_4cae_c561,
     },
 ];

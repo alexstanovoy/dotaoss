@@ -1326,8 +1326,8 @@ fn s09_22_witchbane_dormant_curio_preserves_5_2_percent_max_mana_damage() {
         "setup precondition: 5.2% ({expected}) must be distinguishable from 5% ({truncated_5pct})"
     );
     assert!(
-        actual >= expected - 1,
-        "Witchbane + Dormant Curio must deal 5.2% max mana ({expected} post-MR on {max_mana} mana), got {actual} (truncated to 5% = {truncated_5pct})"
+        (expected - 1..=expected).contains(&actual),
+        "Witchbane + Dormant Curio must deal exact 5.2% max mana ({expected} post-MR on {max_mana} mana), got {actual} (truncated to 5% = {truncated_5pct})"
     );
 }
 
@@ -1481,14 +1481,24 @@ fn s09_26_shadowraze_shard_with_debuff_amp_does_not_panic_server() {
     }
     game.advance(2);
 
-    // Currently panics inside `components/modifiers.rs` (`assert!(left <= rules::RAZE_DEBUFF_TICKS)`).
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         game.cast(0, AbilityId::RAZE_NEAR, Target::None);
         game.advance(SECOND);
+        assert!(
+            has_effect(game.hero(1), EffectId::SHADOWRAZE),
+            "Shadowraze must apply stack debuff to Axe"
+        );
+        // Base RAZE_DEBUFF_TICKS is 7s (210t); with Timeless (+10% debuff amp -> 231t),
+        // the stack must still be active past the base 210t window (check at +215t total).
+        game.advance(rules::RAZE_DEBUFF_TICKS.saturating_sub(SECOND) + 5);
+        assert!(
+            has_effect(game.hero(1), EffectId::SHADOWRAZE),
+            "Timeless-amplified Shadowraze stack must outlast unamplified base duration"
+        );
     }));
     assert!(
         outcome.is_ok(),
-        "Shard Shadowraze with Timeless debuff amplification must not panic the server"
+        "Shard Shadowraze with Timeless debuff amplification must extend stack duration without panicking the server"
     );
 }
 
@@ -1704,9 +1714,9 @@ fn s09_31_incoming_heal_amp_stacks_diminishingly_with_health_restoration() {
             _ => None,
         })
         .expect("setup precondition: Purification must heal Axe");
-    assert!(
-        (healed - 424).abs() <= 2,
-        "Incoming Heal Amp (+15%) + Sange (+16%) must stack diminishingly (expected ~424 HP, not multiplicative ~440 HP), got {healed}"
+    assert_eq!(
+        healed, 424,
+        "Incoming Heal Amp (+15%) + Sange (+16%) must stack diminishingly (exact 424 HP from 330 * 1.286, not multiplicative 440 HP), got {healed}"
     );
 }
 

@@ -1902,7 +1902,17 @@ fn item_demonicon_summons_lack_mana_break_last_will_and_purge() {
         .iter()
         .find(|u| u.attack_range.to_int() <= 200)
         .expect("Demonic Warrior present");
-    let archer_has_purge = !archer.abilities.is_empty();
+    let archer_purge_slot = archer
+        .abilities
+        .iter()
+        .position(|ab| ab.id == bota_core::NECRONOMICON_ARCHER_PURGE)
+        .map(|idx| AbilitySlot(idx as u8));
+    let archer_has_purge = archer_purge_slot.is_some();
+    assert_eq!(
+        warrior.true_sight_radius.map(Fixed::to_int),
+        Some(1000),
+        "Demonic Warrior must have 1000 True Sight radius"
+    );
 
     // Order the Demonic Warrior to attack Dire Lion and verify Mana Break burns mana.
     let mana_before = scene.hero(1).mana;
@@ -1981,6 +1991,26 @@ fn item_demonicon_summons_lack_mana_break_last_will_and_purge() {
          and Warrior Last Will (800 magical dmg): archer_has_purge={archer_has_purge}, \
          mana_burned={mana_burned}, last_will_dmg={last_will_dmg}"
     );
+
+    if let Some(purge_slot) = archer_purge_slot {
+        let lion_ms_before = scene.hero(1).move_speed;
+        let lion_target = scene.target(0, 1);
+        scene.issue(
+            0,
+            Some(archer.id),
+            Order::Cast {
+                slot: purge_slot,
+                target: lion_target,
+            },
+        );
+        scene.wait(15);
+        assert!(
+            scene.hero(1).move_speed < lion_ms_before,
+            "Demonic Archer Purge must slow Lion ({:?} -> {:?})",
+            lion_ms_before,
+            scene.hero(1).move_speed
+        );
+    }
 }
 
 /// Nullifier's 60% allied forced movement reduction must also apply to

@@ -122,6 +122,8 @@ pub(crate) fn stats() -> Stats {
         outgoing_heal_bp: rules::NOMINAL_BP,
         outgoing_ally_heal_amp_bp: 0,
         incoming_heal_bp: rules::NOMINAL_BP,
+        heal_restoration_bp: None,
+        counts_as_melee: true,
         illusion_attack_taken_bp: rules::NOMINAL_BP,
         slow_resist_bp: 0,
         accuracy: Odds::NEVER,

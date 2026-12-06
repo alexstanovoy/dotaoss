@@ -3148,12 +3148,24 @@ fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
         "Dandelion Amulet must go on cooldown after blocking"
     );
 
-    // Harmonizer's KV gives 7 percentage points per ready ability, plus 9% spell lifesteal.
+    // Harmonizer's KV gives 7 percentage points per ready ability, and +9% spell lifesteal per
+    // eligible ability on cooldown (0% when all abilities are off cooldown).
     equip(&mut world, rad, "item_harmonizer", "item_enhancement_vital");
     assert_eq!(world.mana_cost_rate_of(Some(rad)), 10_000);
     let slot = super::hero_harness::projected_slot(&world, rad, bota_proto::AbilityId::REQUIEM).0;
     cheat(&mut world, RADIANT, Cheat::LearnAbility { slot });
     assert_eq!(world.mana_cost_rate_of(Some(rad)), 9_300);
+    assert_eq!(world.stats.get(rad).unwrap().spell_lifesteal_pct, 0);
+    world
+        .abilities
+        .get_mut(rad)
+        .unwrap()
+        .slots
+        .iter_mut()
+        .find(|s| s.id == bota_proto::AbilityId::REQUIEM)
+        .unwrap()
+        .cooldown = 30;
+    world.refresh_stats();
     assert_eq!(world.stats.get(rad).unwrap().spell_lifesteal_pct, 9);
 
     // Enchanter's Bauble: amplifies enchantment stats!
