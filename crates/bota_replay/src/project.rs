@@ -10,11 +10,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bota_core::disclosure::{
-    attack_target, enemy_seat_hero_visible, infer_lotuses, knows_unit_event, lotus_next_growth,
-    objective_actor, sees_rooted_tree, wearer_only_stun, wearer_statuses,
+    attack_target, enemy_seat_hero_visible, has_sighted_state, infer_lotuses, knows_unit_event,
+    lotus_next_growth, objective_actor, project_planted_trees, redact_fogged_objective,
+    sees_rooted_tree, unit_attack_animation_ms, wear_disguise_activity, wear_sheet,
+    wearer_only_stun, wearer_statuses, worn_attack_phase,
 };
 use bota_core::visibility::{
-    breaks_disguise, ground_zone_is_public, item_used_visibility, jump_visibility,
+    breaks_disguise, finalize_ground_zones, item_used_visibility, jump_visibility,
     mischief_disguise, mischief_revealed_to, project_ground_zone, redact_item_used, redact_jump,
     team_knows_prognosticate, teleport_visible_to,
 };
@@ -25,7 +27,7 @@ use bota_proto::{
 };
 
 use crate::match_info::MatchGeometry;
-use crate::sight::{SightGround, SightViewers};
+use crate::sight::{ExtraSight, GroundDistillerTracker, SightGround, SightViewers};
 
 /// Visibility query abstraction: uses geometric [`SightGround`] (terrain cliffs, `SightBlock`
 /// opaque walls and standing trees, Roshan pit, flying vision, `vision_grant`, and `all_vision`)
@@ -35,6 +37,7 @@ enum SightOracle<'a> {
         ground: &'a SightGround,
         raw: &'a WorldView,
         team: Team,
+        extra: &'a [ExtraSight],
         viewers: OnceCell<SightViewers>,
     },
     Fallback {
@@ -43,12 +46,18 @@ enum SightOracle<'a> {
 }
 
 impl<'a> SightOracle<'a> {
-    fn from_view(raw: &'a WorldView, team: Team, ground: Option<&'a SightGround>) -> Self {
+    fn from_view(
+        raw: &'a WorldView,
+        team: Team,
+        ground: Option<&'a SightGround>,
+        extra: &'a [ExtraSight],
+    ) -> Self {
         if let Some(ground) = ground {
             return Self::Geometric {
                 ground,
                 raw,
                 team,
+                extra,
                 viewers: OnceCell::new(),
             };
         }
@@ -77,6 +86,15 @@ impl<'a> SightOracle<'a> {
                 }
             }
         }
+        for sight in extra {
+            let serves = sight.team == team
+                || (all_vision
+                    && team != Team::Neutral
+                    && matches!(sight.team, Team::Radiant | Team::Dire));
+            if serves && sight.radius > 0 {
+                sources.push((sight.at, Fixed::from_int(sight.radius).min(max_vis), None));
+            }
+        }
         Self::Fallback { sources }
     }
 
@@ -98,9 +116,10 @@ impl<'a> SightOracle<'a> {
                 ground,
                 raw,
                 team,
+                extra,
                 viewers,
             } => ground.sees_with_viewers(
-                viewers.get_or_init(|| ground.prepare_viewers(raw, *team)),
+                viewers.get_or_init(|| ground.prepare_viewers_with_extra(raw, *team, extra)),
                 center,
                 radius,
             ),
@@ -174,37 +193,6 @@ fn is_public_enemy_illusion(unit: &UnitView) -> bool {
         .any(|effect| bota_core::disclosure::public_illusion_effect(effect.id, effect.inflictor))
 }
 
-/// Copies a visible real hero's sheet onto a disguising enemy illusion (matching
-/// `bota_server::project::wear_sheet`) before enemy private fields are stripped.
-fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
-    let body = UnitView {
-        id: illusion.id,
-        team: illusion.team,
-        pos: illusion.pos,
-        facing: illusion.facing,
-        hp: illusion.hp,
-        max_hp: illusion.max_hp,
-        statuses: illusion.statuses,
-        effects: std::mem::take(&mut illusion.effects),
-        barriers: std::mem::take(&mut illusion.barriers),
-        activity: illusion.activity,
-        objective_ready: illusion.objective_ready,
-        deny: std::mem::take(&mut illusion.deny),
-        cast: illusion.cast,
-        forced: illusion.forced,
-        channel: illusion.channel,
-        action_phase: illusion.action_phase,
-        queue: std::mem::take(&mut illusion.queue),
-        ability_layout_epoch: illusion.ability_layout_epoch,
-        active_item: illusion.active_item,
-        is_illusion: illusion.is_illusion,
-        control_host: None,
-        summoned_by: None,
-        ..hero
-    };
-    *illusion = body;
-}
-
 #[derive(Clone, Copy, Debug)]
 struct RawUnitMeta {
     team: Team,
@@ -217,11 +205,14 @@ struct RawUnitMeta {
 struct StatefulMemory<'a> {
     enemy_sightings: &'a mut BTreeMap<SlotId, (u8, u32)>,
     known_felled: &'a mut BTreeSet<u32>,
-    known_planted: &'a mut BTreeSet<(i32, i32)>,
+    known_planted: &'a mut Vec<Vec2>,
+    known_planted_set: &'a mut BTreeSet<(i32, i32)>,
     known_planted_states: &'a mut BTreeMap<u32, PlantedTreeView>,
     planted_raw_to_local: &'a mut BTreeMap<u32, u32>,
     next_planted_id: &'a mut u32,
     known_pools: &'a mut BTreeMap<EntityId, PoolView>,
+    known_effect_caster_teams: &'a mut BTreeMap<(EntityId, EffectId), Team>,
+    extra_sights: &'a [ExtraSight],
     prev_clock: Option<(u32, u32)>,
     prev_raw_units: &'a BTreeMap<EntityId, RawUnitMeta>,
     prev_projectiles: &'a [ProjectileView],
@@ -478,7 +469,8 @@ fn project_view_inner(
 ) -> (WorldView, ProjectedMeta) {
     let mut v = src.clone();
     v.viewer = Some(team);
-    let oracle = SightOracle::from_view(src, team, sight);
+    let extra_sights = state.as_ref().map_or(&[][..], |mem| mem.extra_sights);
+    let oracle = SightOracle::from_view(src, team, sight, extra_sights);
     let UnitVisibility {
         raw_unit_meta,
         visible_units,
@@ -528,6 +520,34 @@ fn project_view_inner(
         }
     }
 
+    // Maintain caster-team memory for effects whose caster later dies (preventing dangling IDs
+    // while keeping CasterSide marks like Homing Missile / Track visible to the caster's team).
+    if let Some(mem) = state.as_mut() {
+        let mut active_keys: BTreeSet<(EntityId, EffectId)> = BTreeSet::new();
+        for u in &src.units {
+            for effect in &u.effects {
+                let key = (u.id, effect.id);
+                active_keys.insert(key);
+                if let Some(caster) = effect.caster
+                    && let Some(caster_team) = raw_unit_meta
+                        .get(&caster)
+                        .map(|meta| meta.team)
+                        .or_else(|| mem.prev_raw_units.get(&caster).map(|meta| meta.team))
+                        .or_else(|| {
+                            src.players
+                                .iter()
+                                .find(|pl| pl.unit == Some(caster))
+                                .map(|pl| pl.team)
+                        })
+                {
+                    mem.known_effect_caster_teams.insert(key, caster_team);
+                }
+            }
+        }
+        mem.known_effect_caster_teams
+            .retain(|key, _| active_keys.contains(key));
+    }
+
     for u in &mut v.units {
         if visible_mischief_units.contains(&u.id) {
             *u = mischief_disguise(u.id, u.pos, u.facing, u.team);
@@ -537,7 +557,34 @@ fn project_view_inner(
         // illusion's spawn sheet and mask its controller to the mimicked hero's slot.
         if let Some(&slot) = disguising_illusion_slots.get(&u.id) {
             if let Some(real_sheet) = visible_real_enemy_sheets.get(&slot) {
+                if let (Some((actual_point, _)), Some((shown_point, shown_backswing))) = (
+                    unit_attack_animation_ms(u),
+                    unit_attack_animation_ms(real_sheet),
+                ) {
+                    u.action_phase = worn_attack_phase(
+                        u.action_phase,
+                        bota_core::exact_attack_speed(u),
+                        actual_point,
+                        bota_core::exact_attack_speed(real_sheet),
+                        shown_point,
+                        shown_backswing,
+                    );
+                }
+                let hero_activity = real_sheet.activity;
+                let hero_move_speed = real_sheet.move_speed;
+                let hero_base_ms = real_sheet
+                    .hero
+                    .and_then(bota_core::hero_def)
+                    .map_or(0, |def| def.unit.move_speed);
+                let hero_attack_speed = bota_core::exact_attack_speed(real_sheet);
                 wear_sheet(u, real_sheet.clone());
+                u.activity = wear_disguise_activity(
+                    hero_activity,
+                    hero_move_speed,
+                    hero_base_ms,
+                    hero_attack_speed,
+                    u.action_phase.map(|phase| phase.phase),
+                );
             } else {
                 u.owner = Some(slot);
             }
@@ -554,23 +601,44 @@ fn project_view_inner(
         let public_illusion = is_public_enemy_illusion(u);
         let wearer_only = u.effects.iter().any(|effect| wearer_only_stun(effect.id));
         u.statuses.bits = wearer_statuses(u.statuses.bits, u.team == team, wearer_only);
+        let unit_id = u.id;
+        let unit_team = u.team;
+        let known_caster_teams = state.as_ref().map(|mem| &*mem.known_effect_caster_teams);
+        let prev_raw_units = state.as_ref().map(|mem| mem.prev_raw_units);
         u.effects.retain(|effect| {
             if wearer_only_stun(effect.id) {
                 return false;
             }
             bota_core::effect_def(effect.id).is_none_or(|def| {
-                def.audience.includes(team, Some(u.team), || {
-                    effect.caster.and_then(|caster| {
-                        raw_unit_meta
-                            .get(&caster)
-                            .map(|meta| meta.team)
-                            .or_else(|| {
-                                src.players
-                                    .iter()
-                                    .find(|pl| pl.unit == Some(caster))
-                                    .map(|pl| pl.team)
-                            })
-                    })
+                def.audience.includes(team, Some(unit_team), || {
+                    effect
+                        .caster
+                        .and_then(|caster| {
+                            raw_unit_meta
+                                .get(&caster)
+                                .map(|meta| meta.team)
+                                .or_else(|| {
+                                    prev_raw_units
+                                        .and_then(|prev| prev.get(&caster).map(|meta| meta.team))
+                                })
+                                .or_else(|| {
+                                    src.players
+                                        .iter()
+                                        .find(|pl| pl.unit == Some(caster))
+                                        .map(|pl| pl.team)
+                                })
+                        })
+                        .or_else(|| {
+                            known_caster_teams
+                                .and_then(|map| map.get(&(unit_id, effect.id)).copied())
+                        })
+                        .or_else(|| {
+                            (effect.caster.is_none()
+                                && def.audience == bota_core::EffectAudience::CasterSide
+                                && def.harmful
+                                && matches!(unit_team, Team::Radiant | Team::Dire))
+                            .then(|| unit_team.enemy())
+                        })
                 }) || (effect.id == EffectId::ILLUSION && public_illusion)
             })
         });
@@ -605,6 +673,9 @@ fn project_view_inner(
             }
             for ab in &mut u.abilities {
                 bota_core::redact_enemy_ability(ab);
+                ab.visible = bota_core::ability_visible(ab.id, false, |effect| {
+                    u.effects.iter().any(|held| held.id == effect)
+                });
             }
             for it in u.items.iter_mut().flatten().chain(&mut u.town_portal) {
                 it.cooldown_left = 0;
@@ -620,29 +691,8 @@ fn project_view_inner(
                 }
                 it.mana_cost = bota_core::item_def(it.id).map_or(0, |def| def.mana_cost);
             }
-            let sighted_objective = matches!(
-                u.kind,
-                UnitKind::Shrine | UnitKind::Watcher | UnitKind::LotusPool
-            );
-            let has_sighted_effect = u
-                .effects
-                .iter()
-                .any(|e| bota_core::effect_def(e.id).is_some_and(|d| d.sighted_only));
-            if (sighted_objective || has_sighted_effect) && !oracle.sees_point(u.pos) {
-                u.effects
-                    .retain(|e| bota_core::effect_def(e.id).is_none_or(|d| !d.sighted_only));
-                match u.kind {
-                    UnitKind::Shrine => u.gathering = None,
-                    UnitKind::Watcher => {
-                        u.lit_for = None;
-                        u.objective_ready = None;
-                        u.team = Team::Neutral;
-                    }
-                    UnitKind::LotusPool if u.gathering.is_some_and(|g| g.side != team) => {
-                        u.gathering = None;
-                    }
-                    _ => {}
-                }
+            if has_sighted_state(u) && !oracle.sees_point(u.pos) {
+                redact_fogged_objective(u, team);
             }
         } else if let Some(bota_proto::DenyEligibility::Only(issuers)) = &mut u.deny {
             issuers.retain(|id| visible_units.contains(id));
@@ -694,14 +744,17 @@ fn project_view_inner(
     }
 
     v.aggro.retain_mut(|entry| {
-        let Some(user) = raw_unit_meta
-            .get(&entry.unit)
-            .filter(|_| visible_units.contains(&entry.unit))
-        else {
+        let Some(user) = raw_unit_meta.get(&entry.unit).filter(|_| {
+            visible_units.contains(&entry.unit) && !visible_mischief_units.contains(&entry.unit)
+        }) else {
             return false;
         };
         let (u_team, u_kind) = (user.team, user.kind);
         let own = u_team == team;
+        let raw_target = entry.target;
+        if raw_target.is_some_and(|t| !visible_units.contains(&t)) {
+            entry.chasing = false;
+        }
         if !own {
             entry.swing = None;
         }
@@ -761,31 +814,13 @@ fn project_view_inner(
             });
         }
         v.felled_trees = mem.known_felled.iter().copied().collect();
-        let raw_planted: BTreeSet<(i32, i32)> = src
-            .planted_trees
-            .iter()
-            .map(|p| (p.x.raw, p.y.raw))
-            .collect();
-        for &p in &src.planted_trees {
-            if oracle.sees_point(p) {
-                mem.known_planted.insert((p.x.raw, p.y.raw));
-            }
-        }
-        mem.known_planted.retain(|&(x, y)| {
-            raw_planted.contains(&(x, y))
-                || !oracle.sees_point(Vec2 {
-                    x: Fixed { raw: x },
-                    y: Fixed { raw: y },
-                })
-        });
-        v.planted_trees = mem
-            .known_planted
-            .iter()
-            .map(|&(x, y)| Vec2 {
-                x: Fixed { raw: x },
-                y: Fixed { raw: y },
-            })
-            .collect();
+        project_planted_trees(
+            mem.known_planted,
+            mem.known_planted_set,
+            &src.planted_trees,
+            |p| oracle.sees_point(p),
+        );
+        v.planted_trees = mem.known_planted.clone();
 
         let raw_state_ids: BTreeSet<u32> = src.planted_tree_states.iter().map(|s| s.id).collect();
         for st in &src.planted_tree_states {
@@ -947,11 +982,7 @@ fn project_view_inner(
     v.ground_zones.retain_mut(|zone| {
         project_ground_zone(zone, team, |at, radius| oracle.sees_circle(at, radius))
     });
-    v.ground_zones
-        .sort_by_key(|zone| !ground_zone_is_public(zone.ability));
-    for (idx, zone) in v.ground_zones.iter_mut().enumerate() {
-        zone.id = idx as u32;
-    }
+    finalize_ground_zones(Some(team), &mut v.ground_zones);
 
     let scoreboard_units: BTreeSet<EntityId> = src.players.iter().filter_map(|p| p.unit).collect();
 
@@ -1122,17 +1153,19 @@ fn project_events_inner(
                 {
                     false
                 } else {
-                    if killer.is_some_and(|k| {
+                    let hide_dealer = killer.is_some_and(|k| {
                         let public_credit = announced.is_some_and(|def| def.killer_announced)
                             && (ctx.scoreboard_units.contains(&k)
                                 || ctx.raw_meta(k).is_some_and(|meta| {
                                     meta.kind == UnitKind::Hero && !meta.is_illusion
                                 }));
-                        ctx.disguise_bodies.contains(&k)
-                            || (!public_credit && !ctx.was_visible(k) && !killed_by_own)
-                    }) {
+                        !public_credit && !ctx.was_visible(k) && !killed_by_own
+                    });
+                    if hide_dealer {
                         *killer = None;
                         *assists = 0;
+                    } else if killer.is_some_and(|k| ctx.disguise_bodies.contains(&k)) {
+                        *killer = None;
                     }
                     if credited_hero
                         .as_deref()
@@ -1197,12 +1230,17 @@ fn project_events_inner(
                 if !ctx.knows_unit_event(*target) {
                     false
                 } else {
+                    let dead_seated_hero = |s: EntityId| {
+                        !ctx.raw_unit_meta.contains_key(&s) && ctx.scoreboard_units.contains(&s)
+                    };
                     if source.is_some_and(|s| {
-                        !ctx.visible_units.contains(&s) || ctx.disguise_bodies.contains(&s)
+                        !dead_seated_hero(s)
+                            && (!ctx.visible_units.contains(&s) || ctx.disguise_bodies.contains(&s))
                     }) {
                         let hide_inflictor = source.is_some_and(|s| {
-                            !ctx.visible_units.contains(&s)
-                                || ctx.visible_mischief_units.contains(&s)
+                            !dead_seated_hero(s)
+                                && (!ctx.visible_units.contains(&s)
+                                    || ctx.visible_mischief_units.contains(&s))
                         });
                         *source = None;
                         if hide_inflictor {
@@ -1216,8 +1254,12 @@ fn project_events_inner(
                 if !ctx.knows_unit_event(*target) {
                     false
                 } else {
+                    let dead_seated_hero = |s: EntityId| {
+                        !ctx.raw_unit_meta.contains_key(&s) && ctx.scoreboard_units.contains(&s)
+                    };
                     if source.is_some_and(|s| {
-                        !ctx.visible_units.contains(&s) || ctx.disguise_bodies.contains(&s)
+                        !dead_seated_hero(s)
+                            && (!ctx.visible_units.contains(&s) || ctx.disguise_bodies.contains(&s))
                     }) {
                         *source = None;
                     }
@@ -1345,9 +1387,13 @@ fn project_events_inner(
                     true
                 }
             }
-            EventKind::ShrineActivated { by, team, .. } => {
-                *by = objective_actor(ctx.team, *team, *by);
-                true
+            EventKind::ShrineActivated { unit, by, team, .. } => {
+                if *team != ctx.team && !ctx.sees_unit_pos(*unit) {
+                    false
+                } else {
+                    *by = objective_actor(ctx.team, *team, *by);
+                    true
+                }
             }
             EventKind::Teleported { slot, .. } => {
                 ctx.team_slots.contains(slot)
@@ -1454,7 +1500,7 @@ pub(crate) fn project_events_for_team_with_sight(
     team: Team,
     sight: Option<&SightGround>,
 ) -> Vec<EventKind> {
-    let oracle = SightOracle::from_view(view, team, sight);
+    let oracle = SightOracle::from_view(view, team, sight, &[]);
     let UnitVisibility {
         visible_units,
         raw_unit_meta,
@@ -1602,7 +1648,8 @@ fn project_heard(
 #[derive(Clone, Debug, Default)]
 struct ActiveDisguise {
     bodies: BTreeSet<EntityId>,
-    exposed: bool,
+    real_hero: Option<EntityId>,
+    illusion_exposed: bool,
     mischief_exposed: bool,
 }
 
@@ -1632,16 +1679,21 @@ pub struct TeamProjector {
     // Per-team entity handle remapping (`raw -> local idx`, `generation = 0`).
     raw_to_local: BTreeMap<EntityId, u32>,
     next_local: u32,
+    founding: Option<u32>,
     handle_rng: u64,
     active_disguises: BTreeMap<SlotId, ActiveDisguise>,
     // Stateful fog memory.
     enemy_sightings: BTreeMap<SlotId, (u8, u32)>,
     known_felled: BTreeSet<u32>,
-    known_planted: BTreeSet<(i32, i32)>,
+    known_planted: Vec<Vec2>,
+    known_planted_set: BTreeSet<(i32, i32)>,
     known_planted_states: BTreeMap<u32, PlantedTreeView>,
     planted_raw_to_local: BTreeMap<u32, u32>,
     next_planted_id: u32,
     known_pools: BTreeMap<EntityId, PoolView>,
+    known_effect_caster_teams: BTreeMap<(EntityId, EffectId), Team>,
+    ground_distillers: GroundDistillerTracker,
+    pending_orders: Option<(u32, Vec<SlotOrder>)>,
     // Previous & latest tick raw visibility state for event/order projection.
     last_raw_view: Option<WorldView>,
     prev_projectiles: Vec<ProjectileView>,
@@ -1685,15 +1737,20 @@ impl TeamProjector {
             sight_ground: None,
             raw_to_local: BTreeMap::new(),
             next_local: 0,
+            founding: None,
             handle_rng: seed,
             active_disguises: BTreeMap::new(),
             enemy_sightings: BTreeMap::new(),
             known_felled: BTreeSet::new(),
-            known_planted: BTreeSet::new(),
+            known_planted: Vec::new(),
+            known_planted_set: BTreeSet::new(),
             known_planted_states: BTreeMap::new(),
             planted_raw_to_local: BTreeMap::new(),
             next_planted_id: 0,
             known_pools: BTreeMap::new(),
+            known_effect_caster_teams: BTreeMap::new(),
+            ground_distillers: GroundDistillerTracker::default(),
+            pending_orders: None,
             last_raw_view: None,
             prev_projectiles: Vec::new(),
             prev_raw_units: BTreeMap::new(),
@@ -1766,37 +1823,52 @@ impl TeamProjector {
         }
     }
 
-    /// Mirrors `bota_server::Handles::unmask`: rotates enemy handles only when a disguise is
-    /// exposed to the viewer (and when an exposed disguise ends after all standing illusions
-    /// expire), never when illusions merely walk into fog or start and end unseen in fog.
+    /// Mirrors `bota_server::Handles::unmask`: rotates enemy handles only when an illusion or
+    /// Mischief disguise is exposed to the viewer (and forgets the hero's alias when an exposed
+    /// disguise ends out of sight), never rotating a continuously visible hero when unseen
+    /// fogged illusions spawn or expire.
     fn rotate_disguise_handles(&mut self, raw: &WorldView, meta: &ProjectedMeta) {
         let prev = std::mem::take(&mut self.active_disguises);
         for (slot, old) in &prev {
-            if !meta.raw_disguise_groups.contains_key(slot) && old.exposed {
-                for body in &old.bodies {
-                    self.raw_to_local.remove(body);
+            if !meta.raw_disguise_groups.contains_key(slot) {
+                let hero_visible = old
+                    .real_hero
+                    .is_some_and(|id| meta.visible_units.contains(&id));
+                if old.mischief_exposed || (old.illusion_exposed && !hero_visible) {
+                    for body in &old.bodies {
+                        self.raw_to_local.remove(body);
+                    }
                 }
             }
         }
         for (&slot, bodies) in &meta.raw_disguise_groups {
             let old = prev.get(&slot);
-            let currently_visible = bodies.iter().any(|id| meta.visible_units.contains(id));
-            let prev_exposed = old.is_some_and(|d| d.exposed);
+            let real_hero = raw.player(slot).and_then(|p| p.unit);
+            let has_illusions = bodies.iter().any(|id| Some(*id) != real_hero);
+            let sees_illusion = bodies
+                .iter()
+                .any(|id| Some(*id) != real_hero && meta.visible_units.contains(id));
+            let sees_hero = real_hero.is_some_and(|id| meta.visible_units.contains(&id));
+            let prev_illusion = old.is_some_and(|d| d.illusion_exposed);
             let prev_mischief = old.is_some_and(|d| d.mischief_exposed);
             let mischief_now = meta.raw_mischief_slots.contains(&slot);
-            let exposed = prev_exposed || currently_visible;
-            let mischief_exposed = mischief_now && (prev_mischief || currently_visible);
+            let illusion_exposed = has_illusions && (prev_illusion || sees_illusion);
+            let mischief_exposed = mischief_now && (prev_mischief || sees_hero);
 
-            if ((mischief_now && currently_visible && !prev_mischief)
-                || (!mischief_now && prev_mischief))
-                && let Some(real_id) = raw.player(slot).and_then(|p| p.unit)
+            if ((mischief_now && sees_hero && !prev_mischief)
+                || (!mischief_now && prev_mischief)
+                || (prev_illusion && !has_illusions && !sees_hero))
+                && let Some(real_id) = real_hero
             {
                 self.raw_to_local.remove(&real_id);
             }
 
-            let new_body_appeared =
-                old.is_none_or(|d| bodies.iter().any(|b| !d.bodies.contains(b)));
-            if currently_visible && (!prev_exposed || new_body_appeared) {
+            let new_illusion_appeared = old.is_none_or(|d| {
+                bodies
+                    .iter()
+                    .any(|b| Some(*b) != real_hero && !d.bodies.contains(b))
+            });
+            if sees_illusion && (!prev_illusion || new_illusion_appeared) {
                 if let Some(d) = old {
                     for body in &d.bodies {
                         self.raw_to_local.remove(body);
@@ -1811,7 +1883,8 @@ impl TeamProjector {
                 slot,
                 ActiveDisguise {
                     bodies: bodies.clone(),
-                    exposed,
+                    real_hero,
+                    illusion_exposed,
                     mischief_exposed,
                 },
             );
@@ -1825,13 +1898,26 @@ impl TeamProjector {
                 fresh.push(*id);
             }
         });
-        fresh.sort_unstable();
+        let founding = self.founding.unwrap_or(0);
+        let active_disguises = &self.active_disguises;
+        let set_up = |id: &EntityId| {
+            id.idx < founding
+                && id.generation == 1
+                && !active_disguises.values().any(|d| {
+                    (d.illusion_exposed || d.mischief_exposed)
+                        && (d.real_hero == Some(*id) || d.bodies.contains(id))
+                })
+        };
+        fresh.sort_unstable_by_key(|id| (!set_up(id), *id));
         fresh.dedup();
-        // Deterministically shuffle freshly introduced handles so simultaneous bodies (notably
-        // a real hero rotated alongside its illusions) never reveal raw allocator ordering.
-        for last in (1..fresh.len()).rev() {
+        // Founding entities (match-start buildings, objectives, heroes, couriers — never
+        // exposed disguised bodies) are named first in slot order, matching live `Handles::rename`;
+        // all later or disguised handles are deterministically shuffled.
+        let since = fresh.partition_point(set_up);
+        let later = &mut fresh[since..];
+        for last in (1..later.len()).rev() {
             let pick = (splitmix64(&mut self.handle_rng) % (last as u64 + 1)) as usize;
-            fresh.swap(last, pick);
+            later.swap(last, pick);
         }
         for raw in fresh {
             let idx = self.next_local;
@@ -1853,16 +1939,47 @@ impl TeamProjector {
     /// handle-remapped FoW [`WorldView`], with the side facts last noted for its tick.
     #[must_use]
     pub(crate) fn project_view(&mut self, raw: &WorldView) -> WorldView {
+        if self.last_raw_view.is_none() && self.founding.is_none() && raw.tick <= 1 {
+            self.founding = Some(
+                raw.units
+                    .iter()
+                    .filter(|u| u.id.generation == 1)
+                    .map(|u| u.id.idx + 1)
+                    .max()
+                    .unwrap_or(0),
+            );
+        }
+        for skipped in &raw.skipped_ticks {
+            self.ground_distillers
+                .observe_events(&skipped.events, skipped.tick, |caster| {
+                    raw.units
+                        .iter()
+                        .find(|u| u.id == caster)
+                        .map(|u| u.team)
+                        .or_else(|| self.curr_raw_units.get(&caster).map(|meta| meta.team))
+                        .or_else(|| {
+                            raw.players
+                                .iter()
+                                .find(|pl| pl.unit == Some(caster))
+                                .map(|pl| pl.team)
+                        })
+                });
+        }
+        self.ground_distillers.advance(raw, unit_is_illusion);
+        let extra_sights = self.ground_distillers.extra_sights();
         self.refresh_sight(raw);
         let sight = self.sight_ground.as_ref();
         let state = StatefulMemory {
             enemy_sightings: &mut self.enemy_sightings,
             known_felled: &mut self.known_felled,
             known_planted: &mut self.known_planted,
+            known_planted_set: &mut self.known_planted_set,
             known_planted_states: &mut self.known_planted_states,
             planted_raw_to_local: &mut self.planted_raw_to_local,
             next_planted_id: &mut self.next_planted_id,
             known_pools: &mut self.known_pools,
+            known_effect_caster_teams: &mut self.known_effect_caster_teams,
+            extra_sights: &extra_sights,
             prev_clock: self.last_raw_view.as_ref().map(|previous| {
                 (
                     previous.game_tick(),
@@ -1923,10 +2040,30 @@ impl TeamProjector {
     /// this team's namespace.
     #[must_use]
     pub fn project_events(&mut self, events: &[EventKind]) -> Vec<EventKind> {
+        let tick = self.last_raw_view.as_ref().map_or(0, |view| view.tick);
+        self.project_events_at(tick, events)
+    }
+
+    fn project_events_at(&mut self, tick: u32, events: &[EventKind]) -> Vec<EventKind> {
+        self.ground_distillers
+            .observe_events(events, tick, |caster| {
+                self.curr_raw_units
+                    .get(&caster)
+                    .or_else(|| self.prev_raw_units.get(&caster))
+                    .map(|meta| meta.team)
+                    .or_else(|| {
+                        self.last_raw_view
+                            .as_ref()?
+                            .players
+                            .iter()
+                            .find(|pl| pl.unit == Some(caster))
+                            .map(|pl| pl.team)
+                    })
+            });
         let Some(raw) = self.last_raw_view.as_ref() else {
             let mut out = match project_msg_for_team_with_view(
                 &ServerMsg::Events {
-                    tick: 0,
+                    tick,
                     events: events.to_vec(),
                 },
                 None,
@@ -1942,7 +2079,9 @@ impl TeamProjector {
             });
             return out;
         };
-        let oracle = SightOracle::from_view(raw, self.team, self.sight_ground.as_ref());
+        let extra_sights = self.ground_distillers.extra_sights();
+        let oracle =
+            SightOracle::from_view(raw, self.team, self.sight_ground.as_ref(), &extra_sights);
         let mut team_slots = BTreeSet::new();
         let mut scoreboard_units = BTreeSet::new();
         for pl in &raw.players {
@@ -1983,18 +2122,26 @@ impl TeamProjector {
         out
     }
 
-    /// Projects an order batch against the most recently projected team snapshot.
+    /// Projects an order batch against the most recently projected team snapshot (falling back to
+    /// the `MatchStart` roster for unit-less seat orders before the first snapshot arrives).
     #[must_use]
     pub fn project_orders(&mut self, orders: &[SlotOrder]) -> Vec<SlotOrder> {
-        let Some(raw) = self.last_raw_view.as_ref() else {
+        let team_slots: BTreeSet<SlotId> = if let Some(raw) = self.last_raw_view.as_ref() {
+            raw.players
+                .iter()
+                .filter(|p| p.team == self.team)
+                .map(|p| p.slot)
+                .collect()
+        } else if let Some(statics) = self.statics.as_ref() {
+            statics
+                .roster()
+                .iter()
+                .filter(|p| p.team == self.team)
+                .map(|p| p.slot)
+                .collect()
+        } else {
             return Vec::new();
         };
-        let team_slots: BTreeSet<SlotId> = raw
-            .players
-            .iter()
-            .filter(|p| p.team == self.team)
-            .map(|p| p.slot)
-            .collect();
         orders
             .iter()
             .filter(|o| team_slots.contains(&o.slot))
@@ -2033,12 +2180,87 @@ impl TeamProjector {
         (orders, view)
     }
 
+    /// Projects one record of a replay in file order into `out`, buffering same-tick
+    /// `ReplayRecord::Orders(T)` until `Snapshot(T)` arrives so both `Snapshot(T)` and
+    /// `Orders(T)` (with remapped visible unit handles) survive without dropping either message.
+    pub fn project_record_into(&mut self, record: &ReplayRecord, out: &mut Vec<ServerMsg>) {
+        match record {
+            ReplayRecord::Orders { tick, orders }
+            | ReplayRecord::Msg(ServerMsg::Orders { tick, orders }) => {
+                if self.last_raw_view.as_ref().is_some_and(|v| v.tick == *tick) {
+                    out.push(ServerMsg::Orders {
+                        tick: *tick,
+                        orders: self.project_orders(orders),
+                    });
+                    return;
+                }
+                if self
+                    .pending_orders
+                    .as_ref()
+                    .is_some_and(|(t, _)| *t != *tick)
+                {
+                    self.drain_buffered_orders(out);
+                }
+                match &mut self.pending_orders {
+                    Some((_, buffered)) => buffered.extend_from_slice(orders),
+                    None => self.pending_orders = Some((*tick, orders.clone())),
+                }
+            }
+            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
+                if self
+                    .pending_orders
+                    .as_ref()
+                    .is_some_and(|(t, _)| *t != view.tick)
+                {
+                    self.drain_buffered_orders(out);
+                }
+                let same_tick_orders = self.pending_orders.take().filter(|(t, _)| *t == view.tick);
+                let projected = self.project_view(view);
+                out.push(ServerMsg::Snapshot { view: projected });
+                if let Some((tick, raw_orders)) = same_tick_orders {
+                    out.push(ServerMsg::Orders {
+                        tick,
+                        orders: self.project_orders(&raw_orders),
+                    });
+                }
+            }
+            ReplayRecord::Msg(ServerMsg::MatchStart { .. }) => {
+                self.pending_orders = None;
+                self.ground_distillers.clear();
+                if let Some(msg) = self.project_record(record) {
+                    out.push(msg);
+                }
+            }
+            other => {
+                if let Some(msg) = self.project_record(other) {
+                    out.push(msg);
+                }
+            }
+        }
+    }
+
+    /// Flushes any buffered `Orders(T)` whose accompanying `Snapshot(T)` never arrived (for
+    /// example at EOF or before a seek), projecting surviving own-team orders against the latest
+    /// known snapshot or `MatchStart` roster.
+    pub fn drain_buffered_orders(&mut self, out: &mut Vec<ServerMsg>) {
+        if let Some((tick, raw_orders)) = self.pending_orders.take() {
+            let orders = self.project_orders(&raw_orders);
+            if !orders.is_empty() {
+                out.push(ServerMsg::Orders { tick, orders });
+            }
+        }
+    }
+
     /// Projects one record of a replay in sequence, the one way a stream comes into a team's view:
     /// the records of `ReplayPlayer::poll_played` or of a
     /// replay file, in file order. A message, an order batch or a line heard is projected
     /// (initializing geometry on `MatchStart`, projecting `Snapshot`, `Events` and `Orders` with
     /// stateful fog memory and per-team handle remapping); side facts are taken into what the next
     /// snapshot is projected with; the header and other records tell nothing to a side.
+    ///
+    /// For streams whose `Orders(T)` precede `Snapshot(T)` in file order, prefer
+    /// [`Self::project_record_into`] (plus [`Self::drain_buffered_orders`] at EOF) so both
+    /// `Snapshot(T)` and `Orders(T)` are emitted without dropping either.
     #[must_use]
     pub fn project_record(&mut self, record: &ReplayRecord) -> Option<ServerMsg> {
         match record {
@@ -2063,6 +2285,8 @@ impl TeamProjector {
     pub(crate) fn project_msg(&mut self, msg: &ServerMsg) -> Option<ServerMsg> {
         Some(match msg {
             ServerMsg::MatchStart { info } => {
+                self.pending_orders = None;
+                self.ground_distillers.clear();
                 if self.next_local == 0 {
                     self.handle_rng ^= info.match_id.wrapping_mul(0x9E37_79B9_7F4A_7C15);
                 }
@@ -2076,7 +2300,7 @@ impl TeamProjector {
             },
             ServerMsg::Events { tick, events } => ServerMsg::Events {
                 tick: *tick,
-                events: self.project_events(events),
+                events: self.project_events_at(*tick, events),
             },
             ServerMsg::Orders { tick, orders } => ServerMsg::Orders {
                 tick: *tick,
@@ -2101,7 +2325,10 @@ impl TeamProjector {
                 },
                 |id| {
                     let view = self.last_raw_view.as_ref()?;
-                    if heard.tick != Some(view.tick) || !self.curr_visible_units.contains(&id) {
+                    if heard.tick != Some(view.tick)
+                        || (!self.curr_visible_units.contains(&id)
+                            && !self.curr_order_objects.contains(&id))
+                    {
                         return None;
                     }
                     self.remapped_id(id)
@@ -2798,14 +3025,16 @@ mod tests {
         assert!(rad.teleports.is_empty());
         assert_eq!(rad.ground_zones.len(), 2);
         assert_eq!(rad.ground_zones[0].id, 0);
+        assert_eq!(rad.ground_zones[0].team, Team::Radiant);
         assert_eq!(
-            rad.ground_zones[0].remaining_ticks, 0,
-            "visible enemy ground zone must redact remaining_ticks"
+            rad.ground_zones[0].remaining_ticks, 75,
+            "allied ground zone sorts first with viewer priority and preserves remaining_ticks"
         );
         assert_eq!(rad.ground_zones[1].id, 1);
+        assert_eq!(rad.ground_zones[1].team, Team::Dire);
         assert_eq!(
-            rad.ground_zones[1].remaining_ticks, 75,
-            "allied ground zone preserves remaining_ticks"
+            rad.ground_zones[1].remaining_ticks, 0,
+            "visible enemy ground zone sorts after own-side zone and redacts remaining_ticks"
         );
 
         // Event filtering keeps own Scan and strips enemy Scan.
@@ -5230,6 +5459,43 @@ mod tests {
             let own = TeamProjector::new(Team::Dire).project_view(&raw).units[0].abilities[0];
             assert_eq!((own.aim, own.passive), (aim, passive));
         }
+
+        // Raised upgrade max_level (Invoker Quas 9->8, Dragon Knight Elder Dragon Form 4->3)
+        // resets to the base ability's max_level for enemies while staying raised for own side.
+        for (hero, ability, raised_max, base_max) in [
+            (HeroId::INVOKER, AbilityId::QUAS, 9u8, 8u8),
+            (
+                HeroId::DRAGON_KNIGHT,
+                AbilityId::ELDER_DRAGON_FORM,
+                4u8,
+                3u8,
+            ),
+        ] {
+            let mut unit = test_hero(
+                id,
+                Team::Dire,
+                SlotId(5),
+                hero,
+                SeenBy {
+                    radiant: true,
+                    dire: true,
+                },
+            );
+            unit.abilities[0].id = ability;
+            unit.abilities[0].max_level = raised_max;
+            let raw = WorldView {
+                units: vec![unit],
+                ..Default::default()
+            };
+            let enemy_slot =
+                TeamProjector::new(Team::Radiant).project_view(&raw).units[0].abilities[0];
+            assert_eq!(
+                enemy_slot.max_level, base_max,
+                "{ability:?} enemy max_level"
+            );
+            let own_slot = TeamProjector::new(Team::Dire).project_view(&raw).units[0].abilities[0];
+            assert_eq!(own_slot.max_level, raised_max, "{ability:?} own max_level");
+        }
     }
 
     #[test]
@@ -5426,6 +5692,49 @@ mod tests {
         assert_eq!(
             rv3.planted_tree_states[0].id, 1,
             "replanted tree reusing raw id must allocate fresh monotonic viewer-local id"
+        );
+
+        // Mixed-team visible ground zones sort own-side first before contiguous renumbering.
+        let mut mixed = raw3;
+        mixed.tick = 130;
+        mixed.ground_zones = vec![
+            GroundZoneView {
+                id: 0,
+                ability: AbilityId::MACROPYRE,
+                team: Team::Dire,
+                center: Vec2::from_ints(1000, 1000),
+                radius: 300,
+                remaining_ticks: 90,
+                formation_ticks: 0,
+            },
+            GroundZoneView {
+                id: 1,
+                ability: AbilityId::MACROPYRE,
+                team: Team::Radiant,
+                center: Vec2::from_ints(1000, 1000),
+                radius: 300,
+                remaining_ticks: 45,
+                formation_ticks: 0,
+            },
+        ];
+        mixed.units[1].pos = Vec2::from_ints(1050, 1000);
+        let rv_mixed = rad_proj.project_view(&mixed);
+        let dv_mixed = dire_proj.project_view(&mixed);
+        assert_eq!(
+            rv_mixed
+                .ground_zones
+                .iter()
+                .map(|z| (z.id, z.team, z.remaining_ticks))
+                .collect::<Vec<_>>(),
+            vec![(0, Team::Radiant, 45), (1, Team::Dire, 0)]
+        );
+        assert_eq!(
+            dv_mixed
+                .ground_zones
+                .iter()
+                .map(|z| (z.id, z.team, z.remaining_ticks))
+                .collect::<Vec<_>>(),
+            vec![(0, Team::Dire, 90), (1, Team::Radiant, 0)]
         );
     }
 

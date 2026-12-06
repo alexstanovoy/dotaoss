@@ -2120,18 +2120,19 @@ fn replay_disguised_illusion_matches_live_attack_action_phase() {
     let records = game.game.take_records();
     let projected = project_all(&records, &start, Team::Radiant);
     for (tick, pos, live_phase) in live_phases {
-        let replay_phase = projected
+        let replay_body = projected
             .iter()
             .find(|(t, _)| *t == tick)
             .and_then(|(_, view)| {
                 view.units
                     .iter()
-                    .filter(|u| u.team == Team::Dire && u.kind == UnitKind::Hero)
-                    .min_by_key(|u| u.pos.distance_squared(pos))
+                    .find(|u| u.team == Team::Dire && u.kind == UnitKind::Hero && u.pos == pos)
             })
-            .and_then(|u| u.action_phase);
+            .unwrap_or_else(|| {
+                panic!("TeamProjector missing visible disguised attacking body at {pos:?} on tick {tick}")
+            });
         assert_eq!(
-            replay_phase, live_phase,
+            replay_body.action_phase, live_phase,
             "TeamProjector disguised illusion action_phase must match live worn_attack_phase scaling at tick {tick}"
         );
     }

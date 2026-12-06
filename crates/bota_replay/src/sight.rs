@@ -9,9 +9,147 @@
 use std::sync::Arc;
 
 use bota_core::{CellGrid, SightBlock, rules};
-use bota_proto::{Fixed, Team, Vec2, WorldView};
+use bota_proto::{
+    EntityId, EventKind, Fixed, ItemId, StatusFlags, Team, UnitKind, UnitView, Vec2, WorldView,
+};
 
 use crate::match_info::MatchGeometry;
+
+/// Non-unit ordinary sight circle (e.g. a dormant Essence Distiller bottle on the ground).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ExtraSight {
+    pub team: Team,
+    pub at: Vec2,
+    pub radius: i32,
+    pub flying: bool,
+}
+
+const MAX_GROUND_DISTILLERS: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GroundDistillerSight {
+    team: Team,
+    at: Vec2,
+    ticks_left: u32,
+    latched: bool,
+    latch_range: i32,
+    latch_vision: i32,
+    linger_ticks: u32,
+    last_tick: u32,
+}
+
+/// Stateful tracker for dormant Essence Distiller ground bottles reconstructed from recorded
+/// `EventKind::ItemUsed` events (zero wire or `SideFacts` change).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct GroundDistillerTracker {
+    bottles: Vec<GroundDistillerSight>,
+}
+
+impl GroundDistillerTracker {
+    pub(crate) fn clear(&mut self) {
+        self.bottles.clear();
+    }
+
+    pub(crate) fn observe_events(
+        &mut self,
+        events: &[EventKind],
+        tick: u32,
+        mut team_of: impl FnMut(EntityId) -> Option<Team>,
+    ) {
+        let Some(spec) =
+            bota_core::item_def(ItemId::ESSENCE_DISTILLER).and_then(|def| match def.effect {
+                bota_core::UseSpec::SoulRelease(spec)
+                    if spec.ground_duration_ticks > 0 && spec.latch_vision > 0 =>
+                {
+                    Some(spec)
+                }
+                _ => None,
+            })
+        else {
+            return;
+        };
+        for event in events {
+            let EventKind::ItemUsed {
+                caster: Some(caster),
+                item: ItemId::ESSENCE_DISTILLER,
+                at: Some(spot),
+                target: None,
+            } = *event
+            else {
+                continue;
+            };
+            let Some(team) = team_of(caster) else {
+                continue;
+            };
+            if self.bottles.len() >= MAX_GROUND_DISTILLERS {
+                self.bottles.remove(0);
+            }
+            self.bottles.push(GroundDistillerSight {
+                team,
+                at: bota_core::clamp_to_map(spot),
+                ticks_left: spec.ground_duration_ticks,
+                latched: false,
+                latch_range: spec.latch_range,
+                latch_vision: spec.latch_vision,
+                linger_ticks: spec.linger_vision_ticks,
+                last_tick: tick,
+            });
+        }
+    }
+
+    pub(crate) fn advance(&mut self, raw: &WorldView, is_illusion: impl Fn(&UnitView) -> bool) {
+        self.bottles.retain_mut(|bottle| {
+            let Some(delta) = raw.tick.checked_sub(bottle.last_tick) else {
+                // Backward seek: conservatively discard non-unit sights.
+                return false;
+            };
+            bottle.last_tick = raw.tick;
+            if delta == 0 {
+                return bottle.ticks_left > 0;
+            }
+            if delta > 1 && !bottle.latched {
+                // Non-consecutive jump without intermediate unit positions: an unobserved enemy
+                // hero could have latched and expired the bottle, so withhold conservatively.
+                return false;
+            }
+            bottle.ticks_left = bottle.ticks_left.saturating_sub(delta);
+            if bottle.ticks_left == 0 {
+                return false;
+            }
+            if !bottle.latched {
+                let reach = rules::units(bottle.latch_range);
+                let latched = raw.units.iter().any(|u| {
+                    u.team == bottle.team.enemy()
+                        && u.kind == UnitKind::Hero
+                        && !is_illusion(u)
+                        && u.hp > 0
+                        && u.has_world_body()
+                        && u.statuses.bits & (StatusFlags::INVULNERABLE | StatusFlags::OUT_OF_GAME)
+                            == 0
+                        && u.pos.within(bottle.at, reach)
+                });
+                if latched {
+                    bottle.latched = true;
+                    bottle.ticks_left = bottle.linger_ticks;
+                }
+            }
+            bottle.ticks_left > 0
+        });
+    }
+
+    pub(crate) fn extra_sights(&self) -> Vec<ExtraSight> {
+        self.bottles
+            .iter()
+            .filter(|bottle| bottle.ticks_left > 0 && bottle.latch_vision > 0)
+            .map(|bottle| ExtraSight {
+                team: bottle.team,
+                at: bottle.at,
+                radius: bottle.latch_vision,
+                flying: false,
+            })
+            .collect()
+    }
+}
 
 /// The ground and the forest sight is worked over, as of one snapshot.
 ///
@@ -224,15 +362,32 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         self.sees_units_with_all_vision(view.units.iter(), team, all_vision, center, radius)
     }
 
-    pub(crate) fn prepare_viewers(&self, view: &WorldView, team: Team) -> SightViewers {
+    pub(crate) fn prepare_viewers_with_extra(
+        &self,
+        view: &WorldView,
+        team: Team,
+        extra: &[ExtraSight],
+    ) -> SightViewers {
         let geometry = self.geometry();
         let all_vision = view.cheats.is_some_and(|c| c.all_vision);
+        let max_vis = Fixed::from_int(bota_core::MAX_VISION);
         let mut viewers: Vec<_> = viewers(
             view,
             team,
             all_vision,
             bota_core::map_of(geometry.map()),
             geometry.rules(),
+        )
+        .chain(
+            extra
+                .iter()
+                .filter(|sight| sight.radius > 0 && serves_team(sight.team, team, all_vision))
+                .map(|sight| Viewer {
+                    from: sight.at,
+                    radius: Fixed::from_int(sight.radius).min(max_vis),
+                    flying: sight.flying,
+                    cone: None,
+                }),
         )
         .collect();
         let max_radius = viewers
@@ -624,7 +779,7 @@ mod tests {
         };
         view.units[2].vision_grant = Some((Team::Radiant, Fixed::from_int(250)));
         for team in [Team::Radiant, Team::Dire, Team::Neutral] {
-            let eyes = ground.prepare_viewers(&view, team);
+            let eyes = ground.prepare_viewers_with_extra(&view, team, &[]);
             for x in (8600..=10200).step_by(25) {
                 for y in [8700, 9000, 9300] {
                     for radius in [-10, 0, 200, 400, i32::MAX] {

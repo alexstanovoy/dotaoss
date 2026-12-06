@@ -2272,7 +2272,7 @@ fn s09_38_aggro_chasing_does_not_leak_fogged_target_low_hp() {
     // in Match Low, Lion is at 20% HP; in Match High, Lion uses Faerie Fire / starts at 80% HP.
     // On the escape tick T (when Lion is already absent from Radiant's WorldView), Radiant's
     // AggroView.chasing must NOT reveal whether fogged Lion is <= 25% HP!
-    let run_escape = |dire_hp_pct: u8| -> (bool, Option<bool>) {
+    let run_escape = |dire_hp_pct: u8| -> (bool, Option<bota_proto::AggroView>) {
         let mut game = Match::duel(HeroId::AXE, HeroId::LION);
         let blink = game.give(1, "item_blink");
         // Verified low-ground / high-ground pair: Lion starts visible on low ground, then blinks
@@ -2309,32 +2309,29 @@ fn s09_38_aggro_chasing_does_not_leak_fogged_target_low_hp() {
             .iter()
             .any(|u| u.team == Team::Dire && u.hero == Some(HeroId::LION));
         let axe_id = game.handle(0, 0);
-        let chasing = game
+        let aggro = game
             .view(0)
             .aggro
             .iter()
             .find(|a| a.unit == axe_id)
-            .map(|a| a.chasing);
-        (lion_visible, chasing)
+            .cloned();
+        (lion_visible, aggro)
     };
 
-    // Actually Lion blinks at most 1200u; at night Axe vision is 800u, so 500 + 1150 = 1650u > 800u!
-    let (vis_low, chase_low) = run_escape(20);
-    let (vis_high, chase_high) = run_escape(80);
+    let (vis_low, aggro_low) = run_escape(20);
+    let (vis_high, aggro_high) = run_escape(80);
     assert!(
         !vis_low && !vis_high,
         "setup precondition: Lion must be in fog on the Blink tick (vis_low={vis_low}, vis_high={vis_high})"
     );
-    // Even better: what if Lion was at 20% and healed in fog, or what if we check chase_low vs
-    // chase_high? Wait: when Lion is in fog, `target` is already redacted to `None`, yet
-    // `chasing` is `Some(true)` for 20% HP and `Some(false)` for 80% HP!
-    // Even if Axe knew Lion's HP 1 tick ago, if Lion is hidden on tick T and uses Faerie Fire
-    // in fog (or takes DoT in fog), `chasing` reflects post-blink fog HP; moreover `chasing`
-    // must never be `true` when `target` is hidden (`None`)!
     assert_eq!(
-        chase_low,
-        Some(false),
-        "AggroView.chasing must not expose hidden target <=25% HP once target is fogged (low={chase_low:?}, high={chase_high:?})"
+        aggro_low, aggro_high,
+        "public AggroView must be identical across hidden-HP worlds once target is fogged (low={aggro_low:?}, high={aggro_high:?})"
+    );
+    assert_ne!(
+        aggro_low.as_ref().map(|a| a.chasing),
+        Some(true),
+        "AggroView.chasing must not expose hidden target <=25% HP once target is fogged (low={aggro_low:?}, high={aggro_high:?})"
     );
 }
 

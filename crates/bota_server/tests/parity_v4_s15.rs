@@ -1250,6 +1250,10 @@ fn live_and_replay_match_for_terrorblade_public_conjure_image_illusions() {
         .count();
 
     assert_eq!(
+        live_level_ups, 1,
+        "Live Dire view must receive exactly 1 real-hero LevelUp for Terrorblade with public Conjure Image illusions; live={live_level_ups}"
+    );
+    assert_eq!(
         live_level_ups, replay_level_ups,
         "Live and replay Dire views must agree on LevelUp events for public Conjure Image illusions (no disguise duplication); live={live_level_ups}, replay={replay_level_ups}"
     );
@@ -1280,7 +1284,7 @@ fn live_and_replay_retain_caster_side_homing_missile_mark_after_gyrocopter_dies(
     // Wait: Gyrocopter's Homing Missile itself provides flying vision around Axe/missile, so Axe stays visible to Radiant.
     game.wait(2);
     let check_tick = game.view(0).tick;
-    let live_has_mark = game
+    let live_mark = game
         .view(0)
         .units
         .iter()
@@ -1288,10 +1292,14 @@ fn live_and_replay_retain_caster_side_homing_missile_mark_after_gyrocopter_dies(
         .expect("setup: Axe visible to Radiant via Homing Missile")
         .effects
         .iter()
-        .any(|e| e.id == EffectId::HOMING_MISSILE);
-    assert!(
-        live_has_mark,
-        "setup: live Radiant still sees CasterSide HOMING_MISSILE mark on Axe after Gyrocopter died"
+        .find(|e| e.id == EffectId::HOMING_MISSILE)
+        .copied();
+    let live_mark = live_mark.expect(
+        "setup: live Radiant still sees CasterSide HOMING_MISSILE mark on Axe after Gyrocopter died",
+    );
+    assert_eq!(
+        live_mark.caster, None,
+        "live HOMING_MISSILE mark after Gyrocopter death must clear dangling caster EntityId"
     );
 
     let (replay_views, _) = game.project_replay(Team::Radiant);
@@ -1299,18 +1307,21 @@ fn live_and_replay_retain_caster_side_homing_missile_mark_after_gyrocopter_dies(
         .iter()
         .find(|v| v.tick == check_tick)
         .expect("setup: replay snapshot at check_tick");
-    let replay_has_mark = replay_view
+    let replay_mark = replay_view
         .units
         .iter()
         .find(|u| u.team == Team::Dire && u.kind == UnitKind::Hero)
         .expect("setup: Axe visible in Radiant replay")
         .effects
         .iter()
-        .any(|e| e.id == EffectId::HOMING_MISSILE);
-
+        .find(|e| e.id == EffectId::HOMING_MISSILE)
+        .copied();
+    let replay_mark = replay_mark.expect(
+        "TeamProjector must retain CasterSide EffectId::HOMING_MISSILE after caster Gyrocopter dies",
+    );
     assert_eq!(
-        replay_has_mark, live_has_mark,
-        "TeamProjector must match live projection for CasterSide EffectId::HOMING_MISSILE after caster Gyrocopter dies; live={live_has_mark}, replay={replay_has_mark}"
+        replay_mark.caster, None,
+        "replay HOMING_MISSILE mark after Gyrocopter death must have caster: None (no dangling dead EntityId)"
     );
 }
 

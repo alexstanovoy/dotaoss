@@ -81,13 +81,22 @@ fn shrine_readiness_tracks_seven_minute_charge_and_gathering_in_views_and_replay
     let hero0 = h.local.hero_of(0).unwrap();
     assert_eq!(unit_of(&h, 0, hero0).unwrap().objective_ready, None);
 
-    // Before 7:00: uncharged -> not ready for either side.
+    // Move Radiant within vision of the Shrine (outside gather radius) while Dire stays in fog.
+    h.cheat(
+        0,
+        Cheat::Teleport {
+            at: shrine_pos + Vec2::from_ints(500, 0),
+        },
+    );
+    h.step_idle(1);
+
+    // Before 7:00: observed Radiant sees uncharged; fogged Dire sees None.
     let uncharged = Some(ObjectiveReadiness {
         radiant: false,
         dire: false,
     });
     assert_eq!(unit_of(&h, 0, shrine).unwrap().objective_ready, uncharged);
-    assert_eq!(unit_of(&h, 1, shrine).unwrap().objective_ready, uncharged);
+    assert_eq!(unit_of(&h, 1, shrine).unwrap().objective_ready, None);
 
     // Advance to 7:00 so the Shrine charges.
     let due = h.local.world().schedule().horn + SHRINE_FIRST_AFTER_HORN;
@@ -101,7 +110,7 @@ fn shrine_readiness_tracks_seven_minute_charge_and_gathering_in_views_and_replay
         dire: true,
     });
     assert_eq!(unit_of(&h, 0, shrine).unwrap().objective_ready, charged);
-    assert_eq!(unit_of(&h, 1, shrine).unwrap().objective_ready, charged);
+    assert_eq!(unit_of(&h, 1, shrine).unwrap().objective_ready, None);
     assert_eq!(
         h.spectator
             .current()
@@ -122,10 +131,13 @@ fn shrine_readiness_tracks_seven_minute_charge_and_gathering_in_views_and_replay
     h.step_idle(bota_core::SHRINE_COUNTDOWN_TICKS + 5);
 
     assert_eq!(unit_of(&h, 0, shrine).unwrap().objective_ready, uncharged);
-    assert_eq!(unit_of(&h, 1, shrine).unwrap().objective_ready, uncharged);
+    assert_eq!(unit_of(&h, 1, shrine).unwrap().objective_ready, None);
 
     let records = h.local.take_records();
-    for team in [Team::Radiant, Team::Dire] {
+    for (team, expected_charged, expected_after) in [
+        (Team::Radiant, charged, uncharged),
+        (Team::Dire, None, None),
+    ] {
         let proj_charged = projected_at_tick(
             &records,
             team,
@@ -134,10 +146,16 @@ fn shrine_readiness_tracks_seven_minute_charge_and_gathering_in_views_and_replay
             shrine_pos,
         )
         .unwrap();
-        assert_eq!(proj_charged.objective_ready, charged, "{team:?} charged");
+        assert_eq!(
+            proj_charged.objective_ready, expected_charged,
+            "{team:?} charged"
+        );
         let proj_after =
             projected_at_tick(&records, team, None, UnitKind::Shrine, shrine_pos).unwrap();
-        assert_eq!(proj_after.objective_ready, uncharged, "{team:?} gathered");
+        assert_eq!(
+            proj_after.objective_ready, expected_after,
+            "{team:?} gathered"
+        );
     }
 }
 

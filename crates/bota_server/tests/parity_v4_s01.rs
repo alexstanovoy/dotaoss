@@ -1438,68 +1438,91 @@ fn hydras_breath_miasma_not_applied_by_illusions_or_to_roshan() {
 /// including `ground_zones` ordering and assigned IDs when both sides hold visible zones.
 #[test]
 fn replay_team_projector_matches_live_ground_zone_ordering() {
-    let mut writer = ReplayWriter::buffered(None, false).expect("fixture: buffered replay writer");
-    let mut game = Match::start(
-        &[
-            (Team::Radiant, HeroId::ALCHEMIST),
-            (Team::Dire, HeroId::ALCHEMIST),
-        ],
-        33,
-        |_| {},
-        |config, delays| {
-            writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-                info: config.info(),
-            }));
-            LocalMatch::new_recorded(config, delays)
-        },
-    );
-    game.cheat(0, Cheat::AllVision { on: true });
-    game.place(0, ARENA);
-    game.place(1, ARENA + Vec2::from_ints(400, 0));
-    game.learn(0, AbilityId::ACID_SPRAY);
-    game.learn(1, AbilityId::ACID_SPRAY);
+    let run_with_dire_delay = |dire_delay: u32| -> (
+        Vec<bota_proto::GroundZoneView>,
+        Vec<bota_proto::GroundZoneView>,
+    ) {
+        let mut writer =
+            ReplayWriter::buffered(None, false).expect("fixture: buffered replay writer");
+        let mut game = Match::start(
+            &[
+                (Team::Radiant, HeroId::ALCHEMIST),
+                (Team::Dire, HeroId::ALCHEMIST),
+            ],
+            33,
+            |_| {},
+            |config, delays| {
+                writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+                    info: config.info(),
+                }));
+                LocalMatch::new_recorded(config, delays)
+            },
+        );
+        game.cheat(0, Cheat::AllVision { on: true });
+        game.place(0, ARENA);
+        game.place(1, ARENA + Vec2::from_ints(400, 0));
+        game.learn(0, AbilityId::ACID_SPRAY);
+        game.learn(1, AbilityId::ACID_SPRAY);
 
-    // Radiant casts first (lower remaining_ticks), Dire casts 10 ticks later (higher remaining_ticks).
-    game.cast(
-        0,
-        AbilityId::ACID_SPRAY,
-        Target::Pos(ARENA + Vec2::from_ints(100, 0)),
-    );
-    game.advance(10);
-    game.cast(
-        1,
-        AbilityId::ACID_SPRAY,
-        Target::Pos(ARENA + Vec2::from_ints(300, 0)),
-    );
-    game.until(25, |g| g.views[0].ground_zones.len() == 2);
+        // Radiant casts first (lower remaining_ticks); Dire casts `dire_delay` ticks later.
+        game.cast(
+            0,
+            AbilityId::ACID_SPRAY,
+            Target::Pos(ARENA + Vec2::from_ints(100, 0)),
+        );
+        game.advance(dire_delay);
+        game.cast(
+            1,
+            AbilityId::ACID_SPRAY,
+            Target::Pos(ARENA + Vec2::from_ints(300, 0)),
+        );
+        game.advance(30 - dire_delay);
+        assert_eq!(
+            game.views[0].ground_zones.len(),
+            2,
+            "fixture: both Acid Spray zones active"
+        );
 
-    let tick = game.views[0].tick;
-    let live_zones = game.views[0].ground_zones.clone();
+        let tick = game.views[0].tick;
+        let live_zones = game.views[0].ground_zones.clone();
 
-    for record in game.game.take_records() {
-        writer.record(&record);
-    }
-    let (stats, buffers) = writer.finish_buffered();
-    assert!(!stats.truncated, "fixture: complete replay written");
-    let bytes = buffers.expect("fixture: replay buffer").replay;
+        for record in game.game.take_records() {
+            writer.record(&record);
+        }
+        let (stats, buffers) = writer.finish_buffered();
+        assert!(!stats.truncated, "fixture: complete replay written");
+        let bytes = buffers.expect("fixture: replay buffer").replay;
 
-    let mut replay = ReplayPlayer::from_bytes(bytes);
-    let mut projector = TeamProjector::new(Team::Radiant);
-    let projected_view = (0..100)
-        .find_map(|_| {
-            replay
-                .poll_played(Duration::from_millis(100))
-                .iter()
-                .find_map(|record| match projector.project_record(record) {
-                    Some(ServerMsg::Snapshot { view }) if view.tick == tick => Some(view),
-                    _ => None,
-                })
-        })
-        .unwrap_or_else(|| panic!("fixture: replay did not yield tick {tick}"));
+        let mut replay = ReplayPlayer::from_bytes(bytes);
+        let mut projector = TeamProjector::new(Team::Radiant);
+        let projected_view = (0..100)
+            .find_map(|_| {
+                replay
+                    .poll_played(Duration::from_millis(100))
+                    .iter()
+                    .find_map(|record| match projector.project_record(record) {
+                        Some(ServerMsg::Snapshot { view }) if view.tick == tick => Some(view),
+                        _ => None,
+                    })
+            })
+            .unwrap_or_else(|| panic!("fixture: replay did not yield tick {tick}"));
 
+        assert_eq!(
+            projected_view.ground_zones, live_zones,
+            "expected TeamProjector(Radiant) ground_zones to match live Radiant ground_zones at tick {tick}"
+        );
+        (live_zones, projected_view.ground_zones)
+    };
+
+    let (live_early, replay_early) = run_with_dire_delay(5);
+    let (live_late, replay_late) = run_with_dire_delay(10);
     assert_eq!(
-        projected_view.ground_zones, live_zones,
-        "expected TeamProjector(Radiant) ground_zones to match live Radiant ground_zones at tick {tick}"
+        live_early, live_late,
+        "live Radiant ground_zones must be invariant to hidden enemy zone remaining_ticks"
+    );
+    assert_eq!(
+        replay_early, replay_late,
+        "replay Radiant ground_zones must be invariant to hidden enemy zone remaining_ticks"
     );
 }
 

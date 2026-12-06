@@ -69,6 +69,12 @@ impl World {
         if trees.is_empty() {
             return 0;
         }
+        let side = self
+            .team
+            .get(by)
+            .copied()
+            .or_else(|| self.entities.death_attribution(by).and_then(|d| d.team))
+            .unwrap_or(Team::Neutral);
         let count = trees.len();
         for (tree, at) in trees {
             self.trees.fell(tree, self.tick);
@@ -77,10 +83,7 @@ impl World {
                     at,
                     by: Some(wire_id(by)),
                 },
-                visible_to: EventVisibility::of(
-                    self.can_see_point(Team::Radiant, at),
-                    self.can_see_point(Team::Dire, at),
-                ),
+                visible_to: self.who_sees_spot(at, side),
                 gold_hidden_from: None,
                 source_told_to: self.who_may_name(Some(by)),
             });

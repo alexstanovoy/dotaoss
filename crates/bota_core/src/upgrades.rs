@@ -128,6 +128,9 @@ pub fn ability_passive(id: AbilityId, upgrades: HeroUpgrades) -> bool {
 /// Public ability state shared by live views and projected spectator recordings.
 pub fn redact_enemy_ability(ability: &mut AbilityView) {
     let upgrades = HeroUpgrades::default();
+    if let Some(def) = crate::ability_def(ability.id) {
+        ability.max_level = def.max_level;
+    }
     ability.cooldown_left = 0;
     ability.learnable = None;
     ability.level = None;

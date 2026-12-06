@@ -47,9 +47,9 @@ pub(crate) fn side_events(
     team: Team,
     tick: u32,
 ) -> Vec<EventKind> {
-    let told = visible_events_raw(events, Some(team));
+    let mut told = visible_events_raw(events, Some(team));
+    mask_disguised_events(&mut told, handles, team);
     let (mut told, mut runs) = disguise_level_ups(told, handles, team);
-    mask_disguised_deaths(&mut told, handles, team);
     clamp_events_with_runs(&mut told, &mut runs);
     handles.tell_events(team, tick, &mut told);
     // In the side's own names, a hero's level up cannot be told from its
@@ -63,17 +63,16 @@ pub(crate) fn side_events(
     told
 }
 
-/// Clears physical handles on `EventKind::Died` for any body in an opposing
-/// hero's standing illusion group (both the real hero and its illusions), so
-/// neither hero kills nor creep last hits distinguish real vs illusion.
-fn mask_disguised_deaths(events: &mut [EventKind], handles: &Handles, team: Team) {
-    for event in events {
-        if let EventKind::Died {
+/// Clears physical handles on `EventKind::Died` and `EventKind::ItemProc` for any body in an
+/// opposing hero's standing disguise group (both the real hero and its disguising illusions),
+/// so neither kills nor item procs distinguish real vs illusion.
+fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: Team) {
+    events.retain_mut(|event| match event {
+        EventKind::Died {
             killer,
             credited_hero,
             ..
-        } = event
-        {
+        } => {
             if killer.is_some_and(|id| handles.is_disguise_body(team, id)) {
                 *killer = None;
             }
@@ -83,13 +82,22 @@ fn mask_disguised_deaths(events: &mut [EventKind], handles: &Handles, team: Team
             {
                 *credited_hero = None;
             }
+            true
         }
-    }
+        EventKind::ItemProc {
+            carrier, target, ..
+        } => {
+            let show_carrier = carrier.is_some_and(|id| !handles.is_disguise_body(team, id));
+            let show_target = target.is_some_and(|id| !handles.is_disguise_body(team, id));
+            bota_core::visibility::redact_item_proc(carrier, target, show_carrier, show_target)
+        }
+        _ => true,
+    });
 }
 
 /// The events a side is told with every level up of the other side's hero
-/// told once more for each illusion of it, and where each such run of level
-/// ups stands.
+/// told once more for each visible disguising illusion of it (and suppressed
+/// while disguised by Mischief), and where each such run of level ups stands.
 fn disguise_level_ups(
     events: Vec<EventKind>,
     handles: &Handles,
@@ -102,6 +110,9 @@ fn disguise_level_ups(
             told.push(event);
             continue;
         };
+        if handles.is_mischief_from(team, unit) {
+            continue;
+        }
         let start = told.len();
         told.push(event);
         let illusions = handles.illusions_of(team, unit);

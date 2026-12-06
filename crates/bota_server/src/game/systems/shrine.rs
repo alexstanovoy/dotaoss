@@ -153,7 +153,7 @@ impl World {
                 xp,
                 by: gatherer.and_then(|seat| self.seats[seat].unit).map(wire_id),
             },
-            visible_to: EventVisibility::Everyone,
+            visible_to: self.who_sees_spot(at, side),
             gold_hidden_from: None,
             source_told_to: EventVisibility::OneTeam(side),
         });

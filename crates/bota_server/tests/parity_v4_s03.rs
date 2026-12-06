@@ -1652,19 +1652,36 @@ fn s03_31_replay_team_projector_preserves_orders_recorded_before_same_tick_snaps
     }));
 
     // Replay in the exact file order emitted by `game_loop` / `LocalMatch::record_tick`:
-    // `Orders` for tick `T`, then `Snapshot` for tick `T`.
-    let mut projected_orders = Vec::new();
+    // `Orders` for tick `T`, then `Snapshot` for tick `T`, using the multi-output frame API so
+    // neither `Orders(T)` nor `Snapshot(T)` is dropped.
+    let expected_tick = spec.tick;
+    let mut out = Vec::new();
     for rec in [
         ReplayRecord::Orders {
-            tick: spec.tick,
+            tick: expected_tick,
             orders: vec![order, buy],
         },
         ReplayRecord::Msg(ServerMsg::Snapshot { view: spec }),
     ] {
-        if let Some(ServerMsg::Orders { orders, .. }) = projector.project_record(&rec) {
-            projected_orders.extend(orders);
+        projector.project_record_into(&rec, &mut out);
+    }
+    projector.drain_buffered_orders(&mut out);
+
+    let mut saw_snapshot = false;
+    let mut projected_orders = Vec::new();
+    for msg in out {
+        match msg {
+            ServerMsg::Snapshot { view } if view.tick == expected_tick => saw_snapshot = true,
+            ServerMsg::Orders { tick, orders } if tick == expected_tick => {
+                projected_orders.extend(orders);
+            }
+            _ => {}
         }
     }
+    assert!(
+        saw_snapshot,
+        "Snapshot({expected_tick}) must be emitted alongside same-tick Orders"
+    );
     assert_eq!(
         projected_orders.len(),
         2,

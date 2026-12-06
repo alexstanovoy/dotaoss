@@ -474,35 +474,18 @@ impl World {
     }
 
     /// Authorize the same public prefix in the recording and every live view.
-    /// Ordinary zones prioritize allies, then time left, then newest first.
+    /// Ordinary zones prioritize allies, then disclosed timing, then public keys.
     fn project_ground_zones(
         &self,
         viewer: Option<Team>,
         views: &mut Vec<bota_proto::GroundZoneView>,
     ) {
-        use std::cmp::Reverse;
-
         views.clear();
         self.owned_effects
             .records
             .publish_ground(self, viewer, views);
         self.project_arena_zones(viewer, views);
-        views.sort_unstable_by_key(|zone| {
-            if bota_core::visibility::ground_zone_is_public(zone.ability) {
-                (0, Reverse(0), Reverse(zone.id))
-            } else {
-                (
-                    1 + u8::from(viewer != Some(zone.team)),
-                    Reverse(zone.remaining_ticks),
-                    Reverse(zone.id),
-                )
-            }
-        });
-        views.truncate(bota_proto::MAX_GROUND_ZONES_VIEW);
-        for (index, zone) in views.iter_mut().enumerate() {
-            debug_assert!(zone.radius >= 0);
-            zone.id = index as u32;
-        }
+        bota_core::visibility::finalize_ground_zones(viewer, views);
     }
 
     /// What the shops of the viewer's side, or of every side, have left.
@@ -632,7 +615,7 @@ impl World {
             });
         let is_hero = kind == UnitKind::Hero;
         let aggressive = is_hero && self.provoked(entity);
-        let chasing = is_hero && self.hunting_weak_hero(entity);
+        let chasing = is_hero && self.hunting_weak_hero(entity, carried_target);
         let quiet = target.is_none()
             && swing.is_none()
             && !aggressive
@@ -652,11 +635,11 @@ impl World {
         })
     }
 
-    /// Whether the hero walks up to an enemy hero at a quarter of its health or less, to attack it (probed on the real
+    /// Whether the hero walks up to a visible enemy hero at a quarter of its health or less, to attack it (probed on the real
     /// client, Dota 7.42a: from an attack order or an acquired target alike, not from a move order, not for a creep or
-    /// ward, and only while the prey's health stays at or below a quarter).
-    fn hunting_weak_hero(&self, entity: Entity) -> bool {
-        self.target_of(entity).is_some_and(|prey| {
+    /// ward, and only while the prey is carried in the viewer's view and stays at or below a quarter health).
+    fn hunting_weak_hero(&self, entity: Entity, carried_target: Option<Entity>) -> bool {
+        carried_target.is_some_and(|prey| {
             self.is_hero(prey)
                 && self.team.get(prey) != self.team.get(entity)
                 && self
@@ -1014,7 +997,17 @@ impl World {
                 hero.abilities.clone_from(&sheet.abilities);
                 hero.items = core::mem::take(&mut unit.items);
                 hero.items.clone_from(&sheet.items);
-                wear_sheet(&mut unit, hero);
+                let hero_activity = sheet.body.activity;
+                bota_core::disclosure::wear_sheet(&mut unit, hero);
+                unit.activity = bota_core::disclosure::wear_disguise_activity(
+                    hero_activity,
+                    unit.move_speed,
+                    self.def.get(shown).map_or(0, |d| d.0.move_speed),
+                    self.stats
+                        .get(shown)
+                        .map_or(Fixed::ZERO, |stats| stats.attack_speed),
+                    unit.action_phase.map(|phase| phase.phase),
+                );
                 if cross_side {
                     unit.owner = commander;
                 }
@@ -1025,32 +1018,11 @@ impl World {
                 unit.owner = self.owner.get(shown).copied();
             }
         }
-        let sighted_objective = matches!(
-            unit.kind,
-            UnitKind::Shrine | UnitKind::Watcher | UnitKind::LotusPool
-        );
-        let sighted_effect =
-            |effect: &EffectView| effect_def(effect.id).is_some_and(|def| def.sighted_only);
         if let Some(team) = viewer
-            && (sighted_objective || unit.effects.iter().any(sighted_effect))
+            && bota_core::disclosure::has_sighted_state(&unit)
             && !self.can_see_point(team, unit.pos)
         {
-            unit.effects.retain(|effect| !sighted_effect(effect));
-            match unit.kind {
-                UnitKind::Shrine => unit.gathering = None,
-                UnitKind::Watcher => {
-                    unit.lit_for = None;
-                    unit.objective_ready = None;
-                }
-                UnitKind::LotusPool
-                    if unit
-                        .gathering
-                        .is_some_and(|gathering| gathering.side != team) =>
-                {
-                    unit.gathering = None;
-                }
-                _ => (),
-            }
+            bota_core::disclosure::redact_fogged_objective(&mut unit, team);
         }
         unit.vision_grant = unit.vision_grant.filter(|(side, _)| Some(*side) == viewer);
         keep_to_its_side(&mut unit);
@@ -1098,38 +1070,16 @@ impl World {
         hero: Entity,
         phase: Option<bota_proto::ActionPhaseView>,
     ) -> Option<bota_proto::ActionPhaseView> {
-        use bota_proto::{ActionPhaseView, UnitActionPhase as Kind};
-        let observed = phase?;
-        let progress = match self.action.get(body)?.state {
-            ActionState::Attack {
-                phase: ActionPhase::Before { progress },
-                ..
-            } => u64::from(progress),
-            ActionState::Attack {
-                phase: ActionPhase::During { progress } | ActionPhase::After { progress },
-                ..
-            } => {
-                u64::from(progress)
-                    + u64::from(bota_core::beats(self.stats.get(body)?.attack_point))
-            }
-            _ => return Some(observed),
-        };
         let actual = self.stats.get(body)?;
         let shown = self.stats.get(hero)?;
-        let displayed = progress * u64::from(bota_core::attack_gain(shown.attack_speed))
-            / u64::from(bota_core::attack_gain(actual.attack_speed));
-        let point = u64::from(bota_core::beats(shown.attack_point));
-        let (kind, elapsed) = if displayed < point {
-            (Kind::AttackWindup, displayed)
-        } else if displayed < point + u64::from(bota_core::beats(shown.attack_backswing)) {
-            (Kind::AttackBackswing, displayed - point)
-        } else {
-            return None;
-        };
-        Some(ActionPhaseView {
-            phase: kind,
-            elapsed: u32::try_from(elapsed).unwrap_or(u32::MAX),
-        })
+        bota_core::disclosure::worn_attack_phase(
+            phase,
+            actual.attack_speed,
+            actual.attack_point,
+            shown.attack_speed,
+            shown.attack_point,
+            shown.attack_backswing,
+        )
     }
 
     pub(crate) fn creep_tier_shown(&self, entity: Entity) -> Option<CreepTier> {
@@ -1396,6 +1346,7 @@ impl World {
             .filter(|&issuer| {
                 issuer != entity
                     && self.alive(issuer)
+                    && self.snapshot_revealed(issuer)
                     && self.team.get(issuer) == Some(&team)
                     && self.kind.get(issuer) != Some(&UnitKind::Courier)
                     && (self.owner.get(issuer).is_some()
@@ -1981,6 +1932,7 @@ fn bound_entities(viewer: Option<Team>, view: &mut WorldView) {
             if entry.target.is_some_and(|target| !target_kept(target)) {
                 entry.target = None;
                 entry.held_for = None;
+                entry.engaged = false;
             }
             entry.swing = entry.swing.filter(|swing| target_kept(swing.target));
         }
@@ -1988,6 +1940,12 @@ fn bound_entities(viewer: Option<Team>, view: &mut WorldView) {
             .retain(|shot| shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept));
         for unit in units.iter_mut() {
             unit.control_host = unit.control_host.filter(|&host| carried(host));
+            if let Some(bota_proto::DenyEligibility::Only(issuers)) = &mut unit.deny {
+                issuers.retain(|&id| carried(id));
+                if issuers.is_empty() {
+                    unit.deny = None;
+                }
+            }
             for effect in &mut unit.effects {
                 effect.caster = effect.caster.filter(|caster| carried(*caster));
             }
@@ -2024,14 +1982,22 @@ fn references_are_carried(view: &WorldView) -> bool {
     aggro.iter().all(|entry| {
         carried(entry.unit)
             && entry.target.is_none_or(target_kept)
+            && (!entry.engaged || entry.target.is_some())
             && entry.swing.is_none_or(|swing| target_kept(swing.target))
     }) && projectiles
         .iter()
         .all(|shot| shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept))
-        && units
-            .iter()
-            .flat_map(|unit| &unit.effects)
-            .all(|effect| effect.caster.is_none_or(carried))
+        && units.iter().all(|unit| {
+            unit.effects
+                .iter()
+                .all(|effect| effect.caster.is_none_or(carried))
+                && match &unit.deny {
+                    Some(bota_proto::DenyEligibility::Only(issuers)) => {
+                        !issuers.is_empty() && issuers.iter().all(|&id| carried(id))
+                    }
+                    _ => true,
+                }
+        })
 }
 
 /// Only retain bounded allocations, with room for ordinary geometric Vec growth.
@@ -2159,38 +2125,6 @@ fn keep_within_bounds(viewer: Option<Team>, units: &mut Vec<UnitView>) -> bool {
     units.truncate(MAX_VIEW_UNITS);
     units.sort_by_key(|unit| unit.id);
     true
-}
-
-/// Puts a hero's sheet on the view of an illusion of it: everything that
-/// says what the visible hero is and holds, leaving the illusion's own position,
-/// facing, health, statuses, effects, cast, forced movement, channel and queue.
-fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
-    let body = UnitView {
-        id: illusion.id,
-        team: illusion.team,
-        pos: illusion.pos,
-        facing: illusion.facing,
-        hp: illusion.hp,
-        max_hp: illusion.max_hp,
-        statuses: illusion.statuses,
-        effects: core::mem::take(&mut illusion.effects),
-        cast: illusion.cast,
-        forced: illusion.forced,
-        channel: illusion.channel,
-        action_phase: illusion.action_phase,
-        queue: core::mem::take(&mut illusion.queue),
-        barriers: core::mem::take(&mut illusion.barriers),
-        activity: illusion.activity,
-        objective_ready: illusion.objective_ready,
-        deny: core::mem::take(&mut illusion.deny),
-        ability_layout_epoch: illusion.ability_layout_epoch,
-        active_item: illusion.active_item,
-        is_illusion: illusion.is_illusion,
-        control_host: None,
-        summoned_by: None,
-        ..hero
-    };
-    *illusion = body;
 }
 
 /// Takes off a unit what only its own side is told: whether a skill point
@@ -2554,10 +2488,10 @@ impl World {
         match def.bar {
             bota_core::BarRule::Ordinary => {}
             bota_core::BarRule::WithUpgrade(bota_core::HeroUpgrade::Scepter) => {
-                return Some(self.has_scepter(entity));
+                return Some(own_side && self.has_scepter(entity));
             }
             bota_core::BarRule::WithUpgrade(bota_core::HeroUpgrade::Shard) => {
-                return Some(self.has_shard(entity));
+                return Some(own_side && self.has_shard(entity));
             }
             bota_core::BarRule::WithUpgrade(bota_core::HeroUpgrade::MoonShard) => {
                 return Some(false);
@@ -2566,11 +2500,12 @@ impl World {
                 return Some(self.has_effect(entity, effect));
             }
             bota_core::BarRule::WhileEffectWithUpgrade(effect, upgrade) => {
-                let has_upgrade = match upgrade {
-                    bota_core::HeroUpgrade::Scepter => self.has_scepter(entity),
-                    bota_core::HeroUpgrade::Shard => self.has_shard(entity),
-                    bota_core::HeroUpgrade::MoonShard => false,
-                };
+                let has_upgrade = own_side
+                    && match upgrade {
+                        bota_core::HeroUpgrade::Scepter => self.has_scepter(entity),
+                        bota_core::HeroUpgrade::Shard => self.has_shard(entity),
+                        bota_core::HeroUpgrade::MoonShard => false,
+                    };
                 return Some(has_upgrade && self.has_effect(entity, effect));
             }
             bota_core::BarRule::WhileAnyEffect(effects) => {
@@ -2586,9 +2521,10 @@ impl World {
             bota_core::BarRule::InParentButton => return Some(false),
         }
         // A granted ability that only its own state brings forward (a release, a detonation)
-        // stays off the bar until then.
+        // stays off the bar until then, and enemy views never leak hidden Shard/Scepter grants.
         (def.granted_by_shard || def.granted_by_scepter).then(|| {
-            self.ability_upgrade_enabled(entity, held.id)
+            own_side
+                && self.ability_upgrade_enabled(entity, held.id)
                 && self.ability_slot_available(entity, *held)
         })
     }
@@ -2698,7 +2634,7 @@ impl World {
                 (mana_rate, upgrades),
                 points_spent,
             ),
-            AbilityProjectionMode::Enemy => self.project_enemy_ability(entity, book, ability),
+            AbilityProjectionMode::Enemy => self.project_enemy_ability(entity, ability),
         }
     }
 
@@ -2708,7 +2644,6 @@ impl World {
     fn project_enemy_ability(
         &self,
         entity: Entity,
-        book: &crate::game::AbilityBook,
         ability: &crate::game::AbilityState,
     ) -> AbilityView {
         let on = self.ability_on(entity, ability.id);
@@ -2719,10 +2654,8 @@ impl World {
             rules::NOMINAL_BP,
             bota_proto::HeroUpgrades::default(),
         );
-        view.max_level = book.max_level(ability.id);
-        view.visible = bota_core::ability_visible(ability.id, self.has_scepter(entity), |e| {
-            self.has_effect(entity, e)
-        });
+        view.visible =
+            bota_core::ability_visible(ability.id, false, |e| self.has_effect(entity, e));
         view
     }
 
@@ -3899,5 +3832,110 @@ mod ground_sight_tests {
             "Radiant's eyes miss it"
         );
         assert!(radiant_shown_the_zone(&world));
+    }
+
+    #[test]
+    fn bound_entities_clears_aggro_engaged_and_prunes_deny_issuers_on_truncation() {
+        let (world, hero) = match_hero();
+        let mut view = world.view(Team::Radiant);
+        let template = view.units[0].clone();
+        let hero_id = wire_id(hero);
+        let kept_ally = bota_proto::EntityId {
+            idx: 90_000,
+            generation: 1,
+        };
+        let dropped_target = bota_proto::EntityId {
+            idx: 90_001,
+            generation: 1,
+        };
+        let dropped_issuer = bota_proto::EntityId {
+            idx: 90_002,
+            generation: 1,
+        };
+
+        // Build > MAX_VIEW_UNITS so `bound_entities` trims lower-priority neutral creeps.
+        view.units.clear();
+        let mut hero_unit = UnitView {
+            id: hero_id,
+            kind: UnitKind::Hero,
+            team: Team::Radiant,
+            deny: Some(bota_proto::DenyEligibility::Only(vec![
+                kept_ally,
+                dropped_issuer,
+            ])),
+            ..template.clone()
+        };
+        let kept_ally_unit = UnitView {
+            id: kept_ally,
+            kind: UnitKind::Hero,
+            team: Team::Radiant,
+            deny: Some(bota_proto::DenyEligibility::Only(vec![dropped_issuer])),
+            ..template.clone()
+        };
+        hero_unit.deny = Some(bota_proto::DenyEligibility::Only(vec![
+            kept_ally,
+            dropped_issuer,
+        ]));
+        view.units.push(hero_unit);
+        view.units.push(kept_ally_unit);
+        view.units.push(UnitView {
+            id: dropped_target,
+            kind: UnitKind::CreepNeutral,
+            team: Team::Neutral,
+            ..template.clone()
+        });
+        view.units.push(UnitView {
+            id: dropped_issuer,
+            kind: UnitKind::CreepNeutral,
+            team: Team::Neutral,
+            ..template.clone()
+        });
+        for extra in 0..(bota_proto::limits::MAX_VIEW_UNITS + 4) {
+            view.units.push(UnitView {
+                id: bota_proto::EntityId {
+                    idx: 100_000 + extra as u32,
+                    generation: 1,
+                },
+                kind: UnitKind::CreepMelee,
+                team: Team::Radiant,
+                ..template.clone()
+            });
+        }
+        view.units.sort_by_key(|u| u.id);
+
+        view.aggro = vec![AggroView {
+            unit: hero_id,
+            target: Some(dropped_target),
+            swing: None,
+            returning: false,
+            held_for: Some(15),
+            draw_wait: None,
+            engaged: true,
+            aggressive: false,
+            chasing: false,
+        }];
+
+        bound_entities(Some(Team::Radiant), &mut view);
+
+        assert!(view.unit(dropped_target).is_none());
+        assert!(view.unit(dropped_issuer).is_none());
+        assert!(references_are_carried(&view));
+
+        // S06-36: truncated aggro target clears `engaged` alongside `target` and `held_for`.
+        let aggro = view
+            .aggro
+            .iter()
+            .find(|a| a.unit == hero_id)
+            .expect("hero aggro kept");
+        assert_eq!(aggro.target, None);
+        assert_eq!(aggro.held_for, None);
+        assert!(!aggro.engaged);
+
+        // S10-45: truncated deny issuers are pruned; empty `Only` collapses to `None`.
+        assert_eq!(
+            view.unit(hero_id).unwrap().deny,
+            Some(bota_proto::DenyEligibility::Only(vec![kept_ally]))
+        );
+        assert_eq!(view.unit(kept_ally).unwrap().deny, None);
     }
 }

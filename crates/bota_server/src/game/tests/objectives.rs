@@ -402,13 +402,30 @@ fn a_lit_watcher_sees_for_its_side_by_day_and_night_for_seven_minutes() {
     let at = world.transform.get(watcher).expect("standing").pos;
     assert!(light(&mut world, 0, watcher), "seat 0 began to light it");
     assert_eq!(lit_for(&world, watcher), Some(Team::Radiant));
-    let shown = shown(&world, Some(Team::Dire), watcher);
-    let lit = shown
+    let shown_rad = shown(&world, Some(Team::Radiant), watcher);
+    let lit = shown_rad
         .effects
         .iter()
         .find(|effect| effect.id == bota_proto::EffectId::VISION_GRANT)
-        .expect("both sides see it lit");
+        .expect("the observing side sees it lit");
     assert_eq!(lit.ticks_total, Some(LAMP_LIT_TICKS));
+    let shown_dire_fog = shown(&world, Some(Team::Dire), watcher);
+    assert!(
+        !shown_dire_fog
+            .effects
+            .iter()
+            .any(|effect| effect.id == bota_proto::EffectId::VISION_GRANT),
+        "fogged side does not see VISION_GRANT until it observes the Watcher"
+    );
+    let shown_spec = shown(&world, None, watcher);
+    assert_eq!(
+        shown_spec
+            .effects
+            .iter()
+            .find(|effect| effect.id == bota_proto::EffectId::VISION_GRANT)
+            .and_then(|effect| effect.ticks_total),
+        Some(LAMP_LIT_TICKS)
+    );
     // The lighter goes home: the Watcher alone sees for Radiant.
     let radiant = hero(&world, 0);
     place(&mut world, radiant, map_of(MapId(0)).fountains[0]);
@@ -758,17 +775,10 @@ fn a_shrine_gathered_in_three_seconds_gives_two_hundred_then_four_hundred() {
         "only the Radiant hero receives shrine XP alongside the common passive income"
     );
     assert!(
-        visible_events(&events, Some(Team::Dire))
+        !visible_events(&events, Some(Team::Dire))
             .iter()
-            .any(|kind| matches!(
-                kind,
-                EventKind::ShrineActivated {
-                    by: None,
-                    xp: 200,
-                    ..
-                }
-            )),
-        "told to the other side, without the gatherer"
+            .any(|kind| matches!(kind, EventKind::ShrineActivated { .. })),
+        "withheld from the other side when the shrine is in fog"
     );
     assert!(
         !world.wears(shrine, ModifierKind::ShrineReady),
@@ -777,10 +787,24 @@ fn a_shrine_gathered_in_three_seconds_gives_two_hundred_then_four_hundred() {
 
     let (mut world, shrine) = the_shrine_before(2, 0, &[Team::Radiant, Team::Dire]);
     place_hero(&mut world, 0, at + Vec2::from_ints(200, 0));
+    world.add_fow_viewer(Team::Dire, at, 500, 2 * SHRINE_COUNTDOWN_TICKS + 10);
     let (_, events) =
         until(&mut world, 2 * SHRINE_COUNTDOWN_TICKS + 2, is_gathered).expect("gathered");
     // 7.42: "200 + 300 per subsequent use to 200 + 200 per subsequent use".
     assert_eq!(gathered(&events).map(|(_, xp, _)| xp), Some(400), "14:00");
+    assert!(
+        visible_events(&events, Some(Team::Dire))
+            .iter()
+            .any(|kind| matches!(
+                kind,
+                EventKind::ShrineActivated {
+                    by: None,
+                    xp: 400,
+                    ..
+                }
+            )),
+        "told to the other side without the gatherer when the shrine is observed"
+    );
     assert!(world.zone.get(shrine).is_some());
 }
 

@@ -87,13 +87,15 @@ struct Names {
     fresh: Vec<EntityId>,
     /// The other side's heroes that were masked when the side was last told a view.
     masked: Vec<MaskedHero>,
+    /// Visible disguising illusions per opposing hero as of the tick last told.
+    visible_disguise_illusions: FxHashMap<EntityId, Vec<EntityId>>,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct MaskedHero {
     hero: EntityId,
-    /// Whether the viewer was shown this hero or an illusion of it while disguised.
-    exposed: bool,
+    /// Whether the viewer was shown at least one disguising illusion of this hero.
+    illusion_exposed: bool,
     /// Whether the viewer was shown this hero while Mischief disguised it.
     mischief_exposed: bool,
 }
@@ -120,6 +122,7 @@ impl Handles {
             order: rng.for_handles(team),
             fresh: Vec::new(),
             masked: Vec::new(),
+            visible_disguise_illusions: FxHashMap::default(),
         };
         let founding = world
             .entities
@@ -173,18 +176,16 @@ impl Handles {
             side.sweep(world, view.tick);
         }
         side.unmask(world, disguised);
-        side.rename(view.tick, founding, disguised, |visit| {
-            view.visit_ids(visit)
-        });
+        side.rename(view.tick, founding, |visit| view.visit_ids(visit));
         view.canonicalize_after_rename();
     }
 
     /// Puts a side's names into the events it is told of on a tick, after
     /// the view of that tick.
     pub fn tell_events(&mut self, team: Team, tick: u32, events: &mut [EventKind]) {
-        let (founding, disguised) = (self.founding, &self.disguised);
+        let founding = self.founding;
         if let Some(side) = self.sides.iter_mut().find(|side| side.team == team) {
-            side.rename(tick, founding, disguised, |visit| {
+            side.rename(tick, founding, |visit| {
                 events.iter_mut().for_each(|e| e.visit_ids(visit))
             });
         }
@@ -193,22 +194,28 @@ impl Handles {
     /// Puts a side's names into the orders it is told of on a tick, after
     /// the view of that tick.
     pub fn tell_orders(&mut self, team: Team, tick: u32, orders: &mut [SlotOrder]) {
-        let (founding, disguised) = (self.founding, &self.disguised);
+        let founding = self.founding;
         if let Some(side) = self.sides.iter_mut().find(|side| side.team == team) {
-            side.rename(tick, founding, disguised, |visit| {
+            side.rename(tick, founding, |visit| {
                 orders.iter_mut().for_each(|given| given.visit_ids(visit))
             });
         }
     }
 
-    /// The illusions a side is told of standing for the hero behind a
+    /// The visible disguising illusions a side is told of standing for the hero behind a
     /// [`EventKind::LevelUp`] of the other side's, as of the tick last
-    /// told: none for a hero without illusions or of the side's own.
+    /// told: none for a hero without visible disguising illusions or of the side's own.
     pub fn illusions_of(&self, team: Team, hero: EntityId) -> &[EntityId] {
+        self.side(team)
+            .and_then(|side| side.visible_disguise_illusions.get(&hero))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether `hero` is an opposing hero disguised by Mischief as of the tick last told.
+    pub fn is_mischief_from(&self, team: Team, hero: EntityId) -> bool {
         self.disguised
             .iter()
-            .find(|disguise| disguise.hero == hero && disguise.team != team)
-            .map_or(&[], |disguise| &disguise.illusions)
+            .any(|disguise| disguise.hero == hero && disguise.team != team && disguise.mischief)
     }
 
     /// Whether `hero` is an opposing hero with standing illusions or an active
@@ -272,7 +279,6 @@ impl Names {
         &mut self,
         tick: u32,
         founding: u32,
-        disguised: &[Disguise],
         mut visit: impl FnMut(&mut dyn FnMut(&mut EntityId)),
     ) {
         visit(&mut |id: &mut EntityId| {
@@ -280,10 +286,13 @@ impl Names {
                 self.fresh.push(*id);
             }
         });
+        let masked = &self.masked;
         let set_up = |id: &EntityId| {
             id.idx < founding
                 && id.generation == 1
-                && disguised.iter().all(|disguise| disguise.hero != *id)
+                && masked
+                    .iter()
+                    .all(|m| m.hero != *id || (!m.illusion_exposed && !m.mischief_exposed))
         };
         self.fresh.sort_unstable_by_key(|id| (!set_up(id), *id));
         self.fresh.dedup();
@@ -324,42 +333,53 @@ impl Names {
         }
     }
 
-    fn sees_disguise(&self, world: &World, disguise: &Disguise) -> bool {
-        core::iter::once(&disguise.hero)
-            .chain(&disguise.illusions)
-            .any(|&id| world.of_wire(id).is_some_and(|e| world.shows(self.team, e)))
-    }
-
     /// Lets go of the names of the other side's heroes, and of their illusions,
-    /// once the viewer is actually shown a body of the disguise, and forgets the
-    /// hero's alias when an exposed disguise ends. Hidden disguises never rotate
-    /// handles in fog.
+    /// once the viewer is actually shown an illusion or Mischief body of the disguise,
+    /// and forgets the hero's alias when an exposed disguise ends out of sight.
+    /// Hidden illusions never rotate a continuously visible hero's handle.
     fn unmask(&mut self, world: &World, disguised: &[Disguise]) {
         let masked = core::mem::take(&mut self.masked);
+        self.visible_disguise_illusions.clear();
+        let team = self.team;
+        let shows_wire = |id: EntityId| world.of_wire(id).is_some_and(|e| world.shows(team, e));
         for prev in &masked {
-            if prev.exposed && disguised.iter().all(|disguise| disguise.hero != prev.hero) {
+            if disguised.iter().all(|disguise| disguise.hero != prev.hero)
+                && (prev.mischief_exposed || (prev.illusion_exposed && !shows_wire(prev.hero)))
+            {
                 self.forget_handle(&prev.hero);
             }
         }
-        let team = self.team;
         for disguise in disguised.iter().filter(|disguise| disguise.team != team) {
             let prev = masked.iter().find(|m| m.hero == disguise.hero).copied();
-            let visible = self.sees_disguise(world, disguise);
-            let prev_exposed = prev.is_some_and(|m| m.exposed);
+            let sees_hero = shows_wire(disguise.hero);
+            let visible_illusions: Vec<EntityId> = disguise
+                .illusions
+                .iter()
+                .copied()
+                .filter(|&id| shows_wire(id))
+                .collect();
+            let sees_illusion = !visible_illusions.is_empty();
+            if sees_illusion {
+                self.visible_disguise_illusions
+                    .insert(disguise.hero, visible_illusions);
+            }
+            let prev_illusion = prev.is_some_and(|m| m.illusion_exposed);
             let prev_mischief = prev.is_some_and(|m| m.mischief_exposed);
-            let mischief_exposed = disguise.mischief && (prev_mischief || visible);
-            let exposed = prev_exposed || visible;
+            let illusion_exposed =
+                !disguise.illusions.is_empty() && (prev_illusion || sees_illusion);
+            let mischief_exposed = disguise.mischief && (prev_mischief || sees_hero);
             self.masked.push(MaskedHero {
                 hero: disguise.hero,
-                exposed,
+                illusion_exposed,
                 mischief_exposed,
             });
-            if (disguise.mischief && visible && !prev_mischief)
+            if (disguise.mischief && sees_hero && !prev_mischief)
                 || (!disguise.mischief && prev_mischief)
+                || (prev_illusion && disguise.illusions.is_empty() && !sees_hero)
             {
                 self.forget_handle(&disguise.hero);
             }
-            if visible {
+            if sees_illusion {
                 for entity in core::iter::once(&disguise.hero).chain(&disguise.illusions) {
                     if self
                         .given
@@ -409,7 +429,7 @@ const fn name(name: u32) -> EntityId {
 fn disguises_into(world: &World, disguised: &mut Vec<Disguise>) {
     disguised.clear();
     for (entity, illusion) in world.illusion.iter() {
-        if !world.entities.contains(entity) {
+        if !world.entities.contains(entity) || world.shows_as(entity) == entity {
             continue;
         }
         let Some(&team) = world.team.get(illusion.of) else {

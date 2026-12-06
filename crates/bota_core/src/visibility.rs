@@ -137,6 +137,48 @@ pub fn project_ground_zone(
     true
 }
 
+/// Deterministically orders, caps, and viewer-locally numbers `ground_zones` across live views,
+/// replay projection, and `.dem` conversion without consulting hidden enemy timers or pool order.
+pub fn finalize_ground_zones(viewer: Option<Team>, zones: &mut Vec<GroundZoneView>) {
+    use core::cmp::Reverse;
+
+    zones.sort_unstable_by_key(|zone| {
+        let priority = if ground_zone_is_public(zone.ability) {
+            0u8
+        } else if viewer.is_none() || viewer == Some(zone.team) {
+            1u8
+        } else {
+            2u8
+        };
+        let disclosed_timing = viewer.is_none() || viewer == Some(zone.team);
+        let remaining = if disclosed_timing {
+            zone.remaining_ticks
+        } else {
+            0
+        };
+        let formation = if disclosed_timing {
+            zone.formation_ticks
+        } else {
+            0
+        };
+        (
+            priority,
+            Reverse(remaining),
+            Reverse(formation),
+            zone.ability.0,
+            zone.team as u8,
+            zone.center.x.raw,
+            zone.center.y.raw,
+            zone.radius,
+        )
+    });
+    zones.truncate(bota_proto::MAX_GROUND_ZONES_VIEW);
+    for (index, zone) in zones.iter_mut().enumerate() {
+        debug_assert!(zone.radius >= 0);
+        zone.id = index as u32;
+    }
+}
+
 /// Applies the publication permissions measured when a spatial event happened.
 pub fn project_scene_event(event: &mut bota_proto::EventKind, viewer: Team) -> bool {
     use bota_proto::EventKind;

@@ -290,10 +290,19 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         ignore_status_resistance: true,
         ..debuff(66, "modifier_fountain_fury_swipes_damage_increase")
     },
-    buff(67, "modifier_lamp_on"),
-    buff(68, "modifier_lamp_off"),
+    EffectDef {
+        sighted_only: true,
+        ..buff(67, "modifier_lamp_on")
+    },
+    EffectDef {
+        sighted_only: true,
+        ..buff(68, "modifier_lamp_off")
+    },
     buff(69, "modifier_watch_tower_invulnerable"),
-    buff(70, "bota_shrine_ready"),
+    EffectDef {
+        sighted_only: true,
+        ..buff(70, "bota_shrine_ready")
+    },
     fleeting(71, "modifier_rune_haste"),
     fleeting(72, "modifier_rune_doubledamage"),
     fleeting(73, "modifier_rune_arcane"),
@@ -569,6 +578,8 @@ pub static EFFECTS: [EffectDef; EFFECT_COUNT] = {
         }
         hero += 1;
     }
+    // Bounty Hunter's Track debuff is only visible to Bounty Hunter's team, never the tracked enemy.
+    table[EffectId::BOUNTY_HUNTER_TRACK.0 as usize].audience = EffectAudience::CasterSide;
     table
 };
 

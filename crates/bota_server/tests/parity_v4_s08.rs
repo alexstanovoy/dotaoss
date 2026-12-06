@@ -2103,6 +2103,13 @@ fn infra_fogged_wisdom_shrine_leaks_objective_ready_through_fog() {
         "Dire must not have vision of Radiant Sven collecting the shrine"
     );
 
+    assert!(
+        !scene.events[1]
+            .iter()
+            .any(|event| matches!(event, EventKind::ShrineActivated { .. })),
+        "Dire in fog must not receive live EventKind::ShrineActivated"
+    );
+
     let dire_shrine_after = scene
         .view(1)
         .units
@@ -2114,23 +2121,38 @@ fn infra_fogged_wisdom_shrine_leaks_objective_ready_through_fog() {
     // Also project recorded frames through TeamProjector(Team::Dire).
     let mut projector = TeamProjector::new(Team::Dire);
     let mut replay_readiness_states = Vec::new();
+    let mut replay_shrine_events = 0usize;
     for record in scene.game.take_records() {
-        if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record)
-            && let Some(shrine) = view
-                .units
-                .iter()
-                .find(|u| u.kind == UnitKind::Shrine && u.pos == radiant_shrine_pos)
-        {
-            replay_readiness_states.push(shrine.objective_ready);
+        match projector.project_record(&record) {
+            Some(ServerMsg::Snapshot { view }) => {
+                if let Some(shrine) = view
+                    .units
+                    .iter()
+                    .find(|u| u.kind == UnitKind::Shrine && u.pos == radiant_shrine_pos)
+                {
+                    replay_readiness_states.push(shrine.objective_ready);
+                }
+            }
+            Some(ServerMsg::Events { events, .. }) => {
+                replay_shrine_events += events
+                    .iter()
+                    .filter(|event| matches!(event, EventKind::ShrineActivated { .. }))
+                    .count();
+            }
+            _ => {}
         }
     }
     let replay_leaked = replay_readiness_states.iter().any(|state| state.is_some());
 
     assert!(
-        dire_shrine_before.is_none() && dire_shrine_after.is_none() && !replay_leaked,
-        "Fogged Wisdom Shrine must redact objective_ready (None, like fogged Watchers) instead of \
-         leaking hidden collection through fog: live_before={dire_shrine_before:?}, \
-         live_after={dire_shrine_after:?}, replay_leaked={replay_leaked}"
+        dire_shrine_before.is_none()
+            && dire_shrine_after.is_none()
+            && !replay_leaked
+            && replay_shrine_events == 0,
+        "Fogged Wisdom Shrine must redact objective_ready (None, like fogged Watchers) and \
+         withhold ShrineActivated through fog: live_before={dire_shrine_before:?}, \
+         live_after={dire_shrine_after:?}, replay_leaked={replay_leaked}, \
+         replay_shrine_events={replay_shrine_events}"
     );
 }
 

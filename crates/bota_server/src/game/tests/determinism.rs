@@ -612,6 +612,9 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// Including ChaCha `stream_id` and `word_pos` in `Stream::state_hash` moves all world hashes and
 /// final digests from tick 0 across all seven seeds while keeping all 62 encoded stream digests
 /// bit-for-bit identical.
+/// Redacting fogged Shrine readiness and sighted-only objective modifiers moves only the encoded
+/// stream digests and final digests of `dota+default` seeds 1 and 2, leaving all 62 world hashes
+/// and every `demo` and `solo_mid` digest bit-for-bit identical.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -619,20 +622,20 @@ const PINS: [Pinned; 7] = [
         seed: 1,
         heroes: &[1, 0, 1, 1],
         checkpoints: &[
-            (1500, 0x45c9_20cf_3917_7ba1, 0x76fb_bc90_7a13_a15f),
-            (3000, 0x4e40_ee3d_dd18_d566, 0x3709_ebd2_cc29_fd4f),
-            (4500, 0x169e_be46_b524_b229, 0x19ea_ecf9_f3d8_8d3d),
-            (6000, 0x0f1e_3e17_29e4_e582, 0x6b14_4b7c_5a99_1631),
-            (7500, 0xe62f_7670_c449_1409, 0xee2b_2ea2_1e03_16ed),
-            (9000, 0xfb77_d1be_04d5_bdf1, 0xef95_4c09_8430_249b),
-            (10500, 0x7b43_ec05_3573_547c, 0x4fc6_793f_2482_5111),
-            (12000, 0x49c8_2d1b_7067_55c7, 0xd8f6_e46c_cd9b_8202),
-            (13500, 0x02a3_abad_05f2_fb45, 0x92fd_5b51_b53e_abc4),
-            (15000, 0xd735_8b79_cb3e_9e59, 0x126c_f855_2f14_304b),
-            (16500, 0x7270_1aaf_be67_3cae, 0x1228_1ae2_0428_94f2),
-            (18000, 0x8780_016e_6e12_b06f, 0x2f93_754a_d1c2_af49),
+            (1500, 0x45c9_20cf_3917_7ba1, 0xb02e_3302_a2da_365f),
+            (3000, 0x4e40_ee3d_dd18_d566, 0x0ab3_b88e_da95_0014),
+            (4500, 0x169e_be46_b524_b229, 0xc18e_88d8_bd5d_4276),
+            (6000, 0x0f1e_3e17_29e4_e582, 0x29ee_05f7_f66e_23b7),
+            (7500, 0xe62f_7670_c449_1409, 0xc2dc_e27f_1e89_6696),
+            (9000, 0xfb77_d1be_04d5_bdf1, 0xb81c_5592_d530_a0fd),
+            (10500, 0x7b43_ec05_3573_547c, 0x173d_23f4_12d2_0486),
+            (12000, 0x49c8_2d1b_7067_55c7, 0x998e_d89b_3307_4e4f),
+            (13500, 0x02a3_abad_05f2_fb45, 0x2be6_86a4_ce00_e0ce),
+            (15000, 0xd735_8b79_cb3e_9e59, 0x2c66_e8fe_d05d_4d68),
+            (16500, 0x7270_1aaf_be67_3cae, 0xc4a9_caa7_6e79_efa4),
+            (18000, 0x8780_016e_6e12_b06f, 0x0904_8691_a67a_f3e5),
         ],
-        last: 0xd5a6_e501_9cf7_dff3,
+        last: 0x1641_91a5_251f_0721,
     },
     Pinned {
         map: MapId(0),
@@ -640,20 +643,20 @@ const PINS: [Pinned; 7] = [
         seed: 2,
         heroes: &[1, 0, 1, 1],
         checkpoints: &[
-            (1500, 0x5651_b103_6e11_c8d9, 0xd20d_9989_0068_39d4),
-            (3000, 0x56d9_cecf_76c7_a98c, 0x56fa_591b_4ecd_418d),
-            (4500, 0xa4b3_5a5b_d518_1e5b, 0x1d46_cfd3_aba5_bb42),
-            (6000, 0x3098_c5aa_c096_6b8f, 0x5c30_223f_7313_ac33),
-            (7500, 0x5597_17f5_0427_dc9d, 0x24d0_294e_5784_9c31),
-            (9000, 0x1f61_08e3_18ed_593c, 0xc478_7083_722f_de46),
-            (10500, 0x20b6_e5dd_cdfe_d21d, 0xd237_62d0_ea6e_8c81),
-            (12000, 0x65d3_d7a0_ef73_107b, 0x549a_336b_e9e0_6426),
-            (13500, 0x9a0b_3bb3_0b18_b246, 0x0a60_9697_ff6f_2da5),
-            (15000, 0x6da0_652b_62eb_2793, 0xc138_c218_ede2_57b4),
-            (16500, 0x45fd_5b5a_92b2_44ad, 0x3d62_3a76_dea1_6331),
-            (18000, 0x6a07_b1a2_b6ec_d50f, 0x4b20_324e_b69f_2a62),
+            (1500, 0x5651_b103_6e11_c8d9, 0xb73e_6096_7721_5547),
+            (3000, 0x56d9_cecf_76c7_a98c, 0xbc30_3ef3_78a9_bc5b),
+            (4500, 0xa4b3_5a5b_d518_1e5b, 0x1886_1455_d76b_a159),
+            (6000, 0x3098_c5aa_c096_6b8f, 0x80b8_5477_a64e_05a1),
+            (7500, 0x5597_17f5_0427_dc9d, 0x0676_490f_d8bf_c47b),
+            (9000, 0x1f61_08e3_18ed_593c, 0x78c8_3804_f4d0_efc2),
+            (10500, 0x20b6_e5dd_cdfe_d21d, 0xf91c_df02_bed5_14f2),
+            (12000, 0x65d3_d7a0_ef73_107b, 0x34d8_9090_cfa5_c866),
+            (13500, 0x9a0b_3bb3_0b18_b246, 0xbadf_1127_eabe_7999),
+            (15000, 0x6da0_652b_62eb_2793, 0x3728_e66e_5caa_7ea5),
+            (16500, 0x45fd_5b5a_92b2_44ad, 0x6046_086e_cd64_94c5),
+            (18000, 0x6a07_b1a2_b6ec_d50f, 0x65bc_2c60_3bb2_5f96),
         ],
-        last: 0x7768_c8ad_f50c_7f5f,
+        last: 0xc727_f825_c08f_ec06,
     },
     Pinned {
         map: MapId(1),
