@@ -2691,6 +2691,7 @@ impl World {
         if matches!(
             ability.id,
             AbilityId::ARCANE_ORB
+                | AbilityId::BREATHE_FIRE
                 | AbilityId::DRAGON_TAIL
                 | AbilityId::FIREBALL
                 | AbilityId::ENFEEBLE
