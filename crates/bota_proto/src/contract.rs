@@ -457,8 +457,9 @@
 //!   was; a disguise that starts and ends unseen in fog rotates nothing.
 //! - [`UnitView::objective_ready`](crate::UnitView::objective_ready) tells, for every map
 //!   objective (Shrine of Wisdom, Outpost, Watcher, Twin Gate, and Fiend's Gate), which sides may
-//!   interact with it under the simulation's current rules. On a fogged Watcher whose state the
-//!   viewer cannot see, it is redacted to `None` alongside [`UnitView::lit_for`].
+//!   interact with it under the simulation's current rules. On a fogged Watcher or Shrine of
+//!   Wisdom whose state the viewer cannot see, it is redacted to `None` alongside
+//!   [`UnitView::lit_for`] and [`UnitView::gathering`].
 //! - [`UnitView::deny`](crate::UnitView::deny) tells, on a side's own units and in full views,
 //!   whether any allied unit (`AnyAlly`) or specific allied issuers (`Only`) may currently deny
 //!   the unit under the simulation's attack rules (including hero-specific thresholds such as

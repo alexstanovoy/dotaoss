@@ -2588,6 +2588,8 @@ ability 927 live necronomicon_archer_purge
 effect 1068 live modifier_necronomicon_archer_aura
 effect 1069 live modifier_disruptor_electromagnetic_repulsion_touch_lockout
 effect 1070 live modifier_lone_druid_summon_druid_death_deferral
+effect 1071 live modifier_item_mana_draught_regeneration
+effect 1072 live modifier_harpy_scout_take_off
 
 unit 0 live npc_dota_hero_pudge
 unit 1 live npc_dota_hero_nevermore

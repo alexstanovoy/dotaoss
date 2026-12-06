@@ -1820,27 +1820,41 @@ fn s09_33_late_pick_gold_penalty_clamps_to_zero_without_panicking() {
     let mut cfg = common::match_config(DOTA_ID, &[Team::Radiant, Team::Dire]);
     // 301s late penalty = 602 gold lost (> STARTING_GOLD = 600).
     cfg.starting_gold_lost = vec![(SlotId(0), 602)];
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if let Ok((mut local, _)) = LocalMatch::new(&cfg, &[OrderDelay::NONE, OrderDelay::NONE]) {
-            let cheat = [OutgoingOrder {
-                seq: 1,
-                seen: 0,
-                unit: None,
-                order: Order::Cheat {
-                    cheat: Cheat::StartGame,
-                },
-                queue: false,
-            }];
-            let _ = local.step(&[&cheat, &[]]);
-            // Advance past the first passive gold tick after the horn.
-            for _ in 0..(2 * SECOND) {
-                let _ = local.step(&[&[], &[]]);
-            }
-        }
-    }));
+    let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE, OrderDelay::NONE])
+        .expect("starting_gold_lost > STARTING_GOLD must clamp to 0 without failing or panicking");
+    assert_eq!(
+        local.world().seats[0].gold,
+        0,
+        "late-pick gold penalty exceeding STARTING_GOLD must clamp seat 0 gold to exact 0"
+    );
+    assert_eq!(
+        local.world().seats[0].net_worth,
+        0,
+        "clamped starting gold must also initialize net_worth to exact 0"
+    );
+    assert_eq!(
+        local.world().seats[1].gold,
+        rules::STARTING_GOLD,
+        "unpenalized seat 1 must retain full STARTING_GOLD"
+    );
+    let cheat = [OutgoingOrder {
+        seq: 1,
+        seen: 0,
+        unit: None,
+        order: Order::Cheat {
+            cheat: Cheat::StartGame,
+        },
+        queue: false,
+    }];
+    let _ = local.step(&[&cheat, &[]]).expect("start game");
+    // Advance past the first passive gold tick after the horn without panicking Seat::earn_gold.
+    for _ in 0..(2 * SECOND) {
+        let _ = local.step(&[&[], &[]]).expect("step passive gold");
+    }
     assert!(
-        outcome.is_ok(),
-        "starting_gold_lost > STARTING_GOLD (602 > 600) must clamp to 0 or be rejected by validate(), never panic Seat::earn_gold"
+        local.world().seats[0].gold > 0,
+        "seat 0 must earn passive gold cleanly from clamped 0 starting gold, got {}",
+        local.world().seats[0].gold
     );
 }
 
@@ -1949,6 +1963,7 @@ fn s09_35_state_hash_distinguishes_relocated_item_prd_streams() {
         };
 
         let mut a = make_world();
+        let mut a_ctrl = make_world();
         let mut b = make_world();
 
         let bring_dire_in = |m: &mut LocalMatch| {
@@ -2017,13 +2032,20 @@ fn s09_35_state_hash_distinguishes_relocated_item_prd_streams() {
             let _ = m.step(&[&sw, &[]]).unwrap();
         };
 
-        // World A: idle 1 tick -> bring Lion in -> hit 1 in slot 0 (binds ChaCha stream_id(slot 0))
-        // -> swap 0->1 -> hit 2 (triggers sync_item_prd, relocating stream_id(slot 0) into slot 1).
+        // World A & identical control A_ctrl: idle 1 tick -> bring Lion in -> hit 1 in slot 0
+        // (binds ChaCha stream_id(slot 0)) -> swap 0->1 -> hit 2 (triggers sync_item_prd,
+        // relocating stream_id(slot 0) into slot 1).
         let _ = a.step(&[&[], &[]]).unwrap();
         bring_dire_in(&mut a);
         let a_miss1 = step_attack_until_hit(&mut a);
         swap01(&mut a);
         let a_miss2 = step_attack_until_hit(&mut a);
+
+        let _ = a_ctrl.step(&[&[], &[]]).unwrap();
+        bring_dire_in(&mut a_ctrl);
+        let ctrl_miss1 = step_attack_until_hit(&mut a_ctrl);
+        swap01(&mut a_ctrl);
+        let ctrl_miss2 = step_attack_until_hit(&mut a_ctrl);
 
         // World B: swap 0->1 BEFORE first attack -> bring Lion in -> hit 1 in slot 1 (binds ChaCha
         // stream_id(slot 1)) -> idle 1 tick -> hit 2 in slot 1.
@@ -2033,71 +2055,101 @@ fn s09_35_state_hash_distinguishes_relocated_item_prd_streams() {
         let _ = b.step(&[&[], &[]]).unwrap();
         let b_miss2 = step_attack_until_hit(&mut b);
 
-        // Let attack cooldown & any transient order timing settle identically on both worlds.
+        // Let attack cooldown & any transient order timing settle identically on all worlds.
         for _ in 0..(2 * SECOND) {
             let _ = a.step(&[&[], &[]]).unwrap();
+            let _ = a_ctrl.step(&[&[], &[]]).unwrap();
             let _ = b.step(&[&[], &[]]).unwrap();
         }
 
         if a_miss1
             && a_miss2
+            && ctrl_miss1
+            && ctrl_miss2
             && b_miss1
             && b_miss2
             && a.tick() == b.tick()
-            && a.world().hash() == b.world().hash()
         {
-            found = Some((a, b));
+            found = Some((a, a_ctrl, b));
             break;
         }
     }
 
-    let (mut a, mut b) = found.expect(
-        "setup precondition: must reach an equal-hash post-swap state pair across worlds A and B",
+    let (mut a, mut a_ctrl, mut b) = found.expect(
+        "setup precondition: must reach matching post-swap draw/miss counts across worlds A and B",
     );
-    assert_eq!(a.world().hash(), b.world().hash());
+    assert_eq!(
+        a.world().hash(),
+        a_ctrl.world().hash(),
+        "identical-seed control world must produce byte-identical StateHash"
+    );
+    assert_ne!(
+        a.world().hash(),
+        b.world().hash(),
+        "relocated item PRD stream (slot 0 -> slot 1) must hash distinctly from a stream opened in slot 1"
+    );
 
-    // Now feed identical Attack orders to both equal-hash worlds: identical StateHash MUST imply
-    // identical future trajectories under identical inputs!
+    // Feed identical Attack orders to A, A_ctrl, and B: A and A_ctrl MUST stay hash-identical on
+    // every tick while A and B genuinely diverge on future crit outcomes (proving the hash
+    // distinction reflects real future trajectory divergence).
     let dire_a = a.handle_of(0, a.hero_of(1).unwrap()).unwrap();
+    let dire_ctrl = a_ctrl.handle_of(0, a_ctrl.hero_of(1).unwrap()).unwrap();
     let dire_b = b.handle_of(0, b.hero_of(1).unwrap()).unwrap();
-    let atk_a = [OutgoingOrder {
-        seq: a.tick(),
-        seen: a.tick(),
-        unit: None,
-        order: Order::Attack {
-            target: Target::Unit(dire_a),
-        },
-        queue: false,
-    }];
-    let atk_b = [OutgoingOrder {
-        seq: b.tick(),
-        seen: b.tick(),
-        unit: None,
-        order: Order::Attack {
-            target: Target::Unit(dire_b),
-        },
-        queue: false,
-    }];
-    let _ = a.step(&[&atk_a, &[]]).unwrap();
-    let _ = b.step(&[&atk_b, &[]]).unwrap();
+    let issue_attack = |m: &mut LocalMatch, target: EntityId| {
+        let atk = [OutgoingOrder {
+            seq: m.tick(),
+            seen: m.tick(),
+            unit: None,
+            order: Order::Attack {
+                target: Target::Unit(target),
+            },
+            queue: false,
+        }];
+        let _ = m.step(&[&atk, &[]]).unwrap();
+    };
+    issue_attack(&mut a, dire_a);
+    issue_attack(&mut a_ctrl, dire_ctrl);
+    issue_attack(&mut b, dire_b);
+
     let mut post_hits_a = 0u32;
+    let mut crit_diverged = false;
     for step in 0..(30 * SECOND) {
         let sa = a.step(&[&[], &[]]).unwrap();
-        let _ = b.step(&[&[], &[]]).unwrap();
-        if sa[0].iter().any(|msg| {
-            matches!(msg, ServerMsg::Events { events, .. } if events.iter().any(|e| matches!(e, EventKind::Damaged { target, inflictor: None, .. } if *target == dire_a)))
-        }) {
-            post_hits_a += 1;
-        }
+        let _ = a_ctrl.step(&[&[], &[]]).unwrap();
+        let sb = b.step(&[&[], &[]]).unwrap();
         assert_eq!(
             a.world().hash(),
-            b.world().hash(),
-            "two worlds with identical StateHash diverged on post-collision attack at tick +{step} under identical inputs because Stream::state_hash omits ChaCha stream_id"
+            a_ctrl.world().hash(),
+            "identical-seed control diverged from world A at tick +{step}"
         );
+        let crit_in = |stream: &[ServerMsg], target_h: EntityId| -> Option<bool> {
+            stream.iter().find_map(|msg| match msg {
+                ServerMsg::Events { events, .. } => events.iter().find_map(|e| match e {
+                    EventKind::Damaged {
+                        target,
+                        inflictor: None,
+                        critical,
+                        ..
+                    } if *target == target_h => Some(*critical),
+                    _ => None,
+                }),
+                _ => None,
+            })
+        };
+        if let Some(crit_a) = crit_in(&sa[0], dire_a) {
+            post_hits_a += 1;
+            if crit_in(&sb[0], dire_b) != Some(crit_a) {
+                crit_diverged = true;
+            }
+        }
     }
     assert!(
         post_hits_a >= 10,
-        "setup precondition: expected >= 10 post-collision attacks to exercise PRD streams, got {post_hits_a}"
+        "setup precondition: expected >= 10 post-swap attacks to exercise PRD streams, got {post_hits_a}"
+    );
+    assert!(
+        crit_diverged,
+        "setup precondition: worlds A and B must diverge on post-swap crit outcomes, confirming distinct streams"
     );
 }
 

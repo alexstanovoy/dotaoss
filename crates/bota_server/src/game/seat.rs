@@ -278,6 +278,7 @@ impl Seat {
 impl Seat {
     /// A place at the start of a match.
     pub fn new(slot: SlotId, team: Team, hero: HeroId, gold: i32, stash_slots: usize) -> Seat {
+        let gold = gold.clamp(0, bota_core::rules::MAX_HELD_GOLD);
         Seat {
             slot,
             team,
@@ -440,5 +441,21 @@ impl crate::engine::Specimen for bota_proto::HeroUpgrades {
             scepter_option: 3,
             shard_option: 2,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seat_new_clamps_negative_starting_gold_to_zero_before_earn_gold() {
+        let mut seat = Seat::new(SlotId(0), Team::Radiant, HeroId::AXE, -2, 6);
+        assert_eq!(seat.gold, 0);
+        assert_eq!(seat.net_worth, 0);
+        assert_eq!(seat.reliable_gold(), 0);
+        assert_eq!(seat.earn_gold(5, GoldPool::Unreliable), 5);
+        assert_eq!(seat.gold, 5);
+        assert_eq!(seat.net_worth, 5);
     }
 }

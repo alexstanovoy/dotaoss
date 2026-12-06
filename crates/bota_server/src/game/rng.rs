@@ -427,10 +427,15 @@ impl StateHash for MatchRng {
     }
 }
 
-/// The generator of a stream is fixed by the seed, the stream's number and the draws made from it.
+/// The generator of a stream is fixed by the seed, the stream's number, its word position and the
+/// draws made from it.
 impl StateHash for Stream {
     fn state_hash(&self, fnv: &mut Fnv) {
-        let Stream { inner: _, draws } = self;
+        let Stream { inner, draws } = self;
+        inner.get_stream().state_hash(fnv);
+        let word_pos = inner.get_word_pos();
+        (word_pos as u64).state_hash(fnv);
+        ((word_pos >> 64) as u64).state_hash(fnv);
         draws.state_hash(fnv);
     }
 }
@@ -549,7 +554,7 @@ mod specimens {
         fn high() -> Self {
             Stream {
                 draws: 5,
-                ..open_stream([0; 32], 1)
+                ..open_stream([0; 32], 2)
             }
         }
     }
@@ -603,5 +608,41 @@ mod specimens {
             rng.global(Purpose::Wave).next_u32();
             rng
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hash_stream(stream: &Stream) -> u64 {
+        let mut fnv = Fnv::new();
+        stream.state_hash(&mut fnv);
+        fnv.done()
+    }
+
+    #[test]
+    fn stream_state_hash_distinguishes_stream_id_and_word_pos_and_matches_identical_streams() {
+        let rng = MatchRng::new(&[7; 32], 42);
+        let unit = EntityId {
+            idx: 3,
+            generation: 1,
+        };
+        let mut slot0_a = rng.for_unit(Purpose::ItemProc, unit, 0);
+        let mut slot0_b = rng.for_unit(Purpose::ItemProc, unit, 0);
+        let mut slot1 = rng.for_unit(Purpose::ItemProc, unit, 1);
+
+        assert_eq!(hash_stream(&slot0_a), hash_stream(&slot0_b));
+        assert_ne!(hash_stream(&slot0_a), hash_stream(&slot1));
+
+        let _ = slot0_a.next_u32();
+        let _ = slot0_b.next_u32();
+        let _ = slot1.next_u32();
+        assert_eq!(hash_stream(&slot0_a), hash_stream(&slot0_b));
+        assert_ne!(hash_stream(&slot0_a), hash_stream(&slot1));
+
+        let spec_a = rng.for_specialist_prd(10, 0);
+        let spec_b = rng.for_specialist_prd(10, 1);
+        assert_ne!(hash_stream(&spec_a), hash_stream(&spec_b));
     }
 }

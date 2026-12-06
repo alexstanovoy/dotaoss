@@ -52,7 +52,7 @@ impl World {
                 pick.slot,
                 pick.team,
                 pick.hero,
-                rules::STARTING_GOLD - cfg.gold_lost_by(pick.slot),
+                rules::STARTING_GOLD - cfg.gold_lost_by(pick.slot).clamp(0, rules::STARTING_GOLD),
                 rules::STASH_SLOTS,
             );
             // The scroll every hero starts with comes on a wait.

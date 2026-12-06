@@ -1140,9 +1140,7 @@ pub struct WorldView {
     /// Every tick after the previous snapshot the receiver was sent and before
     /// this one, oldest first, each with its events: a receiver too slow for
     /// every snapshot is sent the latest one. Empty when none was skipped.
-    #[serde(
-        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SKIPPED_TICKS }>"
-    )]
+    #[serde(deserialize_with = "crate::bounded::skipped_ticks")]
     pub skipped_ticks: Vec<SkippedTick>,
     /// What the shop has left of each item sold from a limited stock, for
     /// the viewing side, or for both sides in a view of everything; sorted

@@ -12,7 +12,7 @@
 use core::fmt;
 use core::marker::PhantomData;
 
-use serde::de::{Deserialize, Deserializer, Error, SeqAccess, Visitor};
+use serde::de::{Deserialize, DeserializeSeed, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 
 /// Bytes a sequence reserves up front at most: what a hostile length may make
 /// a reader allocate before a single element has been read.
@@ -161,4 +161,547 @@ where
 {
     Capped::<Capped<T, INNER>, OUTER>::deserialize(deserializer)
         .map(|outer| outer.0.into_iter().map(|inner| inner.0).collect())
+}
+
+/// Additional heap bytes owned by a decoded [`EventKind`](crate::EventKind) beyond its inline size.
+fn event_heap_bytes(event: &crate::EventKind) -> usize {
+    use crate::{
+        EntityId, EventKind, GoldAward, ItemId, NeutralCraftingView, NeutralEnchantmentView,
+        RadarView,
+    };
+    match event {
+        EventKind::Died {
+            awards,
+            credited_hero,
+            ..
+        } => {
+            let awards_bytes = awards.as_ref().map_or(0, |vec| {
+                size_of::<Vec<GoldAward>>()
+                    .saturating_add(vec.capacity().saturating_mul(size_of::<GoldAward>()))
+            });
+            let hero_bytes = usize::from(credited_hero.is_some()) * size_of::<EntityId>();
+            awards_bytes.saturating_add(hero_bytes)
+        }
+        EventKind::AbilityCast { target, .. } => {
+            usize::from(target.is_some()) * size_of::<EntityId>()
+        }
+        EventKind::Scan { radars, .. } => radars.capacity().saturating_mul(size_of::<RadarView>()),
+        EventKind::NeutralCrafting(view) => size_of::<NeutralCraftingView>()
+            .saturating_add(
+                view.artifacts
+                    .capacity()
+                    .saturating_mul(size_of::<ItemId>()),
+            )
+            .saturating_add(
+                view.enchantments
+                    .capacity()
+                    .saturating_mul(size_of::<NeutralEnchantmentView>()),
+            ),
+        EventKind::ProjectileLaunched { source, target, .. } => {
+            (usize::from(source.is_some()) + usize::from(target.is_some())) * size_of::<EntityId>()
+        }
+        EventKind::UnitSpawned { source, .. } => {
+            usize::from(source.is_some()) * size_of::<EntityId>()
+        }
+        EventKind::Damaged { .. }
+        | EventKind::Missed { .. }
+        | EventKind::Healed { .. }
+        | EventKind::LevelUp { .. }
+        | EventKind::ItemBought { .. }
+        | EventKind::StructureDestroyed { .. }
+        | EventKind::Teleported { .. }
+        | EventKind::Landed { .. }
+        | EventKind::Captured { .. }
+        | EventKind::ShrineActivated { .. }
+        | EventKind::TreeFelled { .. }
+        | EventKind::TreeGrew { .. }
+        | EventKind::ItemUsed { .. }
+        | EventKind::RuneSpawned { .. }
+        | EventKind::RuneActivated { .. }
+        | EventKind::RuneBottled { .. }
+        | EventKind::RuneDenied { .. }
+        | EventKind::LotusGrown { .. }
+        | EventKind::LotusPlucked { .. }
+        | EventKind::BossFell { .. }
+        | EventKind::ItemDestroyed { .. }
+        | EventKind::ItemTaken { .. }
+        | EventKind::ItemPlaced { .. }
+        | EventKind::BossRoared { .. }
+        | EventKind::AttackLaunched { .. }
+        | EventKind::GateWarped { .. }
+        | EventKind::MegaCreeps { .. }
+        | EventKind::BoughtBack { .. }
+        | EventKind::RetiredItemState { .. }
+        | EventKind::PositionDiscontinuity { .. }
+        | EventKind::ProjectileEnded { .. }
+        | EventKind::UnitRespawned { .. }
+        | EventKind::UnitDeathPose { .. }
+        | EventKind::ItemProc { .. } => 0,
+    }
+}
+
+struct SkippedTicksBudget {
+    remaining_events: usize,
+    remaining_bytes: usize,
+}
+
+impl SkippedTicksBudget {
+    fn new() -> Self {
+        Self {
+            remaining_events: crate::limits::MAX_EVENTS_PER_BATCH,
+            remaining_bytes: crate::limits::MAX_DECODED_BYTES,
+        }
+    }
+
+    fn charge_bytes<E: Error>(&mut self, bytes: usize) -> Result<(), E> {
+        let Some(left) = self.remaining_bytes.checked_sub(bytes) else {
+            return Err(E::custom("skipped_ticks exceeds decoded byte budget"));
+        };
+        self.remaining_bytes = left;
+        Ok(())
+    }
+
+    fn grow_vec<T, E: Error>(
+        &mut self,
+        items: &mut Vec<T>,
+        hard_limit: usize,
+        declared: Option<usize>,
+    ) -> Result<(), E> {
+        let elem_bytes = size_of::<T>().max(1);
+        let max_by_bytes = items
+            .capacity()
+            .saturating_add(self.remaining_bytes / elem_bytes);
+        let hard_cap = hard_limit.min(max_by_bytes);
+        if hard_cap <= items.len() {
+            return Err(E::custom("skipped_ticks exceeds decoded byte budget"));
+        }
+        let mut target = items.capacity().max(1).saturating_mul(2).min(hard_cap);
+        if let Some(len) = declared
+            && len > items.len()
+        {
+            target = target.min(len);
+        }
+        target = target.max(items.len() + 1);
+        let prev_cap = items.capacity();
+        self.charge_bytes::<E>((target - prev_cap) * elem_bytes)?;
+        items.reserve_exact(target - items.len());
+        let extra_cap = items.capacity().saturating_sub(target);
+        if extra_cap > 0 {
+            self.charge_bytes::<E>(extra_cap * elem_bytes)?;
+        }
+        Ok(())
+    }
+}
+
+struct SkippedEventsSeed<'a> {
+    budget: &'a mut SkippedTicksBudget,
+}
+
+impl<'de> DeserializeSeed<'de> for SkippedEventsSeed<'_> {
+    type Value = Vec<crate::EventKind>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        struct SkippedEventsVisitor<'a> {
+            budget: &'a mut SkippedTicksBudget,
+        }
+
+        impl<'de> Visitor<'de> for SkippedEventsVisitor<'_> {
+            type Value = Vec<crate::EventKind>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(
+                    f,
+                    "a sequence within {} remaining skipped-tick events and {} bytes",
+                    self.budget.remaining_events, self.budget.remaining_bytes,
+                )
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let elem_bytes = size_of::<crate::EventKind>().max(1);
+                let declared = seq.size_hint();
+                if let Some(len) = declared {
+                    if len > self.budget.remaining_events {
+                        return Err(A::Error::invalid_length(len, &self));
+                    }
+                    if len.saturating_mul(elem_bytes) > self.budget.remaining_bytes {
+                        return Err(A::Error::custom(
+                            "skipped_ticks exceeds decoded byte budget",
+                        ));
+                    }
+                }
+                let room = (RESERVE_BYTES / elem_bytes)
+                    .min(self.budget.remaining_events)
+                    .min(self.budget.remaining_bytes / elem_bytes);
+                let init_cap = declared.unwrap_or(0).min(room);
+                self.budget
+                    .charge_bytes::<A::Error>(init_cap * elem_bytes)?;
+                let mut events = Vec::with_capacity(init_cap);
+                let extra_init = events.capacity().saturating_sub(init_cap);
+                if extra_init > 0 {
+                    self.budget
+                        .charge_bytes::<A::Error>(extra_init * elem_bytes)?;
+                }
+                while let Some(event) = seq.next_element::<crate::EventKind>()? {
+                    let Some(next_remaining) = self.budget.remaining_events.checked_sub(1) else {
+                        return Err(A::Error::invalid_length(
+                            crate::limits::MAX_EVENTS_PER_BATCH + 1,
+                            &self,
+                        ));
+                    };
+                    self.budget.remaining_events = next_remaining;
+                    self.budget
+                        .charge_bytes::<A::Error>(event_heap_bytes(&event))?;
+                    if events.len() == events.capacity() {
+                        let max_by_events = events
+                            .len()
+                            .saturating_add(self.budget.remaining_events)
+                            .saturating_add(1);
+                        self.budget.grow_vec::<_, A::Error>(
+                            &mut events,
+                            max_by_events,
+                            declared,
+                        )?;
+                    }
+                    events.push(event);
+                }
+                Ok(events)
+            }
+        }
+
+        deserializer.deserialize_seq(SkippedEventsVisitor {
+            budget: self.budget,
+        })
+    }
+}
+
+struct SkippedTickSeed<'a> {
+    budget: &'a mut SkippedTicksBudget,
+}
+
+impl<'de> DeserializeSeed<'de> for SkippedTickSeed<'_> {
+    type Value = crate::SkippedTick;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        const FIELDS: &[&str] = &["tick", "events"];
+
+        enum Field {
+            Tick,
+            Events,
+        }
+
+        impl<'de> Deserialize<'de> for Field {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                struct FieldVisitor;
+
+                impl Visitor<'_> for FieldVisitor {
+                    type Value = Field;
+
+                    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                        f.write_str("`tick` or `events`")
+                    }
+
+                    fn visit_str<E: Error>(self, value: &str) -> Result<Field, E> {
+                        match value {
+                            "tick" => Ok(Field::Tick),
+                            "events" => Ok(Field::Events),
+                            _ => Err(E::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+
+                deserializer.deserialize_identifier(FieldVisitor)
+            }
+        }
+
+        struct SkippedTickVisitor<'a> {
+            budget: &'a mut SkippedTicksBudget,
+        }
+
+        impl<'de> Visitor<'de> for SkippedTickVisitor<'_> {
+            type Value = crate::SkippedTick;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("struct SkippedTick")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let tick = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(0, &self))?;
+                let events = seq
+                    .next_element_seed(SkippedEventsSeed {
+                        budget: self.budget,
+                    })?
+                    .ok_or_else(|| A::Error::invalid_length(1, &self))?;
+                Ok(crate::SkippedTick { tick, events })
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut tick = None;
+                let mut events = None;
+                while let Some(key) = map.next_key()? {
+                    match key {
+                        Field::Tick => {
+                            if tick.is_some() {
+                                return Err(A::Error::duplicate_field("tick"));
+                            }
+                            tick = Some(map.next_value()?);
+                        }
+                        Field::Events => {
+                            if events.is_some() {
+                                return Err(A::Error::duplicate_field("events"));
+                            }
+                            events = Some(map.next_value_seed(SkippedEventsSeed {
+                                budget: self.budget,
+                            })?);
+                        }
+                    }
+                }
+                let tick = tick.ok_or_else(|| A::Error::missing_field("tick"))?;
+                let events = events.ok_or_else(|| A::Error::missing_field("events"))?;
+                Ok(crate::SkippedTick { tick, events })
+            }
+        }
+
+        deserializer.deserialize_struct(
+            "SkippedTick",
+            FIELDS,
+            SkippedTickVisitor {
+                budget: self.budget,
+            },
+        )
+    }
+}
+
+/// Reads [`WorldView::skipped_ticks`](crate::WorldView::skipped_ticks), bounding the tick count to
+/// [`MAX_SKIPPED_TICKS`](crate::limits::MAX_SKIPPED_TICKS), the cumulative event count across all
+/// ticks to [`MAX_EVENTS_PER_BATCH`](crate::limits::MAX_EVENTS_PER_BATCH), and aggregate decoded
+/// bytes to [`MAX_DECODED_BYTES`](crate::limits::MAX_DECODED_BYTES) before reserving.
+pub fn skipped_ticks<'de, D>(deserializer: D) -> Result<Vec<crate::SkippedTick>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct SkippedTicksVisitor;
+
+    impl<'de> Visitor<'de> for SkippedTicksVisitor {
+        type Value = Vec<crate::SkippedTick>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(
+                f,
+                "at most {} skipped ticks within {} events and {} bytes",
+                crate::limits::MAX_SKIPPED_TICKS,
+                crate::limits::MAX_EVENTS_PER_BATCH,
+                crate::limits::MAX_DECODED_BYTES,
+            )
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let max_ticks = crate::limits::MAX_SKIPPED_TICKS;
+            let elem_bytes = size_of::<crate::SkippedTick>().max(1);
+            let declared = seq.size_hint();
+            if let Some(len) = declared.filter(|len| *len > max_ticks) {
+                return Err(A::Error::invalid_length(len, &self));
+            }
+            let mut budget = SkippedTicksBudget::new();
+            if let Some(len) = declared
+                && len.saturating_mul(elem_bytes) > budget.remaining_bytes
+            {
+                return Err(A::Error::custom(
+                    "skipped_ticks exceeds decoded byte budget",
+                ));
+            }
+            let room = (RESERVE_BYTES / elem_bytes).min(budget.remaining_bytes / elem_bytes);
+            let init_cap = declared.unwrap_or(0).min(room);
+            budget.charge_bytes::<A::Error>(init_cap * elem_bytes)?;
+            let mut ticks = Vec::with_capacity(init_cap);
+            let extra_init = ticks.capacity().saturating_sub(init_cap);
+            if extra_init > 0 {
+                budget.charge_bytes::<A::Error>(extra_init * elem_bytes)?;
+            }
+            while let Some(tick) = seq.next_element_seed(SkippedTickSeed {
+                budget: &mut budget,
+            })? {
+                if ticks.len() == max_ticks {
+                    return Err(A::Error::invalid_length(max_ticks + 1, &self));
+                }
+                if ticks.len() == ticks.capacity() {
+                    budget.grow_vec::<_, A::Error>(&mut ticks, max_ticks, declared)?;
+                }
+                ticks.push(tick);
+            }
+            Ok(ticks)
+        }
+    }
+
+    deserializer.deserialize_seq(SkippedTicksVisitor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::event_heap_bytes;
+    use crate::{
+        CodecError, EffectId, EntityId, EventKind, GoldAward, GoldAwardKind, MAX_DEATH_GOLD_AWARDS,
+        MAX_DECODED_BYTES, MAX_EVENTS_PER_BATCH, MAX_PAYLOAD_LEN, MAX_SKIPPED_TICKS, ServerMsg,
+        SkippedTick, SlotId, Team, WIRE_VERSION, WorldView, decode_payload, encode_frame_to_vec,
+    };
+
+    #[test]
+    fn skipped_ticks_accepts_valid_multi_tick_batches() {
+        let mut view = WorldView {
+            tick: 10,
+            ..WorldView::default()
+        };
+        view.skipped_ticks = vec![
+            SkippedTick {
+                tick: 8,
+                events: vec![EventKind::BoughtBack { slot: SlotId(0) }],
+            },
+            SkippedTick {
+                tick: 9,
+                events: vec![
+                    EventKind::BoughtBack { slot: SlotId(1) },
+                    EventKind::MegaCreeps {
+                        team: Team::Radiant,
+                    },
+                ],
+            },
+        ];
+        let msg = ServerMsg::Snapshot { view: view.clone() };
+        let frame = encode_frame_to_vec(&msg).expect("encode valid skipped_ticks");
+        let decoded = decode_payload::<ServerMsg>(&frame[4..]).expect("decode valid skipped_ticks");
+        assert_eq!(decoded, msg);
+    }
+
+    #[test]
+    fn skipped_ticks_rejects_oversized_cumulative_events_and_accepts_bound() {
+        let event = EventKind::BoughtBack { slot: SlotId(0) };
+        let first = MAX_EVENTS_PER_BATCH / 2;
+        let second = MAX_EVENTS_PER_BATCH - first;
+
+        // Exactly at MAX_EVENTS_PER_BATCH across two ticks decodes cleanly.
+        let mut at_bound = WorldView {
+            tick: 5,
+            ..WorldView::default()
+        };
+        at_bound.skipped_ticks = vec![
+            SkippedTick {
+                tick: 3,
+                events: vec![event.clone(); first],
+            },
+            SkippedTick {
+                tick: 4,
+                events: vec![event.clone(); second],
+            },
+        ];
+        let frame = encode_frame_to_vec(&ServerMsg::Snapshot { view: at_bound }).expect("encode");
+        assert!(frame.len() - 4 <= MAX_PAYLOAD_LEN);
+        let decoded = decode_payload::<ServerMsg>(&frame[4..]).expect("at-bound must decode");
+        let ServerMsg::Snapshot { view } = decoded else {
+            panic!("expected Snapshot");
+        };
+        assert_eq!(view.skipped_ticks[0].events.len(), first);
+        assert_eq!(view.skipped_ticks[1].events.len(), second);
+
+        // One event past MAX_EVENTS_PER_BATCH across two ticks is refused before reserving.
+        let mut over_bound = WorldView {
+            tick: 5,
+            ..WorldView::default()
+        };
+        over_bound.skipped_ticks = vec![
+            SkippedTick {
+                tick: 3,
+                events: vec![event.clone(); first],
+            },
+            SkippedTick {
+                tick: 4,
+                events: vec![event; second + 1],
+            },
+        ];
+        let frame = encode_frame_to_vec(&ServerMsg::Snapshot { view: over_bound }).expect("encode");
+        assert!(frame.len() - 4 <= MAX_PAYLOAD_LEN);
+        assert_eq!(
+            decode_payload::<ServerMsg>(&frame[4..]),
+            Err(CodecError::Malformed)
+        );
+    }
+
+    #[test]
+    fn skipped_ticks_rejects_oversized_tick_count_and_aggregate_decoded_bytes() {
+        // Exceeding MAX_SKIPPED_TICKS empty ticks is rejected before reserving.
+        let mut too_many_ticks = WorldView {
+            tick: MAX_SKIPPED_TICKS as u32 + 2,
+            ..WorldView::default()
+        };
+        too_many_ticks.skipped_ticks = (0..=MAX_SKIPPED_TICKS)
+            .map(|i| SkippedTick {
+                tick: i as u32,
+                events: Vec::new(),
+            })
+            .collect();
+        let frame = encode_frame_to_vec(&ServerMsg::Snapshot {
+            view: too_many_ticks,
+        })
+        .expect("encode");
+        assert_eq!(
+            decode_payload::<ServerMsg>(&frame[4..]),
+            Err(CodecError::Malformed)
+        );
+
+        // Under MAX_EVENTS_PER_BATCH events, nested heap allocations past MAX_DECODED_BYTES are
+        // still rejected by the aggregate byte budget.
+        let award = GoldAward {
+            recipient: SlotId(0),
+            team: Team::Radiant,
+            kind: GoldAwardKind::FlagbearerBonus,
+            amount: 49,
+            gross: 49,
+        };
+        let heavy = EventKind::Died {
+            unit: EntityId {
+                idx: 1,
+                generation: 1,
+            },
+            killer: None,
+            denied: false,
+            gold: 0,
+            bounty: Some(86),
+            assists: 0,
+            awards: Some(Box::new(vec![award; MAX_DEATH_GOLD_AWARDS])),
+            credited_hero: Some(Box::new(EntityId {
+                idx: 2,
+                generation: 1,
+            })),
+            bounty_gross: None,
+        };
+        let per_event = size_of::<EventKind>() + event_heap_bytes(&heavy);
+        let over_bytes_count = MAX_DECODED_BYTES / per_event + 1;
+        assert!(over_bytes_count <= MAX_EVENTS_PER_BATCH);
+        let mut heavy_view = WorldView {
+            tick: 3,
+            ..WorldView::default()
+        };
+        heavy_view.skipped_ticks = vec![
+            SkippedTick {
+                tick: 1,
+                events: vec![heavy.clone(); over_bytes_count / 2],
+            },
+            SkippedTick {
+                tick: 2,
+                events: vec![heavy; over_bytes_count - over_bytes_count / 2],
+            },
+        ];
+        let raw = postcard::to_allocvec(&heavy_view).expect("serialize heavy skipped_ticks");
+        assert!(
+            postcard::from_bytes::<WorldView>(&raw).is_err(),
+            "aggregate skipped_ticks heap bytes past MAX_DECODED_BYTES must be rejected"
+        );
+    }
+
+    #[test]
+    fn w1_wire_version_and_appended_effect_ids_match_contract() {
+        assert_eq!(WIRE_VERSION, 9);
+        assert_eq!(EffectId::MANA_DRAUGHT, EffectId(1071));
+        assert_eq!(EffectId::HARPY_TAKE_OFF, EffectId(1072));
+    }
 }

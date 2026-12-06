@@ -2101,7 +2101,10 @@ impl Server {
                 .map(|s| {
                     (
                         s.slot,
-                        s.late_secs as i32 * rules::PICK_PENALTY_GOLD_PER_SEC,
+                        i32::try_from(s.late_secs)
+                            .unwrap_or(i32::MAX)
+                            .saturating_mul(rules::PICK_PENALTY_GOLD_PER_SEC)
+                            .min(rules::STARTING_GOLD),
                     )
                 })
                 .collect(),
@@ -2227,8 +2230,9 @@ impl Server {
                     absent: Vec::new(),
                 };
             }
+            let was_paused = inbox.pause.active.is_some();
             let paused = self.update_pause(world, &mut inbox.pause, pace, replay);
-            if paused && forfeit.is_none() {
+            if (paused || was_paused) && forfeit.is_none() {
                 continue;
             }
             for left in &self.left[applied_leaves..] {
@@ -2658,6 +2662,7 @@ impl Server {
     fn has_disconnected(&self, team: Team) -> bool {
         self.roster.seats.iter().any(|seat| {
             seat.team == team
+                && !seat.dummy
                 && seat.role.is_some()
                 && seat.player.is_none()
                 && !self.has_left(seat.slot)
@@ -2689,12 +2694,12 @@ impl Server {
         for team in [Team::Radiant, Team::Dire] {
             pause.sync_team_disconnect(team, self.has_disconnected(team));
         }
-        let now = Instant::now();
+        let now = pace.now();
         pause.auto_resume_if_expired(now);
         if let Some(active) = &pause.active
             && active.resume_at.is_some_and(|when| now >= when)
         {
-            pace.started += now - active.started;
+            pace.started += now.saturating_duration_since(active.started);
             world.pause = None;
             pause.active = None;
             return false;
@@ -2732,6 +2737,18 @@ impl Server {
         true
     }
 
+    fn gather_deadline(&self, world: &World, inbox: &Inbox, pace: &Pace, now: Instant) -> Instant {
+        if let Some(active) = &inbox.pause.active {
+            let poll = now + Duration::from_millis(100);
+            active.resume_at.map_or(poll, |resume| poll.min(resume))
+        } else {
+            match self.opts.mode {
+                TickMode::Realtime => pace.realtime_due(world.tick + 1),
+                TickMode::Lockstep => now + pace.ack_timeout,
+            }
+        }
+    }
+
     /// Waits out the tick according to the mode, handling messages meanwhile. The wait is never
     /// longer than the outside's next look ([`Self::outside_looks_again`]), so a request to stop
     /// or a limit that falls due ends the match from here, within that look, even while a
@@ -2746,17 +2763,15 @@ impl Server {
         replay: &mut ReplayWriter,
     ) -> Option<AbortReason> {
         let now = pace.now();
-        let deadline = if let Some(active) = &inbox.pause.active {
-            let poll = now + Duration::from_millis(100);
-            active.resume_at.map_or(poll, |resume| poll.min(resume))
-        } else {
-            match self.opts.mode {
-                TickMode::Realtime => pace.realtime_due(world.tick + 1),
-                TickMode::Lockstep => now + pace.ack_timeout,
-            }
-        };
+        let mut was_paused = inbox.pause.active.is_some();
+        let mut deadline = self.gather_deadline(world, inbox, pace, now);
         loop {
             let now = pace.now();
+            let is_paused = inbox.pause.active.is_some();
+            if is_paused != was_paused {
+                was_paused = is_paused;
+                deadline = self.gather_deadline(world, inbox, pace, now);
+            }
             self.drop_strangers(now);
             if let Some(reason) = self.outside_ends() {
                 return Some(reason);
@@ -3723,5 +3738,179 @@ mod tests {
         assert_eq!(next, u32::MAX);
         assert_eq!(super::next_player_id(&mut next), None);
         assert_eq!(next, u32::MAX);
+    }
+
+    #[test]
+    fn lockstep_unpause_after_long_pause_refreshes_deadline_and_waits_for_acks() {
+        use bota_core::WIRE_FINGERPRINT;
+        use bota_proto::{
+            ClientMsg, FrameReader, Order, Role, SeatKey, SlotId, Target, Team, TickMode, Vec2,
+        };
+
+        let opts = super::ServerOpts {
+            mode: TickMode::Lockstep,
+            tick_rate: 30,
+            idle_timeout: None,
+            rules: bota_proto::RulePreset::SoloMid,
+            ack_timeout_ticks: 60, // 2 seconds
+            ..crate::net::tests::realtime(5)
+        };
+        let secrets = draw_secrets(opts.seed, None).expect("secrets");
+        let (tx, rx) = super::channel();
+        let mut server = super::configured_server(
+            opts,
+            secrets,
+            super::ReplayWriter::disabled(),
+            (tx.clone(), rx),
+            super::Outside::default(),
+            super::AdmissionDeadlines::default(),
+            super::TestHooks::default(),
+        );
+        let keys = [SeatKey([11; 32]), SeatKey([12; 32])];
+        let ids = keys.map(|key| {
+            let id = server.allocate_player_id().expect("player id");
+            let conn = super::Connection::without_writer(id, &server.connection_terms());
+            server.conns.push(conn);
+            for msg in [
+                ClientMsg::hello(Role::Bot, "bot", Some(key), WIRE_FINGERPRINT),
+                ClientMsg::PickHero {
+                    hero: HeroId::SHADOW_FIEND,
+                },
+                ClientMsg::SetReady(true),
+            ] {
+                let event = server.conn(id).expect("conn").test_input(msg);
+                server.hear_in_lobby(event);
+            }
+            id
+        });
+        assert!(server.run_pick_clock(server.clock.now()));
+        let super::Lobby::Match(cfg) = server.close_lobby() else {
+            panic!("both seats are ready");
+        };
+        cfg.validate().expect("valid config");
+        let mut world = crate::game::World::for_match(&cfg, cfg.rng());
+        let mut replay =
+            super::ReplayWriter::buffered(None, false).expect("buffered replay writer");
+        let (mut pace, mut inbox) = server.begin_match(&cfg, &world, &mut replay);
+
+        // Advance to tick 1 with neither seat having acknowledged tick 1 yet.
+        let mut refused = Vec::new();
+        server.advance_match_tick(&mut world, &mut inbox, &mut replay, &mut refused);
+        assert_eq!(world.tick, 1);
+        assert!(!server.all_acked(world.tick, &inbox.acks));
+
+        // Simulate a 10-second pause (5x longer than ack_timeout = 2s) whose resume countdown has
+        // just expired.
+        let now = Instant::now();
+        let pause_started = now - Duration::from_secs(10);
+        assert!(
+            inbox
+                .pause
+                .start(SlotId(0), Team::Radiant, world.tick, false, pause_started)
+        );
+        assert!(inbox.pause.request_resume(
+            Team::Radiant,
+            false,
+            now - Duration::from_secs(3) - Duration::from_millis(1)
+        ));
+
+        // Queue seat 0's post-unpause order + ack and seat 1's ack for tick 1, then leave + ack
+        // tick 2 so `run_ticks` exits cleanly without waiting out an ack timeout.
+        let move_order = Order::Move {
+            target: Target::Pos(Vec2::from_ints(500, 500)),
+        };
+        let send = |id, msg| {
+            let event = server.conn(id).expect("conn").test_input(msg);
+            tx.send(event).expect("queue net event");
+        };
+        send(
+            ids[0],
+            ClientMsg::Order {
+                seq: 42,
+                unit: None,
+                order: move_order,
+                seen: Some(1),
+                queue: false,
+            },
+        );
+        send(ids[0], ClientMsg::Ack { tick: 1 });
+        send(ids[1], ClientMsg::Ack { tick: 1 });
+        send(ids[0], ClientMsg::LeaveGame);
+        send(ids[1], ClientMsg::Ack { tick: 2 });
+
+        // Verify the refreshed unpaused deadline adds a full `ack_timeout` past unpause time.
+        let mut check_inbox_pause = super::pause::MatchPause::default();
+        let mut check_pace = super::Pace {
+            started: pause_started,
+            period: pace.period,
+            ack_timeout: pace.ack_timeout,
+            now: Some(now),
+        };
+        let mut check_world = world.clone();
+        let mut check_replay = super::ReplayWriter::disabled();
+        assert!(check_inbox_pause.start(
+            SlotId(0),
+            Team::Radiant,
+            check_world.tick,
+            false,
+            pause_started
+        ));
+        assert!(check_inbox_pause.request_resume(
+            Team::Radiant,
+            false,
+            now - Duration::from_secs(3) - Duration::from_millis(1)
+        ));
+        assert!(!server.update_pause(
+            &mut check_world,
+            &mut check_inbox_pause,
+            &mut check_pace,
+            &mut check_replay
+        ));
+        let dummy_inbox = super::Inbox {
+            line: crate::game::DelayLine::new(&cfg, &[]).expect("delay line"),
+            acks: super::AckLedger::new(2),
+            pause: check_inbox_pause,
+            handles: crate::game::Handles::new(&cfg, &check_world),
+            seated: vec![true, true],
+            views: super::TickViews::default(),
+        };
+        assert_eq!(
+            server.gather_deadline(&check_world, &dummy_inbox, &check_pace, now),
+            now + check_pace.ack_timeout,
+            "lockstep deadline after unpause must be refreshed to unpause_time + ack_timeout"
+        );
+
+        // Drive the actual tick loop: unpause must NOT immediately time out tick 1 and skip the
+        // queued order/acks; tick 2 must carry seat 0's order from tick 1.
+        let _end = server.run_ticks(&cfg, &mut world, &mut replay, &mut pace, &mut inbox);
+        assert_eq!(inbox.acks.acked(SlotId(0)), 1);
+        assert_eq!(inbox.acks.acked(SlotId(1)), 2);
+
+        let (_stats, buffers) = replay.finish_buffered();
+        let mut unpacked = Vec::new();
+        std::io::Read::read_to_end(
+            &mut bota_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
+                buffers.expect("replay buffers").replay,
+            )),
+            &mut unpacked,
+        )
+        .expect("unpack replay");
+        let mut reader = FrameReader::new();
+        reader.push(&unpacked);
+        let mut tick2_order_applied = false;
+        while let Some(record) = reader
+            .next_message::<bota_proto::ReplayRecord>()
+            .expect("valid replay record")
+        {
+            if let bota_proto::ReplayRecord::Orders { tick: 2, orders } = record {
+                tick2_order_applied = orders
+                    .iter()
+                    .any(|applied| applied.slot == SlotId(0) && applied.order == move_order);
+            }
+        }
+        assert!(
+            tick2_order_applied,
+            "unpausing after a pause longer than ack_timeout must wait on a refreshed lockstep deadline and apply tick 1's order on tick 2"
+        );
     }
 }
