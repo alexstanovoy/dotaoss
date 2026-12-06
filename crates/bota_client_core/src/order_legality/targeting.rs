@@ -102,6 +102,14 @@ pub(super) fn unit_target(
     if let Some(reason) = bota_core::cast_unit_refusal(def.id, self_target, allied, mark.statuses) {
         return Verdict::Illegal(reason);
     }
+    if allied
+        && def
+            .target_flags
+            .has(bota_core::TargetFlags::NOT_MAGIC_IMMUNE_ALLIES)
+        && (mark.statuses.bits & StatusFlags::DEBUFF_IMMUNE != 0 || mark.kind == UnitKind::Courier)
+    {
+        return Verdict::Illegal(RejectReason::WrongTargetKind);
+    }
     let rejected = match def.id {
         AbilityId::HOLY_PERSUASION if allied && !self_target => {
             return Verdict::Unknown(UnknownReason::HiddenState);

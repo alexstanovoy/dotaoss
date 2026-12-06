@@ -1356,8 +1356,7 @@ fn project_events_inner(
                 }
             }
             EventKind::TreeFelled { at, by } => {
-                let by_own = by.is_some_and(|b| ctx.is_own_unit(b));
-                if !by_own && !ctx.sees_point(*at) {
+                if !ctx.sees_point(*at) {
                     false
                 } else {
                     if by.is_some_and(|b| {

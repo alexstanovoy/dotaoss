@@ -931,3 +931,16 @@ impl World {
         }
     }
 }
+
+/// Percentage move-speed delta while Drow Ranger's Multishot buff is active.
+pub(crate) fn multishot_move_speed_delta(effect: Ef) -> Option<i32> {
+    if effect != Ef::MULTISHOT_CHANNEL {
+        return None;
+    }
+    let ms = bota_core::heroes::drow_ranger::data::DROW_RANGER_MULTISHOT_V
+        .multishot_movespeed
+        .first()
+        .int()
+        .clamp(0, 100);
+    Some(-(100 - ms))
+}

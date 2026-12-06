@@ -169,7 +169,7 @@ pub fn finalize_ground_zones(viewer: Option<Team>, zones: &mut Vec<GroundZoneVie
             zone.team as u8,
             zone.center.x.raw,
             zone.center.y.raw,
-            zone.radius,
+            Reverse(zone.radius),
         )
     });
     zones.truncate(bota_proto::MAX_GROUND_ZONES_VIEW);

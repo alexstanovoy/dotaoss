@@ -2688,20 +2688,21 @@ impl World {
         if !self.linked_command_active(entity, ability.id) {
             view.level = Some(0);
         }
-        if matches!(
-            ability.id,
-            AbilityId::ARCANE_ORB
-                | AbilityId::BREATHE_FIRE
-                | AbilityId::DRAGON_TAIL
-                | AbilityId::FIREBALL
-                | AbilityId::ENFEEBLE
-                | AbilityId::BRAIN_SAP
-                | AbilityId::NIGHTMARE
-                | AbilityId::FIENDS_GRIP
-                | AbilityId::SPECTRAL_DAGGER
-                | AbilityId::SHADOW_STEP
-                | AbilityId::REALITY
-        ) {
+        if self.has_elder_dragon_form(entity)
+            || matches!(
+                ability.id,
+                AbilityId::ARCANE_ORB
+                    | AbilityId::DRAGON_TAIL
+                    | AbilityId::FIREBALL
+                    | AbilityId::ENFEEBLE
+                    | AbilityId::BRAIN_SAP
+                    | AbilityId::NIGHTMARE
+                    | AbilityId::FIENDS_GRIP
+                    | AbilityId::SPECTRAL_DAGGER
+                    | AbilityId::SHADOW_STEP
+                    | AbilityId::REALITY
+            )
+        {
             view.range = Some(self.ability_cast_range(entity, ability.id, ability.level, false));
         }
         (view.charges, view.charge_restore_left) = self.project_ability_charges(entity, ability);

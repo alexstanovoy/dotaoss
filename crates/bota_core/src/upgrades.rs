@@ -156,12 +156,6 @@ pub fn ability_range_for(id: AbilityId, upgrades: HeroUpgrades, allied_target: b
     if id == AbilityId::GUSH && upgrades.scepter_blessing {
         return crate::rules::GUSH_SCEPTER_RANGE;
     }
-    if id == AbilityId::SUPERNOVA && upgrades.scepter_blessing {
-        return crate::heroes::phoenix::data::PHOENIX_SUPERNOVA
-            .value("cast_range_tooltip_scepter")
-            .talented(0, |bonus| bonus == "special_bonus_scepter")
-            .int();
-    }
     if id == AbilityId::SPELL_STEAL && upgrades.scepter_blessing {
         return crate::heroes::rubick::data::RUBICK_SPELL_STEAL
             .value("cast_range_scepter")

@@ -546,3 +546,12 @@ pub(crate) fn direction_or_facing(world: &World, caster: Entity, from: Vec2, to:
         point_ahead(Vec2::ZERO, facing, Fixed::ONE)
     }
 }
+
+/// Whether `book` carries Vengeful Spirit's Retribution innate (counts as melee for items).
+pub(crate) fn counts_as_melee_book(book: Option<&crate::game::AbilityBook>) -> bool {
+    book.is_some_and(|b| {
+        b.slots
+            .iter()
+            .any(|s| s.id == Ab::RETRIBUTION && s.level > 0)
+    })
+}

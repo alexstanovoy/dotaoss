@@ -636,7 +636,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let book = cx.abilities.get(entity);
         let ranks = AbilityRanks::new(book);
         let counts_as_melee = now.projectile_speed.is_none()
-            || (!broken && ranks.learned(AbilityId::RETRIBUTION).is_some());
+            || (!broken && super::vengefulspirit::counts_as_melee_book(book));
         now.counts_as_melee = counts_as_melee;
         let (carried, items) = inventory_stats(
             cx,
@@ -1751,7 +1751,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         let resists_as_slow = !self.broken
             && !self.illusion
-            && self.ranks.learned(AbilityId::TINY_INSURMOUNTABLE).is_some();
+            && super::tiny::has_insurmountable_book(self.cx.abilities.get(self.entity));
         let laid_as_slow = if resists_as_slow {
             (i64::from(self.sums.laid_attack_slow)
                 * i64::from(
@@ -2298,7 +2298,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             if self.sums.enemy_as_slow > Fixed::ZERO {
                 let resists_as_slow = !self.broken
                     && !self.illusion
-                    && self.ranks.learned(AbilityId::TINY_INSURMOUNTABLE).is_some();
+                    && super::tiny::has_insurmountable_book(self.cx.abilities.get(self.entity));
                 let effective = if resists_as_slow {
                     scaled_bp(
                         self.sums.enemy_as_slow,
@@ -4541,15 +4541,11 @@ fn fold_stat_mod(
         }
         EffectId::SNAPFIRE_LIL_SHREDDER_BUFF => bat.override_base = Some(1000),
         EffectId::MOMENT_OF_COURAGE_LIFESTEAL => now.attack_speed += Fixed::from_int(1000),
-        EffectId::MULTISHOT_CHANNEL => {
-            let ms = bota_core::heroes::drow_ranger::data::DROW_RANGER_MULTISHOT_V
-                .multishot_movespeed
-                .first()
-                .int()
-                .clamp(0, 100);
-            sums.pace.change(-(100 - ms));
+        other => {
+            if let Some(delta) = super::drow_ranger::multishot_move_speed_delta(other) {
+                sums.pace.change(delta);
+            }
         }
-        _ => {}
     }
     if matches!(
         effect,

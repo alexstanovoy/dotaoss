@@ -497,7 +497,6 @@ impl World {
                 );
                 base + bonus
             }
-            Ab::SUPERNOVA if self.has_scepter(entity) => ability_def(id).map_or(0, |def| def.range),
             Ab::TREE_DANCE => {
                 let jump = &MONKEY_KING_TREE_DANCE_V;
                 let distance = if self.is_tree_perched(entity) {
@@ -1046,7 +1045,7 @@ impl World {
                 let silenced = !oo_in_duel && self.cast_silence_blocks(entity, ab_id);
                 let mut channel_ctrl = control;
                 channel_ctrl.held = self.channel_held(entity);
-                channel_ctrl.silenced = silenced;
+                channel_ctrl.silenced = !oo_in_duel && self.channel_silence_blocks(entity, ab_id);
                 if oo_in_duel {
                     channel_ctrl.taunted = false;
                 }

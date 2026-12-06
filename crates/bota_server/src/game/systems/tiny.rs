@@ -972,3 +972,12 @@ impl World {
         }
     }
 }
+
+/// Whether `book` has Tiny's Insurmountable innate learned (slow resist applies to AS slows).
+pub(crate) fn has_insurmountable_book(book: Option<&crate::game::AbilityBook>) -> bool {
+    book.is_some_and(|b| {
+        b.slots
+            .iter()
+            .any(|s| s.id == Ab::TINY_INSURMOUNTABLE && s.level > 0)
+    })
+}

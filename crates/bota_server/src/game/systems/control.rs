@@ -77,6 +77,14 @@ impl World {
             && ability_def(id).is_none_or(|def| !def.cast_while_silenced())
     }
 
+    pub(super) fn channel_silence_blocks(&self, unit: Entity, id: AbilityId) -> bool {
+        self.working_modifiers(unit).any(|held| {
+            held.kind.controls(bota_core::Control::Silence)
+                && held.kind.effect_id() != bota_proto::EffectId::WILL_O_WISP
+        }) && !Self::is_map_interaction(id)
+            && ability_def(id).is_none_or(|def| !def.cast_while_silenced())
+    }
+
     fn is_map_interaction(id: AbilityId) -> bool {
         matches!(
             id,
