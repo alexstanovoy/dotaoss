@@ -789,6 +789,21 @@ fn queen_of_pain_scepter_shadow_strike_scream_reflects_damage_to_self() {
     game.cast(0, AbilityId::SHADOW_STRIKE, axe);
     game.wait(30);
 
+    let Target::Unit(axe_id) = game.target(0, 1) else {
+        unreachable!("Axe must be visible to Queen of Pain");
+    };
+    let scream_on_axe: i32 = game.events[0]
+        .iter()
+        .filter_map(|(_, e)| match e {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(AbilityId::SCREAM_OF_PAIN)),
+                ..
+            } if *target == axe_id => Some(*amount),
+            _ => None,
+        })
+        .sum();
     let reflected_to_qop: i32 = game.events[0]
         .iter()
         .filter_map(|(_, e)| match e {
@@ -801,9 +816,10 @@ fn queen_of_pain_scepter_shadow_strike_scream_reflects_damage_to_self() {
             _ => None,
         })
         .sum();
+    // L4 Scream of Pain = 300 Magical; 25% reflected = 75 raw Magical (~55-60 post-MR on QoP).
     assert!(
-        reflected_to_qop > 0,
-        "Scepter Shadow Strike's emitted Scream of Pain must reflect 25% damage back to Queen of Pain (Patch 7.41), observed {reflected_to_qop} self-damage"
+        scream_on_axe >= 200 && (45..=65).contains(&reflected_to_qop),
+        "Scepter Shadow Strike's emitted Scream of Pain must reflect 25% damage (~55-60 post-MR) back to Queen of Pain (Patch 7.41), observed self={reflected_to_qop}, axe={scream_on_axe}"
     );
 }
 
@@ -821,9 +837,9 @@ fn queen_of_pain_blink_enforces_200_unit_minimum_blink_range() {
 
     let end = game.hero(0).pos;
     let moved = dist_units(start, end);
-    assert!(
-        (195..=205).contains(&moved),
-        "Queen of Pain Blink must project short casts (<200) out to min_blink_range=200 units, moved {moved} units from {start:?} to {end:?}"
+    assert_eq!(
+        moved, 200,
+        "Queen of Pain Blink must project short casts (<200) out to exact min_blink_range=200 units, moved {moved} units from {start:?} to {end:?}"
     );
 }
 

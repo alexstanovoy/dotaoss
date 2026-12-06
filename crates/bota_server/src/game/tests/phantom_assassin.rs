@@ -256,11 +256,19 @@ fn phantom_assassin_blur_active_true_sight_immunity_and_proximity_fade() {
     fx.step(12);
     assert!(fx.has_effect(fx.hero, EffectId::BLUR_ACTIVE));
 
-    // Moving enemy hero within 600u starts 0.8s (24t) proximity fade timer; after 25t Blur ends.
+    // Moving enemy hero within 600u starts 0.8s (24t) vanish buffer: PA becomes visible
+    // (`!hides`) while remaining untargetable (`untargetable`) until the buffer ends.
     let pa_pos = fx.pos(fx.hero);
     fx.world.transform.get_mut(fx.foe).unwrap().pos = pa_pos + Vec2::from_ints(400, 0);
     fx.step(10);
     assert!(fx.has_effect(fx.hero, EffectId::BLUR_ACTIVE));
+    let buffer_st = stats_of(&fx.world, fx.hero);
+    let untargetable = fx.world.is_untargetable(fx.hero);
+    assert!(
+        !buffer_st.hides && untargetable,
+        "during 0.8s vanish buffer PA must be visible yet untargetable (hides={}, untargetable={untargetable})",
+        buffer_st.hides
+    );
     fx.step(20);
     assert!(!fx.has_effect(fx.hero, EffectId::BLUR_ACTIVE));
 

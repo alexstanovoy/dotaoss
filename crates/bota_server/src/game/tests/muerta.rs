@@ -462,10 +462,11 @@ fn dead_shot_l10_range_tree_ricochet_lotus_level_and_dormant_bkb() {
 }
 
 #[test]
-fn supernatural_loses_its_only_stack_on_death_and_keeps_it_with_aegis() {
+fn supernatural_death_loss_rounds_down_and_aegis_keeps_all_stacks() {
     for aegis in [false, true] {
         let mut f = muerta_arena(200);
         let enemy = f.spawn_seated(2, Team::Dire, HeroId::PUDGE, (0, 300));
+        // 1 stack: losing half rounded down (1 - floor(1/2) = 1) keeps the stack even without Aegis.
         f.world.push_hit(
             Some(f.hero),
             f.foe,
@@ -475,6 +476,19 @@ fn supernatural_loses_its_only_stack_on_death_and_keeps_it_with_aegis() {
         );
         f.step(1);
         assert!(f.has_effect(f.hero, EffectId::SUPERNATURAL_STACKS));
+        // Add 2 more stacks (3 total): dying without Aegis drops to 2 (3 - floor(3/2)); Aegis keeps 3.
+        if let Some(mods) = f.world.modifiers.get_mut(f.hero) {
+            for held in &mut mods.0 {
+                if let ModifierKind::Stacks {
+                    effect: EffectId::SUPERNATURAL_STACKS,
+                    ref mut stacks,
+                    ..
+                } = held.kind
+                {
+                    *stacks = 3;
+                }
+            }
+        }
         if aegis {
             super::support::hand_item(&mut f.world, f.hero, ItemId::AEGIS, 1);
         }
@@ -488,6 +502,36 @@ fn supernatural_loses_its_only_stack_on_death_and_keeps_it_with_aegis() {
         f.step(1);
         assert!(!f.world.alive(f.hero));
         assert_eq!(f.world.seats[0].reincarnating_at.is_some(), aegis);
-        assert_eq!(f.has_effect(f.hero, EffectId::SUPERNATURAL_STACKS), aegis);
+        let remaining = f.world.modifiers.get(f.hero).and_then(|mods| {
+            mods.active().find_map(|held| match held.kind {
+                ModifierKind::Stacks {
+                    effect: EffectId::SUPERNATURAL_STACKS,
+                    stacks,
+                    ..
+                } => Some(stacks),
+                _ => None,
+            })
+        });
+        assert_eq!(remaining, Some(if aegis { 3 } else { 2 }));
     }
+    // Single stack survives non-Aegis death (1 - floor(1/2) = 1).
+    let mut f = muerta_arena(200);
+    let enemy = f.spawn_seated(2, Team::Dire, HeroId::PUDGE, (0, 300));
+    f.world.push_hit(
+        Some(f.hero),
+        f.foe,
+        10_000,
+        bota_proto::DamageKind::Pure,
+        None,
+    );
+    f.step(1);
+    f.world.push_hit(
+        Some(enemy),
+        f.hero,
+        10_000,
+        bota_proto::DamageKind::Pure,
+        None,
+    );
+    f.step(1);
+    assert!(f.has_effect(f.hero, EffectId::SUPERNATURAL_STACKS));
 }

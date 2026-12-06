@@ -671,9 +671,34 @@ fn morphling_adaptive_strike_is_a_disjointable_tracking_projectile() {
         "setup: Adaptive Strike must have launched"
     );
 
-    let saw_projectile = game.view(0).projectiles.iter().any(|proj| {
-        proj.inflictor == Some(Inflictor::Ability(AbilityId::ADAPTIVE_STRIKE)) && proj.disjointable
-    });
+    let proj_pos_t0 = game
+        .view(0)
+        .projectiles
+        .iter()
+        .find(|proj| {
+            proj.inflictor == Some(Inflictor::Ability(AbilityId::ADAPTIVE_STRIKE))
+                && proj.disjointable
+        })
+        .map(|proj| proj.pos);
+    game.advance(1);
+    let proj_pos_t1 = game
+        .view(0)
+        .projectiles
+        .iter()
+        .find(|proj| {
+            proj.inflictor == Some(Inflictor::Ability(AbilityId::ADAPTIVE_STRIKE))
+                && proj.disjointable
+        })
+        .map(|proj| proj.pos);
+    let saw_projectile = proj_pos_t0.is_some();
+    if let (Some(p0), Some(p1)) = (proj_pos_t0, proj_pos_t1) {
+        // 1150 u/s at 30 Hz = 38.33 u/tick.
+        let step_u = (p1.x - p0.x).to_int();
+        assert!(
+            (36..=40).contains(&step_u),
+            "Adaptive Strike projectile must travel at 1150 u/s (~38 u/tick), moved {step_u}u in 1 tick"
+        );
+    }
 
     // Axe blinks far away mid-flight to disjoint the projectile.
     let blink_dest = Vec2::from_ints(9500, 5000);
@@ -765,28 +790,34 @@ fn morphling_attribute_shift_strength_respects_negative_health_restoration() {
         );
         let hp_before = game.hero(0).hp;
         let str_before = game.hero(0).attributes.strength;
+        let regen_per_sec = game.hero(0).hp_regen.to_int();
         game.cast(0, AbilityId::ATTRIBUTE_SHIFT_STR, Target::None);
         game.advance(SECOND);
         (
             game.hero(0).hp - hp_before,
             game.hero(0).attributes.strength - str_before,
+            regen_per_sec,
         )
     };
 
-    let (base_gain, base_str_delta) = measure(false);
-    let (reduced_gain, reduced_str_delta) = measure(true);
+    let (base_gain, base_str_delta, base_regen) = measure(false);
+    let (reduced_gain, reduced_str_delta, reduced_regen) = measure(true);
+    let base_shift_only = base_gain - base_regen;
+    let reduced_shift_only = reduced_gain - reduced_regen;
     assert!(
-        base_str_delta.to_int() >= 10 && base_gain >= 200,
-        "setup: baseline Attribute Shift (STR) must add substantial HP (str_delta={base_str_delta}, gain={base_gain})"
+        base_str_delta.to_int() >= 10 && base_shift_only >= 200,
+        "setup: baseline Attribute Shift (STR) must add substantial HP (str_delta={base_str_delta}, shift_gain={base_shift_only})"
     );
     assert_eq!(
         reduced_str_delta, base_str_delta,
         "setup: both runs must shift the same amount of Strength"
     );
-    // With -40% Health Restoration from Eye of Skadi, HP gain should be ~60% of baseline.
+    // With -50% Health Restoration from Eye of Skadi (7.42a KV `restoration_reduction = 50`),
+    // regen-isolated HP gain must be ~50% of baseline.
+    let pct = reduced_shift_only * 100 / base_shift_only;
     assert!(
-        reduced_gain <= base_gain * 75 / 100,
-        "Attribute Shift (Strength) HP gain must be cut by negative Health Restoration from Eye of Skadi (baseline={base_gain}, under_skadi={reduced_gain})"
+        (47..=53).contains(&pct),
+        "Attribute Shift (Strength) regen-isolated HP gain must be cut to ~50% under Eye of Skadi -50% restoration (baseline={base_shift_only}, under_skadi={reduced_shift_only}, pct={pct}%)"
     );
 }
 
@@ -966,10 +997,22 @@ fn ringmaster_wheel_of_wonder_does_not_slow_or_mesmerize_debuff_immune_enemy() {
     // (4.0s = 120 ticks -> ~156 ticks / ~5.2s).
     let mut slowed = false;
     let mut taunted = false;
-    let mut explosion_elapsed = None;
+    let mut armed_tick = None;
+    let mut explosion_tick = None;
     for _ in 0..SECOND * 6 {
         game.advance(1);
-        let elapsed = game.game.tick() - cast_tick;
+        let tick = game.game.tick();
+        if armed_tick.is_none()
+            && game
+                .game
+                .world()
+                .ringmaster
+                .wheels
+                .iter()
+                .any(|w| !w.rolling)
+        {
+            armed_tick = Some(tick);
+        }
         let axe = game.hero(1);
         if axe.statuses.bits & StatusFlags::DEBUFF_IMMUNE != 0 {
             if axe.move_speed < base_ms {
@@ -979,7 +1022,7 @@ fn ringmaster_wheel_of_wonder_does_not_slow_or_mesmerize_debuff_immune_enemy() {
                 taunted = true;
             }
         }
-        if explosion_elapsed.is_none() {
+        if explosion_tick.is_none() {
             for ev in game.events(1) {
                 if let EventKind::Damaged {
                     target,
@@ -990,17 +1033,20 @@ fn ringmaster_wheel_of_wonder_does_not_slow_or_mesmerize_debuff_immune_enemy() {
                     && *target == axe_id
                     && *amount >= 40
                 {
-                    explosion_elapsed = Some(elapsed);
+                    explosion_tick = Some(tick);
                 }
             }
         }
     }
 
-    let explosion_ticks = explosion_elapsed
+    let armed_at = armed_tick.expect("setup: Wheel of Wonder must arm after rolling");
+    let exploded_at = explosion_tick
         .expect("setup: Wheel of Wonder must eventually detonate and hit Axe inside radius");
+    let since_armed = exploded_at - armed_at;
+    let explosion_ticks = exploded_at - cast_tick;
     assert!(
-        !slowed && !taunted && explosion_ticks >= 145,
-        "Wheel of Wonder (SPELL_IMMUNITY_ENEMIES_NO) must not slow, taunt, or prematurely detonate on a Debuff Immune enemy (slowed={slowed}, taunted={taunted}, explosion_ticks={explosion_ticks}, expected >= 145 ticks for full 4.0s trap_duration)"
+        !slowed && !taunted && (118..=122).contains(&since_armed),
+        "Wheel of Wonder (SPELL_IMMUNITY_ENEMIES_NO) must not slow, taunt, or prematurely detonate on a Debuff Immune enemy (slowed={slowed}, taunted={taunted}, since_armed={since_armed}, total={explosion_ticks}, expected 120 ticks from arming)"
     );
 }
 

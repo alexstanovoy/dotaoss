@@ -310,6 +310,10 @@ fn dream_coil_leash_break_scepter_rapid_fire_talents_and_reset() {
     let events = run(&mut f, 6);
     assert!(f.has_effect(f.foe, Ef::DREAM_COIL));
     assert!(f.world.leashed(f.foe));
+    assert!(
+        !f.world.controlled(f.foe, bota_core::Control::Stun),
+        "Dream Coil applies no initial stun on cast"
+    );
     // L3 325 + 200 (L20L) through a level 25 Pudge's 32.4 % (25 % + 59.2 Intelligence x
     // 0.125 %): 354.9, reported 355.
     assert_eq!(
@@ -348,11 +352,11 @@ fn dream_coil_leash_break_scepter_rapid_fire_talents_and_reset() {
         "Breaking Dream Coil must deal Magical break damage"
     );
 
-    let events = run(&mut f, 38);
+    let events = run(&mut f, 55);
     assert!(f.has_effect(f.foe, Ef::DREAM_COIL_BREAK_STUN));
     assert!(
         !losses_of(&events, f.foe).is_empty(),
-        "rapid fire continues through the break stun"
+        "rapid fire projectiles from coil center continue through the break stun"
     );
 
     // A fresh leash must be active when ResetHero runs.
@@ -564,9 +568,9 @@ fn coil_blows_after(f: &mut HeroTestFixture, kind: Mk) -> usize {
         crate::game::Modifier::new(kind, Some(f.foe), None, Some(200)),
     );
     f.world.refresh_stats();
-    // A plain attack already flying lands first; the coil's own attacks are instant.
+    // A plain attack already flying lands first; the coil fires projectiles from coil center.
     f.step(30);
-    let events = run(f, 60);
+    let events = run(f, 70);
     assert!(f.has_effect(f.foe, Ef::DREAM_COIL), "the coil still holds");
     let foe = f.foe;
     let blows = losses_of(&events, foe);

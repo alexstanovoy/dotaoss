@@ -1010,9 +1010,9 @@ fn nyx_shard_vendetta_is_not_hasted_under_slow() {
     );
 
     let speed = scene.hero(0).move_speed.to_int();
-    assert!(
-        speed >= 550,
-        "Shard Vendetta must haste Nyx Assassin (>= 550 MS) during its first 15s even under Hex, \
+    assert_eq!(
+        speed, 550,
+        "Shard Vendetta must enforce exact 550 haste floor during its first 15s even under Hex, \
          got {speed}"
     );
 }
@@ -1086,8 +1086,11 @@ fn primal_beast_l25_colossal_trample_talent_misimplemented() {
 
     let (dmg_without, ms_without) = measure_trample(false);
     let (dmg_with, ms_with) = measure_trample(true);
+    // Colossal grants slow resistance doubled during Trample with L25 talent:
+    // under Diffusal Blade's 100% slow, L25 Trample boosts slowed MS from ~130 to ~184 (+54 MS)
+    // while keeping identical Trample stomp damage (no bogus HP-based flat damage).
     assert!(
-        dmg_with == dmg_without && ms_with > ms_without + 40,
+        dmg_with == dmg_without && ms_with >= ms_without + 50 && ms_with >= 180,
         "L25 Colossal Trample talent must double Colossal slow resistance during Trample \
          without adding bogus HP-based Trample damage: \
          without=(dmg={dmg_without}, ms={ms_without}), with=(dmg={dmg_with}, ms={ms_with})"
@@ -1134,9 +1137,9 @@ fn primal_beast_rock_throw_grants_no_uproar_stacks() {
     assert!(hit_sven, "Rock Throw must land on Sven");
 
     let stacks = effect_stacks(scene.hero(0), EffectId::UPROAR_STACKS);
-    assert!(
-        stacks >= 2,
-        "Rock Throw hitting an enemy hero must grant 2 Uproar stacks, got {stacks}"
+    assert_eq!(
+        stacks, 2,
+        "Rock Throw hitting one enemy hero must grant exactly 2 Uproar stacks, got {stacks}"
     );
 }
 
@@ -1220,32 +1223,37 @@ fn primal_beast_scepter_uproar_projectiles_never_splinter() {
     scene.cast(0, AbilityId::UPROAR, Target::None);
 
     let mut seen_ids = BTreeSet::new();
-    let mut max_abs_y = 0i32;
+    let mut max_pos_y = 0i32;
+    let mut min_neg_y = 0i32;
     for _ in 0..160 {
         scene.wait(1);
         for proj in &scene.view(0).projectiles {
             if proj.inflictor == Some(Inflictor::Ability(AbilityId::UPROAR)) {
                 seen_ids.insert(proj.id);
-                let dy = (proj.pos.y - ARENA.y).abs().to_int();
-                if dy > max_abs_y {
-                    max_abs_y = dy;
+                let dy = (proj.pos.y - ARENA.y).to_int();
+                if dy > max_pos_y {
+                    max_pos_y = dy;
+                }
+                if dy < min_neg_y {
+                    min_neg_y = dy;
                 }
             }
         }
     }
 
-    assert!(
-        seen_ids.len() >= 6,
-        "Scepter Uproar must spawn its initial 3 waves * 2 projectiles (got {})",
+    // With 1 stack, 3 waves spawn 6 initial projectiles along the X axis (y == ARENA.y).
+    // After split_delay (1.25s), each of the 6 projectiles splinters into 2 angled projectiles
+    // at +-30 deg -> 6 initial + 12 splinters = 18 unique projectiles deflecting both +Y and -Y.
+    assert_eq!(
+        seen_ids.len(),
+        18,
+        "Scepter Uproar with 1 stack must emit 6 initial + 12 splinter = 18 projectiles (got {})",
         seen_ids.len()
     );
-    // With 1 stack, 3 waves spawn 6 initial projectiles along the X axis (y == ARENA.y).
-    // Splintering each projectile into 2 at +-30 deg adds >= 12 splinter projectiles off the X axis.
     assert!(
-        seen_ids.len() >= 12 && max_abs_y > 50,
-        "Scepter Uproar projectiles must splinter into two angled projectiles after split_delay \
-         (unique projectiles={}, max_abs_y={max_abs_y})",
-        seen_ids.len()
+        max_pos_y > 100 && min_neg_y < -100,
+        "Scepter Uproar splinters must deflect symmetrically into both +Y and -Y angles \
+         (max_pos_y={max_pos_y}, min_neg_y={min_neg_y})"
     );
 }
 
@@ -1266,33 +1274,47 @@ fn riki_scepter_tricks_of_the_trade_ground_cast_gets_ally_bonus() {
     scene.wait(2);
 
     scene.clear_events();
+    let Target::Unit(sven_id) = scene.target(0, 1) else {
+        unreachable!("Sven must be visible to Riki");
+    };
     scene.cast(0, AbilityId::TRICKS_OF_THE_TRADE, Target::Pos(ARENA));
     let mut phase_ticks = 0u32;
+    let mut tricks_attacks = 0usize;
+    let mut backstab_procs = 0usize;
     for _ in 0..110 {
+        let start = scene.events[0].len();
         scene.wait(1);
-        if has_effect(scene.hero(0), EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE) {
+        let in_phase = has_effect(scene.hero(0), EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE);
+        if in_phase {
             phase_ticks += 1;
+        }
+        for event in &scene.events[0][start..] {
+            if in_phase {
+                match event {
+                    EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor: None,
+                        ..
+                    } if *target == sven_id && *amount > 0 => tricks_attacks += 1,
+                    EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor: Some(Inflictor::Ability(AbilityId::RIKI_INNATE_BACKSTAB)),
+                        ..
+                    } if *target == sven_id && *amount > 0 => backstab_procs += 1,
+                    _ => {}
+                }
+            }
         }
     }
 
-    let sven_id = scene.hero(1).id;
-    let hits = scene.events[1]
-        .iter()
-        .filter(|event| {
-            matches!(
-                event,
-                EventKind::Damaged { target, amount, .. } if *target == sven_id && *amount > 0
-            )
-        })
-        .count();
-    assert!(
-        hits >= 4,
-        "Ground Tricks of the Trade must land at least its 4 base attacks, got {hits}"
-    );
-    assert!(
-        hits <= 4 && phase_ticks <= 65,
-        "Ground-targeted Tricks of the Trade with Scepter must not get the ally-cast +1s/+2 attacks \
-         bonus (hits={hits}, phase_ticks={phase_ticks})"
+    assert_eq!(
+        (tricks_attacks, backstab_procs, phase_ticks),
+        (4, 4, 60),
+        "Ground-targeted Tricks of the Trade with Scepter must land exact 4 base attacks \
+         (with 4 Backstab procs) over 2.0s (60 ticks), not the ally-cast +1s/+2 attacks bonus \
+         (attacks={tricks_attacks}, backstab={backstab_procs}, phase_ticks={phase_ticks})"
     );
 }
 
@@ -1353,12 +1375,13 @@ fn riki_l15_tricks_base_attack_damage_talent_scales_off_bonus_damage() {
     let without_talent = measure_tricks_hit(false);
     let with_talent = measure_tricks_hit(true);
     let delta = with_talent - without_talent;
-    // Riki L15 base damage is ~80, so +15% base damage adds ~12 raw (~7-9 post-armor).
+    // Riki L15 base damage is ~80, so +15% base damage adds ~12 raw (~6-9 post-armor).
     // Scaling off +700 Rapier bonus damage instead adds ~117 raw (~60+ post-armor).
     assert!(
-        delta <= 25,
-        "L15 Tricks of the Trade talent (+15% base attack damage) must not scale off +700 Rapier \
-         bonus damage: without={without_talent}, with={with_talent}, delta={delta}"
+        (1..=15).contains(&delta),
+        "L15 Tricks of the Trade talent (+15% base attack damage) must scale off base damage \
+         only (1..=15 post-armor), not +700 Rapier bonus damage: without={without_talent}, \
+         with={with_talent}, delta={delta}"
     );
 }
 

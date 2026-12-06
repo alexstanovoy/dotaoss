@@ -642,7 +642,7 @@ fn a_thief_remembers_the_cooldowns_of_its_five_last_stolen_spells() {
 }
 
 #[test]
-fn spell_steal_never_remembers_passives_toggles_innates_or_its_own_spell() {
+fn spell_steal_never_remembers_passives_innates_or_its_own_spell_and_allows_toggles() {
     for id in [
         Ab::ARCANE_SUPREMACY,
         Ab::CURIOSITY,
@@ -651,8 +651,14 @@ fn spell_steal_never_remembers_passives_toggles_innates_or_its_own_spell() {
     ] {
         assert!(!crate::game::systems::stealable(id), "{id:?}");
     }
-    assert!(crate::game::systems::stealable(Ab::ILLUSORY_ORB));
-    assert!(crate::game::systems::stealable(Ab::ROT));
+    for id in [
+        Ab::ILLUSORY_ORB,
+        Ab::ROT,
+        Ab::PULSE_NOVA,
+        Ab::VOODOO_RESTORATION,
+    ] {
+        assert!(crate::game::systems::stealable(id), "{id:?}");
+    }
 }
 
 #[test]

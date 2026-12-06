@@ -1231,12 +1231,14 @@ fn s05_17_hookshot_stun_radius_and_rocket_flare_vision_widen_with_aoe_bonuses() 
 
     let since = game.game.tick();
     game.cast(0, AbilityId::HOOKSHOT, Target::Pos(game.hero(1).pos));
-    game.wait(30);
+    // L3 Hookshot stuns Axe for 2.0s (60 ticks); wait past stun expiry before Axe drops the branch.
+    game.wait(70);
     let sven_hook_dmg = ability_damage_since(&game.events[0], since, AbilityId::HOOKSHOT, sven);
 
     // 2) Rocket Flare radius = 600 (affected_by_aoe_increase: 1 -> 660 with Gleipnir).
-    // Drop a Dire Iron Branch 630u east of a fogged flare impact point so only widened vision sees it.
-    let flare_center = ARENA + Vec2::from_ints(3000, 0);
+    // Drop a Dire Iron Branch 630u east of a fogged open-ground flare impact point so only
+    // widened vision sees it (base 600u misses 630u; widened 660u reveals it).
+    let flare_center = ARENA;
     let loot_spot = flare_center + Vec2::from_ints(630, 0);
     let branch = game.give_key(1, "item_branches");
     game.place(1, loot_spot);
@@ -1248,11 +1250,25 @@ fn s05_17_hookshot_stun_radius_and_rocket_flare_vision_widen_with_aoe_bonuses() 
         },
     );
     game.wait(5);
+    assert!(
+        game.views[1]
+            .loot
+            .iter()
+            .any(|l| l.pos.within(loot_spot, Fixed::from_int(32))),
+        "setup: Dire must drop Iron Branch on open ground at {loot_spot:?}"
+    );
     game.place(0, ARENA + Vec2::from_ints(-2500, 0));
-    game.place(1, ARENA + Vec2::from_ints(5500, 0));
-    game.place(2, ARENA + Vec2::from_ints(5500, 200));
+    game.place(1, ARENA + Vec2::from_ints(3000, 0));
+    game.place(2, ARENA + Vec2::from_ints(3000, 200));
     game.hold_all();
     game.wait(10);
+    assert!(
+        !game.views[0]
+            .loot
+            .iter()
+            .any(|l| l.pos.within(loot_spot, Fixed::from_int(32))),
+        "setup: dropped Iron Branch must start fogged to Radiant before Rocket Flare"
+    );
 
     game.cast(0, AbilityId::ROCKET_FLARE, Target::Pos(flare_center));
     let sees_rocket_loot = game.wait_for(120, |g| {

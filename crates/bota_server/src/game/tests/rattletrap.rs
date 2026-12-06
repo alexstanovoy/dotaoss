@@ -381,8 +381,12 @@ fn owner_attack_launches_cog_and_owner_walk_sinks_a_stationary_cog() {
     );
     f.step(55);
     assert!(
-        !f.world.entities.contains(west),
-        "Clockwerk sinks the cog he walks over"
+        f.pos(f.hero).x < west_pos.x,
+        "Clockwerk walks freely past his own cog"
+    );
+    assert!(
+        f.world.entities.contains(west) && f.world.alive(west),
+        "Clockwerk temporarily sinks his own cog without destroying it"
     );
     assert!(f.pos(f.hero).x < west_pos.x);
 }

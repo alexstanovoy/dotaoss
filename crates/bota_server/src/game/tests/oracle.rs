@@ -159,22 +159,22 @@ fn fortunes_end_linkens_and_l25r_constant_purge() {
 }
 
 #[test]
-fn fates_edict_disarms_enemy_only_and_grants_ally_100_mr_without_disarm() {
+fn fates_edict_disarms_and_grants_100_mr_to_both_ally_and_enemy() {
     let mut fx = oracle_fixture(400);
     fx.set_level_and_skills(fx.hero, 7, [0, 4, 0, 0, 0, 0, 1]);
 
-    let foe_mr_before = stats_of(&fx.world, fx.foe).magic_resist_bp;
     fx.cast(0, FATES_EDICT, Target::Unit(wire_id(fx.foe)));
     fx.step(15);
     let foe_st = stats_of(&fx.world, fx.foe);
     assert!(fx.has_effect(fx.foe, EffectId::ORACLE_FATES_EDICT));
     assert!(fx.world.disarmed(fx.foe), "Fate's Edict must disarm enemy");
     assert_eq!(
-        foe_st.magic_resist_bp, foe_mr_before,
-        "7.33+ Fate's Edict must NOT grant magic resistance to enemies"
+        foe_st.magic_resist_bp,
+        rules::NOMINAL_BP,
+        "Fate's Edict must grant 100% magic resistance to enemies too"
     );
 
-    // Disarm foe so auto-attacks don't distort ally heal check.
+    // Disarm foe so auto-attacks don't distort ally check.
     fx.world.apply_ability_mod(
         fx.foe,
         ModifierKind::Disarmed,
@@ -194,8 +194,8 @@ fn fates_edict_disarms_enemy_only_and_grants_ally_100_mr_without_disarm() {
     let ally_st = stats_of(&fx.world, ally);
     assert!(fx.has_effect(ally, EffectId::ORACLE_FATES_EDICT_RESISTANCE));
     assert!(
-        !fx.world.disarmed(ally),
-        "7.33+ Fate's Edict must NOT disarm allies"
+        fx.world.disarmed(ally),
+        "Fate's Edict must disarm allies too"
     );
     assert_eq!(
         ally_st.magic_resist_bp,

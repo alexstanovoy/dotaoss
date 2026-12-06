@@ -640,6 +640,7 @@ mod s13 {
             dom_wolf.max_hp
         );
         let wolf_pos = dom_wolf.pos;
+        m.clear_events();
 
         // Pudge hooks the dominated creep (150 Pure damage, well below 1000 HP).
         m.cast(0, AbilityId::MEAT_HOOK, Target::Pos(wolf_pos));
@@ -647,9 +648,23 @@ mod s13 {
 
         // Dota 7.38c+: Dominated creep is a creep-hero and cannot be instantly killed by creep-kill spells.
         let after = m.views[1].unit(wolf);
+        let hook_pure_dmg: i32 = m.events[0]
+            .iter()
+            .filter_map(|ev| match ev {
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    kind: DamageKind::Pure,
+                    inflictor: Some(Inflictor::Ability(AbilityId::MEAT_HOOK)),
+                    ..
+                } if *target == wolf => Some(*amount),
+                _ => None,
+            })
+            .sum();
         assert!(
-            after.is_some_and(|u| u.hp > 500),
-            "Pudge Meat Hook must pull and damage (150 Pure) a Helm-dominated creep, not instantly execute it (hp: {:?})",
+            after.is_some_and(|u| u.hp > 500) && hook_pure_dmg == 150,
+            "Pudge Meat Hook must pull and deal exact 150 Pure damage to a Helm-dominated creep, \
+             not instantly execute it (hp={:?}, hook_pure_dmg={hook_pure_dmg})",
             after.map(|u| u.hp)
         );
     }
@@ -742,8 +757,31 @@ mod s13 {
         m.learn(0, AbilityId::MARCI_REBOUND);
         let blink = m.give_key(1, "item_blink");
         m.teleport(0, ARENA);
-        m.teleport(1, ARENA + Vec2::from_ints(550, 0));
+        // Place Axe at 450u (inside L1 Rebound cast range) and hold both heroes so neither
+        // auto-walks before or after the Blink disjoint.
+        m.teleport(1, ARENA + Vec2::from_ints(450, 0));
+        let blink_dest = ARENA + Vec2::from_ints(450, 350);
+        // Pre-face Axe toward blink_dest so Blink fires immediately without multi-tick turning.
+        m.order(
+            1,
+            Order::Move {
+                target: Target::Pos(ARENA + Vec2::from_ints(450, 30)),
+            },
+        );
+        m.order(
+            0,
+            Order::Move {
+                target: Target::None,
+            },
+        );
         m.wait(5);
+        m.order(
+            1,
+            Order::Move {
+                target: Target::None,
+            },
+        );
+        m.wait(1);
 
         let target = m.target(0, 1);
         let landing = ARENA + Vec2::from_ints(750, 0);
@@ -758,29 +796,67 @@ mod s13 {
                 end: landing,
             },
         );
-        // Let Marci start dashing toward Axe (cast point 0.1s -> dash starts ~tick 3-5).
-        m.wait(7);
+        // Cast point is 0.1s (3 ticks); after 5 ticks Marci is mid-ReboundDash at 1700 u/s (~113u)
+        // and still ~330u away from Axe.
+        m.wait(5);
         let marci_mid = m.hero(0).pos;
         assert!(
-            marci_mid.x > ARENA.x + Fixed::from_int(30),
-            "setup: Marci must be mid-Rebound dash before Blink disjoint"
+            marci_mid.x > ARENA.x + Fixed::from_int(50)
+                && marci_mid.x < ARENA.x + Fixed::from_int(300),
+            "setup: Marci must be mid-Rebound dash before Blink disjoint (marci_mid={marci_mid:?})"
         );
 
         // Axe blinks 350u sideways (well inside the 700u target_abort_distance!) to disjoint.
-        let blink_dest = ARENA + Vec2::from_ints(550, 350);
         let axe_hp_before = m.hero(1).hp;
+        m.clear_events();
         m.use_item(1, blink, Target::Pos(blink_dest));
+        m.wait(2);
+        assert!(
+            m.hero(1).pos.within(blink_dest, rules::units(32)),
+            "setup: Axe must Blink to {blink_dest:?} (at {:?})",
+            m.hero(1).pos
+        );
+        // Hold both heroes after Blink so post-disjoint auto-aggro cannot confound HP/position checks.
+        m.order(
+            0,
+            Order::Move {
+                target: Target::None,
+            },
+        );
+        m.order(
+            1,
+            Order::Move {
+                target: Target::None,
+            },
+        );
         m.wait(45);
 
+        let rebound_dmg: i32 = m.events[0]
+            .iter()
+            .filter_map(|ev| match ev {
+                EventKind::Damaged {
+                    inflictor: Some(Inflictor::Ability(AbilityId::MARCI_REBOUND)),
+                    amount,
+                    ..
+                } => Some(*amount),
+                _ => None,
+            })
+            .sum();
         // Dota: "Marci's initial run to her target unit can be disjointed."
         assert_eq!(
-            m.hero(1).hp,
-            axe_hp_before,
-            "Blinking during Marci's Rebound initial dash must disjoint it (Axe took damage from Rebound)"
+            rebound_dmg, 0,
+            "Blinking during Marci's Rebound initial dash must disjoint it (rebound_dmg={rebound_dmg})"
         );
         assert!(
-            !m.hero(0).pos.within(blink_dest, rules::units(250)),
-            "Disjointed Rebound must abort instead of chasing to Axe's post-Blink position (Marci at {:?}, Axe at {:?})",
+            m.hero(1).hp >= axe_hp_before,
+            "Blinking during Marci's Rebound initial dash must disjoint it (Axe HP {axe_hp_before} -> {})",
+            m.hero(1).hp
+        );
+        assert!(
+            m.hero(0).pos.within(marci_mid, rules::units(120))
+                && !m.hero(0).pos.within(blink_dest, rules::units(250))
+                && !m.hero(0).pos.within(landing, rules::units(250)),
+            "Disjointed Rebound must abort mid-dash instead of chasing to Axe or landing (mid={marci_mid:?}, marci={:?}, axe={:?})",
             m.hero(0).pos,
             m.hero(1).pos
         );
@@ -868,9 +944,9 @@ mod s13 {
         m.cheat(0, Cheat::ToggleUpgrade { scepter: false }); // Aghanim's Shard
         m.learn(0, AbilityId::MARS_SPEAR);
         m.teleport(0, ARENA);
-        // Place Axe 150u off the spear's center line so the spear misses Axe while Axe stands
-        // inside the burning trail.
-        m.teleport(1, ARENA + Vec2::from_ints(300, 140));
+        // Place Axe 160u off the spear's center line (> 125 width + 24 hull = 149u) so the spear
+        // misses Axe while Axe stands inside overlapping 200u Shard burning trail zones.
+        m.teleport(1, ARENA + Vec2::from_ints(300, 160));
         m.order(
             0,
             Order::Move {
@@ -892,33 +968,45 @@ mod s13 {
         );
         m.wait(25); // Spear passes and lays Shard trail zones
         assert!(
+            !m.has_effect(1, EffectId::MARS_SPEAR_IMPALE),
+            "setup: Spear must miss Axe at 160u lateral offset"
+        );
+        assert!(
             m.has_effect(1, EffectId::MARS_SPEAR_BURN),
             "setup: Axe must stand in Mars Shard burning trail"
         );
 
-        // Move Axe far out of the trail, wait 3 ticks to clear same-tick pulses, then measure
-        // MARS_SPEAR damage events during the 2.0s linger window.
-        m.teleport(1, ARENA + Vec2::from_ints(300, 1200));
-        m.wait(3);
+        // Move Axe out of the trail (550u off-line: outside 224u trail reach, inside Mars vision so
+        // MARS_SPEAR inflictor is not fog-redacted), then measure the full 2.0s (60-tick) linger.
+        m.teleport(1, ARENA + Vec2::from_ints(300, 550));
+        m.order(
+            1,
+            Order::Move {
+                target: Target::None,
+            },
+        );
         m.clear_events();
-        m.wait(45); // 1.5s inside the 2.0s linger duration -> should receive 3 ticks of burn DoT
+        m.wait(65); // full 2.0s linger (60t) + 5t post-expiry -> exact 4 half-second pulses
 
-        let linger_spear_ticks = m.events[1]
+        let linger_pulses: Vec<i32> = m.events[1]
             .iter()
-            .filter(|ev| {
-                matches!(
-                    ev,
-                    EventKind::Damaged {
-                        inflictor: Some(Inflictor::Ability(AbilityId::MARS_SPEAR)),
-                        amount,
-                        ..
-                    } if *amount > 0
-                )
+            .filter_map(|ev| match ev {
+                EventKind::Damaged {
+                    inflictor: Some(Inflictor::Ability(AbilityId::MARS_SPEAR)),
+                    amount,
+                    ..
+                } if *amount > 0 => Some(*amount),
+                _ => None,
             })
-            .count();
+            .collect();
+        assert_eq!(
+            linger_pulses.len(),
+            4,
+            "Mars Shard burning trail DoT must linger for exact 2.0s (4 half-second pulses) after leaving the trail, got {linger_pulses:?}"
+        );
         assert!(
-            linger_spear_ticks >= 2,
-            "Mars Shard burning trail DoT must linger for 2.0s after leaving the trail (expected >= 2 damage ticks in 1.5s, got {linger_spear_ticks})"
+            !m.has_effect(1, EffectId::MARS_SPEAR_BURN),
+            "Mars Shard burning trail debuff must expire after the 2.0s linger window"
         );
     }
 
@@ -1054,31 +1142,107 @@ mod s13 {
         m.learn(0, AbilityId::WUKONGS_COMMAND);
         m.learn(1, AbilityId::MAGIC_MISSILE);
         m.teleport(0, ARENA);
-        m.teleport(1, ARENA + Vec2::from_ints(500, 0));
+        // Place Vengeful Spirit at 600u (inside 650 Magic Missile cast range; 1350 u/s flight =
+        // ~13 ticks > Transfiguration's 0.3s = 9-tick cast point) and hold both heroes.
+        m.teleport(1, ARENA + Vec2::from_ints(600, 0));
+        m.order(
+            0,
+            Order::Move {
+                target: Target::None,
+            },
+        );
+        m.order(
+            1,
+            Order::Move {
+                target: Target::None,
+            },
+        );
         m.wait(5);
 
         // Cast Wukong's Command centered on Monkey King so soldiers spawn around ARENA.
         m.cast(0, AbilityId::WUKONGS_COMMAND, Target::Pos(ARENA));
-        m.wait(50); // past 1.2s cast point + 1.0s initial Transfiguration cooldown
+        m.wait(65); // past 1.0s cast point (30t) + 1.0s initial Transfiguration cooldown (30t)
+
+        // Reset positions (casting clears hold/auto-aggro) so Vengeful Spirit fires Magic Missile
+        // from 620u (1350 u/s -> ~14 ticks flight > Transfiguration's 0.3s = 9-tick cast point).
+        m.teleport(0, ARENA);
+        m.teleport(1, ARENA + Vec2::from_ints(620, 0));
+        m.order(
+            0,
+            Order::Move {
+                target: Target::None,
+            },
+        );
+        m.order(
+            1,
+            Order::Move {
+                target: Target::None,
+            },
+        );
+        m.wait(2);
 
         // Vengeful Spirit fires Magic Missile (disjointable tracking projectile, 1350 speed).
         let mk_target = m.target(1, 0);
         let mk_hp_before = m.hero(0).hp;
+        m.clear_events();
         m.cast(1, AbilityId::MAGIC_MISSILE, mk_target);
-        m.wait(12); // past 0.3s cast point; missile is mid-flight
+        // Wait until the exact tick Magic Missile launches so full ~14-tick flight remains.
+        let mut missile_launched = false;
+        for _ in 0..20 {
+            m.wait(1);
+            if m.views[0]
+                .projectiles
+                .iter()
+                .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::MAGIC_MISSILE)))
+            {
+                missile_launched = true;
+                break;
+            }
+        }
+        assert!(
+            missile_launched,
+            "setup: Magic Missile projectile must be mid-flight before Transfiguration"
+        );
 
-        // Monkey King uses Changing of the Guard to swap with a soldier (inner ring ~300u away).
+        // Monkey King uses Changing of the Guard to swap with the inner-ring soldier straight
+        // ahead at (300, 0) while Magic Missile is still ~13 ticks from impact.
         m.cast(
             0,
             AbilityId::TRANSFIGURATION,
-            Target::Pos(ARENA + Vec2::from_ints(-300, 0)),
+            Target::Pos(ARENA + Vec2::from_ints(300, 0)),
         );
-        m.wait(30); // wait past both missile arrival and 0.3s transfiguration invulnerability
+        m.wait(12); // past 0.3s Transfiguration cast point (9t)
+        assert!(
+            m.has_effect(0, EffectId::WUKONGS_COMMAND_SOLDIER),
+            "setup: Transfiguration must execute and swap Monkey King into a soldier"
+        );
+        assert!(
+            !m.views[0]
+                .projectiles
+                .iter()
+                .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::MAGIC_MISSILE))),
+            "Changing of the Guard (Transfiguration) must disjoint Magic Missile immediately on swap"
+        );
+        m.wait(45); // wait past both missile arrival and 1.5s transfiguration duration
 
+        let missile_dmg: i32 = m.events[0]
+            .iter()
+            .filter_map(|ev| match ev {
+                EventKind::Damaged {
+                    inflictor: Some(Inflictor::Ability(AbilityId::MAGIC_MISSILE)),
+                    amount,
+                    ..
+                } => Some(*amount),
+                _ => None,
+            })
+            .sum();
         // Dota 7.41+: "Monkey King disjoints projectiles upon transformation."
         assert_eq!(
-            m.hero(0).hp,
-            mk_hp_before,
+            missile_dmg, 0,
+            "Changing of the Guard (Transfiguration) must disjoint Magic Missile (missile_dmg={missile_dmg})"
+        );
+        assert!(
+            m.hero(0).hp >= mk_hp_before,
             "Changing of the Guard (Transfiguration) must disjoint incoming tracking projectiles (MK HP {mk_hp_before} -> {})",
             m.hero(0).hp
         );

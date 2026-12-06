@@ -807,8 +807,8 @@ fn s09_09_muerta_pierce_the_veil_converts_physical_lifesteal_to_spell_lifesteal(
     // natural HP regen in 1 single tick is <= 1 HP.
     let expected_ls = dmg * 18 / 100;
     assert!(
-        (expected_ls - 1..=expected_ls + 2).contains(&hp_gain),
-        "Muerta with Morbid Mask during Pierce the Veil must lifesteal 18% ({expected_ls} HP on {dmg} magical attack damage; 7.41 physical-to-spell lifesteal conversion), got 1-tick HP delta={hp_gain}"
+        (expected_ls..=expected_ls + 1).contains(&hp_gain),
+        "Muerta with Morbid Mask during Pierce the Veil must lifesteal exact 18% ({expected_ls} HP on {dmg} magical attack damage; +0..1 tick regen), got 1-tick HP delta={hp_gain}"
     );
 }
 
@@ -938,8 +938,8 @@ fn s09_12_muerta_spectral_slug_knockback_clamps_to_attack_range() {
     let bound_sum = game.hero(0).bound + game.hero(1).bound;
     let edge_dist = dist - bound_sum;
     assert!(
-        edge_dist <= Fixed::from_int(atk_range + 10),
-        "Spectral Slug must not knock Axe out of Muerta's attack range ({atk_range}), ended at edge distance {edge_dist:?}"
+        edge_dist <= Fixed::from_int(atk_range) && edge_dist >= Fixed::from_int(atk_range - 15),
+        "Spectral Slug must clamp knockback right to Muerta's attack range ({atk_range}), ended at edge distance {edge_dist:?}"
     );
 }
 
@@ -1004,7 +1004,14 @@ fn s09_15_omniknight_hammer_of_purity_flat_vs_base_damage_percent() {
     game.place(0, WEST);
     game.place(1, WEST + Vec2::from_ints(120, 0));
 
-    let base_dmg = game.hero(0).attack_damage;
+    let omni_ent = game.game.hero_of(0).expect("Omniknight entity");
+    let base_dmg = game
+        .game
+        .world()
+        .stats
+        .get(omni_ent)
+        .expect("Omniknight stats")
+        .base_attack_damage;
     let axe_id = game.handle(0, 1);
     let start = game.events[0].len();
     game.cast(0, AbilityId::HAMMER_OF_PURITY, Target::Unit(axe_id));
@@ -1037,9 +1044,9 @@ fn s09_15_omniknight_hammer_of_purity_flat_vs_base_damage_percent() {
         .unwrap();
     // Level 4 KV: flat bonus_damage = 85, base_damage % = 90 + 75 (L25 talent) = 165%.
     let expected_pure = 85 + (base_dmg * 165) / 100;
-    assert!(
-        (actual_pure - expected_pure).abs() <= 10,
-        "Hammer of Purity L4 + L25 talent with base_dmg={base_dmg} must deal ~{expected_pure} Pure damage (85 + 165% base), got {actual_pure} (bota swaps flat and % to 165 + 85% base)"
+    assert_eq!(
+        actual_pure, expected_pure,
+        "Hammer of Purity L4 + L25 talent with base_dmg={base_dmg} must deal exact {expected_pure} Pure damage (85 + 165% base), got {actual_pure}"
     );
 }
 

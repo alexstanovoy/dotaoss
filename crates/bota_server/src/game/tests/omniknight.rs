@@ -234,7 +234,7 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
     grant_talent(&mut f.world, f.hero, 0);
     // L15R (`special_bonus_unique_omniknight_3`): -0.5s Hammer CD (4.0s -> 3.5s = 105 ticks)
     grant_talent(&mut f.world, f.hero, 3);
-    // L25L (`special_bonus_unique_omniknight_4`): +75 Hammer base damage (90 -> 165)
+    // L25L (`special_bonus_unique_omniknight_4`): +75% Hammer base damage (90% -> 165%)
     grant_talent(&mut f.world, f.hero, 6);
     assert_eq!(
         f.world
@@ -259,9 +259,9 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
         .max()
         .expect("an attack damage roll");
     let physical = stats.damage + roll;
-    // Rank-four KV grants 90 pure plus 85% of white damage, and the
-    // selected talent adds 75. The 40% heal reports once a second for 4s.
-    let pure = 90 + 75 + stats.base_attack_damage * 85 / 100;
+    // Rank-four KV grants 85 flat pure plus 90% of white damage, and the
+    // selected talent adds 75% (165% total). The 40% heal reports once a second for 4s.
+    let pure = 85 + stats.base_attack_damage * (90 + 75) / 100;
     let per_pulse = (pure + physical) * 40 / (100 * 4);
     let e_slot = slot_of(&f.world, f.hero, AbilityId::HAMMER_OF_PURITY);
     f.cast(0, e_slot, Target::Unit(wire_id(f.foe)));
@@ -706,7 +706,7 @@ fn hammer_of_purity_pays_universal_attribute_damage_on_a_drafted_universal_hero(
     assert_eq!(stats.primary, None);
     let white = f.world.def.get(f.hero).expect("def").0.damage
         + bota_core::primary_damage(stats.attributes, None);
-    let expected = HAMMER.base_damage.at(0).int() + white * HAMMER.bonus_damage.at(0).int() / 100;
+    let expected = HAMMER.bonus_damage.at(0).int() + white * HAMMER.base_damage.at(0).int() / 100;
 
     assert!(
         f.world

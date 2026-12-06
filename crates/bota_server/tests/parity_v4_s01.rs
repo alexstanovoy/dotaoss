@@ -897,14 +897,34 @@ fn mirana_sacred_arrow_creep_kill_does_not_deal_overkill_pure_damage_to_fatal_bo
         g.hero_as_seen_by(0, 2)
             .is_some_and(|u| has_effect(u, EffectId::FATAL_BONDS))
     });
+    // Move Warlock far away after applying Fatal Bonds so Warlock's auto-attacks on bonded creeps
+    // do not share unrelated Fatal Bonds damage onto Axe during Sacred Arrow's cast point.
+    game.place(1, ARENA + Vec2::from_ints(-1500, 0));
 
     let axe_before = game.hero_as_seen_by(0, 2).expect("fixture: Axe visible").hp;
-    let creep_pos = game.views[0]
-        .unit(creep_id)
-        .expect("fixture: creep alive")
-        .pos;
+    let mirana_pos = game.hero(0).pos;
+    let dire_melee_count = |g: &Match| {
+        g.views[0]
+            .units
+            .iter()
+            .filter(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
+            .count()
+    };
+    let creeps_before = dire_melee_count(&game);
+    // Aim at the closest Fatal-Bonded Dire melee creep so Sacred Arrow hits a bonded creep.
+    let target_creep = game.views[0]
+        .units
+        .iter()
+        .filter(|u| {
+            u.team == Team::Dire
+                && u.kind == UnitKind::CreepMelee
+                && has_effect(u, EffectId::FATAL_BONDS)
+        })
+        .min_by_key(|u| u.pos.distance_squared(mirana_pos))
+        .expect("fixture: Fatal-Bonded Dire melee creep alive");
+    let creep_pos = target_creep.pos;
     game.cast(0, AbilityId::SACRED_ARROW, Target::Pos(creep_pos));
-    game.until(45, |g| g.views[0].unit(creep_id).is_none());
+    game.until(45, |g| dire_melee_count(g) < creeps_before);
     game.advance(2);
 
     let axe_after = game.hero_as_seen_by(0, 2).map_or(0, |u| u.hp);

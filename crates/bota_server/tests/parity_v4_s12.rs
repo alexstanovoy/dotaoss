@@ -344,6 +344,11 @@ fn puck_dream_coil_does_not_apply_removed_initial_stun() {
         0,
         "Dream Coil must not apply an initial stun (removed in 7.30), but Axe has STUNNED set"
     );
+    assert_ne!(
+        s.hero(1).statuses.bits & StatusFlags::LEASHED,
+        0,
+        "Dream Coil must still leash the coiled hero without applying an initial stun"
+    );
 }
 
 #[test]
@@ -367,12 +372,29 @@ fn puck_curved_illusory_orb_persists_past_linear_travel_time() {
         "fixture: curved Illusory Orb must be in flight"
     );
 
-    // Linear orb expires at 1950 / 750 = 2.6s (78 ticks). Curved orb has
+    // Linear orb expires at 1950 / 750 = 2.6s (78 ticks). Curved orb curves laterally (+Y) and has
     // curve_orb_duration_multiplier = 100 (up to 5.2s = 156 ticks) while inside range.
-    s.advance(85);
+    let mut max_dy = 0i32;
+    let mut last_seen_elapsed = 0u32;
+    for step in 1..=170 {
+        s.advance(1);
+        if let Some(orb) = s
+            .view(0)
+            .projectiles
+            .iter()
+            .find(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ILLUSORY_ORB)))
+        {
+            last_seen_elapsed = 5 + step;
+            let dy = (orb.pos.y - WEST.y).to_int();
+            if dy > max_dy {
+                max_dy = dy;
+            }
+        }
+    }
     assert!(
-        has_orb(&s),
-        "curved Illusory Orb must still be active at ~3.0s (max curved duration 5.2s), but expired at 2.6s"
+        (90..=165).contains(&last_seen_elapsed) && max_dy > 50,
+        "curved Illusory Orb must curve laterally (max_dy={max_dy}) and persist past 78t linear \
+         travel time up to ~156t max curved duration (last_seen_elapsed={last_seen_elapsed}t)"
     );
 }
 
@@ -402,17 +424,18 @@ fn puck_scepter_dream_coil_rapid_fire_launches_ranged_projectile_from_coil_cente
     s.place(0, WEST - Vec2::from_ints(2000, 0));
     s.advance(2);
     let hp_before = s.hero(1).hp;
-    let mut saw_coil_projectile = false;
+    let mut coil_projectile_origin = None;
     let mut saw_attack_damage = false;
 
     for _ in 0..90 {
         s.advance(1);
-        if s.view(0)
+        if let Some(proj) = s
+            .view(0)
             .projectiles
             .iter()
-            .any(|p| p.team == Team::Radiant && p.inflictor.is_none() && p.homing)
+            .find(|p| p.team == Team::Radiant && p.inflictor.is_none() && p.homing)
         {
-            saw_coil_projectile = true;
+            coil_projectile_origin = Some(proj.pos);
             break;
         }
         if s.hero(1).hp < hp_before {
@@ -421,10 +444,16 @@ fn puck_scepter_dream_coil_rapid_fire_launches_ranged_projectile_from_coil_cente
         }
     }
 
+    let origin = coil_projectile_origin.unwrap_or_else(|| {
+        panic!(
+            "Scepter Dream Coil Rapid Fire must launch a ranged attack projectile from coil center \
+             (instant_damage_before_projectile={saw_attack_damage})"
+        )
+    });
     assert!(
-        saw_coil_projectile,
-        "Scepter Dream Coil Rapid Fire must launch a ranged attack projectile from coil center \
-         (saw_projectile={saw_coil_projectile}, instant_damage_before_projectile={saw_attack_damage})"
+        origin.within(coil_center, bota_proto::Fixed::from_int(100)),
+        "Scepter Dream Coil Rapid Fire projectile must originate at coil center {coil_center:?}, \
+         not Puck's distant position (observed origin {origin:?})"
     );
 }
 
@@ -1016,13 +1045,17 @@ fn pugna_life_drain_does_not_instantly_destroy_enemy_illusion() {
         .expect("fixture: Dire Axe Manta illusion")
         .id;
 
+    let hp_before = s.view(0).unit(illusion).expect("illusion alive").hp;
     s.cast(0, AbilityId::LIFE_DRAIN, Target::Unit(illusion));
     s.advance(35);
 
-    let survived = s.view(0).unit(illusion).is_some_and(|u| u.hp > 0);
+    let after = s.view(0).unit(illusion);
+    let survived_and_damaged = after.is_some_and(|u| u.hp > 0 && u.hp < hp_before);
     assert!(
-        survived,
-        "Life Drain must not instantly kill enemy illusions (7.38), but the full-HP Manta illusion was destroyed"
+        survived_and_damaged,
+        "Life Drain must damage enemy illusions normally without instantly killing them (7.38): \
+         hp_before={hp_before}, after={:?}",
+        after.map(|u| u.hp)
     );
 }
 

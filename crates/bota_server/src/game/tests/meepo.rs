@@ -367,6 +367,14 @@ fn the_shard_pick_up_spends_its_mana_and_cooldown_and_the_throw_keeps_to_its_ran
     let from = f.pos(hero);
     let far = Target::Pos(from + Vec2::from_ints(3000, 0));
     assert!(cast(&mut f, hero, FLING, far));
+    assert!(f.world.meepo.holds.is_empty());
+    assert!(!cast(&mut f, hero, FLING, far), "nothing left to throw");
+    // Rank two throws 700u at 1000 speed (~21 ticks flight), not instant teleport.
+    assert!(
+        f.pos(carried).within(from, Fixed::from_int(150)),
+        "flung clone must still be in flight on cast tick"
+    );
+    f.step(25);
     let landed = f.pos(carried);
     assert!(
         landed.within(from, Fixed::from_int(700 + 100)),
@@ -374,8 +382,6 @@ fn the_shard_pick_up_spends_its_mana_and_cooldown_and_the_throw_keeps_to_its_ran
     );
     assert!(!landed.within(from, Fixed::from_int(500)));
     assert!(!f.has_effect(carried, EffectId::FLING_CARRIED));
-    assert!(!cast(&mut f, hero, FLING, far), "nothing left to throw");
-    assert!(f.world.meepo.holds.is_empty());
 }
 
 #[test]
@@ -393,6 +399,8 @@ fn a_thrown_meepo_hurts_and_slows_and_an_unthrown_one_is_set_down_after_its_hold
     let at = f.pos(f.foe);
     let hp = f.hp(f.foe);
     assert!(cast(&mut f, hero, FLING, Target::Pos(at)));
+    // 400u throw at 1000 speed lands after ~12 ticks.
+    f.step(16);
     assert!(f.has_effect(f.foe, EffectId::FLING_SLOW));
     assert!(f.hp(f.foe) < hp);
     f.world.abilities.get_mut(hero).unwrap().slots[usize::from(DIVIDED_WE_STAND)].cooldown = 0;
@@ -1007,6 +1015,25 @@ fn fling_partner_share_resolves_through_saves_without_feeding_fatal_bonds() {
         }
         assert_eq!(paid(distant), None);
     }
+    // Carrying a non-Meepo unit (allied lane creep) does not share damage with it.
+    let mut fx = HeroTestFixture::new(HeroId::MEEPO, 500);
+    let (by, carrier) = (fx.foe, fx.hero);
+    let creep = fx
+        .world
+        .spawn_unit(&bota_core::MELEE_CREEP, Team::Radiant, fx.pos(carrier));
+    fx.world.refresh_stats();
+    let creep_hp_before = fx.hp(creep);
+    fx.world.meepo.holds.push(crate::game::FlingHold {
+        carrier,
+        carried: creep,
+        until: fx.world.tick + 100,
+    });
+    fx.world
+        .push_hit(Some(by), carrier, 120, DamageKind::Pure, None);
+    let events = fx.world.step();
+    assert_eq!(first_hit_on(&events, carrier), Some(120));
+    assert_eq!(first_hit_on(&events, creep), None);
+    assert_eq!(fx.hp(creep), creep_hp_before);
 }
 
 fn first_hit_on(events: &[Event], unit: Entity) -> Option<i32> {

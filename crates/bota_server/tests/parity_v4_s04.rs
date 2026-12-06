@@ -981,9 +981,10 @@ fn medusa_split_shot_reduces_primary_target_attack_damage() {
         }
     }
     let on_dmg = on_dmg.expect("Split Shot attack must land");
+    let expected = off_dmg / 2;
     assert!(
-        on_dmg * 100 <= off_dmg * 65,
-        "L1 Split Shot must reduce primary target attack damage to 50%: off={off_dmg}, on={on_dmg}"
+        (on_dmg - expected).abs() <= 4 && on_dmg * 100 <= off_dmg * 56,
+        "L1 Split Shot must reduce primary target attack damage to 50% (~{expected}): off={off_dmg}, on={on_dmg}"
     );
 }
 
@@ -1088,10 +1089,12 @@ fn medusa_mystic_snake_projectile_speed_increases_per_jump() {
     ];
     let leg1 = t1 - t0;
     let leg2 = t2 - t1;
-    // Equal 400u legs; speed increases by +25% per jump so leg2 must strictly beat leg1 (and both beat constant 800u/s = 15t + 8t delay = 23t).
+    // Equal 400u legs with 0.25s (~8t) jump delay:
+    // leg1 = 800 * 1.25 = 1000 u/s (~12t travel + 8t delay = ~20t);
+    // leg2 = 1000 * 1.25 = 1250 u/s (~10t travel + 8t delay = ~18t).
     assert!(
-        leg2 < leg1,
-        "Mystic Snake speed must increase by +25% per jump across equal 400u legs: leg1={leg1}t, leg2={leg2}t (t0={t0}, t1={t1}, t2={t2})"
+        leg2 < leg1 && (18..=22).contains(&leg1) && (15..=19).contains(&leg2),
+        "Mystic Snake speed must increase by +25% per jump across equal 400u legs (1000 u/s -> 1250 u/s): leg1={leg1}t, leg2={leg2}t (t0={t0}, t1={t1}, t2={t2})"
     );
 }
 
@@ -1119,21 +1122,40 @@ fn medusa_gorgons_grasp_volleys_advance_forward_by_volley_spread() {
     );
     m.clear_events();
 
+    let start_tick = m.game.tick();
     m.cast(
         0,
         AbilityId::GORGON_GRASP,
         Target::Pos(ARENA + Vec2::from_ints(400, 0)),
     );
-    m.wait(90);
+    let mut first_hit_elapsed = None;
+    let mut rooted_by_grasp = false;
+    for _ in 0..90 {
+        m.wait(1);
+        if first_hit_elapsed.is_none()
+            && !m
+                .damage_to(
+                    1,
+                    m.hero_handle(1, 1),
+                    Some(Inflictor::Ability(AbilityId::GORGON_GRASP)),
+                )
+                .is_empty()
+        {
+            first_hit_elapsed = Some(m.game.tick() - start_tick);
+        }
+        if m.has_effect(1, EffectId::GORGON_GRASP_ROOT) {
+            rooted_by_grasp = true;
+        }
+    }
 
-    let hits = m.damage_to(
-        1,
-        m.hero_handle(1, 1),
-        Some(Inflictor::Ability(AbilityId::GORGON_GRASP)),
+    let elapsed = first_hit_elapsed.expect(
+        "Gorgon's Grasp volleys must march forward in a line (volley_spread_pct = 170%) and hit Axe 400u beyond the initial center",
     );
+    // Volley 0 lands at initial center (+400, r=150 -> misses +800); volley 2 lands after cast
+    // point + delay + 2 * volley_interval (~50+ ticks) and reaches +800 via 170% volley spread.
     assert!(
-        !hits.is_empty(),
-        "Gorgon's Grasp volleys must march forward in a line (volley_spread_pct = 170%) and hit Axe 400u beyond the initial center"
+        elapsed >= 35 && rooted_by_grasp,
+        "Axe at +800u must be hit and rooted by a forward-advancing volley (elapsed={elapsed}t, rooted={rooted_by_grasp})"
     );
 }
 
@@ -1549,8 +1571,8 @@ fn rubick_spell_steal_uses_150ms_cast_point_for_non_normal_when_stolen_spells() 
     let elapsed = hit_tick.expect("stolen Shadowraze must land") - start_tick;
     // Rubick's 0.15s stolen cast point = 5 ticks (not SF's 0.55s = 17 ticks).
     assert!(
-        elapsed <= 7,
-        "Rubick must cast stolen non-NORMAL_WHEN_STOLEN spells at 0.15s (~5 ticks), took {elapsed} ticks"
+        (4..=6).contains(&elapsed),
+        "Rubick must cast stolen non-NORMAL_WHEN_STOLEN spells at 0.15s (5 ticks), took {elapsed} ticks"
     );
 }
 

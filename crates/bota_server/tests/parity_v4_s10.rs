@@ -1578,9 +1578,6 @@ fn meepo_geomancy_grants_tree_hp_regen_near_trees() {
 
 /// S10-35: Meepo Shard Divided We Stand damage sharing must ONLY share damage with
 /// a carried Meepo, NOT with a carried allied lane creep (Dota 7.42).
-/// NOTE (DOTA_BUG): Real Dota 7.42a (build 6997) also shares damage with a carried
-/// allied lane creep, contradicting its own 7.42 patch notes ("A carried Meepo shares
-/// damage with the carrier"); kept pending owner ruling.
 #[test]
 fn meepo_shard_divided_we_stand_does_not_share_damage_with_carried_allied_creep() {
     let mut m = Scenario::duel(HeroId::MEEPO, HeroId::LINA);
@@ -1661,6 +1658,7 @@ fn meepo_shard_fling_travels_at_1000_speed_instead_of_instant_teleport() {
         }),
         "Fling release must cast"
     );
+    let cast_tick = m.game.tick();
     // On the exact cast tick, a 600u throw at 1000 speed (~18 ticks) must still be in flight,
     // NOT already teleported to Axe's position.
     let clone_pos = m.views[0].unit(clone).expect("clone visible").pos;
@@ -1668,86 +1666,114 @@ fn meepo_shard_fling_travels_at_1000_speed_instead_of_instant_teleport() {
         !clone_pos.within(axe_pos, Fixed::from_int(100)),
         "S10-36: Fling at 600u must travel at 1000 speed (~18 ticks), not teleport immediately to {axe_pos:?} on cast tick (clone_pos={clone_pos:?})"
     );
+    // Advance tick-by-tick until the thrown clone reaches axe_pos and verify 1000 u/s (~18t) flight law.
+    let mut landed_elapsed = None;
+    for _ in 0..40 {
+        m.advance(1);
+        let pos = m.views[0].unit(clone).expect("clone visible").pos;
+        if pos.within(axe_pos, Fixed::from_int(32)) {
+            landed_elapsed = Some(m.game.tick() - cast_tick);
+            break;
+        }
+    }
+    let flight_ticks = landed_elapsed.expect("S10-36: flung clone must reach target position");
+    assert!(
+        (16..=20).contains(&flight_ticks),
+        "S10-36: 600u Fling at 1000 u/s must take ~18 ticks (16..=20), took {flight_ticks}"
+    );
 }
 
 /// S10-37: Divided We Stand apportions item proc chances across Meepos (Dota 7.41);
 /// with 4 Meepos (75% penalty), MKB's 80% pierce chance must scale to 20%, not stay 80%.
 #[test]
 fn meepo_divided_we_stand_apportions_item_proc_chance_across_clones() {
-    let mut m = Scenario::duel(HeroId::MEEPO, HeroId::AXE);
-    m.settle_duel(ARENA, ARENA + Vec2::from_ints(120, 0));
-    m.cheat(0, Cheat::Levels { count: 20 });
-    m.learn_to(0, AbilityId::DIVIDED_WE_STAND, 3); // 4 Meepos -> 75% dps_penalty_pct -> 25% share
-    m.cheat(1, Cheat::Levels { count: 24 });
-    let _ = m.item(1, "item_heart");
-    let _ = m.item(1, "item_heart");
-    let _ = m.item(0, "item_monkey_king_bar");
-    let _ = m.item(0, "item_moon_shard");
-    let _ = m.item(0, "item_moon_shard");
-    // Move all clones far away so ONLY main Meepo attacks Axe.
-    let main_id = m.handle(0, 0);
-    let clones: Vec<EntityId> = m.views[0]
-        .units
-        .iter()
-        .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero && u.id != main_id)
-        .map(|u| u.id)
-        .collect();
-    assert_eq!(
-        clones.len(),
-        3,
-        "L3 Divided We Stand spawns 3 clones (4 total Meepos)"
-    );
-    for clone in clones {
-        m.issue_as(
+    let measure_mkb_procs = |ult_level: u8| -> (u32, u32) {
+        let mut m = Scenario::duel(HeroId::MEEPO, HeroId::AXE);
+        m.settle_duel(ARENA, ARENA + Vec2::from_ints(120, 0));
+        m.cheat(0, Cheat::Levels { count: 20 });
+        if ult_level > 0 {
+            m.learn_to(0, AbilityId::DIVIDED_WE_STAND, ult_level);
+        }
+        m.cheat(1, Cheat::Levels { count: 24 });
+        let _ = m.item(1, "item_heart");
+        let _ = m.item(1, "item_heart");
+        let _ = m.item(0, "item_monkey_king_bar");
+        let _ = m.item(0, "item_moon_shard");
+        let _ = m.item(0, "item_moon_shard");
+        // Move any clones far away so ONLY main Meepo attacks Axe.
+        let main_id = m.handle(0, 0);
+        let clones: Vec<EntityId> = m.views[0]
+            .units
+            .iter()
+            .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero && u.id != main_id)
+            .map(|u| u.id)
+            .collect();
+        assert_eq!(
+            clones.len(),
+            usize::from(ult_level),
+            "Divided We Stand rank {ult_level} must spawn {ult_level} clones"
+        );
+        for clone in clones {
+            m.issue_as(
+                0,
+                clone,
+                Order::Move {
+                    target: Target::Pos(ARENA + Vec2::from_ints(-1500, 0)),
+                },
+            );
+        }
+        m.advance(20);
+        m.clear_events();
+        let axe_id = m.handle(0, 1);
+        m.issue(
             0,
-            clone,
-            Order::Move {
-                target: Target::Pos(ARENA + Vec2::from_ints(-1500, 0)),
+            Order::Attack {
+                target: Target::Unit(axe_id),
             },
         );
-    }
-    m.advance(20);
-    m.clear_events();
-    let axe_id = m.handle(0, 1);
-    m.issue(
-        0,
-        Order::Attack {
-            target: Target::Unit(axe_id),
-        },
-    );
-    let mut attacks = 0u32;
-    let mut mkb_procs = 0u32;
-    for _ in 0..(25 * SECOND) {
-        m.advance(1);
-        for (_, ev) in m.events[0].drain(..) {
-            match ev {
-                EventKind::Damaged {
-                    source: Some(s),
-                    inflictor: None,
-                    ..
-                } if s == main_id => attacks += 1,
-                EventKind::Damaged {
-                    source: Some(s),
-                    inflictor: Some(Inflictor::Item(id)),
-                    ..
-                } if s == main_id && Some(id) == item_by_key("item_monkey_king_bar") => {
-                    mkb_procs += 1;
+        let mut attacks = 0u32;
+        let mut mkb_procs = 0u32;
+        for _ in 0..(35 * SECOND) {
+            m.advance(1);
+            for (_, ev) in m.events[0].drain(..) {
+                match ev {
+                    EventKind::Damaged {
+                        source: Some(s),
+                        inflictor: None,
+                        ..
+                    } if s == main_id => attacks += 1,
+                    EventKind::Damaged {
+                        source: Some(s),
+                        inflictor: Some(Inflictor::Item(id)),
+                        ..
+                    } if s == main_id && Some(id) == item_by_key("item_monkey_king_bar") => {
+                        mkb_procs += 1;
+                    }
+                    _ => {}
                 }
-                _ => {}
+            }
+            if attacks >= 40 {
+                break;
             }
         }
-        if attacks >= 25 {
-            break;
-        }
-    }
+        assert!(
+            attacks >= 40,
+            "main Meepo (ult_level={ult_level}) must complete >=40 attacks (got {attacks})"
+        );
+        (mkb_procs, attacks)
+    };
+
+    // Compare seeded PRD MKB procs across clone counts:
+    // 1 Meepo (L0 ult, 0% penalty -> 80% chance): ~32/40 procs.
+    // 2 Meepos (L1 ult, 50% penalty -> 40% chance): ~16/40 procs.
+    // 4 Meepos (L3 ult, 75% penalty -> 20% chance): ~8/40 procs.
+    let (procs_1, hits_1) = measure_mkb_procs(0);
+    let (procs_2, hits_2) = measure_mkb_procs(1);
+    let (procs_4, hits_4) = measure_mkb_procs(3);
     assert!(
-        attacks >= 25,
-        "main Meepo must complete >=25 attacks (got {attacks})"
-    );
-    // At 20% apportioned chance over 25 hits -> ~5 procs (<=11); unapportioned 80% -> ~20 procs.
-    assert!(
-        mkb_procs <= 11,
-        "S10-37: Divided We Stand (4 Meepos, 75% penalty) must apportion MKB pierce chance from 80% to 20% (got {mkb_procs}/{attacks} procs)"
+        procs_1 >= 26 && procs_2 < procs_1 && procs_4 < procs_2 && procs_4 <= 14,
+        "S10-37: Divided We Stand must apportion MKB pierce chance monotonically across clone counts \
+         (1 Meepo={procs_1}/{hits_1}, 2 Meepos={procs_2}/{hits_2}, 4 Meepos={procs_4}/{hits_4})"
     );
 }
 

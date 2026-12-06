@@ -357,7 +357,7 @@ fn escape_box_recipient_is_released_when_caster_resets_or_despawns() {
 }
 
 #[test]
-fn wheel_mesmerize_wakes_after_debuff_immunity_and_walks_toward_the_wheel() {
+fn wheel_skips_debuff_immune_enemy_then_mesmerizes_once_immunity_ends() {
     let mut fx = rm_fixture(920);
     fx.set_level_and_skills(fx.hero, 18, [0, 0, 0, 0, 0, 3]);
     give_item(&mut fx.world, fx.foe, SlotId(1), bkb_id());
@@ -367,7 +367,18 @@ fn wheel_mesmerize_wakes_after_debuff_immunity_and_walks_toward_the_wheel() {
     fx.cast(0, WHEEL_OF_WONDER, Target::Pos(wheel));
     fx.step(55);
     assert!(fx.world.is_debuff_immune(fx.foe));
-    assert!(fx.has_effect(fx.foe, EffectId::RINGMASTER_WHEEL_MESMERIZE));
+    assert!(
+        !fx.has_effect(fx.foe, EffectId::RINGMASTER_WHEEL_MESMERIZE),
+        "Wheel of Wonder must not mesmerize a debuff-immune enemy"
+    );
+    assert!(
+        !fx.has_effect(fx.foe, EffectId::RINGMASTER_WHEEL_SLOW),
+        "Wheel of Wonder must not slow a debuff-immune enemy"
+    );
+    assert!(
+        fx.world.ringmaster.wheels[0].detonate_ticks_left.is_none(),
+        "Wheel of Wonder must not arm premature detonation on a debuff-immune enemy"
+    );
     assert!(!fx.world.taunted(fx.foe));
     fx.world
         .remove_modifiers_where(fx.foe, crate::game::RemovalReason::Expired, |held| {
@@ -375,7 +386,8 @@ fn wheel_mesmerize_wakes_after_debuff_immunity_and_walks_toward_the_wheel() {
                 || bota_core::item_modifier(held.kind).is_some_and(|item| item.debuff_immune)
         });
     let before = fx.pos(fx.foe);
-    fx.step(20);
+    fx.step(30);
+    assert!(fx.has_effect(fx.foe, EffectId::RINGMASTER_WHEEL_MESMERIZE));
     assert!(fx.world.taunted(fx.foe));
     assert!(fx.pos(fx.foe).x > before.x);
 }
