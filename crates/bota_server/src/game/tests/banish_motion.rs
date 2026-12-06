@@ -516,7 +516,11 @@ fn replacing_active_ability_channel_via_use_item_runs_generic_finish_channel() {
     bane.set_level_and_skills(bane.hero, 6, [1, 1, 1, 1, 1]);
     let hammer =
         crate::game::ItemStack::bought(ItemId::METEOR_HAMMER, SlotId(0), bane.world.tick).unwrap();
-    bane.world.inventory.get_mut(bane.hero).unwrap().receive(hammer);
+    bane.world
+        .inventory
+        .get_mut(bane.hero)
+        .unwrap()
+        .receive(hammer);
     bane.world.fill_pools(bane.hero);
     bane.cast_hero_projected(AbilityId::FIENDS_GRIP, Target::Unit(wire_id(bane.foe)));
     bane.step(12);
@@ -524,7 +528,10 @@ fn replacing_active_ability_channel_via_use_item_runs_generic_finish_channel() {
     assert!(bane.has_effect(bane.foe, EffectId::BANE_FIENDS_GRIP));
 
     let aim = bane.mid;
-    assert!(bane.world.use_item(bane.hero, 0, Target::Pos(aim), &mut Vec::new()));
+    assert!(
+        bane.world
+            .use_item(bane.hero, 0, Target::Pos(aim), &mut Vec::new())
+    );
     assert!(bane.world.is_channelling(bane.hero));
     assert!(
         bane.world.bane.grips.is_empty(),

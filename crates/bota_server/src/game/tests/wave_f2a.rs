@@ -287,10 +287,14 @@ fn hex_and_root_cancel_tp_while_silence_does_not_cancel_channel() {
         world.teleport_holds(victim),
         "Silence must NOT cancel an active TP item channel"
     );
-    world.take_modifier(victim, ModifierKind::Control {
-        control: bota_core::Control::Silence,
-        effect: EffectId::SILENCED,
-    }, Some(caster));
+    world.take_modifier(
+        victim,
+        ModifierKind::Control {
+            control: bota_core::Control::Silence,
+            effect: EffectId::SILENCED,
+        },
+        Some(caster),
+    );
 
     // Hex cancels active action/cast immediately.
     set_level(&mut world, victim, 0, 1);

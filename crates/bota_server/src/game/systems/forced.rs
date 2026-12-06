@@ -433,12 +433,15 @@ impl World {
         } else {
             0
         };
-        let allied_ability_nullifier_cut =
-            if regular_motion && !enemy && push.source != on && matches!(push.inflictor, Inflictor::Ability(_)) {
-                self.nullifier_force_reduction_pct(on)
-            } else {
-                0
-            };
+        let allied_ability_nullifier_cut = if regular_motion
+            && !enemy
+            && push.source != on
+            && matches!(push.inflictor, Inflictor::Ability(_))
+        {
+            self.nullifier_force_reduction_pct(on)
+        } else {
+            0
+        };
         if resist == 0 && allied_ability_nullifier_cut == 0 {
             return;
         }

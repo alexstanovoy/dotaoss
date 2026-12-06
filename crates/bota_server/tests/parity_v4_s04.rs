@@ -1855,7 +1855,7 @@ fn stonefeather_satchel_scales_greater_bash_knockback_distance() {
     // Level 4 Greater Bash (162u) * Nether Strike 2x = 324u base knockback scaled once at admission:
     // Feathers (+30%) -> 421u (~392u over active steps); Rocks (-30%) -> 226u (~211u), ratio = 1.30/0.70 ≈ 1.857x.
     assert!(
-        feathers_kb >= 370 && rocks_kb >= 195 && rocks_kb <= 235,
+        feathers_kb >= 370 && (195..=235).contains(&rocks_kb),
         "Stonefeather Satchel must scale Nether Strike Greater Bash once at admission (+30% Feathers / -30% Rocks): feathers={feathers_kb}u, rocks={rocks_kb}u"
     );
     assert!(
