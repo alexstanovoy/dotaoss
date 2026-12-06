@@ -904,8 +904,8 @@ fn death_rewards_grant_sole_dead_unsharded_hero_and_pay_415_unreliable_fallback(
     assert!(!world.alive(sniper));
 
     world.tormentor.falls = 2;
-    for i in 0..4 {
-        HeroUpgrade::Shard.grant(&mut world.seats[i].upgrades);
+    for seat in &mut world.seats[..4] {
+        HeroUpgrade::Shard.grant(&mut seat.upgrades);
     }
     let u2: Vec<i32> = (0..5).map(|i| world.seats[i].unreliable_gold()).collect();
     slay_tormentor_as(&mut world, sven);

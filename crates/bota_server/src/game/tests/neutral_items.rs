@@ -3461,8 +3461,8 @@ fn refresher_orb_and_shard_reset_abilities_but_keep_item_and_neutral_cooldowns()
         }
         let bag = world.inventory.get_mut(hero).unwrap();
         bag.neutral.as_mut().unwrap().artifact.cooldown = 300;
-        for slot in 1..=3 {
-            bag.slots[slot].as_mut().unwrap().cooldown = 300;
+        for slot in &mut bag.slots[1..=3] {
+            slot.as_mut().unwrap().cooldown = 300;
         }
         world.mana.get_mut(hero).unwrap().mana = bota_proto::Fixed::from_int(1000);
 
@@ -3481,9 +3481,9 @@ fn refresher_orb_and_shard_reset_abilities_but_keep_item_and_neutral_cooldowns()
             300,
             "{refresher_key} must keep neutral artifact cooldown"
         );
-        for slot in 1..=3 {
+        for (slot, held) in bag.slots.iter().enumerate().take(4).skip(1) {
             assert_eq!(
-                bag.slots[slot].unwrap().cooldown,
+                held.unwrap().cooldown,
                 300,
                 "{refresher_key} must keep inventory item slot {slot} cooldown"
             );

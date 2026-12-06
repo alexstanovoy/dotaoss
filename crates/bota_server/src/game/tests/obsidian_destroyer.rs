@@ -472,9 +472,9 @@ fn astral_mana_capacity_steal_survives_both_heroes_respawning() {
         f.world.push_hit(None, hero, 20_000, DamageKind::Pure, None);
     }
     f.step(1);
-    for seat in 0..2 {
-        assert!(f.world.seats[seat].dead());
-        f.world.seats[seat].respawn_left = 1;
+    for seat in &mut f.world.seats[..2] {
+        assert!(seat.dead());
+        seat.respawn_left = 1;
     }
     f.world.tick_respawns();
     let caster = f.world.seats[0].unit.expect("caster respawned");

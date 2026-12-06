@@ -4,6 +4,7 @@
 
 pub mod port_lease;
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -31,8 +32,16 @@ fn server_binary() -> &'static Path {
             return PathBuf::from(path);
         }
         let exe = std::env::current_exe().expect("the test's path");
-        // target/<profile>/deps/<test> -> target/<profile>
-        let profile_dir = exe.parent().and_then(Path::parent).expect("target dir");
+        // `<target>/<profile>/deps/<test>` or Cargo 1.100's
+        // `<target>/<profile>/build/<pkg>/<hash>/out/<test>` -> `<target>/<profile>`.
+        let profile_dir = if exe.parent().and_then(Path::file_name) == Some(OsStr::new("out"))
+            && exe.ancestors().nth(4).and_then(Path::file_name) == Some(OsStr::new("build"))
+        {
+            exe.ancestors().nth(5)
+        } else {
+            exe.ancestors().nth(2)
+        }
+        .expect("target dir");
         let release = profile_dir
             .file_name()
             .is_some_and(|name| name == "release");

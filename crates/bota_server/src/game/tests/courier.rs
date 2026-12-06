@@ -151,10 +151,9 @@ fn an_order_goes_to_the_unit_it_names_and_only_to_ones_this_seat_drives() {
 #[test]
 fn a_full_courier_takes_a_later_stash_stack_that_merges_past_one_that_does_not_fit() {
     let (mut world, _, courier) = a_match();
-    let slots = world.inventory.get(courier).expect("bag").slots.len();
     let bag = world.inventory.get_mut(courier).expect("bag");
-    for slot in 0..slots {
-        bag.slots[slot] = Some(fresh_stack(ItemId::IRON_BRANCH, 0));
+    for slot in &mut bag.slots {
+        *slot = Some(fresh_stack(ItemId::IRON_BRANCH, 0));
     }
     bag.slots[0] = Some(fresh_stack(ItemId::TANGO, 1));
     world.seats[0].stash.slots[0] = Some(fresh_stack(ItemId::BOOTS, 0));

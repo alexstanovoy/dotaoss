@@ -1,7 +1,27 @@
 //! The client built before names moved out is refused by the normal content-hash handshake.
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
+
+fn cargo_target_dir() -> PathBuf {
+    if let Some(target) = std::env::var_os("CARGO_TARGET_DIR") {
+        return PathBuf::from(target);
+    }
+    let executable = std::env::current_exe().expect("test executable");
+    // `<target>/<profile>/deps/<bin>` or Cargo 1.100's
+    // `<target>/<profile>/build/<pkg>/<hash>/out/<bin>`.
+    if executable.parent().and_then(Path::file_name) == Some(OsStr::new("out"))
+        && executable.ancestors().nth(4).and_then(Path::file_name) == Some(OsStr::new("build"))
+    {
+        executable.ancestors().nth(6)
+    } else {
+        executable.ancestors().nth(3)
+    }
+    .expect("Cargo target directory")
+    .to_path_buf()
+}
 
 struct Server(Child);
 impl Drop for Server {
@@ -13,11 +33,7 @@ impl Drop for Server {
 
 #[test]
 fn the_previous_build_is_refused_with_the_exact_wire_mismatch_text() {
-    let executable = std::env::current_exe().expect("test executable");
-    let target = executable
-        .ancestors()
-        .nth(3)
-        .expect("Cargo target directory");
+    let target = cargo_target_dir();
     let peer = target.join("replaced_client/peer");
     assert!(
         peer.is_file(),

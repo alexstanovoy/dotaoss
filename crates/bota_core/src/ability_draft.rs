@@ -671,8 +671,8 @@ mod tests {
                     hero_def.key, def.key
                 );
                 assert!(!is_linked_sub_ability(b));
-                for j in (i + 1)..3 {
-                    assert_ne!(b, pool.basics[j], "duplicate basic in {}", hero_def.key);
+                for &other in &pool.basics[(i + 1)..] {
+                    assert_ne!(b, other, "duplicate basic in {}", hero_def.key);
                 }
             }
 

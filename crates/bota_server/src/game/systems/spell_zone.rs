@@ -174,13 +174,8 @@ impl World {
             return false;
         }
         let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
-        if !self
-            .pos(unit)
+        self.pos(unit)
             .is_some_and(|p| p.within(zone.center, reach + hull))
-        {
-            return false;
-        }
-        true
     }
 
     fn apply_ground_zone(&mut self, zone: &GroundZone, unit: Entity, with: Inflictor) {

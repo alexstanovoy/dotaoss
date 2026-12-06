@@ -1999,8 +1999,8 @@ fn home_shop_purchase_overflows_to_courier_in_home_shop_when_stash_full() {
     let tick = h.game.tick();
     {
         let w = h.game.world_mut();
-        for s in 0..6 {
-            w.seats[0].stash.slots[s] = Some(bota_server::game::ItemStack::granted(
+        for slot in &mut w.seats[0].stash.slots[..6] {
+            *slot = Some(bota_server::game::ItemStack::granted(
                 item("item_branches"),
                 SlotId(0),
                 tick,

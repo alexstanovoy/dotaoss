@@ -11,9 +11,10 @@
 #[path = "../admitted/peer.rs"]
 mod peer;
 
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 
@@ -30,12 +31,20 @@ fn builds() -> PathBuf {
     if let Some(builds) = std::env::var_os("ADMITTED_BUILDS") {
         return PathBuf::from(builds);
     }
+    if let Some(target) = std::env::var_os("CARGO_TARGET_DIR") {
+        return PathBuf::from(target).join("admitted");
+    }
     let test = std::env::current_exe().expect("the test's own path");
-    // <target>/<profile>/deps/<this test>
-    let target = test
-        .ancestors()
-        .nth(3)
-        .expect("a test binary in a Cargo target directory");
+    // `<target>/<profile>/deps/<this test>` or Cargo 1.100's
+    // `<target>/<profile>/build/<pkg>/<hash>/out/<this test>`.
+    let target = if test.parent().and_then(Path::file_name) == Some(OsStr::new("out"))
+        && test.ancestors().nth(4).and_then(Path::file_name) == Some(OsStr::new("build"))
+    {
+        test.ancestors().nth(6)
+    } else {
+        test.ancestors().nth(3)
+    }
+    .expect("a test binary in a Cargo target directory");
     target.join("admitted")
 }
 
