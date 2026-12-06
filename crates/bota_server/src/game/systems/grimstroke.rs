@@ -492,6 +492,10 @@ impl World {
     }
 
     /// R — Soulbind: BKB-piercing leash binding target enemy hero to nearest other enemy hero;
+    fn soulbind_leash_kind() -> Mk {
+        Mk::state(Ef::SOULBIND, ModFlags::LEASHED)
+    }
+
     /// single-target spells cast on either hero duplicate onto the other.
     pub(crate) fn cast_soulbind(&mut self, grim: Entity, lvl: usize, target: Target) -> bool {
         let Some(uc) = self.validate_unit_cast(grim, Ab::SOULBIND, target, None, false) else {
@@ -503,7 +507,7 @@ impl World {
         let d = &GRIMSTROKE_SOUL_CHAIN_V;
         let base_dur = self.lv_ticks(grim, &d.chain_duration, lvl).max(1);
         let mut sample = crate::game::Modifier::new(
-            Mk::state(Ef::SOULBIND, ModFlags::LEASHED),
+            Self::soulbind_leash_kind(),
             Some(grim),
             Some(Inflictor::Ability(Ab::SOULBIND)),
             Some(base_dur),
@@ -546,7 +550,7 @@ impl World {
             return;
         };
         pair.secondary = Some(secondary);
-        let leash = Mk::state(Ef::SOULBIND, ModFlags::LEASHED);
+        let leash = Self::soulbind_leash_kind();
         for on in [pair.primary, secondary] {
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(on),
