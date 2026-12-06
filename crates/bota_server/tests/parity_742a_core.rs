@@ -4749,7 +4749,8 @@ fn uncolliding_unit_within_150u_blocks_tree_respawn_with_jitter() {
 }
 
 /// PATH-18 (COMB-17): Force Staff must be blocked from displacing targets locked by Legion
-/// Commander Duel, Enigma Black Hole, or Root (complementary to `B39` Chrono & `B40` Pounce).
+/// Commander Duel, Enigma Black Hole, Chronosphere, or Leash (Dota 7.36a+/7.42a: Root does not
+/// block Force Staff).
 #[test]
 fn force_staff_is_blocked_by_duel_black_hole_and_root() {
     let mut h = CoreHarness::arena(

@@ -5383,8 +5383,8 @@ fn force_staff_cannot_push_unit_inside_chronosphere() {
     );
 }
 
-/// items-03 B18: Force Staff must break Slark's Pounce Leash
-/// (live Dota 7.42a confirmed: `slark_had_leash=true -> slark_leash_after=false`).
+/// Dota 7.36a+/7.42a: Force Staff cannot push or break Slark's Pounce Leash on a non-Debuff-Immune
+/// target, while activating BKB suppresses Pounce Leash and allows Force Staff to push 600u.
 #[test]
 fn force_staff_breaks_slark_pounce_leash() {
     let mut g = ParityHarness::with_immortal(
@@ -5418,6 +5418,7 @@ fn force_staff_breaks_slark_pounce_leash() {
     );
 
     let fs = g.give(0, "item_force_staff");
+    let bkb = g.give(0, "item_black_king_bar");
     let pos0 = g.hero(0).pos;
     let axe_self = g.hero(0).id;
     g.order(
@@ -5429,15 +5430,42 @@ fn force_staff_breaks_slark_pounce_leash() {
     );
     g.advance(2);
     assert!(
+        g.has_effect(0, EffectId::POUNCE_LEASH),
+        "Force Staff must NOT break non-BKB Slark Pounce Leash"
+    );
+    assert_float(
+        dist_exact(g.hero(0).pos, pos0),
+        0.0,
+        "Force Staff must NOT displace a non-BKB leashed hero",
+    );
+
+    // Activate BKB to suppress non-piercing Pounce Leash, then Force Staff pushes full 600u.
+    g.order(
+        0,
+        Order::Use {
+            slot: bkb,
+            target: Target::None,
+        },
+    );
+    g.advance(1);
+    g.order(
+        0,
+        Order::Use {
+            slot: fs,
+            target: Target::Unit(axe_self),
+        },
+    );
+    g.advance(2);
+    assert!(
         !g.has_effect(0, EffectId::POUNCE_LEASH),
-        "Force Staff failed to immediately break Slark Pounce Leash on cast (items-03 B18)"
+        "Force Staff under BKB must break Slark Pounce Leash"
     );
     g.advance(20);
     // item_force_staff push_length 600.
     assert_float(
         dist_exact(g.hero(0).pos, pos0),
         600.0,
-        "Force Staff push must not be clamped by Slark Pounce Leash (items-03 B18)",
+        "Force Staff push under BKB must cover full 600u",
     );
 }
 

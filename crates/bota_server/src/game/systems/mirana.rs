@@ -845,6 +845,12 @@ impl World {
             let Some(cur) = self.pos(leap.unit) else {
                 continue;
             };
+            if self.motion_interrupted_by_cyclone(leap.unit) {
+                self.remove_stat_modifiers_where(leap.unit, RemovalReason::Removed, |m| {
+                    m.kind.effect_id() == Ef::MIRANA_LEAP
+                });
+                continue;
+            }
             let step = leap.step_per_tick.min(leap.distance_left);
             let raw_next = Vec2 {
                 x: Fixed {

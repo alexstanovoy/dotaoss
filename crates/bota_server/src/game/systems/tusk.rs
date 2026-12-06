@@ -358,7 +358,7 @@ impl World {
         } else {
             facing_towards(from, uc.to)
         };
-        let distance = rules::units(push_len * self.solid_core_knockback_scale_pct(on) / 100);
+        let distance = rules::units(push_len);
         let aim = point_ahead(uc.to, facing, distance);
         let landing = Landing {
             damage,

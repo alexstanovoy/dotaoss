@@ -165,6 +165,89 @@ impl World {
             / i64::from(rules::NOMINAL_BP)) as i32
     }
 
+    /// Nullifier's continuous-dispel forced-movement distance reduction percent (`0..=100`) on `on`.
+    pub(crate) fn nullifier_force_reduction_pct(&self, on: Entity) -> i32 {
+        let Some(mods) = self.modifiers.get(on) else {
+            return 0;
+        };
+        let mut best = 0;
+        for held in mods.active() {
+            if let bota_core::ModifierKind::ItemBuff { item, index, .. } = held.kind
+                && let Some(def) = bota_core::item_def(item)
+                && let Some(template) = def.modifiers.get(usize::from(index))
+                && template.continuous_dispel
+                && !self.blocks_instant_effect(on, template.pierces_immunity)
+            {
+                best = best.max(def.value_int("knockback_reduction").clamp(0, 100));
+            }
+        }
+        best
+    }
+
+    /// Scales an allied (or self) forced-movement distance by Nullifier's reduction on `on`.
+    pub(crate) fn scale_allied_forced_distance(
+        &self,
+        source: Entity,
+        on: Entity,
+        distance: i32,
+    ) -> i32 {
+        if self.team.get(source) != self.team.get(on) {
+            return distance;
+        }
+        let cut = self.nullifier_force_reduction_pct(on);
+        (i64::from(distance) * i64::from((100 - cut).clamp(0, 100)) / 100) as i32
+    }
+
+    /// Whether `unit` is lifted by a cyclone/tornado or banished out of world, interrupting
+    /// horizontal ability dashes such as Viper Nose Dive and Mirana Leap.
+    pub(crate) fn motion_interrupted_by_cyclone(&self, unit: Entity) -> bool {
+        self.is_out_of_world(unit)
+            || self.modifiers.get(unit).is_some_and(|mods| {
+                mods.active()
+                    .any(|held| bota_core::lifts_as_cyclone(held.kind.effect_id()))
+            })
+    }
+
+    /// Pushes `victim` radially away from `from` over `duration_ticks`, routing knockback
+    /// resistance once through [`Self::start_forced_motion`].
+    pub(crate) fn push_unit_away(
+        &mut self,
+        source: Entity,
+        victim: Entity,
+        ability: bota_proto::AbilityId,
+        from: Vec2,
+        distance: i32,
+        duration_ticks: u32,
+    ) {
+        if distance <= 0
+            || duration_ticks == 0
+            || self.stats.get(victim).is_some_and(|s| s.forced_move_immune)
+        {
+            return;
+        }
+        self.interrupt_marci_motion(victim);
+        let Some(vpos) = self.pos(victim) else {
+            return;
+        };
+        let facing = if vpos == from {
+            self.transform
+                .get(source)
+                .map_or(bota_proto::Angle::default(), |t| t.facing)
+        } else {
+            bota_core::facing_towards(from, vpos)
+        };
+        let aim = bota_core::clamp_to_map(point_ahead(vpos, facing, rules::units(distance)));
+        let speed = rules::units(
+            (i64::from(distance) * i64::from(rules::TICKS_PER_SECOND) / i64::from(duration_ticks))
+                .max(1) as i32,
+        );
+        let mut push = self.push_from(source, Inflictor::Ability(ability), [vpos, aim], speed);
+        if ability == bota_proto::AbilityId::GODS_REBUKE {
+            push.kind = PushKind::Displace;
+        }
+        self.start_forced_motion(victim, push);
+    }
+
     pub(super) fn clamp_forced_step(&self, unit: Entity, from: Vec2, to: Vec2) -> Vec2 {
         self.clamp_forced_step_for(unit, from, to, false)
     }
@@ -338,39 +421,43 @@ impl World {
     }
 
     fn scale_push_knockback(&self, on: Entity, push: &mut Push) {
-        use bota_proto::AbilityId;
         let enemy = self.team.get(push.source) != self.team.get(on);
-        let scales = !matches!(
+        let regular_motion = !matches!(
             push.phase,
             PushPhase::Grip { .. } | PushPhase::ReboundDash { .. }
-        ) && !push.is_marci_motion()
-            && !matches!(
-                push.inflictor,
-                Inflictor::Ability(AbilityId::GODS_REBUKE | AbilityId::ARENA_OF_BLOOD)
-            )
-            && (enemy || matches!(push.inflictor, Inflictor::Item(_)));
-        if !scales {
-            return;
-        }
-        let resist = self.knockback_resist_bp(push.source, on);
-        if resist == 0 {
+        ) && !push.is_marci_motion();
+        let scales_resist =
+            regular_motion && (enemy || matches!(push.inflictor, Inflictor::Item(_)));
+        let resist = if scales_resist {
+            self.knockback_resist_bp(push.source, on)
+        } else {
+            0
+        };
+        let allied_ability_nullifier_cut =
+            if regular_motion && !enemy && push.source != on && matches!(push.inflictor, Inflictor::Ability(_)) {
+                self.nullifier_force_reduction_pct(on)
+            } else {
+                0
+            };
+        if resist == 0 && allied_ability_nullifier_cut == 0 {
             return;
         }
         let origin = match push.phase {
             PushPhase::Arc { from, .. } => from,
             _ => self.pos(on).unwrap_or(push.clear),
         };
-        let keep = i64::from((rules::NOMINAL_BP - resist).max(0));
         let nom = i64::from(rules::NOMINAL_BP);
+        let keep_resist = i64::from((rules::NOMINAL_BP - resist).max(0));
+        let keep_nullifier = i64::from((100 - allied_ability_nullifier_cut).clamp(0, 100));
         let dx = i64::from(push.aim.x.raw) - i64::from(origin.x.raw);
         let dy = i64::from(push.aim.y.raw) - i64::from(origin.y.raw);
         push.aim = bota_core::clamp_to_map(Vec2 {
             x: Fixed {
-                raw: (i64::from(origin.x.raw) + dx * keep / nom)
+                raw: (i64::from(origin.x.raw) + dx * keep_resist / nom * keep_nullifier / 100)
                     .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
             },
             y: Fixed {
-                raw: (i64::from(origin.y.raw) + dy * keep / nom)
+                raw: (i64::from(origin.y.raw) + dy * keep_resist / nom * keep_nullifier / 100)
                     .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
             },
         });
@@ -525,7 +612,9 @@ impl World {
                 .grapple_pulls
                 .iter()
                 .any(|pull| pull.owner == on)
-            || self.kez.grapples.iter().any(|grapple| grapple.owner == on);
+            || self.kez.grapples.iter().any(|grapple| grapple.owner == on)
+            || self.viper.dives.iter().any(|dive| dive.owner == on)
+            || self.mirana.leaps.iter().any(|leap| leap.unit == on);
         let preserved = self.cancel_displaced_motion_inner(on, false);
         if had_motion && self.alive(on) {
             self.record_pending_landing(on, self.pathing_capabilities(on), 0, preserved);
@@ -567,8 +656,24 @@ impl World {
             });
         }
         self.crystal_maiden.clone_hops.retain(|hop| hop.unit != on);
+        let had_nose_dive = self.viper.dives.iter().any(|dive| dive.owner == on);
+        if had_nose_dive {
+            self.viper.dives.retain(|dive| dive.owner != on);
+            self.take_modifier(on, bota_core::ModifierKind::ViperNoseDive, Some(on));
+        }
+        let had_mirana_leap = self.mirana.leaps.iter().any(|leap| leap.unit == on);
+        if had_mirana_leap {
+            self.mirana.leaps.retain(|leap| leap.unit != on);
+            self.remove_stat_modifiers_where(on, crate::game::RemovalReason::Removed, |m| {
+                m.kind.effect_id() == EffectId::MIRANA_LEAP
+            });
+        }
         if settle
-            && (existing.is_some() || existing_h.is_some() || had_grapple)
+            && (existing.is_some()
+                || existing_h.is_some()
+                || had_grapple
+                || had_nose_dive
+                || had_mirana_leap)
             && let Some(at) = self.pos(on)
         {
             self.settle_displaced_landing(on, at, preserved);

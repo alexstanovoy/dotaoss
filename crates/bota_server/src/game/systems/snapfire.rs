@@ -308,7 +308,8 @@ impl World {
             .transform
             .get(jumper)
             .map_or(Angle::default(), |t| t.facing);
-        let jump_dist = self.lv_int(caster, &FIRESNAP_COOKIE_V.jump_horizontal_distance, level);
+        let raw_dist = self.lv_int(caster, &FIRESNAP_COOKIE_V.jump_horizontal_distance, level);
+        let jump_dist = self.scale_allied_forced_distance(caster, jumper, raw_dist);
         let jump_ticks = self
             .lv_ticks(caster, &FIRESNAP_COOKIE_V.jump_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;

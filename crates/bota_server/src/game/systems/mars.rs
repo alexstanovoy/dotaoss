@@ -1036,48 +1036,6 @@ impl World {
         self.recycle_entity_snapshot(carriers);
     }
 
-    pub(crate) fn push_unit_away(
-        &mut self,
-        source: Entity,
-        victim: Entity,
-        ability: Ab,
-        from: Vec2,
-        distance: i32,
-        duration_ticks: u32,
-    ) {
-        if distance <= 0
-            || duration_ticks == 0
-            || self.stats.get(victim).is_some_and(|s| s.forced_move_immune)
-        {
-            return;
-        }
-        self.interrupt_marci_motion(victim);
-        let Some(vpos) = self.pos(victim) else {
-            return;
-        };
-        let facing = if vpos == from {
-            self.transform
-                .get(source)
-                .map_or(bota_proto::Angle::default(), |t| t.facing)
-        } else {
-            facing_towards(from, vpos)
-        };
-        let distance = distance * self.solid_core_knockback_scale_pct(victim) / 100;
-        if distance <= 0 {
-            return;
-        }
-        let aim = bota_core::clamp_to_map(point_ahead(vpos, facing, rules::units(distance)));
-        let speed = rules::units(
-            (i64::from(distance) * i64::from(rules::TICKS_PER_SECOND) / i64::from(duration_ticks))
-                .max(1) as i32,
-        );
-        let mut push = self.push_from(source, Inflictor::Ability(ability), [vpos, aim], speed);
-        if ability == Ab::GODS_REBUKE {
-            push.kind = crate::game::PushKind::Displace;
-        }
-        self.start_forced_motion(victim, push);
-    }
-
     /// Lets `unit`, put down at `at` by a relocation, out of every Arena of Blood whose wall
     /// `at` lies outside.
     pub(crate) fn release_from_arenas(&mut self, unit: Entity, at: Vec2) {

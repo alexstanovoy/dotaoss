@@ -491,6 +491,10 @@ impl World {
             let Some(cur) = self.pos(d.owner).filter(|_| self.alive(d.owner)) else {
                 continue;
             };
+            if self.motion_interrupted_by_cyclone(d.owner) {
+                self.take_modifier(d.owner, Mk::ViperNoseDive, Some(d.owner));
+                continue;
+            }
             let next = move_towards(cur, d.target, step);
             if let Some(t) = self.transform.get_mut(d.owner) {
                 t.step_to(next);

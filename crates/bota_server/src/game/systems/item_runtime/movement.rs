@@ -151,7 +151,7 @@ impl World {
             let dist =
                 bota_core::isqrt64(from.distance_squared(tree_at)) / i64::from(Fixed::ONE.raw);
             let pull_dist = (dist as i32 - min_distance).max(0);
-            if pull_dist > 0 {
+            if pull_dist > 0 && !self.rooted_or_leashed(user) {
                 let dir = crate::game::systems::cast_helpers::unit_dir_or_facing(
                     from,
                     tree_at,
@@ -365,25 +365,7 @@ impl World {
     }
 
     fn force_item_body_blocked(&self, on: Entity) -> bool {
-        self.rooted(on) || self.locked_in_place(on)
-    }
-
-    fn nullifier_force_reduction_pct(&self, on: Entity) -> i32 {
-        let Some(mods) = self.modifiers.get(on) else {
-            return 0;
-        };
-        let mut best = 0;
-        for held in mods.active() {
-            if let ModifierKind::ItemBuff { item, index, .. } = held.kind
-                && let Some(def) = item_def(item)
-                && let Some(template) = def.modifiers.get(usize::from(index))
-                && template.continuous_dispel
-                && !self.blocks_instant_effect(on, template.pierces_immunity)
-            {
-                best = best.max(def.value_int("knockback_reduction").clamp(0, 100));
-            }
-        }
-        best
+        self.leashed(on) || self.locked_in_place(on)
     }
 
     pub(in crate::game::systems) fn start_linear_displacement(
@@ -395,13 +377,7 @@ impl World {
         distance: i32,
         duration: u32,
     ) -> bool {
-        let enemy_push = self.team.get(source) != self.team.get(on);
-        let distance = if !enemy_push {
-            let nullifier_cut = self.nullifier_force_reduction_pct(on);
-            (i64::from(distance) * i64::from((100 - nullifier_cut).clamp(0, 100)) / 100) as i32
-        } else {
-            distance
-        };
+        let distance = self.scale_allied_forced_distance(source, on, distance);
         let Some(tf) = self.transform.get(on).copied() else {
             return false;
         };
@@ -544,6 +520,7 @@ impl World {
         self.dispel(on, dispel_kind, DispelPower::Basic);
         self.cancel_action(on);
         self.disjoint(on);
+        self.handoff_forced_motion_to_owner(on);
         let effect = if ally_castable {
             EffectId::WIND_WAKER
         } else {

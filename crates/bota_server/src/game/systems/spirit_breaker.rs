@@ -389,7 +389,8 @@ impl World {
         let dmg_pct = self.lv(caster, &data.damage, idx);
         let dmg = (ms * dmg_pct.0 / 100_000).max(0);
         let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
-        let kb_dist = self.lv_int(caster, &data.knockback_distance, idx) * knockback_mult.max(1);
+        let raw_kb = self.lv_int(caster, &data.knockback_distance, idx) * knockback_mult.max(1);
+        let kb_dist = self.scale_knockback_distance(caster, target, raw_kb).max(0);
         let speed_pct = self.lv_int(caster, &data.bonus_movespeed_pct, idx) as i16;
         let speed_ticks = self.lv_ticks(caster, &data.movespeed_duration, idx);
 
@@ -1074,7 +1075,10 @@ impl World {
                         );
                     }
                     let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
-                    let other_kb_dist = self.lv_int(caster, &data.knockback_distance, idx).max(1);
+                    let raw_other_kb = self.lv_int(caster, &data.knockback_distance, idx);
+                    let other_kb_dist = self
+                        .scale_knockback_distance(caster, other, raw_other_kb)
+                        .max(0);
                     let other_kb_mod = Modifier::new(
                         ModifierKind::state(EffectId::GREATER_BASH_KNOCKBACK, ModFlags::STUNNED),
                         Some(caster),
