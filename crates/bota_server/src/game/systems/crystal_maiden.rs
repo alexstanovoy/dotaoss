@@ -199,19 +199,19 @@ impl World {
         if add <= 0 {
             return;
         }
-        let prev = self.modifiers.get(cm).map_or(0, |m| {
-            m.active().fold(0, |a, h| match h.kind {
-                Mk::Barrier {
-                    effect: Ef::CRYSTAL_NOVA_BARRIER,
-                    remaining,
-                    ..
-                } => remaining.max(0),
-                _ => a,
-            })
-        });
-        let kind = glacial_guard_barrier(prev.saturating_add(add));
+        let kind = glacial_guard_barrier(add);
         let dur = r::GLACIAL_GUARD_BARRIER_TICKS;
-        self.put_cm(cm, kind, cm, Ab::GLACIAL_GUARD, dur);
+        self.put_independent_modifier(
+            cm,
+            Modifier::new(
+                kind,
+                Some(cm),
+                Some(Inflictor::Ability(Ab::GLACIAL_GUARD)),
+                Some(dur),
+            ),
+            16,
+        );
+        self.ensure_stats(cm);
     }
 
     pub(crate) fn freezing_field_begins(

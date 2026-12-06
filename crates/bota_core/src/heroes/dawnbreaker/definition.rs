@@ -62,7 +62,10 @@ const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         ..effect!(debuff, STARBREAKER_SMASH_STUN)
     },
-    effect!(dispellable_debuff, CELESTIAL_HAMMER_BURN),
+    EffectDef {
+        dynamic_allegiance: true,
+        ..effect!(dispellable_debuff, CELESTIAL_HAMMER_BURN)
+    },
     effect!(buff, LUMINOSITY_BUFF),
     effect!(buff, BREAK_OF_DAWN),
     effect!(buff, SOLAR_GUARDIAN_AIR),

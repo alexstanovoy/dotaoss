@@ -301,9 +301,6 @@ impl World {
             return false;
         };
         let radius = self.lv_int(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.radius, lvl);
-        let drag_speed = self
-            .lv_int(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.drag_speed, lvl)
-            .max(0);
         let slow_pct = self
             .lv_int(
                 caster,
@@ -340,7 +337,7 @@ impl World {
             team: side,
             center: to,
             radius,
-            drag_speed_per_tick: per_tick(rules::units(drag_speed)),
+            drag_speed_per_tick: Fixed::ZERO,
             slow_pct,
             mr_pct,
             vision_radius,
@@ -669,11 +666,16 @@ impl World {
     }
 
     fn apply_ice_blast_debuff(&mut self, hail: &IceBlastHail, victim: Entity) {
+        let kill_pct = if self.wears_illusion(victim) {
+            0
+        } else {
+            hail.kill_pct
+        };
         self.apply_ability_stat_mod(
             victim,
             Mk::IceBlast {
                 dps: hail.dps,
-                kill_pct: hail.kill_pct,
+                kill_pct,
                 since: self.tick,
                 damage_amp_bp: hail.damage_amp_bp,
             },
@@ -782,20 +784,6 @@ impl World {
             Ab::ICE_VORTEX,
             Some(ICE_VORTEX_LINGER_TICKS),
         );
-        if !self.blocks_instant_effect(victim, false)
-            && vortex.drag_speed_per_tick > Fixed::ZERO
-            && !self.rooted(victim)
-            && !self.stats.get(victim).is_some_and(|s| s.forced_move_immune)
-            && let Some(at) = self.pos(victim)
-            && at != vortex.center
-        {
-            let pulled = move_towards(at, vortex.center, vortex.drag_speed_per_tick);
-            if self.landing_clear(victim, pulled)
-                && let Some(transform) = self.transform.get_mut(victim)
-            {
-                transform.step_to(pulled);
-            }
-        }
     }
 
     fn tick_cold_feet_and_frostbite(&mut self) {

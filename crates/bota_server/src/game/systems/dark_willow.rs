@@ -156,8 +156,15 @@ impl World {
         }
         let empowered = protected
             || mods.is_some_and(|mods| {
-                mods.active()
-                    .any(|held| held.kind.effect_id() == EffectId::SHADOW_REALM_BUFF)
+                mods.active().any(|held| {
+                    held.kind.effect_id() == EffectId::RINGMASTER_ESCAPE_ACT
+                        || matches!(
+                            held.kind,
+                            ModifierKind::StatMod { flags, .. }
+                                | ModifierKind::Periodic { flags, .. }
+                                if flags.has(ModFlags::UNTARGETABLE)
+                        )
+                })
             });
         let data = &DARK_WILLOW_PIXIE_DUST_V;
         let (hp, mana) = if empowered {

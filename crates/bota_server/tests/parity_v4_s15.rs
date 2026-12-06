@@ -491,15 +491,28 @@ fn batrider_flaming_lasso_grabs_enemy_during_force_staff_push() {
     game.learn(0, AbilityId::FLAMING_LASSO);
     let force = game.give(1, "item_force_staff");
     game.place(0, ARENA);
-    game.place(1, east(80));
-    // Face Axe toward Batrider so Force Staff pushes Axe within Lasso's 200 cast range.
+    game.place(1, east(380));
+    // Face Axe toward Batrider (West) and Batrider toward Axe (East) so Force Staff pushes Axe
+    // straight West across Batrider inside Flaming Lasso's cast range during the 0.3s cast point.
     game.order(
         1,
         Order::Move {
             target: Target::Pos(ARENA),
         },
     );
-    game.wait(2);
+    game.order(
+        0,
+        Order::Move {
+            target: Target::Pos(east(380)),
+        },
+    );
+    game.wait(6);
+    game.order(
+        0,
+        Order::Move {
+            target: Target::None,
+        },
+    );
     let axe_self = game.hero(1).id;
     game.order(
         1,
@@ -520,7 +533,7 @@ fn batrider_flaming_lasso_grabs_enemy_during_force_staff_push() {
             target: axe_target,
         },
     );
-    game.wait(10);
+    game.wait(12);
 
     let lassoed = game
         .hero(1)
@@ -529,7 +542,10 @@ fn batrider_flaming_lasso_grabs_enemy_during_force_staff_push() {
         .any(|e| e.id == EffectId::FLAMING_LASSO);
     assert!(
         rejects.is_empty() && lassoed,
-        "Flaming Lasso must grab an enemy hero during Force Staff forced movement; rejects={rejects:?}, lassoed={lassoed}"
+        "Flaming Lasso must grab an enemy hero during Force Staff forced movement; rejects={rejects:?}, lassoed={lassoed}, bat={:?}, axe={:?}, cd={}",
+        game.hero(0).pos,
+        game.hero(1).pos,
+        game.hero(0).abilities[usize::from(slot.0)].cooldown_left
     );
 }
 

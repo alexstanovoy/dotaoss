@@ -245,7 +245,7 @@ impl World {
         let affected = if illusion {
             self.area_targets_from([on])
         } else {
-            self.elder_dragon_splash(by, on, blow, is_structure, wyrm_dmg, wyrm_amp)
+            self.elder_dragon_splash(by, on, blow, is_structure)
         };
         self.apply_elder_dragon_breath(by, &affected);
     }
@@ -256,8 +256,6 @@ impl World {
         on: Entity,
         blow: &Landed,
         is_structure: bool,
-        wyrm_dmg: i32,
-        wyrm_amp: i32,
     ) -> crate::game::area_scratch::AreaTargets {
         let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
         let eff_lvl = self.elder_dragon_form_level(by);
@@ -278,16 +276,6 @@ impl World {
                         splash_dmg,
                         Some(Inflictor::Ability(Ab::ELDER_DRAGON_FORM)),
                         Category::Plain,
-                    );
-                }
-                if wyrm_dmg > 0 {
-                    self.push_spell_hit(
-                        Some(by),
-                        Ab::WYRMS_WRATH,
-                        v,
-                        wyrm_dmg,
-                        Dk::Magical,
-                        wyrm_amp,
                     );
                 }
                 affected.push(v);

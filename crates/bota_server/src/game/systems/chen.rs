@@ -550,12 +550,39 @@ impl World {
     }
 
     /// Innate: raises Chen's fallen Anointed Zealot beside him, into Holy Persuasion's own
-    /// army so it never stands beyond `max_units`. Refused while it lives, or before he has
-    /// anointed one.
+    /// army so it never stands beyond `max_units`. Chen starts the match with a melee lane creep
+    /// as his Anointed Zealot; refused while his Anointed Zealot lives.
     pub(crate) fn cast_zealot(&mut self, caster: Entity, _level: usize) -> Option<CooldownAdjust> {
-        let at = self.chen.zealots.iter().position(|zealot| {
-            zealot.chen == caster && zealot.unit.is_none_or(|unit| !self.alive(unit))
-        })?;
+        let at = match self
+            .chen
+            .zealots
+            .iter()
+            .position(|zealot| zealot.chen == caster)
+        {
+            Some(at) => {
+                if self.chen.zealots[at]
+                    .unit
+                    .is_some_and(|unit| self.alive(unit))
+                {
+                    return None;
+                }
+                at
+            }
+            None => {
+                if self.chen.zealots.len() >= MAX_CHEN_PENDING {
+                    return None;
+                }
+                self.chen.zealots.push(AnointedZealot {
+                    chen: caster,
+                    unit: None,
+                    template: ZealotTemplate::Lane {
+                        def: 0,
+                        upgrades: 0,
+                    },
+                });
+                self.chen.zealots.len() - 1
+            }
+        };
         let template = self.chen.zealots[at].template;
         let from = self.pos(caster)?;
         let side = *self
@@ -696,7 +723,7 @@ impl World {
         let duration = self.lv_ticks(caster, &CHEN_HAND_OF_GOD_V.hot_duration, level);
         for (unit, own) in self.hand_of_god_targets(caster) {
             if purge {
-                self.dispel(unit, crate::game::Dispel::Debuffs, DispelPower::Basic);
+                self.dispel(unit, crate::game::Dispel::Debuffs, DispelPower::Strong);
             }
             let amount = match self.stats.get(unit) {
                 Some(stats) if full && own => stats.max_hp,
@@ -748,7 +775,6 @@ impl World {
                 self.alive(unit)
                     && self.team.get(unit).copied() == side
                     && self.is_non_illusion_hero(unit)
-                    && !self.is_out_of_world(unit)
             })
             .map(|unit| (unit, unit == caster))
             .collect();
@@ -789,7 +815,7 @@ impl World {
             .lv_int(caster, &CHEN_HAND_OF_GOD_V.heal_per_second, level)
             .saturating_mul(boost)
             / 100;
-        for ally in self.allies_in_radius(caster, from, radius, true) {
+        for ally in self.allies_in_radius(caster, from, radius, false) {
             self.hold_chen_flags(
                 ally,
                 caster,

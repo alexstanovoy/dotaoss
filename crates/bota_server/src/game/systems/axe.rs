@@ -350,12 +350,12 @@ impl World {
             return Some(CooldownAdjust::None);
         }
         let root = self.linked_root(on).unwrap_or(on);
-        let primary = self.is_primary_hero(root);
+        let hero_kill = self.is_primary_hero(root) || self.is_spirit_bear(on);
         self.kill_by_hp_removal(caster, on);
         let reincarnating = self
             .seat_of(root)
             .is_some_and(|seat| self.seats[seat].reincarnating_at.is_some());
-        if !primary || self.alive(on) || self.alive(root) || reincarnating {
+        if !hero_kill || self.alive(on) || self.alive(root) || reincarnating {
             return Some(CooldownAdjust::None);
         }
         self.share_culling_blade_boost(caster, level);

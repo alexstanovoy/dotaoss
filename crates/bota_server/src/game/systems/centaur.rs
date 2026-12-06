@@ -7,7 +7,6 @@ use bota_core::{
 use bota_proto::RelocationCause;
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-    Vec2,
 };
 
 use crate::engine::Entity;
@@ -92,8 +91,21 @@ impl World {
         true
     }
 
+    /// Cancels an active Hoof Stomp wind-up on Stop/Hold order (Dota 7.34+).
+    #[allow(dead_code)]
+    pub(crate) fn cancel_hoof_stomp_windup(&mut self, caster: Entity) {
+        let had = self.centaur.stomps.iter().any(|s| s.owner == caster);
+        if had {
+            self.centaur.stomps.retain(|s| s.owner != caster);
+            self.remove_stat_modifiers_where(caster, RemovalReason::Teardown, |h| {
+                h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
+            });
+        }
+    }
+
     /// W — Double Edge: melee AoE Strength-scaled Magical nuke dealing non-lethal Magical
-    /// self-damage. With Shard, slows enemies and grants stacking Strength per enemy hero hit.
+    /// self-damage. With Shard, slows enemies and grants stacking Strength per enemy hero hit
+    /// before computing damage, scaling linearly off base (pre-buff) Strength.
     pub(crate) fn cast_double_edge(
         &mut self,
         caster: Entity,
@@ -106,16 +118,27 @@ impl World {
         let Some(tpos) = self.pos(uc.target) else {
             return false;
         };
+        let radius = self.lv_int(caster, &DOUBLE_EDGE_V.radius, level);
+        let victims = self.enemy_area_targets(caster, tpos, crate::game::Radius::aoe(radius), true);
+        let heroes_hit = victims
+            .iter()
+            .filter(|&&enemy| self.alive(enemy) && self.is_non_illusion_hero(enemy))
+            .count() as u16;
+        // Shard Strength buff applies BEFORE Double Edge calculates its Strength-scaled damage.
+        self.gain_double_edge_strength(caster, level, heroes_hit);
+
         let base_dmg = self.lv_int(caster, &DOUBLE_EDGE_V.edge_damage, level);
         let str_pct = self.lv_int(caster, &DOUBLE_EDGE_V.strength_damage, level);
         let total_str = self
             .stats
             .get(caster)
-            .map_or(0, |s| s.attributes.strength.to_int().max(0));
-        let raw_dmg = base_dmg + (i64::from(total_str) * i64::from(str_pct) / 100) as i32;
+            .map_or(Fixed::ZERO, |s| s.attributes.strength.max(Fixed::ZERO));
+        let raw_dmg = base_dmg
+            + ((i64::from(total_str.raw) * i64::from(str_pct)) / (100 * i64::from(Fixed::ONE.raw)))
+                as i32;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        let heroes_hit = self.hit_with_double_edge(caster, level, tpos, raw_dmg, amp);
+        self.hit_with_double_edge(caster, level, &victims, raw_dmg, amp);
         // Non-lethal Magical self-damage (cannot kill Centaur).
         let mut self_hit = Hit::spell(
             Some(caster),
@@ -127,25 +150,17 @@ impl World {
         );
         self_hit.spares = true;
         self.hits.push_back(self_hit);
-
-        self.gain_double_edge_strength(caster, level, total_str, heroes_hit);
         true
     }
 
-    fn gain_double_edge_strength(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        total_str: i32,
-        heroes_hit: u16,
-    ) {
+    fn gain_double_edge_strength(&mut self, caster: Entity, level: usize, heroes_hit: u16) {
         let shard_str_pct = self.lv_int(caster, &DOUBLE_EDGE_V.shard_str_pct, level);
         let shard_str_ticks = self.lv_ticks(caster, &DOUBLE_EDGE_V.shard_str_duration, level);
         let shard_max_stacks = self
             .lv_int(caster, &DOUBLE_EDGE_V.shard_max_stacks, level)
             .clamp(0, 20) as u16;
         if shard_str_pct > 0 && shard_str_ticks > 0 && shard_max_stacks > 0 && heroes_hit > 0 {
-            let existing_stacks = self
+            let (existing_stacks, existing_bonus_tenths) = self
                 .modifiers
                 .get(caster)
                 .and_then(|m| {
@@ -153,16 +168,23 @@ impl World {
                         Mk::Stacks {
                             effect: Ef::DOUBLE_EDGE_BUFF,
                             stacks,
+                            per_stack,
                             ..
-                        } => Some(stacks),
+                        } => Some((stacks, i32::from(stacks) * i32::from(per_stack.str_tenths))),
                         _ => None,
                     })
                 })
-                .unwrap_or(0);
+                .unwrap_or((0, 0));
             let new_stacks = existing_stacks
                 .saturating_add(heroes_hit)
                 .min(shard_max_stacks);
-            let str_per_stack = ((i64::from(total_str) * i64::from(shard_str_pct)) / 100)
+            let total_str_tenths = self.stats.get(caster).map_or(0, |s| {
+                ((i64::from(s.attributes.strength.raw.max(0)) * 10) / i64::from(Fixed::ONE.raw))
+                    as i32
+            });
+            // Each stack scales linearly off Strength without Double Edge's own buff stacks.
+            let base_str_tenths = (total_str_tenths - existing_bonus_tenths).max(0);
+            let str_tenths = ((i64::from(base_str_tenths) * i64::from(shard_str_pct)) / 100)
                 .clamp(1, i64::from(i16::MAX)) as i16;
             self.apply_ability_stat_mod(
                 caster,
@@ -172,7 +194,7 @@ impl World {
                     stacks: new_stacks,
                     max_stacks: shard_max_stacks,
                     per_stack: StatDelta {
-                        str_tenths: str_per_stack.saturating_mul(10),
+                        str_tenths,
                         ..StatDelta::ZERO
                     },
                 },
@@ -180,6 +202,7 @@ impl World {
                 Ab::DOUBLE_EDGE,
                 Some(shard_str_ticks),
             );
+            self.ensure_stats(caster);
         }
     }
 
@@ -187,20 +210,17 @@ impl World {
         &mut self,
         caster: Entity,
         level: usize,
-        tpos: Vec2,
+        victims: &[Entity],
         raw_dmg: i32,
         amp: i32,
-    ) -> u16 {
-        let radius = self.lv_int(caster, &DOUBLE_EDGE_V.radius, level);
+    ) {
         let shard_slow_pct = self
             .lv_int(caster, &DOUBLE_EDGE_V.shard_movement_slow, level)
             .clamp(0, 100) as i16;
         let shard_slow_ticks =
             self.lv_ticks(caster, &DOUBLE_EDGE_V.shard_movement_slow_duration, level);
 
-        let victims = self.enemy_area_targets(caster, tpos, crate::game::Radius::aoe(radius), true);
-        let mut heroes_hit = 0u16;
-        for enemy in victims {
+        for &enemy in victims {
             self.push_spell_hit(
                 Some(caster),
                 Ab::DOUBLE_EDGE,
@@ -227,12 +247,8 @@ impl World {
                         Some(shard_slow_ticks),
                     );
                 }
-                if self.is_non_illusion_hero(enemy) {
-                    heroes_hit = heroes_hit.saturating_add(1);
-                }
             }
         }
-        heroes_hit
     }
 
     /// The first allied L25 Retaliate Aura holder, in slot order, whose aura reaches `defender`.
@@ -319,7 +335,7 @@ impl World {
         true
     }
 
-    /// Scepter — Work Horse: grants Centaur a self-only Stampede buff for 6s.
+    /// Scepter — Work Horse: grants Centaur a self-only Stampede buff using Stampede's duration.
     pub(crate) fn cast_work_horse(&mut self, caster: Entity) -> bool {
         let Some(side) = self.team.get(caster).copied() else {
             return false;
@@ -336,7 +352,10 @@ impl World {
             Some(duration),
         );
         let stampede_lvl = usize::from(self.carried_level(caster, Ab::STAMPEDE).max(1) - 1);
-        self.start_stampede(caster, side, stampede_lvl, duration, true);
+        let stampede_dur = self
+            .lv_ticks(caster, &STAMPEDE_V.duration, stampede_lvl)
+            .max(1);
+        self.start_stampede(caster, side, stampede_lvl, stampede_dur, true);
         true
     }
 
@@ -679,10 +698,8 @@ impl World {
                 self.clear_cart_mod(c.passenger);
                 continue;
             };
-            if c.break_distance > Fixed::ZERO && !dpos.within(c.last_driver_pos, c.break_distance) {
-                self.clear_cart_mod(c.passenger);
-                continue;
-            }
+            // Hitch a Ride persists through Blink Dagger and other long teleports (Patch 7.36+).
+            let _ = c.break_distance;
             c.last_driver_pos = dpos;
             c.remaining_ticks -= 1;
             self.snap_cart_passenger(c.driver, c.passenger, false);

@@ -1,6 +1,6 @@
 //! Ancient Apparition (`npc_dota_hero_ancient_apparition`) Dota 7.42 end-to-end tests.
 
-use bota_core::{ModifierKind, isqrt64};
+use bota_core::ModifierKind;
 use bota_proto::{
     AbilityId, Cheat, EffectId, Fixed, HeroId, ItemId, Order, SlotId, TalentSlot, Target, Team,
     Vec2,
@@ -15,10 +15,6 @@ fn aa_arena(enemy_offset: i32) -> HeroTestFixture {
     let mut f = HeroTestFixture::new(HeroId::ANCIENT_APPARITION, enemy_offset);
     f.world.cheats = true;
     f
-}
-
-fn dist_int(a: Vec2, b: Vec2) -> i32 {
-    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
 }
 
 fn set_aa_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
@@ -213,9 +209,10 @@ fn ice_vortex_slow_mr_drag_dot_and_bkb() {
         10_000 - (10_000 - mr_before) * 120 / 100
     );
     assert!(f.hp(f.foe) < hp_before, "Ice Vortex must deal Magical DoT");
-    assert!(
-        dist_int(f.pos(f.foe), vortex_center) < dist_int(foe_start, vortex_center),
-        "Ice Vortex must drag non-BKB enemies toward center"
+    assert_eq!(
+        f.pos(f.foe),
+        foe_start,
+        "Dota 7.42a: Ice Vortex must not drag enemies toward center"
     );
 
     // BKB'd enemy takes Magical DoT but is not dragged, slowed, or MR-reduced.

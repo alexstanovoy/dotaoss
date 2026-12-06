@@ -206,8 +206,14 @@ impl World {
         let radius = self.lv_int(owner, &d.radius, lvl);
         let wave_dmg = self.lv_int(owner, &d.wave_damage, lvl);
         let burn_milli = self.lv(owner, &d.burn_damage, lvl).0;
-        let burn_interval = self.lv_ticks(owner, &d.burn_interval, lvl).max(1) as u16;
-        let burn_dur = self.lv_ticks(owner, &d.burn_duration, lvl);
+        let red_pct = self
+            .lv_int(owner, &d.shard_wave_interval_reduction, lvl)
+            .clamp(0, 90);
+        let burn_interval_ms = self.lv(owner, &d.burn_interval, lvl).0;
+        let burn_dur_ms = self.lv(owner, &d.burn_duration, lvl).0;
+        let burn_interval =
+            bota_core::ticks_of_ms(burn_interval_ms * (100 - red_pct) / 100).max(1) as u16;
+        let burn_dur = bota_core::ticks_of_ms(burn_dur_ms * (100 - red_pct) / 100);
         let amp = self.outgoing_spell_amp_bp(Some(owner), Dk::Magical);
 
         for enemy in self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
@@ -222,7 +228,7 @@ impl World {
                     amp,
                 );
             }
-            if burn_milli > 0 && burn_dur > 0 {
+            if burn_milli > 0 && burn_dur > 0 && self.kind.get(enemy) != Some(&UnitKind::Roshan) {
                 let max_hp = self.stats.get(enemy).map_or(0, |s| s.max_hp.to_int());
                 let tick_dmg = ((i64::from(max_hp) * i64::from(burn_milli)) / 100_000) as i32;
                 if tick_dmg > 0 {
@@ -577,7 +583,7 @@ impl World {
         let Some(fallen_kind) = self.kind.get(fallen).copied() else {
             return;
         };
-        let is_hero = self.is_non_illusion_hero(fallen);
+        let is_hero = self.is_real_hero(fallen);
         let is_creep = kind_def(fallen_kind).creep;
         if !is_hero && !is_creep {
             return;
@@ -855,8 +861,8 @@ impl World {
         self.underlord
             .firestorms
             .retain(|f| f.follow != Some(entity) && (!full || f.owner != entity));
-        self.close_owned_fiends_gates(entity);
         if full {
+            self.close_owned_fiends_gates(entity);
             self.underlord.pits.retain(|p| p.owner != entity);
         }
     }
@@ -878,12 +884,14 @@ impl World {
                             | Ef::UNTOUCHABLE_SLOW
                             | Ef::ATROPHY_AURA_DEBUFF
                             | Ef::ATROPHY_AURA_DAMAGE
-                            | Ef::RAID_BOSS_BUFF
-                            | Ef::RAID_BOSS_BARRIER
                     ) || (full
                         && matches!(
                             held.kind.effect_id(),
-                            Ef::FIRESTORM_BURN | Ef::PIT_OF_MALICE_ROOT | Ef::PIT_OF_MALICE_SLOW
+                            Ef::FIRESTORM_BURN
+                                | Ef::PIT_OF_MALICE_ROOT
+                                | Ef::PIT_OF_MALICE_SLOW
+                                | Ef::RAID_BOSS_BUFF
+                                | Ef::RAID_BOSS_BARRIER
                         )))
             });
         }

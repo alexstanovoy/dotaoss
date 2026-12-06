@@ -130,6 +130,36 @@ fn devour_consumes_neutral_steals_ability_respects_alt_cast_and_pays_bonus_gold(
         "Alt-cast Devour must keep previously stolen War Stomp"
     );
 
+    // Stolen neutral abilities auto-level at 15:00 and 30:00 neutral scaling milestones.
+    let horn = f.world.schedule().horn;
+    let period = rules::NEUTRAL_ABILITY_LEVEL_PERIOD_TICKS;
+    f.world.clock_shift.game = (horn + period + 30).saturating_sub(f.world.tick);
+    f.step(2);
+    let doom_hero = f.hero;
+    let war_stomp_lvl = |world: &crate::game::World| {
+        world
+            .abilities
+            .get(doom_hero)
+            .and_then(|b| {
+                b.slots
+                    .iter()
+                    .find(|s| s.id == NeutralAbility::WarStomp.id())
+            })
+            .map(|s| s.level)
+    };
+    assert_eq!(
+        war_stomp_lvl(&f.world),
+        Some(2),
+        "Devoured neutral ability must auto-level to 2 at 15:00"
+    );
+    f.world.clock_shift.game = (horn + 2 * period + 30).saturating_sub(f.world.tick);
+    f.step(2);
+    assert_eq!(
+        war_stomp_lvl(&f.world),
+        Some(3),
+        "Devoured neutral ability must auto-level to 3 at 30:00"
+    );
+
     // Bonus gold pays out after digestion completes (66s = 1980 ticks).
     let gold_before = f.world.seats[0].gold;
     f.step(ticks_of_ms(66_000) + 5);

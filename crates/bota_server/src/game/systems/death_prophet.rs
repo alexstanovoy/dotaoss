@@ -144,15 +144,22 @@ impl World {
         Some(adjust)
     }
 
-    /// Credits post-mitigation Exorcism damage dealt toward Death Prophet's end-of-ult heal.
+    /// Credits post-mitigation Exorcism and Witchcraft damage dealt toward Death Prophet's heals.
     pub(crate) fn record_exorcism_damage(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.amount > 0
-                && blow.inflictor == Some(Inflictor::Ability(Ab::EXORCISM))
-                && let Some(own) = blow.source
-            {
+            let Some(own) = blow.source else {
+                continue;
+            };
+            if blow.amount > 0 && blow.inflictor == Some(Inflictor::Ability(Ab::EXORCISM)) {
                 self.death_prophet
                     .add_exorcism_damage(own, blow.health_lost);
+            } else if blow.health_lost > Fixed::ZERO
+                && blow.inflictor == Some(Inflictor::Ability(Ab::WITCHCRAFT))
+                && let Some(sp) = self.death_prophet.spirits.iter_mut().find(|s| {
+                    !s.exorcism && s.owner == own && s.returning && s.pending_heal == Fixed::ZERO
+                })
+            {
+                sp.pending_heal = blow.health_lost;
             }
         }
     }
@@ -376,7 +383,10 @@ impl World {
             if sp.returning {
                 if sp.step_to(opos, RETURN_DIST) {
                     if !sp.exorcism {
-                        self.heal_dp_flat(own, Fixed::from_int(sp.witchcraft_heal()));
+                        let heal = sp.pending_heal.mul_ratio(r::WITCHCRAFT_HEAL_PCT, 100);
+                        if heal > Fixed::ZERO {
+                            self.heal_from_ability(own, own, Ab::WITCHCRAFT, heal);
+                        }
                         continue;
                     }
                     if sp.finishing {
@@ -394,6 +404,10 @@ impl World {
                 {
                     let st = self.kind.get(t).is_some_and(|k| kind_def(*k).structure);
                     let dmg = sp.on_hit(st, |n| self.rng.global(Purpose::DamageRoll).below(n));
+                    if !sp.exorcism {
+                        // Scale Witchcraft return heal strictly from post-mitigation damage dealt.
+                        sp.pending_heal = Fixed::ZERO;
+                    }
                     if dmg > 0 {
                         let inf = Some(Inflictor::Ability(sp.ability()));
                         let hit = Hit::spell(Some(own), inf, t, dmg, Dk::Physical, r::NOMINAL_BP);

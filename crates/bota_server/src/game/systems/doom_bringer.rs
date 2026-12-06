@@ -620,6 +620,11 @@ impl World {
                 Some(dur),
             );
         } else {
+            self.dispel(
+                on,
+                crate::game::Dispel::Buffs,
+                crate::game::DispelPower::Basic,
+            );
             self.apply_doom_debuff(caster, on, idx, dur, does_mute, does_break);
         }
         if scepter_r > 0 {
@@ -691,8 +696,39 @@ impl World {
     /// Per-tick update for Devour charges/payouts, Scorched Earth pulses, and Scepter Doom auras.
     pub(crate) fn tick_doom_bringer(&mut self) {
         self.pay_devour_payouts();
+        self.sync_devour_neutral_levels();
         self.tick_scorched_earth();
         self.tick_doom_auras();
+    }
+
+    fn sync_devour_neutral_levels(&mut self) {
+        let target = bota_core::neutral_ability_level(self.clock(), self.schedule());
+        if target <= 1 {
+            return;
+        }
+        let carriers: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&u| {
+                self.alive(u)
+                    && !self.wears_illusion(u)
+                    && self.carried_level(u, AbilityId::DEVOUR) > 0
+            })
+            .collect();
+        for hero in carriers {
+            if let Some(book) = self.abilities.get_mut(hero) {
+                for slot in &mut book.slots {
+                    if NeutralAbility::of(slot.id).is_some()
+                        && let Some(def) = ability_def(slot.id)
+                    {
+                        let want = target.min(def.max_level);
+                        if slot.level < want {
+                            slot.level = want;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn pay_devour_payouts(&mut self) {

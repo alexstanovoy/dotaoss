@@ -82,7 +82,16 @@ impl World {
         lvl: usize,
     ) -> Option<Entity> {
         self.enforce_phantasm_illusion_cap(owner, 1);
-        let (dealt_bp, taken_bp) = self.phantasm_illusion_rates(owner, lvl);
+        let (dealt_bp, taken_bp) = if inflictor == Inflictor::Ability(Ab::CHAOS_BOLT) {
+            let bolt_lvl = usize::from(self.carried_level(owner, Ab::CHAOS_BOLT).max(1) - 1);
+            let red = self
+                .lv_int(owner, &BOLT_V.illusion_damage_reduction_pct, bolt_lvl)
+                .clamp(0, 100);
+            let (_, taken_bp) = self.phantasm_illusion_rates(owner, lvl);
+            ((100 - red) * 100, taken_bp)
+        } else {
+            self.phantasm_illusion_rates(owner, lvl)
+        };
         let potency_pct = if inflictor == Inflictor::Ability(Ab::CHAOS_BOLT) {
             self.lv_int(owner, &BOLT_V.illusion_effectiveness, lvl)
         } else {
@@ -120,7 +129,7 @@ impl World {
         let stun_max = self.lv_ticks(caster, &BOLT_V.stun_max, lvl);
         let dmg_min = self.lv_int(caster, &BOLT_V.damage_min, lvl);
         let dmg_max = self.lv_int(caster, &BOLT_V.damage_max, lvl);
-        let roll = self.rng.global(Purpose::DamageRoll).below(1001);
+        let roll = self.spell_choice(caster, 1).below(1001);
         let stun_ticks = stun_min + (stun_max.saturating_sub(stun_min) * roll) / 1000;
         let damage = dmg_max - ((dmg_max.saturating_sub(dmg_min) as u32) * roll / 1000) as i32;
         self.spawn_spell_projectile(
@@ -276,7 +285,16 @@ impl World {
                 ..StatDelta::ZERO
             };
             let debuff = Mk::stat_mod(Ef::REALITY_RIFT_DEBUFF, delta, ModFlags::NONE);
-            self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::REALITY_RIFT, Some(dur));
+            self.put_stat_modifier(
+                on,
+                Modifier::new(
+                    debuff,
+                    Some(caster),
+                    Some(Inflictor::Ability(Ab::REALITY_RIFT)),
+                    Some(dur),
+                )
+                .with_pierces_immunity(pierces_bkb),
+            );
         }
         self.set_order(
             caster,
@@ -355,18 +373,33 @@ impl World {
         if ls_pct <= 0 {
             return;
         }
-        // `creep_multiplier` is a plain factor: thousandths of one, as percent.
+        // Global Dota 7.42a lifesteal rule: 40% penalty (60% efficacy) against creeps,
+        // routed through restoration::lifesteal so Holy Locket / outgoing heal amp do not apply.
         let creep_pct = if target_kind == UnitKind::Hero {
             100
         } else {
-            self.lv(src, &STRIKE_V.creep_multiplier, lvl).0 / 10
+            60
         };
         let heal = blow
             .stolen_damage
             .ratio(i64::from(ls_pct) * i64::from(creep_pct), 10_000)
             .health();
         if heal > Fixed::ZERO {
-            self.mend_part(by, by, heal);
+            let healed = super::restoration::lifesteal(
+                by,
+                heal,
+                &self.stats,
+                &mut self.health,
+                &mut self.modifiers,
+            );
+            if healed > Fixed::ZERO {
+                self.tell_healed(
+                    (by, Inflictor::Ability(Ab::CHAOS_STRIKE)),
+                    by,
+                    healed.to_int().max(0),
+                    0,
+                );
+            }
         }
     }
 
@@ -517,6 +550,28 @@ impl World {
             held.kind.effect_id() == Ef::ARMAGEDDON_WINDUP
         });
         let kind = Mk::state(Ef::ARMAGEDDON_CHARGE, ModFlags::PHASED);
+        let caster_pos = self.pos(caster);
+        let facing = self
+            .transform
+            .get(caster)
+            .map_or(bota_proto::Angle { brads: 0 }, |tf| tf.facing);
+        let spacing = self.lv_int(caster, &ARMA_V.formation_spacing, 0).max(72);
+        for (idx, &ill) in charge.illusions.iter().enumerate() {
+            if self.alive(ill)
+                && let Some(from) = caster_pos
+            {
+                let side_sign = if idx % 2 == 0 { 1i32 } else { -1i32 };
+                let rank = ((idx / 2) as i32) + 1;
+                let perp = bota_proto::Angle {
+                    brads: facing.brads.wrapping_add((side_sign * 16_384) as u16),
+                };
+                let spot = clamp_to_map(point_ahead(from, perp, units((spacing * rank).min(180))));
+                self.place_unit(ill, spot, RelocationCause::Blink);
+                if let Some(tf) = self.transform.get_mut(ill) {
+                    tf.facing = facing;
+                }
+            }
+        }
         for unit in std::iter::once(caster).chain(charge.illusions.iter().copied()) {
             if self.alive(unit) {
                 self.apply_ability_stat_mod(
@@ -640,14 +695,73 @@ impl World {
         self.call_off_aims_at(caster);
     }
 
-    /// Per-tick update for Chaos Knight's Phantasm split timers, passive Armageddon speed
-    /// build-up, and active Armageddon charges.
+    /// Per-tick update for Chaos Knight's Phantasm split timers, Scepter Phantasm bonus
+    /// illusion passive, passive Armageddon speed build-up, and active Armageddon charges.
     pub(crate) fn tick_chaos_knight(&mut self) {
         self.tick_phantasm_splits();
+        self.tick_scepter_phantasm_passive();
         self.tick_armageddon_speed();
         let mut charges = std::mem::take(&mut self.wave5a.armageddon_charges);
         charges.retain_mut(|charge| self.tick_armageddon_charge(charge));
         self.wave5a.armageddon_charges = charges;
+    }
+
+    /// Aghanim's Scepter Phantasm passive: whenever any non-Phantasm illusion of a Scepter
+    /// Chaos Knight is created (e.g. Manta Style, Illusion Rune, Disruption), roll
+    /// `bonus_illusion_chance` (50%) to spawn an extra Phantasm illusion under CK's control.
+    fn tick_scepter_phantasm_passive(&mut self) {
+        let prev_tick = self.tick.saturating_sub(1);
+        let triggers: Vec<(Entity, Entity, crate::game::Transform, usize)> = self
+            .illusion
+            .iter()
+            .filter_map(|(ill_ent, ill)| {
+                if ill.made != prev_tick || !self.alive(ill_ent) {
+                    return None;
+                }
+                let template = ill.of;
+                if !self.alive(template) || self.wears_illusion(template) || self.broken(template) {
+                    return None;
+                }
+                let ph_lvl = self.carried_level(template, Ab::PHANTASM);
+                if ph_lvl == 0 || !self.has_scepter(template) {
+                    return None;
+                }
+                let is_phantasm = self.modifiers.get(ill_ent).is_some_and(|mods| {
+                    mods.active().any(|h| {
+                        h.kind == Mk::Illusion
+                            && h.inflictor == Some(Inflictor::Ability(Ab::PHANTASM))
+                    })
+                });
+                if is_phantasm {
+                    return None;
+                }
+                let tf = *self.transform.get(ill_ent)?;
+                Some((template, ill_ent, tf, usize::from(ph_lvl - 1)))
+            })
+            .collect();
+        for (ck, ill_ent, tf, ph_lvl) in triggers {
+            let bonus_chance = self.lv_int(ck, &PHANTASM_V.bonus_illusion_chance, ph_lvl);
+            let bonus_count = self
+                .lv_int(ck, &PHANTASM_V.bonus_illusion_count, ph_lvl)
+                .max(0) as usize;
+            if bonus_chance <= 0 || bonus_count == 0 {
+                continue;
+            }
+            if self.spell_choice_about(ck, ill_ent).below(100) < bonus_chance as u32 {
+                let dur = self.lv_ticks(ck, &PHANTASM_V.illusion_duration, ph_lvl);
+                for nth in 0..bonus_count {
+                    let pos = self.illusion_ring_pos(ck, tf, nth, bonus_count);
+                    self.spawn_phantasm_illusion(
+                        ck,
+                        ck,
+                        (pos, tf.facing),
+                        dur,
+                        Inflictor::Ability(Ab::PHANTASM),
+                        ph_lvl,
+                    );
+                }
+            }
+        }
     }
 
     fn tick_phantasm_splits(&mut self) {
@@ -800,12 +914,15 @@ impl World {
         {
             tf.facing = facing_towards(from, next);
         }
+        let hit_r = self.lv_int(caster, &ARMA_V.hit_radius, 0);
+        self.fell_trees_along(from, next, hit_r, caster);
         for &ill in &charge.illusions {
             if self.alive(ill)
                 && let Some(ill_from) = self.pos(ill)
             {
                 let ill_next = clamp_to_map(move_towards(ill_from, ill_from + charge.dir, step));
                 self.move_pushed_unit(ill, ill_next);
+                self.fell_trees_along(ill_from, ill_next, hit_r, caster);
                 if ill_next != ill_from
                     && let Some(tf) = self.transform.get_mut(ill)
                 {
@@ -813,7 +930,6 @@ impl World {
                 }
             }
         }
-        let hit_r = self.lv_int(caster, &ARMA_V.hit_radius, 0);
         for enemy in self.enemy_area_targets(caster, next, crate::game::Radius::aoe(hit_r), true) {
             if !charge.hit_targets.contains(&enemy)
                 && charge.hit_targets.len() < MAX_ARMAGEDDON_HITS

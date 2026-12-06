@@ -47,15 +47,17 @@ fn barrier_left(world: &World, unit: Entity) -> i32 {
     world
         .modifiers
         .get(unit)
-        .and_then(|m| {
-            m.active().find_map(|h| match h.kind {
-                ModifierKind::Barrier {
-                    effect: EffectId::CRYSTAL_NOVA_BARRIER,
-                    remaining,
-                    ..
-                } => Some(remaining),
-                _ => None,
-            })
+        .map(|m| {
+            m.active()
+                .filter_map(|h| match h.kind {
+                    ModifierKind::Barrier {
+                        effect: EffectId::CRYSTAL_NOVA_BARRIER,
+                        remaining,
+                        ..
+                    } => Some(remaining.max(0)),
+                    _ => None,
+                })
+                .sum()
         })
         .unwrap_or(0)
 }

@@ -486,9 +486,8 @@ fn doom_ultimate_applies_basic_dispel_on_cast() {
     );
 }
 
-/// S11-05: Neutral abilities stolen by Doom's Devour must auto-level at neutral scaling
-/// milestones such as 15:00 (Patch 7.35; flagged as `DOTA_BUG` — real Dota 7.42a replays keep
-/// pre-15:00 devoured neutral abilities at level 1 across 15:00, contradicting Patch 7.35).
+/// S11-05: Neutral abilities stolen by Doom's Devour auto-level at neutral scaling
+/// milestones (15:00 -> level 2, 30:00 -> level 3, capped at ability max_level).
 #[test]
 fn doom_devoured_neutral_ability_auto_levels_at_fifteen_minutes() {
     let mut game = Match::new(
@@ -573,6 +572,28 @@ fn doom_devoured_neutral_ability_auto_levels_at_fifteen_minutes() {
         level_after,
         Some(2),
         "Devoured neutral ability {stolen_ability:?} must auto-level to 2 after 15:00, got {level_after:?}"
+    );
+
+    // Crossing 30:00 raises it to level 3 (or ability max_level if lower).
+    let expected_30 =
+        bota_core::ability_def(stolen_ability).map_or(3, |def| 3u8.min(def.max_level));
+    game.cheat(
+        0,
+        Cheat::SetGameTime {
+            seconds: 30 * 60 + 5,
+        },
+    );
+    game.advance(10);
+    let level_after_30 = game
+        .hero(0)
+        .abilities
+        .iter()
+        .find(|ab| ab.id == stolen_ability)
+        .and_then(|ab| ab.level);
+    assert_eq!(
+        level_after_30,
+        Some(expected_30),
+        "Devoured neutral ability {stolen_ability:?} must auto-level to {expected_30} after 30:00, got {level_after_30:?}"
     );
 }
 

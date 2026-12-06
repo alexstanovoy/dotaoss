@@ -290,9 +290,6 @@ fn dragon_knight_elder_dragon_form_increases_breathe_fire_cast_range_by_350() {
 /// Dota 7.41–7.42a: Red/Blue Dragon splash applies Corrosive Breath and Frost
 /// Breath to secondary targets; other attack modifiers (including Wyrm's Wrath
 /// bonus magical damage) affect only the primary target.
-/// NOTE (DOTA_BUG): Real Dota 7.42a (build 6997) leaks Wyrm's Wrath magic damage
-/// onto splash targets despite restricting Desolator to the primary target,
-/// contradicting its own 7.41 patch notes; kept pending owner ruling.
 #[test]
 fn dragon_knight_elder_dragon_splash_does_not_apply_wyrms_wrath_to_secondary_targets() {
     let mut m = Match::new(&[

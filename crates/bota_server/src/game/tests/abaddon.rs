@@ -335,6 +335,7 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
 
     // Self-cost cannot kill/deny Abaddon in Dota 7.42 (spares at 1 HP).
     reset_cd_and_fill(&mut f);
+    f.world.fill_pools(f.foe);
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(50);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
     // The tick the self-cost lands it is spared at 1 HP.
@@ -352,6 +353,45 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
         hp_after_self_cost,
         Some(1),
         "Mist Coil self-cost must spare Abaddon at 1 HP (cannot self-kill)"
+    );
+
+    // Health Cost ignores incoming damage amplification (e.g. +30% incoming amp still pays 128).
+    reset_cd_and_fill(&mut f);
+    f.world.fill_pools(f.foe);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::stat_mod(
+                EffectId::FLESH_GOLEM_PLAGUE,
+                bota_core::StatDelta {
+                    incoming_damage_pct: 30,
+                    ..bota_core::StatDelta::ZERO
+                },
+                bota_core::ModFlags::NONE,
+            ),
+            Some(f.foe),
+            None,
+            Some(120),
+        ),
+    );
+    f.world.refresh_stats();
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    let coil_self_cost: Vec<i32> = (0..25)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::MIST_COIL)),
+                ..
+            } if target == wire_id(f.hero) => Some(amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        coil_self_cost,
+        [128],
+        "Mist Coil Health Cost must ignore incoming damage amplification"
     );
 }
 

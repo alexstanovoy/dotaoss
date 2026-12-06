@@ -70,6 +70,9 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
+        if self.dawnbreaker.hammers.iter().any(|h| h.owner == caster) {
+            return false;
+        }
         let Some((from, to, _)) =
             self.validate_point_cast(caster, Ab::STARBREAKER, target, Some(0))
         else {
@@ -127,26 +130,62 @@ impl World {
         let shard_slow = self
             .lv_int(caster, &STARBREAKER_V.shard_movement_penalty, level)
             .clamp(0, 100) as i16;
-        let (flags, delta) = if shard {
-            (
-                ModFlags::DEBUFF_IMMUNE.and(ModFlags::DISARMED),
-                StatDelta {
-                    magic_resist_pct: shard_mr,
-                    move_speed_pct: -shard_slow,
-                    ..StatDelta::ZERO
-                },
-            )
+        if shard {
+            self.ensure_stats(caster);
+            let before_ms = self.stats.get(caster).map_or(0, |s| s.move_speed.to_int());
+            let min_ms = self
+                .lv_int(caster, &STARBREAKER_V.movement_speed, level)
+                .max(0);
+            let floor = min_ms.min(before_ms);
+            let flags = ModFlags::DEBUFF_IMMUNE.and(ModFlags::DISARMED);
+            self.apply_ability_stat_mod(
+                caster,
+                Mk::stat_mod(
+                    Ef::STARBREAKER_CASTER,
+                    StatDelta {
+                        magic_resist_pct: shard_mr,
+                        move_speed_pct: -shard_slow,
+                        ..StatDelta::ZERO
+                    },
+                    flags,
+                ),
+                Some(caster),
+                Ab::STARBREAKER,
+                Some(u32::from(total_ticks) + 1),
+            );
+            self.ensure_stats(caster);
+            let after_ms = self.stats.get(caster).map_or(0, |s| s.move_speed.to_int());
+            if after_ms < floor {
+                let flat_cut = (before_ms - floor).max(0).min(i32::from(i16::MAX)) as i16;
+                self.apply_ability_stat_mod(
+                    caster,
+                    Mk::stat_mod(
+                        Ef::STARBREAKER_CASTER,
+                        StatDelta {
+                            magic_resist_pct: shard_mr,
+                            move_speed: -flat_cut,
+                            ..StatDelta::ZERO
+                        },
+                        flags,
+                    ),
+                    Some(caster),
+                    Ab::STARBREAKER,
+                    Some(u32::from(total_ticks) + 1),
+                );
+                self.ensure_stats(caster);
+            }
         } else {
-            (ModFlags::DISARMED.and(ModFlags::SILENCED), StatDelta::ZERO)
-        };
-        self.apply_ability_stat_mod(
-            caster,
-            Mk::stat_mod(Ef::STARBREAKER_CASTER, delta, flags),
-            Some(caster),
-            Ab::STARBREAKER,
-            Some(u32::from(total_ticks) + 1),
-        );
-        if !shard {
+            self.apply_ability_stat_mod(
+                caster,
+                Mk::stat_mod(
+                    Ef::STARBREAKER_CASTER,
+                    StatDelta::ZERO,
+                    ModFlags::DISARMED.and(ModFlags::SILENCED),
+                ),
+                Some(caster),
+                Ab::STARBREAKER,
+                Some(u32::from(total_ticks) + 1),
+            );
             self.forget_walk(caster);
         }
     }
@@ -166,6 +205,14 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
+        if self
+            .dawnbreaker
+            .starbreakers
+            .iter()
+            .any(|s| s.caster == caster)
+        {
+            return false;
+        }
         let Some((from, to, side)) =
             self.validate_point_cast(caster, Ab::CELESTIAL_HAMMER, target, Some(0))
         else {
@@ -266,19 +313,29 @@ impl World {
         let Some(cpos) = self.pos(caster) else {
             return false;
         };
-        let Some(h) = self.dawnbreaker.hammers.iter_mut().find(|h| {
+        let Some(idx) = self.dawnbreaker.hammers.iter().position(|h| {
             h.owner == caster && matches!(h.phase, HammerPhase::Outbound | HammerPhase::Paused)
         }) else {
             return false;
         };
-        h.midpoint = Vec2 {
+        let level = usize::from(self.dawnbreaker.hammers[idx].level);
+        let hammer_pos = self.dawnbreaker.hammers[idx].pos;
+        let raw_mid = Vec2 {
             x: Fixed {
-                raw: ((i64::from(cpos.x.raw) + i64::from(h.pos.x.raw)) / 2) as i32,
+                raw: ((i64::from(cpos.x.raw) + i64::from(hammer_pos.x.raw)) / 2) as i32,
             },
             y: Fixed {
-                raw: ((i64::from(cpos.y.raw) + i64::from(h.pos.y.raw)) / 2) as i32,
+                raw: ((i64::from(cpos.y.raw) + i64::from(hammer_pos.y.raw)) / 2) as i32,
             },
         };
+        let max_travel = rules::units(self.lv_int(caster, &CELESTIAL_HAMMER_V.range, level).max(1));
+        let capped_mid = if cpos.within(raw_mid, max_travel) {
+            raw_mid
+        } else {
+            clamp_to_map(move_towards(cpos, hammer_pos, max_travel))
+        };
+        let h = &mut self.dawnbreaker.hammers[idx];
+        h.midpoint = capped_mid;
         h.phase = HammerPhase::Converging;
         h.trail_accum = Fixed::ZERO;
         self.forget_walk(caster);
@@ -573,7 +630,7 @@ impl World {
             .dawnbreaker
             .guardians
             .iter()
-            .position(|g| g.owner == caster && !g.airborne)
+            .position(|g| g.owner == caster && !g.airborne && g.airtime_left > 0)
         else {
             return false;
         };
@@ -598,7 +655,7 @@ impl World {
     pub(crate) fn solar_guardian_cancel(&mut self, caster: Entity, _target: Target) {
         self.dawnbreaker
             .guardians
-            .retain(|g| !(g.owner == caster && !g.airborne));
+            .retain(|g| !(g.owner == caster && !g.airborne && g.airtime_left > 0));
     }
 
     /// R — Solar Guardian channel completed: Dawnbreaker leaps into the air (invulnerable) until
@@ -608,7 +665,7 @@ impl World {
             .dawnbreaker
             .guardians
             .iter_mut()
-            .find(|g| g.owner == caster && !g.airborne)
+            .find(|g| g.owner == caster && !g.airborne && g.airtime_left > 0)
         else {
             return;
         };
@@ -639,8 +696,14 @@ impl World {
         else {
             return false;
         };
-        let flight = self.dawnbreaker.guardians.remove(idx);
+        let mut flight = self.dawnbreaker.guardians.remove(idx);
         self.finish_solar_guardian_landing(&flight);
+        if flight.scepter && flight.scepter_aura_ticks > 0 {
+            flight.airborne = false;
+            flight.airtime_left = 0;
+            flight.next_pulse_in = flight.pulse_interval;
+            self.dawnbreaker.guardians.push(flight);
+        }
         true
     }
 
@@ -701,46 +764,6 @@ impl World {
                     Some(g.land_stun_ticks),
                 );
             }
-        }
-        self.spawn_solar_guardian_aura(g);
-    }
-
-    fn spawn_solar_guardian_aura(&mut self, g: &SolarGuardianFlight) {
-        if g.scepter && g.scepter_aura_ticks > 0 {
-            self.spawn_ground_zone(GroundZone {
-                interval_ticks: g.pulse_interval,
-                next_tick_in: g.pulse_interval,
-                damage: g.pulse_damage,
-                damage_amp_bp: g.damage_amp_bp,
-                affect_enemies: true,
-                pierces_bkb: true,
-                ..GroundZone::new(
-                    g.owner,
-                    g.team,
-                    Ab::SOLAR_GUARDIAN,
-                    g.center,
-                    g.radius,
-                    g.scepter_aura_ticks,
-                )
-            });
-            self.spawn_ground_zone(GroundZone {
-                interval_ticks: g.pulse_interval,
-                next_tick_in: g.pulse_interval,
-                damage: g.pulse_heal,
-                damage_amp_bp: 0,
-                is_heal: true,
-                affect_allies: true,
-                pierces_bkb: true,
-                heroes_only: true,
-                ..GroundZone::new(
-                    g.owner,
-                    g.team,
-                    Ab::SOLAR_GUARDIAN,
-                    g.center,
-                    g.radius,
-                    g.scepter_aura_ticks,
-                )
-            });
         }
     }
 
@@ -810,6 +833,21 @@ impl World {
 
             if sb.elapsed_ticks >= sb.total_ticks {
                 self.end_starbreaker_mod(sb.caster);
+                let self_stun = self.lv_ticks(sb.caster, &STARBREAKER_V.self_stun_duration, lvl);
+                if self_stun > 0 && self.alive(sb.caster) {
+                    self.apply_modifier(
+                        super::modifiers::ApplyCtx::fixed(sb.caster),
+                        Modifier::new(
+                            Mk::Stunned,
+                            Some(sb.caster),
+                            Some(Inflictor::Ability(Ab::STARBREAKER)),
+                            Some(self_stun),
+                        )
+                        .with_pierces_immunity(true),
+                    );
+                    self.ensure_stats(sb.caster);
+                    self.forget_walk(sb.caster);
+                }
             } else {
                 kept.push(sb);
             }
@@ -1031,22 +1069,28 @@ impl World {
         let pulse_dmg = (i64::from(h.burn_dps) * i64::from(h.burn_interval)
             / i64::from(rules::TICKS_PER_SECOND))
         .max(1) as i32;
-        let slow_mod = Mk::stat_mod(
-            Ef::CELESTIAL_HAMMER_BURN,
-            StatDelta {
-                move_speed_pct: -h.move_slow_pct,
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
-        self.spawn_ground_zone(GroundZone {
+        let burn_debuff = Mk::Periodic {
+            effect: Ef::CELESTIAL_HAMMER_BURN,
             interval_ticks: h.burn_interval,
-            damage: pulse_dmg,
+            amount: pulse_dmg,
+            kind: Dk::Magical,
+            is_heal: false,
+            lethal: true,
+            since: self.tick,
+            delta: bota_core::PeriodicStats {
+                move_speed_pct: -h.move_slow_pct,
+                ..bota_core::PeriodicStats::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        self.spawn_ground_zone(GroundZone {
+            interval_ticks: 3,
+            damage: 0,
             damage_amp_bp: h.damage_amp_bp,
             affect_enemies: true,
             pierces_bkb: true,
-            modifier: Some(slow_mod),
-            modifier_ticks: u32::from(h.burn_interval) + 2,
+            modifier: Some(burn_debuff),
+            modifier_ticks: 5,
             ..GroundZone::new(
                 h.owner,
                 h.team,
@@ -1057,14 +1101,24 @@ impl World {
             )
         });
         if h.targets_allies {
+            let ally_speed = Mk::stat_mod(
+                Ef::CELESTIAL_HAMMER_BURN,
+                StatDelta {
+                    move_speed_pct: h.move_slow_pct,
+                    ..StatDelta::ZERO
+                },
+                ModFlags::NONE,
+            );
             self.spawn_ground_zone(GroundZone {
-                interval_ticks: h.burn_interval,
-                damage: pulse_dmg,
+                interval_ticks: 3,
+                damage: 0,
                 damage_amp_bp: 0,
-                is_heal: true,
+                is_heal: false,
                 affect_allies: true,
                 pierces_bkb: true,
-                heroes_only: true,
+                heroes_only: false,
+                modifier: Some(ally_speed),
+                modifier_ticks: 5,
                 ..GroundZone::new(
                     h.owner,
                     h.team,
@@ -1091,7 +1145,23 @@ impl World {
                 continue;
             }
             if !g.airborne {
-                kept.push(g);
+                if g.airtime_left > 0 {
+                    kept.push(g);
+                } else {
+                    if let Some(pos) = self.pos(g.owner) {
+                        g.center = pos;
+                    }
+                    if g.next_pulse_in <= 1 {
+                        g.next_pulse_in = g.pulse_interval;
+                        self.pulse_solar_guardian(&g);
+                    } else {
+                        g.next_pulse_in -= 1;
+                    }
+                    if g.scepter_aura_ticks > 1 {
+                        g.scepter_aura_ticks -= 1;
+                        kept.push(g);
+                    }
+                }
                 continue;
             }
             if g.scepter
@@ -1109,6 +1179,12 @@ impl World {
             }
             if g.airtime_left <= 1 {
                 self.finish_solar_guardian_landing(&g);
+                if g.scepter && g.scepter_aura_ticks > 0 {
+                    g.airborne = false;
+                    g.airtime_left = 0;
+                    g.next_pulse_in = g.pulse_interval;
+                    kept.push(g);
+                }
             } else {
                 g.airtime_left -= 1;
                 kept.push(g);

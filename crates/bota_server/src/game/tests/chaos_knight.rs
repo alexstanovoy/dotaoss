@@ -528,7 +528,12 @@ fn chaos_strike_steals_as_much_from_a_creep_as_from_a_hero() {
     };
     let from_hero = healed_from(false);
     assert!(from_hero > Fixed::ZERO);
-    assert_eq!(healed_from(true), from_hero, "creep_multiplier is 1.0");
+    // Global Dota 7.42a lifesteal creep penalty: 40% reduction (60% kept) vs creeps.
+    assert_eq!(
+        healed_from(true),
+        from_hero.mul_ratio(60, 100),
+        "Chaos Strike lifesteal applies the 40% creep penalty (60% efficacy)"
+    );
 }
 
 #[test]

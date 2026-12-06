@@ -266,8 +266,9 @@ fn centaur_double_edge_str_nuke_nonlethal_self_bkb_and_shard() {
         Some(1),
         "Non-lethal Double Edge self-damage leaves Centaur alive at 1 HP"
     );
-    // Rank-four Double Edge 330 + 160% of 88.2 STR, through 27% resistance.
-    assert_eq!(foe_damage, [344]);
+    // Rank-four Shard Double Edge applies +12% STR (+10.5 -> 98.7 STR) BEFORE damage:
+    // 330 + 160% of 98.7 STR = 487 raw, through 27% resistance -> 356.
+    assert_eq!(foe_damage, [356]);
     assert!(
         f.has_effect(f.foe, EffectId::DOUBLE_EDGE_SLOW),
         "Shard Double Edge must slow enemy"
@@ -299,7 +300,7 @@ fn centaur_double_edge_str_nuke_nonlethal_self_bkb_and_shard() {
             f.foe,
             bota_proto::Inflictor::Ability(AbilityId::DOUBLE_EDGE)
         ),
-        [138] // Avatar reduces the same hit by another 60%.
+        [143] // Avatar reduces the same Shard pre-damage STR hit by another 60%.
     );
     assert!(
         f.has_effect(f.hero, EffectId::DOUBLE_EDGE_BUFF),

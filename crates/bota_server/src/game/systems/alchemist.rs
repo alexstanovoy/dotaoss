@@ -2,7 +2,7 @@
 //! Corrosive Weaponry, Berserk Potion (Shard), Chemical Rage, and Greevil's Greed (innate).
 
 use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules};
-use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Target, UnitKind};
+use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Target, UnitKind, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
@@ -15,6 +15,21 @@ use bota_core::heroes::alchemist::data::{
 };
 
 const MAX_BREWS: usize = 16;
+const MAX_ACID_SPRAYS: usize = 16;
+
+/// Active Acid Spray pulse track paired with its projected [`GroundZone`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct AcidSprayPulse {
+    pub owner: Entity,
+    pub center: Vec2,
+    pub radius: i32,
+    pub damage: i32,
+    pub damage_amp_bp: i32,
+    pub armor_reduction: i16,
+    pub interval_ticks: u16,
+    pub next_tick_in: u16,
+    pub remaining_ticks: u32,
+}
 
 /// Active Unstable Concoction brew state for one caster.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -31,12 +46,13 @@ pub struct ConcoctionBrew {
 #[state_hash(ext = 0x81)]
 pub struct AlchemistState {
     pub brews: Vec<ConcoctionBrew>,
+    pub acid_sprays: Vec<AcidSprayPulse>,
 }
 
 impl AlchemistState {
     pub fn is_idle(&self) -> bool {
-        let Self { brews } = self;
-        brews.is_empty()
+        let Self { brews, acid_sprays } = self;
+        brews.is_empty() && acid_sprays.is_empty()
     }
 }
 impl World {
@@ -59,25 +75,27 @@ impl World {
             .lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
-        let armor_mod = Mk::stat_mod(
-            Ef::ACID_SPRAY,
-            StatDelta {
-                armor_tenths: -(armor_red * 10) as i16,
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
         self.spawn_ground_zone(GroundZone {
             interval_ticks: tick_rate,
-            damage,
-            damage_kind: Dk::Physical,
-            damage_amp_bp: amp,
-            modifier: Some(armor_mod),
-            modifier_ticks: u32::from(tick_rate).saturating_add(5),
             pierces_bkb: true,
-            affect_enemies: true,
             ..GroundZone::new(caster, side, Ab::ACID_SPRAY, to, radius, duration)
         });
+        if duration > 0 {
+            if self.alchemist.acid_sprays.len() >= MAX_ACID_SPRAYS {
+                self.alchemist.acid_sprays.remove(0);
+            }
+            self.alchemist.acid_sprays.push(AcidSprayPulse {
+                owner: caster,
+                center: to,
+                radius,
+                damage,
+                damage_amp_bp: amp,
+                armor_reduction: armor_red as i16,
+                interval_ticks: tick_rate,
+                next_tick_in: 1,
+                remaining_ticks: duration,
+            });
+        }
         true
     }
 
@@ -190,8 +208,9 @@ impl World {
             .map_or((None, 0), |(kind, ticks)| (Some(kind), ticks))
     }
 
-    /// Advances active Unstable Concoction brews and self-detonates expired flasks.
+    /// Advances active Unstable Concoction brews and Acid Spray zones.
     pub(crate) fn tick_alchemist(&mut self) {
+        self.tick_acid_sprays();
         if self.alchemist.brews.is_empty() {
             return;
         }
@@ -212,6 +231,70 @@ impl World {
         self.alchemist.brews = kept;
         for b in exploded {
             self.detonate_concoction_on_self(b);
+        }
+    }
+
+    fn tick_acid_sprays(&mut self) {
+        if self.alchemist.acid_sprays.is_empty() {
+            return;
+        }
+        let mut sprays = std::mem::take(&mut self.alchemist.acid_sprays);
+        let mut kept = Vec::with_capacity(sprays.len());
+        for mut spray in sprays.drain(..) {
+            if spray.remaining_ticks == 0 {
+                continue;
+            }
+            if spray.next_tick_in <= 1 {
+                self.pulse_acid_spray(spray);
+                spray.next_tick_in = spray.interval_ticks.max(1);
+            } else {
+                spray.next_tick_in -= 1;
+            }
+            spray.remaining_ticks -= 1;
+            if spray.remaining_ticks > 0 {
+                kept.push(spray);
+            }
+        }
+        self.alchemist.acid_sprays = kept;
+    }
+
+    fn pulse_acid_spray(&mut self, spray: AcidSprayPulse) {
+        let armor_mod = Mk::stat_mod(
+            Ef::ACID_SPRAY,
+            StatDelta {
+                armor_tenths: -(spray.armor_reduction * 10),
+                ..StatDelta::ZERO
+            },
+            ModFlags::NONE,
+        );
+        let armor_ticks = u32::from(spray.interval_ticks).saturating_add(5);
+        let corrosion = self.corrosive_weaponry(spray.owner, 1);
+        for enemy in self.enemy_area_targets(
+            spray.owner,
+            spray.center,
+            crate::game::Radius::aoe(spray.radius),
+            true,
+        ) {
+            if spray.damage > 0 {
+                self.push_piercing_spell_hit(
+                    Some(spray.owner),
+                    Ab::ACID_SPRAY,
+                    enemy,
+                    spray.damage,
+                    Dk::Physical,
+                    spray.damage_amp_bp,
+                );
+            }
+            self.apply_ability_stat_mod(
+                enemy,
+                armor_mod,
+                Some(spray.owner),
+                Ab::ACID_SPRAY,
+                Some(armor_ticks),
+            );
+            if let Some((kind, ticks)) = corrosion {
+                self.apply_corrosive_weaponry(spray.owner, enemy, kind, ticks);
+            }
         }
     }
 
@@ -334,7 +417,14 @@ impl World {
         mut kind: Mk,
         ticks: u32,
     ) {
-        if self.carried_level(attacker, Ab::CORROSIVE_WEAPONRY) == 0 || self.broken(attacker) {
+        if self.carried_level(attacker, Ab::CORROSIVE_WEAPONRY) == 0
+            || self.broken(attacker)
+            || self.structure(target)
+            || matches!(
+                self.kind.get(target),
+                Some(UnitKind::Roshan | UnitKind::Ward | UnitKind::Courier)
+            )
+        {
             return;
         }
         let Mk::Stacks {
@@ -675,6 +765,7 @@ impl World {
             h.kind.effect_id() == Ef::UNSTABLE_CONCOCTION_BREW
         });
         if reset {
+            self.alchemist.acid_sprays.retain(|s| s.owner != entity);
             self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
                 matches!(
                     h.kind.effect_id(),

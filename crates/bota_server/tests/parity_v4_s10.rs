@@ -812,10 +812,10 @@ fn beastmaster_primal_roar_shove_pierces_debuff_immunity() {
     m.cast(0, AbilityId::PRIMAL_ROAR, Target::Unit(axe_id));
     m.advance(35);
     let lion_after = m.hero(2).pos;
-    let dist_sq = lion_after.distance_squared(lion_before);
+    let dist = bota_core::isqrt64(lion_after.distance_squared(lion_before)) >> Fixed::FRAC_BITS;
     assert!(
-        dist_sq > Fixed::from_int(50).squared_raw(),
-        "S10-11: Primal Roar secondary shove must push Debuff Immune Lion aside (before={lion_before:?}, after={lion_after:?})"
+        (295..=305).contains(&dist),
+        "S10-11: Primal Roar secondary shove must push Debuff Immune Lion aside by 300u (before={lion_before:?}, after={lion_after:?}, dist={dist})"
     );
 }
 
@@ -1062,9 +1062,6 @@ fn allied_hero_under_venomous_gale_below_quarter_hp_is_deniable() {
 
 /// S10-24: Abaddon Mist Coil (Dota 7.42) self-cost is a Health Cost, not regular spell damage,
 /// so incoming damage amplification (Undying Flesh Golem +30%) must NOT amplify it.
-/// NOTE (DOTA_BUG): Real Dota 7.42a (build 6997) makes Mist Coil non-lethal yet still
-/// amplifies its self-cost by Flesh Golem (+30%), contradicting its own 7.42 patch
-/// notes ("replaced with a Health Cost. The value is unchanged"); kept pending owner ruling.
 #[test]
 fn abaddon_mist_coil_health_cost_ignores_incoming_damage_amplification() {
     let mut m = Scenario::duel(HeroId::ABADDON, HeroId::UNDYING);
@@ -1091,14 +1088,15 @@ fn abaddon_mist_coil_health_cost_ignores_incoming_damage_amplification() {
     m.stop(1);
     m.advance(2);
     // Level 4 Mist Coil: 320 damage * 40% self_damage = 128 health cost.
-    let hp_before = m.hero(0).hp;
+    let ab_self = m.hero(0).id;
     let und_id = m.handle(0, 1);
     let _face_at = m.hero(1).pos;
     m.face(0, _face_at);
+    let before_events = m.events[0].len();
     m.cast(0, AbilityId::MIST_COIL, Target::Unit(und_id));
     assert!(
         m.until(25, |m| {
-            m.events[0].iter().any(|(_, e)| {
+            m.events[0][before_events..].iter().any(|(_, e)| {
                 matches!(
                     e,
                     EventKind::AbilityCast {
@@ -1111,10 +1109,22 @@ fn abaddon_mist_coil_health_cost_ignores_incoming_damage_amplification() {
         "Mist Coil must cast"
     );
     m.advance(2);
-    let hp_lost = hp_before - m.hero(0).hp;
-    assert!(
-        (120..=132).contains(&hp_lost),
-        "S10-24: Mist Coil L4 health cost must be ~128 and unaffected by Flesh Golem +30% incoming damage amp (got hp_lost={hp_lost})"
+    let self_cost: Vec<i32> = m.events[0][before_events..]
+        .iter()
+        .filter_map(|(_, e)| match *e {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(AbilityId::MIST_COIL)),
+                ..
+            } if target == ab_self => Some(amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        self_cost,
+        vec![128],
+        "S10-24: Mist Coil L4 health cost must be exactly 128 on the cost tick and unaffected by Flesh Golem +30% incoming amp (got {self_cost:?})"
     );
 }
 
@@ -1127,7 +1137,8 @@ fn chen_l25_hand_of_god_applies_strong_dispel_removing_stuns() {
         (Team::Radiant, HeroId::AXE),
         (Team::Dire, HeroId::LION),
     ]);
-    m.place(0, ARENA);
+    // Place Chen off Lion's Earth Spike line (Hand of God is global) so Earth Spike stuns Axe alone.
+    m.place(0, ARENA + Vec2::from_ints(0, 400));
     m.place(1, ARENA + Vec2::from_ints(200, 0));
     m.place(2, ARENA + Vec2::from_ints(450, 0));
     m.advance(rules::FOUNTAIN_HEAL_LINGER_TICKS + 2);
@@ -1221,9 +1232,11 @@ fn chen_hand_of_god_heals_banished_allies() {
         "Disruption must end"
     );
     let hp_after = m.hero(1).hp;
+    let expected_hp = (hp_before + 600).min(m.hero(1).max_hp);
     assert!(
-        hp_after >= hp_before + 300,
-        "S10-27: Hand of God L3 (600 instant heal) must heal banished Axe (HP {hp_before} -> {hp_after})"
+        hp_after >= expected_hp,
+        "S10-27: Hand of God L3 (600 instant heal + HoT) must heal banished Axe to at least {expected_hp} (HP {hp_before} -> {hp_after}, max={})",
+        m.hero(1).max_hp
     );
 }
 

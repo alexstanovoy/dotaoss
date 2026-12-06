@@ -321,6 +321,7 @@ impl World {
         let entry = &mut self.brewmaster.stances[at];
         if tick < entry.brewed_until {
             entry.brewed_until = entry.brewed_until.saturating_add(extend);
+            entry.hangover_until = entry.brewed_until.saturating_add(hangover);
         } else if tick >= entry.hangover_until {
             entry.brewed_until = tick.saturating_add(brew);
             entry.hangover_until = entry.brewed_until.saturating_add(hangover);
@@ -347,7 +348,9 @@ impl World {
             .iter()
             .find(|entry| entry.hero == owner);
         match self.hero_body_role.get(unit).copied() {
-            Some(HeroBodyRole::PrimalSplitSpirit { priority, .. }) => Some((priority, false)),
+            Some(HeroBodyRole::PrimalSplitSpirit { priority, .. }) => {
+                Some((priority, self.has_scepter(owner)))
+            }
             _ => Some(entry.map_or((0, false), |entry| {
                 (entry.stance, self.tick < entry.brewed_until)
             })),
@@ -459,13 +462,8 @@ impl World {
             purpose: 0,
         };
         let odds = Odds::percent(u8::try_from(chance.clamp(0, 100)).unwrap_or(0));
-        self.roll_specialist_prd(key, Some(on), odds)?.then(|| {
-            self.lv_int(
-                attacker,
-                &BREWMASTER_DRUNKEN_BRAWLER_V.crit_multiplier,
-                level,
-            )
-        })
+        self.roll_specialist_prd(key, Some(on), odds)?
+            .then(|| self.lv_int(owner, &BREWMASTER_DRUNKEN_BRAWLER_V.crit_multiplier, level))
     }
 
     /// Innate: heavy damage inside a short window brings status resistance and speed.
@@ -726,7 +724,7 @@ impl World {
         let bonus = self.stat_bonus.get_or_insert_with(unit, Default::default);
         bonus.max_hp = bonus.max_hp.saturating_add(hp);
         bonus.damage = bonus.damage.saturating_add(damage);
-        self.give_brewling_kit(unit, priority, rank);
+        self.give_brewling_kit(unit, hero, priority, rank);
         self.sync_brawler(unit);
         self.ensure_stats(unit);
         self.fill_pools(unit);
@@ -734,18 +732,38 @@ impl World {
     }
 
     /// The Brewling's three spells at its rank in HUD slots zero to two, and Cancel at five.
-    fn give_brewling_kit(&mut self, unit: Entity, priority: usize, rank: usize) {
+    fn give_brewling_kit(&mut self, unit: Entity, hero: Entity, priority: usize, rank: usize) {
         let mut book = AbilityBook::default();
         let level = u8::try_from(rank + 1).unwrap_or(1);
         let kit = BREWLING_KITS[priority].into_iter().map(|id| (id, level));
         for (id, level) in kit.chain([(AbilityId::PRIMAL_SPLIT_CANCEL, 1)]) {
+            let cooldown = if id == AbilityId::PRIMAL_SPLIT_CANCEL {
+                bota_core::ability_cooldown(id, 1)
+            } else {
+                0
+            };
             let held = AbilityState {
                 id,
                 level,
-                cooldown: 0,
+                cooldown,
                 auto_cast: false,
             };
             book.push_entry(held, SlotProvenance::NativeFixed);
+        }
+        // Fire Brewling carries Fire Stance crit via Drunken Brawler (kept off the HUD).
+        if priority == usize::from(FIRE_STANCE) {
+            let brawler_lvl = self.carried_level(hero, AbilityId::DRUNKEN_BRAWLER);
+            if brawler_lvl > 0 {
+                book.push_entry(
+                    AbilityState {
+                        id: AbilityId::DRUNKEN_BRAWLER,
+                        level: brawler_lvl,
+                        cooldown: 0,
+                        auto_cast: false,
+                    },
+                    SlotProvenance::NativeFixed,
+                );
+            }
         }
         let mut hud: HudSlots = [None; MAX_ABILITY_SLOTS];
         hud[..3].copy_from_slice(&[Some(0), Some(1), Some(2)]);

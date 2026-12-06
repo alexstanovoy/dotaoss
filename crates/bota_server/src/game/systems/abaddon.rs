@@ -39,16 +39,14 @@ impl World {
         let self_pct = self.lv_int(caster, &MIST_COIL_V.self_damage_pct, level);
         let self_damage = (i64::from(damage_heal) * i64::from(self_pct) / 100) as i32;
         if self_damage > 0 {
-            let mut self_hit = Hit::spell(
+            let self_hit = Hit::health_cost(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::MIST_COIL)),
                 caster,
                 self_damage,
                 Dk::Pure,
-                rules::NOMINAL_BP,
-            );
-            self_hit.pierces_immunity = true;
-            self_hit.spares = true;
+            )
+            .with_removal(true);
             self.hits.push_back(self_hit);
         }
         let speed = self

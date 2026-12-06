@@ -464,18 +464,16 @@ impl World {
                 self.accumulate_bristleback_damage(victim, blow.health_lost, threshold, interval);
 
             if should_trigger {
-                let qs_lvl = self.carried_level(victim, Ab::QUILL_SPRAY);
-                if qs_lvl > 0 {
-                    self.emit_quill_spray_at(
-                        victim,
-                        usize::from(qs_lvl - 1),
-                        vic_t.pos,
-                        None,
-                        None,
-                        true,
-                    );
-                }
+                self.release_passive_quill_spray(victim, vic_t.pos);
             }
+        }
+    }
+
+    fn release_passive_quill_spray(&mut self, victim: Entity, pos: Vec2) {
+        let qs_lvl = self.carried_level(victim, Ab::QUILL_SPRAY);
+        if qs_lvl > 0 {
+            self.emit_quill_spray_at(victim, usize::from(qs_lvl - 1), pos, None, None, true);
+            self.on_ability_cast_warpath(victim);
         }
     }
 
@@ -513,11 +511,69 @@ impl World {
         }
     }
 
-    /// Per-tick Bristleback update: Scepter directional Quill Spray barrages and Shard Hairball
-    /// projectiles.
+    /// Per-tick Bristleback update: queued passive Quill Spray releases, Quill Spray autocast,
+    /// Scepter directional Quill Spray barrages, and Shard Hairball projectiles.
     pub(crate) fn tick_bristleback(&mut self) {
+        self.tick_bristleback_counters();
+        self.tick_quill_spray_autocast();
         self.tick_bristleback_barrages();
         self.tick_hairballs();
+    }
+
+    fn tick_bristleback_counters(&mut self) {
+        if self.bristleback.counters.is_empty() {
+            return;
+        }
+        let mut to_release = Vec::new();
+        for idx in 0..self.bristleback.counters.len() {
+            let owner = self.bristleback.counters[idx].owner;
+            if !self.alive(owner) || self.broken(owner) || self.wears_illusion(owner) {
+                continue;
+            }
+            let bb_lvl = self.carried_level(owner, Ab::BRISTLEBACK);
+            if bb_lvl == 0 {
+                continue;
+            }
+            let lvl_idx = usize::from(bb_lvl - 1);
+            let threshold = bota_proto::Fixed::from_int(
+                self.lv_int(owner, &BRISTLEBACK_V.quill_release_threshold, lvl_idx)
+                    .max(1),
+            );
+            let interval = self
+                .lv_ticks(owner, &BRISTLEBACK_V.quill_release_interval, lvl_idx)
+                .max(1);
+            let entry = &mut self.bristleback.counters[idx];
+            if entry.rear_damage >= threshold && self.tick >= entry.next_quill_tick {
+                entry.rear_damage -= threshold;
+                entry.next_quill_tick = self.tick.saturating_add(interval);
+                if let Some(pos) = self.pos(owner) {
+                    to_release.push((owner, pos));
+                }
+            }
+        }
+        for (owner, pos) in to_release {
+            self.release_passive_quill_spray(owner, pos);
+        }
+    }
+
+    fn tick_quill_spray_autocast(&mut self) {
+        let casters: Vec<(Entity, u8)> = self
+            .kit_carrying_heroes()
+            .into_iter()
+            .filter_map(|hero| {
+                if !self.alive(hero) {
+                    return None;
+                }
+                let book = self.abilities.get(hero)?;
+                let slot = book.slots.iter().position(|s| {
+                    s.id == Ab::QUILL_SPRAY && s.level > 0 && s.auto_cast && s.cooldown == 0
+                })?;
+                Some((hero, slot as u8))
+            })
+            .collect();
+        for (hero, slot) in casters {
+            self.begin_ability(hero, bota_proto::AbilitySlot(slot), Target::None);
+        }
     }
 
     fn tick_bristleback_barrages(&mut self) {

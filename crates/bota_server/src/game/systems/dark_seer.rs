@@ -85,7 +85,7 @@ impl World {
                     Mk::state(Ef::DARK_SEER_VACUUM, ModFlags::STUNNED),
                     Some(caster),
                     Ab::VACUUM,
-                    Some(duration),
+                    Some(duration.saturating_add(1)),
                 );
                 self.dark_seer.pulls.retain(|p| p.victim != victim);
                 if self.dark_seer.pulls.len() >= MAX_VACUUM_PULLS {
@@ -480,6 +480,19 @@ impl World {
             if pull.remaining_ticks == 0 || !self.alive(pull.victim) {
                 continue;
             }
+            if !self.has_effect(pull.victim, Ef::DARK_SEER_VACUUM) {
+                if pull.damage > 0 {
+                    self.push_spell_hit(
+                        Some(pull.owner),
+                        Ab::VACUUM,
+                        pull.victim,
+                        pull.damage,
+                        Dk::Magical,
+                        pull.damage_amp_bp,
+                    );
+                }
+                continue;
+            }
             if let Some(pos) = self.pos(pull.victim) {
                 let delta = pull.center - pos;
                 let dist = isqrt64(delta.length_squared());
@@ -497,15 +510,21 @@ impl World {
             pull.remaining_ticks -= 1;
             if pull.remaining_ticks > 0 {
                 kept.push(pull);
-            } else if pull.damage > 0 && self.alive(pull.victim) {
-                self.push_spell_hit(
-                    Some(pull.owner),
-                    Ab::VACUUM,
-                    pull.victim,
-                    pull.damage,
-                    Dk::Magical,
-                    pull.damage_amp_bp,
-                );
+            } else {
+                self.remove_modifiers_where(pull.victim, RemovalReason::Expired, |h| {
+                    h.kind.effect_id() == Ef::DARK_SEER_VACUUM
+                });
+                self.ensure_stats(pull.victim);
+                if pull.damage > 0 && self.alive(pull.victim) {
+                    self.push_spell_hit(
+                        Some(pull.owner),
+                        Ab::VACUUM,
+                        pull.victim,
+                        pull.damage,
+                        Dk::Magical,
+                        pull.damage_amp_bp,
+                    );
+                }
             }
         }
         self.dark_seer.pulls = kept;
@@ -537,21 +556,27 @@ impl World {
                 tr.dist_accum += moved;
                 if tr.dist_accum >= step_thresh {
                     tr.dist_accum = Fixed::ZERO;
-                    let slow = Mk::stat_mod(
-                        Ef::DARK_SEER_SURGE_TRAIL,
-                        StatDelta {
-                            move_speed_pct: -tr.trail_slow_pct,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    );
-                    self.spawn_ground_zone(GroundZone {
+                    let trail_debuff = Mk::Periodic {
+                        effect: Ef::DARK_SEER_SURGE_TRAIL,
                         interval_ticks: tr.trail_interval,
-                        damage: tr.trail_pulse_dmg,
+                        amount: tr.trail_pulse_dmg,
+                        kind: Dk::Magical,
+                        is_heal: false,
+                        lethal: true,
+                        since: self.tick,
+                        delta: bota_core::PeriodicStats {
+                            move_speed_pct: -tr.trail_slow_pct,
+                            ..bota_core::PeriodicStats::ZERO
+                        },
+                        flags: ModFlags::NONE,
+                    };
+                    self.spawn_ground_zone(GroundZone {
+                        interval_ticks: 3,
+                        damage: 0,
                         damage_amp_bp: tr.damage_amp_bp,
                         affect_enemies: true,
-                        modifier: Some(slow),
-                        modifier_ticks: u32::from(tr.trail_interval) + 3,
+                        modifier: Some(trail_debuff),
+                        modifier_ticks: 5,
                         ..GroundZone::new(
                             tr.owner,
                             tr.team,

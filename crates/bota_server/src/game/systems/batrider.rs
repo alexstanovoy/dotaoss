@@ -427,7 +427,7 @@ impl World {
         {
             return true;
         }
-        if !self.batrider_can_drag(uc.target) || self.is_out_of_world(caster) {
+        if !self.batrider_can_lasso(uc.target) || self.is_out_of_world(caster) {
             return false;
         }
         if !self.grimstroke.duplicating_soulbind || self.item_wave_c.reflecting {
@@ -450,7 +450,7 @@ impl World {
                 self.lv_int(caster, &data.grab_radius_scepter, lvl),
             )
             .filter(|&unit| {
-                self.batrider_can_drag(unit) && !self.lasso_already_holds(caster, unit)
+                self.batrider_can_lasso(unit) && !self.lasso_already_holds(caster, unit)
             });
         self.wear_lasso(
             caster,
@@ -460,6 +460,9 @@ impl World {
             duration,
         );
         for victim in [Some(uc.target), secondary].into_iter().flatten() {
+            // Flaming Lasso overrides active horizontal forced movement (e.g. Force Staff).
+            self.push.remove(victim);
+            self.horizontal_push.remove(victim);
             self.wear_lasso(
                 caster,
                 victim,
@@ -505,14 +508,17 @@ impl World {
         );
     }
 
-    fn batrider_can_drag(&self, unit: Entity) -> bool {
+    fn batrider_can_lasso(&self, unit: Entity) -> bool {
         self.alive(unit)
-            && !self.push.contains(unit)
             && !self.held_by_hook(unit)
             && self
                 .stats
                 .get(unit)
                 .is_some_and(|s| !s.out_of_world && !s.forced_move_immune && !s.invulnerable)
+    }
+
+    fn batrider_can_drag(&self, unit: Entity) -> bool {
+        !self.push.contains(unit) && self.batrider_can_lasso(unit)
     }
 
     fn place_dragged(&mut self, unit: Entity, at: Vec2) {

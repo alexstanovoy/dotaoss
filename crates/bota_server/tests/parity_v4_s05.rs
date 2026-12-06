@@ -415,6 +415,7 @@ fn s05_02_ice_vortex_does_not_drag_enemies_toward_center() {
     game.place(0, ARENA);
     game.place(1, axe_start);
     game.hold_all();
+    let axe_before = game.hero(1).pos;
 
     game.cast(0, AbilityId::ICE_VORTEX, Target::Pos(vortex_center));
     game.wait(30);
@@ -426,8 +427,8 @@ fn s05_02_ice_vortex_does_not_drag_enemies_toward_center() {
     let axe_after = game.hero(1).pos;
     // Dota 7.42a Ice Vortex slows, reduces magic resistance, and deals DoT — it never drags.
     assert_eq!(
-        axe_after, axe_start,
-        "Ice Vortex must not drag stationary enemies toward its center (moved from {axe_start:?} to {axe_after:?})"
+        axe_after, axe_before,
+        "Ice Vortex must not drag stationary enemies toward its center (moved from {axe_before:?} to {axe_after:?})"
     );
 }
 
@@ -503,10 +504,11 @@ fn s05_04_scepter_primal_split_brewlings_receive_brewed_up_bonus() {
         })
         .expect("Earth Brewling");
 
-    let armor = earth.armor.to_int();
-    assert!(
-        armor >= 26,
-        "Scepter Earth Brewling must receive Brewed Up Drunken Brawler bonus (~31 armor), got {armor}"
+    assert_eq!(
+        earth.armor,
+        Fixed::from_ratio(63, 2),
+        "Scepter Earth Brewling must receive exact Brewed Up rank-4 Earth Stance armor (9 + 22.5 = 31.5), got {:?}",
+        earth.armor
     );
 }
 
@@ -554,8 +556,8 @@ fn s05_05_scepter_primal_split_cancel_starts_with_three_second_cooldown() {
 
     // Build 6997 KV & patch 7.41c: Primal Split Cancel has a 3.0s (90-tick) initial cooldown.
     assert!(
-        cancel.cooldown_left >= 80,
-        "Scepter Primal Split Cancel must start on its 3s (~90 tick) cooldown, got {}",
+        (88..=90).contains(&cancel.cooldown_left),
+        "Scepter Primal Split Cancel must start on its exact 3s (90 tick) cooldown, got {}",
         cancel.cooldown_left
     );
 }
@@ -686,8 +688,8 @@ fn s05_06_fire_brewling_crit_inherits_brewmaster_level_25_stance_talent() {
         )
     });
     assert!(
-        crit * 10 > normal * 23,
-        "Fire Brewling crit with L25 1.5x stance talent must be ~270% of normal damage (got crit={crit}, normal={normal})"
+        crit * 100 >= normal * 240 && crit * 100 <= normal * 300,
+        "Fire Brewling crit with L25 1.5x stance talent must be 270% of normal damage (got crit={crit}, normal={normal})"
     );
 }
 
@@ -789,8 +791,8 @@ fn s05_08_drunken_brawler_brewed_up_extension_defers_hangover_start() {
     );
     let brew_ended_at = game.game.tick();
     assert!(
-        brew_ended_at - brew_started_at >= 195,
-        "fixture Cinder Brew must extend Brewed Up duration past 6.5s (lasted {}t)",
+        (205..=215).contains(&(brew_ended_at - brew_started_at)),
+        "fixture Cinder Brew must extend Brewed Up duration to 7.0s (210t), lasted {}t",
         brew_ended_at - brew_started_at
     );
 

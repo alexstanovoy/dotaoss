@@ -396,9 +396,10 @@ fn s09_02_dazzle_nothl_projection_body_preserves_ally_heal() {
     game.advance(SECOND);
 
     let hp_after = game.hero(0).hp;
+    let expected_hp = (hp_before + 270).min(game.hero(0).max_hp);
     assert!(
-        hp_after >= hp_before + 200,
-        "ally Purification on Dazzle's physical body must persist onto Dazzle's shared HP pool: before={hp_before}, after={hp_after}"
+        hp_after >= expected_hp,
+        "ally L4 Purification (+270 HP) on Dazzle's physical body must persist onto Dazzle's shared HP pool: before={hp_before}, after={hp_after}, expected>={expected_hp}"
     );
 }
 
@@ -428,8 +429,15 @@ fn s09_03_dazzle_nothl_projection_travels_at_1700_speed_not_instant_blink() {
         raw: bota_core::isqrt64(dist_sq) as i32,
     };
     assert!(
-        dist < Fixed::from_int(200),
+        dist > Fixed::ZERO && dist < Fixed::from_int(120),
         "Nothl Projection must travel at 1700 u/s (~57 u/tick) rather than instant-blinking 450u; first soul tick distance={dist:?}"
+    );
+    // After 10 ticks at 1700 u/s (~567u capacity), soul must have arrived at the 450u destination.
+    game.advance(10);
+    assert_eq!(
+        game.hero(0).pos,
+        dest,
+        "Nothl Projection soul must finish arriving at 450u destination at 1700 u/s"
     );
 }
 

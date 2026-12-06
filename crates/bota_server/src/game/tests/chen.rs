@@ -485,10 +485,21 @@ fn only_the_anointed_zealot_gains_flat_base_damage() {
 fn zealot_raises_only_a_fallen_anointed_zealot() {
     let mut f = chen(3000, 6, [0, 1, 0, 1, 0]);
     assert!(
-        !cast(&mut f, ZEALOT, Target::None),
-        "nothing anointed, nothing raised"
+        cast(&mut f, ZEALOT, Target::None),
+        "Chen starts with a melee lane creep as Anointed Zealot"
     );
-    assert!(f.world.persuaded_by(SlotId(0)).next().is_none());
+    let starter: Vec<Entity> = f.world.persuaded_by(SlotId(0)).collect();
+    assert_eq!(starter.len(), 1);
+    assert_eq!(
+        f.world.kind.get(starter[0]),
+        Some(&bota_proto::UnitKind::CreepMelee)
+    );
+    assert!(f.world.is_anointed_zealot(starter[0]));
+    f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(ZEALOT)].cooldown = 0;
+    assert!(
+        !cast(&mut f, ZEALOT, Target::None),
+        "refused while starter Zealot lives"
+    );
     let kobold = neutral(&mut f, NeutralKind::Kobold, 200);
     assert!(persuade(&mut f, kobold));
     command_unit(&mut f.world, kobold, AbilitySlot(2));

@@ -682,15 +682,24 @@ fn bristleback_excess_rear_damage_releases_multiple_quills_and_warpath_stacks() 
     );
     game.wait(2);
 
-    let hp_before = game.hero(0).hp;
     let bb_target = game.target(1, 0);
+    let bb_id = game.hero(0).id;
+    game.events[0].clear();
     game.order(1, Order::Attack { target: bb_target });
-    let mut hp_loss = 0;
+    let mut hit_dmg = 0;
     for _ in 0..40 {
+        let ev_start = game.events[0].len();
         game.wait(1);
-        let lost = hp_before - game.hero(0).hp;
-        if lost > 0 {
-            hp_loss = lost;
+        if let Some(dmg) = game.events[0][ev_start..].iter().find_map(|ev| match *ev {
+            EventKind::Damaged {
+                target,
+                inflictor: None,
+                amount,
+                ..
+            } if target == bb_id && amount >= 100 => Some(amount),
+            _ => None,
+        }) {
+            hit_dmg = dmg;
             game.order(
                 1,
                 Order::Move {
@@ -703,15 +712,17 @@ fn bristleback_excess_rear_damage_releases_multiple_quills_and_warpath_stacks() 
     // Allow 25 ticks (0.83s >> 0.1s quill_release_interval) for queued passive Quills to fire.
     game.wait(25);
     assert!(
-        hp_loss >= 550,
-        "fixture single rear hit must deal >=550 post-reduction damage (2+ thresholds), got {hp_loss}"
+        hit_dmg >= 550,
+        "fixture single rear hit must deal >=550 post-reduction damage (2+ thresholds), got {hit_dmg}"
     );
 
+    // Level 4 Bristleback `quill_release_threshold` in Dota 7.42a KV is 200.
+    let expected_triggers = (hit_dmg / 200) as u32;
     let quill_stacks = game.effect_stacks(1, EffectId::BRISTLEBACK_QUILL_SPRAY);
     let warpath_stacks = game.effect_stacks(0, EffectId::BRISTLEBACK_WARPATH);
     assert!(
-        quill_stacks >= 2 && warpath_stacks >= 2,
-        "expected excess rear damage ({hp_loss}) to release >=2 Quill Sprays and grant >=2 Warpath stacks, got quills={quill_stacks}, warpath={warpath_stacks}"
+        quill_stacks == expected_triggers && warpath_stacks == expected_triggers,
+        "expected excess rear damage ({hit_dmg}) to release exact {expected_triggers} Quill Sprays (200 threshold) and grant {expected_triggers} Warpath stacks, got quills={quill_stacks}, warpath={warpath_stacks}"
     );
 }
 
@@ -784,9 +795,10 @@ fn centaur_double_edge_shard_applies_strength_before_damage_and_scales_linearly(
     game.wait(10);
 
     let base_str = game.hero(0).attributes.strength;
-    let axe_hp_before = game.hero(1).hp;
+    let axe_id = game.hero(1).id;
     let axe_mr = game.hero(1).magic_resist;
     let axe_target = game.target(0, 1);
+    game.events[1].clear();
 
     game.order(
         0,
@@ -797,10 +809,18 @@ fn centaur_double_edge_shard_applies_strength_before_damage_and_scales_linearly(
     );
     let mut actual_dmg = 0;
     for _ in 0..25 {
+        let ev_start = game.events[1].len();
         game.wait(1);
-        let lost = axe_hp_before - game.hero(1).hp;
-        if lost > 0 {
-            actual_dmg = lost;
+        if let Some(dmg) = game.events[1][ev_start..].iter().find_map(|ev| match *ev {
+            EventKind::Damaged {
+                target,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::DOUBLE_EDGE)),
+                amount,
+                ..
+            } if target == axe_id => Some(amount),
+            _ => None,
+        }) {
+            actual_dmg = dmg;
             break;
         }
     }
@@ -835,12 +855,12 @@ fn centaur_double_edge_shard_applies_strength_before_damage_and_scales_linearly(
     let gain_2 = str_after_2 - str_after_1;
 
     assert!(
-        (actual_dmg - expected_with_buff).abs() <= 5,
-        "expected Double Edge Shard to apply Strength BEFORE damage (~{expected_with_buff} HP vs ~{expected_without_buff} without buff), actual damage={actual_dmg}; stack1_gain={gain_1:?}, stack2_gain={gain_2:?}"
+        (actual_dmg - expected_with_buff).abs() <= 1,
+        "expected Double Edge Shard to apply Strength BEFORE damage (exact {expected_with_buff} HP vs {expected_without_buff} without buff), actual damage={actual_dmg}; stack1_gain={gain_1:?}, stack2_gain={gain_2:?}"
     );
     assert!(
-        (gain_2.raw - gain_1.raw).abs() <= Fixed::from_int(2).raw,
-        "expected Double Edge Shard stacks to scale linearly off base Strength, got stack1={gain_1:?}, stack2={gain_2:?}"
+        (gain_2.raw - gain_1.raw).abs() <= 1,
+        "expected Double Edge Shard stacks to scale linearly off the same pre-buff Strength basis, got stack1={gain_1:?}, stack2={gain_2:?}"
     );
 }
 
@@ -968,14 +988,20 @@ fn centaur_work_horse_stampede_uses_stampede_duration() {
     );
 
     // Level 1 Stampede lasts 3.5s (105 ticks); Work Horse cart lasts 6.0s (180 ticks).
-    game.wait(120);
+    game.wait(98);
+    assert!(
+        game.has_effect(0, EffectId::CENTAUR_STAMPEDE)
+            && game.has_effect(0, EffectId::CENTAUR_WORK_HORSE),
+        "expected Work Horse Stampede to remain active before 3.5s (105t)"
+    );
+    game.wait(12);
     assert!(
         game.has_effect(0, EffectId::CENTAUR_WORK_HORSE),
-        "fixture Work Horse cart must still be active at 4.1s"
+        "fixture Work Horse cart must still be active past 3.5s"
     );
     assert!(
         !game.has_effect(0, EffectId::CENTAUR_STAMPEDE),
-        "expected Work Horse's Stampede buff to expire after Stampede's 3.5s duration (105 ticks), ticks_left={:?}",
+        "expected Work Horse's Stampede buff to expire at Stampede's 3.5s duration (105 ticks), ticks_left={:?}",
         game.effect_ticks_left(0, EffectId::CENTAUR_STAMPEDE)
     );
 }

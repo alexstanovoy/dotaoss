@@ -4,7 +4,7 @@
 use bota_core::heroes::drow_ranger::MULTISHOT_DATA;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Odds, StatDelta, facing_towards, isqrt64,
-    kind_def, move_towards, point_ahead, rules,
+    kind_def, point_ahead, point_along, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -471,7 +471,10 @@ impl World {
         ch.waves_left -= 1;
         ch.next_wave_in = ch.wave_interval;
         let group = self.new_wave_hit_set();
-        let atk_dmg = self.stats.get(ch.caster).map_or(0, |s| s.damage);
+        let atk_dmg = self
+            .stats
+            .get(ch.caster)
+            .map_or(0, |s| s.base_attack_damage);
         let dmg = (i64::from(atk_dmg) * i64::from(ch.arrow_damage_pct) / 100).max(1) as i32;
         let amp = self.outgoing_damage_amp_bp(Some(ch.caster), Dk::Physical);
         let count = i32::from(ch.arrows_per_wave).max(1);
@@ -518,7 +521,7 @@ impl World {
 
     /// D — Glacier (`drow_ranger_glacier`, Aghanim's Shard): raises a temporary ice hill granting
     /// bonus attack range, bonus attack damage, true high-ground vision & uphill-miss advantage,
-    /// knocking back nearby enemies, and blocking pathing behind Drow.
+    /// knocking back nearby enemies, and blocking pathing in front of Drow.
     pub(crate) fn cast_glacier(&mut self, caster: Entity) -> bool {
         if !self.alive(caster) || !self.has_shard(caster) {
             return false;
@@ -552,12 +555,9 @@ impl World {
             }
         }
 
-        // Ice wall sits directly behind Drow's facing direction.
-        let behind = Angle {
-            brads: tf.facing.brads.wrapping_add(32_768),
-        };
+        // Ice wall sits directly in front of Drow's facing direction.
         let wall_center =
-            bota_core::clamp_to_map(point_ahead(tf.pos, behind, rules::units(wall_dist)));
+            bota_core::clamp_to_map(point_ahead(tf.pos, tf.facing, rules::units(wall_dist)));
 
         self.track_drow_glacier(DrowGlacier {
             owner: caster,
@@ -579,7 +579,7 @@ impl World {
             caster,
             caster,
             if caster_ranged { atk_range_bonus } else { 0 },
-            dmg_bonus,
+            0,
         );
         self.ensure_stats(caster);
         true
@@ -660,6 +660,29 @@ impl World {
     /// Rolls Marksmanship proc on attack: deterministic PRD chance for True Strike, bonus
     /// physical damage, and ignoring target's positive base armor.
     pub(crate) fn apply_marksmanship(&mut self, atk: Entity, on: Entity, boost: &mut Boost) {
+        if self.has_effect(atk, Ef::GLACIER_HILLTOP)
+            && self.foes(atk, on)
+            && let (Some(apos), Some(tpos)) = (self.pos(atk), self.pos(on))
+        {
+            let on_glacier = |pos: Vec2| {
+                self.drow_ranger
+                    .glaciers
+                    .iter()
+                    .any(|g| pos.within(g.center, g.ramp_radius))
+            };
+            let atk_tier = self.ground.tier(apos).saturating_add(u8::from(
+                self.stats.get(atk).is_some_and(|s| s.glacier_high_ground) || on_glacier(apos),
+            ));
+            let tgt_tier = self.ground.tier(tpos).saturating_add(u8::from(
+                self.stats.get(on).is_some_and(|s| s.glacier_high_ground) || on_glacier(tpos),
+            ));
+            if atk_tier > tgt_tier {
+                let bonus_pct = self.lv_int(atk, &GLACIER_V.damage_bonus, 0);
+                let base_dmg = self.stats.get(atk).map_or(0, |s| s.damage);
+                let extra = (i64::from(base_dmg) * i64::from(bonus_pct) / 100) as i32;
+                boost.marksmanship_bonus = boost.marksmanship_bonus.saturating_add(extra);
+            }
+        }
         if self.wears_illusion(atk)
             || !self.foes(atk, on)
             || self.structure(on)
@@ -692,10 +715,40 @@ impl World {
         }
     }
 
-    /// Updates Glacier hills, Precision Aura, and the Marksmanship indicator.
+    /// Updates Multishot waves, Glacier hills, Precision Aura, and the Marksmanship indicator.
     pub(crate) fn tick_drow_ranger(&mut self) {
+        self.tick_multishots();
         self.tick_drow_glaciers();
         self.tick_drow_passives();
+    }
+
+    fn tick_multishots(&mut self) {
+        if self.drow_ranger.multishots.is_empty() {
+            return;
+        }
+        let channels = std::mem::take(&mut self.drow_ranger.multishots);
+        let mut kept = Vec::with_capacity(channels.len());
+        for mut ch in channels {
+            if !self.alive(ch.caster)
+                || self.held(ch.caster)
+                || self.silenced(ch.caster)
+                || !self.has_effect(ch.caster, Ef::MULTISHOT_CHANNEL)
+            {
+                self.remove_modifiers_where(ch.caster, RemovalReason::Teardown, |h| {
+                    h.kind.effect_id() == Ef::MULTISHOT_CHANNEL && h.source == Some(ch.caster)
+                });
+                continue;
+            }
+            if ch.next_wave_in <= 1 {
+                self.fire_multishot_wave(&mut ch);
+            } else {
+                ch.next_wave_in -= 1;
+            }
+            if ch.waves_left > 0 {
+                kept.push(ch);
+            }
+        }
+        self.drow_ranger.multishots = kept;
     }
 
     pub(super) fn hit_with_gust(&mut self, victim: Entity, wave: &GroundWave, gust: GustImpact) {
@@ -761,9 +814,8 @@ impl World {
                         .get(e)
                         .is_some_and(|d| d.0.projectile_speed.is_some());
                     let range_bonus = if ranged { g.attack_range_bonus } else { 0 };
-                    let dmg_pct = if e == g.owner { g.damage_bonus } else { 0 };
-                    if range_bonus > 0 || dmg_pct > 0 {
-                        buffs.push((e, g.owner, range_bonus, dmg_pct));
+                    if range_bonus > 0 || e == g.owner {
+                        buffs.push((e, g.owner, range_bonus, 0));
                     }
                 }
             }
@@ -777,7 +829,7 @@ impl World {
         }
     }
 
-    /// Blocks non-flying enemy pathing through the Glacier ice wall behind Drow.
+    /// Blocks non-flying enemy pathing through the Glacier ice wall in front of Drow.
     pub(crate) fn enforce_drow_glaciers(&mut self) {
         if self.drow_ranger.glaciers.is_empty() {
             return;
@@ -802,7 +854,7 @@ impl World {
                     let pushed = if pos == g.wall_center {
                         point_ahead(g.wall_center, Angle::default(), min_dist)
                     } else {
-                        move_towards(g.wall_center, pos, min_dist)
+                        point_along(g.wall_center, pos, min_dist)
                     };
                     if let Some(t) = self.transform.get_mut(e) {
                         t.step_to(bota_core::clamp_to_map(pushed));

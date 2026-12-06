@@ -330,17 +330,23 @@ fn dark_seer_shard_surge_trail_overlapping_zones_do_not_stack_dps() {
             target: Target::Pos(ARENA + Vec2::from_ints(520, 0)),
         },
     );
-    m.wait(60);
-
     let axe_handle = m.hero_handle(1, 1);
-    let hits = m.damage_to(1, axe_handle, Some(Inflictor::Ability(AbilityId::SURGE)));
-    let total: i32 = hits.iter().map(|&(dmg, _)| dmg).sum();
-    assert!(!hits.is_empty(), "Shard Surge Trail must damage Axe");
-    // Dota 7.42a: Surge Trail deals 40 magic DPS (30 post-25%-MR/s -> at most 60 in 2.0s).
+    let mut pulses: Vec<(u32, i32)> = Vec::new();
+    for _ in 0..60 {
+        m.clear_events();
+        m.wait(1);
+        for &(dmg, _) in &m.damage_to(1, axe_handle, Some(Inflictor::Ability(AbilityId::SURGE))) {
+            pulses.push((m.game.tick(), dmg));
+        }
+    }
+    let total: i32 = pulses.iter().map(|&(_, dmg)| dmg).sum();
+    assert!(!pulses.is_empty(), "Shard Surge Trail must damage Axe");
+    let spacing_ok = pulses.windows(2).all(|w| w[1].0 == w[0].0 + 15);
+    // Dota 7.42a: Surge Trail deals 40 magic DPS in 0.5s (15t) pulses (15 post-25%-MR/pulse -> <= 60 in 2.0s).
     assert!(
-        total <= 65,
-        "overlapping Surge Trail zones must not stack DPS: expected <= 65 post-MR over 2s, got {total} across {} hits ({hits:?})",
-        hits.len()
+        total <= 60 && spacing_ok,
+        "overlapping Surge Trail zones must not stack DPS and must pulse every 15 ticks: got total={total} across {} hits ({pulses:?})",
+        pulses.len()
     );
 }
 
@@ -354,8 +360,20 @@ fn dark_seer_vacuum_strong_dispel_stops_pull() {
     m.cheat(0, Cheat::AllVision { on: true });
     let center = ARENA + Vec2::from_ints(100, 0);
     let axe_start = ARENA + Vec2::from_ints(450, 0);
-    m.cheat(0, Cheat::Teleport { at: ARENA });
+    // Keep Dark Seer 650u west of Axe (>600u acquisition, within L4 Vacuum's 600u cast range of `center`).
+    m.cheat(
+        0,
+        Cheat::Teleport {
+            at: ARENA - Vec2::from_ints(200, 0),
+        },
+    );
     m.cheat(1, Cheat::Teleport { at: axe_start });
+    m.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
     // Place Abaddon outside L4 Vacuum's 550u radius (650u from center) and inside Aphotic Shield's 550u cast range of Axe (300u).
     m.cheat(
         2,
@@ -369,6 +387,7 @@ fn dark_seer_vacuum_strong_dispel_stops_pull() {
             target: Target::None,
         },
     );
+    common::face_hero_toward_hero(&mut m.game, 2, 1);
     m.learn_to(0, AbilityId::VACUUM, 4); // 0.6s (18 ticks) pull, 250 dmg
     m.learn(2, AbilityId::APHOTIC_SHIELD); // strong dispel, 0.3s (9 ticks) cast point
     m.clear_events();
@@ -390,10 +409,15 @@ fn dark_seer_vacuum_strong_dispel_stops_pull() {
 
     let axe_pos = m.hero(1).pos;
     let dist_to_center = dist_units(axe_pos, center);
+    let vac_hits = m.damage_to(
+        1,
+        m.hero_handle(1, 1),
+        Some(Inflictor::Ability(AbilityId::VACUUM)),
+    );
     // Dota 7.42a: strong-dispelling Vacuum mid-pull halts the pull (damage still applies on removal).
     assert!(
-        dist_to_center > 80,
-        "strong-dispelling Vacuum mid-pull must halt pull: dist_to_center={dist_to_center}"
+        dist_to_center > 80 && !vac_hits.is_empty(),
+        "strong-dispelling Vacuum mid-pull must halt pull and still deal Vacuum damage: dist_to_center={dist_to_center}, vac_hits={vac_hits:?}"
     );
 }
 
@@ -462,10 +486,10 @@ fn dawnbreaker_l10_celestial_hammer_ally_trail_grants_movespeed_not_heal() {
             _ => None,
         })
         .sum();
-    let expected_ms = Fixed::from_int(base_ms.to_int() * 124 / 100);
+    let expected_ms = Fixed::from_ratio(base_ms.to_int() * 124, 100);
     assert!(
-        max_ms >= expected_ms && hammer_heals == 0,
-        "L10 Celestial Hammer ally trail must grant +24% MS (>= {expected_ms:?}) and not heal: base_ms={base_ms:?}, max_ms={max_ms:?}, hammer_heals={hammer_heals}, hp_before={hp_before}, hp_after={}",
+        (max_ms.raw - expected_ms.raw).abs() <= 1 && hammer_heals == 0,
+        "L10 Celestial Hammer ally trail must grant exact +24% MS ({expected_ms:?}) and not heal: base_ms={base_ms:?}, max_ms={max_ms:?}, hammer_heals={hammer_heals}, hp_before={hp_before}, hp_after={}",
         m.hero(1).hp
     );
 }
@@ -576,9 +600,10 @@ fn dawnbreaker_shard_starbreaker_respects_215_movespeed_floor() {
         "Shard Starbreaker must be active"
     );
     let ms = m.hero(0).move_speed;
-    assert!(
-        ms >= Fixed::from_int(215),
-        "Shard Starbreaker slows by 35% down to a minimum of 215 MS, got {ms:?}"
+    assert_eq!(
+        ms,
+        Fixed::from_int(215),
+        "Shard Starbreaker slows bare 300 MS Dawnbreaker down to exact 215 MS floor, got {ms:?}"
     );
 }
 
@@ -665,7 +690,7 @@ fn dawnbreaker_celestial_hammer_fire_trail_does_not_stack_overlapping_burn() {
     m.cheat(
         1,
         Cheat::Teleport {
-            at: ARENA + Vec2::from_ints(300, 0),
+            at: ARENA + Vec2::from_ints(100, 0),
         },
     );
 
@@ -678,23 +703,30 @@ fn dawnbreaker_celestial_hammer_fire_trail_does_not_stack_overlapping_burn() {
     // Clear initial hammer impact damage so we measure ONLY the Fire Trail burn.
     m.clear_events();
     m.cast(0, AbilityId::CONVERGE, Target::None);
-    m.wait(90);
-
-    let hits = m.damage_to(
-        1,
-        m.hero_handle(1, 1),
-        Some(Inflictor::Ability(AbilityId::CELESTIAL_HAMMER)),
-    );
-    let total: i32 = hits.iter().map(|&(dmg, _)| dmg).sum();
+    let axe_handle = m.hero_handle(1, 1);
+    let mut pulses: Vec<(u32, i32)> = Vec::new();
+    for _ in 0..90 {
+        m.clear_events();
+        m.wait(1);
+        for &(dmg, _) in &m.damage_to(
+            1,
+            axe_handle,
+            Some(Inflictor::Ability(AbilityId::CELESTIAL_HAMMER)),
+        ) {
+            pulses.push((m.game.tick(), dmg));
+        }
+    }
+    let total: i32 = pulses.iter().map(|&(_, dmg)| dmg).sum();
     assert!(
-        !hits.is_empty(),
+        !pulses.is_empty(),
         "Celestial Hammer Fire Trail must burn Axe"
     );
-    // Single non-stacking trail aura: 20 DPS * 2.5s * 0.75 MR = 37.5 (~38..45 max with pulse rounding).
+    let spacing_ok = pulses.windows(2).all(|w| w[1].0 == w[0].0 + 15);
+    // Single non-stacking trail aura: 20 DPS * 2.5s * 0.75 MR = 37.5 in 0.5s (15t) pulses.
     assert!(
-        total <= 50,
-        "overlapping Celestial Hammer Fire Trail zones must not stack burn DPS: expected <= 50 post-MR, got {total} across {} hits ({hits:?})",
-        hits.len()
+        total <= 45 && spacing_ok,
+        "overlapping Celestial Hammer Fire Trail zones must not stack burn DPS and must pulse every 15 ticks: got total={total} across {} hits ({pulses:?})",
+        pulses.len()
     );
 }
 
@@ -730,10 +762,10 @@ fn dawnbreaker_converge_movement_capped_at_celestial_hammer_cast_range() {
         traveled > 500,
         "Converge must pull Dawnbreaker toward the hammer (traveled {traveled}u)"
     );
-    // Dota 7.42a: Converge caps Dawnbreaker's travel at Celestial Hammer's cast range (L1 700u; 14 ticks * 53.3u = 747u).
+    // Dota 7.42a: Converge caps Dawnbreaker's travel at Celestial Hammer's cast range (L1: 700u).
     assert!(
-        traveled <= 760,
-        "Converge movement distance must be capped at L1 Celestial Hammer's cast range (700u, <=760u), traveled {traveled}u"
+        (699..=701).contains(&traveled),
+        "Converge movement distance must be capped at exact L1 Celestial Hammer cast range (700u), traveled {traveled}u"
     );
 }
 
@@ -777,10 +809,24 @@ fn dawnbreaker_starbreaker_applies_self_stun_recovery_after_final_smash() {
         },
     );
     m.wait(4);
-    let moved = dist_units(pos_at_smash, m.hero(0).pos);
+    let moved_during_recovery = dist_units(pos_at_smash, m.hero(0).pos);
+    assert_eq!(
+        moved_during_recovery, 0,
+        "Starbreaker must apply 0.2s (6t) self_stun_duration recovery after final smash, but Dawnbreaker moved {moved_during_recovery}u in 4 ticks"
+    );
+    // After the remaining recovery ticks elapse, Dawnbreaker regains control and moves.
+    m.wait(6);
+    m.order(
+        0,
+        Order::Move {
+            target: Target::Pos(pos_at_smash + Vec2::from_ints(600, 0)),
+        },
+    );
+    m.wait(6);
+    let moved_after = dist_units(pos_at_smash, m.hero(0).pos);
     assert!(
-        moved < 5,
-        "Starbreaker must apply 0.2s self_stun_duration recovery after final smash, but Dawnbreaker moved {moved}u in 4 ticks"
+        moved_after > 20,
+        "Dawnbreaker must regain movement once the 6-tick self-stun expires (moved_after={moved_after}u)"
     );
 }
 

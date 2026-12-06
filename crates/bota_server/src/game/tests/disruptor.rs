@@ -595,12 +595,16 @@ fn repulsion_counts_eligible_health_loss_after_barriers() {
     let mut f = disruptor_arena(200);
     set_disruptor_skills(&mut f, 18, 0, 0, 0, 0);
     disarm_both(&mut f, 600);
-    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (1500, 0));
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (0, -250));
+    put_on(&mut f.world, ally, ModifierKind::Disarmed, 600);
     let roshan = f.world.spawn_unit(
         &bota_core::ROSHAN,
         Team::Neutral,
-        f.mid + Vec2::from_ints(1700, 0),
+        f.mid + Vec2::from_ints(0, 250),
     );
+    put_on(&mut f.world, roshan, ModifierKind::Disarmed, 600);
+    let far_foe = f.spawn_seated(3, Team::Dire, HeroId::LION, (1700, 0));
+    put_on(&mut f.world, far_foe, ModifierKind::Disarmed, 600);
     put_on(
         &mut f.world,
         f.hero,
@@ -620,6 +624,7 @@ fn repulsion_counts_eligible_health_loss_after_barriers() {
         (f.hero, 100, false, false, 100),
         (f.foe, 100, false, true, 200),
         (roshan, 40, false, false, 240),
+        (far_foe, 40, false, false, 240),
     ] {
         let mut hit = Hit::spell(
             Some(source),

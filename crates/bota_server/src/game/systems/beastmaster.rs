@@ -452,7 +452,7 @@ impl World {
         distance: i32,
         duration: u32,
     ) {
-        if self.blocks_instant_effect(enemy, false)
+        if self.blocks_instant_effect(enemy, true)
             || self
                 .def
                 .get(enemy)

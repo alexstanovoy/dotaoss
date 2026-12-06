@@ -16,7 +16,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, BRAMBLE_MAZE_ROOT),
+    effect!(dispellable_debuff, BRAMBLE_MAZE_ROOT).with_caster_sight(0, true),
     effect!(buff, SHADOW_REALM_BUFF),
     EffectDef {
         per_source: true,

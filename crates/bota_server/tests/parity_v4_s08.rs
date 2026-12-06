@@ -348,7 +348,7 @@ fn disruptor_kinetic_field_lets_flying_units_pass_through() {
 
     let dist_from_center = distance_int(scene.hero(1).pos, ARENA);
     assert!(
-        dist_from_center <= 360,
+        dist_from_center <= 350,
         "Flying Batrider must remain trapped inside Kinetic Field (radius 350), \
          but flew {dist_from_center} units from center"
     );
@@ -475,7 +475,7 @@ fn disruptor_shard_kinetic_field_pushes_trapped_enemy_outward_instead_of_inward(
     scene.wait(15);
     let after_dist = distance_int(scene.hero(1).pos, center);
     assert!(
-        after_dist + 40 < touch_dist,
+        after_dist + 100 < touch_dist && after_dist < 250,
         "Shard Kinetic Field touch must knock a trapped enemy inward toward the field center \
          (touched at {touch_dist}u from center, ended at {after_dist}u)"
     );

@@ -138,12 +138,43 @@ impl World {
         let radius = self.lv_int(caster, &BREWMASTER_STORM_DISPEL_MAGIC_V.radius, level);
         let damage = self.lv_int(caster, &BREWMASTER_STORM_DISPEL_MAGIC_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let enemies = self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), false);
+        let reach = self.widened_of(caster, radius);
+        let mut enemies =
+            self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), false);
+        // Storm Dispel Magic affects invulnerable units (e.g. Storm Cyclone / Eul's Cyclone).
+        for entity in self.entities.iter() {
+            if enemies.contains(&entity)
+                || !self.alive(entity)
+                || !self.foes(caster, entity)
+                || self.is_out_of_world(entity)
+                || !self.stats.get(entity).is_some_and(|s| s.invulnerable)
+                || self
+                    .kind
+                    .get(entity)
+                    .is_none_or(|&kind| !kind_def(kind).struck_by_area_spells)
+            {
+                continue;
+            }
+            if self.pos(entity).is_some_and(|at| at.within(aim, reach)) {
+                enemies.push(entity);
+            }
+        }
         for &enemy in enemies.iter() {
             if !self.blocks_instant_effect(enemy, false) {
                 self.dispel(enemy, crate::game::Dispel::Buffs, DispelPower::Basic);
+                self.remove_modifiers_where(enemy, crate::game::RemovalReason::Dispelled, |held| {
+                    matches!(
+                        held.kind,
+                        ModifierKind::Cyclone {
+                            effect: EffectId::STORM_CYCLONE,
+                            ..
+                        }
+                    )
+                });
             }
-            if self.wears_illusion(enemy) || self.timed_summons.0.iter().any(|s| s.entity == enemy)
+            if !self.is_spell_blocked(enemy, false)
+                && (self.wears_illusion(enemy)
+                    || self.timed_summons.0.iter().any(|s| s.entity == enemy))
             {
                 let ability = AbilityId::DISPEL_MAGIC;
                 self.push_spell_hit(
@@ -157,7 +188,26 @@ impl World {
             }
             self.ensure_stats(enemy);
         }
-        for ally in self.allies_in_radius(caster, aim, radius, true) {
+        let mut allies = self.allies_in_radius(caster, aim, radius, true);
+        for entity in self.entities.iter() {
+            if allies.contains(&entity)
+                || !self.alive(entity)
+                || self.foes(caster, entity)
+                || self.team.get(entity) != self.team.get(caster)
+                || self.is_out_of_world(entity)
+                || !self.stats.get(entity).is_some_and(|s| s.invulnerable)
+                || self
+                    .kind
+                    .get(entity)
+                    .is_none_or(|&kind| !kind_def(kind).struck_by_area_spells)
+            {
+                continue;
+            }
+            if self.pos(entity).is_some_and(|at| at.within(aim, reach)) {
+                allies.push(entity);
+            }
+        }
+        for ally in allies {
             self.dispel(ally, crate::game::Dispel::Debuffs, DispelPower::Basic);
             self.ensure_stats(ally);
         }

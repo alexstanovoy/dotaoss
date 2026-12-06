@@ -36,6 +36,10 @@ pub struct NothlProjectionLink {
     /// `0` = active projection, `> 0` = soul returning to body (`ticks_left`),
     /// `< 0` = body pulling toward soul at `-phase_code` speed per tick (Fixed raw).
     pub phase_code: i32,
+    /// Shared HP pool snapshot from the last sync so heals/damage on either entity merge cleanly.
+    pub last_hp: Fixed,
+    /// Remaining outbound launch destination while traveling at `initial_travel_speed`.
+    pub launch_dest: Option<Vec2>,
 }
 
 /// Match-scoped Dazzle runtime state. Emits zero bytes to `StateHash` when empty.
@@ -87,19 +91,42 @@ impl World {
         if !self.entities.contains(soul) || !self.entities.contains(body) {
             return;
         }
+        let max_hp = self.stats.get(soul).map_or(Fixed::ZERO, |s| s.max_hp);
         if let Some(soul_st) = self.stats.get(soul).copied()
             && let Some(body_st) = self.stats.get_mut(body)
         {
             body_st.max_hp = soul_st.max_hp;
+            body_st.hp_regen = Fixed::ZERO;
             body_st.armor = soul_st.armor;
             body_st.armor_subunits = soul_st.armor_subunits;
             body_st.magic_resist_bp = soul_st.magic_resist_bp;
             body_st.restoration_bp = soul_st.restoration_bp;
         }
-        if let Some(soul_hp) = self.health.get(soul).map(|h| h.hp)
-            && let Some(body_h) = self.health.get_mut(body)
-        {
-            body_h.hp = soul_hp;
+        if let (Some(soul_hp), Some(body_hp)) = (
+            self.health.get(soul).map(|h| h.hp),
+            self.health.get(body).map(|h| h.hp),
+        ) {
+            let merged = if let Some(link) = self
+                .dazzle
+                .projections
+                .iter_mut()
+                .find(|l| l.soul == soul && l.body == body)
+            {
+                let soul_delta = soul_hp - link.last_hp;
+                let body_delta = body_hp - link.last_hp;
+                let combined = (link.last_hp + soul_delta + body_delta)
+                    .clamp(Fixed::ZERO, max_hp.max(Fixed::ONE));
+                link.last_hp = combined;
+                combined
+            } else {
+                soul_hp
+            };
+            if let Some(soul_h) = self.health.get_mut(soul) {
+                soul_h.hp = merged;
+            }
+            if let Some(body_h) = self.health.get_mut(body) {
+                body_h.hp = merged;
+            }
         }
     }
 
@@ -656,12 +683,26 @@ impl World {
             tr.step_to(body_pos);
         }
 
-        let soul_pos = clamp_to_map(move_towards(
+        let soul_dest = clamp_to_map(move_towards(
             body_pos,
             clamp_to_map(aim),
             rules::units(max_range),
         ));
-        self.place_unit(caster, soul_pos, RelocationCause::Blink);
+        let travel_speed = self.lv_int(caster, &data.initial_travel_speed, idx).max(1);
+        let first_step = clamp_to_map(move_towards(
+            body_pos,
+            soul_dest,
+            per_tick(Fixed::from_int(travel_speed)),
+        ));
+        let launch_dest = (first_step != soul_dest).then_some(soul_dest);
+        if let Some(tr) = self.transform.get_mut(caster) {
+            tr.step_to(first_step);
+        }
+        self.forget_walk(caster);
+        let init_hp = self.health.get(caster).map_or(Fixed::ZERO, |h| h.hp);
+        if let Some(body_h) = self.health.get_mut(body) {
+            body_h.hp = init_hp;
+        }
 
         self.put_modifier(
             caster,
@@ -697,6 +738,8 @@ impl World {
             body,
             started_tick: self.tick,
             phase_code: 0,
+            last_hp: init_hp,
+            launch_dest,
         });
         self.ensure_stats(caster);
         self.ensure_stats(body);
@@ -734,6 +777,7 @@ impl World {
         if self.pos(caster) == self.pos(body) {
             self.finish_nothl_projection(caster, true);
         } else {
+            self.dazzle.projections[link_idx].launch_dest = None;
             self.dazzle.projections[link_idx].phase_code = return_ticks;
             self.extend_nothl_modifiers(caster, body, (return_ticks as u32) + 2);
         }
@@ -789,6 +833,7 @@ impl World {
             Fixed::ZERO,
             crate::game::FollowControl::RootOrLeash,
         ) {
+            self.dazzle.projections[link_idx].launch_dest = None;
             self.dazzle.projections[link_idx].phase_code = -speed.raw;
             self.extend_nothl_modifiers(caster, body, 120);
         } else {
@@ -819,6 +864,20 @@ impl World {
             .iter()
             .position(|l| l.soul == caster)
             .map(|idx| self.dazzle.projections.remove(idx).body);
+        let carried_debuffs: Vec<Modifier> = body
+            .and_then(|b| self.modifiers.get(b))
+            .map(|mods| {
+                mods.active()
+                    .filter(|h| {
+                        !matches!(
+                            h.kind.effect_id(),
+                            EffectId::NOTHL_PROJECTION_BODY | EffectId::NOTHL_PROJECTION_SOUL
+                        ) && h.is_hostile()
+                    })
+                    .copied()
+                    .collect()
+            })
+            .unwrap_or_default();
         if return_to_body
             && let Some(b) = body
             && let Some(pos) = self.pos(b)
@@ -837,6 +896,14 @@ impl World {
                 EffectId::NOTHL_PROJECTION_SOUL | EffectId::NOTHL_PROJECTION_BODY
             )
         });
+        if !carried_debuffs.is_empty() && self.alive(caster) {
+            self.ensure_stats(caster);
+            for mut debuff in carried_debuffs {
+                debuff.extra = None;
+                self.apply_modifier(super::modifiers::ApplyCtx::fixed(caster), debuff);
+            }
+            self.ensure_stats(caster);
+        }
     }
 
     pub(crate) fn teardown_dazzle(&mut self, entity: Entity, _full: bool) {
@@ -903,6 +970,14 @@ impl World {
                 self.finish_nothl_projection(link.soul, true);
             } else if let Some(sh) = self.health.get_mut(link.soul) {
                 sh.hp = body_hp;
+                if let Some(l) = self
+                    .dazzle
+                    .projections
+                    .iter_mut()
+                    .find(|l| l.soul == link.soul && l.body == link.body)
+                {
+                    l.last_hp = body_hp;
+                }
             }
         }
     }
@@ -1019,7 +1094,30 @@ impl World {
                 continue;
             }
 
-            // Active projection: check natural expiration or leash pull.
+            // Active projection: advance outbound launch flight at `initial_travel_speed`,
+            // then check natural expiration or leash pull.
+            let lvl = self.carried_level(soul, AbilityId::NOTHL_PROJECTION).max(1);
+            let idx = usize::from(lvl - 1).min(2);
+            let data = &DAZZLE_NOTHL_PROJECTION_V;
+            if let Some(dest) = link.launch_dest {
+                let speed = self.lv_int(soul, &data.initial_travel_speed, idx).max(1);
+                let next_pos = clamp_to_map(move_towards(
+                    soul_pos,
+                    dest,
+                    per_tick(Fixed::from_int(speed)),
+                ));
+                if let Some(tr) = self.transform.get_mut(soul) {
+                    tr.step_to(next_pos);
+                }
+                self.forget_walk(soul);
+                if next_pos == dest
+                    && let Some(l) = self.dazzle.projections.iter_mut().find(|l| l.soul == soul)
+                {
+                    l.launch_dest = None;
+                }
+                continue;
+            }
+
             let left = self
                 .modifiers
                 .get(soul)
@@ -1030,9 +1128,6 @@ impl World {
                 })
                 .unwrap_or(0);
 
-            let lvl = self.carried_level(soul, AbilityId::NOTHL_PROJECTION).max(1);
-            let idx = usize::from(lvl - 1).min(2);
-            let data = &DAZZLE_NOTHL_PROJECTION_V;
             let leash_start = self.lv_int(soul, &data.leash_start, idx);
             let base_pull = self.lv_int(soul, &data.base_leash_pull, idx);
             let dist = dist_units(soul_pos, body_pos);

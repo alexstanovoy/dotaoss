@@ -141,27 +141,37 @@ impl World {
         };
         let on = uc.target;
         let stun_ticks = self.lv_ticks(caster, &MV_V.mana_void_ministun, lvl);
-        if stun_ticks > 0 {
-            let stun = Mk::Control {
-                control: Control::Stun,
-                effect: Ef::STUNNED,
-            };
-            self.apply_ability_stat_mod(on, stun, Some(caster), Ab::MANA_VOID, Some(stun_ticks));
-        }
+        let radius = self.lv_int(caster, &MV_V.mana_void_aoe_radius, lvl);
         let max_mp = self.stats.get(on).map_or(Fixed::ZERO, |s| s.max_mana);
         let cur_mp = self.mana.get(on).map_or(Fixed::ZERO, |m| m.mana);
         let missing = (max_mp - cur_mp).max(Fixed::ZERO);
         let dmg = missing * self.lv_fixed(caster, &MV_V.mana_void_damage_per_mana, lvl);
-        if dmg > Fixed::ZERO {
-            let radius = self.lv_int(caster, &MV_V.mana_void_aoe_radius, lvl);
-            let source = Some(caster);
-            let inflictor = Some(Inflictor::Ability(Ab::MANA_VOID));
-            let amp = self.outgoing_spell_amp_bp(source, DamageKind::Magical)
-                + self.stolen_spell_amp_bp(source, Ab::MANA_VOID);
-            let amp = amp.saturating_add(self.devour_spell_amp_bp(source, inflictor));
-            for enemy in
-                self.enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(radius), true)
-            {
+        let source = Some(caster);
+        let inflictor = Some(Inflictor::Ability(Ab::MANA_VOID));
+        let amp = if dmg > Fixed::ZERO {
+            (self.outgoing_spell_amp_bp(source, DamageKind::Magical)
+                + self.stolen_spell_amp_bp(source, Ab::MANA_VOID))
+            .saturating_add(self.devour_spell_amp_bp(source, inflictor))
+        } else {
+            0
+        };
+        let enemies =
+            self.enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(radius), true);
+        for enemy in enemies {
+            if stun_ticks > 0 {
+                let stun = Mk::Control {
+                    control: Control::Stun,
+                    effect: Ef::STUNNED,
+                };
+                self.apply_ability_stat_mod(
+                    enemy,
+                    stun,
+                    Some(caster),
+                    Ab::MANA_VOID,
+                    Some(stun_ticks),
+                );
+            }
+            if dmg > Fixed::ZERO {
                 self.hits.push_back(Hit::spell_fixed(
                     source,
                     inflictor,

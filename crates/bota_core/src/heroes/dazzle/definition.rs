@@ -6,6 +6,7 @@ pub const NOTHL_PROJECTION_BODY_UNIT: UnitDef = UnitDef {
     attack_range: 0,
     damage: 0,
     damage_spread: 0,
+    hp_regen: bota_proto::Fixed::ZERO,
     ..DAZZLE
 };
 

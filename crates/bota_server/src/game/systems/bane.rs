@@ -318,7 +318,10 @@ impl World {
         )
         .with_allegiance(allegiance);
         let sleep = Modifier::new(
-            Mk::state(Ef::BANE_NIGHTMARE, ModFlags::STUNNED),
+            Mk::state(
+                Ef::BANE_NIGHTMARE,
+                ModFlags::STUNNED.and(ModFlags::ZERO_VISION),
+            ),
             Some(caster),
             with,
             duration(&spell.ability_duration),

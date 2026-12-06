@@ -367,21 +367,21 @@ fn glacier_shard_grants_range_damage_high_ground_and_knockback() {
     let base_dmg = stats_of(&f.world, f.hero).damage;
     let foe_pos_before = f.pos(f.foe);
 
-    // Start channeling Multishot, then cast Glacier: Glacier must NOT interrupt Multishot!
+    // Start Multishot (non-channeling modifier), then cast Glacier: Glacier must NOT interrupt Multishot!
     let e_slot = slot_of(&f.world, f.hero, AbilityId::MULTISHOT);
     f.cast(0, e_slot, Target::Pos(foe_pos_before));
     f.step(5);
     assert!(
-        f.world.is_channelling(f.hero),
-        "Multishot must be channeling"
+        !f.world.is_channelling(f.hero) && f.world.has_effect(f.hero, EffectId::MULTISHOT_CHANNEL),
+        "Multishot runs as a non-channeling modifier"
     );
 
     // Must be castable via real Order::Cast (verifying `.with_hidden(false)` & `.with_ignores_channel(true)`!).
     f.cast(0, d_slot, Target::None);
     f.step(2);
     assert!(
-        f.world.is_channelling(f.hero),
-        "Glacier must NOT interrupt Multishot channel"
+        f.world.has_effect(f.hero, EffectId::MULTISHOT_CHANNEL),
+        "Glacier must NOT interrupt Multishot"
     );
 
     assert!(
@@ -394,10 +394,9 @@ fn glacier_shard_grants_range_damage_high_ground_and_knockback() {
         base_range + Fixed::from_int(200),
         "Glacier must grant +200 attack range to ranged Drow"
     );
-    assert!(
-        st.damage >= base_dmg + base_dmg / 5,
-        "Glacier must grant +25% high-ground attack damage (base {base_dmg}, got {})",
-        st.damage
+    assert_eq!(
+        st.damage, base_dmg,
+        "Glacier high-ground damage bonus requires elevation advantage over target, not unconditional sheet damage"
     );
     assert!(
         st.glacier_high_ground,
@@ -408,6 +407,29 @@ fn glacier_shard_grants_range_damage_high_ground_and_knockback() {
             > foe_pos_before.distance_squared(f.pos(f.hero)),
         "Glacier must knock back nearby enemy"
     );
+    // Attacking lower-ground foe receives +25% bonus; equal-elevation foe on Glacier gets 0.
+    let mut low_boost = crate::game::systems::strike::Boost {
+        crit_pct: 100,
+        critical: false,
+        crit_item: None,
+        chaos_strike: false,
+        phantom: None,
+        chain: None,
+        split: None,
+        accurate: false,
+        proc: None,
+        marksmanship_bonus: 0,
+        ignore_base_armor: false,
+    };
+    f.world.apply_marksmanship(f.hero, f.foe, &mut low_boost);
+    assert_eq!(low_boost.marksmanship_bonus, base_dmg * 25 / 100);
+    f.world.transform.get_mut(f.foe).expect("tf").pos = f.pos(f.hero) + Vec2::from_ints(50, 0);
+    let mut eq_boost = crate::game::systems::strike::Boost {
+        marksmanship_bonus: 0,
+        ..low_boost
+    };
+    f.world.apply_marksmanship(f.hero, f.foe, &mut eq_boost);
+    assert_eq!(eq_boost.marksmanship_bonus, 0);
 }
 
 #[test]

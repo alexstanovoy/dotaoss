@@ -248,6 +248,23 @@ fn flux_ends_when_a_dispel_takes_its_modifier_off() {
     );
     fx.step(40);
     assert!(fx.world.arc_warden.fluxes.is_empty());
+
+    // Dispel during the final 0.5s window (after tick 11 at 5.5s, before 6.0s) must deal 0 phantom damage.
+    let mut fx = fixture(4, 0, 0, 0);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(10);
+    assert!(fx.has_effect(creep, EffectId::FLUX_DEBUFF));
+    fx.step(168);
+    assert!(fx.has_effect(creep, EffectId::FLUX_DEBUFF));
+    fx.world.dispel(
+        creep,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Basic,
+    );
+    let pair = (fx.hero, creep);
+    assert_eq!(dealt(&mut fx, 25, pair, AbilityId::FLUX), 0);
+    assert!(fx.world.arc_warden.fluxes.is_empty());
 }
 
 // Magnetic Field

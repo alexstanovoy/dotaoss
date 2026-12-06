@@ -426,6 +426,7 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
         AbilitySlot(5),
         Target::Pos(f.mid + Vec2::from_ints(200, 0)),
     ));
+    f.step(4);
     let spirit_pos = f.pos(f.hero);
     assert_ne!(spirit_pos, start_pos);
     f.world.put_modifier(

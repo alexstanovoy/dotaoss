@@ -451,6 +451,9 @@ fn s03_04_broodmother_spiders_milk_stacks_across_kills() {
         },
     );
 
+    let brood_id = arena.hero(0).id;
+    arena.clear_events();
+
     // Kill the enemy hero first (large hero Spider's Milk buff).
     arena.order(
         0,
@@ -475,15 +478,27 @@ fn s03_04_broodmother_spiders_milk_stacks_across_kills() {
     );
     // Let both 3.0s heals complete.
     arena.advance(105);
+    let milk_healed: i32 = arena.events[0]
+        .iter()
+        .filter_map(|ev| match *ev {
+            EventKind::Healed {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::SPIDERS_MILK)),
+                ..
+            } if target == brood_id => Some(amount),
+            _ => None,
+        })
+        .sum();
     let gained = arena.hero(0).hp - hp_before;
     // Spider's Milk heals based on each fallen victim's max HP over 6 pulses (0.5s * 6 = 3.0s).
-    // At hero level 10: kill_heal_heroes = 2.9 + 0.1 * 10 = 3.9% per pulse (half for creeps).
+    // At hero level 10: kill_heal_heroes = 2.9 + 0.1 * 10 = 3.9% per pulse; kill_creeps_penalty = 40% (60% kept).
     let expected_hero_heal = 6 * (axe_max_hp * 39 / 1000);
-    let expected_creep_heal = 6 * (creep_max_hp * 39 / 2000);
+    let expected_creep_heal = 6 * (creep_max_hp * 39 * 60 / 100_000);
     let expected_stacked = expected_hero_heal + expected_creep_heal;
-    assert!(
-        gained >= expected_stacked,
-        "Spider's Milk must stack hero kill ({expected_hero_heal} HP from axe_max_hp={axe_max_hp}) + creep kill ({expected_creep_heal} HP from creep_max_hp={creep_max_hp}) heals (expected >= {expected_stacked} HP, gained {gained} HP)"
+    assert_eq!(
+        milk_healed, expected_stacked,
+        "Spider's Milk must stack hero kill ({expected_hero_heal} HP from axe_max_hp={axe_max_hp}) + creep kill ({expected_creep_heal} HP from creep_max_hp={creep_max_hp}) heals (expected {expected_stacked} HP, milk_healed={milk_healed}, net hp gained={gained})"
     );
 }
 

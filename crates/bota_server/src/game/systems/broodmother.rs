@@ -1,7 +1,7 @@
 //! Broodmother (`npc_dota_hero_broodmother`) abilities: Insatiable Hunger, Spin Web,
 //! Incapacitating Bite, Spinner's Snare (Scepter), Spider's Milk (innate), and Spawn Spiderlings.
 
-use bota_core::heroes::broodmother::{SPIDERITE_UNIT, SPIDERLING_UNITS, WEB_UNIT};
+use bota_core::heroes::broodmother::{SPIDERLING_UNITS, WEB_UNIT};
 use bota_core::{ModFlags, ModifierKind, StatDelta, clamp_to_map, rules, segment_distance_squared};
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Team, UnitKind, Vec2};
 
@@ -33,7 +33,6 @@ const POISON_STING_SLOW: [i16; 3] = [-6, -8, -10];
 const POISON_STING_HERO_TICKS: u32 = 2 * rules::TICKS_PER_SECOND;
 const POISON_STING_CREEP_TICKS: u32 = 6 * rules::TICKS_PER_SECOND;
 const SPIDERITE_DEBUFF_TICKS: u32 = 2 * rules::TICKS_PER_SECOND;
-const SPIDERITE_DURATION_TICKS: u32 = 40 * rules::TICKS_PER_SECOND;
 
 /// A permanent Spin Web zone placed by Broodmother.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -111,10 +110,11 @@ impl World {
         let data = &BROODMOTHER_INSATIABLE_HUNGER_V;
         let damage_pct = self.lv_int(caster, &data.bonus_damage, level) as i16;
         let lifesteal = self.lv_int(caster, &data.lifesteal_pct, level);
+        let bat_cut_ms = self.lv(caster, &data.bat_bonus, level).0.max(0) as u32;
         let duration = self.lv_ticks(caster, &data.duration, level);
         self.put_modifier(
             caster,
-            hunger_modifier(caster, damage_pct, lifesteal, duration),
+            hunger_modifier(caster, damage_pct, lifesteal, bat_cut_ms, duration),
         );
         self.broodmother
             .active_hungers
@@ -544,15 +544,42 @@ impl World {
         }) else {
             return;
         };
-        self.spawn_timed_summon(
+        let level = usize::from(
+            self.carried_level(owner, AbilityId::SPAWN_SPIDERLINGS)
+                .saturating_sub(1),
+        )
+        .min(SPIDERLING_UNITS.len() - 1);
+        let data = &BROODMOTHER_SPAWN_SPIDERLINGS_V;
+        let summon_ticks = self
+            .lv_ticks(owner, &data.spiderling_duration, level)
+            .max(1);
+        let health_bonus = self.lv_int(owner, &data.hp_bonus, level);
+        let spider = self.spawn_timed_summon(
             owner,
             AbilityId::SPAWN_SPIDERLINGS,
-            &SPIDERITE_UNIT,
+            &SPIDERLING_UNITS[level],
             clamp_to_map(pos),
-            SPIDERITE_DURATION_TICKS,
+            summon_ticks,
             None,
             MAX_SPIDERS_PER_OWNER,
         );
+        self.broodmother.spiderlings.push(Spiderling {
+            unit: spider,
+            owner,
+            level: level as u8,
+        });
+        if health_bonus > 0 {
+            self.stat_bonus.insert(
+                spider,
+                StatBonus {
+                    max_hp: health_bonus,
+                    damage: 0,
+                    ..Default::default()
+                },
+            );
+            self.ensure_stats(spider);
+            self.fill_pools(spider);
+        }
     }
 
     fn trigger_spiders_milk(&mut self, killer: Entity, fallen: Entity, pos: Vec2) {
@@ -593,22 +620,25 @@ impl World {
         }
         for unit in self.allies_in_radius(holder, pos, radius, true) {
             if self.controls_unit(holder, unit) {
-                self.apply_ability_mod(
+                self.put_independent_modifier(
                     unit,
-                    ModifierKind::Periodic {
-                        effect: EffectId::SPIDERS_MILK_HEAL,
-                        interval_ticks: interval,
-                        amount,
-                        kind: DamageKind::Magical,
-                        is_heal: true,
-                        lethal: false,
-                        since: self.tick,
-                        delta: bota_core::PeriodicStats::ZERO,
-                        flags: ModFlags::NONE,
-                    },
-                    Some(holder),
-                    AbilityId::SPIDERS_MILK,
-                    Some(duration),
+                    Modifier::new(
+                        ModifierKind::Periodic {
+                            effect: EffectId::SPIDERS_MILK_HEAL,
+                            interval_ticks: interval,
+                            amount,
+                            kind: DamageKind::Magical,
+                            is_heal: true,
+                            lethal: false,
+                            since: self.tick,
+                            delta: bota_core::PeriodicStats::ZERO,
+                            flags: ModFlags::NONE,
+                        },
+                        Some(holder),
+                        Some(Inflictor::Ability(AbilityId::SPIDERS_MILK)),
+                        Some(duration),
+                    ),
+                    16,
                 );
             }
         }
@@ -767,6 +797,10 @@ impl World {
     fn share_hunger_with_spiders(&mut self, caster: Entity, level: usize, lifesteal: i32) {
         let Some(pos) = self.pos(caster) else { return };
         let radius = self.lv_int(caster, &BROODMOTHER_INSATIABLE_HUNGER_V.aura_radius, level);
+        let bat_cut_ms = self
+            .lv(caster, &BROODMOTHER_INSATIABLE_HUNGER_V.bat_bonus, level)
+            .0
+            .max(0) as u32;
         let units: Vec<_> = self
             .broodmother
             .spiderlings
@@ -781,7 +815,7 @@ impl World {
             })
             .collect();
         for unit in units {
-            self.put_stat_modifier(unit, hunger_modifier(caster, 0, lifesteal, 2));
+            self.put_stat_modifier(unit, hunger_modifier(caster, 0, lifesteal, bat_cut_ms, 2));
         }
     }
 
@@ -843,12 +877,13 @@ impl World {
         );
     }
 
-    /// The hero bodies a web line catches: every seat's main hero, Tempest Doubles, Meepo clones
-    /// and hero illusions, seat by seat (6997 tooltip: "Enemy Heroes that cross the web line").
+    /// The hero bodies a web line catches: every seat's main hero, Tempest Doubles, and Meepo
+    /// clones (excluding illusions per Dota 7.42a Spinner's Snare rules).
     fn snare_bodies(&self) -> impl Iterator<Item = Entity> + '_ {
         self.seats
             .iter()
             .flat_map(|seat| self.seat_bodies(seat.slot, crate::game::BodyFilter::HEROES))
+            .filter(|&unit| !self.wears_illusion(unit))
     }
 
     pub(crate) fn sticky_snare_sights(
@@ -938,6 +973,7 @@ fn hunger_modifier(
     owner: Entity,
     damage_pct: i16,
     lifesteal: i32,
+    bat_cut_ms: u32,
     duration: u32,
 ) -> crate::game::ModifierWithExtra {
     Modifier::new(
@@ -946,7 +982,11 @@ fn hunger_modifier(
         Some(Inflictor::Ability(AbilityId::INSATIABLE_HUNGER)),
         Some(duration),
     )
-    .with_cached_radius(Some(lifesteal))
+    .with_extra(crate::game::ModifierExtra {
+        cached_radius: Some(lifesteal),
+        periodic_interval_ms: bat_cut_ms,
+        ..Default::default()
+    })
 }
 
 pub(super) fn apply_broodmother_stats<'a>(
@@ -971,17 +1011,23 @@ pub(super) fn apply_broodmother_stats<'a>(
                 effect: EffectId::INSATIABLE_HUNGER,
                 ..
             } => {
-                now.lifesteal_pct += table.cached_radius(held).unwrap_or(0);
-                if let Some(book) = book
+                let extra = table.extra(held);
+                now.lifesteal_pct += extra.cached_radius.unwrap_or(0);
+                let cut = if extra.periodic_interval_ms > 0 {
+                    extra.periodic_interval_ms
+                } else if let Some(book) = book
                     && book
                         .slots
                         .iter()
                         .any(|slot| slot.id == AbilityId::INSATIABLE_HUNGER && slot.level > 0)
                 {
-                    let cut = book
-                        .lv_talented(&BROODMOTHER_INSATIABLE_HUNGER_V.bat_bonus, 0)
+                    book.lv_talented(&BROODMOTHER_INSATIABLE_HUNGER_V.bat_bonus, 0)
                         .0
-                        .max(0) as u32;
+                        .max(0) as u32
+                } else {
+                    0
+                };
+                if cut > 0 {
                     bat.cut_for_insatiable_hunger(cut);
                 }
             }

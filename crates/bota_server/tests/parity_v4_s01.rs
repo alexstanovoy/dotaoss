@@ -335,6 +335,7 @@ fn chaos_knight_shard_chaos_bolt_illusion_deals_full_damage() {
     game.advance(1);
 
     let ck_min = game.hero(0).attack_damage_min;
+    let ck_max = game.hero(0).attack_damage_max;
     let axe = game
         .hero_as_seen_by(0, 1)
         .expect("fixture: Axe visible")
@@ -342,6 +343,7 @@ fn chaos_knight_shard_chaos_bolt_illusion_deals_full_damage() {
     let axe_armor = f64::from(axe.armor.raw) / f64::from(Fixed::ONE.raw);
     let armor_mult = 1.0 - (0.06 * axe_armor) / (1.0 + 0.06 * axe_armor.abs());
     let expected_min_100pct = (f64::from(ck_min) * armor_mult).floor() as i32;
+    let expected_max_100pct = (f64::from(ck_max) * armor_mult).ceil() as i32;
 
     game.events[0].clear();
     game.cast(0, AbilityId::CHAOS_BOLT, Target::Unit(axe.id));
@@ -393,9 +395,10 @@ fn chaos_knight_shard_chaos_bolt_illusion_deals_full_damage() {
         .expect("fixture: illusion attack damage event");
 
     assert!(
-        dealt >= expected_min_100pct - 1,
-        "expected Shard Chaos Bolt illusion to deal 100% CK damage (>= {} after {:.2} armor, CK min={ck_min}), got {dealt}",
+        dealt >= expected_min_100pct - 1 && dealt <= expected_max_100pct + 1,
+        "expected Shard Chaos Bolt illusion to deal 100% CK damage ([{}..={}] after {:.2} armor, CK=[{ck_min}..={ck_max}]), got {dealt}",
         expected_min_100pct - 1,
+        expected_max_100pct + 1,
         axe_armor
     );
 }
@@ -539,8 +542,8 @@ fn chaos_knight_chaos_strike_lifesteal_applies_creep_penalty_and_ignores_heal_am
     // Level 4 Chaos Strike = 60% lifesteal * 60% creep factor = 36% of damage dealt (no Holy Locket amp).
     let expected = dmg * 36 / 100;
     assert!(
-        (healed - expected).abs() <= 2,
-        "expected Chaos Strike L4 lifesteal vs creep to be ~36% of {dmg} (= {expected}, ignoring Holy Locket), got {healed}"
+        (healed - expected).abs() <= 1,
+        "expected Chaos Strike L4 lifesteal vs creep to be exact 36% (60% * 0.60 creep factor) of {dmg} (= {expected}, ignoring Holy Locket), got {healed}"
     );
 }
 
@@ -649,10 +652,12 @@ fn chaos_knight_armageddon_teleports_nearby_illusions_and_destroys_trees() {
 
     game.advance(45);
     let trees_remaining = game.views[0].planted_trees.len();
+    let ck_end = game.hero(0).pos;
+    let charged_east = (ck_end.x - ck_launch.x).to_int();
 
     assert!(
-        max_ill_dist <= 220.0 && trees_remaining == 0,
-        "expected Armageddon to teleport nearby illusions to CK on launch (max dist={max_ill_dist:.1}, expected <=220) and destroy trees on path (planted trees remaining={trees_remaining}, expected 0)"
+        max_ill_dist <= 220.0 && trees_remaining == 0 && charged_east >= 500,
+        "expected Armageddon to teleport nearby illusions to CK on launch (max dist={max_ill_dist:.1}, expected <=220), destroy trees on path (planted trees remaining={trees_remaining}, expected 0), and charge east >= 500u from {ck_launch:?} (ended at {ck_end:?}, dx={charged_east})"
     );
 }
 
@@ -1558,6 +1563,16 @@ fn chaos_bolt_cast_does_not_perturb_unrelated_attack_damage_rolls() {
         game.learn(0, AbilityId::CHAOS_BOLT);
 
         // Give Axe a wide attack damage spread via base damage + attacks, and prevent CK/Viper from swinging.
+        for seat in [0, 3] {
+            game.cheat(
+                seat,
+                Cheat::Control {
+                    target: Target::None,
+                    control: bota_proto::ControlKind::Disarm,
+                    ticks: 300,
+                },
+            );
+        }
         let hyperstone = item_id("item_hyperstone");
         game.give(1, hyperstone);
         game.give(1, hyperstone);

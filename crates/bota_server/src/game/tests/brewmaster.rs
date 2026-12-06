@@ -413,6 +413,11 @@ fn scepter_brewlings_rank_up_and_cancel_returns_brewmaster_early() {
     let [earth, storm, _] = split(&mut f);
     assert_eq!(f.max_hp(earth), Fixed::from_int(3800));
     let at = f.pos(earth);
+    assert!(
+        !f.world.begin_ability(storm, AbilitySlot(3), Target::None),
+        "Scepter Cancel starts on a 3s initial cooldown"
+    );
+    f.step(90);
     assert!(f.world.begin_ability(storm, AbilitySlot(3), Target::None));
     f.step(2);
     assert!(!f.world.is_out_of_world(f.hero));

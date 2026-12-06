@@ -272,6 +272,8 @@ mod s13 {
 
         let enemy_pos = m.hero(1).pos;
         let hp_before = m.hero(1).hp;
+        let axe_id = m.hero(1).id;
+        let events_before = m.events[1].len();
         m.cast(0, AbilityId::ACID_SPRAY, Target::Pos(enemy_pos));
         m.wait(10); // past 0.2s cast point
         // Move Alchemist far away after casting so zero melee attacks can ever land.
@@ -286,7 +288,26 @@ mod s13 {
             m.has_effect(1, EffectId::ACID_SPRAY),
             "setup: enemy must stand inside Acid Spray"
         );
-        // Dota 7.38+: Acid Spray applies 1 stack of Corrosive Weaponry per tick of damage.
+        // Dota 7.38+: Acid Spray applies exactly 1 stack of Corrosive Weaponry per damage pulse.
+        // (When Alchemist is in fog, Dire's view redacts the inflictor on subsequent ticks, so
+        // count Physical Damaged events on Axe since no attacks can land from 1750u away.)
+        let acid_pulses = m.events[1][events_before..]
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    EventKind::Damaged {
+                        target,
+                        kind: DamageKind::Physical,
+                        ..
+                    } if *target == axe_id
+                )
+            })
+            .count() as u32;
+        assert!(
+            acid_pulses >= 2,
+            "setup: expected >= 2 Acid Spray pulses in 2.5s, got {acid_pulses}"
+        );
         let stacks = m
             .hero(1)
             .effects
@@ -294,9 +315,9 @@ mod s13 {
             .find(|e| e.id == EffectId::CORROSIVE_WEAPONRY)
             .and_then(|e| e.stacks)
             .unwrap_or(0);
-        assert!(
-            stacks >= 2,
-            "Acid Spray ticks must apply Corrosive Weaponry stacks (expected >= 2 after 2.5s, got {stacks})"
+        assert_eq!(
+            stacks, acid_pulses,
+            "Acid Spray must apply exactly 1 Corrosive Weaponry stack per pulse (pulses={acid_pulses}, stacks={stacks})"
         );
     }
 
@@ -363,11 +384,25 @@ mod s13 {
 
         let target = m.target(0, 1);
         m.cast(0, AbilityId::NIGHTMARE, target);
-        m.wait(30); // past 0.4s cast point
+        m.wait(20); // past 0.4s cast point
+        // Walk Bane slightly away so Bane does not auto-attack his Nightmared target and re-trigger strike reveal.
+        m.order(
+            0,
+            Order::Move {
+                target: Target::Pos(bane_pos + Vec2::from_ints(-200, 0)),
+            },
+        );
+        // Wait past any pre-cast strike-reveal window (2.0s = 60 ticks) while level-1 Nightmare (3.0s = 90 ticks) is active.
+        m.wait(55);
 
         assert!(
             m.has_effect(1, EffectId::BANE_NIGHTMARE),
             "setup: Dire hero must be afflicted by Nightmare"
+        );
+        assert_eq!(
+            m.hero(1).vision_radius,
+            Some(Fixed::ZERO),
+            "Nightmared hero's vision radius must be zero"
         );
         // Dota 7.41e+: Nightmare completely disables the target's sight.
         assert!(

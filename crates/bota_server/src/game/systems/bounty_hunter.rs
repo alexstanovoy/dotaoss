@@ -51,7 +51,7 @@ impl World {
                 target: uc.target,
                 last_pos: uc.to,
                 speed,
-                disjointable: false,
+                disjointable: true,
                 payload: TrackingPayload::Shuriken(ShurikenFlight {
                     team: uc.side,
                     launched_at: self.tick,
@@ -391,7 +391,7 @@ impl World {
             return false;
         };
         let on = uc.target;
-        if !self.is_hero(on) {
+        if self.effective_target_kind(on) != Some(UnitKind::Hero) {
             return false;
         }
         let reflecting = self.item_wave_c.reflecting;
@@ -641,7 +641,9 @@ impl World {
                     && pos.within(from, reach))
                 .then_some((entity, pos))
             })
-            .min_by_key(|&(entity, pos)| (from.distance_squared(pos), entity.index().0));
+            .min_by_key(|&(entity, pos)| {
+                (from.distance_squared(pos), self.tie_key(target, entity))
+            });
         if let Some((target, last_pos)) = next {
             f.blockable = false;
             f.bounces_left -= 1;

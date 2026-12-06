@@ -414,20 +414,34 @@ fn broodmother_spawn_spiderlings_nuke_summons_spiderites_cap_lotus_bkb_and_reset
         "Level 3 Spawn Spiderlings should spawn 6 Spiderlings"
     );
 
-    // A Spiderling with no earlier hit on the victim can spawn a Spiderite.
+    // A Spiderling with no earlier hit on the victim spawns another Spiderling (325 HP, patch 7.36+).
     let spiderling = spiders[0];
     let victim2 = fx.spawn_seated(3, Team::Dire, HeroId::LION, (360, 0));
     fx.world.health.get_mut(victim2).expect("hp").hp = Fixed::from_int(1);
     push_attack_hit(&mut fx.world, spiderling, victim2, 50);
     fx.step(2);
-    let total_spiders = fx
+    let spawned_spiders: Vec<_> = fx
         .world
         .timed_summons
         .0
         .iter()
         .filter(|s| s.owner == fx.hero && s.ability == AbilityId::SPAWN_SPIDERLINGS)
-        .count();
-    assert_eq!(total_spiders, 7, "Spiderite should spawn on debuffed death");
+        .map(|s| s.entity)
+        .collect();
+    assert_eq!(
+        spawned_spiders.len(),
+        7,
+        "Spiderling should spawn on debuffed death"
+    );
+    let newest = spawned_spiders
+        .into_iter()
+        .find(|u| !spiders.contains(u))
+        .expect("newly spawned spiderling");
+    assert_eq!(
+        stats_of(&fx.world, newest).max_hp.to_int(),
+        325,
+        "Spiderling-mark kill must spawn a 325-HP Spiderling rather than a 120-HP Spiderite"
+    );
 
     fx.set_level_and_skills(fx.hero, 20, [1, 1, 0, 0, 3, 1]);
     grant_scepter(&mut fx.world, fx.hero);
@@ -495,7 +509,7 @@ fn spiders_milk_matches_controlled_kill_and_pays_each_half_second() {
     let spider = fx.world.spawn_timed_summon(
         fx.hero,
         AbilityId::SPAWN_SPIDERLINGS,
-        &bota_core::heroes::broodmother::SPIDERITE_UNIT,
+        &bota_core::heroes::broodmother::SPIDERLING_UNITS[0],
         fx.mid + Vec2::from_ints(800, 100),
         600,
         None,
@@ -527,7 +541,7 @@ fn milk_tests_the_controlled_killer_distance_before_the_corpse_heal_radius() {
     let spider_near = fx.world.spawn_timed_summon(
         fx.hero,
         AbilityId::SPAWN_SPIDERLINGS,
-        &bota_core::heroes::broodmother::SPIDERITE_UNIT,
+        &bota_core::heroes::broodmother::SPIDERLING_UNITS[0],
         fx.mid + Vec2::from_ints(875, 0),
         600,
         None,
@@ -547,7 +561,7 @@ fn milk_tests_the_controlled_killer_distance_before_the_corpse_heal_radius() {
     let spider_far = fx.world.spawn_timed_summon(
         fx.hero,
         AbilityId::SPAWN_SPIDERLINGS,
-        &bota_core::heroes::broodmother::SPIDERITE_UNIT,
+        &bota_core::heroes::broodmother::SPIDERLING_UNITS[0],
         fx.mid + Vec2::from_ints(950, 0),
         600,
         None,
@@ -658,10 +672,11 @@ fn spinners_snare_catches_and_reveals_shadow_demons_copy_of_an_enemy_hero() {
     fx.world.transform.get_mut(copy).unwrap().pos = line;
     fx.step(1);
 
-    assert!(fx.world.rooted(copy));
-    assert!(fx.world.shows(Team::Radiant, copy));
+    // Spinner's Snare only triggers on real heroes (and clones/Tempest Double), never illusions.
+    assert!(!fx.world.rooted(copy));
+    assert!(!fx.world.shows(Team::Radiant, copy));
     assert!(
-        fx.world
+        !fx.world
             .sticky_snare_sights()
             .any(|(team, at, ..)| team == Team::Radiant && at == fx.pos(copy))
     );

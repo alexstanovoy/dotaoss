@@ -808,10 +808,21 @@ fn death_prophet_witchcraft_return_heal_scales_from_actual_damage_dealt() {
     // and flies back to Death Prophet.
     let mut prev_dp_hp = game.hero(0).hp;
     let mut max_tick_heal = 0i32;
+    let mut witchcraft_healed = 0i32;
     let mut ghost_hit_zero_damage = false;
     for _ in 0..90 {
         game.clear_events();
         game.advance(1);
+        for ev in &game.events[0] {
+            if let EventKind::Healed {
+                inflictor: Some(Inflictor::Ability(AbilityId::WITCHCRAFT)),
+                amount,
+                ..
+            } = *ev
+            {
+                witchcraft_healed += amount;
+            }
+        }
         let dp_hp = game.hero(0).hp;
         max_tick_heal = max_tick_heal.max(dp_hp - prev_dp_hp);
         prev_dp_hp = dp_hp;
@@ -831,6 +842,10 @@ fn death_prophet_witchcraft_return_heal_scales_from_actual_damage_dealt() {
     assert!(
         game.hero(1).hp >= axe_hp_before_ghost,
         "fixture: Pavise barrier absorbed 100% of Witchcraft ghost physical damage (0 HP dealt)"
+    );
+    assert_eq!(
+        witchcraft_healed, 0,
+        "Witchcraft return heal must be 0 when barrier absorbs 100% of ghost damage (got healed={witchcraft_healed}, max_tick_heal={max_tick_heal})"
     );
     // Passive HP regen is <= 2 HP/tick; pre-mitigation bug heals DP by +30..+80 HP in a single tick.
     assert!(
@@ -895,13 +910,13 @@ fn drow_ranger_glacier_blocks_movement_in_front_not_behind() {
         ],
         7,
     );
-    game.place(0, ARENA);
+    game.place(0, OPEN_MID);
     // Face Drow due East by stepping briefly East, then stopping.
     game.issue(
         0,
         None,
         Order::Move {
-            target: Target::Pos(ARENA + Vec2::from_ints(200, 0)),
+            target: Target::Pos(OPEN_MID + Vec2::from_ints(200, 0)),
         },
     );
     game.advance(6);
@@ -931,10 +946,27 @@ fn drow_ranger_glacier_blocks_movement_in_front_not_behind() {
     game.advance(35);
     let front_end = game.hero(1).pos;
 
-    // The front wall of Glacier sits in front of Drow (~160u East) and must block Axe from reaching Drow.
+    // The front wall of Glacier sits in front of Drow (~155u East) and must block Axe from reaching Drow.
     assert!(
         !front_end.within(drow_pos, Fixed::from_int(80)),
         "Glacier ice wall must stand IN FRONT of Drow (East) and block Axe from walking through from {front_start:?} to {drow_pos:?}, but Axe walked to {front_end:?}"
+    );
+
+    // Behind Drow (West) is open: Axe placed 260u West can walk straight up to Drow unobstructed.
+    let back_start = drow_pos - Vec2::from_ints(260, 0);
+    game.place(1, back_start);
+    game.issue(
+        1,
+        None,
+        Order::Move {
+            target: Target::Pos(drow_pos),
+        },
+    );
+    game.advance(35);
+    let back_end = game.hero(1).pos;
+    assert!(
+        back_end.within(drow_pos, Fixed::from_int(80)),
+        "Glacier must NOT block movement BEHIND Drow (West): started at {back_start:?}, ended at {back_end:?}, drow at {drow_pos:?}"
     );
 }
 
@@ -988,6 +1020,34 @@ fn drow_ranger_glacier_high_ground_damage_bonus_requires_elevation_advantage() {
         base_damage,
         "Glacier's +25% high-ground damage bonus must apply only when attacking targets below Drow, not unconditionally to sheet damage (base={base_damage}, sheet={}, hit={hit})",
         game.hero(0).attack_damage
+    );
+
+    // Move Axe OFF the Glacier onto lower ground (350u east): Drow now has elevation advantage and deals ~+25% more.
+    game.place(1, drow_pos + Vec2::from_ints(350, 0));
+    game.clear_events();
+    let axe = game.hero_as_seen_by(0, 1).expect("Axe visible").id;
+    game.issue(
+        0,
+        None,
+        Order::Attack {
+            target: Target::Unit(axe),
+        },
+    );
+    game.until(45, |g| {
+        g.events[0]
+            .iter()
+            .any(|e| matches!(e, EventKind::Damaged { target, .. } if *target == axe))
+    });
+    let low_ground_hit = game.events[0]
+        .iter()
+        .find_map(|e| match e {
+            EventKind::Damaged { target, amount, .. } if *target == axe => Some(*amount),
+            _ => None,
+        })
+        .expect("fixture: Drow hit lower-ground Axe");
+    assert!(
+        low_ground_hit > hit,
+        "Glacier must grant +25% bonus damage when attacking a lower-ground target (same_elev_hit={hit}, low_ground_hit={low_ground_hit})"
     );
 }
 
@@ -1546,13 +1606,26 @@ fn underlord_atrophy_aura_grants_hero_damage_when_spirit_bear_dies() {
     );
     game.place(0, ARENA);
     game.place(1, ARENA + Vec2::from_ints(250, 0));
+    game.cheat(0, Cheat::Levels { count: 9 });
     game.learn(0, AbilityId::ATROPHY_AURA);
+    let atrophy_rank = game
+        .hero(0)
+        .abilities
+        .iter()
+        .find(|a| a.id == AbilityId::ATROPHY_AURA)
+        .expect("Atrophy Aura slot")
+        .level;
+    assert_eq!(
+        atrophy_rank,
+        Some(1),
+        "fixture: Atrophy Aura must be rank 1"
+    );
     game.cast(1, AbilityId::SPIRIT_BEAR, Target::None);
     game.until(30, |g| {
         g.views[0]
             .units
             .iter()
-            .any(|u| u.kind == UnitKind::CreepHero)
+            .any(|u| u.kind == UnitKind::CreepHero && has_effect(u, EffectId::ATROPHY_AURA_DEBUFF))
     });
     let bear = game.views[0]
         .units
@@ -1571,6 +1644,10 @@ fn underlord_atrophy_aura_grants_hero_damage_when_spirit_bear_dies() {
     game.advance(3);
 
     let dmg_after = game.hero(0).attack_damage;
+    assert!(
+        has_effect(game.hero(0), EffectId::ATROPHY_AURA_DAMAGE),
+        "Spirit Bear dying in Atrophy Aura must grant ATROPHY_AURA_DAMAGE buff"
+    );
     assert_eq!(
         dmg_after - dmg_before,
         30,
@@ -1925,11 +2002,12 @@ fn shuriken_toss_equal_distance_bounce_breaks_ties_by_seed_not_slot() {
             ],
             seed,
         );
-        // Primary target Axe at OPEN_MID + (200, 0); Sven and Viper equidistant (160u North / 160u South of Axe).
+        // Primary target Axe at OPEN_MID + (200, 0); Sven and Viper equidistant (650u North / 650u South of Axe,
+        // >600u from Bounty Hunter so neither melee hero auto-acquires and drifts before impact, and <1200u bounce AoE).
         game.place(0, OPEN_MID);
         game.place(1, OPEN_MID + Vec2::from_ints(200, 0));
-        game.place(2, OPEN_MID + Vec2::from_ints(200, 160));
-        game.place(3, OPEN_MID + Vec2::from_ints(200, -160));
+        game.place(2, OPEN_MID + Vec2::from_ints(200, 650));
+        game.place(3, OPEN_MID + Vec2::from_ints(200, -650));
         game.cheat(0, Cheat::Levels { count: 5 });
         game.learn(0, AbilityId::SHURIKEN_TOSS);
         game.learn(0, AbilityId::TRACK);
@@ -1941,6 +2019,8 @@ fn shuriken_toss_equal_distance_bounce_breaks_ties_by_seed_not_slot() {
         game.advance(12);
         game.cast(0, AbilityId::TRACK, Target::Unit(viper));
         game.advance(12);
+        // Re-center Axe cleanly on the y-axis right before launching Shuriken Toss so Sven and Viper are strictly equidistant.
+        game.place(1, OPEN_MID + Vec2::from_ints(200, 0));
 
         game.clear_events();
         let axe = game.hero_as_seen_by(0, 1).expect("Axe visible").id;

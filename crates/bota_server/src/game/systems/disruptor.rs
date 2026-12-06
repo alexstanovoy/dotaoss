@@ -632,7 +632,7 @@ impl World {
     }
 
     fn ignores_kinetic_barrier(&self, unit: Entity) -> bool {
-        self.blocks_instant_effect(unit, false) || self.stats.get(unit).is_some_and(|s| s.flies)
+        self.blocks_instant_effect(unit, false)
     }
 
     fn enforce_kinetic_field(&mut self, field: &mut KineticField, starts: &[(Entity, Vec2)]) {
@@ -678,7 +678,8 @@ impl World {
             let clamped = point_along(field.center, toward, limit);
             self.place_at_barrier(unit, prev_pos, clamped, |at| inside(at) == was_in);
             if field.strike_on_touch && self.start_barrier_touch(field.owner, unit) {
-                self.trigger_repulsion_on_victim(field.owner, unit, field.center, true);
+                let rim = point_along(field.center, toward, field.radius);
+                self.trigger_repulsion_on_victim(field.owner, unit, rim, true);
             }
         }
         field.trapped = next_trapped;
@@ -1004,7 +1005,22 @@ impl World {
             {
                 continue;
             }
-            if blow.source.is_some_and(|src| !self.foes(src, target)) {
+            let Some(src) = blow.source.filter(|&src| self.foes(src, target)) else {
+                continue;
+            };
+            let effect_r = self.widened_of(
+                target,
+                self.lv_int(
+                    target,
+                    &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V.effect_radius,
+                    0,
+                ),
+            );
+            let in_radius = self.pos(target).zip(self.pos(src)).is_some_and(|(tp, sp)| {
+                let hull = self.hull.get(src).map_or(Fixed::ZERO, |h| h.bound);
+                tp.within(sp, effect_r + hull)
+            });
+            if !in_radius {
                 continue;
             }
             if self.charge_repulsion(target, blow.health_lost)

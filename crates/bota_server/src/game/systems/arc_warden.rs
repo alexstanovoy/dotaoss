@@ -134,16 +134,17 @@ impl World {
     fn tick_fluxes(&mut self) {
         for at in (0..self.arc_warden.fluxes.len()).rev() {
             let mut burn = self.arc_warden.fluxes[at];
+            let last_beat = self.tick >= burn.ends_at;
+            if !self.alive(burn.target) || (!last_beat && !self.flux_is_worn(&burn)) {
+                self.arc_warden.fluxes.remove(at);
+                continue;
+            }
             if self.tick < burn.next_beat {
                 continue;
             }
-            let last_beat = self.tick >= burn.ends_at;
-            let lives = self.alive(burn.target) && (last_beat || self.flux_is_worn(&burn));
-            if lives {
-                self.beat_flux(&mut burn);
-            }
+            self.beat_flux(&mut burn, !last_beat);
             burn.next_beat = self.tick + u32::from(burn.beat_ticks);
-            if lives && !last_beat {
+            if !last_beat {
                 self.arc_warden.fluxes[at] = burn;
             } else {
                 self.arc_warden.fluxes.remove(at);
@@ -152,7 +153,7 @@ impl World {
     }
 
     /// One beat of a burn: damage while alone, and the worn slow follows who stands near.
-    fn beat_flux(&mut self, burn: &mut FluxBurn) {
+    fn beat_flux(&mut self, burn: &mut FluxBurn, keep_modifier: bool) {
         let alone = self.flux_target_alone(burn.caster, burn.target);
         burn.beats += 1;
         if alone && !self.is_spell_blocked(burn.target, false) {
@@ -170,7 +171,7 @@ impl World {
                 amp,
             ));
         }
-        if alone != burn.alone {
+        if keep_modifier && alone != burn.alone {
             burn.alone = alone;
             self.wear_flux(*burn);
         }
@@ -293,10 +294,8 @@ impl World {
             .iter()
             .filter_map(|(entity, &rune)| {
                 let at = self.pos(entity)?;
-                (bota_core::POWER_RUNES.has(rune.kind)
-                    && !self.rune_is_dragged(entity)
-                    && eligible(self, entity, at))
-                .then_some((entity, rune, at))
+                (!self.rune_is_dragged(entity) && eligible(self, entity, at))
+                    .then_some((entity, rune, at))
             })
             .collect();
         let old = std::mem::take(&mut motion.speeds);

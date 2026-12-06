@@ -15,7 +15,12 @@ pub const FROST_ARROWS: AbilityDef =
 pub const GUST: AbilityDef = ability_from_data(AbilityId::GUST, GUST_DATA);
 
 pub const MULTISHOT: AbilityDef = AbilityDef {
-    channel: crate::ChannelPolicy { move_speed_pct: 65, allows_items: true },
+    behavior: crate::Behavior::POINT.and(crate::Behavior::DIRECTIONAL),
+    duration: 0,
+    channel: crate::ChannelPolicy {
+        move_speed_pct: 65,
+        allows_items: true,
+    },
     ..ability_from_data(AbilityId::MULTISHOT, MULTISHOT_DATA)
 };
 

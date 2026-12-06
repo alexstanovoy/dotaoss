@@ -491,7 +491,11 @@ fn beastmaster_primal_roar_bkb_pierce_knockback_haste_lotus_and_reset() {
     assert_eq!(fx.hp(banished), banished_hp);
     assert!(!fx.has_effect(banished, EffectId::PRIMAL_ROAR_SLOW));
     assert!(!fx.world.push.contains(banished));
-    assert_eq!(fx.pos(immune), immune_pos);
+    assert!(
+        fx.pos(immune).distance_squared(immune_pos) > 0,
+        "Primal Roar shove pierces debuff immunity"
+    );
+    assert!(fx.world.push.contains(immune));
     assert!(fx.hp(immune) < immune_hp);
     let slow = fx
         .world
