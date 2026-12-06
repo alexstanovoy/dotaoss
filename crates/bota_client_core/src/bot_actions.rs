@@ -38,6 +38,36 @@ fn reads_item_channel(unit: &UnitView) -> bool {
             .action_phase
             .is_some_and(|action| action.phase == UnitActionPhase::Channel)
 }
+
+/// Whether `unit` is actively casting or channeling the exact ability or item in `effect`.
+fn action_cast_active(unit: &UnitView, effect: Option<BotActionEffect>) -> bool {
+    match effect {
+        Some(BotActionEffect::Ability(ability)) => {
+            unit.cast.is_some_and(|cast| cast.ability == Some(ability))
+                || unit
+                    .channel
+                    .is_some_and(|channel| channel.ability == ability)
+        }
+        Some(BotActionEffect::Item(_)) => {
+            unit.cast.is_some_and(|cast| cast.ability.is_none()) || reads_item_channel(unit)
+        }
+        None => unit.cast.is_some() || unit.channel.is_some(),
+    }
+}
+
+/// The item ID and remaining backpack mute ticks in `slot`, covering bag, scroll, and neutral slots.
+fn unit_item_in_slot(unit: &UnitView, slot: bota_proto::ItemSlot) -> Option<(ItemId, u32)> {
+    if slot == bota_proto::ItemSlot::NEUTRAL {
+        unit.neutral.map(|eq| (eq.artifact, 0))
+    } else if slot == bota_proto::ItemSlot::TOWN_PORTAL {
+        unit.town_portal.map(|item| (item.id, item.mute_left))
+    } else {
+        unit.items
+            .get(usize::from(slot.0))
+            .and_then(Option::as_ref)
+            .map(|item| (item.id, item.mute_left))
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BotActionMode {
     Replace,
@@ -335,7 +365,7 @@ impl BotActions {
             && current.action.kind == BotActionType::UseAbility
             && view
                 .visible_unit(source)
-                .is_some_and(|unit| unit.cast.is_some() || unit.channel.is_some())
+                .is_some_and(|unit| action_cast_active(unit, current.action.effect))
         {
             current.cast_observed = true;
         }
@@ -467,15 +497,11 @@ impl BotActions {
         {
             return Some(ItemActionEnd::Failed);
         }
-        if let Some(BotActionEffect::Item(expected)) = current.action.effect {
-            let item = if slot == bota_proto::ItemSlot::TOWN_PORTAL {
-                unit.town_portal.as_ref()
-            } else {
-                unit.items.get(usize::from(slot.0)).and_then(Option::as_ref)
-            };
-            if item.is_none_or(|item| item.id != expected || item.mute_left > 0) {
-                return Some(ItemActionEnd::Failed);
-            }
+        if let Some(BotActionEffect::Item(expected)) = current.action.effect
+            && unit_item_in_slot(unit, slot)
+                .is_none_or(|(id, mute_left)| id != expected || mute_left > 0)
+        {
+            return Some(ItemActionEnd::Failed);
         }
         None
     }
@@ -565,15 +591,7 @@ impl BotActions {
                 }
                 // A never-started spell may be walking into range; an absent cast phase
                 // alone does not prove an ending.
-                match effect {
-                    BotActionEffect::Ability(ability) => {
-                        unit.cast.is_none_or(|cast| cast.ability != Some(ability))
-                            && unit
-                                .channel
-                                .is_none_or(|channel| channel.ability != ability)
-                    }
-                    BotActionEffect::Item(_) => unit.cast.is_none() && unit.channel.is_none(),
-                }
+                !action_cast_active(unit, Some(effect))
             }
             BotActionType::Idle => false,
         }
@@ -599,17 +617,10 @@ impl BotAction {
                     .get(usize::from(slot.0))
                     .map(|ability| BotActionEffect::Ability(ability.id)),
             ),
-            Order::Use { slot, .. } => {
-                let item = if slot == bota_proto::ItemSlot::TOWN_PORTAL {
-                    unit.town_portal.as_ref()
-                } else {
-                    unit.items.get(usize::from(slot.0)).and_then(Option::as_ref)
-                };
-                (
-                    BotActionType::UseAbility,
-                    item.map(|item| BotActionEffect::Item(item.id)),
-                )
-            }
+            Order::Use { slot, .. } => (
+                BotActionType::UseAbility,
+                unit_item_in_slot(unit, slot).map(|(id, _)| BotActionEffect::Item(id)),
+            ),
             _ => return None,
         };
         Some(Self {

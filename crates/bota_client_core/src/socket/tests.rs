@@ -667,3 +667,336 @@ fn a_threaded_clients_ping_and_order_latency_track_the_lines_round_trip() {
         assert_eq!(net.last_receipt().unwrap().tick, receipt_tick);
     }
 }
+
+#[test]
+fn broken_sink_queues_reconnect_orders_instead_of_writing_to_dead_channel() {
+    use super::{FrameSink, REDIALING, Shared};
+    use bota_proto::{LEN_PREFIX, Order, decode_payload};
+
+    struct LiveChannelSink(mpsc::Sender<ClientMsg>);
+
+    impl FrameSink for LiveChannelSink {
+        fn send_frames(&mut self, frames: &[Vec<u8>]) -> std::io::Result<()> {
+            for frame in frames {
+                self.0
+                    .send(decode_payload(&frame[LEN_PREFIX..]).expect("client msg"))
+                    .expect("channel still open");
+            }
+            Ok(())
+        }
+
+        fn abort(&mut self) {}
+    }
+
+    let (dead_tx, dead_rx) = mpsc::channel();
+    let shared = Shared::new(
+        Box::new(LiveChannelSink(dead_tx)),
+        Redial::DEFAULT,
+        super::DEFAULT_IO_TIMEOUT,
+    );
+    shared.lock().send(&hello()).expect("send hello");
+    assert!(matches!(dead_rx.try_recv(), Ok(ClientMsg::Hello { .. })));
+
+    // Simulate a reader-detected break while the old channel sink would still accept writes.
+    shared.lock().break_off();
+    shared
+        .state
+        .store(REDIALING, std::sync::atomic::Ordering::Release);
+
+    let queued_order = ClientMsg::Order {
+        seq: 77,
+        unit: None,
+        order: Order::Glyph,
+        seen: Some(3),
+        queue: false,
+    };
+    shared
+        .lock()
+        .send(&queued_order)
+        .expect("order during redial queues without error");
+    assert!(
+        dead_rx.try_recv().is_err(),
+        "order sent while broken/REDIALING must not be written into the dead sink channel"
+    );
+
+    // Adopting a fresh connection must replay Hello followed by the queued order.
+    let (fresh_tx, fresh_rx) = mpsc::channel();
+    let mut fresh = LiveChannelSink(fresh_tx);
+    shared
+        .lock()
+        .rejoin
+        .greet(&mut fresh)
+        .expect("greet fresh stream");
+    let greeted: Vec<ClientMsg> = fresh_rx.try_iter().collect();
+    assert_eq!(greeted.len(), 2);
+    assert!(matches!(greeted[0], ClientMsg::Hello { .. }));
+    assert_eq!(greeted[1], queued_order);
+}
+
+#[test]
+fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
+    use bota_proto::{FrameReader, Order};
+
+    fn read_n_client_msgs(peer: &mut std::net::TcpStream, count: usize) -> Vec<ClientMsg> {
+        let mut reader = FrameReader::new();
+        let mut out = Vec::new();
+        let mut buf = [0u8; 4096];
+        while out.len() < count {
+            let n = peer.read(&mut buf).expect("read client frame");
+            assert!(
+                n > 0,
+                "unexpected EOF waiting for {count} msgs, got {out:?}"
+            );
+            reader.push(&buf[..n]);
+            while let Some(msg) = reader.next_message::<ClientMsg>().expect("valid frame") {
+                out.push(msg);
+            }
+        }
+        out
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr").to_string();
+    let (second_ready_tx, second_ready_rx) = mpsc::channel();
+    let (send_seat_held_tx, send_seat_held_rx) = mpsc::channel();
+    let (third_ready_tx, third_ready_rx) = mpsc::channel();
+    let (send_welcome_tx, send_welcome_rx) = mpsc::channel();
+
+    let order_a = ClientMsg::Order {
+        seq: 11,
+        unit: None,
+        order: Order::Glyph,
+        seen: Some(1),
+        queue: false,
+    };
+    let order_b = ClientMsg::Order {
+        seq: 12,
+        unit: None,
+        order: Order::Buyback,
+        seen: Some(2),
+        queue: false,
+    };
+    let order_c = ClientMsg::Order {
+        seq: 13,
+        unit: None,
+        order: Order::Glyph,
+        seen: Some(3),
+        queue: false,
+    };
+
+    let server = thread::spawn(move || {
+        // Connection 1: reset right after Hello arrives.
+        let (first, _) = listener.accept().expect("accept 1");
+        let mut peek = [0u8; 256];
+        assert!(first.peek(&mut peek).expect("peek hello") > 0);
+        drop(first);
+
+        // Connection 2: receive Hello, pause while client queues order_a, then reply SeatHeld.
+        let (mut second, _) = listener.accept().expect("accept 2");
+        let second_msgs = read_n_client_msgs(&mut second, 1);
+        assert!(matches!(second_msgs[0], ClientMsg::Hello { .. }));
+        second_ready_tx.send(()).expect("notify second ready");
+        send_seat_held_rx.recv().expect("wait to send SeatHeld");
+        second
+            .write_all(
+                &encode_frame_to_vec(&ServerMsg::Refused {
+                    reason: RejectReason::SeatHeld,
+                })
+                .expect("encode SeatHeld"),
+            )
+            .expect("write SeatHeld");
+        drop(second);
+
+        // Connection 3: greeting must include Hello + order_a; then pause while client queues
+        // order_b, reply Welcome, and receive order_b (flushed on UP) followed by order_c.
+        let (mut third, _) = listener.accept().expect("accept 3");
+        let greeted = read_n_client_msgs(&mut third, 2);
+        third_ready_tx.send(()).expect("notify third ready");
+        send_welcome_rx.recv().expect("wait to send Welcome");
+        third
+            .write_all(
+                &encode_frame_to_vec(&ServerMsg::Welcome {
+                    player_id: PlayerId(1),
+                    slot: Some(SlotId(0)),
+                    tick_rate: 30,
+                    mode: TickMode::Lockstep,
+                })
+                .expect("encode Welcome"),
+            )
+            .expect("write Welcome");
+        let after_welcome = read_n_client_msgs(&mut third, 2);
+        (greeted, after_welcome)
+    });
+
+    let redial = Redial {
+        attempts: 5,
+        first_wait: Duration::from_millis(1),
+        longest_wait: Duration::from_millis(5),
+    };
+    let mut net = Net::connect_with(&addr, redial).expect("connect");
+    net.send(&hello()).expect("send hello");
+
+    second_ready_rx.recv().expect("second greeted");
+    assert!(net.is_redialing(), "still REDIALING before server answers");
+    net.send(&order_a).expect("queue order_a while REDIALING");
+    send_seat_held_tx.send(()).expect("trigger SeatHeld");
+
+    third_ready_rx.recv().expect("third greeted with order_a");
+    assert!(
+        net.is_redialing(),
+        "still REDIALING on third attempt before Welcome"
+    );
+    net.send(&order_b)
+        .expect("queue order_b after greet while REDIALING");
+    send_welcome_tx.send(()).expect("trigger Welcome");
+
+    let welcome = net
+        .recv_timeout(Duration::from_secs(5))
+        .expect("recv Welcome");
+    assert!(matches!(welcome, Some(ServerMsg::Welcome { .. })));
+    assert!(!net.is_redialing(), "UP once Welcome is received");
+    net.send(&order_c).expect("send order_c once UP");
+
+    let (greeted, after_welcome) = server.join().expect("server done");
+    assert!(matches!(greeted[0], ClientMsg::Hello { .. }));
+    assert_eq!(
+        greeted[1], order_a,
+        "order sent while REDIALING must survive SeatHeld and arrive in the next greeting"
+    );
+    assert_eq!(
+        after_welcome,
+        vec![order_b, order_c],
+        "order sent after greet while REDIALING must flush on UP before later live orders"
+    );
+}
+
+#[cfg(feature = "websocket")]
+#[test]
+fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_ws_sink() {
+    use bota_proto::{LEN_PREFIX, Order, decode_payload};
+    use tungstenite::Message;
+
+    fn read_ws_client_msg(ws: &mut tungstenite::WebSocket<std::net::TcpStream>) -> ClientMsg {
+        loop {
+            match ws.read().expect("read ws frame") {
+                Message::Binary(bytes) => {
+                    return decode_payload(&bytes[LEN_PREFIX..]).expect("decode client msg");
+                }
+                Message::Ping(_) | Message::Pong(_) => {}
+                other => panic!("unexpected ws message: {other:?}"),
+            }
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr").to_string();
+    let (second_ready_tx, second_ready_rx) = mpsc::channel();
+    let (send_seat_held_tx, send_seat_held_rx) = mpsc::channel();
+    let (third_ready_tx, third_ready_rx) = mpsc::channel();
+    let (send_welcome_tx, send_welcome_rx) = mpsc::channel();
+
+    let order_1 = ClientMsg::Order {
+        seq: 21,
+        unit: None,
+        order: Order::Glyph,
+        seen: Some(1),
+        queue: false,
+    };
+    let order_2 = ClientMsg::Order {
+        seq: 22,
+        unit: None,
+        order: Order::Buyback,
+        seen: Some(2),
+        queue: false,
+    };
+    let order_3 = ClientMsg::Order {
+        seq: 23,
+        unit: None,
+        order: Order::Glyph,
+        seen: Some(3),
+        queue: false,
+    };
+
+    let server = thread::spawn(move || {
+        // WS #1: read Hello, then drop TCP without close handshake to force REDIALING.
+        let (tcp1, _) = listener.accept().expect("accept ws 1");
+        let mut ws1 = tungstenite::accept(tcp1).expect("handshake ws 1");
+        assert!(matches!(
+            read_ws_client_msg(&mut ws1),
+            ClientMsg::Hello { .. }
+        ));
+        drop(ws1);
+
+        // WS #2: read Hello, let client send order_1 while REDIALING, then reply SeatHeld.
+        let (tcp2, _) = listener.accept().expect("accept ws 2");
+        let mut ws2 = tungstenite::accept(tcp2).expect("handshake ws 2");
+        assert!(matches!(
+            read_ws_client_msg(&mut ws2),
+            ClientMsg::Hello { .. }
+        ));
+        second_ready_tx.send(()).expect("notify ws 2 ready");
+        send_seat_held_rx.recv().expect("wait for SeatHeld");
+        ws2.send(Message::Binary(
+            encode_frame_to_vec(&ServerMsg::Refused {
+                reason: RejectReason::SeatHeld,
+            })
+            .expect("encode SeatHeld")
+            .into(),
+        ))
+        .expect("send SeatHeld");
+        drop(ws2);
+
+        // WS #3: greeting carries Hello + order_1; after Welcome, order_2 flushes then order_3.
+        let (tcp3, _) = listener.accept().expect("accept ws 3");
+        let mut ws3 = tungstenite::accept(tcp3).expect("handshake ws 3");
+        let g0 = read_ws_client_msg(&mut ws3);
+        let g1 = read_ws_client_msg(&mut ws3);
+        third_ready_tx.send(()).expect("notify ws 3 ready");
+        send_welcome_rx.recv().expect("wait for Welcome");
+        ws3.send(Message::Binary(
+            encode_frame_to_vec(&ServerMsg::Welcome {
+                player_id: PlayerId(1),
+                slot: Some(SlotId(0)),
+                tick_rate: 30,
+                mode: TickMode::Lockstep,
+            })
+            .expect("encode Welcome")
+            .into(),
+        ))
+        .expect("send Welcome");
+        let a0 = read_ws_client_msg(&mut ws3);
+        let a1 = read_ws_client_msg(&mut ws3);
+        (vec![g0, g1], vec![a0, a1])
+    });
+
+    let redial = Redial {
+        attempts: 5,
+        first_wait: Duration::from_millis(1),
+        longest_wait: Duration::from_millis(5),
+    };
+    let mut net = Net::connect_with(&format!("ws://{addr}"), redial).expect("ws connect");
+    net.send(&hello()).expect("send hello");
+
+    second_ready_rx.recv().expect("ws 2 greeted");
+    assert!(net.is_redialing());
+    net.send(&order_1).expect("queue order_1 while REDIALING");
+    send_seat_held_tx.send(()).expect("send SeatHeld");
+
+    third_ready_rx.recv().expect("ws 3 greeted with order_1");
+    assert!(net.is_redialing());
+    net.send(&order_2)
+        .expect("queue order_2 after greet while REDIALING");
+    send_welcome_tx.send(()).expect("send Welcome");
+
+    let welcome = net
+        .recv_timeout(Duration::from_secs(5))
+        .expect("recv Welcome");
+    assert!(matches!(welcome, Some(ServerMsg::Welcome { .. })));
+    assert!(!net.is_redialing());
+    net.send(&order_3).expect("send order_3 once UP");
+
+    let (greeted, after_welcome) = server.join().expect("ws server done");
+    assert!(matches!(greeted[0], ClientMsg::Hello { .. }));
+    assert_eq!(greeted[1], order_1);
+    assert_eq!(after_welcome, vec![order_2, order_3]);
+}

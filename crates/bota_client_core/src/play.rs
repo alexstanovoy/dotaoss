@@ -168,13 +168,12 @@ fn take_turn<E, I: IntoIterator<Item = IssuedOrder>>(
     decide: &mut impl FnMut(&ClientSession) -> I,
 ) -> Result<u32, PlayError<E>> {
     let hero_down = session.own_hero().is_none();
-    let retained_body = session
-        .own_player()
-        .is_some_and(|player| player.unit.is_some());
+    let own_hero_id = session.own_player().and_then(|player| player.unit);
+    let retained_body = own_hero_id.is_some();
     let mut unsent = 0u32;
     for order in decide(session) {
         if hero_down
-            && order.unit.is_none()
+            && (order.unit.is_none() || order.unit == own_hero_id)
             && bota_core::order_waits_for_hero(order.order, retained_body)
         {
             unsent = unsent.saturating_add(1);

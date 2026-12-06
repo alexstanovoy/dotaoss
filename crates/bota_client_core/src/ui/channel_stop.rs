@@ -20,9 +20,8 @@ pub struct ChannelStops {
 }
 
 impl App {
-    /// Whether one of the hero's channels is running that the options keep
-    /// orders back for.
-    fn channel_holds_orders(&self) -> bool {
+    /// Whether the hero is channeling and the player's options hold non-stop orders for it.
+    pub(crate) fn channel_holds_orders(&self) -> bool {
         let (Some(view), Some(slot)) = (self.view(), self.my_slot) else {
             return false;
         };
@@ -116,7 +115,7 @@ impl App {
     /// channels, Smoke Screen while Tricks of the Trade runs, and any other spell while a
     /// Scepter-holding Lich channels Sinister Gaze. An immediate one breaks a channel it does
     /// not ignore.
-    fn leaves_channel_be(&self, order: Order) -> bool {
+    pub(crate) fn leaves_channel_be(&self, order: Order) -> bool {
         use bota_proto::{AbilityId, EffectId};
         let Some(hero) = self.view().and_then(|view| view.unit(self.my_hero()?)) else {
             return false;
@@ -159,9 +158,14 @@ impl App {
                     || bota_core::ability_def(id).is_some_and(|def| def.ignores_channel())
             }
             Order::Use { slot, .. } => {
+                let item = if slot == bota_proto::ItemSlot::NEUTRAL {
+                    hero.neutral.map(|eq| eq.artifact)
+                } else {
+                    crate::orders::item_in(hero, slot).map(|held| held.id)
+                };
                 oblivion_drain
-                    || crate::orders::item_in(hero, slot)
-                        .and_then(|held| bota_core::item_def(held.id))
+                    || item
+                        .and_then(bota_core::item_def)
                         .is_some_and(|def| def.ignores_channel)
             }
             _ => false,

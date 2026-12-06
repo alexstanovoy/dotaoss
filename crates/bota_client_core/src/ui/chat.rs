@@ -120,7 +120,7 @@ impl App {
         match msg {
             ServerMsg::Heard(heard) => {
                 let dead = match heard.from {
-                    Speaker::Seat(slot) => self.player(slot).is_some_and(|p| p.unit.is_none()),
+                    Speaker::Seat(slot) => self.player(slot).is_some_and(|p| p.respawn_left > 0),
                     Speaker::Spectator(_) => false,
                 };
                 self.chat.push(ChatLine {

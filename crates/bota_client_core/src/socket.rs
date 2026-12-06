@@ -9,6 +9,7 @@ mod tcp;
 #[cfg(feature = "websocket")]
 mod ws;
 
+use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
@@ -204,6 +205,9 @@ const UP: u8 = 0;
 const REDIALING: u8 = 1;
 const CLOSED: u8 = 2;
 
+/// Orders and lobby updates buffered while `REDIALING` after the fresh stream's greeting went out.
+const MAX_PENDING_AFTER_GREET: usize = 64;
+
 /// The writing half of a [`Net`] and its state, shared by the caller and the
 /// reader thread.
 struct Shared {
@@ -230,16 +234,37 @@ struct Outgoing {
     sink: Box<dyn FrameSink>,
     redial: Redial,
     rejoin: Rejoin,
-    /// A send failed: the reader dials again rather than take the end of
-    /// its stream for a clean close.
+    /// A send failed or the link is reconnecting: sends queue for the fresh
+    /// connection until the server confirms it (`UP`), rather than writing into
+    /// a broken or unconfirmed sink.
     broken: bool,
+    /// The fresh stream was greeted during `REDIALING`; later sends buffer here
+    /// until `UP` (flushed) or the next redial attempt (moved to `rejoin.unsent`).
+    greeted: bool,
+    pending_after_greet: VecDeque<ClientMsg>,
+    /// The reader thread has exited for good.
+    closed: bool,
 }
 
 impl Outgoing {
-    /// Sends one message; one that fails while a redial will follow is kept
-    /// for the fresh connection and is no error.
+    /// Sends one message; one that fails (or arrives while reconnecting) while
+    /// a redial will follow is kept for the fresh connection and is no error.
     fn send(&mut self, message: &ClientMsg) -> std::io::Result<()> {
         let message = outgoing(self.redial, &mut self.rejoin, message);
+        if self.broken {
+            if !self.closed && self.redial.attempts > 0 && self.rejoin.wanted() {
+                if self.greeted {
+                    self.defer_after_greet(message);
+                } else {
+                    self.rejoin.unsent(message);
+                }
+                return Ok(());
+            }
+            return Err(std::io::Error::new(
+                ErrorKind::BrokenPipe,
+                "the connection is broken",
+            ));
+        }
         match send_message(&mut *self.sink, &message) {
             Err(error) if may_redial(self.redial, &self.rejoin, &error) => {
                 self.rejoin.unsent(message);
@@ -247,6 +272,29 @@ impl Outgoing {
                 Ok(())
             }
             sent => sent,
+        }
+    }
+
+    fn defer_after_greet(&mut self, msg: ClientMsg) {
+        if matches!(
+            msg,
+            ClientMsg::Order { .. }
+                | ClientMsg::PickHero { .. }
+                | ClientMsg::SetReady(_)
+                | ClientMsg::ViewAs { .. }
+                | ClientMsg::Catalogue(_)
+                | ClientMsg::Compress(_)
+        ) {
+            if self.pending_after_greet.len() == MAX_PENDING_AFTER_GREET {
+                self.pending_after_greet.pop_front();
+            }
+            self.pending_after_greet.push_back(msg);
+        }
+    }
+
+    fn drain_pending_to_rejoin(&mut self) {
+        for msg in self.pending_after_greet.drain(..) {
+            self.rejoin.unsent(msg);
         }
     }
 
@@ -265,6 +313,9 @@ impl Shared {
                 redial,
                 rejoin: Rejoin::new(),
                 broken: false,
+                greeted: false,
+                pending_after_greet: VecDeque::new(),
+                closed: false,
             }),
             io_timeout,
             state: AtomicU8::new(UP),
@@ -370,9 +421,25 @@ impl Shared {
     }
 
     fn heard_from_server(&self) -> bool {
-        self.state
+        if self
+            .state
             .compare_exchange(REDIALING, UP, Ordering::AcqRel, Ordering::Relaxed)
-            .is_ok()
+            .is_err()
+        {
+            return false;
+        }
+        let mut out = self.lock();
+        out.broken = false;
+        out.greeted = false;
+        while let Some(msg) = out.pending_after_greet.pop_front() {
+            if send_message(&mut *out.sink, &msg).is_err() {
+                out.rejoin.unsent(msg);
+                out.drain_pending_to_rejoin();
+                out.break_off();
+                break;
+            }
+        }
+        true
     }
 
     fn elapsed(&self) -> Duration {
@@ -388,7 +455,7 @@ impl Shared {
         let due = self.meter.lock().expect("meter lock").probe(self.elapsed());
         if let Some(probe) = due {
             let mut out = self.lock();
-            if send_message(&mut *out.sink, &probe).is_err() {
+            if !out.broken && send_message(&mut *out.sink, &probe).is_err() {
                 out.break_off();
             }
         }
@@ -428,10 +495,13 @@ impl Shared {
         cause: std::io::Error,
     ) -> std::io::Result<Box<dyn FrameSource>> {
         let (policy, mut spent) = {
-            let out = self.lock();
+            let mut out = self.lock();
             if !may_redial(out.redial, &out.rejoin, &cause) {
                 return Err(cause);
             }
+            out.drain_pending_to_rejoin();
+            out.greeted = false;
+            out.break_off();
             (out.redial, out.rejoin.spent)
         };
         if self.state.swap(REDIALING, Ordering::AcqRel) != REDIALING {
@@ -445,10 +515,11 @@ impl Shared {
             || endpoint.open(self.io_timeout, self.io_timeout),
             |mut stream| {
                 let mut out = self.lock();
+                out.drain_pending_to_rejoin();
                 out.rejoin.greet(&mut *stream)?;
                 let (reader, sink) = stream.split()?;
                 out.sink = sink;
-                out.broken = false;
+                out.greeted = true;
                 fresh = Some(reader);
                 Ok(())
             },
@@ -595,13 +666,15 @@ impl Net {
 fn read_on(
     shared: Arc<Shared>,
     endpoint: &Endpoint,
-    mut stream: Box<dyn FrameSource>,
+    stream: Box<dyn FrameSource>,
     tx: &SyncSender<Inbound>,
 ) {
     let caller_gone = |shared: &Arc<Shared>| Arc::strong_count(shared) == 1;
+    let mut stream = Some(stream);
     loop {
+        let mut active = stream.take().expect("active stream");
         let (mut gone, mut held) = (false, false);
-        let read = read_messages(&mut *stream, |stream, msg| {
+        let read = read_messages(&mut *active, |stream, msg| {
             if matches!(msg, ServerMsg::Ping) {
                 if shared.heard_from_server() {
                     shared.wake();
@@ -633,7 +706,7 @@ fn read_on(
             gone = !held && !shared.hand_over(tx, stream, msg);
             !gone && !held
         });
-        let broken = std::mem::take(&mut shared.lock().broken);
+        let broken = shared.lock().broken;
         let cause = match read {
             _ if gone || caller_gone(&shared) => break,
             _ if held => shared.lock().rejoin.again(),
@@ -642,20 +715,22 @@ fn read_on(
                 std::io::Error::new(ErrorKind::BrokenPipe, "failed to send client message")
             }
             Ok(()) => {
-                if let Some(status) = stream.websocket_close_status() {
+                if let Some(status) = active.websocket_close_status() {
                     shared.close_status.store(status, Ordering::Relaxed);
                 }
                 break;
             }
         };
+        drop(active);
         match shared.reconnect(endpoint, cause) {
-            Ok(fresh) => stream = fresh,
+            Ok(fresh) => stream = Some(fresh),
             Err(error) => {
                 let _ = tx.send((Err(error), 0));
                 break;
             }
         }
     }
+    shared.lock().closed = true;
     shared.state.store(CLOSED, Ordering::Release);
     shared.wake();
 }

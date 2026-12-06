@@ -297,7 +297,9 @@ impl App {
 pub fn press(app: &App, slot: Slot, ctrl: bool) -> Press {
     let edda_in = |at| {
         app.item_in(at)
-            .is_some_and(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA)
+            .filter(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA)
+            .and_then(|item| bota_core::item_def(item.id))
+            .is_some_and(|def| bota_core::can_use_item_slot(usize::from(at), def))
     };
     if let Slot::Item(at) = slot
         && edda_in(at)
@@ -321,61 +323,86 @@ pub fn press(app: &App, slot: Slot, ctrl: bool) -> Press {
             Press::Nothing
         };
     }
+    let held = filled(app, slot);
     if !ctrl
         && app.aiming == Some(slot)
-        && let Slot::Item(at) = slot
-        && app
-            .item_in(at)
-            .is_some_and(|item| item.id == bota_proto::ItemId::SWIFT_BLINK)
-        && filled(app, slot) == Some(Some(Aim::Point))
+        && let Some(Some(aim)) = held
     {
-        return SelfCastMode::FountainPoint.press(
-            slot,
-            app.commanded(),
-            app.scenery_map()
-                .zip(app.ordering_team())
-                .map(|(map, team)| bota_core::fountain_pos(bota_core::map_of(map), team)),
-        );
+        return double_tap(app, slot, aim);
     }
-    if !ctrl
-        && app.aiming == Some(slot)
-        && let Slot::Ability(at) = slot
-        && let Some(ability) = app
-            .slot_unit()
-            .and_then(|unit| unit.abilities.get(usize::from(at)))
-    {
-        if ability.id == bota_proto::AbilityId::DARK_PORTAL {
-            return Press::Send(order_for(slot, Target::None));
-        }
-        if bota_core::ability_def(ability.id).is_some_and(|def| def.at_an_enemy) {
-            return Press::Nothing;
-        }
-    }
-    decide(slot, ctrl, filled(app, slot), app.aiming, app.commanded())
+    decide(slot, ctrl, held, app.aiming, app.commanded())
 }
 
-#[derive(Clone, Copy)]
-enum SelfCastMode {
-    Unit,
-    Fountain,
-    FountainPoint,
-}
-
-impl SelfCastMode {
-    fn press(
-        self,
-        slot: Slot,
-        unit: Option<EntityId>,
-        fountain: Option<bota_proto::Vec2>,
-    ) -> Press {
-        let target = match self {
-            Self::Unit => unit.map(Target::Unit),
-            Self::Fountain => Some(Target::None),
-            Self::FountainPoint => fountain.map(Target::Pos),
-        };
-        target.map_or(Press::Nothing, |target| {
-            Press::Send(order_for(slot, target))
-        })
+fn double_tap(app: &App, slot: Slot, aim: Aim) -> Press {
+    use bota_proto::AlternateAction as Alt;
+    let fountain = || {
+        let team = app.ordering_team()?;
+        if let Some(statics) = app.statics() {
+            return Some(statics.fountains()[bota_core::side_index(team)?]);
+        }
+        let map = app.scenery_map()?;
+        Some(bota_core::fountain_pos(bota_core::map_of(map), team))
+    };
+    let (action, fountain_none) = match slot {
+        Slot::Ability(at) => {
+            let Some(unit) = app.slot_unit() else {
+                return Press::Nothing;
+            };
+            let Some(ability) = unit.abilities.get(usize::from(at)) else {
+                return Press::Nothing;
+            };
+            let eff = bota_core::ability_def(ability.id).map(|def| {
+                let ctx = app.ability_eval_context(unit);
+                ctx.targeting(def, ability.on)
+            });
+            let action = ability.alternate_action.or_else(|| {
+                let eff = eff.as_ref()?;
+                let upgrades = app
+                    .view()
+                    .and_then(|view| {
+                        unit.owner
+                            .and_then(|owner| view.player(owner))
+                            .and_then(|player| player.upgrades)
+                    })
+                    .unwrap_or_default();
+                bota_core::ability_alternate_action(eff, ability.passive, upgrades)
+            });
+            let fountain_none = aim == Aim::Building
+                || eff
+                    .as_ref()
+                    .is_some_and(|def| bota_core::ability_aimed_right(def, &Target::None));
+            (action, fountain_none)
+        }
+        Slot::Item(at) => {
+            let Some(item) = app.item_in(at) else {
+                return Press::Nothing;
+            };
+            let action = item.alternate_action.or_else(|| {
+                let def = bota_core::item_def(item.id)?;
+                bota_core::item_alternate_action(def, item.aim)
+            });
+            (action, aim == Aim::Building)
+        }
+    };
+    match action {
+        Some(Alt::Fountain) if fountain_none => Press::Send(order_for(slot, Target::None)),
+        Some(Alt::Fountain) => fountain().map_or(Press::Nothing, |pos| {
+            Press::Send(order_for(slot, Target::Pos(pos)))
+        }),
+        Some(Alt::NoneTarget) => Press::Send(order_for(slot, Target::None)),
+        Some(Alt::SelfUnit) => app.commanded().map_or(Press::Nothing, |id| {
+            Press::Send(order_for(slot, Target::Unit(id)))
+        }),
+        Some(Alt::SelfPosition) => app.slot_unit().map_or(Press::Nothing, |unit| {
+            Press::Send(order_for(slot, Target::Pos(unit.pos)))
+        }),
+        Some(Alt::SwitchMode) => match slot {
+            Slot::Item(at) if app.item_in(at).is_some_and(|item| item.dispenser.is_some()) => {
+                Press::Send(Order::SwitchWard { slot: ItemSlot(at) })
+            }
+            _ => Press::Nothing,
+        },
+        Some(Alt::ToggleAuto) | None => Press::Nothing,
     }
 }
 
@@ -406,8 +433,12 @@ pub fn decide(
     };
     if aiming == Some(slot) {
         match aim {
-            Aim::Building => return SelfCastMode::Fountain.press(slot, commanded, None),
-            Aim::Unit => return SelfCastMode::Unit.press(slot, commanded, None),
+            Aim::Building => return Press::Send(order_for(slot, Target::None)),
+            Aim::Unit => {
+                return commanded.map_or(Press::Nothing, |id| {
+                    Press::Send(order_for(slot, Target::Unit(id)))
+                });
+            }
             _ => {}
         }
     }
@@ -425,7 +456,7 @@ fn filled(app: &App, slot: Slot) -> Option<Option<Aim>> {
             .abilities
             .get(usize::from(at))
             .filter(|held| held.id != bota_proto::AbilityId::EMPTY)
-            .map(|held| Some(held.aim)),
+            .map(|held| (!held.passive).then_some(held.aim)),
         Slot::Item(at) => {
             let item = app.item_in(at)?;
             let def = bota_core::item_def(item.id)?;

@@ -471,17 +471,23 @@ impl ClientSession {
     fn reset_viewer_caches(&mut self, view: &WorldView) {
         self.tracks = Tracks::default();
         self.memory = BodyMemory::default();
+        self.missiles = Missiles::default();
+        self.recent_events.clear();
+        self.recent_team_lines.clear();
         self.scan = scan::ScanFacts::default();
         self.neutral.prune(view, view.viewer);
     }
 
-    /// Flushes last-seen entity tracks, remembered bodies, and scan facts when the local POV's
-    /// fog team changes (`Intent::NextEyes`), and optionally prunes `neutral` for a live
-    /// `ViewAs` spectator switch.
+    /// Flushes last-seen entity tracks, remembered bodies, missiles, event logs, and scan facts
+    /// when the local POV's fog team changes (`Intent::NextEyes`), and optionally prunes `neutral`
+    /// for a live `ViewAs` spectator switch.
     #[cfg(feature = "ui")]
     pub(crate) fn flush_pov_caches(&mut self, prune_neutral_for: Option<Team>) {
         self.tracks = Tracks::default();
         self.memory = BodyMemory::default();
+        self.missiles = Missiles::default();
+        self.recent_events.clear();
+        self.recent_team_lines.clear();
         self.scan = scan::ScanFacts::default();
         if let (Some(team), Some(view)) = (prune_neutral_for, &self.current) {
             self.neutral.prune(view, Some(team));

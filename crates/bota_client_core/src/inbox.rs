@@ -135,7 +135,11 @@ impl Inbox {
             return 0;
         };
         let tick = match &self.entries[at].message {
-            ServerMsg::Snapshot { view } if view.tick < newer.tick => view.tick,
+            ServerMsg::Snapshot { view }
+                if view.tick < newer.tick && view.viewer == newer.viewer =>
+            {
+                view.tick
+            }
             _ => return 0,
         };
         // The events of a tick come after its snapshot; without them the tick is not complete.
@@ -503,6 +507,44 @@ mod tests {
         assert!(
             decoded_bytes <= MAX_INBOX_BYTES,
             "held decoded event memory {decoded_bytes} exceeded cap {MAX_INBOX_BYTES}"
+        );
+    }
+
+    #[test]
+    fn snapshots_never_fold_events_across_a_viewer_switch() {
+        let mut inbox = Inbox::default();
+        for tick in 1..=u32::try_from(FOLD_FROM).expect("small") {
+            inbox
+                .push(ServerMsg::Snapshot {
+                    view: WorldView {
+                        tick,
+                        viewer: Some(bota_proto::Team::Radiant),
+                        ..Default::default()
+                    },
+                })
+                .expect("radiant snapshot");
+            inbox.push(events(tick)).expect("radiant events");
+        }
+        let switch_tick = u32::try_from(FOLD_FROM).expect("small") + 1;
+        inbox
+            .push(ServerMsg::Snapshot {
+                view: WorldView {
+                    tick: switch_tick,
+                    viewer: Some(bota_proto::Team::Dire),
+                    ..Default::default()
+                },
+            })
+            .expect("dire snapshot");
+        inbox.push(events(switch_tick)).expect("dire events");
+
+        let taken = inbox.take_all();
+        let views = snapshots(&taken);
+        let dire = views.last().expect("dire snapshot");
+        assert_eq!(dire.tick, switch_tick);
+        assert_eq!(dire.viewer, Some(bota_proto::Team::Dire));
+        assert!(
+            dire.skipped_ticks.is_empty(),
+            "Radiant events must never fold into Dire's skipped_ticks across a viewer switch"
         );
     }
 }

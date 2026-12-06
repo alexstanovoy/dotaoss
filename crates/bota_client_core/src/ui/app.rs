@@ -1250,10 +1250,22 @@ impl App {
             .or(self.my_slot)
     }
 
-    /// Whether the current selection is a unit this seat drives, or nothing
+    /// Whether the current selection is a unit this seat drives (including a
+    /// fallen controlled hero whose stash and kit stay manageable), or nothing
     /// is selected.
     pub fn controls_selection(&self) -> bool {
-        self.selected.is_none_or(|id| self.drives(id))
+        self.selected
+            .is_none_or(|id| self.drives(id) || self.is_dead_controlled_hero(id))
+    }
+
+    fn is_dead_controlled_hero(&self, id: EntityId) -> bool {
+        self.view().is_some_and(|view| {
+            view.players.iter().any(|player| {
+                player.unit == Some(id)
+                    && player.respawn_left > 0
+                    && self.controls_seat(player.slot)
+            })
+        })
     }
 
     /// The team whose fog this client lives under. Absent for spectators,
@@ -1427,6 +1439,7 @@ impl App {
             && bota_core::order_queues(issued.order)
             && !issued.queue
             && !self.kept_through_channel(&issued)
+            && !(self.channel_holds_orders() && self.leaves_channel_be(issued.order))
         {
             self.held_order = None;
         }

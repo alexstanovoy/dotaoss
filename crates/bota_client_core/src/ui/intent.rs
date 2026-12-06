@@ -281,7 +281,6 @@ impl App {
             self.ally_aim = Some(slot);
             return;
         }
-        self.ally_aim = None;
         match press(self, slot, ctrl) {
             Press::Send(order) => {
                 self.clear_cursor();
