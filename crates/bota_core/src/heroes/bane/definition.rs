@@ -21,6 +21,7 @@ pub const NIGHTMARE_END: AbilityDef = AbilityDef {
         .with_cast_while_stunned(true)).behavior.without(crate::Behavior::TOGGLE),
     ..ability_from_data(AbilityId::NIGHTMARE_END, &data::BANE_NIGHTMARE_END)
         .with_hidden(false)
+        .with_bar(crate::BarRule::WhileCompanionReady)
         .with_behavior_flags(crate::Behavior::IMMEDIATE)
         .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
         .with_cast_while_stunned(true)

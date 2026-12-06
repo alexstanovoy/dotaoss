@@ -24,6 +24,10 @@ pub const ROCK_THROW: AbilityDef = ability_from_data(AbilityId::ROCK_THROW, ROCK
 pub const ONSLAUGHT_RELEASE: AbilityDef =
     ability_from_data(AbilityId::ONSLAUGHT_RELEASE, ONSLAUGHT_RELEASE_DATA)
         .with_hidden(false)
+        .with_bar(crate::BarRule::WhileAnyEffect(&[
+            bota_proto::EffectId::ONSLAUGHT_WINDUP,
+            bota_proto::EffectId::ONSLAUGHT_RUSH,
+        ]))
         .with_range(0);
 
 pub const PULVERIZE: AbilityDef = AbilityDef {

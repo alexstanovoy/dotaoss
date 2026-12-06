@@ -409,8 +409,8 @@ fn solar_guardian_recalls_celestial_hammer_before_takeoff() {
     game.place(2, east(-1600));
     game.learn(0, AbilityId::CELESTIAL_HAMMER);
     game.learn(0, AbilityId::SOLAR_GUARDIAN);
-    let converge = game.slot(0, AbilityId::CONVERGE);
     game.cast(0, AbilityId::CELESTIAL_HAMMER, Target::Pos(east(650)));
+    let converge = game.slot(0, AbilityId::CONVERGE);
 
     let guardian = game.slot(0, AbilityId::SOLAR_GUARDIAN);
     game.order(

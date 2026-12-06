@@ -345,8 +345,14 @@ fn freezing_field_channel_slow_explosions_stop_and_l20_talent() {
         m.kind.effect_id() == EffectId::FREEZING_FIELD_SLOW
     }));
 
-    // Stop Freezing Field cancels immediately.
-    f.cast(0, 5, Target::None);
+    // Without Scepter, Freezing Field is a stationary channel cancelled by a stop order
+    // (FREEZING_FIELD_STOP only swaps in with Scepter, tested below).
+    f.order(
+        0,
+        Order::Move {
+            target: Target::None,
+        },
+    );
     f.step(2);
     assert!(!f.world.has_freezing_field(f.hero));
 

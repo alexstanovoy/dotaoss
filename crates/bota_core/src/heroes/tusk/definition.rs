@@ -20,7 +20,11 @@ abilities!(
         .with_scepter(true)
         .with_hidden(false)
         .with_block(BlockTiming::Cast),
-    LAUNCH_SNOWBALL.with_hidden(false),
+    LAUNCH_SNOWBALL
+        .with_hidden(false)
+        .with_bar(crate::BarRule::WhileEffect(
+            bota_proto::EffectId::TUSK_SNOWBALL_MOVEMENT,
+        )),
 );
 
 const ABILITY_IDS: &[AbilityId] = &[

@@ -2488,7 +2488,7 @@ impl World {
         own_side: bool,
     ) -> bool {
         if !self.drafted_kits.enabled
-            && let Some(shown) = self.native_upgrade_slot_shown(entity, held)
+            && let Some(shown) = self.native_upgrade_slot_shown(entity, held, own_side)
         {
             return shown;
         }
@@ -2545,6 +2545,7 @@ impl World {
         &self,
         entity: Entity,
         held: &crate::game::AbilityState,
+        own_side: bool,
     ) -> Option<bool> {
         if Self::is_souvenir_slot(held.id) {
             return Some(true);
@@ -2564,12 +2565,23 @@ impl World {
             bota_core::BarRule::WhileEffect(effect) => {
                 return Some(self.has_effect(entity, effect));
             }
+            bota_core::BarRule::WhileEffectWithUpgrade(effect, upgrade) => {
+                let has_upgrade = match upgrade {
+                    bota_core::HeroUpgrade::Scepter => self.has_scepter(entity),
+                    bota_core::HeroUpgrade::Shard => self.has_shard(entity),
+                    bota_core::HeroUpgrade::MoonShard => false,
+                };
+                return Some(has_upgrade && self.has_effect(entity, effect));
+            }
             bota_core::BarRule::WhileAnyEffect(effects) => {
                 return Some(
                     effects
                         .iter()
                         .any(|&effect| self.has_effect(entity, effect)),
                 );
+            }
+            bota_core::BarRule::WhileCompanionReady => {
+                return Some(own_side && self.companion_ready(entity, held.id));
             }
             bota_core::BarRule::InParentButton => return Some(false),
         }
@@ -2708,7 +2720,9 @@ impl World {
             bota_proto::HeroUpgrades::default(),
         );
         view.max_level = book.max_level(ability.id);
-        view.visible = bota_core::ability_visible(ability.id, |e| self.has_effect(entity, e));
+        view.visible = bota_core::ability_visible(ability.id, self.has_scepter(entity), |e| {
+            self.has_effect(entity, e)
+        });
         view
     }
 
@@ -2735,7 +2749,9 @@ impl World {
             });
         let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
         view.max_level = book.max_level(ability.id);
-        view.visible = bota_core::ability_visible(ability.id, |e| self.has_effect(entity, e));
+        view.visible = bota_core::ability_visible(ability.id, self.has_scepter(entity), |e| {
+            self.has_effect(entity, e)
+        });
         if !self.linked_command_active(entity, ability.id) {
             view.level = Some(0);
         }

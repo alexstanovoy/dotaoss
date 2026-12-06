@@ -10,7 +10,10 @@ abilities!(
         .with_cast_range(CastRange::Levels(data::KUNKKA_X_MARKS_THE_SPOT.cast_range)),
     ADMIRALS_RUM.with_hidden(false),
     TIDAL_WAVE.with_hidden(false).with_shard(true),
-    KUNKKA_RETURN.with_hidden(false).with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
+    KUNKKA_RETURN
+        .with_hidden(false)
+        .with_bar(crate::BarRule::WhileCompanionReady)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
 );
 
 pub const ABILITIES: &[AbilityDef] = &[

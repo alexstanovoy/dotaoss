@@ -191,8 +191,9 @@ pub const FREEZING_FIELD_STOP: AbilityDef = AbilityDef {
     pierces: Pierces::Yes,
     ..imported_facts(&CRYSTAL_MAIDEN_FREEZING_FIELD_STOP)
 }
-.with_bar(crate::BarRule::WhileEffect(
+.with_bar(crate::BarRule::WhileEffectWithUpgrade(
     bota_proto::EffectId::FREEZING_FIELD,
+    crate::HeroUpgrade::Scepter,
 ));
 
 /// Compile-time verification against imported Dota 7.42 hero script.

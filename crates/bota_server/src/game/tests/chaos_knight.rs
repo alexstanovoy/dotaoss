@@ -666,18 +666,15 @@ fn armageddon_end_stays_off_bar_until_armageddon_runs_and_cancels_on_cast() {
     assert!(fx.has_effect(hero, EffectId::ARMAGEDDON_WINDUP));
     let windup = own_abilities(&fx);
     assert!(
-        windup
-            .iter()
-            .find(|ab| ab.id == AbilityId::ARMAGEDDON_END)
-            .is_some_and(|ab| ab.visible),
-        "windup bar must show ARMAGEDDON_END: {windup:?}"
+        !windup.iter().any(|ab| ab.id == AbilityId::ARMAGEDDON_END),
+        "windup bar must keep ARMAGEDDON_END hidden: {windup:?}"
     );
     assert!(
         windup
             .iter()
             .find(|ab| ab.id == AbilityId::ARMAGEDDON)
-            .is_some_and(|ab| !ab.visible),
-        "ARMAGEDDON must hide behind its stop during windup"
+            .is_some_and(|ab| ab.visible),
+        "ARMAGEDDON must stay visible during windup"
     );
 
     fx.step(rules::TICKS_PER_SECOND);
@@ -689,6 +686,13 @@ fn armageddon_end_stays_off_bar_until_armageddon_runs_and_cancels_on_cast() {
             .find(|ab| ab.id == AbilityId::ARMAGEDDON_END)
             .is_some_and(|ab| ab.visible),
         "charge bar must show ARMAGEDDON_END: {charge:?}"
+    );
+    assert!(
+        charge
+            .iter()
+            .find(|ab| ab.id == AbilityId::ARMAGEDDON)
+            .is_some_and(|ab| !ab.visible),
+        "ARMAGEDDON must hide behind its stop during charge"
     );
 
     fx.cast_projected(hero, AbilityId::ARMAGEDDON_END, Target::None);

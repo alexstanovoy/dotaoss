@@ -505,7 +505,7 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
-            0x8359_0df0_b9f7_a8e6,
+            0x2cb0_1dce_9c85_1cb0,
         ),
         (HeroId::SVEN, None, 0x51fa_0b39_99ef_15c9),
     ];

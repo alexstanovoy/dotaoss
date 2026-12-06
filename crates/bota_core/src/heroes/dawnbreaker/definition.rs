@@ -20,6 +20,7 @@ pub const LUMINOSITY: AbilityDef = ability_from_data(AbilityId::LUMINOSITY, LUMI
 
 pub const CONVERGE: AbilityDef = ability_from_data(AbilityId::CONVERGE, CONVERGE_DATA)
     .with_hidden(false)
+    .with_bar(crate::BarRule::WhileCompanionReady)
     .with_range(0);
 
 pub const BREAK_OF_DAWN: AbilityDef =
@@ -28,8 +29,11 @@ pub const BREAK_OF_DAWN: AbilityDef =
 pub const SOLAR_GUARDIAN: AbilityDef =
     ability_from_data(AbilityId::SOLAR_GUARDIAN, SOLAR_GUARDIAN_DATA).with_range(0);
 
-pub const DAWNBREAKER_LAND: AbilityDef =
-    ability_from_data(AbilityId::DAWNBREAKER_LAND, LAND_DATA).with_hidden(false);
+pub const DAWNBREAKER_LAND: AbilityDef = ability_from_data(AbilityId::DAWNBREAKER_LAND, LAND_DATA)
+    .with_hidden(false)
+    .with_bar(crate::BarRule::WhileEffect(
+        bota_proto::EffectId::SOLAR_GUARDIAN_AIR,
+    ));
 
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::STARBREAKER,

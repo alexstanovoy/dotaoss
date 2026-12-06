@@ -491,7 +491,7 @@ impl World {
     /// Jaunt while its caster's Illusory Orb flies, Activate Fire Remnant while a remnant
     /// stands, Release while an Ice Blast tracer flies, and so on. One the kit keeps no running
     /// state for is never acting, and stays reachable from the companion slot.
-    fn companion_ready(&self, unit: Entity, companion: Ab) -> bool {
+    pub(crate) fn companion_ready(&self, unit: Entity, companion: Ab) -> bool {
         self.companion_ready_opt(unit, companion).unwrap_or(false)
     }
 
@@ -528,7 +528,23 @@ impl World {
             Ab::REACTIVE_TAZER_STOP => self.has_active_reactive_tazer(unit),
             Ab::ILLUMINATE_END => self.has_active_illuminate_charge(unit),
             Ab::SOLAR_BIND => self.has_spirit_form(unit),
-            Ab::MOVE_SPIRIT | Ab::RETURN_SPIRIT => self.has_active_astral_spirit(unit),
+            Ab::MOVE_SPIRIT => {
+                self.can_move_astral_spirit(unit) || self.has_active_astral_spirit(unit)
+            }
+            Ab::RETURN_SPIRIT => self.has_active_astral_spirit(unit),
+            Ab::CONVERGE => self.dawnbreaker.hammers.iter().any(|hammer| {
+                hammer.owner == unit
+                    && matches!(
+                        hammer.phase,
+                        crate::game::HammerPhase::Outbound | crate::game::HammerPhase::Paused
+                    )
+            }),
+            Ab::WISP_SPIRITS_IN | Ab::WISP_SPIRITS_OUT => self.wisp_spirits_radius(unit).is_some(),
+            Ab::ZEALOT => self
+                .chen
+                .zealots
+                .iter()
+                .any(|zealot| zealot.chen == unit && zealot.unit.is_none_or(|u| !self.alive(u))),
             Ab::TAME_THE_BEASTS_CRACK => self.is_channeling_tame_the_beasts(unit),
             Ab::WISP_TETHER_BREAK => self.is_wisp_tethered(unit),
             _ => return None,

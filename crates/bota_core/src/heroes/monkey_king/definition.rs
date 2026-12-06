@@ -10,7 +10,10 @@ abilities!(
         .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     JINGU_MASTERY,
     MISCHIEF.with_behavior_flags(crate::Behavior::IMMEDIATE),
-    UNTRANSFORM.with_hidden(false).with_behavior_flags(crate::Behavior::IMMEDIATE),
+    UNTRANSFORM
+        .with_hidden(false)
+        .with_granted_at(1)
+        .with_behavior_flags(crate::Behavior::IMMEDIATE),
     WUKONGS_COMMAND.with_cast_range(CastRange::Value(
         &data::MONKEY_KING_WUKONGS_COMMAND_V.cast_range,
     )),

@@ -3,8 +3,12 @@ unit!(400);
 abilities!(
     imported,
     WISP_TETHER.with_targets(TargetFilter::HEROES_AND_BASIC),
-    WISP_SPIRITS_IN.with_hidden(false),
-    WISP_SPIRITS_OUT.with_hidden(false),
+    WISP_SPIRITS_IN
+        .with_hidden(false)
+        .with_bar(crate::BarRule::WhileCompanionReady),
+    WISP_SPIRITS_OUT
+        .with_hidden(false)
+        .with_bar(crate::BarRule::WhileCompanionReady),
     WISP_RELOCATE
         .with_range(0)
         .with_teleport(true)

@@ -873,15 +873,23 @@ pub fn cheat_access(enabled: bool) -> Result<(), RejectReason> {
 /// Most slots shown in the list are always visible; a paired sub-ability whose visibility flips on
 /// a public buff (such as Unstable Concoction / Unstable Concoction Throw while brewing) toggles
 /// here using only public effects so both sides and team replays agree.
-pub fn ability_visible(id: AbilityId, has_effect: impl Fn(EffectId) -> bool) -> bool {
+pub fn ability_visible(
+    id: AbilityId,
+    has_scepter: bool,
+    has_effect: impl Fn(EffectId) -> bool,
+) -> bool {
     match id {
         AbilityId::UNSTABLE_CONCOCTION_THROW => has_effect(EffectId::UNSTABLE_CONCOCTION_BREW),
         AbilityId::UNSTABLE_CONCOCTION => !has_effect(EffectId::UNSTABLE_CONCOCTION_BREW),
-        AbilityId::FREEZING_FIELD => !has_effect(EffectId::FREEZING_FIELD),
-        AbilityId::ARMAGEDDON => {
-            !(has_effect(EffectId::ARMAGEDDON_WINDUP) || has_effect(EffectId::ARMAGEDDON_CHARGE))
-        }
-        _ => crate::ability_def(id).is_none_or(|def| !(def.innate && def.hidden)),
+        AbilityId::FREEZING_FIELD => !(has_scepter && has_effect(EffectId::FREEZING_FIELD)),
+        AbilityId::ARMAGEDDON => !has_effect(EffectId::ARMAGEDDON_CHARGE),
+        AbilityId::FOCUSFIRE_CANCEL => false,
+        _ => crate::ability_def(id).is_none_or(|def| {
+            !(def.innate
+                && def.bar == crate::BarRule::Ordinary
+                && crate::ability_data(def.key)
+                    .map_or(def.hidden, |data| data.behavior.has(Behavior::HIDDEN)))
+        }),
     }
 }
 
@@ -1142,15 +1150,42 @@ mod tests {
         assert_eq!(alt_of(AbilityId::EMPOWER, none, false), None);
 
         // Concoction public visibility flips on the brew effect.
-        assert!(ability_visible(AbilityId::UNSTABLE_CONCOCTION, |_| false));
+        assert!(ability_visible(
+            AbilityId::UNSTABLE_CONCOCTION,
+            false,
+            |_| { false }
+        ));
         assert!(!ability_visible(
             AbilityId::UNSTABLE_CONCOCTION_THROW,
+            false,
             |_| false
         ));
-        assert!(!ability_visible(AbilityId::UNSTABLE_CONCOCTION, |e| e
-            == EffectId::UNSTABLE_CONCOCTION_BREW));
-        assert!(ability_visible(AbilityId::UNSTABLE_CONCOCTION_THROW, |e| e
-            == EffectId::UNSTABLE_CONCOCTION_BREW));
+        assert!(!ability_visible(
+            AbilityId::UNSTABLE_CONCOCTION,
+            false,
+            |e| e == EffectId::UNSTABLE_CONCOCTION_BREW
+        ));
+        assert!(ability_visible(
+            AbilityId::UNSTABLE_CONCOCTION_THROW,
+            false,
+            |e| e == EffectId::UNSTABLE_CONCOCTION_BREW
+        ));
+        // Freezing Field hides only when Scepter is held; Armageddon hides only during charge.
+        assert!(ability_visible(AbilityId::FREEZING_FIELD, false, |e| {
+            e == EffectId::FREEZING_FIELD
+        }));
+        assert!(!ability_visible(AbilityId::FREEZING_FIELD, true, |e| {
+            e == EffectId::FREEZING_FIELD
+        }));
+        assert!(ability_visible(AbilityId::ARMAGEDDON, false, |e| {
+            e == EffectId::ARMAGEDDON_WINDUP
+        }));
+        assert!(!ability_visible(AbilityId::ARMAGEDDON, false, |e| {
+            e == EffectId::ARMAGEDDON_CHARGE
+        }));
+        assert!(!ability_visible(AbilityId::FOCUSFIRE_CANCEL, false, |e| {
+            e == EffectId::FOCUSFIRE
+        }));
 
         // Items: Chainmail normal vs consumable, Ward Dispenser, Blink, TP, Glimmer, Dagon.
         let chainmail = crate::item_def(ItemId::CHAINMAIL).expect("chainmail");

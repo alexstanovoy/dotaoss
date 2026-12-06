@@ -712,6 +712,10 @@ impl AbilityBook {
                     && let Some(def) = ability_def(child)
                 {
                     let next = parent.level.min(def.max_level);
+                    if def.innate || bota_core::is_hero_innate(child) || def.granted_at.is_some() {
+                        held.level = held.level.max(next);
+                        continue;
+                    }
                     if held.id == AbilityId::KEEN_TELEPORT && held.level == 0 && next > 0 {
                         held.cooldown = bota_core::heroes::tinker::KEEN_STARTING_COOLDOWN;
                     }

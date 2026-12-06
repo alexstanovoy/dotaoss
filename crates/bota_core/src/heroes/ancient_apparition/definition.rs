@@ -10,6 +10,7 @@ abilities!(
     CHILLING_TOUCH.with_attack_windup(),
     ICE_BLAST_RELEASE
         .with_hidden(false)
+        .with_bar(crate::BarRule::WhileCompanionReady)
         .with_procs_magic_stick(false),
 );
 

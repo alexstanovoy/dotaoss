@@ -82,12 +82,15 @@ abilities!(
     NATURAL_ORDER,
     MOVE_SPIRIT
         .with_hidden(false)
+        .with_granted_at(1)
+        .with_bar(crate::BarRule::WhileCompanionReady)
         .with_behavior_flags(crate::Behavior::IMMEDIATE)
         .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
         .with_behavior_flags(crate::Behavior::IGNORE_SILENCE)
         .with_cast_while_stunned(true),
     RETURN_SPIRIT
         .with_hidden(false)
+        .with_granted_at(1)
         .with_behavior_flags(crate::Behavior::IMMEDIATE)
         .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
         .with_behavior_flags(crate::Behavior::IGNORE_SILENCE)
