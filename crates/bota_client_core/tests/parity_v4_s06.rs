@@ -259,6 +259,7 @@ mod ui_parity {
             rune: None,
             expires_in: None,
             level: 1,
+            sell_price: None,
         }
     }
 
@@ -310,6 +311,8 @@ mod ui_parity {
             courier_respawn_left: None,
             reliable_gold: Some(0),
             abandoned: false,
+            death_cost: None,
+            death_time: None,
         }
     }
 

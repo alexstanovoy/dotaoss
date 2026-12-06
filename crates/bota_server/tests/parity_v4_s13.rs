@@ -19,9 +19,9 @@ mod s13 {
 
     use bota_core::{DOTA_ID, NeutralKind, item_by_key, rules};
     use bota_proto::{
-        AbilityId, AbilitySlot, Cheat, DamageKind, DemoUnit, EffectId, EntityId, EventKind, Fixed,
-        HeroId, Inflictor, ItemId, ItemSlot, Order, OutgoingOrder, RejectReason, ServerMsg, SlotId,
-        Target, Team, UnitKind, UnitView, Vec2, WorldView,
+        AbilityId, AbilitySlot, Angle, Cheat, DamageKind, DemoUnit, EffectId, EntityId, EventKind,
+        Fixed, HeroId, Inflictor, ItemId, ItemSlot, Order, OutgoingOrder, RejectReason, ServerMsg,
+        SlotId, Target, Team, UnitKind, UnitView, Vec2, WorldView,
     };
     use bota_replay::project::TeamProjector;
     use bota_server::{
@@ -238,6 +238,11 @@ mod s13 {
                 log.clear();
             }
         }
+    }
+
+    fn angle_diff_brads(a: Angle, b: Angle) -> u32 {
+        let diff = (i32::from(a.brads) - i32::from(b.brads)).rem_euclid(65536);
+        diff.min(65536 - diff) as u32
     }
 
     // -------------------------------------------------------------------------
@@ -1548,47 +1553,51 @@ mod s13 {
     }
 
     // -------------------------------------------------------------------------
-    // S13-25: Live-vs-Replay Parity — TeamProjector sorts planted_trees instead of discovery order
+    // S13-26: Orders/Movement — Unit-targeted channels freeze sideways instead of finishing turn
     // -------------------------------------------------------------------------
     #[test]
-    fn s13_25_replay_team_projector_preserves_planted_trees_discovery_order() {
-        let mut m = Match::duel(HeroId::AXE, HeroId::PUDGE);
-        let branch1 = m.give_key(0, "item_branches");
-        m.teleport(0, MID_OPEN);
-        m.teleport(1, MID_OPEN + Vec2::from_ints(0, 1000));
-        m.wait(5);
-
-        // Plant higher-X tree FIRST, then lower-X tree SECOND in Radiant vision.
-        let first_spot = MID_OPEN + Vec2::from_ints(180, 0);
-        let second_spot = MID_OPEN + Vec2::from_ints(-180, 0);
-        m.use_item(0, branch1, Target::Pos(first_spot));
-        m.wait(15);
-        let branch2 = m.give_key(0, "item_branches");
-        m.use_item(0, branch2, Target::Pos(second_spot));
-        m.wait(20);
-
-        let live_trees = m.views[0].planted_trees.clone();
-        assert_eq!(
-            live_trees.len(),
-            2,
-            "setup: Radiant must see both planted trees"
+    fn s13_26_unit_targeted_channel_finishes_turning_toward_target() {
+        let mut m = Match::duel(HeroId::BANE, HeroId::AXE);
+        m.learn(0, AbilityId::FIENDS_GRIP);
+        // Face Bane strictly East first, then cast unit-targeted Fiend's Grip on Axe directly West (180 deg behind).
+        m.teleport(0, ARENA);
+        m.teleport(1, ARENA + Vec2::from_ints(-250, 0));
+        m.order(
+            0,
+            Order::Move {
+                target: Target::Pos(ARENA + Vec2::from_ints(200, 0)),
+            },
         );
+        m.wait(10);
+        m.order(
+            0,
+            Order::Move {
+                target: Target::None,
+            },
+        );
+        m.wait(2);
+
+        let axe_target = m.target(0, 1);
+        let west = bota_core::facing_towards(m.hero(0).pos, m.hero(1).pos);
         assert!(
-            live_trees[0].x > live_trees[1].x,
-            "setup: live planted_trees must be in discovery order (first X > second X, got {live_trees:?})"
+            angle_diff_brads(m.hero(0).facing, west) > 25_000,
+            "setup: Bane must start facing roughly opposite Axe (facing={:?}, west={west:?})",
+            m.hero(0).facing
         );
 
-        let records = m.game.take_records();
-        let mut projector = TeamProjector::new(Team::Radiant);
-        let mut replay_trees = Vec::new();
-        for rec in &records {
-            if let Some(ServerMsg::Snapshot { view }) = projector.project_record(rec) {
-                replay_trees = view.planted_trees;
-            }
-        }
-        assert_eq!(
-            live_trees, replay_trees,
-            "TeamProjector planted_trees must preserve discovery order matching live view (live={live_trees:?}, replay={replay_trees:?})"
+        m.cast(0, AbilityId::FIENDS_GRIP, axe_target);
+        // Wait 1.5s into the 4.5s channel — plenty of time to finish turning at Bane's turn rate.
+        m.wait(45);
+        assert!(
+            m.has_effect(1, EffectId::BANE_FIENDS_GRIP),
+            "setup: Bane must still be channeling Fiend's Grip on Axe"
+        );
+
+        let remaining_err = angle_diff_brads(m.hero(0).facing, west);
+        assert!(
+            remaining_err < 1_000,
+            "Unit-targeted channel must continue turning to face its target instead of freezing sideways (facing={:?}, target_angle={west:?}, diff_brads={remaining_err})",
+            m.hero(0).facing
         );
     }
 

@@ -950,10 +950,6 @@ fn eldwurms_edda_scales_only_from_base_intelligence_not_item_intelligence() {
 }
 
 // ============================================================================
-// S07-14: Warpine Raider / Frostmage Snowball Shot bounces must not hit Couriers
-// ============================================================================
-
-// ============================================================================
 // S07-15: Live vs Replay TeamProjector agree on ground zones lit by Essence Distiller
 // ============================================================================
 
@@ -1028,7 +1024,3 @@ fn live_and_replay_team_views_agree_on_ground_zones_lit_by_essence_distiller_bot
         "TeamProjector replay view for Radiant must agree with live view and show the Acid Spray ground zone lit by Radiant's dormant Essence Distiller bottle"
     );
 }
-
-// ============================================================================
-// S07-16: Multiple copies of Veil of Discord stack Spell Lifesteal additively
-// ============================================================================

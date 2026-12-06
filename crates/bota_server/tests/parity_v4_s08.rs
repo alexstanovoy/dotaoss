@@ -8,7 +8,7 @@ use bota_core::{DOTA_ID, item_by_key, rules};
 use bota_proto::{
     AbilityId, AbilitySlot, Cheat, ControlKind, DamageKind, EffectId, EntityId, EventKind, Fixed,
     HeroId, Inflictor, ItemId, ItemSlot, Order, OutgoingOrder, RejectReason, ServerMsg, SlotId,
-    StatusFlags, TalentSlot, Target, Team, UnitKind, UnitView, Vec2, WorldView,
+    StatusFlags, TalentSlot, Target, Team, UnitKind, UnitView, UpgradeKind, Vec2, WorldView,
 };
 use bota_replay::project::TeamProjector;
 use bota_server::{game::OrderDelay, local::LocalMatch};
@@ -2131,5 +2131,78 @@ fn infra_fogged_wisdom_shrine_leaks_objective_ready_through_fog() {
         "Fogged Wisdom Shrine must redact objective_ready (None, like fogged Watchers) instead of \
          leaking hidden collection through fog: live_before={dire_shrine_before:?}, \
          live_after={dire_shrine_after:?}, replay_leaked={replay_leaked}"
+    );
+}
+
+/// Replay `TeamProjector` must redact enemy Aghanim's Scepter raised
+/// `max_level` (e.g. Invoker Quas 8 -> 9) identically to live enemy projection.
+#[test]
+fn infra_replay_team_projector_leaks_scepter_max_level_and_diverges_from_live_view() {
+    let mut scene =
+        Match::recorded(&[(Team::Radiant, HeroId::INVOKER), (Team::Dire, HeroId::SVEN)]);
+    scene.place(0, ARENA);
+    scene.place(1, ARENA + Vec2::from_ints(400, 0));
+    scene.learn(0, AbilityId::QUAS);
+    scene.cheat(0, Cheat::ToggleUpgrade { scepter: true });
+    scene.issue(
+        0,
+        None,
+        Order::ChooseUpgrade {
+            upgrade: UpgradeKind::Scepter,
+            option: 1,
+        },
+    );
+    scene.wait(5);
+
+    let own_quas_max = scene
+        .hero(0)
+        .abilities
+        .iter()
+        .find(|ab| ab.id == AbilityId::QUAS)
+        .expect("Invoker has Quas")
+        .max_level;
+    assert_eq!(
+        own_quas_max, 9,
+        "Invoker with Quas Scepter choice must see Quas max_level == 9 in own view"
+    );
+
+    let invoker_for_dire = scene.handle(1, 0);
+    let live_dire_quas_max = scene
+        .view(1)
+        .unit(invoker_for_dire)
+        .expect("Dire sees Invoker")
+        .abilities
+        .iter()
+        .find(|ab| ab.id == AbilityId::QUAS)
+        .expect("Invoker Quas visible")
+        .max_level;
+    assert_eq!(
+        live_dire_quas_max, 8,
+        "Live enemy projection must redact Invoker's Scepter-raised Quas max_level back to 8"
+    );
+
+    let mut projector = TeamProjector::new(Team::Dire);
+    let mut last_replay_view = None;
+    for record in scene.game.take_records() {
+        if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record) {
+            last_replay_view = Some(view);
+        }
+    }
+    let replay_view = last_replay_view.expect("TeamProjector must yield Dire snapshots");
+    let replay_dire_quas_max = replay_view
+        .units
+        .iter()
+        .find(|u| u.hero == Some(HeroId::INVOKER))
+        .expect("Invoker visible in Dire replay view")
+        .abilities
+        .iter()
+        .find(|ab| ab.id == AbilityId::QUAS)
+        .expect("Invoker Quas in Dire replay view")
+        .max_level;
+
+    assert_eq!(
+        replay_dire_quas_max, live_dire_quas_max,
+        "Replay TeamProjector must match live enemy view and redact Invoker's Scepter max_level \
+         (live={live_dire_quas_max}, replay={replay_dire_quas_max})"
     );
 }

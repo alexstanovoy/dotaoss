@@ -151,3 +151,44 @@ fn action_queue_pickup_rune_emits_after_move_and_preserves_order_sequence() {
         "second emitted order must be queued Take (not emitted before Move), got {orders:?}"
     );
 }
+
+#[test]
+fn workshop_courier_cannot_bypass_attack_restriction_via_action_queue_attack_unit() {
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    let mid = support::OPEN_MID;
+    support::step_issued(
+        &mut local,
+        &mut sessions,
+        0,
+        &[IssuedOrder::hero(Order::Cheat {
+            cheat: Cheat::Teleport { at: mid },
+        })],
+    );
+    support::step_issued(
+        &mut local,
+        &mut sessions,
+        1,
+        &[IssuedOrder::hero(Order::Cheat {
+            cheat: Cheat::Teleport {
+                at: mid + Vec2::from_ints(250, 0),
+            },
+        })],
+    );
+
+    let script = r#"
+        function Think()
+            local courier = GetCourier(0)
+            local enemies = GetBot():GetNearbyHeroes(1200, true, BOT_MODE_NONE)
+            assert(courier and #enemies == 1, "fixture: courier and visible enemy")
+            local ok_direct = pcall(function() courier:Action_AttackUnit(enemies[1], true) end)
+            assert(not ok_direct, "fixture: Workshop rejects courier Action_AttackUnit")
+            local ok_queued = pcall(function() courier:ActionQueue_AttackUnit(enemies[1], true) end)
+            assert(not ok_queued,
+                "Workshop must also reject courier ActionQueue_AttackUnit")
+        end
+    "#;
+    let mut lua = workshop_team(script, "courier_queue_attack_restriction");
+    let turn = lua.think(&sessions[0]).expect("think");
+    support::assert_ran_clean(&turn);
+}

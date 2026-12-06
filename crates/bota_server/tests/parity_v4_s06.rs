@@ -729,10 +729,16 @@ fn death_prophet_spirit_siphon_damage_pierces_debuff_immunity() {
 
     let normal = measure(false);
     let through_bkb = measure(true);
-    assert!(normal > 0, "fixture: Spirit Siphon dealt damage");
+    // In Dota 7.42a (batch5 S06-10b), Spirit Siphon pierces Debuff Immunity
+    // (SPELL_IMMUNITY_ENEMIES_YES) while still taking BKB's multiplicative +60% Magic Resistance
+    // (base 25% -> 70% MR: 6.25 * 0.75 = 4.6875 -> 5/beat * 4 = 20 vs 6.25 * 0.30 = 1.875 -> 2/beat * 4 = 8).
     assert_eq!(
-        through_bkb, normal,
-        "Spirit Siphon pierces Debuff Immunity (SPELL_IMMUNITY_ENEMIES_YES) and must deal full damage through BKB (normal={normal}, bkb={through_bkb})"
+        normal, 20,
+        "fixture: Spirit Siphon baseline damage on 25% MR Axe"
+    );
+    assert_eq!(
+        through_bkb, 8,
+        "Spirit Siphon pierces Debuff Immunity and deals Magical damage reduced by BKB's 60% Magic Resistance (normal={normal}, bkb={through_bkb})"
     );
 }
 
@@ -2002,6 +2008,51 @@ fn project_all(records: &[ReplayRecord], start: &ServerMsg, team: Team) -> Vec<(
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn replay_planted_trees_preserve_live_sighting_order() {
+    let mut game = Match::recorded(
+        &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
+        7,
+    );
+    game.place(0, OPEN_MID);
+    let branch = item("item_branches");
+    game.give(0, branch);
+    game.give(0, branch);
+
+    // Plant first tree at higher x (OPEN_MID + 150, 0), then second tree at lower x (OPEN_MID - 150, 0).
+    let first = OPEN_MID + Vec2::from_ints(150, 0);
+    let second = OPEN_MID + Vec2::from_ints(-150, 0);
+    game.use_item(0, branch, Target::Pos(first));
+    game.advance(15);
+    game.use_item(0, branch, Target::Pos(second));
+    game.advance(15);
+
+    let tick = game.views[0].tick;
+    let live_planted = game.views[0].planted_trees.clone();
+    assert_eq!(
+        live_planted.len(),
+        2,
+        "fixture: Radiant sees both planted Iron Branch trees"
+    );
+    assert!(
+        live_planted[0].x > live_planted[1].x,
+        "fixture: live planted_trees preserves sighting order [higher x, lower x]"
+    );
+
+    let start = game.start.clone().expect("start");
+    let records = game.game.take_records();
+    let projected = project_all(&records, &start, Team::Radiant);
+    let (_, replay_view) = projected
+        .into_iter()
+        .find(|(t, _)| *t == tick)
+        .expect("fixture: recorded tick");
+
+    assert_eq!(
+        replay_view.planted_trees, live_planted,
+        "TeamProjector planted_trees must preserve live sighting order instead of sorting by (x, y)"
+    );
 }
 
 #[test]

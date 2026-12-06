@@ -901,11 +901,13 @@ fn stationary_unit_targeted_channel_keeps_turning_toward_target() {
     );
 }
 
-/// S10-17: Using a channeled item (Town Portal Scroll) during an item-allowing channel
-/// (Drow Ranger Multishot in bota's channel model) overwrites ActionState without
-/// calling `finish_channel`, leaving `MULTISHOT_CHANNEL` leaked without teardown.
+/// S10-17: In real Dota 7.42a (`batch5`), Drow Ranger's Multishot runs as a non-channeling
+/// modifier (`IsChanneling() == false`) that coexists with Town Portal Scroll (`modifier_teleporting`)
+/// and continues firing its remaining arrow waves while TP channels. In bota, Multishot is
+/// wrongly modeled as `StatusFlags::CHANNELLING` and casting TP Scroll overwrites `ActionState`,
+/// aborting waves 2..3 while leaving `MULTISHOT_CHANNEL` stranded.
 #[test]
-fn channeled_item_during_multishot_runs_multishot_teardown() {
+fn multishot_is_non_channeling_and_coexists_with_town_portal_scroll() {
     let mut m = Scenario::duel(HeroId::DROW_RANGER, HeroId::AXE);
     m.settle_duel(ARENA, ARENA + Vec2::from_ints(500, 0));
     m.learn(0, AbilityId::MULTISHOT);
@@ -920,20 +922,42 @@ fn channeled_item_during_multishot_runs_multishot_teardown() {
     m.face(0, _face_at);
     m.cast(0, AbilityId::MULTISHOT, Target::Pos(m.hero(1).pos));
     assert!(
-        m.until(20, |m| has_status(m.hero(0), StatusFlags::CHANNELLING)),
-        "Drow Ranger must enter Multishot channel"
+        m.until(15, |m| has_effect(m.hero(0), EffectId::MULTISHOT_CHANNEL)),
+        "fixture: Drow Ranger must enter Multishot modifier"
     );
     assert!(
-        has_effect(m.hero(0), EffectId::MULTISHOT_CHANNEL),
-        "Drow Ranger must hold MULTISHOT_CHANNEL while channeling Multishot"
+        !has_status(m.hero(0), StatusFlags::CHANNELLING),
+        "S10-17: In Dota 7.42a Multishot is a non-channeling modifier (IsChanneling() == false)"
     );
-    // Cast channeled Town Portal Scroll while Multishot is channeling.
+    // Cast channeled Town Portal Scroll while Multishot is active: both must coexist and
+    // Multishot must keep firing its remaining waves while TP channels.
+    m.clear_events();
     m.use_item(0, ItemSlot(rules::TOWN_PORTAL_SLOT as u8), Target::None);
     m.advance(5);
     assert!(
-        !has_effect(m.hero(0), EffectId::MULTISHOT_CHANNEL),
-        "S10-17: Starting a channeled TP Scroll during Multishot must run finish_channel/multishot_ends and remove MULTISHOT_CHANNEL (effects={:?})",
-        m.hero(0).effects
+        has_status(m.hero(0), StatusFlags::CHANNELLING),
+        "fixture: Town Portal Scroll must begin channeling"
+    );
+    assert!(
+        has_effect(m.hero(0), EffectId::MULTISHOT_CHANNEL),
+        "S10-17: Multishot modifier must coexist with Town Portal Scroll"
+    );
+    m.advance(60);
+    let post_tp_multishot_hits = m.events[0]
+        .iter()
+        .filter(|(_, e)| {
+            matches!(
+                e,
+                EventKind::Damaged {
+                    inflictor: Some(Inflictor::Ability(AbilityId::MULTISHOT)),
+                    ..
+                }
+            )
+        })
+        .count();
+    assert!(
+        post_tp_multishot_hits >= 2,
+        "S10-17: Multishot must continue firing remaining arrow waves while TP channels (hits_after_tp={post_tp_multishot_hits})"
     );
 }
 

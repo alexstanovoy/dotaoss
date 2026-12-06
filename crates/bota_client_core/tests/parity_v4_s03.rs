@@ -78,6 +78,8 @@ fn blank_player(unit: Option<EntityId>, dead_for: u32) -> PlayerView {
         courier_respawn_left: None,
         reliable_gold: Some(0),
         abandoned: false,
+        death_cost: None,
+        death_time: None,
     }
 }
 
@@ -113,6 +115,7 @@ fn double_tap_self_cast_blinks_toward_fountain_for_all_blink_items_and_antimage_
         rune: None,
         expires_in: None,
         level: 1,
+        sell_price: None,
     };
 
     let blank_ability = |id: AbilityId, aim: Aim| AbilityView {

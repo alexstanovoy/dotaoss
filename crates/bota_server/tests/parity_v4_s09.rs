@@ -2286,62 +2286,6 @@ fn s09_38_aggro_chasing_does_not_leak_fogged_target_low_hp() {
     );
 }
 
-/// S09-39 [HIGH — REPLAY CONSUMED-SCEPTER LEAK + LIVE-VS-REPLAY DRIFT]: `redact_enemy_ability`
-/// fails to reset `AbilityView::max_level`, leaking hidden consumed Aghanim's Scepter Blessing.
-#[test]
-fn s09_39_replay_team_projector_hides_consumed_scepter_max_level() {
-    let mut game = Match::new(
-        &[
-            (Team::Radiant, HeroId::AXE),
-            (Team::Dire, HeroId::DRAGON_KNIGHT),
-        ],
-        true,
-    );
-    game.cheat(1, Cheat::ToggleUpgrade { scepter: true });
-    game.advance(2);
-
-    let live_dk = game
-        .view(0)
-        .units
-        .iter()
-        .find(|u| u.team == Team::Dire && u.hero == Some(HeroId::DRAGON_KNIGHT))
-        .expect("setup precondition: Dire Dragon Knight visible live");
-    let live_edf_max = live_dk
-        .abilities
-        .iter()
-        .find(|a| a.id == AbilityId::ELDER_DRAGON_FORM)
-        .unwrap()
-        .max_level;
-    assert_eq!(
-        live_edf_max, 3,
-        "setup precondition: live Radiant view must report base max_level=3 (hiding consumed Scepter)"
-    );
-
-    let mut projector = TeamProjector::new(Team::Radiant);
-    let mut last_replay_view = None;
-    for record in replay_records(&mut game) {
-        if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record) {
-            last_replay_view = Some(view);
-        }
-    }
-    let replay_dk = last_replay_view
-        .expect("replay produced snapshots")
-        .units
-        .into_iter()
-        .find(|u| u.team == Team::Dire && u.hero == Some(HeroId::DRAGON_KNIGHT))
-        .expect("Dire Dragon Knight visible in replay");
-    let replay_edf_max = replay_dk
-        .abilities
-        .iter()
-        .find(|a| a.id == AbilityId::ELDER_DRAGON_FORM)
-        .unwrap()
-        .max_level;
-    assert_eq!(
-        replay_edf_max, live_edf_max,
-        "TeamProjector must match live view (max_level={live_edf_max}) and NOT leak hidden consumed Scepter Blessing via ELDER_DRAGON_FORM max_level={replay_edf_max}"
-    );
-}
-
 /// S09-41 [MEDIUM — LIVE-VS-REPLAY DRIFT + DISGUISE LEAK]: `TeamProjector` fails to strip
 /// `AggroView` for Mischief-disguised Monkey King, AND live server fails to suppress `LevelUp`
 /// on Mischief-disguised Monkey King.
