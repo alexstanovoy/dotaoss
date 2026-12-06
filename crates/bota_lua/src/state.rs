@@ -179,6 +179,8 @@ pub(crate) struct Snapshot {
     pub action_impacts: Vec<bota_client_core::bot_actions::BotActionImpact>,
     pub item_refusals: [Option<bota_client_core::ItemUseRefusal>; 2],
     pub projectiles: Vec<bota_proto::ProjectileView>,
+    /// Observed velocity (world units/sec) for visible non-homing projectiles, sorted by id.
+    pub linear_velocities: Vec<(EntityId, [f64; 2])>,
     pub teleports: Vec<bota_proto::TeleportView>,
     /// At most one per teammate seat.
     pub pings: Vec<HeardPing>,
@@ -247,6 +249,7 @@ impl Snapshot {
             item_refusals: session.item_use_refusals(),
             action_impacts: action_impacts(session),
             projectiles: view.projectiles.clone(),
+            linear_velocities: capture_linear_velocities(session, view),
             teleports: view.teleports.clone(),
             lane_fronts: std::cell::Cell::new([None; 12]),
             runes: visible_runes(session.team(), view),
@@ -266,6 +269,62 @@ fn action_impacts(session: &ClientSession) -> Vec<bota_client_core::bot_actions:
             bota_client_core::bot_actions::BotActionImpact::observed(event.tick, &event.kind)
         })
         .collect()
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "linear projectile velocity is exposed to Lua in world units per second"
+)]
+fn capture_linear_velocities(
+    session: &ClientSession,
+    view: &bota_proto::WorldView,
+) -> Vec<(EntityId, [f64; 2])> {
+    let tick_rate = f64::from(session.statics().metadata().tick_rate.max(1));
+    let missiles = session.missiles();
+    let mut out: Vec<(EntityId, [f64; 2])> =
+        view.projectiles
+            .iter()
+            .filter(|proj| !proj.homing)
+            .filter_map(|proj| {
+                if let Ok(at) = missiles.binary_search_by_key(&proj.id, |track| track.id) {
+                    let track = missiles[at];
+                    if let Some(prev) = track.previous_tick
+                        && track.last_tick > prev
+                        && track.position != track.previous_position
+                    {
+                        let dt = f64::from(track.last_tick - prev) / tick_rate;
+                        let dx = (f64::from(track.position.x.raw)
+                            - f64::from(track.previous_position.x.raw))
+                            / 65536.0;
+                        let dy = (f64::from(track.position.y.raw)
+                            - f64::from(track.previous_position.y.raw))
+                            / 65536.0;
+                        return Some((proj.id, [dx / dt, dy / dt]));
+                    }
+                }
+                let speed =
+                    session
+                        .recent_events()
+                        .iter()
+                        .rev()
+                        .find_map(|event| match event.kind {
+                            bota_proto::EventKind::ProjectileLaunched {
+                                missile, speed, ..
+                            } if missile == proj.id && speed.raw > 0 => Some(speed),
+                            _ => None,
+                        })?;
+                let delta = bota_core::point_ahead(bota_proto::Vec2::ZERO, proj.facing, speed);
+                Some((
+                    proj.id,
+                    [
+                        f64::from(delta.x.raw) / 65536.0,
+                        f64::from(delta.y.raw) / 65536.0,
+                    ],
+                ))
+            })
+            .collect();
+    out.sort_unstable_by_key(|&(id, _)| id);
+    out
 }
 
 fn visible_runes(team: Team, view: &bota_proto::WorldView) -> Vec<bota_proto::RuneView> {
@@ -430,6 +489,7 @@ fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Opti
         .checked_add(rows::<bota_proto::LootView>(view.loot.len())?)?
         .checked_add(rows::<bota_proto::LairView>(view.lairs.len())?)?
         .checked_add(rows::<bota_proto::ProjectileView>(view.projectiles.len())?)?
+        .checked_add(rows::<(EntityId, [f64; 2])>(view.projectiles.len())?)?
         .checked_add(rows::<bota_proto::TeleportView>(view.teleports.len())?)?
         .checked_add(rows::<HeardPing>(session.recent_team_lines().count())?)?
         .checked_add(rows::<u32>(view.felled_trees.len())?)?
@@ -836,7 +896,10 @@ impl State {
 
     /// Where an allied courier was last seen and its collision bound: it leaves the view while it
     /// lies dead, yet the unit lives on and stands again, as an allied hero's does.
-    pub fn ally_courier_last_seen(&self, id: EntityId) -> Option<(bota_proto::Vec2, bota_proto::Fixed)> {
+    pub fn ally_courier_last_seen(
+        &self,
+        id: EntityId,
+    ) -> Option<(bota_proto::Vec2, bota_proto::Fixed)> {
         self.snapshot
             .as_ref()?
             .players

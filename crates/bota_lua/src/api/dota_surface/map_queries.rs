@@ -38,7 +38,10 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
             ("GetGameStateTimeRemaining", state_time_remaining),
             ("GetBotByHandle", by_handle),
             ("GetBotAbilityByHandle", by_handle),
-            ("GetLinearProjectileByHandle", by_handle),
+            (
+                "GetLinearProjectileByHandle",
+                crate::api::projectiles::linear_projectile_by_handle,
+            ),
             ("Msg", console),
             ("Warning", console),
         ],
@@ -167,8 +170,8 @@ fn state_time_remaining(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<us
     vm.results(&[Value::Number(remaining)])
 }
 
-/// The three lookups by a handle of the engine's world-state dump. The host writes no such dump, so no handle names
-/// anything.
+/// The bot/ability handle lookups of the engine's world-state dump. The host writes no such dump,
+/// so no handle names anything.
 fn by_handle(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let _ = exact_integer(vm, args, 0)?;
     vm.charge_fuel(CALL_FUEL)?;

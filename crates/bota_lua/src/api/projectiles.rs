@@ -1,14 +1,65 @@
 //! Incoming homing missiles and linear projectiles from the current filtered snapshot.
 
-use bota_proto::{EntityId, Inflictor, ItemSlot, ProjectileView};
+use bota_proto::{EntityId, Fixed, Inflictor, ItemSlot, ProjectileView, Vec2};
 use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 use super::{
-    abilities,
+    CALL_FUEL, abilities,
     context::{ApiContext, register_global, register_unit},
+    globals::exact_integer,
     players,
 };
 use crate::{BindingError, state::State};
+
+const DEFAULT_LINEAR_RADIUS: f64 = 100.0;
+
+/// Data keys naming a linear projectile's collision width/radius in priority order.
+const LINEAR_RADIUS_KEYS: &[&str] = &[
+    "arrow_width",
+    "spear_width",
+    "hook_width",
+    "dragon_slave_width_initial",
+    "blast_width_initial",
+    "requiem_line_width_start",
+    "wave_width",
+    "shock_width",
+    "dagger_width",
+    "axe_width",
+    "ghostship_width",
+    "crack_width",
+    "projectile_width",
+    "missile_width",
+    "start_width",
+    "width",
+    "start_radius",
+    "radius_start",
+    "starting_aoe",
+    "collision_radius",
+    "latch_radius",
+    "dagger_radius",
+    "twister_radius",
+    "path_radius",
+    "radius",
+];
+
+/// Data keys naming a linear projectile's travel speed in priority order.
+const LINEAR_SPEED_KEYS: &[&str] = &[
+    "arrow_speed",
+    "spear_speed",
+    "hook_speed",
+    "dragon_slave_speed",
+    "orb_speed",
+    "wave_speed",
+    "shock_speed",
+    "dagger_speed",
+    "axe_speed",
+    "blast_speed",
+    "ghostship_speed",
+    "requiem_line_speed",
+    "projectile_speed",
+    "travel_speed",
+    "speed",
+];
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_unit(lua, context, "GetIncomingTrackingProjectiles", incoming)
@@ -112,6 +163,135 @@ fn inflictor_identity(
     }
 }
 
+/// Lossless deterministic integer handle for a live linear projectile (fits in f64's exact
+/// 53-bit integer range: 32 bits of `idx` plus 21 bits of `generation`).
+fn linear_handle(id: EntityId) -> i64 {
+    (((u64::from(id.generation) & 0x001F_FFFF) << 32) | u64::from(id.idx)) as i64
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "AbilityData values are stored in thousandths and Lua expects world-unit floats"
+)]
+fn ability_value_for(state: &State, proj: ProjectileView, keys: &[&str]) -> Option<f64> {
+    let Inflictor::Ability(id) = proj.inflictor? else {
+        return None;
+    };
+    let data = bota_core::ability_data(bota_core::ability_def(id)?.key)?;
+    let level_idx = proj
+        .source
+        .and_then(|src| state.ability_book(src))
+        .and_then(|book| book.iter().find(|ab| ab.id == id))
+        .map_or(0, |ab| usize::from(ab.level.unwrap_or(0).saturating_sub(1)));
+    for &key in keys {
+        let Some(entry) = data.find(key) else {
+            continue;
+        };
+        if entry.levels.is_empty() {
+            continue;
+        }
+        let dec = entry.levels[level_idx.min(entry.levels.len() - 1)];
+        if dec.0 > 0 {
+            return Some(f64::from(dec.0) / 1000.0);
+        }
+    }
+    None
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "linear projectile velocity is exposed in floating world units per second"
+)]
+fn linear_velocity(state: &State, proj: ProjectileView) -> [f64; 3] {
+    if let Some(snapshot) = state.snapshot.as_ref()
+        && let Ok(at) = snapshot
+            .linear_velocities
+            .binary_search_by_key(&proj.id, |&(id, _)| id)
+    {
+        let [vx, vy] = snapshot.linear_velocities[at].1;
+        return [vx, vy, 0.0];
+    }
+    let speed = match proj.inflictor {
+        Some(Inflictor::Ability(_)) => ability_value_for(state, proj, LINEAR_SPEED_KEYS),
+        Some(Inflictor::Item(id)) => bota_core::item_def(id).and_then(|def| match def.effect {
+            bota_core::UseSpec::Grenade(grenade) if grenade.speed > 0 => {
+                Some(f64::from(grenade.speed))
+            }
+            _ => None,
+        }),
+        _ => None,
+    };
+    let Some(speed) = speed.filter(|&s| s.is_finite() && s > 0.0) else {
+        return [0.0; 3];
+    };
+    let fixed_speed = Fixed {
+        raw: (speed * 65536.0)
+            .round_ties_even()
+            .clamp(0.0, f64::from(i32::MAX)) as i32,
+    };
+    let delta = bota_core::point_ahead(Vec2::ZERO, proj.facing, fixed_speed);
+    [
+        f64::from(delta.x.raw) / 65536.0,
+        f64::from(delta.y.raw) / 65536.0,
+        0.0,
+    ]
+}
+
+fn linear_radius(state: &State, proj: ProjectileView) -> f64 {
+    match proj.inflictor {
+        Some(Inflictor::Ability(_)) => {
+            ability_value_for(state, proj, LINEAR_RADIUS_KEYS).unwrap_or(DEFAULT_LINEAR_RADIUS)
+        }
+        Some(Inflictor::Item(id)) => bota_core::item_def(id)
+            .and_then(|def| match def.effect {
+                bota_core::UseSpec::Grenade(grenade) if grenade.radius > 0 => {
+                    Some(f64::from(grenade.radius))
+                }
+                _ => None,
+            })
+            .unwrap_or(DEFAULT_LINEAR_RADIUS),
+        _ => DEFAULT_LINEAR_RADIUS,
+    }
+}
+
+fn linear_row(
+    context: &ApiContext,
+    vm: &mut Vm,
+    state: &mut State,
+    proj: ProjectileView,
+) -> Result<TableId, LuaError> {
+    let snapshot = state.snapshot.as_ref().expect("checked current view");
+    let searches = match proj.inflictor {
+        Some(Inflictor::Item(_)) => 36,
+        Some(Inflictor::Ability(_)) => 12,
+        Some(Inflictor::MapRule(_)) | None => 2,
+    };
+    vm.charge_fuel(24 + searches * (snapshot.units.len() + snapshot.players.len()) as u64)?;
+    let entry = vm.new_table()?;
+    let loc = context.vectors.location(vm, proj.pos)?;
+    let vel = context.vectors.value(vm, linear_velocity(state, proj))?;
+    let radius = linear_radius(state, proj);
+    let handle = linear_handle(proj.id) as f64;
+    let caster = state.handle(vm, proj.source)?;
+    let slot = proj.source.and_then(|id| state.owner_slot(id));
+    let player = slot
+        .and_then(|slot| players::engine_id(state.snapshot.as_ref().expect("checked view"), slot))
+        .unwrap_or(-1);
+    let identity = match proj.source.zip(proj.inflictor) {
+        Some((source, inflictor)) => inflictor_identity(vm, state, source, inflictor)?,
+        None => None,
+    };
+    let ability = abilities::handle(vm, state, identity)?;
+    vm.raw_set_field(entry, b"location", loc)?;
+    vm.raw_set_field(entry, b"velocity", vel)?;
+    vm.raw_set_field(entry, b"radius", Value::Number(radius))?;
+    vm.raw_set_field(entry, b"handle", Value::Number(handle))?;
+    vm.raw_set_field(entry, b"caster", caster)?;
+    vm.raw_set_field(entry, b"playerid", Value::Number(f64::from(player)))?;
+    vm.raw_set_field(entry, b"ability", ability)?;
+    Ok(entry)
+}
+
 fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     let mut state = context.state.borrow_mut();
     let snapshot = state.snapshot(vm)?;
@@ -124,44 +304,8 @@ fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usiz
         .copied()
         .collect();
     let table = vm.new_table()?;
-    if rows.is_empty() {
-        return vm.results(&[Value::Table(table)]);
-    }
-    let loc_key = vm.new_string(b"location")?;
-    let vel_key = vm.new_string(b"velocity")?;
-    let rad_key = vm.new_string(b"radius")?;
-    let caster_key = vm.new_string(b"caster")?;
-    let pid_key = vm.new_string(b"playerid")?;
-    let ability_key = vm.new_string(b"ability")?;
     for (index, proj) in rows.into_iter().enumerate() {
-        let snapshot = state.snapshot.as_ref().expect("checked current view");
-        let searches = match proj.inflictor {
-            Some(Inflictor::Item(_)) => 36,
-            Some(Inflictor::Ability(_)) => 12,
-            Some(Inflictor::MapRule(_)) | None => 2,
-        };
-        vm.charge_fuel(24 + searches * (snapshot.units.len() + snapshot.players.len()) as u64)?;
-        let entry = vm.new_table()?;
-        let loc = context.vectors.location(vm, proj.pos)?;
-        let vel = context.vectors.value(vm, [0.0; 3])?;
-        let caster = state.handle(vm, proj.source)?;
-        let slot = proj.source.and_then(|id| state.owner_slot(id));
-        let player = slot
-            .and_then(|slot| {
-                players::engine_id(state.snapshot.as_ref().expect("checked view"), slot)
-            })
-            .unwrap_or(-1);
-        let identity = match proj.source.zip(proj.inflictor) {
-            Some((source, inflictor)) => inflictor_identity(vm, &state, source, inflictor)?,
-            None => None,
-        };
-        let ability = abilities::handle(vm, &mut state, identity)?;
-        vm.raw_set(entry, loc_key, loc)?;
-        vm.raw_set(entry, vel_key, vel)?;
-        vm.raw_set(entry, rad_key, Value::Number(100.0))?;
-        vm.raw_set(entry, caster_key, caster)?;
-        vm.raw_set(entry, pid_key, Value::Number(f64::from(player)))?;
-        vm.raw_set(entry, ability_key, ability)?;
+        let entry = linear_row(context, vm, &mut state, proj)?;
         vm.raw_set(
             table,
             Value::Number((index + 1) as f64),
@@ -169,4 +313,28 @@ fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usiz
         )?;
     }
     vm.results(&[Value::Table(table)])
+}
+
+pub(super) fn linear_projectile_by_handle(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+) -> Result<usize, LuaError> {
+    let handle = exact_integer(vm, args, 0)?;
+    let mut state = context.state.borrow_mut();
+    let Some(snapshot) = state.snapshot.as_ref() else {
+        vm.charge_fuel(CALL_FUEL)?;
+        return vm.results(&[Value::Nil]);
+    };
+    vm.charge_fuel(CALL_FUEL + snapshot.projectiles.len() as u64)?;
+    let found = snapshot
+        .projectiles
+        .iter()
+        .find(|proj| !proj.homing && linear_handle(proj.id) == handle)
+        .copied();
+    let value = match found {
+        Some(proj) => Value::Table(linear_row(context, vm, &mut state, proj)?),
+        None => Value::Nil,
+    };
+    vm.results(&[value])
 }
