@@ -1180,6 +1180,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(AbilityId::UNSTABLE_CONCOCTION, cast_unstable_concoction),
     cast_targeted!(no_level: AbilityId::UNSTABLE_CONCOCTION_THROW, cast_unstable_concoction_throw),
     cast_targeted!(no_level: AbilityId::BERSERK_POTION, cast_berserk_potion),
+    cast_targeted!(no_level: AbilityId::LIQUID_COURAGE, cast_liquid_courage),
     cast_self!(AbilityId::CHEMICAL_RAGE, cast_chemical_rage),
     cast_targeted!(AbilityId::SHACKLESHOT, cast_shackleshot),
     cast_channeled!(

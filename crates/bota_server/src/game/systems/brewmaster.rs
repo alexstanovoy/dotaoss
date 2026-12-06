@@ -17,7 +17,7 @@ use crate::game::{
     AbilityBook, AbilityState, BRAWLER_STANCES, BrawlerStance, CinderBarrel, CourageWindow,
     HeroBodyRole, HudSlots, Landed, MAX_BREWMASTER_ENTRIES, MAX_WAVE_STRUCK, Modifier,
     PendingSplit, PrdKey, PrdScope, Radius, RemovalReason, SlotProvenance, SubstitutionGroup,
-    World, level_of,
+    TrackingProjectile, World, level_of,
 };
 
 /// Drunken Brawler's Fire stance: the stance that strikes critically.
@@ -517,21 +517,119 @@ impl World {
         let entry = &mut self.brewmaster.courage[at];
         entry.samples.clear();
         entry.ready_at = self.tick.saturating_add(cooldown);
-        let kind = ModifierKind::StatMod {
+        let window = self.courage_window(hero, false);
+        let duration = self.lv_ticks(hero, &BREWMASTER_LIQUID_COURAGE_V.trigger_duration, 0);
+        self.open_courage_window(hero, hero, window, duration);
+    }
+
+    /// What Liquid Courage puts on a unit: the caster's status resistance (it grows with the
+    /// caster's level) and the speed bonus that toggles every second, and with the Shard's
+    /// drink the regeneration of a share of the unit's maximum health.
+    fn courage_window(&self, caster: Entity, drunk: bool) -> ModifierKind {
+        let data = &BREWMASTER_LIQUID_COURAGE_V;
+        let regen_pct = if drunk {
+            self.lv_int(caster, &data.max_hp_regen, 0) as i16 * 100
+        } else {
+            0
+        };
+        ModifierKind::StatMod {
             effect: EffectId::LIQUID_COURAGE,
             delta: StatDelta {
-                status_resist_pct: self.lv_int(hero, &BREWMASTER_LIQUID_COURAGE_V.status_resist, 0)
-                    as i16,
-                move_speed_pct: self.lv_int(hero, &BREWMASTER_LIQUID_COURAGE_V.max_speed, 0) as i16,
+                status_resist_pct: self.lv_int(caster, &data.status_resist, 0) as i16,
+                move_speed_pct: self.lv_int(caster, &data.max_speed, 0) as i16,
+                hp_regen_pct: regen_pct,
                 ..StatDelta::ZERO
             },
             flags: ModFlags::NONE,
             stackable: false,
-        };
-        let duration = self.lv_ticks(hero, &BREWMASTER_LIQUID_COURAGE_V.trigger_duration, 0);
+        }
+    }
+
+    /// Puts the window on `on` for `ticks`. A unit holds one window, whoever opened it: a new
+    /// one replaces what the old one carried and runs five seconds from now, but the speed
+    /// toggle goes on from where it was, as Dota's does.
+    fn open_courage_window(
+        &mut self,
+        on: Entity,
+        source: Entity,
+        window: ModifierKind,
+        ticks: u32,
+    ) {
+        let is_window = |held: &Modifier| held.kind.effect_id() == EffectId::LIQUID_COURAGE;
+        let elapsed = self
+            .modifiers
+            .get(on)
+            .and_then(|held| held.active().find(|held| is_window(held)))
+            .map_or(0, |held| {
+                let total = held.ticks_total.unwrap_or_default();
+                total.saturating_sub(held.ticks_left.unwrap_or_default())
+            });
+        self.apply_ability_mod(
+            on,
+            window,
+            Some(source),
+            AbilityId::LIQUID_COURAGE,
+            Some(ticks),
+        );
+        if elapsed > 0
+            && let Some(held) = self
+                .modifiers
+                .get_mut(on)
+                .and_then(|held| held.0.iter_mut().find(|held| is_window(held)))
+        {
+            held.ticks_total = held.ticks_left.map(|left| left.saturating_add(elapsed));
+        }
+        self.ensure_stats(on);
+    }
+
+    /// Shard: Liquid Courage drunk to an allied hero, or to oneself. A drink at another sends
+    /// a missile; at oneself it lands at once.
+    pub(crate) fn cast_liquid_courage(&mut self, caster: Entity, target: Target) -> bool {
+        if !self.has_shard(caster) {
+            return false;
+        }
         let ability = AbilityId::LIQUID_COURAGE;
-        self.apply_ability_mod(hero, kind, Some(hero), ability, Some(duration));
-        self.ensure_stats(hero);
+        let Some(cast) = self.validate_unit_cast(caster, ability, target, None, false) else {
+            return false;
+        };
+        let window = self.courage_window(caster, true);
+        let duration = self.lv_ticks(caster, &BREWMASTER_LIQUID_COURAGE_V.drink_duration, 0);
+        if cast.target == caster {
+            self.open_courage_window(caster, caster, window, duration);
+            return true;
+        }
+        let speed = self.lv_int(caster, &BREWMASTER_LIQUID_COURAGE_V.projectile_speed, 0);
+        self.spawn_spell_projectile(
+            caster,
+            cast.target,
+            ability,
+            speed,
+            false,
+            0,
+            DamageKind::Magical,
+            0,
+            Some(window),
+            duration,
+            0,
+            true,
+            false,
+        );
+        true
+    }
+
+    /// The missile of a drink lands on its ally.
+    pub(crate) fn liquid_courage_impact(&mut self, proj: TrackingProjectile) {
+        let crate::game::TrackingPayload::SpellHit {
+            modifier: Some(window),
+            modifier_ticks,
+            ..
+        } = proj.payload
+        else {
+            return;
+        };
+        if self.alive(proj.target) {
+            self.open_courage_window(proj.target, proj.owner, window, modifier_ticks);
+        }
     }
 
     pub(crate) fn on_damage_brewmaster(&mut self, felt: &[Landed]) {

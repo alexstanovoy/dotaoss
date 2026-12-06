@@ -644,6 +644,7 @@ impl World {
             bota_proto::AbilityId::DEAD_SHOT => self.dead_shot_impact(missile, proj),
             bota_proto::AbilityId::SPECTRAL_SLUG => self.spectral_slug_impact(proj),
             bota_proto::AbilityId::BERSERK_POTION => self.berserk_potion_impact(proj),
+            bota_proto::AbilityId::LIQUID_COURAGE => self.liquid_courage_impact(proj),
             bota_proto::AbilityId::CHAOS_BOLT => self.chaos_bolt_impact(proj),
             bota_proto::AbilityId::IGNITE => self.ignite_impact(proj),
             bota_proto::AbilityId::NOXIOUS_PLAGUE => self.noxious_plague_impact(proj),

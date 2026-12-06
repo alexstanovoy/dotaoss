@@ -107,6 +107,10 @@ pub fn effective_targeting(
             .with_block(crate::BlockTiming::Never),
         Ab::PSIONIC_TRAP_SPRING if alt_cast => def.with_aim(Aim::Point),
         Ab::OVERLOAD | Ab::GRAVEKEEPERS_CLOAK if upgrades.shard => def.with_aim(Aim::Own),
+        Ab::LIQUID_COURAGE if upgrades.shard => def
+            .with_aim(Aim::Unit)
+            .with_target_team(TargetTeam::Friendly)
+            .with_targets(crate::TargetFilter::of(&[bota_proto::UnitKind::Hero], true)),
         _ => *def,
     }
 }

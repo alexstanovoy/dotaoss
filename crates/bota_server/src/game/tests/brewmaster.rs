@@ -7,7 +7,7 @@ use bota_proto::{
     Target, Team, Vec2,
 };
 
-use crate::game::{Entity, Event, HeroBodyRole, World, wire_id};
+use crate::game::{Entity, Event, HeroBodyRole, Modifier, World, wire_id};
 
 use super::hero_harness::{HeroTestFixture, give_item_key, grant_shard, spawn_creep, stats_of};
 
@@ -735,4 +735,339 @@ fn igniting_cinder_brew_extends_the_douse_by_its_extra_duration() {
     assert_eq!(extended, douse_left - passed + 90);
     let burn = held_ticks(&f, f.foe, EffectId::CINDER_BREW_IGNITE);
     assert_eq!(burn, extended, "the burn ends with the douse");
+}
+
+/// Dota 7.42a (build 6997), observed on a dedicated server with a level 30 Brewmaster: the
+/// Shard makes Liquid Courage a unit-targeted cast for allied heroes (itself too) that costs 50
+/// mana and 15 s, reaches 800, and flies a missile at 1000 a second with no cast point. What it
+/// lands is the damage trigger's window plus a regeneration of 3% of the target's maximum health
+/// a second.
+struct Drink {
+    f: HeroTestFixture,
+    ally: Entity,
+}
+
+fn drink_fixture(ally_offset: i32) -> Drink {
+    let mut f = brewmaster(2000, 30, [0, 0, 0, 1, 0]);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (ally_offset, 0));
+    grant_shard(&mut f.world, f.hero);
+    f.world.settle();
+    Drink { f, ally }
+}
+
+impl Drink {
+    fn cast_at(&mut self, target: Entity) {
+        let hero = self.f.hero;
+        self.f.cast_projected(
+            hero,
+            AbilityId::LIQUID_COURAGE,
+            Target::Unit(wire_id(target)),
+        );
+    }
+
+    fn window(&self, unit: Entity) -> Option<&Modifier> {
+        self.f
+            .world
+            .modifiers
+            .get(unit)?
+            .active()
+            .find(|held| held.kind.effect_id() == EffectId::LIQUID_COURAGE)
+    }
+
+    /// Steps until `unit` wears the window, answering the ticks it took, or `None` after `limit`.
+    fn wait_for_window(&mut self, unit: Entity, limit: u32) -> Option<u32> {
+        (0..=limit).find(|_| {
+            if self.window(unit).is_some() {
+                return true;
+            }
+            self.f.step(1);
+            false
+        })
+    }
+}
+
+fn ability_row(f: &HeroTestFixture, id: AbilityId) -> bota_proto::AbilityView {
+    f.world
+        .view(Team::Radiant)
+        .unit(wire_id(f.hero))
+        .expect("own unit")
+        .abilities
+        .iter()
+        .find(|ability| ability.id == id)
+        .copied()
+        .expect("the ability on the bar")
+}
+
+#[test]
+fn liquid_courage_is_a_passive_without_the_shard() {
+    let f = brewmaster(2000, 30, [0, 0, 0, 1, 0]);
+    let row = ability_row(&f, AbilityId::LIQUID_COURAGE);
+    assert!(row.passive, "no Shard, no cast");
+    assert_eq!(row.mana_cost, Some(0));
+}
+
+#[test]
+fn the_shard_makes_liquid_courage_a_castable_unit_target_ability_of_range_800_for_50_mana() {
+    let d = drink_fixture(200);
+    let row = ability_row(&d.f, AbilityId::LIQUID_COURAGE);
+    assert!(!row.passive);
+    assert_eq!(row.aim, bota_proto::Aim::Unit);
+    assert_eq!(row.range, Some(800));
+    assert_eq!(row.mana_cost, Some(50));
+}
+
+#[test]
+fn a_drink_spends_50_mana_and_15_seconds_at_once_and_buffs_the_ally_when_the_missile_lands() {
+    let mut d = drink_fixture(790);
+    let mana = d.f.world.mana.get(d.f.hero).unwrap().mana;
+    d.cast_at(d.ally);
+    let book = d.f.world.abilities.get(d.f.hero).unwrap();
+    let held = book
+        .slots
+        .iter()
+        .find(|held| held.id == AbilityId::LIQUID_COURAGE)
+        .unwrap();
+    assert_eq!(held.cooldown, 15 * 30, "15 s");
+    assert_eq!(
+        d.f.world.mana.get(d.f.hero).unwrap().mana,
+        mana - Fixed::from_int(50)
+    );
+    assert!(
+        d.window(d.ally).is_none(),
+        "the missile has not landed on the cast tick"
+    );
+    let flight = d.wait_for_window(d.ally, 40).expect("the missile lands");
+    // bota's tracking missile covers 1000 a second to the target's centre: 790 in 24 ticks. The
+    // dedicated server's buffs appeared 4, 7, 7, 13, 20 and 23 ticks after the spend at 150, 200,
+    // 300, 400, 700 and 790 units, each reading carrying one to three frames of the order's
+    // latency, so only the speed is pinned, not an offset.
+    assert_eq!(flight, 24);
+}
+
+#[test]
+fn a_drink_gives_the_ally_25_percent_status_resistance_3_percent_regeneration_and_toggling_speed() {
+    let mut d = drink_fixture(200);
+    let before = stats_of(&d.f.world, d.ally);
+    d.cast_at(d.ally);
+    d.wait_for_window(d.ally, 20).expect("the missile lands");
+    d.f.world.refresh_stats();
+    let held = stats_of(&d.f.world, d.ally);
+    assert_eq!(
+        held.status_resist_bp, 2500,
+        "10% and 0.5% a level of the caster, 30 levels"
+    );
+    assert_eq!(
+        held.move_speed,
+        before.move_speed.mul_ratio(150, 100),
+        "the first second is +50%"
+    );
+    let regen = held.hp_regen - before.hp_regen;
+    assert_eq!(
+        regen,
+        Fixed {
+            raw: (i64::from(before.max_hp.raw) * 300 / (10_000 * 30)) as i32
+        },
+        "3% of the maximum health a second"
+    );
+    d.f.step(30);
+    assert_eq!(
+        stats_of(&d.f.world, d.ally).move_speed,
+        before.move_speed.mul_ratio(90, 100),
+        "the next second is -10%"
+    );
+    d.f.step(30);
+    assert_eq!(
+        stats_of(&d.f.world, d.ally).move_speed,
+        before.move_speed.mul_ratio(150, 100)
+    );
+}
+
+#[test]
+fn a_drink_lasts_five_seconds_from_the_landing() {
+    let mut d = drink_fixture(200);
+    d.cast_at(d.ally);
+    d.wait_for_window(d.ally, 20).expect("the missile lands");
+    assert_eq!(d.window(d.ally).unwrap().ticks_left, Some(150));
+    d.f.step(149);
+    assert!(d.window(d.ally).is_some());
+    d.f.step(1);
+    assert!(d.window(d.ally).is_none());
+}
+
+#[test]
+fn a_drink_on_itself_lands_at_once_with_the_regeneration() {
+    let mut d = drink_fixture(200);
+    let hero = d.f.hero;
+    let before = stats_of(&d.f.world, hero);
+    d.cast_at(hero);
+    assert!(d.window(hero).is_some(), "no missile flies to oneself");
+    d.f.world.refresh_stats();
+    let held = stats_of(&d.f.world, hero);
+    assert!(held.hp_regen > before.hp_regen);
+    assert_eq!(held.status_resist_bp, 2500);
+}
+
+#[test]
+fn a_drink_is_refused_at_an_enemy_hero_and_at_a_creep() {
+    let mut d = drink_fixture(200);
+    let foe = d.f.foe;
+    let creep = spawn_creep(
+        &mut d.f.world,
+        Team::Radiant,
+        d.f.mid + Vec2::from_ints(0, 300),
+    );
+    d.f.world.settle();
+    let hero = d.f.hero;
+    let slot = super::hero_harness::projected_slot(&d.f.world, hero, AbilityId::LIQUID_COURAGE);
+    for target in [foe, creep] {
+        let order = bota_proto::Order::Cast {
+            slot,
+            target: Target::Unit(wire_id(target)),
+        };
+        assert_eq!(
+            d.f.world.validate_order(SlotId(0), None, &order),
+            Err(bota_proto::RejectReason::WrongTargetKind)
+        );
+    }
+}
+
+#[test]
+fn a_drink_reaches_a_spell_immune_ally() {
+    let mut d = drink_fixture(200);
+    d.f.world.cheats = true;
+    d.f.order(
+        0,
+        bota_proto::Order::Cheat {
+            cheat: bota_proto::Cheat::SpellImmunity {
+                target: Target::Unit(wire_id(d.ally)),
+                ticks: 300,
+            },
+        },
+    );
+    d.cast_at(d.ally);
+    assert!(d.wait_for_window(d.ally, 20).is_some());
+}
+
+#[test]
+fn a_second_drink_renews_the_window_and_the_speed_toggle_runs_on() {
+    let mut d = drink_fixture(200);
+    d.cast_at(d.ally);
+    d.wait_for_window(d.ally, 20).expect("the missile lands");
+    d.f.step(40);
+    let speed = stats_of(&d.f.world, d.ally).move_speed;
+    d.f.world
+        .abilities
+        .get_mut(d.f.hero)
+        .unwrap()
+        .slots
+        .iter_mut()
+        .for_each(|held| held.cooldown = 0);
+    d.cast_at(d.ally);
+    d.f.step(12);
+    assert_eq!(
+        d.window(d.ally).unwrap().ticks_left.map(|left| left > 130),
+        Some(true),
+        "the window was renewed to five seconds"
+    );
+    assert_eq!(
+        stats_of(&d.f.world, d.ally).move_speed,
+        speed,
+        "the toggle did not start over: 52 ticks in, still in the second second"
+    );
+}
+
+#[test]
+fn damage_that_triggers_the_passive_in_a_drink_drops_the_regeneration_and_keeps_the_toggle() {
+    let mut d = drink_fixture(200);
+    let hero = d.f.hero;
+    let plain = stats_of(&d.f.world, hero);
+    d.cast_at(hero);
+    d.f.world.refresh_stats();
+    d.f.step(44);
+    let toggled = stats_of(&d.f.world, hero);
+    assert_eq!(toggled.move_speed, plain.move_speed.mul_ratio(90, 100));
+    let foe = d.f.foe;
+    d.f.world
+        .push_hit(Some(foe), hero, 450, bota_proto::DamageKind::Pure, None);
+    d.f.step(1);
+    let after = stats_of(&d.f.world, hero);
+    assert_eq!(
+        after.hp_regen, plain.hp_regen,
+        "the trigger's window has no regeneration"
+    );
+    assert_eq!(after.status_resist_bp, 2500);
+    assert_eq!(
+        after.move_speed, toggled.move_speed,
+        "the toggle runs on through the renewal"
+    );
+    assert_eq!(held_ticks(&d.f, hero, EffectId::LIQUID_COURAGE), 150);
+}
+
+#[test]
+fn a_drink_during_the_triggered_window_adds_the_regeneration_and_renews_it() {
+    let mut d = drink_fixture(200);
+    let (hero, foe) = (d.f.hero, d.f.foe);
+    let plain = stats_of(&d.f.world, hero);
+    d.f.world
+        .push_hit(Some(foe), hero, 450, bota_proto::DamageKind::Pure, None);
+    d.f.step(1);
+    assert_eq!(stats_of(&d.f.world, hero).hp_regen, plain.hp_regen);
+    d.f.step(60);
+    d.cast_at(hero);
+    d.f.world.refresh_stats();
+    assert!(stats_of(&d.f.world, hero).hp_regen > plain.hp_regen);
+    assert_eq!(held_ticks(&d.f, hero, EffectId::LIQUID_COURAGE), 150);
+}
+
+#[test]
+fn the_shard_makes_the_damage_trigger_raise_speed_by_50_percent_with_no_regeneration() {
+    let mut d = drink_fixture(200);
+    let (hero, foe) = (d.f.hero, d.f.foe);
+    let plain = stats_of(&d.f.world, hero);
+    d.f.world
+        .push_hit(Some(foe), hero, 450, bota_proto::DamageKind::Pure, None);
+    d.f.step(1);
+    let held = stats_of(&d.f.world, hero);
+    assert_eq!(held.move_speed, plain.move_speed.mul_ratio(150, 100));
+    assert_eq!(held.hp_regen, plain.hp_regen);
+}
+
+/// Real server: an ally made invulnerable while the missile flies still takes the drink, and a
+/// caster that dies in flight does not stop it. The window keeps the status resistance of the
+/// level the caster cast at.
+#[test]
+fn a_drink_in_flight_lands_on_an_ally_that_turned_invulnerable_and_after_the_caster_died() {
+    let mut d = drink_fixture(790);
+    d.cast_at(d.ally);
+    d.f.step(10);
+    let invulnerable = bota_core::ModifierKind::FountainInvulnerable;
+    d.f.world
+        .apply_ability_mod(d.ally, invulnerable, None, AbilityId::LIQUID_COURAGE, None);
+    d.f.world.bury(vec![(d.f.hero, None)], &mut Vec::new());
+    assert!(d.window(d.ally).is_none(), "still in flight");
+    d.wait_for_window(d.ally, 30).expect("the missile lands");
+    d.f.world.refresh_stats();
+    assert_eq!(stats_of(&d.f.world, d.ally).status_resist_bp, 2500);
+}
+
+/// Real server: an ally that is invulnerable when the cast is ordered is refused, and nothing is
+/// spent.
+#[test]
+fn a_drink_is_refused_at_an_invulnerable_ally_and_costs_nothing() {
+    let mut d = drink_fixture(200);
+    let invulnerable = bota_core::ModifierKind::FountainInvulnerable;
+    d.f.world
+        .apply_ability_mod(d.ally, invulnerable, None, AbilityId::LIQUID_COURAGE, None);
+    let mana = d.f.world.mana.get(d.f.hero).unwrap().mana;
+    d.cast_at(d.ally);
+    d.f.step(30);
+    assert!(d.window(d.ally).is_none());
+    assert_eq!(d.f.world.mana.get(d.f.hero).unwrap().mana, mana);
+    let book = d.f.world.abilities.get(d.f.hero).unwrap();
+    let held = book
+        .slots
+        .iter()
+        .find(|held| held.id == AbilityId::LIQUID_COURAGE)
+        .unwrap();
+    assert_eq!(held.cooldown, 0);
 }
