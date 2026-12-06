@@ -43,9 +43,9 @@ pub(crate) struct Player {
     pub last_seen: Option<(u32, bota_proto::Vec2)>,
     pub statistics: Option<UnitStatistics>,
     pub unit: Option<EntityId>,
-    /// The seat's courier and where it was last seen, kept while it lies dead: a courier is the same unit when it
-    /// stands again. Own side only.
-    pub courier: Option<(EntityId, bota_proto::Vec2)>,
+    /// The seat's courier, where it was last seen, and its collision bound, kept while it lies
+    /// dead: a courier is the same unit when it stands again. Own side only.
+    pub courier: Option<(EntityId, bota_proto::Vec2, bota_proto::Fixed)>,
     pub gold: Option<i32>,
     pub net_worth: Option<i32>,
     pub kit: Option<Kit>,
@@ -332,7 +332,10 @@ fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::Playe
         courier: own
             .then(|| session.courier_of(player.slot))
             .flatten()
-            .and_then(|id| Some((id, session.known(id)?.0.pos))),
+            .and_then(|id| {
+                let unit = session.known(id)?.0;
+                Some((id, unit.pos, unit.bound))
+            }),
         gold: own.then_some(player.gold).flatten(),
         net_worth: own.then_some(player.current_net_worth).flatten(),
         kit: own.then(|| player.kit.clone()).flatten(),
@@ -831,16 +834,16 @@ impl State {
             || self.ally_courier_last_seen(id).is_some()
     }
 
-    /// Where an allied courier was last seen: it leaves the view while it lies dead, yet the unit lives on and stands
-    /// again, as an allied hero's does.
-    fn ally_courier_last_seen(&self, id: EntityId) -> Option<bota_proto::Vec2> {
+    /// Where an allied courier was last seen and its collision bound: it leaves the view while it
+    /// lies dead, yet the unit lives on and stands again, as an allied hero's does.
+    pub fn ally_courier_last_seen(&self, id: EntityId) -> Option<(bota_proto::Vec2, bota_proto::Fixed)> {
         self.snapshot
             .as_ref()?
             .players
             .iter()
             .filter(|player| player.team == self.team)
-            .find_map(|player| player.courier.filter(|&(courier, _)| courier == id))
-            .map(|(_, pos)| pos)
+            .find_map(|player| player.courier.filter(|&(courier, _, _)| courier == id))
+            .map(|(_, pos, bound)| (pos, bound))
     }
 
     /// Counts a call the reference rejects with a logged error, or one the seat cannot answer.
@@ -863,7 +866,7 @@ impl State {
                     .filter(|player| player.team == self.team)
                     .and_then(|player| player.last_seen.map(|(_, position)| position))
             })
-            .or_else(|| self.ally_courier_last_seen(id))
+            .or_else(|| self.ally_courier_last_seen(id).map(|(pos, _)| pos))
     }
 
     /// Position of a unit, gating out non-askable (FoW-hidden enemy) bodies in Workshop mode.

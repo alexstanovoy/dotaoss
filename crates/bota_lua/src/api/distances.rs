@@ -215,6 +215,11 @@ fn fountain_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
             state
                 .dead_ally_pos(id)
                 .map(|(player, pos)| (pos, player.team))
+        })
+        .or_else(|| {
+            state
+                .ally_courier_last_seen(id)
+                .map(|(pos, _)| (pos, state.team))
         });
     let (pos, team) = state.or_stale_unit(vm, observed, (vector::origin(), state.team))?;
     let centre_distance = distance(pos, bota_core::fountain_pos(snapshot.map, team));
@@ -256,6 +261,9 @@ fn secret_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
         let bound = player
             .statistics
             .map_or(bota_proto::Fixed::ZERO, |stats| stats.bound);
+        bota_core::distance_from_secret_shop(snapshot.map, pos, bound)
+    } else if let Some((pos, bound)) = state.ally_courier_last_seen(id) {
+        vm.charge_fuel(snapshot.players.len() as u64)?;
         bota_core::distance_from_secret_shop(snapshot.map, pos, bound)
     } else {
         None

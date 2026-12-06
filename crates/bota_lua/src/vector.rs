@@ -69,9 +69,24 @@ impl Vectors {
     }
 }
 
-pub(crate) fn position(vm: &mut Vm, value: Value) -> Result<Vec2, LuaError> {
+/// The protocol position for an action location: finite coordinates far off the map clamp to
+/// protocol bounds (and the server clamps further to the map), while NaN/infinite coordinates
+/// return `None` so action APIs ignore them cleanly without throwing a Lua error (Dota 7.42a).
+pub(crate) fn action_position(vm: &mut Vm, value: Value) -> Result<Option<Vec2>, LuaError> {
     let [x, y, _] = read(vm, value)?;
-    world_position(vm, x, y)
+    if !x.is_finite() || !y.is_finite() {
+        return Ok(None);
+    }
+    let convert = |number: f64| {
+        let raw = ((number + 9216.0) * 65536.0)
+            .round_ties_even()
+            .clamp(f64::from(i32::MIN), f64::from(i32::MAX));
+        Fixed { raw: raw as i32 }
+    };
+    Ok(Some(Vec2 {
+        x: convert(x),
+        y: convert(y),
+    }))
 }
 
 /// The ground coordinates of a `Vector` as a query takes them: whatever the script holds, NaN, infinity and a

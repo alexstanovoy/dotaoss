@@ -156,17 +156,22 @@ fn direct_action(
                 once,
             )
         }
-        _ => (
-            if matches!(kind, DirectAction::MoveDirectly) {
-                BotActionType::MoveDirectly
-            } else {
-                BotActionType::MoveTo
-            },
-            Order::Move {
-                target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
-            },
-            false,
-        ),
+        _ => {
+            let Some(pos) = vector::action_position(vm, vm.arg(args, 1))? else {
+                return Ok(0);
+            };
+            (
+                if matches!(kind, DirectAction::MoveDirectly) {
+                    BotActionType::MoveDirectly
+                } else {
+                    BotActionType::MoveTo
+                },
+                Order::Move {
+                    target: Target::Pos(pos),
+                },
+                false,
+            )
+        }
     };
     if matches!(kind, DirectAction::QueueMoveToLocation) {
         vm.charge_fuel(8)?;
@@ -225,9 +230,14 @@ pub(super) fn run_action(
     }
     let once = name == "AttackUnit" && optional_boolean(vm, args, 2)?;
     let order = match name {
-        "AttackMove" => Order::Attack {
-            target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
-        },
+        "AttackMove" => {
+            let Some(pos) = vector::action_position(vm, vm.arg(args, 1))? else {
+                return Ok(0);
+            };
+            Order::Attack {
+                target: Target::Pos(pos),
+            }
+        }
         "AttackUnit" => {
             if names_no_unit(&state, vm.arg(args, 1)) {
                 return Ok(0);
@@ -319,7 +329,12 @@ fn ability_action_target(
                 .ok_or_else(|| vm.error("unknown tree identity"))?;
             Target::Pos(point)
         }
-        "UseAbilityOnLocation" => Target::Pos(vector::position(vm, vm.arg(args, 2))?),
+        "UseAbilityOnLocation" => {
+            let Some(pos) = vector::action_position(vm, vm.arg(args, 2))? else {
+                return Ok(None);
+            };
+            Target::Pos(pos)
+        }
         _ => Target::None,
     };
     let endpoint = vm.arg(args, 3);
@@ -330,14 +345,18 @@ fn ability_action_target(
         return Ok(Some(target));
     }
     match target {
-        Target::Pos(start) if name == "UseAbilityOnLocation" => Ok(Some(Target::Vector {
-            start,
-            end: vector::position(vm, endpoint)?,
-        })),
-        Target::Unit(unit) => Ok(Some(Target::VectorUnit {
-            unit,
-            end: vector::position(vm, endpoint)?,
-        })),
+        Target::Pos(start) if name == "UseAbilityOnLocation" => {
+            let Some(end) = vector::action_position(vm, endpoint)? else {
+                return Ok(None);
+            };
+            Ok(Some(Target::Vector { start, end }))
+        }
+        Target::Unit(unit) => {
+            let Some(end) = vector::action_position(vm, endpoint)? else {
+                return Ok(None);
+            };
+            Ok(Some(Target::VectorUnit { unit, end }))
+        }
         _ => Ok(Some(target)),
     }
 }
@@ -388,7 +407,9 @@ pub(super) fn path_actions(vm: &mut Vm, args: Args) -> Result<Vec<BotAction>, Lu
         if at > bound {
             return Err(vm.error("movement path exceeds the waypoint limit"));
         }
-        points.push(vector::position(vm, value)?);
+        if let Some(point) = vector::action_position(vm, value)? {
+            points.push(point);
+        }
     }
     let orders = bota_client_core::movement_path_orders(&points)
         .ok_or_else(|| vm.error("movement path exceeds the waypoint limit"))?;
@@ -530,7 +551,9 @@ pub(super) fn drop_item(
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let slot = owned_item_slot(context, vm, args, id, 1)?;
-    let pos = vector::position(vm, vm.arg(args, 2))?;
+    let Some(pos) = vector::action_position(vm, vm.arg(args, 2))? else {
+        return Ok(0);
+    };
     let mut state = context.state.borrow_mut();
     state.require_own(vm, id)?;
     let Some(slot) = slot else {

@@ -140,16 +140,21 @@ fn movement(
                 },
             )
         }
-        Move::ToLocation | Move::Directly => (
-            if matches!(kind, Move::Directly) {
-                BotActionType::MoveDirectly
-            } else {
-                BotActionType::MoveTo
-            },
-            Order::Move {
-                target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
-            },
-        ),
+        Move::ToLocation | Move::Directly => {
+            let Some(pos) = vector::action_position(vm, vm.arg(args, 1))? else {
+                return Ok(0);
+            };
+            (
+                if matches!(kind, Move::Directly) {
+                    BotActionType::MoveDirectly
+                } else {
+                    BotActionType::MoveTo
+                },
+                Order::Move {
+                    target: Target::Pos(pos),
+                },
+            )
+        }
     };
     context.state.borrow_mut().request_action(
         vm,
