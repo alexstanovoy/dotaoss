@@ -698,6 +698,16 @@ impl World {
                 return;
             }
             Order::Use { slot, target } => {
+                if let Some(def) = self.item_def_in(unit, usize::from(slot.0))
+                    && bota_core::ends_standing_order(order, None, Some(def.id))
+                {
+                    let cleared = if def.behavior.has(bota_core::Behavior::DONT_RESUME_ATTACK) {
+                        UnitOrder::Stand
+                    } else {
+                        UnitOrder::Idle
+                    };
+                    self.set_order(unit, cleared);
+                }
                 self.order_cast(unit, PendingCast::Item { slot, target });
                 return;
             }
@@ -745,9 +755,13 @@ impl World {
                 target: Target::None
             }
         ) {
-            self.stop_armageddon_order(unit);
+            self.on_stop_order(unit);
         }
         self.set_order(unit, wanted);
+    }
+
+    fn on_stop_order(&mut self, unit: Entity) {
+        self.stop_armageddon_order(unit);
     }
 
     /// Where an entity stands, or the map's origin for one that stands

@@ -599,12 +599,11 @@ impl World {
         }
         let range = self.ability_cast_range(caster, Ab::SUPERNOVA, (lvl + 1) as u8, true);
         let in_range = ally == caster
-            || self.pos(caster).zip(self.pos(ally)).is_some_and(|(a, b)| {
-                a.within(
-                    b,
-                    r::units(self.reach_of(caster, range) + r::CAST_RANGE_MOTION_BUFFER),
-                )
-            });
+            || self.within_reach(
+                caster,
+                ally,
+                r::units(self.reach_of(caster, range) + r::CAST_RANGE_MOTION_BUFFER),
+            );
         in_range.then_some((ally != caster).then_some(ally))
     }
 

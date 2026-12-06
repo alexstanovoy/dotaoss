@@ -269,6 +269,29 @@ fn hex_and_root_cancel_tp_while_silence_does_not_cancel_channel() {
     world.take_modifier(victim, ModifierKind::Rooted, Some(caster));
     assert!(world.teleport_holds(victim));
 
+    // Silence does NOT cancel an already-running TP channel.
+    world.put_modifier(
+        victim,
+        Modifier::new(
+            ModifierKind::Control {
+                control: bota_core::Control::Silence,
+                effect: EffectId::SILENCED,
+            },
+            Some(caster),
+            None,
+            Some(60),
+        ),
+    );
+    world.refresh_stats();
+    assert!(
+        world.teleport_holds(victim),
+        "Silence must NOT cancel an active TP item channel"
+    );
+    world.take_modifier(victim, ModifierKind::Control {
+        control: bota_core::Control::Silence,
+        effect: EffectId::SILENCED,
+    }, Some(caster));
+
     // Hex cancels active action/cast immediately.
     set_level(&mut world, victim, 0, 1);
     world.apply_hex(
@@ -281,7 +304,8 @@ fn hex_and_root_cancel_tp_while_silence_does_not_cancel_channel() {
     );
     assert!(world.hexed(victim), "victim is hexed");
 
-    // 2. Silence does NOT cancel an already-channeling ability (Death Ward is slot 4).
+    // 2. Silence DOES cancel an already-channeling hero ability (Death Ward is slot 4),
+    // while Hex cancels it as well.
     let (mut world, wd, foe) = arena_heroes(HeroId::WITCH_DOCTOR, HeroId::LION, 400);
     world.level.insert(wd, crate::game::Level(6));
     set_level(&mut world, wd, 4, 1); // Death Ward
@@ -293,7 +317,7 @@ fn hex_and_root_cancel_tp_while_silence_does_not_cancel_channel() {
     }
     assert!(world.is_channelling(wd), "Death Ward is channeling");
 
-    // Apply Silence while channeling -> channel MUST survive.
+    // Apply Silence while channeling -> ability channel MUST be cancelled (Dota 7.42a).
     world.put_modifier(
         wd,
         Modifier::new(
@@ -312,11 +336,27 @@ fn hex_and_root_cancel_tp_while_silence_does_not_cancel_channel() {
         world.advance_trusted(&[]);
     }
     assert!(
-        world.is_channelling(wd),
-        "Silence must NOT cancel an already-channeling ability"
+        !world.is_channelling(wd),
+        "Silence MUST cancel an already-channeling hero ability"
     );
 
-    // Apply Hex while channeling -> channel MUST be cancelled!
+    // Fresh Death Ward + Hex while channeling -> channel MUST also be cancelled.
+    world.take_modifier(
+        wd,
+        ModifierKind::Control {
+            control: bota_core::Control::Silence,
+            effect: EffectId::SILENCED,
+        },
+        Some(foe),
+    );
+    world.refresh_cooldowns(wd, false);
+    world.fill_pools(wd);
+    world.settle();
+    cast_for(&mut world, 0, 4, Target::Pos(ward_pos));
+    for _ in 0..15 {
+        world.advance_trusted(&[]);
+    }
+    assert!(world.is_channelling(wd), "fresh Death Ward is channeling");
     world.apply_hex(
         foe,
         wd,

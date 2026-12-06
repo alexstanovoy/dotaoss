@@ -110,13 +110,25 @@ impl ActionControl {
     }
 
     /// Hard controls that interrupt an active channel (distinct from silence and leash).
+    /// Item channels (e.g. Town Portal Scroll, Meteor Hammer) use this check.
     pub const fn interrupts_channel(self) -> bool {
         self.dead || self.held || self.feared || self.taunted || self.hexed
+    }
+
+    /// Controls that interrupt a channeled hero or creep ability: hard controls plus silence
+    /// (Dota 7.42a: silence interrupts channeled abilities, but not channeled items).
+    pub const fn interrupts_ability_channel(self) -> bool {
+        self.interrupts_channel() || self.silenced
     }
 
     /// A movement channel also ends when its caster is rooted.
     pub const fn interrupts_movement_channel(self) -> bool {
         self.rooted || self.interrupts_channel()
+    }
+
+    /// A movement ability channel ends on root, silence, or any hard interrupting control.
+    pub const fn interrupts_movement_ability_channel(self) -> bool {
+        self.rooted || self.interrupts_ability_channel()
     }
 }
 
@@ -368,6 +380,32 @@ mod tests {
         ] {
             assert!(!non_interrupting.interrupts_channel());
         }
+        let silenced = ActionControl {
+            silenced: true,
+            ..CLEAR
+        };
+        assert!(silenced.interrupts_ability_channel());
+        assert!(silenced.interrupts_movement_ability_channel());
+        for non_ability_interrupting in [
+            ActionControl {
+                leashed: true,
+                ..CLEAR
+            },
+            ActionControl {
+                rooted: true,
+                ..CLEAR
+            },
+            ActionControl {
+                disarmed: true,
+                ..CLEAR
+            },
+            ActionControl {
+                muted: true,
+                ..CLEAR
+            },
+        ] {
+            assert!(!non_ability_interrupting.interrupts_ability_channel());
+        }
     }
 
     #[test]
@@ -396,6 +434,7 @@ mod tests {
         assert!(silenced.allows_running_teleport());
         assert!(silenced.allows_relocate_delay());
         assert!(!silenced.interrupts_channel());
+        assert!(silenced.interrupts_ability_channel());
     }
 
     #[test]

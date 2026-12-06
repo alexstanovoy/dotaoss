@@ -364,7 +364,7 @@ impl World {
         } else if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
             let _ = self.cast_spell(on, neutral, level, back);
         } else if ability_id == bota_proto::AbilityId::NIGHTMARE {
-            self.reflect_nightmare(caster, on, level);
+            self.reflect_nightmare(caster, on, level, back);
         } else if ability_id == bota_proto::AbilityId::FIENDS_GRIP {
             self.reflect_fiends_grip(caster, on, level);
         } else if ability_id == bota_proto::AbilityId::SOLAR_BIND {

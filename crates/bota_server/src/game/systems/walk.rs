@@ -517,8 +517,13 @@ impl World {
                 .channel_policy(entity)
                 .is_none_or(|policy| policy.move_speed_pct == 0)
         {
-            // A channel goes on coming round to the point it was aimed at.
-            return self.acting_aim(entity).map_or(Goal::Stand, Goal::Face);
+            // A channel goes on coming round to the unit or point it was aimed at.
+            return self
+                .acting_on(entity)
+                .flatten()
+                .and_then(|on| self.pos(on))
+                .or_else(|| self.acting_aim(entity))
+                .map_or(Goal::Stand, Goal::Face);
         }
         if self.disarmed(entity) && self.neutral.get(entity).is_some() {
             return Goal::Stand;

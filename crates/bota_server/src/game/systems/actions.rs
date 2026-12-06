@@ -643,31 +643,6 @@ impl World {
             .is_some_and(|pending| self.out_of_reach_for(entity, pending))
     }
 
-    /// Whether `pending` uses edge-to-edge hull reach (items, attack-range orbs, and world
-    /// interactions) rather than center-to-center ability cast range.
-    fn cast_uses_hull_reach(&self, entity: Entity, pending: PendingCast) -> bool {
-        match pending {
-            PendingCast::Item { .. } => true,
-            PendingCast::Ability { slot, .. } => {
-                let id = self.ability_in(entity, slot);
-                matches!(
-                    id,
-                    AbilityId::IMPETUS
-                        | AbilityId::LIQUID_FIRE
-                        | AbilityId::LIQUID_ICE
-                        | AbilityId::TIDEBRINGER
-                        | AbilityId::SALTWATER_SHIV
-                        | AbilityId::HAMMER_OF_PURITY
-                        | AbilityId::CHILLING_TOUCH
-                ) || ability_def(id).is_some_and(|def| {
-                    def.every_unit
-                        || bota_core::ability_data(def.key)
-                            .is_some_and(|data| data.behavior.has(Behavior::ATTACK))
-                })
-            }
-        }
-    }
-
     /// Whether `pending`, cast by `entity`, is aimed further off than it reaches.
     fn out_of_reach_for(&self, entity: Entity, pending: PendingCast) -> bool {
         let reach = self.cast_reach(entity, pending);
@@ -675,28 +650,15 @@ impl World {
             return false;
         }
         if let Some(on) = self.unit_aimed_at(pending.target()) {
-            let edge = self.cast_uses_hull_reach(entity, pending);
             if !self.cast_target_visible(entity, pending, on) {
                 if let Some(spot) = self.cast_spot(entity, pending)
                     && let Some(at) = self.pos(entity)
                 {
-                    let limit = if edge {
-                        rules::units(reach) + self.hulls(entity, on)
-                    } else {
-                        rules::units(reach)
-                    };
-                    return !at.within(spot, limit);
+                    return !at.within(spot, rules::units(reach) + self.hulls(entity, on));
                 }
                 return true;
             }
-            return if edge {
-                !self.within_reach(entity, on, rules::units(reach))
-            } else {
-                let (Some(at), Some(there)) = (self.pos(entity), self.pos(on)) else {
-                    return true;
-                };
-                !at.within(there, rules::units(reach))
-            };
+            return !self.within_reach(entity, on, rules::units(reach));
         }
         let (Some(spot), Some(at)) = (self.cast_spot(entity, pending), self.pos(entity)) else {
             return false;
@@ -1084,14 +1046,15 @@ impl World {
                 let silenced = !oo_in_duel && self.cast_silence_blocks(entity, ab_id);
                 let mut channel_ctrl = control;
                 channel_ctrl.held = self.channel_held(entity);
+                channel_ctrl.silenced = silenced;
                 if oo_in_duel {
                     channel_ctrl.taunted = false;
                 }
                 let interrupt_channel = if ability_def(ab_id).is_some_and(|def| def.root_disables())
                 {
-                    channel_ctrl.interrupts_movement_channel()
+                    channel_ctrl.interrupts_movement_ability_channel()
                 } else {
-                    channel_ctrl.interrupts_channel()
+                    channel_ctrl.interrupts_ability_channel()
                 };
                 self.carry_cast_on(
                     entity,
@@ -1970,10 +1933,26 @@ impl World {
                 def.duration
             }
         });
+        let prev_channel = match self.action.get(entity).map(|action| action.state) {
+            Some(ActionState::CastAbility {
+                slot,
+                target,
+                phase: ActionPhase::During { .. },
+            }) => Some(PendingCast::Ability { slot, target }),
+            Some(ActionState::UseItem {
+                slot: prev_slot,
+                target,
+                phase: ActionPhase::During { .. },
+            }) if usize::from(prev_slot.0) != slot => Some(PendingCast::Item {
+                slot: prev_slot,
+                target,
+            }),
+            _ => None,
+        };
         let went = self.begin_item(entity, slot, target);
         if went && duration > 0 {
-            if self.pugna.drains.iter().any(|link| link.caster == entity) {
-                self.life_drain_ends(entity, bota_proto::Target::None);
+            if let Some(prev) = prev_channel {
+                self.finish_channel(entity, prev, ChannelEnd::Interrupted);
             }
             let what = PendingCast::Item {
                 slot: ItemSlot(slot as u8),

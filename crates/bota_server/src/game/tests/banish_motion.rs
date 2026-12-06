@@ -485,7 +485,10 @@ fn silence_interrupts_relocate_delay_but_not_fiends_grip_channel() {
         Modifier::new(silence, Some(bane.foe), None, Some(60)),
     );
     bane.step(4);
-    assert!(bane.world.is_channelling(bane.hero));
+    assert!(
+        !bane.world.is_channelling(bane.hero),
+        "Dota 7.42a: silence interrupts Fiend's Grip channel"
+    );
 
     let mut io = HeroTestFixture::new(HeroId::WISP, 1500);
     io.set_level_and_skills(io.hero, 6, [0, 0, 0, 0, 0, 1, 0, 1]);
@@ -505,6 +508,29 @@ fn silence_interrupts_relocate_delay_but_not_fiends_grip_channel() {
     io.step(115);
     assert!(io.world.wisp.relocates.is_empty());
     assert_eq!(io.pos(io.hero), origin);
+}
+
+#[test]
+fn replacing_active_ability_channel_via_use_item_runs_generic_finish_channel() {
+    let mut bane = HeroTestFixture::new(HeroId::BANE, 400);
+    bane.set_level_and_skills(bane.hero, 6, [1, 1, 1, 1, 1]);
+    let hammer =
+        crate::game::ItemStack::bought(ItemId::METEOR_HAMMER, SlotId(0), bane.world.tick).unwrap();
+    bane.world.inventory.get_mut(bane.hero).unwrap().receive(hammer);
+    bane.world.fill_pools(bane.hero);
+    bane.cast_hero_projected(AbilityId::FIENDS_GRIP, Target::Unit(wire_id(bane.foe)));
+    bane.step(12);
+    assert!(bane.world.is_channelling(bane.hero));
+    assert!(bane.has_effect(bane.foe, EffectId::BANE_FIENDS_GRIP));
+
+    let aim = bane.mid;
+    assert!(bane.world.use_item(bane.hero, 0, Target::Pos(aim), &mut Vec::new()));
+    assert!(bane.world.is_channelling(bane.hero));
+    assert!(
+        bane.world.bane.grips.is_empty(),
+        "replacing Fiend's Grip with a channeled item must finish the prior channel cleanly"
+    );
+    assert!(!bane.has_effect(bane.foe, EffectId::BANE_FIENDS_GRIP));
 }
 
 #[test]

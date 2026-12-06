@@ -985,40 +985,48 @@ fn cyclone_interrupts_viper_nose_dive_and_mirana_leap() {
 }
 
 /// Dota 7.39e / 7.42a: Phoenix Aghanim's Scepter Supernova cast range on an ally is 450 (not stale
-/// 500 from `cast_range_tooltip_scepter`).
+/// 500 from `cast_range_tooltip_scepter`). Unit-targeted cast range includes caster + target hulls
+/// (24 + 24 = 48u), so 450u edge-to-edge reaches 498u center-to-center while stale 500u would reach 548u.
 #[test]
 fn phoenix_scepter_supernova_ally_cast_range_is_450() {
-    let mut game = Match::new(
-        &[
-            (Team::Radiant, HeroId::PHOENIX),
-            (Team::Radiant, HeroId::AXE),
-            (Team::Dire, HeroId::SVEN),
-        ],
-        24,
-    );
-    game.cheat(0, Cheat::AllVision { on: true });
-    game.place(0, ARENA);
-    game.place(1, ARENA + Vec2::from_ints(480, 0));
-    game.place(2, ARENA + Vec2::from_ints(3000, 0));
-    game.cheat(0, Cheat::Levels { count: 6 });
-    game.learn(0, AbilityId::SUPERNOVA);
-    game.cheat(0, Cheat::ToggleUpgrade { scepter: true });
-    game.advance(1);
+    let cast_at_center_dist = |dist: i32| -> bool {
+        let mut game = Match::new(
+            &[
+                (Team::Radiant, HeroId::PHOENIX),
+                (Team::Radiant, HeroId::AXE),
+                (Team::Dire, HeroId::SVEN),
+            ],
+            24,
+        );
+        game.cheat(0, Cheat::AllVision { on: true });
+        game.place(0, ARENA);
+        game.place(1, ARENA + Vec2::from_ints(dist, 0));
+        game.place(2, ARENA + Vec2::from_ints(3000, 0));
+        game.cheat(0, Cheat::Levels { count: 6 });
+        game.learn(0, AbilityId::SUPERNOVA);
+        game.cheat(0, Cheat::ToggleUpgrade { scepter: true });
+        game.advance(1);
 
-    let start_pos = game.hero(0).pos;
-    let ally_id = game.hero(1).id;
-    game.cast(0, AbilityId::SUPERNOVA, Target::Unit(ally_id));
-    // Supernova cast point is 0.01s (1 tick). At 480u (>450u cast range), Phoenix must walk closer
-    // instead of immediately transforming into Supernova Sun at 480u.
-    game.advance(2);
+        let ally_id = game.hero(1).id;
+        game.cast(0, AbilityId::SUPERNOVA, Target::Unit(ally_id));
+        // Supernova cast point is 0.01s (1 tick).
+        game.advance(2);
 
-    let sun_already_spawned = game.views[0]
-        .units
-        .iter()
-        .any(|u| has_effect(u, EffectId::PHOENIX_SUN));
+        game.views[0]
+            .units
+            .iter()
+            .any(|u| has_effect(u, EffectId::PHOENIX_SUN))
+    };
+
+    // Immediately inside 450u edge-to-edge (490u center-to-center <= 450 + 48 = 498u): triggers at once.
     assert!(
-        !sun_already_spawned,
-        "expected Phoenix at 480u from ally (outside 450u Scepter cast range, start={start_pos:?}) to walk into 450u range before casting Supernova, but Supernova triggered immediately"
+        cast_at_center_dist(490),
+        "expected Phoenix at 490u center-to-center (442u edge-to-edge <= 450u Scepter cast range) to trigger Supernova immediately"
+    );
+    // Immediately outside 450u edge-to-edge (510u center-to-center > 498u, still inside stale 500 + 48 = 548u): must walk closer.
+    assert!(
+        !cast_at_center_dist(510),
+        "expected Phoenix at 510u center-to-center (462u edge-to-edge > 450u Scepter cast range) to walk into 450u range before casting Supernova, but Supernova triggered immediately"
     );
 }
 

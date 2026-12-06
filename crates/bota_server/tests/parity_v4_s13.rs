@@ -1560,12 +1560,18 @@ mod s13 {
         let mut m = Match::duel(HeroId::BANE, HeroId::AXE);
         m.learn(0, AbilityId::FIENDS_GRIP);
         // Face Bane strictly East first, then cast unit-targeted Fiend's Grip on Axe directly West (180 deg behind).
-        m.teleport(0, ARENA);
-        m.teleport(1, ARENA + Vec2::from_ints(-250, 0));
+        m.teleport(0, MID_OPEN);
+        m.teleport(1, MID_OPEN + Vec2::from_ints(-250, 0));
+        m.order(
+            1,
+            Order::Move {
+                target: Target::None,
+            },
+        );
         m.order(
             0,
             Order::Move {
-                target: Target::Pos(ARENA + Vec2::from_ints(200, 0)),
+                target: Target::Pos(MID_OPEN + Vec2::from_ints(200, 0)),
             },
         );
         m.wait(10);
@@ -1597,6 +1603,23 @@ mod s13 {
         assert!(
             remaining_err < 1_000,
             "Unit-targeted channel must continue turning to face its target instead of freezing sideways (facing={:?}, target_angle={west:?}, diff_brads={remaining_err})",
+            m.hero(0).facing
+        );
+
+        // Relocate the gripped target 250u North while Bane is mid-channel; Bane must turn
+        // during the channel itself to converge within < 1,000 brads of the new angle.
+        let north_pos = m.hero(0).pos + Vec2::from_ints(0, 250);
+        m.teleport(1, north_pos);
+        m.wait(20);
+        assert!(
+            m.has_effect(1, EffectId::BANE_FIENDS_GRIP),
+            "setup: Bane must still be channeling Fiend's Grip after target relocation"
+        );
+        let north = bota_core::facing_towards(m.hero(0).pos, m.hero(1).pos);
+        let north_err = angle_diff_brads(m.hero(0).facing, north);
+        assert!(
+            north_err < 1_000,
+            "Unit-targeted channel must keep turning toward its target mid-channel (facing={:?}, north={north:?}, diff_brads={north_err})",
             m.hero(0).facing
         );
     }

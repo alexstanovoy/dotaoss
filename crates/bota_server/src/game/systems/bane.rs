@@ -246,23 +246,33 @@ impl World {
         true
     }
 
-    pub(super) fn reflect_nightmare(&mut self, caster: Entity, reflector: Entity, level: u8) {
+    pub(super) fn reflect_nightmare(
+        &mut self,
+        caster: Entity,
+        reflector: Entity,
+        level: u8,
+        back: Target,
+    ) {
         let Some((from, to)) = self.pos(caster).zip(self.pos(reflector)) else {
             return;
         };
-        let target = Target::Unit(crate::game::wire_id(caster));
-        let Some(cast) = self.validate_unit_cast(reflector, Ab::NIGHTMARE, target, None, false)
+        let Some(cast) = self.validate_unit_cast(reflector, Ab::NIGHTMARE, back, None, false)
         else {
             return;
         };
         if self.try_spell_block(caster, cast.side) {
             return;
         }
-        let direction = self
-            .nightmare_direction(caster, from, to)
-            .map(|angle| Angle {
-                brads: angle.brads.wrapping_add(32_768),
-            });
+        let direction = match back {
+            Target::VectorUnit { end, .. } if end != from => {
+                self.nightmare_direction(caster, from, end)
+            }
+            _ => self
+                .nightmare_direction(caster, from, to)
+                .map(|angle| Angle {
+                    brads: angle.brads.wrapping_add(32_768),
+                }),
+        };
         self.begin_nightmare(reflector, caster, usize::from(level - 1), direction);
     }
 
@@ -597,12 +607,13 @@ impl World {
     }
 
     fn grip_interrupted(&self, unit: Entity) -> bool {
-        !self.alive(unit)
-            || self.is_out_of_world(unit)
-            || self.channel_held(unit)
-            || self.feared(unit)
-            || self.taunted(unit)
-            || self.hexed(unit)
+        if !self.alive(unit) || self.is_out_of_world(unit) {
+            return true;
+        }
+        let mut ctrl = self.action_control(unit);
+        ctrl.held = self.channel_held(unit);
+        ctrl.silenced = self.cast_silence_blocks(unit, Ab::FIENDS_GRIP);
+        ctrl.interrupts_ability_channel()
     }
 
     pub(crate) fn tick_bane(&mut self) {
