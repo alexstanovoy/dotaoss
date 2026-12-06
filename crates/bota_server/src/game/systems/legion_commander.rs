@@ -44,9 +44,9 @@ impl World {
         })
     }
 
-    /// Whether `unit` may cast Overwhelming Odds during an active Duel (Dota 7.42).
+    /// Whether `unit` may cast Overwhelming Odds or Press the Attack during an active Duel (Dota 7.42).
     pub(crate) fn can_cast_overwhelming_odds_in_duel(&self, unit: Entity, ability: Ab) -> bool {
-        ability == Ab::OVERWHELMING_ODDS
+        matches!(ability, Ab::OVERWHELMING_ODDS | Ab::PRESS_THE_ATTACK)
             && self.in_duel(unit)
             && !self.held(unit)
             && !self.hexed(unit)
@@ -418,11 +418,9 @@ impl World {
                     .ratio(i64::from(leech_pct) * i64::from(target_pct), 10_000)
                     .health();
                 if heal_amt > Fixed::ZERO {
-                    let healed = super::restoration::heal_from(
-                        Some(attacker),
+                    let healed = super::restoration::lifesteal(
                         attacker,
                         heal_amt,
-                        None,
                         &self.stats,
                         &mut self.health,
                         &mut self.modifiers,
@@ -439,12 +437,21 @@ impl World {
             }
         }
 
-        // 2. Moment of Courage: deterministic attack counter when attacked by an enemy unit.
+        // 2. Moment of Courage: deterministic attack counter when LC is both attacking and being attacked.
         let attacker_ignored = self
             .kind
             .get(attacker)
             .is_some_and(|&k| kind_def(k).structure || k == UnitKind::Ward);
+        let lc_attacking = self.in_duel(defender)
+            || matches!(
+                self.action.get(defender).map(|a| a.state),
+                Some(crate::game::ActionState::Attack { .. })
+            )
+            || self
+                .target_of(defender)
+                .is_some_and(|t| self.alive(t) && self.in_reach(defender, t));
         if attacker_ignored
+            || !lc_attacking
             || !self.alive(defender)
             || self.broken(defender)
             || self.wears_illusion(defender)

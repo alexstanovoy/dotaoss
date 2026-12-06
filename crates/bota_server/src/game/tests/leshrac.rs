@@ -99,9 +99,23 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
         Some(205)
     );
     assert!(f.world.held(f.foe), "Split Earth must stun non-BKB enemy");
+    let stun_ticks = f
+        .world
+        .modifiers
+        .get(f.foe)
+        .and_then(|m| {
+            m.active()
+                .find(|h| h.kind.effect_id() == bota_proto::EffectId::STUNNED)
+                .and_then(|h| h.ticks_total)
+        })
+        .expect("Split Earth stun modifier");
+    assert_eq!(
+        stun_ticks, 51,
+        "Split Earth stun duration must be 1.7s (51 ticks)"
+    );
 
     // 7.42 BKB: magical damage hits BKB'd enemy, stun attaches dormantly (suppressed while BKB
-    // holds, then activates if BKB expires before the 1.6s stun ends).
+    // holds, then activates if BKB expires before the 1.7s stun ends).
     f.world
         .teardown_unit_combat_state(f.hero, TeardownReason::Reset);
     f.world.refresh_cooldowns(f.hero, false);

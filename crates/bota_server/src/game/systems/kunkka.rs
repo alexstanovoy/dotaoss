@@ -97,6 +97,7 @@ pub struct ActiveGhostship {
     pub cannon_distance: Fixed,
     pub cannon_radius: i32,
     pub cannon_count: u8,
+    pub forward_cannon_count: u8,
     pub base_cannon_rotation: i32,
     pub rotation_per_cannon: i32,
     pub initial_cannon_offset: i32,
@@ -573,6 +574,7 @@ impl World {
         let cannon_speed = int(&ship.cannon_ball_speed).max(1);
         let cannon_radius = int(&ship.cannon_ball_radius).max(1);
         let cannon_count = int(&ship.cannon_count).clamp(1, 8) as u8;
+        let forward_cannon_count = int(&ship.forward_cannon_count).clamp(0, 8) as u8;
         let cannon_volleys = int(&ship.num_cannon_volleys).clamp(1, 8) as u8;
         let cannon_interval =
             ticks(&ship.cannon_fire_interval).clamp(1, u32::from(u16::MAX)) as u16;
@@ -608,6 +610,7 @@ impl World {
             cannon_distance: rules::units(cannon_dist),
             cannon_radius,
             cannon_count,
+            forward_cannon_count,
             base_cannon_rotation: int(&ship.base_cannon_rotation),
             rotation_per_cannon: int(&ship.rotation_per_cannon),
             initial_cannon_offset: int(&ship.initial_cannon_offset),
@@ -996,7 +999,8 @@ impl World {
             );
             let push = Push {
                 team: w.team,
-                effect: Some(EffectId::TIDAL_WAVE_KNOCKBACK),
+                kind: crate::game::PushKind::Displace,
+                effect: None,
                 ..self.push_from(
                     w.owner,
                     Inflictor::Ability(AbilityId::TIDAL_WAVE),
@@ -1005,6 +1009,13 @@ impl World {
                 )
             };
             self.start_forced_motion(e, push);
+            self.apply_ability_stat_mod(
+                e,
+                ModifierKind::state(EffectId::TIDAL_WAVE_KNOCKBACK, ModFlags::DISARMED),
+                Some(w.owner),
+                AbilityId::TIDAL_WAVE,
+                Some(w.knockback_ticks.max(1)),
+            );
             self.forget_walk(e);
         }
     }
@@ -1028,6 +1039,43 @@ impl World {
                     team: ship.team,
                     pos: step_along(ship.pos, ship.dir, rules::units(offset)),
                     dir: point_ahead(Vec2::ZERO, angle, Fixed::ONE),
+                    distance_left: ship.cannon_distance,
+                    speed_per_tick: ship.cannon_speed_per_tick,
+                    radius: ship.cannon_radius,
+                    damage: ship.cannon_damage,
+                    damage_amp_bp: ship.damage_amp_bp,
+                    hit: Vec::new(),
+                });
+            }
+        }
+        let fwd = i32::from(ship.forward_cannon_count);
+        if fwd > 0 {
+            let bow = step_along(ship.pos, ship.dir, rules::units(ship.distance_between_cannons));
+            let side_vec = Vec2 {
+                x: Fixed { raw: -ship.dir.y.raw },
+                y: ship.dir.x,
+            };
+            let neg_side = Vec2 {
+                x: Fixed { raw: -side_vec.x.raw },
+                y: Fixed { raw: -side_vec.y.raw },
+            };
+            for i in 0..fwd {
+                let lateral = ((2 * i + 1) - fwd) * 50;
+                let pos = if lateral > 0 {
+                    step_along(bow, side_vec, rules::units(lateral))
+                } else if lateral < 0 {
+                    step_along(bow, neg_side, rules::units(-lateral))
+                } else {
+                    bow
+                };
+                if self.kunkka.cannonballs.len() >= MAX_CANNONBALLS {
+                    self.kunkka.cannonballs.remove(0);
+                }
+                self.kunkka.cannonballs.push(GhostshipCannonball {
+                    owner: ship.owner,
+                    team: ship.team,
+                    pos,
+                    dir: ship.dir,
                     distance_left: ship.cannon_distance,
                     speed_per_tick: ship.cannon_speed_per_tick,
                     radius: ship.cannon_radius,

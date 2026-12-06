@@ -905,7 +905,7 @@ fn s03_12_lone_druid_l25_true_form_grants_70_percent_slow_resistance() {
         arena.until(90, |a| has_effect(
             a.hero(0),
             EffectId::LONE_DRUID_TRUE_FORM
-        )),
+        ) && !has_status(a.hero(0), StatusFlags::STUNNED)),
         "True Form transformation must complete"
     );
     let tf_ms = arena.hero(0).move_speed;
@@ -997,7 +997,6 @@ fn s03_13_lone_druid_spirit_bear_demolish_disabled_by_break() {
             < hp_before_unbroken),
         "unbroken Bear must land an attack on the tower"
     );
-    let unbroken_dmg = hp_before_unbroken - arena.view(0).unit(tower).expect("tower").hp;
     arena.order_from(
         0,
         Some(bear),
@@ -1005,6 +1004,7 @@ fn s03_13_lone_druid_spirit_bear_demolish_disabled_by_break() {
             target: Target::None,
         },
     );
+    let unbroken_dmg = hp_before_unbroken - arena.view(0).unit(tower).expect("tower").hp;
 
     // 2) Apply Silver Edge Break to the Spirit Bear via Dire Axe.
     let se = arena.give_item(1, ItemId::SILVER_EDGE);
@@ -1046,6 +1046,13 @@ fn s03_13_lone_druid_spirit_bear_demolish_disabled_by_break() {
         arena.until(45, |a| a.view(0).unit(tower).expect("tower").hp
             < hp_before_broken),
         "broken Bear must land an attack on the tower"
+    );
+    arena.order_from(
+        0,
+        Some(bear),
+        Order::Move {
+            target: Target::None,
+        },
     );
     let broken_dmg = hp_before_broken - arena.view(0).unit(tower).expect("tower").hp;
     // Demolish grants +20% bonus building damage (`bonus_building_damage = 20`); when Broken,

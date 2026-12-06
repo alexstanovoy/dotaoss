@@ -397,10 +397,19 @@ fn infest_hides_and_disables_the_passenger_and_scales_the_hosts_health_once() {
 }
 
 fn order_infest_host(f: &mut HeroTestFixture, host: Entity, speed: i32, max_hp: i32) {
-    // Isolate the transfer from Ghoul Frenzy. Lifestealer's base movement speed is 320.
+    // Isolate the transfer from Ghoul Frenzy. Use undispellable Break because Infest
+    // applies a Basic Dispel on cast (S12-16). Lifestealer's base movement speed is 320.
     f.world.put_modifier(
         f.hero,
-        Modifier::new(ModifierKind::Broken, None, None, None),
+        Modifier::new(
+            ModifierKind::state(
+                EffectId::BROKEN,
+                bota_core::ModFlags::BROKEN.and(bota_core::ModFlags::UNDISPELLABLE),
+            ),
+            None,
+            None,
+            None,
+        ),
     );
     f.world.refresh_stats();
     assert_eq!(stats_of(&f.world, f.hero).move_speed, Fixed::from_int(320));

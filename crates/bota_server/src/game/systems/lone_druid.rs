@@ -663,7 +663,7 @@ impl World {
     /// Demolish: the bear's attacks deal more to buildings and, with its talent, to entangled
     /// units, each by the bear's own talents.
     fn demolish(&mut self, source: Entity, blow: &Landed) {
-        if self.bear_druid(source).is_none() {
+        if self.bear_druid(source).is_none() || self.broken(source) {
             return;
         }
         let bonus = if self.structure(blow.target) {
@@ -837,6 +837,7 @@ impl World {
         if let Some(bear) = self.spirit_bear_of(caster) {
             self.roar(caster, bear, &BEAR_ROAR, level);
         }
+        self.apply_savage_roar_shard(caster, level);
         true
     }
 
@@ -849,7 +850,69 @@ impl World {
             return false;
         }
         self.roar(druid, druid, &DRUID_ROAR, level);
+        self.apply_savage_roar_shard(druid, level);
         true
+    }
+
+    /// Aghanim's Shard Savage Roar: applies a Basic Dispel to Lone Druid (and Spirit Bear) and
+    /// grants allies within `shard_radius` bonus movement speed and attack speed.
+    fn apply_savage_roar_shard(&mut self, druid: Entity, level: usize) {
+        let v = &LONE_DRUID_SAVAGE_ROAR_V;
+        let dur = self.lv_ticks(druid, &v.shard_duration, level);
+        if dur == 0 {
+            return;
+        }
+        self.dispel(
+            druid,
+            crate::game::Dispel::Debuffs,
+            crate::game::DispelPower::Basic,
+        );
+        if let Some(bear) = self.spirit_bear_of(druid) {
+            self.dispel(
+                bear,
+                crate::game::Dispel::Debuffs,
+                crate::game::DispelPower::Basic,
+            );
+        }
+        let radius = self.lv_int(druid, &v.shard_radius, level);
+        let ms_pct = self.lv_int(druid, &v.shard_movement_speed_pct, level) as i16;
+        let as_bonus = self.lv_int(druid, &v.shard_attack_speed, level) as i16;
+        let buff = ModifierKind::stat_mod(
+            EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR,
+            StatDelta {
+                move_speed_pct: ms_pct,
+                attack_speed: as_bonus,
+                ..StatDelta::ZERO
+            },
+            ModFlags::NONE,
+        );
+        let mut centers = Vec::new();
+        if let Some(pos) = self.pos(druid).filter(|_| self.alive(druid)) {
+            centers.push(pos);
+        }
+        if let Some(bear) = self.spirit_bear_of(druid)
+            && let Some(pos) = self.pos(bear)
+        {
+            centers.push(pos);
+        }
+        let mut buffed = Vec::new();
+        for center in centers {
+            for ally in self.allies_in_radius(druid, center, radius, true) {
+                if !buffed.contains(&ally) {
+                    buffed.push(ally);
+                }
+            }
+        }
+        for ally in buffed {
+            self.apply_ability_stat_mod(
+                ally,
+                buff,
+                Some(druid),
+                AbilityId::LONE_DRUID_SAVAGE_ROAR,
+                Some(dur),
+            );
+        }
+        self.ensure_stats(druid);
     }
 
     fn roar(&mut self, druid: Entity, roarer: Entity, values: &Roar, level: usize) -> bool {
@@ -933,13 +996,20 @@ impl World {
             changed: false,
             added_hp: 0,
         });
-        self.wear_true_form(caster, StatDelta::ZERO, ends_at - self.tick, false);
+        self.wear_true_form(caster, StatDelta::ZERO, ends_at - self.tick, false, 0);
         true
     }
 
     /// The True Form modifier is worn from the cast, so whatever clears the druid's
     /// modifiers ends the run with them.
-    fn wear_true_form(&mut self, druid: Entity, delta: StatDelta, ticks: u32, transformed: bool) {
+    fn wear_true_form(
+        &mut self,
+        druid: Entity,
+        delta: StatDelta,
+        ticks: u32,
+        transformed: bool,
+        slow_resist_bp: i16,
+    ) {
         self.remove_modifiers_where(druid, RemovalReason::Replaced, |held| {
             held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
         });
@@ -949,16 +1019,15 @@ impl World {
             ModFlags::STUNNED
         };
         let kind = ModifierKind::stat_mod(EffectId::LONE_DRUID_TRUE_FORM, delta, flags);
-        self.put_modifier(
-            druid,
-            crate::game::Modifier::new(
-                kind,
-                Some(druid),
-                Some(Inflictor::Ability(AbilityId::LONE_DRUID_TRUE_FORM)),
-                Some(ticks.max(1)),
-            )
-            .with_cached_radius(transformed.then_some(1)),
-        );
+        let mut input = crate::game::ModifierWithExtra::from(crate::game::Modifier::new(
+            kind,
+            Some(druid),
+            Some(Inflictor::Ability(AbilityId::LONE_DRUID_TRUE_FORM)),
+            Some(ticks.max(1)),
+        ));
+        input.extra.cached_radius = transformed.then_some(1);
+        input.extra.slow_resist_bp = slow_resist_bp;
+        self.put_modifier(druid, input);
     }
 
     /// Changes the druid, and gives the maximum health it added.
@@ -969,6 +1038,8 @@ impl World {
         let hp = self.lv_int(druid, &data.bonus_hp, level);
         let armor = self.lv_int(druid, &data.bonus_armor, level);
         let damage = self.lv_int(druid, &data.bonus_attack_damage, level);
+        let slow_resist_pct = self.lv_int(druid, &data.bonus_slow_resistance, level);
+        let slow_resist_bp = i16::try_from(slow_resist_pct * 100).unwrap_or(0);
         let delta = StatDelta {
             armor_tenths: i16::try_from(armor * 10).unwrap_or(0),
             damage: i16::try_from(damage).unwrap_or(0),
@@ -979,6 +1050,7 @@ impl World {
             delta,
             run.ends_at.saturating_sub(self.tick).max(1),
             true,
+            slow_resist_bp,
         );
         let bonus = self
             .stat_bonus

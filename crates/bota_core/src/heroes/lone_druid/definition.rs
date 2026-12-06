@@ -290,7 +290,10 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, SPIRIT_BEAR, None);
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, LONE_DRUID_ENTANGLED),
     effect!(buff, LONE_DRUID_ENTANGLE_BUFF),
-    effect!(dispellable_debuff, LONE_DRUID_SAVAGE_ROAR_FEAR),
+    EffectDef {
+        dynamic_allegiance: true,
+        ..effect!(dispellable_debuff, LONE_DRUID_SAVAGE_ROAR_FEAR)
+    },
     effect!(buff, LONE_DRUID_SPIRIT_LINK_SPEED),
     EffectDef {
         inherited_by_illusions: true,

@@ -141,7 +141,9 @@ impl World {
             if echo.next_in > 0 {
                 return true;
             }
-            self.strike_echo_line(echo, None);
+            let level = usize::from(self.carried_level(echo.owner, Ab::ECHO_SLASH).max(1) - 1);
+            let base_damage = self.lv_int(echo.owner, &d::KEZ_ECHO_SLASH_V.echo_base_damage, level);
+            self.strike_echo_line(echo, base_damage);
             echo.strikes_left = echo.strikes_left.saturating_sub(1);
             echo.next_in = echo.interval;
             echo.strikes_left > 0
@@ -319,10 +321,31 @@ impl World {
             return;
         }
         let slash = Some(bota_proto::Inflictor::Ability(Ab::RAPTOR_DANCE));
-        for blow in felt.iter().filter(|blow| blow.attack && !blow.removal) {
+        let switch_inflictor = Some(bota_proto::Inflictor::Ability(Ab::SWITCH_DISCIPLINE));
+        for blow in felt.iter().filter(|blow| !blow.removal) {
             let Some(source) = blow.source else {
                 continue;
             };
+            if blow.amount > 0
+                && (blow.attack || blow.spell)
+                && self.foes(source, blow.target)
+                && self.modifiers.get(source).is_some_and(|m| {
+                    m.active().any(|h| {
+                        h.kind.effect_id() == Ef::KEZ_KATANA_SWAP && h.inflictor == switch_inflictor
+                    })
+                })
+            {
+                self.remove_stat_modifiers_where(
+                    source,
+                    crate::game::RemovalReason::Consumed,
+                    |h| {
+                        h.kind.effect_id() == Ef::KEZ_KATANA_SWAP && h.inflictor == switch_inflictor
+                    },
+                );
+            }
+            if !blow.attack {
+                continue;
+            }
             if blow.inflictor == slash && blow.amount > 0 {
                 let pct = self.raptor_lifesteal_pct(source, blow.target);
                 self.kez_heal(source, blow.health_lost.scale_pct(pct));
@@ -418,10 +441,15 @@ impl World {
             self.remove_modifiers_where(target, crate::game::RemovalReason::Consumed, |m| {
                 m.kind.effect_id() == Ef::SHODO_SAI_MARK
             });
-            let crit =
-                self.lv_int(kez, &data.base_crit_pct, level) + self.take_riposte(kez, target);
+            let riposte_crit = self.take_riposte(kez, target);
+            let crit = self.lv_int(kez, &data.base_crit_pct, level) + riposte_crit;
             self.crit_on_landed_attack(kez, target, amount, crit);
-            let stun = self.lv_ticks(kez, &data.stun_duration, level);
+            let bonus_stun = if riposte_crit > 0 {
+                self.lv_ticks(kez, &data.parry_bonus_stun_duration, level)
+            } else {
+                0
+            };
+            let stun = self.lv_ticks(kez, &data.stun_duration, level) + bonus_stun;
             self.apply_ability_mod(
                 target,
                 ModifierKind::Stunned,
@@ -438,8 +466,8 @@ impl World {
             .rng
             .for_unit_at_tick(Purpose::ShodoSai, wire_id(kez), self.tick);
         if rng.below(100) < chance {
-            let ticks = self.lv_ticks(kez, &data.vuln_duration, level);
-            self.mark_for_shodo_sai(kez, target, ticks);
+            let crit = self.lv_int(kez, &data.base_crit_pct, level);
+            self.crit_on_landed_attack(kez, target, amount, crit);
         }
     }
 
@@ -515,8 +543,7 @@ impl World {
     fn riposte(&mut self, kez: Entity, attacker: Entity) {
         let data = &d::KEZ_SHODO_SAI_V;
         let level = usize::from(self.carried_level(kez, Ab::SHODO_SAI).max(1) - 1);
-        let stun = self.lv_ticks(kez, &data.parry_stun_duration, level)
-            + self.lv_ticks(kez, &data.parry_bonus_stun_duration, level);
+        let stun = self.lv_ticks(kez, &data.parry_stun_duration, level);
         self.apply_ability_mod(
             attacker,
             ModifierKind::Stunned,

@@ -1638,13 +1638,28 @@ fn s05_27_equal_distance_target_ties_vary_by_match_seed_not_slot_index() {
         // Rank 1 Moon Glaives has 1 bounce (wait: check rank 1 bounces = 2; we inspect the FIRST bounce target!).
         game.learn_to(0, AbilityId::MOON_GLAIVE, 1);
 
-        let axe_pos = ARENA + Vec2::from_ints(250, 0);
-        game.place(0, ARENA);
+        let axe_pos = Vec2::from_ints(8400, 8400);
+        game.place(0, axe_pos + Vec2::from_ints(-220, 0));
         game.place(1, axe_pos);
-        // Exact equal distance (200u) from Axe: Sven north, Lion south.
-        game.place(2, axe_pos + Vec2::from_ints(0, 200));
-        game.place(3, axe_pos + Vec2::from_ints(0, -200));
+        // Exact equal distance (150u) from Axe in flat mid-river: Sven north, Lion south.
+        game.place(2, axe_pos + Vec2::from_ints(0, 150));
+        game.place(3, axe_pos + Vec2::from_ints(0, -150));
         game.hold_all();
+        // Set exact equal coordinates after holds are active so grid snapping or setup steps cannot break the tie.
+        for (seat, pos) in [
+            (1, axe_pos),
+            (2, axe_pos + Vec2::from_ints(0, 150)),
+            (3, axe_pos + Vec2::from_ints(0, -150)),
+        ] {
+            let e = game.game.hero_of(seat).expect("hero entity");
+            game.game.world_mut().transform.get_mut(e).expect("transform").pos = pos;
+        }
+        game.wait(1);
+        assert_eq!(
+            game.hero(2).pos.distance_squared(game.hero(1).pos),
+            game.hero(3).pos.distance_squared(game.hero(1).pos),
+            "fixture Sven and Lion must sit at identical distance from Axe"
+        );
 
         let axe = game.handle(0, 1);
         let sven = game.handle(0, 2);

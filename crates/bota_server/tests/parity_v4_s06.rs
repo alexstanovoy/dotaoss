@@ -1179,8 +1179,14 @@ fn kunkka_scepter_ghostship_fires_two_forward_cannonballs() {
         7,
     );
     game.place(0, ARENA);
+    // Give Dire sight of Kunkka via an Observer Ward so fog-of-war does not redact the damage inflictor.
+    game.place(1, ARENA + Vec2::from_ints(150, 0));
+    let ward = item("item_ward_observer");
+    game.give(1, ward);
+    game.use_item(1, ward, Target::Pos(ARENA + Vec2::from_ints(100, 0)));
+    game.advance(5);
     // Crash point is 600u East of Kunkka; place Axe straight ahead at 1300u East (700u past crash,
-    // outside ship crash radius 425 and outside port/starboard broadside arcs, right in path of forward cannons).
+    // outside ship crash radius 450 and outside port/starboard broadside arcs, right in path of forward cannons).
     let crash = ARENA + Vec2::from_ints(600, 0);
     let forward_spot = ARENA + Vec2::from_ints(1300, 0);
     game.place(1, forward_spot);
@@ -1191,7 +1197,7 @@ fn kunkka_scepter_ghostship_fires_two_forward_cannonballs() {
     game.clear_events();
     let axe_id = game.hero(1).id;
     game.cast(0, AbilityId::GHOSTSHIP, Target::Pos(crash));
-    // Wait long enough for ship travel + forward cannonballs to cross 1300u East.
+    // Wait long enough for both fleet ships + forward cannonballs to cross 1300u East.
     game.advance(180);
 
     let hits = game.events[1]
@@ -1208,9 +1214,9 @@ fn kunkka_scepter_ghostship_fires_two_forward_cannonballs() {
             )
         })
         .count();
-    assert!(
-        hits > 0,
-        "Aghanim's Scepter Ghostship must fire 2 forward cannonballs (patch 7.42), hitting enemy ahead of crash point (saw {hits} hits)"
+    assert_eq!(
+        hits, 4,
+        "Aghanim's Scepter Ghostship fleet (2 ships) must fire 2 forward cannonballs each (patch 7.42), hitting enemy ahead of crash point 4 times (saw {hits} hits)"
     );
 }
 

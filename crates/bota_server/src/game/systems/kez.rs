@@ -314,11 +314,12 @@ impl World {
             self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |m| {
                 m.kind.effect_id() == Ef::KEZ_SAI_STANCE
             });
-            let damage = narrow(self.lv_int(caster, &data.katana_swap_bonus_damage, 0));
+            let bonus_pct = narrow(self.lv_int(caster, &data.katana_swap_bonus_damage, 0));
             (
                 Ef::KEZ_KATANA_SWAP,
                 StatDelta {
-                    damage,
+                    outgoing_damage_pct: bonus_pct,
+                    spell_amp_pct: bonus_pct,
                     ..StatDelta::ZERO
                 },
             )
@@ -366,8 +367,8 @@ impl World {
             next_in: self.lv_ticks(caster, &data.strike_interval, level).max(1),
             interval: self.lv_ticks(caster, &data.strike_interval, level).max(1),
         };
-        let opening_bonus = self.lv_int(caster, &data.echo_base_damage, level);
-        self.strike_echo_line(&slash, Some(opening_bonus));
+        let base_damage = self.lv_int(caster, &data.echo_base_damage, level);
+        self.strike_echo_line(&slash, base_damage);
         if slash.strikes_left > 0 {
             if self.kez.echoes.len() >= MAX_ECHOES {
                 self.kez.echoes.remove(0);
@@ -451,12 +452,7 @@ impl World {
         (from, tree_at, side): (Vec2, Vec2, Team),
     ) -> crate::game::Push {
         let data = &d::KEZ_GRAPPLING_CLAW_V;
-        let land_dist = rules::units(self.lv_int(caster, &data.land_distance, level).max(0));
-        let dest = if from.within(tree_at, land_dist) {
-            from
-        } else {
-            bota_core::clamp_to_map(bota_core::move_towards(tree_at, from, land_dist))
-        };
+        let dest = bota_core::clamp_to_map(tree_at);
         let speed = Fixed::from_int(self.lv_int(caster, &data.grapple_speed, level).max(1));
         crate::game::Push {
             team: side,
@@ -910,10 +906,10 @@ impl World {
         );
     }
 
-    /// Attacks the enemies along an Echo Slash line and tags them with its slow. The opening
-    /// slash is a whole attack with `opening_bonus` added; each echo deals the line's share of
-    /// it. Neither cleaves.
-    pub(crate) fn strike_echo_line(&mut self, slash: &EchoSlash, opening_bonus: Option<i32>) {
+    /// Attacks the enemies along an Echo Slash line and tags them with its slow. Both the opening
+    /// slash and each echo strike deal `base_damage + attack_pct%` of Kez's attack damage.
+    /// Neither cleaves.
+    pub(crate) fn strike_echo_line(&mut self, slash: &EchoSlash, base_damage: i32) {
         self.fell_trees_along(slash.start, slash.end, slash.radius, slash.owner);
         let data = &d::KEZ_ECHO_SLASH_V;
         let slow_pct = i16::try_from(self.lv_int(slash.owner, &data.tag_slow, 0)).unwrap_or(0);
@@ -940,10 +936,8 @@ impl World {
             let mut attack = super::strike::InstantAttackSpec::with_procs(slash.owner, victim);
             attack.inflictor = Some(bota_proto::Inflictor::Ability(Ab::ECHO_SLASH));
             attack.no_cleave = true;
-            match opening_bonus {
-                Some(bonus) => attack.bonus_flat_damage = bonus,
-                None => attack.damage_scale_bp = echo_scale_bp as u16,
-            }
+            attack.damage_scale_bp = echo_scale_bp as u16;
+            attack.post_scale_bonus_damage = base_damage;
             self.perform_instant_attack(attack);
             let owner = Some(slash.owner);
             self.apply_ability_mod(victim, slow, owner, Ab::ECHO_SLASH, Some(slow_ticks));

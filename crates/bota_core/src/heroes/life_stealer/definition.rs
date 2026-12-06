@@ -32,7 +32,7 @@ pub const EFFECTS: &[EffectDef] = &[
         audience: crate::EffectAudience::WearerOrCasterSide,
         ..effect!(buff, INFEST_EFFECT)
     },
-    effect!(dispellable_debuff, INFEST_DOT),
+    effect!(crate::effect::debuff, INFEST_DOT),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(

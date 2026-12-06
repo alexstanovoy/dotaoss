@@ -57,6 +57,7 @@ pub struct LargoState {
     pub frogstomps: Vec<FrogstompZone>,
     pub rhapsodies: Vec<RhapsodyStance>,
     pub rune_pulls: Vec<LickRunePull>,
+    pub groovin_casters: Vec<Entity>,
 }
 
 impl LargoState {
@@ -69,8 +70,12 @@ impl LargoState {
             frogstomps,
             rhapsodies,
             rune_pulls,
+            groovin_casters,
         } = self;
-        frogstomps.is_empty() && rhapsodies.is_empty() && rune_pulls.is_empty()
+        frogstomps.is_empty()
+            && rhapsodies.is_empty()
+            && rune_pulls.is_empty()
+            && groovin_casters.is_empty()
     }
 }
 
@@ -226,6 +231,9 @@ impl World {
                 if !spec.ally_grants.is_empty() && matches!(original_target, Target::Unit(_)) =>
             {
                 let _ = self.use_target_effect(caster, item, def, spec, target);
+            }
+            bota_core::UseSpec::SoulRelease(spec) if matches!(original_target, Target::Unit(_)) => {
+                let _ = self.use_soul_release(caster, item, target, spec);
             }
             _ => {}
         }
@@ -696,7 +704,12 @@ impl World {
                 self.grant_catchy_lick_regen(source, usize::from(rank));
             }
             if hit.spell_amp_eligible() && self.team.get(source) != self.team.get(hit.target) {
-                self.on_spell_damage_largo(source, hit.target, hit.health_lost, hit.inflictor);
+                self.on_spell_damage_largo(
+                    source,
+                    hit.target,
+                    hit.dealt_damage.health(),
+                    hit.inflictor,
+                );
             }
         }
     }
@@ -864,6 +877,11 @@ impl World {
             AbilityId::AMPHIBIAN_RHAPSODY,
             Some(linger),
         );
+        if !self.largo.groovin_casters.contains(&caster)
+            && self.largo.groovin_casters.len() < MAX_LARGO_RHAPSODIES
+        {
+            self.largo.groovin_casters.push(caster);
+        }
     }
 
     pub(crate) fn cast_largo_song(&mut self, caster: Entity, song: AbilityId) -> bool {
@@ -1073,6 +1091,7 @@ impl World {
         self.tick_frogstomps();
         self.tick_lick_runes();
         self.tick_largo_rhapsodies();
+        self.tick_groovin_ally_armors();
     }
 
     fn tick_frogstomps(&mut self) {
@@ -1124,10 +1143,29 @@ impl World {
                 rh.strummed_this_beat = 0;
                 rh.first_song_this_beat = None;
             }
-            self.pulse_groovin_ally_armor(rh.caster, usize::from(rh.level));
             kept.push(rh);
         }
         self.largo.rhapsodies = kept;
+    }
+
+    fn tick_groovin_ally_armors(&mut self) {
+        if self.largo.groovin_casters.is_empty() {
+            return;
+        }
+        let casters = std::mem::take(&mut self.largo.groovin_casters);
+        let mut kept = Vec::with_capacity(casters.len());
+        for caster in casters {
+            if !self.alive(caster) || self.groovin_stacks(caster) == 0 {
+                continue;
+            }
+            let lvl = usize::from(
+                self.carried_level(caster, AbilityId::AMPHIBIAN_RHAPSODY)
+                    .saturating_sub(1),
+            );
+            self.pulse_groovin_ally_armor(caster, lvl);
+            kept.push(caster);
+        }
+        self.largo.groovin_casters = kept;
     }
 
     fn pulse_groovin_ally_armor(&mut self, caster: Entity, lvl: usize) {
@@ -1167,6 +1205,7 @@ impl World {
             .retain(|r| r.rune != entity && (!full || r.caster != entity));
         if full {
             self.largo.frogstomps.retain(|f| f.caster != entity);
+            self.largo.groovin_casters.retain(|&c| c != entity);
             self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
                 matches!(
                     h.kind.effect_id(),

@@ -311,6 +311,31 @@ fn kotl_chakra_magic_mana_cdr_and_strong_dispel() {
         fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(ILLUMINATE)].cooldown,
         85
     );
+
+    // Chakra Magic also reduces charge-restore time on basic charge-based abilities (S14-05).
+    let sniper = fx.spawn_seated(3, Team::Radiant, HeroId::SNIPER, (200, 100));
+    fx.set_level_and_skills(sniper, 6, [1, 0, 0, 0]);
+    fx.cast(3, 0, Target::Pos(fx.pos(sniper) + Vec2::from_ints(300, 0)));
+    fx.step(12);
+    let shrapnel_slot = fx.world.abilities.get(sniper).unwrap().slots[0];
+    let restore_before = fx.world.project_ability_charges(sniper, &shrapnel_slot).1;
+    assert!(
+        restore_before > 800,
+        "Shrapnel must be recharging a spent charge"
+    );
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[usize::from(CHAKRA_MAGIC)].cooldown = 0;
+    assert!(fx.world.begin_ability(
+        fx.hero,
+        AbilitySlot(CHAKRA_MAGIC),
+        Target::Unit(wire_id(sniper))
+    ));
+    let shrapnel_slot = fx.world.abilities.get(sniper).unwrap().slots[0];
+    let restore_after = fx.world.project_ability_charges(sniper, &shrapnel_slot).1;
+    assert_eq!(
+        restore_before - restore_after,
+        165,
+        "L4 Chakra Magic must reduce basic ability charge-restore timer by 5.5s (165 ticks)"
+    );
 }
 
 #[test]

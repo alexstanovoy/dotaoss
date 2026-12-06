@@ -314,7 +314,7 @@ impl World {
         let same_team = host_team == uc.side;
         let is_enemy_hero = !same_team && hero_host;
         let enemy_dur = self.lv_ticks(caster, &LIFE_STEALER_INFEST_V.infest_duration_enemy, lvl);
-        if is_enemy_hero && enemy_dur == 0 {
+        if is_enemy_hero && (enemy_dur == 0 || self.is_debuff_immune(host)) {
             return false;
         }
         if is_enemy_hero
@@ -352,6 +352,7 @@ impl World {
             drain_timer: rules::TICKS_PER_SECOND as u8,
             control,
         };
+        self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         self.enter_infest(caster, uc.to);
         self.apply_infest_modifiers(link, same_team);
         self.life_stealer.infests.push(link);

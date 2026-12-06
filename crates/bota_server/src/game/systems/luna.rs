@@ -107,7 +107,7 @@ impl World {
                     Some((pos.distance_squared(uc.to), e))
                 })
                 .collect();
-            candidates.sort_by_key(|&(distance, unit)| (distance, unit.index().0));
+            candidates.sort_by_key(|&(distance, unit)| (distance, self.tie_key(caster, unit)));
             for (_, extra_victim) in candidates.into_iter().take(extra) {
                 self.strike_lucent_beam(caster, AbilityId::LUCENT_BEAM, extra_victim, level, true);
             }
@@ -173,7 +173,7 @@ impl World {
         let damage = (atk_dmg * dmg_pct / 100).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
         for victim in
-            self.enemy_area_targets(caster, at, crate::game::Radius::aoe(orbit_r + hit_r), true)
+            self.enemy_area_targets(caster, at, crate::game::Radius::fixed(orbit_r + hit_r), true)
         {
             let mut hit = Hit::spell(
                 Some(caster),
@@ -213,7 +213,15 @@ impl World {
             - self
                 .lv_int(owner, &values.effectiveness_reduction_percent, idx)
                 .clamp(0, 100);
-        let damage = blow.dealt_damage.percent(keep_pct).health();
+        // Patch 7.42: Moon Glaives bounces do not inherit primary-target critical strike multipliers.
+        let base_damage = if blow.critical {
+            self.stats.get(attacker).map_or(blow.dealt_damage, |s| {
+                Damage::whole((s.damage + s.damage_spread / 2).max(0))
+            })
+        } else {
+            blow.dealt_damage
+        };
+        let damage = base_damage.percent(keep_pct).health();
         if bounces == 0 || damage <= Fixed::ZERO {
             return;
         }
@@ -291,7 +299,7 @@ impl World {
                         .within(from, chain.radius)
                         .then(|| (position.distance_squared(from), unit))
                 })
-                .min_by_key(|&(distance, unit)| (distance, unit.index().0))
+                .min_by_key(|&(distance, unit)| (distance, self.tie_key(chain.marker, unit)))
                 .map(|(_, unit)| unit)
         };
         let mut next = nearest(&chain.struck);

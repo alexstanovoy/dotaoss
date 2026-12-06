@@ -148,17 +148,35 @@ impl World {
             return false;
         }
         let range = Some(bota_core::ability_rank_value(&rules::HEX_RANGE, level));
-        let Some((on, false)) =
-            self.resolve_ability_unit_target(caster, AbilityId::HEX, target, range, false)
-        else {
-            return false;
-        };
-        let (Some(side), Some(center)) = (self.team.get(caster).copied(), self.pos(on)) else {
-            return false;
-        };
         let aoe = self
             .talented(caster, rules::HEX_RADIUS_VALUE, level)
             .trunc();
+        let (side, center, primary) = match target {
+            Target::Pos(_) if aoe > 0 => {
+                let Some((_, to, side)) =
+                    self.validate_point_cast(caster, AbilityId::HEX, target, range)
+                else {
+                    return false;
+                };
+                (side, to, None)
+            }
+            _ => {
+                let Some((on, false)) = self.resolve_ability_unit_target(
+                    caster,
+                    AbilityId::HEX,
+                    target,
+                    range,
+                    false,
+                ) else {
+                    return false;
+                };
+                let (Some(side), Some(center)) = (self.team.get(caster).copied(), self.pos(on))
+                else {
+                    return false;
+                };
+                (side, center, Some(on))
+            }
+        };
         let mut victims = if aoe > 0 {
             self.area_targets(AreaQuery::enemies(
                 side,
@@ -166,10 +184,14 @@ impl World {
                 self.widened_of(caster, aoe),
                 Pierce::NoBkb,
             ))
-        } else {
+        } else if let Some(on) = primary {
             self.area_targets_from([on])
+        } else {
+            return false;
         };
-        if !victims.contains(&on) {
+        if let Some(on) = primary
+            && !victims.contains(&on)
+        {
             victims.push(on);
         }
         let dur = bota_core::ability_rank_value(&rules::HEX_DURATION_TICKS, level);
@@ -198,7 +220,10 @@ impl World {
         else {
             return false;
         };
-        if on == caster || (!ally && self.stats.get(on).is_some_and(|s| s.hides)) {
+        if on == caster
+            || (!ally && self.stats.get(on).is_some_and(|s| s.hides))
+            || self.stats.get(on).is_none_or(|s| s.max_mana <= Fixed::ZERO)
+        {
             return false;
         }
         let (Some(side), Some(center)) = (self.team.get(caster).copied(), self.pos(on)) else {

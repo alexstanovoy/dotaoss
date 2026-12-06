@@ -435,14 +435,24 @@ fn ghostship_grants_rum_crashes_for_damage_and_stun_and_scepter_fires_fleet() {
 
     f.step(15);
     let cannonballs = &f.world.kunkka.cannonballs;
-    assert_eq!(cannonballs.len(), 8);
-    for broadside in cannonballs.as_chunks::<4>().0 {
+    assert_eq!(
+        cannonballs.len(),
+        10,
+        "Scepter Ghostship fires 8 broadside + 2 forward cannonballs"
+    );
+    for broadside in cannonballs[..8].as_chunks::<4>().0 {
         assert!(
             broadside
                 .windows(2)
                 .all(|pair| pair[0].pos.x < pair[1].pos.x && pair[0].dir.x < pair[1].dir.x)
         );
     }
+    assert!(
+        cannonballs[8..]
+            .iter()
+            .all(|ball| ball.dir.x > Fixed::ZERO && ball.dir.y == Fixed::ZERO),
+        "both forward cannonballs must fire straight along the ship's heading"
+    );
 
     // Step until first ship reaches crash point (~93 ticks).
     let events = run(&mut f, 95);
@@ -450,16 +460,23 @@ fn ghostship_grants_rum_crashes_for_damage_and_stun_and_scepter_fires_fleet() {
         f.has_effect(f.hero, EffectId::GHOSTSHIP_RUM_ABSORB),
         "Ghostship must grant Kunkka Rum along its path"
     );
-    // Held for W0: L3 550 Magical through the L20 foe's magic resistance is fractional.
+    // Held for W0: L3 550 Magical through the L20 foe's magic resistance is fractional (~374),
+    // and Scepter's forward cannonballs (40% = 220 raw, ~150 post-MR) also strike the foe ahead.
+    let ghostship_hits: Vec<i32> = losses_of(&events, f.foe)
+        .iter()
+        .filter_map(|loss| {
+            matches!(loss.0, Some(Inflictor::Ability(id)) if id == AbilityId::GHOSTSHIP)
+                .then_some(loss.1)
+        })
+        .collect();
     assert_eq!(
-        losses_of(&events, f.foe)
-            .iter()
-            .filter(
-                |loss| matches!(loss.0, Some(Inflictor::Ability(id)) if id == AbilityId::GHOSTSHIP)
-            )
-            .count(),
+        ghostship_hits.iter().filter(|&&dmg| dmg >= 300).count(),
         1,
-        "Ghostship crash must deal Magical damage"
+        "Ghostship crash must deal 1 full Magical hit (got {ghostship_hits:?})"
+    );
+    assert!(
+        ghostship_hits.iter().filter(|&&dmg| dmg > 0 && dmg < 300).count() >= 6,
+        "Scepter Ghostship forward cannonballs must strike foe straight ahead (got {ghostship_hits:?})"
     );
 }
 

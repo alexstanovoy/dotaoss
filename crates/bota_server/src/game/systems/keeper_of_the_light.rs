@@ -23,7 +23,7 @@ use bota_core::heroes::keeper_of_the_light::data::{
 
 const MAX_KOTL_RECORDS: usize = 32;
 const MAX_KOTL_WISPS: usize = 16;
-const BLINDING_LIGHT_LANDING_TREE_RADIUS: i32 = 100;
+const BLINDING_LIGHT_LANDING_TREE_RADIUS: i32 = 150;
 
 const WISP_HYPNOSIS: ModifierKind = ModifierKind::state(
     EffectId::WILL_O_WISP,
@@ -161,6 +161,7 @@ impl World {
         if !full {
             return;
         }
+        self.kotl.charges.retain(|c| c.caster != entity);
         self.kotl.waves.retain(|w| w.caster != entity);
         let mut binds = std::mem::take(&mut self.kotl.solar_binds);
         binds.retain(|bind| {
@@ -200,7 +201,9 @@ impl World {
             let mut wisp = self.kotl.wisps.remove(pos);
             self.clear_wisp_hypnosis(&mut wisp);
         }
-        self.kotl.charges.retain(|c| c.caster != entity);
+        self.kotl
+            .charges
+            .retain(|c| c.caster != entity || c.is_ghost);
         self.kotl.knockbacks.retain(|k| k.victim != entity);
         self.kotl.solar_binds.retain(|s| s.victim != entity);
     }
@@ -554,16 +557,24 @@ impl World {
 
         let cooldown = self.lv(caster, &data.cooldown_reduction, idx).secs();
         let cd_red = bota_core::Ms(cooldown.0 * (100 + self_bonus) as u32 / 100).ticks();
-        if cd_red > 0
-            && let Some(book) = self.abilities.get_mut(uc.target)
-        {
-            for slot in &mut book.slots {
-                if slot.cooldown > 0
-                    && !(uc.target == caster && slot.id == AbilityId::CHAKRA_MAGIC)
-                    && ability_def(slot.id).is_some_and(|d| !d.ultimate)
-                {
-                    slot.cooldown = slot.cooldown.saturating_sub(cd_red);
+        if cd_red > 0 {
+            let mut recharge_ids = Vec::new();
+            if let Some(book) = self.abilities.get_mut(uc.target) {
+                for slot in &mut book.slots {
+                    if !(uc.target == caster && slot.id == AbilityId::CHAKRA_MAGIC)
+                        && ability_def(slot.id).is_some_and(|d| !d.ultimate)
+                    {
+                        if slot.cooldown > 0 {
+                            slot.cooldown = slot.cooldown.saturating_sub(cd_red);
+                        }
+                        if slot.level > 0 {
+                            recharge_ids.push(slot.id);
+                        }
+                    }
                 }
+            }
+            for ability_id in recharge_ids {
+                self.advance_ability_recharge(uc.target, ability_id, cd_red);
             }
         }
 
@@ -1053,15 +1064,13 @@ impl World {
             DamageKind::Magical,
             amp,
         );
-        if self.is_hero(enemy) {
-            self.apply_ability_stat_mod(
-                enemy,
-                WISP_HYPNOSIS,
-                Some(wisp.beacon),
-                AbilityId::WILL_O_WISP,
-                Some(u32::from(wisp.phase_ticks)),
-            );
-        }
+        self.apply_ability_stat_mod(
+            enemy,
+            WISP_HYPNOSIS,
+            Some(wisp.beacon),
+            AbilityId::WILL_O_WISP,
+            Some(u32::from(wisp.phase_ticks)),
+        );
     }
 
     fn tick_kotl_bright_speed_vision(&mut self) {

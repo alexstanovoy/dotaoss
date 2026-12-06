@@ -293,6 +293,14 @@ pub struct LoneDruidSavageRoarValues {
     pub bonus_speed: Lv,
     /// `duration`.
     pub duration: Lv,
+    /// `shard_radius`.
+    pub shard_radius: Lv,
+    /// `shard_movement_speed_pct`.
+    pub shard_movement_speed_pct: Lv,
+    /// `shard_attack_speed`.
+    pub shard_attack_speed: Lv,
+    /// `shard_duration`.
+    pub shard_duration: Lv,
     /// `AbilityCooldown`.
     pub ability_cooldown: Lv,
 }
@@ -308,6 +316,10 @@ pub const LONE_DRUID_SAVAGE_ROAR_V: LoneDruidSavageRoarValues = LoneDruidSavageR
     ),
     bonus_speed: Lv::plain(&LONE_DRUID_SAVAGE_ROAR.values[1]),
     duration: Lv::plain(&LONE_DRUID_SAVAGE_ROAR.values[2]),
+    shard_radius: Lv::new(&LONE_DRUID_SAVAGE_ROAR.values[4], &[R::Shard]),
+    shard_movement_speed_pct: Lv::new(&LONE_DRUID_SAVAGE_ROAR.values[5], &[R::Shard]),
+    shard_attack_speed: Lv::new(&LONE_DRUID_SAVAGE_ROAR.values[6], &[R::Shard]),
+    shard_duration: Lv::new(&LONE_DRUID_SAVAGE_ROAR.values[7], &[R::Shard]),
     ability_cooldown: Lv::new(
         &LONE_DRUID_SAVAGE_ROAR.values[8],
         &[R::talent(3, "special_bonus_unique_lone_druid_4")],
@@ -424,6 +436,8 @@ pub struct LoneDruidTrueFormValues {
     pub duration: Lv,
     /// `transformation_time`.
     pub transformation_time: Lv,
+    /// `bonus_slow_resistance`.
+    pub bonus_slow_resistance: Lv,
 }
 
 /// The values of [`LONE_DRUID_TRUE_FORM`].
@@ -436,6 +450,10 @@ pub const LONE_DRUID_TRUE_FORM_V: LoneDruidTrueFormValues = LoneDruidTrueFormVal
         &[R::talent(1, "special_bonus_unique_lone_druid_2")],
     ),
     transformation_time: Lv::plain(&LONE_DRUID_TRUE_FORM.values[4]),
+    bonus_slow_resistance: Lv::new(
+        &LONE_DRUID_TRUE_FORM.values[6],
+        &[R::talent(7, "special_bonus_unique_lone_druid_8")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_lone_druid`.

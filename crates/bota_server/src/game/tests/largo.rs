@@ -211,14 +211,14 @@ fn croak_of_genius_reduces_mana_cost_and_reverberates_spell_damage() {
         fx.has_effect(fx.foe, EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF),
         "spell damage under Croak of Genius should apply reverb debuff"
     );
-    // Croak splits 40% of the landed 248.2 into five Magical beats through 27% resistance.
+    // Croak splits 40% of the raw 340 into five Magical beats (27.2/s), mitigated once by 27% MR -> 20.
     assert_eq!(
         fx.step_hits_of(
             35,
             fx.foe,
             bota_proto::Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)
         ),
-        [15]
+        [20]
     );
     fx.world.push_spell_hit(
         Some(fx.hero),

@@ -45,7 +45,7 @@ impl World {
         let radius = self.lv_int(caster, &SPLIT_EARTH_V.radius, level);
         let damage = self.lv_int(caster, &SPLIT_EARTH_V.ability_damage, level);
         let stun_ticks = self
-            .lv_ticks(caster, &SPLIT_EARTH_V.ability_duration, level)
+            .lv_ticks(caster, &SPLIT_EARTH_V.duration, level)
             .max(1);
         let repeats = self
             .lv_int(caster, &SPLIT_EARTH_V.shard_max_count, level)
@@ -565,8 +565,10 @@ impl World {
             .collect();
         let mut touched = previously_disarmed;
         for (caster, pos) in carriers {
-            // Continuous Basic Dispel on caster and nearby non-invulnerable enemies.
-            self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
+            // Continuous Basic Dispel on non-invulnerable caster and nearby non-invulnerable enemies.
+            if !self.stats.get(caster).is_some_and(|s| s.invulnerable) {
+                self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
+            }
             let radius = self.lv_int(caster, &GREATER_LIGHTNING_STORM_V.radius, 0);
             for victim in
                 self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), false)
