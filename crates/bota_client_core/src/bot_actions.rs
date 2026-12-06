@@ -28,13 +28,6 @@ impl BotActionType {
             kind => kind,
         }
     }
-    /// Whether the action walks the unit, as opposed to casting, using or attacking a target.
-    const fn walks(self) -> bool {
-        matches!(
-            self,
-            Self::MoveTo | Self::MoveToWaypoint | Self::MoveDirectly | Self::AttackMove
-        )
-    }
 }
 
 /// Whether a unit stands in an item's channel, such as a Town Portal read. A spell's channel shows a
@@ -92,7 +85,7 @@ pub struct BotActions {
     len: usize,
     current: Option<RunningBotAction>,
     deaths: Option<u16>,
-    /// The walking order of an action that started while the unit read an item channel. The read is
+    /// The order of an action that started while the unit read an item channel. The read is
     /// not broken by it: the unit takes the order up when the read ends, and a later one given
     /// meanwhile stands in its place, as in Dota.
     held: Option<Order>,
@@ -177,6 +170,7 @@ impl BotActions {
                 self.len += 1;
             }
             BotActionMode::Push => {
+                self.held = None;
                 if let Some(current) = self.current.take() {
                     self.push_front(current.action, mode);
                 }
@@ -337,6 +331,7 @@ impl BotActions {
         }
         self.deaths = deaths;
         if let Some(current) = &mut self.current
+            && self.held.is_none()
             && current.action.kind == BotActionType::UseAbility
             && view
                 .visible_unit(source)
@@ -346,15 +341,25 @@ impl BotActions {
         }
         let mut stop = false;
         if let Some(current) = self.current {
-            let item_end = self.item_ending(view, source, current);
-            if item_end.is_some() || self.finished(view, source, current) {
-                stop = (current.action.kind == BotActionType::Attack && current.action.once)
-                    || item_end == Some(ItemActionEnd::Failed);
-                self.complete();
-                if current.action.kind == BotActionType::MoveTo
-                    && self.waiting[0].is_some_and(|next| next.action.kind == BotActionType::MoveTo)
-                {
-                    return None;
+            if self.held.is_some() {
+                // The order waits for an active item channel and has not been transmitted yet;
+                // do not time it out or emit a Stop that would break the channel.
+                if self.invalid_target(view, current.action) {
+                    self.held = None;
+                    self.complete();
+                }
+            } else {
+                let item_end = self.item_ending(view, source, current);
+                if item_end.is_some() || self.finished(view, source, current) {
+                    stop = (current.action.kind == BotActionType::Attack && current.action.once)
+                        || item_end == Some(ItemActionEnd::Failed);
+                    self.complete();
+                    if current.action.kind == BotActionType::MoveTo
+                        && self.waiting[0]
+                            .is_some_and(|next| next.action.kind == BotActionType::MoveTo)
+                    {
+                        return None;
+                    }
                 }
             }
         }
@@ -386,13 +391,10 @@ impl BotActions {
                 continue;
             }
             let unit = view.visible_unit(source);
-            // Dota hands a move given during an item's channel (a Town Portal read) to the unit without
-            // breaking the channel, and the unit walks it once the channel is over. The server breaks
+            // Dota hands an action given during an item's channel (a Town Portal read) to the unit without
+            // breaking the channel, and the unit takes it up once the channel is over. The server breaks
             // every channel an unqueued order meets, so the order waits here until the channel ends.
-            if next.mode != BotActionMode::Queue
-                && next.action.kind.walks()
-                && unit.is_some_and(reads_item_channel)
-            {
+            if next.mode != BotActionMode::Queue && unit.is_some_and(reads_item_channel) {
                 self.held = Some(order);
                 return None;
             }
@@ -400,6 +402,7 @@ impl BotActions {
             let busy = unit.is_some_and(|unit| {
                 unit.cast.is_some()
                     || unit.channel.is_some()
+                    || reads_item_channel(unit)
                     || unit.statuses.bits & (StatusFlags::CASTING | StatusFlags::CHANNELLING) != 0
             });
             if let Some(current) = &mut self.current {
@@ -409,7 +412,7 @@ impl BotActions {
         }
         None
     }
-    /// The walking order held behind an item channel, once the unit no longer stands in one.
+    /// The order held behind an item channel, once the unit no longer stands in one.
     fn release_held(&mut self, view: &impl BotActionView) -> Option<Order> {
         let held = self.held?;
         let unit = view.visible_unit(self.owner?)?;
@@ -417,6 +420,15 @@ impl BotActions {
             return None;
         }
         self.held = None;
+        if let Some(current) = self.current {
+            if self.invalid_target(view, current.action) {
+                self.current = None;
+                return None;
+            }
+            if let Some(running) = &mut self.current {
+                running.started_at = view.tick();
+            }
+        }
         Some(held)
     }
     fn invalid_target(&self, view: &impl BotActionView, action: BotAction) -> bool {
@@ -620,7 +632,7 @@ impl BotActions {
         });
     }
     pub fn needs_start(&self) -> bool {
-        self.current.is_none() && self.len > 0
+        (self.current.is_none() && self.len > 0) || self.held.is_some()
     }
 }
 
