@@ -616,8 +616,22 @@ fn invoker_scepter_tornado_twisters_deal_half_damage_to_creeps() {
 fn invoker_chaos_meteor_burn_stacks_independently_on_each_contact_tick() {
     let mut s = Scenario::duel(HeroId::INVOKER, HeroId::AXE);
     s.prepare_max(0);
+    s.prepare_max(1);
+    s.give(1, item("item_heart"));
     s.place(1, WEST + Vec2::from_ints(300, 0));
     s.invoke(0, [AbilityId::EXORT, AbilityId::EXORT, AbilityId::WEX]);
+
+    // Hold Axe on the meteor line during impact + 2 contact pulses so he survives and
+    // doesn't walk away toward Invoker before the second contact tick.
+    let axe = s.handle(0, 1);
+    s.cheat(
+        0,
+        Cheat::Control {
+            target: Target::Unit(axe),
+            control: ControlKind::Root,
+            ticks: 80,
+        },
+    );
 
     // Land Chaos Meteor at WEST + (250, 0) rolling east across Axe at WEST + (300, 0).
     let land = WEST + Vec2::from_ints(250, 0);
@@ -635,7 +649,6 @@ fn invoker_chaos_meteor_burn_stacks_independently_on_each_contact_tick() {
 
     // Advance 3.5s (105 ticks) for all burn instances to finish.
     s.advance(105);
-    let axe = s.handle(0, 1);
     let burn_hits = s.facts[0]
         .iter()
         .filter(|ev| {
@@ -650,11 +663,11 @@ fn invoker_chaos_meteor_burn_stacks_independently_on_each_contact_tick() {
         })
         .count();
 
-    // A single 3.0s burn instance ticks at most 3 times (once per second). Two independent
-    // contact ticks each placing a 3.0s burn stack must deliver >= 5 burn damage ticks.
-    assert!(
-        burn_hits >= 5,
-        "Chaos Meteor burn must stack independently per contact tick (>= 5 burn ticks from 2 contacts), got {burn_hits}"
+    // Each 3.0s burn instance ticks 3 times (once per second); two independent contact
+    // ticks must deliver 6 burn pulses.
+    assert_eq!(
+        burn_hits, 6,
+        "Chaos Meteor burn must stack independently per contact tick (3 burn pulses per contact = 6 total), got {burn_hits}"
     );
 }
 

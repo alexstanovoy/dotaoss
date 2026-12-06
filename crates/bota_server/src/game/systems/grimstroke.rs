@@ -430,6 +430,7 @@ impl World {
                 auto_cast: false,
             });
         }
+        self.set_illusion_full_vision(illusion);
         self.ensure_stats(illusion);
         self.set_target(illusion, uc.target);
         self.set_order(
@@ -500,7 +501,15 @@ impl World {
             return false;
         }
         let d = &GRIMSTROKE_SOUL_CHAIN_V;
-        let dur = self.lv_ticks(grim, &d.chain_duration, lvl).max(1);
+        let base_dur = self.lv_ticks(grim, &d.chain_duration, lvl).max(1);
+        let mut sample = crate::game::Modifier::new(
+            Mk::state(Ef::SOULBIND, ModFlags::LEASHED),
+            Some(grim),
+            Some(Inflictor::Ability(Ab::SOULBIND)),
+            Some(base_dur),
+        );
+        self.adjust_modifier_duration(uc.target, &mut sample);
+        let dur = sample.ticks_left.unwrap_or(base_dur).max(1);
         let latch_r = self.lv_int(grim, &d.chain_latch_radius, lvl);
         let bonus_reflect = self.lv_int(grim, &d.bonus_reflected_spell_damage, lvl);
         self.replace_soulbinds_touching(uc.target);
@@ -539,13 +548,16 @@ impl World {
         pair.secondary = Some(secondary);
         let leash = Mk::state(Ef::SOULBIND, ModFlags::LEASHED);
         for on in [pair.primary, secondary] {
-            self.apply_ability_stat_mod(
-                on,
-                leash,
-                Some(pair.caster),
-                Ab::SOULBIND,
-                Some(pair.remaining_ticks.saturating_add(1)),
+            self.apply_modifier(
+                super::modifiers::ApplyCtx::fixed(on),
+                crate::game::Modifier::new(
+                    leash,
+                    Some(pair.caster),
+                    Some(Inflictor::Ability(Ab::SOULBIND)),
+                    Some(pair.remaining_ticks.saturating_add(1)),
+                ),
             );
+            self.ensure_stats(on);
         }
     }
 
@@ -589,7 +601,7 @@ impl World {
     }
 
     fn soulbind_copy_target(&self, caster: Entity, target: Target) -> Option<(Target, i32)> {
-        if self.grimstroke.duplicating_soulbind || self.item_wave_c.reflecting {
+        if self.grimstroke.duplicating_soulbind {
             return None;
         }
         let Target::Unit(wire) = target else {
@@ -721,7 +733,7 @@ impl World {
         let damage = wave.base_damage
             + i32::from(wave.heroes_hit) * wave.bonus_hero
             + i32::from(wave.creeps_hit) * wave.bonus_creep;
-        if self.is_hero(victim) {
+        if self.is_non_illusion_hero(victim) || self.is_creep_hero(victim) {
             wave.heroes_hit += 1;
         } else {
             wave.creeps_hit += 1;

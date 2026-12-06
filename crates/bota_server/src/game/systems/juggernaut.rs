@@ -18,6 +18,9 @@ use bota_core::heroes::juggernaut::data::{
     JUGGERNAUT_OMNI_SLASH_V as OMNI_SLASH_V,
 };
 
+/// Patch 7.26c Omnislash target-search grace period (0.15s).
+const OMNISLASH_GRACE_TICKS: u32 = (150 * rules::TICKS_PER_SECOND).div_ceil(1000);
+
 impl World {
     pub(crate) fn has_blade_fury(&self, unit: Entity) -> bool {
         self.modifiers
@@ -312,7 +315,7 @@ impl World {
             .iter()
             .filter(|&other| {
                 let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
-                self.alive(other)
+                self.is_combat_unit_non_building(other)
                     && self.foes(jugg, other)
                     && self.can_see_of(jugg, other)
                     && !self.is_out_of_world(other)
@@ -359,7 +362,7 @@ impl World {
                         next_slash_tick,
                         ..
                     } if self.tick >= next_slash_tick => {
-                        self.tick_omnislash(unit, radius);
+                        self.tick_omnislash(unit, radius, next_slash_tick);
                     }
                     _ => {}
                 }
@@ -438,12 +441,14 @@ impl World {
         }
     }
 
-    fn tick_omnislash(&mut self, unit: Entity, radius: u16) {
+    fn tick_omnislash(&mut self, unit: Entity, radius: u16, next_slash_tick: u32) {
         let candidates = self.eligible_slash_targets(unit, rules::units(i32::from(radius)));
         if candidates.is_empty() {
-            self.remove_stat_modifiers_where(unit, RemovalReason::Replaced, |h| {
-                matches!(h.kind, Mk::Omnislash { .. })
-            });
+            if self.tick.saturating_sub(next_slash_tick) >= OMNISLASH_GRACE_TICKS {
+                self.remove_stat_modifiers_where(unit, RemovalReason::Replaced, |h| {
+                    matches!(h.kind, Mk::Omnislash { .. })
+                });
+            }
         } else {
             let pick = if candidates.len() == 1 {
                 0

@@ -1352,11 +1352,26 @@ fn juggernaut_omnislash_does_not_target_enemy_towers() {
             target: axe_target,
         },
     );
-    game.wait(60);
+    let mut started_omni = false;
+    let mut ended_tick = None;
+    for t in 1u32..=60 {
+        game.wait(1);
+        let active = game.has_effect(0, EffectId::OMNISLASH);
+        if active {
+            started_omni = true;
+        } else if started_omni {
+            ended_tick = Some(t);
+            break;
+        }
+    }
 
     assert!(
         !game.hero_alive(1),
         "fixture Dire Axe must die to the first Omnislash slash"
+    );
+    assert!(
+        ended_tick.is_some_and(|t| t <= 40),
+        "expected Omnislash to end after killing Axe rather than jumping onto the Tower (ended_tick={ended_tick:?})"
     );
     let tower_hp_after = game.views[1].unit(tower_id).expect("tower").hp;
     assert_eq!(

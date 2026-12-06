@@ -476,7 +476,6 @@ impl World {
     ) -> Option<i32> {
         if self.carried_level(attacker, Ab::DOUBLE_TROUBLE) == 0
             || self.wears_illusion(attacker)
-            || self.broken(attacker)
         {
             return None;
         }

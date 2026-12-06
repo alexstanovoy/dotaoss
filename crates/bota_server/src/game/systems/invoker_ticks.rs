@@ -3,12 +3,12 @@
 
 use bota_core::heroes::invoker::data as d;
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules, segment_distance_squared};
-use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Vec2};
+use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
     BlastKind, DelayedBlast, Front, FrontKind, GroundZone, IceWall, Landed, MAX_FRONT_HITS,
-    MAX_LANDINGS, Radius, TornadoLanding, World,
+    Modifier, Radius, World,
 };
 
 /// Ticks between Ghost Walk aura refreshes; its slow lingers `aura_fade_time` after each.
@@ -60,6 +60,7 @@ impl World {
         if caught > 0 {
             let share = blast.amount / caught;
             let amp = self.outgoing_spell_amp_bp(Some(blast.owner), DamageKind::Pure);
+            let mut spawned_spirit = false;
             for &victim in victims.iter() {
                 let hit = crate::game::Hit::spell(
                     Some(blast.owner),
@@ -72,9 +73,11 @@ impl World {
                 .with_pierces_immunity(true);
                 self.hits.push_back(hit);
                 if spirits
+                    && !spawned_spirit
                     && self.is_non_illusion_hero(victim)
                     && let Some(at) = self.pos(victim)
                 {
+                    spawned_spirit = true;
                     self.spawn_forged_spirit(blast.owner, at);
                 }
             }
@@ -103,7 +106,9 @@ impl World {
             if let Some(pool) = self.mana.get_mut(victim) {
                 pool.mana = (pool.mana - burned).max(Fixed::ZERO);
             }
-            burned_total += burned;
+            if self.is_hero(victim) {
+                burned_total += burned;
+            }
             let damage = burned.scale_pct(blast.damage_pct).to_int();
             self.push_spell_hit(
                 Some(blast.owner),
@@ -229,7 +234,7 @@ impl World {
             .map_or(spirit, |s| s.owner);
         let each = self.lv_talented(owner, &data.armor_removed, rank).0.max(1);
         let most = data.max_armor_removed.at(0).0;
-        let max_stacks = u16::try_from(most / each).unwrap_or(u16::MAX).max(1);
+        let max_stacks = u16::try_from((most / 1000).max(1)).unwrap_or(u16::MAX);
         let duration = data.duration.at(0).secs().ticks();
         let stacks = self.modifiers.get(target).and_then(|mods| {
             mods.active().find_map(|m| match m.kind {
@@ -358,7 +363,7 @@ impl World {
             self.cancel_action(victim);
             let lift = ModifierKind::Cyclone {
                 effect: Ef::INVOKER_TORNADO,
-                drop_damage: 0,
+                drop_damage: front.damage,
                 movable_speed: 0,
                 damage_amp_bp: amp,
             };
@@ -370,16 +375,49 @@ impl World {
                 Some(front.effect_ticks),
             );
             self.ensure_stats(victim);
-            if self.invoker.landings.len() >= MAX_LANDINGS {
-                self.invoker.landings.remove(0);
+        }
+    }
+
+    /// Pulses Scepter Tornado Twister zones, dealing half damage to creeps.
+    pub(super) fn tick_invoker_twisters(&mut self) {
+        let twisters: Vec<GroundZone> = self
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .copied()
+            .filter(|zone| {
+                zone.ability == Ab::TORNADO
+                    && !zone.affect_enemies
+                    && zone.damage > 0
+                    && zone.remaining_ticks > 0
+                    && zone.next_tick_in <= 1
+            })
+            .collect();
+        for zone in twisters {
+            let victims = self.enemy_area_targets(
+                zone.owner,
+                zone.center,
+                Radius::Widened(zone.radius),
+                zone.pierces_bkb,
+            );
+            for &victim in victims.iter() {
+                let damage = if self.is_hero_or_creep_hero(victim) {
+                    zone.damage
+                } else {
+                    zone.damage / 2
+                };
+                if damage > 0 {
+                    self.push_spell_hit(
+                        Some(zone.owner),
+                        Ab::TORNADO,
+                        victim,
+                        damage,
+                        zone.damage_kind,
+                        zone.damage_amp_bp,
+                    );
+                }
             }
-            self.invoker.landings.push(TornadoLanding {
-                owner: front.owner,
-                target: victim,
-                // The lift ends at the close of its last tick; the body lands on the next.
-                land_in: front.effect_ticks + 1,
-                damage: front.damage,
-            });
         }
     }
 
@@ -406,7 +444,8 @@ impl World {
             damage: per_second * i32::try_from(pulse).unwrap_or(1)
                 / i32::try_from(rules::TICKS_PER_SECOND).unwrap_or(30),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
-            affect_enemies: true,
+            // Pulsed by `tick_invoker_twisters` so creeps take 50% damage.
+            affect_enemies: false,
             // The zone widens its radius itself.
             ..GroundZone::new(
                 owner,
@@ -497,12 +536,15 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            self.apply_ability_mod(
+            self.put_independent_modifier(
                 victim,
-                burn,
-                Some(front.owner),
-                Ab::CHAOS_METEOR,
-                Some(front.effect_ticks),
+                Modifier::new(
+                    burn,
+                    Some(front.owner),
+                    Some(Inflictor::Ability(Ab::CHAOS_METEOR)),
+                    Some(front.effect_ticks),
+                ),
+                16,
             );
         }
     }

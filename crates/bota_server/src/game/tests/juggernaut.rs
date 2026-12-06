@@ -334,21 +334,27 @@ fn bladeform_innate_stack_gain_agi_and_ms_scaling_damage_linger_and_l10_talent()
     assert!(st_2.attributes.agility > agi_0);
     assert!(st_2.move_speed > ms_0);
 
-    // While Broken, Bladeform's Agility and movement speed bonuses are suspended.
+    // While Broken, existing Bladeform Agility and MS bonuses stay intact, but no new stacks gain.
     f.world.put_modifier(
         f.hero,
-        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(30)),
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(65)),
     );
     f.world.refresh_stats();
     assert_eq!(
         stats_of(&f.world, f.hero).attributes.agility,
-        agi_0,
-        "Broken Juggernaut must not gain Bladeform Agility bonus"
+        st_2.attributes.agility,
+        "Broken Juggernaut must keep existing Bladeform Agility bonus"
     );
     assert_eq!(
         stats_of(&f.world, f.hero).move_speed,
-        ms_0,
-        "Broken Juggernaut must not gain Bladeform MS bonus"
+        st_2.move_speed,
+        "Broken Juggernaut must keep existing Bladeform MS bonus"
+    );
+    f.step(60);
+    assert_eq!(
+        stats_of(&f.world, f.hero).attributes.agility,
+        st_2.attributes.agility,
+        "Broken Juggernaut must not gain additional Bladeform stacks"
     );
     f.world
         .take_modifier(f.hero, ModifierKind::Broken, Some(f.foe));

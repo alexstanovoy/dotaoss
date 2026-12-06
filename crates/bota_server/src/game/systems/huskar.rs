@@ -106,12 +106,13 @@ impl World {
                     let distance = (span - dist).clamp(0, span) as u32;
                     let kb_ticks = min_kb_ticks
                         + max_kb_ticks.saturating_sub(min_kb_ticks) * distance / span as u32;
-                    self.push_to_boundary(
+                    let kb_dist = (max_kb - dist).max(min_kb);
+                    self.push_unit_away(
                         caster,
                         victim,
                         Ab::INNER_FIRE,
                         origin,
-                        bota_core::rules::units(max_kb),
+                        kb_dist,
                         kb_ticks,
                     );
                 }
@@ -560,7 +561,9 @@ impl World {
     }
 
     fn land_life_break(&mut self, leap: LifeBreakLeap) {
-        if !self.resolve_unit_spell_target(leap.caster, leap.target, Ab::LIFE_BREAK, leap.reflected)
+        if !self.alive(leap.target)
+            || self.is_out_of_world(leap.target)
+            || self.stats.get(leap.target).is_some_and(|s| s.invulnerable)
         {
             return;
         }
@@ -615,20 +618,22 @@ impl World {
             .lv(leap.caster, &LIFE_BREAK_V.health_cost_percent, lvl)
             .0;
 
-        let target_hp = self.health.get(leap.target).map_or(0, |h| h.hp.to_int());
-        let target_dmg = (i64::from(target_hp) * i64::from(dmg_milli) / 1000).max(0) as i32;
-        if target_dmg > 0 {
-            let amp = self.outgoing_spell_amp_bp(Some(leap.caster), Dk::Magical);
-            let mut hit = Hit::spell(
-                Some(leap.caster),
-                Some(Inflictor::Ability(Ab::LIFE_BREAK)),
-                leap.target,
-                target_dmg,
-                Dk::Magical,
-                amp,
-            );
-            hit = hit.with_pierces_immunity(true);
-            self.hits.push_back(hit);
+        if self.kind.get(leap.target) != Some(&bota_proto::UnitKind::Roshan) {
+            let target_hp = self.health.get(leap.target).map_or(0, |h| h.hp.to_int());
+            let target_dmg = (i64::from(target_hp) * i64::from(dmg_milli) / 1000).max(0) as i32;
+            if target_dmg > 0 {
+                let amp = self.outgoing_spell_amp_bp(Some(leap.caster), Dk::Magical);
+                let mut hit = Hit::spell(
+                    Some(leap.caster),
+                    Some(Inflictor::Ability(Ab::LIFE_BREAK)),
+                    leap.target,
+                    target_dmg,
+                    Dk::Magical,
+                    amp,
+                );
+                hit = hit.with_pierces_immunity(true);
+                self.hits.push_back(hit);
+            }
         }
 
         let caster_hp = self.health.get(leap.caster).map_or(0, |h| h.hp.to_int());

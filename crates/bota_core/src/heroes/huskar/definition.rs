@@ -16,7 +16,7 @@ pub const BERSERKERS_BLOOD: AbilityDef = AbilityDef {
     ..ability_from_data(AbilityId::BERSERKERS_BLOOD, &data::HUSKAR_BERSERKERS_BLOOD)
 };
 
-abilities!(LIFE_BREAK, BLOOD_MAGIC);
+abilities!(LIFE_BREAK.with_block(crate::BlockTiming::Cast), BLOOD_MAGIC);
 
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::INNER_FIRE,

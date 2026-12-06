@@ -406,20 +406,25 @@ fn huskar_life_break_blocks_linkens_on_cast_without_leaping() {
 
     let target = game.target(0, 1);
     game.cast(0, AbilityId::LIFE_BREAK, target);
+    let moved_at_cast = dist_units(huskar_start, game.hero(0).pos);
+    let charging_at_cast = game
+        .hero(0)
+        .effects
+        .iter()
+        .any(|e| e.id == EffectId::HUSKAR_LIFE_BREAK_CHARGE);
     game.wait(2);
 
     let huskar_after = game.hero(0);
     let linkens_cd = game.hero(1).items[usize::from(linkens_slot.0)]
         .expect("Axe holds Linken's Sphere")
         .cooldown_left;
-    let moved = dist_units(huskar_start, huskar_after.pos);
     let charging = huskar_after
         .effects
         .iter()
         .any(|e| e.id == EffectId::HUSKAR_LIFE_BREAK_CHARGE);
     assert!(
-        linkens_cd > 0 && !charging && moved < 5,
-        "Life Break must trigger Linken's Sphere on ability cast and cancel the leap; observed linkens_cd={linkens_cd}, charging={charging}, moved={moved} units"
+        linkens_cd > 0 && !charging_at_cast && !charging && moved_at_cast < 5,
+        "Life Break must trigger Linken's Sphere on ability cast and cancel the leap; observed linkens_cd={linkens_cd}, charging_at_cast={charging_at_cast}, charging={charging}, moved_at_cast={moved_at_cast} units"
     );
 }
 

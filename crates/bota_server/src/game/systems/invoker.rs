@@ -452,6 +452,7 @@ impl World {
     pub(crate) fn tick_invoker(&mut self) {
         self.tick_invoker_blasts();
         self.tick_invoker_fronts();
+        self.tick_invoker_twisters();
         self.tick_ice_walls();
         self.tick_invoker_landings();
         self.tick_cold_snaps();

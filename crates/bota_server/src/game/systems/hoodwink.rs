@@ -240,7 +240,7 @@ impl World {
                 continue;
             };
             let radius = self.lv_aoe(victim, &HOODWINK_MISTWOODS_WAYFARER_V.radius, 0);
-            let Some(tree) = self.trees.nearest(vpos, rules::units(radius)) else {
+            let Some(tree) = self.nearest_mistwoods_tree(vpos, rules::units(radius)) else {
                 i += 1;
                 continue;
             };
@@ -261,6 +261,37 @@ impl World {
             } else {
                 i += 1;
             }
+        }
+    }
+
+    fn nearest_mistwoods_tree(&self, at: Vec2, reach: Fixed) -> Option<crate::game::Tree> {
+        let is_bushwhack_tree = |pos: Vec2| self.hoodwink.traps.iter().any(|t| t.tree_pos == pos);
+        let mut best: Option<(i64, crate::game::Tree)> = None;
+        for tree in self.trees.planted() {
+            if tree.kind == bota_proto::TreeKind::Acorn || is_bushwhack_tree(tree.at) {
+                continue;
+            }
+            let far = at.distance_squared(tree.at);
+            if tree.at.within(at, reach) && best.is_none_or(|(b, _)| far < b) {
+                best = Some((far, crate::game::Tree::Planted(tree.id)));
+            }
+        }
+        let spots = self.trees.spots();
+        let rooted = self
+            .trees
+            .rooted_near(at, i64::from(reach.raw))
+            .filter(|&index| {
+                let spot = spots[index];
+                spot.within(at, reach) && !is_bushwhack_tree(spot)
+            })
+            .map(|index| (at.distance_squared(spots[index]), index))
+            .min();
+        match (best, rooted) {
+            (Some((planted, _)), Some((far, index))) if far < planted => {
+                Some(crate::game::Tree::Rooted(index))
+            }
+            (None, Some((_, index))) => Some(crate::game::Tree::Rooted(index)),
+            _ => best.map(|(_, tree)| tree),
         }
     }
 
@@ -1237,7 +1268,7 @@ impl World {
             )
         });
         for victim in contacts {
-            if self.is_hero(victim) {
+            if self.is_hero_or_creep_hero(victim) {
                 self.apply_sharpshooter_hit(bolt, victim, bolt.damage);
                 return false;
             }

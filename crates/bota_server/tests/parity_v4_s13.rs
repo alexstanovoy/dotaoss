@@ -699,6 +699,8 @@ mod s13 {
         );
         m.wait(5);
 
+        m.clear_events();
+        let druid_id = m.hero(1).id;
         let druid_hp_before = m.hero(1).hp;
         let bear_hp_before = m.views[1].unit(bear).expect("bear").hp;
         m.cast(0, AbilityId::HOODWINK_SHARPSHOOTER, Target::Pos(druid_pos));
@@ -706,14 +708,27 @@ mod s13 {
 
         let bear_hp_after = m.views[1].unit(bear).expect("bear").hp;
         let druid_hp_after = m.hero(1).hp;
+        let bear_hp_lost = bear_hp_before - bear_hp_after;
+        let druid_dmg: i32 = m.events[1]
+            .iter()
+            .filter_map(|e| match e {
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    inflictor: Some(Inflictor::Ability(AbilityId::HOODWINK_SHARPSHOOTER)),
+                    ..
+                } if *target == druid_id => Some(*amount),
+                _ => None,
+            })
+            .sum();
         assert!(
-            bear_hp_after < bear_hp_before,
-            "setup: Sharpshooter bolt must hit Spirit Bear"
+            bear_hp_lost >= 350,
+            "setup: Sharpshooter bolt must hit Spirit Bear for full hero damage (hp {bear_hp_before} -> {bear_hp_after}, lost={bear_hp_lost})"
         );
         // Dota 7.41+: "Since Spirit Bear is considered a true hero, the projectile will stop on impact with it."
-        assert_eq!(
-            druid_hp_after, druid_hp_before,
-            "Sharpshooter must stop upon hitting Spirit Bear instead of piercing through to hit Lone Druid behind it (druid HP {druid_hp_before} -> {druid_hp_after})"
+        assert!(
+            druid_dmg == 0 && druid_hp_after >= druid_hp_before,
+            "Sharpshooter must stop upon hitting Spirit Bear instead of piercing through to hit Lone Druid behind it (druid_dmg={druid_dmg}, druid HP {druid_hp_before} -> {druid_hp_after})"
         );
     }
 
