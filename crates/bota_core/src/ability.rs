@@ -123,6 +123,8 @@ pub enum BarRule {
     WithUpgrade(crate::HeroUpgrade),
     /// While the unit wears the effect, as a stop or a toggle is shown while it applies.
     WhileEffect(bota_proto::EffectId),
+    /// While the unit wears any of the listed effects, as a stop shown across windup and active phases.
+    WhileAnyEffect(&'static [bota_proto::EffectId]),
     /// Never on its own: the button of its parent takes its place.
     InParentButton,
 }

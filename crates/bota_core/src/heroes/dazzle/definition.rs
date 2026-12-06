@@ -27,12 +27,15 @@ abilities!(
         .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
         .with_cast_while_stunned(true)
         .with_shard(true),
-    INNATE_WEAVE.with_hidden(false),
+    INNATE_WEAVE,
     NOTHL_PROJECTION.with_cast_range(CastRange::Value(
         &data::DAZZLE_NOTHL_PROJECTION_V.ability_cast_range
     ),),
     NOTHL_PROJECTION_END
         .with_hidden(false)
+        .with_bar(crate::BarRule::WhileEffect(
+            bota_proto::EffectId::NOTHL_PROJECTION_SOUL,
+        ))
         .with_ultimate(true)
         .with_behavior_flags(crate::Behavior::IMMEDIATE)
         .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),

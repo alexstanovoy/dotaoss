@@ -879,7 +879,11 @@ pub fn ability_visible(id: AbilityId, has_effect: impl Fn(EffectId) -> bool) -> 
     match id {
         AbilityId::UNSTABLE_CONCOCTION_THROW => has_effect(EffectId::UNSTABLE_CONCOCTION_BREW),
         AbilityId::UNSTABLE_CONCOCTION => !has_effect(EffectId::UNSTABLE_CONCOCTION_BREW),
-        _ => true,
+        AbilityId::FREEZING_FIELD => !has_effect(EffectId::FREEZING_FIELD),
+        AbilityId::ARMAGEDDON => {
+            !(has_effect(EffectId::ARMAGEDDON_WINDUP) || has_effect(EffectId::ARMAGEDDON_CHARGE))
+        }
+        _ => crate::ability_def(id).is_none_or(|def| !(def.innate && def.hidden)),
     }
 }
 

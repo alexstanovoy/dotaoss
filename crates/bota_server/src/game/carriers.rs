@@ -254,7 +254,11 @@ fn ability_ids<'a>(
         .into_iter()
         .flat_map(|book| book.active_entries().map(|(_, held)| held))
         .filter(|slot| {
-            slot.level > 0 || matches!(slot.id, AbilityId::FLAK_CANNON | AbilityId::GLIMPSE)
+            slot.level > 0
+                || matches!(
+                    slot.id,
+                    AbilityId::FLAK_CANNON | AbilityId::GLIMPSE | AbilityId::SPELL_STEAL
+                )
         })
         .map(|slot| slot.id.0)
         .chain(innate.map(|id| id.0))

@@ -7,7 +7,9 @@ abilities!(
         .with_shard(true)
         .with_hidden(false)
         .with_aim(bota_proto::Aim::Vector),
-    FOCUSFIRE_CANCEL.with_hidden(false),
+    FOCUSFIRE_CANCEL
+        .with_hidden(false)
+        .with_bar(crate::BarRule::WhileEffect(bota_proto::EffectId::FOCUSFIRE)),
     FOCUSFIRE.with_block(BlockTiming::Cast),
 );
 

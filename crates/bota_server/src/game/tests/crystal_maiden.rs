@@ -622,3 +622,69 @@ fn crystal_nova_casts_at_eldwurms_edda_rank() {
     f.step(12);
     assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::CRYSTAL_NOVA));
 }
+
+#[test]
+fn freezing_field_stop_stays_off_bar_until_freezing_field_runs_and_cancels_on_cast() {
+    let mut f = cm_arena(350);
+    set_cm_skills(&mut f, 18, 1, 1, 1, 3);
+    grant_scepter(&mut f.world, f.hero);
+    let own_abilities = |f: &HeroTestFixture| {
+        f.world
+            .view(Team::Radiant)
+            .unit(wire_id(f.hero))
+            .expect("cm in view")
+            .abilities
+            .clone()
+    };
+
+    let idle = own_abilities(&f);
+    assert!(
+        !idle
+            .iter()
+            .any(|ab| ab.id == AbilityId::FREEZING_FIELD_STOP),
+        "idle bar must hide FREEZING_FIELD_STOP: {idle:?}"
+    );
+    assert!(
+        idle.iter()
+            .find(|ab| ab.id == AbilityId::FREEZING_FIELD)
+            .is_some_and(|ab| ab.visible),
+        "idle FREEZING_FIELD must be visible"
+    );
+
+    f.cast_projected(f.hero, AbilityId::FREEZING_FIELD, Target::None);
+    f.step(2);
+    assert!(f.world.has_freezing_field(f.hero));
+    let active = own_abilities(&f);
+    assert!(
+        active
+            .iter()
+            .find(|ab| ab.id == AbilityId::FREEZING_FIELD_STOP)
+            .is_some_and(|ab| ab.visible),
+        "active bar must show FREEZING_FIELD_STOP: {active:?}"
+    );
+    assert!(
+        active
+            .iter()
+            .find(|ab| ab.id == AbilityId::FREEZING_FIELD)
+            .is_some_and(|ab| !ab.visible),
+        "active FREEZING_FIELD must hide behind its stop"
+    );
+
+    f.cast_projected(f.hero, AbilityId::FREEZING_FIELD_STOP, Target::None);
+    f.step(2);
+    assert!(!f.world.has_freezing_field(f.hero));
+    let after = own_abilities(&f);
+    assert!(
+        !after
+            .iter()
+            .any(|ab| ab.id == AbilityId::FREEZING_FIELD_STOP),
+        "bar must hide FREEZING_FIELD_STOP after cancel: {after:?}"
+    );
+    assert!(
+        after
+            .iter()
+            .find(|ab| ab.id == AbilityId::FREEZING_FIELD)
+            .is_some_and(|ab| ab.visible),
+        "FREEZING_FIELD must be visible again after cancel"
+    );
+}

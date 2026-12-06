@@ -627,3 +627,83 @@ fn chaos_knights_own_attack_loses_armageddon_speed() {
     fx.world.refresh_stats();
     assert_eq!(stats_of(&fx.world, hero).move_speed, base);
 }
+
+#[test]
+fn armageddon_end_stays_off_bar_until_armageddon_runs_and_cancels_on_cast() {
+    let mut fx = ck_fixture(350);
+    let (hero, foe) = (fx.hero, fx.foe);
+    assert_eq!(
+        fx.world.carried_level(hero, AbilityId::ARMAGEDDON_END),
+        1,
+        "innate sub-ability starts at level 1 as in Dota 7.42a"
+    );
+    let own_abilities = |fx: &HeroTestFixture| {
+        fx.world
+            .view(Team::Radiant)
+            .unit(wire_id(hero))
+            .expect("ck in view")
+            .abilities
+            .clone()
+    };
+    let idle = own_abilities(&fx);
+    assert!(
+        !idle.iter().any(|ab| ab.id == AbilityId::ARMAGEDDON_END),
+        "idle bar must hide ARMAGEDDON_END: {idle:?}"
+    );
+    assert!(
+        idle.iter()
+            .find(|ab| ab.id == AbilityId::ARMAGEDDON)
+            .is_some_and(|ab| ab.visible),
+        "idle ARMAGEDDON must be visible"
+    );
+
+    set_ck_skills(&mut fx, hero, 6, 0, 0, 0, 1);
+    assert!(cast_ck(&mut fx, hero, PHANTASM, Target::None));
+    fx.step(20);
+    let foe_pos = fx.pos(foe);
+    fx.cast_projected(hero, AbilityId::ARMAGEDDON, Target::Pos(foe_pos));
+    fx.step(15);
+    assert!(fx.has_effect(hero, EffectId::ARMAGEDDON_WINDUP));
+    let windup = own_abilities(&fx);
+    assert!(
+        windup
+            .iter()
+            .find(|ab| ab.id == AbilityId::ARMAGEDDON_END)
+            .is_some_and(|ab| ab.visible),
+        "windup bar must show ARMAGEDDON_END: {windup:?}"
+    );
+    assert!(
+        windup
+            .iter()
+            .find(|ab| ab.id == AbilityId::ARMAGEDDON)
+            .is_some_and(|ab| !ab.visible),
+        "ARMAGEDDON must hide behind its stop during windup"
+    );
+
+    fx.step(rules::TICKS_PER_SECOND);
+    assert!(fx.has_effect(hero, EffectId::ARMAGEDDON_CHARGE));
+    let charge = own_abilities(&fx);
+    assert!(
+        charge
+            .iter()
+            .find(|ab| ab.id == AbilityId::ARMAGEDDON_END)
+            .is_some_and(|ab| ab.visible),
+        "charge bar must show ARMAGEDDON_END: {charge:?}"
+    );
+
+    fx.cast_projected(hero, AbilityId::ARMAGEDDON_END, Target::None);
+    fx.step(2);
+    assert!(!fx.has_effect(hero, EffectId::ARMAGEDDON_CHARGE));
+    let after = own_abilities(&fx);
+    assert!(
+        !after.iter().any(|ab| ab.id == AbilityId::ARMAGEDDON_END),
+        "bar must hide ARMAGEDDON_END after cancel: {after:?}"
+    );
+    assert!(
+        after
+            .iter()
+            .find(|ab| ab.id == AbilityId::ARMAGEDDON)
+            .is_some_and(|ab| ab.visible),
+        "ARMAGEDDON must be visible again after cancel"
+    );
+}

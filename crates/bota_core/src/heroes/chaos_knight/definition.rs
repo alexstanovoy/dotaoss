@@ -22,8 +22,12 @@ pub const ARMAGEDDON: AbilityDef = ability_from_data(AbilityId::ARMAGEDDON, D_AR
 
 pub const PHANTASM: AbilityDef = ability_from_data(AbilityId::PHANTASM, D_PHANTASM);
 
-pub const ARMAGEDDON_END: AbilityDef =
-    ability_from_data(AbilityId::ARMAGEDDON_END, D_ARMA_END).with_hidden(false);
+pub const ARMAGEDDON_END: AbilityDef = ability_from_data(AbilityId::ARMAGEDDON_END, D_ARMA_END)
+    .with_hidden(false)
+    .with_bar(crate::BarRule::WhileAnyEffect(&[
+        bota_proto::EffectId::ARMAGEDDON_WINDUP,
+        bota_proto::EffectId::ARMAGEDDON_CHARGE,
+    ]));
 
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, ARMAGEDDON, None,);
 

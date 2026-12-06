@@ -2557,6 +2557,13 @@ impl World {
             bota_core::BarRule::WhileEffect(effect) => {
                 return Some(self.has_effect(entity, effect));
             }
+            bota_core::BarRule::WhileAnyEffect(effects) => {
+                return Some(
+                    effects
+                        .iter()
+                        .any(|&effect| self.has_effect(entity, effect)),
+                );
+            }
             bota_core::BarRule::InParentButton => return Some(false),
         }
         // A granted ability that only its own state brings forward (a release, a detonation)

@@ -15,6 +15,7 @@ abilities!(TELEKINESIS.with_block(BlockTiming::Cast),);
 abilities!(
     TELEKINESIS_LAND
         .with_hidden(false)
+        .with_bar(crate::BarRule::InParentButton)
         .with_procs_magic_stick(false),
 );
 
@@ -22,6 +23,7 @@ abilities!(
 abilities!(
     TELEKINESIS_LAND_SELF
         .with_hidden(false)
+        .with_bar(crate::BarRule::InParentButton)
         .with_procs_magic_stick(false),
     FADE_BOLT.with_block(BlockTiming::Cast),
     ARCANE_SUPREMACY,
