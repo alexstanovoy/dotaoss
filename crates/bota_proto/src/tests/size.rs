@@ -18,21 +18,22 @@ const TICK_RATE: usize = 30;
 // The wire v3 illusion marker adds one byte to each UnitView; wire v6 adds one for its empty
 // barrier list, one for each effect's control bits, three for UnitView::activity, three per
 // AbilityView (visible/enabled/alternate_action) and one per ItemView (alternate_action); wire v7 adds
-// an empty Option tag each for the control host, the summoning cause and the unit template.
+// an empty Option tag each for the control host, the summoning cause and the unit template; wire v8
+// adds two empty Option tags for objective readiness and deny eligibility.
 /// Full-view hero with three abilities, inventory, two effects and a queued order.
 #[test]
-fn a_hero_with_an_active_item_lifetime_fits_342_bytes() {
+fn a_hero_with_an_active_item_lifetime_fits_344_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("fixture item").expires_in = Some(300 * TICK_RATE as u32);
     let len = encoded_len(&hero);
-    assert!(len <= 342, "hero unit grew to {len} bytes");
+    assert!(len <= 344, "hero unit grew to {len} bytes");
 }
 
 /// Full-view creep with present vision and true-sight radii.
 #[test]
-fn a_creep_fits_105_bytes() {
+fn a_creep_fits_107_bytes() {
     let len = encoded_len(&creep_unit(1));
-    assert!(len <= 105, "creep unit grew to {len} bytes");
+    assert!(len <= 107, "creep unit grew to {len} bytes");
 }
 
 #[test]
@@ -158,7 +159,7 @@ fn an_empty_view_costs_almost_nothing() {
 
 /// The hero fixture with a forced-movement phase and an active channel.
 #[test]
-fn a_hero_with_active_motion_channel_and_item_lifetime_fits_350_bytes() {
+fn a_hero_with_active_motion_channel_and_item_lifetime_fits_352_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("item").expires_in = Some(300 * TICK_RATE as u32);
     hero.forced = Some(crate::ForcedView {
@@ -171,7 +172,7 @@ fn a_hero_with_active_motion_channel_and_item_lifetime_fits_350_bytes() {
         elapsed: 80,
     });
     let len = encoded_len(&hero);
-    assert!(len <= 350, "active hero unit grew to {len} bytes");
+    assert!(len <= 352, "active hero unit grew to {len} bytes");
 }
 
 #[test]

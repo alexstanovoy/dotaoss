@@ -125,6 +125,9 @@ impl WorldView {
             for effect in &mut unit.effects {
                 effect.caster.iter_mut().for_each(&mut *visit);
             }
+            if let Some(crate::DenyEligibility::Only(issuers)) = &mut unit.deny {
+                issuers.iter_mut().for_each(&mut *visit);
+            }
         }
         for shot in &mut self.projectiles {
             visit(&mut shot.id);
@@ -203,6 +206,11 @@ impl WorldView {
             time_of_day_override: _,
         } = self;
         units.sort_unstable_by_key(|unit| unit.id);
+        for unit in units.iter_mut() {
+            if let Some(crate::DenyEligibility::Only(issuers)) = &mut unit.deny {
+                issuers.sort_unstable();
+            }
+        }
         projectiles.sort_unstable_by_key(|shot| shot.id);
         loot.sort_unstable_by_key(|item| item.id);
         runes.sort_unstable_by_key(|rune| rune.id);

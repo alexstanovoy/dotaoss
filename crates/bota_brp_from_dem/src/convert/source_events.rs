@@ -387,6 +387,8 @@ mod tests {
     fn unit(idx: u32, kind: UnitKind, pos: Vec2) -> UnitView {
         UnitView {
             activity: Default::default(),
+            objective_ready: None,
+            deny: None,
             barriers: Vec::new(),
             id: id(idx),
             kind,

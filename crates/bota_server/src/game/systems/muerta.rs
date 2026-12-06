@@ -132,7 +132,7 @@ impl StateHash for MuertaState {
 }
 
 impl World {
-    pub(super) fn attack_form_allows_target(&self, attacker: Entity, on: Entity) -> bool {
+    pub(crate) fn attack_form_allows_target(&self, attacker: Entity, on: Entity) -> bool {
         (!self.attack_immune(on) || self.can_attack_ethereal(attacker))
             && !(self.structure(on) && self.wears_effect(attacker, Ef::PIERCE_THE_VEIL))
     }

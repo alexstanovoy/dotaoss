@@ -171,3 +171,56 @@ pub enum ControlKind {
     Disarm,
     Silence,
 }
+
+/// Whether a map objective (Shrine of Wisdom, Outpost, Watcher, Twin Gate, or Fiend's Gate) is
+/// currently ready for interaction by each side, as the simulation's own rules decide it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ObjectiveReadiness {
+    pub radiant: bool,
+    pub dire: bool,
+}
+
+impl ObjectiveReadiness {
+    pub const NONE: Self = Self {
+        radiant: false,
+        dire: false,
+    };
+
+    /// Whether `team` may interact with this objective right now.
+    pub const fn for_team(self, team: crate::Team) -> bool {
+        match team {
+            crate::Team::Radiant => self.radiant,
+            crate::Team::Dire => self.dire,
+            crate::Team::Neutral | crate::Team::Demo => false,
+        }
+    }
+}
+
+/// Who on this unit's own side may currently deny it, as the simulation's own attack rules
+/// decide it.
+///
+/// Carried inside `Option<DenyEligibility>` on [`UnitView`](crate::UnitView): absent when no ally
+/// may deny the unit right now and on every unit of an opposing side.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum DenyEligibility {
+    /// Any allied unit whose attack form reaches this target may deny it right now (e.g., a lane
+    /// creep below 50% HP, a building below 10% HP, a ward, or a hero under an unsuppressed
+    /// Doom or Shadow Strike below its deny threshold).
+    AnyAlly,
+    /// Only these specific allied units may deny this unit right now (e.g., Lifestealer with
+    /// active Feast on an allied lane creep between 50% and 75% HP, Clockwerk on his own Power
+    /// Cog, or an ethereal-attacking ally on an ethereal deniable unit).
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_DENY_ISSUERS }>")]
+    Only(Vec<crate::EntityId>),
+}
+
+impl DenyEligibility {
+    /// Whether `issuer` (an allied unit on the target's team) is permitted to deny the target by
+    /// this rule fact.
+    pub fn permits(&self, issuer: crate::EntityId) -> bool {
+        match self {
+            Self::AnyAlly => true,
+            Self::Only(issuers) => issuers.contains(&issuer),
+        }
+    }
+}

@@ -4879,6 +4879,8 @@ impl Converter {
             let is_illusion = bota_core::disclosure::shown_illusion(&effects);
             units.push(UnitView {
                 activity: Default::default(),
+                objective_ready: None,
+                deny: None,
                 barriers: Vec::new(),
                 id: eid,
                 kind: unit_kind,
@@ -7518,6 +7520,8 @@ mod tests {
         let mut units = vec![
             UnitView {
                 activity: Default::default(),
+                objective_ready: None,
+                deny: None,
                 barriers: Vec::new(),
                 id: pool_a,
                 kind: UnitKind::LotusPool,
@@ -7582,6 +7586,8 @@ mod tests {
             },
             UnitView {
                 activity: Default::default(),
+                objective_ready: None,
+                deny: None,
                 barriers: Vec::new(),
                 id: pool_b,
                 kind: UnitKind::LotusPool,
@@ -8011,6 +8017,8 @@ mod tests {
         };
         let mk_pool_unit = |id: EntityId, pos: Vec2| UnitView {
             activity: Default::default(),
+            objective_ready: None,
+            deny: None,
             barriers: Vec::new(),
             id,
             kind: UnitKind::LotusPool,

@@ -82,6 +82,8 @@ limits! {
     MAX_EFFECTS_PER_UNIT: usize = crate::game_limits::MAX_EFFECTS_PER_UNIT;
     /// Damage barriers one unit wears: one for each modifier at most.
     MAX_BARRIERS_PER_UNIT: usize = crate::game_limits::MAX_BARRIERS_PER_UNIT;
+    /// Specific allied units named as permitted deny issuers on one unit.
+    MAX_DENY_ISSUERS: usize = crate::game_limits::MAX_DENY_ISSUERS;
     /// Most units one view lists.
     MAX_VIEW_UNITS: usize = crate::game_limits::MAX_VIEW_UNITS;
     /// Most projectiles one view lists.
@@ -159,6 +161,7 @@ const _: () = {
     let unit = size_of::<crate::UnitView>()
         + MAX_EFFECTS_PER_UNIT * size_of::<crate::EffectView>()
         + MAX_BARRIERS_PER_UNIT * size_of::<crate::BarrierView>()
+        + MAX_DENY_ISSUERS * size_of::<crate::EntityId>()
         + MAX_QUEUED_ORDERS * size_of::<crate::Order>()
         + HERO_ITEM_SLOTS * size_of::<Option<crate::ItemView>>()
         + MAX_ABILITY_SLOTS * size_of::<crate::AbilityView>();

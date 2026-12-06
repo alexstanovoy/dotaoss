@@ -98,6 +98,8 @@ fn a_part_in_hand_comes_off_what_the_shop_asks() {
 pub(crate) fn a_unit() -> UnitView {
     UnitView {
         activity: Default::default(),
+        objective_ready: None,
+        deny: None,
         barriers: Vec::new(),
         id: EntityId {
             idx: 3,

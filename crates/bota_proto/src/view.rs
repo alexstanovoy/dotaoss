@@ -483,6 +483,13 @@ pub struct UnitView {
     /// a disguise the template it poses as. Absent for a body that stands for no
     /// unit of Dota's.
     pub template: Option<crate::UnitTemplateId>,
+    /// Whether this map objective (Shrine, Outpost, Watcher, Twin Gate, or Fiend's Gate) is
+    /// currently ready for interaction by each side, as the simulation's rules decide it. Absent
+    /// on non-objectives and on a fogged Watcher whose state the viewer cannot see.
+    pub objective_ready: Option<crate::ObjectiveReadiness>,
+    /// Who on this unit's own side may currently deny it, as the simulation's own attack rules
+    /// decide it. Absent when no ally may deny it and on every unit of an opposing side.
+    pub deny: Option<crate::DenyEligibility>,
 }
 
 /// A body's current action stage, with no information about whom it acts on.

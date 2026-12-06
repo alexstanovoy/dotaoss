@@ -481,6 +481,8 @@ mod tests {
     fn dummy_neutral_unit(id: EntityId, team: Team) -> UnitView {
         UnitView {
             activity: Default::default(),
+            objective_ready: None,
+            deny: None,
             barriers: Vec::new(),
             id,
             kind: UnitKind::CreepNeutral,

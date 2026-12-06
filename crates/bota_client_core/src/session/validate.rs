@@ -1267,6 +1267,8 @@ mod leak_tests {
         let own = team == Team::Radiant;
         UnitView {
             activity: Default::default(),
+            objective_ready: None,
+            deny: None,
             barriers: Vec::new(),
             id: EntityId { idx, generation: 1 },
             kind: UnitKind::Hero,

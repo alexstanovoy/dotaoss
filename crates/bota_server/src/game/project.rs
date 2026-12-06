@@ -1010,7 +1010,10 @@ impl World {
             unit.effects.retain(|effect| !sighted_effect(effect));
             match unit.kind {
                 UnitKind::Shrine => unit.gathering = None,
-                UnitKind::Watcher => unit.lit_for = None,
+                UnitKind::Watcher => {
+                    unit.lit_for = None;
+                    unit.objective_ready = None;
+                }
                 UnitKind::LotusPool
                     if unit
                         .gathering
@@ -1254,7 +1257,131 @@ impl World {
             ));
         }
         self.project_activity(entity, own_side, &mut view);
+        view.objective_ready = self.project_objective_ready(entity);
+        view.deny = self.project_deny_eligibility(entity, own_side);
         Some(view)
+    }
+
+    fn project_objective_ready(&self, entity: Entity) -> Option<bota_proto::ObjectiveReadiness> {
+        let kind = *self.kind.get(entity)?;
+        match kind {
+            UnitKind::Shrine => {
+                let ready = self.wears(entity, ModifierKind::ShrineReady);
+                Some(bota_proto::ObjectiveReadiness {
+                    radiant: ready,
+                    dire: ready,
+                })
+            }
+            UnitKind::Outpost => {
+                let open = self.clock()
+                    >= self.schedule().horn + bota_core::OBJECTIVES_OPEN_AFTER_HORN
+                    && self.outpost.get(entity).is_some()
+                    && !self.wears(entity, ModifierKind::CaptureGuard);
+                let owner = self.team.get(entity).copied();
+                let capturing = self.capture.get(entity).map(|held| held.team);
+                let ready_for = |side: Team| {
+                    open && owner != Some(side) && capturing.is_none_or(|held| held == side)
+                };
+                Some(bota_proto::ObjectiveReadiness {
+                    radiant: ready_for(Team::Radiant),
+                    dire: ready_for(Team::Dire),
+                })
+            }
+            UnitKind::Watcher => {
+                let open = self.clock()
+                    >= self.schedule().horn + bota_core::OBJECTIVES_OPEN_AFTER_HORN
+                    && !self.wears(entity, ModifierKind::LampOff);
+                let lit = self.lit_for(entity);
+                Some(bota_proto::ObjectiveReadiness {
+                    radiant: open && lit != Some(Team::Radiant),
+                    dire: open && lit != Some(Team::Dire),
+                })
+            }
+            UnitKind::TwinGate => {
+                if let Some(pair) = self.fiends_gate_at(entity) {
+                    let ready = self.alive(pair.endpoints[0]) && self.alive(pair.endpoints[1]);
+                    Some(bota_proto::ObjectiveReadiness {
+                        radiant: ready && pair.team == Team::Radiant,
+                        dire: ready && pair.team == Team::Dire,
+                    })
+                } else {
+                    let ready = self
+                        .gate
+                        .get(entity)
+                        .is_some_and(|gate| self.alive(gate.partner));
+                    Some(bota_proto::ObjectiveReadiness {
+                        radiant: ready,
+                        dire: ready,
+                    })
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn project_deny_eligibility(
+        &self,
+        entity: Entity,
+        own_side: bool,
+    ) -> Option<bota_proto::DenyEligibility> {
+        if !own_side || !self.alive(entity) {
+            return None;
+        }
+        let team = *self.team.get(entity)?;
+        if !matches!(team, Team::Radiant | Team::Dire) {
+            return None;
+        }
+        if self.is_escape_boxed(entity)
+            || self.is_untargetable(entity)
+            || self
+                .stats
+                .get(entity)
+                .is_some_and(|s| s.out_of_world || s.invulnerable)
+        {
+            return None;
+        }
+        let kind = *self.kind.get(entity)?;
+        let base_deniable = self.deniable(entity);
+        let attack_immune = self.attack_immune(entity);
+        let structure = self.structure(entity);
+        if base_deniable
+            && !attack_immune
+            && !(structure
+                && self.entities.iter().any(|ally| {
+                    ally != entity
+                        && self.alive(ally)
+                        && self.team.get(ally) == Some(&team)
+                        && !self.attack_form_allows_target(ally, entity)
+                }))
+        {
+            return Some(bota_proto::DenyEligibility::AnyAlly);
+        }
+        let maybe_specific = (base_deniable && (attack_immune || structure))
+            || kind_def(kind).lane_creep
+            || self.is_power_cog(entity);
+        if !maybe_specific {
+            return None;
+        }
+        let mut issuers: Vec<bota_proto::EntityId> = self
+            .entities
+            .iter()
+            .filter(|&issuer| {
+                issuer != entity
+                    && self.alive(issuer)
+                    && self.team.get(issuer) == Some(&team)
+                    && self.kind.get(issuer) != Some(&UnitKind::Courier)
+                    && (self.owner.get(issuer).is_some()
+                        || (self.cheats && self.demo_shared.contains(issuer)))
+                    && self.may_attack_on_order(issuer, entity)
+            })
+            .map(wire_id)
+            .collect();
+        if issuers.is_empty() {
+            return None;
+        }
+        issuers.sort_unstable();
+        issuers.truncate(bota_proto::limits::MAX_DENY_ISSUERS);
+        Some(bota_proto::DenyEligibility::Only(issuers))
     }
 
     fn project_activity(&self, entity: Entity, own_side: bool, view: &mut UnitView) {
@@ -1381,6 +1508,8 @@ impl World {
             model_team_override: None,
             barriers: Vec::new(),
             activity: bota_proto::ActivityView::default(),
+            objective_ready: None,
+            deny: None,
             neutral: None,
             control_host: None,
             template: None,
@@ -1997,6 +2126,8 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         queue: core::mem::take(&mut illusion.queue),
         barriers: core::mem::take(&mut illusion.barriers),
         activity: illusion.activity,
+        objective_ready: illusion.objective_ready,
+        deny: core::mem::take(&mut illusion.deny),
         ability_layout_epoch: illusion.ability_layout_epoch,
         active_item: illusion.active_item,
         is_illusion: illusion.is_illusion,
@@ -2075,7 +2206,10 @@ fn keep_to_its_side(unit: &mut UnitView) {
         control_host,
         summoned_by: _,
         template: _,
+        objective_ready: _,
+        deny,
     } = unit;
+    *deny = None;
     barriers.retain(|barrier| barrier.effect.is_some());
     *vision_radius = None;
     *true_sight_radius = None;

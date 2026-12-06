@@ -225,6 +225,8 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
     };
     UnitView {
         activity: Default::default(),
+        objective_ready: None,
+        deny: None,
         barriers: Vec::new(),
         id,
         kind: def.kind,

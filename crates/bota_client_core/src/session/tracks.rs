@@ -675,17 +675,20 @@ pub(crate) fn copy_unit_view(target: &mut UnitView, source: &UnitView) {
     let mut effects = std::mem::take(&mut target.effects);
     let mut barriers = std::mem::take(&mut target.barriers);
     let mut queue = std::mem::take(&mut target.queue);
+    let mut deny = std::mem::take(&mut target.deny);
     abilities.clone_from(&source.abilities);
     items.clone_from(&source.items);
     effects.clone_from(&source.effects);
     barriers.clone_from(&source.barriers);
     queue.clone_from(&source.queue);
+    deny.clone_from(&source.deny);
     *target = UnitView {
         abilities,
         items,
         effects,
         barriers,
         queue,
+        deny,
         ..*source
     };
 }
@@ -717,6 +720,8 @@ mod tests {
     ) -> UnitView {
         UnitView {
             activity: Default::default(),
+            objective_ready: None,
+            deny: None,
             barriers: Vec::new(),
             id: EntityId {
                 idx: id,

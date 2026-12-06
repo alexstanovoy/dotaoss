@@ -1157,3 +1157,9 @@ field AggroView 7 aggressive: bool
 field AggroView 8 chasing: bool
 field GoldAward 4 gross: i32
 field EventKind::Died 8 bounty_gross: Option<u16>
+field ObjectiveReadiness 0 radiant: bool
+field ObjectiveReadiness 1 dire: bool
+variant DenyEligibility 0 AnyAlly
+variant DenyEligibility 1 Only(Vec<EntityId>)
+field UnitView 62 objective_ready: Option<ObjectiveReadiness>
+field UnitView 63 deny: Option<DenyEligibility>

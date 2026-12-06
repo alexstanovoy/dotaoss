@@ -88,6 +88,8 @@ pub fn loot_view() -> LootView {
 
 pub fn hero_unit() -> UnitView {
     UnitView {
+        objective_ready: None,
+        deny: None,
         activity: Default::default(),
         barriers: Vec::new(),
         id: entity(7),
@@ -191,6 +193,8 @@ pub fn hero_unit() -> UnitView {
 
 pub fn creep_unit(idx: u32) -> UnitView {
     UnitView {
+        objective_ready: None,
+        deny: None,
         activity: Default::default(),
         barriers: Vec::new(),
         id: entity(idx),

@@ -101,6 +101,8 @@ fn blank_unit(id: u32, kind: UnitKind, team: Team, pos: Vec2, owner: Option<Slot
     let slot_count = if kind == UnitKind::Hero { 9 } else { 6 };
     UnitView {
         activity: Default::default(),
+        objective_ready: None,
+        deny: None,
         barriers: Vec::new(),
         id: EntityId {
             idx: id,

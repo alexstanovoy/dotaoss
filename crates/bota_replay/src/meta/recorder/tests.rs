@@ -275,6 +275,8 @@ fn test_unit(
 ) -> bota_proto::UnitView {
     bota_proto::UnitView {
         activity: Default::default(),
+        objective_ready: None,
+        deny: None,
         barriers: Vec::new(),
         id,
         kind,

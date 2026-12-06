@@ -735,6 +735,8 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
     };
     let make_hero = |id, team, slot, hero, seen_by| UnitView {
         activity: Default::default(),
+        objective_ready: None,
+        deny: None,
         model_team_override: None,
         barriers: Vec::new(),
         id,

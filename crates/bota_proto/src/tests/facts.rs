@@ -147,3 +147,41 @@ fn activity_and_alternate_actions_roundtrip_and_keep_their_wire_positions() {
         0
     );
 }
+
+#[test]
+fn objective_readiness_and_deny_eligibility_roundtrip_visit_ids_and_keep_wire_tags() {
+    let mut unit = hero_unit();
+    unit.objective_ready = Some(ObjectiveReadiness {
+        radiant: true,
+        dire: false,
+    });
+    unit.deny = Some(DenyEligibility::Only(vec![id(9), id(3)]));
+    assert_eq!(roundtrip(&unit), Some(unit.clone()));
+    assert!(unit.objective_ready.unwrap().for_team(Team::Radiant));
+    assert!(!unit.objective_ready.unwrap().for_team(Team::Dire));
+    assert!(!unit.objective_ready.unwrap().for_team(Team::Neutral));
+    assert!(unit.deny.as_ref().unwrap().permits(id(9)));
+    assert!(!unit.deny.as_ref().unwrap().permits(id(4)));
+    assert!(DenyEligibility::AnyAlly.permits(id(4)));
+
+    assert_eq!(
+        postcard::to_allocvec(&DenyEligibility::AnyAlly).unwrap(),
+        [0]
+    );
+    assert_eq!(
+        postcard::to_allocvec(&DenyEligibility::Only(Vec::new())).unwrap(),
+        [1, 0]
+    );
+
+    let mut view = super::fixtures::empty_world_view();
+    view.units.push(unit);
+    let mut visited = Vec::new();
+    view.visit_ids(&mut |entity| visited.push(*entity));
+    assert!(visited.contains(&id(9)));
+    assert!(visited.contains(&id(3)));
+    view.canonicalize_after_rename();
+    assert_eq!(
+        view.units[0].deny,
+        Some(DenyEligibility::Only(vec![id(3), id(9)]))
+    );
+}

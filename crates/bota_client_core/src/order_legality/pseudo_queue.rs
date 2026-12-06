@@ -401,6 +401,8 @@ pub(super) mod tests {
     pub(in crate::order_legality) fn dummy_body(mana: i32, casting: bool) -> UnitView {
         UnitView {
             activity: Default::default(),
+            objective_ready: None,
+            deny: None,
             barriers: Vec::new(),
             id: EntityId {
                 idx: 1,

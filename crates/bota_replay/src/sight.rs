@@ -499,6 +499,8 @@ mod tests {
     fn unit_at(id: u32, team: Team, pos: Vec2, vision: i32) -> UnitView {
         UnitView {
             activity: Default::default(),
+            objective_ready: None,
+            deny: None,
             barriers: Vec::new(),
             id: EntityId {
                 idx: id,

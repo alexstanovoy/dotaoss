@@ -188,6 +188,8 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         effects: std::mem::take(&mut illusion.effects),
         barriers: std::mem::take(&mut illusion.barriers),
         activity: illusion.activity,
+        objective_ready: illusion.objective_ready,
+        deny: std::mem::take(&mut illusion.deny),
         cast: illusion.cast,
         forced: illusion.forced,
         channel: illusion.channel,
@@ -586,6 +588,7 @@ fn project_view_inner(
             }
         }
         if u.team != team {
+            u.deny = None;
             u.queue.clear();
             u.vision_radius = None;
             u.true_sight_radius = None;
@@ -630,6 +633,7 @@ fn project_view_inner(
                     UnitKind::Shrine => u.gathering = None,
                     UnitKind::Watcher => {
                         u.lit_for = None;
+                        u.objective_ready = None;
                         u.team = Team::Neutral;
                     }
                     UnitKind::LotusPool if u.gathering.is_some_and(|g| g.side != team) => {
@@ -637,6 +641,11 @@ fn project_view_inner(
                     }
                     _ => {}
                 }
+            }
+        } else if let Some(bota_proto::DenyEligibility::Only(issuers)) = &mut u.deny {
+            issuers.retain(|id| visible_units.contains(id));
+            if issuers.is_empty() {
+                u.deny = None;
             }
         }
         // A barrier is told with the effect that shows it, and one no effect shows to its own
@@ -2103,6 +2112,8 @@ mod tests {
     ) -> UnitView {
         UnitView {
             activity: Default::default(),
+            objective_ready: None,
+            deny: None,
             barriers: Vec::new(),
             id,
             kind: UnitKind::Hero,

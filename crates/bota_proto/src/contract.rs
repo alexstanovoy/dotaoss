@@ -443,6 +443,15 @@
 //!   exposed disguise ends, the hero is named afresh again before
 //!   `PlayerView::unit` names it, so that name says nothing of which body it
 //!   was; a disguise that starts and ends unseen in fog rotates nothing.
+//! - [`UnitView::objective_ready`](crate::UnitView::objective_ready) tells, for every map
+//!   objective (Shrine of Wisdom, Outpost, Watcher, Twin Gate, and Fiend's Gate), which sides may
+//!   interact with it under the simulation's current rules. On a fogged Watcher whose state the
+//!   viewer cannot see, it is redacted to `None` alongside [`UnitView::lit_for`].
+//! - [`UnitView::deny`](crate::UnitView::deny) tells, on a side's own units and in full views,
+//!   whether any allied unit (`AnyAlly`) or specific allied issuers (`Only`) may currently deny
+//!   the unit under the simulation's attack rules (including hero-specific thresholds such as
+//!   Feast, owner-only Power Cogs, unsuppressed Doom/Shadow Strike, and ethereal attack forms).
+//!   Redacted to `None` on every unit of an opposing side.
 //! - A [`LevelUp`](crate::EventKind::LevelUp) of a hero with illusions is told
 //!   to the other side once for the hero and once for every illusion of it,
 //!   in the order of their names.

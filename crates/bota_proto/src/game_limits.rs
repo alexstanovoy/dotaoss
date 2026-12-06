@@ -58,3 +58,4 @@ pub const MAX_SCAN_RADARS: usize = 4;
 
 /// Maximum simultaneous Relocate warnings.
 pub const MAX_RELOCATE_WARNINGS: usize = 16;
+pub const MAX_DENY_ISSUERS: usize = 32;
