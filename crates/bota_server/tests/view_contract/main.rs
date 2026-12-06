@@ -5,6 +5,7 @@ mod buff_sources_and_courier_roles;
 mod channels;
 mod client_facts;
 mod control_table;
+mod cross_team_illusions;
 mod death_cost;
 mod death_recap;
 mod deny_eligibility;

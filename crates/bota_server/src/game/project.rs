@@ -1004,6 +1004,10 @@ impl World {
             && let Some(team) = viewer
         {
             if let Some(sheet) = self.sheet_of(team, shown, scratch) {
+                // An illusion of a hero of another side (Disruption of a foe) hides nothing from
+                // the hero's own side: it keeps the seat that commands it, not the hero's.
+                let commander = unit.owner;
+                let cross_side = self.team.get(shown) != self.team.get(entity);
                 unit.action_phase = self.worn_attack_phase(entity, shown, unit.action_phase);
                 let mut hero = sheet.body.clone();
                 hero.abilities = core::mem::take(&mut unit.abilities);
@@ -1011,6 +1015,9 @@ impl World {
                 hero.items = core::mem::take(&mut unit.items);
                 hero.items.clone_from(&sheet.items);
                 wear_sheet(&mut unit, hero);
+                if cross_side {
+                    unit.owner = commander;
+                }
             } else if self.team.get(shown) == self.team.get(entity) {
                 // Keep the illusion's spawn sheet while the mimicked hero is fogged, but mask
                 // `owner` to the mimicked teammate's slot so cross-seat illusions (e.g. Shadow
