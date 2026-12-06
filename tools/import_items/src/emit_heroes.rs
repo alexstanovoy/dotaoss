@@ -74,11 +74,7 @@ fn hero_hulls_file(build: &str, heroes: &[Hero]) -> String {
     out
 }
 
-fn hero_activity_file(
-    build: &str,
-    heroes: &[Hero],
-    courier_modifiers: &[(String, i32)],
-) -> String {
+fn hero_activity_file(build: &str, heroes: &[Hero], courier_modifiers: &[(String, i32)]) -> String {
     let mut rows: Vec<(&str, &[(String, i32)])> = heroes
         .iter()
         .filter(|h| !h.move_speed_modifiers.is_empty())

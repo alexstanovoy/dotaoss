@@ -470,8 +470,6 @@ pub struct PhoenixSupernovaValues {
     pub max_hero_attacks: Lv,
     /// `max_hero_attacks_scepter`.
     pub max_hero_attacks_scepter: Lv,
-    /// `cast_range_tooltip_scepter`.
-    pub cast_range_tooltip_scepter: Lv,
     /// `AbilityDuration`.
     pub ability_duration: Lv,
 }
@@ -493,7 +491,6 @@ pub const PHOENIX_SUPERNOVA_V: PhoenixSupernovaValues = PhoenixSupernovaValues {
         &PHOENIX_SUPERNOVA.values[5],
         &[R::Scepter, R::talent(7, "special_bonus_unique_phoenix_1")],
     ),
-    cast_range_tooltip_scepter: Lv::new(&PHOENIX_SUPERNOVA.values[6], &[R::Scepter]),
     ability_duration: Lv::plain(&PHOENIX_SUPERNOVA.values[7]),
 };
 

@@ -140,8 +140,6 @@ pub struct LeshracSplitEarthValues {
     pub shard_secondary_delay: Lv,
     /// `AbilityDamage`.
     pub ability_damage: Lv,
-    /// `AbilityDuration`.
-    pub ability_duration: Lv,
 }
 
 /// The values of [`LESHRAC_SPLIT_EARTH`].
@@ -153,7 +151,6 @@ pub const LESHRAC_SPLIT_EARTH_V: LeshracSplitEarthValues = LeshracSplitEarthValu
     shard_max_count: Lv::new(&LESHRAC_SPLIT_EARTH.values[4], &[R::Shard]),
     shard_secondary_delay: Lv::new(&LESHRAC_SPLIT_EARTH.values[5], &[R::Shard]),
     ability_damage: Lv::plain(&LESHRAC_SPLIT_EARTH.values[6]),
-    ability_duration: Lv::plain(&LESHRAC_SPLIT_EARTH.values[7]),
 };
 
 pub const LESHRAC_DIABOLIC_EDICT: AbilityData = AbilityData {

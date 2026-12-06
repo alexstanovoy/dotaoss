@@ -244,8 +244,6 @@ pub const ANCIENT_APPARITION_ICE_VORTEX: AbilityData = AbilityData {
 pub struct AncientApparitionIceVortexValues {
     /// `radius`.
     pub radius: Lv,
-    /// `drag_speed`.
-    pub drag_speed: Lv,
     /// `movement_speed_pct`.
     pub movement_speed_pct: Lv,
     /// `spell_resist_pct`.
@@ -264,7 +262,6 @@ pub struct AncientApparitionIceVortexValues {
 pub const ANCIENT_APPARITION_ICE_VORTEX_V: AncientApparitionIceVortexValues =
     AncientApparitionIceVortexValues {
         radius: Lv::plain(&ANCIENT_APPARITION_ICE_VORTEX.values[0]),
-        drag_speed: Lv::plain(&ANCIENT_APPARITION_ICE_VORTEX.values[1]),
         movement_speed_pct: Lv::new(
             &ANCIENT_APPARITION_ICE_VORTEX.values[2],
             &[R::talent(

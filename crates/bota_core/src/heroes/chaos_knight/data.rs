@@ -328,8 +328,6 @@ pub struct ChaosKnightChaosStrikeValues {
     pub crit_max: Lv,
     /// `lifesteal`.
     pub lifesteal: Lv,
-    /// `creep_multiplier`.
-    pub creep_multiplier: Lv,
 }
 
 /// The values of [`CHAOS_KNIGHT_CHAOS_STRIKE`].
@@ -345,7 +343,6 @@ pub const CHAOS_KNIGHT_CHAOS_STRIKE_V: ChaosKnightChaosStrikeValues =
             &CHAOS_KNIGHT_CHAOS_STRIKE.values[3],
             &[R::talent(1, "special_bonus_unique_chaos_knight_6")],
         ),
-        creep_multiplier: Lv::plain(&CHAOS_KNIGHT_CHAOS_STRIKE.values[4]),
     };
 
 pub const CHAOS_KNIGHT_ARMAGEDDON: AbilityData = AbilityData {

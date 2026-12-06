@@ -457,8 +457,6 @@ pub struct PuckDreamCoilValues {
     pub coil_duration: Lv,
     /// `coil_break_radius`.
     pub coil_break_radius: Lv,
-    /// `stun_duration`.
-    pub stun_duration: Lv,
     /// `coil_initial_damage`.
     pub coil_initial_damage: Lv,
     /// `coil_stun_duration`.
@@ -483,7 +481,6 @@ pub const PUCK_DREAM_COIL_V: PuckDreamCoilValues = PuckDreamCoilValues {
     ),
     coil_duration: Lv::plain(&PUCK_DREAM_COIL.values[1]),
     coil_break_radius: Lv::plain(&PUCK_DREAM_COIL.values[2]),
-    stun_duration: Lv::plain(&PUCK_DREAM_COIL.values[3]),
     coil_initial_damage: Lv::new(
         &PUCK_DREAM_COIL.values[4],
         &[R::talent(4, "special_bonus_unique_puck_coil_damage")],

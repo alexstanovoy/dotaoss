@@ -258,8 +258,6 @@ pub struct EnigmaDemonicConversionValues {
     pub eidelon_base_movespeed: Lv,
     /// `creep_max_level`.
     pub creep_max_level: Lv,
-    /// `eidolon_magic_resist`.
-    pub eidolon_magic_resist: Lv,
     /// `eidolon_attack_range`.
     pub eidolon_attack_range: Lv,
     /// `allied_damage_pct`.
@@ -310,7 +308,6 @@ pub const ENIGMA_DEMONIC_CONVERSION_V: EnigmaDemonicConversionValues =
         ),
         eidelon_base_movespeed: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[8]),
         creep_max_level: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[9]),
-        eidolon_magic_resist: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[10]),
         eidolon_attack_range: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[11]),
         allied_damage_pct: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[12]),
         self_modelscale: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[13]),

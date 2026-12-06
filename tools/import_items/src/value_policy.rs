@@ -159,10 +159,10 @@ pub const POLICY: Policy = Policy {
         ),
         ("arc_warden_tempest_double.has_debuff", ELSEWHERE),
         ("arc_warden_tempest_double.max_blind_chance", ELSEWHERE),
-        // Lone Druid: Savage Roar's Shard, Entangle's Scepter root on cast, the bear's Scepter
-        // cooldown, Spirit Link's active, True Form's slow resistance talent and the zero numbers
-        // the script keeps for the bear are not modelled; the bear's gains are its unit's, the
-        // tooltips are the client's, and the player-unit roar and two-way link are the rules'.
+        // Lone Druid: Entangle's Scepter root on cast, the bear's Scepter cooldown, Spirit Link's
+        // active and the zero numbers the script keeps for the bear are not modelled; the bear's
+        // gains are its unit's, the tooltips are the client's, and the player-unit roar and
+        // two-way link are the rules'.
         (
             "lone_druid_entangle.lone_druid_counters_applied_tooltip",
             TOOLTIP,
@@ -172,13 +172,6 @@ pub const POLICY: Policy = Policy {
             "lone_druid_savage_roar.only_affects_player_units",
             ELSEWHERE,
         ),
-        ("lone_druid_savage_roar.shard_attack_speed", UNMODELLED),
-        ("lone_druid_savage_roar.shard_duration", UNMODELLED),
-        (
-            "lone_druid_savage_roar.shard_movement_speed_pct",
-            UNMODELLED,
-        ),
-        ("lone_druid_savage_roar.shard_radius", UNMODELLED),
         ("lone_druid_spirit_bear.agility_gain_tooltip", TOOLTIP),
         ("lone_druid_spirit_bear.bear_regen_tooltip", TOOLTIP),
         ("lone_druid_spirit_bear.bonus_bear_armor", UNMODELLED),
@@ -194,7 +187,6 @@ pub const POLICY: Policy = Policy {
         ("lone_druid_spirit_link.active_bonus", UNMODELLED),
         ("lone_druid_spirit_link.duration", UNMODELLED),
         ("lone_druid_spirit_link.lifesteal_both_ways", ELSEWHERE),
-        ("lone_druid_true_form.bonus_slow_resistance", UNMODELLED),
         ("lone_druid_true_form.transform_bear", UNMODELLED),
         // Chen: the zero numbers of Divine Favor's armor and Penitence's range on Chen are not
         // modelled; the recall waits Persuasion's `teleport_delay`, Divine Favor reaches creeps
@@ -262,8 +254,11 @@ pub const POLICY: Policy = Policy {
         ("meepo_geomancy.water_move_slow", UNMODELLED),
         ("meepo_geomancy.water_slow_duration", UNMODELLED),
         // Obsolete pre-7.42a ability values kept in Valve's KV scripts after mechanics changed or
-        // were removed in 7.42a, plus Eldwurm's Edda's tooltip-only second count.
+        // were removed in 7.42a, values read from unit data instead of ability KVs, plus
+        // tooltip-only counts/ranges.
+        ("ancient_apparition_ice_vortex.drag_speed", UNMODELLED),
         ("bounty_hunter_shuriken_toss.scepter_cooldown", UNMODELLED),
+        ("chaos_knight_chaos_strike.creep_multiplier", UNMODELLED),
         (
             "dark_seer_wall_of_replica.scepter_length_multiplier",
             UNMODELLED,
@@ -273,7 +268,9 @@ pub const POLICY: Policy = Policy {
             "ember_spirit_activate_fire_remnant.scepter_mana_cost",
             UNMODELLED,
         ),
+        ("enigma_demonic_conversion.eidolon_magic_resist", ELSEWHERE),
         ("gyrocopter_flak_cannon.attack_effectiveness", UNMODELLED),
+        ("leshrac_split_earth.AbilityDuration", UNMODELLED),
         ("marci_bodyguard.bodyguard_attack_range_buffer", UNMODELLED),
         ("marci_bodyguard.counter_cooldown", UNMODELLED),
         (
@@ -285,6 +282,8 @@ pub const POLICY: Policy = Policy {
             "phantom_assassin_fan_of_knives.pct_health_damage",
             UNMODELLED,
         ),
+        ("phoenix_supernova.cast_range_tooltip_scepter", TOOLTIP),
+        ("puck_dream_coil.stun_duration", UNMODELLED),
         ("pudge_dismember.order_lock_duration", UNMODELLED),
         ("undying_tombstone.tombstone_bunker_cd", UNMODELLED),
         ("undying_tombstone.tombstone_stun_penalty", UNMODELLED),

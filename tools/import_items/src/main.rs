@@ -690,8 +690,8 @@ mod tests {
         let courier_modifiers =
             crate::units::courier_move_speed_modifiers(crate::pinned_install().as_deref())
                 .expect("courier modifiers");
-        let tables = crate::emit_heroes::tables(&source, &courier_modifiers)
-            .expect("importable heroes");
+        let tables =
+            crate::emit_heroes::tables(&source, &courier_modifiers).expect("importable heroes");
         let shared = crate::rustfmt(&tables.shared_talents).expect("rustfmt");
         let committed_shared = std::fs::read_to_string(crate::shared_talents_path())
             .expect("the committed shared talents table");
