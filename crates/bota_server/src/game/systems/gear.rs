@@ -2331,10 +2331,8 @@ impl World {
         let landed = self
             .relocate_unit(user, desired, crate::game::RelocateSpec::TELEPORT)
             .landing()?;
-        if landed != from
-            && let Some(transform) = self.transform.get_mut(user)
-        {
-            transform.facing = bota_core::facing_towards(from, landed);
+        if landed != from {
+            self.face_after_leap(user, bota_core::facing_towards(from, landed));
         }
         Some(landed)
     }

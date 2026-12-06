@@ -1093,7 +1093,10 @@ impl World {
     /// Tells an entity what to do, leaving what it is waiting on alone.
     pub fn set_order(&mut self, entity: Entity, order: UnitOrder) {
         match self.orders.get_mut(entity) {
-            Some(orders) => orders.current = order,
+            Some(orders) => {
+                orders.current = order;
+                orders.turning_to = None;
+            }
             None => {
                 self.orders.insert(
                     entity,
@@ -1103,6 +1106,9 @@ impl World {
                         release_cooldown: 0,
                         demoted: None,
                         pending: None,
+                        pending_tolerance: None,
+                        pending_gap: None,
+                        turning_to: None,
                         immediate: None,
                     },
                 );

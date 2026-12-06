@@ -229,6 +229,9 @@ impl World {
                 release_cooldown: 0,
                 demoted: None,
                 pending: None,
+                pending_tolerance: None,
+                pending_gap: None,
+                turning_to: None,
                 immediate: None,
             },
         );

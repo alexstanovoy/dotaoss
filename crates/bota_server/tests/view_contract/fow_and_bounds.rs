@@ -370,8 +370,10 @@ fn infest_hides_the_body_and_keeps_the_rider_available_for_consume() {
             target: Target::Unit(host_id),
         },
     )]);
-    // Build 6997 Infest cast point is 0.2 s.
-    game.step_idle(rules::TICKS_PER_SECOND / 5);
+    // Build 6997 Infest cast point is 0.2 s, and the cast begins a tick after the order: the
+    // host is 19 degrees off the way Lifestealer faces, more than a cast begins at once for
+    // (`game::tests::cast_start`).
+    game.step_idle(rules::TICKS_PER_SECOND / 5 + 1);
 
     let own = game.seat_view(0);
     let sheet = own.unit(rider_id).expect("own HUD retains Lifestealer");

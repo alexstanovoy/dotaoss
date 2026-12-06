@@ -799,13 +799,15 @@ enum Context {
     Omnislash,
 }
 
-/// Dota's server (`wsb_jugg2b`): Healing Ward is cast in either, the ward stands after a turn of
-/// the facing and its 0.3 s cast point (13 ticks in the probe's Blade Fury, 10 in its Omnislash),
-/// the spell goes on running, and the ward's own mana is paid. The probe reads the ward a tick
-/// later than the world does here (12 for a quarter turn, 9 with none to make).
+/// Dota's server (`wsb_jugg2b`, `wsb_tol4`): Healing Ward is cast in either, the ward stands after
+/// a turn of the facing and its 0.3 s cast point (a quarter turn opens the cast point on the third
+/// tick, and the ward stands nine ticks after: the 12th of the per-tick probe, `wsb_tol4`; 10 in
+/// Omnislash, which needs no turn), the spell goes on running, and the ward's own mana is paid.
+/// The per-tick probe's ticks count from the order's, one more than the world's here (11 for a
+/// quarter turn, 9 with none to make).
 #[test]
 fn healing_ward_is_cast_during_blade_fury_and_omnislash_after_the_turn_and_the_cast_point() {
-    for (context, expected_ticks) in [(Context::BladeFury, 12), (Context::Omnislash, 9)] {
+    for (context, expected_ticks) in [(Context::BladeFury, 11), (Context::Omnislash, 9)] {
         let mut spin = Spin::begin(context);
         let hero_at = spin.f.pos(spin.f.hero);
         let ward_at = hero_at + Vec2::from_ints(0, 150);
@@ -929,74 +931,97 @@ fn scroll_cooldown(world: &World, hero: Entity) -> u32 {
         .expect("the scroll is shown")
 }
 
-/// Dota's server (`wsb_jugg2b`, `wsb_per3`/`per4`): a Town Portal Scroll is read in Blade Fury. The
-/// 75 mana of the read is paid and the scroll cools down for its 80 seconds when the channel
-/// starts, the blades go on cutting through the whole channel, and he lands 90 ticks after it
-/// started. Dota turns him towards the portal before the channel starts (2, 3 and 5 ticks for 36,
-/// 93 and 180 degrees, `evidence/periodic/probe_per4.log`); bota does not turn a reader, so the
-/// order and the start are one tick here.
+/// Dota's server (`wsb_jugg2b`, `wsb_per3`/`per4`): a Town Portal Scroll is read in Blade Fury. He
+/// comes round to the portal first and the channel starts on the 2nd, 3rd and 5th tick for a
+/// fountain 36, 93 and 180 degrees round (`evidence/periodic/probe_per4.log`; the same ticks as a
+/// Blink Dagger goes on, `cast_start.rs`). The 75 mana of the read is paid and the scroll cools
+/// down for its 80 seconds when the channel starts, the blades go on cutting through the whole
+/// channel, and he lands 90 ticks after it started.
 #[test]
 fn a_town_portal_scroll_is_read_during_blade_fury_which_keeps_cutting_until_he_lands() {
-    let mut spin = spin_with_scroll(Context::BladeFury);
-    let hero = spin.f.hero;
-    let mana_before = spin.f.world.mana.get(hero).expect("mana").mana;
-    let start = spin.f.pos(hero);
-    let read = [Command {
-        slot: SlotId(0),
-        unit: None,
-        order: read_scroll_order(),
-        queue: false,
-        seq: 0,
-    }];
-    spin.f.world.advance_checked(&read);
-    assert!(
-        spin.f.world.refused.is_empty(),
-        "{:?}",
-        spin.f.world.refused
-    );
-    let paid = mana_before - spin.f.world.mana.get(hero).expect("mana").mana;
-    let regenerated = stats_of(&spin.f.world, hero).mana_regen;
-    assert!(
-        (paid + regenerated - Fixed::from_int(75)).raw.abs() <= 1,
-        "the scroll's 75 mana is paid as the channel starts: {paid:?} paid, {regenerated:?} regenerated"
-    );
-    assert_eq!(
-        scroll_cooldown(&spin.f.world, hero),
-        2400,
-        "eighty seconds from the read"
-    );
-    let mut landed_at = None;
-    let mut last_blow_at = 0;
-    for tick in 1..=120u32 {
-        let events = spin.f.world.advance_trusted(&[]);
-        if landed_at.is_none() && spin.f.pos(hero) != start {
-            landed_at = Some(tick);
-        }
-        let blow = events.iter().any(|event| {
-            matches!(
-                event,
-                crate::game::Event::Fact {
-                    kind: EventKind::Damaged {
-                        inflictor: Some(Inflictor::Ability(AbilityId::BLADE_FURY)),
+    for (degrees, started_at) in [(36, 2u32), (93, 3), (180, 5)] {
+        let mut spin = spin_with_scroll(Context::BladeFury);
+        let hero = spin.f.hero;
+        let fountain = bota_core::fountain_pos(spin.f.world.map, Team::Radiant);
+        let toward = bota_core::facing_towards(spin.f.pos(hero), fountain);
+        spin.f.world.transform.get_mut(hero).expect("hero").facing = bota_proto::Angle {
+            brads: toward
+                .brads
+                .wrapping_sub((f64::from(degrees) * 65536.0 / 360.0).round() as u16),
+        };
+        let mana_before = spin.f.world.mana.get(hero).expect("mana").mana;
+        let start = spin.f.pos(hero);
+        let read = [Command {
+            slot: SlotId(0),
+            unit: None,
+            order: read_scroll_order(),
+            queue: false,
+            seq: 0,
+        }];
+        spin.f.world.advance_checked(&read);
+        assert!(
+            spin.f.world.refused.is_empty(),
+            "{:?}",
+            spin.f.world.refused
+        );
+        let mut channel_started = None;
+        let mut landed_at = None;
+        let mut last_blow_at = 0;
+        for tick in 1..=130u32 {
+            let paid = mana_before - spin.f.world.mana.get(hero).expect("mana").mana;
+            if channel_started.is_none() && scroll_cooldown(&spin.f.world, hero) > 0 {
+                channel_started = Some(tick);
+                assert!(
+                    paid > Fixed::from_int(74),
+                    "the scroll's 75 mana is paid as the channel starts: {paid:?} paid"
+                );
+                assert_eq!(
+                    scroll_cooldown(&spin.f.world, hero),
+                    2400,
+                    "eighty seconds from the read"
+                );
+            } else if channel_started.is_none() {
+                assert!(
+                    paid < Fixed::from_int(1),
+                    "nothing is paid while he comes round: {paid:?} paid"
+                );
+            }
+            let events = spin.f.world.advance_trusted(&[]);
+            if landed_at.is_none() && spin.f.pos(hero) != start {
+                // Counted as the channel's start is: from the state the tick before.
+                landed_at = Some(tick + 1);
+            }
+            let blow = events.iter().any(|event| {
+                matches!(
+                    event,
+                    crate::game::Event::Fact {
+                        kind: EventKind::Damaged {
+                            inflictor: Some(Inflictor::Ability(AbilityId::BLADE_FURY)),
+                            ..
+                        },
                         ..
-                    },
-                    ..
-                }
-            )
-        });
-        if blow && landed_at.is_none() {
-            last_blow_at = tick;
+                    }
+                )
+            });
+            if blow && landed_at.is_none() {
+                last_blow_at = tick;
+            }
         }
+        assert_eq!(
+            channel_started,
+            Some(started_at),
+            "the fountain {degrees} degrees round: the tick the channel starts"
+        );
+        assert_eq!(
+            landed_at.map(|tick| tick - started_at),
+            Some(90),
+            "he lands 90 ticks after the channel started"
+        );
+        assert!(
+            last_blow_at + 6 >= 90,
+            "the blades cut to the end of the channel: the last blow at {last_blow_at}"
+        );
     }
-    assert_eq!(
-        landed_at,
-        Some(90),
-        "he lands 90 ticks after the channel started"
-    );
-    assert!(
-        last_blow_at + 6 >= 90,
-        "the blades cut to the end of the channel: the last blow at {last_blow_at}"
-    );
 }
 
 /// Dota's server (`wsb_jugg2b`): a Town Portal Scroll is refused in Omnislash. No mana is paid,

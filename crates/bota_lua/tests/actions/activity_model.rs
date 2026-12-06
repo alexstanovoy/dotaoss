@@ -551,12 +551,12 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
         let mut channel = None;
         for _ in 0..30 {
-            let phase = sessions[actor]
-                .own_hero()
-                .expect("hero")
-                .action_phase
-                .expect("phase");
-            if phase.phase == Kind::Channel {
+            // A reader first comes round to where the scroll carries him: no phase until the
+            // channel starts.
+            let phase = sessions[actor].own_hero().expect("hero").action_phase;
+            if let Some(phase) = phase
+                && phase.phase == Kind::Channel
+            {
                 channel = Some(phase);
                 break;
             }

@@ -4174,6 +4174,8 @@ mod shard_14 {
                 target: Target::None,
             },
         );
+        // She comes round to the fountain before the channel starts: at most five ticks.
+        game.advance(5);
         assert!(
             game.views[1].teleports.iter().any(|tp| tp.slot.0 == 1),
             "setup: Crystal Maiden channels her scroll"

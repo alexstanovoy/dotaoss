@@ -191,6 +191,8 @@ impl World {
         };
         if let Some(orders) = self.orders.get_mut(entity) {
             orders.pending = Some(pending);
+            orders.pending_tolerance = None;
+            orders.pending_gap = None;
         }
         self.clear_cast_last_seen(entity);
         if let Some(on) = self.unit_aimed_at(pending.target())
@@ -250,6 +252,18 @@ impl World {
             && self.ability_in(entity, slot) == bota_proto::AbilityId::PETRIFY
         {
             return self.enchant_stone_pos(entity, at);
+        }
+        // A scroll read at no point carries to the fountain, and its reader faces that way as he
+        // does for a point he names.
+        if let PendingCast::Item {
+            slot,
+            target: bota_proto::Target::None,
+        } = pending
+            && self
+                .item_def_in(entity, usize::from(slot.0))
+                .is_some_and(|def| def.scroll().is_some())
+        {
+            return Some(bota_core::fountain_pos(self.map, *self.team.get(entity)?));
         }
         match pending.target() {
             bota_proto::Target::Pos(pos) | bota_proto::Target::Vector { start: pos, .. } => {
@@ -1679,7 +1693,7 @@ impl World {
         if !self_smash
             && !ignore_cast_angle
             && !self.ignores_cast_angle(entity, pending)
-            && !self.faces(entity, spot)
+            && !self.faces_cast_aim(entity, spot)
         {
             return false;
         }
@@ -1711,10 +1725,38 @@ impl World {
         );
     }
 
-    /// Whether an entity looks at a spot within the angle a swing or a cast
-    /// allows: one angle for both, as Dota has it (Liquipedia, *Turn Rate*:
-    /// 11.5 degrees before an attack or a cast). What cannot turn faces
-    /// every way, and a spot underfoot is faced from any side.
+    /// Whether a caster is facing its aim well enough to begin the cast it was ordered. How far
+    /// off its aim it may still be is settled once, by how far off it stood the first tick it was
+    /// in reach to begin ([`bota_core::cast_tolerance`]), and it begins on the first tick it
+    /// starts within that: still turning, the further it had to come round the more so. What
+    /// cannot turn faces every way, and a spot underfoot is faced from any side.
+    fn faces_cast_aim(&mut self, entity: Entity, spot: Option<Vec2>) -> bool {
+        if self.acts_without_turning(entity) || self.is_kez_parrying(entity) {
+            return true;
+        }
+        let (Some(spot), Some(at), Some(stats)) =
+            (spot, self.transform.get(entity), self.stats.get(entity))
+        else {
+            return true;
+        };
+        if stats.turn_rate == 0 || at.pos == spot {
+            return true;
+        }
+        let rate = stats.turn_rate;
+        let current = facing_gap(at.facing, facing_towards(at.pos, spot));
+        let Some(orders) = self.orders.get_mut(entity) else {
+            return current <= rules::ATTACK_ANGLE_BRADS;
+        };
+        let gap = orders.pending_gap.take().unwrap_or(current);
+        let tolerance = *orders
+            .pending_tolerance
+            .get_or_insert_with(|| bota_core::cast_tolerance(gap, rate));
+        gap <= tolerance
+    }
+
+    /// Whether an entity looks at a spot within the angle a swing allows: 11.5 degrees
+    /// (Liquipedia, *Turn Rate*). What cannot turn faces every way, and a spot underfoot is
+    /// faced from any side.
     fn faces(&self, entity: Entity, spot: Option<Vec2>) -> bool {
         if self.acts_without_turning(entity) || self.is_kez_parrying(entity) {
             return true;

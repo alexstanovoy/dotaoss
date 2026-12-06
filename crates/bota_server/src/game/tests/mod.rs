@@ -34,6 +34,7 @@ mod buildings;
 mod buyback;
 mod candidate_legality;
 mod cast;
+mod cast_start;
 mod centaur;
 mod chaos_knight;
 mod chen;

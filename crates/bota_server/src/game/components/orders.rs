@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use bota_core::rules::MAX_QUEUED_ORDERS;
-use bota_proto::{EntityId, Order, SlotId, Vec2};
+use bota_proto::{Angle, EntityId, Order, SlotId, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{Entity, PendingCast};
@@ -77,6 +77,17 @@ pub struct Orders {
     /// A cast ordered and not yet begun. Any order to the body takes it
     /// away.
     pub pending: Option<PendingCast>,
+    /// How far off its aim, in brads, the caster of that cast may be and begin it, settled the
+    /// first tick it stood within reach of what it was ordered to cast at ([`bota_core::cast_tolerance`]);
+    /// none until then.
+    pub pending_tolerance: Option<u16>,
+    /// How far off the aim of that cast its caster stood, in brads, before this tick turned it
+    /// (the angle the cast's start is judged by); none when the body was not walked.
+    pub pending_gap: Option<u16>,
+    /// The heading a cast that has gone off still has its caster coming round to: a Blink
+    /// Dagger takes its user across the map before it has finished turning to it (Dota's
+    /// facing goes on at the turn rate). Any order puts it away.
+    pub turning_to: Option<Angle>,
     /// An immediate cast ordered this tick, to go off beside whatever the
     /// body does. Nothing but its going off, or its caster being held or
     /// feared then, takes it away.

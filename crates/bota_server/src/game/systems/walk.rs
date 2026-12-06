@@ -8,8 +8,8 @@ use bota_core::{
 use bota_proto::{Angle, Fixed, Target, Team, Vec2};
 
 use crate::game::{
-    ActionPhase, ActionState, Blocked, Entity, LocalAsk, LocalScratch, Obstacles, Plan, Planner,
-    Route, Trace, UnitOrder, World, plan_local_into, plan_radius,
+    ActionPhase, ActionState, Blocked, Entity, LocalAsk, LocalScratch, Obstacles, PendingCast,
+    Plan, Planner, Route, Trace, UnitOrder, World, plan_local_into, plan_radius,
 };
 
 use crate::profile::Phase;
@@ -312,8 +312,13 @@ impl World {
 
     /// One entity's tick of walking, as its [`World::walk_goal`] says.
     fn walk_one(&mut self, entity: Entity, scratch: &mut LocalScratch) {
+        self.note_cast_gap(entity);
         self.advance_patrol_waypoint(entity);
-        match self.walk_goal(entity) {
+        let goal = self.walk_goal(entity);
+        if !matches!(goal, Goal::Stand | Goal::Turn(_)) {
+            self.drop_turning_to(entity);
+        }
+        match goal {
             Goal::Flee(from) => self.flee(entity, from, scratch),
             Goal::Stand => {
                 if let Some(motion) = self.motion.get_mut(entity) {
@@ -327,8 +332,74 @@ impl World {
                 }
                 self.stand(entity);
             }
+            Goal::Turn(heading) => {
+                self.turn_to_heading(entity, heading);
+                self.stand(entity);
+            }
             Goal::Walk(dest, arrive) => self.walk_toward(entity, dest, arrive, scratch),
             Goal::Straight(dest) => self.walk_straight(entity, dest),
+        }
+    }
+
+    /// Standing with nothing to walk to, an entity finishes coming round to the heading a cast
+    /// that has gone off left it turning to.
+    fn finish_turn_goal(&self, entity: Entity) -> Goal {
+        self.orders
+            .get(entity)
+            .and_then(|orders| orders.turning_to)
+            .map_or(Goal::Stand, Goal::Turn)
+    }
+
+    fn drop_turning_to(&mut self, entity: Entity) {
+        if let Some(orders) = self.orders.get_mut(entity)
+            && orders.turning_to.is_some()
+        {
+            orders.turning_to = None;
+        }
+    }
+
+    /// Whether an entity comes round at all when it is told to face somewhere.
+    pub(crate) fn turns_to_face(&self, entity: Entity) -> bool {
+        !self.acts_without_turning(entity)
+            && !self.facing_locked(entity)
+            && self
+                .stats
+                .get(entity)
+                .is_some_and(|stats| stats.turn_rate != 0)
+    }
+
+    /// Gives a heading to an entity whose cast has carried it off before it came round to it: it
+    /// goes on turning, at its own rate, and one that cannot turn takes it at once.
+    pub(crate) fn face_after_leap(&mut self, entity: Entity, heading: Angle) {
+        if self.turns_to_face(entity)
+            && let Some(orders) = self.orders.get_mut(entity)
+        {
+            orders.turning_to = Some(heading);
+        } else if let Some(transform) = self.transform.get_mut(entity) {
+            transform.facing = heading;
+        }
+    }
+
+    fn turn_to_heading(&mut self, entity: Entity, heading: Angle) {
+        let rate = self.stats.get(entity).map_or(0, |stats| stats.turn_rate);
+        if !self.turns_to_face(entity) || self.turn_entity_towards(entity, heading, rate) == heading
+        {
+            self.drop_turning_to(entity);
+        }
+    }
+
+    /// Notes how far off the aim of its pending cast an entity stands before this tick turns it:
+    /// Dota judges the start of a cast by the facing a tick begins with.
+    fn note_cast_gap(&mut self, entity: Entity) {
+        let gap = self.pending_cast(entity).and_then(|pending| {
+            let spot = self.cast_spot(entity, pending)?;
+            let at = self.transform.get(entity)?;
+            (at.pos != spot).then(|| facing_gap(at.facing, facing_towards(at.pos, spot)))
+        });
+        if let Some(orders) = self.orders.get_mut(entity)
+            && orders.pending_gap != gap
+        {
+            orders.pending_gap = gap;
         }
     }
 
@@ -445,8 +516,11 @@ impl World {
             && self
                 .channel_policy(entity)
                 .is_none_or(|policy| policy.move_speed_pct == 0)
-            || self.disarmed(entity) && self.neutral.get(entity).is_some()
         {
+            // A channel goes on coming round to the point it was aimed at.
+            return self.acting_aim(entity).map_or(Goal::Stand, Goal::Face);
+        }
+        if self.disarmed(entity) && self.neutral.get(entity).is_some() {
             return Goal::Stand;
         }
         if let Some(goal) = self.walk_before_standing_order(entity) {
@@ -465,9 +539,10 @@ impl World {
                 Some(UnitOrder::Direction { by }) => self
                     .pos(entity)
                     .map_or(Goal::Stand, |from| Goal::Straight(ahead_along(from, by))),
-                Some(order) => {
-                    destination(&order).map_or(Goal::Stand, |dest| Goal::Walk(dest, Fixed::ZERO))
-                }
+                Some(order) => destination(&order).map_or_else(
+                    || self.finish_turn_goal(entity),
+                    |dest| Goal::Walk(dest, Fixed::ZERO),
+                ),
                 None => Goal::Stand,
             },
         }
@@ -493,6 +568,7 @@ impl World {
         {
             return Some(
                 face.and_then(|on| self.pos(on))
+                    .or_else(|| self.acting_aim(entity))
                     .map_or(Goal::Stand, Goal::Face),
             );
         }
@@ -564,7 +640,7 @@ impl World {
         };
         match self.walk_goal(entity) {
             Goal::Flee(_) | Goal::Straight(_) => true,
-            Goal::Stand | Goal::Face(_) => false,
+            Goal::Stand | Goal::Face(_) | Goal::Turn(_) => false,
             Goal::Walk(dest, arrive) => {
                 from != dest
                     && !(arrive > Fixed::ZERO && from.within(dest, arrive))
@@ -608,6 +684,28 @@ impl World {
                 })
             }
             Some(ActionState::Ready) | None => None,
+        }
+    }
+
+    /// The point a cast under way was aimed at, which its caster goes on coming round to through
+    /// the cast point and the channel: Dota's server turns a hook's caster on to the point the
+    /// hook is thrown at, and a reader of a Town Portal Scroll on to where it carries him
+    /// (`evidence/periodic/probe_tp5.log`, `probe_tol4.log`).
+    fn acting_aim(&self, entity: Entity) -> Option<Vec2> {
+        let pending = match self.action.get(entity)?.state {
+            ActionState::CastAbility { slot, target, .. } => PendingCast::Ability { slot, target },
+            ActionState::UseItem { slot, target, .. } => PendingCast::Item { slot, target },
+            ActionState::Ready | ActionState::Attack { .. } => return None,
+        };
+        if self.ignores_cast_angle(entity, pending) {
+            return None;
+        }
+        match pending.target() {
+            // A scroll read at no point goes on facing the fountain it carries to.
+            Target::Pos(_) | Target::Vector { .. } | Target::None => {
+                self.cast_spot(entity, pending)
+            }
+            Target::Unit(_) | Target::VectorUnit { .. } => None,
         }
     }
 
@@ -1967,6 +2065,8 @@ enum Goal {
     Stand,
     /// Stand and come round to a spot.
     Face(Vec2),
+    /// Stand and come round to a heading.
+    Turn(Angle),
     /// Walk to a spot until within a reach of it.
     Walk(Vec2, Fixed),
     /// Walk straight at a spot, round nothing, for as long as it is ahead.

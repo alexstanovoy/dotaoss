@@ -49,10 +49,12 @@ fn blink_dagger_and_swift_blink_clamp_to_full_range_and_update_facing() {
         from + Vec2::from_ints(1200, 0),
         "over-range Blink Dagger must land at 1200u"
     );
+    // The facing does not jump: it goes on turning to the blink direction at the turn rate.
+    run(&mut world, 12);
     assert_eq!(
         world.transform.get(hero).expect("tf").facing,
         facing_towards(from, landed),
-        "Blink Dagger must update hero facing toward landing"
+        "Blink Dagger must leave hero facing toward landing"
     );
 
     // With Aether Lens (+200 cast range in 7.42): over-range click clamps to 1400u.
@@ -69,10 +71,11 @@ fn blink_dagger_and_swift_blink_clamp_to_full_range_and_update_facing() {
         from2 + Vec2::from_ints(0, 1400),
         "over-range Blink + Aether Lens must land at 1400u"
     );
+    run(&mut world, 12);
     assert_eq!(
         world.transform.get(hero).expect("tf").facing,
         facing_towards(from2, landed2),
-        "Blink + Aether Lens must update facing toward landing"
+        "Blink + Aether Lens must leave facing toward landing"
     );
 
     // Swift Blink over-range click also clamps to full 1200u (no 960u penalty).

@@ -133,7 +133,7 @@ fn power_treads_build_of_any_of_three_parts_set_to_its_attribute() {
 }
 
 /// Dota 7.42 Blink Dagger clamps over-range clicks to its full effective `cast_range` (1200u,
-/// no pre-7.42 960u overshoot penalty) without walking in, and turns the hero to face the landing.
+/// no pre-7.42 960u overshoot penalty) without walking in, and leaves the hero turning to the landing.
 #[test]
 fn a_blink_ordered_past_its_range_lands_at_its_clamp_without_walking_in() {
     let (mut world, hero) = hero_out_of_fountain(HeroId::SHADOW_FIEND);
@@ -163,11 +163,12 @@ fn a_blink_ordered_past_its_range_lands_at_its_clamp_without_walking_in() {
         from + Vec2::from_ints(1200, 0),
         "it lands at full max_range along the line"
     );
-    let facing = world.transform.get(hero).expect("standing").facing;
+    // The facing does not jump: the hero goes on turning, at the turn rate, to the blink direction
+    // (`game::tests::cast_start`).
     assert_eq!(
-        facing,
-        bota_core::facing_towards(from, to),
-        "Blink Dagger updates hero facing toward the landing spot"
+        world.orders.get(hero).and_then(|orders| orders.turning_to),
+        Some(bota_core::facing_towards(from, to)),
+        "Blink Dagger leaves the hero turning towards the landing spot"
     );
 }
 

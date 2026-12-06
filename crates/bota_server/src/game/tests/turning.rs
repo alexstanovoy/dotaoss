@@ -257,7 +257,7 @@ fn stop_and_move_orders_alternating_never_snap_the_facing() {
 /// Casts slot 0 at a spot straight behind the caster and returns the ticks
 /// that passed before the cast point began, and how far off the aim it
 /// faced then.
-fn turn_before_a_cast(hero_id: HeroId, spot: Vec2) -> (u32, u16) {
+pub(super) fn turn_before_a_cast(hero_id: HeroId, spot: Vec2) -> (u32, u16) {
     let mut world = World::new();
     let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
     world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
@@ -284,22 +284,6 @@ fn turn_before_a_cast(hero_id: HeroId, spot: Vec2) -> (u32, u16) {
     let wanted = bota_core::facing_towards(world.pos(hero).expect("alive"), spot);
     let gap = facing_gap(world.transform.get(hero).expect("alive").facing, wanted);
     (ticks, gap)
-}
-
-#[test]
-fn a_cast_aimed_behind_the_caster_begins_once_it_has_come_round() {
-    // Dota turns a caster to its aim before the cast point starts.
-    for hero in [HeroId::SHADOW_FIEND, HeroId::PUDGE] {
-        let (ticks, gap) = turn_before_a_cast(hero, Vec2::from_ints(5500, 6000));
-        assert!(
-            gap <= rules::ATTACK_ANGLE_BRADS,
-            "{hero:?} began its cast {gap} brads off its aim"
-        );
-        assert!(
-            ticks >= half_turn_ticks(hero),
-            "{hero:?} began its cast after {ticks} ticks, before it could have come round"
-        );
-    }
 }
 
 #[test]
@@ -408,64 +392,15 @@ fn an_attack_ordered_from_behind_in_reach_swings_only_once_come_round_at_the_rat
 }
 
 #[test]
-fn a_blink_aimed_behind_goes_off_only_once_the_hero_has_come_round() {
-    // Dota turns a hero to the blink's direction before it blinks (Blink
-    // Dagger changelog, 18 Jan 2011: "Heroes using the item's ability now
-    // turn to face the blink direction"), though Blink has no cast point;
-    // only an immediate item (a Healing Salve, a Clarity) goes off unturned.
-    for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE, HeroId::JUGGERNAUT] {
-        let mut world = World::new();
-        let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
-        world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
-        hand_item(&mut world, hero, ItemId::BLINK_DAGGER, 0);
-        world.settle();
-        let start = world.pos(hero).expect("alive");
-        let aim = start - Vec2::from_ints(600, 0);
-        let rate = rate_brads(hero_id);
-        let mut before = facing_of(&world, hero);
-        seat_order(
-            &mut world,
-            Order::Use {
-                slot: ItemSlot(0),
-                target: Target::Pos(aim),
-            },
-        );
-        let mut ticks = 1;
-        while world.pos(hero) == Some(start) {
-            let now = facing_of(&world, hero);
-            let step = angle_delta(
-                bota_proto::Angle { brads: before },
-                bota_proto::Angle { brads: now },
-            )
-            .abs();
-            assert!(
-                step <= rate,
-                "tick {ticks} turned {step} brads, more than the rate {rate}"
-            );
-            before = now;
-            world.step();
-            ticks += 1;
-            assert!(ticks < 60, "never blinked");
-        }
-        assert_eq!(
-            ticks,
-            half_turn_ticks(hero_id),
-            "{hero_id:?} blinked after {ticks} ticks; its turn rate takes {}",
-            half_turn_ticks(hero_id)
-        );
-        let gap = facing_gap(
-            world.transform.get(hero).expect("alive").facing,
-            bota_core::facing_towards(start, aim),
-        );
-        assert_eq!(gap, 0, "{hero_id:?} faces blink direction on landing");
-    }
-}
-
-#[test]
 fn a_rooted_hero_comes_round_to_a_ward_placed_behind_and_places_it() {
     // A root stops the walk, not the turn: the hero turns where it stands
-    // and the ward goes down once it faces the spot.
-    for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE, HeroId::JUGGERNAUT] {
+    // and the ward goes down once it has come round as far as a cast needs (the
+    // ticks a Blink Dagger goes on for the same turn, `cast_start.rs`).
+    for (hero_id, goes_down_at) in [
+        (HeroId::SHADOW_FIEND, 4),
+        (HeroId::PUDGE, 5),
+        (HeroId::JUGGERNAUT, 5),
+    ] {
         let mut world = World::new();
         let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
         world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
@@ -488,10 +423,8 @@ fn a_rooted_hero_comes_round_to_a_ward_placed_behind_and_places_it() {
         };
         let ticks = ticks_turning_until(&mut world, hero, rate_brads(hero_id), ward_stands);
         assert_eq!(
-            ticks,
-            half_turn_ticks(hero_id),
-            "{hero_id:?} placed its ward after {ticks} ticks; its turn rate takes {}",
-            half_turn_ticks(hero_id)
+            ticks, goes_down_at,
+            "{hero_id:?} placed its ward after {ticks} ticks"
         );
         assert!(world.rooted(hero), "{hero_id:?} was rooted all the while");
     }
