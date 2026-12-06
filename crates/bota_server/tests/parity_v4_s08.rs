@@ -2047,10 +2047,11 @@ fn item_nullifier_allied_forced_movement_reduction_misses_hero_abilities() {
         normal_hop >= 350,
         "Baseline Firesnap Cookie hop must travel ~425u, got {normal_hop}"
     );
-    // 60% reduction leaves ~40% of normal hop distance (~170u).
+    // 60% reduction leaves exact 40% of normal hop distance (425 * 40% = 170u).
+    let expected_nullified = normal_hop * 40 / 100;
     assert!(
-        nullified_hop <= normal_hop * 55 / 100,
-        "Nullifier must reduce allied Firesnap Cookie hop distance by 60%: \
+        (nullified_hop - expected_nullified).abs() <= 2,
+        "Nullifier must reduce allied Firesnap Cookie hop distance by exact 60% (40% remaining = {expected_nullified}u): \
          normal={normal_hop}u, nullified={nullified_hop}u"
     );
 }

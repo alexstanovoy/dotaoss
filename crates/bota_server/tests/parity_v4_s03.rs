@@ -1061,6 +1061,8 @@ fn s03_15_lone_druid_spirit_bear_can_learn_own_talents() {
         .find(|u| u.owner == Some(SlotId(0)) && u.kind == UnitKind::CreepHero)
         .expect("spirit bear")
         .id;
+    let bear_mr_before = arena.view(0).unit(bear).expect("bear").magic_resist;
+    let druid_talents_before = arena.view(0).talents[0].learned;
     let rejected = arena.try_order_from(
         0,
         Some(bear),
@@ -1071,6 +1073,29 @@ fn s03_15_lone_druid_spirit_bear_can_learn_own_talents() {
     assert!(
         rejected.is_empty(),
         "Order::LearnTalent targeting a level 10 Spirit Bear must be accepted, got rejected: {rejected:?}"
+    );
+    arena.advance(1);
+
+    let bear_mr_after = arena.view(0).unit(bear).expect("bear").magic_resist;
+    assert!(
+        bear_mr_after > bear_mr_before,
+        "Spirit Bear TalentSlot(0) (+10% Magic Resistance) must apply to Bear stats ({bear_mr_before} -> {bear_mr_after})"
+    );
+    assert_eq!(
+        arena.view(0).talents[0].learned,
+        druid_talents_before,
+        "Learning a Spirit Bear talent must leave Lone Druid's own hero talent tree untouched"
+    );
+    let opposite_rejected = arena.try_order_from(
+        0,
+        Some(bear),
+        Order::LearnTalent {
+            talent: TalentSlot(1),
+        },
+    );
+    assert!(
+        !opposite_rejected.is_empty(),
+        "Learning the opposite tier-0 Bear talent at level 10 must be rejected once tier-0 is spent"
     );
 }
 

@@ -895,9 +895,11 @@ fn stationary_unit_targeted_channel_keeps_turning_toward_target() {
     let facing_at_start = m.hero(0).facing;
     m.advance(30);
     let facing_later = m.hero(0).facing;
-    assert_ne!(
-        facing_later, facing_at_start,
-        "S10-16: Stationary unit-targeted channel (Life Drain) must keep turning toward its target instead of freezing facing at {facing_at_start:?}"
+    let target_heading = bota_core::facing_towards(m.hero(0).pos, m.hero(1).pos);
+    let gap = bota_core::facing_gap(facing_later, target_heading);
+    assert!(
+        facing_later != facing_at_start && gap < 1_000,
+        "S10-16: Stationary unit-targeted channel (Life Drain) must track its moving target instead of freezing facing (start={facing_at_start:?}, later={facing_later:?}, wanted={target_heading:?}, gap={gap})"
     );
 }
 

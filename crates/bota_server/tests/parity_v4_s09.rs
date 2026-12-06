@@ -1631,10 +1631,10 @@ fn s09_30_reflected_bane_nightmare_reverses_initial_cast_vector() {
     game.advance(2 * SECOND);
 
     let delta = game.hero(0).pos - bane_start;
-    // Opposite of North (+Y) is South (-Y); bota currently walks Bane West (-X).
+    // Opposite of North (+Y) is strictly antiparallel South (-Y): >200u South with <5% lateral drift.
     assert!(
-        delta.y < Fixed::from_int(-50) && delta.x.abs() < Fixed::from_int(30),
-        "reflected vector-targeted Nightmare (cast North) must sleepwalk Bane South (-Y), got delta={delta:?}"
+        delta.y < Fixed::from_int(-200) && delta.x.abs() < Fixed::from_int(10),
+        "reflected vector-targeted Nightmare (cast North) must sleepwalk Bane strictly South (-Y), got delta={delta:?}"
     );
 }
 

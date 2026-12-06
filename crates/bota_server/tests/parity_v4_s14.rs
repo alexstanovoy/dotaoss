@@ -924,9 +924,8 @@ fn s14_17a_force_staff_pushes_rooted_target() {
 
     let moved = dist(start, game.hero(0).pos);
     assert!(
-        moved >= 450,
-        "Dota 7.42a: Force Staff must push Rooted targets (moved only {moved}u; bota blocks \
-         Force Staff on Root instead of Leash)"
+        (moved - 600).abs() <= 5,
+        "Dota 7.42a: Force Staff must push Rooted targets full 600u (moved {moved}u)"
     );
 }
 
@@ -1014,10 +1013,17 @@ fn s14_18_harpoon_tree_pull_does_not_move_rooted_caster() {
     game.wait(25);
 
     let moved = dist(start, game.hero(0).pos);
-    assert!(
-        moved < 20,
+    let harpoon_cd = game.hero(0).items[usize::from(harpoon.0)]
+        .expect("Harpoon still equipped")
+        .cooldown_left;
+    assert_eq!(
+        moved, 0,
         "Dota 7.41c+/7.42a: Harpoon Draw Forth targeting a tree must NOT pull the caster while \
          Rooted (Sven moved {moved}u toward the tree)"
+    );
+    assert!(
+        harpoon_cd > 0,
+        "Harpoon tree cast while Rooted must still spend cooldown without moving caster"
     );
 }
 

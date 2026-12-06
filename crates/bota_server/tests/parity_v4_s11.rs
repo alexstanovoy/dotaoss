@@ -610,6 +610,13 @@ fn morphling_waveform_overshoots_immediately_without_walking() {
         entered_waveform,
         "Waveform with OVERSHOOT must begin immediately when cast past 700 range instead of walking (pos after 14 ticks={pos_after:?}, start={ARENA:?})"
     );
+    // Let Waveform finish and verify exact clamped rank-1 endpoint (~700u east, not 1400u).
+    game.advance(30);
+    let moved_x = game.hero(0).pos.x.to_int() - ARENA.x.to_int();
+    assert!(
+        (moved_x - 700).abs() <= 15,
+        "Waveform cast past 700 range must clamp endpoint to rank-1 cast range 700u (moved_x={moved_x})"
+    );
 }
 
 /// S11-07: Adaptive Strike must be a real disjointable tracking projectile that emits a
@@ -835,8 +842,8 @@ fn sand_king_burrowstrike_alt_cast_casts_immediately_without_walking() {
     let cd = game.hero(0).abilities[usize::from(burrow.0)].cooldown_left;
     let moved_x = game.hero(0).pos.x.to_int() - ARENA.x.to_int();
     assert!(
-        cd > 0 && moved_x >= 450,
-        "Alt-cast Burrowstrike must cast immediately toward out-of-range point without walking first (cd={cd}, moved_x={moved_x})"
+        cd > 0 && (moved_x - 550).abs() <= 15,
+        "Alt-cast Burrowstrike must cast immediately and clamp endpoint to rank-1 cast range 550u (cd={cd}, moved_x={moved_x})"
     );
 }
 

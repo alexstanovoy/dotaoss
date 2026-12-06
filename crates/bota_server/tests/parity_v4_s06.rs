@@ -1655,9 +1655,9 @@ fn enhancement_tough_knockback_resist_is_not_double_applied_on_gust() {
     let with_tough = measure_gust_push(true);
     let expected = clean * 0.60;
     assert!(
-        clean >= 200.0 && (with_tough - expected).abs() <= 15.0,
-        "Tier 3 Tough (40% knockback resist) must reduce Gust push_unit_away knockback once to ~60% \
-         (expected ~{expected:.1}u from clean={clean:.1}u), not twice to ~36% (pushed={with_tough:.1}u)"
+        clean >= 200.0 && (with_tough - expected).abs() <= 2.0,
+        "Tier 3 Tough (40% knockback resist) must reduce Gust push_unit_away knockback once to exact 60% \
+         (expected {expected:.2}u from clean={clean:.2}u), not twice to 36% (pushed={with_tough:.2}u)"
     );
 }
 
