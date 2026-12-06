@@ -894,6 +894,9 @@ impl World {
                 if pierces {
                     hit = hit.with_pierces_immunity(true);
                 }
+                if bota_core::effect_def(modifier.kind.effect_id()).is_some_and(|d| d.no_cancel) {
+                    hit = hit.with_no_cancel();
+                }
                 self.hits.push_back(hit);
             }
         }
@@ -1094,8 +1097,7 @@ impl World {
     pub fn disarmed(&self, entity: Entity) -> bool {
         self.demo_hidden.contains(entity)
             || self.controlled(entity, bota_core::Control::Disarm)
-            || (self.attack_immune(entity)
-                && !self.wears_effect(entity, bota_proto::EffectId::PIERCE_THE_VEIL))
+            || (self.attack_immune(entity) && !self.can_attack_ethereal(entity))
             || self.beyond_attack_leash(entity)
     }
 
@@ -1993,9 +1995,10 @@ impl World {
             bota_core::ability_def(ability)?,
         );
         let ally = t_side == side;
-        if (ally && on != caster && self.blocks_ally_targeting(on))
+        let redirected = self.planar_redirect == Some((caster, ability));
+        if (!redirected && ally && on != caster && self.blocks_ally_targeting(on))
             || (!self.unrestricted_cast_target() && !self.can_see_of(caster, on))
-            || !def.targets.takes(kind, ally)
+            || (!redirected && !def.targets.takes(kind, ally))
             || self.is_spell_blocked(on, pierces_immunity || ally)
         {
             return None;

@@ -184,11 +184,7 @@ impl World {
         def: &bota_core::AbilityDef,
         alt_cast: bool,
     ) -> bota_core::AbilityDef {
-        let upgrades = bota_proto::HeroUpgrades {
-            scepter_blessing: self.has_scepter(caster),
-            shard: self.has_shard(caster),
-            ..Default::default()
-        };
+        let upgrades = self.effective_upgrades_of(caster);
         let book = self.abilities.get(caster);
         bota_core::effective_targeting(def, upgrades, alt_cast, |key| {
             book.is_some_and(|book| book.has_talent_key(key))

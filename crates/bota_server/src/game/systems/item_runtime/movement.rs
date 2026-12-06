@@ -172,6 +172,7 @@ impl World {
         };
         if self.stats.get(on).is_none_or(|s| s.invulnerable)
             || (enemy && !self.can_target_enemy_with_item(user, on))
+            || (!enemy && on != user && self.blocks_ally_targeting(on))
         {
             return false;
         }
@@ -188,7 +189,7 @@ impl World {
                 }),
             _ => reach,
         };
-        if !self.item_wave_c.reflecting && !self.item_in_reach(user, on, effective_reach) {
+        if !self.unrestricted_cast_target() && !self.item_in_reach(user, on, effective_reach) {
             return false;
         }
         if matches!(kind, ForceKind::Harpoon { .. })
@@ -502,8 +503,10 @@ impl World {
             return false;
         };
         if (enemy && !self.can_target_enemy_with_item(user, on))
-            || (!enemy && on != user && !ally_castable)
-            || (on != user && !self.item_wave_c.reflecting && !self.item_in_reach(user, on, reach))
+            || (!enemy && on != user && (!ally_castable || self.blocks_ally_targeting(on)))
+            || (on != user
+                && !self.unrestricted_cast_target()
+                && !self.item_in_reach(user, on, reach))
         {
             return false;
         }

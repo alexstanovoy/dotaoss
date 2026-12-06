@@ -542,50 +542,8 @@ impl World {
         true
     }
 
-    /// Checks if an offensive unit-targeted spell cast by `enemy_caster` on `target` is redirected
-    /// to a Spirit Breaker via an active Planar Pocket on `target`.
-    pub(crate) fn redirect_planar_pocket(
-        &self,
-        enemy_caster: Entity,
-        ability: AbilityId,
-        target: Target,
-    ) -> Option<Target> {
-        if self.kind.get(enemy_caster) != Some(&UnitKind::Hero) {
-            return None;
-        }
-        let Target::Unit(id) = target else {
-            return None;
-        };
-        let orig = self.of_wire(id).filter(|&u| self.alive(u))?;
-        let def = bota_core::ability_def(ability)?;
-        let orig_kind = self.kind.get(orig).copied()?;
-        if !def.targets.takes(orig_kind, false)
-            || self.is_untargetable(orig)
-            || !self.can_see_of(enemy_caster, orig)
-            || self
-                .stats
-                .get(orig)
-                .is_none_or(|s| s.out_of_world || s.invulnerable)
-            || !self.spell_reaches(ability, orig)
-        {
-            return None;
-        }
-        let range = self.ability_cast_range(
-            enemy_caster,
-            ability,
-            self.carried_level(enemy_caster, ability),
-            false,
-        );
-        if range > 0
-            && !self.within_reach(
-                enemy_caster,
-                orig,
-                rules::units(self.reach_of(enemy_caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
-            )
-        {
-            return None;
-        }
-
+    /// Returns the enemy Spirit Breaker holding an active Planar Pocket on `orig` within break range.
+    fn planar_pocket_receiver(&self, enemy_caster: Entity, orig: Entity) -> Option<Entity> {
         for sb in self.entities.iter() {
             if sb == orig || !self.alive(sb) || !self.foes(enemy_caster, sb) {
                 continue;
@@ -608,10 +566,108 @@ impl World {
                 .zip(self.pos(orig))
                 .is_some_and(|(a, b)| a.within(b, rules::units(break_dist)))
             {
-                return Some(Target::Unit(wire_id(sb)));
+                return Some(sb);
             }
         }
         None
+    }
+
+    /// Checks if a unit-targeted spell cast by `enemy_caster` on `target` is redirected
+    /// to a Spirit Breaker via an active Planar Pocket on `target`.
+    pub(crate) fn redirect_planar_pocket(
+        &self,
+        enemy_caster: Entity,
+        ability: AbilityId,
+        target: Target,
+    ) -> Option<Target> {
+        if self.kind.get(enemy_caster) != Some(&UnitKind::Hero) {
+            return None;
+        }
+        let Target::Unit(id) = target else {
+            return None;
+        };
+        let orig = self.of_wire(id).filter(|&u| self.alive(u))?;
+        let def = bota_core::ability_def(ability)?;
+        let orig_kind = self.kind.get(orig).copied()?;
+        let own = self.team.get(enemy_caster) == self.team.get(orig);
+        if !def.targets.takes(orig_kind, own)
+            || self.is_untargetable(orig)
+            || !self.can_see_of(enemy_caster, orig)
+            || self
+                .stats
+                .get(orig)
+                .is_none_or(|s| s.out_of_world || s.invulnerable)
+            || (!own && !self.spell_reaches(ability, orig))
+        {
+            return None;
+        }
+        let range = self.ability_cast_range(
+            enemy_caster,
+            ability,
+            self.carried_level(enemy_caster, ability),
+            own,
+        );
+        if range > 0
+            && !self.within_reach(
+                enemy_caster,
+                orig,
+                rules::units(self.reach_of(enemy_caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
+            )
+        {
+            return None;
+        }
+        self.planar_pocket_receiver(enemy_caster, orig)
+            .map(|sb| Target::Unit(wire_id(sb)))
+    }
+
+    /// Checks if a unit-targeted item used by `enemy_caster` on `target` is redirected
+    /// to a Spirit Breaker via an active Planar Pocket on `target`.
+    pub(crate) fn redirect_planar_pocket_item(
+        &self,
+        enemy_caster: Entity,
+        def: &bota_core::ItemDef,
+        target: Target,
+    ) -> Option<Target> {
+        if self.kind.get(enemy_caster) != Some(&UnitKind::Hero)
+            || !def.behavior.has(bota_core::Behavior::UNIT_TARGET)
+        {
+            return None;
+        }
+        let Target::Unit(id) = target else {
+            return None;
+        };
+        let orig = self.of_wire(id).filter(|&u| self.alive(u))?;
+        if orig == enemy_caster
+            || self.is_untargetable(orig)
+            || !self.can_see_of(enemy_caster, orig)
+            || self
+                .stats
+                .get(orig)
+                .is_none_or(|s| s.out_of_world || s.invulnerable)
+        {
+            return None;
+        }
+        let own = self.team.get(enemy_caster) == self.team.get(orig);
+        if own
+            && !matches!(
+                def.target_team,
+                Some(bota_core::TargetTeam::Friendly | bota_core::TargetTeam::Both)
+            )
+        {
+            return None;
+        }
+        let range = self.item_range_at(enemy_caster, def, orig);
+        if range > 0
+            && !self.within_reach(
+                enemy_caster,
+                orig,
+                rules::units(self.reach_of(enemy_caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
+            )
+        {
+            return None;
+        }
+        self.planar_pocket_receiver(enemy_caster, orig)
+            .map(|sb| Target::Unit(wire_id(sb)))
     }
 
     /// R — Nether Strike: teleports to the opposite side of the target, delivers a Greater Bash

@@ -22,9 +22,10 @@ pub(in crate::game::systems) fn apply_mana_burn(
     mana: &mut Table<Mana>,
     loss_rate: i32,
 ) -> (i32, Option<ItemId>) {
-    let mut best_burn = 0i32;
+    let mut best_burn_hundredths = 0i32;
     let mut best_ratio_milli = 0i32;
     let mut best_item = None;
+    let mut best_uses_potency = false;
     for item in blow.laid.items() {
         let Some(laid) = item_def(item).and_then(|def| def.on_attack) else {
             continue;
@@ -38,26 +39,34 @@ pub(in crate::game::systems) fn apply_mana_burn(
         if !laid.takes(struck_foe, struck_kind) {
             continue;
         }
-        let burn = laid.mana_burn_at(blow.laid.potency);
-        if burn > best_burn {
-            best_burn = burn;
+        // Carry the burn in hundredths to preserve fractional mana when potency or Meepo splits it.
+        let burn_hundredths = blow
+            .laid
+            .potency
+            .for_value(laid.mana_burn_uses_potency)
+            .scale(laid.mana_burn.saturating_mul(100));
+        if burn_hundredths > best_burn_hundredths {
+            best_burn_hundredths = burn_hundredths;
             best_ratio_milli = laid.damage_per_burn_milli;
             best_item = Some(item);
+            best_uses_potency = laid.mana_burn_uses_potency;
         }
     }
-    if best_burn <= 0 {
+    if best_burn_hundredths <= 0 {
         return (0, None);
     }
     let Some(pool) = mana.get_mut(blow.target) else {
         return (0, None);
     };
-    // The carried-item share is a whole percentage, so carry the burn in
-    // hundredths to preserve fractional mana when Meepo splits it.
     let mut carried_burn = bota_core::Carried {
-        mana: best_burn.saturating_mul(100),
+        mana: best_burn_hundredths,
         ..bota_core::Carried::default()
     };
-    super::super::meepo::apportion_carried_items(&mut carried_burn, attacker_book);
+    // Potency-scaled burns (e.g. Diffusal Blade / Disperser) already include Meepo's
+    // Divided We Stand `bonus_potency_pct` apportionment via `blow.laid.potency`.
+    if !best_uses_potency {
+        super::super::meepo::apportion_carried_items(&mut carried_burn, attacker_book);
+    }
     let burn = crate::game::systems::applied::mana_loss_after(
         Fixed::from_ratio(carried_burn.mana, 100),
         loss_rate,
@@ -184,13 +193,16 @@ impl World {
         let (Some(&side), Some(&target_side)) = (self.team.get(user), self.team.get(on)) else {
             return false;
         };
-        if !self.item_wave_c.reflecting
+        if !self.unrestricted_cast_target()
             && (!self.can_see_of(user, on) || !self.item_in_reach(user, on, reach))
         {
             return false;
         }
         if target_side == side {
-            if !params.allow_ally || !self.struck_by_area_spells(on) {
+            if !params.allow_ally
+                || (on != user && self.blocks_ally_targeting(on))
+                || !self.struck_by_area_spells(on)
+            {
                 return false;
             }
             self.suppress_ally(user, on, item, params);

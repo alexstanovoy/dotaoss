@@ -488,6 +488,7 @@ impl World {
             .chain(self.weaver.threads.iter().map(|link| link.caster))
             .chain(self.clinkz.death_pact_hp.iter().map(|entry| entry.unit))
             .chain(self.rattletrap.cog_rings.iter().map(|ring| ring.owner))
+            .chain(self.meepo.near_trees.iter().copied())
             .chain(
                 self.obsidian_destroyer
                     .mana_steals
@@ -701,6 +702,7 @@ impl World {
             clinkz: &self.clinkz,
             morph_forms: &self.morphling.forms,
             rattletrap: &self.rattletrap,
+            meepo: &self.meepo,
             transform: &self.transform,
             ground: &self.ground,
             water_tick: self.tick,

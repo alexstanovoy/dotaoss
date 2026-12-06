@@ -20,6 +20,8 @@ pub struct AbilityEvalContext<'a> {
     pub hero_level: u8,
     pub scepter: bool,
     pub shard: bool,
+    pub scepter_option: u8,
+    pub shard_option: u8,
     pub aoe_bonus: i32,
     pub talent_tree: Option<&'static TalentTree>,
     pub talent_keys: Option<&'static [&'static str; 8]>,
@@ -40,6 +42,8 @@ impl AbilityEvalContext<'_> {
             hero_level: actor.level,
             scepter: crate::order_legality::carries_scepter(actor),
             shard: false,
+            scepter_option: 0,
+            shard_option: 0,
             aoe_bonus,
             talent_tree,
             talent_keys,
@@ -69,6 +73,8 @@ impl AbilityEvalContext<'_> {
         }
         if let Some(upgrades) = owner.upgrades {
             self.shard = upgrades.shard;
+            self.scepter_option = upgrades.scepter_option;
+            self.shard_option = upgrades.shard_option;
         }
         if let Some(talents) = owner.talents {
             self.learned_talents = talents;
@@ -82,6 +88,8 @@ impl AbilityEvalContext<'_> {
             HeroUpgrades {
                 scepter_blessing: self.scepter,
                 shard: self.shard,
+                scepter_option: self.scepter_option,
+                shard_option: self.shard_option,
                 ..Default::default()
             },
             alt_cast,

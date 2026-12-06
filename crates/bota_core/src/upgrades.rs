@@ -174,6 +174,12 @@ pub fn ability_range_for(id: AbilityId, upgrades: HeroUpgrades, allied_target: b
             .talented(0, |bonus| bonus == "special_bonus_scepter")
             .int();
     }
+    if id == AbilityId::ICE_WALL && upgrades.scepter_blessing && upgrades.scepter_option == 1 {
+        return crate::heroes::invoker::data::INVOKER_ICE_WALL
+            .value("vector_cast_range")
+            .talented(0, |bonus| bonus == "special_bonus_scepter_1")
+            .int();
+    }
     let base = crate::ability_def(id).map_or(0, |def| def.range);
     if id == AbilityId::MEAT_HOOK && upgrades.shard {
         base + crate::rules::HOOK_SHARD_RANGE

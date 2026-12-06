@@ -180,7 +180,7 @@ impl StateHash for TreantState {
 }
 
 impl World {
-    fn has_standing_tree_within(&self, at: Vec2, radius: Fixed) -> bool {
+    pub(super) fn has_standing_tree_within(&self, at: Vec2, radius: Fixed) -> bool {
         let reach = i64::from(radius.raw);
         let rooted = self
             .trees

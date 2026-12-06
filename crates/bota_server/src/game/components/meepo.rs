@@ -33,11 +33,16 @@ pub struct FlingHold {
 pub struct MeepoState {
     pub nets: Vec<EarthbindNet>,
     pub holds: Vec<FlingHold>,
+    pub near_trees: Vec<Entity>,
 }
 
 impl MeepoState {
     pub fn is_idle(&self) -> bool {
-        let Self { nets, holds } = self;
-        nets.is_empty() && holds.is_empty()
+        let Self {
+            nets,
+            holds,
+            near_trees,
+        } = self;
+        nets.is_empty() && holds.is_empty() && near_trees.is_empty()
     }
 }

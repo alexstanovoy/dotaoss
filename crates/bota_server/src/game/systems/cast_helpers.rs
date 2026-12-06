@@ -105,6 +105,7 @@ impl World {
             || (ability == AbilityId::DEATH_PACT && own && self.is_skeleton_archer(on))
             || (ability == AbilityId::REACTIVE_TAZER && own && self.is_creep_hero(on));
         if !special_own
+            && self.planar_redirect != Some((caster, ability))
             && ((def.at_an_enemy && own)
                 || !bota_core::ability_target_kind(&def, Some(target_kind), own)
                 || (own && on != caster && self.blocks_ally_targeting(on)))

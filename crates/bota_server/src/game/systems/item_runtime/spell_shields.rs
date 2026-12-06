@@ -428,6 +428,7 @@ impl World {
             }
         }
         let _ = (hooks.on_cast)(self, on, back);
+        self.maybe_duplicate_soulbind_ability(on, ability_id, level, back);
         if let Some(book) = self.abilities.get_mut(on) {
             if let Some((tree, keys, talents)) = prev_talents {
                 book.tree = tree;

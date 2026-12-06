@@ -59,7 +59,7 @@ pub const fn charged_cast_interval(ability: A) -> Option<u32> {
         A::ESCAPE_ACT => 15,
         A::ROCKET_FLARE => crate::ticks_of_ms(250),
         A::RUPTURE | A::RESONANT_PULSE => crate::ticks_of_ms(250),
-        A::DEMONIC_PURGE | A::DEMONIC_CLEANSE => 0,
+        A::DEMONIC_PURGE => 0,
         A::DEAD_SHOT | A::SPECTRAL_SLUG => 1,
         _ => 0,
     })
@@ -161,7 +161,7 @@ pub fn ability_charge_spec(ability: A) -> Option<AbilityChargeSpec> {
             &IMPALEMENT_ARTS.ability_charges,
             Some(&IMPALEMENT_ARTS.ability_charge_restore_time),
         ),
-        A::DEMONIC_PURGE | A::DEMONIC_CLEANSE => (
+        A::DEMONIC_PURGE => (
             &DEMONIC_PURGE.max_charges,
             Some(&DEMONIC_PURGE.charge_restore_time),
         ),

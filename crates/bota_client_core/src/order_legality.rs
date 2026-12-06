@@ -174,6 +174,12 @@ pub fn craft_neutral_legality(
 }
 
 fn ally_block_verdict(body: &UnitView, mark: &UnitView) -> Verdict {
+    if mark.team == body.team
+        && mark.id != body.id
+        && mark.statuses.bits & StatusFlags::UNTARGETABLE != 0
+    {
+        return Verdict::Illegal(RejectReason::WrongTargetKind);
+    }
     if bota_core::ally_target_may_be_blocked(
         mark.team == body.team,
         mark.id == body.id,
@@ -1035,9 +1041,11 @@ impl OrderContext<'_> {
             || ally.kind != UnitKind::Hero
             || ally.team != body.team
             || ally.hp <= 0
+            || ally.statuses.bits & StatusFlags::UNTARGETABLE != 0
         {
             return Verdict::Illegal(RejectReason::NotCastable);
         }
+        let ally_block = ally_block_verdict(body, ally);
         let control = readiness::item_control(body);
         if !control.is_legal() {
             return control;
@@ -1049,10 +1057,11 @@ impl OrderContext<'_> {
             .find(|player| player.unit == Some(id))
             .and_then(|player| player.upgrades)
         {
-            Some(upgrades) => {
-                Verdict::from_check(!upgrades.scepter_blessing, RejectReason::NotCastable)
-            }
-            None => Verdict::Unknown(UnknownReason::HiddenState),
+            Some(upgrades) => ally_block.and(Verdict::from_check(
+                !upgrades.scepter_blessing,
+                RejectReason::NotCastable,
+            )),
+            None => ally_block.and(Verdict::Unknown(UnknownReason::HiddenState)),
         }
     }
 

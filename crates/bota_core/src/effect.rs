@@ -106,6 +106,9 @@ pub struct EffectDef {
     /// through the fog, but not this, as Dota draws a particle in the fog
     /// only for whoever sees its spot.
     pub sighted_only: bool,
+    /// Whether periodic damage ticks from this effect carry `NO_CANCEL`
+    /// (do not mute Blink Dagger or cancel breakable consumables).
+    pub no_cancel: bool,
 }
 
 impl EffectDef {
@@ -127,6 +130,11 @@ impl EffectDef {
     pub(crate) const fn with_caster_sight(mut self, radius: u16, detect_target: bool) -> Self {
         self.caster_vision = radius;
         self.true_sight_target = detect_target;
+        self
+    }
+
+    pub(crate) const fn with_no_cancel(mut self) -> Self {
+        self.no_cancel = true;
         self
     }
 
@@ -164,6 +172,7 @@ pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
         true_sight_target: false,
         ends_its_wearer: false,
         sighted_only: false,
+        no_cancel: false,
     }
 }
 

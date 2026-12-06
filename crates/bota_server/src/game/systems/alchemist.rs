@@ -687,6 +687,7 @@ impl World {
             && self.alive(ally)
             && self.seat_of(ally).is_some()
             && self.team.get(ally) == self.team.get(caster)
+            && (ally == caster || !self.blocks_ally_targeting(ally))
             && !self.upgrades_of(ally).scepter_blessing
     }
 

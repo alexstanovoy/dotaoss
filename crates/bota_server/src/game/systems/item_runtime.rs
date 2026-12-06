@@ -78,12 +78,13 @@ impl World {
     }
 
     pub(super) fn item_in_reach(&self, user: Entity, on: Entity, reach: i32) -> bool {
-        self.within_reach(user, on, rules::units(reach))
+        self.unrestricted_cast_target() || self.within_reach(user, on, rules::units(reach))
     }
 
     pub(super) fn item_ally_in_reach(&self, user: Entity, on: Entity, reach: i32) -> bool {
-        self.team.get(user) == self.team.get(on)
-            && (user == on || self.item_in_reach(user, on, reach))
+        (self.planar_item_redirect || self.team.get(user) == self.team.get(on))
+            && (user == on
+                || (!self.blocks_ally_targeting(on) && self.item_in_reach(user, on, reach)))
     }
 
     /// Some casts require known teams on both entities before classifying the target.
@@ -92,7 +93,7 @@ impl World {
     }
 
     pub(super) fn can_target_enemy_with_item(&self, user: Entity, on: Entity) -> bool {
-        (self.item_wave_c.reflecting || self.can_see_of(user, on))
+        (self.unrestricted_cast_target() || self.can_see_of(user, on))
             && !self.is_spell_blocked(on, false)
             && !self.blocks_instant_effect(on, false)
     }

@@ -762,6 +762,7 @@ impl World {
 
     fn on_stop_order(&mut self, unit: Entity) {
         self.stop_armageddon_order(unit);
+        self.cancel_hoof_stomp_windup(unit);
     }
 
     /// Where an entity stands, or the map's origin for one that stands

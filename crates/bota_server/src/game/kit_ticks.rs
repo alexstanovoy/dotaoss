@@ -260,7 +260,7 @@ impl World {
             self.has_timed_summon(Ab::BONE_GUARD)
         );
         tick!(self, tick_juggernaut, ; Ability(Ab::BLADEFORM), Effect(Ef::BLADE_FURY), Effect(Ef::OMNISLASH));
-        tick!(self, tick_phantom_assassin, ; Ability(Ab::PHANTOM_STRIKE), Effect(Ef::BLUR_ACTIVE), Effect(Ef::BLURRED));
+        tick!(self, tick_phantom_assassin, !self.phantom_assassin.is_idle(); Ability(Ab::PHANTOM_STRIKE), Effect(Ef::BLUR_ACTIVE), Effect(Ef::BLURRED));
         tick!(self, tick_shadow_shaman, !self.shadow_shaman.is_idle());
         tick!(self, tick_mars, !self.mars.is_idle(); Ability(Ab::DAUNTLESS));
     }
@@ -311,7 +311,7 @@ impl World {
         tick!(self, tick_bloodseeker, !self.bloodseeker.is_idle(), !self.owned_effects.records.blood_rites.is_empty(); Ability(Ab::THIRST), Ability(Ab::RUPTURE), Effect(Ef::BLOODRAGE));
         tick!(self, tick_slardar, !self.slardar.is_idle(); Ability(Ab::SEABORN_SENTINEL));
         tick!(self, tick_leshrac, !self.leshrac.is_idle(), !self.owned_effects.records.split_earths.is_empty(); Effect(Ef::LESHRAC_NIHILISM), Effect(Ef::LESHRAC_NIHILISM_DEBUFF));
-        tick!(self, tick_bristleback, !self.bristleback.is_idle());
+        tick!(self, tick_bristleback, !self.bristleback.is_idle(); Ability(Ab::QUILL_SPRAY));
         tick!(self, tick_muerta, !self.muerta.is_idle());
         tick!(self, tick_alchemist, !self.alchemist.is_idle());
         tick!(
@@ -340,7 +340,7 @@ impl World {
             !self.dark_willow.is_idle() || !self.owned_effects.records.terrorizes.is_empty()
         );
         tick!(self, tick_storm_spirit, !self.storm_spirit.is_idle());
-        tick!(self, tick_doom_bringer, !self.doom_bringer.is_idle(); Effect(Ef::SCORCHED_EARTH));
+        tick!(self, tick_doom_bringer, !self.doom_bringer.is_idle(); Ability(Ab::DEVOUR), Effect(Ef::SCORCHED_EARTH));
         tick!(self, tick_mirana, !self.mirana.is_idle());
         tick!(self, tick_enigma, !self.enigma.is_idle(); Ability(Ab::EVENT_HORIZON));
     }
@@ -396,7 +396,7 @@ impl World {
         tick!(self, tick_wisp, !self.wisp.is_idle(); Ability(Ab::WISP_SPIRITS));
         tick!(self, tick_chen, !self.chen.is_idle(); Ability(Ab::DIVINE_FAVOR), Effect(Ef::PENITENCE), Effect(Ef::HOLY_PERSUASION));
         tick!(self, tick_brewmaster, !self.brewmaster.is_idle(); Ability(Ab::DRUNKEN_BRAWLER), Ability(Ab::PERMANENT_IMMOLATION), Effect(Ef::DRUNKEN_BRAWLER));
-        tick!(self, tick_meepo, !self.meepo.is_idle(); Ability(Ab::DIVIDED_WE_STAND));
+        tick!(self, tick_meepo, !self.meepo.is_idle(); Ability(Ab::DIVIDED_WE_STAND), Ability(Ab::GEOMANCY));
     }
 
     fn step_specialists(&mut self) {

@@ -488,6 +488,10 @@ world_tables! {
         /// Active Monkey King perches, leaps, Primal Spring channels, and Wukong's Command arenas.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub monkey_king: crate::game::MonkeyKingState = crate::game::MonkeyKingState::default();
+        /// Active Phantom Assassin Fan of Knives expanding rings.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub phantom_assassin: crate::game::PhantomAssassinState =
+            crate::game::PhantomAssassinState::default();
         /// Active Troll Warlord Fervor trackers and Whirling Axes projectiles/spins.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub troll_warlord: crate::game::TrollWarlordState = crate::game::TrollWarlordState::default();
@@ -693,6 +697,7 @@ world_tables! {
         /// Origin of the effect currently being dispatched through a legacy hook.
         pub(super) cast_origin: Option<(Entity, bota_proto::AbilityId, crate::game::CastOrigin)> = None;
         pub(super) planar_redirect: Option<(Entity, bota_proto::AbilityId)> = None;
+        pub(super) planar_item_redirect: bool = false;
         pub(super) dirty_stats: crate::game::dirty_stats::DirtyStats = crate::game::dirty_stats::DirtyStats::default();
         pub(crate) building_tick_view: bool = false;
         /// Public match control state, maintained by the host while simulation is stopped.
@@ -1364,6 +1369,7 @@ impl World {
         self.teardown_leshrac(entity, full);
         self.teardown_bristleback(entity, full);
         self.teardown_muerta(entity, full, reset);
+        self.teardown_phantom_assassin(entity, full);
         self.teardown_alchemist(entity, full);
         self.teardown_windrunner(entity, full);
         self.teardown_life_stealer(entity, full);

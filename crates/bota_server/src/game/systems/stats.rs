@@ -261,6 +261,7 @@ pub struct StatsCx<'a> {
     pub clinkz: &'a crate::game::ClinkzState,
     pub(crate) morph_forms: &'a [crate::game::MorphForm],
     pub rattletrap: &'a crate::game::RattletrapState,
+    pub meepo: &'a crate::game::MeepoState,
     pub transform: &'a Table<crate::game::Transform>,
     pub ground: &'a crate::game::Ground,
     pub(in crate::game) water_tick: u32,
@@ -1307,9 +1308,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 u8::try_from(ev_pct.clamp(0, 100)).unwrap_or(0),
             ));
         }
-        if self.working.has(EffectId::BLUR_ACTIVE) {
-            self.now.true_sight_immune = true;
-        }
         if !wearer.broken && !wearer.illusion {
             if self.ranks.learned(AbilityId::DEFILEMENT).is_some() {
                 let bonus = self
@@ -1965,6 +1963,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
         {
             let pct = super::meepo::GEOMANCY_DIRT_MOVE_SPEED.at(0).int();
             self.sums.pace.change(pct);
+        }
+        if !wearer.broken && self.cx.meepo.near_trees.contains(&self.entity) {
+            self.sums.extra_hp_regen +=
+                Fixed::from_int(super::meepo::GEOMANCY_TREE_REGEN.at(0).int());
         }
         let rush_speed = self
             .working

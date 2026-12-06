@@ -566,6 +566,40 @@ impl World {
         true
     }
 
+    pub(super) fn push_linear_away(
+        &mut self,
+        source: Entity,
+        target: Entity,
+        ability: bota_proto::AbilityId,
+        from: Vec2,
+        distance: Fixed,
+        duration: u32,
+    ) {
+        if distance <= Fixed::ZERO || duration == 0 {
+            return;
+        }
+        let Some(at) = self.pos(target) else {
+            return;
+        };
+        let facing = if at == from {
+            self.facing_of(source)
+        } else {
+            bota_core::facing_towards(from, at)
+        };
+        let to = point_ahead(at, facing, distance);
+        let to = clamp_step(at, to, |end| {
+            self.body_in_the_way(target, at, end).is_none()
+        });
+        self.start_linear_push_to(
+            source,
+            target,
+            Inflictor::Ability(ability),
+            to,
+            duration,
+            None,
+        );
+    }
+
     pub(super) fn push_to_boundary(
         &mut self,
         source: Entity,

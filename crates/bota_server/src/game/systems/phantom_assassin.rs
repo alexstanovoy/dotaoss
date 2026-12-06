@@ -9,7 +9,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 
-use crate::engine::Entity;
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{CooldownAdjust, Hit, RemovalReason as Rm, TrackingProjectile, UnitOrder, World};
 
@@ -19,6 +19,38 @@ use bota_core::heroes::phantom_assassin::data::{
     PHANTOM_ASSASSIN_FAN_OF_KNIVES_V as FAN_V, PHANTOM_ASSASSIN_PHANTOM_STRIKE_V as STRIKE_V,
     PHANTOM_ASSASSIN_STIFLING_DAGGER_V as DAGGER_V,
 };
+
+const MAX_FAN_OF_KNIVES_RINGS: usize = 16;
+const MAX_FAN_OF_KNIVES_HITS: usize = 64;
+
+/// Active expanding Fan of Knives ring emitted from Phantom Assassin's cast position.
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct FanOfKnivesRing {
+    pub owner: Entity,
+    pub team: Team,
+    pub center: Vec2,
+    pub radius: Fixed,
+    pub max_radius: Fixed,
+    pub speed_per_tick: Fixed,
+    pub pct_health_damage: i32,
+    pub max_damage: i32,
+    pub duration: u32,
+    pub damage_amp_bp: i32,
+    pub hit: Vec<Entity>,
+}
+
+/// Match-scoped Phantom Assassin runtime state. Emits zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x5D)]
+pub struct PhantomAssassinState {
+    pub rings: Vec<FanOfKnivesRing>,
+}
+
+impl PhantomAssassinState {
+    pub fn is_idle(&self) -> bool {
+        self.rings.is_empty()
+    }
+}
 
 impl World {
     fn spawn_dagger(&mut self, c: Entity, on: Entity, spd: i32, blockable: bool) {
@@ -190,32 +222,105 @@ impl World {
         if !self.alive(c) || !self.has_scepter(c) {
             return false;
         }
-        let Some(center) = self.pos(c) else {
+        let (Some(center), Some(&team)) = (self.pos(c), self.team.get(c)) else {
             return false;
         };
-        let radius = self.lv_int(c, &FAN_V.radius, 0);
-        let pct_init = i64::from(self.lv_int(c, &FAN_V.pct_health_damage_initial, 0));
-        let dur = self.lv_ticks(c, &FAN_V.duration, 0);
-        let amp = self.outgoing_spell_amp_bp(Some(c), DamageKind::Physical);
-        for enemy in self.enemy_area_targets(c, center, crate::game::Radius::aoe(radius), true) {
-            let max_hp = self
-                .stats
-                .get(enemy)
-                .map_or(0, |s| s.max_hp.to_int().max(0));
-            let dmg = (i64::from(max_hp) * pct_init / 100) as i32;
-            if dmg > 0 {
-                let inf = Some(Inflictor::Ability(Ab::FAN_OF_KNIVES));
-                let mut hit = Hit::spell(Some(c), inf, enemy, dmg, DamageKind::Physical, amp);
-                hit.pierces_immunity = true;
-                self.hits.push_back(hit);
+        let radius = self.lv_int(c, &FAN_V.radius, 0).max(1);
+        let max_radius = self.widened_of(c, radius);
+        let speed = self.lv_int(c, &FAN_V.projectile_speed, 0).max(1);
+        let speed_per_tick = Fixed {
+            raw: (units(speed).raw
+                / i32::try_from(bota_core::rules::TICKS_PER_SECOND).unwrap_or(30))
+            .max(1),
+        };
+        let pct_health_damage = self.lv_int(c, &FAN_V.pct_health_damage_initial, 0);
+        let max_damage = self.lv_int(c, &FAN_V.max_damage_initial, 0);
+        let duration = self.lv_ticks(c, &FAN_V.duration, 0);
+        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(c), DamageKind::Physical);
+        if self.phantom_assassin.rings.len() >= MAX_FAN_OF_KNIVES_RINGS {
+            self.phantom_assassin.rings.remove(0);
+        }
+        self.phantom_assassin.rings.push(FanOfKnivesRing {
+            owner: c,
+            team,
+            center,
+            radius: Fixed::ZERO,
+            max_radius,
+            speed_per_tick,
+            pct_health_damage,
+            max_damage,
+            duration,
+            damage_amp_bp,
+            hit: Vec::new(),
+        });
+        true
+    }
+
+    fn tick_fan_of_knives(&mut self) {
+        if self.phantom_assassin.rings.is_empty() {
+            return;
+        }
+        let rings = std::mem::take(&mut self.phantom_assassin.rings);
+        let mut active = Vec::with_capacity(rings.len());
+        for mut ring in rings {
+            ring.radius = (ring.radius + ring.speed_per_tick).min(ring.max_radius);
+            let victims = self.area_targets(crate::game::AreaQuery::enemies(
+                ring.team,
+                ring.center,
+                ring.radius,
+                crate::game::Pierce::Bkb,
+            ));
+            for enemy in victims {
+                if ring.hit.contains(&enemy) || ring.hit.len() >= MAX_FAN_OF_KNIVES_HITS {
+                    continue;
+                }
+                ring.hit.push(enemy);
+                let max_hp = self
+                    .stats
+                    .get(enemy)
+                    .map_or(0, |s| s.max_hp.to_int().max(0));
+                let mut dmg = (i64::from(max_hp) * i64::from(ring.pct_health_damage) / 100) as i32;
+                if ring.max_damage > 0 {
+                    dmg = dmg.min(ring.max_damage);
+                }
+                if dmg > 0 {
+                    let inf = Some(Inflictor::Ability(Ab::FAN_OF_KNIVES));
+                    let mut hit = Hit::spell(
+                        Some(ring.owner),
+                        inf,
+                        enemy,
+                        dmg,
+                        DamageKind::Physical,
+                        ring.damage_amp_bp,
+                    );
+                    hit.pierces_immunity = true;
+                    self.hits.push_back(hit);
+                }
+                if ring.duration > 0 {
+                    // 7.42a: Fan of Knives deals only initial burst + Break (no DoT or heal reduction).
+                    let debuff = Mk::stat_mod(Ef::FAN_OF_KNIVES, Sd::ZERO, Fl::BROKEN);
+                    self.apply_ability_stat_mod(
+                        enemy,
+                        debuff,
+                        Some(ring.owner),
+                        Ab::FAN_OF_KNIVES,
+                        Some(ring.duration),
+                    );
+                }
             }
-            if dur > 0 {
-                // 7.42a: Fan of Knives deals only initial burst + Break (no DoT or heal reduction).
-                let debuff = Mk::stat_mod(Ef::FAN_OF_KNIVES, Sd::ZERO, Fl::BROKEN);
-                self.apply_ability_stat_mod(enemy, debuff, Some(c), Ab::FAN_OF_KNIVES, Some(dur));
+            if ring.radius < ring.max_radius {
+                active.push(ring);
             }
         }
-        true
+        self.phantom_assassin.rings = active;
+    }
+
+    pub(crate) fn teardown_phantom_assassin(&mut self, entity: Entity, full: bool) {
+        if full {
+            self.phantom_assassin
+                .rings
+                .retain(|ring| ring.owner != entity);
+        }
     }
 
     pub(crate) fn apply_coup_de_grace(
@@ -323,6 +428,7 @@ impl World {
     }
 
     pub(crate) fn tick_phantom_assassin(&mut self) {
+        self.tick_fan_of_knives();
         for hero in self.kit_carrying_heroes() {
             if !self.alive(hero) {
                 continue;

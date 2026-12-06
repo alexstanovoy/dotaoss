@@ -1280,7 +1280,13 @@ impl World {
             return false;
         }
         let cost = self.item_mana_cost(entity, stack.id);
-        if !self.use_effect(entity, slot, (stack.id, def), target) {
+        let redirected = self.redirect_planar_pocket_item(entity, def, target);
+        let target = redirected.unwrap_or(target);
+        let prev_redirect = self.planar_item_redirect;
+        self.planar_item_redirect = redirected.is_some();
+        let used = self.use_effect(entity, slot, (stack.id, def), target);
+        self.planar_item_redirect = prev_redirect;
+        if !used {
             return false;
         }
         self.end_mischief(entity);
@@ -1570,6 +1576,7 @@ impl World {
         if to == user
             || !self.alive(to)
             || self.team.get(to) != self.team.get(user)
+            || self.blocks_ally_targeting(to)
             || self.inventory.get(to).is_none()
             || !self.within_reach(user, to, rules::units(range))
         {
@@ -1755,6 +1762,9 @@ impl World {
         }) else {
             return true;
         };
+        if self.team.get(on) == self.team.get(user) && self.blocks_ally_targeting(on) {
+            return false;
+        }
         let Some(&kind) = self.kind.get(on) else {
             return true;
         };
@@ -1796,6 +1806,7 @@ impl World {
         };
         if !self.alive(on)
             || self.team.get(on) != self.team.get(user)
+            || (on != user && self.blocks_ally_targeting(on))
             || (combatants_only
                 && !self
                     .kind

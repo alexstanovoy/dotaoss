@@ -985,14 +985,15 @@ impl World {
 }
 
 /// Percentage move-speed delta while Drow Ranger's Multishot buff is active.
+/// `multishot_movespeed` in KV is the movement speed penalty percent (`35` -> `-35%`, i.e. 65% speed).
 pub(crate) fn multishot_move_speed_delta(effect: Ef) -> Option<i32> {
     if effect != Ef::MULTISHOT_CHANNEL {
         return None;
     }
-    let ms = bota_core::heroes::drow_ranger::data::DROW_RANGER_MULTISHOT_V
+    let penalty = bota_core::heroes::drow_ranger::data::DROW_RANGER_MULTISHOT_V
         .multishot_movespeed
         .first()
         .int()
         .clamp(0, 100);
-    Some(-(100 - ms))
+    Some(-penalty)
 }

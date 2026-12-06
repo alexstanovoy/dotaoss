@@ -92,7 +92,6 @@ impl World {
     }
 
     /// Cancels an active Hoof Stomp wind-up on Stop/Hold order (Dota 7.34+).
-    #[allow(dead_code)]
     pub(crate) fn cancel_hoof_stomp_windup(&mut self, caster: Entity) {
         let had = self.centaur.stomps.iter().any(|s| s.owner == caster);
         if had {

@@ -375,33 +375,62 @@ impl World {
     }
 
     /// QQE Ice Wall: a wall across the caster's facing, slowing and burning enemies on it.
-    pub(crate) fn cast_ice_wall(&mut self, caster: Entity) -> bool {
-        let (Some(from), Some(facing)) = (
-            self.pos(caster),
-            self.transform.get(caster).map(|t| t.facing),
-        ) else {
-            return false;
-        };
+    /// With Aghanim's Scepter Quas option 1 (Ice Floe), accepts vector targeting within 600 range.
+    pub(crate) fn cast_ice_wall(&mut self, caster: Entity, target: Target) -> bool {
         let data = &d::INVOKER_ICE_WALL_V;
-        let ahead = Self::facing_dir(facing);
-        let center = Self::invoker_ahead(
-            from,
-            ahead,
-            self.invoked_int(caster, &data.wall_place_distance),
-        );
-        let across = Vec2 {
-            x: Fixed { raw: -ahead.y.raw },
-            y: ahead.x,
+        let total_length = self.invoked_aoe(caster, &data.wall_total_length);
+        let (start, end) = match target {
+            Target::Vector { start, end } => {
+                if !self.has_scepter(caster)
+                    || self
+                        .upgrade_options(caster)
+                        .0
+                        .map(core::num::NonZeroU8::get)
+                        != Some(1)
+                {
+                    return false;
+                }
+                let Some((_, origin, _)) =
+                    self.validate_point_cast(caster, Ab::ICE_WALL, Target::Pos(start), None)
+                else {
+                    return false;
+                };
+                let along = self.invoker_heading(caster, origin, end);
+                (origin, Self::invoker_ahead(origin, along, total_length))
+            }
+            Target::None => {
+                let (Some(from), Some(facing)) = (
+                    self.pos(caster),
+                    self.transform.get(caster).map(|t| t.facing),
+                ) else {
+                    return false;
+                };
+                let ahead = Self::facing_dir(facing);
+                let center = Self::invoker_ahead(
+                    from,
+                    ahead,
+                    self.invoked_int(caster, &data.wall_place_distance),
+                );
+                let across = Vec2 {
+                    x: Fixed { raw: -ahead.y.raw },
+                    y: ahead.x,
+                };
+                let half = total_length / 2;
+                (
+                    Self::invoker_ahead(center, across, half),
+                    Self::invoker_ahead(center, across, -half),
+                )
+            }
+            _ => return false,
         };
-        let half = self.invoked_aoe(caster, &data.wall_total_length) / 2;
         let interval = self.invoked_ticks(caster, &data.tick_interval).max(1);
         let per_second = self.invoked_int(caster, &data.damage_per_second);
         let pulse = per_second * i32::try_from(interval).unwrap_or(1)
             / i32::try_from(rules::TICKS_PER_SECOND).unwrap_or(30);
         let wall = IceWall {
             owner: caster,
-            start: Self::invoker_ahead(center, across, half),
-            end: Self::invoker_ahead(center, across, -half),
+            start,
+            end,
             half_width: self.invoked_aoe(caster, &data.wall_width),
             remaining: self.invoked_ticks(caster, &data.duration),
             next_pulse: 0,

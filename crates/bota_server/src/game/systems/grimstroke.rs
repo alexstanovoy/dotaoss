@@ -601,6 +601,7 @@ impl World {
     pub(super) fn unrestricted_cast_target(&self) -> bool {
         self.item_wave_c.reflecting
             || self.grimstroke.duplicating_soulbind
+            || self.planar_item_redirect
             || self.cast_origin.is_some()
     }
 

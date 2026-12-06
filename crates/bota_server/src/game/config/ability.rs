@@ -1716,7 +1716,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(no_level: AbilityId::CHAOS_METEOR, cast_chaos_meteor),
     cast_adjust!(AbilityId::SUN_STRIKE, cast_sun_strike),
     cast_self!(no_level: AbilityId::FORGE_SPIRIT, cast_forge_spirit),
-    cast_self!(no_level: AbilityId::ICE_WALL, cast_ice_wall),
+    cast_targeted!(no_level: AbilityId::ICE_WALL, cast_ice_wall),
     cast_targeted!(no_level: AbilityId::DEAFENING_BLAST, cast_deafening_blast),
     (AbilityId::FORGED_SPIRIT_MELTING_STRIKE, INERT),
     cast_self!(AbilityId::ECHO_SLASH, cast_echo_slash),

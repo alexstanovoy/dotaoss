@@ -1072,7 +1072,7 @@ impl World {
         (self.item_enemies(user, on) == Some(true)
             && self.living_unit(on)
             && self.can_target_enemy_with_item(user, on)
-            && (self.item_wave_c.reflecting || self.item_in_reach(user, on, reach)))
+            && (self.unrestricted_cast_target() || self.item_in_reach(user, on, reach)))
         .then_some(on)
     }
 
@@ -1086,6 +1086,7 @@ impl World {
         (on != user
             && self.living_unit(on)
             && !self.structure(on)
+            && !self.blocks_ally_targeting(on)
             && self.item_in_reach(user, on, reach))
         .then_some(on)
     }

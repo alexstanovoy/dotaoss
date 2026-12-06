@@ -20,6 +20,9 @@ impl World {
     }
 
     pub(crate) fn blocks_ally_targeting(&self, target: Entity) -> bool {
+        if self.is_untargetable(target) {
+            return true;
+        }
         let blk = |k| {
             matches!(
                 k,

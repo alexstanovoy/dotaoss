@@ -68,8 +68,8 @@ const ABILITIES: &[AbilityDef] = &[
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, VENOMANCER_VENOMOUS_GALE),
     effect!(dispellable_debuff, VENOMANCER_SNAKEBITE),
-    effect!(dispellable_debuff, VENOMANCER_POISON_STING),
-    effect!(dispellable_debuff, VENOMANCER_POISON_STING_WARD),
+    effect!(dispellable_debuff, VENOMANCER_POISON_STING).with_no_cancel(),
+    effect!(dispellable_debuff, VENOMANCER_POISON_STING_WARD).with_no_cancel(),
     effect!(buff, VENOMANCER_PLAGUE_WARD),
     effect!(debuff, VENOMANCER_NOXIOUS_PLAGUE_PRIMARY).with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
     effect!(dispellable_debuff, VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS),

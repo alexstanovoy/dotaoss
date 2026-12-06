@@ -287,6 +287,7 @@ pub use nyx_assassin::{CarapaceTrigger, NyxAssassinState};
 pub use obsidian_destroyer::*;
 pub use oracle::*;
 pub use pangolier::*;
+pub use phantom_assassin::PhantomAssassinState;
 pub use phantom_lancer::PhantomLancerState;
 pub use phoenix::*;
 pub use puck::*;

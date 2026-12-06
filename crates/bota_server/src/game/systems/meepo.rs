@@ -17,6 +17,8 @@ use crate::game::{
     Modifier, RemovalReason, World, level_of,
 };
 
+const GEOMANCY_TREE_RADIUS: Lv = Lv::plain(&MEEPO_GEOMANCY.values[0]);
+pub(super) const GEOMANCY_TREE_REGEN: Lv = Lv::plain(&MEEPO_GEOMANCY.values[1]);
 pub(super) const GEOMANCY_DIRT_MOVE_SPEED: Lv = Lv::plain(&MEEPO_GEOMANCY.values[2]);
 const GEOMANCY_WATER_MOVE_SLOW: Lv = Lv::plain(&MEEPO_GEOMANCY.values[3]);
 const GEOMANCY_WATER_SLOW_DURATION: Lv = Lv::plain(&MEEPO_GEOMANCY.values[4]);
@@ -685,12 +687,46 @@ impl World {
         self.ensure_stats(clone);
     }
 
+    /// Innate (Geomancy): grants bonus HP regeneration while within 250 units of a standing tree.
+    fn tick_meepo_geomancy(&mut self) {
+        let radius = rules::units(GEOMANCY_TREE_RADIUS.at(0).int());
+        let mut next: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&unit| {
+                self.alive(unit)
+                    && !self.broken(unit)
+                    && self.carried_level(unit, AbilityId::GEOMANCY) > 0
+                    && self
+                        .pos(unit)
+                        .is_some_and(|at| self.has_standing_tree_within(at, radius))
+            })
+            .collect();
+        next.sort_unstable();
+        if next == self.meepo.near_trees {
+            return;
+        }
+        let prev = std::mem::replace(&mut self.meepo.near_trees, next);
+        for &unit in &prev {
+            if !self.meepo.near_trees.contains(&unit) && self.entities.contains(unit) {
+                self.ensure_stats(unit);
+            }
+        }
+        let current = self.meepo.near_trees.clone();
+        for unit in current {
+            if !prev.contains(&unit) {
+                self.ensure_stats(unit);
+            }
+        }
+    }
+
     pub(crate) fn tick_meepo(&mut self) {
         self.prune_meepo_earners(None);
         self.land_earthbind_nets();
         self.tick_fling_holds();
         self.tick_fling_flights();
         self.tick_divided_we_stand();
+        self.tick_meepo_geomancy();
     }
 
     /// Drops what Meepo's state holds for a unit leaving the world.
@@ -700,6 +736,7 @@ impl World {
         self.meepo
             .holds
             .retain(|hold| hold.carrier != entity && hold.carried != entity);
+        self.meepo.near_trees.retain(|&unit| unit != entity);
     }
 }
 

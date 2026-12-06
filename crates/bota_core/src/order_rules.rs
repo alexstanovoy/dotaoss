@@ -97,7 +97,14 @@ pub fn effective_targeting(
         Ab::MARCI_REBOUND if upgrades.shard => def.with_target_team(TargetTeam::Both),
         Ab::COLD_FEET if has_talent("special_bonus_unique_ancient_apparition_1") => def
             .with_aim(Aim::Point)
+            .with_behavior_flags(Behavior::UNIT_TARGET.and(Behavior::AOE))
+            .with_block(crate::BlockTiming::Never),
+        Ab::HEX if has_talent("special_bonus_unique_lion_4") => def
+            .with_aim(Aim::Point)
             .with_behavior_flags(Behavior::UNIT_TARGET.and(Behavior::AOE)),
+        Ab::ICE_WALL if scepter && upgrades.scepter_option == 1 => def
+            .with_aim(Aim::Vector)
+            .with_behavior_flags(Behavior::NO_TARGET),
         Ab::LAST_WORD if has_talent("special_bonus_unique_silencer_4") => def
             .with_aim(Aim::Point)
             .with_behavior_flags(Behavior::AOE)

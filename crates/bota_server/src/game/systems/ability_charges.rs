@@ -39,24 +39,11 @@ impl World {
         })
     }
 
-    fn charge_key(&self, unit: Entity, ability: A) -> A {
-        if ability == A::DEMONIC_CLEANSE
-            && !bota_core::ability_def(ability).is_some_and(|def| def.independent_charges)
-            && self.stored_charge_rank(unit, A::DEMONIC_PURGE) > 0
-        {
-            A::DEMONIC_PURGE
-        } else {
-            ability
-        }
+    fn charge_key(&self, _unit: Entity, ability: A) -> A {
+        ability
     }
 
     fn charge_pool(&self, unit: Entity, ability: A) -> Option<Pool> {
-        if ability == A::DEMONIC_CLEANSE
-            && !bota_core::ability_def(ability).is_some_and(|def| def.independent_charges)
-            && (!self.has_shard(unit) || self.stored_charge_rank(unit, ability) == 0)
-        {
-            return None;
-        }
         let key = self.charge_key(unit, ability);
         let spec = ability_charge_spec(key)?;
         let rank = self.stored_charge_rank(unit, key);
