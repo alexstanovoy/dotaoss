@@ -173,6 +173,18 @@ pub fn craft_neutral_legality(
     .into()
 }
 
+fn ally_block_verdict(body: &UnitView, mark: &UnitView) -> Verdict {
+    if bota_core::ally_target_may_be_blocked(
+        mark.team == body.team,
+        mark.id == body.id,
+        &mark.effects,
+    ) {
+        Verdict::Unknown(UnknownReason::HiddenState)
+    } else {
+        Verdict::Legal
+    }
+}
+
 fn ally_supernova_target(ready: Verdict, allied: bool, target: &UnitView) -> Verdict {
     if allied && target.kind == UnitKind::Hero && target.hp > 0 {
         ready.and(Verdict::Unknown(UnknownReason::HiddenState))
@@ -781,6 +793,7 @@ impl OrderContext<'_> {
         familiar_alt: bool,
         ready: Verdict,
     ) -> Verdict {
+        let ready = ready.and(ally_block_verdict(body, mark));
         let allied = mark.team == body.team;
         if ally_nova {
             return ally_supernova_target(ready, allied, mark);
@@ -1097,6 +1110,7 @@ impl OrderContext<'_> {
         if !fits {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
+        let ready = mark.map_or(ready, |mark| ready.and(ally_block_verdict(body, mark)));
         let ready = if def.mana_deficit {
             let receiver = match target {
                 Target::Unit(id) if id != body.id => self.unit(id),
@@ -1983,6 +1997,170 @@ mod tests {
         assert!(
             matches!(check_for(None, enemy_tower.id), Verdict::Unknown(_)),
             "unknown shard state on enemy structure must not be Illegal"
+        );
+    }
+
+    #[test]
+    fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_stays_legal() {
+        let mut caster = dummy_body(500, false);
+        caster.id = EntityId {
+            idx: 1,
+            generation: 0,
+        };
+        caster.team = Team::Radiant;
+        caster.owner = Some(SlotId(0));
+        caster.hero = Some(HeroId::ABADDON);
+        caster.abilities = vec![AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
+            id: AbilityId::APHOTIC_SHIELD,
+            level: Some(1),
+            max_level: 4,
+            cooldown_left: 0,
+            mana_cost: Some(95),
+            range: Some(500),
+            aim: Aim::Unit,
+            passive: false,
+            on: false,
+            learnable: Some(false),
+            charges: 0,
+            charge_restore_left: 0,
+            courier_role: None,
+        }];
+        let smoke = EffectView {
+            effective_controls: 0,
+            id: EffectId::RIKI_SMOKE_SCREEN,
+            ticks_left: Some(30),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            ticks_total: None,
+        };
+        caster.effects = vec![smoke];
+        let force_staff = bota_core::item_by_key("item_force_staff").expect("Force Staff");
+        caster.items = vec![None; 9];
+        caster.items[0] = Some(ItemView {
+            alternate_action: None,
+            id: force_staff,
+            charges: None,
+            cooldown_left: 0,
+            mute_left: 0,
+            mode: None,
+            mana_cost: 150,
+            range: 550,
+            aim: Some(Aim::Unit),
+            owner: SlotId(0),
+            selling: Some(false),
+            dispenser: None,
+            locked: Some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+            sell_price: None,
+        });
+
+        let mut ally = dummy_body(500, false);
+        ally.id = EntityId {
+            idx: 2,
+            generation: 0,
+        };
+        ally.team = Team::Radiant;
+        ally.owner = Some(SlotId(1));
+        ally.hero = Some(HeroId::AXE);
+        ally.effects = vec![smoke];
+
+        let player = PlayerView {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::ABADDON,
+            unit: Some(caster.id),
+            level: 6,
+            xp: 0,
+            gold: Some(600),
+            stash: Some(vec![None; 6]),
+            kit: None,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            respawn_left: 0,
+            creep_score: None,
+            seen_at: Some(1),
+            backpack: None,
+            bought_back_at: None,
+            buyback: None,
+            upgrades: Some(HeroUpgrades::default()),
+            scepter_active: None,
+            current_net_worth: None,
+            courier_bag: None,
+            courier_respawn_left: None,
+            reliable_gold: None,
+            abandoned: false,
+            death_cost: None,
+            death_time: None,
+        };
+        let view = WorldView {
+            tick: 100,
+            viewer: Some(Team::Radiant),
+            players: vec![player.clone()],
+            units: vec![caster.clone(), ally.clone()],
+            ..Default::default()
+        };
+        let ctx = OrderContext::new(
+            &view,
+            &player,
+            bota_core::map_of(bota_core::DOTA_ID),
+            bota_core::rules_for(bota_core::DOTA_ID, RulePreset::SoloMid),
+            Catalogue::FULL,
+            false,
+        );
+
+        // Self-cast inside Smoke Screen stays Legal.
+        assert_eq!(
+            ctx.check(
+                None,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Unit(caster.id),
+                },
+                false,
+            ),
+            Verdict::Legal
+        );
+        assert_eq!(
+            ctx.check(
+                None,
+                Order::Use {
+                    slot: ItemSlot(0),
+                    target: Target::Unit(caster.id),
+                },
+                false,
+            ),
+            Verdict::Legal
+        );
+        // Ally inside Smoke Screen must yield Unknown(HiddenState), never Legal.
+        assert_eq!(
+            ctx.check(
+                None,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Unit(ally.id),
+                },
+                false,
+            ),
+            Verdict::Unknown(UnknownReason::HiddenState)
+        );
+        assert_eq!(
+            ctx.check(
+                None,
+                Order::Use {
+                    slot: ItemSlot(0),
+                    target: Target::Unit(ally.id),
+                },
+                false,
+            ),
+            Verdict::Unknown(UnknownReason::HiddenState)
         );
     }
 }
