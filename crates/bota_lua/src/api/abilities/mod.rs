@@ -204,9 +204,97 @@ fn hero_has_ability(hero: &bota_core::HeroDef, target: AbilityId) -> bool {
         || hero.abilities.iter().any(|&id| is_companion(id, target))
 }
 
+/// Kez's Katana (`0,1,2,5`) <-> Sai (`6,7,8,9`) slot-swap pairs in Dota 7.42a.
+const KEZ_STANCE_SWAPS: [(usize, usize); 4] = [(0, 6), (1, 7), (2, 8), (5, 9)];
+
 fn is_companion(id: AbilityId, target: AbilityId) -> bool {
     bota_core::draft_bundle(id).contains(&target)
         || bota_core::replacement_action(id) == Some(target)
+}
+
+/// Whether `identity` is an ability stolen via Rubick's Spell Steal (or a companion of one):
+/// present on a unit holding Spell Steal and not part of that hero's own kit or script slots.
+pub(crate) fn is_stolen(state: &State, identity: Identity) -> bool {
+    let Some(id) = identity.ability_id() else {
+        return false;
+    };
+    let owner = identity.owner();
+    let Some(hero) = state.hero(owner).and_then(bota_core::hero_def) else {
+        return false;
+    };
+    if hero.innate == Some(id) || hero_has_ability(hero, id) {
+        return false;
+    }
+    state.ability_book(owner).is_some_and(|book| {
+        book.iter().any(|entry| entry.id == AbilityId::SPELL_STEAL)
+            && book
+                .iter()
+                .any(|entry| entry.id == id || is_companion(entry.id, id))
+    })
+}
+
+/// Workshop `GetHeroLevelRequiredToUpgrade()` floor for an ability at `level` with `max_level`.
+/// Uses the script's ultimate flag (so non-ultimate companions like `dazzle_nothl_projection_end`
+/// keep floor 1) while preserving `LEARN_SCHEDULES` (Invoker, Meepo), and returns `i32::MAX` once
+/// maxed or unlearnable (`max_level == 0`).
+pub(super) fn ability_required_hero_level(
+    id: AbilityId,
+    definition: &bota_core::AbilityDef,
+    row: Option<&bota_core::AbilityData>,
+    level: u8,
+    max_level: u8,
+) -> i32 {
+    if level >= max_level {
+        return i32::MAX;
+    }
+    let effective = bota_core::AbilityDef {
+        id,
+        ultimate: row.map_or(definition.ultimate, |row| row.ultimate),
+        ..*definition
+    };
+    let floor = bota_core::level_floor(&effective, level);
+    if floor == u8::MAX {
+        i32::MAX
+    } else {
+        i32::from(floor)
+    }
+}
+
+/// Workshop `CanAbilityBeUpgraded()`: in Dota 7.42a this answers hero-level/rank/learnability
+/// eligibility without requiring unspent ability points or the hero being alive.
+fn workshop_ability_can_upgrade(
+    state: &State,
+    owner: EntityId,
+    id: AbilityId,
+    definition: &bota_core::AbilityDef,
+    level: u8,
+    wire_max_level: Option<u8>,
+) -> bool {
+    if is_stolen(state, Identity::SubAbility { unit: owner, id }) {
+        return false;
+    }
+    let hero_level = state
+        .player(owner)
+        .map(|player| player.level)
+        .or_else(|| state.unit(owner).map(|unit| unit.level))
+        .unwrap_or(1);
+    let row = bota_core::ability_data(definition.key);
+    let not_learnable = row.map_or_else(
+        || definition.behavior.has(bota_core::Behavior::NOT_LEARNABLE),
+        |row| row.behavior.has(bota_core::Behavior::NOT_LEARNABLE),
+    );
+    let max_level = if id == AbilityId::HUNTER_IN_THE_NIGHT {
+        0
+    } else {
+        row.map_or_else(
+            || wire_max_level.unwrap_or(definition.max_level),
+            |row| row.max_level,
+        )
+    };
+    if not_learnable || level >= max_level {
+        return false;
+    }
+    i32::from(hero_level) >= ability_required_hero_level(id, definition, row, level, max_level)
 }
 
 pub(super) fn view(state: &State, identity: Identity) -> Option<View> {
@@ -255,7 +343,13 @@ fn talent_view(state: &State, unit: EntityId, slot: TalentSlot, alive: bool) -> 
             .copied()?
     };
     Some(View {
-        learnable: alive && talent.may_learn.is_some_and(|slots| slots.has(slot)),
+        learnable: if state.workshop_layout {
+            talent.may_learn.is_some_and(|slots| slots.has(slot))
+                || (!talent.learned.has(slot)
+                    && player.level >= bota_core::talent_floor(slot, talent.learned))
+        } else {
+            alive && talent.may_learn.is_some_and(|slots| slots.has(slot))
+        },
         ..View::inactive(key, u8::from(talent.learned.has(slot)))
     })
 }
@@ -269,7 +363,13 @@ fn attribute_bonus_view(state: &State, unit: EntityId, alive: bool) -> Option<Vi
         .iter()
         .find(|talent| talent.slot == player.slot)?;
     Some(View {
-        learnable: alive && talent.may_learn_attribute_bonus == Some(true),
+        learnable: if state.workshop_layout {
+            talent.may_learn_attribute_bonus == Some(true)
+                || (talent.attribute_bonus < bota_core::rules::ATTRIBUTE_BONUS_MAX_LEVEL
+                    && player.level >= bota_core::attribute_bonus_floor(talent.attribute_bonus))
+        } else {
+            alive && talent.may_learn_attribute_bonus == Some(true)
+        },
         // Dota 7.42a (run probe5): `special_bonus_attributes` answers IsHidden() true.
         hidden: true,
         ..View::inactive(ATTRIBUTE_BONUS_KEY, talent.attribute_bonus)
@@ -364,9 +464,22 @@ fn ability_view(
     let definition = bota_core::ability_def(id)?;
     let book = state.ability_book(owner)?;
     if let Some(ability) = identity.active_position(book).and_then(|at| book.get(at)) {
+        let level = ability.level.unwrap_or(0);
+        let learnable = if state.workshop_layout {
+            workshop_ability_can_upgrade(
+                state,
+                owner,
+                id,
+                definition,
+                level,
+                Some(ability.max_level),
+            )
+        } else {
+            alive && ability.learnable == Some(true)
+        };
         return Some(View {
             key: definition.key,
-            level: ability.level.unwrap_or(0),
+            level,
             range: ability.range.unwrap_or(0),
             castable: Some(
                 alive
@@ -376,14 +489,7 @@ fn ability_view(
                         ))
                     }),
             ),
-            learnable: alive
-                && (ability.learnable == Some(true)
-                    || (state.workshop_layout
-                        && ability.learnable == Some(false)
-                        && bota_core::learn_group(id) != id
-                        && book.iter().any(|entry| {
-                            entry.id == bota_core::learn_group(id) && entry.learnable == Some(true)
-                        }))),
+            learnable,
             mana_cost: ability.mana_cost.unwrap_or(0),
             cooldown_left: Some(ability.cooldown_left),
             charges: ability.charges,
@@ -404,34 +510,11 @@ fn ability_view(
     let level = bota_core::linked_rank_parent(id)
         .and_then(|parent| book.iter().find(|entry| entry.id == parent))
         .and_then(|entry| entry.level)
+        .map(|parent_level| parent_level.min(definition.max_level))
         .unwrap_or(0)
         .max(u8::from(granted));
-    let own_has_point = alive
-        && state.workshop_layout
-        && player.is_some_and(|player| player.team == state.team)
-        && (book.iter().any(|entry| entry.learnable == Some(true))
-            || state.snapshot.as_ref().is_some_and(|snapshot| {
-                player.is_some_and(|player| {
-                    snapshot.talents.iter().any(|talent| {
-                        talent.slot == player.slot && talent.may_learn_attribute_bonus == Some(true)
-                    })
-                })
-            }));
-    let learnable = own_has_point
-        && !granted
-        && bota_core::ability_data(definition.key).is_some_and(|row| {
-            let floor = if row.ultimate {
-                bota_core::rules::ULT_LEVEL_FLOORS
-                    .get(usize::from(level))
-                    .copied()
-                    .unwrap_or(u8::MAX)
-            } else {
-                1u8.saturating_add(level.saturating_mul(2))
-            };
-            !row.behavior.has(bota_core::Behavior::NOT_LEARNABLE)
-                && level < row.max_level
-                && hero_level >= floor
-        });
+    let learnable = state.workshop_layout
+        && workshop_ability_can_upgrade(state, owner, id, definition, level, None);
     // Dota 7.42a (round-5 run probe14) hides what the script flags, a grant the hero lacks and the ability its action has swapped
     // out (Icarus Dive while Stop sits in its place, Katana while Sai sits in its place), and keeps visible the abilities the host
     // merely leaves out of its book (Troll Warlord's melee Whirling Axes, Morphling's Attribute Shift Strength); of the commands no
@@ -841,6 +924,88 @@ fn in_slot(
 /// own script (`HeroData::script_slots`), an empty `generic_hidden` slot keeping its place and answering nil, the talents standing
 /// where the script lists them. The Attribute Bonus, which no script lists, takes the slot after the last one, and the abilities
 /// the host's book holds beyond the script's follow it.
+/// Dynamic slot swaps on live HUD books (Kez Katana<->Sai, Invoker invoked slots 3..4,
+/// Rubick stolen spell slots 3..4). Returns `Some(identity)` when `index` is dynamically
+/// remapped from the static `script` table.
+fn dynamic_workshop_slot(
+    vm: &mut Vm,
+    state: &State,
+    unit: EntityId,
+    book: &[AbilityView],
+    script: &[&'static str],
+    index: usize,
+) -> Result<Option<Identity>, LuaError> {
+    if book.iter().any(|e| e.id == AbilityId::SWITCH_DISCIPLINE)
+        && book.first().is_some_and(|e| e.id == AbilityId::FALCON_RUSH)
+        && let Some(swapped) = KEZ_STANCE_SWAPS
+            .iter()
+            .find_map(|&(a, b)| (index == a).then_some(b).or((index == b).then_some(a)))
+        && let Some(&key) = script.get(swapped)
+    {
+        return lookup_ability(vm, state, unit, |_| key.as_bytes());
+    }
+    if book.iter().any(|e| e.id == AbilityId::INVOKE) && book.len() >= 6 {
+        let inv0 = (book[3].id != AbilityId::EMPTY).then_some(book[3].id);
+        let inv1 = (book[4].id != AbilityId::EMPTY).then_some(book[4].id);
+        if index == 3
+            && let Some(id) = inv0
+        {
+            return Ok(Some(Identity::Ability {
+                unit,
+                slot: AbilitySlot(3),
+                id,
+            }));
+        }
+        if index == 4 {
+            if let Some(id) = inv1 {
+                return Ok(Some(Identity::Ability {
+                    unit,
+                    slot: AbilitySlot(4),
+                    id,
+                }));
+            }
+            if inv0.is_some()
+                && let Some(&key) = script.get(3)
+            {
+                return lookup_ability(vm, state, unit, |_| key.as_bytes());
+            }
+        }
+        if index >= 6
+            && let Some(&slot_key) = script.get(index)
+        {
+            let matches_id = |id: Option<AbilityId>| {
+                id.and_then(bota_core::ability_def)
+                    .is_some_and(|def| def.key == slot_key)
+            };
+            if matches_id(inv0) {
+                let displaced = if inv1.is_some() { 3 } else { 4 };
+                if let Some(&key) = script.get(displaced) {
+                    return lookup_ability(vm, state, unit, |_| key.as_bytes());
+                }
+            } else if matches_id(inv1)
+                && let Some(&key) = script.get(4)
+            {
+                return lookup_ability(vm, state, unit, |_| key.as_bytes());
+            }
+        }
+    }
+    if matches!(index, 3 | 4)
+        && book.iter().any(|e| e.id == AbilityId::SPELL_STEAL)
+        && let Some(entry) = book.get(index)
+        && entry.id != AbilityId::EMPTY
+    {
+        let candidate = Identity::Ability {
+            unit,
+            slot: AbilitySlot(index as u8),
+            id: entry.id,
+        };
+        if is_stolen(state, candidate) {
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
+}
+
 fn workshop_slot(
     vm: &mut Vm,
     state: &State,
@@ -855,6 +1020,11 @@ fn workshop_slot(
         return Ok(None);
     };
     let script = data.script_slots;
+    if let Some(dynamic) = dynamic_workshop_slot(vm, state, unit, book, script, index)? {
+        return Ok(Some(dynamic)
+            .filter(|&found| matches!(found, Identity::Ability { .. }) || valid(state, found)));
+    }
+    let has_spell_steal = book.iter().any(|entry| entry.id == AbilityId::SPELL_STEAL);
     let found = match index.cmp(&script.len()) {
         Ordering::Less if script[index] == EMPTY_SLOT_KEY => None,
         Ordering::Less => {
@@ -867,15 +1037,29 @@ fn workshop_slot(
         Ordering::Equal | Ordering::Greater => {
             vm.charge_fuel((book.len() * script.len()) as u64)?;
             // A kit ability its script never names is the host's own variant (Visage's stone form of the cloak), which Dota
-            // has no slot for; only what a script adds while the match runs (a stolen spell) sits after the Attribute Bonus.
+            // has no slot for; only what a script adds while the match runs (a stolen spell not already seated in slots 3..4)
+            // sits after the Attribute Bonus.
             let kit = state.hero(unit).and_then(bota_core::hero_def);
-            let unlisted = |entry: &AbilityView| {
-                bota_core::ability_def(entry.id).is_some_and(|def| !script.contains(&def.key))
+            let unlisted = |(slot, entry): &(usize, &AbilityView)| {
+                let seated_stolen = has_spell_steal
+                    && matches!(*slot, 3 | 4)
+                    && entry.id != AbilityId::EMPTY
+                    && is_stolen(
+                        state,
+                        Identity::Ability {
+                            unit,
+                            slot: AbilitySlot(*slot as u8),
+                            id: entry.id,
+                        },
+                    );
+                !seated_stolen
+                    && bota_core::ability_def(entry.id)
+                        .is_some_and(|def| !script.contains(&def.key))
                     && !kit.is_some_and(|kit| kit.abilities.contains(&entry.id))
             };
             book.iter()
                 .enumerate()
-                .filter(|(_, entry)| unlisted(entry))
+                .filter(unlisted)
                 .nth(index - script.len() - usize::from(has_attribute_bonus(state, unit)))
                 .map(|(slot, entry)| Identity::Ability {
                     unit,

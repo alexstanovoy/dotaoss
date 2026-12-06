@@ -782,7 +782,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         check(&sessions, true, false);
     }
 
-    // 5. Crystal Maiden Freezing Field channel: stop flips hidden -> visible -> hidden.
+    // 5. Crystal Maiden Freezing Field channel with Aghanim's Scepter: stop flips hidden -> visible -> hidden.
     {
         let (mut local, mut sessions) = support::local_with_modifiers(
             &[
@@ -802,7 +802,14 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
                 cheat: Cheat::MaxAbilities,
             }))
             .expect("max");
-        support::step_accepted(&mut local, &mut sessions, &[&[lvl, max], &[]]);
+        let scepter = sessions[0]
+            .issue(IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Item {
+                    item: bota_core::SCEPTER_ITEM,
+                },
+            }))
+            .expect("scepter");
+        support::step_accepted(&mut local, &mut sessions, &[&[lvl, max, scepter], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
 
         let check = |sessions: &[bota_client_core::ClientSession],

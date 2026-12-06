@@ -183,7 +183,7 @@ fn linked_sub_abilities_resolve_hidden_and_activate_when_swapped_in() {
         stop = bot:GetAbilityByName('phoenix_icarus_dive_stop')
         launch = bot:GetAbilityByName('phoenix_launch_fire_spirit')
         assert(dive ~= nil and stop ~= nil and launch ~= nil)
-        assert(stop:IsHidden() and not stop:IsFullyCastable() and not stop:IsActivated())
+        assert(stop:IsHidden() and not stop:IsFullyCastable() and stop:IsActivated())
         assert(not dive:IsHidden() and dive:IsActivated())
     "#,
     )

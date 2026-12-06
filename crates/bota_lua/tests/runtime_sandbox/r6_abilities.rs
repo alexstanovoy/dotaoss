@@ -1,7 +1,12 @@
 //! Dota 7.42a (build 6997) conformance tests from the Round-6 Workshop bots audit.
-use crate::{dota_conformance::{assert_body_completes_as, workshop_team}, support};
+use crate::{
+    dota_conformance::{assert_body_completes_as, workshop_team},
+    support,
+};
 use bota_client_core::IssuedOrder;
-use bota_proto::{AbilityId, AbilitySlot, Cheat, HeroId, ItemId, ModifierSpec, Order, SlotId, Target, Team, Vec2};
+use bota_proto::{
+    AbilityId, AbilitySlot, Cheat, HeroId, ItemId, ModifierSpec, Order, SlotId, Target, Team, Vec2,
+};
 
 #[test]
 fn can_ability_be_upgraded_does_not_require_an_unspent_ability_point() {

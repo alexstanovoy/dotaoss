@@ -282,6 +282,12 @@ fn read_metadata(
             Identity::AttributeBonus { .. } => bota_core::rules::ATTRIBUTE_BONUS_MAX_LEVEL,
             // Dota 7.42a (run probe8): every talent answers 4 although its one point levels it once.
             Identity::Talent { .. } => TALENT_MAX_LEVEL,
+            // Dota 7.42a (round-6 127-hero sweep): Night Stalker's innate answers MaxLevel == 0.
+            _ if state.workshop_layout
+                && identity.ability_id() == Some(bota_proto::AbilityId::HUNTER_IN_THE_NIGHT) =>
+            {
+                0
+            }
             // Dota 7.42a (round-5 run probes 8 and 14, twenty heroes): every other ability answers the MaxLevel its script gives it
             // (4 where it gives none), whether or not the hero has learned it or the host keeps it in its book.
             _ if state.workshop_layout => scripted.map_or_else(
@@ -290,27 +296,33 @@ fn read_metadata(
             ),
             _ => active.map_or(1, |ability| ability.max_level),
         })),
-        "IsPassive" => Value::Boolean(active.map_or_else(
-            || behavior(identity, targeting.as_ref(), scripted) & 2 != 0,
-            |ability| ability.passive,
-        )),
+        "IsPassive" => Value::Boolean(if state.workshop_layout {
+            scripted.map_or_else(
+                || {
+                    active.map_or_else(
+                        || behavior(identity, targeting.as_ref(), scripted) & 2 != 0,
+                        |ability| ability.passive,
+                    )
+                },
+                |row| row.behavior.has(Behavior::PASSIVE),
+            )
+        } else {
+            active.map_or_else(
+                || behavior(identity, targeting.as_ref(), scripted) & 2 != 0,
+                |ability| ability.passive,
+            )
+        }),
         "IsHidden" => Value::Boolean(view.hidden),
         "IsChanneling" => Value::Boolean(is_channeling(&state, identity)),
         "GetCastPoint" => Value::Number(cast_point(identity, metadata_level)),
-        "GetBehavior" => {
-            let mut bits = behavior(identity, targeting.as_ref(), scripted);
-            if view.hidden {
-                bits |= HIDDEN_BIT;
-            } else {
-                bits &= !HIDDEN_BIT;
-            }
-            Value::Number(f64::from(bits))
-        }
+        // Dota 7.42a (round-6 probe): GetBehavior() stays static from the script definition and
+        // never mutates bit 0 (HIDDEN) when IsHidden() flips dynamically.
+        "GetBehavior" => Value::Number(f64::from(behavior(identity, targeting.as_ref(), scripted))),
         "GetAOERadius" => Value::Number(f64::from(aoe_radius(&state, identity, clamped_level))),
         "GetCooldown" => Value::Number(cooldown_seconds(identity, clamped_level)),
         "GetDuration" => Value::Number(duration_seconds(identity, clamped_level)),
         "GetHeroLevelRequiredToUpgrade" => Value::Number(f64::from(required_hero_level(
-            &state, snapshot, identity, raw_level,
+            &state, snapshot, identity, raw_level, scripted,
         ))),
         "GetTargetTeam" => Value::Number(f64::from(target_team(
             targeting.as_ref().and_then(|def| def.target_team),
@@ -325,7 +337,7 @@ fn read_metadata(
                 .as_ref()
                 .map_or(TargetFlags::NONE, |def| def.target_flags),
         ))),
-        "IsActivated" => Value::Boolean(!view.hidden),
+        "IsActivated" => Value::Boolean(is_activated(&state, identity, active)),
         "IsItem" => Value::Boolean(identity.item_id().is_some()),
         _ => unreachable!(),
     };
@@ -458,17 +470,70 @@ fn workshop_bits(flags: Behavior) -> u32 {
     )
 }
 
+/// Dota 7.42a `IsActivated()` (round-6 127-hero sweep & dynamic probes): independent of
+/// `IsHidden()`; defaults to `true` for 1,930/1,940 slots (including hidden grants, innates,
+/// placeholders, and Attribute Bonus) and is `false` only for the ten trigger-gated abilities
+/// while their trigger state is inactive.
+fn is_activated(
+    state: &State,
+    identity: Identity,
+    active: Option<&bota_proto::AbilityView>,
+) -> bool {
+    use bota_proto::{AbilityId, EffectId};
+    let Some(id) = identity.ability_id() else {
+        return true;
+    };
+    let has_effect = |effect| {
+        state
+            .unit(identity.owner())
+            .is_some_and(|unit| unit.effects.iter().any(|e| e.id == effect))
+    };
+    match id {
+        AbilityId::ARMAGEDDON | AbilityId::ZEALOT | AbilityId::ETHEREAL_JAUNT => {
+            active.is_some_and(|ability| ability.enabled == Some(true))
+        }
+        AbilityId::SUN_RAY_TOGGLE_MOVE => active
+            .and_then(|ability| ability.enabled)
+            .unwrap_or_else(|| has_effect(EffectId::SUN_RAY)),
+        AbilityId::THROUGH_THE_REALM => has_effect(EffectId::NOTHL_PROJECTION_SOUL),
+        AbilityId::PRIMAL_SPRING => has_effect(EffectId::TREE_DANCE_PERCH),
+        AbilityId::PRIMAL_SPRING_EARLY | AbilityId::TRANSFIGURATION => {
+            active.is_some_and(|ability| ability.enabled.unwrap_or(true))
+        }
+        AbilityId::SPIT_CREEP => has_effect(EffectId::SNAPFIRE_GOBBLE_UP_BELLY),
+        AbilityId::LAUNCH_SNOWBALL => has_effect(EffectId::TUSK_SNOWBALL_MOVEMENT),
+        _ => true,
+    }
+}
+
 fn required_hero_level(
     state: &State,
     snapshot: &Snapshot,
     identity: Identity,
     raw_level: u8,
-) -> u8 {
+    scripted: Option<&'static bota_core::AbilityData>,
+) -> i32 {
     match identity {
-        Identity::Ability { unit, id, .. } | Identity::SubAbility { unit, id } => {
+        Identity::Ability { unit, id, .. }
+        | Identity::SubAbility { unit, id }
+        | Identity::Innate { unit, id } => {
+            if state.workshop_layout {
+                let Some(def) = bota_core::ability_def(id) else {
+                    return i32::MAX;
+                };
+                let max_level = if id == bota_proto::AbilityId::HUNTER_IN_THE_NIGHT {
+                    0
+                } else {
+                    scripted.map_or(def.max_level, |row| row.max_level)
+                };
+                return super::ability_required_hero_level(id, def, scripted, raw_level, max_level);
+            }
+            if matches!(identity, Identity::Innate { .. }) {
+                return i32::MAX;
+            }
             let group = bota_core::learn_group(id);
             let Some(def) = bota_core::ability_def(group) else {
-                return 200;
+                return i32::MAX;
             };
             let current = state
                 .ability_book(unit)
@@ -476,9 +541,14 @@ fn required_hero_level(
                 .and_then(|entry| entry.level)
                 .unwrap_or(raw_level);
             if current >= def.max_level {
-                200
+                i32::MAX
             } else {
-                bota_core::level_floor(def, current).min(200)
+                let floor = bota_core::level_floor(def, current);
+                if floor == u8::MAX {
+                    i32::MAX
+                } else {
+                    i32::from(floor)
+                }
             }
         }
         Identity::Talent { unit, slot } => {
@@ -486,7 +556,12 @@ fn required_hero_level(
                 .player(unit)
                 .and_then(|player| snapshot.talents.iter().find(|row| row.slot == player.slot))
                 .map_or_else(bota_proto::Talents::default, |row| row.learned);
-            bota_core::talent_floor(slot, learned)
+            let floor = bota_core::talent_floor(slot, learned);
+            if floor == u8::MAX {
+                i32::MAX
+            } else {
+                i32::from(floor)
+            }
         }
         Identity::AttributeBonus { unit } => {
             let level = state
@@ -494,15 +569,14 @@ fn required_hero_level(
                 .and_then(|player| snapshot.talents.iter().find(|row| row.slot == player.slot))
                 .map_or(0, |row| row.attribute_bonus);
             if level >= bota_core::rules::ATTRIBUTE_BONUS_MAX_LEVEL {
-                200
+                i32::MAX
             } else {
-                bota_core::attribute_bonus_floor(level)
+                i32::from(bota_core::attribute_bonus_floor(level))
             }
         }
-        Identity::Innate { .. }
-        | Identity::Placeholder { .. }
-        | Identity::Item { .. }
-        | Identity::GroundItem { .. } => 200,
+        Identity::Placeholder { .. } | Identity::Item { .. } | Identity::GroundItem { .. } => {
+            i32::MAX
+        }
     }
 }
 
