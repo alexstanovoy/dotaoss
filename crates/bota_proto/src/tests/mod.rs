@@ -1,6 +1,7 @@
 mod facts;
 mod fixtures;
 mod framing;
+mod gold;
 mod item_targets;
 mod landings;
 mod math;

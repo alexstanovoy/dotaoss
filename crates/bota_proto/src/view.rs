@@ -854,7 +854,7 @@ pub struct PlayerView {
     pub level: u8,
     /// Experience gathered over the whole match, on the terms of `level`.
     pub xp: i32,
-    /// Unspent gold. Absent for the opposing team.
+    /// Unspent gold, the reliable share included. Absent for the opposing team.
     pub gold: Option<i32>,
     /// The six stash slots at the home shop, in slot order. Absent for the
     /// opposing team.
@@ -908,7 +908,9 @@ pub struct PlayerView {
     /// Ticks before the seat's dead courier stands again. Nonzero while the courier lies dead;
     /// absent while it stands, without a courier, and for the opposing team.
     pub courier_respawn_left: Option<u32>,
-    /// The reliable share of gold, absent on the opposing side.
+    /// The reliable share of [`gold`](Self::gold), absent on the opposing side. What is left is
+    /// [`unreliable_gold`](Self::unreliable_gold): the only gold a death takes, and the gold a
+    /// purchase spends first.
     pub reliable_gold: Option<i32>,
     /// Whether this player has permanently abandoned the match.
     pub abandoned: bool,
@@ -1263,6 +1265,15 @@ pub struct ClockShift {
     pub game: u32,
     /// Ticks the time of day runs ahead of the game clock.
     pub day: u32,
+}
+
+impl PlayerView {
+    /// The unreliable share of the unspent gold: what it holds beyond its
+    /// [`reliable_gold`](Self::reliable_gold). Absent where either is.
+    #[must_use]
+    pub fn unreliable_gold(&self) -> Option<i32> {
+        self.gold?.checked_sub(self.reliable_gold?)
+    }
 }
 
 impl WorldView {

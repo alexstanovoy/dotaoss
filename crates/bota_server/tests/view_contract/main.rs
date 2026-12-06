@@ -10,6 +10,7 @@ mod deny_eligibility;
 mod effective_controls;
 mod forced_motion;
 mod fow_and_bounds;
+mod gold_split;
 mod harness;
 mod hidden_bodies;
 mod item_procs;
