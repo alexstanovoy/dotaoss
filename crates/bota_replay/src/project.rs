@@ -896,6 +896,8 @@ fn project_view_inner(
             pl.creep_score = None;
             pl.gold = None;
             pl.reliable_gold = None;
+            pl.death_cost = None;
+            pl.death_time = None;
             pl.backpack = None;
             pl.buyback = None;
             pl.stash = None;
@@ -2288,6 +2290,8 @@ mod tests {
             courier_respawn_left: None,
             reliable_gold: Some(350),
             abandoned: team == Team::Dire,
+            death_cost: None,
+            death_time: None,
         }
     }
 

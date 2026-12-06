@@ -142,6 +142,8 @@ fn enemy_player_leaks(player: &bota_proto::PlayerView) -> bool {
         || player.creep_score.is_some()
         || player.gold.is_some()
         || player.reliable_gold.is_some()
+        || player.death_cost.is_some()
+        || player.death_time.is_some()
         || player.backpack.is_some()
         || player.buyback.is_some()
         || player.stash.is_some()
@@ -1432,6 +1434,8 @@ mod leak_tests {
             courier_respawn_left: None,
             reliable_gold: None,
             abandoned: false,
+            death_cost: None,
+            death_time: None,
         }
     }
 
@@ -1631,8 +1635,10 @@ mod leak_tests {
         let expected = Err(SessionError::Stream(
             "a side's view tells what the other side keeps to itself",
         ));
-        let cases: [LeakCase; 12] = [
+        let cases: [LeakCase; 14] = [
             ("enemy.xp", |v| v.players[1].xp = 120),
+            ("enemy.death_cost", |v| v.players[1].death_cost = Some(10)),
+            ("enemy.death_time", |v| v.players[1].death_time = Some(300)),
             ("enemy.gold", |v| v.players[1].gold = Some(600)),
             ("enemy.reliable_gold", |v| {
                 v.players[1].reliable_gold = Some(100)

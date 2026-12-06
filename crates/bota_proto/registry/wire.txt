@@ -1210,3 +1210,5 @@ field RecapRow 1 attack: i32
 field RecapRow 2 entries: Vec<RecapEntry>
 field RecapRow 3 total: i32
 field ItemView 17 sell_price: Option<i32>
+field PlayerView 25 death_cost: Option<i32>
+field PlayerView 26 death_time: Option<u32>

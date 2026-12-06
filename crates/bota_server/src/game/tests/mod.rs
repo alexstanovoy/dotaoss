@@ -51,6 +51,7 @@ mod dawnbreaker;
 mod dazzle;
 mod dead_purchases;
 mod dead_shop;
+mod death_cost;
 mod death_prophet;
 mod death_recap;
 mod delay;

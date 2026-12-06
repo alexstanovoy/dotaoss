@@ -199,6 +199,8 @@ fn blank_player(slot: SlotId, hero: HeroId, unit: Option<EntityId>) -> PlayerVie
         courier_respawn_left: None,
         reliable_gold: None,
         abandoned: false,
+        death_cost: None,
+        death_time: None,
     }
 }
 

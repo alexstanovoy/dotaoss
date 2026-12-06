@@ -265,6 +265,7 @@ impl World {
     ) -> PlayerView {
         let mana_rate = self.mana_cost_rate_of(seat.unit);
         let own = viewer.is_none_or(|team| team == seat.team || self.seat_driven_from(team, seat));
+        let net_worth = own.then(|| self.owned_net_worth(seat));
         let shown = self.project_sighting(viewer, seat, own);
         let stash = own.then(|| {
             let mut items = stash.unwrap_or_default();
@@ -318,7 +319,7 @@ impl World {
             buyback: own.then(|| self.buyback_view(seat)),
             upgrades: own.then(|| self.upgrades_chosen_by(seat)),
             scepter_active: own.then(|| seat.unit.is_some_and(|hero| self.has_scepter(hero))),
-            current_net_worth: own.then(|| self.owned_net_worth(seat)),
+            current_net_worth: net_worth,
             courier_bag: seat
                 .courier
                 .filter(|courier| own && !self.alive(*courier))
@@ -329,6 +330,9 @@ impl World {
                     items
                 }),
             courier_respawn_left: (own && seat.courier_left > 0).then_some(seat.courier_left),
+            death_cost: net_worth.map(|worth| Self::death_gold_loss(worth, seat)),
+            death_time: own
+                .then(|| self.respawn_wait_of(seat.level, seat.buyback.respawn_penalty, false)),
         }
     }
 

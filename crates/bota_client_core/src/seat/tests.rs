@@ -240,6 +240,8 @@ fn team_view(statics: &crate::MatchStatic, team: Team, tick: u32) -> bota_proto:
                 courier_respawn_left: None,
                 reliable_gold: None,
                 abandoned: false,
+                death_cost: None,
+                death_time: None,
             }
         })
         .collect();

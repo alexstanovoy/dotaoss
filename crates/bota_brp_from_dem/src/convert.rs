@@ -5413,6 +5413,8 @@ impl Converter {
                 reliable_gold: td_ent
                     .and_then(|td| read_i32(td, td_paths.reliable_gold[ts].as_ref())),
                 abandoned: self.abandoned_slots.contains(&seat.slot),
+                death_cost: None,
+                death_time: None,
             });
 
             slot_stats.push(SlotStats {

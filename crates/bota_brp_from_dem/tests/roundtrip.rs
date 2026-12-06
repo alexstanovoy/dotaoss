@@ -881,6 +881,8 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         courier_respawn_left: None,
         reliable_gold: None,
         abandoned: false,
+        death_cost: None,
+        death_time: None,
     };
 
     let view = WorldView {

@@ -22,7 +22,7 @@
 //! #     slot: SlotId(0), team: Team::Radiant, hero: HeroId::PUDGE, unit: None,
 //! #     level: 1, xp: 0, gold: Some(0), stash: Some(vec![None; 6]), kit: None,
 //! #     kills: 0, deaths: 0, assists: 0, respawn_left: 0, abandoned: false, reliable_gold: Some(0),
-//! #     creep_score: None, seen_at: Some(1), backpack: None, bought_back_at: None, buyback: None, upgrades: None, scepter_active: None, current_net_worth: None, courier_bag: None, courier_respawn_left: None,
+//! #     creep_score: None, seen_at: Some(1), backpack: None, bought_back_at: None, buyback: None, upgrades: None, scepter_active: None, current_net_worth: None, courier_bag: None, courier_respawn_left: None, death_cost: None, death_time: None,
 //! # };
 //! # let mut view = WorldView {
 //! #     tick: 1, viewer: Some(Team::Radiant), players: vec![player.clone()],
@@ -1467,6 +1467,8 @@ mod tests {
             courier_respawn_left: None,
             reliable_gold: None,
             abandoned: false,
+            death_cost: None,
+            death_time: None,
         }
     }
 
@@ -1688,6 +1690,8 @@ mod tests {
             courier_respawn_left: None,
             reliable_gold: None,
             abandoned: false,
+            death_cost: None,
+            death_time: None,
         };
 
         let neutral_item = ItemView {
@@ -1905,6 +1909,8 @@ mod tests {
                 courier_respawn_left: None,
                 reliable_gold: None,
                 abandoned: false,
+                death_cost: None,
+                death_time: None,
             };
             let view = WorldView {
                 tick: 100,

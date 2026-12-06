@@ -796,6 +796,15 @@ impl World {
         bits
     }
 
+    /// How long a hero of `level` lies dead when it falls owing `penalty` ticks of buyback, to
+    /// neutrals or not: the match's fixed respawn time where it has one, else its level's wait.
+    pub(crate) fn respawn_wait_of(&self, level: u8, penalty: u32, by_neutrals: bool) -> u32 {
+        self.rule_overrides
+            .fixed_respawn
+            .or(self.rules.fixed_respawn_ticks)
+            .unwrap_or_else(|| respawn_wait(level, penalty, by_neutrals))
+    }
+
     fn bury_seat(&mut self, entity: Entity, killer_team: Option<Team>, respawn_elapsed: u32) {
         let by_neutrals = killer_team == Some(Team::Neutral);
         let mut fallen_hero_team = None;
@@ -834,11 +843,7 @@ impl World {
                 // A match or map with a fixed respawn time keeps it whatever a buyback
                 // left owing: buyback is there as anywhere, a bought-back hero rises where any
                 // respawn raises it, and its penalty is paid and forgotten.
-                let wait = self
-                    .rule_overrides
-                    .fixed_respawn
-                    .or(self.rules.fixed_respawn_ticks)
-                    .unwrap_or_else(|| respawn_wait(level, penalty, by_neutrals));
+                let wait = self.respawn_wait_of(level, penalty, by_neutrals);
                 if self.rules.respawn_where_fell {
                     self.seats[index].respawn_spot = RespawnSpot {
                         at: self.pos(entity),

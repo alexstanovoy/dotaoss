@@ -74,6 +74,8 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
                 courier_respawn_left: None,
                 reliable_gold: None,
                 abandoned: false,
+                death_cost: None,
+                death_time: None,
             }],
             ..Default::default()
         },

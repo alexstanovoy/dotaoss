@@ -914,6 +914,16 @@ pub struct PlayerView {
     pub reliable_gold: Option<i32>,
     /// Whether this player has permanently abandoned the match.
     pub abandoned: bool,
+    /// The gold a fall of this player's hero would take from its unreliable gold now, as Dota's
+    /// gold tooltip shows its Death Cost: a fortieth of its net worth, and never more than the
+    /// unreliable gold it holds. The same figure as the fall takes it by, standing or dead.
+    /// Absent for the opposing team. Appended on the wire.
+    pub death_cost: Option<i32>,
+    /// How long this player's hero would lie dead if it fell now to a hero, in ticks, as Dota's
+    /// gold tooltip shows its Death Time: the wait of its level, the match's fixed respawn time
+    /// where it has one, and the penalty a buyback left owed on its next death. Absent for the
+    /// opposing team. Appended on the wire.
+    pub death_time: Option<u32>,
 }
 
 /// Upgrades already consumed by one hero.

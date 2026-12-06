@@ -242,6 +242,8 @@ fn test_player(slot: u8, team: Team, hero: bota_proto::HeroId, unit: EntityId) -
         courier_respawn_left: None,
         reliable_gold: None,
         abandoned: false,
+        death_cost: None,
+        death_time: None,
     }
 }
 

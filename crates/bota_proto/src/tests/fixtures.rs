@@ -289,7 +289,12 @@ pub fn player_view(slot: u8) -> PlayerView {
         gold: Some(1200),
         stash: Some(
             (0..6)
-                .map(|i| if i == 0 { Some(item_view(9)) } else { None })
+                .map(|i| {
+                    (i == 0).then(|| ItemView {
+                        sell_price: Some(250),
+                        ..item_view(9)
+                    })
+                })
                 .collect(),
         ),
         kit: Some(Kit {
@@ -364,6 +369,8 @@ pub fn player_view(slot: u8) -> PlayerView {
         courier_respawn_left: Some(1500),
         reliable_gold: None,
         abandoned: false,
+        death_cost: Some(30),
+        death_time: Some(480),
     }
 }
 
