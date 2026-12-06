@@ -381,6 +381,7 @@ fn team_courier(snapshot: &Snapshot, team: Team, index: usize) -> Option<EntityI
 }
 
 fn own_living_courier(state: &State, snapshot: &Snapshot) -> Option<EntityId> {
+    let slot = state.current_slot?;
     snapshot
         .units
         .iter()
@@ -389,7 +390,7 @@ fn own_living_courier(state: &State, snapshot: &Snapshot) -> Option<EntityId> {
                 && known.unit.hp > 0
                 && known.unit.kind == UnitKind::Courier
                 && known.unit.team == state.team
-                && known.unit.owner == Some(state.current_slot)
+                && known.unit.owner == Some(slot)
                 && state.controller_body(known.unit.id) == Some(1)
         })
         .map(|known| known.unit.id)

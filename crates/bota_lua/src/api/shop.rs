@@ -57,19 +57,21 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let unit = context.receiver(vm, args)?;
     let mut state = context.state.borrow_mut();
+    let Some(slot) = state.current_slot else {
+        return Err(vm.error("action requires the active bot"));
+    };
     let buyer = if state.own_id() == Some(unit) {
         Buyer::Hero
     } else if state.visible_unit(unit).is_some_and(|known| {
         known.unit.hp > 0
             && known.unit.kind == UnitKind::Courier
             && known.unit.team == state.team
-            && known.unit.owner == Some(state.current_slot)
+            && known.unit.owner == Some(slot)
     }) {
         Buyer::Courier
     } else {
         return Err(vm.error("action requires the active bot"));
     };
-    let slot = state.current_slot;
     let snapshot = state.snapshot(vm)?;
     let build_cost = if state.purchases.is_none() {
         let team_players = snapshot

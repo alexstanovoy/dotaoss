@@ -218,7 +218,9 @@ fn read(
     let identity = abilities::identity(&state, vm.arg(args, 0))
         .ok_or_else(|| vm.arg_error(args, 0, "ability or item handle expected"))?;
     let item = match identity {
-        Identity::Item { unit, slot, id } => state.item(unit, slot).filter(|item| item.id == id),
+        Identity::Item { unit, slot, id } if state.holds_handle(unit) => {
+            state.item(unit, slot).filter(|item| item.id == id)
+        }
         _ => None,
     };
     let value = match name {

@@ -203,8 +203,8 @@ fn every_catalogued_ability_reads_its_rank_and_shared_core_metadata() {
             let session = ability_session(ability.id, level);
             let source = format!(
                 "function Think() local a=GetBot():GetAbilityByName('{}') assert(a,'catalogue handle') assert(a:GetName()=='{}') assert(a:GetLevel()=={}) assert(a:GetSpecialValueInt('AbilityManaCost')=={}) assert(a:GetSpecialValueInt('AbilityCooldown')=={}) assert(a:GetSpecialValueInt('AbilityCastRange')=={}) assert(a:GetAbilityDamage()=={},'base damage') assert(a:GetSpecialValueInt('__unknown_catalogue_field')==0) end",
-                ability.key,
-                ability.key,
+                ability.dota_key(),
+                ability.dota_key(),
                 level,
                 bota_core::ability_mana_cost(ability.id, level),
                 bota_core::ability_cooldown(ability.id, level) / bota_core::rules::TICKS_PER_SECOND,

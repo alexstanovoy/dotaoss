@@ -149,7 +149,7 @@ fn inflictor_identity(
             let Some(definition) = bota_core::ability_def(id) else {
                 return Ok(None);
             };
-            abilities::lookup_ability(vm, state, source, |_| definition.key.as_bytes())
+            abilities::lookup_ability(vm, state, source, |_| definition.dota_key().as_bytes())
         }
         Inflictor::Item(id) => Ok((0..=ItemSlot::NEUTRAL.0).find_map(|slot| {
             let slot = ItemSlot(slot);

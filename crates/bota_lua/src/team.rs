@@ -732,9 +732,8 @@ impl LuaTeam {
         self.replace_snapshot(snapshot)?;
         self.begin_host_tick();
         let seats = self.state.borrow().seats.clone();
-        self.state.borrow_mut().current_slot = seats[0].slot;
+        self.state.borrow_mut().current_slot = None;
         self.module_scope.set(None);
-        self.prepare_seat_turn(0);
         self.callback_errors.clear();
         self.failed_initializations.fill(false);
         for (failed, script) in self.failed_initializations.iter_mut().zip(&self.scripts) {
@@ -767,11 +766,9 @@ impl LuaTeam {
                 self.seat_fuel = Some(self.tick_fuel.saturating_sub(floor));
                 self.seat_fuel_class = Some(FuelBudgetClass::SeatShare);
             }
-            self.state.borrow_mut().current_slot = seat.slot;
+            self.state.borrow_mut().current_slot = Some(seat.slot);
             self.module_scope.set(Some(seat.slot));
-            if index != 0 {
-                self.prepare_seat_turn(index);
-            }
+            self.prepare_seat_turn(index);
             for failure in self.deliver_chat(&chat) {
                 self.push_callback_failure(failure);
             }
@@ -800,6 +797,7 @@ impl LuaTeam {
         }
         self.seat_fuel = None;
         self.seat_fuel_class = None;
+        self.state.borrow_mut().current_slot = None;
         self.module_scope.set(None);
         self.collect_callback_errors = false;
         let mut errors = std::mem::take(&mut self.callback_errors);
@@ -1060,8 +1058,10 @@ impl LuaTeam {
             self.scripts[index].init_budget_used = true;
             self.call_script(function, &[name])
         };
-        let seat = self.state.borrow().bot_index();
-        self.state.borrow_mut().flush_actions(seat, false);
+        let seat = self.state.borrow().active_bot_index();
+        if let Some(seat) = seat {
+            self.state.borrow_mut().flush_actions(seat, false);
+        }
         let values = values?;
         let environment = match values.first() {
             Some(Value::Table(table)) => *table,
@@ -1091,8 +1091,10 @@ impl LuaTeam {
             None
         };
         truncate_error(&mut error);
+        let state = self.state.borrow();
+        let slot = state.current_slot.unwrap_or(state.seats[0].slot);
         CallbackFailure {
-            slot: self.state.borrow().current_slot,
+            slot,
             script: self.active_script.clone(),
             phase: self.active_phase,
             fuel_budget,
@@ -1175,8 +1177,10 @@ impl LuaTeam {
         self.active_phase = hook;
         self.hook_activity.scripted = self.hook_activity.scripted.saturating_add(1);
         let result = self.call_script(function, args);
-        let index = self.state.borrow().bot_index();
-        self.state.borrow_mut().flush_actions(index, false);
+        let index = self.state.borrow().active_bot_index();
+        if let Some(index) = index {
+            self.state.borrow_mut().flush_actions(index, false);
+        }
         result
     }
 
@@ -1651,6 +1655,7 @@ impl LuaTeam {
         next: Option<ActiveMode>,
         desire: f64,
     ) -> Result<(), Error> {
+        let mode = next.map_or(0, |active| active.mode);
         if self.schedules[seat].active != next {
             if let Some(ActiveMode {
                 script: Some(index),
@@ -1659,8 +1664,12 @@ impl LuaTeam {
             {
                 self.call_hook(index, "OnEnd", &[])?;
             }
-            self.schedules[seat].active = None;
-            self.state.borrow_mut().bots[seat].mode = 0;
+            self.schedules[seat].active = next;
+            {
+                let mut state = self.state.borrow_mut();
+                state.bots[seat].mode = mode;
+                state.bots[seat].desire = desire;
+            }
             if let Some(ActiveMode {
                 script: Some(index),
                 ..
@@ -1668,11 +1677,11 @@ impl LuaTeam {
             {
                 self.call_hook(index, "OnStart", &[])?;
             }
-            self.schedules[seat].active = next;
+        } else {
+            let mut state = self.state.borrow_mut();
+            state.bots[seat].mode = mode;
+            state.bots[seat].desire = desire;
         }
-        let mode = next.map_or(0, |active| active.mode);
-        self.state.borrow_mut().bots[seat].mode = mode;
-        self.state.borrow_mut().bots[seat].desire = desire;
         Ok(())
     }
 

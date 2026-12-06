@@ -64,6 +64,11 @@ impl LuaTeam {
         initialization_fuel: u64,
         keys: luagee::Keys,
     ) -> Result<Self, BindingError> {
+        if initialization_fuel > super::MAX_INITIALIZATION_FUEL {
+            return Err(BindingError::Configuration(
+                "script initialization fuel exceeds host limit",
+            ));
+        }
         Self::build(team, seats, limits, initialization_fuel, keys, false, true)
     }
 

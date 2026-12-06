@@ -15,7 +15,7 @@ pub(super) fn use_item(state: &State, snapshot: &Snapshot, own: &UnitView) -> Op
         let Some(item) = state.item(own.id, ItemSlot(u8::try_from(slot).ok()?)) else {
             continue;
         };
-        if item.owner != state.current_slot
+        if Some(item.owner) != state.current_slot
             || item.charges == Some(0)
             || item.cooldown_left > 0
             || item.mute_left > 0

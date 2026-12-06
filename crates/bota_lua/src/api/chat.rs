@@ -25,12 +25,8 @@ fn install_callback(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usi
         return Err(vm.arg_error(args, 0, "function expected"));
     }
     let state = context.state.borrow();
-    if let Some(callbacks) = state.chat_callbacks {
-        vm.raw_set(
-            callbacks,
-            Value::Number(f64::from(state.current_slot.0)),
-            vm.arg(args, 0),
-        )?;
+    if let (Some(callbacks), Some(slot)) = (state.chat_callbacks, state.current_slot) {
+        vm.raw_set(callbacks, Value::Number(f64::from(slot.0)), vm.arg(args, 0))?;
     }
     Ok(0)
 }
@@ -48,7 +44,10 @@ pub(crate) fn enable(lua: &mut Lua, state: super::Shared) -> Result<Value, Bindi
         "chat_dispatch",
         std::sync::Arc::new(move |vm, args| {
             let state = state.borrow();
-            let callback = vm.raw_get(callbacks, Value::Number(f64::from(state.current_slot.0)))?;
+            let Some(slot) = state.current_slot else {
+                return Ok(0);
+            };
+            let callback = vm.raw_get(callbacks, Value::Number(f64::from(slot.0)))?;
             if callback == Value::Nil {
                 return Ok(0);
             }

@@ -194,12 +194,67 @@ fn initialization_fuel_can_be_lower_than_callback_fuel() {
     let low = play(&options, [pack(script), pack(script)])
         .unwrap()
         .deterministic;
-    options.initialization_fuel = 16_000_000;
+    options.initialization_fuel = crate::MAX_INITIALIZATION_FUEL;
     let high = play(&options, [pack(script), pack(script)])
         .unwrap()
         .deterministic;
     assert_eq!(low["ticks_without_fuel_exhaustion"], 0);
     assert_eq!(high["ticks_without_fuel_exhaustion"], 1);
+}
+
+#[test]
+fn init_fuel_option_enforces_max_initialization_fuel() {
+    let base = [
+        "--radiant-scripts",
+        "radiant",
+        "--dire-scripts",
+        "dire",
+        "--init-fuel",
+    ];
+    let max_text = crate::MAX_INITIALIZATION_FUEL.to_string();
+    let ok = Options::parse(base.into_iter().chain([max_text.as_str()]).map(Into::into))
+        .expect("MAX_INITIALIZATION_FUEL must be accepted");
+    assert_eq!(ok.initialization_fuel, crate::MAX_INITIALIZATION_FUEL);
+
+    let over_text = (crate::MAX_INITIALIZATION_FUEL + 1).to_string();
+    for bad_value in ["0", over_text.as_str(), "16000000"] {
+        let err = Options::parse(base.into_iter().chain([bad_value]).map(Into::into))
+            .err()
+            .unwrap_or_else(|| panic!("expected --init-fuel {bad_value} to be rejected"));
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "--init-fuel must be an integer in 1..={}",
+                crate::MAX_INITIALIZATION_FUEL
+            )
+        );
+    }
+    assert!(
+        super::options::HELP.contains(&format!("max {}", crate::MAX_INITIALIZATION_FUEL)),
+        "CLI help text must match MAX_INITIALIZATION_FUEL"
+    );
+
+    let arena_err = crate::LuaTeam::new_arena(
+        Team::Radiant,
+        &[crate::BotSeat {
+            slot: SlotId(0),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        SCRIPT_LIMITS,
+        crate::MAX_INITIALIZATION_FUEL + 1,
+        crate::Keys {
+            hash: [17, 19],
+            random: 1,
+        },
+    )
+    .err()
+    .expect("new_arena must reject initialization_fuel above MAX_INITIALIZATION_FUEL");
+    assert!(
+        arena_err
+            .to_string()
+            .contains("script initialization fuel exceeds host limit"),
+        "unexpected error: {arena_err}"
+    );
 }
 
 #[test]

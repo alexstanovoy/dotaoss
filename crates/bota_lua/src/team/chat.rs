@@ -88,8 +88,10 @@ impl LuaTeam {
                     ],
                 )
             });
-            let seat = self.state.borrow().bot_index();
-            self.state.borrow_mut().flush_actions(seat, false);
+            let seat = self.state.borrow().active_bot_index();
+            if let Some(seat) = seat {
+                self.state.borrow_mut().flush_actions(seat, false);
+            }
             if let Err(error) = result {
                 errors.push(self.capture_callback_failure(error));
             }

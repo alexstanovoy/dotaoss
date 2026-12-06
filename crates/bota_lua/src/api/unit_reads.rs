@@ -13,7 +13,7 @@ use super::{
     geometry,
     globals::{
         boolean, clamped_radius_fixed, distance, exact_integer, fixed_f64, integer,
-        push_unit_handles, seconds,
+        optional_boolean, push_unit_handles, seconds,
     },
     team_number, unit_names,
 };
@@ -333,7 +333,6 @@ fn bot_state(
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let mut state = context.state.borrow_mut();
-    let active = state.bot_index();
     let index = state.owner_slot(id).and_then(|slot| state.seat_index(slot));
     let value = match name {
         "GetGold" | "GetRespawnTime" => Value::Number(state.player(id).map_or(0.0, |player| {
@@ -365,6 +364,7 @@ fn bot_state(
             if Some(id) != state.own_id() {
                 return Err(vm.error("mutation requires the active bot"));
             }
+            let active = state.bot_index();
             let target = vm.arg(args, 1);
             state.bots[active].target = if target == Value::Nil {
                 None
@@ -381,6 +381,7 @@ fn bot_state(
             if Some(id) != state.own_id() {
                 return Err(vm.error("mutation requires the active bot"));
             }
+            let active = state.bot_index();
             let value = integer(vm, args, 1)?;
             state.bots[active].next_purchase = i32::try_from(value)
                 .map_err(|_| vm.error("purchase value is outside integer range"))?;
@@ -827,6 +828,11 @@ fn compat_predicate(
     name: &'static str,
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
+    let check_cooldown = if name == "HasInvisibility" {
+        optional_boolean(vm, args, 1)?
+    } else {
+        false
+    };
     let state = context.state.borrow();
     let _ = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + crate::state::HANDLE_FUEL)?;
@@ -857,6 +863,9 @@ fn compat_predicate(
                 let ability = unit.abilities.iter().any(|ability| {
                     ability.level.is_some_and(|level| level > 0)
                         && INVISIBILITY_ABILITIES.contains(&ability.id)
+                        && (!check_cooldown
+                            || (ability.cooldown_left == 0
+                                && ability.mana_cost.is_none_or(|cost| unit.mana >= cost)))
                 });
                 let item = unit
                     .items
@@ -866,7 +875,10 @@ fn compat_predicate(
                     .any(|item| {
                         bota_core::item_def(item.id).is_some_and(|def| {
                             matches!(def.effect, bota_core::UseSpec::Invisibility(_))
-                        })
+                        }) && (!check_cooldown
+                            || (item.cooldown_left == 0
+                                && item.mute_left == 0
+                                && unit.mana >= item.mana_cost))
                     });
                 ability || item
             }

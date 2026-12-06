@@ -124,7 +124,7 @@ fn minions_are_the_owned_units_besides_heroes_couriers_and_wards() {
 #[test]
 fn invisibility_comes_from_a_learned_ability_or_an_inventory_item() {
     let mut rig = Rig::new(|snapshot, own| {
-        for id in [SUMMON, ILLUSION] {
+        for id in [SUMMON, ILLUSION, WARD] {
             add_body(
                 snapshot,
                 own,
@@ -137,18 +137,50 @@ fn invisibility_comes_from_a_learned_ability_or_an_inventory_item() {
         let mut walk = unit_mut(snapshot, own).abilities[0];
         walk.id = AbilityId::SHADOW_WALK;
         walk.level = Some(1);
+        walk.cooldown_left = 0;
         unit_mut(snapshot, entity(SUMMON)).abilities.push(walk);
+
         let backpack = unit_mut(snapshot, entity(ILLUSION));
         backpack.items = vec![None; 9];
         backpack.items[6] = Some(item("item_shadow_amulet"));
+
+        let carrier = unit_mut(snapshot, entity(WARD));
+        carrier.items = vec![None; 9];
+        carrier.items[0] = Some(item("item_shadow_amulet"));
     });
     publish(&mut rig, "walker", entity(SUMMON));
     publish(&mut rig, "packer", entity(ILLUSION));
+    publish(&mut rig, "carrier", entity(WARD));
     rig.run(
-        "assert(walker:HasInvisibility(true)) assert(not packer:HasInvisibility(false)) \
-         assert(not GetBot():HasInvisibility(true))",
+        "assert(walker:HasInvisibility(false)) assert(walker:HasInvisibility(true)) \
+         assert(carrier:HasInvisibility(false)) assert(carrier:HasInvisibility(true)) \
+         assert(not packer:HasInvisibility(false)) assert(not packer:HasInvisibility(true)) \
+         assert(not GetBot():HasInvisibility(false)) assert(not GetBot():HasInvisibility(true))",
     )
-    .expect("a learned ability counts, a backpack item and a hero without either do not");
+    .expect(
+        "learned ability and inventory item count when ready; backpack item and bare hero do not",
+    );
+
+    {
+        let mut state = rig.state.borrow_mut();
+        let snapshot = state.snapshot.as_mut().expect("snapshot");
+        unit_mut(snapshot, entity(SUMMON))
+            .abilities
+            .last_mut()
+            .expect("shadow walk")
+            .cooldown_left = 150;
+        unit_mut(snapshot, entity(WARD)).items[0]
+            .as_mut()
+            .expect("shadow amulet")
+            .cooldown_left = 150;
+    }
+    rig.run(
+        "assert(walker:HasInvisibility(false)) assert(not walker:HasInvisibility(true)) \
+         assert(carrier:HasInvisibility(false)) assert(not carrier:HasInvisibility(true))",
+    )
+    .expect(
+        "HasInvisibility(true) must return false while invisibility ability or item is on cooldown",
+    );
 }
 
 #[test]

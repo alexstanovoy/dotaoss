@@ -407,7 +407,7 @@ fn assigned_lane(state: &State, snapshot: &Snapshot) -> u8 {
         .players
         .iter()
         .filter(|player| player.team == state.team)
-        .position(|player| player.slot == state.current_slot)
+        .position(|player| Some(player.slot) == state.current_slot)
         .unwrap_or(0);
     let assigned = state.assigned_lanes.get(rank).copied().unwrap_or(0);
     match assigned {

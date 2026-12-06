@@ -15,11 +15,10 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
         return Ok(0);
     };
     vm.charge_fuel(16 + snapshot.units.len() as u64 * 4)?;
-    let Some(player) = snapshot
-        .players
-        .iter()
-        .find(|player| player.slot == state.current_slot)
-    else {
+    let Some(slot) = state.current_slot else {
+        return Ok(0);
+    };
+    let Some(player) = snapshot.players.iter().find(|player| player.slot == slot) else {
         return Ok(0);
     };
     let Some(courier_known) = snapshot
@@ -30,7 +29,7 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
                 && known.unit.hp > 0
                 && known.unit.kind == UnitKind::Courier
                 && known.unit.team == state.team
-                && known.unit.owner == Some(state.current_slot)
+                && known.unit.owner == Some(slot)
         })
         .min_by_key(|known| known.unit.id)
     else {

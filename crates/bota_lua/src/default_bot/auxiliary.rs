@@ -88,7 +88,7 @@ fn learning(state: &State, snapshot: &Snapshot, own: &UnitView) -> Option<Order>
     if let Some(talents) = snapshot
         .talents
         .iter()
-        .find(|talents| talents.slot == state.current_slot)
+        .find(|talents| Some(talents.slot) == state.current_slot)
         && let Some(allowed) = talents.may_learn
     {
         for slot in 0..8 {

@@ -22,7 +22,6 @@ enum DirectAction {
     MoveDirectly,
     QueueMoveToLocation,
     MoveToUnit,
-    QueueAttackUnit,
 }
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
@@ -32,6 +31,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         &[
             "Action_AttackMove",
             "Action_AttackUnit",
+            "ActionQueue_AttackUnit",
             "Action_ClearActions",
             "Action_UseAbility",
             "Action_UseAbilityOnEntity",
@@ -55,7 +55,6 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
                 "ActionQueue_MoveToLocation",
                 DirectAction::QueueMoveToLocation,
             ),
-            ("ActionQueue_AttackUnit", DirectAction::QueueAttackUnit),
         ],
         direct_action,
     )?;
@@ -130,7 +129,7 @@ fn direct_action(
     kind: DirectAction,
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let (action_type, order, once) = match kind {
+    let (action_type, order) = match kind {
         DirectAction::MoveToUnit => {
             let Some(target) = unit_or_null(context, vm, args, 1)? else {
                 return Ok(0);
@@ -140,20 +139,6 @@ fn direct_action(
                 Order::Move {
                     target: Target::Unit(target),
                 },
-                false,
-            )
-        }
-        DirectAction::QueueAttackUnit => {
-            let Some(target) = unit_or_null(context, vm, args, 1)? else {
-                return Ok(0);
-            };
-            let once = optional_boolean(vm, args, 2)?;
-            (
-                BotActionType::Attack,
-                Order::Attack {
-                    target: Target::Unit(target),
-                },
-                once,
             )
         }
         _ => {
@@ -169,16 +154,16 @@ fn direct_action(
                 Order::Move {
                     target: Target::Pos(pos),
                 },
-                false,
             )
         }
     };
     if matches!(kind, DirectAction::QueueMoveToLocation) {
         vm.charge_fuel(8)?;
     }
-    let mode = match kind {
-        DirectAction::QueueMoveToLocation | DirectAction::QueueAttackUnit => BotActionMode::Queue,
-        _ => BotActionMode::Replace,
+    let mode = if matches!(kind, DirectAction::QueueMoveToLocation) {
+        BotActionMode::Queue
+    } else {
+        BotActionMode::Replace
     };
     context.state.borrow_mut().request_action(
         vm,
@@ -186,7 +171,7 @@ fn direct_action(
         BotAction {
             kind: action_type,
             order,
-            once,
+            once: false,
             effect: None,
         },
         mode,

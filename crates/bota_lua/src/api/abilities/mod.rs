@@ -310,6 +310,9 @@ pub(super) fn view(state: &State, identity: Identity) -> Option<View> {
             ..View::inactive(bota_core::item_def(item)?.key, loot.level)
         });
     }
+    if !state.holds_handle(identity.owner()) {
+        return None;
+    }
     let unit = state.unit(identity.owner());
     let alive = !state.is_dead_hero(identity.owner()) && unit.is_some_and(|unit| unit.hp > 0);
     match identity {
@@ -429,7 +432,7 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
         // Passive innates have no running cooldown. Active ones need a received slot.
         cooldown_left: definition.passive.then_some(0),
         hidden: flagged_hidden(definition),
-        ..View::inactive(definition.key, 1)
+        ..View::inactive(definition.dota_key(), 1)
     })
 }
 
@@ -453,6 +456,12 @@ fn grant_missing(state: &State, owner: EntityId, definition: &bota_core::Ability
         || (definition.granted_by_scepter && upgrades.scepter))
 }
 
+fn cooldown_observed(state: &State, owner: EntityId, unit: Option<&bota_proto::UnitView>) -> bool {
+    unit.map(|unit| unit.team)
+        .or_else(|| state.player(owner).map(|player| player.team))
+        == Some(state.team)
+}
+
 fn ability_view(
     state: &State,
     identity: Identity,
@@ -463,6 +472,7 @@ fn ability_view(
     let owner = identity.owner();
     let definition = bota_core::ability_def(id)?;
     let book = state.ability_book(owner)?;
+    let observed = cooldown_observed(state, owner, unit);
     if let Some(ability) = identity.active_position(book).and_then(|at| book.get(at)) {
         let level = ability.level.unwrap_or(0);
         let learnable = if state.workshop_layout {
@@ -478,20 +488,20 @@ fn ability_view(
             alive && ability.learnable == Some(true)
         };
         return Some(View {
-            key: definition.key,
+            key: definition.dota_key(),
             level,
             range: ability.range.unwrap_or(0),
-            castable: Some(
+            castable: observed.then(|| {
                 alive
                     && unit.is_some_and(|unit| {
                         fully_castable(bota_client_core::order_legality::ability_readiness(
                             unit, ability,
                         ))
-                    }),
-            ),
+                    })
+            }),
             learnable,
             mana_cost: ability.mana_cost.unwrap_or(0),
-            cooldown_left: Some(ability.cooldown_left),
+            cooldown_left: observed.then_some(ability.cooldown_left),
             charges: ability.charges,
             charge_restore_left: ability.charge_restore_left,
             hidden: !ability.visible,
@@ -532,9 +542,11 @@ fn ability_view(
     Some(View {
         range: bota_core::ability_cast_range(id, level),
         mana_cost: bota_core::ability_mana_cost(id, level.max(1)),
+        castable: observed.then_some(false),
         learnable,
+        cooldown_left: observed.then_some(0),
         hidden: script_hidden || swapped_out || grant_missing(state, owner, definition),
-        ..View::inactive(definition.key, level)
+        ..View::inactive(definition.dota_key(), level)
     })
 }
 
@@ -548,10 +560,7 @@ fn item_view(
 ) -> Option<View> {
     let item = state.item(owner, slot).filter(|item| item.id == id)?;
     // Cooldowns are withheld by carrier side, not by the item's original buyer.
-    let observed = unit
-        .map(|unit| unit.team)
-        .or_else(|| state.player(owner).map(|player| player.team))
-        == Some(state.team);
+    let observed = cooldown_observed(state, owner, unit);
     Some(View {
         key: bota_core::item_def(id)?.key,
         level: item.level,
@@ -742,9 +751,10 @@ fn read_ability(
             | "IsTrained"
             | "GetSpecialValueInt"
             | "GetAbilityDamage"
-    ) && identity
-        .active_entry(&state)
-        .is_some_and(|ability| ability.level.is_none())
+    ) && state.holds_handle(identity.owner())
+        && identity
+            .active_entry(&state)
+            .is_some_and(|ability| ability.level.is_none())
     {
         return vm.results(&[Value::Nil]);
     }
@@ -1208,7 +1218,8 @@ pub(super) fn lookup_ability(
     let book = state.ability_book(id).unwrap_or_default();
     vm.charge_fuel(book.len() as u64)?;
     let matches = |id, name: &[u8]| {
-        bota_core::ability_def(id).is_some_and(|definition| definition.key.as_bytes() == name)
+        bota_core::ability_def(id)
+            .is_some_and(|definition| definition.dota_key().as_bytes() == name)
     };
     let name = key(vm);
     if let Some((slot, ability)) = book

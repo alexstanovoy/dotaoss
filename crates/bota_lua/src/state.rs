@@ -674,7 +674,7 @@ pub(crate) struct State {
     pub seats: Vec<BotSeat>,
     pub declared_bots: [bool; 10],
     pub team_desires: TeamDesires,
-    pub current_slot: SlotId,
+    pub current_slot: Option<SlotId>,
     pub snapshot: Option<Snapshot>,
     pub sight: Option<bota_client_core::SightGround>,
     pub sight_prepared: bool,
@@ -717,7 +717,7 @@ impl State {
             seats: seats.to_vec(),
             declared_bots: [false; 10],
             team_desires: TeamDesires::default(),
-            current_slot: seats[0].slot,
+            current_slot: Some(seats[0].slot),
             snapshot: None,
             sight: None,
             sight_prepared: false,
@@ -747,10 +747,12 @@ impl State {
         }
     }
 
+    pub fn active_bot_index(&self) -> Option<usize> {
+        self.seat_index(self.current_slot?)
+    }
+
     pub fn bot_index(&self) -> usize {
-        self.seats
-            .iter()
-            .position(|seat| seat.slot == self.current_slot)
+        self.active_bot_index()
             .expect("active slot belongs to the team")
     }
 
@@ -815,11 +817,12 @@ impl State {
     }
 
     pub fn own_id(&self) -> Option<EntityId> {
+        let slot = self.current_slot?;
         self.snapshot
             .as_ref()?
             .players
             .iter()
-            .find(|player| player.slot == self.current_slot)?
+            .find(|player| player.slot == slot)?
             .unit
     }
 
@@ -1033,7 +1036,7 @@ impl State {
     /// Whether a script may keep a handle to the unit. A Workshop script's handle ends with the unit's place in
     /// its world (an enemy leaving sight, a creep dying), as Dota's does; any other script's lives while the
     /// unit is remembered.
-    fn holds_handle(&self, id: EntityId) -> bool {
+    pub(crate) fn holds_handle(&self, id: EntityId) -> bool {
         if self.workshop_layout {
             self.askable(id)
         } else {
@@ -1057,8 +1060,25 @@ impl State {
             }
         }
         let mut abilities = std::mem::replace(&mut self.abilities, crate::handles::Pinned::new());
-        retired.extend(abilities.retire(|identity| self.keeps_ability(identity)));
+        let retired_abilities = abilities.retire(|identity| self.keeps_ability(identity));
         self.abilities = abilities;
+        if self.workshop_layout {
+            for &table in &retired_abilities {
+                if let Some(identity) = self.ability_identities.value(Value::Table(table))
+                    && !matches!(identity, super::api::abilities::Identity::GroundItem { .. })
+                    && !self.holds_handle(identity.owner())
+                {
+                    self.ability_identities.invalidate(
+                        table,
+                        super::api::abilities::Identity::Placeholder {
+                            unit: INVALID_UNIT,
+                            at: u8::MAX,
+                        },
+                    );
+                }
+            }
+        }
+        retired.extend(retired_abilities);
         retired
     }
 
@@ -1073,21 +1093,30 @@ impl State {
                         .is_some_and(|at| snapshot.loot[at].item == item)
                 })
             }
-            _ => self.tracked(identity.owner()) && super::api::abilities::valid(self, identity),
+            _ => {
+                self.holds_handle(identity.owner()) && super::api::abilities::valid(self, identity)
+            }
         }
     }
 
     pub fn order(&mut self, vm: &mut Vm, order: IssuedOrder) -> Result<(), LuaError> {
+        let Some(index) = self.active_bot_index() else {
+            return Err(vm.error("action requires the active bot"));
+        };
         if self.orders.len() + self.pending_action_orders() >= MAX_ORDERS {
             return Err(vm.error("order limit exceeded"));
         }
         let source = order.unit.or_else(|| self.own_id());
         let replaces_action = !order.queue && self.breaks_once(source, order.order);
-        let index = self.bot_index();
         let body = order
             .unit
             .map_or(Some(0), |unit| self.controller_body(unit));
-        if replaces_action && let Some(body) = body {
+        if order.queue
+            && let Some(body) = body
+            && self.bots[index].actions[body].needs_start()
+        {
+            self.flush_body_action(index, body, source);
+        } else if replaces_action && let Some(body) = body {
             self.reset_body_continuations(index, body, true);
             let action = source
                 .and_then(|source| self.unit(source))
@@ -1107,10 +1136,35 @@ impl State {
         Ok(())
     }
 
+    fn flush_body_action(&mut self, index: usize, body: usize, source: Option<EntityId>) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        let controller = &mut self.bots[index].actions[body];
+        controller.bind(source);
+        if let Some(order) = controller.start_ready(snapshot) {
+            assert!(
+                self.orders.len() < MAX_ORDERS,
+                "controller publication reserved at request time"
+            );
+            self.orders.push(IssuedOrder {
+                unit: if body == 0 { None } else { source },
+                order,
+                queue: controller
+                    .running()
+                    .is_some_and(|running| running.behind_cast),
+            });
+        }
+    }
+
     fn breaks_once(&self, source: Option<EntityId>, order: bota_proto::Order) -> bool {
         use bota_proto::Order;
         match order {
-            Order::Move { .. } | Order::MoveDirection { .. } | Order::Attack { .. } => true,
+            Order::Move { .. }
+            | Order::MoveDirection { .. }
+            | Order::Attack { .. }
+            | Order::Take { .. }
+            | Order::Put { .. } => true,
             Order::Cast { slot, .. } => source
                 .and_then(|id| self.ability_book(id)?.get(usize::from(slot.0)))
                 .and_then(|ability| bota_core::ability_def(ability.id))
@@ -1175,7 +1229,8 @@ impl State {
     /// Whether the current seat drives a unit other than its hero through orders naming it: a
     /// visible living unit of its own side that it owns, as the world admits an addressed order.
     pub(crate) fn drives(&self, known: &KnownUnit) -> bool {
-        self.seat_drives(self.current_slot, known)
+        self.current_slot
+            .is_some_and(|slot| self.seat_drives(slot, known))
     }
 
     fn seat_drives(&self, slot: SlotId, known: &KnownUnit) -> bool {
@@ -1377,11 +1432,13 @@ impl State {
             .count()
     }
     fn pending_action_orders(&self) -> usize {
-        self.bots[self.bot_index()]
-            .actions
-            .iter()
-            .filter(|controller| controller.needs_start())
-            .count()
+        self.active_bot_index().map_or(0, |index| {
+            self.bots[index]
+                .actions
+                .iter()
+                .filter(|controller| controller.needs_start())
+                .count()
+        })
     }
     pub(crate) fn flush_actions(&mut self, index: usize, observe: bool) {
         self.bind_minion_controllers(index);

@@ -21,7 +21,7 @@ pub(super) const HELP: &str = "bota_arena --radiant-scripts DIR --dire-scripts D
   --no-duplicate-heroes        Enforce unique picks across the lobby
   --fuel-per-call N             Callback fuel (default and max 100000000)
   --fuel-per-tick N             Per-team turn fuel (default and max 600000000)
-  --init-fuel N                 Script initialization fuel (default 4000000, max 16000000)
+  --init-fuel N                 Script initialization fuel (default 4000000, max 10000000)
   --parallel-teams              Run both Lua teams on dedicated workers
   --summary-json PATH           Write JSON atomically (default stdout)
 ";
@@ -121,7 +121,8 @@ impl Options {
                     cli::parse_bounded(flag, value, SCRIPT_LIMITS.fuel_per_tick)?;
             }
             "--init-fuel" => {
-                self.initialization_fuel = cli::parse_bounded(flag, value, 16_000_000)?;
+                self.initialization_fuel =
+                    cli::parse_bounded(flag, value, crate::MAX_INITIALIZATION_FUEL)?;
             }
             _ => return Err(format!("unknown option {flag}").into()),
         }

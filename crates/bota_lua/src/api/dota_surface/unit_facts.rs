@@ -167,8 +167,12 @@ fn number(
     name: &str,
 ) -> f64 {
     let definition = base_definition(state, id);
+    let is_hero = body.map_or_else(
+        || state.player(id).is_some(),
+        |unit| unit.kind == UnitKind::Hero,
+    );
     // Only a hero's attributes pay for damage and regeneration; a body told to the seat as any other unit has none.
-    let attributes = if body.is_some_and(|unit| unit.kind == UnitKind::Hero) {
+    let attributes = if is_hero {
         statistics.attributes
     } else {
         Attributes::default()
@@ -203,7 +207,7 @@ fn number(
             0.0
         }
         "GetBountyGoldMin" | "GetBountyGoldMax" => {
-            if body.is_some_and(|unit| unit.kind == UnitKind::Hero) {
+            if is_hero {
                 f64::from(bota_core::hero_bounty(i32::from(level), 0, false))
             } else {
                 definition.map_or(0.0, |definition| {
@@ -216,7 +220,7 @@ fn number(
             }
         }
         "GetBountyXP" => {
-            if body.is_some_and(|unit| unit.kind == UnitKind::Hero) {
+            if is_hero {
                 // The host is not told a hero's experience: the least its level can hold.
                 let held = rules::XP_THRESHOLDS
                     .get(usize::from(level.max(1)) - 1)

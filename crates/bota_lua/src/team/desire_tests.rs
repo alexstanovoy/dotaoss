@@ -55,14 +55,15 @@ fn advance(local: &mut bota_server::local::LocalMatch, sessions: &mut [ClientSes
 fn team_desire_pairs_reset_missing_returns_to_native_policy() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = team(
-        "local frame=0 function TeamThink() frame=frame+1 GetBot():Action_MoveToLocation(Vector(0,0,0)) end function UpdatePushLaneDesires() if frame==1 then return {0.125,0.375,0.625} end end function UpdateDefendLaneDesires() return {0.75,0.5,0.25} end",
+        "local frame=0 function TeamThink() frame=frame+1 assert(GetBot()==nil) end function UpdatePushLaneDesires() if frame==1 then return {0.125,0.375,0.625} end end function UpdateDefendLaneDesires() return {0.75,0.5,0.25} end",
     );
     let first = lua.think(&sessions[0]).expect("first turn");
     assert!(first.failures.is_empty(), "{:?}", first.failures);
-    assert!(first.bots[0].orders.iter().any(|order| order.order
-        == bota_proto::Order::Move {
-            target: bota_proto::Target::Pos(bota_proto::Vec2::from_ints(9216, 9216))
-        }));
+    assert!(
+        first.bots[0].orders.is_empty(),
+        "TeamThink runs without binding a bot seat: {:?}",
+        first.bots[0].orders
+    );
     assert_eq!(
         values(lua.state.borrow().team_desires.push),
         Some([0.125, 0.375, 0.625])
@@ -104,9 +105,33 @@ fn malformed_team_desires_preserve_callback_orders_without_partial_desire_update
     ] {
         let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
         let source = format!(
-            "local frame=0 function TeamThink() frame=frame+1 GetBot():Action_MoveToLocation(Vector(0,0,0)) end function UpdatePushLaneDesires() if frame==1 then return {{0.125,0.375,0.625}} end return {{0.5,0.25,0.125}} end function UpdateDefendLaneDesires() if frame==2 then return {bad} end return {{0.75,0.5,0.25}} end"
+            "local frame=0 function TeamThink() frame=frame+1 assert(GetBot()==nil) end function UpdatePushLaneDesires() if frame==1 then return {{0.125,0.375,0.625}} end return {{0.5,0.25,0.125}} end function UpdateDefendLaneDesires() if frame==2 then return {bad} end return {{0.75,0.5,0.25}} end"
         );
-        let mut lua = team(&source);
+        let mut lua = LuaTeam::new(
+            Team::Radiant,
+            &[BotSeat {
+                slot: SlotId(0),
+                hero: HeroId::SHADOW_FIEND,
+            }],
+            Limits::DEFAULT,
+            support::DEFAULT_KEYS,
+        )
+        .expect("team");
+        lua.add_script(
+            SlotId(0),
+            ScriptKind::TeamDesires,
+            "=team_desires",
+            source.as_bytes(),
+        )
+        .expect("team script");
+        lua.add_script(
+            SlotId(0),
+            ScriptKind::Takeover,
+            "=move",
+            b"function Think() GetBot():Action_MoveToLocation(Vector(0,0,0)) end",
+        )
+        .expect("seat script");
+        lua.set_gc_stress(luagee::GcStress::Full);
         assert!(
             lua.think(&sessions[0])
                 .expect("valid turn")
@@ -129,7 +154,7 @@ fn malformed_team_desires_preserve_callback_orders_without_partial_desire_update
                     target: bota_proto::Target::Pos(bota_proto::Vec2::from_ints(9216, 9216)),
                 }
             )],
-            "the successful TeamThink callback's order remains committed: {bad}"
+            "the seat Think callback's order still commits after a malformed team desire: {bad}"
         );
         assert_eq!(lua.state.borrow().team_desires, before, "{bad}");
         advance(&mut local, &mut sessions);

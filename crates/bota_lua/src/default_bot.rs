@@ -57,12 +57,13 @@ pub(super) fn hero_context(state: &State, allow_workshop: bool) -> Option<(&Snap
     if !workshop && !supported(snapshot) {
         return None;
     }
+    let slot = state.current_slot?;
     let own = state.unit(state.own_id()?)?;
     (own.hp > 0
         && own.max_hp > 0
         && own.kind == UnitKind::Hero
         && own.team == state.team
-        && own.owner == Some(state.current_slot)
+        && own.owner == Some(slot)
         && state.player(own.id)?.respawn_left == 0)
         .then_some((snapshot, own))
 }

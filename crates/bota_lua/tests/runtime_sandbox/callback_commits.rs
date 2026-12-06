@@ -79,7 +79,13 @@ fn callback_errors_keep_issued_orders_and_do_not_skip_later_callbacks() {
 fn a_team_callback_error_does_not_cancel_the_heros_think() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = host();
-    lua.add_script(SlotId(0),ScriptKind::TeamDesires,"team",b"function TeamThink() GetBot():Action_MoveToLocation(Vector(1,0,0)); error('team callback failed') end").unwrap();
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::TeamDesires,
+        "team",
+        b"function TeamThink() assert(GetBot() == nil); error('team callback failed') end",
+    )
+    .unwrap();
     lua.add_script(
         SlotId(0),
         ScriptKind::Takeover,
@@ -93,7 +99,42 @@ fn a_team_callback_error_does_not_cancel_the_heros_think() {
             .iter()
             .any(|failure| failure.error.to_string().contains("team callback failed"))
     );
-    assert_eq!(turn.bots[0].orders, vec![movement(1), movement(2)]);
+    assert_eq!(turn.bots[0].orders, vec![movement(2)]);
+}
+
+#[test]
+fn mode_on_start_sees_committed_mode_and_desire_even_before_raising() {
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let mut lua = host();
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Mode(1),
+        "laning",
+        br#"
+        function GetDesire() return 0.9 end
+        function OnStart()
+            local bot = GetBot()
+            assert(bot:GetActiveMode() == BOT_MODE_LANING)
+            assert(bot:GetActiveModeDesire() == 0.9)
+            error('on_start failed')
+        end
+        function Think()
+            local bot = GetBot()
+            assert(bot:GetActiveMode() == BOT_MODE_LANING)
+            bot:Action_MoveToLocation(Vector(3,0,0))
+        end
+        "#,
+    )
+    .unwrap();
+    let turn = lua.think(&sessions[0]).unwrap();
+    assert!(
+        turn.failures
+            .iter()
+            .any(|failure| failure.error.to_string().contains("on_start failed")),
+        "{:?}",
+        turn.failures
+    );
+    assert!(turn.bots[0].orders.contains(&movement(3)));
 }
 
 #[test]

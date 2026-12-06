@@ -80,10 +80,13 @@ fn goal(
     unit: bota_proto::EntityId,
     goals: &[(&str, u16)],
 ) -> Result<Option<ItemId>, LuaError> {
+    let Some(current) = state.current_slot else {
+        return Ok(None);
+    };
     let mut held = Vec::with_capacity(24);
     for slot in 0..16 {
         if let Some(item) = state.item(unit, ItemSlot(slot))
-            && item.owner == state.current_slot
+            && item.owner == current
         {
             held.push(item);
         }
@@ -91,7 +94,7 @@ fn goal(
     if let Some(courier) = snapshot.units.iter().find(|known| {
         known.unit.kind == UnitKind::Courier
             && known.unit.team == state.team
-            && known.unit.owner == Some(state.current_slot)
+            && known.unit.owner == Some(current)
     }) {
         held.extend(
             courier
@@ -100,7 +103,7 @@ fn goal(
                 .iter()
                 .take(bota_proto::limits::COURIER_ITEM_SLOTS)
                 .flatten()
-                .filter(|item| item.owner == state.current_slot)
+                .filter(|item| item.owner == current)
                 .copied(),
         );
     }

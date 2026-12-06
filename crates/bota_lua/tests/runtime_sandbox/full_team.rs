@@ -242,7 +242,7 @@ fn modules(roster: &[(Team, HeroId); 10]) -> ModuleBank {
         &mut bank,
         "team_desires",
         r#"
-        function TeamThink() assert(GetBot() and #GetTeamPlayers(GetTeam()) == 5) end
+        function TeamThink() assert(GetBot() == nil and #GetTeamPlayers(GetTeam()) == 5) end
         function UpdatePushLaneDesires() return {0,1,0} end
         function UpdateDefendLaneDesires() return {0,0,0} end
     "#,
