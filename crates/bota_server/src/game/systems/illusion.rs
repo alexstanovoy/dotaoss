@@ -390,6 +390,7 @@ impl World {
                 copy_hp_mana: true,
             });
         }
+        self.disjoint(hero);
         self.call_off_aims_at(hero);
         self.settle();
     }

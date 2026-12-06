@@ -227,6 +227,14 @@ impl World {
             for arrow in arrows {
                 self.end_powershot_flight(&arrow);
             }
+            let shots = self
+                .owned_effects
+                .records
+                .nethertoxin_shots
+                .extract(|shot| shot.pool.owner == entity);
+            for shot in shots {
+                self.end_nethertoxin_flight(&shot, bota_proto::FlightEnd::Expired);
+            }
         }
         self.owned_effects.records.teardown(entity, reason);
         if self.owned_effects.entities_are_idle() {

@@ -85,6 +85,7 @@ impl StateHash for FireSpiritBuff {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct FireSpiritProjectile {
     pub caster: Entity,
+    pub body: Option<Entity>,
     pub lvl: usize,
     pub pos: Vec2,
     pub target: Vec2,
@@ -94,6 +95,10 @@ pub struct FireSpiritProjectile {
 impl StateHash for FireSpiritProjectile {
     fn state_hash(&self, fnv: &mut Fnv) {
         self.caster.state_hash(fnv);
+        if let Some(body) = self.body {
+            0x32u8.state_hash(fnv);
+            body.state_hash(fnv);
+        }
         (self.lvl as u8).state_hash(fnv);
         self.pos.state_hash(fnv);
         self.target.state_hash(fnv);
@@ -386,7 +391,7 @@ impl World {
         else {
             return false;
         };
-        let Some((from, to, _side)) =
+        let Some((from, to, side)) =
             self.validate_point_cast(u, Ab::LAUNCH_FIRE_SPIRIT, target, None)
         else {
             return false;
@@ -413,16 +418,41 @@ impl World {
             );
         }
         if self.phoenix.projectiles.len() >= MAX_PHOENIX_SPIRIT_PROJS {
-            self.phoenix.projectiles.remove(0);
+            let evicted = self.phoenix.projectiles.remove(0);
+            self.finish_fire_spirit_flight(&evicted, bota_proto::FlightEnd::Expired);
         }
+        let facing = if to == from {
+            self.facing_of(u)
+        } else {
+            facing_towards(from, to)
+        };
+        let body = Some(self.launch_linear_flight(
+            u,
+            Ab::LAUNCH_FIRE_SPIRIT,
+            from,
+            facing,
+            side,
+            Fixed::from_int(speed),
+        ));
         self.phoenix.projectiles.push(FireSpiritProjectile {
             caster: u,
+            body,
             lvl: buff_lvl,
             pos: from,
             target: to,
             speed_per_tick,
         });
         true
+    }
+
+    fn finish_fire_spirit_flight(
+        &mut self,
+        proj: &FireSpiritProjectile,
+        reason: bota_proto::FlightEnd,
+    ) {
+        if let Some(body) = proj.body {
+            self.finish_linear_flight(body, proj.pos, None, reason);
+        }
     }
 
     fn end_fire_spirits(&mut self, unit: Entity, reason: RemovalReason) {
@@ -932,15 +962,22 @@ impl World {
         let mut landed = Vec::new();
         let mut i = 0;
         while i < self.phoenix.projectiles.len() {
-            let p = &mut self.phoenix.projectiles[i];
-            p.pos = move_towards(p.pos, p.target, p.speed_per_tick);
-            if p.pos == p.target {
+            let next = {
+                let p = &mut self.phoenix.projectiles[i];
+                p.pos = move_towards(p.pos, p.target, p.speed_per_tick);
+                (p.pos, p.target, p.body)
+            };
+            if let Some(body) = next.2 {
+                self.move_linear_flight(body, next.0);
+            }
+            if next.0 == next.1 {
                 landed.push(self.phoenix.projectiles.swap_remove(i));
             } else {
                 i += 1;
             }
         }
         for p in landed {
+            self.finish_fire_spirit_flight(&p, bota_proto::FlightEnd::Impact);
             self.explode_fire_spirit(p);
         }
     }
@@ -1286,7 +1323,18 @@ impl World {
         }
         self.phoenix.dives.retain(|d| d.caster != entity);
         self.phoenix.spirits.retain(|s| s.caster != entity);
-        self.phoenix.projectiles.retain(|p| p.caster != entity);
+        let mut dropped_projs = Vec::new();
+        let mut p_idx = 0;
+        while p_idx < self.phoenix.projectiles.len() {
+            if self.phoenix.projectiles[p_idx].caster == entity {
+                dropped_projs.push(self.phoenix.projectiles.swap_remove(p_idx));
+            } else {
+                p_idx += 1;
+            }
+        }
+        for proj in dropped_projs {
+            self.finish_fire_spirit_flight(&proj, bota_proto::FlightEnd::Expired);
+        }
         self.phoenix.rays.retain(|r| r.caster != entity);
         let mut orphaned = Vec::new();
         let mut index = 0;

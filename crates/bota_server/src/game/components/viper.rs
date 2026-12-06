@@ -34,6 +34,8 @@ pub struct NethertoxinPool {
 pub struct NethertoxinShot {
     pub pos: Vec2,
     pub pool: NethertoxinPool,
+    #[state_hash(ext = 0xab)]
+    pub body: Option<Entity>,
 }
 
 /// An active Aghanim's Scepter Nose Dive flight.

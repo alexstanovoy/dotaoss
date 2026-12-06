@@ -160,8 +160,42 @@ impl World {
         };
         let aim = self.clamp_cast(c, from, pos, r::NETHERTOXIN_RANGE);
         let pool = self.build_nethertoxin_pool(c, side, aim, lvl);
-        self.register_owned_record(NethertoxinShot { pos: from, pool });
+        let facing = if aim == from {
+            self.facing_of(c)
+        } else {
+            facing_towards(from, aim)
+        };
+        let body = Some(self.launch_linear_flight(
+            c,
+            AbilityId::NETHERTOXIN,
+            from,
+            facing,
+            side,
+            Fixed::from_int(r::NETHERTOXIN_PROJECTILE_SPEED),
+        ));
+        if let Some(oldest) = self
+            .owned_effects
+            .records
+            .nethertoxin_shots
+            .register(NethertoxinShot {
+                pos: from,
+                pool,
+                body,
+            })
+        {
+            self.end_nethertoxin_flight(&oldest, bota_proto::FlightEnd::Expired);
+        }
         true
+    }
+
+    pub(in crate::game) fn end_nethertoxin_flight(
+        &mut self,
+        shot: &NethertoxinShot,
+        reason: bota_proto::FlightEnd,
+    ) {
+        if let Some(body) = shot.body {
+            self.finish_linear_flight(body, shot.pos, None, reason);
+        }
     }
 
     fn build_nethertoxin_pool(
@@ -394,9 +428,13 @@ impl World {
         let step = per_tick(r::units(r::NETHERTOXIN_PROJECTILE_SPEED));
         self.advance_owned_records(|world, shot: &mut NethertoxinShot| {
             shot.pos = bota_core::move_towards(shot.pos, shot.pool.pos, step);
+            if let Some(body) = shot.body {
+                world.move_linear_flight(body, shot.pos);
+            }
             if shot.pos != shot.pool.pos {
                 return true;
             }
+            world.end_nethertoxin_flight(shot, bota_proto::FlightEnd::Impact);
             world.register_owned_record(shot.pool);
             false
         });
