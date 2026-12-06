@@ -18,15 +18,19 @@ fn ability_slot(h: &ContractHarness, seat: usize, ability: AbilityId) -> Ability
     AbilitySlot(idx as u8)
 }
 
-fn setup_channel_arena(
+fn setup_channel_arena_with_ally(
     solo_mid: bool,
     hero: HeroId,
     target_hero: HeroId,
+    ally_hero: Option<HeroId>,
 ) -> (ContractHarness, Vec2) {
-    let picks = vec![
+    let mut picks = vec![
         pick(0, Team::Radiant, hero),
         pick(1, Team::Dire, target_hero),
     ];
+    if let Some(ally) = ally_hero {
+        picks.push(pick(2, Team::Radiant, ally));
+    }
     let mut cfg = if solo_mid {
         config_solo_mid(picks, true)
     } else {
@@ -56,10 +60,26 @@ fn setup_channel_arena(
             at: mid + Vec2::from_ints(220, 0),
         },
     );
+    if ally_hero.is_some() {
+        h.cheat(
+            2,
+            Cheat::Teleport {
+                at: mid + Vec2::from_ints(120, 0),
+            },
+        );
+    }
     h.cheat(1, Cheat::Levels { count: 29 });
     h.cheat(0, Cheat::Refresh);
     h.step_idle(2);
     (h, mid)
+}
+
+fn setup_channel_arena(
+    solo_mid: bool,
+    hero: HeroId,
+    target_hero: HeroId,
+) -> (ContractHarness, Vec2) {
+    setup_channel_arena_with_ally(solo_mid, hero, target_hero, None)
 }
 
 fn observe_channel(h: &mut ContractHarness, ability: AbilityId, target: Target, min_elapsed: u32) {
@@ -81,7 +101,7 @@ fn observe_channel(h: &mut ContractHarness, ability: AbilityId, target: Target, 
         let mut foe_bodies = foe
             .units
             .iter()
-            .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero);
+            .filter(|u| u.owner == Some(SlotId(0)) && u.kind == UnitKind::Hero);
         if let Some(ch) = own_ch
             && ch.ability == ability
         {
@@ -122,6 +142,7 @@ fn observe_channel(h: &mut ContractHarness, ability: AbilityId, target: Target, 
 #[derive(Clone, Copy)]
 enum ChannelAim {
     EnemyUnit,
+    AlliedUnit,
     GroundOffset(i32),
     NoTarget,
 }
@@ -138,7 +159,8 @@ fn max_rank_talented_channels_never_trip_client_channel_bound() {
         (
             HeroId::RIKI,
             AbilityId::TRICKS_OF_THE_TRADE,
-            ChannelAim::GroundOffset(100),
+            // Dota 7.42a: Scepter +1.0s Tricks of the Trade duration applies on ally casts.
+            ChannelAim::AlliedUnit,
             85,
         ),
         (
@@ -185,10 +207,14 @@ fn max_rank_talented_channels_never_trip_client_channel_bound() {
         ),
     ];
     for (hero, ability, aim, min_elapsed) in cases {
-        let (mut h, mid) = setup_channel_arena(true, hero, HeroId::PUDGE);
+        let ally = matches!(aim, ChannelAim::AlliedUnit).then_some(HeroId::SVEN);
+        let (mut h, mid) = setup_channel_arena_with_ally(true, hero, HeroId::PUDGE, ally);
         let target = match aim {
             ChannelAim::EnemyUnit => {
                 Target::Unit(h.handle_of(0, h.local.hero_of(1).unwrap()).unwrap())
+            }
+            ChannelAim::AlliedUnit => {
+                Target::Unit(h.handle_of(0, h.local.hero_of(2).unwrap()).unwrap())
             }
             ChannelAim::GroundOffset(dx) => Target::Pos(mid + Vec2::from_ints(dx, 0)),
             ChannelAim::NoTarget => Target::None,

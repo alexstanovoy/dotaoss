@@ -7649,25 +7649,15 @@ fn physical_lifesteal_requires_physical_damage_not_muerta_pierce_the_veil_magica
     h.give(1, "item_heart");
     h.advance(2);
 
-    // Activate Pierce the Veil (converts Muerta's attacks to DamageKind::Magical).
-    let ult = h.ability_slot(0, "muerta_pierce_the_veil");
-    h.order(
-        0,
-        Order::Cast {
-            slot: ult,
-            target: Target::None,
-        },
-    );
-    h.advance(15);
-
     let muerta_ent = h.hero_entity(0);
     let sven_ent = h.hero_entity(1);
+
+    // 1. Without Pierce the Veil active, physical lifesteal (Satanic 25%, zero spell lifesteal)
+    // must NOT heal from a `DamageKind::Magical` attack blow.
     if let Some(hp) = h.game.world_mut().health.get_mut(muerta_ent) {
         hp.hp = Fixed::from_int(300);
     }
     let muerta_hp_before = h.game.world().health.get(muerta_ent).unwrap().hp.to_int();
-
-    // Deliver one magical attack blow from Pierce the Veil Muerta.
     let mut hit = bota_server::game::Hit::spell(
         Some(muerta_ent),
         None,
@@ -7686,14 +7676,47 @@ fn physical_lifesteal_requires_physical_damage_not_muerta_pierce_the_veil_magica
     assert_eq!(
         h.damage_amounts(0, sven_ent),
         [292],
-        "precondition: Muerta's magical attack damaged Sven"
+        "precondition: magical attack damaged Sven"
     );
     let muerta_healed =
         h.game.world().health.get(muerta_ent).unwrap().hp.to_int() - muerta_hp_before;
-    // Buggy Satanic 25% would heal ~75 HP on the magical hit; one tick of natural regen stays under 1 HP.
     assert_eq!(
         muerta_healed, 0,
-        "COMB-16: physical lifesteal (Satanic) must NOT heal from DamageKind::Magical attacks (got +{muerta_healed} HP)"
+        "COMB-16: physical lifesteal (Satanic) must NOT heal from DamageKind::Magical attacks without Pierce the Veil (got +{muerta_healed} HP)"
+    );
+
+    // 2. Dota 7.41+: Activating Pierce the Veil explicitly converts Muerta's physical lifesteal
+    // (Satanic 25%) into spell lifesteal, healing 292 * 25% = 73 HP on the magical attack.
+    let ult = h.ability_slot(0, "muerta_pierce_the_veil");
+    h.order(
+        0,
+        Order::Cast {
+            slot: ult,
+            target: Target::None,
+        },
+    );
+    h.advance(15);
+    if let Some(hp) = h.game.world_mut().health.get_mut(muerta_ent) {
+        hp.hp = Fixed::from_int(300);
+    }
+    let veil_hp_before = h.game.world().health.get(muerta_ent).unwrap().hp.to_int();
+    let mut veil_hit = bota_server::game::Hit::spell(
+        Some(muerta_ent),
+        None,
+        sven_ent,
+        400,
+        DamageKind::Magical,
+        rules::NOMINAL_BP,
+    );
+    veil_hit.attack = true;
+    veil_hit.spell = false;
+    veil_hit.striker = Some(bota_core::Striker::of(UnitKind::Hero, true));
+    h.game.world_mut().hits.push_back(veil_hit);
+    h.advance(1);
+    let veil_healed = h.game.world().health.get(muerta_ent).unwrap().hp.to_int() - veil_hp_before;
+    assert_eq!(
+        veil_healed, 73,
+        "Dota 7.41+: Pierce the Veil converts Satanic 25% physical lifesteal to spell lifesteal (292 * 25% = 73 HP)"
     );
 }
 

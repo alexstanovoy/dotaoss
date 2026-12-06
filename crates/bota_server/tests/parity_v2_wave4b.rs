@@ -2644,8 +2644,11 @@ mod shard_14 {
                 mana: 100,
             },
         );
-        // Bite adds its 250 flat damage to Undying's attack damage before Axe's armor.
-        let paid = bota_core::Damage::whole(250 + game.hero(0).attack_damage_min).mitigate(
+        // Dota 7.42a: Bite lands an instant physical attack (+250 flat bonus) so Axe's innate
+        // 16 melee damage block and attack damage spread apply before Axe's armor.
+        let paid_min = bota_core::Damage::whole(250 + game.hero(0).attack_damage_min - 16)
+            .mitigate(bota_proto::DamageKind::Physical, game.hero(1).armor, 0);
+        let paid_max = bota_core::Damage::whole(250 + game.hero(0).attack_damage_max).mitigate(
             bota_proto::DamageKind::Physical,
             game.hero(1).armor,
             0,
@@ -2656,7 +2659,12 @@ mod shard_14 {
         let damage: i32 = damage_to(&game.events[0], target, AbilityId::UNDYING_BITE)
             .into_iter()
             .sum();
-        assert_eq!(damage, paid.ceil(), "Bite reports paid damage rounded up");
+        assert!(
+            (paid_min.ceil()..=paid_max.ceil()).contains(&damage),
+            "Bite reports paid attack damage within [{}, {}], got {damage}",
+            paid_min.ceil(),
+            paid_max.ceil()
+        );
         let undying = game.hero(0).id;
         let healed: i32 = game.events[0]
             .iter()
@@ -2670,10 +2678,9 @@ mod shard_14 {
                 _ => None,
             })
             .sum();
-        assert_eq!(
-            healed,
-            paid.floor(),
-            "Bite heals from the exact damage with the existing heal reporting rule"
+        assert!(
+            (damage - 1..=damage).contains(&healed),
+            "Bite heals for the exact damage it dealt (damage={damage}, healed={healed})"
         );
     }
 

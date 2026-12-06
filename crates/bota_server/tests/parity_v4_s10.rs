@@ -1557,7 +1557,14 @@ fn meepo_geomancy_grants_tree_hp_regen_near_trees() {
     let mut m = Scenario::duel(HeroId::MEEPO, HeroId::AXE);
     m.place(1, Vec2::from_ints(14000, 14000));
     // Place Meepo in open clearing (no tree within 250u) and record HP regen.
-    m.place(0, ARENA);
+    let open = Vec2::from_ints(8192, 8192);
+    assert!(
+        m.trees()
+            .iter()
+            .all(|t| !t.within(open, Fixed::from_int(250))),
+        "fixture open spot must have no tree within 250u"
+    );
+    m.place(0, open);
     m.advance(rules::FOUNTAIN_HEAL_LINGER_TICKS + 5);
     let regen_open = m.hero(0).hp_regen;
     // Move Meepo next to a tree (within 250u).

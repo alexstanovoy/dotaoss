@@ -368,7 +368,8 @@ fn phantom_assassin_fan_of_knives_degen_dot_and_coup_de_grace_deadly_focus_and_r
     fx.world.refresh_stats();
     let hp0 = fx.hp(fx.foe);
     fx.cast(0, FAN, Target::None);
-    fx.step(6);
+    // 0.15s cast point (5 ticks) + 150u ring travel at 1000 u/s (5 ticks).
+    fx.step(12);
     assert!(fx.has_effect(fx.foe, EffectId::FAN_OF_KNIVES));
     assert!(fx.world.broken(fx.foe));
     assert_eq!(

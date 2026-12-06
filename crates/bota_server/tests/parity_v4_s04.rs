@@ -1697,9 +1697,10 @@ fn spirit_breaker_planar_pocket_redirects_enemy_ally_spell() {
     );
 
     // Enemy Dark Seer casts allied Surge on Planar-Pocketed enemy Axe -> must redirect onto Spirit Breaker.
+    // Surge has a 0.4s (12-tick) cast point plus turn time.
     let axe_for_ds = m.hero_handle(2, 1);
     m.cast(2, AbilityId::SURGE, Target::Unit(axe_for_ds));
-    m.wait(10);
+    m.wait(20);
 
     assert!(
         m.has_effect(0, EffectId::DARK_SEER_SURGE) && !m.has_effect(1, EffectId::DARK_SEER_SURGE),

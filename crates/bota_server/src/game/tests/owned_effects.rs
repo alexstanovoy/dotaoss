@@ -501,12 +501,14 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
-            0x9b50_3e77_7e76_30cb,
+            // Split Earth stun duration is 1.7s (51 ticks) in Dota 7.42a.
+            0x79e5_e612_3ef4_1a16,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
-            0x2cb0_1dce_9c85_1cb0,
+            // Ice Vortex no longer drags enemies in Dota 7.42a.
+            0xefe5_8f78_9e95_ac1b,
         ),
         (HeroId::SVEN, None, 0x51fa_0b39_99ef_15c9),
     ];

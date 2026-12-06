@@ -712,10 +712,10 @@ mod shard_04 {
         game.game.take_records();
         game.cast(0, multishot, Target::Pos(game.hero(1).pos));
         assert!(
-            game.wait_for(SECOND, |game| game
-                .hero(0)
-                .channel
-                .is_some_and(|ch| ch.ability == AbilityId::MULTISHOT)),
+            game.wait_for(SECOND, |game| has_effect(
+                game.hero(0),
+                EffectId::MULTISHOT_CHANNEL
+            )),
             "setup: the first Multishot volley has been released"
         );
         game.advance(3);
@@ -2072,11 +2072,19 @@ mod shard_10 {
         ];
         let mut delays = Vec::new();
         for (kind, spell) in cases {
+            // Dota 7.38+: Froglet/GrownFrog spike AI requires >= 3 enemies in crowd radius.
             let mut game = Match::new(
-                &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
+                &[
+                    (Team::Radiant, HeroId::AXE),
+                    (Team::Radiant, HeroId::SVEN),
+                    (Team::Radiant, HeroId::LION),
+                    (Team::Dire, HeroId::PUDGE),
+                ],
                 false,
             );
-            game.place(1, ARENA + Vec2::from_ints(1200, 400));
+            game.place(1, ARENA + Vec2::from_ints(0, 80));
+            game.place(2, ARENA + Vec2::from_ints(0, -80));
+            game.place(3, ARENA + Vec2::from_ints(1200, 400));
             game.cheat(0, Cheat::AllVision { on: true });
             game.cheat(0, Cheat::StartGame);
             game.game

@@ -1506,10 +1506,11 @@ fn juggernaut_omnislash_waits_grace_period_before_ending() {
 fn shadow_demon_demonic_cleanse_does_not_share_scepter_charges_with_demonic_purge() {
     let mut game = Match::duel(HeroId::SHADOW_DEMON, HeroId::AXE);
     game.cheat(0, Cheat::Levels { count: 11 });
-    let purge = game.learn_to(0, AbilityId::DEMONIC_PURGE, 2);
+    game.learn_to(0, AbilityId::DEMONIC_PURGE, 2);
     game.give_key(0, "item_aghanims_shard");
     game.give_key(0, "item_ultimate_scepter");
     game.wait(5);
+    let purge = game.slot(0, AbilityId::DEMONIC_PURGE);
     let cleanse = game.slot(0, AbilityId::DEMONIC_CLEANSE);
 
     let purge_charges_before = game.hero(0).abilities[usize::from(purge.0)].charges;

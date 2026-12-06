@@ -322,10 +322,16 @@ fn demonic_purge_pierces_bkb_dispels_breaks_with_scepter_and_cleanse_heals_ally(
     if let Some(h) = f.world.health.get_mut(f.hero) {
         h.hp = Fixed::from_int(300);
     }
+    let purge_charges_before = f.world.remaining_charges(f.hero, AbilityId::DEMONIC_PURGE);
     assert!(
         f.world
             .begin_ability(f.hero, AbilitySlot(4), Target::Unit(wire_id(f.hero))),
-        "Shard Demonic Cleanse must succeed on self/ally using shared Scepter charge"
+        "Shard Demonic Cleanse must succeed on self/ally on its own standalone cooldown"
+    );
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::DEMONIC_PURGE),
+        purge_charges_before,
+        "Demonic Cleanse must not consume a Scepter Demonic Purge charge"
     );
     assert!(
         !f.has_effect(f.hero, EffectId::SHADOW_DEMON_DISSEMINATE),
@@ -609,7 +615,8 @@ fn purge_reflection_uses_no_reflector_charges_and_linkens_still_spends_original(
         wait(&f.world, reflector, 5),
         cooldown - (f.world.tick - started)
     );
-    assert_eq!(wait(&f.world, reflector, 4), wait(&f.world, reflector, 5));
+    // 7.42a: Demonic Cleanse has its own standalone cooldown and does not share Purge's Scepter charges.
+    assert_eq!(wait(&f.world, reflector, 4), 0);
 }
 
 #[test]
@@ -824,12 +831,20 @@ fn refresher_and_refresh_cheat_restore_both_shadow_demon_charge_pools() {
             f.use_item(0, 0, Target::None);
             f.step(2);
         }
-        for slot_idx in [0, 4, 5] {
+        for slot_idx in [0, 5] {
             let slot = f.world.abilities.get(f.hero).unwrap().slots[slot_idx];
             let def = bota_core::ability_def(slot.id).expect("ability def");
             assert_eq!(f.world.cast_wait(f.hero, slot, def), 0);
             assert_eq!(f.world.project_ability_charges(f.hero, &slot), (2, 0));
         }
+        // 7.42a: Demonic Cleanse has a standalone cooldown rather than sharing Purge's Scepter charges.
+        let cleanse_slot = f.world.abilities.get(f.hero).unwrap().slots[4];
+        let cleanse_def = bota_core::ability_def(cleanse_slot.id).expect("ability def");
+        assert_eq!(f.world.cast_wait(f.hero, cleanse_slot, cleanse_def), 0);
+        assert_eq!(
+            f.world.project_ability_charges(f.hero, &cleanse_slot),
+            (0, 0)
+        );
 
         f.step(84);
         f.world.fill_pools(f.hero);

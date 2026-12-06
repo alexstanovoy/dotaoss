@@ -300,6 +300,25 @@ fn ethereal_deniable_unit_permits_only_muerta_in_views_and_replay() {
 
     let muerta_id = h.handle_of(0, muerta).unwrap();
     let cm_id = h.handle_of(0, cm).unwrap();
+    // Dota 7.41+: Ethereal attacking is granted passively by Pierce the Veil (not level-1 Supernatural).
+    assert_eq!(unit_of(&h, 0, creep).unwrap().deny, None);
+
+    h.cheat(0, Cheat::Levels { count: 5 });
+    let ult_slot = unit_of(&h, 0, muerta)
+        .unwrap()
+        .abilities
+        .iter()
+        .position(|a| a.id == bota_proto::AbilityId::PIERCE_THE_VEIL)
+        .expect("Muerta has Pierce the Veil");
+    h.step_orders(&[(
+        0,
+        None,
+        Order::Learn {
+            slot: bota_proto::AbilitySlot(ult_slot as u8),
+        },
+    )]);
+    h.step_idle(1);
+
     let deny = unit_of(&h, 0, creep).unwrap().deny.clone();
     assert_eq!(deny, Some(DenyEligibility::Only(vec![muerta_id])));
     assert!(deny.as_ref().unwrap().permits(muerta_id));

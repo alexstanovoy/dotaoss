@@ -1102,11 +1102,11 @@ mod shard_04 {
         let speed = game.hero(0).move_speed;
         game.cast(0, multishot, Target::Pos(ARENA + Vec2::from_ints(300, 0)));
         assert!(
-            game.wait_for(SECOND, |game| game
-                .hero(0)
-                .channel
-                .is_some_and(|ch| ch.ability == AbilityId::MULTISHOT)),
-            "setup: Drow is channeling Multishot"
+            game.wait_for(SECOND, |game| has_effect(
+                game.hero(0),
+                EffectId::MULTISHOT_CHANNEL
+            )),
+            "setup: Drow is firing Multishot"
         );
         game.order(
             0,
@@ -1117,13 +1117,12 @@ mod shard_04 {
         game.advance(5);
         let drow = game.hero(0);
         assert!(
-            drow.channel
-                .is_some_and(|ch| ch.ability == AbilityId::MULTISHOT)
+            has_effect(drow, EffectId::MULTISHOT_CHANNEL)
                 && drow.pos != origin
                 && (drow.move_speed.raw - (speed * Fixed::from_ratio(65, 100)).raw).abs()
                     <= Fixed::ONE.raw,
-            "Drow should walk at 65% speed without canceling Multishot: channel={:?}, moved={}, speed={}/{} (Q16.16)",
-            drow.channel,
+            "Drow should walk at 65% speed without canceling Multishot: active={}, moved={}, speed={}/{} (Q16.16)",
+            has_effect(drow, EffectId::MULTISHOT_CHANNEL),
             drow.pos != origin,
             drow.move_speed.raw,
             speed.raw
@@ -1137,11 +1136,11 @@ mod shard_04 {
         let dust = game.give(0, "item_dust");
         game.cast(0, multishot, Target::Pos(game.hero(1).pos));
         assert!(
-            game.wait_for(SECOND, |game| game
-                .hero(0)
-                .channel
-                .is_some_and(|ch| ch.ability == AbilityId::MULTISHOT)),
-            "setup: Drow is channeling Multishot"
+            game.wait_for(SECOND, |game| has_effect(
+                game.hero(0),
+                EffectId::MULTISHOT_CHANNEL
+            )),
+            "setup: Drow is firing Multishot"
         );
         let rejects = game.send(
             0,
@@ -1156,10 +1155,10 @@ mod shard_04 {
             matches!(event, EventKind::ItemUsed { item, .. }
             if *item == item_by_key("item_dust").unwrap())
         });
-        let channel = game.hero(0).channel;
+        let active = has_effect(game.hero(0), EffectId::MULTISHOT_CHANNEL);
         assert!(
-            used && channel.is_some_and(|channel| channel.ability == AbilityId::MULTISHOT),
-            "Dust should activate during Multishot without canceling it: used={used}, channel={channel:?}, rejections={rejects:?}"
+            used && active,
+            "Dust should activate during Multishot without canceling it: used={used}, active={active}, rejections={rejects:?}"
         );
     }
 
