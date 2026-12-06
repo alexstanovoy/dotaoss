@@ -3666,7 +3666,7 @@ impl Converter {
                 }
                 hero_upgrades.insert(seat.slot, (mod_flags.upgrades, mod_flags.scepter_active));
                 let died_at = self.hero_died_at_secs.get(&seat.slot).copied();
-                let kit_snap = read_hero_kit(
+                let mut kit_snap = read_hero_kit(
                     ent,
                     seat.hero,
                     seat.slot,
@@ -3696,7 +3696,7 @@ impl Converter {
                         read_i32(ent, layout.total_ability_points.as_ref()).unwrap_or(0),
                         ab_pts,
                     ),
-                    &kit_snap,
+                    &mut kit_snap,
                 ) {
                     self.orders
                         .push_synthetic(seat.slot, scepter_choice_order(option));
@@ -4100,7 +4100,7 @@ impl Converter {
                     &mut events,
                 );
 
-                let kit_snap = read_hero_kit(
+                let mut kit_snap = read_hero_kit(
                     ent,
                     hid,
                     slot,
@@ -4130,7 +4130,7 @@ impl Converter {
                         read_i32(ent, layout.total_ability_points.as_ref()).unwrap_or(0),
                         ab_pts,
                     ),
-                    &kit_snap,
+                    &mut kit_snap,
                 ) {
                     self.orders
                         .push_synthetic(slot, scepter_choice_order(option));
@@ -7089,7 +7089,7 @@ fn observe_scepter_choice(
     watches: &mut FxHashMap<SlotId, ScepterChoiceWatch>,
     (slot, hero): (SlotId, HeroId),
     (total_points, unspent_points): (i32, i32),
-    kit: &crate::kit::HeroKitSnapshot,
+    kit: &mut crate::kit::HeroKitSnapshot,
 ) -> Option<u8> {
     if hero != HeroId::INVOKER {
         return None;
@@ -7111,7 +7111,10 @@ fn observe_scepter_choice(
         elsewhere: i32::try_from(kit.talents.learned.bits.count_ones()).unwrap_or(0)
             + i32::from(kit.talents.attribute_bonus),
     };
-    watches.entry(slot).or_default().observe(sample)
+    let watch = watches.entry(slot).or_default();
+    let chosen = watch.observe(sample);
+    watch.show_raised_maximum(&mut kit.abilities);
+    chosen
 }
 
 fn scepter_choice_order(option: u8) -> Order {

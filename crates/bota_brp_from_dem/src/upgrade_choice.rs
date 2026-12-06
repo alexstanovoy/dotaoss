@@ -5,6 +5,11 @@
 //! higher; the same orb whether the Scepter is held, dropped or bought again). So the choice is
 //! the first sample in which an orb rose without a skill point spent on it.
 
+use bota_proto::{AbilityId, AbilityView};
+
+/// The orbs in the order of an option: the option n raises ORBS[n - 1].
+const ORBS: [AbilityId; 3] = [AbilityId::QUAS, AbilityId::WEX, AbilityId::EXORT];
+
 /// One look at an Invoker's orbs and skill points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct OrbSample {
@@ -27,6 +32,31 @@ impl ScepterChoiceWatch {
     /// The option chosen, counted from 1 like the order's; 0 until one is seen.
     pub(crate) fn option(&self) -> u8 {
         self.option
+    }
+
+    /// Raises the maximum of the orb the chosen option raises, as the game's own view does: the
+    /// replay carries the orb's level (learned and one more) but never its maximum, which would
+    /// otherwise read one short of the level at its top (8 of 8 where the game shows 8 of 9).
+    /// Only while the latest sample shows the bonus level: with the Scepter away every orb shows
+    /// what points paid for and nothing more.
+    pub(crate) fn show_raised_maximum(&self, abilities: &mut [AbilityView]) {
+        let Some(latest) = self.before else {
+            return;
+        };
+        let paid = latest.spent - latest.elsewhere;
+        let shown: i32 = latest.orbs.iter().map(|&level| i32::from(level)).sum();
+        if self.option == 0 || shown <= paid {
+            return;
+        }
+        let raised = ORBS[usize::from(self.option - 1)];
+        let Some(view) = abilities.iter_mut().find(|view| view.id == raised) else {
+            return;
+        };
+        let kind_maximum =
+            bota_core::ability_def(raised).map_or(view.max_level, |def| def.max_level);
+        view.max_level = kind_maximum
+            .saturating_add(1)
+            .max(view.level.unwrap_or_default());
     }
 
     /// Takes the hero's next sample, in time order. Answers the option when this sample shows the
@@ -121,6 +151,94 @@ mod tests {
             [None, None],
             "two orbs rose and one point paid: unresolved"
         );
+    }
+
+    fn orb_views(levels: [u8; 3]) -> [AbilityView; 3] {
+        let view = |id, level| AbilityView {
+            alternate_action: None,
+            courier_role: None,
+            enabled: None,
+            visible: true,
+            id,
+            level: Some(level),
+            max_level: 8,
+            cooldown_left: 0,
+            mana_cost: Some(0),
+            range: Some(0),
+            aim: bota_proto::Aim::Own,
+            passive: true,
+            on: false,
+            learnable: Some(false),
+            charges: 0,
+            charge_restore_left: 0,
+        };
+        [
+            view(ORBS[0], levels[0]),
+            view(ORBS[1], levels[1]),
+            view(ORBS[2], levels[2]),
+        ]
+    }
+
+    fn maximums(views: &[AbilityView]) -> Vec<u8> {
+        views.iter().map(|view| view.max_level).collect()
+    }
+
+    /// The watch after the samples, and the orb views the last of them shows.
+    fn shown_after(samples: &[OrbSample]) -> [AbilityView; 3] {
+        let (watch, _) = watch(samples);
+        let latest = samples.last().expect("a sample").orbs;
+        let mut views = orb_views(latest);
+        watch.show_raised_maximum(&mut views);
+        views
+    }
+
+    #[test]
+    fn the_chosen_orb_below_its_top_shows_one_maximum_above_the_kind() {
+        let views = shown_after(&[sample([7, 8, 8], 23, 0), sample([7, 9, 8], 23, 0)]);
+        assert_eq!(maximums(&views), [8, 9, 8], "Wex at 8 of 9");
+    }
+
+    #[test]
+    fn the_chosen_orb_learned_to_its_top_shows_nine_of_nine() {
+        let views = shown_after(&[sample([8, 8, 8], 24, 0), sample([8, 8, 9], 24, 0)]);
+        assert_eq!(maximums(&views), [8, 8, 9], "Exort at 9 of 9");
+    }
+
+    #[test]
+    fn the_chosen_orb_learned_a_point_after_the_choice_keeps_its_raised_maximum() {
+        let views = shown_after(&[
+            sample([7, 8, 8], 23, 0),
+            sample([8, 8, 8], 23, 0),
+            sample([9, 8, 8], 24, 0),
+        ]);
+        assert_eq!(maximums(&views), [9, 8, 8], "Quas at 9 of 9 after a point");
+    }
+
+    #[test]
+    fn no_orb_maximum_is_raised_before_a_choice_is_seen() {
+        let views = shown_after(&[sample([7, 8, 8], 23, 0), sample([7, 8, 8], 23, 0)]);
+        assert_eq!(maximums(&views), [8, 8, 8]);
+    }
+
+    #[test]
+    fn no_orb_maximum_is_raised_while_the_scepter_is_away() {
+        let views = shown_after(&[
+            sample([7, 8, 8], 23, 0),
+            sample([7, 9, 8], 23, 0),
+            sample([7, 8, 8], 23, 0),
+        ]);
+        assert_eq!(maximums(&views), [8, 8, 8], "dropped: nothing unpaid");
+    }
+
+    #[test]
+    fn the_raised_maximum_returns_with_the_scepter_taken_up_again() {
+        let views = shown_after(&[
+            sample([7, 8, 8], 23, 0),
+            sample([7, 9, 8], 23, 0),
+            sample([7, 8, 8], 23, 0),
+            sample([7, 9, 8], 23, 0),
+        ]);
+        assert_eq!(maximums(&views), [8, 9, 8]);
     }
 
     #[test]
