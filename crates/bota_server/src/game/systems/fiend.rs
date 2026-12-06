@@ -51,14 +51,18 @@ impl World {
                         .is_some_and(|pos| pos.within(at, radius + hull))
             })
             .collect();
+        let which = SHADOW_FIEND_RAZES[reach];
         let amount = raze_damage(level, self.souls_of(caster));
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        let damage_amp_bp = self
+            .outgoing_spell_amp_bp(Some(caster), DamageKind::Magical)
+            .saturating_add(
+                self.inflictor_spell_amp_bp(Some(caster), Some(Inflictor::Ability(which))),
+            );
         let stack_damage =
             raze_stack_damage(level, self.has_talent(caster, Talent::RazeStackDamage));
         let shard = self.has_shard(caster);
         let slow_pct = if shard { rules::RAZE_SHARD_SLOW_PCT } else { 0 };
         let swings = self.has_talent(caster, Talent::RazeAttackDamage);
-        let which = SHADOW_FIEND_RAZES[reach];
         let mut heroes_hit: u32 = 0;
         for mark in struck {
             if self.is_non_illusion_hero(mark) {
@@ -113,8 +117,9 @@ impl World {
             mark,
             amount,
             DamageKind::Physical,
-            stats.spell_damage_amp_bp(DamageKind::Physical),
+            rules::NOMINAL_BP,
         );
+        hit.spell = false;
         (hit.amount, hit.effect) = self.class_attack_damage(
             mark,
             amount,
@@ -170,7 +175,12 @@ impl World {
         ) else {
             return false;
         };
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        let damage_amp_bp = self
+            .outgoing_spell_amp_bp(Some(caster), DamageKind::Magical)
+            .saturating_add(self.inflictor_spell_amp_bp(
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::REQUIEM)),
+            ));
         let hold = requiem_fear_ticks(level, self.has_talent(caster, Talent::RequiemFear));
         let fear = Fear {
             first: hold.first,

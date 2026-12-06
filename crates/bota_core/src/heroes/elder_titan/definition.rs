@@ -30,11 +30,11 @@ pub const ELDER_TITAN_ECHO_STOMP_SPIRIT: AbilityData = AbilityData {
         V::plain_aoe("radius", &[D::of("475")]),
         V::plain(
             "sleep_duration",
-            &[D::of("2"), D::of("3"), D::of("4"), D::of("5")],
+            &[D::of("2"), D::of("2.8"), D::of("3.6"), D::of("4.4")],
         ),
         V::with(
             "stomp_damage",
-            &[D::of("60"), D::of("100"), D::of("140"), D::of("180")],
+            &[D::of("65"), D::of("110"), D::of("155"), D::of("200")],
             &[(
                 "special_bonus_unique_elder_titan_2",
                 Bonus::Add(&[D::of("65")]),

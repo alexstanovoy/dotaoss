@@ -116,9 +116,6 @@ pub(crate) fn rabblerouser_damage_amp(
         return 0;
     }
     let wild = attacker_kind == UnitKind::CreepNeutral && attacker_team == Team::Neutral;
-    if attacker_kind == UnitKind::CreepNeutral && !wild {
-        return 0;
-    }
     let controller = owner.get(attacker).copied();
     holders
         .iter()

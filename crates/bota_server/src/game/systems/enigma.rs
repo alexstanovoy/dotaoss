@@ -2,7 +2,7 @@
 //! Midnight Pulse, Event Horizon (innate), and Black Hole.
 
 use bota_core::heroes::enigma::{
-    DEMONIC_CONVERSION_HEALTH_COST, EIDOLON_UNIT, EVENT_HORIZON_VISION_CONE,
+    DEMONIC_CONVERSION_HEALTH_COST, EIDOLON_UNITS, EVENT_HORIZON_VISION_CONE,
 };
 use bota_core::{
     Lv, ModFlags, ModifierKind as Mk, StatDelta, heading_of, move_towards, per_tick, point_ahead,
@@ -268,10 +268,11 @@ impl World {
             }
             _ => super::spawn::SummonIntent::Idle,
         };
+        let def = &EIDOLON_UNITS[lvl.min(EIDOLON_UNITS.len() - 1)];
         let eidolon = self.spawn_summon_with(
             owner,
             Ab::DEMONIC_CONVERSION,
-            &EIDOLON_UNIT,
+            def,
             spot,
             duration_ticks,
             None,
@@ -318,35 +319,26 @@ impl World {
     }
 
     fn apply_eidolon_stats(&mut self, eidolon: Entity, owner: Entity, lvl: usize) {
+        let def = &EIDOLON_UNITS[lvl.min(EIDOLON_UNITS.len() - 1)];
         let conversion = &ENIGMA_DEMONIC_CONVERSION_V;
         let value = |value: &Lv| self.lv_int(owner, value, lvl);
         let hp_pct = value(&conversion.current_health_pct);
         let owner_hp = self.health.get(owner).map_or(Fixed::ZERO, |pool| pool.hp);
         let bonus_hp = (i64::from(owner_hp.raw) * i64::from(hp_pct)
             / (100 * i64::from(Fixed::ONE.raw))) as i32;
-        let max_hp =
-            (value(&conversion.eidelon_max_health) + bonus_hp).max(1) - EIDOLON_UNIT.max_hp;
-        let damage = value(&conversion.eidelon_base_damage)
+        let max_hp = (value(&conversion.eidelon_max_health) + bonus_hp).max(1) - def.max_hp;
+        let spread = value(&conversion.eidolon_damage_spread).max(0);
+        let damage = value(&conversion.eidelon_base_damage) - spread
             + value(&conversion.eidolon_bonus_damage)
-            - EIDOLON_UNIT.damage;
+            - def.damage;
         let stat_delta = |level_value: i32, base: i32| {
             (level_value - base).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
         };
         let delta = StatDelta {
-            move_speed: stat_delta(
-                value(&conversion.eidelon_base_movespeed),
-                EIDOLON_UNIT.move_speed,
-            ),
+            move_speed: stat_delta(value(&conversion.eidelon_base_movespeed), def.move_speed),
             attack_speed: value(&conversion.eidolon_bonus_attack_speed)
                 .clamp(0, i32::from(i16::MAX)) as i16,
-            magic_resist_pct: stat_delta(
-                value(&conversion.eidolon_magic_resist),
-                EIDOLON_UNIT.magic_resist_pct,
-            ),
-            attack_range: stat_delta(
-                value(&conversion.eidolon_attack_range),
-                EIDOLON_UNIT.attack_range,
-            ),
+            attack_range: stat_delta(value(&conversion.eidolon_attack_range), def.attack_range),
             ..StatDelta::ZERO
         };
         if max_hp != 0 || damage != 0 {
@@ -417,7 +409,7 @@ impl World {
         }
 
         if let Some(pos) = self.pos(attacker)
-            && self.alive(info.owner)
+            && self.entities.contains(info.owner)
         {
             let spot =
                 bota_core::clamp_to_map(point_ahead(pos, Angle { brads: 8192 }, rules::units(48)));

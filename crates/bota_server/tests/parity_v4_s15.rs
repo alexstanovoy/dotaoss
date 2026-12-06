@@ -613,6 +613,9 @@ fn enigma_rank_four_eidolon_matches_kv_magic_resist_armor_regen_damage_and_attac
 #[test]
 fn enigma_eidolon_splits_on_sixth_attack_while_enigma_is_dead() {
     let mut game = Match::duel(HeroId::ENIGMA, HeroId::AXE);
+    game.cheat(0, Cheat::AllVision { on: true });
+    // Level Enigma up so his respawn timer outlasts the 6 Eidolon attacks (~9s).
+    game.cheat(0, Cheat::Levels { count: 14 });
     game.learn(0, AbilityId::DEMONIC_CONVERSION);
     game.give(1, "item_heart");
     game.give(1, "item_heart");
@@ -651,18 +654,26 @@ fn enigma_eidolon_splits_on_sixth_attack_while_enigma_is_dead() {
 
     let axe = game.target(0, 1);
     game.order_unit(0, first, Order::Attack { target: axe });
-    // Wait long enough for >6 Eidolon attacks (~1.5s BAT -> 6 attacks ~270 ticks).
-    game.wait(360);
-
+    // Wait long enough for 6 Eidolon attacks (~1.5s BAT -> 6 attacks ~270 ticks) while Enigma stays dead.
+    let split_while_dead = game.until(360, |g| {
+        g.view(0).players[0].respawn_left > 0
+            && g.view(0)
+                .units
+                .iter()
+                .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
+                .count()
+                == 4
+    });
     let count = game
         .view(0)
         .units
         .iter()
         .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
         .count();
-    assert_eq!(
-        count, 4,
-        "An Eidolon must split into a 4th Eidolon on its 6th attack even while Enigma is dead; observed {count} Eidolons"
+    assert!(
+        split_while_dead,
+        "An Eidolon must split into a 4th Eidolon on its 6th attack while Enigma is dead; observed {count} Eidolons (respawn_left={})",
+        game.view(0).players[0].respawn_left
     );
 }
 

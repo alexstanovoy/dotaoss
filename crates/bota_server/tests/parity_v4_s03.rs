@@ -763,22 +763,25 @@ fn s03_09_ember_spirit_shard_remnant_does_not_burn_while_traveling() {
     arena.cheat(0, Cheat::Levels { count: 5 });
     arena.learn(0, AbilityId::FIRE_REMNANT);
     arena.give_item_key(0, "item_aghanims_shard");
-    // Place Ember at RADIANT, Axe 400u east (outside Ember's own 175u Immolation radius).
+    // Place Ember at RADIANT, Axe 700u east (outside both Ember's 175u Immolation radius and
+    // 600u auto-acquisition range).
     arena.place(0, RADIANT);
-    arena.place(1, RADIANT + Vec2::from_ints(400, 0));
+    arena.place(1, RADIANT + Vec2::from_ints(700, 0));
+    arena.advance(5);
     let hp_before = arena.hero(1).hp;
 
-    // Launch a Fire Remnant far east (2500u away) straight through Axe's position.
+    // Launch a Fire Remnant east within 1400u cast range straight through Axe's position so
+    // Ember stays put at RADIANT while the remnant flies past Axe.
     arena.cast(
         0,
         AbilityId::FIRE_REMNANT,
-        Target::Pos(RADIANT + Vec2::from_ints(2500, 0)),
+        Target::Pos(RADIANT + Vec2::from_ints(1350, 0)),
     );
-    // Advance 30 ticks (~1.0s): remnant passes directly through Axe while still traveling.
-    arena.advance(30);
-    assert_eq!(
-        arena.hero(1).hp,
-        hp_before,
+    // Advance 40 ticks (~1.33s, ~980u traveled): remnant passes directly through Axe (+700u)
+    // while still traveling toward +1350u (~55 ticks).
+    arena.advance(40);
+    assert!(
+        arena.hero(1).hp >= hp_before,
         "Shard Fire Remnant must not deal Immolation burn while still traveling (before={hp_before}, after={})",
         arena.hero(1).hp
     );

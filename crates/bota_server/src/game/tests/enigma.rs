@@ -202,9 +202,10 @@ fn enigma_demonic_conversion_summons_split_cap_talents_and_reset() {
     let st = stats_of(&f.world, first);
     assert_eq!(
         st.damage,
-        51 + 25,
-        "level-four Eidolon damage with its talent"
+        48 + 25,
+        "level-four Eidolon min damage (51 - 3 spread) with its talent"
     );
+    assert_eq!(st.damage_spread, 6, "Eidolon damage spread is ±3 (6 span)");
 
     // 6 landed attacks trigger split -> 4 Eidolons total!
     for _ in 0..6 {

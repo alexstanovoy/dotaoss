@@ -11,7 +11,7 @@ use bota_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
-use crate::game::{CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, RemovalReason, World};
+use crate::game::{CooldownAdjust, Entity, InstantAttackSpec, Modifier, RemovalReason, World};
 use bota_core::heroes::ember_spirit::data::{
     EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V, EMBER_SPIRIT_FIRE_REMNANT_V, EMBER_SPIRIT_FLAME_GUARD_V,
     EMBER_SPIRIT_IMMOLATION_V, EMBER_SPIRIT_SEARING_CHAINS_V, EMBER_SPIRIT_SLEIGHT_OF_FIST_V,
@@ -52,6 +52,7 @@ pub struct FireRemnantDash {
     pub waypoints: Vec<Vec2>,
     pub next_idx: usize,
     pub speed_per_tick: Fixed,
+    pub hit: Vec<Entity>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -523,6 +524,7 @@ impl World {
             waypoints,
             next_idx: 0,
             speed_per_tick: per_tick(Fixed::from_int(speed)),
+            hit: Vec::new(),
         });
     }
 
@@ -645,12 +647,29 @@ impl World {
             if let Some(tr) = self.transform.get_mut(caster) {
                 tr.step_to(next_pos);
             }
+            let lvl = usize::from(self.ember_spirit.dashes[pos_idx].level).min(2);
+            let data = &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V;
+            let radius = self.lv_int(caster, &data.radius, lvl);
+            let dmg = self.lv_int(caster, &data.damage, lvl);
+            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+            // Dota 7.20+: Activate Fire Remnant deals damage along the dash path at half radius
+            // (225 base) and at full radius (450 base) upon reaching each remnant, once per leg.
+            let path_reach = self.widened_of(caster, radius / 2);
+            let path_hits = self.fire_remnant_dash_path_enemies(caster, cur_pos, next_pos, path_reach);
+            for victim in path_hits {
+                if !self.ember_spirit.dashes[pos_idx].hit.contains(&victim) {
+                    self.ember_spirit.dashes[pos_idx].hit.push(victim);
+                    self.push_spell_hit(
+                        Some(caster),
+                        AbilityId::ACTIVATE_FIRE_REMNANT,
+                        victim,
+                        dmg,
+                        DamageKind::Magical,
+                        amp,
+                    );
+                }
+            }
             if next_pos == target_wp {
-                let lvl = usize::from(self.ember_spirit.dashes[pos_idx].level).min(2);
-                let data = &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V;
-                let radius = self.lv_int(caster, &data.radius, lvl);
-                let dmg = self.lv_int(caster, &data.damage, lvl);
-                let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
                 let enemies = self.enemy_area_targets(
                     caster,
                     target_wp,
@@ -658,15 +677,19 @@ impl World {
                     true,
                 );
                 for victim in enemies {
-                    self.hits.push_back(Hit::spell(
-                        Some(caster),
-                        Some(Inflictor::Ability(AbilityId::ACTIVATE_FIRE_REMNANT)),
-                        victim,
-                        dmg,
-                        DamageKind::Magical,
-                        amp,
-                    ));
+                    if !self.ember_spirit.dashes[pos_idx].hit.contains(&victim) {
+                        self.ember_spirit.dashes[pos_idx].hit.push(victim);
+                        self.push_spell_hit(
+                            Some(caster),
+                            AbilityId::ACTIVATE_FIRE_REMNANT,
+                            victim,
+                            dmg,
+                            DamageKind::Magical,
+                            amp,
+                        );
+                    }
                 }
+                self.ember_spirit.dashes[pos_idx].hit.clear();
                 self.ember_spirit.dashes[pos_idx].next_idx += 1;
                 if self.ember_spirit.dashes[pos_idx].next_idx
                     >= self.ember_spirit.dashes[pos_idx].waypoints.len()
@@ -683,6 +706,61 @@ impl World {
                 }
             }
         }
+    }
+
+    fn fire_remnant_dash_path_enemies(
+        &self,
+        caster: Entity,
+        start: Vec2,
+        end: Vec2,
+        reach: Fixed,
+    ) -> Vec<Entity> {
+        let Some(&side) = self.team.get(caster) else {
+            return Vec::new();
+        };
+        let dx = i128::from(end.x.raw) - i128::from(start.x.raw);
+        let dy = i128::from(end.y.raw) - i128::from(start.y.raw);
+        let seg_sq = dx * dx + dy * dy;
+        let mid = Vec2 {
+            x: Fixed {
+                raw: ((i64::from(start.x.raw) + i64::from(end.x.raw)) / 2) as i32,
+            },
+            y: Fixed {
+                raw: ((i64::from(start.y.raw) + i64::from(end.y.raw)) / 2) as i32,
+            },
+        };
+        let half_len = Fixed {
+            raw: (bota_core::isqrt64(start.distance_squared(end)) / 2 + 1) as i32,
+        };
+        let mut enemies = Vec::new();
+        self.bodies.near(mid, reach + half_len, |body| {
+            if !self.valid_area_enemy(side, body.entity, true) {
+                return;
+            }
+            let Some(pos) = self.pos(body.entity) else {
+                return;
+            };
+            let nearest = if seg_sq == 0 {
+                start
+            } else {
+                let px = i128::from(pos.x.raw) - i128::from(start.x.raw);
+                let py = i128::from(pos.y.raw) - i128::from(start.y.raw);
+                let along = (px * dx + py * dy).clamp(0, seg_sq);
+                Vec2 {
+                    x: Fixed {
+                        raw: (i128::from(start.x.raw) + dx * along / seg_sq) as i32,
+                    },
+                    y: Fixed {
+                        raw: (i128::from(start.y.raw) + dy * along / seg_sq) as i32,
+                    },
+                }
+            };
+            if pos.within(nearest, reach + body.bound) {
+                enemies.push(body.entity);
+            }
+        });
+        enemies.sort_unstable();
+        enemies
     }
 
     fn tick_sleight_of_fist(&mut self) {
@@ -780,15 +858,15 @@ impl World {
         dps: i32,
         interval: u32,
     ) {
-        let second = rules::TICKS_PER_SECOND as i32;
-        let damage = (dps * interval as i32 + second / 2) / second;
-        self.push_spell_hit(
+        let damage = bota_core::Damage::whole(dps)
+            .ratio(i64::from(interval), i64::from(rules::TICKS_PER_SECOND));
+        self.push_damage_with_amp(
             Some(caster),
-            ability,
             victim,
             damage,
             DamageKind::Magical,
             self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
+            Some(Inflictor::Ability(ability)),
         );
     }
 
@@ -813,7 +891,8 @@ impl World {
             })
             .collect();
         for remnant in &self.ember_spirit.remnants {
-            if self.has_shard(remnant.owner) && !bearers.contains(&remnant.owner) {
+            if remnant.arrived && self.has_shard(remnant.owner) && !bearers.contains(&remnant.owner)
+            {
                 bearers.push(remnant.owner);
             }
         }
@@ -836,7 +915,7 @@ impl World {
             .ember_spirit
             .remnants
             .iter()
-            .filter(|r| r.owner == caster && self.has_shard(caster))
+            .filter(|r| r.owner == caster && r.arrived && self.has_shard(caster))
             .map(|r| r.pos);
         let mut victims = self.area_scratch.take();
         for origin in caster_origin.into_iter().chain(remnant_origins) {

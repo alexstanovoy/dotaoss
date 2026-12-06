@@ -24,8 +24,6 @@ use bota_core::heroes::furion::data::{
 
 /// Radius of Sprout's 8-tree ring in world units.
 const SPROUT_RING_RADIUS: i32 = 150;
-/// Maximum active Treants per owner (FIFO cap).
-const MAX_TREANTS_PER_OWNER: usize = 12;
 /// Bounded cap on concurrent Wrath of Nature bounce chains across a match.
 const MAX_WRATH_CHAINS: usize = 16;
 
@@ -323,7 +321,7 @@ impl World {
             spot,
             spec.dur,
             None,
-            MAX_TREANTS_PER_OWNER,
+            0,
         );
         if spec.hp_delta != 0 || spec.dmg_delta != 0 {
             self.stat_bonus.insert(

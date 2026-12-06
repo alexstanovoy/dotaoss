@@ -526,7 +526,8 @@ impl World {
     }
 
     pub(crate) fn time_dilation_paused(&self, unit: Entity) -> bool {
-        self.has_effect(unit, Ef::TIME_DILATION_SLOW)
+        (self.has_effect(unit, Ef::TIME_DILATION_SLOW)
+            || self.has_effect(unit, Ef::TIME_DILATION_SELFBUFF))
             && self.pos(unit).is_some_and(|at| {
                 self.owned_effects.records.ground_zones.iter().any(|zone| {
                     // Modifier clocks run before the ground zone spends this tick.

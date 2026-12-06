@@ -690,6 +690,10 @@ fn rabblerouser_scales_shared_spell_damage_and_excludes_converted_neutrals() {
     f.cast(0, 1, Target::Unit(wire_id(neutral)));
     f.step(14);
     assert!(f.has_effect(neutral, Ef::ENCHANT_DOMINATE));
+    // Dota 7.42a: Rabblerouser applies to Enchantress's own converted neutrals as well as wild ones.
+    assert_eq!(spell_damage(&mut f), Some(140));
+    // Neutrals controlled by another player are excluded.
+    f.world.owner.insert(neutral, SlotId(1));
     assert_eq!(spell_damage(&mut f), Some(100));
 }
 
