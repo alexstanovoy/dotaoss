@@ -200,6 +200,7 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
                     || item.selling.is_some()
                     || item.locked.is_some()
                     || item.disassembly.is_some()
+                    || item.sell_price.is_some()
                     || item.rune.is_some_and(|rune| rune.ticks_left.is_some())
             })
         || unit.effects.iter().any(|effect| {
@@ -1308,6 +1309,7 @@ mod leak_tests {
             rune: None,
             expires_in: None,
             level: 1,
+            sell_price: None,
         }
     }
 
@@ -1734,9 +1736,12 @@ mod leak_tests {
         let expected = Err(SessionError::Stream(
             "a side's view tells what the other side keeps to itself",
         ));
-        let cases: [LeakCase; 8] = [
+        let cases: [LeakCase; 9] = [
             ("enemy.ability.learnable", |v| {
                 v.units[1].abilities[0].learnable = Some(false)
+            }),
+            ("enemy.item.sell_price", |v| {
+                v.units[1].items[0].as_mut().unwrap().sell_price = Some(1)
             }),
             ("enemy.item.selling", |v| {
                 v.units[1].items[0].as_mut().unwrap().selling = Some(false)

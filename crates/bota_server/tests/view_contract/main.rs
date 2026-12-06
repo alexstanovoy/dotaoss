@@ -18,5 +18,6 @@ mod objective_readiness;
 mod objectives;
 mod position_jumps;
 mod recorded;
+mod sell_price;
 mod summon_lifetime;
 mod toggles;

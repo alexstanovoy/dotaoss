@@ -93,6 +93,7 @@ pub fn neutral_as_item(eq: NeutralEquipmentView, owner: SlotId) -> Option<ItemVi
         rune: None,
         expires_in: None,
         level: 1,
+        sell_price: None,
     })
 }
 

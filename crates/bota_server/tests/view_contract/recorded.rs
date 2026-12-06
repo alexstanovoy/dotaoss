@@ -127,6 +127,31 @@ impl Recorded {
         self.local.hero_of(seat).expect("the seat's hero stands")
     }
 
+    /// The latest snapshot the Radiant session folded.
+    pub fn radiant_view(&self) -> WorldView {
+        self.radiant_session.current().expect("a snapshot").clone()
+    }
+
+    /// Stands the hero of `seat` where the Radiant hero stands, so that the two see each other.
+    pub fn stand_beside_the_radiant_hero(&mut self, seat: usize) {
+        let (guest, host) = (self.hero(seat), self.hero(0));
+        let at = self
+            .local
+            .world()
+            .transform
+            .get(host)
+            .expect("it stands")
+            .pos;
+        let beside = at + bota_proto::Vec2::from_ints(150, 0);
+        self.local
+            .world_mut()
+            .transform
+            .get_mut(guest)
+            .expect("it stands")
+            .pos = beside;
+        self.step();
+    }
+
     /// Every snapshot the recorded match holds, as a team replay of each side projects it,
     /// after the trip through the file's frames; consumes the records kept so far.
     pub fn team_replays(&mut self) -> [Vec<WorldView>; 2] {
@@ -173,4 +198,14 @@ pub fn through_the_wire(view: &WorldView) -> WorldView {
 /// The player of `seat` in a view.
 pub fn player_of(view: &WorldView, seat: usize) -> &bota_proto::PlayerView {
     view.player(SlotId(seat as u8)).expect("the roster")
+}
+
+/// The bag of the first hero of a kind a view shows.
+pub fn items_of(view: &WorldView, hero: HeroId) -> Vec<Option<bota_proto::ItemView>> {
+    view.units
+        .iter()
+        .find(|unit| unit.hero == Some(hero))
+        .unwrap_or_else(|| panic!("the view shows a {hero:?}"))
+        .items
+        .clone()
 }

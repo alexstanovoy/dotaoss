@@ -20,14 +20,14 @@ const TICK_RATE: usize = 30;
 // AbilityView (visible/enabled/alternate_action) and one per ItemView (alternate_action); wire v7 adds
 // an empty Option tag each for the control host, the summoning cause and the unit template; wire v8
 // adds empty Option tags for objective readiness, deny eligibility, each AbilityView's courier role
-// and ForcedView::inflictor.
+// and ForcedView::inflictor; wire v9 adds an empty Option tag per ItemView (sell_price).
 /// Full-view hero with three abilities, inventory, two effects and a queued order.
 #[test]
-fn a_hero_with_an_active_item_lifetime_fits_348_bytes() {
+fn a_hero_with_an_active_item_lifetime_fits_352_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("fixture item").expires_in = Some(300 * TICK_RATE as u32);
     let len = encoded_len(&hero);
-    assert!(len <= 348, "hero unit grew to {len} bytes");
+    assert!(len <= 352, "hero unit grew to {len} bytes");
 }
 
 /// Full-view creep with present vision and true-sight radii.
@@ -160,7 +160,7 @@ fn an_empty_view_costs_almost_nothing() {
 
 /// The hero fixture with a forced-movement phase and an active channel.
 #[test]
-fn a_hero_with_active_motion_channel_and_item_lifetime_fits_357_bytes() {
+fn a_hero_with_active_motion_channel_and_item_lifetime_fits_361_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("item").expires_in = Some(300 * TICK_RATE as u32);
     hero.forced = Some(crate::ForcedView {
@@ -174,7 +174,7 @@ fn a_hero_with_active_motion_channel_and_item_lifetime_fits_357_bytes() {
         elapsed: 80,
     });
     let len = encoded_len(&hero);
-    assert!(len <= 357, "active hero unit grew to {len} bytes");
+    assert!(len <= 361, "active hero unit grew to {len} bytes");
 }
 
 #[test]

@@ -613,6 +613,7 @@ fn project_view_inner(
                 it.locked = None;
                 it.disassembly = None;
                 it.alternate_action = None;
+                it.sell_price = None;
                 it.aim = bota_core::item_def(it.id).and_then(|def| def.aim);
                 if let Some(rune) = &mut it.rune {
                     rune.ticks_left = None;
@@ -2201,6 +2202,7 @@ mod tests {
                 rune: None,
                 expires_in: None,
                 level: 1,
+                sell_price: None,
             })],
             effects: vec![EffectView {
                 effective_controls: 0,
@@ -2229,6 +2231,7 @@ mod tests {
                 rune: None,
                 expires_in: None,
                 level: 1,
+                sell_price: None,
             }),
             neutral_creep: None,
             cast: Some(CastView {

@@ -9,7 +9,8 @@ use bota_proto::{
 };
 
 use crate::game::{
-    ActionPhase, ActionState, Entity, Seat, Stats, World, item_view, item_views, refill_items,
+    ActionPhase, ActionState, Entity, Inventory, ItemStack, Seat, Stats, World, item_view,
+    item_views, refill_items,
 };
 use crate::profile::Phase;
 use bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V;
@@ -274,6 +275,7 @@ impl World {
                 &seat.item_clocks,
                 self.tick,
             );
+            self.price_sales(&seat.stash, &mut items);
             items
         });
         PlayerView {
@@ -321,7 +323,11 @@ impl World {
                 .courier
                 .filter(|courier| own && !self.alive(*courier))
                 .and_then(|courier| self.inventory.get(courier))
-                .map(|bag| item_views(bag, mana_rate, &seat.item_clocks, self.tick)),
+                .map(|bag| {
+                    let mut items = item_views(bag, mana_rate, &seat.item_clocks, self.tick);
+                    self.price_sales(bag, &mut items);
+                    items
+                }),
             courier_respawn_left: (own && seat.courier_left > 0).then_some(seat.courier_left),
         }
     }
@@ -417,11 +423,13 @@ impl World {
                 abilities
             },
             items: bag.map_or_else(Vec::new, |bag| {
-                item_views(bag, mana_rate, clocks, self.tick)
+                let mut items = item_views(bag, mana_rate, clocks, self.tick);
+                self.price_sales(bag, &mut items);
+                items
             }),
             town_portal: bag
                 .and_then(|bag| bag.town_portal.flatten())
-                .map(|stack| item_view(&stack, mana_rate, clocks, self.tick)),
+                .map(|stack| self.priced_item_view(&stack, mana_rate, clocks)),
             sellable_slots: (0..crate::game::BAG_SLOTS + seat.stash.slots.len())
                 .chain(core::iter::once(rules::TOWN_PORTAL_SLOT))
                 .filter(|at| self.sale_while_down(seat, *at).is_ok())
@@ -1665,6 +1673,9 @@ impl World {
             return;
         };
         refill_items(&mut view.items, bag, mana_rate, clocks, self.tick);
+        if own_side {
+            self.price_sales(bag, &mut view.items);
+        }
         if own_side && self.can_consume_chainmail(entity) {
             for item in view.items.iter_mut().flatten() {
                 if item.id == bota_proto::ItemId::CHAINMAIL {
@@ -1674,10 +1685,34 @@ impl World {
                 }
             }
         }
-        view.town_portal = bag
-            .town_portal
-            .flatten()
-            .map(|stack| item_view(&stack, mana_rate, clocks, self.tick));
+        view.town_portal = bag.town_portal.flatten().map(|stack| {
+            if own_side {
+                self.priced_item_view(&stack, mana_rate, clocks)
+            } else {
+                item_view(&stack, mana_rate, clocks, self.tick)
+            }
+        });
+    }
+
+    /// Tells each view `refill_items` made of `bag` what a sale of its stack would pay.
+    fn price_sales(&self, bag: &Inventory, views: &mut [Option<bota_proto::ItemView>]) {
+        for (view, stack) in views.iter_mut().zip(&bag.slots) {
+            if let (Some(view), Some(stack)) = (view, stack) {
+                view.sell_price = self.sell_price(stack);
+            }
+        }
+    }
+
+    fn priced_item_view(
+        &self,
+        stack: &ItemStack,
+        mana_rate: i32,
+        clocks: &[(bota_proto::ItemId, u32)],
+    ) -> bota_proto::ItemView {
+        bota_proto::ItemView {
+            sell_price: self.sell_price(stack),
+            ..item_view(stack, mana_rate, clocks, self.tick)
+        }
     }
 }
 
@@ -2250,6 +2285,7 @@ fn redact_equipment<'a>(
         item.locked = None;
         item.disassembly = None;
         item.alternate_action = None;
+        item.sell_price = None;
         if let Some(rune) = &mut item.rune {
             rune.ticks_left = None;
         }

@@ -371,6 +371,7 @@ mod tests {
             rune: None,
             expires_in: None,
             level: 1,
+            sell_price: None,
         }
     }
 

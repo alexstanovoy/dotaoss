@@ -52,6 +52,7 @@ fn item(key: &str) -> ItemView {
         rune: None,
         expires_in: None,
         level: 1,
+        sell_price: None,
     }
 }
 

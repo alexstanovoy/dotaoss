@@ -82,5 +82,7 @@ pub fn item_view(
             ticks_left: Some(rune.ticks_left),
         }),
         alternate_action: def.and_then(|def| bota_core::item_alternate_action(def, def.aim)),
+        // A world prices a sale: the stack alone does not know whether it is still fresh.
+        sell_price: None,
     }
 }

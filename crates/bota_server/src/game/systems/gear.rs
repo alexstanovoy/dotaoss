@@ -2176,6 +2176,13 @@ impl World {
                 .is_none_or(|def| bota_core::sellable_now(def.limits, self.sells_fresh(stack)))
     }
 
+    /// What the owner's sale of `stack` would pay now, as the views tell it: absent for a stack
+    /// no shop buys, wherever it lies and whether or not its hero stands.
+    pub(crate) fn sell_price(&self, stack: &ItemStack) -> Option<i32> {
+        (item_def(stack.id).is_some() && stack.free_charges == 0 && self.sale_still_allowed(stack))
+            .then(|| self.sale_price(stack))
+    }
+
     fn sale_price(&self, stack: &ItemStack) -> i32 {
         let cost = stack.purchase_value();
         if self.sells_fresh(stack) {

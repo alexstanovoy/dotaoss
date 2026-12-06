@@ -264,6 +264,7 @@ fn test_item(id: bota_proto::ItemId, owner: SlotId) -> bota_proto::ItemView {
         rune: None,
         expires_in: None,
         level: 1,
+        sell_price: None,
     }
 }
 

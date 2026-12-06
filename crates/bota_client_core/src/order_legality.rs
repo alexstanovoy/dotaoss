@@ -1708,6 +1708,7 @@ mod tests {
             rune: None,
             expires_in: None,
             level: 1,
+            sell_price: None,
         };
 
         // 1. Courier must NOT be allowed to use ItemSlot::NEUTRAL.

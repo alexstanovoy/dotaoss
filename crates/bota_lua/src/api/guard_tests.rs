@@ -127,6 +127,7 @@ pub(super) fn treads_item(mode: Option<bota_proto::Attribute>) -> bota_proto::It
         rune: None,
         expires_in: None,
         level: 0,
+        sell_price: None,
     }
 }
 

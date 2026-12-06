@@ -733,10 +733,21 @@ fn order_legality_distinguishes_free_and_bought_scroll_sales_only_at_the_server(
             .expect("hero")
             .town_portal
     };
+    let free_view = scroll(snapshot(&mut free)).expect("free scroll");
+    let mut bought_view = scroll(snapshot(&mut bought)).expect("bought scroll");
     assert_eq!(
-        scroll(snapshot(&mut free)),
-        scroll(snapshot(&mut bought)),
-        "provenance is absent from the item view"
+        free_view.sell_price, None,
+        "a free scroll has no sell price"
+    );
+    assert_eq!(
+        bought_view.sell_price,
+        Some(200),
+        "a bought two-charge scroll carries its refund price"
+    );
+    bought_view.sell_price = None;
+    assert_eq!(
+        free_view, bought_view,
+        "charge provenance is absent from the item view beyond sell_price"
     );
     let unknown = Verdict::Unknown(UnknownReason::PurchaseHistory);
     let sale = Order::Sell {

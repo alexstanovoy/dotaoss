@@ -227,7 +227,8 @@
 //! Ability rank, mana cost, cast range, cooldown and autocast state are private. Public
 //! toggles and bottled rune kinds remain visible. Bottle timers, neutral artifact runtime,
 //! view radii, control permissions and the flying vision and true-sight immunity flags are
-//! private. A side sees only its own talent trees, reliable gold and fallen kits.
+//! private. A side sees only its own talent trees, reliable gold and fallen kits, and the
+//! [`ItemView::sell_price`](crate::ItemView::sell_price) of the items its heroes carry.
 //! An enemy hero's [`AggroView::draw_wait`] is also private, and so is its [`AggroView::target`] until it has
 //! begun to swing at it, as Dota's `GetAttackTarget` names it. How a hero carries itself is not private:
 //! [`AggroView::aggressive`] (an enemy its side sees stands within its attack range and 250 units more, the

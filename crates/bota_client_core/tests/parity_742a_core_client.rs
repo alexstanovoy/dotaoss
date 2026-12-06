@@ -74,6 +74,7 @@ fn blank_item(id: ItemId, owner: SlotId) -> ItemView {
         rune: None,
         expires_in: None,
         level: 1,
+        sell_price: None,
     }
 }
 

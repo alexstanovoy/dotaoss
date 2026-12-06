@@ -56,6 +56,7 @@ pub fn item_view(slot: u16) -> ItemView {
             kind: RuneKind::Haste,
             ticks_left: Some(900),
         }),
+        sell_price: None,
     }
 }
 

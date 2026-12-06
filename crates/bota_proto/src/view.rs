@@ -178,6 +178,13 @@ pub struct ItemView {
     /// current rules, including temporarily consumable equipment and mode switches. Own-side and
     /// full views only.
     pub alternate_action: Option<AlternateAction>,
+    /// The gold its owner's sale of it would pay now: the price of the paid charges while it is
+    /// untouched within the ten seconds after its purchase (and within the pregame grace window),
+    /// half of it after. Absent for one no shop would buy: an item of `ItemSellable` 0 once its
+    /// refund window is over, one holding a free charge or a stored rune, and on a unit of
+    /// another side. Where the item is and whether its hero stands are not asked. Last on the
+    /// wire.
+    pub sell_price: Option<i32>,
 }
 
 /// When an item may be taken apart.

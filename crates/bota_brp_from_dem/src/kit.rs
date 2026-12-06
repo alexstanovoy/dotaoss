@@ -470,6 +470,7 @@ pub(crate) fn read_item_view(
         rune,
         expires_in,
         level,
+        sell_price: None,
     })
 }
 
@@ -4012,6 +4013,7 @@ mod tests {
             rune: None,
             expires_in: None,
             level: 1,
+            sell_price: None,
         };
         assert!(carried_stats(&[Some(item)], None, false, false, 0).1);
         assert!(!carried_stats(&[Some(item)], None, false, true, 0).1);
@@ -4715,6 +4717,7 @@ mod tests {
             rune: None,
             expires_in: None,
             level: 1,
+            sell_price: None,
         }
     }
 
@@ -5388,6 +5391,7 @@ mod tests {
             rune: None,
             expires_in: None,
             level: 1,
+            sell_price: None,
         };
         let mut raw_slots = vec![None; HERO_ITEM_SLOTS];
         raw_slots[0] = Some((100, item(ItemId::MAGIC_STICK)));

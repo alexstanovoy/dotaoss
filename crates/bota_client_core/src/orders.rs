@@ -579,6 +579,7 @@ mod tests {
             rune: None,
             expires_in: None,
             level: 1,
+            sell_price: None,
         };
         hero.town_portal = Some(tp);
         hero.items = vec![None, None, None, None, None, None, Some(tp)];

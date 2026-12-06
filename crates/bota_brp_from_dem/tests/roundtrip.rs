@@ -809,6 +809,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             rune: None,
             expires_in: None,
             level: 1,
+            sell_price: None,
         })],
         effects: Vec::new(),
         town_portal: Some(ItemView {
@@ -829,6 +830,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             rune: None,
             expires_in: None,
             level: 1,
+            sell_price: None,
         }),
         neutral_creep: None,
         cast: None,

@@ -24,6 +24,7 @@ fn shop_view(map: &MapDef) -> WorldView {
         rune: None,
         expires_in: None,
         level: 1,
+        sell_price: None,
     });
     let mut player = sample_learn_player(hero.id);
     player.gold = Some(10_000);
