@@ -160,19 +160,21 @@ pub const INVOKE: AbilityDef = AbilityDef {
 .with_granted_at(1);
 
 abilities!(
-    COLD_SNAP.with_block(BlockTiming::Cast),
-    GHOST_WALK,
-    TORNADO,
-    EMP,
-    ALACRITY,
-    CHAOS_METEOR,
+    COLD_SNAP.with_block(BlockTiming::Cast).with_granted_at(1),
+    GHOST_WALK.with_granted_at(1),
+    TORNADO.with_granted_at(1),
+    EMP.with_granted_at(1),
+    ALACRITY.with_granted_at(1),
+    CHAOS_METEOR.with_granted_at(1),
 );
 /// Aimed at a point, or with Aghanim's Scepter at the caster for Cataclysm.
 abilities!(
-    SUN_STRIKE.with_behavior_flags(crate::Behavior::UNIT_TARGET),
-    FORGE_SPIRIT,
-    ICE_WALL,
-    DEAFENING_BLAST,
+    SUN_STRIKE
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
+        .with_granted_at(1),
+    FORGE_SPIRIT.with_granted_at(1),
+    ICE_WALL.with_granted_at(1),
+    DEAFENING_BLAST.with_granted_at(1),
     FORGED_SPIRIT_MELTING_STRIKE,
 );
 

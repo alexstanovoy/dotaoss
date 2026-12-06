@@ -264,13 +264,6 @@ fn read_metadata(
     } else {
         clamped_level
     };
-    let active_linked_sub = active.is_some_and(super::swapped_in)
-        && matches!(
-            identity,
-            Identity::Ability { id, .. } | Identity::SubAbility { id, .. }
-                if bota_core::is_linked_sub_ability(id)
-                    && bota_core::ability_def(id).is_some_and(|def| !def.hidden)
-        );
     let value = match name {
         "GetSpecialValueFloat" => Value::Number(millis_f64(super::special(
             identity,
@@ -301,17 +294,15 @@ fn read_metadata(
             || behavior(identity, targeting.as_ref(), scripted) & 2 != 0,
             |ability| ability.passive,
         )),
-        "IsHidden" => Value::Boolean(
-            view.hidden
-                || (!active_linked_sub
-                    && behavior(identity, targeting.as_ref(), scripted) & 1 != 0),
-        ),
+        "IsHidden" => Value::Boolean(view.hidden),
         "IsChanneling" => Value::Boolean(is_channeling(&state, identity)),
         "GetCastPoint" => Value::Number(cast_point(identity, metadata_level)),
         "GetBehavior" => {
             let mut bits = behavior(identity, targeting.as_ref(), scripted);
-            if active_linked_sub {
-                bits &= !1;
+            if view.hidden {
+                bits |= HIDDEN_BIT;
+            } else {
+                bits &= !HIDDEN_BIT;
             }
             Value::Number(f64::from(bits))
         }

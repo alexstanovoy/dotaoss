@@ -353,12 +353,6 @@ fn grant_missing(state: &State, owner: EntityId, definition: &bota_core::Ability
         || (definition.granted_by_scepter && upgrades.scepter))
 }
 
-/// Whether `ability`, a linked sub-ability of the hero's book, is the one in use: the host shows the sub-ability swapped in at its
-/// parent's level and an idle one (Focus Fire's Cancel before a volley) at level zero, which Dota hides.
-pub(super) fn swapped_in(ability: &AbilityView) -> bool {
-    bota_core::is_linked_sub_ability(ability.id) && ability.level != Some(0)
-}
-
 fn ability_view(
     state: &State,
     identity: Identity,
@@ -382,36 +376,80 @@ fn ability_view(
                         ))
                     }),
             ),
-            learnable: alive && ability.learnable == Some(true),
+            learnable: alive
+                && (ability.learnable == Some(true)
+                    || (state.workshop_layout
+                        && ability.learnable == Some(false)
+                        && bota_core::learn_group(id) != id
+                        && book.iter().any(|entry| {
+                            entry.id == bota_core::learn_group(id) && entry.learnable == Some(true)
+                        }))),
             mana_cost: ability.mana_cost.unwrap_or(0),
             cooldown_left: Some(ability.cooldown_left),
             charges: ability.charges,
             charge_restore_left: ability.charge_restore_left,
-            hidden: (flagged_hidden(definition) && !swapped_in(ability))
-                || grant_missing(state, owner, definition),
+            hidden: !ability.visible,
         });
     }
     if !hero_owns_ability(state, owner, id) {
         return None;
     }
+    let player = state.player(owner);
+    let hero_level = player
+        .map(|player| player.level)
+        .or_else(|| unit.map(|unit| unit.level))
+        .unwrap_or(1);
+    let granted = definition.granted_at.is_some_and(|from| hero_level >= from)
+        || (hero_level >= 1 && (definition.innate || bota_core::is_hero_innate(id)));
     let level = bota_core::linked_rank_parent(id)
         .and_then(|parent| book.iter().find(|entry| entry.id == parent))
         .and_then(|entry| entry.level)
-        .unwrap_or(0);
+        .unwrap_or(0)
+        .max(u8::from(granted));
+    let own_has_point = alive
+        && state.workshop_layout
+        && player.is_some_and(|player| player.team == state.team)
+        && (book.iter().any(|entry| entry.learnable == Some(true))
+            || state.snapshot.as_ref().is_some_and(|snapshot| {
+                player.is_some_and(|player| {
+                    snapshot.talents.iter().any(|talent| {
+                        talent.slot == player.slot && talent.may_learn_attribute_bonus == Some(true)
+                    })
+                })
+            }));
+    let learnable = own_has_point
+        && !granted
+        && bota_core::ability_data(definition.key).is_some_and(|row| {
+            let floor = if row.ultimate {
+                bota_core::rules::ULT_LEVEL_FLOORS
+                    .get(usize::from(level))
+                    .copied()
+                    .unwrap_or(u8::MAX)
+            } else {
+                1u8.saturating_add(level.saturating_mul(2))
+            };
+            !row.behavior.has(bota_core::Behavior::NOT_LEARNABLE)
+                && level < row.max_level
+                && hero_level >= floor
+        });
     // Dota 7.42a (round-5 run probe14) hides what the script flags, a grant the hero lacks and the ability its action has swapped
-    // out (Icarus Dive while Stop sits in its place), and keeps visible the abilities the host merely leaves out of its book
-    // (Troll Warlord's melee Whirling Axes, Morphling's Attribute Shift Strength); of the commands no point learns, Visage's
-    // stone form is hidden while the familiars are not there.
+    // out (Icarus Dive while Stop sits in its place, Katana while Sai sits in its place), and keeps visible the abilities the host
+    // merely leaves out of its book (Troll Warlord's melee Whirling Axes, Morphling's Attribute Shift Strength); of the commands no
+    // point learns, Visage's stone form is hidden while the familiars are not there.
     let script_hidden = bota_core::ability_data(definition.key).is_some_and(|row| {
         row.behavior.has(bota_core::Behavior::HIDDEN)
             || row.behavior.has(bota_core::Behavior::NOT_LEARNABLE)
     });
-    let swapped_out = book
-        .iter()
-        .any(|entry| entry.id != id && swapped_in(entry) && bota_core::learn_group(entry.id) == id);
+    let swapped_out = book.iter().any(|entry| {
+        entry.id != id
+            && entry.visible
+            && (bota_core::learn_group(entry.id) == id
+                || bota_core::replacement_action(id) == Some(entry.id))
+    });
     Some(View {
         range: bota_core::ability_cast_range(id, level),
         mana_cost: bota_core::ability_mana_cost(id, level.max(1)),
+        learnable,
         hidden: script_hidden || swapped_out || grant_missing(state, owner, definition),
         ..View::inactive(definition.key, level)
     })
@@ -1074,7 +1112,46 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
         return Ok(0);
     }
     let order = match lookup_ability_arg(vm, args, &state, id)? {
-        Some(Identity::Ability { slot, .. }) => Some(Order::Learn { slot }),
+        Some(Identity::Ability {
+            slot, id: ab_id, ..
+        }) => {
+            let group = bota_core::learn_group(ab_id);
+            let mapped = (group != ab_id)
+                .then(|| state.ability_book(id))
+                .flatten()
+                .filter(|book| {
+                    book.get(usize::from(slot.0))
+                        .is_some_and(|entry| entry.learnable != Some(true))
+                })
+                .and_then(|book| {
+                    book.iter()
+                        .position(|entry| entry.id == group && entry.learnable == Some(true))
+                        .and_then(|at| u8::try_from(at).ok())
+                        .map(AbilitySlot)
+                })
+                .unwrap_or(slot);
+            Some(Order::Learn { slot: mapped })
+        }
+        Some(Identity::SubAbility { id: sub_id, .. }) => {
+            let group = bota_core::learn_group(sub_id);
+            let script_visible = bota_core::ability_def(sub_id)
+                .and_then(|def| bota_core::ability_data(def.key))
+                .is_some_and(|row| !row.behavior.has(bota_core::Behavior::HIDDEN));
+            state.ability_book(id).and_then(|book| {
+                book.iter()
+                    .position(|entry| {
+                        entry.learnable == Some(true)
+                            && (entry.id == group
+                                || bota_core::draft_bundle(entry.id).contains(&sub_id))
+                            && (script_visible
+                                || !bota_core::companion_actions(entry.id).contains(&sub_id))
+                    })
+                    .and_then(|slot| u8::try_from(slot).ok())
+                    .map(|slot| Order::Learn {
+                        slot: AbilitySlot(slot),
+                    })
+            })
+        }
         Some(Identity::Talent { slot, .. }) => Some(Order::LearnTalent { talent: slot }),
         Some(Identity::AttributeBonus { .. }) => Some(Order::LearnAttributeBonus),
         _ => None,

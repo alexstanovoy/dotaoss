@@ -727,9 +727,11 @@ impl AbilityBook {
     /// [`AbilityDef::granted_at`]: bota_core::AbilityDef::granted_at
     pub fn grant(&mut self, level: u8) {
         for held in &mut self.slots {
-            let opens = ability_def(held.id).and_then(|def| def.granted_at);
+            let def = ability_def(held.id);
+            let opens = def.and_then(|def| def.granted_at);
             if opens.is_some_and(|from| level >= from)
-                || (level >= 1 && bota_core::is_hero_innate(held.id))
+                || (level >= 1
+                    && (bota_core::is_hero_innate(held.id) || def.is_some_and(|def| def.innate)))
             {
                 held.level = held.level.max(1);
             }

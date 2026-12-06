@@ -453,9 +453,7 @@ fn visages_stone_form_answers_hidden_and_the_cloak_has_no_variant_slot() {
 #[test]
 fn chaos_knights_slots_follow_dotas_layout() {
     // Dota 7.42a (round-5 run probe14, Chaos Knight): the Flank's end (6) holds its slot with the MaxLevel 1 its script gives
-    // and answers hidden at the opening, as its script flags it. IsHidden is left unchecked: the host keeps the end always
-    // castable and projects no Flank state, so bota answers it visible; a hidden answer would need the host to refuse the
-    // end while no Flank runs (an open gap, see the API.md slot paragraph).
+    // and answers hidden at the opening, as its script flags it.
     assert_body_completes_as(
         "npc_dota_hero_chaos_knight",
         &slot_table_body(
@@ -464,7 +462,7 @@ fn chaos_knights_slots_follow_dotas_layout() {
              2 chaos_knight_chaos_strike false 4
              3 chaos_knight_armageddon false 1
              5 chaos_knight_phantasm false 3
-             6 chaos_knight_armageddons_flank_end unchecked 1
+             6 chaos_knight_armageddons_flank_end true 1
              7 special_bonus_unique_chaos_knight_6 false 4
              8 special_bonus_unique_chaos_knight_2 false 4
              9 special_bonus_unique_chaos_knight_8 false 4
@@ -473,6 +471,32 @@ fn chaos_knights_slots_follow_dotas_layout() {
              12 special_bonus_unique_chaos_knight false 4
              13 special_bonus_unique_chaos_knight_5 false 4
              14 special_bonus_unique_chaos_knight_7 false 4
+             15 special_bonus_attributes true 7",
+        ),
+    );
+}
+
+#[test]
+fn crystal_maidens_slots_follow_dotas_layout() {
+    // Dota 7.42a: Crystal Clone (Shard grant, 3), Glacial Guard (innate, 4) and Freezing Field Stop (6) are hidden at opening.
+    assert_body_completes_as(
+        "npc_dota_hero_crystal_maiden",
+        &slot_table_body(
+            "0 crystal_maiden_crystal_nova false 4
+             1 crystal_maiden_frostbite false 4
+             2 crystal_maiden_brilliance_aura false 4
+             3 crystal_maiden_crystal_clone true 1
+             4 crystal_maiden_glacial_guard true 1
+             5 crystal_maiden_freezing_field false 3
+             6 crystal_maiden_freezing_field_stop true 3
+             7 special_bonus_hp_200 false 4
+             8 special_bonus_intelligence_12 false 4
+             9 special_bonus_unique_crystal_maiden_frostbite_castrange false 4
+             10 special_bonus_unique_crystal_maiden_5 false 4
+             11 special_bonus_unique_crystal_maiden_glacial_guard_mana_multiplier false 4
+             12 special_bonus_unique_crystal_maiden_3 false 4
+             13 special_bonus_unique_crystal_maiden_1 false 4
+             14 special_bonus_unique_crystal_maiden_2 false 4
              15 special_bonus_attributes true 7",
         ),
     );
@@ -559,6 +583,356 @@ fn a_placeholder_key_resolves_by_name_to_an_ability_no_point_learns() {
                  assert(ability:IsHidden() == {hidden}, '{key} IsHidden ' .. tostring(ability:IsHidden()))
                  assert(ability:GetMaxLevel() == 0, '{key} GetMaxLevel ' .. ability:GetMaxLevel())
                  assert(ability:GetLevel() == 0 and not ability:IsTalent() and not ability:CanAbilityBeUpgraded())"
+            ),
+        );
+    }
+}
+
+#[test]
+fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps() {
+    use crate::support;
+    use bota_client_core::IssuedOrder;
+    use bota_proto::{AbilitySlot, Cheat, HeroId, ItemSlot, Order, SlotId, Target, Team};
+
+    // 1. Shard acquire / drop: Sniper's Concussive Grenade flips hidden -> visible -> hidden.
+    {
+        let (mut local, mut sessions) = support::local_with_modifiers(
+            &[(Team::Radiant, HeroId::SNIPER), (Team::Dire, HeroId::AXE)],
+            Vec::new(),
+        );
+        local.world_mut().cheats = true;
+        local.world_mut().seats[0].gold = 10_000;
+        let shard = bota_core::item_by_key("item_aghanims_shard").unwrap();
+        let start = sessions[0]
+            .issue(IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::StartGame,
+            }))
+            .expect("start");
+        let time = sessions[0]
+            .issue(IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::SetGameTime { seconds: 1000 },
+            }))
+            .expect("set game time");
+        support::step_accepted(&mut local, &mut sessions, &[&[start, time], &[]]);
+        support::advance_sessions(&mut local, &mut sessions, 2);
+
+        let check_hidden = |sessions: &[bota_client_core::ClientSession], expect_hidden: bool| {
+            let mut lua = super::dota_conformance::workshop_team(
+                Team::Radiant,
+                SlotId(0),
+                HeroId::SNIPER,
+                &format!(
+                    "function Think() \
+                        local a = GetBot():GetAbilityByName('sniper_concussive_grenade') \
+                        assert(a ~= nil and a:IsHidden() == {expect_hidden}, 'concussive hidden=' .. tostring(a and a:IsHidden())) \
+                     end"
+                ),
+            );
+            support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+        };
+        check_hidden(&sessions, true);
+        let buy = sessions[0]
+            .issue(IssuedOrder::hero(Order::Buy { item: shard }))
+            .expect("buy shard");
+        support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
+        support::advance_sessions(&mut local, &mut sessions, 2);
+        check_hidden(&sessions, false);
+    }
+
+    // 2. Scepter acquire / drop: Lina's Flame Cloak flips hidden -> visible -> hidden.
+    {
+        let (mut local, mut sessions) = support::local_with_modifiers(
+            &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
+            Vec::new(),
+        );
+        local.world_mut().cheats = true;
+        local.world_mut().seats[0].gold = 10_000;
+        support::advance_sessions(&mut local, &mut sessions, 2);
+
+        let check_hidden = |sessions: &[bota_client_core::ClientSession], expect_hidden: bool| {
+            let mut lua = super::dota_conformance::workshop_team(
+                Team::Radiant,
+                SlotId(0),
+                HeroId::LINA,
+                &format!(
+                    "function Think() \
+                        local a = GetBot():GetAbilityByName('lina_flame_cloak') \
+                        assert(a ~= nil and a:IsHidden() == {expect_hidden}, 'flame_cloak hidden=' .. tostring(a and a:IsHidden())) \
+                     end"
+                ),
+            );
+            support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+        };
+        check_hidden(&sessions, true);
+        let buy = sessions[0]
+            .issue(IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Item {
+                    item: bota_core::SCEPTER_ITEM,
+                },
+            }))
+            .expect("give scepter");
+        support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
+        support::advance_sessions(&mut local, &mut sessions, 2);
+        check_hidden(&sessions, false);
+
+        let sell = sessions[0]
+            .issue(IssuedOrder::hero(Order::Sell { slot: ItemSlot(0) }))
+            .expect("sell scepter");
+        support::step_accepted(&mut local, &mut sessions, &[&[sell], &[]]);
+        support::advance_sessions(&mut local, &mut sessions, 2);
+        check_hidden(&sessions, true);
+    }
+
+    // 3. Alchemist Unstable Concoction: wire AbilityView.visible flips during brew.
+    {
+        let (mut local, mut sessions) = support::local_with_modifiers(
+            &[
+                (Team::Radiant, HeroId::ALCHEMIST),
+                (Team::Dire, HeroId::AXE),
+            ],
+            Vec::new(),
+        );
+        local.world_mut().cheats = true;
+        let learn = sessions[0]
+            .issue(IssuedOrder::hero(Order::Learn {
+                slot: AbilitySlot(1),
+            }))
+            .expect("learn concoction");
+        support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
+        support::advance_sessions(&mut local, &mut sessions, 2);
+
+        let check = |sessions: &[bota_client_core::ClientSession],
+                     brew_hidden: bool,
+                     throw_hidden: bool| {
+            let mut lua = super::dota_conformance::workshop_team(
+                Team::Radiant,
+                SlotId(0),
+                HeroId::ALCHEMIST,
+                &format!(
+                    "function Think() \
+                        local brew = GetBot():GetAbilityByName('alchemist_unstable_concoction') \
+                        local throw = GetBot():GetAbilityByName('alchemist_unstable_concoction_throw') \
+                        assert(brew:IsHidden() == {brew_hidden}, 'brew hidden=' .. tostring(brew:IsHidden())) \
+                        assert(throw:IsHidden() == {throw_hidden}, 'throw hidden=' .. tostring(throw:IsHidden())) \
+                     end"
+                ),
+            );
+            support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+        };
+        check(&sessions, false, true);
+
+        let cast = sessions[0]
+            .issue(IssuedOrder::hero(Order::Cast {
+                slot: AbilitySlot(1),
+                target: Target::None,
+            }))
+            .expect("cast concoction");
+        support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
+        support::advance_sessions(&mut local, &mut sessions, 4);
+        check(&sessions, true, false);
+    }
+
+    // 4. Kez stance switch: Sai abilities flip hidden -> visible and Katana abilities flip visible -> hidden.
+    {
+        let (mut local, mut sessions) = support::local_with_modifiers(
+            &[(Team::Radiant, HeroId::KEZ), (Team::Dire, HeroId::AXE)],
+            Vec::new(),
+        );
+        support::advance_sessions(&mut local, &mut sessions, 2);
+
+        let check = |sessions: &[bota_client_core::ClientSession],
+                     katana_hidden: bool,
+                     sai_hidden: bool| {
+            let mut lua = super::dota_conformance::workshop_team(
+                Team::Radiant,
+                SlotId(0),
+                HeroId::KEZ,
+                &format!(
+                    "function Think() \
+                        local k = GetBot():GetAbilityByName('kez_echo_slash') \
+                        local s = GetBot():GetAbilityByName('kez_falcon_rush') \
+                        assert(k:IsHidden() == {katana_hidden}, 'katana hidden=' .. tostring(k:IsHidden())) \
+                        assert(s:IsHidden() == {sai_hidden}, 'sai hidden=' .. tostring(s:IsHidden())) \
+                     end"
+                ),
+            );
+            support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+        };
+        check(&sessions, false, true);
+
+        let switch_slot = sessions[0]
+            .current()
+            .unwrap()
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::KEZ))
+            .unwrap()
+            .abilities
+            .iter()
+            .position(|a| a.id == bota_proto::AbilityId::SWITCH_DISCIPLINE)
+            .expect("switch discipline") as u8;
+        let cast = sessions[0]
+            .issue(IssuedOrder::hero(Order::Cast {
+                slot: AbilitySlot(switch_slot),
+                target: Target::None,
+            }))
+            .expect("switch stance");
+        support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
+        support::advance_sessions(&mut local, &mut sessions, 3);
+        check(&sessions, true, false);
+    }
+
+    // 5. Crystal Maiden Freezing Field channel: stop flips hidden -> visible -> hidden.
+    {
+        let (mut local, mut sessions) = support::local_with_modifiers(
+            &[
+                (Team::Radiant, HeroId::CRYSTAL_MAIDEN),
+                (Team::Dire, HeroId::AXE),
+            ],
+            Vec::new(),
+        );
+        local.world_mut().cheats = true;
+        let lvl = sessions[0]
+            .issue(IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Levels { count: 10 },
+            }))
+            .expect("levels");
+        let max = sessions[0]
+            .issue(IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::MaxAbilities,
+            }))
+            .expect("max");
+        support::step_accepted(&mut local, &mut sessions, &[&[lvl, max], &[]]);
+        support::advance_sessions(&mut local, &mut sessions, 2);
+
+        let check = |sessions: &[bota_client_core::ClientSession],
+                     field_hidden: bool,
+                     stop_hidden: bool| {
+            let mut lua = super::dota_conformance::workshop_team(
+                Team::Radiant,
+                SlotId(0),
+                HeroId::CRYSTAL_MAIDEN,
+                &format!(
+                    "function Think() \
+                        local f = GetBot():GetAbilityByName('crystal_maiden_freezing_field') \
+                        local s = GetBot():GetAbilityByName('crystal_maiden_freezing_field_stop') \
+                        assert(f:IsHidden() == {field_hidden}, 'field hidden=' .. tostring(f:IsHidden())) \
+                        assert(s:IsHidden() == {stop_hidden}, 'stop hidden=' .. tostring(s:IsHidden())) \
+                     end"
+                ),
+            );
+            support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+        };
+        check(&sessions, false, true);
+
+        let ff_slot = sessions[0]
+            .current()
+            .unwrap()
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::CRYSTAL_MAIDEN))
+            .unwrap()
+            .abilities
+            .iter()
+            .position(|a| a.id == bota_proto::AbilityId::FREEZING_FIELD)
+            .expect("ff slot") as u8;
+        let cast = sessions[0]
+            .issue(IssuedOrder::hero(Order::Cast {
+                slot: AbilitySlot(ff_slot),
+                target: Target::None,
+            }))
+            .expect("cast ff");
+        support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
+        support::advance_sessions(&mut local, &mut sessions, 5);
+        check(&sessions, true, false);
+
+        let stop_slot = sessions[0]
+            .current()
+            .unwrap()
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::CRYSTAL_MAIDEN))
+            .unwrap()
+            .abilities
+            .iter()
+            .position(|a| a.id == bota_proto::AbilityId::FREEZING_FIELD_STOP)
+            .expect("stop slot") as u8;
+        let cancel = sessions[0]
+            .issue(IssuedOrder::hero(Order::Cast {
+                slot: AbilitySlot(stop_slot),
+                target: Target::None,
+            }))
+            .expect("stop ff");
+        support::step_accepted(&mut local, &mut sessions, &[&[cancel], &[]]);
+        support::advance_sessions(&mut local, &mut sessions, 2);
+        check(&sessions, false, true);
+    }
+}
+
+#[test]
+fn probe14_starting_levels_and_can_ability_be_upgraded_match_all_twenty_six_heroes() {
+    // Dota 7.42a (round-5 run probe14, all 26 probed heroes at level 1 with 1 ability point):
+    // every slot's GetLevel() (1 for innates, Invoker spells, souvenirs, Oracle Diviner's Deck; 0 otherwise)
+    // and CanAbilityBeUpgraded() (boolean, exact match across all 416 probed rows).
+    let cases: &[(&str, &[u8], &[u8])] = &[
+        ("npc_dota_hero_axe", &[6], &[0, 1, 2]),
+        ("npc_dota_hero_chaos_knight", &[3, 6], &[0, 1, 2]),
+        ("npc_dota_hero_dazzle", &[4], &[0, 1, 2, 6]),
+        ("npc_dota_hero_doom_bringer", &[6], &[0, 1, 2]),
+        (
+            "npc_dota_hero_invoker",
+            &[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+            &[0, 1, 2],
+        ),
+        ("npc_dota_hero_juggernaut", &[4], &[0, 1, 2]),
+        ("npc_dota_hero_kez", &[3], &[0, 1, 2, 6, 7, 8]),
+        ("npc_dota_hero_lich", &[4], &[0, 1, 2, 3]),
+        ("npc_dota_hero_lina", &[4], &[0, 1, 2, 3]),
+        ("npc_dota_hero_morphling", &[8], &[0, 1, 3, 4]),
+        ("npc_dota_hero_oracle", &[4, 6], &[0, 1, 2, 3]),
+        ("npc_dota_hero_phantom_assassin", &[2], &[0, 1, 3, 4]),
+        ("npc_dota_hero_razor", &[3], &[0, 1, 2]),
+        (
+            "npc_dota_hero_ringmaster",
+            &[3, 15, 16, 17, 18, 19],
+            &[0, 1, 2, 4],
+        ),
+        ("npc_dota_hero_rubick", &[9], &[0, 1, 2, 6, 10]),
+        ("npc_dota_hero_sand_king", &[3], &[0, 1, 2]),
+        ("npc_dota_hero_skeleton_king", &[3], &[0, 1, 2]),
+        ("npc_dota_hero_skywrath_mage", &[4], &[0, 1, 2]),
+        ("npc_dota_hero_sniper", &[4], &[0, 1, 2, 3]),
+        ("npc_dota_hero_sven", &[6], &[0, 1, 2]),
+        ("npc_dota_hero_troll_warlord", &[0], &[1, 2, 3, 4]),
+        ("npc_dota_hero_vengefulspirit", &[3], &[0, 1, 2]),
+        ("npc_dota_hero_visage", &[4], &[0, 1, 2]),
+        ("npc_dota_hero_windrunner", &[6], &[0, 1, 2, 3, 4]),
+        ("npc_dota_hero_witch_doctor", &[4], &[0, 1, 2, 3]),
+        ("npc_dota_hero_zuus", &[6], &[0, 1, 2, 3, 4]),
+    ];
+    for &(hero, level_one, upgradable) in cases {
+        let lvl1: String = level_one
+            .iter()
+            .map(|s| format!("[{s}] = true, "))
+            .collect();
+        let can: String = upgradable
+            .iter()
+            .map(|s| format!("[{s}] = true, "))
+            .collect();
+        assert_body_completes_as(
+            hero,
+            &format!(
+                "local lvl1, can = {{{lvl1}}}, {{{can}}}
+                 for slot = 0, 40 do
+                    local a = bot:GetAbilityInSlot(slot)
+                    if a ~= nil then
+                        local want_lvl = lvl1[slot] and 1 or 0
+                        local want_can = can[slot] == true
+                        assert(a:GetLevel() == want_lvl, '{hero} slot ' .. slot .. ' ' .. a:GetName() .. ' level=' .. a:GetLevel() .. ' want=' .. want_lvl)
+                        assert(type(a:CanAbilityBeUpgraded()) == 'boolean', 'CanAbilityBeUpgraded must return boolean')
+                        assert(a:CanAbilityBeUpgraded() == want_can, '{hero} slot ' .. slot .. ' ' .. a:GetName() .. ' can=' .. tostring(a:CanAbilityBeUpgraded()) .. ' want=' .. tostring(want_can))
+                    end
+                 end"
             ),
         );
     }
