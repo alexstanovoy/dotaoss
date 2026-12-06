@@ -388,7 +388,9 @@ pub const fn item_target(def: &crate::ItemDef, ally: Option<crate::AllyUse>) -> 
 /// Cape also takes allied creeps.
 pub const fn item_reaches_kind(item: bota_proto::ItemId, kind: bota_proto::UnitKind) -> bool {
     match item {
-        bota_proto::ItemId::SHADOW_AMULET | bota_proto::ItemId::PSYCHIC_HEADBAND => {
+        bota_proto::ItemId::SHADOW_AMULET
+        | bota_proto::ItemId::PSYCHIC_HEADBAND
+        | bota_proto::ItemId(193) => {
             let types = crate::ITEMS[item.0 as usize].target_types;
             (types.has(crate::UnitTargets::HERO) && matches!(kind, bota_proto::UnitKind::Hero))
                 || (types.has(crate::UnitTargets::CREEP) && crate::kind_def(kind).creep)

@@ -189,6 +189,10 @@ pub enum Stat {
     EvasionPct,
     /// Bonus cast range in world units (Helm of the Hivemind aura).
     CastRangeBonus,
+    /// Percent added to outgoing healing dealt by the wearer (Forest Troll High Priest aura).
+    OutgoingHealAmpPct,
+    /// Percent change to total attack damage (base + bonus, e.g. Giant Wolf Intimidate).
+    OutgoingAttackPct,
 }
 
 /// The stat changes of an ability or item modifier, a gain above zero and a loss below.
@@ -1422,7 +1426,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         script::FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA,
         HealAmplificationAura,
         222,
-        RestorationAmpPct,
+        OutgoingHealAmpPct,
         "heal_amp"
     ),
     passive_ab!(
@@ -1546,7 +1550,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             hero_ms: D.lv_ms("duration"),
             other_ms: D.lv_ms("duration"),
             then: Then::Wear {
-                buff: Buff::of(Stat::DamagePct, negated(D.lv("damage_reduction"))),
+                buff: Buff::of(Stat::OutgoingAttackPct, negated(D.lv("damage_reduction"))),
                 effect: EffectId(30),
             },
         },

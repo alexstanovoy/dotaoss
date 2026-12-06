@@ -802,13 +802,24 @@ pub struct Bloodslinger {
     pub debuff_ticks: u32,
 }
 
+/// How an item with [`DeathCharge`] reacts when its own bearer dies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelfDeathCharge {
+    /// Gains no charge on its own bearer's death.
+    None,
+    /// Gains full death charges on its own bearer's death (Spirit Vessel).
+    Full,
+    /// Gains 1 charge on its own bearer's death only when currently empty (Urn of Shadows, 7.33+).
+    OneIfEmpty,
+}
+
 /// Passive enemy-hero death charge acquisition (Urn, Spirit Vessel, Essence Distiller).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeathCharge {
     pub radius: i32,
     pub initial_charges: u8,
     pub additional_charges: u8,
-    pub self_death: bool,
+    pub self_death: SelfDeathCharge,
 }
 
 /// Passive recharging barrier charges on player/Roshan damage (Consecrated Wraps).
@@ -1348,6 +1359,8 @@ pub enum Affects {
     Everything,
     /// Enemy units alone: no ally, building, ward or courier.
     EnemyUnits,
+    /// Enemy units excluding Roshan, buildings, wards and couriers.
+    EnemyUnitsNoRoshan,
     /// Enemy hero bodies, including hero illusions.
     EnemyHeroes,
 }
@@ -1361,6 +1374,12 @@ impl Affects {
                 foe && kind.is_some_and(|kind| {
                     !crate::kind_def(kind).structure
                         && !matches!(kind, UnitKind::Ward | UnitKind::Courier)
+                })
+            }
+            Self::EnemyUnitsNoRoshan => {
+                foe && kind.is_some_and(|kind| {
+                    !crate::kind_def(kind).structure
+                        && !matches!(kind, UnitKind::Ward | UnitKind::Courier | UnitKind::Roshan)
                 })
             }
             Self::EnemyHeroes => foe && kind == Some(UnitKind::Hero),
@@ -1550,6 +1569,23 @@ impl ItemDef {
         }
     }
 
+    /// What it adds to a carrier at physical item `level` (1-based), given melee/ranged form flags.
+    /// A unit that counts as both melee and ranged (e.g. Vengeful Spirit's Retribution) takes the
+    /// melee bonus while keeping ranged-only strikes (e.g. Hydra's Breath / Specialist's Array).
+    pub const fn carried_for_forms(&self, melee: bool, ranged: bool, level: u8) -> Carried {
+        if melee && ranged && self.carried_levels.is_empty() {
+            let mut best = self.carried;
+            if best.strikes.is_empty()
+                && let Some(ranged_carried) = &self.ranged
+                && !ranged_carried.strikes.is_empty()
+            {
+                best.strikes = ranged_carried.strikes;
+            }
+            return best;
+        }
+        *self.carried_at(ranged && !melee, level)
+    }
+
     /// What it adds to a carrier at physical item `level` (1-based), ranged or not.
     pub const fn carried_at(&self, ranged: bool, level: u8) -> &Carried {
         if !self.carried_levels.is_empty() {
@@ -1683,6 +1719,13 @@ impl ItemDef {
             }
             _ => None,
         }
+    }
+
+    /// Whether `key` declares a Dormant Curio potency scaling flag.
+    pub fn curio_scaled(&self, key: &str) -> bool {
+        self.values
+            .iter()
+            .any(|(name, _)| name.strip_prefix(crate::ITEM_CURIO_PREFIX) == Some(key))
     }
 
     /// Scales a scripted value once, only when its native value has the Curio flag.
@@ -2112,17 +2155,30 @@ pub fn carried_bonus_with(
     ranged: bool,
     adjust: impl Fn(&ItemDef, Carried) -> Carried,
 ) -> Carried {
+    carried_bonus_with_forms(items, !ranged, ranged, adjust)
+}
+
+/// Like [`carried_bonus_with`], separating melee and ranged bonus eligibility so a carrier that
+/// counts as both melee and ranged (e.g. Vengeful Spirit's Retribution) receives melee values
+/// while keeping ranged-only properties.
+pub fn carried_bonus_with_forms(
+    items: impl Iterator<Item = CarriedItem>,
+    melee: bool,
+    ranged: bool,
+    adjust: impl Fn(&ItemDef, Carried) -> Carried,
+) -> Carried {
     let mut total = Carried::default();
     let mut lineages = [Lineages::NONE; STACKING_STATS.len()];
+    let lineage_ranged = ranged && !melee;
     for stack in items {
         let Some(def) = item_def(stack.id) else {
             continue;
         };
         let carried = match &def.attack_break {
-            Some(passive) if !stack.passive => &passive.broken,
-            _ => def.carried_at(ranged, stack.level),
+            Some(passive) if !stack.passive => passive.broken,
+            _ => def.carried_for_forms(melee, ranged, stack.level),
         };
-        let carried = &adjust(def, *carried);
+        let carried = &adjust(def, carried);
         // A client passes the charges a view shows; a stream it cannot trust
         // must not panic it, and the server never exceeds the limit.
         let stack_charges = if def.stack_limit > 0 {
@@ -2135,7 +2191,7 @@ pub fn carried_bonus_with(
             // Most stacks carry few of these stats: only a bonus that counts walks the build tree.
             let value = (stat.get)(carried);
             if value > 0 {
-                best.add(stat.source(stack.id, ranged), value);
+                best.add(stat.source(stack.id, lineage_ranged), value);
             }
         }
         // What an item is set to is worth points of that attribute alone.
@@ -2225,8 +2281,8 @@ pub(crate) enum By {
     /// Each kind of item on its own: several of one count once, and an item adds to what it is
     /// built of.
     Item,
-    /// Like [`By::Item`], except multiple copies of the listed items stack additively.
-    ItemExcept(&'static [ItemId]),
+    /// Every carried copy counts independently and combines via `stack`.
+    Each,
 }
 
 /// Where one item's bonus of a stat counts: its lineage, a stacking group, or each copy.
@@ -2243,12 +2299,7 @@ impl StackingStat {
         let root = match self.by {
             By::Lineage => lineage(item, ranged, self.get),
             By::Item => item,
-            By::ItemExcept(stacking) => {
-                if stacking.contains(&item) {
-                    return Source::Copy;
-                }
-                item
-            }
+            By::Each => return Source::Copy,
         };
         let key = item_def(root).map(|def| def.key);
         match self
@@ -2382,14 +2433,14 @@ pub(crate) const STACKING_STATS: [StackingStat; 19] = [
         groups: &[],
         by: By::Lineage,
     },
-    // 7.42: multiple Voodoo Masks stack spell lifesteal additively, while Bloodstone / Veil of
-    // Discord / other items still count once per item kind.
+    // Dota 7.42a: duplicate spell lifesteal items (Voodoo Mask, Bloodstone, Veil of Discord)
+    // stack additively per carried copy.
     StackingStat {
         get: |carried| carried.spell_lifesteal_pct,
         set: |carried, value| carried.spell_lifesteal_pct = value,
         stack: add,
         groups: &[],
-        by: By::ItemExcept(&[ItemId::VOODOO_MASK]),
+        by: By::Each,
     },
     StackingStat {
         get: |carried| carried.melee_range,

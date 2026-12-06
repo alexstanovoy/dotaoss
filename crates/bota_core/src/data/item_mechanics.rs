@@ -1151,7 +1151,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 int(&ITEM_BUCKLER, "bonus_aoe_armor"),
             )
         }],
-        auras: &[ItemAura::allies(0, int(&ITEM_BUCKLER, "bonus_aoe_radius"))],
+        auras: &[ItemAura {
+            reaches: Reach::PlayerCombatants,
+            ..ItemAura::allies(0, int(&ITEM_BUCKLER, "bonus_aoe_radius"))
+        }],
         ..from(&ITEM_BUCKLER)
     },
     from(&ITEM_RECIPE_BUCKLER),
@@ -1924,13 +1927,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         )],
         ..neutral_from(&ITEM_CEREMONIAL_ROBE)
     },
-    carried_neutral(
-        &ITEM_HARMONIZER,
-        Carried {
-            spell_lifesteal_pct: int(&ITEM_HARMONIZER, "spell_lifesteal"),
-            ..NOTHING
-        },
-    ),
+    carried_neutral(&ITEM_HARMONIZER, NOTHING),
     ItemDef {
         works_on_illusions: true,
         modifiers: &[ItemModifier {
@@ -2840,9 +2837,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             physical_dps: true,
             spell_amp_debuff_pct: int(&ITEM_MAGE_SLAYER, "spell_amp_debuff"),
             spell_amp_debuff_uses_potency: ITEM_MAGE_SLAYER.potent("spell_amp_debuff"),
-            affects: Affects::EnemyUnits,
+            affects: Affects::EnemyUnitsNoRoshan,
             pierces_immunity: false,
-            by_illusions: true,
+            by_illusions: false,
             ..OnAttack::PLAIN
         }),
         ..from(&ITEM_MAGE_SLAYER)
@@ -2922,9 +2919,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             max_hp_dps_milli: ITEM_HYDRAS_BREATH.first("poison_damage_per_second").0,
             beat_ticks: rules::TICKS_PER_SECOND,
             lethal_dps: true,
-            affects: Affects::EnemyUnits,
+            affects: Affects::EnemyUnitsNoRoshan,
             pierces_immunity: false,
-            by_illusions: true,
+            by_illusions: false,
             ..OnAttack::PLAIN
         }),
         ..from(&ITEM_HYDRAS_BREATH)
@@ -3271,7 +3268,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             radius: int(&ITEM_URN_OF_SHADOWS, "soul_radius"),
             initial_charges: byte(&ITEM_URN_OF_SHADOWS, "soul_initial_charge"),
             additional_charges: byte(&ITEM_URN_OF_SHADOWS, "soul_additional_charges"),
-            self_death: false,
+            self_death: crate::SelfDeathCharge::OneIfEmpty,
         }),
         effect: UseSpec::SoulRelease(SoulRelease {
             heal_per_second: int(&ITEM_URN_OF_SHADOWS, "soul_heal_amount"),
@@ -3298,7 +3295,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             radius: int(&ITEM_SPIRIT_VESSEL, "soul_radius"),
             initial_charges: byte(&ITEM_SPIRIT_VESSEL, "soul_initial_charge"),
             additional_charges: byte(&ITEM_SPIRIT_VESSEL, "soul_additional_charges"),
-            self_death: true,
+            self_death: crate::SelfDeathCharge::Full,
         }),
         effect: UseSpec::SoulRelease(SoulRelease {
             heal_per_second: int(&ITEM_SPIRIT_VESSEL, "soul_heal_amount"),
@@ -3388,7 +3385,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             radius: int(&ITEM_ESSENCE_DISTILLER, "soul_radius"),
             initial_charges: byte(&ITEM_ESSENCE_DISTILLER, "soul_initial_charge"),
             additional_charges: byte(&ITEM_ESSENCE_DISTILLER, "soul_additional_charges"),
-            self_death: false,
+            self_death: crate::SelfDeathCharge::None,
         }),
         effect: UseSpec::SoulRelease(SoulRelease {
             heal_per_second: int(&ITEM_ESSENCE_DISTILLER, "soul_heal_amount"),

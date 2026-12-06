@@ -37,17 +37,14 @@ pub const TIDEHUNTER: UnitDef = hero_body!(
     ],
 );
 
-/// Destructible anchor unit spawned by Dead in the Water (`4` hero attacks to destroy).
+/// Destructible anchor unit spawned by Dead in the Water (`4` hero attacks; 7.42 quarter-pip
+/// illusion hits).
 pub const DEAD_IN_THE_WATER_ANCHOR: UnitDef = UnitDef {
     template: crate::Template::Unit("npc_dota_unit_tidehunter_anchor"),
     neutral_ward_target: false,
     kind: UnitKind::Ward,
-    max_hp: DEAD_IN_THE_WATER_ATTACKS as i32,
-    hit_count: Some(HitCount::hits(
-        DEAD_IN_THE_WATER_ATTACKS,
-        DEAD_IN_THE_WATER_ATTACKS,
-        DEAD_IN_THE_WATER_ATTACKS * 2,
-    )),
+    max_hp: DEAD_IN_THE_WATER_ATTACKS as i32 * crate::QUARTERS_A_PIP,
+    hit_count: Some(HitCount::pips(false)),
     day_vision: 0,
     night_vision: 0,
     move_speed: 0,

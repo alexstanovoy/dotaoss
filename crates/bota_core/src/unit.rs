@@ -1100,8 +1100,8 @@ pub const RADIGULL_EGG: UnitDef = UnitDef {
 // Book of the Dead's summons (`item_demonicon`): the level 3 Necronomicon bodies of the game's
 // `npc_units.txt` (client 6997), at the health and mean attack damage its shipped tooltip gives
 // them (`DOTA_Tooltip_Ability_item_demonicon_Note0`/`Note1`: 1600 and 134 for the Warrior, 1300
-// and 131 for the Archer). Their abilities (mana burn, Last Will, purge and speed aura) are not
-// modelled.
+// and 131 for the Archer). Warrior carries Mana Break, Last Will, and True Sight; Archer carries
+// active Purge and the attack/move speed aura.
 
 /// A Demonic Warrior (`npc_dota_necronomicon_warrior_3`).
 pub const NECRONOMICON_WARRIOR: UnitDef = UnitDef {
@@ -1123,6 +1123,7 @@ pub const NECRONOMICON_WARRIOR: UnitDef = UnitDef {
     turn_rate: rules::TURN_RATE_BRADS,
     day_vision: 1500,
     night_vision: 800,
+    true_sight: 1000,
     collision: rules::MELEE_CREEP_COLLISION,
     bound: rules::MELEE_CREEP_BOUND,
     bounty_gold: GoldRange::exactly(150),

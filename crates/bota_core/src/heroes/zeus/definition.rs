@@ -11,13 +11,14 @@ data_refs!(
 /// Zeus: ranged intelligence hero at Dota 7.42's numbers (attack backswing 0.55s).
 unit!(550);
 
-/// Scepter Nimbus storm cloud unit (`8` ranged hero hits / `4` melee hero hits / `16` creep hits).
+/// Scepter Nimbus storm cloud unit (`8` ranged hero hits / `4` melee hero hits / `16` creep hits;
+/// 7.42 quarter-pip illusion hits = `32`).
 pub const NIMBUS_UNIT: UnitDef = UnitDef {
     template: crate::Template::Unit("npc_dota_zeus_cloud"),
     kind: UnitKind::Ward,
     blocks_camp: false,
     max_hp: 8 * QUARTERS_A_PIP,
-    hit_count: Some(HitCount::hits(4, 8, 16)),
+    hit_count: Some(HitCount::pips(true)),
     hides: false,
     day_vision: 450,
     night_vision: 450,

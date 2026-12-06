@@ -533,6 +533,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         ..debuff(400, "modifier_undying_tombstone_bunker_cooldown")
     },
     buff(1068, "modifier_necronomicon_archer_aura").with_stack_policy(StackPolicy::Replace),
+    fleeting(1071, "modifier_item_mana_draught_regeneration"),
+    buff(1072, "modifier_harpy_scout_take_off"),
 ];
 
 const fn hero_effect_count() -> usize {

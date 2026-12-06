@@ -865,12 +865,13 @@ mod digest_pin_tests {
                 .digest),
             [
                 0xc6a6_f31b_ae50_051e,
-                // These prefixes contain Harmonizer, whose mana discount is
-                // now computed from the holder's ready abilities.
-                0xd6b7_4f86_05f5_e69b,
-                0x37e4_e952_c7a2_79f4,
-                0x24a1_5ab1_99d9_9d1f,
-                0xb534_fc00_edd6_40a3,
+                // These prefixes contain Buckler (PlayerCombatants aura), Harmonizer
+                // (dynamic spell lifesteal per cooling ability), and Hydra's Breath
+                // (no illusion/Roshan Miasma).
+                0x7a43_cc41_78d4_928c,
+                0xfb61_70d8_9fb5_3427,
+                0x8f13_b5a8_f604_a848,
+                0xdb38_96b2_abfe_b770,
             ]
         );
     }

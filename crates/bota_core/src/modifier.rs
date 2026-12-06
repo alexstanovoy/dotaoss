@@ -344,6 +344,7 @@ macro_rules! with_modifier_kinds {
             2 =>
             /// Mana mends faster.
             Clarity {
+                effect: EffectId,
                 per_tick: Fixed,
                 breaks: bool,
             },
@@ -1485,8 +1486,7 @@ impl ModifierKind {
                 _ => panic!("not an aura spell"),
             },
             ModifierKind::Recovery { .. } => EffectId::AEGIS_REGENERATION,
-            ModifierKind::Mending { effect, .. } => effect,
-            ModifierKind::Clarity { .. } => EffectId::CLARITY,
+            ModifierKind::Mending { effect, .. } | ModifierKind::Clarity { effect, .. } => effect,
             ModifierKind::Fountain { .. } => EffectId::FOUNTAIN,
             ModifierKind::Slowed { .. } => EffectId::SLOWED,
             ModifierKind::Hastened { .. } | ModifierKind::Haste { .. } => EffectId::HASTENED,

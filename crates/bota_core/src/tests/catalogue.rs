@@ -125,8 +125,9 @@ fn the_current_prefix_before_roshan_items_has_a_pinned_digest() {
         // and removing Blink Dagger's pre-7.42 960 overshoot clamp. Build 6997's
         // `IsTempestDoubleClonable` marks on the consumables, wards and Bottle of this prefix move
         // it too, as do the 1.00s standalone ward placement cooldowns (Observer, Sentry) and
-        // item stacking/freshness rules, native targeting flags, and starred recipe requirements.
-        digest: 0x580b_da91_ab67_1914,
+        // item stacking/freshness rules, native targeting flags, starred recipe requirements,
+        // and Buckler's PlayerCombatants aura reach.
+        digest: 0xa25e_69a1_a9d2_b66f,
     };
     assert_eq!(
         crate::Catalogue::first(prefix.items)

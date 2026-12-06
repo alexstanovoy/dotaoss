@@ -20,6 +20,12 @@ impl DamageFlags {
     pub const HEALTH_COST: Self = Self(1 << 6);
     pub const NO_LIFESTEAL: Self = Self(1 << 7);
     pub const HITS_DISRUPTED: Self = Self(1 << 8);
+    /// Suppresses Blink Dagger and breakable consumable cancellation (`DOTA_DAMAGE_FLAG_NO_CANCEL`).
+    pub const NO_CANCEL: Self = Self(1 << 9);
+    /// Bypasses incoming damage amplification on the target (e.g. non-lethal ability health costs).
+    pub const IGNORE_INCOMING_AMP: Self = Self(1 << 10);
+    /// Marks an attack empowered by Earthshaker's Enchant Totem for Slugger kill attribution.
+    pub const ENCHANT_TOTEM: Self = Self(1 << 11);
 
     #[inline]
     pub const fn bits(self) -> u16 {

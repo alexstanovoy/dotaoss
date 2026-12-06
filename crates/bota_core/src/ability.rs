@@ -286,6 +286,9 @@ pub struct AbilityDef {
     /// (`Innate = 1`, read before Ability Draft's overrides), and not a spell whose kit state
     /// outlives the steal (orbs, Invoke, Morph, Meepo's clones, stances, the bear, doubles).
     pub stealable: bool,
+    /// Keeps this ability on its own cooldown/charge pool instead of sharing a sibling ability's
+    /// Scepter charge pool (used when hero upgrades grant independent cooldowns).
+    pub independent_charges: bool,
 }
 
 /// Nothing at all, so an entry names only what sets it apart.
@@ -342,6 +345,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     target_types: crate::UnitTargets::NONE,
     target_flags: crate::TargetFlags::NONE,
     stealable: true,
+    independent_charges: false,
 };
 
 /// A courier's ability: one level, cast for no mana, held from its owner's
@@ -446,8 +450,11 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
     every
 };
 
+/// Active Purge ability carried by Book of the Dead's Demonic Archer (`necronomicon_archer_purge`).
+pub const NECRONOMICON_ARCHER_PURGE: AbilityId = AbilityId(927);
+
 /// Registered Source 2 abilities whose execution the simulator does not implement.
-pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 18] = [
+pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 17] = [
     (AbilityId(909), "abyssal_underlord_portal_warp"),
     (AbilityId(910), "lone_druid_spirit_bear_fetch"),
     (AbilityId(912), "beastmaster_boar_poison"),
@@ -465,7 +472,6 @@ pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 18] = [
     (AbilityId(924), "templar_assassin_self_trap"),
     (AbilityId(925), "chen_martyrdom"),
     (AbilityId(926), "elder_titan_echo_stomp_spirit"),
-    (AbilityId(927), "necronomicon_archer_purge"),
 ];
 
 /// The non-hero abilities: objectives, couriers, and retired placeholders.
@@ -548,6 +554,25 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
         &[0],
         bota_proto::CourierAbilityRole::TransferToOther,
     ),
+    // Book of the Dead Demonic Archer active Purge (build 6997: 600 range, 0.3s cast point,
+    // 15s cooldown, 4s decaying slow, basic enemy dispel).
+    AbilityDef {
+        id: NECRONOMICON_ARCHER_PURGE,
+        key: "necronomicon_archer_purge",
+        max_level: 3,
+        passive: false,
+        aim: Aim::Unit,
+        point: 300,
+        backswing: 500,
+        cooldown: &[15 * rules::TICKS_PER_SECOND; 3],
+        mana: &[0, 0, 0],
+        range: 600,
+        at_an_enemy: true,
+        targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
+        block: BlockTiming::Cast,
+        behavior: Behavior::UNIT_TARGET,
+        ..BARE_ABILITY
+    },
     // Retired: a Blood Grenade in flight named a pseudo-ability; it names
     // its item now. Its id is never handed out again.
     AbilityDef {
@@ -1079,6 +1104,12 @@ impl AbilityDef {
     #[must_use]
     pub const fn with_shard(mut self, granted_by_shard: bool) -> Self {
         self.granted_by_shard = granted_by_shard;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_independent_charges(mut self, independent_charges: bool) -> Self {
+        self.independent_charges = independent_charges;
         self
     }
 
