@@ -388,8 +388,8 @@ fn huskar_inner_fire_knocks_back_enemies_beyond_375_units_by_25_units() {
         "setup: Inner Fire hit Axe within 500 radius"
     );
     assert!(
-        (22..=28).contains(&knocked),
-        "Inner Fire must knock back enemies at >= 375 units by 25 units (min_knockback_distance=25), moved {knocked} units from {before:?} to {after:?}"
+        (24..=26).contains(&knocked),
+        "Inner Fire must knock back enemies at >= 375 units by exact 25 units (min_knockback_distance=25), moved {knocked} units from {before:?} to {after:?}"
     );
 }
 
@@ -470,6 +470,7 @@ fn huskar_life_break_deals_no_damage_to_roshan() {
     game.cheat(0, Cheat::Refresh);
     game.wait(1);
 
+    let since_cast = game.game.tick();
     let hp_before = game.unit(0, roshan_id).hp;
     game.cast(0, AbilityId::LIFE_BREAK, Target::Unit(roshan_id));
     assert!(
@@ -480,11 +481,22 @@ fn huskar_life_break_deals_no_damage_to_roshan() {
             .any(|e| e.id == EffectId::HUSKAR_LIFE_BREAK_SLOW)),
         "setup: Life Break must land on Roshan after Spell Block is down"
     );
+    let life_break_dmg: i32 = game.events[0]
+        .iter()
+        .filter_map(|&(tick, ref ev)| match ev {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(AbilityId::LIFE_BREAK)),
+                ..
+            } if tick >= since_cast && *target == roshan_id => Some(*amount),
+            _ => None,
+        })
+        .sum();
     let hp_after = game.unit(0, roshan_id).hp;
     assert!(
-        hp_after >= hp_before,
-        "Life Break must deal 0 damage to Roshan (Patch 7.27b); Roshan HP dropped from {hp_before} to {hp_after} (lost {})",
-        hp_before - hp_after
+        life_break_dmg == 0 && hp_after >= hp_before,
+        "Life Break must deal exact 0 damage to Roshan (Patch 7.27b); damage={life_break_dmg}, Roshan HP {hp_before}->{hp_after}"
     );
 }
 

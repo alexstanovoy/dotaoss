@@ -1130,11 +1130,12 @@ fn enchantress_rabblerouser_amplifies_enchanted_neutral_creep_damage() {
     }
 
     // Level 1 Rabble-Rouser = +13% vs Level 25 Rabble-Rouser = +85% (same Level 1 Enchant).
+    // Expected ratio is 185 / 113 (~1.637x); account for Wildkin's narrow base attack spread.
     let dmg_l1 = hit_damage_at_hero_level(0);
     let dmg_l25 = hit_damage_at_hero_level(24);
     assert!(
-        dmg_l25 > dmg_l1 + 10,
-        "expected Level 25 Rabble-Rouser (+85%) to amplify Enchanted Wildkin damage far above Level 1 (+13%), got l1={dmg_l1}, l25={dmg_l25}"
+        dmg_l25 >= dmg_l1 * 130 / 100 && dmg_l25 <= dmg_l1 * 205 / 100 && dmg_l25 > dmg_l1 + 10,
+        "expected Level 25 Rabble-Rouser (+85%) to scale Enchanted Wildkin damage by ~185/113 over Level 1 (+13%), got l1={dmg_l1}, l25={dmg_l25}"
     );
 }
 
@@ -1480,6 +1481,20 @@ fn juggernaut_omnislash_waits_grace_period_before_ending() {
         "expected Omnislash (interval={interval}t) to survive a 2-tick (0.067s < 0.15s) empty window and continue slashing Dire Axe (still_active_at_2t={still_in_omnislash}, still_active_after={}, axe_hp={})",
         game.has_effect(0, EffectId::OMNISLASH),
         game.hero(3).hp
+    );
+
+    // Upper bound of the 0.15s (5-tick) grace window: teleport Axe far away and wait
+    // (interval + 7) ticks (> 0.15s past the missed slash check); Omnislash must now end.
+    game.cheat(
+        3,
+        Cheat::Teleport {
+            at: origin + Vec2::from_ints(1500, 0),
+        },
+    );
+    game.wait(interval + 7);
+    assert!(
+        !game.has_effect(0, EffectId::OMNISLASH),
+        "expected Omnislash to end once the 0.15s empty-target grace window expires"
     );
 }
 

@@ -338,7 +338,32 @@ fn s14_01_elder_titan_echo_stomp_spirit_damage_and_sleep_match_742a() {
     let since = game.game.tick();
 
     game.cast(0, AbilityId::ECHO_STOMP, Target::None);
-    game.wait(85);
+    let mut slept = false;
+    for _ in 0..85 {
+        game.wait(1);
+        if game
+            .hero(1)
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::ECHO_STOMP_SLEEP)
+        {
+            slept = true;
+            break;
+        }
+    }
+    assert!(slept, "setup: Echo Stomp must put Axe to sleep");
+    let sleep_total = game
+        .hero(1)
+        .effects
+        .iter()
+        .find(|e| e.id == EffectId::ECHO_STOMP_SLEEP)
+        .and_then(|e| e.ticks_total)
+        .expect("Echo Stomp sleep must report total duration");
+    assert_eq!(
+        sleep_total, 132,
+        "Dota 7.42a: Rank 4 Echo Stomp sleep duration must be 4.4s (132 ticks, not stale 5.0s = 150 ticks), got {sleep_total}"
+    );
+    game.wait(2);
 
     let magic_dmg: i32 = game.events[1]
         .iter()
@@ -439,6 +464,18 @@ fn s14_03_kotl_blinding_light_destroys_trees_in_150_radius_on_landing() {
         "Dota 7.42a: Blinding Light destroys trees within 150u of landing (Axe landed {landed_dist}u \
          from tree {tree_idx}, which was left standing)"
     );
+    // Also verify trees outside 150u of the actual landing spot remain standing.
+    let outside_felled: Vec<u32> = game
+        .view(0)
+        .felled_trees
+        .iter()
+        .copied()
+        .filter(|&idx| dist(trees[idx as usize], game.hero(1).pos) > 160)
+        .collect();
+    assert!(
+        outside_felled.is_empty(),
+        "Blinding Light must not destroy trees outside 150u of landing (felled outside trees: {outside_felled:?})"
+    );
 }
 
 #[test]
@@ -526,9 +563,9 @@ fn s14_05_kotl_chakra_magic_reduces_charge_restore_time_of_basic_abilities() {
     let elapsed = game.game.tick() - t_before;
     let reduced = restore_before.saturating_sub(restore_after);
     assert!(
-        reduced >= elapsed + 150,
+        (elapsed + 164..=elapsed + 166).contains(&reduced),
         "Dota 7.42a: Chakra Magic must reduce charge restore time on basic charge-based abilities \
-         by 5.5s (165 ticks); restore dropped by only {reduced} ticks over {elapsed} elapsed ticks"
+         by exact 5.5s (165 ticks); restore dropped by {reduced} ticks over {elapsed} elapsed ticks"
     );
 }
 

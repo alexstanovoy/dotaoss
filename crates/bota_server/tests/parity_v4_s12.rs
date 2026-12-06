@@ -525,9 +525,10 @@ fn invoker_tornado_deals_landing_damage_immediately_when_cyclone_is_dispelled_ea
             _ => None,
         })
         .sum();
+    // Max-Wex (7) + Quas (7) Tornado deals base 50 + 7*45 = 365 raw Magical (~270 post-25% MR).
     assert!(
-        tornado_dmg_on_land > 0,
-        "Tornado must deal its landing damage when Cyclone ends/dispels early (hp_before={hp_before}, tornado_dmg_on_land={tornado_dmg_on_land})"
+        (230..=320).contains(&tornado_dmg_on_land),
+        "Tornado must deal full landing damage when Cyclone dispels early (hp_before={hp_before}, tornado_dmg_on_land={tornado_dmg_on_land})"
     );
 }
 
@@ -603,12 +604,11 @@ fn invoker_scepter_tornado_twisters_deal_half_damage_to_creeps() {
         hero_dmg > 0 && creep_dmg > 0,
         "fixture: both Axe ({hero_dmg}) and creep ({creep_dmg}) must take Twister damage"
     );
-    // Axe has 25% base magic resistance (takes 75% of raw); melee creep has 0% magic resist
-    // (takes 100% of raw). With 50% creep multiplier, creep takes 50% / 75% = 66.7% of Axe's
-    // damage — strictly LESS than Axe's damage. Without the 50% reduction, creep takes 133% of Axe's!
+    // Axe has ~25% base magic resistance (takes ~75% of raw); melee creep has 0% magic resist
+    // (takes 100% of raw). With 50% creep multiplier, creep takes 50% / 75% = 2/3 of Axe's damage.
     assert!(
-        creep_dmg < hero_dmg,
-        "Scepter Tornado Twisters must deal half damage to creeps (0% MR creep should take ~67% of 25% MR hero damage; got creep={creep_dmg}, hero={hero_dmg})"
+        creep_dmg < hero_dmg && (creep_dmg * 3 - hero_dmg * 2).abs() <= 12,
+        "Scepter Tornado Twisters must deal exact 0.5x damage to creeps (0% MR creep should take ~2/3 of 25% MR hero damage; got creep={creep_dmg}, hero={hero_dmg})"
     );
 }
 
@@ -722,16 +722,34 @@ fn invoker_emp_does_not_restore_mana_from_creeps() {
     );
     let mana_before = s.hero(0).mana;
     let mana_regen_per_sec = s.hero(0).mana_regen.to_int();
+    let invoker_id = s.hero(0).id;
+    s.facts[0].clear();
 
-    // Cross the EMP detonation window (~25 ticks = <1s).
+    // Cross the EMP detonation window (~25 ticks = 0.83s).
     s.advance(25);
     let creep_mana_after = s.view(0).unit(creep_id).map_or(0, |u| u.mana);
     assert!(
         creep_mana_after < 50,
         "fixture: EMP must have burned the ranged creep's mana (left={creep_mana_after})"
     );
+    let emp_mana_restored: i32 = s.facts[0]
+        .iter()
+        .filter_map(|ev| match ev {
+            EventKind::Healed {
+                target,
+                mana,
+                inflictor: Some(Inflictor::Ability(AbilityId::EMP)),
+                ..
+            } if *target == invoker_id && *mana > 0 => Some(*mana),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(
+        emp_mana_restored, 0,
+        "EMP must restore 0 mana from creeps (got {emp_mana_restored})"
+    );
     let mana_after = s.hero(0).mana;
-    let max_regen_only = mana_before + mana_regen_per_sec * 2 + 10;
+    let max_regen_only = mana_before + mana_regen_per_sec + 5;
     assert!(
         mana_after <= max_regen_only,
         "EMP must restore mana only from enemy heroes, not creeps (mana_before={mana_before}, mana_after={mana_after}, regen_ceiling={max_regen_only})"
@@ -800,29 +818,35 @@ fn invoker_forged_spirit_melting_strike_caps_at_twenty_stacks_not_twenty_armor()
     s.cast(0, AbilityId::FORGE_SPIRIT, Target::None);
     s.advance(5);
 
-    let spirit = s
+    // Order ALL spawned Forged Spirits (2 at Quas 7 + Exort 7) to attack Axe so they quickly
+    // reach the exact 20-stack cap and keep attacking past 20 hits to prove the cap stops at 20.
+    let spirits: Vec<EntityId> = s
         .view(0)
         .units
         .iter()
-        .find(|u| {
+        .filter(|u| {
             u.team == Team::Radiant
                 && u.summoned_by == Some(Inflictor::Ability(AbilityId::FORGE_SPIRIT))
         })
-        .expect("fixture: Forged Spirit spawned")
-        .id;
+        .map(|u| u.id)
+        .collect();
+    assert!(!spirits.is_empty(), "fixture: Forged Spirit spawned");
     let axe = s.handle(0, 1);
     s.place(0, WEST - Vec2::from_ints(1500, 0)); // Keep Invoker from attacking Axe.
-    s.order_unit(
-        0,
-        Some(spirit),
-        Order::Attack {
-            target: Target::Unit(axe),
-        },
-    );
+    for spirit in spirits {
+        s.order_unit(
+            0,
+            Some(spirit),
+            Order::Attack {
+                target: Target::Unit(axe),
+            },
+        );
+    }
 
-    // Let Forged Spirit land >= 12 attacks (~20 seconds = 600 ticks, refresh Axe HP mid-way).
-    for _ in 0..6 {
-        s.advance(110);
+    // Advance enough ticks for 2 Forged Spirits to land > 24 attacks (~20s = 600 ticks),
+    // refreshing Axe's HP every second so he never dies and drops Melting Strike stacks.
+    for _ in 0..20 {
+        s.advance(30);
         s.cheat(
             1,
             Cheat::SetPools {
@@ -841,10 +865,10 @@ fn invoker_forged_spirit_melting_strike_caps_at_twenty_stacks_not_twenty_armor()
         .unwrap_or(0);
     // With L20 +50% talent, Exort 7 Melting Strike shreds 2.25 armor/stack.
     // The buggy 20-armor cap truncates at floor(20 / 2.25) = 8 stacks (-18.0 armor).
-    // Dota 7.31 removed the 20-armor cap in favor of a 20-stack cap.
-    assert!(
-        stacks >= 10,
-        "Melting Strike must allow up to 20 stacks even with +50% armor talent (7.31), but capped at {stacks} stacks"
+    // Dota 7.31 removed the 20-armor cap in favor of an exact 20-stack cap.
+    assert_eq!(
+        stacks, 20,
+        "Melting Strike must cap at exactly 20 stacks even with +50% armor talent (7.31), got {stacks} stacks"
     );
 }
 

@@ -1179,18 +1179,30 @@ fn shadow_fiend_l25_shadowraze_attack_damage_not_amplified_by_kaya_or_spell_rapi
     m.cast(0, AbilityId::RAZE_NEAR, Target::None);
     m.wait(25);
 
-    let phys_hits: Vec<i32> = m
-        .damage_to(
-            1,
-            m.hero_handle(1, 1),
-            Some(Inflictor::Ability(AbilityId::RAZE_NEAR)),
-        )
-        .into_iter()
-        .filter_map(|(dmg, kind)| (kind == DamageKind::Physical).then_some(dmg))
+    let raze_hits = m.damage_to(
+        1,
+        m.hero_handle(1, 1),
+        Some(Inflictor::Ability(AbilityId::RAZE_NEAR)),
+    );
+    let phys_hits: Vec<i32> = raze_hits
+        .iter()
+        .filter_map(|&(dmg, kind)| (kind == DamageKind::Physical).then_some(dmg))
+        .collect();
+    let magic_hits: Vec<i32> = raze_hits
+        .iter()
+        .filter_map(|&(dmg, kind)| (kind == DamageKind::Magical).then_some(dmg))
         .collect();
     assert!(
-        !phys_hits.is_empty(),
-        "L25 Shadowraze talent must deal physical attack damage"
+        !phys_hits.is_empty() && !magic_hits.is_empty(),
+        "L25 Shadowraze must emit both Magical spell and Physical attack damage packets (got {raze_hits:?})"
+    );
+    // Rank 4 Shadowraze base 270 Magical amplified by +35% (Kaya 10% + Spell Rapier 25%) = 364.5 raw.
+    let mr = m.hero(1).magic_resist;
+    let expected_magic = 270 * 135 / 100 * (Fixed::ONE.raw - mr.raw) / Fixed::ONE.raw;
+    assert!(
+        (magic_hits[0] - expected_magic).abs() <= 5,
+        "Shadowraze Magical packet must still receive +35% Spell Amp: got {}, expected ~{expected_magic}",
+        magic_hits[0]
     );
     assert!(
         phys_hits[0] <= max_unamped_phys,
@@ -1481,9 +1493,10 @@ fn rubick_l25_stolen_spell_amp_applies_to_stolen_shadowraze() {
     let base_dmg = run_stolen_raze(false);
     let boosted_dmg = run_stolen_raze(true);
     assert!(base_dmg > 0, "stolen Shadowraze must damage SF");
+    let expected_boosted = base_dmg * 130 / 100;
     assert!(
-        boosted_dmg >= base_dmg + 50,
-        "Rubick L25 +30% Stolen Spell Amp must boost stolen Shadowraze: base={base_dmg}, boosted={boosted_dmg}"
+        (boosted_dmg - expected_boosted).abs() <= 5,
+        "Rubick L25 +30% Stolen Spell Amp must boost stolen Shadowraze by exact +30%: base={base_dmg}, expected~={expected_boosted}, boosted={boosted_dmg}"
     );
 }
 

@@ -469,6 +469,12 @@ fn s09_04_earth_spirit_self_magnetize_duration_and_stone_refresh() {
         )),
         "setup precondition: Earth Spirit must gain self-Magnetize"
     );
+    let initial_self = effect_ticks(game.hero(0), EffectId::EARTH_SPIRIT_MAGNETIZE_SELF)
+        .expect("initial self-Magnetize duration");
+    assert!(
+        (175..=180).contains(&initial_self),
+        "self-Magnetize must start with full 6.0s (180-tick) duration, got {initial_self}"
+    );
 
     // Advance 4 seconds (120 ticks) with ZERO stones placed: self-Magnetize has ~2s left.
     game.advance(4 * SECOND);
@@ -481,7 +487,7 @@ fn s09_04_earth_spirit_self_magnetize_duration_and_stone_refresh() {
         "self-Magnetize aura must apply Earth Spirit's remaining duration (~{self_left} ticks), not perpetually reset enemy to full 6s (got {enemy_left} ticks)"
     );
 
-    // Placing a Stone Remnant next to self-Magnetized Earth Spirit must refresh self-Magnetize.
+    // Placing a Stone Remnant next to self-Magnetized Earth Spirit must refresh self-Magnetize back to 6s.
     let before_stone = effect_ticks(game.hero(0), EffectId::EARTH_SPIRIT_MAGNETIZE_SELF).unwrap();
     let es_pos = game.hero(0).pos;
     game.cast(
@@ -493,8 +499,8 @@ fn s09_04_earth_spirit_self_magnetize_duration_and_stone_refresh() {
     let after_stone =
         effect_ticks(game.hero(0), EffectId::EARTH_SPIRIT_MAGNETIZE_SELF).unwrap_or(0);
     assert!(
-        after_stone > before_stone,
-        "exploding a Stone Remnant near self-Magnetized Earth Spirit must refresh self-Magnetize: before={before_stone}, after={after_stone}"
+        after_stone > before_stone && after_stone >= 160,
+        "exploding a Stone Remnant near self-Magnetized Earth Spirit must refresh self-Magnetize to ~6s (180t - 15t): before={before_stone}, after={after_stone}"
     );
 }
 
@@ -591,10 +597,10 @@ fn s09_06_earth_spirit_rolling_boulder_cooldown_starts_on_roll_completion() {
     let rb_slot = game.slot(0, AbilityId::ROLLING_BOULDER).0 as usize;
     let cd_at_end = game.hero(0).abilities[rb_slot].cooldown_left;
     // Level 4 Rolling Boulder has a 4.0s (120-tick) cooldown. After 0.6s windup + ~0.9s roll
-    // (~45 ticks), starting at cast leaves <= 80 ticks; starting on completion leaves ~119-120.
+    // (~45 ticks), starting at cast leaves <= 80 ticks; starting on completion leaves 118..=120.
     assert!(
-        cd_at_end >= 115,
-        "Rolling Boulder cooldown (120 ticks) must start when the roll completes, got only {cd_at_end} ticks remaining at roll completion"
+        (118..=120).contains(&cd_at_end),
+        "Rolling Boulder cooldown (120 ticks) must start when the roll completes (118..=120), got {cd_at_end} ticks remaining at roll completion"
     );
 }
 

@@ -558,7 +558,7 @@ fn largo_croak_of_genius_reverberates_spell_damage_without_double_magic_resistan
     // Under double-MR at ~50% MR, reverb drops to ~20% of initial instead of 40%.
     let expected = initial * 40 / 100;
     assert!(
-        (reverb - expected).abs() <= 6,
+        (reverb - expected).abs() <= 5,
         "Croak of Genius (40% reverb) must not double-apply MR: initial={initial}, expected reverb~={expected}, got {reverb}"
     );
 }

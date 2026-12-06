@@ -603,12 +603,12 @@ fn grimstroke_stroke_of_fate_counts_illusions_as_heroes() {
     let solo_dmg = cast_stroke(false);
     let after_illusion_dmg = cast_stroke(true);
     let delta = after_illusion_dmg - solo_dmg;
-    // Level 4 Stroke of Fate adds +40 raw per creep/illusion (~30 after 25% MR),
-    // versus +80 raw per hero (~60 after 25% MR).
+    // Level 4 Stroke of Fate adds +40 raw per creep/illusion (~26-30 post-MR accounting for Manta +10 INT),
+    // versus +80 raw per hero (~55-60 post-MR).
     assert!(
-        (20..=38).contains(&delta),
-        "Passing through one illusion must add creep/illusion bonus (~30 post-MR), \
-         not hero bonus (~60 post-MR): solo={solo_dmg}, after_illusion={after_illusion_dmg}, delta={delta}"
+        (24..=32).contains(&delta),
+        "Passing through one illusion must add exact creep/illusion bonus (+40 raw = ~26-30 post-MR), \
+         not hero bonus (+80 raw = ~55-60 post-MR): solo={solo_dmg}, after_illusion={after_illusion_dmg}, delta={delta}"
     );
 }
 
@@ -699,8 +699,14 @@ fn grimstroke_soulbind_ignores_primary_status_resistance() {
     );
 
     // Level 1 Soulbind is 6.0s (180 ticks). With 16% status resistance on primary Sven (S&Y 7.42a),
-    // Soulbind should expire at 5.04s (~151 ticks). Check at 5.3s (159 ticks).
-    scene.wait(154);
+    // Soulbind expires at 5.04s (~151 ticks): still bound at tick 146 (4.87s), unbound by tick 160 (5.33s).
+    scene.wait(140);
+    assert!(
+        has_effect(scene.hero(1), EffectId::SOULBIND)
+            && has_effect(scene.hero(2), EffectId::SOULBIND),
+        "Soulbind must still bind both heroes just before 5.04s expiry under 16% SR"
+    );
+    scene.wait(14);
     let primary_bound = has_effect(scene.hero(1), EffectId::SOULBIND);
     let secondary_bound = has_effect(scene.hero(2), EffectId::SOULBIND);
     assert!(
@@ -759,152 +765,166 @@ fn grimstroke_dark_portrait_suffers_illusion_vision_penalty() {
 /// the debuffed enemy's outgoing damage against real Grimstroke.
 #[test]
 fn grimstroke_illusion_ink_trail_grants_zero_damage_reduction_to_grimstroke() {
-    let mut scene = Match::duel(HeroId::GRIMSTROKE, HeroId::SVEN);
-    // Level 20 Grimstroke gives 15% Ink Trail reduction; Rapier on Sven makes 15% (~50 dmg)
-    // far larger than base attack damage spread (+/- 1). Equip Manta before baseline so
-    // Grimstroke's armor is identical in both measurements.
-    scene.level_to(0, 20);
-    scene.give_item(0, ItemId::MANTA);
-    scene.give_item(1, ItemId::RAPIER);
-    // Disarm real Grimstroke for the whole test so only his Manta illusion can apply Ink Trail.
-    scene.cheat(
-        0,
-        Cheat::Control {
-            target: Target::None,
-            control: ControlKind::Disarm,
-            ticks: 600,
-        },
-    );
-    scene.place(0, ARENA);
-    scene.place(1, ARENA + Vec2::from_ints(150, 0));
-    scene.wait(2);
-
-    // Prevent Grimstroke from auto-attacking Sven before baseline measurement.
-    scene.issue(
-        0,
-        None,
-        Order::Move {
-            target: Target::None,
-        },
-    );
-    scene.clear_events();
-    let grim_from_sven = scene.target(1, 0);
-    scene.issue(
-        1,
-        None,
-        Order::Attack {
-            target: grim_from_sven,
-        },
-    );
-    let mut baseline_dmg = None;
-    for _ in 0..45 {
-        scene.wait(1);
-        if let Some(dmg) = scene.events[0].iter().find_map(|event| match event {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: None,
-                ..
-            } if *target == scene.hero(0).id && *amount > 0 => Some(*amount),
-            _ => None,
-        }) {
-            baseline_dmg = Some(dmg);
-            break;
+    let verify_illusion_ink_trail = |use_dark_portrait: bool| {
+        let mut scene = Match::duel(HeroId::GRIMSTROKE, HeroId::SVEN);
+        // Level 20 Grimstroke gives 15% Ink Trail reduction; Rapier on Sven makes 15% (~50 dmg)
+        // far larger than base attack damage spread (+/- 1). Equip Manta before baseline so
+        // Grimstroke's armor is identical in both measurements.
+        scene.level_to(0, 20);
+        if use_dark_portrait {
+            scene.cheat(0, Cheat::ToggleUpgrade { scepter: true });
+        } else {
+            scene.give_item(0, ItemId::MANTA);
         }
-    }
-    let baseline = baseline_dmg.expect("Sven must land a baseline attack on Grimstroke");
-    assert!(
-        !has_effect(scene.hero(1), EffectId::INK_TRAIL_DEBUFF),
-        "Sven must not have Ink Trail during baseline hit"
-    );
+        scene.give_item(1, ItemId::RAPIER);
+        // Disarm real Grimstroke for the whole test so only his illusion can apply Ink Trail.
+        scene.cheat(
+            0,
+            Cheat::Control {
+                target: Target::None,
+                control: ControlKind::Disarm,
+                ticks: 600,
+            },
+        );
+        scene.place(0, ARENA);
+        scene.place(1, ARENA + Vec2::from_ints(150, 0));
+        scene.wait(2);
 
-    // Spawn Manta illusions, move real Grimstroke away, let an illusion apply Ink Trail to Sven.
-    scene.cheat(
-        0,
-        Cheat::RefreshHero {
-            spells: false,
-            health: true,
-        },
-    );
-    scene.use_item(0, ItemId::MANTA, Target::None);
-    scene.wait(8);
-    let illusions: Vec<EntityId> = scene
-        .view(0)
-        .units
-        .iter()
-        .filter(|unit| unit.is_illusion && unit.team == Team::Radiant)
-        .map(|unit| unit.id)
-        .collect();
-    assert_eq!(
-        illusions.len(),
-        2,
-        "Manta must create two Grimstroke illusions"
-    );
-
-    scene.place(0, ARENA + Vec2::from_ints(-700, 0));
-    let sven_from_grim = scene.target(0, 1);
-    scene.issue(
-        0,
-        Some(illusions[0]),
-        Order::Attack {
-            target: sven_from_grim,
-        },
-    );
-    for _ in 0..60 {
-        scene.wait(1);
-        if has_effect(scene.hero(1), EffectId::INK_TRAIL_DEBUFF) {
-            break;
+        // Prevent Grimstroke from auto-attacking Sven before baseline measurement.
+        scene.issue(
+            0,
+            None,
+            Order::Move {
+                target: Target::None,
+            },
+        );
+        scene.clear_events();
+        let grim_from_sven = scene.target(1, 0);
+        scene.issue(
+            1,
+            None,
+            Order::Attack {
+                target: grim_from_sven,
+            },
+        );
+        let mut baseline_dmg = None;
+        for _ in 0..45 {
+            scene.wait(1);
+            if let Some(dmg) = scene.events[0].iter().find_map(|event| match event {
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    inflictor: None,
+                    ..
+                } if *target == scene.hero(0).id && *amount > 0 => Some(*amount),
+                _ => None,
+            }) {
+                baseline_dmg = Some(dmg);
+                break;
+            }
         }
-    }
-    assert!(
-        has_effect(scene.hero(1), EffectId::INK_TRAIL_DEBUFF),
-        "Grimstroke illusion must apply Ink Trail debuff to Sven"
-    );
+        let baseline = baseline_dmg.expect("Sven must land a baseline attack on Grimstroke");
+        assert!(
+            !has_effect(scene.hero(1), EffectId::INK_TRAIL_DEBUFF),
+            "Sven must not have Ink Trail during baseline hit"
+        );
 
-    // Move real Grimstroke back next to Sven and measure Sven's attack damage against real Grimstroke.
-    scene.place(0, ARENA);
-    scene.issue(
-        0,
-        None,
-        Order::Move {
-            target: Target::None,
-        },
-    );
-    scene.clear_events();
-    let grim_from_sven = scene.target(1, 0);
-    scene.issue(
-        1,
-        None,
-        Order::Attack {
-            target: grim_from_sven,
-        },
-    );
-    let mut reduced_dmg = None;
-    for _ in 0..45 {
-        scene.wait(1);
-        if let Some(dmg) = scene.events[0].iter().find_map(|event| match event {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: None,
-                ..
-            } if *target == scene.hero(0).id && *amount > 0 => Some(*amount),
-            _ => None,
-        }) {
-            reduced_dmg = Some(dmg);
-            break;
+        scene.cheat(
+            0,
+            Cheat::RefreshHero {
+                spells: true,
+                health: true,
+            },
+        );
+        if use_dark_portrait {
+            scene.place(0, ARENA + Vec2::from_ints(-400, 0));
+            let sven_from_grim = scene.target(0, 1);
+            scene.cast(0, AbilityId::DARK_PORTRAIT, sven_from_grim);
+        } else {
+            scene.use_item(0, ItemId::MANTA, Target::None);
+            scene.wait(8);
+            let illusions: Vec<EntityId> = scene
+                .view(0)
+                .units
+                .iter()
+                .filter(|unit| unit.is_illusion && unit.team == Team::Radiant)
+                .map(|unit| unit.id)
+                .collect();
+            assert_eq!(
+                illusions.len(),
+                2,
+                "Manta must create two Grimstroke illusions"
+            );
+            scene.place(0, ARENA + Vec2::from_ints(-700, 0));
+            let sven_from_grim = scene.target(0, 1);
+            scene.issue(
+                0,
+                Some(illusions[0]),
+                Order::Attack {
+                    target: sven_from_grim,
+                },
+            );
         }
-    }
-    let reduced = reduced_dmg.expect("Sven must land an attack on Grimstroke while debuffed");
-    assert!(
-        has_effect(scene.hero(1), EffectId::INK_TRAIL_DEBUFF),
-        "Ink Trail debuff must still be active on Sven when the hit lands"
-    );
-    assert!(
-        reduced + 20 <= baseline,
-        "Ink Trail applied by Grimstroke's illusion must still reduce damage dealt to real \
-         Grimstroke by 15% at L20 (baseline={baseline}, under_illusion_ink_trail={reduced})"
-    );
+        for _ in 0..60 {
+            scene.wait(1);
+            if has_effect(scene.hero(1), EffectId::INK_TRAIL_DEBUFF) {
+                break;
+            }
+        }
+        assert!(
+            has_effect(scene.hero(1), EffectId::INK_TRAIL_DEBUFF),
+            "Grimstroke illusion (dark_portrait={use_dark_portrait}) must apply Ink Trail debuff to Sven"
+        );
+
+        // Move real Grimstroke back next to Sven and measure Sven's attack damage against real Grimstroke.
+        scene.place(0, ARENA);
+        scene.issue(
+            0,
+            None,
+            Order::Move {
+                target: Target::None,
+            },
+        );
+        scene.clear_events();
+        let grim_from_sven = scene.target(1, 0);
+        scene.issue(
+            1,
+            None,
+            Order::Attack {
+                target: grim_from_sven,
+            },
+        );
+        let mut reduced_dmg = None;
+        for _ in 0..45 {
+            scene.wait(1);
+            if let Some(dmg) = scene.events[0].iter().find_map(|event| match event {
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    inflictor: None,
+                    ..
+                } if *target == scene.hero(0).id && *amount > 0 => Some(*amount),
+                _ => None,
+            }) {
+                reduced_dmg = Some(dmg);
+                break;
+            }
+        }
+        let reduced = reduced_dmg.expect("Sven must land an attack on Grimstroke while debuffed");
+        assert!(
+            has_effect(scene.hero(1), EffectId::INK_TRAIL_DEBUFF),
+            "Ink Trail debuff must still be active on Sven when the hit lands"
+        );
+        let expected_reduced = baseline * 85 / 100;
+        assert!(
+            (reduced - expected_reduced).abs() <= 6,
+            "Ink Trail applied by Grimstroke illusion (dark_portrait={use_dark_portrait}) must reduce \
+             damage dealt to real Grimstroke by exact 15% at L20 (baseline={baseline}, expected~={expected_reduced}, got={reduced})"
+        );
+    };
+
+    verify_illusion_ink_trail(false);
+    verify_illusion_ink_trail(true);
 }
 
 /// Soulbind must duplicate unit-targeted items (such as Eul's Scepter)

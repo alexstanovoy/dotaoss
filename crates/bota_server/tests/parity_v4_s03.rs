@@ -749,8 +749,8 @@ fn s03_08_ember_spirit_activate_fire_remnant_damages_along_dash_path() {
     // Immolation ticks only deal ~2-5 HP during the brief transit.
     let dealt = hp_before - arena.hero(1).hp;
     assert!(
-        dealt >= 50,
-        "Activate Fire Remnant must deal its ~75 post-MR damage to enemies passed along the dash path within 225 radius (before={hp_before}, after={}, dealt={dealt})",
+        (68..=85).contains(&dealt),
+        "Activate Fire Remnant must deal its ~75 post-MR damage (100 raw) to enemies passed along the dash path within 225 radius (before={hp_before}, after={}, dealt={dealt})",
         arena.hero(1).hp
     );
 }
@@ -831,8 +831,8 @@ fn s03_10_ember_spirit_immolation_does_not_truncate_per_pulse_dps() {
     // Rounded-to-2-per-pulse deals 50 HP -> net HP drop ~47-48.
     let net_loss = start_hp - end_hp;
     assert!(
-        net_loss >= 55,
-        "Level 2 Immolation (12 DPS) over 5s must deal ~60 damage (net loss >= 55 HP on 0% MR creep), got net loss {net_loss} (start={start_hp}, end={end_hp})"
+        (56..=61).contains(&net_loss),
+        "Level 2 Immolation (12 DPS = 2.4/pulse * 25 pulses = 60 raw) over 5s must cause ~57-58 net HP loss on 0% MR creep, got {net_loss} (start={start_hp}, end={end_hp})"
     );
 }
 
@@ -877,9 +877,9 @@ fn s03_11_lone_druid_savage_roar_shard_dispels_and_buffs_allies() {
     };
     assert!(
         !has_effect(arena.hero(0), EffectId::SLARDAR_AMPLIFY_DAMAGE)
-            && arena.hero(1).attack_speed >= as_before + 40
-            && arena.hero(1).move_speed >= expected_ms,
-        "Shard Savage Roar must basic-dispel Lone Druid and grant +40 AS and +10% MS to nearby allies (ld_still_hazed={}, sven_as {}->{}, sven_ms {}->{})",
+            && arena.hero(1).attack_speed == as_before + 40
+            && (arena.hero(1).move_speed.raw - expected_ms.raw).abs() <= Fixed::from_int(1).raw,
+        "Shard Savage Roar must basic-dispel Lone Druid and grant exact +40 AS and +10% MS to nearby allies (ld_still_hazed={}, sven_as {}->{}, sven_ms {}->{}, expected_ms={expected_ms})",
         has_effect(arena.hero(0), EffectId::SLARDAR_AMPLIFY_DAMAGE),
         as_before,
         arena.hero(1).attack_speed,
@@ -921,13 +921,16 @@ fn s03_12_lone_druid_l25_true_form_grants_70_percent_slow_resistance() {
     );
     let slowed_ms = arena.hero(0).move_speed;
     // Rank 4 Spectral Dagger is -20% slow. With 70% slow resistance, effective slow is -6%
-    // (ms >= 93% of tf_ms). Without slow resistance, effective slow is -20% (ms ~ 80% of tf_ms).
+    // (ms = 94% of tf_ms). Without slow resistance, effective slow is -20% (ms = 80% of tf_ms).
     let expected_min = Fixed {
-        raw: (i64::from(tf_ms.raw) * 90 / 100) as i32,
+        raw: (i64::from(tf_ms.raw) * 93 / 100) as i32,
+    };
+    let expected_max = Fixed {
+        raw: (i64::from(tf_ms.raw) * 95 / 100) as i32,
     };
     assert!(
-        slowed_ms >= expected_min,
-        "L25 True Form 70% slow resistance must reduce 20% slow to 6% (tf_ms={tf_ms}, slowed_ms={slowed_ms}, expected >= {expected_min})"
+        slowed_ms >= expected_min && slowed_ms <= expected_max,
+        "L25 True Form 70% slow resistance must reduce 20% slow to exact 6% (tf_ms={tf_ms}, slowed_ms={slowed_ms}, expected {expected_min}..={expected_max})"
     );
 }
 
@@ -1056,10 +1059,11 @@ fn s03_13_lone_druid_spirit_bear_demolish_disabled_by_break() {
     );
     let broken_dmg = hp_before_broken - arena.view(0).unit(tower).expect("tower").hp;
     // Demolish grants +20% bonus building damage (`bonus_building_damage = 20`); when Broken,
-    // building damage drops by 1 / 1.20 (~83.3% of unbroken, strictly less than unbroken).
+    // building damage drops by 1 / 1.20 (~83.3% of unbroken: unbroken ~= broken * 120 / 100).
+    let expected_unbroken = broken_dmg * 120 / 100;
     assert!(
-        broken_dmg < unbroken_dmg && broken_dmg * 100 <= unbroken_dmg * 88,
-        "Break must disable Spirit Bear's Demolish (+20% building damage -> ~83% of unbroken): unbroken={unbroken_dmg}, broken={broken_dmg}"
+        broken_dmg < unbroken_dmg && (unbroken_dmg - expected_unbroken).abs() <= 3,
+        "Break must disable Spirit Bear's exact +20% Demolish building damage: unbroken={unbroken_dmg}, broken={broken_dmg}, expected_unbroken~={expected_unbroken}"
     );
 }
 

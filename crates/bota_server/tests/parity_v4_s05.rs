@@ -988,10 +988,11 @@ fn s05_11_moon_glaives_bounces_do_not_inherit_primary_target_critical_strike() {
     let after_crit = crit_bounce.expect("fixture must observe a crit primary Moon Glaive bounce");
 
     // Patch 7.42: "Bounces are now full attacks with reduced damage. Lifesteal and Critical Strikes disabled on bounces."
-    // Bounce damage must stay near normal (~1x), NOT scale by Daedalus's 2.25x primary crit.
+    // Bounce damage must match normal (~1.0x within attack spread + Sven's innate melee 16-damage block),
+    // NOT scale by Daedalus's 2.25x primary crit (~218).
     assert!(
-        after_crit * 10 < normal * 15,
-        "Moon Glaive bounce must not inherit primary Daedalus 225% crit (after_crit={after_crit}, normal={normal})"
+        (after_crit - normal).abs() <= 15,
+        "Moon Glaive bounce must match normal non-crit bounce (~1.0x, not 2.25x primary Daedalus crit): after_crit={after_crit}, normal={normal}"
     );
 }
 
@@ -1605,10 +1606,11 @@ fn s05_26_rubick_stolen_spell_amp_talent_amplifies_stolen_lucent_beam() {
         without_talent > 150,
         "fixture stolen Lucent Beam must deal normal damage, got {without_talent}"
     );
-    // Rubick L25 talent special_bonus_unique_rubick_5 grants +30% Spell Amp For Stolen Spells (~+65 dmg).
+    // Rubick L25 talent special_bonus_unique_rubick_5 grants exact +30% Spell Amp For Stolen Spells.
+    let expected = without_talent * 130 / 100;
     assert!(
-        with_talent > without_talent + 40,
-        "Rubick L25 +30% stolen spell amp talent must amplify stolen Lucent Beam (without={without_talent}, with={with_talent})"
+        (with_talent - expected).abs() <= 5,
+        "Rubick L25 +30% stolen spell amp talent must amplify stolen Lucent Beam by exact +30% (without={without_talent}, expected~={expected}, with={with_talent})"
     );
 }
 

@@ -1274,6 +1274,7 @@ fn kez_shodo_sai_passive_crits_without_applying_stun_mark() {
     let _ = m.item(1, "item_heart");
     let _ = m.item(0, "item_moon_shard");
     let _ = m.item(0, "item_moon_shard");
+    m.clear_events();
     let axe_id = m.handle(0, 1);
     m.issue(
         0,
@@ -1290,6 +1291,24 @@ fn kez_shodo_sai_passive_crits_without_applying_stun_mark() {
             break;
         }
     }
+    let crits = m.events[0]
+        .iter()
+        .filter(|(_, e)| {
+            matches!(
+                e,
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(AbilityId::SHODO_SAI)),
+                    amount,
+                    ..
+                } if *target == axe_id && *amount > 0
+            )
+        })
+        .count();
+    assert!(
+        crits > 0,
+        "S10-29: Shodo Sai passive attacks must still proc critical strikes (saw {crits} crits)"
+    );
     assert!(
         !saw_mark_or_stun,
         "S10-29: Shodo Sai passive attacks must crit only and NEVER apply SHODO_SAI_MARK or stun Axe"
@@ -1326,12 +1345,17 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
         m.until(45, |m| has_effect(m.hero(1), EffectId::SHODO_SAI_MARK)),
         "Axe's attack must be parried and apply SHODO_SAI_MARK"
     );
-    // Stop both heroes and wait for parry stun (0.4s = 12 ticks; buggy Shard gives 0.6s = 18 ticks) to expire.
+    // Stop both heroes and measure the parry counter-stun (must remain 0.4s = 12 ticks, NOT 18 ticks).
     m.stop(0);
     m.stop(1);
+    let mut parry_stun_ticks = 2u32; // stop(0) + stop(1) already stepped 2 ticks
+    while has_status(m.hero(1), StatusFlags::STUNNED) && parry_stun_ticks < 30 {
+        parry_stun_ticks += 1;
+        m.advance(1);
+    }
     assert!(
-        m.until(30, |m| !has_status(m.hero(1), StatusFlags::STUNNED)),
-        "Parry stun must end before triggering the mark"
+        (11..=13).contains(&parry_stun_ticks),
+        "S10-30: Shard must NOT add bonus stun to Parry counter-stun (expected 0.4s = 12 ticks, got {parry_stun_ticks})"
     );
     // Now attack Axe once to consume SHODO_SAI_MARK and measure mark trigger stun ticks.
     let axe_id = m.handle(0, 1);
@@ -1346,15 +1370,15 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
         "Consuming SHODO_SAI_MARK must stun Axe"
     );
     m.stop(0);
-    let mut stun_ticks = 0u32;
+    let mut stun_ticks = 1u32; // stop(0) stepped 1 tick
     while has_status(m.hero(1), StatusFlags::STUNNED) && stun_ticks < 60 {
         stun_ticks += 1;
         m.advance(1);
     }
     // Base mark stun 0.8s (24t) + Shard +0.2s (6t) = 1.0s (30 ticks).
     assert!(
-        stun_ticks >= 29,
-        "S10-30: Shard Shodo Sai mark trigger stun must be 1.0s (30 ticks), got {stun_ticks} ticks"
+        (29..=31).contains(&stun_ticks),
+        "S10-30: Shard Shodo Sai mark trigger stun must be exact 1.0s (30 ticks), got {stun_ticks} ticks"
     );
 }
 
@@ -1381,8 +1405,19 @@ fn kez_switch_discipline_katana_swap_grants_pct_bonus_consumed_on_first_hit() {
         m.until(10, |m| has_effect(m.hero(0), EffectId::KEZ_KATANA_SWAP)),
         "KEZ_KATANA_SWAP must activate when switching to Katana"
     );
-    // Attack Axe once; swap bonus must be consumed immediately after the first hit.
+    // Give Axe Heart so he survives both boosted first hit and unboosted second hit.
+    let _ = m.item(1, "item_heart");
+    let _ = m.item(1, "item_heart");
+    m.cheat(
+        1,
+        Cheat::RefreshHero {
+            spells: false,
+            health: true,
+        },
+    );
+    // Attack Axe once; swap bonus (+12% outgoing damage) must apply and be consumed on the first hit.
     let axe_id = m.handle(0, 1);
+    m.clear_events();
     let axe_hp_before = m.hero(1).hp;
     m.issue(
         0,
@@ -1396,10 +1431,52 @@ fn kez_switch_discipline_katana_swap_grants_pct_bonus_consumed_on_first_hit() {
     );
     m.stop(0);
     m.advance(1);
+    let first_hit = m.events[0]
+        .iter()
+        .find_map(|(_, e)| match e {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: None,
+                ..
+            } if *target == axe_id && *amount > 0 => Some(*amount),
+            _ => None,
+        })
+        .expect("first Katana hit damage");
     assert!(
         !has_effect(m.hero(0), EffectId::KEZ_KATANA_SWAP),
         "S10-31: Katana swap bonus must be consumed on first Katana hit (still active; dmg_before={dmg_before}, dmg_now={})",
         m.hero(0).attack_damage
+    );
+    // Land a second unboosted Katana attack to confirm the first hit dealt exact +12% bonus damage.
+    m.clear_events();
+    let hp_before_second = m.hero(1).hp;
+    m.issue(
+        0,
+        Order::Attack {
+            target: Target::Unit(axe_id),
+        },
+    );
+    assert!(
+        m.until(60, |m| m.hero(1).hp < hp_before_second),
+        "Kez must land second unboosted Katana attack"
+    );
+    let second_hit = m.events[0]
+        .iter()
+        .find_map(|(_, e)| match e {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: None,
+                ..
+            } if *target == axe_id && *amount > 0 => Some(*amount),
+            _ => None,
+        })
+        .expect("second Katana hit damage");
+    let expected_first = second_hit * 112 / 100;
+    assert!(
+        (first_hit - expected_first).abs() <= 10,
+        "S10-31: Katana swap first hit must deal +12% bonus damage over unboosted hit (first={first_hit}, second={second_hit}, expected~={expected_first})"
     );
 }
 
@@ -1434,7 +1511,7 @@ fn kez_echo_slash_deals_equal_damage_on_opening_and_echo_strikes() {
     );
     let diff = (hits[0] - hits[1]).abs();
     assert!(
-        diff <= 15,
+        diff <= 5,
         "S10-32: Echo Slash opening and echo strikes must both deal base+75% attack damage, not (100%+base) vs (75%+0) (got strikes={hits:?})"
     );
 }
@@ -1445,11 +1522,12 @@ fn kez_echo_slash_deals_equal_damage_on_opening_and_echo_strikes() {
 fn kez_grappling_claw_tree_lands_at_tree_position() {
     let mut m = Scenario::duel(HeroId::KEZ, HeroId::AXE);
     m.place(1, Vec2::from_ints(14000, 14000));
-    let tree = m
+    let (tree_idx, tree) = m
         .trees()
         .iter()
         .copied()
-        .find(|t| t.within(ARENA, Fixed::from_int(1500)))
+        .enumerate()
+        .find(|(_, t)| t.within(ARENA, Fixed::from_int(1500)))
         .expect("a tree near ARENA");
     // Place Kez 400u away from the tree in open ground.
     let start = tree + Vec2::from_ints(-400, 0);
@@ -1463,8 +1541,12 @@ fn kez_grappling_claw_tree_lands_at_tree_position() {
     let end_pos = m.hero(0).pos;
     let dist_sq = end_pos.distance_squared(tree);
     assert!(
-        dist_sq <= Fixed::from_int(30).squared_raw(),
-        "S10-33: Grappling Claw on a tree must end at the tree's position {tree:?}, not stop 75u short (got {end_pos:?})"
+        dist_sq <= Fixed::from_int(10).squared_raw(),
+        "S10-33: Grappling Claw on a tree must end at exact tree position {tree:?}, not stop 75u short (got {end_pos:?})"
+    );
+    assert!(
+        m.views[0].felled_trees.contains(&(tree_idx as u32)),
+        "S10-33: Grappling Claw on a tree must destroy the targeted tree {tree_idx}"
     );
 }
 
