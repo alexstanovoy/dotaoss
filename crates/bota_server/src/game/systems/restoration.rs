@@ -256,20 +256,37 @@ fn heal_via(
     let Some(stat) = stats.get(target) else {
         return Fixed::ZERO;
     };
-    let requested = if requested > Fixed::ZERO {
-        super::bubble::restored(requested, stat.incoming_heal_bp)
+    let scaled = if let Some(heal_bp) = stat.heal_restoration_bp {
+        if requested > Fixed::ZERO {
+            let redirected = if stat.restoration_redirect_bp > 0 && stat.restoration_bp > 0 {
+                let total_bp = stat.restoration_bp + stat.restoration_redirect_bp;
+                let heal_redirect_bp = (i64::from(heal_bp)
+                    * i64::from(stat.restoration_redirect_bp)
+                    / i64::from(stat.restoration_bp))
+                .clamp(0, i64::from(total_bp)) as i32;
+                super::bubble::restored(requested, heal_redirect_bp)
+            } else {
+                Fixed::ZERO
+            };
+            Gain {
+                amount: super::bubble::restored(requested, heal_bp),
+                redirected,
+            }
+        } else {
+            Gain {
+                amount: requested,
+                redirected: Fixed::ZERO,
+            }
+        }
     } else {
-        requested
+        let requested = if requested > Fixed::ZERO {
+            super::bubble::restored(requested, stat.incoming_heal_bp)
+        } else {
+            requested
+        };
+        gain(requested, stat)
     };
-    heal_scaled_inner(
-        target,
-        gain(requested, stat),
-        origin,
-        route,
-        stats,
-        health,
-        modifiers,
-    )
+    heal_scaled_inner(target, scaled, origin, route, stats, health, modifiers)
 }
 
 /// Dota emits the diverted amount after applying the HP cap, proportioned by actual gain.

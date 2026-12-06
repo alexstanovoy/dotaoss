@@ -118,6 +118,18 @@ impl Hit {
         }
     }
 
+    /// Marks this blow so it does not break Blink Dagger or breakable consumables.
+    #[allow(dead_code)]
+    pub const fn with_no_cancel(self) -> Self {
+        self.with_flags(DamageFlags::NO_CANCEL)
+    }
+
+    /// Marks this blow so incoming damage amplification on the target does not scale it.
+    #[allow(dead_code)]
+    pub const fn with_ignore_incoming_amp(self) -> Self {
+        self.with_flags(DamageFlags::IGNORE_INCOMING_AMP)
+    }
+
     /// Constructs a packet whose damage already includes a fraction of a point.
     pub(crate) const fn spell_fixed(
         source: Option<Entity>,
@@ -417,6 +429,8 @@ pub struct Riders {
     pub damage_fraction: u16,
     /// Whether the attacker qualified to Petrify when this attack began.
     pub petrify_at_windup: Option<bool>,
+    /// Damage flag bits forwarded onto [`Landed`](crate::game::Landed) for post-hit consumers.
+    pub(crate) landed_flags: u16,
 }
 
 /// Retaliate's answer to an attack: who strikes back, and for how much.
@@ -455,6 +469,7 @@ impl Riders {
         retaliation: None,
         damage_fraction: 0,
         petrify_at_windup: None,
+        landed_flags: 0,
     };
 
     /// The procs, in the order they went off.
@@ -506,6 +521,10 @@ impl StateHash for Riders {
         if let Some(eligible) = self.petrify_at_windup {
             fnv.u8(0xC2);
             eligible.state_hash(fnv);
+        }
+        if self.landed_flags != 0 {
+            fnv.u8(0xC3);
+            self.landed_flags.state_hash(fnv);
         }
         for rider in self.iter() {
             match rider.inflictor {

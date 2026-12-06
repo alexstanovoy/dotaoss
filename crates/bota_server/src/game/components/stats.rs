@@ -168,6 +168,12 @@ pub struct Stats {
     pub outgoing_ally_heal_amp_bp: i32,
     /// Incoming heal amplification applied to immediate heals (not HP regeneration), in basis points.
     pub incoming_heal_bp: i32,
+    /// Effective heal restoration factor (basis points) when incoming heal amp is active,
+    /// combining positive incoming heal amp diminishingly with positive Health Restoration.
+    pub heal_restoration_bp: Option<i32>,
+    /// Whether this unit receives melee item bonuses (melee units, or Vengeful Spirit with unbroken
+    /// Retribution).
+    pub counts_as_melee: bool,
     pub illusion_attack_taken_bp: i32,
     pub slow_resist_bp: i32,
     /// Chance an attack of its goes through evasion: every source of it

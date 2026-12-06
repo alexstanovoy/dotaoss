@@ -268,7 +268,16 @@ impl World {
     }
 
     /// Clears away what has fallen and tells who may know.
-    pub fn bury(&mut self, mut fallen: Vec<(Entity, Option<Entity>)>, events: &mut Vec<Event>) {
+    pub fn bury(&mut self, fallen: Vec<(Entity, Option<Entity>)>, events: &mut Vec<Event>) {
+        self.bury_with_slugger_filter(fallen, &[], events);
+    }
+
+    pub(crate) fn bury_with_slugger_filter(
+        &mut self,
+        mut fallen: Vec<(Entity, Option<Entity>)>,
+        slugger_ineligible: &[Entity],
+        events: &mut Vec<Event>,
+    ) {
         for at in 0..fallen.len() {
             let (body, killer) = fallen[at];
             if let Some(druid) = self.fall_of_stored_druid(body)
@@ -279,14 +288,19 @@ impl World {
         }
         let fallen = self.hold_linked_wraiths(fallen);
         let prepared = self.prepare_specialist_deaths(fallen);
-        self.bury_reported(prepared.reports, events);
+        self.bury_reported(prepared.reports, slugger_ineligible, events);
         // Keep the retired bodies available as credited damage sources until settlement ends.
         for body in prepared.retired {
             self.despawn(body);
         }
     }
 
-    fn bury_reported(&mut self, fallen: Vec<FallenBody>, events: &mut Vec<Event>) {
+    fn bury_reported(
+        &mut self,
+        fallen: Vec<FallenBody>,
+        slugger_ineligible: &[Entity],
+        events: &mut Vec<Event>,
+    ) {
         // A killer can fall in the same batch. Capture its attribution and who saw each
         // fall while all the participants still have their component rows.
         let falls: Vec<_> = fallen
@@ -333,7 +347,9 @@ impl World {
                 note_camp_kill(&mut neutral_camp_kills, camp);
             }
             self.refresh_glyph_for(entity);
-            if let Some((kind, side)) = self.bury_entity(&fallen, killer, told, events) {
+            if let Some((kind, side)) =
+                self.bury_entity(&fallen, killer, told, slugger_ineligible, events)
+            {
                 structure_fell = true;
                 if kind == UnitKind::Tower {
                     self.pugna.destroyed_towers = self.pugna.destroyed_towers.saturating_add(1);
@@ -398,7 +414,7 @@ impl World {
             // Dota's 1v1 ends as a game does: the loser's Ancient is destroyed.
             let told = self.told_of_fall(ancient, None);
             let fallen = self.fallen_body(ancient, ancient, None, DeathCause::Killed);
-            structure_fell |= self.bury_entity(&fallen, None, told, events).is_some();
+            structure_fell |= self.bury_entity(&fallen, None, told, &[], events).is_some();
         }
         if structure_fell {
             self.lay_passability();
@@ -506,6 +522,7 @@ impl World {
         fallen: &FallenBody,
         killer: Option<Killer>,
         told: Told,
+        slugger_ineligible: &[Entity],
         events: &mut Vec<Event>,
     ) -> Option<(UnitKind, Team)> {
         assert!(self.entities.contains(fallen.root));
@@ -515,12 +532,12 @@ impl World {
             .zip(self.transform.get(fallen.body).map(|body| body.facing));
         let pose_visible_to = self.scene_actor_audience(fallen.body);
         let credit = self.credit_of_fall(fallen, killer);
-        self.feel_fall_before_pay(fallen, &credit);
+        self.feel_fall_before_pay(fallen, &credit, slugger_ineligible);
         let entity = fallen.root;
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = credit.killer_team.is_some_and(|team| Some(team) == side);
-        let (paid, awards, assists) = self.pay_for_fall(fallen, &credit, events);
+        let (paid, awards, assists) = self.pay_for_fall(fallen, &credit, denied, events);
         events.push(Event::Fact {
             kind: EventKind::Died {
                 unit: wire_id(entity),
@@ -593,7 +610,12 @@ impl World {
 
     /// What answers to the fall before its bounty is paid, on the body that took the blow with
     /// its place, modifiers and bag intact; a linked root lies down beside it.
-    fn feel_fall_before_pay(&mut self, fallen: &FallenBody, credit: &FallCredit) {
+    fn feel_fall_before_pay(
+        &mut self,
+        fallen: &FallenBody,
+        credit: &FallCredit,
+        slugger_ineligible: &[Entity],
+    ) {
         let body = fallen.body;
         let was_broken = self.broken(body);
         let (credited_hero, killer) = (credit.credited_hero, credit.killer);
@@ -626,6 +648,7 @@ impl World {
             self.clear_caster_tornados(unit);
         }
         self.death_throes(body, was_broken);
+        self.on_death_demonicon_warrior(body, killer, was_broken);
         self.bury_lair(body, credit.killer_team);
         self.bury_tormentor(body, credit.killer_team);
         self.feed_flesh_heaps(fallen, credited_hero);
@@ -634,7 +657,9 @@ impl World {
         self.feed_souls(body, killer);
         if let Some(k) = killer {
             self.clear_battle_hunger_on_kill(k);
-            self.on_kill_slugger(k, body);
+            if !slugger_ineligible.contains(&body) {
+                self.on_kill_slugger(k, body);
+            }
             self.on_kill_marci(k, body);
         }
         for unit in fallen.bodies() {
@@ -685,15 +710,39 @@ impl World {
 
     /// The bounty and experience of a fall, centred where its body fell, its assists, and what
     /// feeds on a seat's hero's death once paid. Answers the bounty, its awards and the assists.
+    /// Book of the Dead Demonic Warrior Last Will (build 6997 rank 3: deals 800 magical damage
+    /// to the enemy unit that kills the Warrior; respects Break).
+    fn on_death_demonicon_warrior(
+        &mut self,
+        body: Entity,
+        killer: Option<Entity>,
+        was_broken: bool,
+    ) {
+        if was_broken {
+            return;
+        }
+        let is_warrior = self
+            .def
+            .get(body)
+            .is_some_and(|def| def.0.template == bota_core::NECRONOMICON_WARRIOR.template);
+        let Some(killer) = killer.filter(|&k| is_warrior && self.foes(body, k)) else {
+            return;
+        };
+        if !self.is_debuff_immune(killer) {
+            self.push_hit(Some(body), killer, 800, DamageKind::Magical, None);
+        }
+    }
+
     fn pay_for_fall(
         &mut self,
         fallen: &FallenBody,
         credit: &FallCredit,
+        denied: bool,
         events: &mut Vec<Event>,
     ) -> (Payout, Option<Vec<GoldAward>>, u16) {
         let (credited_hero, killer) = (credit.credited_hero, credit.killer);
         let (paid, awards) = self.pay_for_report(fallen, credit.attribution, events);
-        let assists = self.credit_assists(fallen.root, credited_hero.or(killer));
+        let assists = self.credit_assists(fallen.root, credited_hero.or(killer), denied);
         self.on_hero_death_lion(fallen, credited_hero, assists);
         self.on_death_soul_stealer(fallen, credited_hero, killer, assists);
         self.on_hero_death_tidehunter(fallen, credited_hero, killer);
@@ -772,10 +821,14 @@ impl World {
     /// Credits an assist to each enemy hero that hurt a fallen hero within the window before it
     /// fell, but the killer, and answers their seats as the bits of [`EventKind::Died`]'s
     /// `assists`. The fallen's ledger is spent: nothing carries into its next life.
-    fn credit_assists(&mut self, fallen: Entity, killer: Option<Entity>) -> u16 {
+    fn credit_assists(&mut self, fallen: Entity, killer: Option<Entity>, denied: bool) -> u16 {
         let Some(index) = self.seat_of(fallen) else {
             return 0;
         };
+        if denied {
+            self.seats[index].hurt_by.clear();
+            return 0;
+        }
         let killer_slot = killer
             .and_then(|k| self.seat_of(k))
             .map(|seat| self.seats[seat].slot);
@@ -980,7 +1033,7 @@ impl World {
             let killer = fallen.killer.map(|unit| self.killer(unit));
             let told = self.told_of_fall(fallen.root, killer);
             self.refresh_glyph_for(fallen.root);
-            self.bury_entity(&fallen, killer, told, &mut events);
+            self.bury_entity(&fallen, killer, told, &[], &mut events);
         }
         for body in prepared.retired {
             self.despawn(body);

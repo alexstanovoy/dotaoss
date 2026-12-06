@@ -132,7 +132,7 @@ fn tick_charge_restore(stack: &mut ItemStack, def: &ItemDef, cd_rate: i32) {
 
 struct ToggleUpkeep {
     held: Modifier,
-    mana_per_second: i32,
+    mana_per_second: bota_proto::Fixed,
     can_remain: bool,
 }
 
@@ -144,17 +144,28 @@ impl ToggleUpkeep {
         }
         let (mana_per_second, available) = match (held.inflictor, held.kind.effect_id()) {
             (Some(Inflictor::Ability(AbilityId::ARCTIC_BURN)), EffectId::ARCTIC_BURN_FLIGHT) => (
-                world.lv_int(entity, &WINTER_WYVERN_ARCTIC_BURN_V.mana_cost_scepter, 0),
+                bota_proto::Fixed::from_int(world.lv_int(
+                    entity,
+                    &WINTER_WYVERN_ARCTIC_BURN_V.mana_cost_scepter,
+                    0,
+                )),
                 world.has_scepter(entity),
             ),
-            (Some(Inflictor::Ability(ability)), EffectId::SLOWED)
+            (Some(Inflictor::Ability(ability)), EffectId::HARPY_TAKE_OFF)
                 if let Some(NeutralAbility::TakeOff) = NeutralAbility::of(ability)
                     && let bota_core::Spell::Cast {
                         act: bota_core::Act::TakeOff { mana_per_sec, .. },
                         ..
                     } = *NeutralAbility::TakeOff.spell() =>
             {
-                (mana_per_sec, world.carried_level(entity, ability) > 0)
+                let max_mana = world
+                    .stats
+                    .get(entity)
+                    .map_or(bota_proto::Fixed::ZERO, |s| s.max_mana);
+                (
+                    max_mana.mul_ratio(mana_per_sec, 100),
+                    world.carried_level(entity, ability) > 0,
+                )
             }
             _ => return None,
         };
@@ -453,7 +464,6 @@ impl World {
                 && self.team.get(other).is_some_and(|team| team != side)
                 && self.stats.get(other).is_some_and(|stats| !stats.hides)
                 && self.pos(other).is_some_and(|p| p.within(at, reach))
-                && self.shows(*side, other)
                 && !self.mischief_disguises(Some(*side), other)
         })
     }
@@ -468,8 +478,8 @@ impl World {
             .collect();
         for toggle in toggles {
             let mut ends = !toggle.can_remain;
-            if !ends && toggle.mana_per_second > 0 {
-                let step = bota_core::per_tick(bota_proto::Fixed::from_int(toggle.mana_per_second));
+            if !ends && toggle.mana_per_second > bota_proto::Fixed::ZERO {
+                let step = bota_core::per_tick(toggle.mana_per_second);
                 ends = self.mana.get(entity).is_none_or(|pool| pool.mana <= step);
                 self.spend_mana(entity, step);
             }
@@ -489,7 +499,11 @@ impl World {
         if let Some(on_it) = self.modifiers.get_mut_untracked(entity) {
             for held in &mut on_it.0 {
                 if paid_by_regeneration(held.kind)
-                    || (pause_dilation && held.kind.effect_id() == EffectId::TIME_DILATION_SLOW)
+                    || (pause_dilation
+                        && matches!(
+                            held.kind.effect_id(),
+                            EffectId::TIME_DILATION_SLOW | EffectId::TIME_DILATION_SELFBUFF
+                        ))
                     || (disrupted
                         && held
                             .flags

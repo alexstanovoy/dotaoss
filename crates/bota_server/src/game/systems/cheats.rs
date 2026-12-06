@@ -341,6 +341,7 @@ impl World {
                 }
             } else {
                 bota_core::ModifierKind::Clarity {
+                    effect: bota_proto::EffectId::CLARITY,
                     per_tick,
                     breaks: false,
                 }

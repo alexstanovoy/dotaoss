@@ -943,6 +943,21 @@ impl World {
         );
     }
 
+    /// Combined per-inflictor spell amplification bonus (Doom Devour Shard + Rubick L25 stolen
+    /// spell amp).
+    pub(crate) fn inflictor_spell_amp_bp(
+        &self,
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+    ) -> i32 {
+        let stolen = match inflictor {
+            Some(Inflictor::Ability(ability)) => self.stolen_spell_amp_bp(source, ability),
+            _ => 0,
+        };
+        self.devour_spell_amp_bp(source, inflictor)
+            .saturating_add(stolen)
+    }
+
     /// Leaves a blow carrying amplification captured by an in-flight source.
     pub(crate) fn push_hit_with_amp(
         &mut self,
@@ -959,7 +974,7 @@ impl World {
             target,
             amount,
             kind,
-            damage_amp_bp.saturating_add(self.devour_spell_amp_bp(source, inflictor)),
+            damage_amp_bp.saturating_add(self.inflictor_spell_amp_bp(source, inflictor)),
         ));
     }
 
@@ -980,9 +995,34 @@ impl World {
                 target,
                 amount,
                 kind,
-                damage_amp_bp.saturating_add(self.devour_spell_amp_bp(source, inflictor)),
+                damage_amp_bp.saturating_add(self.inflictor_spell_amp_bp(source, inflictor)),
             ));
         }
+    }
+
+    /// Queues a non-lethal ability health cost on `caster` that ignores incoming damage
+    /// amplification (`S10-24` shared hook).
+    #[allow(dead_code)]
+    pub(crate) fn push_health_cost(
+        &mut self,
+        caster: Entity,
+        inflictor: Option<Inflictor>,
+        amount: i32,
+        kind: bota_proto::DamageKind,
+    ) {
+        let mut hit = Hit::spell(
+            Some(caster),
+            inflictor,
+            caster,
+            amount,
+            kind,
+            bota_core::rules::NOMINAL_BP,
+        )
+        .with_removal(true)
+        .with_ignore_incoming_amp();
+        hit.spell = false;
+        hit.spares = true;
+        self.hits.push_back(hit);
     }
 
     /// Leaves reflected damage on the queue (Dota's `DOTA_DAMAGE_FLAG_REFLECTION` +
@@ -1098,7 +1138,7 @@ impl World {
     ) {
         let damage_amp_bp = self
             .outgoing_spell_amp_bp(source, kind)
-            .saturating_add(self.devour_spell_amp_bp(source, inflictor));
+            .saturating_add(self.inflictor_spell_amp_bp(source, inflictor));
         self.hits.push_back(
             Hit::spell(source, inflictor, target, amount, kind, damage_amp_bp).with_effect(effect),
         );
@@ -2284,8 +2324,17 @@ impl World {
             .filter(|blow| blow.fatal)
             .map(|blow| (blow.target, blow.source))
             .collect();
+        let slugger_ineligible: Vec<Entity> = felt
+            .iter()
+            .filter(|blow| {
+                blow.fatal
+                    && ((blow.attack && !blow.has_flag(bota_core::DamageFlags::ENCHANT_TOTEM))
+                        || matches!(blow.inflictor, Some(Inflictor::Item(_))))
+            })
+            .map(|blow| blow.target)
+            .collect();
         self.avenge(&fallen);
-        self.bury(fallen, events);
+        self.bury_with_slugger_filter(fallen, &slugger_ineligible, events);
         self.landing_hold.clear();
         self.forced_steps.clear();
         events.append(&mut self.events);

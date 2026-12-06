@@ -86,6 +86,77 @@ impl World {
         true
     }
 
+    /// Builds `1 + count` formation spots around `from.pos` for Manta Style: the cast origin plus
+    /// `count` clear same-elevation spots at Dota's 72-unit Manta formation offset (probing
+    /// cardinal and diagonal directions first before local fallback so nearby obstacles neither
+    /// collapse the split nor cliff-jump units far away).
+    fn manta_formation_slots(
+        &self,
+        hero: Entity,
+        from: crate::game::Transform,
+        count: usize,
+    ) -> Vec<bota_proto::Vec2> {
+        let mut slots = Vec::with_capacity(count + 1);
+        slots.push(from.pos);
+        let directions: [u16; 8] = [
+            0,
+            1 << 14,
+            1 << 15,
+            3 << 14,
+            1 << 13,
+            3 << 13,
+            5 << 13,
+            7 << 13,
+        ];
+        let origin_tier = self.ground.tier(from.pos);
+        let min_sep = self
+            .hull
+            .get(hero)
+            .map_or(rules::units(rules::HERO_COLLISION), |hull| hull.collision);
+        for offset in [72, 108, 144] {
+            let reach = rules::units(offset);
+            for &offset_brads in &directions {
+                if slots.len() > count {
+                    break;
+                }
+                let facing = bota_proto::Angle {
+                    brads: from.facing.brads.wrapping_add(offset_brads),
+                };
+                let aim = bota_core::point_ahead(from.pos, facing, reach);
+                if self.landing_clear(hero, aim)
+                    && self.ground.tier(aim) == origin_tier
+                    && slots.iter().all(|&taken| !aim.within(taken, min_sep))
+                {
+                    slots.push(aim);
+                }
+            }
+        }
+        if slots.len() < count + 1 {
+            let max_drift = rules::units(256);
+            let reach = rules::units(72);
+            for &offset_brads in &directions {
+                if slots.len() > count {
+                    break;
+                }
+                let facing = bota_proto::Angle {
+                    brads: from.facing.brads.wrapping_add(offset_brads),
+                };
+                let aim = bota_core::point_ahead(from.pos, facing, reach);
+                if let Some(spot) = self.open_landing_for(hero, aim)
+                    && spot.within(from.pos, max_drift)
+                    && self.ground.tier(spot) == origin_tier
+                    && slots.iter().all(|&taken| !spot.within(taken, min_sep))
+                {
+                    slots.push(spot);
+                }
+            }
+        }
+        while slots.len() < count + 1 {
+            slots.push(from.pos);
+        }
+        slots
+    }
+
     fn finish_manta_split(&mut self, hero: Entity) {
         if !self.alive(hero) {
             return;
@@ -110,8 +181,19 @@ impl World {
         let taken_pct = (100 + def.value_int("images_take_damage_percent")).max(100);
         let dealt_bp = dealt_pct * rules::NOMINAL_BP / 100;
         let taken_bp = taken_pct * rules::NOMINAL_BP / 100;
-        for nth in 0..count {
-            let pos = self.illusion_ring_pos(hero, from, nth, count);
+        let mut slots = self.manta_formation_slots(hero, from, count);
+        let mut roll = self.rng.for_unit_at_tick(
+            crate::game::Purpose::SpellChoice,
+            crate::game::wire_id(hero),
+            self.tick,
+        );
+        for i in (1..slots.len()).rev() {
+            slots.swap(i, roll.below(i as u32 + 1) as usize);
+        }
+        if let Some(transform) = self.transform.get_mut(hero) {
+            transform.set_down(slots[0]);
+        }
+        for &pos in &slots[1..] {
             if let Some(illusion) = self.spawn_illusion(IllusionSpec {
                 owner: hero,
                 template_unit: hero,
@@ -564,6 +646,7 @@ impl World {
         let Some(def) = item_def(item) else {
             return;
         };
+        self.fell_trees_along(at, at, radius, meteor.caster);
         let impact = Damage::whole(def.value_int("impact_damage_units"));
         let building_pct = def.value_int("building_damage_pct").clamp(0, 100);
         let dps = def.value_int("burn_dps_units");

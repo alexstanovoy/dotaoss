@@ -31,6 +31,10 @@ pub(crate) enum StatOverlay {
         cast: i32,
         resist: i32,
     },
+    /// Harmonizer dynamic spell lifesteal (+9% per eligible visible ability on cooldown).
+    HarmonizerSpellLifesteal {
+        pct: i32,
+    },
 }
 
 /// Whether `unit` is among the units a settlement covers: those of `only` (sorted), or every
@@ -79,6 +83,9 @@ pub(super) fn settle_stat_overlays(overlays: &[(Entity, StatOverlay)], stats: &m
                 let held = now.slow_resist_bp.clamp(0, rules::NOMINAL_BP);
                 now.slow_resist_bp = bota_core::resist_both(held, resist_bp);
             }
+            StatOverlay::HarmonizerSpellLifesteal { pct } => {
+                now.spell_lifesteal_pct = now.spell_lifesteal_pct.saturating_add(pct);
+            }
         }
     }
 }
@@ -89,6 +96,14 @@ impl World {
         let mut overlays = Vec::new();
         self.gather_discipline_overlays(only, &mut overlays);
         self.gather_ebb_and_flow(only, &mut overlays);
+        for (unit, _) in self.inventory.iter() {
+            if in_batch(only, unit) {
+                let pct = self.harmonizer_spell_lifesteal_pct(unit);
+                if pct > 0 {
+                    overlays.push((unit, StatOverlay::HarmonizerSpellLifesteal { pct }));
+                }
+            }
+        }
         overlays.extend(
             self.demo_shared
                 .iter()

@@ -454,6 +454,21 @@ impl World {
                 mark(active, entity.index());
             }
         }
+        for (entity, bag) in self.inventory.iter() {
+            if bag.neutral.is_some_and(|slot| {
+                slot.artifact.id == super::systems::item_runtime::neutral::HARMONIZER
+            }) {
+                mark(active, entity.index());
+            }
+        }
+        for (entity, row) in self.modifiers.iter() {
+            if row
+                .active()
+                .any(|held| held.kind.effect_id() == EffectId::BREAK_OF_DAWN)
+            {
+                mark(active, entity.index());
+            }
+        }
         // A departing carrier still needs one pass to remove its old contribution.
         for slot in dirty.dynamic.ones().chain(active.ones()) {
             mark(&mut dirty.pending, slot);
@@ -655,6 +670,12 @@ impl World {
 
     fn stat_context<'a>(&'a mut self, only: Option<&'a [Entity]>) -> StatsCx<'a> {
         let night = self.time_of_day().night;
+        let natural = bota_core::time_of_day(
+            self.clock().saturating_add(self.clock_shift.day),
+            self.schedule(),
+        );
+        let natural_day_share =
+            (!natural.night).then_some((natural.ticks_left, bota_core::rules::HALF_DAY_TICKS));
         StatsCx {
             lairs: &self.lairs,
             seats: &self.seats,
@@ -689,6 +710,8 @@ impl World {
             health: &mut self.health,
             mana: &mut self.mana,
             night,
+            natural_day_share,
+            solar_days: &self.dawnbreaker.solar_days,
             neutral_items: &self.neutral_items_rt,
             march: &self.march,
             destroyed_towers: self.pugna.destroyed_towers,

@@ -3193,11 +3193,16 @@ impl World {
     }
 
     fn swing_range(&self, attacker: Entity, target: Entity, stats: &Stats) -> Fixed {
-        if self.owns_power_cog(attacker, target) {
-            self.attack_range_against(attacker, target)
+        let surely_struck = self
+            .kind
+            .get(target)
+            .is_some_and(|kind| bota_core::kind_def(*kind).surely_struck);
+        let ward_bonus = if surely_struck && stats.projectile_speed.is_none() {
+            rules::units(rules::WARD_MELEE_RANGE_BONUS)
         } else {
-            stats.attack_range + self.enchant_bonus_attack_range(attacker, target)
-        }
+            Fixed::ZERO
+        };
+        stats.attack_range + self.enchant_bonus_attack_range(attacker, target) + ward_bonus
     }
 
     fn orb_swing_range(

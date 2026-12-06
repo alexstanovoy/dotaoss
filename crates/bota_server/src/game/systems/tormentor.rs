@@ -442,6 +442,32 @@ impl World {
             }
             let center = self.pos(tormentor).unwrap_or(blow.at);
             let (heroes, illusions) = self.tormentor_reflect_targets(center, radius, blow.source);
+            let inflictor = Some(Inflictor::Ability(AbilityId::MINIBOSS_REFLECT));
+            if heroes.is_empty()
+                && let Some(attacker) = blow.source
+                && self.alive(attacker)
+                && !self.is_hero(attacker)
+                && self.is_combat_unit_non_building(attacker)
+                && !self.is_ancient(attacker)
+                && let Some(hp) = self
+                    .health
+                    .get(attacker)
+                    .map(|pool| pool.hp)
+                    .filter(|&hp| hp > Fixed::ZERO)
+            {
+                let mut kill = Hit::spell_fixed(
+                    Some(tormentor),
+                    inflictor,
+                    attacker,
+                    hp,
+                    bota_proto::DamageKind::Pure,
+                    rules::NOMINAL_BP,
+                )
+                .with_removal(true)
+                .with_reactive();
+                kill.spell = false;
+                self.hits.push_back(kill);
+            }
             if heroes.is_empty() && illusions.is_empty() {
                 continue;
             }
@@ -450,7 +476,6 @@ impl World {
             if share == bota_core::Damage::ZERO {
                 continue;
             }
-            let inflictor = Some(Inflictor::Ability(AbilityId::MINIBOSS_REFLECT));
             for hero in heroes {
                 if !self.is_debuff_immune(hero)
                     && !self.stats.get(hero).is_some_and(|s| s.spell_immune)

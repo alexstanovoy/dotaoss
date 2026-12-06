@@ -28,6 +28,10 @@ pub struct Illusion {
     /// Caster controlling a replica of another hero.
     #[state_hash(ext = 0xDC)]
     pub controller: Option<Entity>,
+    /// Per-source override preserving full hero day/night vision (e.g. Dark Portrait, Vengeful
+    /// Spirit Scepter Vengeance illusion) instead of the 7.40+ 800/400 illusion vision cap.
+    #[state_hash(ext = 0xDD)]
+    pub full_vision: bool,
 }
 
 impl Illusion {

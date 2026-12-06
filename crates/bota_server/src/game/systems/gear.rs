@@ -486,6 +486,7 @@ pub(crate) fn carried_bonus_for_holder_neutral(
 ) -> Carried {
     carried_bonus_with_inventory_potency(
         inventory,
+        !ranged,
         ranged,
         illusion,
         holder,
@@ -495,8 +496,10 @@ pub(crate) fn carried_bonus_for_holder_neutral(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn carried_bonus_with_inventory_potency(
     inventory: &Inventory,
+    melee: bool,
     ranged: bool,
     illusion: bool,
     holder: Option<SlotId>,
@@ -525,7 +528,7 @@ pub(super) fn carried_bonus_with_inventory_potency(
         .iter()
         .flat_map(|slot| [&slot.artifact, &slot.enchantment]);
     let mut soul_stealer_damage = 0i32;
-    let mut total = bota_core::carried_bonus_with(
+    let mut total = bota_core::carried_bonus_with_forms(
         inventory
             .slots
             .iter()
@@ -549,6 +552,7 @@ pub(super) fn carried_bonus_with_inventory_potency(
                 passive: stack.passive_wait == 0 && !illusion,
                 mode: stack.mode,
             }),
+        melee,
         ranged,
         |def, carried| {
             if equipped.is_some_and(|slot| slot.artifact.id == def.id) {
@@ -1833,7 +1837,11 @@ impl World {
                         per_tick,
                         breaks,
                     },
-                    Pool::Mana => ModifierKind::Clarity { per_tick, breaks },
+                    Pool::Mana => ModifierKind::Clarity {
+                        effect: bota_proto::EffectId::CLARITY,
+                        per_tick,
+                        breaks,
+                    },
                 },
                 Some(user),
                 Some(with),

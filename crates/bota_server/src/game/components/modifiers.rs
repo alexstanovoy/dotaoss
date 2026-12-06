@@ -140,6 +140,10 @@ impl ModifierFlags {
     pub(crate) const SECONDARY_CONTROL: Self = Self(1 << 14);
     /// The admission beat of a periodic modifier has already been paid.
     pub(crate) const INITIAL_BEAT_PAID: Self = Self(1 << 15);
+    /// Forces independent timed stacking (`StackPolicy::Multiple`) without replacing siblings.
+    pub(crate) const INDEPENDENT_STACK: Self = Self(1 << 17);
+    /// Grants a 550 movement speed haste floor while active.
+    pub(crate) const HASTED: Self = Self(1 << 18);
     const FRIENDLY: u32 = 1 << 9;
     const HOSTILE: u32 = 1 << 10;
     const ALLEGIANCE_MASK: u32 = Self::FRIENDLY | Self::HOSTILE;
@@ -441,6 +445,22 @@ impl Modifier {
     #[must_use]
     pub const fn with_pierces_immunity(mut self, on: bool) -> Self {
         self.flags = self.flags.with_set(ModifierFlags::PIERCES_IMMUNITY, on);
+        self
+    }
+
+    #[inline]
+    #[must_use]
+    #[allow(dead_code)]
+    pub const fn with_independent_stack(mut self, on: bool) -> Self {
+        self.flags = self.flags.with_set(ModifierFlags::INDEPENDENT_STACK, on);
+        self
+    }
+
+    #[inline]
+    #[must_use]
+    #[allow(dead_code)]
+    pub const fn with_hasted(mut self, on: bool) -> Self {
+        self.flags = self.flags.with_set(ModifierFlags::HASTED, on);
         self
     }
 
@@ -847,7 +867,10 @@ fn replaces_instance(
     runtime: &impl Fn(&Modifier) -> Option<ModifierRuntime>,
 ) -> bool {
     let same_kind = held.kind.same_kind(fresh.kind);
-    if !same_kind {
+    if !same_kind
+        || fresh.flags.has(ModifierFlags::INDEPENDENT_STACK)
+        || held.flags.has(ModifierFlags::INDEPENDENT_STACK)
+    {
         return false;
     }
     if let (
@@ -1178,7 +1201,6 @@ impl Modifiers {
             assert!(stacks > 0);
             let left = modifier.ticks_left.expect("a Shadowraze record runs out");
             assert!(left > 0);
-            assert!(left <= rules::RAZE_DEBUFF_TICKS);
             let count = self
                 .0
                 .iter()
@@ -1760,7 +1782,24 @@ impl ModifierTable {
         }
     }
 
-    pub(crate) fn put(&mut self, target: Entity, mut input: ModifierWithExtra) -> Option<Modifier> {
+    pub(crate) fn put(&mut self, target: Entity, input: ModifierWithExtra) -> Option<Modifier> {
+        let mut replaced = Vec::new();
+        let displaced = self.put_with_replaced(target, input, &mut replaced);
+        for mut old in replaced {
+            self.release(&mut old);
+        }
+        displaced
+    }
+
+    /// Inserts `input` on `target`, appending any replaced instances to `replaced` (with their
+    /// payloads still attached until the caller calls [`Self::release`]) and returning any
+    /// capacity-evicted modifier.
+    pub(crate) fn put_with_replaced(
+        &mut self,
+        target: Entity,
+        mut input: ModifierWithExtra,
+        replaced: &mut Vec<Modifier>,
+    ) -> Option<Modifier> {
         let row = self.rows.get_mut(target)?;
         input.modifier.extra = None;
         if input.extra.barrier_maximum == 0 {
@@ -1775,24 +1814,12 @@ impl ModifierTable {
             input.modifier.extra = Some(self.extras.insert(input.extra));
         }
 
-        // Replacement skips removal hooks. Capacity eviction returns the still-valid record
-        // so the caller can run those hooks before releasing its payload.
-        let mut retired = [None; rules::MAX_MODIFIERS_PER_UNIT];
-        let mut retired_count = 0;
         let (admitted, displaced) = row.put_with(
             input.modifier,
             input.extra.runtime,
             |held| held.extra.and_then(|index| self.extras.get(index).runtime),
-            |held| {
-                if let Some(index) = held.extra {
-                    retired[retired_count] = Some(index);
-                    retired_count += 1;
-                }
-            },
+            |held| replaced.push(held),
         );
-        for index in retired[..retired_count].iter().flatten().copied() {
-            Self::release_payload(&mut self.extras, &mut self.buffs, index);
-        }
         if !admitted {
             self.release(&mut input.modifier);
         }

@@ -177,6 +177,7 @@ impl World {
                 taken_bp: spec.taken_bp,
                 item_potency: spec.item_potency,
                 strong,
+                full_vision: false,
             },
         );
         let (gold, xp) = spec.bounty_override.unwrap_or_else(|| {
@@ -198,6 +199,15 @@ impl World {
         }
         if spec.copy_hp_mana {
             self.copy_illusion_vitals(illusion, spec.template_unit);
+        }
+    }
+
+    /// Marks an illusion to retain full hero day/night vision (Stage-4 hook for Dark Portrait
+    /// and Vengeful Spirit Scepter Vengeance illusion).
+    #[allow(dead_code)]
+    pub(crate) fn set_illusion_full_vision(&mut self, illusion: Entity) {
+        if let Some(entry) = self.illusion.get_mut(illusion) {
+            entry.full_vision = true;
         }
     }
 

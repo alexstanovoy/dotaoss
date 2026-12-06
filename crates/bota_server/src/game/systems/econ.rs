@@ -347,7 +347,7 @@ impl World {
         let striker_seat = killer.and_then(|killer| self.attributed_combat_seat(killer));
         let detailed = !denied && (credit.is_some() || bounty.bonus > 0);
         let before = detailed.then(|| self.gold_marks());
-        let bh_before = (!denied && worths.is_some()).then(|| self.gold_balances());
+        let bh_before = worths.is_some().then(|| self.gold_balances());
         let counts_last_hit = self.kind.get(fallen) != Some(&UnitKind::Courier);
         let mut paid = self.payout_to(striker_seat, |world| {
             world.credit_killer(

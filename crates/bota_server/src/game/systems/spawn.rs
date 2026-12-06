@@ -1244,6 +1244,17 @@ impl World {
         if let Some(slot) = self.owner.get(owner).copied() {
             self.owner.insert(entity, slot);
         }
+        if def.template == bota_core::NECRONOMICON_ARCHER.template {
+            self.abilities
+                .get_or_insert_with(entity, AbilityBook::default)
+                .slots
+                .push(AbilityState {
+                    id: bota_core::NECRONOMICON_ARCHER_PURGE,
+                    level: 3,
+                    cooldown: 0,
+                    auto_cast: false,
+                });
+        }
         self.give_summon_gate_warp(entity, def);
         self.give_timed_life(entity, ticks, (Some(owner), Some(Inflictor::Item(item))));
         self.ensure_stats(entity);

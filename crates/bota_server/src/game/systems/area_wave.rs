@@ -52,7 +52,22 @@ impl World {
                 continue;
             };
             wave.elapsed += 1;
+            let prev_at = wave.at;
             wave.at = self.pos(wave.owner).unwrap_or(wave.at);
+            if spec.vision_radius > 0 && spec.vision_ticks > 0 {
+                if let Some(viewer) = self.fow_viewers.iter_mut().find(|v| {
+                    v.side == wave.side
+                        && v.at == prev_at
+                        && v.radius == spec.vision_radius
+                        && v.flying
+                        && v.true_sight_radius == Fixed::ZERO
+                }) {
+                    viewer.at = wave.at;
+                    viewer.until = self.tick.saturating_add(spec.vision_ticks);
+                } else {
+                    self.add_fow_viewer(wave.side, wave.at, spec.vision_radius, spec.vision_ticks);
+                }
+            }
             let maximum = wave.max_radius;
             let travelled = i64::from(rules::units(spec.speed).raw) * i64::from(wave.elapsed)
                 / i64::from(rules::TICKS_PER_SECOND);

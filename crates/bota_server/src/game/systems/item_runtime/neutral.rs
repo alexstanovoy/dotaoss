@@ -41,7 +41,7 @@ pub(crate) const PROPHETS_PENDULUM: ItemId = ItemId(198);
 pub(crate) const BALMHOOK: ItemId = ItemId(201);
 pub(crate) const RATTLECAGE: ItemId = ItemId(202);
 pub(crate) const STORMCRAFTER: ItemId = ItemId(203);
-const HARMONIZER: ItemId = ItemId(206);
+pub(crate) const HARMONIZER: ItemId = ItemId(206);
 pub(crate) use bota_core::ENCHANTERS_BAUBLE;
 pub(crate) const VILE_PHIAL: ItemId = ItemId(207);
 pub(crate) const SERRATED_SHIV: ItemId = ItemId(208);
@@ -545,22 +545,35 @@ impl World {
         Some(id)
     }
 
-    pub(crate) fn harmonizer_mana_cost_cut(&self, entity: Entity) -> i32 {
+    fn harmonizer_eligible_slots(
+        &self,
+        entity: Entity,
+    ) -> Option<(&crate::game::AbilityBook, Vec<usize>)> {
         if self.equipped_neutral_artifact(entity) != Some(HARMONIZER) {
-            return 0;
+            return None;
         }
-        let Some(book) = self.abilities.get(entity) else {
-            return 0;
-        };
-        let ready = self
+        let book = self.abilities.get(entity)?;
+        let slots = self
             .visible_ability_slots(entity, book)
             .into_iter()
             .filter(|&slot| {
                 let held = book.slots[slot];
                 held.level > 0
-                    && held.cooldown == 0
                     && bota_core::ability_def(held.id).is_some_and(|def| !def.passive)
+                    && (self.ability_cooldown(entity, held.id, held.level) > 0
+                        || self.ability_recharge_period(entity, held.id) > 0)
             })
+            .collect();
+        Some((book, slots))
+    }
+
+    pub(crate) fn harmonizer_mana_cost_cut(&self, entity: Entity) -> i32 {
+        let Some((book, slots)) = self.harmonizer_eligible_slots(entity) else {
+            return 0;
+        };
+        let ready = slots
+            .into_iter()
+            .filter(|&slot| book.slots[slot].cooldown == 0)
             .count() as i32;
         let per_ready = item_def(HARMONIZER).map_or(0, |def| {
             def.curio_value(
@@ -570,6 +583,27 @@ impl World {
             )
         });
         (per_ready * ready).clamp(0, rules::NOMINAL_BP)
+    }
+
+    pub(crate) fn harmonizer_spell_lifesteal_pct(&self, entity: Entity) -> i32 {
+        let Some((book, slots)) = self.harmonizer_eligible_slots(entity) else {
+            return 0;
+        };
+        let cooling = slots
+            .into_iter()
+            .filter(|&slot| book.slots[slot].cooldown > 0)
+            .count() as i32;
+        if cooling == 0 {
+            return 0;
+        }
+        let per_cooling = item_def(HARMONIZER).map_or(0, |def| {
+            def.curio_value(
+                "spell_lifesteal",
+                def.value_int("spell_lifesteal"),
+                self.neutral_potency_mult(entity),
+            )
+        });
+        per_cooling.saturating_mul(cooling).max(0)
     }
 
     pub(crate) fn use_neutral_active(
@@ -995,6 +1029,9 @@ impl World {
                 let on = self.of_wire(wire)?;
                 if !self.alive(on)
                     || self.team.get(on) != self.team.get(user)
+                    || !self
+                        .effective_target_kind(on)
+                        .is_some_and(|kind| bota_core::item_reaches_kind(def.id, kind))
                     || (on != user && !self.item_in_reach(user, on, reach))
                 {
                     return None;
@@ -1020,6 +1057,7 @@ impl World {
             def.id,
             on,
             ModifierKind::Clarity {
+                effect: EffectId::MANA_DRAUGHT,
                 per_tick,
                 breaks: false,
             },
@@ -1553,7 +1591,7 @@ impl World {
             self.area_targets(AreaQuery::enemies(side, at, reach, Pierce::NoBkb).seen_by(side));
         let amp_bp = self.item_magic_amp(source);
         if !foes.is_empty() {
-            self.tell_item_proc(RATTLECAGE, source, None);
+            self.tell_item_proc(def.id, source, None);
         }
         for &foe in foes.iter().take(count) {
             self.push_item_magic_hit(source, def.id, foe, damage, amp_bp);
@@ -1585,7 +1623,7 @@ impl World {
         }
         foes.sort_by_key(|&foe| !self.is_hero(foe));
         if !foes.is_empty() {
-            self.tell_item_proc(RATTLECAGE, source, None);
+            self.tell_item_proc(def.id, source, None);
         }
         for &foe in foes.iter().take(count) {
             self.launch_neutral_missile(source, foe, def);
@@ -1818,18 +1856,26 @@ impl World {
     }
 
     /// Witchbane's Subjugate (build 6997): each attack deals `damage` percent of the target's
-    /// maximum mana as magic damage.
+    /// maximum mana as magic damage (Dormant Curio scales in basis points so 4% * 1.3 = 5.2%).
     fn proc_witchbane(&mut self, attacker: Entity, victim: Entity, def: &ItemDef) {
-        let pct = i64::from(self.neutral_value(attacker, def, "damage").max(0));
-        let max_mana = i64::from(
-            self.stats
-                .get(victim)
-                .map_or(0, |s| s.max_mana.to_int().max(0)),
-        );
-        // At most `max_mana`, an `i32` itself, for any percentage up to a hundred.
-        let rider = (max_mana * pct / 100).min(i64::from(i32::MAX)) as i32;
+        let bp = def
+            .curio_value_bp("damage", self.neutral_potency_mult(attacker))
+            .max(0);
+        let max_mana = self
+            .stats
+            .get(victim)
+            .map_or(Fixed::ZERO, |s| s.max_mana.max(Fixed::ZERO));
+        let rider =
+            bota_core::Damage::fixed(max_mana).ratio(i64::from(bp), i64::from(rules::NOMINAL_BP));
         let amp_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
-        self.push_item_magic_hit(attacker, HEAVY_BLADE, victim, rider, amp_bp);
+        self.push_damage_with_amp(
+            Some(attacker),
+            victim,
+            rider,
+            DamageKind::Magical,
+            amp_bp,
+            Some(Inflictor::Item(HEAVY_BLADE)),
+        );
     }
 
     fn proc_defiant_shell(&mut self, defender: Entity, attacker: Entity, def: &ItemDef) {
@@ -1844,20 +1890,20 @@ impl World {
         if !self.neutral_ready(defender) || !self.in_reach(defender, attacker) {
             return;
         }
-        let pct = self.neutral_value(defender, def, "counter_damage").max(0);
-        let atk = self.stats.get(defender).map_or(0, |s| s.damage.max(0));
-        let dmg = atk * pct / 100;
-        if dmg <= 0 {
+        let scale_bp = def
+            .curio_value_bp("counter_damage", self.neutral_potency_mult(defender))
+            .clamp(0, i32::from(u16::MAX)) as u16;
+        if scale_bp == 0 {
             return;
         }
+        let projectile_speed = self.stats.get(defender).and_then(|s| s.projectile_speed);
         self.spend_neutral_cooldown(defender, DEFIANT_SHELL);
-        self.push_reflected_hit(
-            Some(defender),
-            attacker,
-            dmg,
-            DamageKind::Physical,
-            Some(Inflictor::Item(DEFIANT_SHELL)),
-        );
+        self.perform_instant_attack(crate::game::systems::strike::InstantAttackSpec {
+            damage_scale_bp: scale_bp,
+            projectile_speed,
+            inflictor: Some(Inflictor::Item(DEFIANT_SHELL)),
+            ..crate::game::systems::strike::InstantAttackSpec::with_procs(defender, attacker)
+        });
     }
 
     fn proc_vile_phial(&mut self, attacker: Entity, victim: Entity, def: &ItemDef) {
@@ -1878,17 +1924,24 @@ impl World {
             _ => (0, 0),
         };
         let stacks = stacks.saturating_add(1);
-        let max_potency_bp = previous_potency
-            .max((self.neutral_potency_mult(attacker) * 100).clamp(0, i32::from(u16::MAX)) as u16);
-        let potency = i32::from(max_potency_bp) / 100;
+        let item_potency = self
+            .illusion
+            .get(attacker)
+            .map_or(ItemPotency::FULL, |il| il.item_potency);
+        let strike_potency_bp = (i64::from(self.neutral_potency_mult(attacker))
+            * i64::from(item_potency.basis_points())
+            / 100)
+            .clamp(0, i64::from(u16::MAX)) as u16;
+        let max_potency_bp = previous_potency.max(strike_potency_bp);
         if i32::from(stacks) >= def.value_int("required_hits").max(1) {
             self.remove_modifiers_where(victim, crate::game::RemovalReason::Consumed, is_counter);
-            let cut_bp = def.curio_value_bp("heal_reduce", potency);
+            let cut_bp = (i64::from(def.value_int("heal_reduce") * 100) * i64::from(max_potency_bp)
+                / i64::from(rules::NOMINAL_BP)) as i32;
             let dps = def
                 .curio_value(
                     "damage_per_second",
                     def.value_int("damage_per_second"),
-                    potency,
+                    self.neutral_potency_mult(attacker),
                 )
                 .max(1);
             self.put_neutral_dot(

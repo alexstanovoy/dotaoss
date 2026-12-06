@@ -401,7 +401,7 @@ impl World {
                 cast.caster,
                 Modifier::new(
                     ModifierKind::stat_mod(
-                        EffectId::SLOWED,
+                        EffectId::HARPY_TAKE_OFF,
                         bota_core::StatDelta {
                             move_speed_pct: -(at_level(&move_penalty_pct, cast.level) as i16),
                             ..bota_core::StatDelta::ZERO
@@ -641,6 +641,42 @@ impl World {
         }
         self.dispel_enemy(on);
         self.wear(cast, on, ms, u16::try_from(start_pct).unwrap_or(0))
+    }
+
+    /// Book of the Dead Demonic Archer Purge (build 6997: basic enemy dispel + 100% decaying slow
+    /// over 5s; does not pierce debuff immunity).
+    pub(crate) fn cast_necronomicon_archer_purge(
+        &mut self,
+        caster: Entity,
+        target: Target,
+    ) -> bool {
+        let Some(cast) = self.validate_unit_cast(
+            caster,
+            bota_core::NECRONOMICON_ARCHER_PURGE,
+            target,
+            None,
+            false,
+        ) else {
+            return false;
+        };
+        if !self.spell_reaches(bota_core::NECRONOMICON_ARCHER_PURGE, cast.target) {
+            return true;
+        }
+        self.dispel_enemy(cast.target);
+        self.put_modifier(
+            cast.target,
+            Modifier::new(
+                ModifierKind::Spell {
+                    ability: NeutralAbility::Purge,
+                    level: 1,
+                    amount: 100,
+                },
+                Some(caster),
+                Some(Inflictor::Ability(bota_core::NECRONOMICON_ARCHER_PURGE)),
+                Some(ticks_of_ms(5000)),
+            ),
+        );
+        true
     }
 
     /// Puts every other wild neutral within a hold's radius

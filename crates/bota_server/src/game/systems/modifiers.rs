@@ -187,6 +187,36 @@ impl World {
         );
     }
 
+    /// Installs an independent timed modifier instance with deterministic FIFO eviction when
+    /// matching instances of the same effect reach `max_instances`.
+    #[allow(dead_code)]
+    pub(crate) fn put_independent_modifier(
+        &mut self,
+        unit: Entity,
+        modifier: Modifier,
+        max_instances: usize,
+    ) {
+        let effect = modifier.kind.effect_id();
+        let limit = max_instances.max(1);
+        let existing = self.modifiers.get(unit).map_or(0, |mods| {
+            mods.active()
+                .filter(|held| held.kind.effect_id() == effect)
+                .count()
+        });
+        let mut to_drop = existing.saturating_add(1).saturating_sub(limit);
+        if to_drop > 0 {
+            self.remove_modifiers_where(unit, RemovalReason::Replaced, |held| {
+                if to_drop > 0 && held.kind.effect_id() == effect {
+                    to_drop -= 1;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        self.put_modifier(unit, modifier.with_independent_stack(true));
+    }
+
     /// Single removal funnel for modifiers on `unit`.
     ///
     /// Extracts every modifier matching `pred` (preserving order of kept records) and runs
@@ -261,6 +291,25 @@ impl World {
         }
     }
 
+    /// Deducts remaining Soul Ring temporary mana on any non-teardown removal (natural expiry,
+    /// enemy dispel, replacement, or capacity eviction) so replacing or dispelling Soul Ring
+    /// never leaks temporary mana.
+    fn deduct_temp_mana(&mut self, unit: Entity, removed: &Modifier) {
+        if !checked_item_modifier(removed.kind).is_some_and(|template| template.temp_mana > 0) {
+            return;
+        }
+        if let ModifierKind::ItemBuff { amount, .. } = removed.kind
+            && amount > 0
+            && let Some(pool) = self.mana.get_mut(unit)
+        {
+            pool.mana = (pool.mana - Fixed::from_int(amount)).max(Fixed::ZERO);
+        }
+        let fractions = &mut self.item_wave_c.temp_mana_fractions;
+        if let Ok(index) = fractions.binary_search_by_key(&unit, |&(held, _)| held) {
+            fractions.remove(index);
+        }
+    }
+
     fn on_modifier_removed(&mut self, unit: Entity, removed: &Modifier, reason: RemovalReason) {
         if removed.kind.effect_id() == bota_proto::EffectId::REACTIVE_TAZER
             && let Some(caster) = removed.source
@@ -316,21 +365,7 @@ impl World {
         if reason == RemovalReason::Expired {
             self.lycan_modifier_expired(unit, removed);
         }
-        // Deduct remaining Soul Ring temporary mana on ANY non-teardown removal (natural expiry,
-        // enemy dispel, replacement, or consumption) so dispelling Soul Ring never grants free mana.
-        if let ModifierKind::ItemBuff { amount, .. } = removed.kind
-            && amount > 0
-            && checked_item_modifier(removed.kind).is_some_and(|template| template.temp_mana > 0)
-            && let Some(pool) = self.mana.get_mut(unit)
-        {
-            pool.mana = (pool.mana - Fixed::from_int(amount)).max(Fixed::ZERO);
-        }
-        if checked_item_modifier(removed.kind).is_some_and(|template| template.temp_mana > 0) {
-            let fractions = &mut self.item_wave_c.temp_mana_fractions;
-            if let Ok(index) = fractions.binary_search_by_key(&unit, |&(held, _)| held) {
-                fractions.remove(index);
-            }
-        }
+        self.deduct_temp_mana(unit, removed);
         if reason != RemovalReason::Replaced && is_hard_disable_kind(removed.kind) {
             self.on_hard_disable_ended_starforge(unit, removed.source);
         }
@@ -1514,7 +1549,8 @@ impl World {
         self.note_effective_modifier_hostility(on, &modifier);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         changes.note(modifier.kind);
-        let displaced = self.modifiers.put(on, input);
+        let mut replaced = Vec::new();
+        let displaced = self.modifiers.put_with_replaced(on, input, &mut replaced);
         // Read the stored instance, whose periodic phase may have survived a refresh.
         let immediate = if modifier.tick_schedule().phase() == bota_core::TickPhase::Immediate
             && matches!(
@@ -1533,21 +1569,22 @@ impl World {
         } else {
             None
         };
-        if let Some(mut displaced) = displaced {
-            self.remove_glaives_partner(on, &displaced);
+        for mut old in replaced.into_iter().chain(displaced) {
+            self.deduct_temp_mana(on, &old);
+            self.remove_glaives_partner(on, &old);
             if let ModifierKind::Barrier {
                 effect: bota_proto::EffectId::REACTIVE_ARMOR_BOMB,
                 remaining,
                 ..
-            } = displaced.kind
+            } = old.kind
             {
                 self.finish_reactive_bomb(
                     on,
-                    Modifier::damage_amount(remaining, displaced.damage_fraction),
+                    Modifier::damage_amount(remaining, old.damage_fraction),
                     RemovalReason::Replaced,
                 );
             }
-            self.modifiers.release(&mut displaced);
+            self.modifiers.release(&mut old);
         }
         self.refresh_restoration(on, changes);
         // A hostile cast can land without damage (for example Soulbind). Aura renewals
@@ -1742,7 +1779,6 @@ impl World {
         kind: DamageKind,
         damage_amp_bp: i32,
     ) {
-        let damage_amp_bp = damage_amp_bp + self.stolen_spell_amp_bp(source, ability);
         self.push_hit_with_amp(
             source,
             target,
@@ -1768,7 +1804,7 @@ impl World {
             target,
             amount,
             kind,
-            amp + self.stolen_spell_amp_bp(source, ability),
+            amp,
             Some(Inflictor::Ability(ability)),
         );
     }

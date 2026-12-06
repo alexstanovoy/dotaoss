@@ -1794,12 +1794,12 @@ impl World {
                 if self.structure(on)
                     && self.team.get(by) != self.team.get(on)
                     && self.team.get(on).is_some()
-                    && blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
                 {
-                    self.on_attack_landed_tiny(by, blow);
+                    self.on_attack_landed_enemy_structure(by, on, blow);
                 }
                 continue;
             }
+            self.on_attack_landed_demonicon_warrior(by, on);
             if let Some(item) = blow.riders.echo_slow_item {
                 self.on_attack_landed_echo_sabre(by, on, item);
             }
@@ -2553,7 +2553,52 @@ impl World {
         self.put_modifier(given.on, held);
     }
 
+    fn on_attack_landed_enemy_structure(&mut self, by: Entity, on: Entity, blow: &Landed) {
+        if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT)) {
+            self.on_attack_landed_tiny(by, blow);
+        }
+        self.on_attack_landed_windrunner(by);
+        self.on_attack_landed_abaddon(by, on);
+    }
+
+    /// Book of the Dead Demonic Warrior passive Mana Break (build 6997 rank 3: burns 50 mana
+    /// and deals 50% of burned mana as physical bonus damage; respects Break and Debuff Immunity).
+    fn on_attack_landed_demonicon_warrior(&mut self, by: Entity, on: Entity) {
+        let is_warrior = self
+            .def
+            .get(by)
+            .is_some_and(|def| def.0.template == bota_core::NECRONOMICON_WARRIOR.template);
+        if !is_warrior || self.broken(by) || !self.alive(on) || self.is_debuff_immune(on) {
+            return;
+        }
+        let Some(pool) = self.mana.get_mut(on) else {
+            return;
+        };
+        let burn = Fixed::from_int(50).min(pool.mana.max(Fixed::ZERO));
+        if burn <= Fixed::ZERO {
+            return;
+        }
+        pool.mana -= burn;
+        let bonus = burn.mul_ratio(50, 100);
+        if bonus > Fixed::ZERO {
+            self.hits.push_back(Hit {
+                spell: false,
+                ..Hit::spell_fixed(
+                    Some(by),
+                    None,
+                    on,
+                    bonus,
+                    DamageKind::Physical,
+                    rules::NOMINAL_BP,
+                )
+            });
+        }
+    }
+
     fn below_petrify_threshold(&self, by: Entity, below_pct: i32) -> bool {
+        if self.is_player_owned_unit(by) {
+            return true;
+        }
         self.stats
             .get(by)
             .zip(self.health.get(by))

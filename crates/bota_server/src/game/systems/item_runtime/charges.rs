@@ -203,10 +203,22 @@ impl World {
         if !matches!(fallen_team, Team::Radiant | Team::Dire) {
             return;
         }
-        if let Some((slot, _, spec)) =
-            self.death_charge_candidate(fallen, |_, spec| spec.self_death)
-        {
+        if let Some((slot, _, spec)) = self.death_charge_candidate(fallen, |_, spec| {
+            spec.self_death == bota_core::SelfDeathCharge::Full
+        }) {
             self.add_death_charges(fallen, slot, spec);
+        } else if let Some((slot, false, _)) = self.death_charge_candidate(fallen, |_, spec| {
+            spec.self_death == bota_core::SelfDeathCharge::OneIfEmpty
+        }) {
+            let holder = self.item_charge_holder(fallen, slot);
+            if let Some(stack) = self
+                .inventory
+                .get_mut(holder)
+                .and_then(|bag| bag.slots[slot].as_mut())
+                && stack.charges == 0
+            {
+                stack.charges = 1;
+            }
         }
         let mut urn_grants = Vec::new();
         let mut upgraded_best: Option<(bool, i64, u32)> = None;
@@ -214,6 +226,7 @@ impl World {
         for holder in self.entities.iter() {
             if !self.alive(holder)
                 || !self.is_non_illusion_hero(holder)
+                || self.is_tempest_double(holder)
                 || self.team.get(holder).copied() != Some(fallen_team.enemy())
             {
                 continue;

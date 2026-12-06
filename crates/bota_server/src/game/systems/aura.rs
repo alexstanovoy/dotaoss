@@ -135,10 +135,11 @@ impl World {
         }
     }
 
-    /// Whether a carrier wears a working Helm of the Hivemind.
+    /// Whether a carrier wears a working Helm of the Hivemind (illusions and Tempest Double excluded).
     fn wears_hivemind(&self, hero: Entity) -> bool {
         self.alive(hero)
             && !self.wears_illusion(hero)
+            && !self.is_tempest_double(hero)
             && !self.is_out_of_world(hero)
             && self
                 .inventory

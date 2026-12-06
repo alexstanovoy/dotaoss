@@ -271,6 +271,11 @@ pub struct StatsCx<'a> {
     pub water_streams: &'static [&'static [bota_core::StreamNode]],
     /// Whether it is night, which every unit sees by.
     pub night: bool,
+    /// Remaining/total ticks of the natural daylight cycle for Break of Dawn vision decay,
+    /// or `None` during natural night (when Dawnbreaker's forced day keeps full bonus).
+    pub natural_day_share: Option<(u32, u32)>,
+    /// Active Dawnbreaker forced solar days (keep Break of Dawn bonus at 100%).
+    pub solar_days: &'a [crate::game::SolarDay],
     /// Heroes whose Divine Regalia broke on death (M4).
     pub neutral_items: &'a crate::game::NeutralItemsState,
     /// Lane creep march state, including `off_lane_ticks` for `modifier_Creep_Slow`.
@@ -481,7 +486,6 @@ struct Intermediate {
     berserkers_hp_regen_per_tick: Fixed,
     dragon_blood_regen_milli: i32,
     equilibrium_heal_amp_bp: i32,
-    horsepower_cap: bool,
     nyx_burrowed: bool,
     scarab_multiplier: Option<i32>,
     pixie_hp_amp_pct: i32,
@@ -505,7 +509,6 @@ impl Default for Intermediate {
             berserkers_hp_regen_per_tick: Fixed::ZERO,
             dragon_blood_regen_milli: 0,
             equilibrium_heal_amp_bp: 0,
-            horsepower_cap: false,
             nyx_burrowed: false,
             scarab_multiplier: None,
             pixie_hp_amp_pct: 0,
@@ -625,12 +628,25 @@ impl<'a, 'data> Derivation<'a, 'data> {
             in_troll_melee,
         );
         let holder_slot = cx.owner.get(entity).copied();
-        let (carried, items) = inventory_stats(cx, entity, kind, &now, illusion, holder_slot);
         let debuff_immune = modifiers.is_some_and(has_debuff_immunity);
         now.spell_immune |= debuff_immune;
         let spell_immune = now.spell_immune;
         let broken =
             modifiers.is_some_and(|row| crate::game::break_with_immunity(row, spell_immune));
+        let book = cx.abilities.get(entity);
+        let ranks = AbilityRanks::new(book);
+        let counts_as_melee = now.projectile_speed.is_none()
+            || (!broken && ranks.learned(AbilityId::RETRIBUTION).is_some());
+        now.counts_as_melee = counts_as_melee;
+        let (carried, items) = inventory_stats(
+            cx,
+            entity,
+            kind,
+            counts_as_melee,
+            now.projectile_speed.is_some(),
+            illusion,
+            holder_slot,
+        );
         let has_item_debuff_immunity = modifiers.is_some_and(has_item_debuff_immunity);
         let working = WorkingModifiers::new(
             cx.modifiers,
@@ -641,7 +657,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
             debuff_immune,
             spell_immune,
         );
-        let book = cx.abilities.get(entity);
         Self {
             cx,
             now,
@@ -663,7 +678,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             broken,
             has_item_debuff_immunity,
             book,
-            ranks: AbilityRanks::new(book),
+            ranks,
             sums: Sums::of(modifiers),
             intermediate: Intermediate::default(),
         }
@@ -891,10 +906,26 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 ModifierKind::StatMod { effect, delta, .. } => {
                     add_attributes(&mut self.now.attributes, delta);
                     if effect == bota_proto::EffectId::BREAK_OF_DAWN && !self.cx.night {
-                        let pct = bota_core::heroes::dawnbreaker::BREAK_OF_DAWN_DATA
+                        let max_pct = bota_core::heroes::dawnbreaker::BREAK_OF_DAWN_DATA
                             .find("max_vision_pct")
                             .map_or(15, |v| v.at(0).int());
-                        self.now.vision += Fixed::from_int((self.now.vision.to_int() * pct) / 100);
+                        let own_day =
+                            self.cx.solar_days.iter().any(|day| {
+                                day.owner == self.entity && day.until > self.cx.water_tick
+                            });
+                        let (left, length) = if own_day {
+                            (1u32, 1u32)
+                        } else {
+                            self.cx.natural_day_share.unwrap_or((1, 1))
+                        };
+                        let denom = 100 * i64::from(length.max(1));
+                        let bonus = ((i64::from(self.now.vision.to_int())
+                            * i64::from(max_pct)
+                            * i64::from(left)
+                            + denom
+                            - 1)
+                            / denom) as i32;
+                        self.now.vision += Fixed::from_int(bonus);
                     }
                 }
 
@@ -1718,7 +1749,19 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.sums.pace.change_bp(-slow_bp);
             }
         }
-        self.sums.attack_speed_pct -= self.sums.laid_attack_slow;
+        let resists_as_slow = !self.broken
+            && !self.illusion
+            && self.ranks.learned(AbilityId::TINY_INSURMOUNTABLE).is_some();
+        let laid_as_slow = if resists_as_slow {
+            (i64::from(self.sums.laid_attack_slow)
+                * i64::from(
+                    (rules::NOMINAL_BP - self.now.slow_resist_bp).clamp(0, rules::NOMINAL_BP),
+                )
+                / i64::from(rules::NOMINAL_BP)) as i32
+        } else {
+            self.sums.laid_attack_slow
+        };
+        self.sums.attack_speed_pct -= laid_as_slow;
         if let Some(pct) = self.sums.ethereal_pct.filter(|_| !self.now.spell_immune) {
             self.now.ethereal = true;
             let_more_magic_through(&mut self.now, pct);
@@ -1763,6 +1806,24 @@ impl<'a, 'data> Derivation<'a, 'data> {
         self.now.restoration_bp = (i64::from(before_redirect) * i64::from(100 - redirect_pct) / 100)
             .clamp(0, i64::from(2 * rules::NOMINAL_BP)) as i32;
         self.now.restoration_redirect_bp = (before_redirect - self.now.restoration_bp).max(0);
+        if self.sums.incoming_heal_amp_bp > 0 {
+            self.now.incoming_heal_bp =
+                scale_restoration(rules::NOMINAL_BP, self.sums.incoming_heal_amp_bp);
+            let heal_before_redirect = if self.sums.restoration_blocked {
+                0
+            } else {
+                let pos_heal_bp =
+                    bota_core::diminishing_both(pos_bp, self.sums.incoming_heal_amp_bp);
+                let keep_bp = (rules::NOMINAL_BP - neg_bp).max(0);
+                (i64::from(rules::NOMINAL_BP + pos_heal_bp) * i64::from(keep_bp)
+                    / i64::from(rules::NOMINAL_BP))
+                .clamp(0, i64::from(2 * rules::NOMINAL_BP)) as i32
+            };
+            self.now.heal_restoration_bp = Some(
+                (i64::from(heal_before_redirect) * i64::from(100 - redirect_pct) / 100)
+                    .clamp(0, i64::from(2 * rules::NOMINAL_BP)) as i32,
+            );
+        }
     }
 
     fn settle_reveals(&mut self) {
@@ -1810,7 +1871,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.turn_rate = 0;
         }
         // Centaur Horsepower (MOVESPEED_BONUS_UNIQUE — does not stack with Boots) & Nyx Scarab Metabolism.
-        let mut horsepower_cap = false;
         if !wearer.broken && self.ranks.learned(AbilityId::HORSEPOWER).is_some() {
             let pct = HORSEPOWER_V.strength_to_movement_pct.at(0).int();
             if pct > 0 {
@@ -1819,7 +1879,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .boots_speed
                     .max(self.now.attributes.strength * Fixed::from_ratio(pct, 100));
             }
-            horsepower_cap = true;
         }
         let scarab_multiplier =
             (!self.broken && !self.illusion && self.working.has(EffectId::NYX_SCARAB_METABOLISM))
@@ -1835,7 +1894,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if let Some(hex_ms) = self.sums.hex_base_speed {
             self.now.move_speed = Fixed::from_int(hex_ms);
         }
-        self.intermediate.horsepower_cap = horsepower_cap;
         self.intermediate.scarab_multiplier = scarab_multiplier;
         // Alchemist's Corrosive Weaponry: stacking slow & BASE attack damage reduction.
         if let Some(held) = self.working.effect(EffectId::CORROSIVE_WEAPONRY).next()
@@ -1878,11 +1936,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let wearer = self.intermediate.wearer;
         let tailwind_cap =
             tailwind_speed_cap(self.ranks.learned(AbilityId::TAILWIND).is_some(), self.book);
-        let max_ms = if self.intermediate.horsepower_cap {
-            600
-        } else {
-            rules::MAX_MOVE_SPEED
-        };
+        let max_ms = rules::MAX_MOVE_SPEED;
         let transform = self.cx.transform.get(self.entity);
         let in_water = transform.is_some_and(|t| self.cx.in_water(t.pos));
         let stream_bonus = if in_water
@@ -2241,6 +2295,20 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.true_sight = self.now.true_sight.max(widened);
         }
         if self.kind.attack_speed > 0 {
+            if self.sums.enemy_as_slow > Fixed::ZERO {
+                let resists_as_slow = !self.broken
+                    && !self.illusion
+                    && self.ranks.learned(AbilityId::TINY_INSURMOUNTABLE).is_some();
+                let effective = if resists_as_slow {
+                    scaled_bp(
+                        self.sums.enemy_as_slow,
+                        (rules::NOMINAL_BP - self.now.slow_resist_bp).clamp(0, rules::NOMINAL_BP),
+                    )
+                } else {
+                    self.sums.enemy_as_slow
+                };
+                self.now.attack_speed -= effective;
+            }
             let base_as = Fixed::from_int(self.kind.attack_speed);
             let ias = (self.now.attack_speed - base_as).max(Fixed::from_int(rules::MIN_IAS));
             let mut settled_as = (base_as + ias).max(Fixed::from_int(rules::MIN_ATTACK_SPEED));
@@ -2261,8 +2329,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
             ]);
             let dealt_bp = illusion.dealt_bp
                 + super::spectre::illusion_damage_bonus(self.cx.abilities.get(illusion.owner()));
-            // Dota 7.40+ (COMB-07): illusions have fixed 800 day / 400 night vision.
-            self.now.vision = Fixed::from_int(rules::standard_illusion_vision(self.cx.night));
+            // Dota 7.40+ (COMB-07): illusions have fixed 800 day / 400 night vision unless a
+            // per-source full-vision rule preserves hero vision (e.g. Dark Portrait, Vengeance).
+            if !illusion.full_vision {
+                self.now.vision = Fixed::from_int(rules::standard_illusion_vision(self.cx.night));
+            }
             if let Some(vision) = super::spectre::spectre_illusion_vision(self.modifiers) {
                 self.now.vision = vision;
             }
@@ -2579,7 +2650,8 @@ fn inventory_stats(
     cx: &StatsCx<'_>,
     entity: Entity,
     kind: &UnitDef,
-    now: &Stats,
+    melee: bool,
+    ranged: bool,
     illusion: bool,
     holder_slot: Option<bota_proto::SlotId>,
 ) -> (Option<Carried>, InventoryTraits) {
@@ -2601,7 +2673,8 @@ fn inventory_stats(
     } else {
         let mut bonus = super::gear::carried_bonus_with_inventory_potency(
             bag,
-            now.projectile_speed.is_some(),
+            melee,
+            ranged,
             illusion,
             holder_slot,
             cx.neutral_items.broken_regalia.contains(&entity),
@@ -2737,7 +2810,10 @@ fn stacked_attributes(
     }
     let delta = per_stack.scaled(stacks);
     add_attributes(&mut now.attributes, delta);
-    if !broken && effect == EffectId::BLADEFORM && stacks > 0 {
+    let suppress_on_break = broken
+        && bota_core::effect_def(effect)
+            .is_some_and(|row| row.break_policy == bota_core::BreakPolicy::SuppressEffect);
+    if effect == EffectId::BLADEFORM && stacks > 0 && !suppress_on_break {
         let base_agi =
             kind.attributes.agility + kind.per_level.attributes.agility * Fixed::from_int(levels);
         let hero_lvl = (levels + 1).max(1);
@@ -2912,7 +2988,7 @@ fn apply_enchant_talents(now: &mut Stats, book: Option<&AbilityBook>) {
     let Some(book) = book.filter(|b| {
         b.slots
             .iter()
-            .any(|s| s.id == bota_proto::AbilityId::ENCHANT)
+            .any(|s| s.id == bota_proto::AbilityId::ENCHANT && s.level > 0)
     }) else {
         return;
     };
@@ -3203,6 +3279,8 @@ struct Sums {
     restoration_cut_bp: i32,
     /// Diminishing positive Health Restoration amplification accumulated from active modifiers.
     restoration_amp_bp: i32,
+    /// Diminishing positive Incoming Heal amplification accumulated from active modifiers.
+    incoming_heal_amp_bp: i32,
     /// Diminishing negative Health Restoration reduction accumulated from active modifiers.
     restoration_neg_bp: i32,
     /// Absolute restoration block (Ice Blast, Wraith Delay, Doom, Courier outside fountain).
@@ -3214,6 +3292,9 @@ struct Sums {
     /// Basis points of pace lost to the strongest of what attacks laid, added to other slows.
     laid_slow_bp: i32,
     laid_attack_slow: i32,
+    /// Flat enemy attack speed slows accumulated from hostile modifiers, reduced by
+    /// Tiny's unbroken Insurmountable slow resistance before clamping IAS.
+    enemy_as_slow: Fixed,
     kill_stack_cap: i32,
     /// The magic resistance cut of the strongest ethereal form worn: several do not stack
     /// (Liquipedia, Ghost Scepter: "the one with higher value takes priority"). Absent for one
@@ -3242,6 +3323,7 @@ impl Sums {
             zero_vision: false,
             restoration_cut_bp: 0,
             restoration_amp_bp: 0,
+            incoming_heal_amp_bp: 0,
             restoration_neg_bp: 0,
             restoration_blocked: false,
             restoration_redirect_pct: 0,
@@ -3250,6 +3332,7 @@ impl Sums {
             mana_regen_amp_pct: 0,
             laid_slow_bp: 0,
             laid_attack_slow: 0,
+            enemy_as_slow: Fixed::ZERO,
             kill_stack_cap: 0,
             ethereal_pct: None,
             dust_slow_pct: 0,
@@ -3611,6 +3694,10 @@ fn add_modifiers<'a>(
     let (modifiers, abilities, teams) = (cx.modifiers, cx.abilities, cx.team);
     let mut asleep = false;
     for held in working {
+        let as_before = now.attack_speed;
+        if held.flags.has(crate::game::ModifierFlags::HASTED) {
+            sums.min_pace_floor = sums.min_pace_floor.max(HASTE_RUNE_SPEED);
+        }
         let extra = modifiers.extra(held);
         sums.pace.change_bp(i32::from(extra.move_speed_bp));
         sums.extra_hp_regen += extra.hp_regen;
@@ -3666,6 +3753,10 @@ fn add_modifiers<'a>(
             _ => {}
         }
         fold_modifier(now, bat, sums, held, wearer, modifiers);
+        if held.is_hostile() && now.attack_speed < as_before {
+            sums.enemy_as_slow += as_before - now.attack_speed;
+            now.attack_speed = as_before;
+        }
     }
     now.song_sleep_only = asleep && !now.invulnerable && !now.out_of_world;
     now.invulnerable |= asleep;
@@ -3700,6 +3791,20 @@ fn fold_modifier(
                         .filter(|(stat, _)| *stat == Stat::CastRangeBonus)
                     {
                         *ranks = ranks.map(|bonus| bonus * wearer.artifact_potency / 100);
+                    }
+                }
+                if let Some(potency) = modifiers.cached_radius(held)
+                    && let Some(def) = item_def(item)
+                    && def.curio_scaled("heal_reduce")
+                {
+                    let cut_bp = def.curio_value_bp("heal_reduce", potency);
+                    sums.add_restoration_mod(-cut_bp.clamp(0, rules::NOMINAL_BP));
+                    for (_, ranks) in buff
+                        .stats
+                        .iter_mut()
+                        .filter(|(stat, _)| *stat == Stat::RestorationCutPct)
+                    {
+                        *ranks = [0; 4];
                     }
                 }
                 let curve = StatCurve::of(held);
@@ -3924,7 +4029,6 @@ fn fold_modifier(
         ModifierKind::EnchantTotem { damage_pct, .. } => {
             sums.damage_pct += damage_pct;
             now.attack_range += Fixed::from_int(rules::ENCHANT_TOTEM_BONUS_RANGE);
-            now.accuracy = now.accuracy.or(Odds::percent(100));
         }
         ModifierKind::BloodGrenade { .. } => {
             sums.pace
@@ -4173,7 +4277,12 @@ fn fold_modifier(
             sums.add_restoration_mod(-cut_bp.clamp(0, rules::NOMINAL_BP));
         }
         ModifierKind::HealAmpBuff { amp_pct, .. } => {
-            now.incoming_heal_bp = scale_restoration(now.incoming_heal_bp, amp_pct * 100);
+            if amp_pct > 0 {
+                sums.incoming_heal_amp_bp = bota_core::diminishing_both(
+                    sums.incoming_heal_amp_bp,
+                    (amp_pct * 100).clamp(0, rules::NOMINAL_BP),
+                );
+            }
         }
         ModifierKind::BloodslingerDebuff {
             slow_min_pct,
@@ -4432,6 +4541,14 @@ fn fold_stat_mod(
         }
         EffectId::SNAPFIRE_LIL_SHREDDER_BUFF => bat.override_base = Some(1000),
         EffectId::MOMENT_OF_COURAGE_LIFESTEAL => now.attack_speed += Fixed::from_int(1000),
+        EffectId::MULTISHOT_CHANNEL => {
+            let ms = bota_core::heroes::drow_ranger::data::DROW_RANGER_MULTISHOT_V
+                .multishot_movespeed
+                .first()
+                .int()
+                .clamp(0, 100);
+            sums.pace.change(-(100 - ms));
+        }
         _ => {}
     }
     if matches!(
@@ -4526,6 +4643,12 @@ fn add_buff(
     if restoration_amp != 0 {
         sums.add_restoration_mod(restoration_amp * rules::NOMINAL_BP / 100);
     }
+    let out_heal = of(Stat::OutgoingHealAmpPct);
+    if out_heal != 0 {
+        now.outgoing_heal_bp =
+            scale_restoration(now.outgoing_heal_bp, out_heal * rules::NOMINAL_BP / 100);
+    }
+    sums.outgoing_attack_pct += of(Stat::OutgoingAttackPct);
     now.armor += kept(wearer.illusion, Fixed::from_int(of(Stat::Armor)));
     let base_change = kept(
         wearer.illusion,
@@ -5037,6 +5160,8 @@ const BASE_STATS: Stats = Stats {
     outgoing_heal_bp: rules::NOMINAL_BP,
     outgoing_ally_heal_amp_bp: 0,
     incoming_heal_bp: rules::NOMINAL_BP,
+    heal_restoration_bp: None,
+    counts_as_melee: true,
     restoration_redirect_bp: 0,
     illusion_attack_taken_bp: rules::NOMINAL_BP,
     slow_resist_bp: 0,

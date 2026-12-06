@@ -161,6 +161,10 @@ impl Landed {
             || (self.critical
                 && self.inflictor == Some(Inflictor::Item(bota_proto::ItemId::REVENANTS_BROOCH)))
     }
+
+    pub(crate) const fn has_flag(self, flag: DamageFlags) -> bool {
+        DamageFlags(self.riders.landed_flags).contains(flag)
+    }
 }
 
 pub(crate) enum HitTrigger {
@@ -322,6 +326,7 @@ impl World {
     pub fn breaks_blink_and_consumables(&self, landed: &Landed) -> bool {
         landed.health_lost > Fixed::ZERO
             && !landed.removal
+            && !landed.has_flag(DamageFlags::NO_CANCEL)
             && self
                 .classify_damage_source(landed.source, landed.target)
                 .is_hostile_player_controlled_or_roshan()
@@ -456,6 +461,8 @@ impl Landed {
         dispersed: Damage,
         tidebringer: bool,
     ) -> Self {
+        let mut riders = blow.riders;
+        riders.landed_flags |= blow.flags().bits();
         Self {
             source: blow.source,
             inflictor: blow.inflictor,
@@ -476,7 +483,7 @@ impl Landed {
             damage_bonus: blow.category == Category::DamageBonus,
             chaos_strike: blow.chaos_strike,
             item_potency: blow.laid.potency,
-            riders: blow.riders,
+            riders,
             stolen: 0,
             stolen_damage: Damage::ZERO,
             dealt: dealt.floor(),
@@ -734,7 +741,7 @@ impl HitCx<'_> {
         tidebringer: bool,
     ) -> Option<(Landed, Hit)> {
         let blocked_off = self.attack_block(blow, stat);
-        let ink_cut = ink_trail_damage_cut(blow, self.modifiers, self.level);
+        let ink_cut = ink_trail_damage_cut(blow, self.modifiers, self.level, self.illusion);
         let on_it = self.modifiers.get(blow.target);
         let outgoing = dealt::<AMPLIFIED>(blow, on_it);
         let stacked = cut_ink_trail(stacked_damage(blow, on_it), ink_cut);
@@ -789,6 +796,17 @@ impl HitCx<'_> {
             dispersed,
             tidebringer,
         );
+        if blow.attack
+            && blow
+                .source
+                .and_then(|source| self.modifiers.get(source))
+                .is_some_and(|mods| {
+                    mods.active()
+                        .any(|held| matches!(held.kind, ModifierKind::EnchantTotem { .. }))
+                })
+        {
+            landed.riders.landed_flags |= DamageFlags::ENCHANT_TOTEM.bits();
+        }
         landed.barrier_absorbed = barrier_absorbed;
         self.apply_health_loss(
             blow,
@@ -1342,8 +1360,15 @@ impl HitCx<'_> {
                 .unwrap_or(0)
         });
         let new_cut_tenths = i32::from(armor_reduction) * 10;
+        let kind_mod = super::templar_assassin::meld_armor(armor_reduction);
+        let stacks_independently = matches!(
+            kind_mod,
+            ModifierKind::StatMod {
+                stackable: true,
+                ..
+            }
+        );
         if modifiers.contains(blow.target) {
-            let kind_mod = super::templar_assassin::meld_armor(armor_reduction);
             let dur =
                 resisted_with_amp(Some(stat), kind_mod, u32::from(debuff_ticks), attacker_amp);
             modifiers.put_raw(
@@ -1373,7 +1398,11 @@ impl HitCx<'_> {
                 );
             }
         }
-        let delta_tenths = new_cut_tenths - prev_cut_tenths;
+        let delta_tenths = if stacks_independently {
+            new_cut_tenths
+        } else {
+            new_cut_tenths - prev_cut_tenths
+        };
         apply_hit_armor_cut(
             stat,
             stats,
@@ -1963,6 +1992,7 @@ impl HitCx<'_> {
                 .max(Fixed::ZERO),
         );
         let mut negated = false;
+        let mut aeon_clamped = false;
         let hp = landed.target_hp_before;
         let passives_broken = self
             .modifiers
@@ -1979,6 +2009,7 @@ impl HitCx<'_> {
         {
             lost = clamped;
             negated = true;
+            aeon_clamped = true;
         }
         if !landed.removal
             && !spared
@@ -1996,13 +2027,19 @@ impl HitCx<'_> {
         {
             lost = Fixed::ZERO;
             negated = true;
+            aeon_clamped = false;
         }
-        let stolen =
-            if !blow.no_lifesteal && !landed.reflected && stat.hit_count.is_none() && !negated {
+        let stolen = if !blow.no_lifesteal && !landed.reflected && stat.hit_count.is_none() {
+            if !negated {
                 loss.stolen
+            } else if aeon_clamped && lost > Fixed::ZERO {
+                loss.stolen.min(Damage::fixed(lost))
             } else {
                 Damage::ZERO
-            };
+            }
+        } else {
+            Damage::ZERO
+        };
         if !blow.removal
             && !blow.reflected
             && lost > Fixed::ZERO
@@ -2063,10 +2100,11 @@ impl HitCx<'_> {
         }) else {
             return Fixed::ZERO;
         };
-        if self
-            .health
-            .get(partner)
-            .is_none_or(|pool| pool.hp <= Fixed::ZERO)
+        if self.kind.get(partner) != Some(&UnitKind::Hero)
+            || self
+                .health
+                .get(partner)
+                .is_none_or(|pool| pool.hp <= Fixed::ZERO)
             || self
                 .stats
                 .get(partner)
@@ -2625,7 +2663,7 @@ fn counter_helix_damage_reduction(
     modifiers: &crate::game::ModifierTable,
     stats: &Table<Stats>,
 ) -> i32 {
-    if blow.kind != DamageKind::Physical || blow.removal {
+    if blow.kind != DamageKind::Physical || blow.removal || !blow.attack {
         return 0;
     }
     let Some(attacker) = blow.source else {
@@ -2694,6 +2732,7 @@ fn ink_trail_damage_cut(
     blow: Hit,
     modifiers: &crate::game::ModifierTable,
     level: &Table<crate::game::Level>,
+    illusion: &Table<Illusion>,
 ) -> i32 {
     if blow.removal {
         return 0;
@@ -2703,7 +2742,11 @@ fn ink_trail_damage_cut(
     };
     let Some(trail) = mods.active().find(|held| {
         held.kind.effect_id() == bota_proto::EffectId::INK_TRAIL_DEBUFF
-            && held.source == Some(blow.target)
+            && (held.source == Some(blow.target)
+                || held
+                    .source
+                    .and_then(|s| illusion.get(s))
+                    .is_some_and(|il| il.owner() == blow.target))
     }) else {
         return 0;
     };
@@ -2798,7 +2841,29 @@ fn mitigated_damage<const AMPLIFIED: bool>(
     blocked_off: Damage,
     ink_cut: i32,
 ) -> (Damage, Damage, bool) {
-    let amount = cut_ink_trail(dealt::<AMPLIFIED>(blow, on_it), ink_cut).subtract(blocked_off);
+    let amount = if let Some(class_pct) = blow.structure_class_pct() {
+        let base = raw_stacked_damage(blow, on_it);
+        let proc = Damage::whole(blow.proc.map_or(0, |proc| proc.bonus_damage));
+        let pre_class = base.saturating_add(proc);
+        let pre_class = if AMPLIFIED {
+            pre_class.basis_points(blow.damage_amp_bp)
+        } else {
+            debug_assert_eq!(blow.damage_amp_bp, rules::NOMINAL_BP);
+            pre_class
+        };
+        let after_block = cut_ink_trail(pre_class, ink_cut).subtract(blocked_off);
+        let tide = Damage::whole(blow.tidebringer.map_or(0, |tide| tide.bonus_damage));
+        let tide = if AMPLIFIED {
+            tide.basis_points(blow.damage_amp_bp)
+        } else {
+            tide
+        };
+        after_block
+            .percent(class_pct)
+            .saturating_add(cut_ink_trail(tide, ink_cut))
+    } else {
+        cut_ink_trail(dealt::<AMPLIFIED>(blow, on_it), ink_cut).subtract(blocked_off)
+    };
     let protected = on_it.is_some_and(|on_it| {
         on_it
             .active()
@@ -2992,7 +3057,11 @@ fn damage_taken<const AMPLIFIED: bool>(
     let (final_taken, pre_barrier, non_illusion_taken) = apply_incoming_then_barriers(
         taken,
         blow,
-        stat.damage_taken_bp,
+        if blow.flags().contains(DamageFlags::IGNORE_INCOMING_AMP) {
+            rules::NOMINAL_BP
+        } else {
+            stat.damage_taken_bp
+        },
         illusion_taken_bp,
         on_it,
         skip_barriers,
@@ -3477,7 +3546,8 @@ fn blocked_attack(
         let extra = i64::from(curve.health_factor(Fixed::ZERO, hp).raw)
             * i64::from(block.caster_max_hp_bp)
             / (i64::from(Fixed::ONE.raw) * i64::from(rules::NOMINAL_BP));
-        let penalty = if target.projectile_speed.is_some() {
+        let penalty = if kinds.get(blow.target) == Some(&UnitKind::Hero) && !target.counts_as_melee
+        {
             block.ranged_penalty
         } else {
             0
@@ -3808,7 +3878,7 @@ fn stacked_amount(blow: Hit, on_it: Option<&Modifiers>) -> i32 {
     blow.amount + i32::from(stacks) * stack_damage
 }
 
-fn stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> Damage {
+fn raw_stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> Damage {
     let amount = stacked_amount(blow, on_it);
     let damage = match blow.effect {
         HitEffect::FractionalDamage | HitEffect::FlingShare | HitEffect::PromiseSettlement => {
@@ -3816,9 +3886,13 @@ fn stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> Damage {
         }
         _ => Damage::whole(amount),
     };
-    let damage = damage.saturating_add(Damage::fixed(Fixed {
+    damage.saturating_add(Damage::fixed(Fixed {
         raw: i32::from(blow.riders.damage_fraction),
-    }));
+    }))
+}
+
+fn stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> Damage {
+    let damage = raw_stacked_damage(blow, on_it);
     if let Some(class_pct) = blow.structure_class_pct() {
         let tide = blow.tidebringer.map_or(0, |tide| tide.bonus_damage);
         damage

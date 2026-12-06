@@ -427,6 +427,10 @@ impl World {
                     effect: bota_proto::EffectId::DOOM,
                     ..
                 } => Some(self.doom_deny_pct(held.source)),
+                bota_core::ModifierKind::Periodic {
+                    effect: bota_proto::EffectId::VENOMANCER_VENOMOUS_GALE,
+                    ..
+                } => Some(25),
                 _ => None,
             })
             .max()

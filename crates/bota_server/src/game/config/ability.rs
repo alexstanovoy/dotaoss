@@ -1814,6 +1814,10 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     courier_cast!(AbilityId::COURIER_RETURN_STASH, courier_return_items),
     (AbilityId::COURIER_TRANSFER_TO_OTHER, INERT),
     cast_targeted!(AbilityId::FLING_RELEASE, cast_fling_release),
+    cast_targeted!(
+        no_level: bota_core::NECRONOMICON_ARCHER_PURGE,
+        cast_necronomicon_archer_purge
+    ),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

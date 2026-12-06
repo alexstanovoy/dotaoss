@@ -50,6 +50,9 @@ pub(in crate::game) enum OwnedPublication<'a> {
     Private,
     Zone(&'a GroundZone),
     Swoop(&'a SearingSwoop),
+    Nethertoxin(&'a NethertoxinPool),
+    BloodRite(&'a BloodRite),
+    RainOfDestiny(&'a RainOfDestinyZone),
 }
 
 macro_rules! record_publication {
@@ -61,6 +64,15 @@ macro_rules! record_publication {
     };
     (swoop, $record:expr) => {
         OwnedPublication::Swoop($record)
+    };
+    (nethertoxin, $record:expr) => {
+        OwnedPublication::Nethertoxin($record)
+    };
+    (blood_rite, $record:expr) => {
+        OwnedPublication::BloodRite($record)
+    };
+    (rain_of_destiny, $record:expr) => {
+        OwnedPublication::RainOfDestiny($record)
     };
 }
 
@@ -207,18 +219,18 @@ owned_record_pools! {
     2, shrouds: DepthShroudCloud, MAX_DEPTH_SHROUDS, owner, team, private;
     3, shrapnel_zones: ShrapnelZone, MAX_SHRAPNEL_ZONES, owner, team, private;
     4, nethertoxin_shots: NethertoxinShot, MAX_NETHERTOXIN_SHOTS, pool.owner, pool.team, private;
-    5, nethertoxin_pools: NethertoxinPool, MAX_NETHERTOXIN_POOLS, owner, team, private;
+    5, nethertoxin_pools: NethertoxinPool, MAX_NETHERTOXIN_POOLS, owner, team, nethertoxin;
     6, plasma_rings: PlasmaFieldRing, MAX_PLASMA_RINGS, owner, team, private;
     7, delayed_plasma_rings: DelayedPlasmaField, MAX_PLASMA_RINGS, owner, team, private;
     8, call_downs: CallDownStrike, MAX_CALL_DOWNS, owner, team, private;
-    9, blood_rites: BloodRite, MAX_BLOOD_RITES, owner, team, private;
+    9, blood_rites: BloodRite, MAX_BLOOD_RITES, owner, team, blood_rite;
     10, dual_breath_fires: PendingDualBreathFire, MAX_DUAL_BREATH_FIRES, owner, team, private;
     11, macropyres: MacropyreZone, MAX_MACROPYRES, owner, team, private;
     12, split_earths: SplitEarthPulse, MAX_SPLIT_EARTHS, owner, team, private;
     13, pending_meteors: PendingMeteor, MAX_PENDING_METEORS, caster, team, private;
     14, powershot_arrows: PowershotArrow, MAX_POWERSHOT_ARROWS, caster, team, private;
     15, gale_zones: GaleZone, MAX_GALE_ZONES, caster, team, private;
-    16, rain_zones: RainOfDestinyZone, MAX_RAIN_ZONES, caster, team, private;
+    16, rain_zones: RainOfDestinyZone, MAX_RAIN_ZONES, caster, team, rain_of_destiny;
     17, vortices: IceVortexZone, MAX_ICE_VORTICES, owner, team, private;
     18, ground_zones: GroundZone, MAX_GROUND_ZONES, owner, team, zone;
     20, searing_swoops: SearingSwoop, MAX_SEARING_SWOOPS, caster, team, swoop;
@@ -239,7 +251,10 @@ impl OwnedEffectRecords {
             .ground_zones
             .iter()
             .map(OwnedRecord::publication)
-            .chain(self.searing_swoops.iter().map(OwnedRecord::publication));
+            .chain(self.searing_swoops.iter().map(OwnedRecord::publication))
+            .chain(self.nethertoxin_pools.iter().map(OwnedRecord::publication))
+            .chain(self.blood_rites.iter().map(OwnedRecord::publication))
+            .chain(self.rain_zones.iter().map(OwnedRecord::publication));
         for publication in published {
             match publication {
                 OwnedPublication::Zone(zone) => publish_zone(world, viewer, zone, views),
@@ -261,7 +276,52 @@ impl OwnedEffectRecords {
                         );
                     }
                 }
-                OwnedPublication::Private => {}
+                OwnedPublication::Nethertoxin(pool) if pool.ticks_left > 0 => push_ground(
+                    world,
+                    viewer,
+                    views,
+                    GroundZoneView {
+                        id: 0,
+                        ability: AbilityId::NETHERTOXIN,
+                        team: pool.team,
+                        center: pool.pos,
+                        radius: pool.radius,
+                        remaining_ticks: u32::from(pool.ticks_left),
+                        formation_ticks: 0,
+                    },
+                ),
+                OwnedPublication::BloodRite(rite) if rite.remaining_ticks > 0 => push_ground(
+                    world,
+                    viewer,
+                    views,
+                    GroundZoneView {
+                        id: 0,
+                        ability: AbilityId::BLOOD_RITE,
+                        team: rite.team,
+                        center: rite.center,
+                        radius: rite.radius,
+                        remaining_ticks: rite.remaining_ticks,
+                        formation_ticks: rite.remaining_ticks,
+                    },
+                ),
+                OwnedPublication::RainOfDestiny(zone) if zone.remaining_ticks > 0 => push_ground(
+                    world,
+                    viewer,
+                    views,
+                    GroundZoneView {
+                        id: 0,
+                        ability: AbilityId::RAIN_OF_DESTINY,
+                        team: zone.team,
+                        center: zone.center,
+                        radius: zone.radius,
+                        remaining_ticks: zone.remaining_ticks,
+                        formation_ticks: 0,
+                    },
+                ),
+                OwnedPublication::Nethertoxin(_)
+                | OwnedPublication::BloodRite(_)
+                | OwnedPublication::RainOfDestiny(_)
+                | OwnedPublication::Private => {}
             }
         }
     }

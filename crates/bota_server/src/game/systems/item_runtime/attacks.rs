@@ -438,7 +438,7 @@ impl World {
             });
             return None;
         }
-        if !self.is_non_illusion_hero(attacker)
+        if !self.is_real_hero(attacker)
             || self
                 .stats
                 .get(attacker)

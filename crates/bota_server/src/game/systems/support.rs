@@ -190,6 +190,16 @@ impl World {
         if template.temp_mana > 0
             && let ModifierKind::ItemBuff { ref mut amount, .. } = kind
         {
+            self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |held| {
+                matches!(
+                    held.kind,
+                    ModifierKind::ItemBuff {
+                        item: held_item,
+                        index: held_index,
+                        ..
+                    } if held_item == item && held_index == index
+                )
+            });
             let restored = self.restore_mana_via(
                 target,
                 bota_proto::Fixed::from_int(template.temp_mana),
@@ -198,10 +208,15 @@ impl World {
             *amount = restored.to_int();
             self.tell_healed((user, with), target, 0, *amount);
         }
-        self.put_modifier(
-            target,
-            Modifier::new(kind, Some(user), Some(with), Some(ticks)),
-        );
+        let modifier = Modifier::new(kind, Some(user), Some(with), Some(ticks));
+        if template.movement_steal.is_none() && def.curio_scaled("heal_reduce") {
+            self.put_stat_modifier(
+                target,
+                modifier.with_cached_radius(Some(self.neutral_potency_mult(user))),
+            );
+        } else {
+            self.put_modifier(target, modifier);
+        }
         if fresh
             && let Some(steal) = template.movement_steal
             && let Some(radius) = self
