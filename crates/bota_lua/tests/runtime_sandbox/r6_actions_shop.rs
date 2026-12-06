@@ -1,7 +1,9 @@
 //! Dota 7.42a (build 6997) conformance tests from the Round-6 Workshop bots audit.
-use crate::{dota_conformance::{workshop_team}, support};
+use crate::{dota_conformance::workshop_team, support};
 use bota_client_core::IssuedOrder;
-use bota_proto::{AbilityId, AbilitySlot, Cheat, HeroId, ItemId, Order, SlotId, Target, Team, Vec2};
+use bota_proto::{
+    AbilityId, AbilitySlot, Cheat, HeroId, ItemId, Order, SlotId, Target, Team, Vec2,
+};
 
 #[test]
 fn combine_locked_stackables_still_merge_charges_while_blocking_recipes_and_wards() {
