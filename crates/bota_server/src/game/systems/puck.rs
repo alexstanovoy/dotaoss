@@ -238,7 +238,7 @@ impl World {
         };
 
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        for v in self.enemy_area_targets(caster, landing, radius, true) {
+        for v in self.enemy_area_targets(caster, landing, crate::game::Radius::aoe(radius), true) {
             self.apply_ability_mod(
                 v,
                 Mk::Control {
@@ -384,7 +384,9 @@ impl World {
         let duration = self.lv_ticks(caster, &data.coil_duration, lvl);
         let stun = self.lv_ticks(caster, &data.stun_duration, lvl);
         let damage = self.lv_int(caster, &data.coil_initial_damage, lvl);
-        for victim in self.enemy_area_targets(caster, center, radius, true) {
+        for victim in
+            self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
+        {
             if self.kind.get(victim) != Some(&UnitKind::Hero) {
                 continue;
             }

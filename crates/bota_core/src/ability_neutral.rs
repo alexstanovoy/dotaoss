@@ -50,6 +50,11 @@ impl NeutralAbility {
         &NEUTRAL_ABILITIES[self as usize]
     }
 
+    /// Canonical Dota 2 script key for this neutral ability.
+    pub const fn dota_key(self) -> &'static str {
+        self.entry().def.dota_key()
+    }
+
     /// What it does.
     pub const fn spell(self) -> &'static Spell {
         &self.entry().spell
@@ -2072,7 +2077,17 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                     damage: D.lv("damage"),
                     afflicts: Afflicts::Stun,
                     ms: D.lv_ms("duration"),
-                }, When::Think(CastRule::on_held(&[Mark::InCastRange])), shared: hold(FROG_SPIKES)),
+                }, When::Think(CastRule {
+                    among: Among::Held,
+                    needs: &[Need::Crowd {
+                        radius: 2 * D.int("range"),
+                        at_least: 3,
+                        heroes: 0,
+                        on_it: false,
+                    }],
+                    marks: &[Mark::InCastRange],
+                    pick: Pick::First,
+                }), shared: hold(FROG_SPIKES)),
     cast_ab!(70, script::FROGMEN_TENDRILS_OF_THE_DEEP, TendrilsOfTheDeep, Aim::Point, true, Act::Spikes {
                     speed: D.int("speed"),
                     lines: 2,
@@ -2082,7 +2097,17 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                     damage: D.lv("damage"),
                     afflicts: Afflicts::Stun,
                     ms: D.lv_ms("duration"),
-                }, When::Think(CastRule::on_held(&[Mark::InCastRange])), shared: hold(FROG_SPIKES)),
+                }, When::Think(CastRule {
+                    among: Among::Held,
+                    needs: &[Need::Crowd {
+                        radius: 2 * D.int("range"),
+                        at_least: 3,
+                        heroes: 0,
+                        on_it: false,
+                    }],
+                    marks: &[Mark::InCastRange],
+                    pick: Pick::First,
+                }), shared: hold(FROG_SPIKES)),
     ab!(
         71,
         script::FROGMEN_CONGREGATION_OF_THE_DEEP,
@@ -2099,7 +2124,17 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                 afflicts: Afflicts::Stun,
                 ms: D.lv_ms("duration"),
             },
-            when: When::Think(CastRule::on_held(&[Mark::InCastRange])),
+            when: When::Think(CastRule {
+                among: Among::Held,
+                needs: &[Need::Crowd {
+                    radius: 2 * D.int("range"),
+                    at_least: 3,
+                    heroes: 0,
+                    on_it: false,
+                }],
+                marks: &[Mark::InCastRange],
+                pick: Pick::First,
+            }),
             shared: hold(FROG_SPIKES),
             chance: D.chance(),
         }

@@ -292,9 +292,12 @@ impl World {
                     ))
                     .percent(i32::from(link.scepter_shock_pct));
                     let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-                    for enemy in
-                        self.enemy_area_targets(caster, vpos, link.scepter_shock_radius, true)
-                    {
+                    for enemy in self.enemy_area_targets(
+                        caster,
+                        vpos,
+                        crate::game::Radius::aoe(link.scepter_shock_radius),
+                        true,
+                    ) {
                         self.push_spell_damage(
                             Some(caster),
                             Ab::ETHER_SHOCK,

@@ -629,7 +629,7 @@ impl World {
             },
             ModFlags::NONE,
         );
-        for enemy in self.enemy_area_targets(wk, at, radius, false) {
+        for enemy in self.enemy_area_targets(wk, at, crate::game::Radius::aoe(radius), false) {
             self.apply_ability_stat_mod(
                 enemy,
                 slow_mod,

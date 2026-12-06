@@ -341,7 +341,12 @@ impl World {
             if amount == Fixed::ZERO {
                 continue;
             }
-            for enemy in self.enemy_area_targets(link.caster, blow.at, link.radius, true) {
+            for enemy in self.enemy_area_targets(
+                link.caster,
+                blow.at,
+                crate::game::Radius::aoe(link.radius),
+                true,
+            ) {
                 self.hits.push_back(
                     Hit::spell_fixed(
                         Some(link.caster),

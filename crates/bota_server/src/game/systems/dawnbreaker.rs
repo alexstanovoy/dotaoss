@@ -645,7 +645,8 @@ impl World {
     }
 
     fn pulse_solar_guardian(&mut self, g: &SolarGuardianFlight) {
-        let enemies = self.enemy_area_targets(g.owner, g.center, g.radius, true);
+        let enemies =
+            self.enemy_area_targets(g.owner, g.center, crate::game::Radius::aoe(g.radius), true);
         for enemy in enemies {
             self.push_spell_hit(
                 Some(g.owner),
@@ -680,7 +681,8 @@ impl World {
             self.forget_walk(g.owner);
             self.ensure_stats(g.owner);
         }
-        let enemies = self.enemy_area_targets(g.owner, g.center, g.radius, true);
+        let enemies =
+            self.enemy_area_targets(g.owner, g.center, crate::game::Radius::aoe(g.radius), true);
         for enemy in enemies {
             self.push_spell_hit(
                 Some(g.owner),
@@ -828,7 +830,7 @@ impl World {
             .lv_int(caster, &STARBREAKER_V.swipe_slow, level)
             .abs()
             .clamp(0, 100) as i16;
-        let victims = self.enemy_area_targets(caster, pos, radius, true);
+        let victims = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
         for victim in victims {
             self.perform_instant_attack(InstantAttackSpec {
                 true_strike: true,
@@ -872,7 +874,8 @@ impl World {
         let stun_ticks = self
             .lv_ticks(caster, &STARBREAKER_V.smash_stun_duration, level)
             .max(1);
-        let victims = self.enemy_area_targets(caster, smash_center, radius, true);
+        let victims =
+            self.enemy_area_targets(caster, smash_center, crate::game::Radius::aoe(radius), true);
         for victim in victims {
             self.perform_instant_attack(InstantAttackSpec {
                 true_strike: true,

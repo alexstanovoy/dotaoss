@@ -184,7 +184,12 @@ impl World {
             }
             let amp = self.outgoing_spell_amp_bp(Some(wave.caster), Dk::Magical);
             let stun_mod = Mk::state(Ef::TINY_AVALANCHE_STUN, ModFlags::STUNNED);
-            for enemy in self.enemy_area_targets(wave.caster, wave.center, wave.radius, true) {
+            for enemy in self.enemy_area_targets(
+                wave.caster,
+                wave.center,
+                crate::game::Radius::aoe(wave.radius),
+                true,
+            ) {
                 self.hits.push_back(Hit::spell(
                     Some(wave.caster),
                     Some(Inflictor::Ability(Ab::TINY_AVALANCHE)),
@@ -463,7 +468,9 @@ impl World {
             ModFlags::NONE,
         );
 
-        for enemy in self.enemy_area_targets(caster, landing, radius, true) {
+        for enemy in
+            self.enemy_area_targets(caster, landing, crate::game::Radius::aoe(radius), true)
+        {
             self.hits.push_back(Hit::spell(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TOSS)),
@@ -791,7 +798,12 @@ impl World {
         );
 
         let inflictor = Some(Inflictor::Ability(proj.ability));
-        for enemy in self.enemy_area_targets(proj.caster, proj.dest, proj.splash_radius, true) {
+        for enemy in self.enemy_area_targets(
+            proj.caster,
+            proj.dest,
+            crate::game::Radius::aoe(proj.splash_radius),
+            true,
+        ) {
             // Tree Throw's unit target receives the attack. Its surrounding units
             // (and the point-targeted throws) receive the physical splash.
             if proj.ability == Ab::TINY_TOSS_TREE

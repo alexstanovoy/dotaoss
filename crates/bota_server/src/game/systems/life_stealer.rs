@@ -652,7 +652,7 @@ impl World {
             flags: ModFlags::NONE,
         };
 
-        for enemy in self.enemy_area_targets(caster, at, radius, true) {
+        for enemy in self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), true) {
             self.push_spell_hit(Some(caster), Ab::INFEST, enemy, damage, Dk::Magical, amp);
             if dot_duration > 0 {
                 self.apply_open_wounds(caster, enemy, dot_duration);

@@ -210,7 +210,8 @@ impl World {
         let burn_dur = self.lv_ticks(owner, &d.burn_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(owner), Dk::Magical);
 
-        for enemy in self.enemy_area_targets(owner, center, radius, true) {
+        for enemy in self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
+        {
             if wave_dmg > 0 {
                 self.push_spell_hit(
                     Some(owner),
@@ -318,7 +319,12 @@ impl World {
         pit.root_ready
             .retain(|&(e, until)| self.alive(e) && until > self.tick);
 
-        for enemy in self.enemy_area_targets(pit.owner, pit.center, pit.radius, true) {
+        for enemy in self.enemy_area_targets(
+            pit.owner,
+            pit.center,
+            crate::game::Radius::aoe(pit.radius),
+            true,
+        ) {
             if slow_pct > 0 {
                 let slow = Mk::stat_mod(
                     Ef::PIT_OF_MALICE_SLOW,
@@ -725,7 +731,9 @@ impl World {
                 },
                 ModFlags::NONE,
             );
-            for enemy in self.enemy_area_targets(owner, pos, radius, false) {
+            for enemy in
+                self.enemy_area_targets(owner, pos, crate::game::Radius::aoe(radius), false)
+            {
                 self.apply_ability_stat_mod(enemy, debuff, Some(owner), Ab::ATROPHY_AURA, Some(15));
             }
         }
@@ -820,7 +828,12 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(portal.owner), Dk::Magical);
         let mut hit_units = Vec::new();
         for spot in [portal.entry, portal.exit] {
-            for enemy in self.enemy_area_targets(portal.owner, spot, dps_radius, true) {
+            for enemy in self.enemy_area_targets(
+                portal.owner,
+                spot,
+                crate::game::Radius::aoe(dps_radius),
+                true,
+            ) {
                 if !hit_units.contains(&enemy) {
                     hit_units.push(enemy);
                     self.push_spell_hit(

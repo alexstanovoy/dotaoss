@@ -142,11 +142,14 @@ impl World {
         let Some(spot) = self.spot_towards(cast.caster, aim, reach) else {
             return false;
         };
-        let area = rules::units(self.devour_ability_radius(
+        let area = self.widened_of(
             cast.caster,
-            cast.inflictor(),
-            at_level(&radius, cast.level),
-        ));
+            self.devour_ability_radius(
+                cast.caster,
+                cast.inflictor(),
+                at_level(&radius, cast.level),
+            ),
+        );
         for foe in self.foes_within(cast.caster, spot, area) {
             let current = self.health.get(foe).map_or(0, |health| health.hp.to_int());
             let blow = at_level(&damage, cast.level) + current * current_pct / 100;
@@ -307,7 +310,26 @@ impl World {
         } else {
             -step * (i32::from(lines) - 1) / 2
         };
-        let width = self.devour_ability_radius(cast.caster, cast.inflictor(), width);
+        let width = self
+            .widened_of(
+                cast.caster,
+                self.devour_ability_radius(cast.caster, cast.inflictor(), width),
+            )
+            .to_int();
+        let length = if matches!(
+            cast.ability,
+            NeutralAbility::ArmOfTheDeep
+                | NeutralAbility::TendrilsOfTheDeep
+                | NeutralAbility::CongregationsOfTheDeep
+        ) {
+            self.widened_of(
+                cast.caster,
+                self.devour_ability_radius(cast.caster, cast.inflictor(), length),
+            )
+            .to_int()
+        } else {
+            length
+        };
         let group = (lines > 1).then(|| self.new_wave_hit_set());
         let mut spell = WaveSpell::magical(
             cast.ability.id(),
@@ -449,18 +471,31 @@ impl World {
     }
 
     pub(super) fn start_shockwave(&mut self, cast: Cast, act: Act, target: Target) -> bool {
-        let (
-            Act::Shockwave {
-                distance,
-                speed,
-                start_radius,
-                end_radius,
-                damage,
-            },
-            Target::Pos(aim),
-            Some(caster),
-        ) = (act, target, self.transform.get(cast.caster).copied())
+        let Act::Shockwave {
+            distance,
+            speed,
+            start_radius,
+            end_radius,
+            damage,
+        } = act
         else {
+            return false;
+        };
+        let aim = match target {
+            Target::Pos(aim) => aim,
+            Target::Unit(id) => {
+                let Some(pos) = self
+                    .of_wire(id)
+                    .filter(|&u| self.alive(u))
+                    .and_then(|u| self.pos(u))
+                else {
+                    return false;
+                };
+                pos
+            }
+            _ => return false,
+        };
+        let Some(caster) = self.transform.get(cast.caster).copied() else {
             return false;
         };
         let facing = if caster.pos == aim {

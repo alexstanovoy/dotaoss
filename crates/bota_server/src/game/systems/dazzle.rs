@@ -559,7 +559,12 @@ impl World {
                     self.heal_dazzle_target(caster, canonical, amount);
                     self.apply_dazzle_weave(caster, canonical);
                 }
-                let enemies = self.enemy_area_targets(caster, unit_pos, damage_radius, true);
+                let enemies = self.enemy_area_targets(
+                    caster,
+                    unit_pos,
+                    crate::game::Radius::aoe(damage_radius),
+                    true,
+                );
                 for enemy in enemies {
                     self.hits.push_back(
                         Hit::spell(

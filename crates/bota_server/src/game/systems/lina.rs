@@ -291,8 +291,12 @@ impl World {
                 }
                 let widened = self.widened_of(entry.caster, entry.radius).to_int();
                 self.fell_trees_along(entry.center, entry.center, widened, entry.caster);
-                let enemies =
-                    self.enemy_area_targets(entry.caster, entry.center, entry.radius, true);
+                let enemies = self.enemy_area_targets(
+                    entry.caster,
+                    entry.center,
+                    crate::game::Radius::aoe(entry.radius),
+                    true,
+                );
                 for enemy in enemies {
                     self.hits.push_back(Hit::spell(
                         Some(entry.caster),

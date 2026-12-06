@@ -892,7 +892,9 @@ impl World {
     }
 
     fn shatter_petrify(&mut self, caster: Entity, at: Vec2, petrify: PetrifyState) {
-        for enemy in self.enemy_area_targets(caster, at, petrify.aoe, true) {
+        for enemy in
+            self.enemy_area_targets(caster, at, crate::game::Radius::aoe(petrify.aoe), true)
+        {
             self.push_spell_hit(
                 Some(caster),
                 AbilityId::PETRIFY,
@@ -910,7 +912,7 @@ impl World {
         };
         let data = &EARTH_SPIRIT_MAGNETIZE_V;
         let radius = self.lv_int(caster, &data.cast_radius, level);
-        for enemy in self.enemy_area_targets(caster, from, radius, true) {
+        for enemy in self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), true) {
             self.apply_magnetize(caster, enemy, level, false);
         }
         if self.lv_int(caster, &data.magnetize_self, level) > 0 {
@@ -1113,7 +1115,12 @@ impl World {
     }
 
     fn hit_boulder_smash_enemies(&mut self, kick: &mut KickedStone) {
-        for enemy in self.enemy_area_targets(kick.owner, kick.pos, kick.radius, true) {
+        for enemy in self.enemy_area_targets(
+            kick.owner,
+            kick.pos,
+            crate::game::Radius::aoe(kick.radius),
+            true,
+        ) {
             if kick.hit.contains(&enemy) || Some(enemy) == kick.unit {
                 continue;
             }
@@ -1187,7 +1194,9 @@ impl World {
     }
 
     fn hit_rolling_boulder_enemies(&mut self, roll: &mut RollingBoulderState, at: Vec2) -> bool {
-        for enemy in self.enemy_area_targets(roll.caster, at, roll.radius, true) {
+        for enemy in
+            self.enemy_area_targets(roll.caster, at, crate::game::Radius::aoe(roll.radius), true)
+        {
             if roll.hit.contains(&enemy) {
                 continue;
             }
@@ -1237,7 +1246,12 @@ impl World {
     }
 
     fn hit_geomagnetic_grip_enemies(&mut self, pull: &mut GeomagneticPull) {
-        for enemy in self.enemy_area_targets(pull.owner, pull.pos, pull.radius, true) {
+        for enemy in self.enemy_area_targets(
+            pull.owner,
+            pull.pos,
+            crate::game::Radius::aoe(pull.radius),
+            true,
+        ) {
             if pull.hit.contains(&enemy) || Some(enemy) == pull.unit {
                 continue;
             }
@@ -1349,7 +1363,9 @@ impl World {
             &EARTH_SPIRIT_MAGNETIZE_V.cast_radius,
             usize::from(clock.level),
         );
-        for enemy in self.enemy_area_targets(clock.source, at, radius, true) {
+        for enemy in
+            self.enemy_area_targets(clock.source, at, crate::game::Radius::aoe(radius), true)
+        {
             if self.is_hero(enemy) {
                 self.apply_magnetize(clock.source, enemy, usize::from(clock.level), false);
             }
@@ -1374,7 +1390,9 @@ impl World {
         }
         for at in triggered {
             self.grant_stone_used_buff(clock.source);
-            for enemy in self.enemy_area_targets(clock.source, at, radius, true) {
+            for enemy in
+                self.enemy_area_targets(clock.source, at, crate::game::Radius::aoe(radius), true)
+            {
                 self.apply_magnetize(clock.source, enemy, level, false);
             }
         }

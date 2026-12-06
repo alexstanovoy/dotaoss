@@ -597,14 +597,15 @@ impl World {
         if !self.supernova_ally_target(caster, ally) {
             return None;
         }
-        let range = self.lv_int(caster, &PHOENIX_SUPERNOVA_V.cast_range_tooltip_scepter, lvl);
-        (ally == caster
-            || self.within_reach(
-                caster,
-                ally,
-                r::units(self.reach_of(caster, range) + r::CAST_RANGE_MOTION_BUFFER),
-            ))
-        .then_some((ally != caster).then_some(ally))
+        let range = self.ability_cast_range(caster, Ab::SUPERNOVA, (lvl + 1) as u8, true);
+        let in_range = ally == caster
+            || self.pos(caster).zip(self.pos(ally)).is_some_and(|(a, b)| {
+                a.within(
+                    b,
+                    r::units(self.reach_of(caster, range) + r::CAST_RANGE_MOTION_BUFFER),
+                )
+            });
+        in_range.then_some((ally != caster).then_some(ally))
     }
 
     pub(crate) fn is_supernova_passenger(&self, unit: Entity) -> bool {
@@ -802,7 +803,7 @@ impl World {
         let percent = self.lv(caster, &data.damage_pct, 0).0;
         let damage = scale_hp(missing, percent, interval, r::TICKS_PER_SECOND);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        for victim in self.enemy_area_targets(caster, pos, radius, true) {
+        for victim in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             let debuff = Mk::state(Ef::DYING_LIGHT_DEBUFF, ModFlags::NONE);
             self.apply_ability_mod(
                 victim,
@@ -825,7 +826,7 @@ impl World {
         let tick_iv = self.lv_ticks(caster, &d.burn_tick_interval, lvl).max(1) as u16;
         let slow = self.lv_int(caster, &d.slow_movement_speed_pct, lvl).abs();
         let per_beat = (dps * i32::from(tick_iv)) / (r::TICKS_PER_SECOND as i32);
-        let enemies = self.enemy_area_targets(caster, pos, hit_r, true);
+        let enemies = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(hit_r), true);
         for v in enemies {
             if self.phoenix.dives[i].hit.len() >= MAX_DIVE_HITS
                 || self.phoenix.dives[i].hit.contains(&v)
@@ -915,7 +916,8 @@ impl World {
         let as_slow = self.lv_int(p.caster, &d.attackspeed_slow, p.lvl);
         let tick_iv = self.lv_ticks(p.caster, &d.tick_interval, p.lvl).max(1) as u16;
         let per_beat = (dps * i32::from(tick_iv)) / (r::TICKS_PER_SECOND as i32);
-        let enemies = self.enemy_area_targets(p.caster, p.target, radius, true);
+        let enemies =
+            self.enemy_area_targets(p.caster, p.target, crate::game::Radius::aoe(radius), true);
         for v in enemies {
             let burn = Mk::Periodic {
                 effect: Ef::FIRE_SPIRIT_BURN,
@@ -1171,7 +1173,12 @@ impl World {
         let dps = self.lv_int(nova.caster, &d.damage_per_sec, nova.lvl);
         let beat_dmg = (dps * i32::from(tick_iv)) / (r::TICKS_PER_SECOND as i32);
         let amp = self.outgoing_spell_amp_bp(Some(nova.caster), Dk::Magical);
-        let enemies = self.enemy_area_targets(nova.caster, nova.pos, radius, true);
+        let enemies = self.enemy_area_targets(
+            nova.caster,
+            nova.pos,
+            crate::game::Radius::aoe(radius),
+            true,
+        );
         for v in enemies {
             let debuff = Mk::state(Ef::PHOENIX_SUN_DEBUFF, ModFlags::NONE);
             self.apply_ability_mod(v, debuff, Some(nova.caster), Ab::SUPERNOVA, Some(15));
@@ -1259,7 +1266,12 @@ impl World {
         let data = &PHOENIX_SUPERNOVA_V;
         let radius = self.lv_int(nova.caster, &data.aura_radius, nova.lvl);
         let stun_ticks = self.lv_ticks(nova.caster, &data.stun_duration, nova.lvl);
-        for victim in self.enemy_area_targets(nova.caster, nova.pos, radius, true) {
+        for victim in self.enemy_area_targets(
+            nova.caster,
+            nova.pos,
+            crate::game::Radius::aoe(radius),
+            true,
+        ) {
             self.apply_ability_mod(
                 victim,
                 Mk::Stunned,

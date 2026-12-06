@@ -58,7 +58,8 @@ impl World {
         };
         let duration = self.lv_ticks(caster, &BREWMASTER_THUNDER_CLAP_V.duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let victims = self.enemy_area_targets(caster, from, radius, false);
+        let victims =
+            self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), false);
         for &victim in victims.iter() {
             let ability = AbilityId::THUNDER_CLAP;
             self.push_spell_hit(

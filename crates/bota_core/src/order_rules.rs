@@ -132,6 +132,20 @@ pub const fn cast_unit_refusal(
     None
 }
 
+/// Whether an allied non-self target wears an effect (such as enemy Riki Shard Smoke Screen)
+/// whose ally-targeting block depends on enemy upgrade state that a client view cannot certify.
+pub fn ally_target_may_be_blocked(
+    allied: bool,
+    self_target: bool,
+    effects: &[bota_proto::EffectView],
+) -> bool {
+    allied
+        && !self_target
+        && effects
+            .iter()
+            .any(|effect| effect.id == bota_proto::EffectId::RIKI_SMOKE_SCREEN)
+}
+
 /// Whether this spell exposes its alternate mode with the holder's upgrades.
 pub const fn ability_alt_cast(def: &AbilityDef, upgrades: Option<HeroUpgrades>) -> Option<bool> {
     if def.alt_cast() {

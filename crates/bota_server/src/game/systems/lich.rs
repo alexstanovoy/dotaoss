@@ -119,7 +119,8 @@ impl World {
             },
             ModFlags::NONE,
         );
-        let mut victims = self.enemy_area_targets(caster, center, rad, true);
+        let mut victims =
+            self.enemy_area_targets(caster, center, crate::game::Radius::aoe(rad), true);
         if let Some(primary) = primary {
             self.push_spell_hit(
                 Some(caster),
@@ -234,7 +235,7 @@ impl World {
             },
             ModFlags::NONE,
         );
-        for v in self.enemy_area_targets(lich, center, rad, true) {
+        for v in self.enemy_area_targets(lich, center, crate::game::Radius::aoe(rad), true) {
             self.push_spell_hit(
                 Some(lich),
                 AbilityId::FROST_SHIELD,
@@ -268,7 +269,7 @@ impl World {
             let (_, spot, _) =
                 self.validate_point_cast(caster, AbilityId::SINISTER_GAZE, target, None)?;
             let aoe = self.lv_int(caster, &LICH_SINISTER_GAZE_V.aoe_scepter, lvl);
-            self.enemy_area_targets(caster, spot, aoe, true)
+            self.enemy_area_targets(caster, spot, crate::game::Radius::aoe(aoe), true)
         } else {
             let uc =
                 self.validate_unit_cast(caster, AbilityId::SINISTER_GAZE, target, None, false)?;
@@ -440,7 +441,7 @@ impl World {
             },
             ModFlags::NONE,
         );
-        for v in self.enemy_area_targets(lich, spos, rad, true) {
+        for v in self.enemy_area_targets(lich, spos, crate::game::Radius::aoe(rad), true) {
             self.apply_ability_mod(
                 v,
                 debuff,
@@ -768,14 +769,18 @@ impl World {
                                     .is_some_and(|p| p.within(pos, rules::units(range)))
                         })
                         .or_else(|| {
-                            self.enemy_area_targets(fallen, pos, range, true)
-                                .into_iter()
-                                .min_by_key(|&e| {
-                                    let hero = self.kind.get(e) == Some(&UnitKind::Hero);
-                                    let d2 =
-                                        self.pos(e).map_or(i64::MAX, |p| pos.distance_squared(p));
-                                    (!hero, d2)
-                                })
+                            self.enemy_area_targets(
+                                fallen,
+                                pos,
+                                crate::game::Radius::aoe(range),
+                                true,
+                            )
+                            .into_iter()
+                            .min_by_key(|&e| {
+                                let hero = self.kind.get(e) == Some(&UnitKind::Hero);
+                                let d2 = self.pos(e).map_or(i64::MAX, |p| pos.distance_squared(p));
+                                (!hero, d2)
+                            })
                         });
                     if let Some(on) = target {
                         self.launch_chain_frost(fallen, idx, on, false);

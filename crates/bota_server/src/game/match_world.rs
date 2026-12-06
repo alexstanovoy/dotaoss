@@ -1577,9 +1577,11 @@ impl World {
         {
             return Err(RejectReason::WrongTargetKind);
         }
-        if (ability.id == bota_proto::AbilityId::NIGHTMARE
+        if (def
+            .target_flags
+            .has(bota_core::TargetFlags::NOT_MAGIC_IMMUNE_ALLIES)
             && self.team.get(unit) == self.team.get(mark)
-            && self.is_debuff_immune(mark))
+            && self.blocks_instant_effect(mark, false))
             || (ability.id == bota_proto::AbilityId::SUNDER && self.sunder_target_immune(mark))
             || (ability.id == bota_proto::AbilityId::SPROUT
                 && self.def.get(mark).is_some_and(|def| def.0.ancient))

@@ -228,7 +228,8 @@ impl World {
         if aoe > 0 {
             let splash_pct = self.lv_int(caster, &TINKER_LASER_V.splash_pct, level);
             let splash_dmg = dmg * splash_pct / 100;
-            for enemy in self.enemy_area_targets(caster, uc.to, aoe, true) {
+            for enemy in self.enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(aoe), true)
+            {
                 if enemy != uc.target {
                     self.apply_laser_hit(caster, enemy, splash_dmg, miss, blind_ticks, amp);
                 }
@@ -990,7 +991,7 @@ impl World {
         );
         let amp = self.outgoing_spell_amp_bp(Some(d.owner), Dk::Magical);
 
-        for enemy in self.enemy_area_targets(d.owner, d.pos, aoe, true) {
+        for enemy in self.enemy_area_targets(d.owner, d.pos, crate::game::Radius::aoe(aoe), true) {
             self.push_spell_hit(
                 Some(d.owner),
                 Ab::DEPLOY_TURRETS,
@@ -1165,7 +1166,7 @@ impl World {
     fn turret_aim(&self, turret: &DeployedTurret, at: Vec2, range: i32) -> Option<(Entity, Vec2)> {
         let side = self.team.get(turret.unit).copied()?;
         let heroes = self
-            .enemy_area_targets(turret.owner, at, range, true)
+            .enemy_area_targets(turret.owner, at, crate::game::Radius::aoe(range), true)
             .into_iter()
             .filter(|&unit| self.is_hero(unit) && self.shows(side, unit));
         let away = |unit: Entity| self.pos(unit).map(|pos| pos.distance_squared(at));
@@ -1198,7 +1199,8 @@ impl World {
         });
         m.dist_left -= m.speed_per_tick;
 
-        let touched = self.enemy_area_targets(m.owner, m.pos, m.width, true);
+        let touched =
+            self.enemy_area_targets(m.owner, m.pos, crate::game::Radius::aoe(m.width), true);
         let hit = self.best_ranked(m.owner, None, touched, |e| {
             self.pos(e).map_or(i64::MAX, |p| p.distance_squared(m.pos))
         });
@@ -1215,7 +1217,12 @@ impl World {
             let splash_dmg = m.damage * m.splash_pct / 100;
             if splash_dmg > 0 {
                 let center = self.pos(primary).unwrap_or(m.pos);
-                for enemy in self.enemy_area_targets(m.owner, center, m.splash_r, true) {
+                for enemy in self.enemy_area_targets(
+                    m.owner,
+                    center,
+                    crate::game::Radius::aoe(m.splash_r),
+                    true,
+                ) {
                     if enemy != primary {
                         self.push_spell_hit(
                             Some(m.owner),

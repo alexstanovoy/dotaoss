@@ -574,7 +574,12 @@ impl World {
             self.add_fow_viewer(bh.team, bh.center, bh.vision_radius, 2);
         }
         let previously_pulled = std::mem::take(&mut bh.pulled);
-        let inner = self.enemy_area_targets(bh.caster, bh.center, bh.radius, true);
+        let inner = self.enemy_area_targets(
+            bh.caster,
+            bh.center,
+            crate::game::Radius::aoe(bh.radius),
+            true,
+        );
         for &victim in &inner {
             self.apply_ability_stat_mod(
                 victim,
@@ -591,7 +596,12 @@ impl World {
 
         // The Scepter ring pulls without stunning and respects debuff immunity.
         if bh.scepter_radius > bh.radius && bh.scepter_drag_per_tick > Fixed::ZERO {
-            let outer = self.enemy_area_targets(bh.caster, bh.center, bh.scepter_radius, false);
+            let outer = self.enemy_area_targets(
+                bh.caster,
+                bh.center,
+                crate::game::Radius::aoe(bh.scepter_radius),
+                false,
+            );
             for victim in outer {
                 if !inner.contains(&victim) && !self.blocks_instant_effect(victim, false) {
                     self.black_hole_pull(bh, victim, bh.scepter_drag_per_tick, &previously_pulled);
@@ -742,7 +752,8 @@ impl World {
             if radius <= 0 || slow_pct <= 0 {
                 continue;
             }
-            let enemies = self.enemy_area_targets(bearer, bpos, radius, false);
+            let enemies =
+                self.enemy_area_targets(bearer, bpos, crate::game::Radius::aoe(radius), false);
             for enemy in enemies {
                 let Some(t) = self.transform.get(enemy) else {
                     continue;

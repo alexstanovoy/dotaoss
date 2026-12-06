@@ -859,7 +859,9 @@ impl World {
         let radius = self.lv_int(druid, values.radius, level);
         let fear = self.lv_ticks(druid, values.duration, level);
         let speed = self.lv_int(druid, values.bonus_speed, level);
-        let Some(query) = self.enemy_area_query(roarer, center, radius, false) else {
+        let Some(query) =
+            self.enemy_area_query(roarer, center, crate::game::Radius::aoe(radius), false)
+        else {
             return false;
         };
         for enemy in self.area_targets(query) {

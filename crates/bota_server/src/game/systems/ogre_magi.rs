@@ -261,7 +261,7 @@ impl World {
         exclude: Option<Entity>,
     ) -> Option<Entity> {
         let mut candidates: Vec<(bool, bool, bool, i64, Entity)> = self
-            .enemy_area_targets(caster, center, radius, true)
+            .enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
             .into_iter()
             .filter(|&e| Some(e) != exclude && self.can_see_of(caster, e))
             .filter_map(|e| {
@@ -669,7 +669,7 @@ impl World {
             // Dota 7.42: item Multicast only targets distinct other valid enemies;
             // never falls back to hitting the same target multiple times.
             let next_target = self
-                .enemy_area_targets(caster, origin, search_r, false)
+                .enemy_area_targets(caster, origin, crate::game::Radius::aoe(search_r), false)
                 .into_iter()
                 .find(|&e| {
                     !mc.used_targets.contains(&e)

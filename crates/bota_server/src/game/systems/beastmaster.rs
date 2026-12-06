@@ -982,7 +982,8 @@ impl World {
             &BEASTMASTER_SUMMON_RAPTOR_V.attack_radius,
             usize::from(raptor.level),
         );
-        let query = self.enemy_area_query(raptor.entity, at, radius, true)?;
+        let query =
+            self.enemy_area_query(raptor.entity, at, crate::game::Radius::aoe(radius), true)?;
         self.acquire(raptor.entity, query, Prefer::HeroThenNearest)
     }
 
@@ -1064,7 +1065,9 @@ impl World {
         );
         let amp = self.outgoing_spell_amp_bp(Some(hide.entity), DamageKind::Magical);
         let mut hit_hero = false;
-        for enemy in self.enemy_area_targets(hide.entity, pos, radius, true) {
+        for enemy in
+            self.enemy_area_targets(hide.entity, pos, crate::game::Radius::aoe(radius), true)
+        {
             hit_hero |= self.is_hero(enemy);
             self.push_spell_hit(
                 Some(hide.entity),

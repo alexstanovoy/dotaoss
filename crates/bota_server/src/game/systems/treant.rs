@@ -691,7 +691,8 @@ impl World {
                 .and(ModFlags::DISARMED)
                 .and(ModFlags::REVEALED),
         };
-        for victim in self.enemy_area_targets(caster, from, radius, true) {
+        for victim in self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), true)
+        {
             self.apply_ability_stat_mod(
                 victim,
                 debuff,
@@ -784,7 +785,7 @@ impl World {
         if splash_r <= 0 || splash_dmg <= Fixed::ZERO {
             return;
         }
-        for v in self.enemy_area_targets(by, blow.at, splash_r, true) {
+        for v in self.enemy_area_targets(by, blow.at, crate::game::Radius::aoe(splash_r), true) {
             if v != on {
                 self.push_splash_fixed(
                     Some(by),

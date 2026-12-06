@@ -343,7 +343,8 @@ impl World {
         center: Vec2,
         radius: i32,
     ) -> AreaTargets {
-        let mut victims = self.enemy_area_targets(caster, center, radius, true);
+        let mut victims =
+            self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
         if !victims.contains(&primary)
             && self.alive(primary)
             && self.hostile_unseen(caster, primary)

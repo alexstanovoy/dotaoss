@@ -599,7 +599,7 @@ impl World {
         let radius = self.lv_int(caster, radius_value, level);
         let side = self.team.get(caster).copied().unwrap_or(Team::Neutral);
         let foes: Vec<_> = self
-            .enemy_area_targets(caster, origin, radius, true)
+            .enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
             .into_iter()
             .filter(|&unit| self.shows(side, unit))
             .collect();
@@ -817,7 +817,9 @@ impl World {
             },
             ModFlags::NONE,
         );
-        for enemy in self.enemy_area_targets(owner, at, rocket.radius, true) {
+        for enemy in
+            self.enemy_area_targets(owner, at, crate::game::Radius::aoe(rocket.radius), true)
+        {
             self.push_spell_hit(
                 Some(owner),
                 Ab::ROCKET_FLARE,

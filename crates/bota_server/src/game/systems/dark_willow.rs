@@ -422,7 +422,12 @@ impl World {
             return;
         };
         if apply_stun {
-            let enemies = self.enemy_area_targets(crown.caster, center, crown.stun_radius, true);
+            let enemies = self.enemy_area_targets(
+                crown.caster,
+                center,
+                crate::game::Radius::aoe(crown.stun_radius),
+                true,
+            );
             for e in enemies {
                 self.apply_ability_mod(
                     e,
@@ -606,7 +611,12 @@ impl World {
                 continue;
             }
             let bush = *b;
-            let enemies = self.enemy_area_targets(bush.caster, bush.pos, bush.latch_radius, true);
+            let enemies = self.enemy_area_targets(
+                bush.caster,
+                bush.pos,
+                crate::game::Radius::aoe(bush.latch_radius),
+                true,
+            );
             let victim = enemies.into_iter().min_by_key(|&e| {
                 let d2 = self
                     .pos(e)
@@ -695,8 +705,12 @@ impl World {
                         },
                         rules::units(b.roaming_radius),
                     );
-                    let mut enemies =
-                        self.enemy_area_targets(b.caster, wisp_pos, b.attack_radius, true);
+                    let mut enemies = self.enemy_area_targets(
+                        b.caster,
+                        wisp_pos,
+                        crate::game::Radius::aoe(b.attack_radius),
+                        true,
+                    );
                     enemies.sort_by_key(|&e| {
                         let d2 = self
                             .pos(e)
@@ -749,7 +763,12 @@ impl World {
     }
 
     fn land_terrorize(&mut self, imp: TerrorizeFlight) {
-        let enemies = self.enemy_area_targets(imp.caster, imp.dest, imp.radius, true);
+        let enemies = self.enemy_area_targets(
+            imp.caster,
+            imp.dest,
+            crate::game::Radius::aoe(imp.radius),
+            true,
+        );
         for e in enemies {
             if imp.impact_damage > 0 {
                 self.push_spell_hit(

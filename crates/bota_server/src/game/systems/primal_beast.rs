@@ -327,7 +327,8 @@ impl World {
         let total_slow = (i32::from(stacks) * slow_per).clamp(0, 100) as i16;
 
         if let Some(pos) = self.pos(caster) {
-            let victims = self.enemy_area_targets(caster, pos, radius, true);
+            let victims =
+                self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
             for victim in victims {
                 self.apply_ability_stat_mod(
                     victim,
@@ -670,7 +671,8 @@ impl World {
         let ministun = self.lv_ticks(caster, &PULVERIZE_V.ministun, level).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        let enemies = self.enemy_area_targets(caster, center, radius, true);
+        let enemies =
+            self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
             self.push_spell_hit(Some(caster), Ab::PULVERIZE, enemy, dmg, Dk::Magical, amp);
             if enemy != victim && self.alive(enemy) {
@@ -875,7 +877,7 @@ impl World {
         };
         let dmg = base_dmg + (total_atk * atk_pct) / 100 + colossal_bonus;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let enemies = self.enemy_area_targets(caster, pos, radius, true);
+        let enemies = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
             self.push_spell_hit(Some(caster), Ab::TRAMPLE, enemy, dmg, Dk::Magical, amp);
         }
@@ -936,7 +938,12 @@ impl World {
                 kept.push(r);
                 continue;
             }
-            let enemies = self.enemy_area_targets(r.owner, r.target, r.radius, true);
+            let enemies = self.enemy_area_targets(
+                r.owner,
+                r.target,
+                crate::game::Radius::aoe(r.radius),
+                true,
+            );
             for enemy in enemies {
                 self.push_spell_hit(
                     Some(r.owner),

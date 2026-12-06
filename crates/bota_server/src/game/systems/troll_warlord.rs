@@ -468,7 +468,12 @@ impl World {
             );
         let buffer = self.lv_int(by, &TROLL_WARLORD_FERVOR_V.range_buffer, index);
         let side = self.team.get(by).copied().unwrap_or(Team::Neutral);
-        let enemies = self.enemy_area_targets(by, origin, attack_range + buffer, true);
+        let enemies = self.enemy_area_targets(
+            by,
+            origin,
+            crate::game::Radius::aoe(attack_range + buffer),
+            true,
+        );
         let mut visible = enemies
             .iter()
             .copied()

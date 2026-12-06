@@ -173,15 +173,15 @@ impl World {
             side,
             Fixed::from_int(r::NETHERTOXIN_PROJECTILE_SPEED),
         ));
-        if let Some(oldest) = self
-            .owned_effects
-            .records
-            .nethertoxin_shots
-            .register(NethertoxinShot {
-                pos: from,
-                pool,
-                body,
-            })
+        if let Some(oldest) =
+            self.owned_effects
+                .records
+                .nethertoxin_shots
+                .register(NethertoxinShot {
+                    pos: from,
+                    pool,
+                    body,
+                })
         {
             self.end_nethertoxin_flight(&oldest, bota_proto::FlightEnd::Expired);
         }

@@ -253,7 +253,7 @@ impl World {
             self.ensure_stats(caster);
         }
         // Also hits nearby enemies in explosion radius.
-        for enemy in self.enemy_area_targets(caster, pos, radius, false) {
+        for enemy in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), false) {
             if let Some(kind) = corrosion {
                 self.apply_corrosive_weaponry(caster, enemy, kind, corrosion_ticks);
             }

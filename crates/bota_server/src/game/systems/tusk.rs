@@ -911,7 +911,12 @@ impl World {
             }
             aura.remaining_ticks -= 1;
             if let Some(pos) = self.pos(aura.owner) {
-                let victims = self.enemy_area_targets(aura.owner, pos, aura.radius, false);
+                let victims = self.enemy_area_targets(
+                    aura.owner,
+                    pos,
+                    crate::game::Radius::aoe(aura.radius),
+                    false,
+                );
                 for v in victims {
                     if self.blocks_instant_effect(v, false) {
                         continue;
@@ -952,7 +957,9 @@ impl World {
             })
             .collect();
         for (owner, pos, radius, slow) in carriers {
-            for enemy in self.enemy_area_targets(owner, pos, radius, false) {
+            for enemy in
+                self.enemy_area_targets(owner, pos, crate::game::Radius::aoe(radius), false)
+            {
                 if !self.is_hero_or_creep_hero(enemy) || self.blocks_instant_effect(enemy, false) {
                     continue;
                 }

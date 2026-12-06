@@ -198,7 +198,7 @@ impl World {
         let shard_slow_ticks =
             self.lv_ticks(caster, &DOUBLE_EDGE_V.shard_movement_slow_duration, level);
 
-        let victims = self.enemy_area_targets(caster, tpos, radius, true);
+        let victims = self.enemy_area_targets(caster, tpos, crate::game::Radius::aoe(radius), true);
         let mut heroes_hit = 0u16;
         for enemy in victims {
             self.push_spell_hit(
@@ -559,7 +559,8 @@ impl World {
             let Some(pos) = self.pos(s.owner) else {
                 continue;
             };
-            let victims = self.enemy_area_targets(s.owner, pos, s.radius, true);
+            let victims =
+                self.enemy_area_targets(s.owner, pos, crate::game::Radius::aoe(s.radius), true);
             for enemy in victims {
                 self.push_spell_hit(
                     Some(s.owner),
@@ -628,7 +629,8 @@ impl World {
             let Some(rpos) = self.pos(runner) else {
                 continue;
             };
-            let victims = self.enemy_area_targets(st.owner, rpos, st.radius, true);
+            let victims =
+                self.enemy_area_targets(st.owner, rpos, crate::game::Radius::aoe(st.radius), true);
             for enemy in victims {
                 if st.trampled.contains(&enemy) {
                     continue;

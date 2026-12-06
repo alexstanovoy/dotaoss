@@ -159,7 +159,9 @@ impl World {
             let amp = self.outgoing_spell_amp_bp(source, DamageKind::Magical)
                 + self.stolen_spell_amp_bp(source, Ab::MANA_VOID);
             let amp = amp.saturating_add(self.devour_spell_amp_bp(source, inflictor));
-            for enemy in self.enemy_area_targets(caster, uc.to, radius, true) {
+            for enemy in
+                self.enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(radius), true)
+            {
                 self.hits.push_back(Hit::spell_fixed(
                     source,
                     inflictor,

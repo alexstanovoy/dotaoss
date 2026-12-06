@@ -138,7 +138,8 @@ impl World {
             },
             ModFlags::NONE,
         );
-        let mut enemies = self.enemy_area_targets(caster, aim, radius, true);
+        let mut enemies =
+            self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true);
         enemies.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero) && !self.wears_illusion(e));
         for enemy in enemies {
             self.start_reflection(

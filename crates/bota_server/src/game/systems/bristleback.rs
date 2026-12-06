@@ -197,7 +197,8 @@ impl World {
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
 
-        let mut victims = self.enemy_area_targets(caster, center, radius, true);
+        let mut victims =
+            self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
         victims.retain(|&e| {
             let Some((rear, half_brads)) = cone_rear else {
                 return true;
@@ -574,7 +575,12 @@ impl World {
             let qs_carried = self.carried_level(hb.owner, Ab::QUILL_SPRAY);
             if hb.goo_stacks > 0 && goo_carried > 0 {
                 let goo_lvl = usize::from(goo_carried - 1);
-                let goo_victims = self.enemy_area_targets(hb.owner, hb.target, hb.radius, true);
+                let goo_victims = self.enemy_area_targets(
+                    hb.owner,
+                    hb.target,
+                    crate::game::Radius::aoe(hb.radius),
+                    true,
+                );
                 for victim in goo_victims {
                     self.apply_nasal_goo_stacks(
                         hb.owner,

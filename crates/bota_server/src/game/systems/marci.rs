@@ -514,7 +514,7 @@ impl World {
             Ef::MARCI_UNLEASH_PULSE_SILENCE,
             ModFlags::SILENCED,
         ));
-        for v in self.enemy_area_targets(marci, center, radius, true) {
+        for v in self.enemy_area_targets(marci, center, crate::game::Radius::aoe(radius), true) {
             self.apply_ability_mod(
                 v,
                 slow_mod,
@@ -602,7 +602,8 @@ impl World {
         } else {
             Mk::Stunned
         };
-        let mut targets = self.enemy_area_targets(push.source, landing, radius, true);
+        let mut targets =
+            self.enemy_area_targets(push.source, landing, crate::game::Radius::aoe(radius), true);
         if ability == Ab::MARCI_DISPOSE
             && self.valid_area_enemy(push.team, on, false)
             && !targets.contains(&on)

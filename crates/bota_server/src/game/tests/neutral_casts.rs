@@ -382,6 +382,8 @@ fn the_frogs_spikes_stun_and_the_others_hold_off_for_five_seconds() {
         world.spawn_neutral(NeutralKind::Froglet, CAMP + Vec2::from_ints(0, 70), 1, 0),
     ];
     let hero = bystander(&mut world, CAMP + Vec2::from_ints(200, 30));
+    let _crowd_b = bystander(&mut world, CAMP + Vec2::from_ints(220, -40));
+    let _crowd_c = bystander(&mut world, CAMP + Vec2::from_ints(240, 80));
     world.settle();
     rouse(&mut world, frogs[0], hero);
     assert!(

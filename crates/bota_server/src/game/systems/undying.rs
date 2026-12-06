@@ -66,7 +66,7 @@ impl World {
         let str_steal = self.lv_int(u, &d.str_steal, lvl).max(0) as u16;
         let dur = self.lv_ticks(u, &d.decay_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Magical);
-        let enemies = self.enemy_area_targets(u, to, radius, true);
+        let enemies = self.enemy_area_targets(u, to, crate::game::Radius::aoe(radius), true);
         let mut total_stolen: u16 = 0;
         for &v in &enemies {
             if self.is_non_illusion_hero(v)
@@ -273,7 +273,7 @@ impl World {
                     .and_then(|h| h.ticks_left)
             })
             .unwrap_or(450);
-        let enemies = self.enemy_area_targets(u, center, radius, true);
+        let enemies = self.enemy_area_targets(u, center, crate::game::Radius::aoe(radius), true);
         for v in enemies {
             if self
                 .kind

@@ -424,7 +424,7 @@ impl World {
             },
             ModFlags::NONE,
         );
-        for enemy in self.enemy_area_targets(caster, aim, radius, true) {
+        for enemy in self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true) {
             self.push_spell_hit(
                 Some(caster),
                 AbilityId::BLINDING_LIGHT,

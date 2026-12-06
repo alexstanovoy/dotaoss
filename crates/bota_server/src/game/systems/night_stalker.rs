@@ -108,7 +108,9 @@ impl World {
             return false;
         };
         if cast_radius > 0 {
-            for enemy in self.enemy_area_targets(caster, uc.to, cast_radius, true) {
+            for enemy in
+                self.enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(cast_radius), true)
+            {
                 self.apply_void_to(caster, enemy, level, night);
             }
             return true;
@@ -153,7 +155,7 @@ impl World {
         // Build 6997: the aura keeps refreshing its silence on debuff-immune
         // enemies, dormant until immunity ends, so its linger can still land
         // (only spell-immune couriers are left out).
-        for enemy in self.enemy_area_targets(caster, pos, radius, true) {
+        for enemy in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             if self.is_spell_blocked(enemy, false) {
                 continue;
             }
@@ -295,7 +297,9 @@ impl World {
             let beat_dmg = bota_core::Damage::whole(dps)
                 .ratio(i64::from(tick_rate), i64::from(rules::TICKS_PER_SECOND));
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-            for enemy in self.enemy_area_targets(caster, pos, radius, true) {
+            for enemy in
+                self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true)
+            {
                 self.push_spell_damage(
                     Some(caster),
                     AbilityId::CRIPPLING_FEAR,

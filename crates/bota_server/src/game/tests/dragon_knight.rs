@@ -148,6 +148,11 @@ fn dragon_tail_melee_and_elder_dragon_form_projectile_bkb_and_linkens() {
             .ability_cast_range(f.hero, Ab::DRAGON_TAIL, 4, false),
         500
     );
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, Ab::BREATHE_FIRE, 4, false),
+        1350
+    );
     let far_hp_before = f.hp(far_foe);
     assert!(
         f.world
@@ -355,6 +360,11 @@ fn dragon_knight_abilities_work_on_non_dk_body_in_ability_draft() {
         f.world
             .ability_cast_range(f.hero, Ab::DRAGON_TAIL, 4, false),
         500
+    );
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, Ab::BREATHE_FIRE, 4, false),
+        1350
     );
     let hp_before = f.hp(f.foe);
     assert!(

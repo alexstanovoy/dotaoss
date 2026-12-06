@@ -152,7 +152,9 @@ impl World {
             return false;
         };
         // Starstorm's first strike retains the target acquired at cast.
-        for target in self.enemy_area_targets(caster, origin, primary_r, true) {
+        for target in
+            self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(primary_r), true)
+        {
             if self.can_see_of(caster, target) {
                 self.spawn_ground_zone(crate::game::GroundZone {
                     damage,
@@ -191,10 +193,13 @@ impl World {
     pub(super) fn land_starfall(&mut self, zone: &crate::game::GroundZone, target: Option<Entity>) {
         let target = target.or_else(|| {
             let center = self.pos(zone.owner).unwrap_or(zone.center);
-            self.enemy_area_query(zone.owner, center, zone.radius, true)
-                .and_then(|query| {
-                    self.acquire(zone.owner, query.seen_by(zone.team), Prefer::Nearest)
-                })
+            self.enemy_area_query(
+                zone.owner,
+                center,
+                crate::game::Radius::aoe(zone.radius),
+                true,
+            )
+            .and_then(|query| self.acquire(zone.owner, query.seen_by(zone.team), Prefer::Nearest))
         });
         if let Some(target) =
             target.filter(|&target| self.valid_spell_hit_enemy(zone.team, target, true))
@@ -724,7 +729,12 @@ impl World {
         if arrow.scepter_radius <= 0 || arrow.starstorm_dmg <= 0 {
             return;
         }
-        let nearby = self.enemy_area_targets(arrow.caster, arrow.pos, arrow.scepter_radius, true);
+        let nearby = self.enemy_area_targets(
+            arrow.caster,
+            arrow.pos,
+            crate::game::Radius::aoe(arrow.scepter_radius),
+            true,
+        );
         for enemy in nearby {
             if arrow.scepter_hit.len() >= MAX_SCEPTER_HITS_PER_ARROW {
                 break;

@@ -118,7 +118,8 @@ impl World {
             && let Some(center) = self.pos(primary)
         {
             let allies = self.allies_in_radius(caster, center, aoe_radius, false);
-            let enemies = self.enemy_area_targets(caster, center, aoe_radius, true);
+            let enemies =
+                self.enemy_area_targets(caster, center, crate::game::Radius::aoe(aoe_radius), true);
             for (unit, is_ally) in allies
                 .into_iter()
                 .map(|u| (u, true))

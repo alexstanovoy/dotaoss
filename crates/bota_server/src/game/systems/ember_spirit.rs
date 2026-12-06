@@ -106,7 +106,8 @@ impl World {
         let interval = self.lv_ticks(caster, &data.tick_interval, idx).max(1);
         let beat_dmg = (dps * interval as i32) / rules::TICKS_PER_SECOND as i32;
 
-        let mut candidates = self.enemy_area_targets(caster, origin, radius, true);
+        let mut candidates =
+            self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true);
         candidates.retain(|&unit| {
             !self.blocks_instant_effect(unit, false)
                 && !self.stats.get(unit).is_some_and(|stats| stats.hides)
@@ -219,7 +220,9 @@ impl World {
     /// Dota's Sleight takes only what Ember's team sees (`FOW_VISIBLE | NO_INVIS`): a slash on a
     /// fogged or invisible unit would both hurt it and put Ember beside it.
     fn sleight_targets(&self, caster: Entity, aim: Vec2, radius: i32) -> AreaTargets {
-        let Some(query) = self.enemy_area_query(caster, aim, radius, true) else {
+        let Some(query) =
+            self.enemy_area_query(caster, aim, crate::game::Radius::aoe(radius), true)
+        else {
             return self.area_scratch.take();
         };
         self.area_targets(query.seen_by(query.side))
@@ -648,7 +651,12 @@ impl World {
                 let radius = self.lv_int(caster, &data.radius, lvl);
                 let dmg = self.lv_int(caster, &data.damage, lvl);
                 let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-                let enemies = self.enemy_area_targets(caster, target_wp, radius, true);
+                let enemies = self.enemy_area_targets(
+                    caster,
+                    target_wp,
+                    crate::game::Radius::aoe(radius),
+                    true,
+                );
                 for victim in enemies {
                     self.hits.push_back(Hit::spell(
                         Some(caster),
@@ -744,7 +752,9 @@ impl World {
         let data = &EMBER_SPIRIT_FLAME_GUARD_V;
         let radius = self.lv_int(caster, &data.radius, 0);
         let until = self.tick + self.lv_ticks(caster, &data.linger_duration, 0);
-        for victim in self.enemy_area_targets(caster, origin, radius, true) {
+        for victim in
+            self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
+        {
             if let Some(burn) = self
                 .ember_spirit
                 .burns
@@ -830,7 +840,9 @@ impl World {
             .map(|r| r.pos);
         let mut victims = self.area_scratch.take();
         for origin in caster_origin.into_iter().chain(remnant_origins) {
-            if let Some(query) = self.enemy_area_query(caster, origin, radius, true) {
+            if let Some(query) =
+                self.enemy_area_query(caster, origin, crate::game::Radius::aoe(radius), true)
+            {
                 self.for_each_in_area(query, |entity| victims.push_unique(entity));
             }
         }

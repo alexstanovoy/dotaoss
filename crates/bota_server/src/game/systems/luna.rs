@@ -99,7 +99,7 @@ impl World {
         let bounce_r = self.lv_int(caster, &LUNA_LUCENT_BEAM_V.lucent_beam_bounce_range, level);
         if extra > 0 && bounce_r > 0 {
             let mut candidates: Vec<(i64, Entity)> = self
-                .enemy_area_targets(caster, uc.to, bounce_r, false)
+                .enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(bounce_r), false)
                 .into_iter()
                 .filter(|&e| e != uc.target)
                 .filter_map(|e| {
@@ -172,7 +172,9 @@ impl World {
             .map_or(0, |s| s.damage + s.damage_spread / 2);
         let damage = (atk_dmg * dmg_pct / 100).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
-        for victim in self.enemy_area_targets(caster, at, orbit_r + hit_r, true) {
+        for victim in
+            self.enemy_area_targets(caster, at, crate::game::Radius::aoe(orbit_r + hit_r), true)
+        {
             let mut hit = Hit::spell(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::LUNAR_ORBIT)),
@@ -452,7 +454,9 @@ impl World {
         let beam_lvl = usize::from(self.carried_level(caster, AbilityId::LUCENT_BEAM).max(1) - 1);
         let radius = self.lv_int(caster, &LUNA_ECLIPSE_V.radius, level);
         let max_hits = self.lv_int(caster, &LUNA_ECLIPSE_V.hit_count, level).max(1) as u32;
-        let Some(query) = self.enemy_area_query(caster, center, radius, false) else {
+        let Some(query) =
+            self.enemy_area_query(caster, center, crate::game::Radius::aoe(radius), false)
+        else {
             return;
         };
         let mut candidates = self.area_targets(query.seen_by(query.side));

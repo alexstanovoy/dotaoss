@@ -323,7 +323,7 @@ impl World {
         let radius = self.lv_int(caster, &data.radius, lvl);
         let dps = self.lv_int(caster, &data.damage_per_second, lvl);
         let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let enemies = self.enemy_area_targets(caster, pos, radius, true);
+        let enemies = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
             if self.structure(enemy) || self.kind.get(enemy) == Some(&UnitKind::Ward) {
                 continue;
@@ -558,7 +558,8 @@ impl World {
         }
         let radius = (self.lv_int(caster, &data.spread_radius, 0) * scale + 50) / 100;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        for enemy in self.enemy_area_targets(caster, center, radius, true) {
+        for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
+        {
             self.hits.push_back(crate::game::Hit::spell_fixed(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::LVL_PAIN)),
@@ -755,7 +756,12 @@ impl World {
                 let Some(center) = self.pos(a.carrier) else {
                     return false;
                 };
-                let enemies = self.enemy_area_targets(a.caster, center, a.radius, true);
+                let enemies = self.enemy_area_targets(
+                    a.caster,
+                    center,
+                    crate::game::Radius::aoe(a.radius),
+                    true,
+                );
                 for enemy in enemies {
                     if enemy == a.carrier
                         || self.structure(enemy)

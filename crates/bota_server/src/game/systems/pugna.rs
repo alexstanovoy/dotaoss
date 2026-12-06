@@ -253,7 +253,12 @@ impl World {
     fn detonate_nether_blast(&mut self, blast: NetherBlastPending) {
         let widened_r = self.widened_of(blast.caster, blast.radius);
         // Magical damage hits BKB'd enemies in 7.42.
-        let unit_targets = self.enemy_area_targets(blast.caster, blast.center, blast.radius, true);
+        let unit_targets = self.enemy_area_targets(
+            blast.caster,
+            blast.center,
+            crate::game::Radius::aoe(blast.radius),
+            true,
+        );
         for target in unit_targets {
             self.push_spell_hit(
                 Some(blast.caster),
@@ -605,7 +610,9 @@ impl World {
             let radius = PUGNA_LIFE_DRAIN.cast_range[0];
             let refracted = (i64::from(amount) * i64::from(link.ward_pct) / 100) as i32;
             if let Some(at) = self.pos(target) {
-                for enemy in self.enemy_area_targets(caster, at, radius, true) {
+                for enemy in
+                    self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), true)
+                {
                     if self.is_hero(enemy) {
                         self.push_spell_hit(
                             Some(caster),
@@ -761,7 +768,12 @@ impl World {
             let Some(spot) = self.pos(ward.ward) else {
                 continue;
             };
-            for enemy in self.enemy_area_targets(ward.owner, spot, ward.radius, true) {
+            for enemy in self.enemy_area_targets(
+                ward.owner,
+                spot,
+                crate::game::Radius::aoe(ward.radius),
+                true,
+            ) {
                 if self.kind.get(enemy) != Some(&UnitKind::Hero) {
                     continue;
                 }

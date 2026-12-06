@@ -28,7 +28,12 @@ impl World {
             if let Some(transform) = self.transform.get_mut(wave.owner) {
                 transform.step_to(bota_core::clamp_to_map(next));
             }
-            let mut reached = self.enemy_area_targets(wave.owner, next, wave.radius, false);
+            let mut reached = self.enemy_area_targets(
+                wave.owner,
+                next,
+                crate::game::Radius::aoe(wave.radius),
+                false,
+            );
             reached.retain(|unit| !wave.hit.contains(unit));
             reached.truncate(MAX_WAVEFORM_HITS.saturating_sub(wave.hit.len()));
             let amp = self.outgoing_spell_amp_bp(Some(wave.owner), DamageKind::Magical);

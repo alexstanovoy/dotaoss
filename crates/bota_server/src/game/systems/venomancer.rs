@@ -565,7 +565,12 @@ impl World {
                 })
             })
             .copied();
-        let mut targets = self.enemy_area_targets(caster, center, spread.radius, true);
+        let mut targets = self.enemy_area_targets(
+            caster,
+            center,
+            crate::game::Radius::aoe(spread.radius),
+            true,
+        );
         targets.retain(|enemy| !spread.infected.contains(enemy));
         spread.infected.extend(targets.iter().copied());
         spread.spreads_left -= 1;

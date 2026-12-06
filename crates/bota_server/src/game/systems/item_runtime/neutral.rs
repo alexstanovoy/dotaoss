@@ -1068,7 +1068,7 @@ impl World {
 
     fn use_jidi_pollen_bag(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
         let at = self.pos(user)?;
-        let radius = Radius::aoe(def.value_int("debuff_radius"));
+        let radius = Radius::fixed(def.value_int("debuff_radius"));
         let duration = def.value_ticks("debuff_duration").max(1);
         let interval = def.value_ticks("damage_interval").max(1);
         let hp_pct = self.neutral_value(user, def, "hp_damage");

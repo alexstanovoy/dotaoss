@@ -894,7 +894,12 @@ impl World {
 
     fn erupt_torrent(&mut self, tor: &mut PendingTorrent) {
         // 7.42 BKB: Magical damage hits BKB'd enemies; stun & slow respect BKB.
-        let enemies = self.enemy_area_targets(tor.owner, tor.center, tor.radius, true);
+        let enemies = self.enemy_area_targets(
+            tor.owner,
+            tor.center,
+            crate::game::Radius::aoe(tor.radius),
+            true,
+        );
         tor.victims.clear();
         tor.victims.extend_from_slice(&enemies);
         for e in enemies {
@@ -1097,7 +1102,12 @@ impl World {
 
     fn crash_ghostship(&mut self, ship: &ActiveGhostship) {
         // Crash at `crash_pos`: Magical damage hits BKB, stun respects BKB.
-        let enemies = self.enemy_area_targets(ship.owner, ship.crash_pos, ship.width, true);
+        let enemies = self.enemy_area_targets(
+            ship.owner,
+            ship.crash_pos,
+            crate::game::Radius::aoe(ship.width),
+            true,
+        );
         for e in enemies {
             if ship.damage > 0 {
                 self.hits.push_back(Hit::spell(

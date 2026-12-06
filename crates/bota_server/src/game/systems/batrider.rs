@@ -169,7 +169,8 @@ impl World {
         let stacks_per_cast = self.lv_int(caster, &d.stacks_per_cast, lvl).max(1) as u16;
         let app_dmg = self.lv_int(caster, &d.application_damage, lvl);
         let bldg_pct = self.lv_int(caster, &d.building_damage_pct, lvl);
-        let mut victims = self.enemy_area_targets(caster, to, radius, true);
+        let mut victims =
+            self.enemy_area_targets(caster, to, crate::game::Radius::aoe(radius), true);
         if bldg_pct > 0 {
             self.append_enemy_structures_in_radius(caster, side, to, radius, &mut victims);
         }
@@ -403,7 +404,7 @@ impl World {
         if grab_r <= 0 {
             return None;
         }
-        self.enemy_area_targets(caster, center, grab_r, true)
+        self.enemy_area_targets(caster, center, crate::game::Radius::aoe(grab_r), true)
             .into_iter()
             .filter(|&e| e != primary && self.kind.get(e) == Some(&UnitKind::Hero))
             .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| p.distance_squared(center)))

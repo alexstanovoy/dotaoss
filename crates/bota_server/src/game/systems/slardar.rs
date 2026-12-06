@@ -103,7 +103,7 @@ impl World {
         );
 
         // Physical spell damage hits BKB'd targets; stun and slow are blocked by Debuff Immunity.
-        for enemy in self.enemy_area_targets(caster, pos, radius, true) {
+        for enemy in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             if damage > 0 {
                 self.push_spell_hit(
                     Some(caster),

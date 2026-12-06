@@ -385,8 +385,30 @@ impl World {
     }
 
     /// Effective base cast range of `id` for `entity` at `level` (1-based),
-    /// accounting for per-level ranges, talents, and Aghanim's upgrades.
+    /// accounting for per-level ranges, talents, Aghanim's upgrades, and Elder Dragon Form.
     pub(crate) fn ability_cast_range(
+        &self,
+        entity: Entity,
+        id: bota_proto::AbilityId,
+        level: u8,
+        allied: bool,
+    ) -> i32 {
+        let base = self.base_ability_cast_range(entity, id, level, allied);
+        if base > 0
+            && self.has_elder_dragon_form(entity)
+            && !ability_def(id)
+                .and_then(|def| bota_core::ability_data(def.key))
+                .is_some_and(|data| data.behavior.has(Behavior::ATTACK))
+        {
+            let form_level = self.elder_dragon_form_level(entity);
+            let bonus = &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V.bonus_ability_cast_range;
+            base + self.lv_int(entity, bonus, form_level)
+        } else {
+            base
+        }
+    }
+
+    fn base_ability_cast_range(
         &self,
         entity: Entity,
         id: bota_proto::AbilityId,
@@ -475,7 +497,7 @@ impl World {
                 );
                 base + bonus
             }
-            Ab::DRAGON_TAIL | Ab::FIREBALL => self.dragon_form_cast_range(entity, id),
+            Ab::SUPERNOVA if self.has_scepter(entity) => ability_def(id).map_or(0, |def| def.range),
             Ab::TREE_DANCE => {
                 let jump = &MONKEY_KING_TREE_DANCE_V;
                 let distance = if self.is_tree_perched(entity) {
@@ -494,17 +516,6 @@ impl World {
     pub(crate) fn learned_index(&self, entity: Entity, id: bota_proto::AbilityId) -> Option<usize> {
         let level = self.carried_level(entity, id);
         (level > 0).then(|| usize::from(level - 1))
-    }
-
-    /// Dragon Tail and Fireball's reach: base cast range, lengthened in Elder Dragon Form (+350).
-    fn dragon_form_cast_range(&self, entity: Entity, id: bota_proto::AbilityId) -> i32 {
-        let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), false);
-        if !self.has_elder_dragon_form(entity) {
-            return base;
-        }
-        let form_level = self.elder_dragon_form_level(entity);
-        let bonus = &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V.bonus_ability_cast_range;
-        base + self.lv_int(entity, bonus, form_level)
     }
 
     /// How far a pending cast reaches, including range bonuses. Zero for casts that never walk.
@@ -532,6 +543,26 @@ impl World {
                 if id == bota_proto::AbilityId::SPIN_WEB
                     && let bota_proto::Target::Pos(at) = target
                     && self.touches_spin_web(entity, at)
+                {
+                    return 0;
+                }
+                if id == bota_proto::AbilityId::STICKY_SNARE
+                    && let bota_proto::Target::Vector { start, end } = target
+                    && self.snare_touches_spin_web(
+                        entity,
+                        bota_core::clamp_to_map(start),
+                        bota_core::clamp_to_map(end),
+                    )
+                {
+                    return 0;
+                }
+                if ability_def(id).is_some_and(|def| def.behavior.has(Behavior::OVERSHOOT)) {
+                    return 0;
+                }
+                if id == bota_proto::AbilityId::BURROWSTRIKE
+                    && self
+                        .ability_state(entity, slot)
+                        .is_some_and(|a| a.auto_cast)
                 {
                     return 0;
                 }
@@ -612,6 +643,31 @@ impl World {
             .is_some_and(|pending| self.out_of_reach_for(entity, pending))
     }
 
+    /// Whether `pending` uses edge-to-edge hull reach (items, attack-range orbs, and world
+    /// interactions) rather than center-to-center ability cast range.
+    fn cast_uses_hull_reach(&self, entity: Entity, pending: PendingCast) -> bool {
+        match pending {
+            PendingCast::Item { .. } => true,
+            PendingCast::Ability { slot, .. } => {
+                let id = self.ability_in(entity, slot);
+                matches!(
+                    id,
+                    AbilityId::IMPETUS
+                        | AbilityId::LIQUID_FIRE
+                        | AbilityId::LIQUID_ICE
+                        | AbilityId::TIDEBRINGER
+                        | AbilityId::SALTWATER_SHIV
+                        | AbilityId::HAMMER_OF_PURITY
+                        | AbilityId::CHILLING_TOUCH
+                ) || ability_def(id).is_some_and(|def| {
+                    def.every_unit
+                        || bota_core::ability_data(def.key)
+                            .is_some_and(|data| data.behavior.has(Behavior::ATTACK))
+                })
+            }
+        }
+    }
+
     /// Whether `pending`, cast by `entity`, is aimed further off than it reaches.
     fn out_of_reach_for(&self, entity: Entity, pending: PendingCast) -> bool {
         let reach = self.cast_reach(entity, pending);
@@ -619,15 +675,28 @@ impl World {
             return false;
         }
         if let Some(on) = self.unit_aimed_at(pending.target()) {
+            let edge = self.cast_uses_hull_reach(entity, pending);
             if !self.cast_target_visible(entity, pending, on) {
                 if let Some(spot) = self.cast_spot(entity, pending)
                     && let Some(at) = self.pos(entity)
                 {
-                    return !at.within(spot, rules::units(reach) + self.hulls(entity, on));
+                    let limit = if edge {
+                        rules::units(reach) + self.hulls(entity, on)
+                    } else {
+                        rules::units(reach)
+                    };
+                    return !at.within(spot, limit);
                 }
                 return true;
             }
-            return !self.within_reach(entity, on, rules::units(reach));
+            return if edge {
+                !self.within_reach(entity, on, rules::units(reach))
+            } else {
+                let (Some(at), Some(there)) = (self.pos(entity), self.pos(on)) else {
+                    return true;
+                };
+                !at.within(there, rules::units(reach))
+            };
         }
         let (Some(spot), Some(at)) = (self.cast_spot(entity, pending), self.pos(entity)) else {
             return false;

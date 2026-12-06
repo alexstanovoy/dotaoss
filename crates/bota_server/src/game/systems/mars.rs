@@ -193,7 +193,8 @@ impl World {
             .clamp(0, 100) as i16;
         let slow_ticks = self.lv_ticks(caster, &GODS_REBUKE_V.knockback_slow_duration, level);
 
-        let mut victims = self.enemy_area_targets(caster, from, radius, true);
+        let mut victims =
+            self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), true);
         victims.retain(|&unit| {
             self.pos(unit).is_some_and(|at| {
                 at == from
@@ -1002,7 +1003,7 @@ impl World {
                     let radius = self.lv_int(unit, &DAUNTLESS_V.radius, 0);
                     // 7.41: only Mars himself, not his allies, is outnumbered by the enemy heroes.
                     let enemies = self
-                        .enemy_area_targets(unit, pos, radius, true)
+                        .enemy_area_targets(unit, pos, crate::game::Radius::aoe(radius), true)
                         .into_iter()
                         .filter(|&e| self.is_non_illusion_hero(e))
                         .count();

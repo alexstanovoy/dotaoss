@@ -68,7 +68,12 @@ impl World {
         only_visible: bool,
         limit: usize,
     ) -> AreaTargets {
-        let Some(query) = self.enemy_area_query(caster, center, radius, pierces_bkb) else {
+        let Some(query) = self.enemy_area_query(
+            caster,
+            center,
+            crate::game::Radius::aoe(radius),
+            pierces_bkb,
+        ) else {
             return self.area_targets_from([]);
         };
         let mut candidates = self.area_targets(query.prefer_heroes());

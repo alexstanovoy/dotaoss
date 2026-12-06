@@ -215,7 +215,8 @@ impl World {
         let slow_dur = self.lv_ticks(caster, &FROST_ARROWS_V.shard_burst_slow_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        for enemy in self.enemy_area_targets(caster, center, radius, true) {
+        for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
+        {
             if burst_dmg > 0 {
                 self.push_spell_hit(
                     Some(caster),
@@ -544,7 +545,8 @@ impl World {
         let wall_width = self.lv_int(caster, &GLACIER_V.shard_width, 0);
 
         // Knock back enemies standing on the glacier hill.
-        for enemy in self.enemy_area_targets(caster, tf.pos, ramp_r, true) {
+        for enemy in self.enemy_area_targets(caster, tf.pos, crate::game::Radius::aoe(ramp_r), true)
+        {
             if !self.blocks_instant_effect(enemy, false) {
                 self.push_unit_away(caster, enemy, Ab::GLACIER, tf.pos, kb_dist, kb_ticks);
             }

@@ -814,7 +814,7 @@ impl World {
             }
         }
         let hit_r = self.lv_int(caster, &ARMA_V.hit_radius, 0);
-        for enemy in self.enemy_area_targets(caster, next, hit_r, true) {
+        for enemy in self.enemy_area_targets(caster, next, crate::game::Radius::aoe(hit_r), true) {
             if !charge.hit_targets.contains(&enemy)
                 && charge.hit_targets.len() < MAX_ARMAGEDDON_HITS
             {

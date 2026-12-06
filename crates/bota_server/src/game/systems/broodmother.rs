@@ -195,6 +195,15 @@ impl World {
         true
     }
 
+    pub(crate) fn snare_touches_spin_web(&self, caster: Entity, start: Vec2, end: Vec2) -> bool {
+        self.broodmother.webs.iter().any(|web| {
+            web.owner == caster
+                && !web.destroyed
+                && segment_distance_squared(web.center, start, end)
+                    <= i64::from(rules::units(web.radius).raw).pow(2)
+        })
+    }
+
     fn snare_placement(&self, caster: Entity, target: Target) -> Option<(Vec2, Vec2, Team)> {
         let Target::Vector { start, end } = target else {
             return None;
@@ -204,15 +213,13 @@ impl World {
         if start == end || !start.within(end, rules::units(width)) {
             return None;
         }
+        let touches_web = self.snare_touches_spin_web(caster, start, end);
+        if !touches_web {
+            return None;
+        }
         let (_, _, team) =
-            self.validate_point_cast(caster, AbilityId::STICKY_SNARE, Target::Pos(start), None)?;
-        let touches_web = self.broodmother.webs.iter().any(|web| {
-            web.owner == caster
-                && !web.destroyed
-                && segment_distance_squared(web.center, start, end)
-                    <= i64::from(rules::units(web.radius).raw).pow(2)
-        });
-        touches_web.then_some((start, end, team))
+            self.validate_point_cast(caster, AbilityId::STICKY_SNARE, Target::Pos(start), Some(0))?;
+        Some((start, end, team))
     }
 
     /// Scepter — Spinner's Snare: charge-based tripwire line that arms after `formation_delay`

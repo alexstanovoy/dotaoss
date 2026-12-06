@@ -111,7 +111,12 @@ impl World {
         {
             return None;
         }
-        if own && ability == AbilityId::NIGHTMARE && self.blocks_instant_effect(on, false) {
+        if own
+            && def
+                .target_flags
+                .has(bota_core::TargetFlags::NOT_MAGIC_IMMUNE_ALLIES)
+            && self.blocks_instant_effect(on, false)
+        {
             return None;
         }
         if !own
@@ -214,12 +219,19 @@ impl World {
         });
         match target {
             Target::Pos(raw_to) => {
-                let to = bota_core::clamp_to_map(raw_to);
-                if range > 0
-                    && !self.item_wave_c.reflecting
-                    && !from.within(to, rules::units(self.reach_of(caster, range)))
-                {
-                    return None;
+                let mut to = bota_core::clamp_to_map(raw_to);
+                if range > 0 && !self.item_wave_c.reflecting {
+                    let reach = rules::units(self.reach_of(caster, range));
+                    if !from.within(to, reach) {
+                        if range_override.is_none()
+                            && ability_def(ability)
+                                .is_some_and(|def| def.behavior.has(bota_core::Behavior::OVERSHOOT))
+                        {
+                            to = bota_core::clamp_to_map(bota_core::move_towards(from, to, reach));
+                        } else {
+                            return None;
+                        }
+                    }
                 }
                 Some((from, to, side))
             }

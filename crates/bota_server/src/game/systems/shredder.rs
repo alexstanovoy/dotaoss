@@ -197,7 +197,8 @@ impl World {
         let dur_ticks = self.lv_ticks(caster, &SHREDDER_WHIRLING_DEATH_V.duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
 
-        let enemies = self.enemy_area_targets(caster, origin, radius, true);
+        let enemies =
+            self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
             if self.is_hero(enemy) {
                 let delta = self.whirling_death_stat_delta(enemy, stat_pct, stat_univ);
@@ -726,7 +727,12 @@ impl World {
                 continue;
             };
             let nearby_heroes = self
-                .enemy_area_targets(bomb.caster, origin, bomb.radius, true)
+                .enemy_area_targets(
+                    bomb.caster,
+                    origin,
+                    crate::game::Radius::aoe(bomb.radius),
+                    true,
+                )
                 .into_iter()
                 .filter(|&enemy| self.is_hero(enemy))
                 .count() as i32;
@@ -783,7 +789,12 @@ impl World {
         let damage = bota_core::Damage::whole(bomb.base_explosion)
             .saturating_add(remaining)
             .health();
-        let enemies = self.enemy_area_targets(bomb.caster, origin, bomb.explosion_radius, true);
+        let enemies = self.enemy_area_targets(
+            bomb.caster,
+            origin,
+            crate::game::Radius::aoe(bomb.explosion_radius),
+            true,
+        );
         for enemy in enemies {
             if self.is_hero(enemy) {
                 self.hits.push_back(crate::game::Hit::spell_fixed(
@@ -1012,7 +1023,12 @@ impl World {
             saw.hit.clear();
             return;
         }
-        let enemies = self.enemy_area_targets(saw.caster, saw.pos, saw.radius, true);
+        let enemies = self.enemy_area_targets(
+            saw.caster,
+            saw.pos,
+            crate::game::Radius::aoe(saw.radius),
+            true,
+        );
         for &enemy in &enemies {
             self.apply_chakram_slow(
                 saw.caster,

@@ -504,7 +504,8 @@ impl World {
                 Some(RAIN_LINGER_TICKS),
             );
         }
-        for enemy in self.enemy_area_targets(caster, center, radius, true) {
+        for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
+        {
             self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::stat_mod(
@@ -828,7 +829,12 @@ impl World {
             self.pulse_rain_of_destiny_auras(z.caster, z.center, z.radius, z.heal_amp);
             if do_dmg && z.dmg_per_sec > 0 {
                 let amp = self.outgoing_spell_amp_bp(Some(z.caster), DamageKind::Magical);
-                for enemy in self.enemy_area_targets(z.caster, z.center, z.radius, true) {
+                for enemy in self.enemy_area_targets(
+                    z.caster,
+                    z.center,
+                    crate::game::Radius::aoe(z.radius),
+                    true,
+                ) {
                     self.push_spell_hit(
                         Some(z.caster),
                         AbilityId::RAIN_OF_DESTINY,

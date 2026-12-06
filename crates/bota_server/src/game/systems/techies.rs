@@ -364,7 +364,7 @@ impl World {
         let dmg = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.damage, level);
         let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        for enemy in self.enemy_area_targets(caster, pos, radius, true) {
+        for enemy in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             self.push_spell_hit(
                 Some(caster),
                 Ab::REACTIVE_TAZER,
@@ -657,7 +657,12 @@ impl World {
             0,
         );
         let amp = self.outgoing_spell_amp_bp(Some(barrel.owner), Dk::Magical);
-        for enemy in self.enemy_area_targets(barrel.owner, barrel.pos, radius, true) {
+        for enemy in self.enemy_area_targets(
+            barrel.owner,
+            barrel.pos,
+            crate::game::Radius::aoe(radius),
+            true,
+        ) {
             self.push_spell_hit(
                 Some(barrel.owner),
                 Ab::MUTUALLY_ASSURED_DESTRUCTION,
@@ -767,7 +772,7 @@ impl World {
         if bomb.chase_ticks == 0 {
             let radius = self.lv_int(bomb.owner, &TECHIES_STICKY_BOMB_V.radius, level);
             bomb.victim = self
-                .enemy_area_targets(bomb.owner, bomb.pos, radius, true)
+                .enemy_area_targets(bomb.owner, bomb.pos, crate::game::Radius::aoe(radius), true)
                 .into_iter()
                 .filter(|&unit| self.is_hero(unit))
                 .filter_map(|unit| Some((self.pos(unit)?.distance_squared(bomb.pos), unit)))
@@ -836,7 +841,8 @@ impl World {
         let stun_ticks =
             self.lv_ticks(b.owner, &TECHIES_STICKY_BOMB_V.explosion_stun_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(b.owner), Dk::Magical);
-        for enemy in self.enemy_area_targets(b.owner, b.pos, exp_r, true) {
+        for enemy in self.enemy_area_targets(b.owner, b.pos, crate::game::Radius::aoe(exp_r), true)
+        {
             self.push_spell_hit(Some(b.owner), Ab::STICKY_BOMB, enemy, dmg, Dk::Magical, amp);
             self.apply_ability_mod(
                 enemy,
@@ -922,7 +928,7 @@ impl World {
         for enemy in self.enemy_area_targets(
             l.caster,
             landed,
-            self.lv_int(l.caster, &TECHIES_SUICIDE_V.radius, lvl),
+            crate::game::Radius::aoe(self.lv_int(l.caster, &TECHIES_SUICIDE_V.radius, lvl)),
             true,
         ) {
             self.push_spell_hit(Some(l.caster), Ab::BLAST_OFF, enemy, dmg, Dk::Magical, amp);
@@ -989,7 +995,8 @@ impl World {
     }
 
     fn proximity_mine_enemies(&self, owner: Entity, mpos: Vec2, radius: i32) -> AreaTargets {
-        let mut enemies = self.enemy_area_targets(owner, mpos, radius, true);
+        let mut enemies =
+            self.enemy_area_targets(owner, mpos, crate::game::Radius::aoe(radius), true);
         let reach = self.widened_of(owner, radius);
         self.bodies.near(mpos, reach, |body| {
             let unit = body.entity;
@@ -1135,7 +1142,7 @@ impl World {
             let trigger_r = self.lv_int(s.owner, &TECHIES_MINEFIELD_SIGN_V.trigger_radius, 0);
             if s.active_ticks.is_none()
                 && self
-                    .enemy_area_targets(s.owner, s.pos, trigger_r, true)
+                    .enemy_area_targets(s.owner, s.pos, crate::game::Radius::aoe(trigger_r), true)
                     .into_iter()
                     .any(|e| self.kind.get(e) == Some(&UnitKind::Hero))
             {
@@ -1161,7 +1168,8 @@ impl World {
             .max(1);
         let move_dmg = self.lv_int(s.owner, &TECHIES_MINEFIELD_SIGN_V.scepter_move_damage, 0);
         let amp = self.outgoing_spell_amp_bp(Some(s.owner), Dk::Magical);
-        let mut inside = self.enemy_area_targets(s.owner, s.pos, aura_r, true);
+        let mut inside =
+            self.enemy_area_targets(s.owner, s.pos, crate::game::Radius::aoe(aura_r), true);
         inside.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero));
         s.tracked.retain(|t| inside.contains(&t.unit));
         for hero in inside {

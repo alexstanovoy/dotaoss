@@ -90,7 +90,8 @@ impl World {
             return;
         };
         // VPK 6989: `omniknight_purification` has `pierces_immunity: Some(true)`.
-        for enemy in self.enemy_area_targets(caster, center, radius, true) {
+        for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
+        {
             self.hits.push_back(
                 Hit::spell(
                     Some(caster),
@@ -454,7 +455,8 @@ impl World {
             let linger = self
                 .lv_ticks(carrier, &DEGEN_AURA_V.linger_duration, 0)
                 .max(1);
-            let enemies = self.enemy_area_targets(carrier, pos, radius, false);
+            let enemies =
+                self.enemy_area_targets(carrier, pos, crate::game::Radius::aoe(radius), false);
             for enemy in enemies {
                 self.apply_ability_stat_mod(
                     enemy,

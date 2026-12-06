@@ -130,7 +130,7 @@ impl World {
         let radius = (i64::from(range) * i64::from(percent) / 100) as i32;
         let center = self.pos(proj.target).unwrap_or(proj.last_pos);
         let next = self
-            .enemy_area_query(proj.owner, center, radius, true)
+            .enemy_area_query(proj.owner, center, crate::game::Radius::aoe(radius), true)
             .and_then(|query| {
                 self.acquire_where(proj.owner, query, Prefer::HeroThenNearest, |entity| {
                     entity != proj.target

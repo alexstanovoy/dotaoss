@@ -278,7 +278,12 @@ impl World {
         let slow_pct = self.lv_int(caster, &d.slow_percent, lvl).abs();
         let end = point_ahead(origin, dir, Fixed::from_int(range));
         let potency = self.lv_int(caster, &d.potency, lvl).clamp(0, 100) as u8;
-        let targets = self.enemy_area_targets(caster, origin, range + radius.to_int(), true);
+        let targets = self.enemy_area_targets(
+            caster,
+            origin,
+            crate::game::Radius::aoe(range + radius.to_int()),
+            true,
+        );
         for enemy in targets {
             if !self.pos(enemy).is_some_and(|point| {
                 bota_core::segment_distance_squared(point, origin, end) <= radius.squared_raw()
@@ -395,7 +400,7 @@ impl World {
         let hero_shield = self.lv_int(u, &d.hero_shield, hop.lvl);
         let dur = self.lv_ticks(u, &d.duration, hop.lvl);
         let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Physical);
-        let enemies = self.enemy_area_targets(u, landing, radius, true);
+        let enemies = self.enemy_area_targets(u, landing, crate::game::Radius::aoe(radius), true);
         let mut hero_hits = 0i32;
         for v in enemies {
             if self.is_non_illusion_hero(v) {
@@ -684,7 +689,7 @@ impl World {
             })
             .collect();
         for (u, pos, radius) in bearers {
-            let enemies = self.enemy_area_targets(u, pos, radius, true);
+            let enemies = self.enemy_area_targets(u, pos, crate::game::Radius::aoe(radius), true);
             for v in enemies {
                 let debuff = Mk::state(Ef::FORTUNE_FAVORS_THE_BOLD, ModFlags::NONE);
                 self.apply_ability_stat_mod(
@@ -919,7 +924,7 @@ impl World {
         let stun_ticks = self.lv_ticks(caster, values.stun_duration, stun_level);
         let damage = self.roll_collision_damage(caster, roll_level, ability == Ab::GYROSHELL);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
-        for victim in self.enemy_area_targets(caster, pos, radius, true) {
+        for victim in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             let still_stunned = self.modifiers.get(victim).is_some_and(|modifiers| {
                 modifiers.active().any(|held| {
                     held.source == Some(caster) && held.kind.effect_id() == Ef::GYROSHELL_STUNNED

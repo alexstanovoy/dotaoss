@@ -333,7 +333,12 @@ impl World {
 
     fn detonate_blood_rite(&mut self, rite: &BloodRite) {
         // Detonate: non-piercing Pure damage + Basic-dispellable Silence.
-        for enemy in self.enemy_area_targets(rite.owner, rite.center, rite.radius, false) {
+        for enemy in self.enemy_area_targets(
+            rite.owner,
+            rite.center,
+            crate::game::Radius::aoe(rite.radius),
+            false,
+        ) {
             if rite.damage > 0 {
                 self.push_spell_hit(
                     Some(rite.owner),

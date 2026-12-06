@@ -1061,7 +1061,11 @@ impl World {
             ability,
             level: leap.level,
         };
-        for foe in self.foes_within(caster, at, rules::units(radius)) {
+        let reach = self.widened_of(
+            caster,
+            self.devour_ability_radius(caster, cast.inflictor(), radius),
+        );
+        for foe in self.foes_within(caster, at, reach) {
             if !self.spell_reaches(ability.id(), foe) {
                 continue;
             }

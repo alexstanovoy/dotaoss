@@ -375,7 +375,9 @@ impl World {
             return;
         };
         let amp = self.outgoing_spell_amp_bp(Some(unit), Dk::Magical);
-        for enemy in self.enemy_area_targets(unit, at, i32::from(radius), false) {
+        for enemy in
+            self.enemy_area_targets(unit, at, crate::game::Radius::aoe(i32::from(radius)), false)
+        {
             self.push_spell_hit(
                 Some(unit),
                 Ab::BLADE_FURY,

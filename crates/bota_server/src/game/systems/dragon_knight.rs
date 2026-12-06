@@ -116,7 +116,7 @@ impl World {
         }
         let amp = self.outgoing_spell_amp_bp(Some(dk), Dk::Magical);
         let mut targets = if aoe > 0 {
-            self.enemy_area_targets(dk, uc.to, aoe, true)
+            self.enemy_area_targets(dk, uc.to, crate::game::Radius::aoe(aoe), true)
         } else {
             self.area_targets_from([])
         };
@@ -266,7 +266,8 @@ impl World {
         let mut affected = self.area_targets_from([on]);
         if !is_structure && splash_r > 0 && splash_pct > 0 {
             let splash_dmg = blow.dealt_damage.percent(splash_pct).health();
-            for v in self.enemy_area_targets(by, blow.at, splash_r, true) {
+            for v in self.enemy_area_targets(by, blow.at, crate::game::Radius::aoe(splash_r), true)
+            {
                 if v == on {
                     continue;
                 }

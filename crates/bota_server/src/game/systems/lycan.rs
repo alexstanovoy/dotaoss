@@ -378,7 +378,9 @@ impl World {
             }
         }
         for origin in origins {
-            for enemy in self.enemy_area_targets(caster, origin, radius, true) {
+            for enemy in
+                self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
+            {
                 if !victims.contains(&enemy) {
                     victims.push(enemy);
                 }

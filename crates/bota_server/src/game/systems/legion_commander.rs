@@ -62,7 +62,8 @@ impl World {
             return false;
         };
         let radius = self.lv_int(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS_V.radius, lvl);
-        let enemies = self.enemy_area_targets(caster, origin, radius, true);
+        let enemies =
+            self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true);
         if !enemies.is_empty() {
             let total_dmg = self.overwhelming_odds_damage(caster, lvl, &enemies);
             let eligible_post_mr = self.hit_overwhelming_odds(caster, lvl, total_dmg, &enemies);

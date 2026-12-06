@@ -268,7 +268,8 @@ impl World {
                 self.add_fow_viewer(side, center, vis, 60);
             }
         }
-        let victims = self.enemy_area_targets(caster, center, radius, true);
+        let victims =
+            self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
         for victim in victims {
             if damage > 0 {
                 self.push_spell_hit(
@@ -829,7 +830,12 @@ impl World {
             } else {
                 ModFlags::SILENCED
             };
-            let victims = self.enemy_area_targets(storm.owner, storm.center, storm.radius, true);
+            let victims = self.enemy_area_targets(
+                storm.owner,
+                storm.center,
+                crate::game::Radius::aoe(storm.radius),
+                true,
+            );
             for victim in victims {
                 if do_pulse && pulse_dmg > 0 {
                     self.push_spell_hit(
@@ -1009,7 +1015,9 @@ impl World {
                     &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V.effect_radius,
                     0,
                 );
-                for victim in self.enemy_area_targets(target, origin, radius, true) {
+                for victim in
+                    self.enemy_area_targets(target, origin, crate::game::Radius::aoe(radius), true)
+                {
                     self.trigger_repulsion_on_victim(target, victim, origin, false);
                 }
             }

@@ -33,7 +33,13 @@ pub(crate) fn is_bubble(ability: NeutralAbility) -> bool {
 }
 
 impl World {
-    pub(super) fn burst_bubble(&mut self, on: Entity, ability: NeutralAbility, level: u8) {
+    pub(super) fn burst_bubble(
+        &mut self,
+        on: Entity,
+        source: Option<Entity>,
+        ability: NeutralAbility,
+        level: u8,
+    ) {
         let Some((absorb, heal_pct, radius)) = bubble_of(ability) else {
             return;
         };
@@ -44,7 +50,19 @@ impl World {
         let (Some(side), Some(at)) = (self.team.get(on).copied(), self.pos(on)) else {
             return;
         };
-        let reach = rules::units(radius);
+        let caster = source.unwrap_or(on);
+        let reach = if radius > 0 {
+            self.widened_of(
+                caster,
+                self.devour_ability_radius(
+                    caster,
+                    Some(bota_proto::Inflictor::Ability(ability.id())),
+                    radius,
+                ),
+            )
+        } else {
+            rules::units(0)
+        };
         for ally in self.entities.iter().collect::<Vec<_>>() {
             let near =
                 ally == on || (radius > 0 && self.pos(ally).is_some_and(|p| p.within(at, reach)));

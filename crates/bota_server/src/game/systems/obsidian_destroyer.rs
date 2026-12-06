@@ -369,8 +369,12 @@ impl World {
             let Some(center) = self.pos(unit) else {
                 return;
             };
-            let mut targets =
-                self.enemy_area_targets(prison.caster, center, prison.damage_radius, true);
+            let mut targets = self.enemy_area_targets(
+                prison.caster,
+                center,
+                crate::game::Radius::aoe(prison.damage_radius),
+                true,
+            );
             if prison.is_enemy && self.alive(unit) && !targets.contains(&unit) {
                 targets.push(unit);
             }
@@ -501,7 +505,8 @@ impl World {
         let caster_max_mp = self.stats.get(caster).map_or(0, |s| s.max_mana.to_int());
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
-        let mut victims = self.enemy_area_targets(caster, aim, radius, true);
+        let mut victims =
+            self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true);
         victims.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero));
 
         // Sanity's Eclipse also hits enemy heroes currently banished in Astral Imprisonment.

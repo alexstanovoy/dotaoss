@@ -329,7 +329,7 @@ impl World {
         let radius = self.lv_int(caster, &PULSE_NOVA_V.radius, level);
         let damage = self.lv_int(caster, &PULSE_NOVA_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        for victim in self.enemy_area_targets(caster, pos, radius, true) {
+        for victim in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             self.push_spell_hit(
                 Some(caster),
                 Ab::PULSE_NOVA,
@@ -406,7 +406,8 @@ impl World {
         amp: i32,
         stun_ticks: u32,
     ) {
-        for victim in self.enemy_area_targets(owner, center, radius, true) {
+        for victim in self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
+        {
             self.push_spell_hit(
                 Some(owner),
                 Ab::SPLIT_EARTH,
@@ -567,7 +568,9 @@ impl World {
             // Continuous Basic Dispel on caster and nearby non-invulnerable enemies.
             self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
             let radius = self.lv_int(caster, &GREATER_LIGHTNING_STORM_V.radius, 0);
-            for victim in self.enemy_area_targets(caster, pos, radius, false) {
+            for victim in
+                self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), false)
+            {
                 if !self.blocks_instant_effect(victim, false) {
                     self.dispel(victim, Dispel::Buffs, DispelPower::Basic);
                 }
@@ -647,7 +650,12 @@ impl World {
                     && let Some(pos) = self.pos(nova.owner)
                 {
                     let radius = self.lv_int(nova.owner, &PULSE_NOVA_V.radius, lvl);
-                    let mut candidates = self.enemy_area_targets(nova.owner, pos, radius, true);
+                    let mut candidates = self.enemy_area_targets(
+                        nova.owner,
+                        pos,
+                        crate::game::Radius::aoe(radius),
+                        true,
+                    );
                     let hero = |e: &Entity| self.kind.get(*e) == Some(&UnitKind::Hero);
                     if candidates.iter().any(hero) {
                         candidates.retain(hero);

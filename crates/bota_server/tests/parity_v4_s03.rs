@@ -608,9 +608,16 @@ fn s03_06_broodmother_spinners_snare_casts_globally_on_distant_web() {
     arena.place(0, RADIANT);
     arena.place(1, RADIANT + Vec2::from_ints(1800, 0));
 
-    // Place a Spin Web at RADIANT, then move Broodmother 1600u away.
+    // Place a Spin Web at RADIANT (0.4s cast point + turn), then move Broodmother 1600u away.
+    let web_slot = arena.slot(0, AbilityId::SPIN_WEB);
+    let charges_before = arena.hero(0).abilities[usize::from(web_slot.0)].charges;
     arena.cast(0, AbilityId::SPIN_WEB, Target::Pos(RADIANT));
-    arena.advance(10);
+    assert!(
+        arena.until(30, |a| {
+            a.hero(0).abilities[usize::from(web_slot.0)].charges < charges_before
+        }),
+        "setup precondition: Spin Web must finish casting before Broodmother relocates"
+    );
     let far = RADIANT + Vec2::from_ints(-1600, 0);
     arena.place(0, far);
     let snare_slot = arena.slot(0, AbilityId::STICKY_SNARE);

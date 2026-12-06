@@ -47,14 +47,6 @@ impl Radius {
     }
 }
 
-/// Deprecated: prefer [`Radius::aoe`] or [`Radius::fixed`]; a bare number is taken as
-/// [`Radius::aoe`] until remaining callers migrate (`rustc` denies `#[deprecated]` on trait impls).
-impl From<i32> for Radius {
-    fn from(radius: i32) -> Self {
-        Self::aoe(radius)
-    }
-}
-
 /// Whose units an area query takes, as seen from its [`AreaQuery::side`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Allegiance {
@@ -267,14 +259,14 @@ impl World {
         &self,
         caster: Entity,
         center: Vec2,
-        radius: impl Into<Radius>,
+        radius: Radius,
         pierces_bkb: bool,
     ) -> Option<AreaQuery> {
         self.area_query(
             caster,
             Allegiance::Enemies,
             center,
-            radius.into(),
+            radius,
             pierces_bkb.into(),
         )
     }
@@ -335,7 +327,7 @@ impl World {
         &self,
         caster: Entity,
         center: Vec2,
-        radius: impl Into<Radius>,
+        radius: Radius,
         pierces_bkb: bool,
     ) -> AreaTargets {
         self.enemy_area_query(caster, center, radius, pierces_bkb)
@@ -634,6 +626,5 @@ mod tests {
         };
         assert_eq!(reach(Radius::fixed(150)), Fixed::from_int(150));
         assert_eq!(reach(Radius::aoe(150)), Fixed::from_int(250));
-        assert_eq!(reach(Radius::from(150)), Fixed::from_int(250));
     }
 }

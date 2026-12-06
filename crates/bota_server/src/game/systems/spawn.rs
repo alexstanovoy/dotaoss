@@ -1062,7 +1062,7 @@ impl World {
             }
             SummonIntent::Attack { .. } => None,
             SummonIntent::NearbyEnemy => self
-                .enemy_area_query(unit, pos, def.acquisition, true)
+                .enemy_area_query(unit, pos, crate::game::Radius::aoe(def.acquisition), true)
                 .and_then(|query| self.acquire(unit, query, crate::game::Prefer::HeroThenNearest))
                 .and_then(|target| {
                     self.pos(target)

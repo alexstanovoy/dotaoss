@@ -917,7 +917,12 @@ impl World {
             if let Some(t) = self.transform.get_mut(hop.jumper) {
                 t.step_to(land_pos);
             }
-            let victims = self.enemy_area_targets(hop.caster, land_pos, hop.impact_radius, true);
+            let victims = self.enemy_area_targets(
+                hop.caster,
+                land_pos,
+                crate::game::Radius::aoe(hop.impact_radius),
+                true,
+            );
             for v in victims {
                 self.push_spell_hit(
                     Some(hop.caster),
@@ -1038,7 +1043,12 @@ impl World {
         } else {
             Ab::MORTIMER_KISSES
         };
-        let victims = self.enemy_area_targets(g.owner, g.target_pos, g.impact_radius, true);
+        let victims = self.enemy_area_targets(
+            g.owner,
+            g.target_pos,
+            crate::game::Radius::aoe(g.impact_radius),
+            true,
+        );
         for v in victims {
             if g.impact_damage > 0 {
                 self.push_spell_hit(

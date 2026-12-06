@@ -381,7 +381,12 @@ impl World {
             return None;
         }
         let bounce_r = self.lv_int(acorn.caster, &HOODWINK_ACORN_SHOT_V.bounce_range, lvl);
-        let mut candidates = self.enemy_area_targets(acorn.caster, impact_pos, bounce_r, true);
+        let mut candidates = self.enemy_area_targets(
+            acorn.caster,
+            impact_pos,
+            crate::game::Radius::aoe(bounce_r),
+            true,
+        );
         // A bounce finds what stands in the fog, but not what is invisible to Hoodwink's side.
         let side = self.team.get(acorn.caster).copied();
         candidates.retain(|&e| {
@@ -537,7 +542,9 @@ impl World {
             flags: ModFlags::STUNNED.and(ModFlags::ZERO_VISION),
         };
 
-        let Some(query) = self.enemy_area_query(caster, center, radius, true) else {
+        let Some(query) =
+            self.enemy_area_query(caster, center, crate::game::Radius::aoe(radius), true)
+        else {
             return;
         };
         for enemy in self.area_targets(query.seen_by(query.side)) {
@@ -930,7 +937,7 @@ impl World {
             ]),
             undispellable: false,
         };
-        for enemy in self.enemy_area_targets(caster, cur, radius, true) {
+        for enemy in self.enemy_area_targets(caster, cur, crate::game::Radius::aoe(radius), true) {
             if self.hoodwink.boomerangs[idx].hit.contains(&enemy) {
                 continue;
             }

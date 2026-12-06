@@ -435,7 +435,12 @@ impl World {
             if self.alive(origin)
                 && let Some(pos) = self.pos(origin)
             {
-                victims.extend(self.enemy_area_targets(owner, pos, radius, true));
+                victims.extend(self.enemy_area_targets(
+                    owner,
+                    pos,
+                    crate::game::Radius::aoe(radius),
+                    true,
+                ));
             }
         }
         victims.sort_unstable_by_key(|&unit| unit);

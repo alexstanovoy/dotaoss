@@ -360,7 +360,7 @@ impl World {
                         RemovalReason::Expired | RemovalReason::Dispelled | RemovalReason::Consumed
                     ) =>
             {
-                self.burst_bubble(unit, ability, level);
+                self.burst_bubble(unit, removed.source, ability, level);
             }
             ModifierKind::Cyclone {
                 drop_damage,

@@ -66,7 +66,12 @@ impl World {
                 control: Control::Root,
                 effect: EffectId::EARTHBIND,
             };
-            let victims = self.enemy_area_targets(net.caster, net.at, radius, false);
+            let victims = self.enemy_area_targets(
+                net.caster,
+                net.at,
+                crate::game::Radius::aoe(radius),
+                false,
+            );
             for victim in victims {
                 if self.kind.get(victim) == Some(&UnitKind::Roshan) {
                     continue;
@@ -202,7 +207,7 @@ impl World {
         let radius = self.lv_int(caster, &MEEPO_POOF_V.radius, level);
         let damage = self.lv_int(caster, &MEEPO_POOF_V.poof_damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let victims = self.enemy_area_targets(caster, at, radius, false);
+        let victims = self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), false);
         for &victim in victims.iter() {
             let ability = AbilityId::POOF;
             self.push_spell_hit(
@@ -454,7 +459,7 @@ impl World {
         );
         let duration = self.lv_ticks(caster, &MEEPO_FLING_RELEASE_V.fling_slow_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let victims = self.enemy_area_targets(caster, at, radius, false);
+        let victims = self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), false);
         for &victim in victims.iter() {
             let ability = AbilityId::FLING_RELEASE;
             self.push_spell_hit(

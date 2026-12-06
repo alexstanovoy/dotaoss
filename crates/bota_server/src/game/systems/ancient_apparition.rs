@@ -244,7 +244,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let victims = if aoe > 0 {
-            self.enemy_area_targets(caster, to, aoe, true)
+            self.enemy_area_targets(caster, to, crate::game::Radius::aoe(aoe), true)
         } else if let Some(on) = primary {
             self.area_targets_from([on])
         } else {
@@ -688,8 +688,12 @@ impl World {
         if vis_r > 0 {
             self.add_fow_viewer(hail.team, hail.target_pos, vis_r, 120);
         }
-        let victims =
-            self.enemy_area_targets(hail.owner, hail.target_pos, hail.explosion_radius, true);
+        let victims = self.enemy_area_targets(
+            hail.owner,
+            hail.target_pos,
+            crate::game::Radius::aoe(hail.explosion_radius),
+            true,
+        );
         for victim in victims {
             self.apply_ice_blast_debuff(hail, victim);
             if hail.impact_dmg > 0 {
@@ -736,7 +740,12 @@ impl World {
             vz.next_dmg_in -= 1;
             false
         };
-        let victims = self.enemy_area_targets(vz.owner, vz.center, vz.radius, true);
+        let victims = self.enemy_area_targets(
+            vz.owner,
+            vz.center,
+            crate::game::Radius::aoe(vz.radius),
+            true,
+        );
         let pulse_dmg = (vz.dps * i32::from(ICE_VORTEX_TICK_INTERVAL)
             / rules::TICKS_PER_SECOND as i32)
             .max(i32::from(vz.dps > 0));

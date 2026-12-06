@@ -193,13 +193,17 @@ fn radius_query_respects_bkb_invulnerability_aoe_and_slot_order() {
     f.world.refresh_stats();
 
     // 1. `enemy_area_targets`: returns entities in ascending Entity index order.
-    let enemies = f.world.enemy_area_targets(f.hero, f.mid, 350, false);
+    let enemies = f
+        .world
+        .enemy_area_targets(f.hero, f.mid, crate::game::Radius::aoe(350), false);
     assert_eq!(&*enemies, &[f.foe, c1]);
     assert!(enemies.windows(2).all(|w| w[0].index() < w[1].index()));
 
     // AoE bonus widens the radius so `c2` at 450u is reached by 380u + 80u AoE bonus.
     f.world.stats.get_mut(f.hero).expect("stats").aoe_bonus = 80;
-    let widened_enemies = f.world.enemy_area_targets(f.hero, f.mid, 380, false);
+    let widened_enemies =
+        f.world
+            .enemy_area_targets(f.hero, f.mid, crate::game::Radius::aoe(380), false);
     assert_eq!(&*widened_enemies, &[f.foe, c1, c2]);
     f.world.stats.get_mut(f.hero).expect("stats").aoe_bonus = 0;
 
@@ -211,11 +215,13 @@ fn radius_query_respects_bkb_invulnerability_aoe_and_slot_order() {
     );
     f.world.refresh_stats();
     assert_eq!(
-        &*f.world.enemy_area_targets(f.hero, f.mid, 500, false),
+        &*f.world
+            .enemy_area_targets(f.hero, f.mid, crate::game::Radius::aoe(500), false),
         &[f.foe, c1, c2]
     );
     assert_eq!(
-        &*f.world.enemy_area_targets(f.hero, f.mid, 500, true),
+        &*f.world
+            .enemy_area_targets(f.hero, f.mid, crate::game::Radius::aoe(500), true),
         &[f.foe, c1, c2]
     );
 
@@ -230,7 +236,8 @@ fn radius_query_respects_bkb_invulnerability_aoe_and_slot_order() {
         .put_modifier(c2, Modifier::new(invuln_mod, Some(c2), None, Some(100)));
     f.world.refresh_stats();
     assert_eq!(
-        &*f.world.enemy_area_targets(f.hero, f.mid, 500, true),
+        &*f.world
+            .enemy_area_targets(f.hero, f.mid, crate::game::Radius::aoe(500), true),
         &[f.foe, c1]
     );
 }

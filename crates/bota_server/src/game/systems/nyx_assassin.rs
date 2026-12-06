@@ -220,7 +220,8 @@ impl World {
                 .lv_ticks(caster, &NYX_ASSASSIN_SPIKED_CARAPACE_V.stun_duration, level)
                 .max(1);
             // Raw `radius` passed to `enemy_area_targets` (already widens by AoE bonus!).
-            let victims = self.enemy_area_targets(caster, pos, radius, false);
+            let victims =
+                self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), false);
             for victim in victims {
                 self.apply_ability_stat_mod(
                     victim,

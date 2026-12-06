@@ -976,6 +976,16 @@ impl AbilityDef {
         self
     }
 
+    /// Canonical Dota 2 script key for this ability, matching the client/Lua KV registry even when
+    /// the append-only wire key differs.
+    pub const fn dota_key(&self) -> &'static str {
+        if crate::item_data::str_eq(self.key, "bota_odobenus_snowball_shot") {
+            "warpine_raider_seed_shot"
+        } else {
+            self.key
+        }
+    }
+
     #[must_use]
     pub const fn with_resisted_channel(mut self, resisted_channel: bool) -> Self {
         self.resisted_channel = resisted_channel;

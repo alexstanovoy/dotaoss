@@ -257,7 +257,8 @@ impl World {
             |ticks: u32| i64::from(dps) * i64::from(ticks) / i64::from(rules::TICKS_PER_SECOND);
         let damage = (paid(elapsed) - paid(before)) as i32;
         let allies = self.allies_in_radius(caster, center, radius, true);
-        let enemies = self.enemy_area_targets(caster, center, radius, true);
+        let enemies =
+            self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for (target, ally) in allies
             .into_iter()
@@ -395,7 +396,7 @@ impl World {
         aoe: i32,
         stun_ticks: u32,
     ) {
-        for enemy in self.enemy_area_targets(caster, aim, aoe, true) {
+        for enemy in self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(aoe), true) {
             self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::Stunned,
@@ -537,7 +538,9 @@ impl World {
         };
         let dmg = FLAMING_FISTS_PURE_DAMAGE[lvl.min(2)];
         let amp = self.outgoing_spell_amp_bp(Some(by), DamageKind::Pure);
-        for enemy in self.enemy_area_targets(by, at, FLAMING_FISTS_RADIUS, true) {
+        for enemy in
+            self.enemy_area_targets(by, at, crate::game::Radius::aoe(FLAMING_FISTS_RADIUS), true)
+        {
             let mut hit = Hit::spell(
                 Some(by),
                 Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING)),
@@ -562,7 +565,7 @@ impl World {
             return;
         }
         let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
-        for enemy in self.enemy_area_targets(owner, pos, rad, true) {
+        for enemy in self.enemy_area_targets(owner, pos, crate::game::Radius::aoe(rad), true) {
             let dealt = if self.is_hero(enemy) {
                 dmg
             } else {
@@ -716,7 +719,8 @@ impl World {
             },
             ModFlags::NONE,
         );
-        for enemy in self.enemy_area_targets(owner, center, radius, true) {
+        for enemy in self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
+        {
             self.apply_ability_mod(
                 enemy,
                 slow_mod,
@@ -771,7 +775,9 @@ impl World {
             let dmg = (base_dmg + elapsed_secs * dps).min(max_dmg);
             if dmg > 0 {
                 let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
-                for enemy in self.enemy_area_targets(owner, center, radius, true) {
+                for enemy in
+                    self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
+                {
                     self.push_spell_hit(
                         Some(owner),
                         AbilityId::UPHEAVAL,
@@ -813,7 +819,12 @@ impl World {
             for (golem, lvl, pos) in golems {
                 let dps = GOLEM_IMMOLATION_DPS[lvl];
                 let amp = self.outgoing_spell_amp_bp(Some(golem), DamageKind::Magical);
-                for enemy in self.enemy_area_targets(golem, pos, GOLEM_IMMOLATION_RADIUS, true) {
+                for enemy in self.enemy_area_targets(
+                    golem,
+                    pos,
+                    crate::game::Radius::aoe(GOLEM_IMMOLATION_RADIUS),
+                    true,
+                ) {
                     self.push_spell_hit(
                         Some(golem),
                         AbilityId::CHAOTIC_OFFERING,
@@ -838,7 +849,7 @@ impl World {
             .collect();
         for (imp, pos) in imps {
             if let Some(target) = self
-                .enemy_area_query(imp, pos, 1200, true)
+                .enemy_area_query(imp, pos, crate::game::Radius::aoe(1200), true)
                 .and_then(|query| self.acquire(imp, query, Prefer::HeroThenNearest))
                 && let Some(tpos) = self.pos(target)
             {

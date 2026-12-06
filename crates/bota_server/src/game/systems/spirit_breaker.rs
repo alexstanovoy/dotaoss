@@ -198,7 +198,12 @@ impl World {
             .collect();
         for sb in chargers {
             let next_target = self
-                .enemy_area_targets(sb, fallen_pos, CHARGE_RETARGET_RADIUS, true)
+                .enemy_area_targets(
+                    sb,
+                    fallen_pos,
+                    crate::game::Radius::aoe(CHARGE_RETARGET_RADIUS),
+                    true,
+                )
                 .into_iter()
                 .filter(|&e| e != fallen && self.alive(e))
                 .min_by_key(|&e| {
@@ -822,7 +827,12 @@ impl World {
         let gb_lvl = self.carried_level(caster, AbilityId::GREATER_BASH);
         if gb_lvl > 0 {
             let bash_radius = self.lv_int(caster, &data.bash_radius, idx);
-            let near = self.enemy_area_targets(caster, new_pos, bash_radius, true);
+            let near = self.enemy_area_targets(
+                caster,
+                new_pos,
+                crate::game::Radius::aoe(bash_radius),
+                true,
+            );
             for enemy in near {
                 if enemy != target && !self.has_sb_effect(enemy, EffectId::GREATER_BASH_KNOCKBACK) {
                     self.apply_greater_bash(caster, enemy, gb_lvl, 1);

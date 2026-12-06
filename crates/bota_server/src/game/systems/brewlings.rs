@@ -138,7 +138,7 @@ impl World {
         let radius = self.lv_int(caster, &BREWMASTER_STORM_DISPEL_MAGIC_V.radius, level);
         let damage = self.lv_int(caster, &BREWMASTER_STORM_DISPEL_MAGIC_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let enemies = self.enemy_area_targets(caster, aim, radius, false);
+        let enemies = self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), false);
         for &enemy in enemies.iter() {
             if !self.blocks_instant_effect(enemy, false) {
                 self.dispel(enemy, crate::game::Dispel::Buffs, DispelPower::Basic);
@@ -322,7 +322,8 @@ impl World {
                 level,
             );
             let amp = self.outgoing_spell_amp_bp(Some(burner), DamageKind::Magical);
-            let victims = self.enemy_area_targets(burner, from, radius, false);
+            let victims =
+                self.enemy_area_targets(burner, from, crate::game::Radius::aoe(radius), false);
             for &victim in victims.iter() {
                 let ability = AbilityId::PERMANENT_IMMOLATION;
                 self.push_spell_hit(

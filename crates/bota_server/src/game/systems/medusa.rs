@@ -524,7 +524,12 @@ impl World {
 
     fn next_snake_target(&self, snake: &MysticSnakeFlight) -> Option<Entity> {
         let mut candidates: Vec<(i64, u32, Entity)> = self
-            .enemy_area_targets(snake.owner, snake.pos, snake.bounce_radius, true)
+            .enemy_area_targets(
+                snake.owner,
+                snake.pos,
+                crate::game::Radius::aoe(snake.bounce_radius),
+                true,
+            )
             .into_iter()
             .filter(|e| !snake.hit.contains(e))
             .filter_map(|e| Some((self.pos(e)?.distance_squared(snake.pos), e.index().0, e)))
@@ -549,7 +554,12 @@ impl World {
                 continue;
             }
             let ring_radius = g.base_radius + i32::from(g.volleys_done) * g.radius_grow;
-            let victims = self.enemy_area_targets(g.owner, g.center, ring_radius, true);
+            let victims = self.enemy_area_targets(
+                g.owner,
+                g.center,
+                crate::game::Radius::aoe(ring_radius),
+                true,
+            );
             let now_tick = self.tick;
             for enemy in victims.into_iter().filter(|&enemy| g.struck.insert(enemy)) {
                 self.push_spell_hit(
@@ -607,7 +617,8 @@ impl World {
                 return false;
             };
             g.remaining_ticks -= 1;
-            let enemies = self.enemy_area_targets(g.owner, mpos, g.radius, true);
+            let enemies =
+                self.enemy_area_targets(g.owner, mpos, crate::game::Radius::aoe(g.radius), true);
             for enemy in enemies {
                 if g.petrified.contains(&enemy) {
                     continue;

@@ -567,7 +567,7 @@ impl World {
         center: Vec2,
         latch_radius: i32,
     ) -> Option<Entity> {
-        self.enemy_area_targets(caster, center, latch_radius, true)
+        self.enemy_area_targets(caster, center, crate::game::Radius::aoe(latch_radius), true)
             .into_iter()
             .filter(|&e| {
                 e != primary
@@ -940,7 +940,8 @@ impl World {
         let lvl = usize::from(sw.level);
         let d = &GRIMSTROKE_SPIRIT_WALK_V;
         let radius = self.lv_int(sw.caster, &d.radius, lvl);
-        let enemies = self.enemy_area_targets(sw.caster, center, radius, true);
+        let enemies =
+            self.enemy_area_targets(sw.caster, center, crate::game::Radius::aoe(radius), true);
         let threshold = self
             .lv_ticks(sw.caster, &d.max_threshold_duration, lvl)
             .max(1);

@@ -274,7 +274,8 @@ impl World {
         let wake_damage = self.lv_int(caster, numbers.wake_damage_limit, level).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), damage_kind);
         let kind = ModifierKind::state(EffectId::ECHO_STOMP_SLEEP, ModFlags::STUNNED);
-        for enemy in self.enemy_area_targets(caster, origin, radius, true) {
+        for enemy in self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
+        {
             self.push_spell_hit(
                 Some(caster),
                 AbilityId::ECHO_STOMP,

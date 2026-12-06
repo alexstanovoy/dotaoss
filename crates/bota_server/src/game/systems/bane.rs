@@ -213,7 +213,9 @@ impl World {
         if shard_radius > 0
             && let Some(pos) = self.pos(primary)
         {
-            for enemy in self.enemy_area_targets(caster, pos, shard_radius, true) {
+            for enemy in
+                self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(shard_radius), true)
+            {
                 if enemy == primary {
                     continue;
                 }

@@ -85,7 +85,7 @@ impl World {
         };
         let radius = self.lv_int(caster, &SILENCER_CURSE_OF_THE_SILENT_V.radius, level);
         let dur_ticks = self.lv_ticks(caster, &SILENCER_CURSE_OF_THE_SILENT_V.duration, level);
-        let enemies = self.enemy_area_targets(caster, aim, radius, true);
+        let enemies = self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
             self.apply_arcane_curse_to(caster, enemy, level, dur_ticks, AbilityId::ARCANE_CURSE);
         }
@@ -266,7 +266,8 @@ impl World {
             &SILENCER_GLAIVES_OF_WISDOM_V.bounce_range,
             usize::from(level),
         );
-        let mut candidates = self.enemy_area_targets(by, origin, radius, true);
+        let mut candidates =
+            self.enemy_area_targets(by, origin, crate::game::Radius::aoe(radius), true);
         candidates.retain(|&enemy| {
             enemy != on
                 && self.can_see_of(by, enemy)
@@ -396,7 +397,10 @@ impl World {
             else {
                 return false;
             };
-            (side, self.enemy_area_targets(caster, at, aoe, true))
+            (
+                side,
+                self.enemy_area_targets(caster, at, crate::game::Radius::aoe(aoe), true),
+            )
         } else {
             let Some(cast) =
                 self.validate_unit_cast(caster, AbilityId::LAST_WORD, target, None, false)

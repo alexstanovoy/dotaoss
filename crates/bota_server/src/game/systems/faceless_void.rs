@@ -303,7 +303,7 @@ impl World {
             dps_per: self.lv_int(fv, &d.damage_per_stack, lvl).max(0),
         };
         let mut stacks = 0i32;
-        for target in self.enemy_area_targets(fv, origin, radius, true) {
+        for target in self.enemy_area_targets(fv, origin, crate::game::Radius::aoe(radius), true) {
             stacks += self.apply_time_dilation_target(fv, target, duration, params);
         }
         if self.lv_int(fv, &d.self_buff, lvl) > 0 && stacks > 0 {
@@ -724,7 +724,12 @@ impl World {
             let tl_lvl = self.carried_level(dash.unit, Ab::TIME_LOCK);
             if tl_lvl > 0 {
                 let idx = usize::from(tl_lvl - 1).min(3);
-                for v in self.enemy_area_targets(dash.unit, land, dash.scepter_aoe, true) {
+                for v in self.enemy_area_targets(
+                    dash.unit,
+                    land,
+                    crate::game::Radius::aoe(dash.scepter_aoe),
+                    true,
+                ) {
                     self.trigger_time_lock(dash.unit, v, idx, 0);
                 }
             }

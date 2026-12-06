@@ -159,7 +159,8 @@ impl World {
         self.add_fow_viewer_with_truesight(side, spot, sight_rad, rules::units(ts_rad), sight_dur);
         let aoe = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.aoe_radius, lvl);
         let victims = if aoe > 0 {
-            let mut list = self.enemy_area_targets(caster, spot, aoe, true);
+            let mut list =
+                self.enemy_area_targets(caster, spot, crate::game::Radius::aoe(aoe), true);
             if let Some(p) = primary
                 && !list.contains(&p)
             {
@@ -227,7 +228,7 @@ impl World {
                 };
                 let spread = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.spread_aoe, lvl);
                 let chosen = self
-                    .enemy_area_targets(caster, spot, spread, true)
+                    .enemy_area_targets(caster, spot, crate::game::Radius::aoe(spread), true)
                     .into_iter()
                     .min_by_key(|&e| {
                         let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
@@ -301,7 +302,7 @@ impl World {
             },
             ModFlags::NONE,
         );
-        let mut cands = self.enemy_area_targets(caster, pos, range, true);
+        let mut cands = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(range), true);
         cands.retain(|&e| self.can_see_of(caster, e));
         cands.sort_unstable_by_key(|&e| {
             let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
@@ -378,7 +379,8 @@ impl World {
             return;
         }
         let bolt_lvl = usize::from(self.carried_level(zeus, AbilityId::LIGHTNING_BOLT).max(1) - 1);
-        let Some(query) = self.enemy_area_query(zeus, cpos, rad, true) else {
+        let Some(query) = self.enemy_area_query(zeus, cpos, crate::game::Radius::aoe(rad), true)
+        else {
             return;
         };
         if let Some(on) = self.area_targets(query.nearest()).into_iter().next()

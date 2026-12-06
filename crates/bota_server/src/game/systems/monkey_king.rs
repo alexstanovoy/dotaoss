@@ -661,7 +661,7 @@ impl World {
     fn primal_spring_victims(&self, caster: Entity, at: Vec2, level: u8) -> AreaTargets {
         let index = usize::from(level.saturating_sub(1)).min(3);
         let radius = self.lv_int(caster, &MONKEY_KING_PRIMAL_SPRING_V.impact_radius, index);
-        self.enemy_area_targets(caster, at, radius, true)
+        self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), true)
     }
 
     fn impact_primal_spring(
