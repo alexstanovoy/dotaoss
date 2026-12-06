@@ -354,7 +354,9 @@ impl Converter {
             current,
             |handle| {
                 self.active_seats.iter().find_map(|seat| {
-                    let hero = entities.get(seat.hero_ent_idx?).filter(|e| e.is_active())?;
+                    let hero = entities
+                        .by_handle(seat.hero_handle?)
+                        .filter(|e| e.is_active())?;
                     let paths = &self.layouts.get(&hero.class_id())?.items;
                     paths
                         .iter()

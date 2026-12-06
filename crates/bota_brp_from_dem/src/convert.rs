@@ -34,7 +34,7 @@ use dotadem::{
     Classes, CombatLogEntry, DemoMessage, DemoReader, Entities, Entity, FieldPath, FrameKind,
     Handle, Limits, Message, Serializers, StringTables, TickClock,
 };
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::catalogue::catalogue;
 use crate::combat_units::{CombatUnit, CombatUnits, UnitRole};
@@ -1396,7 +1396,7 @@ struct SeatInfo {
     team: Team,
     team_slot: usize,
     hero: HeroId,
-    hero_ent_idx: Option<u32>,
+    hero_handle: Option<Handle>,
 }
 
 /// One buffered pregame tick before `MatchStart` is flushed (allows clean pregame hero-swap
@@ -1639,6 +1639,9 @@ struct Converter {
     slot_serial: Vec<Option<u32>>,
     slot_generation: Vec<u32>,
     illusion_births: FxHashMap<u32, (Handle, u32)>,
+    // Generational / monotonic IDs for planted temp trees keyed by full Source 2 handle.
+    temp_tree_ids: FxHashMap<u32, u32>,
+    next_temp_tree_id: u32,
     // Track per-unit `(actor_ent_idx, ab_or_item_ent_idx)` and seat-level `(SlotId, ent_idx)`
     // mappings from the previous tick so orders resolve accurately for heroes, clones, couriers,
     // Spirit Bear, and controllable summons.
@@ -1771,6 +1774,8 @@ impl Converter {
             slot_serial: vec![None; MAX_ENTITY_SLOTS],
             slot_generation: vec![0; MAX_ENTITY_SLOTS],
             illusion_births: FxHashMap::default(),
+            temp_tree_ids: FxHashMap::default(),
+            next_temp_tree_id: 0,
             unit_ability_entity_map: FxHashMap::default(),
             ability_entity_map: FxHashMap::default(),
             unit_item_entity_map: FxHashMap::default(),
@@ -1863,6 +1868,19 @@ impl Converter {
             idx: entity.index(),
             generation: self.slot_generation[idx],
         }
+    }
+
+    fn planted_tree_id(&mut self, handle: Handle) -> u32 {
+        *self.temp_tree_ids.entry(handle.raw()).or_insert_with(|| {
+            let id = self.next_temp_tree_id;
+            self.next_temp_tree_id = id.wrapping_add(1);
+            id
+        })
+    }
+
+    fn prune_planted_tree_ids(&mut self, live_handles: &FxHashSet<u32>) {
+        self.temp_tree_ids
+            .retain(|raw, _| live_handles.contains(raw));
     }
 
     fn peek_entity_id(&self, ent_idx: u32) -> Option<EntityId> {
@@ -2208,7 +2226,7 @@ impl Converter {
             seats
                 .iter()
                 .find(|s| s.slot == slot)
-                .and_then(|s| Some((s.hero_ent_idx?, s.hero)))
+                .and_then(|s| Some((entities.by_handle(s.hero_handle?)?.index(), s.hero)))
         };
         let entity_id_of_index = |ent_idx: u32| -> Option<EntityId> {
             let idx = ent_idx as usize;
@@ -2484,7 +2502,7 @@ impl Converter {
             // consistency.
             for seat in &mut self.active_seats {
                 if let Some(latest) = seats.iter().find(|s| s.slot == seat.slot) {
-                    seat.hero_ent_idx = latest.hero_ent_idx;
+                    seat.hero_handle = latest.hero_handle;
                 }
             }
         }
@@ -3131,6 +3149,8 @@ impl Converter {
         self.sight_block = dota_map_data().initial_sight_block.clone();
         self.hero_entity_id.clear();
         self.illusion_births.clear();
+        self.temp_tree_ids.clear();
+        self.next_temp_tree_id = 0;
         self.hero_key_map.clear();
         self.summon_owner_map.clear();
         self.combat_units.clear();
@@ -3165,8 +3185,8 @@ impl Converter {
     fn read_roster(&self, entities: &Entities) -> Option<Vec<SeatInfo>> {
         let pr_ent = entities.by_handle(self.player_resource.handle?)?;
         let cat = catalogue();
-        let mut rad: Vec<(usize, usize, HeroId, Option<u32>)> = Vec::new();
-        let mut dire: Vec<(usize, usize, HeroId, Option<u32>)> = Vec::new();
+        let mut rad: Vec<(usize, usize, HeroId, Option<Handle>)> = Vec::new();
+        let mut dire: Vec<(usize, usize, HeroId, Option<Handle>)> = Vec::new();
 
         for pid in 0..MAX_PLAYER_RESOURCE_SLOTS {
             let team = read_i32(pr_ent, self.player_resource.player_team[pid].as_ref())
@@ -3198,7 +3218,7 @@ impl Converter {
             let tslot = tslot_raw
                 .and_then(|v| usize::try_from(v).ok())
                 .unwrap_or(pid);
-            let entry = (tslot, pid, hero_id, hero_handle.map(|h| h.index()));
+            let entry = (tslot, pid, hero_id, hero_handle);
             if team == Team::Radiant {
                 rad.push(entry);
             } else {
@@ -3221,18 +3241,18 @@ impl Converter {
                 && side.windows(2).all(|pair| pair[0].0 != pair[1].0)
         });
         let mut seats = Vec::with_capacity(rad.len() + dire.len());
-        for (i, (ts, pid, hero, ent_idx)) in rad.into_iter().enumerate() {
+        for (i, (ts, pid, hero, hero_handle)) in rad.into_iter().enumerate() {
             seats.push(SeatInfo {
                 slot: SlotId(if canonical_slots { ts } else { i } as u8),
                 player_id: pid,
                 team: Team::Radiant,
                 team_slot: ts.min(TEAM_DATA_SLOTS - 1),
                 hero,
-                hero_ent_idx: ent_idx,
+                hero_handle,
             });
         }
         let rad_len = seats.len();
-        for (i, (ts, pid, hero, ent_idx)) in dire.into_iter().enumerate() {
+        for (i, (ts, pid, hero, hero_handle)) in dire.into_iter().enumerate() {
             seats.push(SeatInfo {
                 slot: SlotId(if canonical_slots {
                     TEAM_DATA_SLOTS + ts
@@ -3243,7 +3263,7 @@ impl Converter {
                 team: Team::Dire,
                 team_slot: ts.min(TEAM_DATA_SLOTS - 1),
                 hero,
-                hero_ent_idx: ent_idx,
+                hero_handle,
             });
         }
         Some(seats)
@@ -3387,7 +3407,9 @@ impl Converter {
         for &ent in &active_entities {
             let idx = ent.index();
             let (layout_kind, team_path, name_idx, unit_name_st_idx, is_thinker_base) = {
-                let layout = &self.layouts[&ent.class_id()];
+                let Some(layout) = self.layouts.get(&ent.class_id()) else {
+                    continue;
+                };
                 (
                     layout.kind,
                     layout.team,
@@ -3418,7 +3440,7 @@ impl Converter {
                 && !self
                     .active_seats
                     .iter()
-                    .any(|seat| seat.hero_ent_idx == Some(idx))
+                    .any(|seat| seat.hero_handle == Some(ent.handle()))
                 && let Some((created_at, origin)) =
                     self.modifiers
                         .illusion_birth(ent.handle(), now_secs, tables, resolve_inflictor)
@@ -3452,12 +3474,12 @@ impl Converter {
             .handle
             .and_then(|h| entities.by_handle(h));
 
-        // Map primary hero entity index -> SeatInfo, and courier entity index -> SeatInfo.
-        let mut primary_hero_by_ent: FxHashMap<u32, SeatInfo> = FxHashMap::default();
-        let mut courier_by_ent: FxHashMap<u32, SeatInfo> = FxHashMap::default();
+        // Map primary hero entity handle -> SeatInfo, and courier entity handle -> SeatInfo.
+        let mut primary_hero_by_handle: FxHashMap<Handle, SeatInfo> = FxHashMap::default();
+        let mut courier_by_handle: FxHashMap<Handle, SeatInfo> = FxHashMap::default();
         for seat in &self.active_seats {
-            if let Some(h_idx) = seat.hero_ent_idx {
-                primary_hero_by_ent.insert(h_idx, *seat);
+            if let Some(h) = seat.hero_handle {
+                primary_hero_by_handle.insert(h, *seat);
             }
             let (td_paths, td_ent) = match seat.team {
                 Team::Radiant => (&self.radiant_data, rad_ent),
@@ -3470,7 +3492,7 @@ impl Converter {
                     .and_then(|p| td.handle_at(p))
                     .filter(|h| h.is_valid())
             {
-                courier_by_ent.insert(ch.index(), *seat);
+                courier_by_handle.insert(ch, *seat);
             }
         }
 
@@ -3535,7 +3557,10 @@ impl Converter {
         let mut candidate_units = Vec::new();
         for &ent in &active_entities {
             let idx = ent.index();
-            let layout = &self.layouts[&ent.class_id()];
+            let handle = ent.handle();
+            let Some(layout) = self.layouts.get(&ent.class_id()) else {
+                continue;
+            };
             match layout.kind {
                 ClassKind::Ignore | ClassKind::PlayerController => continue,
                 ClassKind::GroundItem | ClassKind::Rune | ClassKind::TempTree => continue,
@@ -3550,12 +3575,12 @@ impl Converter {
                 .and_then(|p| ent.u64(p))
                 .unwrap_or(0);
             let max_hp = read_i32(ent, layout.max_hp.as_ref()).unwrap_or(0);
-            let is_primary_hero = primary_hero_by_ent.contains_key(&idx);
-            let is_courier = courier_by_ent.contains_key(&idx);
+            let is_primary_hero = primary_hero_by_handle.contains_key(&handle);
+            let is_courier = courier_by_handle.contains_key(&handle);
 
             // Check hero / courier alive status.
             if is_primary_hero {
-                let seat = primary_hero_by_ent[&idx];
+                let seat = primary_hero_by_handle[&handle];
                 let eid = live_unit_ids[&idx];
                 self.hero_entity_id.insert(seat.slot, eid);
                 if let Some(def) = bota_core::hero_def(seat.hero) {
@@ -3626,14 +3651,16 @@ impl Converter {
             }
         }
 
-        let visible_unit_set: FxHashMap<u32, EntityId> = candidate_units
-            .iter()
-            .filter_map(|&(ent, ..)| Some((ent.index(), *live_unit_ids.get(&ent.index())?)))
-            .collect();
-        let visible_handle_set: FxHashMap<u32, EntityId> = candidate_units
-            .iter()
-            .filter_map(|&(ent, ..)| Some((ent.handle().raw(), *live_unit_ids.get(&ent.index())?)))
-            .collect();
+        // Truncate candidate units to `MAX_VIEW_UNITS` BEFORE building the visible unit sets so
+        // modifier casters, teleports, and spirits never reference a truncated unit.
+        candidate_units.truncate(MAX_VIEW_UNITS);
+        let (visible_unit_set, visible_handle_set) = build_visible_unit_sets(
+            candidate_units
+                .iter()
+                .map(|&(ent, ..)| (ent.index(), ent.handle().raw())),
+            &live_unit_ids,
+            MAX_VIEW_UNITS,
+        );
 
         // Extract dead hero kits & dead courier bags for seats whose hero/courier did not stand.
         let pid_to_slot_snap = self.player_id_to_slot.clone();
@@ -3641,10 +3668,11 @@ impl Converter {
 
         for seat in self.active_seats.clone() {
             if hero_is_dead.get(&seat.slot).copied().unwrap_or(false)
-                && let Some(h_idx) = seat.hero_ent_idx
-                && let Some(ent) = entities.get(h_idx)
+                && let Some(h_handle) = seat.hero_handle
+                && let Some(ent) = entities.by_handle(h_handle)
+                && let Some(layout) = self.layouts.get(&ent.class_id())
             {
-                let layout = &self.layouts[&ent.class_id()];
+                let h_idx = ent.index();
                 let ab_pts = read_i32(ent, layout.ability_points.as_ref()).unwrap_or(0);
                 let hero_level = read_u32(ent, layout.level.as_ref())
                     .filter(|&l| l > 0)
@@ -3747,12 +3775,13 @@ impl Converter {
             }
         }
 
-        for (&c_idx, &seat) in &courier_by_ent {
-            if visible_unit_set.contains_key(&c_idx) {
+        for (&c_handle, &seat) in &courier_by_handle {
+            if visible_handle_set.contains_key(&c_handle.raw()) {
                 continue;
             }
-            if let Some(ent) = entities.get(c_idx) {
-                let layout = &self.layouts[&ent.class_id()];
+            if let Some(ent) = entities.by_handle(c_handle)
+                && let Some(layout) = self.layouts.get(&ent.class_id())
+            {
                 let respawn_time = read_f32(ent, layout.respawn_time.as_ref()).unwrap_or(0.0);
                 let respawn_ticks = deadline_to_ticks_left(respawn_time, now_secs).max(1);
                 let ckit = read_courier_kit(
@@ -3800,7 +3829,9 @@ impl Converter {
         };
         let mut geomancy_groups = FxHashMap::<SlotId, u8>::default();
         for &(meepo, (x, y), _, state, _) in &candidate_units {
-            let layout = &self.layouts[&meepo.class_id()];
+            let Some(layout) = self.layouts.get(&meepo.class_id()) else {
+                continue;
+            };
             if layout.kind != ClassKind::Hero(Some(HeroId::MEEPO))
                 || state & (unit_state::PASSIVES_DISABLED | unit_state::OUT_OF_GAME) != 0
                 || !has_modifier(meepo, "modifier_meepo_geomancy")
@@ -3813,12 +3844,12 @@ impl Converter {
                 .resolve_unit_owner(
                     meepo,
                     layout,
-                    &primary_hero_by_ent,
+                    &primary_hero_by_handle,
                     handle_to_team[&meepo.handle().raw()],
                 )
                 .or_else(|| {
-                    primary_hero_by_ent
-                        .get(&meepo.index())
+                    primary_hero_by_handle
+                        .get(&meepo.handle())
                         .map(|seat| seat.slot)
                 })
             {
@@ -3832,7 +3863,10 @@ impl Converter {
                 break;
             }
             let idx = ent.index();
-            let layout = &self.layouts[&ent.class_id()];
+            let handle = ent.handle();
+            let Some(layout) = self.layouts.get(&ent.class_id()) else {
+                continue;
+            };
             let base = *self
                 .unit_stats
                 .entry(idx)
@@ -3840,7 +3874,7 @@ impl Converter {
             let pos = source2_to_vec2(sx, sy);
             let facing = layout.pos.read_facing(ent);
             let eid = visible_unit_set[&idx];
-            let team = handle_to_team[&ent.handle().raw()];
+            let team = handle_to_team[&handle.raw()];
             let ent_name = entity_name(ent, layout.name_idx.as_ref(), tables);
             let npc_name = unit_name(
                 ent,
@@ -3863,14 +3897,14 @@ impl Converter {
 
             let unit_kind = match layout.kind {
                 ClassKind::Hero(hero_from_cls) => {
-                    if let Some(&seat) = primary_hero_by_ent.get(&idx) {
+                    if let Some(&seat) = primary_hero_by_handle.get(&handle) {
                         is_primary_hero = true;
                         hero_opt = Some(seat.hero);
                         owner_opt = Some(seat.slot);
                     } else {
                         // Illusion, clone (Meepo / Tempest Double / Dazzle Soul), or cross-hero replica.
                         owner_opt =
-                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_handle, team);
                         let actual_hero = hero_from_cls
                             .or_else(|| ent_name.and_then(|n| catalogue().hero_by_name(n)));
                         let owner_pick = owner_opt
@@ -3889,22 +3923,22 @@ impl Converter {
                     UnitKind::Hero
                 }
                 ClassKind::Courier => {
-                    owner_opt = courier_by_ent.get(&idx).map(|s| s.slot).or_else(|| {
-                        self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team)
+                    owner_opt = courier_by_handle.get(&handle).map(|s| s.slot).or_else(|| {
+                        self.resolve_unit_owner(ent, layout, &primary_hero_by_handle, team)
                     });
                     UnitKind::Courier
                 }
                 ClassKind::SpiritBear => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_handle, team);
                     }
                     UnitKind::CreepHero
                 }
                 ClassKind::LaneCreep => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_handle, team);
                     }
                     let name = npc_name.unwrap_or("");
                     creep_tier = Some(if name.contains("upgraded_mega") {
@@ -3925,7 +3959,7 @@ impl Converter {
                 ClassKind::SiegeCreep => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_handle, team);
                     }
                     creep_tier = Some(CreepTier::Normal);
                     UnitKind::CreepSiege
@@ -3933,7 +3967,7 @@ impl Converter {
                 ClassKind::NeutralCreep => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_handle, team);
                     }
                     if let Some(name) = npc_name {
                         let base_key = name.strip_suffix("_gold").unwrap_or(name);
@@ -3977,7 +4011,7 @@ impl Converter {
                 ClassKind::Summon => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_handle, team);
                     }
                     if !is_known_summon_class(&layout.class_name) {
                         *self
@@ -3991,7 +4025,7 @@ impl Converter {
                 ClassKind::Additive => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_handle, team);
                     }
                     summoned_kind(&layout.class_name, npc_name)
                 }
@@ -5005,11 +5039,14 @@ impl Converter {
         self.emit_tree_diffs(&felled_trees, &mut events);
 
         let mut acorn_sites = None;
+        let mut live_temp_tree_handles = FxHashSet::default();
         for &ent in &active_entities {
             if planted_trees.len() >= MAX_PLANTED_TREES {
                 break;
             }
-            let layout = &self.layouts[&ent.class_id()];
+            let Some(layout) = self.layouts.get(&ent.class_id()) else {
+                continue;
+            };
             if layout.kind != ClassKind::TempTree {
                 continue;
             }
@@ -5028,9 +5065,12 @@ impl Converter {
             let is_acorn = sites
                 .iter()
                 .any(|at| pos.within(*at, Fixed::from_ratio(1, 16)));
+            let handle = ent.handle();
+            live_temp_tree_handles.insert(handle.raw());
+            let tree_id = self.planted_tree_id(handle);
             planted_trees.push(pos);
             planted_tree_states.push(PlantedTreeView {
-                id: ent.index(),
+                id: tree_id,
                 pos,
                 kind: if is_acorn {
                     TreeKind::Acorn
@@ -5039,6 +5079,7 @@ impl Converter {
                 },
             });
         }
+        self.prune_planted_tree_ids(&live_temp_tree_handles);
         self.update_sight_block(&felled_trees, &planted_trees);
 
         let mut team_vision_sources = [Vec::new(), Vec::new()];
@@ -5063,7 +5104,9 @@ impl Converter {
         let mut public_ground = BTreeMap::new();
         for &ent in &active_entities {
             let idx = ent.index();
-            let layout = &self.layouts[&ent.class_id()];
+            let Some(layout) = self.layouts.get(&ent.class_id()) else {
+                continue;
+            };
             match layout.kind {
                 ClassKind::GroundItem => {
                     if loot.len() >= MAX_SNAPSHOT_LOOT {
@@ -5181,7 +5224,7 @@ impl Converter {
             now_secs,
             entities,
             tables,
-            &primary_hero_by_ent,
+            &primary_hero_by_handle,
             &visible_handle_set,
             &units,
         );
@@ -5533,7 +5576,7 @@ impl Converter {
         &self,
         ent: &Entity,
         layout: &UnitClassLayout,
-        primary_hero_by_ent: &FxHashMap<u32, SeatInfo>,
+        primary_hero_by_handle: &FxHashMap<Handle, SeatInfo>,
         unit_team: Team,
     ) -> Option<SlotId> {
         let on_unit_team = |slot: SlotId| -> bool {
@@ -5583,7 +5626,7 @@ impl Converter {
             {
                 return Some(slot);
             }
-            if let Some(seat) = primary_hero_by_ent.get(&owner_h.index())
+            if let Some(seat) = primary_hero_by_handle.get(&owner_h)
                 && seat.team == unit_team
             {
                 return Some(seat.slot);
@@ -5594,7 +5637,7 @@ impl Converter {
             .as_ref()
             .and_then(|p| ent.handle_at(p))
             .filter(|h| h.is_valid())
-            && let Some(seat) = primary_hero_by_ent.get(&npc_h.index())
+            && let Some(seat) = primary_hero_by_handle.get(&npc_h)
             && seat.team == unit_team
         {
             return Some(seat.slot);
@@ -5713,7 +5756,7 @@ impl Converter {
         now_secs: f32,
         entities: &Entities,
         tables: &StringTables,
-        primary_hero_by_ent: &FxHashMap<u32, SeatInfo>,
+        primary_hero_by_handle: &FxHashMap<Handle, SeatInfo>,
         visible_handle_set: &FxHashMap<u32, EntityId>,
         units: &[UnitView],
     ) -> Vec<TeleportView> {
@@ -5723,12 +5766,13 @@ impl Converter {
         }
         let mut by_slot: BTreeMap<SlotId, TeleportView> = BTreeMap::new();
         for tp in active {
-            let Some(&seat) = primary_hero_by_ent.get(&tp.parent_index) else {
+            let parent_handle = Handle::from_raw(tp.parent_handle);
+            let Some(&seat) = primary_hero_by_handle.get(&parent_handle) else {
                 continue;
             };
             if entities
-                .get(tp.parent_index)
-                .is_none_or(|e| e.handle().raw() != tp.parent_handle)
+                .by_handle(parent_handle)
+                .is_none_or(|e| !e.is_active())
             {
                 continue;
             }
@@ -7127,6 +7171,22 @@ fn observe_scepter_choice(
     chosen
 }
 
+fn build_visible_unit_sets(
+    candidates: impl IntoIterator<Item = (u32, u32)>,
+    live_unit_ids: &FxHashMap<u32, EntityId>,
+    max_units: usize,
+) -> (FxHashMap<u32, EntityId>, FxHashMap<u32, EntityId>) {
+    let mut visible_unit_set = FxHashMap::default();
+    let mut visible_handle_set = FxHashMap::default();
+    for (idx, raw_handle) in candidates.into_iter().take(max_units) {
+        if let Some(&eid) = live_unit_ids.get(&idx) {
+            visible_unit_set.insert(idx, eid);
+            visible_handle_set.insert(raw_handle, eid);
+        }
+    }
+    (visible_unit_set, visible_handle_set)
+}
+
 fn scepter_choice_order(option: u8) -> Order {
     Order::ChooseUpgrade {
         upgrade: bota_proto::UpgradeKind::Scepter,
@@ -8147,5 +8207,80 @@ mod tests {
             ),
             "hero 500u from pool_a must pluck pool_a, not pool_b 15000u away: {events:?}"
         );
+    }
+
+    #[test]
+    fn planted_tree_id_allocates_fresh_id_on_handle_serial_recycle() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        let first = Handle::new(77, 1);
+        let recycled = Handle::new(77, 2);
+
+        let id1 = converter.planted_tree_id(first);
+        assert_eq!(converter.planted_tree_id(first), id1);
+        let id2 = converter.planted_tree_id(recycled);
+        assert_ne!(
+            id1, id2,
+            "reused entity slot with a new serial must get a fresh planted-tree id"
+        );
+
+        let live: FxHashSet<u32> = [recycled.raw()].into_iter().collect();
+        converter.prune_planted_tree_ids(&live);
+        let id3 = converter.planted_tree_id(first);
+        assert_ne!(id3, id1);
+        assert_eq!(converter.planted_tree_id(recycled), id2);
+    }
+
+    #[test]
+    fn build_visible_unit_sets_omits_units_truncated_past_cap() {
+        let mut live_unit_ids = FxHashMap::default();
+        let mut candidates = Vec::new();
+        for i in 0..4u32 {
+            let h = Handle::new(10 + i, 1).raw();
+            live_unit_ids.insert(
+                10 + i,
+                EntityId {
+                    idx: 10 + i,
+                    generation: 1,
+                },
+            );
+            candidates.push((10 + i, h));
+        }
+
+        let (by_idx, by_handle) = build_visible_unit_sets(candidates.clone(), &live_unit_ids, 2);
+        assert_eq!(by_idx.len(), 2);
+        assert_eq!(by_handle.len(), 2);
+        assert!(by_idx.contains_key(&10) && by_idx.contains_key(&11));
+        assert!(!by_idx.contains_key(&12) && !by_idx.contains_key(&13));
+        assert!(
+            by_handle.contains_key(&candidates[0].1) && by_handle.contains_key(&candidates[1].1)
+        );
+        assert!(
+            !by_handle.contains_key(&candidates[2].1) && !by_handle.contains_key(&candidates[3].1)
+        );
+    }
+
+    #[test]
+    fn seat_info_hero_handle_tracks_full_handle_and_rejects_recycled_serial() {
+        let orig = Handle::new(42, 5);
+        let recycled = Handle::new(42, 6);
+        let seat = SeatInfo {
+            slot: SlotId(0),
+            player_id: 0,
+            team: Team::Radiant,
+            team_slot: 0,
+            hero: HeroId::AXE,
+            hero_handle: Some(orig),
+        };
+        let mut primary_by_handle = FxHashMap::default();
+        primary_by_handle.insert(orig, seat);
+
+        assert!(primary_by_handle.contains_key(&orig));
+        assert!(
+            !primary_by_handle.contains_key(&recycled),
+            "recycled entity slot with new serial must not alias the seat hero"
+        );
+        // Safe layout lookup returns None on unindexed class IDs without panicking.
+        let converter = Converter::new(&ConvertOptions::default());
+        assert!(!converter.layouts.contains_key(&u32::MAX));
     }
 }

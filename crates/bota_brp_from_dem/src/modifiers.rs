@@ -11,7 +11,7 @@ use bota_proto::game_limits::MAX_RELOCATE_WARNINGS;
 use bota_proto::limits::MAX_EFFECTS_PER_UNIT;
 use bota_proto::{
     AbilityId, EffectId, EffectView, EntityId, GroundZoneView, HeroUpgrades, Inflictor,
-    MAX_GROUND_ZONES_VIEW, RelocateWarning, Team,
+    RelocateWarning, Team,
 };
 use dotadem::modifiers::{ModifierEntry, ModifierEntryType};
 use dotadem::string_tables::Table;
@@ -52,7 +52,6 @@ pub(crate) struct LiveModifier {
 /// Extracted live `modifier_teleporting` record for `WorldView::teleports`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ActiveTeleportMod {
-    pub parent_index: u32,
     pub parent_handle: u32,
     pub destination_s2: (f64, f64),
     pub creation_time: f32,
@@ -400,7 +399,6 @@ impl ModifierTracker {
                 3.0
             };
             out.push(ActiveTeleportMod {
-                parent_index: m.parent_index,
                 parent_handle: m.parent_handle,
                 destination_s2: dest,
                 creation_time: m.creation_time,
@@ -479,9 +477,6 @@ impl ModifierTracker {
             .flatten()
             .filter(|modifier| !modifier.stats_only)
         {
-            if out.len() >= MAX_GROUND_ZONES_VIEW {
-                break;
-            }
             if m.is_expired(now_secs) {
                 continue;
             }
@@ -517,17 +512,19 @@ impl ModifierTracker {
             if !seen.insert((m.parent_handle, ability, radius)) {
                 continue;
             }
-            let id = out.len() as u32;
+            let formation_ticks =
+                ground_zone_formation_ticks(ability, m.creation_time, now_secs, remaining_ticks);
             out.push(GroundZoneView {
-                id,
+                id: 0,
                 ability,
                 team,
                 center: source2_to_vec2(x, y),
                 radius,
                 remaining_ticks,
-                formation_ticks: 0,
+                formation_ticks,
             });
         }
+        bota_core::visibility::finalize_ground_zones(None, &mut out);
         out
     }
 
@@ -682,7 +679,7 @@ impl ModifierTracker {
         // Deduplicate & sort deterministically by (EffectId, mod_index, serial_num).
         let mut ordered: BTreeMap<(u16, i32, i32), EffectView> = BTreeMap::new();
 
-        for m in self.for_entity(parent_index, parent_handle) {
+        for m in self.for_entity_stats(parent_index, parent_handle) {
             if m.is_expired(now_secs) {
                 continue;
             }
@@ -690,19 +687,11 @@ impl ModifierTracker {
                 continue;
             };
             let Some(effect_id) = cat.effect_by_key(name) else {
-                if !m.subtle {
+                if !m.stats_only && !m.subtle {
                     unmapped += 1;
                 }
                 continue;
             };
-            mapped += 1;
-            let (ticks_left, ticks_total) =
-                match modifier_ticks(m.creation_time, m.duration, now_secs) {
-                    Some((left, total)) => (Some(left), Some(total)),
-                    None => (None, None),
-                };
-            let stacks = m.projected_stacks(effect_id, now_secs);
-            let caster = m.caster_handle.and_then(&resolve_caster);
             let inflictor = m.ability_handle.and_then(&resolve_inflictor).or_else(|| {
                 use bota_proto::MapRuleSource;
                 match effect_id {
@@ -718,6 +707,20 @@ impl ModifierTracker {
                     _ => None,
                 }
             });
+            if m.stats_only
+                && (effect_id != EffectId::MISCHIEF_TRANSFORM
+                    || inflictor.is_some_and(|inf| inf != Inflictor::Ability(AbilityId::MISCHIEF)))
+            {
+                continue;
+            }
+            mapped += 1;
+            let (ticks_left, ticks_total) =
+                match modifier_ticks(m.creation_time, m.duration, now_secs) {
+                    Some((left, total)) => (Some(left), Some(total)),
+                    None => (None, None),
+                };
+            let stacks = m.projected_stacks(effect_id, now_secs);
+            let caster = m.caster_handle.and_then(&resolve_caster);
             ordered.insert(
                 (effect_id.0, m.mod_index, m.serial_num),
                 EffectView {
@@ -869,8 +872,42 @@ fn ground_zone_spec(name: &str) -> Option<(AbilityId, i32)> {
         "modifier_wisp_relocate_thinker" => Some((A::WISP_RELOCATE, 0)),
         "modifier_kunkka_ghost_ship_fire_cannons" => Some((A::GHOSTSHIP, 450)),
         "modifier_oracle_rain_of_destiny_aura" => Some((A::RAIN_OF_DESTINY, 650)),
+        "modifier_leshrac_split_earth_thinker" => Some((
+            A::SPLIT_EARTH,
+            bota_core::heroes::leshrac::data::LESHRAC_SPLIT_EARTH_V
+                .radius
+                .first()
+                .int(),
+        )),
         _ => None,
     }
+}
+
+fn ground_zone_formation_ticks(
+    ability: AbilityId,
+    creation_time: f32,
+    now_secs: f32,
+    remaining_ticks: u32,
+) -> u32 {
+    if ability == AbilityId::ARENA_OF_BLOOD && creation_time.is_finite() {
+        #[allow(
+            clippy::float_arithmetic,
+            reason = "computing Arena of Blood formation countdown from Source 2 GameTime_t"
+        )]
+        let formation_secs = bota_core::heroes::mars::data::MARS_ARENA_OF_BLOOD_V
+            .formation_time
+            .first()
+            .secs()
+            .0 as f32
+            / 1000.0;
+        #[allow(
+            clippy::float_arithmetic,
+            reason = "computing Arena of Blood formation deadline from Source 2 GameTime_t"
+        )]
+        return deadline_to_ticks_left(creation_time + formation_secs, now_secs)
+            .min(remaining_ticks);
+    }
+    0
 }
 
 fn is_tactical_thinker(name: &str) -> bool {
@@ -1304,5 +1341,205 @@ mod tests {
                 "{debuff} must classify as a movement slow"
             );
         }
+    }
+
+    fn modifier_names_tables(names: &[&str]) -> StringTables {
+        use dotadem::{Limits, StringTables};
+        fn varint(mut v: u64, out: &mut Vec<u8>) {
+            loop {
+                let mut b = (v & 0x7f) as u8;
+                v >>= 7;
+                if v != 0 {
+                    b |= 0x80;
+                }
+                out.push(b);
+                if v == 0 {
+                    break;
+                }
+            }
+        }
+        fn field_varint(f: u32, v: u64, out: &mut Vec<u8>) {
+            varint(u64::from(f) << 3, out);
+            varint(v, out);
+        }
+        fn field_bytes(f: u32, b: &[u8], out: &mut Vec<u8>) {
+            varint((u64::from(f) << 3) | 2, out);
+            varint(b.len() as u64, out);
+            out.extend_from_slice(b);
+        }
+        let mut bits: Vec<bool> = Vec::new();
+        let push_byte = |bits: &mut Vec<bool>, val: u8| {
+            for i in 0..8 {
+                bits.push(((val >> i) & 1) != 0);
+            }
+        };
+        for name in names {
+            bits.push(true); // incremental index
+            bits.push(true); // has key
+            bits.push(false); // no history reuse
+            for &b in name.as_bytes() {
+                push_byte(&mut bits, b);
+            }
+            push_byte(&mut bits, 0); // null terminator
+            bits.push(false); // no value
+        }
+        let mut raw = Vec::new();
+        let mut cur = 0u8;
+        let total_bits = bits.len();
+        for (i, bit) in bits.into_iter().enumerate() {
+            if bit {
+                cur |= 1 << (i % 8);
+            }
+            if i % 8 == 7 {
+                raw.push(cur);
+                cur = 0;
+            }
+        }
+        if !total_bits.is_multiple_of(8) || raw.is_empty() {
+            raw.push(cur);
+        }
+        let mut st_proto = Vec::new();
+        field_bytes(1, b"ModifierNames", &mut st_proto);
+        field_varint(2, names.len() as u64, &mut st_proto);
+        field_varint(3, 0, &mut st_proto);
+        field_varint(4, 0, &mut st_proto);
+        field_varint(5, 0, &mut st_proto);
+        field_varint(6, 0, &mut st_proto);
+        field_bytes(7, &raw, &mut st_proto);
+        field_varint(8, 0, &mut st_proto);
+
+        let mut tables = StringTables::new(Limits::default());
+        let msg = dotadem::Message::CreateStringTable(
+            dotadem::message::net::CreateStringTable::decode(&st_proto).expect("decode table"),
+        );
+        tables.apply_message(&msg, |_, _| {}).expect("apply table");
+        for (i, name) in names.iter().enumerate() {
+            assert_eq!(
+                tables.by_name("ModifierNames").unwrap().get(i).unwrap().key,
+                name.as_bytes()
+            );
+        }
+        tables
+    }
+
+    #[test]
+    fn active_ground_zones_prioritizes_public_zones_and_sets_arena_formation_ticks() {
+        let tables = modifier_names_tables(&[
+            "modifier_alchemist_acid_spray_thinker",
+            "modifier_mars_arena_of_blood",
+            "modifier_leshrac_split_earth_thinker",
+        ]);
+        let mut tracker = ModifierTracker::new();
+        let push_mod = |tracker: &mut ModifierTracker, idx: u32, class_idx: i32, dur: f32| {
+            let h = Handle::new(100 + idx, 1);
+            tracker.slots.push(Some(LiveModifier {
+                parent_index: h.index(),
+                parent_handle: h.raw(),
+                mod_index: 0,
+                serial_num: idx as i32 + 1,
+                modifier_class: Some(class_idx),
+                ability_level: 1,
+                stack_count: 0,
+                damage: None,
+                move_slow: None,
+                creation_time: 100.0,
+                duration: dur,
+                channel_time: 0.0,
+                caster_handle: Some(h.raw()),
+                aura_owner_handle: None,
+                aura: false,
+                ability_handle: None,
+                custom_entity_handle: None,
+                v_end: None,
+                subtle: false,
+                stats_only: false,
+            }));
+        };
+        // Fill past MAX_GROUND_ZONES_VIEW with Acid Spray first, then Arena and Split Earth.
+        for i in 0..bota_proto::limits::MAX_GROUND_ZONES_VIEW as u32 {
+            push_mod(&mut tracker, i, 0, 10.0);
+        }
+        let arena_idx = bota_proto::limits::MAX_GROUND_ZONES_VIEW as u32;
+        let split_idx = arena_idx + 1;
+        push_mod(&mut tracker, arena_idx, 1, 20.0);
+        push_mod(&mut tracker, split_idx, 2, 0.35);
+
+        let zones = tracker.active_ground_zones(
+            100.03,
+            &tables,
+            |h, _| Some((f64::from(h.index()) * 10.0, 0.0)),
+            |_| Some(Team::Radiant),
+        );
+        assert_eq!(zones.len(), bota_proto::limits::MAX_GROUND_ZONES_VIEW);
+        let split = zones
+            .iter()
+            .find(|z| z.ability == AbilityId::SPLIT_EARTH)
+            .expect("public Split Earth zone must survive MAX_GROUND_ZONES_VIEW cap");
+        let arena = zones
+            .iter()
+            .find(|z| z.ability == AbilityId::ARENA_OF_BLOOD)
+            .expect("Arena of Blood must be emitted");
+        assert!(
+            split.id < arena.id,
+            "public Split Earth must sort before non-public Arena of Blood"
+        );
+        assert!(
+            arena.formation_ticks > 0,
+            "Arena of Blood must report remaining formation ticks during wind-up"
+        );
+    }
+
+    #[test]
+    fn project_effects_retains_stats_only_mischief_transform_only() {
+        let tables = modifier_names_tables(&[
+            "modifier_monkey_king_transform",
+            "modifier_item_aghanims_shard",
+        ]);
+        let mut tracker = ModifierTracker::new();
+        let parent = Handle::new(12, 1);
+        for (slot, class_idx) in [(0usize, 0i32), (1, 1)] {
+            tracker.slots.push(Some(LiveModifier {
+                parent_index: parent.index(),
+                parent_handle: parent.raw(),
+                mod_index: slot as i32,
+                serial_num: slot as i32 + 1,
+                modifier_class: Some(class_idx),
+                ability_level: 1,
+                stack_count: 0,
+                damage: None,
+                move_slow: None,
+                creation_time: 100.0,
+                duration: 0.0,
+                channel_time: 0.0,
+                caster_handle: Some(parent.raw()),
+                aura_owner_handle: None,
+                aura: false,
+                ability_handle: None,
+                custom_entity_handle: None,
+                v_end: None,
+                subtle: false,
+                stats_only: true,
+            }));
+            tracker
+                .by_parent
+                .entry(parent.index())
+                .or_default()
+                .push(slot);
+        }
+
+        // `for_entity` keeps stat-only modifiers out of general display queries...
+        assert_eq!(tracker.for_entity(parent.index(), parent.raw()).count(), 0);
+        // ...while `project_effects` retains `MISCHIEF_TRANSFORM` and skips other stat-only rows.
+        let (effects, _, _) = tracker.project_effects(
+            parent.index(),
+            parent.raw(),
+            101.0,
+            &tables,
+            |_| None,
+            |_| None,
+            false,
+        );
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects[0].id, EffectId::MISCHIEF_TRANSFORM);
     }
 }
