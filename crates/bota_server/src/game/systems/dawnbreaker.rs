@@ -6,7 +6,8 @@ use bota_core::{
     isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target,
+    Vec2,
 };
 
 use crate::engine::Entity;
@@ -674,9 +675,7 @@ impl World {
         });
         if self.alive(g.owner) {
             let landed = self.resolve_landing_for(g.owner, clamp_to_map(g.center)).at;
-            if let Some(t) = self.transform.get_mut(g.owner) {
-                t.pos = landed;
-            }
+            self.place_unit(g.owner, landed, RelocationCause::Teleport);
             self.forget_walk(g.owner);
             self.ensure_stats(g.owner);
         }
@@ -785,7 +784,7 @@ impl World {
                     },
                 });
                 if let Some(t) = self.transform.get_mut(sb.caster) {
-                    t.pos = next;
+                    t.step_to(next);
                 }
                 self.moved(sb.caster, pos, next);
             }
@@ -961,7 +960,7 @@ impl World {
 
         let next_c = clamp_to_map(move_towards(cpos, h.midpoint, h.speed_per_tick));
         if let Some(t) = self.transform.get_mut(h.owner) {
-            t.pos = next_c;
+            t.step_to(next_c);
         }
         self.moved(h.owner, cpos, next_c);
         self.spawn_hammer_trail(h, cpos, next_c);
@@ -970,7 +969,7 @@ impl World {
         if arrived {
             let landed = self.resolve_landing_for(h.owner, next_c).at;
             if let Some(t) = self.transform.get_mut(h.owner) {
-                t.pos = landed;
+                t.step_to(landed);
             }
             self.forget_walk(h.owner);
         }

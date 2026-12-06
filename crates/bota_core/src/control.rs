@@ -131,6 +131,12 @@ pub enum Admission {
     Undecided,
 }
 
+/// The registered effect IDs that hold their bearer in place though their modifier is none of the
+/// stuns: a Hookshot's grip.
+pub const fn is_grip_effect(effect: EffectId) -> bool {
+    matches!(effect, EffectId::HOOKSHOT)
+}
+
 /// The registered effect IDs that force their bearer to attack a taunter.
 pub const fn is_taunt_effect(effect: EffectId) -> bool {
     matches!(

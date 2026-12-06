@@ -1189,9 +1189,7 @@ impl World {
         let dist = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.leap_distance, 0);
         let aim = point_ahead(origin, facing, rules::units(dist));
         let landed = self.resolve_landing_for(caster, aim).at;
-        if let Some(tr) = self.transform.get_mut(caster) {
-            tr.pos = landed;
-        }
+        self.place_unit(caster, landed, bota_proto::RelocationCause::Blink);
         let cloud_r = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_radius, 0);
         let cloud_dur = self.lv_ticks(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_duration, 0);
         let slow = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_slow, 0);

@@ -57,6 +57,7 @@ fn base_match_info(hero: HeroId) -> MatchInfo {
 
 fn blank_item(id: ItemId, owner: SlotId) -> ItemView {
     ItemView {
+        alternate_action: None,
         id,
         charges: None,
         cooldown_left: 0,
@@ -78,6 +79,9 @@ fn blank_item(id: ItemId, owner: SlotId) -> ItemView {
 
 fn blank_ability(id: AbilityId, level: u8, learnable: Option<bool>) -> AbilityView {
     AbilityView {
+        alternate_action: None,
+        enabled: None,
+        visible: true,
         id,
         level: Some(level),
         max_level: 4,
@@ -96,6 +100,8 @@ fn blank_ability(id: AbilityId, level: u8, learnable: Option<bool>) -> AbilityVi
 fn blank_unit(id: u32, kind: UnitKind, team: Team, pos: Vec2, owner: Option<SlotId>) -> UnitView {
     let slot_count = if kind == UnitKind::Hero { 9 } else { 6 };
     UnitView {
+        activity: Default::default(),
+        barriers: Vec::new(),
         id: EntityId {
             idx: id,
             generation: 1,

@@ -46,7 +46,7 @@ impl World {
             }
             if let Some(transform) = self.transform.get_mut(victim) {
                 let pulled = bota_core::move_towards(transform.pos, blast.at, blast.drag_per_tick);
-                transform.pos = bota_core::clamp_to_map(pulled);
+                transform.step_to(bota_core::clamp_to_map(pulled));
             }
         }
     }

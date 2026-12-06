@@ -5,6 +5,9 @@ use bota_proto::{AbilityView, Aim, SlotId, UnitKind, UnitView};
 
 fn ability(id: AbilityId, level: u8) -> AbilityView {
     AbilityView {
+        alternate_action: None,
+        enabled: None,
+        visible: true,
         id,
         level: Some(level),
         max_level: 1,

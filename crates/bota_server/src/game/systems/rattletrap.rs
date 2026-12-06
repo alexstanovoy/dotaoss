@@ -447,7 +447,7 @@ impl World {
         if let Some(pos) = self.pos(unit) {
             let landing = self.resolve_landing_for(unit, pos);
             if let Some(transform) = self.transform.get_mut(unit) {
-                transform.pos = landing.at;
+                transform.step_to(landing.at);
             }
             self.forget_walk(unit);
         }
@@ -684,7 +684,7 @@ impl World {
         }
         if let Some(destination) = cog.destination {
             if let Some(transform) = self.transform.get_mut(cog.unit) {
-                transform.pos = next;
+                transform.step_to(next);
             }
             if next == destination {
                 cog.destination = None;
@@ -910,7 +910,7 @@ impl World {
         };
         let next = move_towards(from, to, hook.speed_per_tick);
         if let Some(transform) = self.transform.get_mut(hook.caster) {
-            transform.pos = next;
+            transform.step_to(next);
         }
         self.forget_walk(hook.caster);
         let arrived = next.within(to, r::units(96));

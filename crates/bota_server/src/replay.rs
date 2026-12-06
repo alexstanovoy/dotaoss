@@ -134,6 +134,7 @@ mod tests {
                 unit.id = bota_proto::EntityId { idx, generation: 1 };
                 unit.effects = (0..MAX_EFFECTS_PER_UNIT)
                     .map(|_| bota_proto::EffectView {
+                        effective_controls: 0,
                         id: bota_proto::EffectId::SHADOWRAZE,
                         ticks_left: Some(draw()),
                         stacks: Some(draw()),

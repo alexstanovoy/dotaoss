@@ -737,6 +737,7 @@ mod tests {
                 target: Target::Unit(unit.id),
             }];
             unit.effects = vec![EffectView {
+                effective_controls: 0,
                 id: EffectId::DARK_ASCENSION,
                 ticks_left: Some(7),
                 stacks: Some(9),

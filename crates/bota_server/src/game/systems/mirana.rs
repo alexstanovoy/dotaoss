@@ -817,14 +817,14 @@ impl World {
             if leap.distance_left <= Fixed::ZERO {
                 let landing = self.resolve_landing_for(leap.unit, clamped);
                 if let Some(t) = self.transform.get_mut(leap.unit) {
-                    t.pos = landing.at;
+                    t.step_to(landing.at);
                 }
                 self.remove_stat_modifiers_where(leap.unit, RemovalReason::Expired, |m| {
                     m.kind.effect_id() == Ef::MIRANA_LEAP
                 });
             } else {
                 if let Some(t) = self.transform.get_mut(leap.unit) {
-                    t.pos = clamped;
+                    t.step_to(clamped);
                 }
                 kept.push(leap);
             }

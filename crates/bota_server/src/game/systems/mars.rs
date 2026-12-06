@@ -556,7 +556,7 @@ impl World {
             sp.skewered.retain(|&v| self.alive(v));
             for &v in &sp.skewered {
                 if let Some(t) = self.transform.get_mut(v) {
-                    t.pos = next;
+                    t.step_to(next);
                 }
                 self.forget_walk(v);
             }
@@ -742,7 +742,7 @@ impl World {
                     if !cur.within(arena.center, inner_limit) {
                         cur = move_towards(arena.center, cur, inner_limit);
                         if let Some(t) = self.transform.get_mut(e) {
-                            t.pos = cur;
+                            t.step_to(cur);
                         }
                     }
                     next_trapped.push(e);
@@ -785,7 +785,7 @@ impl World {
                         move_towards(arena.center, cur, outer_limit)
                     };
                     if let Some(t) = self.transform.get_mut(e) {
-                        t.pos = blocked_pos;
+                        t.step_to(blocked_pos);
                     }
                 }
             }

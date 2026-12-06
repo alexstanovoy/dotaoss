@@ -58,6 +58,7 @@ impl EventKind {
                 visit(to);
                 unit.iter_mut().for_each(visit);
             }
+            EventKind::PositionDiscontinuity { entity, .. } => visit(entity),
             EventKind::BossRoared { .. }
             | EventKind::ItemPlaced { .. }
             | EventKind::BossFell { .. }

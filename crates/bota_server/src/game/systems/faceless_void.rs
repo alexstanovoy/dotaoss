@@ -694,7 +694,7 @@ impl World {
             };
             let next = move_towards(cur, dash.dest, dash.speed_per_tick);
             if let Some(tr) = self.transform.get_mut(dash.unit) {
-                tr.pos = next;
+                tr.step_to(next);
             }
             if next == dash.dest {
                 finished.push(*dash);
@@ -712,7 +712,7 @@ impl World {
     fn finish_time_walk_dash(&mut self, dash: TimeWalkDash, now: u32) {
         let land = self.resolve_landing_for(dash.unit, dash.dest).at;
         if let Some(tr) = self.transform.get_mut(dash.unit) {
-            tr.pos = land;
+            tr.step_to(land);
         }
         self.remove_stat_modifiers_where(dash.unit, RemovalReason::Expired, |h| {
             h.kind.effect_id() == Ef::TIME_WALK

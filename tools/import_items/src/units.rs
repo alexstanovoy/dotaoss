@@ -50,3 +50,14 @@ pub fn table(dota: Option<&Path>) -> Result<String, String> {
     crate::emit::script_row(&mut out, "TIDEHUNTER_FISH_ITEM", key, row)?;
     Ok(out)
 }
+
+/// Reads `npc_dota_courier`'s `MovementSpeedActivityModifiers` from `scripts/npc/npc_units.txt`.
+pub fn courier_move_speed_modifiers(dota: Option<&Path>) -> Result<Vec<(String, i32)>, String> {
+    let package = crate::install::MainPackage::open(dota)?;
+    let units = package.kv("scripts/npc/npc_units.txt")?;
+    let courier = units
+        .get("DOTAUnits")
+        .and_then(|root| root.get("npc_dota_courier"))
+        .ok_or("npc_units.txt: no npc_dota_courier")?;
+    crate::hero::move_speed_modifiers_of(courier)
+}

@@ -348,6 +348,7 @@ mod tests {
     fn ready_item(id: ItemId) -> ItemView {
         let def = item_def(id).expect("item definition");
         ItemView {
+            alternate_action: None,
             id,
             charges: (def.charges > 0).then_some(def.charges),
             cooldown_left: 0,
@@ -373,6 +374,9 @@ mod tests {
         unit.hero = Some(HeroId::PUDGE);
         let hook = bota_core::ability_def(AbilityId::MEAT_HOOK).expect("Meat Hook");
         unit.abilities.push(AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: hook.id,
             level: Some(1),
             max_level: hook.max_level,

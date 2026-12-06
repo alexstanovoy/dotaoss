@@ -2869,7 +2869,7 @@ impl World {
             return;
         };
         if let Some(origin) = origin {
-            at.pos = origin;
+            at.step_to(origin);
         }
         let side = self.team.get(attacker).copied().unwrap_or(Team::Neutral);
         let model = self.missile_model(attacker);

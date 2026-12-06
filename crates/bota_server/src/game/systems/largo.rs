@@ -466,10 +466,10 @@ impl World {
                     + (((i64::from(end.raw) - i64::from(start.raw)) * i64::from(age))
                         / i64::from(duration)) as i32,
             };
-            transform.pos = Vec2 {
+            transform.step_to(Vec2 {
                 x: lerp(pull.start.x, pull.end.x),
                 y: lerp(pull.start.y, pull.end.y),
-            };
+            });
             age < duration
         });
         self.largo.rune_pulls = pulls;

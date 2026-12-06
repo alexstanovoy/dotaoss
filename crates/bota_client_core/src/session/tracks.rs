@@ -489,6 +489,7 @@ impl Tracks {
             | EventKind::ItemPlaced { .. }
             | EventKind::ItemTaken { .. }
             | EventKind::GateWarped { .. }
+            | EventKind::PositionDiscontinuity { .. }
             | EventKind::RetiredItemState { .. }
             | EventKind::NeutralCrafting(_) => {}
         }
@@ -665,15 +666,18 @@ pub(crate) fn copy_unit_view(target: &mut UnitView, source: &UnitView) {
     let mut abilities = std::mem::take(&mut target.abilities);
     let mut items = std::mem::take(&mut target.items);
     let mut effects = std::mem::take(&mut target.effects);
+    let mut barriers = std::mem::take(&mut target.barriers);
     let mut queue = std::mem::take(&mut target.queue);
     abilities.clone_from(&source.abilities);
     items.clone_from(&source.items);
     effects.clone_from(&source.effects);
+    barriers.clone_from(&source.barriers);
     queue.clone_from(&source.queue);
     *target = UnitView {
         abilities,
         items,
         effects,
+        barriers,
         queue,
         ..*source
     };
@@ -686,6 +690,7 @@ mod tests {
 
     fn illusion_effect() -> EffectView {
         EffectView {
+            effective_controls: 0,
             id: EffectId::ILLUSION,
             ticks_left: Some(300),
             stacks: None,
@@ -704,6 +709,8 @@ mod tests {
         illusion: bool,
     ) -> UnitView {
         UnitView {
+            activity: Default::default(),
+            barriers: Vec::new(),
             id: EntityId {
                 idx: id,
                 generation: 1,

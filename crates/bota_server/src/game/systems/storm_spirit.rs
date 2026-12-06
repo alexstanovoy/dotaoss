@@ -576,7 +576,7 @@ impl World {
         {
             let resolved = self.resolve_landing_for(caster, pos);
             if let Some(t) = self.transform.get_mut(caster) {
-                t.pos = resolved.at;
+                t.step_to(resolved.at);
             }
         }
         self.ensure_stats(caster);
@@ -776,7 +776,7 @@ impl World {
                     clamp_to_map(move_towards(from, zip.target, rules::units(step)))
                 };
                 if let Some(t) = self.transform.get_mut(zip.caster) {
-                    t.pos = next;
+                    t.step_to(next);
                 }
                 let tree_radius = self.widened_of(zip.caster, zip.aoe).to_int();
                 self.fell_trees_along(from, next, tree_radius, zip.caster);
@@ -897,7 +897,7 @@ impl World {
             next
         };
         if let Some(transform) = self.transform.get_mut(target) {
-            transform.pos = next;
+            transform.step_to(next);
         }
     }
 

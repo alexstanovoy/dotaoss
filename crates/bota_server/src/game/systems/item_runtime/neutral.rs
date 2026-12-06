@@ -1376,6 +1376,28 @@ impl World {
         )
     }
 
+    /// What a carrier's Safety Bubble soaks still and when full, as the all-damage barrier it
+    /// is. It rides on the artifact and no effect shows it, so it is told to its own side alone.
+    pub(crate) fn safety_bubble_barrier(&self, carrier: Entity) -> Option<bota_proto::BarrierView> {
+        let def = item_def(SAFETY_BUBBLE)?;
+        self.neutral_artifact(carrier)
+            .filter(|artifact| artifact.id == SAFETY_BUBBLE)?;
+        let bubble = self
+            .neutral_items_rt
+            .safety_bubbles
+            .iter()
+            .find(|bubble| bubble.entity == carrier)?;
+        let remaining = bota_core::Damage::fixed(bubble.left).ceil();
+        let capacity = bota_core::Damage::fixed(self.safety_bubble_capacity(carrier, def)).ceil();
+        (remaining > 0).then(|| bota_proto::BarrierView {
+            kind: bota_proto::BarrierKind::All,
+            remaining: remaining as u32,
+            maximum: capacity.max(remaining) as u32,
+            effect: None,
+            inflictor: Some(bota_proto::Inflictor::Item(SAFETY_BUBBLE)),
+        })
+    }
+
     /// Unified idle-recharging barriers: Safety Bubble (instant refill after `restore_time`)
     /// and Block of Cheese Savory Shield (`+regen` HP/s after `idle` without enemy damage).
     fn tick_regen_barriers(&mut self, carriers: &[Entity]) {

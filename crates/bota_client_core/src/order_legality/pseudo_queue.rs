@@ -400,6 +400,8 @@ pub(super) mod tests {
 
     pub(in crate::order_legality) fn dummy_body(mana: i32, casting: bool) -> UnitView {
         UnitView {
+            activity: Default::default(),
+            barriers: Vec::new(),
             id: EntityId {
                 idx: 1,
                 generation: 1,
@@ -470,6 +472,7 @@ pub(super) mod tests {
         let id = bota_core::item_by_key(key).expect("neutral item");
         let def = bota_core::item_def(id).expect("def");
         ItemView {
+            alternate_action: None,
             id,
             charges: None,
             cooldown_left: 0,
@@ -536,6 +539,9 @@ pub(super) mod tests {
     fn reservations_and_item_in_with_neutral_resolve_neutral_slot() {
         let mut body = dummy_body(100, true);
         body.abilities.push(AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: AbilityId::RAZE_NEAR,
             level: Some(1),
             max_level: 4,

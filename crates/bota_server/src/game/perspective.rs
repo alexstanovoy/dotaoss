@@ -180,6 +180,7 @@ const fn event_priority(event: &EventKind) -> u8 {
         | EventKind::Landed { .. }
         | EventKind::TreeFelled { .. }
         | EventKind::TreeGrew { .. }
+        | EventKind::PositionDiscontinuity { .. }
         | EventKind::GateWarped { .. } => 2,
         EventKind::Damaged { .. }
         | EventKind::Healed { .. }
@@ -281,6 +282,30 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
                 show_destination,
                 show_target,
             );
+        }
+        EventKind::PositionDiscontinuity {
+            entity: _,
+            from,
+            to,
+            cause: _,
+            inflictor: _,
+        } => {
+            if let Event::Jump {
+                from_told_to,
+                to_told_to,
+                ..
+            } = event
+            {
+                bota_core::visibility::redact_jump(
+                    from,
+                    to,
+                    bota_core::visibility::JumpVisibility {
+                        deliver: true,
+                        from: from_told_to.tells(mine),
+                        to: to_told_to.tells(mine),
+                    },
+                );
+            }
         }
         EventKind::AttackLaunched {
             attacker: _,
@@ -471,6 +496,7 @@ fn assert_passthrough_meta_event(kind: &EventKind) {
         | EventKind::Landed { .. }
         | EventKind::TreeFelled { .. }
         | EventKind::ItemUsed { .. }
+        | EventKind::PositionDiscontinuity { .. }
         | EventKind::AttackLaunched { .. }
         | EventKind::Captured { .. }
         | EventKind::ShrineActivated { .. }

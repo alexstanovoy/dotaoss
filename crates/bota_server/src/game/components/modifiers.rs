@@ -4,8 +4,8 @@
 use std::num::NonZeroU32;
 
 use bota_core::{
-    Buff, ItemModifier, ModifierKind, NeutralAbility, StackPolicy, TickSchedule, item_def, rules,
-    spell_effect,
+    BarrierKind, Buff, ItemModifier, ModifierKind, NeutralAbility, StackPolicy, TickSchedule,
+    item_def, rules, spell_effect,
 };
 use bota_proto::{AbilityId, Fixed, Inflictor, Team};
 
@@ -268,6 +268,9 @@ pub(crate) struct ModifierExtra {
     pub slow_resist_bp: i16,
     /// Additional health regeneration per second.
     pub hp_regen: Fixed,
+    /// What a damage barrier soaked as it was put on or last renewed, in whole points: the
+    /// ceiling of the bar a client draws it against. Zero for any other modifier.
+    pub barrier_maximum: i32,
     pub echo_stomp_sleep: Option<EchoStompSleep>,
     pub runtime: Option<ModifierRuntime>,
     pub(crate) buff: Option<NonZeroU32>,
@@ -283,6 +286,7 @@ impl ModifierExtra {
         move_speed_flat: Fixed::ZERO,
         slow_resist_bp: 0,
         hp_regen: Fixed::ZERO,
+        barrier_maximum: 0,
         echo_stomp_sleep: None,
         runtime: None,
         buff: None,
@@ -305,9 +309,13 @@ impl ModifierWithExtra {
 
 impl From<Modifier> for ModifierWithExtra {
     fn from(modifier: Modifier) -> Self {
+        let barrier_maximum = kind_barrier(modifier.kind).map_or(0, |(_, whole)| whole);
         Self {
             modifier,
-            extra: ModifierExtra::default(),
+            extra: ModifierExtra {
+                barrier_maximum,
+                ..ModifierExtra::default()
+            },
             buff: None,
         }
     }
@@ -470,7 +478,10 @@ impl Modifier {
         })
     }
 
-    pub(crate) fn with_extra(self, extra: ModifierExtra) -> ModifierWithExtra {
+    pub(crate) fn with_extra(self, mut extra: ModifierExtra) -> ModifierWithExtra {
+        if extra.barrier_maximum == 0 {
+            extra.barrier_maximum = kind_barrier(self.kind).map_or(0, |(_, whole)| whole);
+        }
         ModifierWithExtra {
             modifier: self,
             extra,
@@ -581,6 +592,41 @@ impl Modifier {
             damage_fraction: 0,
             extra: None,
         }
+    }
+
+    /// The damage barrier this modifier is and the whole points it still soaks, for every
+    /// kind that [`spend_barrier`](crate::game::systems) takes damage into. Barriers kept in
+    /// a ledger of their own (Marci's) are the world's to read.
+    pub(crate) fn barrier(&self) -> Option<(BarrierKind, i32)> {
+        kind_barrier(self.kind)
+    }
+}
+
+/// The barrier `kind` is, with the whole points it soaks now.
+fn kind_barrier(kind: ModifierKind) -> Option<(BarrierKind, i32)> {
+    match kind {
+        ModifierKind::Barrier {
+            kind, remaining, ..
+        } => Some((kind, remaining)),
+        ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. } => {
+            Some((BarrierKind::All, left))
+        }
+        ModifierKind::ItemInvis {
+            magic_barrier_left, ..
+        } => Some((BarrierKind::Magical, magic_barrier_left)),
+        ModifierKind::ItemBuff { amount, .. } => {
+            let barrier = checked_item_modifier(kind)?.barrier?;
+            let tier = match barrier.kind {
+                bota_proto::DamageKind::Physical => BarrierKind::Physical,
+                bota_proto::DamageKind::Magical => BarrierKind::Magical,
+                bota_proto::DamageKind::Pure => BarrierKind::All,
+            };
+            Some((tier, amount))
+        }
+        ModifierKind::Spell {
+            ability, amount, ..
+        } if crate::game::is_bubble(ability) => Some((BarrierKind::Magical, i32::from(amount))),
+        _ => None,
     }
 }
 
@@ -1717,6 +1763,10 @@ impl ModifierTable {
     pub(crate) fn put(&mut self, target: Entity, mut input: ModifierWithExtra) -> Option<Modifier> {
         let row = self.rows.get_mut(target)?;
         input.modifier.extra = None;
+        if input.extra.barrier_maximum == 0 {
+            input.extra.barrier_maximum =
+                kind_barrier(input.modifier.kind).map_or(0, |(_, whole)| whole);
+        }
         input.extra.buff = input
             .buff
             .filter(|buff| *buff != Buff::EMPTY)
@@ -1883,6 +1933,10 @@ impl Modifier {
         if self.damage_fraction != 0 {
             fnv.u8(0xD5);
             self.damage_fraction.state_hash(fnv);
+        }
+        if extra.barrier_maximum != 0 {
+            fnv.u8(0xD3);
+            extra.barrier_maximum.state_hash(fnv);
         }
         if extra.runtime.is_some() {
             fnv.u8(0x5E);

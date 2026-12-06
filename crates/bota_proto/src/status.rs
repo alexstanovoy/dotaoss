@@ -74,6 +74,18 @@ impl StatusFlags {
     pub const OPPOSITE_CREEP_MODEL: u32 = 1 << 30;
     /// Conditions restricted to the body's side and full views.
     pub const PRIVATE: u32 = Self::FLYING_VISION | Self::TRUESIGHT_IMMUNE;
+    /// The conditions an effect can hold on its bearer for a time of its own, as
+    /// [`EffectView::effective_controls`](crate::EffectView::effective_controls) tells them.
+    pub const CONTROLS: u32 = Self::STUNNED
+        | Self::FEARED
+        | Self::SILENCED
+        | Self::ROOTED
+        | Self::DISARMED
+        | Self::MUTED
+        | Self::HEXED
+        | Self::BROKEN
+        | Self::TAUNTED
+        | Self::LEASHED;
     /// Every bit currently assigned a wire meaning.
     pub const KNOWN: u32 = ((1 << 31) - 1) & !0b1110;
 }
@@ -92,6 +104,61 @@ impl UnitView {
             self.team.enemy()
         } else {
             self.team
+        }
+    }
+}
+
+/// Effective public activity modifier classes on a visible unit, as a bit set of the associated
+/// constants.
+#[derive(
+    Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
+pub struct ActivityFlags {
+    /// The raw bits.
+    pub bits: u32,
+}
+
+impl ActivityFlags {
+    /// Moving under an active haste rule (unslowable haste / haste floor) or a unit's authored KV
+    /// `MovementSpeedActivityModifiers` haste tier (`haste` / `run_haste`).
+    pub const HASTE: u32 = 1 << 0;
+    /// Injured posture. Reserved in the wire bitset; unpopulated until Dota's exact HP threshold
+    /// is probed (not present in KV/model data).
+    pub const INJURED: u32 = 1 << 1;
+    /// Fast run posture selected by the unit's authored KV `MovementSpeedActivityModifiers`
+    /// (`run_fast` / `fast_run` / `sprint`), when not `HASTE`.
+    pub const RUN_FAST: u32 = 1 << 2;
+    /// Walk posture selected by the unit's authored KV `MovementSpeedActivityModifiers`
+    /// (`walk` / `jog` / `trot`), when not `HASTE`.
+    pub const WALK: u32 = 1 << 3;
+    /// Visually flying (native flyer, flying courier, or flight modifier), distinct from ground
+    /// unobstructed movement (`StatusFlags::FLYING_MOVEMENT`).
+    pub const FLYING: u32 = 1 << 4;
+    /// Every bit currently assigned a wire meaning.
+    pub const KNOWN: u32 = (1 << 5) - 1;
+}
+
+/// Effective public animation state of a visible unit: which activity modifier classes hold and
+/// at what playback rate (in basis points, 10 000 = 1.0x) the active motion or action runs.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ActivityView {
+    /// Effective activity modifier classes (haste, injured, run-fast, walk, visual flight).
+    pub modifiers: ActivityFlags,
+    /// Effective animation playback rate for the current locomotion or action phase, in basis
+    /// points where 10 000 is 1.0x.
+    pub rate_bp: u32,
+}
+
+impl ActivityView {
+    /// Nominal 1.0x animation playback rate, in basis points.
+    pub const NOMINAL_RATE_BP: u32 = 10_000;
+}
+
+impl Default for ActivityView {
+    fn default() -> Self {
+        Self {
+            modifiers: ActivityFlags::default(),
+            rate_bp: Self::NOMINAL_RATE_BP,
         }
     }
 }

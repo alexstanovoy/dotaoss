@@ -97,6 +97,8 @@ fn a_part_in_hand_comes_off_what_the_shop_asks() {
 /// A hero body with every field named.
 pub(crate) fn a_unit() -> UnitView {
     UnitView {
+        activity: Default::default(),
+        barriers: Vec::new(),
         id: EntityId {
             idx: 3,
             generation: 1,
@@ -209,6 +211,9 @@ fn a_press_means_what_its_slot_and_its_state_settle() {
 /// An ability slot with the numbers given.
 fn an_ability(level: u8, cooldown: u32, mana_cost: i32, passive: bool, on: bool) -> AbilityView {
     AbilityView {
+        alternate_action: None,
+        enabled: None,
+        visible: true,
         id: AbilityId::MEAT_HOOK,
         level: Some(level),
         max_level: 4,
@@ -260,6 +265,7 @@ fn what_keeps_an_ability_from_working_is_told_apart_from_what_it_is() {
 /// An item view with the numbers given.
 fn an_item(charges: Option<u8>, cooldown: u32, mana_cost: i32, aim: Option<Aim>) -> ItemView {
     ItemView {
+        alternate_action: None,
         expires_in: None,
         level: 1,
         id: ItemId::BOOTS,
@@ -1192,6 +1198,7 @@ fn a_cast_point_shortens_while_a_feast_runs_on_a_hero_with_the_talent() {
     let raze = AbilityId::RAZE_NEAR;
     assert_eq!(app.cast_point_secs(&fiend, raze), Some(0.55));
     fiend.effects.push(bota_proto::EffectView {
+        effective_controls: 0,
         id: bota_proto::EffectId::FEASTING,
         ticks_left: None,
         stacks: None,
@@ -5763,6 +5770,7 @@ fn require_stop_sends_the_casts_a_channel_goes_on_through() {
         hero.abilities[0].range = Some(2000);
         if tricks {
             hero.effects.push(bota_proto::EffectView {
+                effective_controls: 0,
                 id: bota_proto::EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE,
                 ticks_left: None,
                 stacks: None,

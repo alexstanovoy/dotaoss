@@ -348,7 +348,7 @@ impl World {
             m.speed_milli = m.speed_milli.saturating_add(accel);
             let next = move_towards(pos, tpos, per_tick(Fixed::from_int(m.speed_milli / 1000)));
             if let Some(tr) = self.transform.get_mut(m.entity) {
-                tr.pos = next;
+                tr.step_to(next);
                 tr.facing = bota_core::facing_towards(pos, tpos);
             }
             if !next.within(tpos, r::units(MISSILE_HIT_RAD)) {

@@ -767,6 +767,11 @@ world_tables! {
         /// Units a forced motion moved this tick, kept in order: no body eases one of them apart
         /// from the bodies it came to, so a motion ends on the spot its data names.
         pub(crate) forced_steps: Vec<Entity> = Vec::new();
+        /// Jumps made this tick and not yet told: they are told as the tick ends, with the sight of
+        /// the tick. Never read by the simulation.
+        pub(crate) jump_pending: Vec<crate::game::PendingJump> = Vec::new();
+        /// The ability or item taking effect right now, which a jump it makes is told with.
+        pub(crate) acting: Option<bota_proto::Inflictor> = None;
         /// Where every body stood at the start of this tick's walking.
         pub bodies: crate::game::BodyIndex = crate::game::BodyIndex::empty();
         pub(super) area_scratch: crate::game::area_scratch::AreaScratch = crate::game::area_scratch::AreaScratch::new();
@@ -1925,6 +1930,7 @@ impl World {
         self.timed(Phase::Actions, |world| world.step_actions(&mut events));
         self.timed(Phase::Damage, |world| world.step_damage(&mut events));
         self.note_what_is_shown();
+        self.flush_jumps(&mut events);
         self.note_rune_spawns(&mut events);
         self.scan_facts(&mut events);
         self.neutral_crafting_facts(&mut events);

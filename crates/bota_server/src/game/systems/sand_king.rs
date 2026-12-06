@@ -5,6 +5,7 @@ use bota_core::{
     ItemPotency, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, move_towards,
     rules,
 };
+use bota_proto::RelocationCause;
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
@@ -119,12 +120,12 @@ impl World {
         };
         let landing = self.resolve_landing_for(caster, clamped_to).at;
 
-        if let Some(tr) = self.transform.get_mut(caster) {
-            if landing != from {
-                tr.facing = facing_towards(from, landing);
-            }
-            tr.pos = landing;
+        if let Some(tr) = self.transform.get_mut(caster)
+            && landing != from
+        {
+            tr.facing = facing_towards(from, landing);
         }
+        self.place_unit(caster, landing, RelocationCause::Blink);
         self.forget_walk(caster);
         self.reset_sand_storm_fade(caster);
 

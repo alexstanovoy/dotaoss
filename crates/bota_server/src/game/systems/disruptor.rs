@@ -549,7 +549,12 @@ impl World {
                 interrupt_channel: true,
                 ..Default::default()
             };
-            let Some(landing) = self.relocate_unit(g.target, g.dest, spec).landing() else {
+            let Some(landing) = self
+                .acting_as(bota_proto::Inflictor::Ability(Ab::GLIMPSE), |world| {
+                    world.relocate_unit(g.target, g.dest, spec)
+                })
+                .landing()
+            else {
                 continue;
             };
             let dist = (isqrt64(cur_pos.distance_squared(landing)) >> Fixed::FRAC_BITS) as i32;
@@ -759,7 +764,7 @@ impl World {
             return;
         };
         if let Some(transform) = self.transform.get_mut(unit) {
-            transform.pos = at;
+            transform.step_to(at);
         }
     }
 

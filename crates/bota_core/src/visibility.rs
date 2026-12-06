@@ -58,6 +58,38 @@ pub fn redact_item_used(
     }
 }
 
+/// What a side is told of a unit's jump from one spot to another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JumpVisibility {
+    /// Whether the side is told of the jump at all.
+    pub deliver: bool,
+    /// Whether it is told where the unit stood.
+    pub from: bool,
+    /// Whether it is told where the unit stands now.
+    pub to: bool,
+}
+
+/// A jump is told, with the end the side saw the unit at, to the unit's own side and to a
+/// side that saw the unit stand before it or sees it stand after. Sight of bare ground
+/// tells a side nothing: a unit it cannot see is not told of at the spot it left or came to.
+pub const fn jump_visibility(own: bool, seen_before: bool, seen_after: bool) -> JumpVisibility {
+    JumpVisibility {
+        deliver: own || seen_before || seen_after,
+        from: own || seen_before,
+        to: own || seen_after,
+    }
+}
+
+/// Blanks the ends of a jump that a side is not told.
+pub fn redact_jump(from: &mut Option<Vec2>, to: &mut Option<Vec2>, told: JumpVisibility) {
+    if !told.from {
+        *from = None;
+    }
+    if !told.to {
+        *to = None;
+    }
+}
+
 /// Opponents need sight of the landing point to learn where a channel goes.
 pub fn teleport_visible_to(
     viewer: Team,
@@ -114,6 +146,8 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
             .saturating_mul(crate::rules::TICKS_PER_SECOND as i32),
     };
     UnitView {
+        activity: Default::default(),
+        barriers: Vec::new(),
         id,
         kind: def.kind,
         team,

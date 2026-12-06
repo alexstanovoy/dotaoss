@@ -648,7 +648,7 @@ impl World {
         if let Some(at) = self.pos(entry.target) {
             let landing = self.resolve_landing_for(entry.target, at).at;
             if let Some(tr) = self.transform.get_mut(entry.target) {
-                tr.pos = landing;
+                tr.step_to(landing);
             }
         }
         if reason == RemovalReason::Expired && self.entities.contains(entry.caster) {

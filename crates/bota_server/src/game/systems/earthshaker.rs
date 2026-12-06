@@ -4,7 +4,9 @@ use bota_core::{
     Control, ModifierKind, facing_towards, kind_def, rules, segment_distance_squared,
     slugger_body_damage,
 };
-use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Team, UnitKind, Vec2};
+use bota_proto::{
+    AbilityId, DamageKind, EffectId, Inflictor, RelocationCause, Target, Team, UnitKind, Vec2,
+};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -111,9 +113,7 @@ impl World {
             if let Some((pref, opp)) = wall.push_candidates(u_pos, (dx, dy), r)
                 && let Some(pushed) = self.safe_fissure_push(unit, u_pos, pref, opp, r)
             {
-                if let Some(t) = self.transform.get_mut(unit) {
-                    t.pos = pushed;
-                }
+                self.place_unit(unit, pushed, RelocationCause::Forced);
                 self.forget_walk(unit);
             }
             let hull = self

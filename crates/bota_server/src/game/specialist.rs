@@ -974,6 +974,7 @@ impl World {
 
     fn land_substitution(&mut self, mut active: ActiveSubstitution, aim: Option<bota_proto::Vec2>) {
         let original = active.group.original;
+        let from = active.original_transform.pos;
         // Search near the surviving body and the saved origin once, then use the
         // hull-inset map clamp when both searches exhaust their bounds.
         active.original_transform.pos = aim
@@ -983,6 +984,12 @@ impl World {
                     .at
             });
         self.restore_substitution(&active);
+        self.tell_jump(
+            original,
+            from,
+            crate::game::EventVisibility::Nobody,
+            bota_proto::RelocationCause::Teleport,
+        );
         for unit in active.group.alternatives {
             self.despawn(unit);
         }

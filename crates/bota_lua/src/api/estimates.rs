@@ -431,6 +431,7 @@ mod tests {
         let definition = bota_core::ability_def(AbilityId::RAZE_NEAR).unwrap();
         target.statuses.bits = StatusFlags::MAGIC_IMMUNE;
         target.effects.push(bota_proto::EffectView {
+            effective_controls: 0,
             id: ITEM_DEBUFF_IMMUNITY_EFFECT,
             ticks_left: None,
             stacks: None,

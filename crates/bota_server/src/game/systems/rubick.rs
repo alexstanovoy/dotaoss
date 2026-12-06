@@ -6,7 +6,7 @@ use bota_core::heroes::rubick::data::{
     RUBICK_ARCANE_SUPREMACY_V, RUBICK_FADE_BOLT_V, RUBICK_TELEKINESIS_V,
 };
 use bota_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, move_towards, rules};
-use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Target};
+use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, RelocationCause, Target};
 
 use crate::engine::Entity;
 use crate::game::area::{AreaQuery, Pierce, Prefer};
@@ -156,9 +156,12 @@ impl World {
             return;
         }
         let at = self.resolve_landing_for(lift.target, lift.land).at;
-        if let Some(transform) = self.transform.get_mut(lift.target) {
-            transform.pos = at;
-        }
+        let cause = if lift.target == lift.caster {
+            RelocationCause::Blink
+        } else {
+            RelocationCause::Forced
+        };
+        self.place_unit(lift.target, at, cause);
         self.ensure_stats(lift.target);
         let query = AreaQuery::enemies(lift.side, at, rules::units(lift.radius), Pierce::NoBkb);
         let mut struck = self.area_scratch.take();

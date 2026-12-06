@@ -1964,6 +1964,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .move_speed
                 .max(scaled_bp(Fixed::from_int(floor), self.pace_scale_bp));
         }
+        self.now.hasted = self.sums.pace.hasted || floor >= bota_core::HASTE_RUNE_SPEED;
         if self.working.has(EffectId::SUPER_BLOOM) {
             self.now.move_speed = Fixed::from_int(super_bloom_value(&OVERGROWTH_V.movement_speed));
         }
@@ -5041,6 +5042,7 @@ const BASE_STATS: Stats = Stats {
     slow_resist_bp: 0,
     accuracy: Odds::NEVER,
     move_speed: Fixed::ZERO,
+    hasted: false,
     turn_rate: 0,
     vision: Fixed::ZERO,
     true_sight: Fixed::ZERO,

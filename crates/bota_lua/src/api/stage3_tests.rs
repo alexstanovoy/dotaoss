@@ -121,6 +121,9 @@ fn workshop_slot_layout_never_exposes_four_ability_ultimate_in_bonus_slots() {
             .filter(|&&ab| def.innate != Some(ab) && !bota_core::is_linked_sub_ability(ab))
             .take(4)
             .map(|&id| AbilityView {
+                alternate_action: None,
+                enabled: None,
+                visible: true,
                 id,
                 level: Some(1),
                 max_level: 4,
@@ -226,6 +229,7 @@ fn stage3_combat_reads_and_item_sale_use_the_observed_hero() {
             .unwrap();
         hero.unit.items = vec![Some(item)];
         hero.unit.effects.push(EffectView {
+            effective_controls: 0,
             id: EffectId::GHOST_FORM,
             ticks_left: Some(60),
             stacks: None,
@@ -234,6 +238,7 @@ fn stage3_combat_reads_and_item_sale_use_the_observed_hero() {
             ticks_total: Some(60),
         });
         hero.unit.effects.push(EffectView {
+            effective_controls: 0,
             id: EffectId::RIKI_SMOKE_SCREEN,
             ticks_left: Some(30),
             stacks: None,
@@ -310,6 +315,9 @@ fn stage3_ability_reads_and_autocast_use_the_observed_ability_slots() {
             .find(|u| u.unit.id == own)
             .unwrap();
         hero.unit.abilities.push(AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: AbilityId::POISON_ATTACK,
             level: Some(1),
             max_level: 4,

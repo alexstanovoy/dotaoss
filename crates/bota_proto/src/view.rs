@@ -7,6 +7,24 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+/// What an alternate press (double-tap or Alt+key) of an ability or item slot does, as the
+/// simulation's own rules resolve it. Variants are append-only.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AlternateAction {
+    /// Cast or use with no target (`Target::None`).
+    NoneTarget,
+    /// Cast or use aimed at the acting unit itself (`Target::Unit(self)`).
+    SelfUnit,
+    /// Cast or use aimed at the acting unit's ground position (`Target::Pos(self.pos)`).
+    SelfPosition,
+    /// Cast or use aimed at or towards the acting unit's own fountain.
+    Fountain,
+    /// Toggle the ability's auto-cast or alt-cast mode (`Order::ToggleAuto`).
+    ToggleAuto,
+    /// Switch the item's mode (Ward Dispenser active ward or attribute switch).
+    SwitchMode,
+}
+
 /// One ability slot of a visible unit, enemy or friendly.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AbilityView {
@@ -36,6 +54,14 @@ pub struct AbilityView {
     pub charges: u8,
     /// Ticks until the next charge, zero when there is no refill or it is private.
     pub charge_restore_left: u32,
+    /// Whether this ability button is currently shown on the unit's bar (public).
+    pub visible: bool,
+    /// Whether this ability slot is currently enabled/activatable by the simulation's rules
+    /// (excluding transient mana/cooldown/silence). Own-side and full views only.
+    pub enabled: Option<bool>,
+    /// What an alternate press (double-tap or Alt+key) does under the unit's current rules.
+    /// Own-side and full views only.
+    pub alternate_action: Option<AlternateAction>,
 }
 
 /// An effect currently on a visible unit.
@@ -58,8 +84,46 @@ pub struct EffectView {
     /// neither, as the Glyph's.
     pub inflictor: Option<Inflictor>,
     /// Ticks it was put on for, or last renewed for: what `ticks_left` counts
-    /// down from. Absent exactly when `ticks_left` is. Last on the wire.
+    /// down from. Absent exactly when `ticks_left` is.
     pub ticks_total: Option<u32>,
+    /// The [`StatusFlags::CONTROLS`] this very effect holds on its bearer right now, as the
+    /// simulation's own rules read them off it, after immunity: zero for an effect that controls
+    /// nothing, and for a control a Debuff Immunity keeps dormant while its `ticks_left` runs on.
+    /// The same bit may sit on several effects at once; the control ends with the last of them,
+    /// each lasting its own `ticks_left`. A hex holds its silence, disarm and mute too. The
+    /// unit's [`statuses`](UnitView::statuses) tell the controls together and do not name every
+    /// stun an effect holds (a unit in a Cyclone's air is held, and its conditions do not say so).
+    /// Last on the wire.
+    pub effective_controls: u32,
+}
+
+/// Which damage a [`BarrierView`] soaks.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BarrierKind {
+    /// Physical damage alone.
+    Physical,
+    /// Magical damage alone.
+    Magical,
+    /// Damage of every kind.
+    All,
+}
+
+/// A damage barrier a visible unit wears: what is left of it, and what it was put on with.
+///
+/// Barriers of different kinds are never summed into one figure: a unit wearing a physical
+/// and a magical barrier takes magical damage past the first alone. One is told to exactly the
+/// sides that are told the effect behind it, with its figures.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BarrierView {
+    pub kind: BarrierKind,
+    /// Damage it still soaks, whole points rounded up while any is left.
+    pub remaining: u32,
+    /// What it soaked when it was put on or last renewed. Never less than `remaining`.
+    pub maximum: u32,
+    /// The effect that shows it, when it has one.
+    pub effect: Option<EffectId>,
+    /// The ability or item it came from.
+    pub inflictor: Option<Inflictor>,
 }
 
 /// One item slot of a visible unit.
@@ -106,6 +170,10 @@ pub struct ItemView {
     pub expires_in: Option<u32>,
     /// Physical item level, counted from one.
     pub level: u8,
+    /// What an alternate press (double-tap or self-cast) of this item does under the holder's
+    /// current rules, including temporarily consumable equipment and mode switches. Own-side and
+    /// full views only.
+    pub alternate_action: Option<AlternateAction>,
 }
 
 /// When an item may be taken apart.
@@ -397,6 +465,14 @@ pub struct UnitView {
     pub is_illusion: bool,
     /// Original model faction when it differs from allegiance, including custom-team creeps.
     pub model_team_override: Option<Team>,
+    /// The damage barriers it wears, in the order they soak within a kind. At most
+    /// [`MAX_BARRIERS_PER_UNIT`](crate::limits::MAX_BARRIERS_PER_UNIT).
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_BARRIERS_PER_UNIT }>"
+    )]
+    pub barriers: Vec<BarrierView>,
+    /// Effective public activity modifiers and animation playback rate.
+    pub activity: crate::ActivityView,
 }
 
 /// A body's current action stage, with no information about whom it acts on.

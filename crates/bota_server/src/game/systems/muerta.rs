@@ -5,6 +5,7 @@ use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, point_ahead, rules,
     segment_distance_squared,
 };
+use bota_proto::RelocationCause;
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, Team, UnitKind, Vec2,
 };
@@ -781,9 +782,7 @@ impl World {
                     },
                 };
                 let landing = self.resolve_landing_for(proj.target, bota_core::clamp_to_map(dest));
-                if let Some(t) = self.transform.get_mut(proj.target) {
-                    t.pos = landing.at;
-                }
+                self.place_unit(proj.target, landing.at, RelocationCause::Forced);
                 self.forget_walk(proj.target);
             }
         }

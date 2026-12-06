@@ -199,7 +199,7 @@ impl World {
             let Some((next, facing)) = self.transform.get_mut(entity).map(|at| {
                 let next = move_towards(at.pos, proj.last_pos, step);
                 at.facing = facing_towards(at.pos, proj.last_pos);
-                at.pos = next;
+                at.step_to(next);
                 (next, at.facing)
             }) else {
                 if let TrackingPayload::StormBolt {
@@ -224,7 +224,7 @@ impl World {
                     && self.has_scepter(proj.owner)
                 {
                     if let Some(sven_t) = self.transform.get_mut(proj.owner) {
-                        sven_t.pos = next;
+                        sven_t.step_to(next);
                         sven_t.facing = facing;
                     }
                 } else {

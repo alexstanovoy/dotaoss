@@ -4878,6 +4878,8 @@ impl Converter {
             units_by_src_idx.insert(idx, (eid, (sx, sy), u_vec_idx));
             let is_illusion = bota_core::disclosure::shown_illusion(&effects);
             units.push(UnitView {
+                activity: Default::default(),
+                barriers: Vec::new(),
                 id: eid,
                 kind: unit_kind,
                 team,
@@ -7512,6 +7514,8 @@ mod tests {
         };
         let mut units = vec![
             UnitView {
+                activity: Default::default(),
+                barriers: Vec::new(),
                 id: pool_a,
                 kind: UnitKind::LotusPool,
                 team: Team::Neutral,
@@ -7571,6 +7575,8 @@ mod tests {
                 neutral: None,
             },
             UnitView {
+                activity: Default::default(),
+                barriers: Vec::new(),
                 id: pool_b,
                 kind: UnitKind::LotusPool,
                 team: Team::Neutral,
@@ -7920,6 +7926,7 @@ mod tests {
     #[test]
     fn a9_muerta_pierce_the_veil_is_not_marked_disarmed() {
         let ptv = bota_proto::EffectView {
+            effective_controls: 0,
             id: EffectId::PIERCE_THE_VEIL,
             ticks_left: Some(100),
             ticks_total: Some(180),
@@ -7994,6 +8001,8 @@ mod tests {
             generation: 1,
         };
         let mk_pool_unit = |id: EntityId, pos: Vec2| UnitView {
+            activity: Default::default(),
+            barriers: Vec::new(),
             id,
             kind: UnitKind::LotusPool,
             team: Team::Neutral,

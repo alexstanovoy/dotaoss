@@ -453,6 +453,7 @@ pub(crate) fn read_item_view(
     };
 
     Some(ItemView {
+        alternate_action: None,
         id,
         charges,
         cooldown_left,
@@ -977,6 +978,9 @@ pub(crate) fn read_hero_kit(
         }
 
         let view = AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: ab_id,
             level: Some(level),
             max_level,
@@ -1289,6 +1293,9 @@ pub(crate) fn read_courier_kit(
             (
                 ab_ent.index(),
                 AbilityView {
+                    alternate_action: None,
+                    enabled: None,
+                    visible: true,
                     id: ab_id,
                     level: Some(level),
                     max_level,
@@ -1474,6 +1481,9 @@ pub(crate) fn read_controllable_unit_kit(
         let slot_idx = abilities.len() as u8;
         ability_entity_to_slot.push((ab_ent.index(), slot_idx));
         abilities.push(AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: ab_id,
             level: Some(level),
             max_level,
@@ -3757,6 +3767,9 @@ fn layout_rubick_hud(
 
 const fn empty_ability_view() -> AbilityView {
     AbilityView {
+        alternate_action: None,
+        enabled: None,
+        visible: true,
         id: AbilityId::EMPTY,
         level: Some(0),
         max_level: 0,
@@ -3978,6 +3991,7 @@ mod tests {
     #[test]
     fn gem_passive_works_while_active_reveal_is_on_cooldown() {
         let item = ItemView {
+            alternate_action: None,
             id: ItemId::GEM_OF_TRUE_SIGHT,
             charges: None,
             cooldown_left: 35,
@@ -4091,6 +4105,9 @@ mod tests {
 
     fn stub_ability(id: AbilityId) -> AbilityView {
         AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id,
             level: Some(1),
             max_level: 4,
@@ -4676,6 +4693,7 @@ mod tests {
 
     fn equipped_stat_item(id: ItemId) -> ItemView {
         ItemView {
+            alternate_action: None,
             id,
             charges: None,
             cooldown_left: 0,
@@ -4978,6 +4996,7 @@ mod tests {
     #[test]
     fn vision_radius_applies_carried_reduction_and_blind_effects() {
         let blind_effect = EffectView {
+            effective_controls: 0,
             id: EffectId::RAVENS_VEIL_BLIND,
             ticks_left: Some(90),
             stacks: None,
@@ -5153,6 +5172,7 @@ mod tests {
     #[test]
     fn phase_boots_not_double_counted_and_slows_and_uncapped_haste_apply() {
         let phase_eff = EffectView {
+            effective_controls: 0,
             id: EffectId::PHASED,
             ticks_left: Some(90),
             stacks: None,
@@ -5190,6 +5210,7 @@ mod tests {
         );
 
         let gale_eff = EffectView {
+            effective_controls: 0,
             id: EffectId::VENOMANCER_VENOMOUS_GALE,
             ticks_left: Some(225),
             stacks: None,
@@ -5222,6 +5243,7 @@ mod tests {
         );
 
         let charge_eff = EffectView {
+            effective_controls: 0,
             id: EffectId::CHARGE_OF_DARKNESS,
             ticks_left: None,
             stacks: None,
@@ -5344,6 +5366,7 @@ mod tests {
 
         // 3. Courier 9-slot packing recovers items in slots 6..8 into empty slots of 0..6.
         let item = |id: ItemId| ItemView {
+            alternate_action: None,
             id,
             charges: Some(1),
             cooldown_left: 0,
@@ -5446,6 +5469,7 @@ mod tests {
             &[],
         );
         let slowres = EffectView {
+            effective_controls: 0,
             id: EffectId::LARGO_DOUBLE_TIME_SLOWRES,
             ticks_left: Some(60),
             ticks_total: Some(60),
@@ -5481,6 +5505,7 @@ mod tests {
         );
 
         let frost = EffectView {
+            effective_controls: 0,
             id: EffectId::FROST,
             ticks_left: Some(60),
             ticks_total: Some(60),

@@ -175,6 +175,8 @@ pub struct Stats {
     pub accuracy: Odds,
     /// World units per second on the ground.
     pub move_speed: Fixed,
+    /// Whether an unslowable haste rule or haste speed floor holds on this unit.
+    pub hasted: bool,
     /// Brads per tick it turns.
     pub turn_rate: u16,
     /// How far it sees.

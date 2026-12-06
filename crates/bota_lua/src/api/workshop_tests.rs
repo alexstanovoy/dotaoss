@@ -58,6 +58,7 @@ fn workshop_unit_reads_use_only_current_enemy_observations() {
         enemy.unit.items = vec![Some(treads_item(None))];
         enemy.unit.statuses.bits |= bota_proto::StatusFlags::HEXED | bota_proto::StatusFlags::MUTED;
         enemy.unit.effects.push(EffectView {
+            effective_controls: 0,
             id: EffectId::LION_VOODOO,
             ticks_left: None,
             stacks: None,

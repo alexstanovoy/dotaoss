@@ -93,6 +93,13 @@
 //! plays its sounds at both gates; the unit itself only to a side that sees
 //! it, and `None` to the others.
 //!
+//! A unit put somewhere in an instant ([`PositionDiscontinuity`]: a blink, a teleport's arrival,
+//! a swap, a pull to a spot) is told to its own side and to a side that saw it stand before or
+//! sees it stand after, each with the end it saw the unit at: sight of bare ground tells a side
+//! nothing. Walking and a motion that carries a unit step by step, however long the step, are never
+//! told as jumps; nor is one told by measuring a distance, only by the rule that sets the unit down.
+//!
+//! [`PositionDiscontinuity`]: crate::EventKind::PositionDiscontinuity
 //! [`Damaged`]: crate::EventKind::Damaged
 //! [`Missed`]: crate::EventKind::Missed
 //! [`Healed`]: crate::EventKind::Healed
@@ -111,6 +118,28 @@
 //! more. A fresh modifier on a full unit displaces the one with the least time
 //! left, and is not put on when all that unit carries are untimed. A client
 //! may refuse a view whose unit lists more.
+//!
+//! Each effect tells the controls it holds right now ([`EffectView::effective_controls`]), after
+//! immunity: a hostile debuff that a Debuff Immunity keeps dormant tells none, its timer running.
+//! A control the other side may not learn (a stun only its wearer is told) has no effect row
+//! on the other side. A damage barrier a unit wears ([`UnitView::barriers`]) is told with the
+//! effect that shows it, to the sides that are told that effect, and one no effect shows is told
+//! to the wearer's side alone.
+//!
+//! A unit's public activity modifiers and effective animation playback rate
+//! ([`UnitView::activity`]) are told to every viewer that sees it, distinguishing visual flight
+//! from ground unobstructed movement and expressing movement/attack/cast rates in basis points.
+//! On each ability slot, known bar visibility ([`AbilityView::visible`]) is public, while private
+//! legality ([`AbilityView::enabled`]) and alternate actions ([`AbilityView::alternate_action`],
+//! [`ItemView::alternate_action`]) are told to its own side and full views alone.
+//!
+//! [`EffectView::effective_controls`]: crate::EffectView::effective_controls
+//! [`UnitView::barriers`]: crate::UnitView::barriers
+//! [`UnitView::activity`]: crate::UnitView::activity
+//! [`AbilityView::visible`]: crate::AbilityView::visible
+//! [`AbilityView::enabled`]: crate::AbilityView::enabled
+//! [`AbilityView::alternate_action`]: crate::AbilityView::alternate_action
+//! [`ItemView::alternate_action`]: crate::ItemView::alternate_action
 //!
 //! # What a side is told of the other side's seats
 //!

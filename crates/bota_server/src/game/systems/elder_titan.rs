@@ -5,7 +5,8 @@
 use bota_core::heroes::elder_titan::ELDER_TITAN_ECHO_STOMP_SPIRIT_V;
 use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, rules};
 use bota_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, Team,
+    UnitKind, Vec2,
 };
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
@@ -702,7 +703,7 @@ impl World {
         }
         spirit.return_ticks -= 1;
         if let Some(transform) = self.transform.get_mut(spirit.unit) {
-            transform.pos = next;
+            transform.step_to(next);
         }
         true
     }
@@ -821,9 +822,7 @@ impl World {
             {
                 let center = closest_point_on_segment(epos, crack.start, crack.end);
                 let landed = self.resolve_landing_for(enemy, center).at;
-                if let Some(t) = self.transform.get_mut(enemy) {
-                    t.pos = landed;
-                }
+                self.place_unit(enemy, landed, RelocationCause::Forced);
             }
             self.apply_ability_stat_mod(
                 enemy,

@@ -501,7 +501,7 @@ impl World {
             }
             let next = clamp_to_map(move_towards(cpos, tpos, leap.speed_per_tick));
             if let Some(t) = self.transform.get_mut(leap.caster) {
-                t.pos = next;
+                t.step_to(next);
             }
             self.forget_walk(leap.caster);
             if next.within(tpos, impact_r) {

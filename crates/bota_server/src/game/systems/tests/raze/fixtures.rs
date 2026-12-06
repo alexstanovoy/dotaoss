@@ -108,6 +108,7 @@ pub(super) fn effects(world: &World, target: Entity) -> Vec<EffectView> {
 /// A raze record as [`effects`] counts it.
 pub(super) fn effect(stacks: u32, ticks: u32) -> EffectView {
     EffectView {
+        effective_controls: 0,
         id: RAZE_EFFECT,
         ticks_left: Some(ticks),
         stacks: Some(stacks),

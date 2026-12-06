@@ -7,7 +7,7 @@ use bota_core::{
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RejectReason,
-    Target,
+    RelocationCause, Target,
 };
 
 use crate::engine::Entity;
@@ -287,8 +287,12 @@ impl World {
                 .map_or(0, |p| facing_towards(vpos, p).brads);
             let hop_pos = point_ahead(vpos, Angle { brads }, rules::units(64));
             let face = facing_towards(hop_pos, vpos);
+            self.place_unit(
+                jugg,
+                bota_core::clamp_to_map(hop_pos),
+                RelocationCause::Blink,
+            );
             if let Some(t) = self.transform.get_mut(jugg) {
-                t.pos = bota_core::clamp_to_map(hop_pos);
                 t.facing = face;
             }
         }

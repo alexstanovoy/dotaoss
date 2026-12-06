@@ -10,7 +10,8 @@ use bota_core::{
     move_towards, per_tick, point_along, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target,
+    Vec2,
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
@@ -308,9 +309,7 @@ impl World {
             return;
         };
         let at = self.resolve_landing_for(unit, sample.pos).at;
-        if let Some(transform) = self.transform.get_mut(unit) {
-            transform.pos = at;
-        }
+        self.place_unit(unit, at, RelocationCause::Teleport);
         let Some(stats) = self.stats.get(unit) else {
             return;
         };
@@ -577,7 +576,7 @@ impl World {
         if let Some(at) = self.pos(host)
             && let Some(transform) = self.transform.get_mut(summon)
         {
-            transform.pos = at;
+            transform.step_to(at);
             beetle.pos = at;
         }
         beetle.attack_cd = beetle.attack_cd.saturating_sub(1);

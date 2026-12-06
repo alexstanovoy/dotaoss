@@ -287,7 +287,7 @@ impl World {
             match action {
                 LeashAction::Clamp(e, a, lim) => {
                     if let Some(t) = self.transform.get_mut(e) {
-                        t.pos = move_towards(a, t.pos, lim);
+                        t.step_to(move_towards(a, t.pos, lim));
                     }
                 }
                 LeashAction::Break(e) => {
@@ -378,7 +378,7 @@ impl World {
             let step = bota_core::pounce_step_per_tick(self.has_scepter(s));
             let next = move_towards(from, dest, step);
             if let Some(t) = self.transform.get_mut(s) {
-                t.pos = next;
+                t.step_to(next);
             }
             let victim = self
                 .entities

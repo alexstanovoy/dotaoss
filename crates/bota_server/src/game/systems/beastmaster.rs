@@ -971,7 +971,7 @@ impl World {
         };
         let next = move_towards(at, aim, per_tick(rules::units(speed)));
         if let Some(transform) = self.transform.get_mut(entity) {
-            transform.pos = next;
+            transform.step_to(next);
         }
         next == aim
     }

@@ -3264,6 +3264,7 @@ mod tests {
         let mut unit = view.units[0].clone();
         unit.effects = vec![
             EffectView {
+                effective_controls: 0,
                 id: EffectId::SHADOWRAZE,
                 ticks_left: Some(u32::MAX),
                 stacks: Some(u32::MAX),

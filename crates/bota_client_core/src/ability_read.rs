@@ -1350,6 +1350,8 @@ mod courier_handoff_tests {
 
     fn dummy_hero(hero: HeroId, level: u8) -> UnitView {
         UnitView {
+            activity: Default::default(),
+            barriers: Vec::new(),
             id: EntityId {
                 idx: 1,
                 generation: 1,

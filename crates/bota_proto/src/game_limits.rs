@@ -18,6 +18,8 @@ pub const MAX_ABILITY_SLOTS: usize = 8;
 /// Physical modifier storage is independent of the projected movement-controller rows.
 pub const MAX_MODIFIERS_PER_UNIT: usize = 128;
 pub const MAX_EFFECTS_PER_UNIT: usize = MAX_MODIFIERS_PER_UNIT + 2;
+/// A barrier is worn through one modifier each, so no unit wears more of them than it holds.
+pub const MAX_BARRIERS_PER_UNIT: usize = MAX_MODIFIERS_PER_UNIT;
 pub const MAX_VIEW_UNITS: usize = 4_096;
 pub const MAX_PROJECTILES: usize = 4_096;
 pub const MAX_GROUND_ZONES_VIEW: usize = 64;

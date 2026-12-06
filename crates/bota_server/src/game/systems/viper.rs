@@ -455,7 +455,7 @@ impl World {
             };
             let next = move_towards(cur, d.target, step);
             if let Some(t) = self.transform.get_mut(d.owner) {
-                t.pos = next;
+                t.step_to(next);
                 if cur != next {
                     t.facing = facing_towards(cur, next);
                 }
@@ -467,7 +467,7 @@ impl World {
             if let Some(open) = self.open_ground_back(d.owner, cur, d.target)
                 && let Some(t) = self.transform.get_mut(d.owner)
             {
-                t.pos = open;
+                t.step_to(open);
             }
             self.take_modifier(d.owner, Mk::ViperNoseDive, Some(d.owner));
             let nt = self.carried_level(d.owner, AbilityId::NETHERTOXIN);

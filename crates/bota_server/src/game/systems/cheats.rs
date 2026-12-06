@@ -718,9 +718,7 @@ impl World {
 
     /// Moves a unit to a spot at once, its walk and its orders let go.
     pub(crate) fn move_unit_to(&mut self, unit: Entity, at: Vec2) {
-        if let Some(place) = self.transform.get_mut(unit) {
-            place.pos = at;
-        }
+        self.place_unit(unit, at, bota_proto::RelocationCause::Placed);
         self.forget_walk(unit);
         self.queue.remove(unit);
         self.waiting.remove(unit);

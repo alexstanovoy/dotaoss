@@ -1064,3 +1064,38 @@ variant Team 3 Demo
 variant UnitKind 25 TargetDummy
 field CheatSwitches 3 towers: bool
 field UnitView 56 model_team_override: Option<Team>
+variant BarrierKind 0 Physical
+variant BarrierKind 1 Magical
+variant BarrierKind 2 All
+field BarrierView 0 kind: BarrierKind
+field BarrierView 1 remaining: u32
+field BarrierView 2 maximum: u32
+field BarrierView 3 effect: Option<EffectId>
+field BarrierView 4 inflictor: Option<Inflictor>
+field EffectView 6 effective_controls: u32
+variant EventKind 33 PositionDiscontinuity {}
+field EventKind::PositionDiscontinuity 0 entity: EntityId
+field EventKind::PositionDiscontinuity 1 from: Option<Vec2>
+field EventKind::PositionDiscontinuity 2 to: Option<Vec2>
+field EventKind::PositionDiscontinuity 3 cause: RelocationCause
+field EventKind::PositionDiscontinuity 4 inflictor: Option<Inflictor>
+variant RelocationCause 0 Blink
+variant RelocationCause 1 Teleport
+variant RelocationCause 2 Swap
+variant RelocationCause 3 Forced
+variant RelocationCause 4 Placed
+field UnitView 57 barriers: Vec<BarrierView>
+field AbilityView 12 visible: bool
+field AbilityView 13 enabled: Option<bool>
+field AbilityView 14 alternate_action: Option<AlternateAction>
+field ActivityFlags 0 bits: u32
+field ActivityView 0 modifiers: ActivityFlags
+field ActivityView 1 rate_bp: u32
+variant AlternateAction 0 NoneTarget
+variant AlternateAction 1 SelfUnit
+variant AlternateAction 2 SelfPosition
+variant AlternateAction 3 Fountain
+variant AlternateAction 4 ToggleAuto
+variant AlternateAction 5 SwitchMode
+field ItemView 16 alternate_action: Option<AlternateAction>
+field UnitView 58 activity: ActivityView

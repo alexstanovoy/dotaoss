@@ -275,7 +275,7 @@ impl World {
                 if next != at {
                     transform.facing = bota_core::facing_towards(at, next);
                 }
-                transform.pos = next;
+                transform.step_to(next);
             }
             // In slot order, as the blows land in it and draw what they draw in it. What a line
             // struck already is checked last, on the few it reaches.

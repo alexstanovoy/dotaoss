@@ -7,7 +7,8 @@ use bota_core::{
     facing_towards, move_towards, point_ahead,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target,
+    UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
@@ -229,12 +230,12 @@ impl World {
         let target_dest = clamp_to_map(move_towards(uc.to, uc.from, pull));
         let caster_dest = clamp_to_map(move_towards(target_dest, uc.from, units(64)));
         let facing_target = facing_towards(caster_dest, target_dest);
+        self.place_unit(on, target_dest, RelocationCause::Forced);
         if let Some(tf) = self.transform.get_mut(on) {
-            tf.pos = target_dest;
             tf.facing = facing_towards(target_dest, caster_dest);
         }
+        self.place_unit(caster, caster_dest, RelocationCause::Blink);
         if let Some(tf) = self.transform.get_mut(caster) {
-            tf.pos = caster_dest;
             tf.facing = facing_target;
         }
         let rift_radius = units(REALITY_RIFT_ILLUSION_RADIUS);
@@ -254,8 +255,8 @@ impl World {
                     .wrapping_add(((idx as u16).wrapping_add(1)).wrapping_mul(4096)),
             };
             let ill_pos = clamp_to_map(point_ahead(target_dest, offset_angle, units(72)));
+            self.place_unit(ill, ill_pos, RelocationCause::Blink);
             if let Some(tf) = self.transform.get_mut(ill) {
-                tf.pos = ill_pos;
                 tf.facing = facing_towards(ill_pos, target_dest);
             }
             self.set_order(

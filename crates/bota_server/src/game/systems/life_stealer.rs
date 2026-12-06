@@ -3,7 +3,8 @@
 
 use bota_core::{Damage, ModFlags, ModifierKind as Mk, StatDelta, rules};
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, SlotId, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, RelocationCause, SlotId, Target,
+    Team, UnitKind, Vec2,
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -526,9 +527,7 @@ impl World {
             orders.pending = None;
             orders.immediate = None;
         }
-        if let Some(transform) = self.transform.get_mut(caster) {
-            transform.pos = at;
-        }
+        self.place_unit(caster, at, RelocationCause::Blink);
     }
 
     /// Sub-ability — Consume: emerges with an area damage burst and kills a controlled creep host.
@@ -593,9 +592,7 @@ impl World {
                 })
                 .unwrap_or(landing.at)
         };
-        if let Some(transform) = self.transform.get_mut(caster) {
-            transform.pos = at;
-        }
+        self.place_unit(caster, at, RelocationCause::Blink);
         if self.alive(link.host) {
             self.ensure_stats(link.host);
         }
@@ -807,7 +804,7 @@ impl World {
         if let Some(position) = self.pos(link.host)
             && let Some(transform) = self.transform.get_mut(link.caster)
         {
-            transform.pos = position;
+            transform.step_to(position);
         }
         if link.is_enemy_hero {
             return self.tick_infest_attacks(link);

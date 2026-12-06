@@ -14,9 +14,9 @@ use bota_core::disclosure::{
     objective_actor, sees_rooted_tree, wearer_only_stun, wearer_statuses,
 };
 use bota_core::visibility::{
-    breaks_disguise, ground_zone_is_public, item_used_visibility, mischief_disguise,
-    mischief_revealed_to, project_ground_zone, redact_item_used, team_knows_prognosticate,
-    teleport_visible_to,
+    breaks_disguise, ground_zone_is_public, item_used_visibility, jump_visibility,
+    mischief_disguise, mischief_revealed_to, project_ground_zone, redact_item_used, redact_jump,
+    team_knows_prognosticate, teleport_visible_to,
 };
 use bota_proto::{
     AbilityId, AbilityView, Aim, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard,
@@ -186,6 +186,8 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         max_hp: illusion.max_hp,
         statuses: illusion.statuses,
         effects: std::mem::take(&mut illusion.effects),
+        barriers: std::mem::take(&mut illusion.barriers),
+        activity: illusion.activity,
         cast: illusion.cast,
         forced: illusion.forced,
         channel: illusion.channel,
@@ -444,6 +446,9 @@ fn tell_enemy_bars(units: &mut [UnitView], team: Team, bars: &[(EntityId, Vec<Ab
 /// other.
 fn ability_in_bar(id: AbilityId) -> AbilityView {
     AbilityView {
+        alternate_action: None,
+        enabled: None,
+        visible: true,
         id,
         level: None,
         max_level: bota_core::ability_def(id).map_or(0, |def| def.max_level),
@@ -595,6 +600,7 @@ fn project_view_inner(
                 it.selling = None;
                 it.locked = None;
                 it.disassembly = None;
+                it.alternate_action = None;
                 it.aim = bota_core::item_def(it.id).and_then(|def| def.aim);
                 if let Some(rune) = &mut it.rune {
                     rune.ticks_left = None;
@@ -625,6 +631,14 @@ fn project_view_inner(
                 }
             }
         }
+        // A barrier is told with the effect that shows it, and one no effect shows to its own
+        // side alone.
+        let own_side = u.team == team;
+        let shown: Vec<EffectId> = u.effects.iter().map(|effect| effect.id).collect();
+        u.barriers.retain(|barrier| match barrier.effect {
+            Some(effect) => shown.contains(&effect),
+            None => own_side,
+        });
     }
 
     v.loot.retain(|l| l.seen_by.is_none_or(|s| s.by(team)));
@@ -1295,6 +1309,23 @@ fn project_events_inner(
                                 ctx.oracle.sees_action_point(tp.destination)
                             })
                         })
+            }
+            EventKind::PositionDiscontinuity {
+                entity, from, to, ..
+            } => {
+                let seen_before = ctx
+                    .prev_visible_units
+                    .is_some_and(|seen| seen.contains(entity))
+                    && !ctx
+                        .prev_disguise_bodies
+                        .is_some_and(|hidden| hidden.contains(entity));
+                let told = jump_visibility(
+                    ctx.is_own_unit(*entity),
+                    seen_before,
+                    ctx.identifies(*entity),
+                );
+                redact_jump(from, to, told);
+                told.deliver
             }
             EventKind::LotusGrown { pool, .. } => ctx.sees_unit_pos(*pool),
             EventKind::LotusPlucked { pool, unit, .. } => {
@@ -2047,6 +2078,8 @@ mod tests {
         seen_by: SeenBy,
     ) -> UnitView {
         UnitView {
+            activity: Default::default(),
+            barriers: Vec::new(),
             id,
             kind: UnitKind::Hero,
             team,
@@ -2082,6 +2115,9 @@ mod tests {
             owner: Some(slot),
             level: 10,
             abilities: vec![AbilityView {
+                alternate_action: None,
+                enabled: None,
+                visible: true,
                 id: AbilityId::MEAT_HOOK,
                 level: Some(4),
                 max_level: 4,
@@ -2096,6 +2132,7 @@ mod tests {
                 charge_restore_left: 40,
             }],
             items: vec![Some(ItemView {
+                alternate_action: None,
                 id: ItemId::BLINK_DAGGER,
                 charges: None,
                 cooldown_left: 120,
@@ -2114,6 +2151,7 @@ mod tests {
                 level: 1,
             })],
             effects: vec![EffectView {
+                effective_controls: 0,
                 id: EffectId::ILLUSION,
                 ticks_left: Some(200),
                 stacks: None,
@@ -2122,6 +2160,7 @@ mod tests {
                 ticks_total: Some(200),
             }],
             town_portal: Some(ItemView {
+                alternate_action: None,
                 id: ItemId::TOWN_PORTAL_SCROLL,
                 charges: Some(1),
                 cooldown_left: 240,
@@ -2324,6 +2363,7 @@ mod tests {
         // (matching `bota_server/src/game/project.rs::project_effect`), preserving debuffs and
         // cross-hero `EffectId::ILLUSION` tags when the enemy hero steps into fog.
         own_hero.effects = vec![EffectView {
+            effective_controls: 0,
             id: EffectId::ILLUSION,
             ticks_left: Some(100),
             stacks: None,
@@ -2748,6 +2788,7 @@ mod tests {
             },
         );
         own.effects = vec![EffectView {
+            effective_controls: 0,
             id: EffectId::NAGA_EELSKIN,
             ticks_left: None,
             stacks: None,
@@ -2791,6 +2832,7 @@ mod tests {
             },
         );
         slark_sd.effects = vec![EffectView {
+            effective_controls: 0,
             id: EffectId::SHADOW_DANCE,
             ticks_left: Some(90),
             stacks: None,
@@ -2814,6 +2856,7 @@ mod tests {
         far_gate.owner = None;
         far_gate.pos = Vec2::from_ints(14000, 14000);
         far_gate.effects = vec![EffectView {
+            effective_controls: 0,
             id: EffectId::TWIN_GATE_ACTIVE,
             ticks_left: Some(60),
             stacks: None,
@@ -3041,6 +3084,7 @@ mod tests {
             },
         );
         pa.effects = vec![EffectView {
+            effective_controls: 0,
             id: EffectId::BLUR_ACTIVE,
             ticks_left: Some(60),
             stacks: None,
@@ -3059,6 +3103,7 @@ mod tests {
             },
         );
         smoked.effects = vec![EffectView {
+            effective_controls: 0,
             id: EffectId::RUNE_DISGUISE,
             ticks_left: Some(60),
             stacks: None,
@@ -3077,6 +3122,7 @@ mod tests {
             },
         );
         mk.effects = vec![EffectView {
+            effective_controls: 0,
             id: EffectId::MISCHIEF_TRANSFORM,
             ticks_left: None,
             stacks: None,
@@ -3421,6 +3467,7 @@ mod tests {
         enemy_ill.level = 4; // stale spawn level -> wear_sheet must copy visible real hero's level 7!
         enemy_ill.cast = None;
         enemy_ill.effects.push(EffectView {
+            effective_controls: 0,
             id: EffectId::TIMED_LIFE,
             ticks_left: Some(137),
             ticks_total: Some(180),
@@ -3992,6 +4039,7 @@ mod tests {
         mk.hero = Some(HeroId::MONKEY_KING);
         mk.pos = own.pos + Vec2::from_ints(300, 0);
         mk.effects.push(EffectView {
+            effective_controls: 0,
             id: EffectId::MISCHIEF_TRANSFORM,
             ticks_left: None,
             stacks: None,
@@ -4119,6 +4167,7 @@ mod tests {
             },
         );
         refl.effects = vec![EffectView {
+            effective_controls: 0,
             id: EffectId::REFLECTION_ILLUSION,
             ticks_left: Some(30),
             stacks: None,
@@ -4292,6 +4341,9 @@ mod tests {
         );
         own.abilities = vec![
             AbilityView {
+                alternate_action: None,
+                enabled: None,
+                visible: true,
                 id: AbilityId::TIDEBRINGER,
                 level: Some(4),
                 max_level: 4,
@@ -4306,6 +4358,9 @@ mod tests {
                 charge_restore_left: 0,
             },
             AbilityView {
+                alternate_action: None,
+                enabled: None,
+                visible: true,
                 id: AbilityId::STORM_BOLT,
                 level: Some(4),
                 max_level: 4,
@@ -4335,6 +4390,9 @@ mod tests {
         enemy.effects.clear();
         enemy.abilities = vec![
             AbilityView {
+                alternate_action: None,
+                enabled: None,
+                visible: true,
                 id: AbilityId::TIDEBRINGER,
                 level: Some(4),
                 max_level: 4,
@@ -4349,6 +4407,9 @@ mod tests {
                 charge_restore_left: 0,
             },
             AbilityView {
+                alternate_action: None,
+                enabled: None,
+                visible: true,
                 id: AbilityId::PULSE_NOVA,
                 level: Some(3),
                 max_level: 3,
@@ -4363,6 +4424,9 @@ mod tests {
                 charge_restore_left: 0,
             },
             AbilityView {
+                alternate_action: None,
+                enabled: None,
+                visible: true,
                 id: AbilityId::STORM_BOLT,
                 level: Some(4),
                 max_level: 4,
@@ -4883,6 +4947,7 @@ mod tests {
         for wearer_team in [Team::Radiant, Team::Dire] {
             view.units[0].team = wearer_team;
             view.units[0].effects = vec![EffectView {
+                effective_controls: 0,
                 id: EffectId::CHARGE_OF_DARKNESS_TARGET,
                 caster: Some(caster.id),
                 inflictor: None,
@@ -5280,6 +5345,7 @@ mod tests {
             },
         );
         mk.effects = vec![EffectView {
+            effective_controls: 0,
             id: EffectId::MISCHIEF_TRANSFORM,
             ticks_left: None,
             stacks: None,
@@ -5333,6 +5399,7 @@ mod tests {
             (Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE)), true),
         ] {
             copy.effects = vec![EffectView {
+                effective_controls: 0,
                 id: EffectId::ILLUSION,
                 ticks_left: None,
                 stacks: None,
@@ -5415,6 +5482,7 @@ mod tests {
             },
         );
         gyro_ill.effects = vec![EffectView {
+            effective_controls: 0,
             id: EffectId::ILLUSION,
             ticks_left: Some(200),
             ticks_total: Some(300),
@@ -5713,6 +5781,9 @@ mod tests {
     /// A Dire Largo seen by Radiant, in Amphibian Rhapsody: its own side's bar shows the songs.
     fn largo_in_rhapsody(tick: u32, seen_by: SeenBy) -> WorldView {
         let row = |id| AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id,
             level: Some(3),
             max_level: 4,

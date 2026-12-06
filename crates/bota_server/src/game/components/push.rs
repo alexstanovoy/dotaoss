@@ -58,6 +58,11 @@ pub struct RelocateSpec {
     pub destroy_trees_radius: i32,
     pub clamp_to_walls: bool,
     pub skip_fissure: bool,
+    /// How the jump is told when it moves the unit.
+    pub cause: bota_proto::RelocationCause,
+    /// The move sets down a unit a forced motion carried step by step: its last step is part
+    /// of that motion, no jump to tell.
+    pub ends_motion: bool,
 }
 
 impl RelocateSpec {
@@ -70,6 +75,8 @@ impl RelocateSpec {
         destroy_trees_radius: 0,
         clamp_to_walls: false,
         skip_fissure: false,
+        cause: bota_proto::RelocationCause::Blink,
+        ends_motion: false,
     };
 }
 

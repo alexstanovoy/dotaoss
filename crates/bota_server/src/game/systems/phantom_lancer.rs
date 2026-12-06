@@ -8,6 +8,7 @@
 use bota_core::{
     ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, point_ahead, rules as r,
 };
+use bota_proto::RelocationCause;
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
     Vec2,
@@ -575,9 +576,7 @@ impl World {
                     break;
                 }
             }
-            if let Some(transform) = self.transform.get_mut(unit) {
-                transform.pos = landing;
-            }
+            self.place_unit(unit, landing, RelocationCause::Teleport);
             placed.push((unit, landing));
             self.ensure_stats(unit);
         }

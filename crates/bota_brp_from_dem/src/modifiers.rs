@@ -706,6 +706,7 @@ impl ModifierTracker {
             ordered.insert(
                 (effect_id.0, m.mod_index, m.serial_num),
                 EffectView {
+                    effective_controls: 0,
                     id: effect_id,
                     ticks_left,
                     stacks,
@@ -726,6 +727,7 @@ impl ModifierTracker {
                 out.pop();
             }
             out.push(EffectView {
+                effective_controls: 0,
                 id: EffectId::ILLUSION,
                 ticks_left: None,
                 stacks: None,
@@ -1054,6 +1056,7 @@ mod tests {
     #[test]
     fn terrorblade_illusion_needs_creation_evidence_to_keep_conjure_image_inflictor() {
         let mut effects = [EffectView {
+            effective_controls: 0,
             id: EffectId::ILLUSION,
             ticks_left: Some(30),
             stacks: None,

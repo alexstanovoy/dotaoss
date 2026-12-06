@@ -349,7 +349,7 @@ impl World {
         if let Some(pos) = self.pos(unit) {
             let landing = self.resolve_landing_for(unit, pos);
             if let Some(transform) = self.transform.get_mut(unit) {
-                transform.pos = landing.at;
+                transform.step_to(landing.at);
             }
         }
         let Some(index) = self

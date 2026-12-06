@@ -492,7 +492,17 @@ impl World {
     /// stands, Release while an Ice Blast tracer flies, and so on. One the kit keeps no running
     /// state for is never acting, and stays reachable from the companion slot.
     fn companion_ready(&self, unit: Entity, companion: Ab) -> bool {
-        match companion {
+        self.companion_ready_opt(unit, companion).unwrap_or(false)
+    }
+
+    /// Whether an ability slot is enabled by companion-state rules: `true` for ordinary abilities
+    /// and the live companion readiness for sub-abilities tied to an active spell state.
+    pub(crate) fn companion_slot_enabled(&self, unit: Entity, ability: Ab) -> bool {
+        self.companion_ready_opt(unit, ability).unwrap_or(true)
+    }
+
+    fn companion_ready_opt(&self, unit: Entity, companion: Ab) -> Option<bool> {
+        Some(match companion {
             Ab::ETHEREAL_JAUNT => self.latest_illusory_orb(unit).is_some(),
             Ab::TELEKINESIS_LAND => self.rubick_lifts(unit, false),
             Ab::TELEKINESIS_LAND_SELF => self.rubick_lifts(unit, true),
@@ -521,8 +531,8 @@ impl World {
             Ab::MOVE_SPIRIT | Ab::RETURN_SPIRIT => self.has_active_astral_spirit(unit),
             Ab::TAME_THE_BEASTS_CRACK => self.is_channeling_tame_the_beasts(unit),
             Ab::WISP_TETHER_BREAK => self.is_wisp_tethered(unit),
-            _ => false,
-        }
+            _ => return None,
+        })
     }
 
     fn holds_stolen(&self, unit: Entity, ability: Ab) -> bool {

@@ -211,7 +211,7 @@ impl World {
         if let Some(from) = origin {
             let landing = self.resolve_landing_for(unit, from);
             if let Some(transform) = self.transform.get_mut(unit) {
-                transform.pos = landing.at;
+                transform.step_to(landing.at);
             }
             self.forget_walk(unit);
         }
@@ -265,7 +265,7 @@ impl World {
             next = move_towards(me, them, limit);
         }
         if let Some(transform) = self.transform.get_mut(on) {
-            transform.pos = next;
+            transform.step_to(next);
         }
         self.forget_walk(on);
     }
@@ -322,7 +322,7 @@ impl World {
         if let (Some(at), Some(shown)) = (self.pos(on), self.mark_of(caster, AbilityId::DISMEMBER))
             && let Some(transform) = self.transform.get_mut(shown)
         {
-            transform.pos = at;
+            transform.step_to(at);
         }
         true
     }
@@ -346,7 +346,7 @@ impl World {
             {
                 let landing = self.resolve_landing_for(on, from);
                 if let Some(transform) = self.transform.get_mut(on) {
-                    transform.pos = landing.at;
+                    transform.step_to(landing.at);
                 }
                 self.forget_walk(on);
             }

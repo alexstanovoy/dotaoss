@@ -2,9 +2,10 @@
 
 use bota_core::{ModifierKind, ability_mana_cost, effect_def, kind_def, phase_ticks_left, rules};
 use bota_proto::{
-    AbilityId, AbilityView, AggroView, CastView, CreepTier, EffectView, Fixed, Inflictor, ItemView,
-    Order, PlayerView, ProjectileView, SideFacts, StatusFlags, SwingView, TalentSlot, TalentView,
-    Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView, WorldView,
+    AbilityId, AbilityView, AggroView, BarrierView, CastView, CreepTier, EffectView, Fixed,
+    Inflictor, ItemView, Order, PlayerView, ProjectileView, SideFacts, StatusFlags, SwingView,
+    TalentSlot, TalentView, Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView,
+    WorldView,
 };
 
 use crate::game::{
@@ -1154,7 +1155,7 @@ impl World {
         view.statuses.bits =
             bota_core::disclosure::wearer_statuses(statuses, own_side, wearer_only);
         view.cast_rates = self.cast_rates_shown(viewer, entity, stats);
-        self.effects_on(viewer, entity, &mut view.effects);
+        self.effects_on(viewer, entity, &mut view.effects, &mut view.barriers);
         view.is_illusion = bota_core::disclosure::shown_illusion(&view.effects);
         if !own_side && self.wears_illusion(entity) {
             bota_core::disclosure::redact_illusion_timer(&mut view.effects);
@@ -1165,8 +1166,12 @@ impl World {
             && wearer_only
             && let Some(held) = private_stun
         {
-            view.effects
-                .push(self.project_effect(viewer, held, held.kind.effect_id()));
+            view.effects.push(self.project_effect(
+                viewer,
+                held,
+                held.kind.effect_id(),
+                self.is_debuff_immune(entity),
+            ));
         }
         self.project_activity(entity, own_side, &mut view);
         Some(view)
@@ -1177,6 +1182,24 @@ impl World {
         view.forced = self.forced_view(entity);
         view.channel = self.channel_view(entity);
         view.action_phase = self.action_phase_view(entity);
+        if let Some(stats) = self.stats.get(entity) {
+            let base_move_speed = self.def.get(entity).map_or(0, |d| d.0.move_speed);
+            let min_as = Fixed::from_int(rules::MIN_ATTACK_SPEED);
+            let max_as = Fixed::from_int(rules::MAX_ATTACK_SPEED);
+            view.activity = bota_core::derive_activity(bota_core::ActivityFacts {
+                move_speed: view.move_speed,
+                base_move_speed,
+                hasted: stats.hasted,
+                flies: stats.flies,
+                move_speed_modifiers: bota_core::move_speed_activity_modifiers(
+                    view.hero, view.kind,
+                ),
+                action_phase: view.action_phase.map(|p| p.phase),
+                attack_speed: stats.attack_speed.clamp(min_as, max_as),
+                cast_speed_pct: stats.cast_speed_pct,
+                cast_time_reduction_pct: stats.cast_time_reduction_pct,
+            });
+        }
         view.active_item = self
             .action
             .get(entity)
@@ -1276,6 +1299,8 @@ impl World {
             controllable_by: None,
             is_illusion: false,
             model_team_override: None,
+            barriers: Vec::new(),
+            activity: bota_proto::ActivityView::default(),
             neutral: None,
         }
     }
@@ -1423,6 +1448,8 @@ impl World {
             for item in view.items.iter_mut().flatten() {
                 if item.id == bota_proto::ItemId::CHAINMAIL {
                     item.aim = Some(bota_proto::Aim::Unit);
+                    item.alternate_action = bota_core::item_def(item.id)
+                        .and_then(|def| bota_core::item_alternate_action(def, item.aim));
                 }
             }
         }
@@ -1637,6 +1664,7 @@ struct UnitBuffers {
     abilities: Vec<AbilityView>,
     items: Vec<Option<bota_proto::ItemView>>,
     effects: Vec<EffectView>,
+    barriers: Vec<bota_proto::BarrierView>,
     queue: Vec<Order>,
 }
 
@@ -1646,6 +1674,7 @@ impl UnitBuffers {
             abilities: core::mem::take(&mut unit.abilities),
             items: core::mem::take(&mut unit.items),
             effects: core::mem::take(&mut unit.effects),
+            barriers: core::mem::take(&mut unit.barriers),
             queue: core::mem::take(&mut unit.queue),
         }
     }
@@ -1654,6 +1683,7 @@ impl UnitBuffers {
         unit.abilities = self.abilities;
         unit.items = self.items;
         unit.effects = self.effects;
+        unit.barriers = self.barriers;
         unit.queue = self.queue;
     }
 }
@@ -1879,6 +1909,8 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         channel: illusion.channel,
         action_phase: illusion.action_phase,
         queue: core::mem::take(&mut illusion.queue),
+        barriers: core::mem::take(&mut illusion.barriers),
+        activity: illusion.activity,
         ability_layout_epoch: illusion.ability_layout_epoch,
         active_item: illusion.active_item,
         is_illusion: illusion.is_illusion,
@@ -1950,7 +1982,10 @@ fn keep_to_its_side(unit: &mut UnitView) {
         neutral,
         is_illusion: _,
         model_team_override: _,
+        barriers,
+        activity: _,
     } = unit;
+    barriers.retain(|barrier| barrier.effect.is_some());
     *vision_radius = None;
     *true_sight_radius = None;
     *controllable_by = None;
@@ -1979,6 +2014,7 @@ fn redact_equipment<'a>(
         item.selling = None;
         item.locked = None;
         item.disassembly = None;
+        item.alternate_action = None;
         if let Some(rune) = &mut item.rune {
             rune.ticks_left = None;
         }
@@ -2029,6 +2065,9 @@ fn ability_view(
         learnable: Some(can_level),
         charges: 0,
         charge_restore_left: 0,
+        visible: true,
+        enabled: None,
+        alternate_action: None,
     }
 }
 
@@ -2085,6 +2124,9 @@ fn empty_ability_view() -> AbilityView {
         learnable: Some(false),
         charges: 0,
         charge_restore_left: 0,
+        visible: false,
+        enabled: Some(false),
+        alternate_action: None,
     }
 }
 
@@ -2355,6 +2397,7 @@ impl World {
             bota_proto::HeroUpgrades::default(),
         );
         view.max_level = book.max_level(ability.id);
+        view.visible = bota_core::ability_visible(ability.id, |e| self.has_effect(entity, e));
         view
     }
 
@@ -2381,6 +2424,7 @@ impl World {
             });
         let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
         view.max_level = book.max_level(ability.id);
+        view.visible = bota_core::ability_visible(ability.id, |e| self.has_effect(entity, e));
         if !self.linked_command_active(entity, ability.id) {
             view.level = Some(0);
         }
@@ -2401,11 +2445,14 @@ impl World {
         }
         (view.charges, view.charge_restore_left) = self.project_ability_charges(entity, ability);
         if let Some(def) = bota_core::ability_def(ability.id) {
-            view.aim = bota_core::effective_targeting(def, upgrades, ability.auto_cast, |key| {
+            let eff_def = bota_core::effective_targeting(def, upgrades, ability.auto_cast, |key| {
                 book.has_talent_key(key)
-            })
-            .aim;
+            });
+            view.aim = eff_def.aim;
             view.cooldown_left = self.cast_wait(entity, *ability, def);
+            view.enabled = Some(self.ability_enabled(entity, *ability));
+            view.alternate_action =
+                bota_core::ability_alternate_action(&eff_def, view.passive, upgrades);
         }
         view.mana_cost = Some(self.ability_mana_cost(entity, ability.id, ability.level));
         self.project_familiar_command(entity, &mut view);
@@ -2875,8 +2922,15 @@ impl World {
     /// hides, each with who put it on, while the viewer's units carry that
     /// one, and with what. One a Break disables shows a count of zero, as
     /// Dota's HUD shows a broken aura's icon.
-    fn effects_on(&self, viewer: Option<Team>, entity: Entity, effects: &mut Vec<EffectView>) {
+    fn effects_on(
+        &self,
+        viewer: Option<Team>,
+        entity: Entity,
+        effects: &mut Vec<EffectView>,
+        barriers: &mut Vec<bota_proto::BarrierView>,
+    ) {
         effects.clear();
+        barriers.clear();
         let spell_immune = self
             .stats
             .get(entity)
@@ -2911,7 +2965,8 @@ impl World {
             {
                 continue;
             }
-            let mut effect = self.project_effect(viewer, held, id);
+            let mut effect = self.project_effect(viewer, held, id, debuff_immune);
+            barriers.extend(self.barrier_of(entity, held));
             let count = match held.kind {
                 bota_core::ModifierKind::BoneChill { stacks, .. } => Some(u32::from(stacks)),
                 kind => Self::decay_counter_strength(kind),
@@ -2920,10 +2975,12 @@ impl World {
                 effect.stacks = Some(strength);
                 if let Some(counter) = effects.iter_mut().find(|counter| counter.id == id) {
                     let stacks = counter.stacks.unwrap_or(0) + strength;
+                    let controls = counter.effective_controls | effect.effective_controls;
                     if effect.ticks_left >= counter.ticks_left {
                         *counter = effect;
                     }
                     counter.stacks = Some(stacks);
+                    counter.effective_controls = controls;
                     continue;
                 }
             }
@@ -2953,9 +3010,38 @@ impl World {
                     .filter(|by| self.carried(viewer, *by))
                     .map(wire_id),
                 inflictor: Some(push.inflictor),
+                effective_controls: u32::from(push.carries()) * StatusFlags::STUNNED,
             });
         }
         assert!(effects.len() <= bota_core::rules::MAX_EFFECTS_PER_UNIT);
+        if viewer.is_none() || self.own_to(viewer, entity) {
+            barriers.extend(self.safety_bubble_barrier(entity));
+        }
+        assert!(barriers.len() <= bota_proto::limits::MAX_BARRIERS_PER_UNIT);
+    }
+
+    /// The damage barrier `held` is on `entity`, told with the effect that shows it: a barrier
+    /// is told to exactly the sides the effect behind it is, with the figures of its `stacks`.
+    /// Nothing while it is spent.
+    fn barrier_of(&self, entity: Entity, held: &crate::game::Modifier) -> Option<BarrierView> {
+        let (kind, remaining, maximum) = match self.shared_barrier_of(entity, held) {
+            Some((remaining, maximum)) => (bota_core::BarrierKind::All, remaining, maximum),
+            None => {
+                let (kind, remaining) = held.barrier()?;
+                (kind, remaining, self.modifiers.extra(held).barrier_maximum)
+            }
+        };
+        (remaining > 0).then(|| BarrierView {
+            kind: match kind {
+                bota_core::BarrierKind::Physical => bota_proto::BarrierKind::Physical,
+                bota_core::BarrierKind::Magical => bota_proto::BarrierKind::Magical,
+                bota_core::BarrierKind::All => bota_proto::BarrierKind::All,
+            },
+            remaining: remaining as u32,
+            maximum: maximum.max(remaining) as u32,
+            effect: Some(held.kind.effect_id()),
+            inflictor: held.inflictor,
+        })
     }
 
     fn project_effect(
@@ -2963,9 +3049,11 @@ impl World {
         viewer: Option<Team>,
         held: &crate::game::Modifier,
         id: bota_proto::EffectId,
+        bearer_immune: bool,
     ) -> EffectView {
         let (ticks_left, ticks_total) = effect_clock(held);
         EffectView {
+            effective_controls: self.held_controls(held, bearer_immune),
             id,
             ticks_left,
             stacks: if self.disabled(held) {

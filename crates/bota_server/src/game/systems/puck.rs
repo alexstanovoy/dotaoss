@@ -11,8 +11,8 @@ use bota_core::{
     facing_towards, move_towards, rules as r,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
+    Target, UnitKind, Vec2,
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -228,11 +228,11 @@ impl World {
                 move_towards(from, to, max_r)
             };
             let resolved = self.resolve_landing_for(caster, aim).at;
-            if let Some(t) = self.transform.get_mut(caster) {
-                if resolved != from {
-                    t.facing = bota_core::facing_towards(from, resolved);
-                }
-                t.pos = resolved;
+            self.place_unit(caster, resolved, RelocationCause::Blink);
+            if let Some(t) = self.transform.get_mut(caster)
+                && resolved != from
+            {
+                t.facing = bota_core::facing_towards(from, resolved);
             }
             resolved
         };

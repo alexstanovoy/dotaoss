@@ -2,7 +2,7 @@
 //! enemy items.
 
 use bota_core::{NeutralAbility, ability_def, at_base_shop, item_def, rules};
-use bota_proto::{AbilityId, AbilitySlot, Fixed, RejectReason, Target, UnitKind, Vec2};
+use bota_proto::{AbilityId, AbilitySlot, Fixed, Inflictor, RejectReason, Target, UnitKind, Vec2};
 
 use crate::game::{CastOrigin, Entity, World, ability_hooks};
 
@@ -170,6 +170,20 @@ impl World {
     }
 
     pub(crate) fn begin_ability_outcome(
+        &mut self,
+        entity: Entity,
+        slot: AbilitySlot,
+        target: Target,
+    ) -> CastOutcome {
+        let Some(ability) = self.ability_state(entity, slot) else {
+            return CastOutcome::Refused;
+        };
+        self.acting_as(Inflictor::Ability(ability.id), |world| {
+            world.begin_ability_outcome_as_acting(entity, slot, target)
+        })
+    }
+
+    fn begin_ability_outcome_as_acting(
         &mut self,
         entity: Entity,
         slot: AbilitySlot,
@@ -649,6 +663,29 @@ impl World {
     /// caster but what may be cast while stunned, and one Dota marks
     /// `ROOT_DISABLES` while its caster is rooted.
     /// Mana is asked last, by [`World::short_of_mana_for_cast`].
+    /// Whether an ability slot is currently enabled/activatable by the simulation's own rules
+    /// (excluding transient cooldown, mana and silence, which the view already reports separately).
+    pub(crate) fn ability_enabled(
+        &self,
+        entity: Entity,
+        ability: crate::game::AbilityState,
+    ) -> bool {
+        if ability.level == 0 {
+            return false;
+        }
+        if self.wears_illusion(entity) && !self.is_vengeance_illusion(entity) {
+            return false;
+        }
+        if bota_core::ability_passive(ability.id, self.effective_upgrades_of(entity)) {
+            return false;
+        }
+        self.linked_command_active(entity, ability.id)
+            && self.ability_slot_available(entity, ability)
+            && self.ability_upgrade_enabled(entity, ability.id)
+            && self.ability_specific_refusal(entity, ability.id).is_none()
+            && self.companion_slot_enabled(entity, ability.id)
+    }
+
     pub(crate) fn cast_blocked(
         &self,
         entity: Entity,

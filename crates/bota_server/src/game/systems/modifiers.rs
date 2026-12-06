@@ -1190,6 +1190,50 @@ impl World {
         self.taunted_by(entity).is_some()
     }
 
+    /// The [`StatusFlags::CONTROLS`] one modifier holds on its bearer this tick: what each of
+    /// [`World::held`], [`World::feared`], [`World::silenced`], [`World::rooted`],
+    /// [`World::disarmed`], [`World::muted`], [`World::hexed`], [`World::broken`],
+    /// [`World::taunted`] and [`World::leashed`] reads of this modifier, so that a control is
+    /// told on exactly the effects that cause it. A hostile debuff `bearer_immune` keeps dormant
+    /// holds nothing: its timer runs and nothing else of it does.
+    pub(crate) fn held_controls(&self, held: &Modifier, bearer_immune: bool) -> u32 {
+        use bota_core::Control;
+        use bota_proto::StatusFlags as Flag;
+        if held.ticks_left == Some(0)
+            || crate::game::modifier_suppressed_by_immunity(held, bearer_immune)
+        {
+            return 0;
+        }
+        let kind = held.kind;
+        let control = |control| kind.controls(control);
+        [
+            (
+                kind.statuses() & Flag::STUNNED != 0
+                    || control(Control::Stun)
+                    || bota_core::control::is_grip_effect(kind.effect_id()),
+                Flag::STUNNED,
+            ),
+            (
+                kind.statuses() & Flag::FEARED != 0 || kind.fears(),
+                Flag::FEARED,
+            ),
+            (control(Control::Silence), Flag::SILENCED),
+            (control(Control::Root), Flag::ROOTED),
+            (control(Control::Disarm), Flag::DISARMED),
+            (kind.mutes(), Flag::MUTED),
+            (kind.hexes(), Flag::HEXED),
+            (kind.breaks(), Flag::BROKEN),
+            (
+                self.taunt_source(held, bearer_immune).is_some(),
+                Flag::TAUNTED,
+            ),
+            (held.is_leashed(), Flag::LEASHED),
+        ]
+        .into_iter()
+        .filter(|&(holds, _)| holds)
+        .fold(0, |bits, (_, flag)| bits | flag)
+    }
+
     /// Reusable forced-attack taunt: cancels ongoing casts/channels, clears pending casts,
     /// applies `ModifierKind::Taunted`, and locks attack target onto `taunter`.
     pub(crate) fn apply_taunt(
@@ -2486,7 +2530,7 @@ impl World {
                         if let Some(pudge_pos) = self.pos(pudge)
                             && let Some(transform) = self.transform.get_mut(entity)
                         {
-                            transform.pos = pudge_pos;
+                            transform.step_to(pudge_pos);
                         }
                         if self.alive(entity)
                             && let Some(max_hp) = self.stats.get(entity).map(|s| s.max_hp)
@@ -2583,7 +2627,7 @@ impl World {
         if let Some(shown) = self.mark_of(owner, AbilityId::ROT)
             && let Some(transform) = self.transform.get_mut(shown)
         {
-            transform.pos = at;
+            transform.step_to(at);
         }
         let with = Some(Inflictor::Ability(AbilityId::ROT));
         // What the owner's talents make of the level's slow, as Dota's rot

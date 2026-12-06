@@ -756,7 +756,7 @@ impl World {
         let lvl = usize::from(ph.level);
         let d = &GRIMSTROKE_INK_CREATURE_V;
         if let Some(tr) = self.transform.get_mut(ph.phantom) {
-            tr.pos = t_pos;
+            tr.step_to(t_pos);
         }
         ph.ticks_left = ph.ticks_left.saturating_sub(1);
         ph.next_tick_in = ph.next_tick_in.saturating_sub(1);
@@ -857,7 +857,7 @@ impl World {
         let Some(tr) = self.transform.get_mut(ph.phantom) else {
             return true;
         };
-        tr.pos = move_towards(tr.pos, to, step);
+        tr.step_to(move_towards(tr.pos, to, step));
         tr.pos == to
     }
 
@@ -1075,7 +1075,7 @@ impl World {
     fn land_soulbind_unit(&mut self, unit: Entity, aim: Vec2) {
         let land = self.resolve_landing_for(unit, aim).at;
         if let Some(transform) = self.transform.get_mut(unit) {
-            transform.pos = land;
+            transform.step_to(land);
         }
     }
 

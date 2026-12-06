@@ -812,7 +812,7 @@ impl World {
                 if landing.cleared
                     && let Some(t) = self.transform.get_mut(other)
                 {
-                    t.pos = landing.at;
+                    t.step_to(landing.at);
                 }
             }
         }

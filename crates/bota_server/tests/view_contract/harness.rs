@@ -2,8 +2,8 @@ use bota_client_core::order_legality::{OrderContext, Verdict};
 use bota_client_core::{AckPolicy, ClientSession, MatchStatic, SessionOptions};
 use bota_core::{Catalogue, DOTA_ID, rules_for};
 use bota_proto::{
-    AbilitySlot, Cheat, EntityId, HeroId, MapId, Order, OutgoingOrder, Pick, RejectReason,
-    RulePreset, ServerMsg, SlotId, Team, TickMode, WorldView, encode_frame_to_vec,
+    AbilitySlot, Cheat, EntityId, EventKind, HeroId, MapId, Order, OutgoingOrder, Pick,
+    RejectReason, RulePreset, ServerMsg, SlotId, Team, TickMode, WorldView, encode_frame_to_vec,
 };
 use bota_server::game::{MatchConfig, OrderDelay};
 use bota_server::local::LocalMatch;
@@ -58,6 +58,8 @@ pub struct ContractHarness {
     pub local: LocalMatch,
     pub sessions: Vec<ClientSession>,
     pub spectator: ClientSession,
+    /// Every event each seat was told, with the tick of its batch, in the order told.
+    pub told: Vec<Vec<(u32, EventKind)>>,
     seq: Vec<u32>,
 }
 
@@ -98,6 +100,7 @@ impl ContractHarness {
             local,
             sessions,
             spectator,
+            told: vec![Vec::new(); seat_count],
             seq: vec![1; seat_count],
         };
         harness.ingest_streams(initial, false);
@@ -271,6 +274,9 @@ impl ContractHarness {
             for msg in stream {
                 if matches!(msg, ServerMsg::MatchStart { .. }) {
                     continue;
+                }
+                if let ServerMsg::Events { tick, events } = &msg {
+                    self.told[seat].extend(events.iter().map(|event| (*tick, event.clone())));
                 }
                 self.sessions[seat]
                     .ingest(msg, &mut ())

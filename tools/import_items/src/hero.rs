@@ -21,6 +21,8 @@ pub struct Hero {
     pub base_attack_speed: Milli,
     pub melee: bool,
     pub small_hull: bool,
+    /// `MovementSpeedActivityModifiers` pairs `(modifier_name, min_speed)`, sorted by threshold.
+    pub move_speed_modifiers: Vec<(String, i32)>,
     /// The abilities of the slots `Ability1` to `Ability9`, in slot order.
     pub abilities: Vec<Ability>,
     /// The talents in bota's slot order: each tier's left talent (the odd `AbilityN`) first.
@@ -167,10 +169,7 @@ pub const POLICY: Policy = Policy {
             "MovementCapabilities",
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
-        (
-            "MovementSpeedActivityModifiers",
-            Fate::LeftOut(Reason::Presentation),
-        ),
+        ("MovementSpeedActivityModifiers", Fate::Read),
         ("NameAliases", Fate::LeftOut(Reason::Presentation)),
         ("NewHero", Fate::LeftOut(Reason::Presentation)),
         ("NoCombine", Fate::LeftOut(Reason::Presentation)),
@@ -274,6 +273,7 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         },
         Some(Kv::Block(_)) => return Err(fail("BoundsHullName is a block".into())),
     };
+    let move_speed_modifiers = move_speed_modifiers_of(hero).map_err(fail)?;
     let dropped = dropped_facets(hero).map_err(fail)?;
     let mut abilities = slotted_abilities(hero, key, talent_start, &dropped)?;
     abilities.extend(unslotted_ability_reads(source, hero, key, &dropped)?);
@@ -290,10 +290,35 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         base_attack_speed,
         melee,
         small_hull,
+        move_speed_modifiers,
         abilities,
         talents,
         shared_talents,
     })
+}
+
+/// Parses a `MovementSpeedActivityModifiers` block into `(modifier_name, min_speed)` pairs sorted
+/// by ascending speed threshold.
+pub(crate) fn move_speed_modifiers_of(block: &Kv) -> Result<Vec<(String, i32)>, String> {
+    let Some(entry) = block.get("MovementSpeedActivityModifiers") else {
+        return Ok(Vec::new());
+    };
+    let Some(pairs) = entry.block() else {
+        return Err("MovementSpeedActivityModifiers is not a block".into());
+    };
+    let mut rows = Vec::with_capacity(pairs.len());
+    for (name, value) in pairs {
+        let Kv::Text(raw) = value else {
+            return Err(format!("MovementSpeedActivityModifiers.{name} is a block"));
+        };
+        let speed = dec::whole(raw.trim())
+            .map_err(|e| format!("MovementSpeedActivityModifiers.{name}: {e}"))?;
+        let speed = i32::try_from(speed)
+            .map_err(|_| format!("MovementSpeedActivityModifiers.{name} out of i32 range"))?;
+        rows.push((name.clone(), speed));
+    }
+    rows.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    Ok(rows)
 }
 
 /// Prefixes an error with the hero it is about.

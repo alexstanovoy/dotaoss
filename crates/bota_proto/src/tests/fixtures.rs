@@ -15,6 +15,9 @@ fn fixed(units: i32) -> Fixed {
 
 pub fn ability_view(slot: u16) -> AbilityView {
     AbilityView {
+        alternate_action: None,
+        enabled: None,
+        visible: true,
         id: AbilityId(slot),
         level: Some(2),
         max_level: 4,
@@ -32,6 +35,7 @@ pub fn ability_view(slot: u16) -> AbilityView {
 
 pub fn item_view(slot: u16) -> ItemView {
     ItemView {
+        alternate_action: None,
         expires_in: None,
         level: 1,
         id: ItemId(slot),
@@ -84,6 +88,8 @@ pub fn loot_view() -> LootView {
 
 pub fn hero_unit() -> UnitView {
     UnitView {
+        activity: Default::default(),
+        barriers: Vec::new(),
         id: entity(7),
         kind: UnitKind::Hero,
         team: Team::Radiant,
@@ -155,6 +161,7 @@ pub fn hero_unit() -> UnitView {
             .collect(),
         effects: vec![
             EffectView {
+                effective_controls: 0,
                 id: EffectId(0),
                 ticks_left: Some(120),
                 stacks: None,
@@ -163,6 +170,7 @@ pub fn hero_unit() -> UnitView {
                 ticks_total: Some(300),
             },
             EffectView {
+                effective_controls: 0,
                 id: EffectId(11),
                 ticks_left: None,
                 stacks: Some(21),
@@ -180,6 +188,8 @@ pub fn hero_unit() -> UnitView {
 
 pub fn creep_unit(idx: u32) -> UnitView {
     UnitView {
+        activity: Default::default(),
+        barriers: Vec::new(),
         id: entity(idx),
         kind: UnitKind::CreepMelee,
         team: Team::Dire,

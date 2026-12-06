@@ -394,11 +394,16 @@ impl World {
             }
             let progress = Fixed::from_ratio(elapsed as i32, boulder.ticks as i32);
             let delta = boulder.aim - boulder.origin;
-            self.transform.get_mut(shot).expect("a placed boulder").pos = boulder.origin
-                + Vec2 {
-                    x: delta.x * progress,
-                    y: delta.y * progress,
-                };
+            self.transform
+                .get_mut(shot)
+                .expect("a placed boulder")
+                .step_to(
+                    boulder.origin
+                        + Vec2 {
+                            x: delta.x * progress,
+                            y: delta.y * progress,
+                        },
+                );
         }
         self.recycle_entity_snapshot(entities);
     }
@@ -507,7 +512,10 @@ impl World {
             let at = self.pos(marker).expect("a placed wave");
             let step = per_tick(wave.speed);
             let next = move_towards(at, wave.aim, step);
-            self.transform.get_mut(marker).expect("a placed wave").pos = next;
+            self.transform
+                .get_mut(marker)
+                .expect("a placed wave")
+                .step_to(next);
             wave.travelled = (wave.travelled + step).min(wave.distance);
             let width = wave.start_radius
                 + (wave.end_radius - wave.start_radius) * (wave.travelled / wave.distance);

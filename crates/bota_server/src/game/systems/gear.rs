@@ -2364,7 +2364,7 @@ impl World {
                 && spot != at
             {
                 if let Some(t) = self.transform.get_mut(u) {
-                    t.pos = spot;
+                    t.step_to(spot);
                 }
                 self.forget_walk(u);
                 moved = true;

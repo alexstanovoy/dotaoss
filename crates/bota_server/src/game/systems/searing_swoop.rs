@@ -145,7 +145,7 @@ impl World {
         swoop.flown.raw = swoop.flown.raw.saturating_add(step);
         swoop.last = next;
         if let Some(transform) = self.transform.get_mut(swoop.caster) {
-            transform.pos = next;
+            transform.step_to(next);
             transform.facing = heading;
         }
         let gap = bota_core::rules::units(spacing).raw.max(1);

@@ -247,6 +247,7 @@ fn test_player(slot: u8, team: Team, hero: bota_proto::HeroId, unit: EntityId) -
 
 fn test_item(id: bota_proto::ItemId, owner: SlotId) -> bota_proto::ItemView {
     bota_proto::ItemView {
+        alternate_action: None,
         id,
         charges: Some(1),
         cooldown_left: 0,
@@ -273,6 +274,8 @@ fn test_unit(
     owner: Option<SlotId>,
 ) -> bota_proto::UnitView {
     bota_proto::UnitView {
+        activity: Default::default(),
+        barriers: Vec::new(),
         id,
         kind,
         team,
@@ -387,6 +390,7 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
 
     let mut u_pl_illu = test_unit(pl_illu, UnitKind::Hero, Team::Radiant, Some(SlotId(0)));
     u_pl_illu.effects.push(bota_proto::EffectView {
+        effective_controls: 0,
         id: bota_proto::EffectId::ILLUSION,
         ticks_left: Some(300),
         stacks: None,
@@ -396,6 +400,7 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
     });
     let mut u_axe_illu = test_unit(axe_illu, UnitKind::Hero, Team::Dire, Some(SlotId(5)));
     u_axe_illu.effects.push(bota_proto::EffectView {
+        effective_controls: 0,
         id: bota_proto::EffectId::ILLUSION,
         ticks_left: Some(300),
         stacks: None,

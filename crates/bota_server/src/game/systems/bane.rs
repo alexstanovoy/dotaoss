@@ -390,7 +390,7 @@ impl World {
             if let Some(transform) = self.transform.get_mut(victim) {
                 transform.facing = direction;
                 if clear {
-                    transform.pos = dest;
+                    transform.step_to(dest);
                 }
             }
         }

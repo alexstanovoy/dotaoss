@@ -734,7 +734,9 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         generation: 1,
     };
     let make_hero = |id, team, slot, hero, seen_by| UnitView {
+        activity: Default::default(),
         model_team_override: None,
+        barriers: Vec::new(),
         id,
         kind: UnitKind::Hero,
         team,
@@ -770,6 +772,9 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         owner: Some(slot),
         level: 10,
         abilities: vec![AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: AbilityId::MEAT_HOOK,
             level: Some(4),
             max_level: 4,
@@ -784,6 +789,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             charge_restore_left: 45,
         }],
         items: vec![Some(ItemView {
+            alternate_action: None,
             id: ItemId::BLINK_DAGGER,
             charges: None,
             cooldown_left: 90,
@@ -803,6 +809,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         })],
         effects: Vec::new(),
         town_portal: Some(ItemView {
+            alternate_action: None,
             id: ItemId::TOWN_PORTAL_SCROLL,
             charges: Some(1),
             cooldown_left: 300,

@@ -1222,6 +1222,7 @@ mod leak_tests {
 
     fn sample_bottle(own: bool, slot: SlotId) -> ItemView {
         ItemView {
+            alternate_action: None,
             id: ItemId::BOTTLE,
             charges: Some(3),
             cooldown_left: 0,
@@ -1243,6 +1244,9 @@ mod leak_tests {
 
     fn sample_ability() -> AbilityView {
         AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: AbilityId::MEAT_HOOK,
             level: Some(1),
             max_level: 4,
@@ -1261,6 +1265,8 @@ mod leak_tests {
     fn base_unit(idx: u32, team: Team, slot: SlotId) -> UnitView {
         let own = team == Team::Radiant;
         UnitView {
+            activity: Default::default(),
+            barriers: Vec::new(),
             id: EntityId { idx, generation: 1 },
             kind: UnitKind::Hero,
             team,
@@ -1960,6 +1966,7 @@ mod leak_tests {
         let mut wall_illusion = base_unit(10, Team::Radiant, SlotId(0));
         wall_illusion.hero = Some(HeroId::PUDGE);
         wall_illusion.effects.push(bota_proto::EffectView {
+            effective_controls: 0,
             id: bota_proto::EffectId::ILLUSION,
             ticks_left: Some(300),
             stacks: None,
@@ -2031,6 +2038,7 @@ mod leak_tests {
             }),
             ("enemy.own_side_only_smoke", |v| {
                 v.units[1].effects.push(bota_proto::EffectView {
+                    effective_controls: 0,
                     id: bota_proto::EffectId::RUNE_DISGUISE,
                     ticks_left: Some(60),
                     stacks: None,

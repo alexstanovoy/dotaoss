@@ -618,7 +618,7 @@ impl World {
         };
         let next = move_towards(previous, chain.latched_at, step);
         if let Some(transform) = self.transform.get_mut(chain.caster) {
-            transform.pos = next;
+            transform.step_to(next);
         }
         self.timber_chain_hits(chain, previous, next);
         if next != chain.latched_at {
@@ -634,7 +634,7 @@ impl World {
         }
         let landed = self.resolve_landing_for(chain.caster, chain.latched_at);
         if let Some(transform) = self.transform.get_mut(chain.caster) {
-            transform.pos = landed.at;
+            transform.step_to(landed.at);
         }
         self.clear_timber_pull(chain.caster, RemovalReason::Expired);
         false

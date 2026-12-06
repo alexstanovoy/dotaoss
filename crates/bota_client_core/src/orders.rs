@@ -562,6 +562,7 @@ mod tests {
         .unwrap();
         let mut hero = crate::session::tests::unit_row(1, bota_proto::UnitKind::Hero, 600);
         let tp = bota_proto::ItemView {
+            alternate_action: None,
             id: bota_proto::ItemId::TOWN_PORTAL_SCROLL,
             charges: Some(1),
             cooldown_left: 0,

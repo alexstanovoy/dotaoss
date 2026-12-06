@@ -118,7 +118,7 @@ fn step_missile(cx: &mut MissileCx<'_>, missile: Entity) {
         };
     }
     let next = move_towards(at.pos, to, per_tick(speed));
-    at.pos = next;
+    at.step_to(next);
     at.facing = facing_towards(next, to);
     if next != to {
         return;

@@ -552,6 +552,7 @@ impl World {
         let spec = RelocateSpec {
             disjoint: !matches!(kind, TeleportKind::TwinGate | TeleportKind::FiendsGate),
             blocked_by_root_or_leash: kind != TeleportKind::Unleashed,
+            cause: bota_proto::RelocationCause::Teleport,
             ..RelocateSpec::default()
         };
         let at = self.relocate_unit(user, aim, spec).landing()?;
@@ -570,7 +571,7 @@ impl World {
     /// the landing spot, since something may have come to stand on it; where
     /// there is none the hero stays, with its scroll, and the channel is told
     /// as one that did not land.
-    pub fn teleport_to(&mut self, user: Entity, _slot: usize) {
+    pub fn teleport_to(&mut self, user: Entity, slot: usize) {
         let Some(teleport) = self.teleport_of(user).filter(|teleport| teleport.live) else {
             return;
         };
@@ -583,7 +584,14 @@ impl World {
         } else {
             teleport.landing
         };
-        self.finish_teleport_at(user, aim);
+        match self.item_def_in(user, slot).map(|def| def.id) {
+            Some(item) => self.acting_as(bota_proto::Inflictor::Item(item), |world| {
+                world.finish_teleport_at(user, aim);
+            }),
+            None => {
+                self.finish_teleport_at(user, aim);
+            }
+        }
     }
 
     pub(super) fn finish_teleport_at(&mut self, user: Entity, aim: Vec2) -> bool {

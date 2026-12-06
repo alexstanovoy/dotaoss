@@ -136,6 +136,7 @@ fn query_snapshot(
 fn query_effects() -> Vec<EffectView> {
     vec![
         EffectView {
+            effective_controls: 0,
             id: EffectId::STUNNED,
             ticks_left: Some(75),
             ticks_total: Some(75),
@@ -144,6 +145,7 @@ fn query_effects() -> Vec<EffectView> {
             inflictor: None,
         },
         EffectView {
+            effective_controls: 0,
             id: EffectId::ILLUSION,
             ticks_left: None,
             ticks_total: None,

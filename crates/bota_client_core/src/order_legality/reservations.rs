@@ -385,6 +385,7 @@ mod tests {
 
     fn a_stack(id: ItemId) -> ItemView {
         ItemView {
+            alternate_action: None,
             id,
             charges: Some(1),
             cooldown_left: 0,

@@ -137,6 +137,8 @@ pub fn redact_enemy_ability(ability: &mut AbilityView) {
     ability.on &= crate::is_public_ability_toggle(ability.id);
     ability.charges = 0;
     ability.charge_restore_left = 0;
+    ability.enabled = None;
+    ability.alternate_action = None;
 }
 
 /// Effective cast range of an ability given upgrades and whether the target is an ally.

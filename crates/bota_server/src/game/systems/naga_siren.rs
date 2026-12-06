@@ -312,7 +312,7 @@ impl World {
         let steps = self.reel_in_steps(caster);
         for &(target, next, still_pulling) in &steps {
             if let Some(transform) = self.transform.get_mut(target) {
-                transform.pos = next;
+                transform.step_to(next);
             }
             if still_pulling {
                 self.apply_modifier(

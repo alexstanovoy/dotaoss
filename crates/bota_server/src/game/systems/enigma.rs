@@ -627,7 +627,11 @@ impl World {
             .find(|&&(unit, _)| unit == victim)
             .map_or(transform.pos, |&(_, origin)| origin);
         bh.pulled.push((victim, origin));
-        transform.pos = bota_core::clamp_to_map(move_towards(transform.pos, bh.center, speed));
+        transform.step_to(bota_core::clamp_to_map(move_towards(
+            transform.pos,
+            bh.center,
+            speed,
+        )));
     }
 
     fn black_hole_damage(&mut self, bh: &BlackHoleChannel, victim: Entity) {
@@ -692,7 +696,7 @@ impl World {
                 self.open_landing_for(victim, origin).unwrap_or(landing.at)
             };
             if let Some(transform) = self.transform.get_mut(victim) {
-                transform.pos = at;
+                transform.step_to(at);
             }
         }
     }

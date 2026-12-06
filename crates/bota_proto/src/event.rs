@@ -383,6 +383,46 @@ pub enum EventKind {
     /// A seat's private neutral crafting state, restated per tick when neutral items are enabled.
     /// Told only to the seat's own side and to full spectators/replays, never to the opponent.
     NeutralCrafting(Box<NeutralCraftingView>),
+    /// A unit's position jumped: it was put somewhere in an instant, so that a client must not
+    /// draw it moving through the places between. Told, by the rule that sets the unit down, for
+    /// every such placement the simulation makes (a Blink, a teleport's arrival, a swap, a pull
+    /// to a spot), however short the distance, and never for movement: walking, a dash or a
+    /// forced motion that carries the unit step by step is movement whatever its step. No
+    /// distance decides which is which. Sent when the tick that made the jump is over.
+    ///
+    /// A side is told it when it owns the unit or saw it where it stood or sees it where it now
+    /// stands, with only the end it sees: a unit that blinks into fog is told as `from` alone,
+    /// one that blinks out of it as `to` alone.
+    PositionDiscontinuity {
+        /// The unit that jumped.
+        entity: EntityId,
+        /// Where it stood, absent to a side that did not see it there.
+        from: Option<Vec2>,
+        /// Where it stands now, absent to a side that does not see it there.
+        to: Option<Vec2>,
+        cause: RelocationCause,
+        /// The ability or item behind the jump, when one is: the Blink Dagger of a blink, the
+        /// scroll of a teleport. Absent to a side that is not told the unit's own cast.
+        inflictor: Option<Inflictor>,
+    },
+}
+
+/// How a unit's position came to jump. Variants are append-only.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RelocationCause {
+    /// The unit put itself at a spot in an instant, with no channel before it: a Blink Dagger.
+    Blink,
+    /// The arrival of a teleport the unit channelled or waited for: a Town Portal Scroll, a
+    /// Twin Gate, a Relocate.
+    Teleport,
+    /// Two units exchanged their places.
+    Swap,
+    /// Another unit's effect put it at a spot in an instant, or a forced motion that has
+    /// ended set it down.
+    #[default]
+    Forced,
+    /// The match put it there with no unit's effect behind it: a cheat of a test or demo match.
+    Placed,
 }
 
 /// One enchantment option offered in a neutral crafting choice.

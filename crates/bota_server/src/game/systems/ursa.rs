@@ -316,7 +316,7 @@ impl World {
                         x: Fixed::from_ratio(i32::from(dx) * step, 1000),
                         y: Fixed::from_ratio(i32::from(dy) * step, 1000),
                     };
-                    t.pos = bota_core::clamp_to_map(t.pos + delta);
+                    t.step_to(bota_core::clamp_to_map(t.pos + delta));
                 }
                 if done {
                     landed.push((unit, lvl));

@@ -246,7 +246,7 @@ impl World {
         };
         let previous = transform.pos;
         wave.traveled += step.min(remaining);
-        transform.pos = if let Some(aim) = wave.destination {
+        let stepped = if let Some(aim) = wave.destination {
             move_towards(previous, aim, step)
         } else if let WavePayload::Orb(orb) = wave.payload {
             let next = point_ahead(previous, transform.facing, step.min(remaining));
@@ -260,7 +260,7 @@ impl World {
                 wave.traveled,
             )
         };
-        transform.pos = bota_core::clamp_to_map(transform.pos);
+        transform.step_to(bota_core::clamp_to_map(stepped));
         let at = transform.pos;
         let arrived = wave.destination.map_or(remaining <= step, |aim| at == aim);
         if matches!(wave.on_arrive, Some(WaveArrival::DeathSeeker { .. }))
@@ -268,7 +268,7 @@ impl World {
         {
             let facing = facing_towards(previous, at);
             if let Some(body) = self.transform.get_mut(wave.owner) {
-                body.pos = at;
+                body.step_to(at);
                 body.facing = facing;
             }
         }

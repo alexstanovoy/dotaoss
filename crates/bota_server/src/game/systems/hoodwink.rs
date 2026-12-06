@@ -6,6 +6,7 @@ use bota_core::{
     Buff, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map, facing_towards,
     isqrt64, move_towards, per_tick, rules,
 };
+use bota_proto::RelocationCause;
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
@@ -572,9 +573,7 @@ impl World {
         base_dur: u32,
     ) {
         let landed = self.resolve_landing_for(enemy, tree_pos).at;
-        if let Some(tr) = self.transform.get_mut(enemy) {
-            tr.pos = landed;
-        }
+        self.place_unit(enemy, landed, RelocationCause::Forced);
         self.forget_walk(enemy);
         let mut trap = Modifier::new(
             trap_mod,
@@ -1310,12 +1309,12 @@ impl World {
                 });
                 let landed = self.resolve_landing_for(r.caster, r.dest).at;
                 if let Some(tr) = self.transform.get_mut(r.caster) {
-                    tr.pos = landed;
+                    tr.step_to(landed);
                 }
                 self.forget_walk(r.caster);
             } else {
                 if let Some(tr) = self.transform.get_mut(r.caster) {
-                    tr.pos = next;
+                    tr.step_to(next);
                 }
                 self.forget_walk(r.caster);
                 self.hoodwink.recoils[idx] = r;

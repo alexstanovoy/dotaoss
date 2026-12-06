@@ -10,8 +10,8 @@ use bota_core::{
     point_along, rules as r,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
+    Target, UnitKind, Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
@@ -44,6 +44,32 @@ pub struct BodyguardBarrier {
     pub remaining: Fixed,
     pub capacity: Fixed,
     pub replenish_pct: i32,
+}
+
+impl crate::game::World {
+    /// What a Bodyguard barrier `held` on `entity` still soaks and soaked when it was put on, in
+    /// whole points: the one barrier its caster and the guarded ally share, kept in a ledger of
+    /// its own. Nothing for any other modifier.
+    pub(crate) fn shared_barrier_of(
+        &self,
+        entity: Entity,
+        held: &crate::game::Modifier,
+    ) -> Option<(i32, i32)> {
+        let bota_core::ModifierKind::StatMod {
+            effect: bota_proto::EffectId::MARCI_BODYGUARD_BARRIER,
+            ..
+        } = held.kind
+        else {
+            return None;
+        };
+        let shared = self.marci.barriers.iter().find(|shared| {
+            Some(shared.caster) == held.source && [shared.caster, shared.ally].contains(&entity)
+        })?;
+        Some((
+            bota_core::Damage::fixed(shared.remaining).ceil(),
+            bota_core::Damage::fixed(shared.capacity).ceil(),
+        ))
+    }
 }
 
 impl BodyguardBarrier {
@@ -397,9 +423,7 @@ impl World {
             self.transfer_courier_stash(seat_idx, courier);
         }
         let dest = self.resolve_landing_for(courier, pos).at;
-        if let Some(tr) = self.transform.get_mut(courier) {
-            tr.pos = dest;
-        }
+        self.place_unit(courier, dest, RelocationCause::Teleport);
         self.forget_walk(courier);
         self.set_order(courier, crate::game::UnitOrder::Stand);
         self.errand.insert(courier, Errand::Whistled);

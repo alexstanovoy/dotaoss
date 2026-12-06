@@ -461,13 +461,12 @@ impl World {
         let landing = self.resolve_landing_for(caster, ill_pos).at;
         self.disjoint(caster);
         let target_pos = self.pos(entry.target);
-        if let Some(tf) = self.transform.get_mut(caster) {
-            if let Some(tpos) = target_pos
-                && tpos != landing
-            {
-                tf.facing = facing_towards(landing, tpos);
-            }
-            tf.pos = landing;
+        self.place_unit(caster, landing, bota_proto::RelocationCause::Blink);
+        if let Some(tf) = self.transform.get_mut(caster)
+            && let Some(tpos) = target_pos
+            && tpos != landing
+        {
+            tf.facing = facing_towards(landing, tpos);
         }
         self.despawn(entry.illusion);
         if let Some(cast) = entry.haunt.filter(|cast| !cast.used_reality) {

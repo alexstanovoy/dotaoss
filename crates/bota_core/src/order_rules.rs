@@ -5,8 +5,8 @@ use crate::{
     control::{Act, ActionControl},
 };
 use bota_proto::{
-    AbilityId, Aim, EntityId, HeroUpgrades, ItemId, RejectReason, SlotId, StatusFlags, Target,
-    Team, Vec2,
+    AbilityId, ActivityFlags, ActivityView, Aim, AlternateAction, EffectId, EntityId, Fixed,
+    HeroUpgrades, ItemId, RejectReason, SlotId, StatusFlags, Target, Team, UnitActionPhase, Vec2,
 };
 
 /// Exact conditions that can bar an ability before its target or mana is checked.
@@ -870,6 +870,178 @@ pub fn cheat_access(enabled: bool) -> Result<(), RejectReason> {
     }
 }
 
+/// Public HUD visibility of an ability slot that is present in `UnitView::abilities`.
+///
+/// Most slots shown in the list are always visible; a paired sub-ability whose visibility flips on
+/// a public buff (such as Unstable Concoction / Unstable Concoction Throw while brewing) toggles
+/// here using only public effects so both sides and team replays agree.
+pub fn ability_visible(id: AbilityId, has_effect: impl Fn(EffectId) -> bool) -> bool {
+    match id {
+        AbilityId::UNSTABLE_CONCOCTION_THROW => has_effect(EffectId::UNSTABLE_CONCOCTION_BREW),
+        AbilityId::UNSTABLE_CONCOCTION => !has_effect(EffectId::UNSTABLE_CONCOCTION_BREW),
+        _ => true,
+    }
+}
+
+/// What an alternate press (double-tap or Alt+key) of an effective ability does, derived directly
+/// from the simulation's targeting, alt-cast and self-cast rules.
+pub fn ability_alternate_action(
+    effective_def: &AbilityDef,
+    passive: bool,
+    upgrades: HeroUpgrades,
+) -> Option<AlternateAction> {
+    if passive {
+        return None;
+    }
+    if matches!(
+        effective_def.id,
+        AbilityId::DARK_PORTAL
+            | AbilityId::WISP_RELOCATE
+            | AbilityId::TELEPORTATION
+            | AbilityId::ANTIMAGE_BLINK
+            | AbilityId::QOP_BLINK
+    ) {
+        return Some(AlternateAction::Fountain);
+    }
+    if ability_alt_cast(effective_def, Some(upgrades)) == Some(true) {
+        return Some(AlternateAction::ToggleAuto);
+    }
+    if !matches!(effective_def.aim, Aim::Own) && effective_def.behavior.has(Behavior::NO_TARGET) {
+        return Some(AlternateAction::NoneTarget);
+    }
+    let can_target_self_unit = effective_def.unit_targeted()
+        && (matches!(
+            effective_def.target_team,
+            Some(TargetTeam::Friendly | TargetTeam::Both)
+        ) || effective_def.behavior.has(Behavior::CAN_SELF_CAST))
+        && cast_unit_refusal(effective_def.id, true, true, StatusFlags::default()).is_none();
+    if can_target_self_unit {
+        return Some(AlternateAction::SelfUnit);
+    }
+    if effective_def.behavior.has(Behavior::POINT)
+        && (effective_def.behavior.has(Behavior::CAN_SELF_CAST)
+            || matches!(effective_def.target_team, Some(TargetTeam::Friendly)))
+    {
+        return Some(AlternateAction::SelfPosition);
+    }
+    None
+}
+
+/// What an alternate press (double-tap or self-cast) of an item does, derived from its `UseSpec`,
+/// target team and effective wire `aim` (which includes temporarily consumable items such as
+/// Chainmail when promoted to `Aim::Unit`).
+pub fn item_alternate_action(
+    def: &crate::ItemDef,
+    effective_aim: Option<Aim>,
+) -> Option<AlternateAction> {
+    let aim = effective_aim?;
+    match def.effect {
+        crate::UseSpec::Dispense | crate::UseSpec::SwitchMode => Some(AlternateAction::SwitchMode),
+        crate::UseSpec::Teleport(_) | crate::UseSpec::Blink { .. } => {
+            Some(AlternateAction::Fountain)
+        }
+        crate::UseSpec::PlantTree { .. } => Some(AlternateAction::SelfPosition),
+        crate::UseSpec::Cyclone { .. }
+        | crate::UseSpec::ForcePush(_)
+        | crate::UseSpec::SpellShield(_)
+        | crate::UseSpec::Purge(crate::PurgeSpec {
+            allow_ally: true, ..
+        }) => Some(AlternateAction::SelfUnit),
+        _ => match aim {
+            Aim::Unit
+                if def.ally_target
+                    || matches!(
+                        def.target_team,
+                        Some(TargetTeam::Friendly | TargetTeam::Both)
+                    )
+                    || def.aim.is_none() =>
+            {
+                Some(AlternateAction::SelfUnit)
+            }
+            Aim::Point if matches!(def.target_team, Some(TargetTeam::Friendly)) => {
+                Some(AlternateAction::SelfPosition)
+            }
+            _ => None,
+        },
+    }
+}
+
+/// Inputs from which a visible unit's effective public [`ActivityView`] is derived.
+#[derive(Clone, Copy, Debug)]
+pub struct ActivityFacts {
+    pub move_speed: Fixed,
+    pub base_move_speed: i32,
+    /// True when an unslowable/haste rule or haste speed floor holds on the unit.
+    pub hasted: bool,
+    /// Visual flight (`Stats::flies`), distinct from ground unobstructed movement.
+    pub flies: bool,
+    /// Unit's authored KV `MovementSpeedActivityModifiers` `(name, min_speed)` sorted ascending.
+    pub move_speed_modifiers: &'static [(&'static str, i32)],
+    pub action_phase: Option<UnitActionPhase>,
+    /// Effective attack speed (already clamped to `MIN_ATTACK_SPEED..=MAX_ATTACK_SPEED`).
+    pub attack_speed: Fixed,
+    pub cast_speed_pct: i32,
+    pub cast_time_reduction_pct: i32,
+}
+
+/// Derives a visible unit's public activity modifiers and effective animation playback rate in
+/// basis points (`10_000` = 1.0x) solely from simulation rules and authored KV tables.
+///
+/// Only thresholds present in Dota's KV (`MovementSpeedActivityModifiers`) and active simulation
+/// states (`hasted`, `flies`) set modifier bits; unprobed global cutoffs (such as `INJURED` HP
+/// fraction or universal speed ratios) are never fabricated.
+pub fn derive_activity(facts: ActivityFacts) -> ActivityView {
+    let mut bits = 0u32;
+    let kv_mod = facts
+        .move_speed_modifiers
+        .iter()
+        .rev()
+        .find(|&&(_, min_speed)| facts.move_speed >= Fixed::from_int(min_speed))
+        .map(|&(name, _)| name);
+    let is_haste = facts.hasted || matches!(kv_mod, Some("haste" | "run_haste"));
+    if is_haste {
+        bits |= ActivityFlags::HASTE;
+    } else if let Some(name) = kv_mod {
+        match name {
+            "run_fast" | "fast_run" | "sprint" => bits |= ActivityFlags::RUN_FAST,
+            "walk" | "jog" | "trot" => bits |= ActivityFlags::WALK,
+            _ => {}
+        }
+    }
+    if facts.flies {
+        bits |= ActivityFlags::FLYING;
+    }
+
+    let nominal = i64::from(ActivityView::NOMINAL_RATE_BP);
+    let rate_bp = match facts.action_phase {
+        None | Some(UnitActionPhase::IdleMove) => {
+            if facts.base_move_speed > 0 {
+                let base_raw = i64::from(Fixed::from_int(facts.base_move_speed).raw);
+                let speed_raw = i64::from(facts.move_speed.raw.max(0));
+                ((speed_raw * nominal) / base_raw).clamp(0, i64::from(u32::MAX)) as u32
+            } else {
+                ActivityView::NOMINAL_RATE_BP
+            }
+        }
+        Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing) => {
+            let base_as_raw = i64::from(Fixed::from_int(crate::rules::BASE_ATTACK_SPEED).raw);
+            let as_raw = i64::from(facts.attack_speed.raw.max(0));
+            ((as_raw * nominal) / base_as_raw).clamp(1, i64::from(u32::MAX)) as u32
+        }
+        Some(UnitActionPhase::CastPoint | UnitActionPhase::CastBackswing) => {
+            let num = i64::from((100 + facts.cast_speed_pct).max(1)) * nominal;
+            let den = i64::from((100 - facts.cast_time_reduction_pct).clamp(1, 100));
+            (num / den).clamp(1, i64::from(u32::MAX)) as u32
+        }
+        Some(UnitActionPhase::Channel) => ActivityView::NOMINAL_RATE_BP,
+    };
+
+    ActivityView {
+        modifiers: ActivityFlags { bits },
+        rate_bp,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -930,5 +1102,184 @@ mod tests {
         assert!(ability_aimed_right(&et_scepter, &pos));
         assert!(ability_aimed_right(&et_scepter, &Target::None));
         assert!(ability_aimed_right(&et_scepter, &unit));
+    }
+
+    #[test]
+    fn v6_alternate_actions_cover_abilities_and_items_generically() {
+        let none = HeroUpgrades::default();
+        let alt_of = |id: AbilityId, upgrades: HeroUpgrades, auto: bool| {
+            let def = crate::ability_def(id).expect("ability def");
+            let eff = effective_targeting(def, upgrades, auto, |_| false);
+            let passive = crate::ability_passive(id, upgrades);
+            ability_alternate_action(&eff, passive, upgrades)
+        };
+        assert_eq!(
+            alt_of(AbilityId::DARK_PORTAL, none, false),
+            Some(AlternateAction::Fountain)
+        );
+        assert_eq!(
+            alt_of(AbilityId::WISP_RELOCATE, none, false),
+            Some(AlternateAction::Fountain)
+        );
+        assert_eq!(
+            alt_of(AbilityId::STATIC_REMNANT, none, false),
+            Some(AlternateAction::NoneTarget)
+        );
+        assert_eq!(
+            alt_of(AbilityId::REINCARNATION, none, false),
+            Some(AlternateAction::SelfUnit)
+        );
+        assert_eq!(
+            alt_of(AbilityId::STONE_FORM_SELF_CAST, none, false),
+            Some(AlternateAction::ToggleAuto)
+        );
+        assert_eq!(
+            alt_of(AbilityId::STONE_FORM_SELF_CAST, none, true),
+            Some(AlternateAction::ToggleAuto)
+        );
+        assert_eq!(alt_of(AbilityId::EMPOWER, none, false), None);
+
+        // Concoction public visibility flips on the brew effect.
+        assert!(ability_visible(AbilityId::UNSTABLE_CONCOCTION, |_| false));
+        assert!(!ability_visible(
+            AbilityId::UNSTABLE_CONCOCTION_THROW,
+            |_| false
+        ));
+        assert!(!ability_visible(AbilityId::UNSTABLE_CONCOCTION, |e| e
+            == EffectId::UNSTABLE_CONCOCTION_BREW));
+        assert!(ability_visible(AbilityId::UNSTABLE_CONCOCTION_THROW, |e| e
+            == EffectId::UNSTABLE_CONCOCTION_BREW));
+
+        // Items: Chainmail normal vs consumable, Ward Dispenser, Blink, TP, Glimmer, Dagon.
+        let chainmail = crate::item_def(ItemId::CHAINMAIL).expect("chainmail");
+        assert_eq!(item_alternate_action(chainmail, chainmail.aim), None);
+        assert_eq!(
+            item_alternate_action(chainmail, Some(Aim::Unit)),
+            Some(AlternateAction::SelfUnit)
+        );
+        let dispenser = crate::item_def(ItemId::WARD_DISPENSER).expect("dispenser");
+        assert_eq!(
+            item_alternate_action(dispenser, dispenser.aim),
+            Some(AlternateAction::SwitchMode)
+        );
+        let treads = crate::item_def(ItemId::POWER_TREADS).expect("treads");
+        assert_eq!(
+            item_alternate_action(treads, treads.aim),
+            Some(AlternateAction::SwitchMode)
+        );
+        let blink = crate::item_def(ItemId::BLINK_DAGGER).expect("blink");
+        assert_eq!(
+            item_alternate_action(blink, blink.aim),
+            Some(AlternateAction::Fountain)
+        );
+        let tp = crate::item_def(ItemId::TOWN_PORTAL_SCROLL).expect("tp");
+        assert_eq!(
+            item_alternate_action(tp, tp.aim),
+            Some(AlternateAction::Fountain)
+        );
+        let glimmer = crate::item_def(ItemId::GLIMMER_CAPE).expect("glimmer");
+        assert_eq!(
+            item_alternate_action(glimmer, glimmer.aim),
+            Some(AlternateAction::SelfUnit)
+        );
+        let dagon = crate::item_def(ItemId::DAGON).expect("dagon");
+        assert_eq!(item_alternate_action(dagon, dagon.aim), None);
+    }
+
+    #[test]
+    fn v2_derive_activity_uses_kv_tables_and_data_backed_rates_without_hand_thresholds() {
+        let cm_mods = crate::move_speed_activity_modifiers(
+            Some(bota_proto::HeroId::CRYSTAL_MAIDEN),
+            bota_proto::UnitKind::Hero,
+        );
+        assert_eq!(cm_mods, &[("walk", 0), ("run", 320), ("run_fast", 345)]);
+        let courier_mods =
+            crate::move_speed_activity_modifiers(None, bota_proto::UnitKind::Courier);
+        assert_eq!(courier_mods, &[("haste", 550)]);
+
+        let base = ActivityFacts {
+            move_speed: Fixed::from_int(280),
+            base_move_speed: 280,
+            hasted: false,
+            flies: false,
+            move_speed_modifiers: cm_mods,
+            action_phase: None,
+            attack_speed: Fixed::from_int(100),
+            cast_speed_pct: 0,
+            cast_time_reduction_pct: 0,
+        };
+        // Crystal Maiden at 280 MS (< 320) selects KV "walk" at 1.0x rate.
+        let cm_walk = derive_activity(base);
+        assert_eq!(cm_walk.modifiers.bits, ActivityFlags::WALK);
+        assert_eq!(cm_walk.rate_bp, 10_000);
+
+        // Crystal Maiden at 320 MS selects KV "run" (normal, 0 modifier bits).
+        let cm_run = derive_activity(ActivityFacts {
+            move_speed: Fixed::from_int(320),
+            ..base
+        });
+        assert_eq!(cm_run.modifiers.bits, 0);
+
+        // Crystal Maiden at 345 MS selects KV "run_fast".
+        let cm_fast = derive_activity(ActivityFacts {
+            move_speed: Fixed::from_int(345),
+            ..base
+        });
+        assert_eq!(cm_fast.modifiers.bits, ActivityFlags::RUN_FAST);
+
+        // Active haste rule overrides KV speed class and coexists with visual flight.
+        let hasted = derive_activity(ActivityFacts {
+            move_speed: Fixed::from_int(550),
+            hasted: true,
+            flies: true,
+            ..base
+        });
+        assert_eq!(
+            hasted.modifiers.bits,
+            ActivityFlags::HASTE | ActivityFlags::FLYING
+        );
+
+        // Hero with no KV MovementSpeedActivityModifiers gets no invented speed bits even at 550 MS.
+        let pudge_mods = crate::move_speed_activity_modifiers(
+            Some(bota_proto::HeroId::PUDGE),
+            bota_proto::UnitKind::Hero,
+        );
+        assert!(pudge_mods.is_empty());
+        let pudge_fast = derive_activity(ActivityFacts {
+            move_speed: Fixed::from_int(550),
+            base_move_speed: 280,
+            move_speed_modifiers: pudge_mods,
+            ..base
+        });
+        assert_eq!(pudge_fast.modifiers.bits, 0);
+        assert_eq!(pudge_fast.rate_bp, 19_642);
+
+        // Courier at 550 MS hits its KV ("haste", 550) entry.
+        let courier_haste = derive_activity(ActivityFacts {
+            move_speed: Fixed::from_int(550),
+            base_move_speed: 290,
+            move_speed_modifiers: courier_mods,
+            flies: true,
+            ..base
+        });
+        assert_eq!(
+            courier_haste.modifiers.bits,
+            ActivityFlags::HASTE | ActivityFlags::FLYING
+        );
+
+        let attack = derive_activity(ActivityFacts {
+            action_phase: Some(UnitActionPhase::AttackWindup),
+            attack_speed: Fixed::from_int(250),
+            ..base
+        });
+        assert_eq!(attack.rate_bp, 25_000);
+
+        let cast = derive_activity(ActivityFacts {
+            action_phase: Some(UnitActionPhase::CastPoint),
+            cast_speed_pct: 50,
+            cast_time_reduction_pct: 20,
+            ..base
+        });
+        assert_eq!(cast.rate_bp, 18_750);
     }
 }

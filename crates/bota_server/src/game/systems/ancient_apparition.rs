@@ -784,7 +784,7 @@ impl World {
             if self.landing_clear(victim, pulled)
                 && let Some(transform) = self.transform.get_mut(victim)
             {
-                transform.pos = pulled;
+                transform.step_to(pulled);
             }
         }
     }

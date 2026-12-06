@@ -769,7 +769,7 @@ impl World {
                 let cur = self.pos(s.caster).unwrap_or(s.dash_target);
                 let next = move_towards(cur, s.dash_target, step);
                 if let Some(tr) = self.transform.get_mut(s.caster) {
-                    tr.pos = next;
+                    tr.step_to(next);
                     tr.facing = s.slash_dir;
                 }
                 if next == s.dash_target {
@@ -818,7 +818,7 @@ impl World {
             if self.alive(caster)
                 && let Some(tr) = self.transform.get_mut(caster)
             {
-                tr.pos = Vec2::from_ints(nx, ny);
+                tr.step_to(Vec2::from_ints(nx, ny));
             }
             if cur_elapsed >= total || !self.alive(caster) {
                 landed.push(self.pangolier.hops.remove(i));
@@ -993,7 +993,7 @@ impl World {
         let next = point_ahead(at, motion.facing, step);
         if self.roll_path_clear(caster, at, next) {
             if let Some(transform) = self.transform.get_mut(caster) {
-                transform.pos = next;
+                transform.step_to(next);
                 transform.facing = motion.facing;
             }
             let radius = self.lv_int(caster, values.hit_radius, lvl);

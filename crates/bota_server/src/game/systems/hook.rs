@@ -68,7 +68,7 @@ impl World {
             let along = Fixed::from_ratio(index as i32 + 1, count);
             let spot = home + (at - home) * along;
             if let Some(transform) = self.transform.get_mut(link) {
-                transform.pos = spot;
+                transform.step_to(spot);
             }
         }
     }
@@ -288,7 +288,7 @@ impl World {
     fn put_at(&mut self, hook: Entity, to: Vec2, facing_at: Vec2) {
         if let Some(at) = self.transform.get_mut(hook) {
             at.facing = facing_towards(at.pos, facing_at);
-            at.pos = to;
+            at.step_to(to);
         }
     }
 
@@ -300,7 +300,7 @@ impl World {
     /// the hook lets go.
     fn drag(&mut self, hook: Entity, owner: Entity, caught: Entity, to: Vec2) {
         if let Some(at) = self.transform.get_mut(caught) {
-            at.pos = to;
+            at.step_to(to);
         }
         self.note_forced_step(caught);
         let side = self.team.get(caught);
@@ -322,7 +322,7 @@ impl World {
             {
                 let landing = self.resolve_landing_for(caught, at);
                 if let Some(transform) = self.transform.get_mut(caught) {
-                    transform.pos = landing.at;
+                    transform.step_to(landing.at);
                 }
                 self.note_forced_step(caught);
                 self.forget_walk(caught);

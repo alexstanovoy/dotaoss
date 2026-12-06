@@ -5,7 +5,8 @@ use bota_core::{
     ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, facing_towards, move_towards,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target, Team,
+    UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
@@ -127,11 +128,11 @@ impl World {
         } else {
             tpos
         };
-        if let Some(tf) = self.transform.get_mut(c) {
-            tf.pos = dest;
-            if dest != tpos {
-                tf.facing = facing_towards(dest, tpos);
-            }
+        self.place_unit(c, dest, RelocationCause::Blink);
+        if let Some(tf) = self.transform.get_mut(c)
+            && dest != tpos
+        {
+            tf.facing = facing_towards(dest, tpos);
         }
         if !ally {
             let dur = self.lv_ticks(c, &STRIKE_V.duration, lvl);

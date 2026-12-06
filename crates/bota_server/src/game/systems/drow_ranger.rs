@@ -803,7 +803,7 @@ impl World {
                         move_towards(g.wall_center, pos, min_dist)
                     };
                     if let Some(t) = self.transform.get_mut(e) {
-                        t.pos = bota_core::clamp_to_map(pushed);
+                        t.step_to(bota_core::clamp_to_map(pushed));
                     }
                 }
             }

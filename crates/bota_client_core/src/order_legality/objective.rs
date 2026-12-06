@@ -293,6 +293,9 @@ mod tests {
         );
         let mut costed = unit.clone();
         costed.abilities.push(bota_proto::AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: AbilityId::RAZE_NEAR,
             level: Some(1),
             max_level: 4,
@@ -377,6 +380,7 @@ mod tests {
     fn an_illusion_casts_no_interaction() {
         let mut unit = body(100);
         unit.effects.push(bota_proto::EffectView {
+            effective_controls: 0,
             id: EffectId::ILLUSION,
             ticks_left: None,
             stacks: None,
@@ -392,6 +396,7 @@ mod tests {
 
     fn effect(id: EffectId) -> bota_proto::EffectView {
         bota_proto::EffectView {
+            effective_controls: 0,
             id,
             ticks_left: None,
             stacks: None,

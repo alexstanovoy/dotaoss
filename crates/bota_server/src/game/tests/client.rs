@@ -767,6 +767,7 @@ fn a_view_listing_more_effects_than_the_bound_is_refused() {
     let (_, mut session) = seated();
     let mut view = later(session.current().expect("a view"), 1);
     let effect = bota_proto::EffectView {
+        effective_controls: 0,
         id: bota_proto::EffectId(0),
         ticks_left: None,
         stacks: None,

@@ -26,7 +26,7 @@ impl World {
             };
             let next = bota_core::move_towards(at, wave.to, wave.step);
             if let Some(transform) = self.transform.get_mut(wave.owner) {
-                transform.pos = bota_core::clamp_to_map(next);
+                transform.step_to(bota_core::clamp_to_map(next));
             }
             let mut reached = self.enemy_area_targets(wave.owner, next, wave.radius, false);
             reached.retain(|unit| !wave.hit.contains(unit));

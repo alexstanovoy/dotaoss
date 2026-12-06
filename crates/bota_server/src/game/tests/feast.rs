@@ -78,6 +78,7 @@ fn the_feast_takes_souls_from_two_enemies_every_half_second_heroes_first_up_to_i
     assert_eq!(
         feast_effect(&world, fiend),
         Some(EffectView {
+            effective_controls: 0,
             id: EffectId::FEASTING,
             ticks_left: Some(rules::FEAST_TICKS - 60),
             stacks: Some(6),
@@ -109,6 +110,7 @@ fn once_the_feast_is_over_the_souls_of_the_living_go_and_the_dead_linger_for_eig
     assert_eq!(
         feast_effect(&world, fiend),
         Some(EffectView {
+            effective_controls: 0,
             id: EffectId::FEAST_LINGER,
             ticks_left: Some(rules::FEAST_LINGER_TICKS),
             stacks: Some(1),

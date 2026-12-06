@@ -13,7 +13,8 @@ use bota_core::{
     rules as r,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, RelocationCause, Target, UnitKind,
+    Vec2,
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
@@ -550,9 +551,7 @@ impl World {
             return;
         };
         let landing = self.resolve_landing_for(caster, trap.pos);
-        if let Some(t) = self.transform.get_mut(caster) {
-            t.pos = landing.at;
-        }
+        self.place_unit(caster, landing.at, RelocationCause::Teleport);
         self.disjoint(caster);
         self.spring_psionic_trap(trap, true);
     }

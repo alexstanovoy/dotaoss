@@ -9,7 +9,9 @@ use bota_core::{
     BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, Odds, StatDelta, clamp_to_map,
     facing_towards, isqrt64, kind_def, move_towards, per_tick, point_along, rules,
 };
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use bota_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
+};
 
 use crate::game::specialist::AttackPrd;
 use crate::game::{
@@ -642,8 +644,8 @@ impl World {
             target_pos,
             rules::units(dist + NETHER_STRIKE_OFFSET),
         ));
+        self.place_unit(caster, far_side, RelocationCause::Blink);
         if let Some(tr) = self.transform.get_mut(caster) {
-            tr.pos = far_side;
             tr.facing = facing_towards(far_side, target_pos);
         }
 
@@ -810,7 +812,7 @@ impl World {
         let step = per_tick(ms);
         let new_pos = clamp_to_map(move_towards(from, to, step));
         if let Some(tr) = self.transform.get_mut(caster) {
-            tr.pos = new_pos;
+            tr.step_to(new_pos);
             if new_pos != to {
                 tr.facing = facing_towards(from, to);
             }
@@ -971,7 +973,7 @@ impl World {
             };
             let clamped = clamp_to_map(pushed);
             if let Some(tr) = self.transform.get_mut(victim) {
-                tr.pos = clamped;
+                tr.step_to(clamped);
             }
 
             // Aghanim's Scepter cascading bash when colliding with another enemy unit during knockback.

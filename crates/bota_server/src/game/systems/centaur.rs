@@ -4,6 +4,7 @@
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, point_ahead, rules,
 };
+use bota_proto::RelocationCause;
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
     Vec2,
@@ -482,11 +483,11 @@ impl World {
             break_distance: break_dist,
             last_driver_pos: driver_pos,
         });
-        self.snap_cart_passenger(caster, ally);
+        self.snap_cart_passenger(caster, ally, true);
         true
     }
 
-    fn snap_cart_passenger(&mut self, driver: Entity, passenger: Entity) {
+    fn snap_cart_passenger(&mut self, driver: Entity, passenger: Entity, joining: bool) {
         let Some(dt) = self.transform.get(driver).copied() else {
             return;
         };
@@ -494,8 +495,10 @@ impl World {
             brads: dt.facing.brads.wrapping_add(32_768),
         };
         let pos = clamp_to_map(point_ahead(dt.pos, back, rules::units(CART_TRAIL_OFFSET)));
-        if let Some(pt) = self.transform.get_mut(passenger) {
-            pt.pos = pos;
+        if joining {
+            self.place_unit(passenger, pos, RelocationCause::Forced);
+        } else if let Some(pt) = self.transform.get_mut(passenger) {
+            pt.step_to(pos);
         }
         self.forget_walk(passenger);
     }
@@ -680,7 +683,7 @@ impl World {
             }
             c.last_driver_pos = dpos;
             c.remaining_ticks -= 1;
-            self.snap_cart_passenger(c.driver, c.passenger);
+            self.snap_cart_passenger(c.driver, c.passenger, false);
             if c.remaining_ticks == 0 {
                 self.clear_cart_mod(c.passenger);
             } else {

@@ -241,6 +241,7 @@ impl App {
             | EventKind::Landed { .. }
             | EventKind::TreeFelled { .. }
             | EventKind::TreeGrew { .. }
+            | EventKind::PositionDiscontinuity { .. }
             | EventKind::ItemUsed { .. } => {}
             EventKind::Captured { unit, team, .. } => {
                 let building = self

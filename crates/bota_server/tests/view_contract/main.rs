@@ -1,10 +1,15 @@
+mod activity;
+mod alternate_actions;
+mod barriers;
 mod channels;
 mod control_table;
+mod effective_controls;
 mod forced_motion;
 mod fow_and_bounds;
 mod harness;
 mod hidden_bodies;
 mod legality_parity;
 mod objectives;
+mod position_jumps;
 mod summon_lifetime;
 mod toggles;

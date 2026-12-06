@@ -11,6 +11,7 @@ use bota_core::{
     Control, ModFlags, ModifierKind as Mk, facing_towards, move_towards, point_ahead, rules as r,
     turn_towards,
 };
+use bota_proto::RelocationCause;
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
     Vec2,
@@ -621,9 +622,12 @@ impl World {
         self.order_cast_off(p);
         self.set_order(p, UnitOrder::Idle);
         self.forget_walk(p);
-        if let Some(tr) = self.transform.get_mut(p) {
-            tr.pos = pos;
-        }
+        let cause = if p == caster {
+            RelocationCause::Blink
+        } else {
+            RelocationCause::Forced
+        };
+        self.place_unit(p, pos, cause);
         self.apply_ability_stat_mod(p, hiding, Some(caster), Ab::SUPERNOVA, Some(dur));
     }
 
@@ -693,7 +697,7 @@ impl World {
         for nova in &self.phoenix.novas {
             for passenger in [Some(nova.caster), nova.ally].into_iter().flatten() {
                 if let Some(transform) = self.transform.get_mut(passenger) {
-                    transform.pos = nova.pos;
+                    transform.step_to(nova.pos);
                 }
             }
         }
@@ -853,7 +857,7 @@ impl World {
             let next_pos = Vec2::from_ints(nx, ny);
             let prev_pos = self.pos(caster).unwrap_or(origin);
             if let Some(tr) = self.transform.get_mut(caster) {
-                tr.pos = next_pos;
+                tr.step_to(next_pos);
                 if next_pos != prev_pos {
                     tr.facing = facing_towards(prev_pos, next_pos);
                 }
@@ -1063,7 +1067,7 @@ impl World {
             if let Some(pos) = self.pos(ray.caster) {
                 let next = bota_core::clamp_to_map(point_ahead(pos, cur_facing, step));
                 if let Some(tr) = self.transform.get_mut(ray.caster) {
-                    tr.pos = next;
+                    tr.step_to(next);
                     self.phoenix.rays[i].moved |= next != pos;
                 }
                 self.forget_walk(ray.caster);

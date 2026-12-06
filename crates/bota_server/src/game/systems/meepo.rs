@@ -421,7 +421,7 @@ impl World {
             match carrier {
                 Some(at) if self.alive(hold.carried) && tick < hold.until => {
                     if let Some(transform) = self.transform.get_mut(hold.carried) {
-                        transform.pos = at;
+                        transform.step_to(at);
                     }
                 }
                 Some(at) => self.end_fling_hold(hold, at),

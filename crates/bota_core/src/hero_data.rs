@@ -622,6 +622,33 @@ pub mod hero_hulls {
     include!("hero_hulls.rs");
 }
 
+pub mod hero_activity {
+    include!("hero_activity.rs");
+}
+
+/// Authored KV `MovementSpeedActivityModifiers` table (`(modifier_name, min_speed)`, ascending)
+/// for a hero or courier, or empty when Dota's KV defines none for that unit.
+#[must_use]
+pub fn move_speed_activity_modifiers(
+    hero: Option<bota_proto::HeroId>,
+    kind: UnitKind,
+) -> &'static [(&'static str, i32)] {
+    if let Some(hero) = hero
+        && let Some(data) = crate::hero_data(hero)
+    {
+        for &(key, mods) in hero_activity::HERO_MOVE_SPEED_MODIFIERS {
+            if key == data.key {
+                return mods;
+            }
+        }
+        return &[];
+    }
+    if kind == UnitKind::Courier {
+        return hero_activity::COURIER_MOVE_SPEED_MODIFIERS;
+    }
+    &[]
+}
+
 /// Whether a hero script key carries `DOTA_HULL_SIZE_SMALL` (`(18, 8)`) instead of
 /// `DOTA_HULL_SIZE_HERO` (`(27, 24)`).
 #[must_use]

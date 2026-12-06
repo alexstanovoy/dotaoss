@@ -361,7 +361,7 @@ impl World {
         {
             let landed = self.resolve_landing_for(unit, at).at;
             if let Some(transform) = self.transform.get_mut(unit) {
-                transform.pos = landed;
+                transform.step_to(landed);
             }
         }
     }
@@ -612,9 +612,7 @@ impl World {
                 self.visage.recalls.push(recall);
             } else if let Some(aim) = self.pos(recall.owner) {
                 let at = self.resolve_landing_for(recall.unit, aim).at;
-                if let Some(transform) = self.transform.get_mut(recall.unit) {
-                    transform.pos = at;
-                }
+                self.place_unit(recall.unit, at, bota_proto::RelocationCause::Teleport);
             }
         }
     }
@@ -992,7 +990,7 @@ impl World {
         if let Some(pos) = self.pos(p.unit) {
             let landed = self.resolve_landing_for(p.unit, pos).at;
             if let Some(tr) = self.transform.get_mut(p.unit) {
-                tr.pos = landed;
+                tr.step_to(landed);
             }
             for enemy in self.enemy_area_targets(p.owner, landed, p.stun_radius, true) {
                 if p.stun_damage > 0 {

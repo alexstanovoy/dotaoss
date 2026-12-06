@@ -3,7 +3,7 @@
 use crate::ModifierSpec;
 
 /// Epoch of the current wire baseline. Peers negotiate the full fingerprint.
-pub const WIRE_VERSION: u32 = 5;
+pub const WIRE_VERSION: u32 = 6;
 
 /// FNV-1a over `registry/wire.txt`, then the value of every
 /// [`limits`](crate::limits) bound and of the cheat modifier bounds

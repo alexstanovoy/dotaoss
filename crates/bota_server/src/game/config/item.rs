@@ -81,5 +81,6 @@ pub fn item_view(
             kind: rune.kind,
             ticks_left: Some(rune.ticks_left),
         }),
+        alternate_action: def.and_then(|def| bota_core::item_alternate_action(def, def.aim)),
     }
 }

@@ -274,7 +274,7 @@ impl World {
                 fallback.and_then(|at| self.resolve_safe_landing_for(entity, at, tree_walk))
             })?;
         if let Some(transform) = self.transform.get_mut(entity) {
-            transform.pos = landing;
+            transform.step_to(landing);
         }
         self.forget_walk(entity);
         Some(landing)
@@ -283,7 +283,7 @@ impl World {
     pub(crate) fn land_forced_move(&mut self, entity: Entity, desired: Vec2) -> Vec2 {
         let landing = self.resolve_landing_for(entity, desired).at;
         if let Some(transform) = self.transform.get_mut(entity) {
-            transform.pos = landing;
+            transform.step_to(landing);
         }
         self.forget_walk(entity);
         landing
@@ -1490,7 +1490,7 @@ impl World {
 
     pub(crate) fn moved(&mut self, entity: Entity, from: Vec2, to: Vec2) {
         if let Some(transform) = self.transform.get_mut(entity) {
-            transform.pos = to;
+            transform.step_to(to);
         }
         if let Some(motion) = self.motion.get_mut(entity) {
             motion.delta = to - from;

@@ -157,6 +157,7 @@ mod pangolier;
 mod phantom_assassin;
 mod phantom_lancer;
 mod phoenix;
+mod position_write_ratchet;
 mod primal_beast;
 mod puck;
 mod pudge;

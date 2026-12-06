@@ -7,7 +7,8 @@ use bota_core::{
     rules, segment_distance_squared,
 };
 use bota_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, Team,
+    UnitKind, Vec2,
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
@@ -301,7 +302,7 @@ impl World {
         if let Some(cur) = self.pos(unit) {
             let landing = self.resolve_landing_for(unit, cur).at;
             if let Some(t) = self.transform.get_mut(unit) {
-                t.pos = landing;
+                t.step_to(landing);
             }
         }
         if apply_stun && self.alive(unit) {
@@ -931,9 +932,7 @@ impl World {
         let to = std::mem::replace(&mut soldier.pos, from);
         self.leave_mk_perch(caster);
         let landing = self.resolve_landing_for(caster, to).at;
-        if let Some(transform) = self.transform.get_mut(caster) {
-            transform.pos = landing;
-        }
+        self.place_unit(caster, landing, RelocationCause::Blink);
         self.forget_walk(caster);
         let duration = self.lv_ticks(
             caster,
@@ -1238,7 +1237,7 @@ impl World {
             self.resolve_landing_for(unit, at).at
         };
         if let Some(transform) = self.transform.get_mut(unit) {
-            transform.pos = landing;
+            transform.step_to(landing);
         }
         if !interrupted && let MkLeapKind::PrimalSpring { level, channel_bp } = leap.kind {
             let victims = self.primal_spring_victims(unit, landing, level);

@@ -38,6 +38,7 @@ fn auras_and_shadowraze_project_distinct_ids_and_round_trip_together() {
     modifiers.stack_raze(caster, RAZE);
     let expected = vec![
         EffectView {
+            effective_controls: 0,
             id: EffectId::GUARDED,
             ticks_left: Some(15),
             stacks: None,
@@ -46,6 +47,7 @@ fn auras_and_shadowraze_project_distinct_ids_and_round_trip_together() {
             ticks_total: Some(15),
         },
         EffectView {
+            effective_controls: 0,
             id: EffectId::INSPIRED,
             ticks_left: Some(14),
             stacks: None,

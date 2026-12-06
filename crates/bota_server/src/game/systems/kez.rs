@@ -5,7 +5,8 @@
 use bota_core::heroes::kez::{DISCIPLINE_HUD, KATANA, SAI, SWITCH_HUD, data as d};
 use bota_core::{AbilityData, Lv, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target, Team,
+    Vec2,
 };
 
 use crate::engine::Entity;
@@ -346,10 +347,8 @@ impl World {
         let dir = Self::facing_dir(facing);
         let step =
             Self::invoker_ahead(from, dir, self.lv_int(caster, &data.travel_distance, level));
-        if self.clearance.stands_clear(step)
-            && let Some(transform) = self.transform.get_mut(caster)
-        {
-            transform.pos = step;
+        if self.clearance.stands_clear(step) {
+            self.place_unit(caster, step, RelocationCause::Blink);
         }
         let start = self.pos(caster).unwrap_or(from);
         let slash = EchoSlash {

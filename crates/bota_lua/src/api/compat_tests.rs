@@ -35,6 +35,7 @@ fn unit_mut(snapshot: &mut Snapshot, id: EntityId) -> &mut bota_proto::UnitView 
 
 fn item(key: &str) -> ItemView {
     ItemView {
+        alternate_action: None,
         id: bota_core::item_by_key(key).expect("item"),
         charges: None,
         cooldown_left: 0,
@@ -87,6 +88,7 @@ fn minion_rig() -> Rig {
         unit_mut(snapshot, entity(ILLUSION))
             .effects
             .push(EffectView {
+                effective_controls: 0,
                 id: EffectId::ILLUSION,
                 ticks_left: Some(300),
                 ticks_total: Some(300),

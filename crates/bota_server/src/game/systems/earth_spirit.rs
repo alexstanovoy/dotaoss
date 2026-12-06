@@ -961,7 +961,7 @@ impl World {
         if let Some(at) = self.pos(unit) {
             let landed = self.resolve_landing_for(unit, at).at;
             if let Some(transform) = self.transform.get_mut(unit) {
-                transform.pos = landed;
+                transform.step_to(landed);
             }
         }
     }
@@ -1071,7 +1071,7 @@ impl World {
                 return false;
             };
             if let Some(transform) = self.transform.get_mut(id) {
-                transform.pos = at;
+                transform.step_to(at);
                 stone.pos = at;
                 return true;
             }
@@ -1085,7 +1085,7 @@ impl World {
         let Some(transform) = self.transform.get_mut(unit) else {
             return false;
         };
-        transform.pos = at;
+        transform.step_to(at);
         true
     }
 
@@ -1165,7 +1165,7 @@ impl World {
         let next = step_in_dir(at, roll.dir_x, roll.dir_y, step);
         roll.distance_left -= step;
         if let Some(transform) = self.transform.get_mut(roll.caster) {
-            transform.pos = next;
+            transform.step_to(next);
         }
         !self.hit_rolling_boulder_enemies(roll, next) && roll.distance_left.raw > 0
     }

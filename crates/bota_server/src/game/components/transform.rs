@@ -14,6 +14,20 @@ pub struct Transform {
     pub facing: Angle,
 }
 
+impl Transform {
+    /// A step of movement: a walk, a push, a dash or a charge advances the entity from where it
+    /// stands, however long the step. The position is written nowhere else but here and in
+    /// [`Transform::set_down`], which a source test enforces.
+    pub fn step_to(&mut self, pos: Vec2) {
+        self.pos = pos;
+    }
+
+    /// Sets the entity down at once, which `World::place_unit` tells as a jump.
+    pub(crate) fn set_down(&mut self, pos: Vec2) {
+        self.pos = pos;
+    }
+}
+
 /// The two circles an entity's body is: the one nothing walks into, and
 /// the one its reach and everything reaching it are measured to. Absent for
 /// whatever has no body.

@@ -884,10 +884,10 @@ impl World {
                 let ny = l.start.y.raw as i64
                     + (l.dest.y.raw as i64 - l.start.y.raw as i64) * frac_num / frac_den;
                 if let Some(tr) = self.transform.get_mut(l.caster) {
-                    tr.pos = clamp_to_map(Vec2 {
+                    tr.step_to(clamp_to_map(Vec2 {
                         x: Fixed { raw: nx as i32 },
                         y: Fixed { raw: ny as i32 },
-                    });
+                    }));
                 }
                 kept.push(l);
                 continue;
@@ -905,7 +905,7 @@ impl World {
         self.fell_trees_along(l.dest, l.dest, radius, l.caster);
         let landed = self.resolve_landing_for(l.caster, l.dest).at;
         if let Some(tr) = self.transform.get_mut(l.caster) {
-            tr.pos = landed;
+            tr.step_to(landed);
         }
         let lvl = usize::from(l.level);
         // Non-lethal self-damage = hp_cost% of current HP (leaves >= 1 HP).

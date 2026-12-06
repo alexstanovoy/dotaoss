@@ -931,7 +931,7 @@ impl World {
             bota_core::clamp_to_map(aim)
         };
         if let Some(transform) = self.transform.get_mut(victim) {
-            transform.pos = landed;
+            transform.step_to(landed);
         }
         knockback.ticks_left > 0
     }
@@ -1038,7 +1038,7 @@ impl World {
             let aim = offset_by_milli(at, dx, dy, step);
             let landed = self.resolve_landing_for(enemy, aim).at;
             if let Some(transform) = self.transform.get_mut(enemy) {
-                transform.pos = landed;
+                transform.step_to(landed);
             }
         }
     }

@@ -84,6 +84,11 @@ fn hero_hulls_path() -> PathBuf {
     repo().join("crates/bota_core/src/hero_hulls.rs")
 }
 
+/// Sparse movement-speed activity-modifier table (`crates/bota_core/src/hero_activity.rs`).
+fn hero_activity_path() -> PathBuf {
+    repo().join("crates/bota_core/src/hero_activity.rs")
+}
+
 /// The client build the committed tables were read from: the `Read from` line of the item table,
 /// which every other table names too (a test holds them to it). A run on another build writes
 /// that build's name into all of them, so a patch move edits no constant.
@@ -414,7 +419,8 @@ fn run_items_and_heroes(args: &Args, build: &str) -> Result<(), String> {
     let table = rustfmt(&emit::table(&source, &registered)?)?;
     let hero_keys = hero_keys();
     let hero_source = install::read_heroes(args.dota.as_deref(), &hero_keys)?;
-    let hero_tables = emit_heroes::tables(&hero_source)?;
+    let courier_modifiers = units::courier_move_speed_modifiers(args.dota.as_deref())?;
+    let hero_tables = emit_heroes::tables(&hero_source, &courier_modifiers)?;
     let neutral = rustfmt(&neutral_crafting::table(
         &source,
         &install::read_neutral_items(args.dota.as_deref())?,
@@ -426,6 +432,7 @@ fn run_items_and_heroes(args: &Args, build: &str) -> Result<(), String> {
         (table_path(), table),
         (shared_talents_path(), rustfmt(&hero_tables.shared_talents)?),
         (hero_hulls_path(), rustfmt(&hero_tables.hero_hulls)?),
+        (hero_activity_path(), rustfmt(&hero_tables.hero_activity)?),
         (wave_path, waves),
         (potency_path, potency),
         (
@@ -484,6 +491,7 @@ mod tests {
             "crates/bota_core/src/data/items.rs",
             "crates/bota_core/src/heroes/shared_talents_data.rs",
             "crates/bota_core/src/hero_hulls.rs",
+            "crates/bota_core/src/hero_activity.rs",
             "crates/bota_core/src/creep_data.rs",
             "crates/bota_core/src/roshan_data.rs",
             "crates/bota_core/src/unit_data.rs",
@@ -679,7 +687,11 @@ mod tests {
         let keys = crate::hero_keys();
         let source = crate::install::read_heroes(crate::pinned_install().as_deref(), &keys)
             .expect("an install");
-        let tables = crate::emit_heroes::tables(&source).expect("importable heroes");
+        let courier_modifiers =
+            crate::units::courier_move_speed_modifiers(crate::pinned_install().as_deref())
+                .expect("courier modifiers");
+        let tables = crate::emit_heroes::tables(&source, &courier_modifiers)
+            .expect("importable heroes");
         let shared = crate::rustfmt(&tables.shared_talents).expect("rustfmt");
         let committed_shared = std::fs::read_to_string(crate::shared_talents_path())
             .expect("the committed shared talents table");
@@ -693,6 +705,13 @@ mod tests {
         assert!(
             crate::emit::same_items(&committed_hulls, &hulls),
             "the committed hero hulls table is stale: run import_items"
+        );
+        let activity = crate::rustfmt(&tables.hero_activity).expect("rustfmt");
+        let committed_activity = std::fs::read_to_string(crate::hero_activity_path())
+            .expect("the committed hero activity table");
+        assert!(
+            crate::emit::same_items(&committed_activity, &activity),
+            "the committed hero activity table is stale: run import_items"
         );
         for (key, src) in tables.heroes {
             let formatted = crate::rustfmt(&src).expect("rustfmt");
@@ -895,7 +914,7 @@ fn all_118_heroes_parse_and_emit_cleanly() {
     ];
     let dota = pinned_install();
     let source = install::read_heroes(dota.as_deref(), &ALL_118_HEROES).expect("read_heroes 118");
-    let tables = emit_heroes::tables(&source).expect("emit_heroes::tables 118");
+    let tables = emit_heroes::tables(&source, &[]).expect("emit_heroes::tables 118");
     assert_eq!(tables.heroes.len(), 118);
     let formatted_shared = rustfmt(&tables.shared_talents).expect("rustfmt shared_talents 118");
     assert!(!formatted_shared.is_empty());

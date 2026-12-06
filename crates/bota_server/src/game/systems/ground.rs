@@ -186,7 +186,7 @@ impl World {
                 continue;
             }
             if let Some(transform) = self.transform.get_mut(body.entity) {
-                transform.pos = next;
+                transform.step_to(next);
             }
         }
         self.body_scratch = bodies;

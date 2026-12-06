@@ -1596,6 +1596,7 @@ mod shard_11 {
                 .into_iter()
                 .flat_map(|mods| mods.active())
                 .map(|held| EffectView {
+                    effective_controls: 0,
                     id: held.kind.effect_id(),
                     ticks_left: held.ticks_left,
                     ticks_total: held.ticks_total,

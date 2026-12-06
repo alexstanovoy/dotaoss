@@ -5,6 +5,7 @@ use bota_core::{
     BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, clamp_to_map, isqrt64, move_towards,
     per_tick, point_ahead, point_along, rules,
 };
+use bota_proto::RelocationCause;
 use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
@@ -418,9 +419,7 @@ impl World {
         let adjust = self.consume_ability_charge(caster, AbilityId::ASTRAL_STEP)?;
         let idx = level.min(2);
         let land = self.astral_step_landing(caster, start, aim, idx);
-        if let Some(tr) = self.transform.get_mut(caster) {
-            tr.pos = land;
-        }
+        self.place_unit(caster, land, RelocationCause::Blink);
 
         let radius = self.lv_int(caster, &VOID_SPIRIT_ASTRAL_STEP_V.radius, idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
@@ -701,7 +700,7 @@ impl World {
         if let Some(pos) = self.pos(victim) {
             let land = self.resolve_landing_for(victim, pos);
             if let Some(transform) = self.transform.get_mut(victim) {
-                transform.pos = if land.cleared { land.at } else { pull.safe };
+                transform.step_to(if land.cleared { land.at } else { pull.safe });
             }
         }
     }
@@ -819,7 +818,7 @@ impl World {
                 self.void_spirit.pulls[index].safe = next;
             }
             if let Some(transform) = self.transform.get_mut(pull.victim) {
-                transform.pos = next;
+                transform.step_to(next);
             }
         }
     }
@@ -851,9 +850,7 @@ impl World {
                 .copied()
                 .unwrap_or_else(|| self.pos(d.caster).unwrap_or(Vec2::ZERO));
             let land = self.resolve_landing_for(d.caster, chosen).at;
-            if let Some(tr) = self.transform.get_mut(d.caster) {
-                tr.pos = land;
-            }
+            self.place_unit(d.caster, land, RelocationCause::Blink);
             self.ensure_stats(d.caster);
 
             let lvl = usize::from(d.level).min(3);

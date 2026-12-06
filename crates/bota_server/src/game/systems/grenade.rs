@@ -192,7 +192,7 @@ impl World {
                 continue;
             };
             let next = move_towards(at.pos, shot.aim, per_tick(rules::units(speed)));
-            at.pos = next;
+            at.step_to(next);
             if next == shot.aim {
                 self.burst(entity, &shot);
                 self.grenade.remove(entity);

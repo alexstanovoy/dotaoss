@@ -167,6 +167,8 @@ mod tests {
 
     fn hero_unit(idx: u32, slot: SlotId, team: Team, illusion: bool) -> UnitView {
         UnitView {
+            activity: Default::default(),
+            barriers: Vec::new(),
             id: EntityId { idx, generation: 1 },
             kind: UnitKind::Hero,
             team,
@@ -205,6 +207,7 @@ mod tests {
             items: Vec::new(),
             effects: illusion
                 .then_some(EffectView {
+                    effective_controls: 0,
                     id: EffectId::ILLUSION,
                     ticks_left: Some(200),
                     stacks: None,

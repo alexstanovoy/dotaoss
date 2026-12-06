@@ -21,6 +21,7 @@ use bota_core::heroes::lone_druid::{
     SPIRIT_BEAR_SUMMON_DRUID as SUMMON_DRUID, SPIRIT_BEAR_TALENTS, SPIRIT_BEAR_UNIT,
 };
 use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
+use bota_proto::RelocationCause;
 use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, RejectReason, TalentSlot, Talents, Target,
     UnitKind, Vec2,
@@ -348,10 +349,8 @@ impl World {
 
     pub(super) fn fall_of_stored_druid(&mut self, bear: Entity) -> Option<Entity> {
         let druid = self.unstore_druid(bear)?;
-        if let Some(at) = self.pos(bear)
-            && let Some(transform) = self.transform.get_mut(druid)
-        {
-            transform.pos = at;
+        if let Some(at) = self.pos(bear) {
+            self.place_unit(druid, at, RelocationCause::Forced);
         }
         self.health.get_mut(druid)?.hp = Fixed::ZERO;
         Some(druid)
@@ -403,9 +402,7 @@ impl World {
     fn place_bear_beside(&mut self, bear: Entity, spot: Vec2) {
         let at = self.resolve_landing_for(bear, spot).at;
         self.clear_displaced_orders(bear);
-        if let Some(transform) = self.transform.get_mut(bear) {
-            transform.pos = at;
-        }
+        self.place_unit(bear, at, RelocationCause::Teleport);
         self.forget_walk(bear);
         self.refresh_sight();
     }

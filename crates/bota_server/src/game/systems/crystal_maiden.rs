@@ -492,7 +492,7 @@ impl World {
                     .then_some(to)
                     .or_else(|| self.open_ground_back(hop.unit, pos, to));
                 if let (Some(at), Some(tr)) = (at, self.transform.get_mut(hop.unit)) {
-                    tr.pos = at;
+                    tr.step_to(at);
                     self.note_forced_step(hop.unit);
                 }
             }

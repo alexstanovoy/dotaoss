@@ -32,6 +32,7 @@ impl World {
         let Some(from) = self.pos(unit).filter(|_| self.alive(unit)) else {
             return RelocateOutcome::Blocked;
         };
+        let seen_before = self.who_sees_actor_action(unit);
         if (spec.blocked_by_root_or_leash && self.rooted_or_leashed(unit))
             || (spec.respect_forced_move_immune && self.forced_move_immune(unit))
         {
@@ -62,6 +63,9 @@ impl World {
         if from != landing.at {
             self.lay_bodies();
             self.refresh_sight();
+            if !spec.ends_motion {
+                self.tell_jump(unit, from, seen_before, spec.cause);
+            }
         }
         RelocateOutcome::Landed(landing.at)
     }
@@ -101,8 +105,10 @@ impl World {
         };
         let spec = RelocateSpec {
             interrupt_channel: true,
+            cause: bota_proto::RelocationCause::Swap,
             ..RelocateSpec::default()
         };
+        let seen_before = [caster, target].map(|unit| self.who_sees_actor_action(unit));
         for at in [from, to] {
             self.fell_trees_along(at, at, tree_radius, caster);
         }
@@ -110,6 +116,8 @@ impl World {
         self.commit_relocation(target, from, spec);
         self.lay_bodies();
         self.refresh_sight();
+        self.tell_jump(caster, from, seen_before[0], spec.cause);
+        self.tell_jump(target, to, seen_before[1], spec.cause);
         true
     }
 
@@ -905,7 +913,7 @@ impl World {
 
     pub(super) fn move_pushed_unit(&mut self, on: Entity, next: Vec2) {
         if let Some(at) = self.transform.get_mut(on) {
-            at.pos = next;
+            at.step_to(next);
         }
         self.note_forced_step(on);
         self.forget_walk(on);
@@ -938,6 +946,7 @@ impl World {
             destroy_trees_radius,
             clamp_to_walls: displace,
             skip_fissure,
+            ends_motion: true,
             ..Default::default()
         };
         let source = push.map_or(on, |push| push.source);

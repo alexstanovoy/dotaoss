@@ -413,7 +413,7 @@ impl World {
                 self.land_tiny_toss(flight.caster, landed, usize::from(flight.level));
             } else {
                 if let Some(tr) = self.transform.get_mut(flight.grabbed) {
-                    tr.pos = next;
+                    tr.step_to(next);
                 }
                 self.forget_walk(flight.grabbed);
                 idx += 1;
@@ -427,7 +427,7 @@ impl World {
         });
         let landed = self.resolve_landing_for(grabbed, at).at;
         if let Some(transform) = self.transform.get_mut(grabbed) {
-            transform.pos = landed;
+            transform.step_to(landed);
         }
         self.forget_walk(grabbed);
         landed

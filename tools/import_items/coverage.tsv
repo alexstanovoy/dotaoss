@@ -386,7 +386,7 @@ hero	Model2	left_out:presentation	1
 hero	Model3	left_out:presentation	1
 hero	ModelScale	left_out:presentation	127
 hero	MovementCapabilities	left_out:modelled_elsewhere	2
-hero	MovementSpeedActivityModifiers	left_out:presentation	23
+hero	MovementSpeedActivityModifiers	read	23
 hero	NameAliases	left_out:presentation	116
 hero	NewHero	left_out:presentation	4
 hero	NoCombine	left_out:presentation	23

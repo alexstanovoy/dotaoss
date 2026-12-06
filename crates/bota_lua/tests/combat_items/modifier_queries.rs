@@ -34,6 +34,7 @@ fn reported_modifiers_supply_names_indices_stacks_remaining_time_and_conditions(
         });
         unit.effects = vec![
             EffectView {
+                effective_controls: 0,
                 id: EffectId::STUNNED,
                 ticks_left: Some(75),
                 stacks: None,
@@ -42,6 +43,7 @@ fn reported_modifiers_supply_names_indices_stacks_remaining_time_and_conditions(
                 ticks_total: Some(150),
             },
             EffectView {
+                effective_controls: 0,
                 id: EffectId::ILLUSION,
                 ticks_left: None,
                 stacks: Some(7),
@@ -153,6 +155,7 @@ fn an_absent_modifier_stack_sentinel_does_not_cancel_the_body_order() {
 
 fn effect(id: EffectId) -> EffectView {
     EffectView {
+        effective_controls: 0,
         id,
         ticks_left: Some(90),
         stacks: None,

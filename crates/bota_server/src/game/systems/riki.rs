@@ -117,8 +117,8 @@ impl World {
         } else {
             ttf.pos
         };
+        self.place_unit(caster, dest, bota_proto::RelocationCause::Blink);
         if let Some(tf) = self.transform.get_mut(caster) {
-            tf.pos = dest;
             tf.facing = facing_towards(dest, ttf.pos);
         }
         if !ally {
@@ -181,9 +181,7 @@ impl World {
                 0
             };
         self.disjoint(caster);
-        if let Some(tf) = self.transform.get_mut(caster) {
-            tf.pos = center;
-        }
+        self.place_unit(caster, center, bota_proto::RelocationCause::Blink);
         self.apply_ability_mod(
             caster,
             Mk::TricksOfTheTradePhase,
@@ -232,7 +230,7 @@ impl World {
             if let Some(pos) = self.pos(host) {
                 self.riki.tricks[i].center = pos;
                 if let Some(tf) = self.transform.get_mut(caster) {
-                    tf.pos = pos;
+                    tf.step_to(pos);
                 }
             }
         }

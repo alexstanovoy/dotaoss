@@ -321,7 +321,7 @@ impl World {
                 self.despawn(entity);
                 self.activate_rune(field.owner, rune.kind, rune.gold, false);
             } else if let Some(transform) = self.transform.get_mut(entity) {
-                transform.pos = next;
+                transform.step_to(next);
                 motion.speeds.push((entity, speed));
             }
         }

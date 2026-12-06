@@ -74,6 +74,7 @@ pub(crate) fn neutral_in_view(view: &WorldView, slot: SlotId) -> Option<NeutralE
 pub fn neutral_as_item(eq: NeutralEquipmentView, owner: SlotId) -> Option<ItemView> {
     let def = bota_core::item_def(eq.artifact)?;
     Some(ItemView {
+        alternate_action: None,
         id: eq.artifact,
         // When the equipped Gris-Gris is used its only charge removes the artifact.
         // The accumulated gold is a modifier counter, never an item charge.

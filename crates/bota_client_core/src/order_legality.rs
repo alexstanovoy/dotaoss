@@ -1418,6 +1418,9 @@ mod tests {
         learnable: Option<bool>,
     ) -> AbilityView {
         AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id,
             level: Some(level),
             max_level,
@@ -1559,6 +1562,9 @@ mod tests {
             .expect("non-root-disabled ability");
         let mut unit = dummy_body(500, false);
         let ability = AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: root_blocked.id,
             level: Some(1),
             max_level: root_blocked.max_level,
@@ -1589,6 +1595,9 @@ mod tests {
         let mk_view = |id: AbilityId| {
             let def = bota_core::ability_def(id);
             AbilityView {
+                alternate_action: None,
+                enabled: None,
+                visible: true,
                 id,
                 level: Some(1),
                 max_level: def.map_or(1, |d| d.max_level),
@@ -1676,6 +1685,7 @@ mod tests {
         };
 
         let neutral_item = ItemView {
+            alternate_action: None,
             id: ItemId::BLINK_DAGGER,
             charges: None,
             cooldown_left: 0,
@@ -1731,6 +1741,7 @@ mod tests {
             active: true,
         });
         infested_hero.effects.push(EffectView {
+            effective_controls: 0,
             id: EffectId::INFEST,
             ticks_left: None,
             stacks: None,
@@ -1762,6 +1773,9 @@ mod tests {
         // 3. ConsumeEdda must ignore backpack slots (slots 6..9) and foreign owners!
         let mut edda_hero = hero.clone();
         edda_hero.abilities = vec![AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: AbilityId::MEAT_HOOK,
             level: Some(4),
             max_level: 4,
@@ -1819,6 +1833,9 @@ mod tests {
         viper.owner = Some(SlotId(0));
         viper.hero = Some(HeroId::VIPER);
         viper.abilities = vec![AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
             id: AbilityId::POISON_ATTACK,
             level: Some(4),
             max_level: 4,

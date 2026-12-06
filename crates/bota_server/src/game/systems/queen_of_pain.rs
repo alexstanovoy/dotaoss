@@ -543,7 +543,7 @@ impl World {
             self.open_ground_back(entity, pos, desired)
         };
         if let (Some(landed), Some(t)) = (landed, self.transform.get_mut(entity)) {
-            t.pos = landed;
+            t.step_to(landed);
         }
     }
 

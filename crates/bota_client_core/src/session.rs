@@ -1338,6 +1338,8 @@ pub(crate) mod tests {
 
     pub(crate) fn unit_row(idx: u32, kind: UnitKind, hp: i32) -> UnitView {
         UnitView {
+            activity: Default::default(),
+            barriers: Vec::new(),
             id: EntityId { idx, generation: 1 },
             kind,
             team: Team::Radiant,

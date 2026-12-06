@@ -17,7 +17,9 @@ impl World {
         target: Target,
     ) -> bool {
         let seen_before = self.who_sees_actor_action(user);
-        if !self.use_effect_of(user, slot, used, target) {
+        if !self.acting_as(Inflictor::Item(used.0), |world| {
+            world.use_effect_of(user, slot, used, target)
+        }) {
             return false;
         }
         self.tell_item_used(user, used.0, target, seen_before);

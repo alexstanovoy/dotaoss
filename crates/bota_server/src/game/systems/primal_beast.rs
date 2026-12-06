@@ -52,7 +52,7 @@ impl World {
         if let Some(pos) = self.pos(caster) {
             let landed = self.resolve_landing_for(caster, pos).at;
             if let Some(t) = self.transform.get_mut(caster) {
-                t.pos = landed;
+                t.step_to(landed);
             }
             self.forget_walk(caster);
         }
@@ -613,7 +613,7 @@ impl World {
         if let Some(ct) = self.transform.get(caster).copied() {
             let front = clamp_to_map(point_ahead(ct.pos, ct.facing, rules::units(120)));
             if let Some(vt) = self.transform.get_mut(victim) {
-                vt.pos = front;
+                vt.step_to(front);
             }
             self.forget_walk(victim);
         }
@@ -745,7 +745,7 @@ impl World {
                         },
                     });
                     if let Some(t) = self.transform.get_mut(o.caster) {
-                        t.pos = next;
+                        t.step_to(next);
                     }
                     self.moved(o.caster, prev, next);
                     o.distance_left = (o.distance_left - step).max(Fixed::ZERO);

@@ -507,7 +507,7 @@ impl World {
                     let lim = r::units(l.chain_length);
                     let drag = !vp.within(ap, lim);
                     if drag && let Some(t) = self.transform.get_mut(l.anchor) {
-                        t.pos = point_along(vp, ap, lim);
+                        t.step_to(point_along(vp, ap, lim));
                     }
                     if let Some(m) = self.modifiers.get_mut(l.victim) {
                         set_anchor_dragging(m, drag);

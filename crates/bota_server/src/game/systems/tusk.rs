@@ -877,13 +877,13 @@ impl World {
 
     fn sync_snowball_positions(&mut self, ball: &SnowballFlight) {
         if let Some(t) = self.transform.get_mut(ball.owner) {
-            t.pos = ball.pos;
+            t.step_to(ball.pos);
         }
         for &p in &ball.passengers {
             if self.alive(p)
                 && let Some(t) = self.transform.get_mut(p)
             {
-                t.pos = ball.pos;
+                t.step_to(ball.pos);
             }
         }
     }

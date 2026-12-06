@@ -80,6 +80,8 @@ limits! {
     MAX_ABILITY_SLOTS: usize = crate::game_limits::MAX_ABILITY_SLOTS;
     /// Stored modifiers plus projected movement-controller effects.
     MAX_EFFECTS_PER_UNIT: usize = crate::game_limits::MAX_EFFECTS_PER_UNIT;
+    /// Damage barriers one unit wears: one for each modifier at most.
+    MAX_BARRIERS_PER_UNIT: usize = crate::game_limits::MAX_BARRIERS_PER_UNIT;
     /// Most units one view lists.
     MAX_VIEW_UNITS: usize = crate::game_limits::MAX_VIEW_UNITS;
     /// Most projectiles one view lists.
@@ -156,6 +158,7 @@ const _: () = {
     use core::mem::size_of;
     let unit = size_of::<crate::UnitView>()
         + MAX_EFFECTS_PER_UNIT * size_of::<crate::EffectView>()
+        + MAX_BARRIERS_PER_UNIT * size_of::<crate::BarrierView>()
         + MAX_QUEUED_ORDERS * size_of::<crate::Order>()
         + HERO_ITEM_SLOTS * size_of::<Option<crate::ItemView>>()
         + MAX_ABILITY_SLOTS * size_of::<crate::AbilityView>();

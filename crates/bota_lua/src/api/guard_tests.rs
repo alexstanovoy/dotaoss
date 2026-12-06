@@ -110,6 +110,7 @@ impl Rig {
 /// Power Treads told with the given selected attribute (none: the seat was not told it).
 pub(super) fn treads_item(mode: Option<bota_proto::Attribute>) -> bota_proto::ItemView {
     bota_proto::ItemView {
+        alternate_action: None,
         id: bota_proto::ItemId::POWER_TREADS,
         charges: None,
         cooldown_left: 0,

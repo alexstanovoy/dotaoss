@@ -908,14 +908,14 @@ impl World {
             },
         };
         if let Some(t) = self.transform.get_mut(hop.jumper) {
-            t.pos = clamp_to_map(pos);
+            t.step_to(clamp_to_map(pos));
         }
         self.forget_walk(hop.jumper);
 
         if hop.elapsed_ticks >= hop.total_ticks {
             let land_pos = self.resolve_landing_for(hop.jumper, pos).at;
             if let Some(t) = self.transform.get_mut(hop.jumper) {
-                t.pos = land_pos;
+                t.step_to(land_pos);
             }
             let victims = self.enemy_area_targets(hop.caster, land_pos, hop.impact_radius, true);
             for v in victims {
@@ -978,7 +978,7 @@ impl World {
             if let Some(opos) = self.pos(g.owner)
                 && let Some(t) = self.transform.get_mut(g.passenger)
             {
-                t.pos = opos;
+                t.step_to(opos);
             }
             if g.remaining_ticks == 0 {
                 self.release_gobble(&g);
@@ -1002,9 +1002,7 @@ impl World {
             h.kind.effect_id() == Ef::SNAPFIRE_GOBBLE_UP_UNIT
         });
         if self.alive(unit) {
-            if let Some(t) = self.transform.get_mut(unit) {
-                t.pos = clamp_to_map(at);
-            }
+            self.place_unit(unit, clamp_to_map(at), bota_proto::RelocationCause::Forced);
             self.ensure_stats(unit);
         }
     }

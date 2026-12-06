@@ -96,7 +96,9 @@ impl World {
         let step = Self::invoker_step(self.lv_int(kez, &data.rush_speed, level));
         let stop = bota_core::move_towards(to, from, reach);
         if let Some(transform) = self.transform.get_mut(kez) {
-            transform.pos = bota_core::clamp_to_map(bota_core::move_towards(from, stop, step));
+            transform.step_to(bota_core::clamp_to_map(bota_core::move_towards(
+                from, stop, step,
+            )));
         }
         self.forget_walk(kez);
     }

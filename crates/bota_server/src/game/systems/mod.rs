@@ -82,6 +82,8 @@ mod huskar;
 mod illusion;
 mod jakiro;
 mod juggernaut;
+mod jumps;
+pub(crate) use jumps::PendingJump;
 mod jungle;
 mod keeper_of_the_light;
 mod kunkka;

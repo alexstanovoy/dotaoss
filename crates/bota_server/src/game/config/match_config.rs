@@ -1,8 +1,8 @@
 //! Everything a match is created from.
 
 use bota_proto::{
-    EntityId, EventKind, ItemId, LaneSet, MapId, MatchInfo, MatchRules, ObjectiveSet, Pick,
-    RuneSet, Team, TickMode, Vec2,
+    EntityId, EventKind, Inflictor, ItemId, LaneSet, MapId, MatchInfo, MatchRules, ObjectiveSet,
+    Pick, RuneSet, Team, TickMode, Vec2,
 };
 
 use crate::game::{
@@ -402,6 +402,18 @@ pub enum Event {
         visible_to: EventVisibility,
         target_told_to: EventVisibility,
     },
+    /// A unit's position jumped. Each end is told only to the sides that saw the unit there,
+    /// so the ends carry audiences of their own.
+    Jump {
+        entity: bota_proto::EntityId,
+        from: Vec2,
+        to: Vec2,
+        cause: bota_proto::RelocationCause,
+        inflictor: Option<Inflictor>,
+        visible_to: EventVisibility,
+        from_told_to: EventVisibility,
+        to_told_to: EventVisibility,
+    },
 }
 
 impl Event {
@@ -414,6 +426,20 @@ impl Event {
                 target: Some(*target),
             },
             Self::Fact { kind, .. } => kind.clone(),
+            Self::Jump {
+                entity,
+                from,
+                to,
+                cause,
+                inflictor,
+                ..
+            } => EventKind::PositionDiscontinuity {
+                entity: *entity,
+                from: Some(*from),
+                to: Some(*to),
+                cause: *cause,
+                inflictor: *inflictor,
+            },
             Self::ItemUsed {
                 caster,
                 item,
@@ -433,13 +459,14 @@ impl Event {
         match self {
             Self::Fact { visible_to, .. }
             | Self::ItemUsed { visible_to, .. }
+            | Self::Jump { visible_to, .. }
             | Self::AttackLaunched { visible_to, .. } => *visible_to,
         }
     }
 
     pub fn source_told_to(&self) -> EventVisibility {
         match self {
-            Self::AttackLaunched { visible_to, .. } => *visible_to,
+            Self::AttackLaunched { visible_to, .. } | Self::Jump { visible_to, .. } => *visible_to,
             Self::Fact { source_told_to, .. } | Self::ItemUsed { source_told_to, .. } => {
                 *source_told_to
             }
@@ -451,13 +478,23 @@ impl Event {
             Self::Fact {
                 gold_hidden_from, ..
             } => *gold_hidden_from,
-            Self::ItemUsed { .. } | Self::AttackLaunched { .. } => None,
+            Self::ItemUsed { .. } | Self::AttackLaunched { .. } | Self::Jump { .. } => None,
         }
     }
 
     pub fn tell_to(&mut self, told: EventVisibility) {
         match self {
             Self::AttackLaunched { visible_to, .. } => *visible_to = told,
+            Self::Jump {
+                visible_to,
+                from_told_to,
+                to_told_to,
+                ..
+            } => {
+                *visible_to = told;
+                *from_told_to = told;
+                *to_told_to = told;
+            }
             Self::Fact {
                 visible_to,
                 source_told_to,

@@ -552,9 +552,7 @@ impl World {
     ) {
         if !self.stats.get(victim).is_some_and(|s| s.forced_move_immune) {
             let landing = self.resolve_landing_for(victim, pull_spot).at;
-            if let Some(vt) = self.transform.get_mut(victim) {
-                vt.pos = landing;
-            }
+            self.place_unit(victim, landing, bota_proto::RelocationCause::Forced);
             self.forget_walk(victim);
         }
         self.apply_ability_stat_mod(
@@ -755,7 +753,7 @@ impl World {
                 next
             };
             if let Some(t) = self.transform.get_mut(pull.target) {
-                t.pos = final_pos;
+                t.step_to(final_pos);
             }
             self.forget_walk(pull.target);
             if pull.ticks_left > 0 && next != pull.aim {
@@ -795,7 +793,7 @@ impl World {
             raw: skewer.distance_left.raw.saturating_sub(step.raw).max(0),
         };
         if let Some(t) = self.transform.get_mut(skewer.owner) {
-            t.pos = next;
+            t.step_to(next);
         }
         self.forget_walk(skewer.owner);
 
@@ -849,7 +847,7 @@ impl World {
                 raw: p.dragged.raw.saturating_add(step.raw),
             };
             if let Some(vt) = self.transform.get_mut(p.unit) {
-                vt.pos = drag_pos;
+                vt.step_to(drag_pos);
             }
             self.forget_walk(p.unit);
             self.apply_ability_mod(
@@ -901,7 +899,7 @@ impl World {
         {
             let landed = self.resolve_landing_for(sk.owner, pos).at;
             if let Some(t) = self.transform.get_mut(sk.owner) {
-                t.pos = landed;
+                t.step_to(landed);
             }
         }
         for p in &sk.passengers {
@@ -911,7 +909,7 @@ impl World {
             if let Some(pos) = self.pos(p.unit) {
                 let landed = self.resolve_landing_for(p.unit, pos).at;
                 if let Some(t) = self.transform.get_mut(p.unit) {
-                    t.pos = landed;
+                    t.step_to(landed);
                 }
             }
             self.remove_modifiers_where(p.unit, RemovalReason::Consumed, |h| {
@@ -970,7 +968,7 @@ impl World {
                 self.land_horn_toss(ht);
             } else {
                 if let Some(t) = self.transform.get_mut(ht.target) {
-                    t.pos = next;
+                    t.step_to(next);
                 }
                 self.forget_walk(ht.target);
                 kept.push(ht);
@@ -985,7 +983,7 @@ impl World {
         }
         let landed = self.resolve_landing_for(ht.target, ht.to).at;
         if let Some(t) = self.transform.get_mut(ht.target) {
-            t.pos = landed;
+            t.step_to(landed);
         }
         self.forget_walk(ht.target);
         self.push_hit_with_amp(

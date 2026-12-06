@@ -540,6 +540,7 @@ mod tests {
             intelligence: Fixed::from_int(20),
         };
         let gem = ItemView {
+            alternate_action: None,
             id: ItemId::GEM_OF_TRUE_SIGHT,
             charges: None,
             cooldown_left: 0,

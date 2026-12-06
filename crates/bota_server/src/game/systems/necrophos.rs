@@ -292,7 +292,7 @@ impl World {
                 .resolve_landing_as(LandingBody::of_def(def.0, side), at)
                 .at;
             if let Some(t) = self.transform.get_mut(necro) {
-                t.pos = landed;
+                t.step_to(landed);
             }
         }
         self.ensure_stats(necro);

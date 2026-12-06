@@ -273,6 +273,7 @@ fn available_damage_refuses_unproven_resources_and_disabled_casters() {
                 }
                 if state == 3 {
                     unit.effects.push(bota_proto::EffectView {
+                        effective_controls: 0,
                         id: bota_proto::EffectId::ILLUSION,
                         ticks_left: Some(100),
                         ticks_total: Some(100),

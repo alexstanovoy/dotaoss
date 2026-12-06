@@ -8,7 +8,9 @@ use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64, kind_def,
     move_towards, per_tick, point_along, rules,
 };
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use bota_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
+};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::carriers::Carrier;
@@ -646,7 +648,7 @@ impl World {
             self.level.insert(body, lvl);
         }
         if let Some(tr) = self.transform.get_mut(body) {
-            tr.pos = body_pos;
+            tr.step_to(body_pos);
         }
 
         let soul_pos = clamp_to_map(move_towards(
@@ -654,9 +656,7 @@ impl World {
             clamp_to_map(aim),
             rules::units(max_range),
         ));
-        if let Some(tr) = self.transform.get_mut(caster) {
-            tr.pos = soul_pos;
-        }
+        self.place_unit(caster, soul_pos, RelocationCause::Blink);
 
         self.put_modifier(
             caster,
@@ -817,9 +817,9 @@ impl World {
         if return_to_body
             && let Some(b) = body
             && let Some(pos) = self.pos(b)
-            && let Some(tr) = self.transform.get_mut(caster)
+            && self.transform.get(caster).is_some()
         {
-            tr.pos = clamp_to_map(pos);
+            self.place_unit(caster, clamp_to_map(pos), RelocationCause::Blink);
         }
         if let Some(b) = body
             && self.entities.contains(b)
@@ -887,10 +887,10 @@ impl World {
                 .map_or(Fixed::ZERO, |h| h.hp)
                 .max(Fixed::ZERO);
             if fatal_on_body || body_hp <= Fixed::ZERO {
-                if let (Some(bpos), Some(tr)) =
-                    (self.pos(link.body), self.transform.get_mut(link.soul))
+                if let Some(bpos) = self.pos(link.body)
+                    && self.transform.get(link.soul).is_some()
                 {
-                    tr.pos = bpos;
+                    self.place_unit(link.soul, bpos, RelocationCause::Forced);
                 }
                 if let Some(sh) = self.health.get_mut(link.soul) {
                     sh.hp = Fixed::ZERO;
@@ -987,7 +987,7 @@ impl World {
                 let step = rules::units((dist / ticks_left).max(1));
                 let next_pos = clamp_to_map(move_towards(soul_pos, body_pos, step));
                 if let Some(tr) = self.transform.get_mut(soul) {
-                    tr.pos = next_pos;
+                    tr.step_to(next_pos);
                 }
                 if next_pos == body_pos {
                     self.finish_nothl_projection(soul, true);
@@ -1041,7 +1041,7 @@ impl World {
                     rules::units(pull_step.min(dist)),
                 ));
                 if let Some(tr) = self.transform.get_mut(soul) {
-                    tr.pos = pulled;
+                    tr.step_to(pulled);
                 }
             }
 

@@ -488,7 +488,7 @@ impl World {
                     clamp_to_map(move_towards(pos, pull.center, Fixed { raw: step_raw }))
                 };
                 if let Some(t) = self.transform.get_mut(pull.victim) {
-                    t.pos = next;
+                    t.step_to(next);
                 }
                 self.forget_walk(pull.victim);
             }

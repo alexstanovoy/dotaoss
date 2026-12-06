@@ -344,9 +344,7 @@ impl World {
         if dist > 0 {
             let step = move_towards(uc.from, uc.to, r::units(dist));
             let landing = self.resolve_landing_for(u, step);
-            if let Some(tr) = self.transform.get_mut(u) {
-                tr.pos = landing.at;
-            }
+            self.place_unit(u, landing.at, bota_proto::RelocationCause::Blink);
             self.forget_walk(u);
         }
         if !self.is_ancient_or_creep_hero(uc.target)

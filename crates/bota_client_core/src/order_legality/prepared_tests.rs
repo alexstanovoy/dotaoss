@@ -7,6 +7,7 @@ fn shop_view(map: &MapDef) -> WorldView {
     hero.pos = map.fountains[0];
     hero.abilities = vec![sample_ability_slot(AbilityId::RAZE_NEAR, 1, 4, false, None)];
     hero.items[0] = Some(ItemView {
+        alternate_action: None,
         id: ItemId::BLINK_DAGGER,
         charges: None,
         cooldown_left: 0,

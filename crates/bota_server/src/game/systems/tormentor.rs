@@ -12,8 +12,8 @@ use bota_core::{
     tormentor_shield_regen_per_sec, tormentor_shining_pulse_pool,
 };
 use bota_proto::{
-    AbilityId, DamageKind, EffectId, EventKind, Fixed, Inflictor, ItemId, ObjectiveKind, SlotId,
-    Team, UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, EventKind, Fixed, Inflictor, ItemId, ObjectiveKind,
+    RelocationCause, SlotId, Team, UnitKind, Vec2,
 };
 
 use crate::engine::{Entity, Fnv, StateHash};
@@ -244,9 +244,7 @@ impl World {
     fn relocate_tormentor(&mut self, unit: Entity, to: Vec2) {
         self.tormentor.home = to;
         self.tormentor.pending_relocation = None;
-        if let Some(transform) = self.transform.get_mut(unit) {
-            transform.pos = to;
-        }
+        self.place_unit(unit, to, RelocationCause::Placed);
         self.call_off_aims(unit, |_| true);
         self.disjoint_tracking_projectiles(unit);
     }

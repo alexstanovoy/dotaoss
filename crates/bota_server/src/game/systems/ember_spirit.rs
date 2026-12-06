@@ -5,7 +5,9 @@ use bota_core::{
     BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, clamp_to_map, move_towards,
     per_tick, point_along, rules,
 };
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use bota_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
+};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
@@ -252,9 +254,9 @@ impl World {
             });
         if let Some((index, victim)) = target {
             self.ember_spirit.sleights[pos_idx].next_index = index + 1;
-            if let (Some(vpos), Some(tr)) = (self.pos(victim), self.transform.get_mut(caster)) {
+            if let (Some(vpos), Some(tr)) = (self.pos(victim), self.transform.get(caster)) {
                 // Retain an attack direction when the primary hit lands, including for cleave.
-                tr.pos = if tr.pos == vpos {
+                let slash_from = if tr.pos == vpos {
                     bota_core::point_ahead(
                         vpos,
                         bota_proto::Angle {
@@ -265,6 +267,7 @@ impl World {
                 } else {
                     point_along(vpos, tr.pos, Fixed::ONE)
                 };
+                self.place_unit(caster, slash_from, RelocationCause::Blink);
             }
             let bonus = if self.kind.get(victim) == Some(&UnitKind::Hero) {
                 bonus_hero
@@ -291,9 +294,7 @@ impl World {
         });
         if self.alive(caster) {
             let landing = self.resolve_landing_for(caster, start_pos).at;
-            if let Some(tr) = self.transform.get_mut(caster) {
-                tr.pos = landing;
-            }
+            self.place_unit(caster, landing, RelocationCause::Blink);
         }
         self.ensure_stats(caster);
     }
@@ -598,8 +599,11 @@ impl World {
                 continue;
             };
             if !remnant.arrived {
-                transform.pos =
-                    move_towards(transform.pos, remnant.target_pos, remnant.speed_per_tick);
+                transform.step_to(move_towards(
+                    transform.pos,
+                    remnant.target_pos,
+                    remnant.speed_per_tick,
+                ));
                 remnant.arrived = transform.pos == remnant.target_pos;
             }
             remnant.pos = transform.pos;
@@ -630,7 +634,7 @@ impl World {
             let step = self.ember_spirit.dashes[pos_idx].speed_per_tick;
             let next_pos = move_towards(cur_pos, target_wp, step);
             if let Some(tr) = self.transform.get_mut(caster) {
-                tr.pos = next_pos;
+                tr.step_to(next_pos);
             }
             if next_pos == target_wp {
                 let lvl = usize::from(self.ember_spirit.dashes[pos_idx].level).min(2);
@@ -659,7 +663,7 @@ impl World {
                     });
                     let landing = self.resolve_landing_for(caster, target_wp).at;
                     if let Some(tr) = self.transform.get_mut(caster) {
-                        tr.pos = landing;
+                        tr.step_to(landing);
                     }
                     self.ensure_stats(caster);
                 }

@@ -8,8 +8,8 @@ use bota_core::{
     clamp_to_map, point_along, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
+    Target, Team, UnitKind, Vec2,
 };
 
 use super::ground_wave::unit_dir_milli;
@@ -502,9 +502,7 @@ impl World {
             },
         );
         let landed = self.resolve_landing_for(target, destination).at;
-        if let Some(transform) = self.transform.get_mut(target) {
-            transform.pos = landed;
-        }
+        self.place_unit(target, landed, RelocationCause::Forced);
         self.forget_walk(target);
     }
 

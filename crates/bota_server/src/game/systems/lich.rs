@@ -353,7 +353,7 @@ impl World {
                     if vpos != cpos {
                         tr.facing = facing_towards(vpos, cpos);
                     }
-                    tr.pos = next;
+                    tr.step_to(next);
                 }
             }
             let rate = self.mana_loss_rate(v);
