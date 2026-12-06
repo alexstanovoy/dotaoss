@@ -1614,7 +1614,7 @@ impl World {
 
     fn apply_wheel_aura(&mut self, w: &WheelBeacon, enemy: Entity, aura_slow: i32, beat_dmg: i32) {
         let amp = self.outgoing_spell_amp_bp(Some(w.caster), DamageKind::Magical);
-        if w.aura_targets.contains(&enemy) {
+        if w.aura_targets.contains(&enemy) && !self.blocks_instant_effect(enemy, false) {
             self.put_modifier(
                 enemy,
                 crate::game::Modifier::new(
@@ -1656,6 +1656,10 @@ impl World {
             || w.mesmerized.contains(&enemy)
             || w.mesmerized.len() == MAX_WHEEL_CONTACTS
         {
+            return;
+        }
+        if self.blocks_instant_effect(enemy, false) {
+            w.face_progress.retain(|(e, _)| *e != enemy);
             return;
         }
         let Some(tr) = self.transform.get(enemy).copied() else {

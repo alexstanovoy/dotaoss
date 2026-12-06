@@ -166,8 +166,12 @@ impl World {
             move_speed_bp: self.lv(c, &BLUR_V.active_movespeed_bonus, 0).hundredths() as i16,
             ..Sd::ZERO
         };
-        let active = Mk::stat_mod(Ef::BLUR_ACTIVE, d, Fl::INVISIBLE);
-        let blurred = Mk::stat_mod(Ef::BLURRED, Sd::ZERO, Fl::INVISIBLE);
+        let active = Mk::stat_mod(Ef::BLUR_ACTIVE, d, Fl::NONE);
+        let blurred = Mk::stat_mod(
+            Ef::BLURRED,
+            Sd::ZERO,
+            Fl::INVISIBLE.and(Fl::TRUE_SIGHT_IMMUNE),
+        );
         self.apply_ability_mod(c, active, Some(c), Ab::BLUR, Some(dur));
         self.apply_ability_stat_mod(c, blurred, Some(c), Ab::BLUR, None);
         true
@@ -348,6 +352,7 @@ impl World {
                 continue;
             };
             let near = self.enemy_breaks_blur(side, at, radius);
+            let mut changed = false;
             if let Some(mods) = self.modifiers.get_mut(hero)
                 && let Some(b) = mods
                     .0
@@ -357,10 +362,21 @@ impl World {
                 if near && b.ticks_left.is_none() {
                     b.ticks_left = Some(fade);
                     b.ticks_total = Some(fade);
+                    b.kind = Mk::stat_mod(Ef::BLURRED, Sd::ZERO, Fl::UNTARGETABLE);
+                    changed = true;
                 } else if !near && b.ticks_left.is_some() {
                     b.ticks_left = None;
                     b.ticks_total = None;
+                    b.kind = Mk::stat_mod(
+                        Ef::BLURRED,
+                        Sd::ZERO,
+                        Fl::INVISIBLE.and(Fl::TRUE_SIGHT_IMMUNE),
+                    );
+                    changed = true;
                 }
+            }
+            if changed {
+                self.ensure_stats(hero);
             }
         }
     }

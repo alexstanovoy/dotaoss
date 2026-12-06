@@ -16,7 +16,7 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Hit, HitEffect, Prefer, RemovalReason, World};
+use crate::game::{CooldownAdjust, HitEffect, Prefer, RemovalReason, World};
 
 const MAX_SACRED_ARROWS: usize = 24;
 const MAX_SCEPTER_HITS_PER_ARROW: usize = 64;
@@ -778,21 +778,13 @@ impl World {
         let immune = self.blocks_instant_effect(victim, false);
 
         if !is_hero && !is_creep_hero && !is_ancient && !is_roshan && !immune {
-            // Instantly kills non-ancient creeps.
-            let lethal = self
-                .health
-                .get(victim)
-                .map_or(10_000, |h| h.hp.to_int().max(1).saturating_mul(10));
-            let hit = Hit::spell(
+            // Instantly kills non-ancient creeps via HP removal so overkill damage does not
+            // propagate through Fatal Bonds or other damage-reaction hooks.
+            self.kill_by_hp_removal_from(
                 Some(arrow.caster),
-                Some(Inflictor::Ability(Ab::SACRED_ARROW)),
                 victim,
-                lethal,
-                Dk::Pure,
-                rules::NOMINAL_BP,
-            )
-            .with_pierces_immunity(true);
-            self.hits.push_back(hit);
+                Some(Inflictor::Ability(Ab::SACRED_ARROW)),
+            );
         } else {
             self.push_spell_hit(
                 Some(arrow.caster),

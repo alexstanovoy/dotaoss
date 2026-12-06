@@ -111,11 +111,19 @@ impl World {
             return false;
         };
         let data = &PUCK_ILLUSORY_ORB_V;
-        let distance = self.lv_int(caster, &data.max_distance, lvl).max(1);
+        let base_distance = self.lv_int(caster, &data.max_distance, lvl).max(1);
         let speed = self.lv_int(caster, &data.orb_speed, lvl).max(1);
         let damage = self.lv_int(caster, &data.damage, lvl);
         let interval = self.lv_ticks(caster, &data.damage_interval, lvl).max(1);
         let (heading, end_heading) = self.orb_headings(caster, from, to, drag);
+        let curve_bonus_pct = if heading != end_heading {
+            self.lv_int(caster, &data.curve_orb_duration_multiplier, lvl)
+                .max(0)
+        } else {
+            0
+        };
+        let distance =
+            (i64::from(base_distance) * i64::from(100 + curve_bonus_pct) / 100).max(1) as i32;
         let travel_ticks = (distance as u32 * r::TICKS_PER_SECOND)
             .div_ceil(speed as u32)
             .max(1);
@@ -382,7 +390,6 @@ impl World {
             attack_progress: 0,
         };
         let duration = self.lv_ticks(caster, &data.coil_duration, lvl);
-        let stun = self.lv_ticks(caster, &data.stun_duration, lvl);
         let damage = self.lv_int(caster, &data.coil_initial_damage, lvl);
         for victim in
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
@@ -390,13 +397,6 @@ impl World {
             if self.kind.get(victim) != Some(&UnitKind::Hero) {
                 continue;
             }
-            self.apply_ability_mod(
-                victim,
-                Mk::Stunned,
-                Some(caster),
-                Ab::DREAM_COIL,
-                Some(stun),
-            );
             self.add_dream_coil(
                 DreamCoilTether {
                     target: victim,
@@ -535,7 +535,12 @@ impl World {
             u64::from(attack_gain(stats.attack_speed)) * u64::from(coil.attack_rate_pct);
         if coil.attack_progress >= interval {
             coil.attack_progress %= interval;
-            self.perform_instant_attack(InstantAttackSpec::with_procs(coil.owner, coil.target));
+            let projectile_speed = stats.projectile_speed;
+            self.perform_instant_attack(InstantAttackSpec {
+                projectile_origin: Some(coil.center),
+                projectile_speed,
+                ..InstantAttackSpec::with_procs(coil.owner, coil.target)
+            });
         }
     }
 

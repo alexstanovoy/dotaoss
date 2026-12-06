@@ -6,7 +6,7 @@ use bota_core::{
     move_towards, per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
 };
 
 use crate::engine::Entity;
@@ -321,10 +321,18 @@ impl World {
             .filter_map(|e| {
                 let t = self.transform.get(e)?;
                 let range = rules::units(self.lv_int(e, &BULWARK_V.redirect_range, 0));
+                let close_range = rules::units(self.lv_int(e, &BULWARK_V.redirect_close_range, 0));
                 let in_front = t.pos == attacker_pos
                     || facing_gap(t.facing, facing_towards(t.pos, attacker_pos))
                         <= BULWARK_FRONT_HALF_BRADS;
-                if in_front && t.pos.within(target_pos, range) {
+                let behind_facing = Angle {
+                    brads: t.facing.brads.wrapping_add(32_768),
+                };
+                let ally_protected = t.pos == target_pos
+                    || t.pos.within(target_pos, close_range)
+                    || facing_gap(behind_facing, facing_towards(t.pos, target_pos))
+                        <= BULWARK_FRONT_HALF_BRADS;
+                if in_front && ally_protected && t.pos.within(target_pos, range) {
                     Some((t.pos.distance_squared(target_pos), e.index().0, e))
                 } else {
                     None
@@ -494,17 +502,23 @@ impl World {
                     let pulse_dmg = (i64::from(sp.shard_dps) * i64::from(sp.shard_interval)
                         / i64::from(rules::TICKS_PER_SECOND))
                     .max(1) as i32;
-                    let burn = Mk::stat_mod(
-                        Ef::MARS_SPEAR_BURN,
-                        StatDelta {
+                    let burn = Mk::Periodic {
+                        effect: Ef::MARS_SPEAR_BURN,
+                        interval_ticks: sp.shard_interval.max(1),
+                        amount: pulse_dmg,
+                        kind: Dk::Magical,
+                        is_heal: false,
+                        lethal: true,
+                        since: self.tick,
+                        delta: bota_core::PeriodicStats {
                             move_speed_pct: -sp.shard_slow_pct,
-                            ..StatDelta::ZERO
+                            ..bota_core::PeriodicStats::ZERO
                         },
-                        ModFlags::NONE,
-                    );
+                        flags: ModFlags::NONE,
+                    };
                     self.spawn_ground_zone(GroundZone {
-                        interval_ticks: sp.shard_interval,
-                        damage: pulse_dmg,
+                        interval_ticks: 1,
+                        damage: 0,
                         damage_amp_bp: sp.damage_amp_bp,
                         affect_enemies: true,
                         modifier: Some(burn),
@@ -548,8 +562,7 @@ impl World {
                 if self.blocks_instant_effect(other, false) || !self.alive(other) {
                     continue;
                 }
-                if self.is_non_illusion_hero(other)
-                    && sp.skewered.len() < usize::from(sp.max_impale)
+                if self.is_considered_hero(other) && sp.skewered.len() < usize::from(sp.max_impale)
                 {
                     sp.skewered.push(other);
                     self.apply_ability_mod(
@@ -674,7 +687,10 @@ impl World {
             if impale && self.alive(v) {
                 self.apply_ability_mod(
                     v,
-                    Mk::state(Ef::MARS_SPEAR_STUN, ModFlags::STUNNED),
+                    Mk::state(
+                        Ef::MARS_SPEAR_STUN,
+                        ModFlags::STUNNED.and(ModFlags::REVEALED),
+                    ),
                     Some(sp.owner),
                     Ab::MARS_SPEAR,
                     Some(sp.stun_ticks),

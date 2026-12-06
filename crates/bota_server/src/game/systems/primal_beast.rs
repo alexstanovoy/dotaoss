@@ -4,8 +4,8 @@
 
 use bota_core::heroes::primal_beast::ROCK_THROW_DATA;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
-    isqrt64, per_tick, point_ahead, rules,
+    Buff, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map,
+    facing_towards, isqrt64, per_tick, point_ahead, rules,
 };
 use bota_proto::{AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, Vec2};
 
@@ -194,6 +194,7 @@ impl World {
         self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::ONSLAUGHT_WINDUP
         });
+        self.set_order(caster, crate::game::UnitOrder::Idle);
         self.apply_ability_stat_mod(
             caster,
             Mk::state(Ef::ONSLAUGHT_RUSH, ModFlags::DISARMED.and(ModFlags::PHASED)),
@@ -409,6 +410,37 @@ impl World {
             .unwrap_or(0)
     }
 
+    fn grant_uproar_stacks(&mut self, unit: Entity, delta: u16) {
+        if delta == 0 || !self.alive(unit) || self.wears_illusion(unit) || self.broken(unit) {
+            return;
+        }
+        let lvl = self.carried_level(unit, Ab::UPROAR);
+        if lvl == 0 {
+            return;
+        }
+        let idx = usize::from(lvl - 1);
+        let max_stacks = self.lv_int(unit, &UPROAR_V.stack_limit, idx).clamp(1, 20) as u16;
+        let dur = self.lv_ticks(unit, &UPROAR_V.stack_duration, idx).max(1);
+        let cur = self.uproar_stacks(unit);
+        let next = cur.saturating_add(delta).min(max_stacks);
+        self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
+            h.kind.effect_id() == Ef::UPROAR_STACKS
+        });
+        self.apply_ability_mod(
+            unit,
+            Mk::Stacks {
+                effect: Ef::UPROAR_STACKS,
+                dispel: CoreDispel::No,
+                stacks: next,
+                max_stacks,
+                per_stack: StatDelta::ZERO,
+            },
+            Some(unit),
+            Ab::UPROAR,
+            Some(dur),
+        );
+    }
+
     /// Passive Uproar stack accumulation when taking hero damage >= `damage_limit`.
     pub(crate) fn on_damage_primal_beast(&mut self, felt: &[crate::game::Landed]) {
         for hit in felt {
@@ -436,26 +468,7 @@ impl World {
             if hit.amount < limit {
                 continue;
             }
-            let max_stacks = self.lv_int(target, &UPROAR_V.stack_limit, idx).clamp(1, 20) as u16;
-            let dur = self.lv_ticks(target, &UPROAR_V.stack_duration, idx).max(1);
-            let cur = self.uproar_stacks(target);
-            let next = (cur + 1).min(max_stacks);
-            self.remove_modifiers_where(target, RemovalReason::Replaced, |h| {
-                h.kind.effect_id() == Ef::UPROAR_STACKS
-            });
-            self.apply_ability_mod(
-                target,
-                Mk::Stacks {
-                    effect: Ef::UPROAR_STACKS,
-                    dispel: CoreDispel::No,
-                    stacks: next,
-                    max_stacks,
-                    per_stack: StatDelta::ZERO,
-                },
-                Some(target),
-                Ab::UPROAR,
-                Some(dur),
-            );
+            self.grant_uproar_stacks(target, 1);
         }
     }
 
@@ -725,6 +738,16 @@ impl World {
                     }
                 }
                 OnslaughtPhase::Rush => {
+                    if self.orders.get(o.caster).is_some_and(|ord| {
+                        matches!(
+                            ord.current,
+                            crate::game::UnitOrder::Stand | crate::game::UnitOrder::Hold
+                        )
+                    }) {
+                        self.settle_onslaught_landing(o.caster);
+                        self.clear_onslaught_mods(o.caster);
+                        continue;
+                    }
                     if o.distance_left <= Fixed::ZERO {
                         self.clear_onslaught_mods(o.caster);
                         continue;
@@ -862,20 +885,7 @@ impl World {
         let base_dmg = self.lv_int(caster, &TRAMPLE_V.base_damage, level);
         let atk_pct = self.lv_int(caster, &TRAMPLE_V.attack_damage, level);
         let total_atk = self.stats.get(caster).map_or(0, |s| s.damage.max(0));
-        let colossal_bonus = if !self.broken(caster) && self.carried_level(caster, Ab::COLOSSAL) > 0
-        {
-            let bonus_per = self.lv_int(caster, &COLOSSAL_V.trample_bonus, 0);
-            if bonus_per > 0 {
-                let hp_thresh = self.lv_int(caster, &COLOSSAL_V.hp_per_threshold, 0).max(1);
-                let max_hp = self.stats.get(caster).map_or(0, |s| s.max_hp.to_int());
-                (max_hp / hp_thresh) * bonus_per
-            } else {
-                0
-            }
-        } else {
-            0
-        };
-        let dmg = base_dmg + (total_atk * atk_pct) / 100 + colossal_bonus;
+        let dmg = base_dmg + (total_atk * atk_pct) / 100;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let enemies = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
@@ -897,20 +907,63 @@ impl World {
                 if let Some(origin) = self.pos(w.owner) {
                     let count = usize::from(w.stacks) * usize::from(w.projectiles_per_stack);
                     let break_mod = Mk::state(Ef::UPROAR_BREAK, ModFlags::BROKEN);
+                    let uproar_lvl =
+                        usize::from(self.carried_level(w.owner, Ab::UPROAR).max(1) - 1);
+                    let splinter_deg = self.lv_int(w.owner, &UPROAR_V.splinter_angle, uproar_lvl);
+                    let split_amount = self.lv_int(w.owner, &UPROAR_V.max_split_amount, uproar_lvl);
+                    let split_dist = ((i64::from(w.speed) * i64::from(w.delay_ticks))
+                        / i64::from(rules::TICKS_PER_SECOND))
+                    .clamp(1, i64::from(w.distance.max(1)))
+                        as i32;
+                    let can_split =
+                        split_amount >= 2 && splinter_deg > 0 && split_dist < w.distance;
+                    let angle_brads = ((splinter_deg.max(0) as u32 * 65_536) / 360) as u16;
+                    let radius = self.widened_units_of(w.owner, w.width);
+                    let rem_dist = (w.distance - split_dist).max(1);
+                    let launch_at = self.tick.saturating_add(u32::from(w.delay_ticks));
                     for i in 0..count {
                         let brads = ((i as u32 * 65_536) / (count.max(1) as u32)) as u16;
                         let dir = point_ahead(Vec2::ZERO, Angle { brads }, Fixed::ONE);
                         let mut spell = WaveSpell::magical(Ab::UPROAR, w.damage, w.damage_amp_bp);
                         spell.modifier = Some((break_mod, w.break_ticks));
-                        let radius = self.widened_units_of(w.owner, w.width);
+                        let first_dist = if can_split {
+                            split_dist
+                        } else {
+                            w.distance.max(1)
+                        };
                         self.spawn_spell_wave(
                             w.owner,
                             (origin, origin + dir, w.team),
-                            (w.distance.max(1), w.speed),
+                            (first_dist, w.speed),
                             (radius, radius),
                             spell,
                             false,
                         );
+                        if can_split {
+                            let split_pos = clamp_to_map(point_ahead(
+                                origin,
+                                Angle { brads },
+                                rules::units(split_dist),
+                            ));
+                            for offset in [
+                                brads.wrapping_sub(angle_brads),
+                                brads.wrapping_add(angle_brads),
+                            ] {
+                                let sdir =
+                                    point_ahead(Vec2::ZERO, Angle { brads: offset }, Fixed::ONE);
+                                let splinter = self.spawn_spell_wave(
+                                    w.owner,
+                                    (split_pos, split_pos + sdir, w.team),
+                                    (rem_dist, w.speed),
+                                    (radius, radius),
+                                    spell,
+                                    false,
+                                );
+                                if let Some(wave) = self.ground_wave.get_mut(splinter) {
+                                    wave.launch_at = launch_at;
+                                }
+                            }
+                        }
                     }
                 }
                 w.waves_left -= 1;
@@ -944,7 +997,11 @@ impl World {
                 crate::game::Radius::aoe(r.radius),
                 true,
             );
+            let mut hero_hits = 0u16;
             for enemy in enemies {
+                if self.is_non_illusion_hero(enemy) {
+                    hero_hits = hero_hits.saturating_add(1);
+                }
                 self.push_spell_hit(
                     Some(r.owner),
                     Ab::ROCK_THROW,
@@ -962,6 +1019,9 @@ impl World {
                         Some(r.stun_ticks),
                     );
                 }
+            }
+            if hero_hits > 0 {
+                self.grant_uproar_stacks(r.owner, hero_hits.saturating_mul(2));
             }
             if r.is_primary && r.fragment_dist > 0 {
                 let aim = facing_towards(r.origin, r.target);
@@ -1020,13 +1080,27 @@ impl World {
                 if prev_stacks.is_some() {
                     self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
                         h.kind.effect_id() == Ef::COLOSSAL
+                            || matches!(
+                                h.kind,
+                                Mk::StatBuff {
+                                    effect: Ef::TRAMPLE,
+                                    ..
+                                }
+                            )
                     });
                 }
                 continue;
             }
             let hp_thresh = self.lv_int(unit, &COLOSSAL_V.hp_per_threshold, 0).max(1);
             let max_hp = self.stats.get(unit).map_or(0, |s| s.max_hp.to_int());
-            let stacks = (max_hp / hp_thresh).clamp(0, i32::from(u16::MAX)) as u16;
+            let base_stacks = (max_hp / hp_thresh).clamp(0, i32::from(u16::MAX)) as u16;
+            let doubled = self.wears_effect(unit, Ef::TRAMPLE)
+                && self.lv_int(unit, &COLOSSAL_V.trample_bonus, 0) > 0;
+            let stacks = if doubled {
+                base_stacks.saturating_mul(2)
+            } else {
+                base_stacks
+            };
             self.apply_ability_mod(
                 unit,
                 Mk::Stacks {
@@ -1040,7 +1114,52 @@ impl World {
                 Ab::COLOSSAL,
                 Some(2),
             );
-            if prev_stacks != Some(stacks) {
+            let had_extra = self.modifiers.get(unit).is_some_and(|m| {
+                m.active().any(|h| {
+                    matches!(
+                        h.kind,
+                        Mk::StatBuff {
+                            effect: Ef::TRAMPLE,
+                            ..
+                        }
+                    )
+                })
+            });
+            if doubled {
+                // Doubling Colossal stacks doubles AoE% and per-threshold SR; add the extra
+                // multiplicative SlowResistPct so total SR matches 2x (base + per_stack * s).
+                let base_sr = COLOSSAL_V.base_slow_resist.at(0).0;
+                let per_sr = COLOSSAL_V.slow_resistance_per_threshold.at(0).0;
+                let sr_orig_bp = ((base_sr + i32::from(base_stacks) * per_sr) / 10).clamp(0, 9900);
+                let sr_target_bp = (sr_orig_bp * 2).clamp(0, 9900);
+                let sr_from_stacks_bp =
+                    ((base_sr + i32::from(stacks) * per_sr) / 10).clamp(0, 9900);
+                let keep_from_stacks = (rules::NOMINAL_BP - sr_from_stacks_bp).max(1);
+                let keep_target = (rules::NOMINAL_BP - sr_target_bp).max(0);
+                let extra_bp = rules::NOMINAL_BP
+                    - (i64::from(rules::NOMINAL_BP) * i64::from(keep_target)
+                        / i64::from(keep_from_stacks)) as i32;
+                let extra_pct = ((extra_bp + 50) / 100).clamp(0, 99);
+                if extra_pct > 0 {
+                    let buff = crate::game::StatBuff {
+                        effect: Ef::TRAMPLE,
+                        buff: Buff::flat(&[(Stat::SlowResistPct, extra_pct)]),
+                        undispellable: true,
+                    };
+                    self.apply_ability_mod(unit, buff, Some(unit), Ab::COLOSSAL, Some(2));
+                }
+            } else if had_extra {
+                self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
+                    matches!(
+                        h.kind,
+                        Mk::StatBuff {
+                            effect: Ef::TRAMPLE,
+                            ..
+                        }
+                    )
+                });
+            }
+            if prev_stacks != Some(stacks) || doubled != had_extra {
                 self.ensure_stats(unit);
             }
         }

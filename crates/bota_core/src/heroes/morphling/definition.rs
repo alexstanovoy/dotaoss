@@ -4,7 +4,7 @@ abilities!(
     WAVEFORM.with_cast_range(CastRange::Value(
         &data::MORPHLING_WAVEFORM_V.ability_cast_range,
     )),
-    ADAPTIVE_STRIKE.with_block(BlockTiming::Cast),
+    ADAPTIVE_STRIKE.with_block(BlockTiming::Impact),
 );
 /// A toggle with no cast point, so it acts at once. Aghanim's Shard lets both shifts start
 /// while stunned; the cast refuses a stunned Morphling without one (`castable_while_stunned`).

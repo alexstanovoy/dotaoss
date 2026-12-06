@@ -2,10 +2,12 @@
 //! Cold Blooded (Shard), Mana Shield (innate), and Stone Gaze.
 
 use bota_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, ability_cooldown, cooldown_after, facing_gap,
-    facing_towards, move_towards, per_tick, rules,
+    ModFlags, ModifierKind as Mk, StatDelta, ability_cooldown, clamp_to_map, cooldown_after,
+    facing_gap, facing_towards, move_towards, per_tick, point_ahead, point_along, rules,
 };
-use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target};
+use bota_proto::{
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target,
+};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -31,20 +33,29 @@ impl World {
         })
     }
 
-    /// Q — Split Shot toggle: enables or disables secondary attack arrows.
-    pub(crate) fn toggle_split_shot(&mut self, caster: Entity, _level: usize) -> bool {
+    /// Q — Split Shot toggle: enables or disables secondary attack arrows and applies
+    /// Split Shot's outgoing attack damage modifier to primary and secondary arrows alike.
+    pub(crate) fn toggle_split_shot(&mut self, caster: Entity, level: usize) -> bool {
         if !self.alive(caster) {
             return false;
         }
         if self.is_split_shot_active(caster) {
-            self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::MEDUSA_SPLIT_SHOT
             });
             return true;
         }
-        self.apply_ability_mod(
+        let dmg_mod = self.lv_int(caster, &SPLIT_SHOT_V.damage_modifier, level);
+        self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::MEDUSA_SPLIT_SHOT, ModFlags::NONE),
+            Mk::stat_mod(
+                Ef::MEDUSA_SPLIT_SHOT,
+                StatDelta {
+                    outgoing_damage_pct: dmg_mod as i16,
+                    ..StatDelta::ZERO
+                },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::SPLIT_SHOT,
             None,
@@ -83,7 +94,26 @@ impl World {
             return;
         }
         let dmg_mod = self.lv_int(attacker, &SPLIT_SHOT_V.damage_modifier, level);
-        let dmg_pct = (100 + dmg_mod).clamp(1, 300);
+        let expected_mod = Mk::stat_mod(
+            Ef::MEDUSA_SPLIT_SHOT,
+            StatDelta {
+                outgoing_damage_pct: dmg_mod as i16,
+                ..StatDelta::ZERO
+            },
+            ModFlags::NONE,
+        );
+        if self.modifiers.get(attacker).is_some_and(|m| {
+            m.active()
+                .any(|h| h.kind.effect_id() == Ef::MEDUSA_SPLIT_SHOT && h.kind != expected_mod)
+        }) {
+            self.apply_ability_stat_mod(
+                attacker,
+                expected_mod,
+                Some(attacker),
+                Ab::SPLIT_SHOT,
+                None,
+            );
+        }
         let bonus_range = self.lv_int(attacker, &SPLIT_SHOT_V.split_shot_bonus_range, level);
         let reach = stats.attack_range + rules::units(bonus_range);
         let proc_modifiers = self.lv_int(attacker, &SPLIT_SHOT_V.process_procs, level) > 0;
@@ -114,12 +144,12 @@ impl World {
             .collect();
         candidates.sort_by_key(|&(d2, idx, _)| (d2, idx));
 
-        let scale_bp = (dmg_pct * 100).clamp(1, i32::from(u16::MAX)) as u16;
+        // Outgoing attack damage reduction is carried by `Ef::MEDUSA_SPLIT_SHOT`, so primary and
+        // secondary arrows share the same reduced damage without double-scaling.
         for (_, _, target) in candidates.into_iter().take(arrow_count) {
             self.perform_instant_attack(InstantAttackSpec {
                 proc_modifiers,
                 roll_damage: true,
-                damage_scale_bp: scale_bp,
                 projectile_speed: Some(speed),
                 ..InstantAttackSpec::with_procs(attacker, target)
             });
@@ -266,12 +296,14 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Some((_, to, side)) = self.validate_point_cast(caster, Ab::GORGON_GRASP, target, None)
+        let Some((from, to, side)) =
+            self.validate_point_cast(caster, Ab::GORGON_GRASP, target, None)
         else {
             return false;
         };
         let base_radius = self.lv_int(caster, &GORGON_GRASP_V.radius, level);
         let radius_grow = self.lv_int(caster, &GORGON_GRASP_V.radius_grow, level);
+        let spread_pct = self.lv_int(caster, &GORGON_GRASP_V.volley_spread_pct, level);
         let delay = self
             .lv_ticks(caster, &GORGON_GRASP_V.delay, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -291,26 +323,46 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        if self.medusa.grasps.len() >= MAX_GORGON_GRASPS {
-            self.medusa.grasps.remove(0);
+        let heading = if from == to {
+            self.transform
+                .get(caster)
+                .map_or(Angle::default(), |t| t.facing)
+        } else {
+            facing_towards(from, to)
+        };
+        let mut center = to;
+        for index in 0..volley_count {
+            if index > 0 {
+                let prev_radius = base_radius + i32::from(index - 1) * radius_grow;
+                let step = rules::units(prev_radius * spread_pct / 100);
+                center = clamp_to_map(if from == to {
+                    point_ahead(center, heading, step)
+                } else {
+                    point_along(center, center + (to - from), step)
+                });
+            }
+            if self.medusa.grasps.len() >= MAX_GORGON_GRASPS {
+                self.medusa.grasps.remove(0);
+            }
+            self.medusa.grasps.push(GorgonGraspVolley {
+                owner: caster,
+                team: side,
+                center,
+                base_radius,
+                radius_grow,
+                volleys_left: 1,
+                volleys_done: index,
+                next_volley_in: delay
+                    .saturating_add(u16::from(index).saturating_mul(volley_interval)),
+                volley_interval,
+                burst_damage,
+                tick_damage: dps,
+                damage_interval,
+                root_ticks,
+                damage_amp_bp: amp,
+                struck: Default::default(),
+            });
         }
-        self.medusa.grasps.push(GorgonGraspVolley {
-            owner: caster,
-            team: side,
-            center: to,
-            base_radius,
-            radius_grow,
-            volleys_left: volley_count,
-            volleys_done: 0,
-            next_volley_in: delay,
-            volley_interval,
-            burst_damage,
-            tick_damage: dps,
-            damage_interval,
-            root_ticks,
-            damage_amp_bp: amp,
-            struck: Default::default(),
-        });
         true
     }
 
@@ -488,6 +540,15 @@ impl World {
 
         snake.bounces_done = snake.bounces_done.saturating_add(1);
         snake.jumps_left = snake.jumps_left.saturating_sub(1);
+        let base_speed = self
+            .lv_int(
+                snake.owner,
+                &MYSTIC_SNAKE_V.initial_speed,
+                usize::from(snake.level),
+            )
+            .max(1);
+        let next_speed = base_speed * (100 + snake.scale_pct * i32::from(snake.bounces_done)) / 100;
+        snake.speed_per_tick = per_tick(rules::units(next_speed.max(1)));
         if snake.jumps_left > 0 {
             if snake.jump_delay > 0 {
                 snake.wait_ticks = snake.jump_delay;
@@ -542,9 +603,10 @@ impl World {
         if self.medusa.grasps.is_empty() {
             return;
         }
-        let grasps = std::mem::take(&mut self.medusa.grasps);
+        let mut grasps = std::mem::take(&mut self.medusa.grasps);
         let mut kept = Vec::with_capacity(grasps.len());
-        for mut g in grasps {
+        let mut newly_struck: Vec<(Entity, u8, Entity)> = Vec::new();
+        for mut g in grasps.drain(..) {
             if g.volleys_left == 0 {
                 continue;
             }
@@ -562,6 +624,7 @@ impl World {
             );
             let now_tick = self.tick;
             for enemy in victims.into_iter().filter(|&enemy| g.struck.insert(enemy)) {
+                newly_struck.push((g.owner, g.volleys_done, enemy));
                 self.push_spell_hit(
                     Some(g.owner),
                     Ab::GORGON_GRASP,
@@ -599,6 +662,13 @@ impl World {
             if g.volleys_left > 0 {
                 g.next_volley_in = g.volley_interval;
                 kept.push(g);
+            }
+        }
+        for (owner, done, enemy) in newly_struck {
+            for pending in &mut kept {
+                if pending.owner == owner && pending.volleys_done > done {
+                    pending.struck.insert(enemy);
+                }
             }
         }
         self.medusa.grasps = kept;

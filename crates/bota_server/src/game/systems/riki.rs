@@ -173,9 +173,14 @@ impl World {
             }
             _ => return None,
         };
-        let dur = self.tricks_duration_ticks(caster);
+        let dur = TRICKS_OF_THE_TRADE_CHANNEL_TICKS
+            + if ally.is_some() {
+                TRICKS_OF_THE_TRADE_SCEPTER_DURATION_TICKS
+            } else {
+                0
+            };
         let attacks = TRICKS_OF_THE_TRADE_ATTACK_COUNT
-            + if scepter {
+            + if ally.is_some() {
                 TRICKS_OF_THE_TRADE_SCEPTER_BONUS_ATTACKS
             } else {
                 0
@@ -220,6 +225,9 @@ impl World {
     }
 
     pub(crate) fn tricks_during(&mut self, caster: Entity, _target: Target) -> bool {
+        if !self.wears(caster, Mk::TricksOfTheTradePhase) {
+            return false;
+        }
         let Some(i) = self.riki.tricks.iter().position(|c| c.caster == caster) else {
             return false;
         };
@@ -234,7 +242,14 @@ impl World {
                 }
             }
         }
-        if self.riki.tricks[i].attacks_left > 0 && self.tick >= self.riki.tricks[i].next_attack_tick
+        let final_phase_tick = self.modifiers.get(caster).is_some_and(|mods| {
+            mods.active()
+                .any(|h| h.kind == Mk::TricksOfTheTradePhase && h.ticks_left == Some(1))
+        });
+        if self.riki.tricks[i].attacks_left > 0
+            && (self.tick >= self.riki.tricks[i].next_attack_tick
+                || (final_phase_tick
+                    && self.tick.saturating_add(1) >= self.riki.tricks[i].next_attack_tick))
         {
             self.fire_tricks_wave(caster);
         }
@@ -297,7 +312,7 @@ impl World {
             AreaQuery::enemies(ch.team, ch.center, ch.radius, Pierce::Bkb).seen_by(ch.team),
         );
         cands.retain(|&e| !self.attack_immune(e));
-        let base = self.stats.get(caster).map_or(0, |s| s.damage);
+        let base = self.stats.get(caster).map_or(0, |s| s.base_attack_damage);
         let dmg = bota_core::tricks_of_the_trade_damage(ch.fixed_damage, base, ch.base_dmg_pct);
         let mut choice = self.spell_choice(caster, 0);
         for _ in 0..cands.len().min(TRICKS_OF_THE_TRADE_INTERVAL_TARGETS) {

@@ -41,9 +41,7 @@ pub(crate) struct StolenSpell {
 pub(crate) fn stealable(ability: Ab) -> bool {
     !is_hero_innate(ability)
         && bota_core::NeutralAbility::of(ability).is_none()
-        && ability_def(ability).is_some_and(|def| {
-            def.stealable && !def.passive && (!def.toggle() || ability == Ab::ROT) && !def.retired
-        })
+        && ability_def(ability).is_some_and(|def| def.stealable && !def.passive && !def.retired)
 }
 
 /// Whether `book` has room for `ability` stolen with its companion actions: none of them is
@@ -414,8 +412,13 @@ impl World {
             level,
             grant_id: self.rubick.next_grant_id(),
             expires_at: self.tick + duration,
-            cast_point_ms: ability_def(ability)
-                .map_or(0, |def| u16::try_from(def.point).unwrap_or(u16::MAX)),
+            cast_point_ms: ability_def(ability).map_or(0, |def| {
+                if def.point == 0 || def.behavior.has(bota_core::Behavior::NORMAL_WHEN_STOLEN) {
+                    u16::try_from(def.point).unwrap_or(u16::MAX)
+                } else {
+                    u16::try_from(def.point.min(150)).unwrap_or(150)
+                }
+            }),
             donor_orbs,
         };
         self.remember_stolen_cooldowns(thief);

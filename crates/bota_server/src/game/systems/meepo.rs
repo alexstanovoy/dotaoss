@@ -390,8 +390,8 @@ impl World {
         }
     }
 
-    /// Shard: throws the carried unit toward a point, no farther than the rank's range,
-    /// damaging and slowing the enemies where it lands.
+    /// Shard: throws the carried unit toward a point at `fling_movespeed`, no farther than the
+    /// rank's range, damaging and slowing enemies where it lands.
     pub(crate) fn cast_fling_release(
         &mut self,
         caster: Entity,
@@ -411,11 +411,100 @@ impl World {
         let gap = Fixed {
             raw: i32::try_from(bota_core::isqrt64(from.distance_squared(aim))).unwrap_or(i32::MAX),
         };
-        let aim = point_along(from, aim, gap.min(range));
-        self.end_fling_hold(hold, aim);
-        let landed = self.pos(hold.carried).unwrap_or(aim);
-        self.fling_impact(caster, landed, level);
+        let clamped_gap = gap.min(range);
+        let aim = point_along(from, aim, clamped_gap);
+        let speed = self
+            .talented(
+                caster,
+                bota_core::heroes::meepo::data::MEEPO_FLING_RELEASE.value("fling_movespeed"),
+                level,
+            )
+            .int()
+            .max(1);
+        let flight_ticks = u32::try_from(
+            (i64::from(clamped_gap.raw) * i64::from(rules::TICKS_PER_SECOND))
+                / (i64::from(speed) * i64::from(Fixed::ONE.raw)),
+        )
+        .unwrap_or(1)
+        .max(1);
+
+        // End the hold without teleporting so damage sharing stops immediately while the flung
+        // unit travels through the air.
+        self.meepo.holds.retain(|held| *held != hold);
+        self.remove_modifiers_where(hold.carrier, RemovalReason::Consumed, |held| {
+            held.kind.effect_id() == EffectId::FLING_CARRIER
+        });
+        self.ensure_stats(hold.carrier);
+        self.remove_modifiers_where(hold.carried, RemovalReason::Consumed, |held| {
+            held.kind.effect_id() == EffectId::FLING_CARRIED
+        });
+        if !self.alive(hold.carried) {
+            return true;
+        }
+        if let Some(transform) = self.transform.get_mut(hold.carried) {
+            transform.step_to(from);
+        }
+        let push = self.push_from(
+            caster,
+            Inflictor::Ability(AbilityId::FLING_RELEASE),
+            [from, aim],
+            Fixed::from_int(speed),
+        );
+        let landed_immediately = !self.start_forced_motion(hold.carried, push);
+        if landed_immediately {
+            let landing = self
+                .open_landing_for(hold.carried, aim)
+                .unwrap_or_else(|| self.resolve_landing_for(hold.carried, aim).at);
+            self.land_teleport(hold.carried, landing, super::teleport::TeleportKind::Spell);
+            self.ensure_stats(hold.carried);
+            self.fling_impact(caster, landing, level);
+        } else {
+            let inflight = Modifier::new(
+                ModifierKind::state(EffectId::FLING_CARRIED, ModFlags::STUNNED),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::FLING_RELEASE)),
+                Some(flight_ticks.saturating_add(4)),
+            );
+            self.apply_modifier(super::modifiers::ApplyCtx::fixed(hold.carried), inflight);
+            self.ensure_stats(hold.carried);
+        }
         true
+    }
+
+    fn tick_fling_flights(&mut self) {
+        let mut landed: Vec<(Entity, Entity)> = Vec::new();
+        for unit in self.entities.iter() {
+            let Some(caster) = self.modifiers.get(unit).and_then(|mods| {
+                mods.active().find_map(|held| {
+                    (held.kind.effect_id() == EffectId::FLING_CARRIED
+                        && held.inflictor == Some(Inflictor::Ability(AbilityId::FLING_RELEASE)))
+                    .then_some(held.source)
+                    .flatten()
+                })
+            }) else {
+                continue;
+            };
+            let flying = self
+                .push
+                .get(unit)
+                .is_some_and(|push| push.inflictor == Inflictor::Ability(AbilityId::FLING_RELEASE));
+            if !flying {
+                landed.push((unit, caster));
+            }
+        }
+        for (unit, caster) in landed {
+            self.remove_modifiers_where(unit, RemovalReason::Consumed, |held| {
+                held.kind.effect_id() == EffectId::FLING_CARRIED
+                    && held.inflictor == Some(Inflictor::Ability(AbilityId::FLING_RELEASE))
+            });
+            self.ensure_stats(unit);
+            if self.alive(unit)
+                && let Some(at) = self.pos(unit)
+            {
+                let level = level_of(self, caster, AbilityId::DIVIDED_WE_STAND);
+                self.fling_impact(caster, at, level);
+            }
+        }
     }
 
     /// Keeps each carried unit with its carrier, and sets it down when the hold runs out.
@@ -600,6 +689,7 @@ impl World {
         self.prune_meepo_earners(None);
         self.land_earthbind_nets();
         self.tick_fling_holds();
+        self.tick_fling_flights();
         self.tick_divided_we_stand();
     }
 
@@ -646,4 +736,5 @@ pub(crate) fn apportion_carried_items(
     carried.mana_regen = Fixed {
         raw: (i64::from(carried.mana_regen.raw) * i64::from(share_pct) / 100) as i32,
     };
+    carried.bonus_potency_pct = (100 + carried.bonus_potency_pct) * share_pct / 100 - 100;
 }

@@ -387,12 +387,14 @@ impl World {
                         matches!(
                             k,
                             UnitKind::Hero
+                                | UnitKind::CreepHero
                                 | UnitKind::CreepMelee
                                 | UnitKind::CreepFlagbearer
                                 | UnitKind::CreepRanged
                                 | UnitKind::CreepSiege
                                 | UnitKind::CreepNeutral
                                 | UnitKind::Roshan
+                                | UnitKind::Tormentor
                         )
                     })
                     && !self
@@ -492,6 +494,7 @@ impl World {
             roll_damage: true,
             bonus_flat_damage: flat_dmg,
             min_crit_pct: crit_mult,
+            inflictor: Some(Inflictor::Ability(AbilityId::BOUNDLESS_STRIKE)),
             reveal_attacker: true,
             ..InstantAttackSpec::with_procs(caster, victim)
         });
@@ -923,7 +926,6 @@ impl World {
                 arena
                     .soldiers
                     .iter_mut()
-                    .filter(|soldier| soldier.pos.within(aim, rules::units(160)))
                     .min_by_key(|soldier| soldier.pos.distance_squared(aim))
             })
         else {
@@ -931,6 +933,7 @@ impl World {
         };
         let to = std::mem::replace(&mut soldier.pos, from);
         self.leave_mk_perch(caster);
+        self.disjoint(caster);
         let landing = self.resolve_landing_for(caster, to).at;
         self.place_unit(caster, landing, RelocationCause::Blink);
         self.forget_walk(caster);
@@ -1221,7 +1224,9 @@ impl World {
         };
         let leap = self.monkey_king.leaps.remove(index);
         let mut perched = false;
+        let blocked_tree = self.rooted(unit) || self.leashed(unit);
         if !interrupted
+            && !blocked_tree
             && let MkLeapKind::TreeDance {
                 tree_at,
                 rooted_index,
@@ -1491,6 +1496,21 @@ impl World {
             return;
         }
         self.tick_mk_perches();
+        let interrupted_tree: Vec<Entity> = self
+            .monkey_king
+            .leaps
+            .iter()
+            .filter_map(|leap| {
+                (matches!(leap.kind, MkLeapKind::TreeDance { .. })
+                    && (self.rooted(leap.unit) || self.leashed(leap.unit)))
+                .then_some(leap.unit)
+            })
+            .collect();
+        for unit in interrupted_tree {
+            self.push.remove(unit);
+            let at = self.pos(unit).unwrap_or_default();
+            self.finish_mk_leap(unit, at, true);
+        }
         let pushes = &self.push;
         self.monkey_king.leaps.retain(|leap| {
             pushes.get(leap.unit).is_some_and(|push| {

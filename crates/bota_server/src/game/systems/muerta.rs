@@ -2,8 +2,8 @@
 //! Spectral Slug (Shard), Pierce the Veil, and Supernatural (innate).
 
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, point_ahead, rules,
-    segment_distance_squared,
+    Buff, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Stat, StatDelta, kind_def,
+    point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::RelocationCause;
 use bota_proto::{
@@ -90,6 +90,13 @@ pub struct DeadShotCastLevel {
     pub direction: Option<Vec2>,
 }
 
+/// Active Pierce the Veil caster whose physical lifesteal is converted to spell lifesteal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct VeilLifesteal {
+    pub caster: Entity,
+    pub pct: i32,
+}
+
 /// Match-scoped Muerta runtime state; emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct MuertaState {
@@ -97,6 +104,7 @@ pub struct MuertaState {
     pub calling_zones: Vec<CallingZone>,
     pub dead_shot_levels: Vec<DeadShotCastLevel>,
     pub in_gunslinger: bool,
+    pub veil_casters: Vec<VeilLifesteal>,
 }
 
 impl MuertaState {
@@ -106,11 +114,13 @@ impl MuertaState {
             calling_zones,
             dead_shot_levels,
             in_gunslinger,
+            veil_casters,
         } = self;
         ricochets.is_empty()
             && calling_zones.is_empty()
             && dead_shot_levels.is_empty()
             && !*in_gunslinger
+            && veil_casters.is_empty()
     }
 }
 
@@ -120,6 +130,7 @@ impl StateHash for MuertaState {
             && self.calling_zones.is_empty()
             && self.dead_shot_levels.is_empty()
             && !self.in_gunslinger
+            && self.veil_casters.is_empty()
         {
             return;
         }
@@ -128,6 +139,7 @@ impl StateHash for MuertaState {
         self.calling_zones.state_hash(h);
         self.dead_shot_levels.state_hash(h);
         self.in_gunslinger.state_hash(h);
+        self.veil_casters.state_hash(h);
     }
 }
 
@@ -137,10 +149,10 @@ impl World {
             && !(self.structure(on) && self.wears_effect(attacker, Ef::PIERCE_THE_VEIL))
     }
 
-    /// Whether `attacker` can target and hit Ethereal units (Pierce the Veil or unbroken Supernatural).
+    /// Whether `attacker` can target and hit Ethereal units (active or learned Pierce the Veil).
     pub(crate) fn can_attack_ethereal(&self, attacker: Entity) -> bool {
         self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)
-            || (self.carried_level(attacker, Ab::SUPERNATURAL) > 0
+            || (self.carried_level(attacker, Ab::PIERCE_THE_VEIL) > 0
                 && !self.broken(attacker)
                 && !self.wears_illusion(attacker))
     }
@@ -152,7 +164,8 @@ impl World {
             return false;
         }
         self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)
-            || (self.attack_immune(target) && self.can_attack_ethereal(attacker))
+            || ((self.attack_immune(target) || self.attack_immune(attacker))
+                && self.can_attack_ethereal(attacker))
     }
 
     /// Q — Dead Shot: fires a Magical shot at an enemy unit (or a standing tree via `Target::Pos`),
@@ -621,8 +634,10 @@ impl World {
             return false;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
+        self.disjoint(caster);
         let dur = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.duration, lvl);
         let transform = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.transform_duration, lvl);
+        let total_dur = dur.saturating_add(transform);
         let dmg_pct =
             self.lv_int(caster, &MUERTA_PIERCE_THE_VEIL_V.base_damage_percent, lvl) as i16;
         self.apply_ability_stat_mod(
@@ -637,8 +652,13 @@ impl World {
             ),
             Some(caster),
             Ab::PIERCE_THE_VEIL,
-            Some(dur.saturating_add(transform)),
+            Some(total_dur),
         );
+        let pct = self.sync_pierce_the_veil_lifesteal(caster, Some(total_dur), -1);
+        self.muerta
+            .veil_casters
+            .retain(|entry| entry.caster != caster);
+        self.muerta.veil_casters.push(VeilLifesteal { caster, pct });
         true
     }
 
@@ -653,16 +673,6 @@ impl World {
             return;
         }
         let bearer = fall.root;
-        self.remove_modifiers_where(bearer, RemovalReason::Consumed, |held| {
-            matches!(
-                held.kind,
-                Mk::Stacks {
-                    effect: Ef::SUPERNATURAL_STACKS,
-                    stacks: 1,
-                    ..
-                }
-            )
-        });
         if let Some(modifiers) = self.modifiers.get_mut(bearer) {
             for held in &mut modifiers.0 {
                 if let Mk::Stacks {
@@ -671,7 +681,7 @@ impl World {
                     ..
                 } = held.kind
                 {
-                    *stacks /= 2;
+                    *stacks -= *stacks / 2;
                 }
             }
         }
@@ -747,10 +757,81 @@ impl World {
         );
     }
 
-    /// Advances Dead Shot ricochets, The Calling zones, and Muerta ability charge restores.
+    /// Advances Dead Shot ricochets, The Calling zones, and Pierce the Veil lifesteal conversion.
     pub(crate) fn tick_muerta(&mut self) {
         self.tick_dead_shot_ricochets();
         self.tick_calling_zones();
+        self.tick_pierce_the_veil_lifesteal();
+    }
+
+    fn tick_pierce_the_veil_lifesteal(&mut self) {
+        if self.muerta.veil_casters.is_empty() {
+            return;
+        }
+        let casters = std::mem::take(&mut self.muerta.veil_casters);
+        let mut kept = Vec::with_capacity(casters.len());
+        for entry in casters {
+            let caster = entry.caster;
+            let remaining = self.modifiers.get(caster).and_then(|mods| {
+                mods.active().find_map(|held| {
+                    matches!(
+                        held.kind,
+                        Mk::StatMod {
+                            effect: Ef::PIERCE_THE_VEIL,
+                            ..
+                        }
+                    )
+                    .then_some(held.ticks_left)
+                    .flatten()
+                })
+            });
+            if self.alive(caster) && remaining.is_some() {
+                let pct = self.sync_pierce_the_veil_lifesteal(caster, remaining, entry.pct);
+                kept.push(VeilLifesteal { caster, pct });
+            } else {
+                self.remove_stat_modifiers_where(caster, RemovalReason::Expired, |held| {
+                    matches!(
+                        held.kind,
+                        Mk::StatBuff {
+                            effect: Ef::PIERCE_THE_VEIL,
+                            ..
+                        }
+                    )
+                });
+            }
+        }
+        self.muerta.veil_casters = kept;
+    }
+
+    fn sync_pierce_the_veil_lifesteal(
+        &mut self,
+        caster: Entity,
+        duration: Option<u32>,
+        prev_pct: i32,
+    ) -> i32 {
+        let ls_pct = self.stats.get(caster).map_or(0, |s| s.lifesteal_pct.max(0));
+        if ls_pct == prev_pct {
+            return ls_pct;
+        }
+        if ls_pct == 0 {
+            self.remove_stat_modifiers_where(caster, RemovalReason::Replaced, |held| {
+                matches!(
+                    held.kind,
+                    Mk::StatBuff {
+                        effect: Ef::PIERCE_THE_VEIL,
+                        ..
+                    }
+                )
+            });
+            return 0;
+        }
+        let buff = crate::game::StatBuff {
+            effect: Ef::PIERCE_THE_VEIL,
+            buff: Buff::flat(&[(Stat::SpellLifestealPct, ls_pct)]),
+            undispellable: true,
+        };
+        self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::PIERCE_THE_VEIL, duration);
+        ls_pct
     }
 
     fn spectral_slug_knockback(&mut self, proj: TrackingProjectile) {
@@ -764,6 +845,21 @@ impl World {
             if kb_dist > 0
                 && let (Some(from), Some(at)) = (self.pos(proj.owner), self.pos(proj.target))
             {
+                let atk_range = self
+                    .stats
+                    .get(proj.owner)
+                    .map_or(Fixed::ZERO, |s| s.attack_range);
+                let bound_sum = self.hull.get(proj.owner).map_or(Fixed::ZERO, |h| h.bound)
+                    + self.hull.get(proj.target).map_or(Fixed::ZERO, |h| h.bound);
+                let max_center_dist = atk_range + bound_sum;
+                let cur_dist = Fixed {
+                    raw: bota_core::isqrt64(from.distance_squared(at)) as i32,
+                };
+                let push_dist =
+                    rules::units(kb_dist).min((max_center_dist - cur_dist).max(Fixed::ZERO));
+                if push_dist <= Fixed::ZERO {
+                    return;
+                }
                 let fallback = self
                     .transform
                     .get(proj.owner)
@@ -772,12 +868,12 @@ impl World {
                 let dest = Vec2 {
                     x: Fixed {
                         raw: at.x.raw.saturating_add(
-                            (i64::from(rules::units(kb_dist).raw) * i64::from(dx) / 1000) as i32,
+                            (i64::from(push_dist.raw) * i64::from(dx) / 1000) as i32,
                         ),
                     },
                     y: Fixed {
                         raw: at.y.raw.saturating_add(
-                            (i64::from(rules::units(kb_dist).raw) * i64::from(dy) / 1000) as i32,
+                            (i64::from(push_dist.raw) * i64::from(dy) / 1000) as i32,
                         ),
                     },
                 };
@@ -1019,6 +1115,9 @@ impl World {
     }
     /// Cleans up Muerta runtime state on death, reincarnation, or ResetHero.
     pub(crate) fn teardown_muerta(&mut self, entity: Entity, full: bool, reset: bool) {
+        self.muerta
+            .veil_casters
+            .retain(|entry| entry.caster != entity);
         if full {
             self.muerta.ricochets.retain(|r| r.owner != entity);
             self.muerta.calling_zones.retain(|z| z.owner != entity);

@@ -34,7 +34,11 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, MEDUSA_SPLIT_SHOT),
+    EffectDef {
+        inherited_by_illusions: true,
+        break_policy: crate::BreakPolicy::SuppressEffect,
+        ..effect!(buff, MEDUSA_SPLIT_SHOT)
+    },
     effect!(dispellable_debuff, GORGON_GRASP_ROOT),
     effect!(buff, STONE_GAZE),
     effect!(debuff, STONE_GAZE_FACING),

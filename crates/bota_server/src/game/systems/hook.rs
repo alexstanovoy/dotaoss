@@ -171,12 +171,14 @@ impl World {
             return;
         }
         let enemy = self.team.get(caught) != self.team.get(hook.owner);
-        // An illusion is a creep to the hook (Dota 7.34: "Now instantly kills illusions").
+        // An illusion is a creep to the hook (Dota 7.34: "Now instantly kills illusions"),
+        // whereas creep-heroes (e.g. Spirit Bear, Dominated creeps) are treated as heroes.
         let executed = self.wears_illusion(caught)
-            || self
-                .kind
-                .get(caught)
-                .is_some_and(|kind| kind_def(*kind).creep);
+            || (!self.is_creep_hero(caught)
+                && self
+                    .kind
+                    .get(caught)
+                    .is_some_and(|kind| kind_def(*kind).creep));
         if enemy && executed {
             // A point-target HP removal is neither damage nor a unit-target
             // cast, so nearby camp mates stay asleep. Sources:

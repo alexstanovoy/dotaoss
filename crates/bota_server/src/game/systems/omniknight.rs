@@ -261,10 +261,10 @@ impl World {
         physical: Damage,
         heal_factor: Option<i32>,
     ) {
-        let base_dmg = self.lv_int(caster, &HAMMER_OF_PURITY_V.base_damage, level);
-        let bonus_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.bonus_damage, level);
+        let base_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.base_damage, level);
+        let flat_bonus = self.lv_int(caster, &HAMMER_OF_PURITY_V.bonus_damage, level);
         let white_dmg = self.white_base_damage(caster);
-        let pure_dmg = base_dmg + (white_dmg * bonus_pct) / 100;
+        let pure_dmg = flat_bonus + (white_dmg * base_pct) / 100;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
         self.hits.push_back(
             Hit::spell(

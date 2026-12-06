@@ -10,7 +10,7 @@ use bota_proto::{
 
 use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{Hit, Landed, RemovalReason, VendettaStrike, World};
+use crate::game::{Hit, Landed, Modifier, RemovalReason, VendettaStrike, World};
 use bota_core::heroes::nyx_assassin::data::{
     NYX_ASSASSIN_BURROW_V, NYX_ASSASSIN_IMPALE_V, NYX_ASSASSIN_JOLT_V,
     NYX_ASSASSIN_SCARAB_METABOLISM_V, NYX_ASSASSIN_SPIKED_CARAPACE_V, NYX_ASSASSIN_VENDETTA_V,
@@ -366,8 +366,7 @@ impl World {
             )
             .clamp(0, i32::from(i16::MAX)) as i16;
         if shard_dur > 0 {
-            self.apply_ability_mod(
-                caster,
+            let fast = Modifier::new(
                 Mk::stat_mod(
                     Ef::NYX_VENDETTA_FAST,
                     StatDelta {
@@ -377,9 +376,11 @@ impl World {
                     ModFlags::FREE_PATHING,
                 ),
                 Some(caster),
-                Ab::VENDETTA,
+                Some(Inflictor::Ability(Ab::VENDETTA)),
                 Some(shard_dur),
-            );
+            )
+            .with_hasted(true);
+            self.apply_modifier(super::modifiers::ApplyCtx::fixed(caster), fast);
         }
         self.ensure_stats(caster);
         true

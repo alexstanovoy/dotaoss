@@ -129,20 +129,15 @@ impl World {
         }
     }
 
-    /// Whether `unit` is currently channeling Life Drain with Oblivion Savant active (unbroken).
+    /// Whether `unit` is currently channeling with Oblivion Savant active (unbroken).
     pub(crate) fn is_channelling_oblivion_drain(&self, unit: Entity) -> bool {
         self.is_channelling(unit)
             && !self.broken(unit)
             && !self.wears_illusion(unit)
             && self.has_ability_or_innate(unit, AbilityId::OBLIVION_SAVANT)
-            && self
-                .pugna
-                .drains
-                .iter()
-                .any(|l| l.caster == unit && l.channeled)
     }
 
-    /// Executes an immediate ability cast while channeling Life Drain via Oblivion Savant.
+    /// Executes an immediate ability cast while channeling via Oblivion Savant.
     pub(crate) fn cast_during_oblivion_drain(
         &mut self,
         unit: Entity,
@@ -150,6 +145,10 @@ impl World {
         target: Target,
         events: &mut Vec<Event>,
     ) -> bool {
+        if self.teleport_of(unit).is_some() && self.ability_in(unit, slot) == AbilityId::LIFE_DRAIN
+        {
+            return false;
+        }
         let went = self.begin_ability(unit, slot, target);
         events.append(&mut self.events);
         went
@@ -344,7 +343,11 @@ impl World {
                     EffectId::PUGNA_DECREPIFY
                 },
                 delta,
-                ModFlags::DISARMED,
+                if ally {
+                    ModFlags::NONE
+                } else {
+                    ModFlags::DISARMED
+                },
             ),
             Some(caster),
             AbilityId::DECREPIFY,
@@ -627,12 +630,6 @@ impl World {
             }
         } else if link.ally {
             return self.transfer_life_drain(caster, target, amount);
-        } else if self.destroy_illusion_on_spell(
-            caster,
-            target,
-            Inflictor::Ability(AbilityId::LIFE_DRAIN),
-        ) {
-            return false;
         } else {
             self.push_spell_hit(
                 Some(caster),

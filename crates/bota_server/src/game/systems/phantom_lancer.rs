@@ -80,6 +80,7 @@ impl StateHash for PhantomRushTracker {
 pub struct PhantomLancerState {
     pub(crate) doppel_banishes: Vec<DoppelBanish>,
     pub(crate) rush_trackers: Vec<PhantomRushTracker>,
+    pub(crate) rush_disabled: Vec<Entity>,
 }
 
 impl PhantomLancerState {
@@ -87,8 +88,9 @@ impl PhantomLancerState {
         let Self {
             doppel_banishes,
             rush_trackers,
+            rush_disabled,
         } = self;
-        doppel_banishes.is_empty() && rush_trackers.is_empty()
+        doppel_banishes.is_empty() && rush_trackers.is_empty() && rush_disabled.is_empty()
     }
 }
 impl World {
@@ -102,10 +104,7 @@ impl World {
         source: Entity,
         dealt_bp: i32,
     ) {
-        if dealt_bp <= 0
-            || self.broken(source)
-            || self.carried_level(source, Ab::ILLUSORY_ARMAMENTS) == 0
-        {
+        if dealt_bp <= 0 || self.carried_level(source, Ab::ILLUSORY_ARMAMENTS) == 0 {
             return;
         }
         let Some(stats) = self.stats.get(source) else {
@@ -584,13 +583,30 @@ impl World {
 
     /// E — Phantom Rush toggle: flips whether Phantom Rush auto-triggers on attack orders.
     pub(crate) fn toggle_phantom_rush(&mut self, caster: Entity) -> bool {
-        let Some(book) = self.abilities.get_mut(caster) else {
+        let has_slot = self
+            .abilities
+            .get(caster)
+            .is_some_and(|book| book.slots.iter().any(|s| s.id == Ab::PHANTOM_RUSH));
+        if !has_slot {
             return false;
+        }
+        let enabled = if let Some(pos) = self
+            .phantom_lancer
+            .rush_disabled
+            .iter()
+            .position(|&unit| unit == caster)
+        {
+            self.phantom_lancer.rush_disabled.remove(pos);
+            true
+        } else {
+            self.phantom_lancer.rush_disabled.push(caster);
+            false
         };
-        let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::PHANTOM_RUSH) else {
-            return false;
-        };
-        slot.auto_cast = !slot.auto_cast;
+        if let Some(book) = self.abilities.get_mut(caster)
+            && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::PHANTOM_RUSH)
+        {
+            slot.auto_cast = enabled;
+        }
         true
     }
 
@@ -711,7 +727,7 @@ impl World {
                 && self.can_rush_target(unit, target)
                 && let Some(pos) = self.pos(unit)
             {
-                if moved {
+                if moved && !self.wears_illusion(unit) {
                     self.track_rush_spawns(tracker, pos, &mut spawns);
                 }
                 if !self.in_reach(unit, target) {
@@ -805,6 +821,18 @@ impl World {
             .filter(|&unit| self.carried_level(unit, Ab::PHANTOM_RUSH) > 0)
             .flat_map(|unit| std::iter::once(unit).chain(self.owned_illusions(unit)))
             .collect();
+        for &unit in &units {
+            let owner = self.pl_owner(unit);
+            let enabled = !self.phantom_lancer.rush_disabled.contains(&owner);
+            if let Some(book) = self.abilities.get_mut(unit)
+                && let Some(slot) = book
+                    .slots
+                    .iter_mut()
+                    .find(|s| s.id == Ab::PHANTOM_RUSH && s.level > 0)
+            {
+                slot.auto_cast = enabled;
+            }
+        }
         for unit in units {
             self.try_trigger_phantom_rush_for(unit);
         }
@@ -828,11 +856,13 @@ impl World {
         else {
             return;
         };
-        // `auto_cast == true` disables Phantom Rush; default (`false`) is enabled.
-        if slot.level == 0 || slot.cooldown > 0 || slot.auto_cast {
+        let owner = self.pl_owner(u);
+        if slot.level == 0
+            || slot.cooldown > 0
+            || self.phantom_lancer.rush_disabled.contains(&owner)
+        {
             return;
         }
-        let owner = self.pl_owner(u);
         let lvl = usize::from(slot.level - 1);
         let d = &PHANTOM_LANCER_PHANTOM_EDGE_V;
         let (Some(u_pos), Some(t_pos)) = (self.pos(u), self.pos(target)) else {
@@ -897,6 +927,9 @@ impl World {
     }
 
     pub(crate) fn teardown_phantom_lancer(&mut self, entity: Entity) {
+        self.phantom_lancer
+            .rush_disabled
+            .retain(|&unit| unit != entity);
         let mut released = Vec::new();
         self.phantom_lancer.rush_trackers.retain(|tracker| {
             let drop =

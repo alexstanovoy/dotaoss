@@ -203,7 +203,7 @@ impl World {
         if lvl > 0
             && let Some(center) = self.pos(origin_hero)
         {
-            self.launch_scream_of_pain(caster, center, usize::from(lvl - 1), false);
+            self.launch_scream_of_pain(caster, center, usize::from(lvl - 1), true);
         }
     }
 
@@ -262,7 +262,7 @@ impl World {
         } else if !from.within(pos, max_r) {
             move_towards(from, pos, max_r)
         } else if from.within(pos, min_r) {
-            move_towards(from, pos, min_r)
+            bota_core::point_along(from, pos, min_r)
         } else {
             pos
         });

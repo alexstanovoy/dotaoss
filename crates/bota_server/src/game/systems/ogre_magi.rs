@@ -352,7 +352,10 @@ impl World {
     }
 
     fn apply_bloodlust_to(&mut self, caster: Entity, lvl: usize, on: Entity) {
-        if self.team.get(on) != self.team.get(caster) || !self.alive(on) {
+        if self.team.get(on) != self.team.get(caster)
+            || !self.alive(on)
+            || (!self.structure(on) && self.stats.get(on).is_some_and(|s| s.invulnerable))
+        {
             return;
         }
         let ms = self.lv_int(caster, &BLOODLUST_V.bonus_movement_speed, lvl) as i16;
@@ -381,7 +384,10 @@ impl World {
         let Some(uc) = self.validate_unit_cast(caster, Ab::BLOODLUST, target, None, true) else {
             return false;
         };
-        if self.team.get(uc.target) != self.team.get(caster) {
+        if self.team.get(uc.target) != self.team.get(caster)
+            || (!self.structure(uc.target)
+                && self.stats.get(uc.target).is_some_and(|s| s.invulnerable))
+        {
             return false;
         }
         self.apply_bloodlust_to(caster, lvl, uc.target);

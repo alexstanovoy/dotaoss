@@ -669,9 +669,30 @@ impl World {
             );
             move_towards(pos, destination, per_tick(r::units(speed)))
         } else {
-            if self.alive(ring.owner) && self.within_reach(ring.owner, cog.unit, r::units(2)) {
-                self.despawn(cog.unit);
-                return;
+            // Clockwerk moves freely through his own stationary cogs, temporarily sinking them
+            // (`PHASED`) while passing over them rather than destroying them.
+            let sunk =
+                self.alive(ring.owner) && self.within_reach(ring.owner, cog.unit, r::units(48));
+            let desired = if sunk {
+                ModFlags::PHASED
+            } else {
+                ModFlags::NONE
+            };
+            let mut changed = false;
+            if let Some(mods) = self.modifiers.get_mut(cog.unit)
+                && let Some(held) = mods
+                    .0
+                    .iter_mut()
+                    .find(|h| h.kind.effect_id() == Ef::POWER_COG)
+            {
+                let next_kind = Mk::state(Ef::POWER_COG, desired);
+                if held.kind != next_kind {
+                    held.kind = next_kind;
+                    changed = true;
+                }
+            }
+            if changed {
+                self.ensure_stats(cog.unit);
             }
             pos
         };
@@ -802,10 +823,11 @@ impl World {
         at: Vec2,
         rocket: RocketImpact,
     ) {
+        let vision_radius = self.widened_units_of(owner, rocket.radius);
         self.rocket_vision(
             side,
             at,
-            rocket.radius,
+            vision_radius,
             rocket.vision_ticks,
             rocket.true_sight,
         );
@@ -917,13 +939,14 @@ impl World {
         self.forget_walk(hook.caster);
         let arrived = next.within(to, r::units(96));
         let swept_to = if arrived { to } else { next };
+        let stun_radius = self.widened_of(hook.caster, hook.stun_radius);
         let enemies: Vec<_> = self
             .entities
             .iter()
             .filter(|&enemy| {
                 !hook.hit.contains(&enemy)
                     && self.valid_area_enemy(hook.team, enemy, true)
-                    && self.swept_hit(enemy, from, swept_to, r::units(hook.stun_radius))
+                    && self.swept_hit(enemy, from, swept_to, stun_radius)
             })
             .collect();
         for enemy in enemies {

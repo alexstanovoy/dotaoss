@@ -350,8 +350,7 @@ impl World {
         }
     }
 
-    /// W — Fate's Edict: disarms an enemy (no MR granted) OR grants 100% Magic Resistance to an
-    /// ally (no disarm).
+    /// W — Fate's Edict: disarms and grants 100% Magic Resistance to either an ally or an enemy.
     pub(crate) fn cast_fates_edict(
         &mut self,
         caster: Entity,
@@ -367,18 +366,19 @@ impl World {
         let data = &ORACLE_FATES_EDICT_V;
         let dur = self.lv_ticks(caster, &data.duration, idx);
         let mr_pct = self.lv_int(caster, &data.magic_damage_resistance_pct_tooltip, idx) as i16;
-        let mod_kind = if ally {
-            ModifierKind::stat_mod(
-                EffectId::ORACLE_FATES_EDICT_RESISTANCE,
-                StatDelta {
-                    magic_resist_pct: mr_pct,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            )
+        let effect = if ally {
+            EffectId::ORACLE_FATES_EDICT_RESISTANCE
         } else {
-            ModifierKind::state(EffectId::ORACLE_FATES_EDICT, ModFlags::DISARMED)
+            EffectId::ORACLE_FATES_EDICT
         };
+        let mod_kind = ModifierKind::stat_mod(
+            effect,
+            StatDelta {
+                magic_resist_pct: mr_pct,
+                ..StatDelta::ZERO
+            },
+            ModFlags::DISARMED,
+        );
         self.apply_ability_stat_mod(
             on,
             mod_kind,

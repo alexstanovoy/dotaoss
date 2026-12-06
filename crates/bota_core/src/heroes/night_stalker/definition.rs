@@ -7,7 +7,17 @@ abilities!(
     MIDNIGHT_FEAST
         .with_passive(false)
         .with_aim(Aim::Unit)
-        .with_at_an_enemy(true),
+        .with_at_an_enemy(true)
+        .with_targets(crate::TargetFilter::of(
+            &[
+                bota_proto::UnitKind::CreepMelee,
+                bota_proto::UnitKind::CreepFlagbearer,
+                bota_proto::UnitKind::CreepRanged,
+                bota_proto::UnitKind::CreepSiege,
+                bota_proto::UnitKind::CreepNeutral,
+            ],
+            false,
+        )),
     HUNTER_IN_THE_NIGHT.with_granted_at(1),
 );
 

@@ -383,21 +383,31 @@ impl World {
             })
     }
 
-    /// E — Rip Tide passive: every Nth attack landed by Naga or her illusions releases AoE
-    /// Magical damage + armor reduction around the carrier and each illusion (breakable, AD-ready).
+    /// E — Rip Tide passive: every Nth attack landed by Naga or illusions carrying Rip Tide
+    /// releases AoE Magical damage + armor reduction around the carrier group (breakable, AD-ready).
     pub(crate) fn on_attack_landed_naga_siren(&mut self, by: Entity, on: Entity) {
         if self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward) {
             return;
         }
+        let lvl = self.carried_level(by, AbilityId::RIP_TIDE);
+        if lvl == 0 || self.broken(by) || !self.alive(by) {
+            return;
+        }
         let owner = self.illusion.get(by).map_or(by, |ill| ill.owner());
-        let lvl = self.carried_level(owner, AbilityId::RIP_TIDE);
-        if lvl == 0 || self.broken(owner) || self.broken(by) || !self.alive(by) {
+        // If `owner` is a living Rip Tide carrier on the same team (e.g. Naga's own illusions)
+        // and is currently broken, Break suppresses Rip Tide on its illusions too.
+        if owner != by
+            && self.alive(owner)
+            && self.team.get(owner) == self.team.get(by)
+            && self.carried_level(owner, AbilityId::RIP_TIDE) > 0
+            && self.broken(owner)
+        {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let threshold = self.lv_int(owner, &NAGA_SIREN_RIP_TIDE_V.hits, idx).max(1) as u8;
+        let threshold = self.lv_int(by, &NAGA_SIREN_RIP_TIDE_V.hits, idx).max(1) as u8;
         if self.bump_rip_tide_counter(owner, threshold) {
-            self.trigger_rip_tide(owner, idx);
+            self.trigger_rip_tide(by, owner, idx);
         }
     }
 
@@ -428,15 +438,24 @@ impl World {
         true
     }
 
-    fn trigger_rip_tide(&mut self, owner: Entity, idx: usize) {
-        let radius = self.lv_int(owner, &NAGA_SIREN_RIP_TIDE_V.radius, idx);
+    fn trigger_rip_tide(&mut self, carrier: Entity, group_owner: Entity, idx: usize) {
+        let side = self.team.get(carrier).copied();
+        let radius = self.lv_int(carrier, &NAGA_SIREN_RIP_TIDE_V.radius, idx);
+        let family: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&unit| {
+                self.alive(unit)
+                    && self.team.get(unit).copied() == side
+                    && self.carried_level(unit, AbilityId::RIP_TIDE) > 0
+                    && self.illusion.get(unit).map_or(unit, |ill| ill.owner()) == group_owner
+            })
+            .collect();
         let mut victims = Vec::new();
-        for origin in self.illusion_family(owner) {
-            if self.alive(origin)
-                && let Some(pos) = self.pos(origin)
-            {
+        for origin in family {
+            if let Some(pos) = self.pos(origin) {
                 victims.extend(self.enemy_area_targets(
-                    owner,
+                    carrier,
                     pos,
                     crate::game::Radius::aoe(radius),
                     true,
@@ -445,12 +464,17 @@ impl World {
         }
         victims.sort_unstable_by_key(|&unit| unit);
         victims.dedup();
-        let dmg = self.lv_int(owner, &NAGA_SIREN_RIP_TIDE_V.damage, idx);
-        let dur = self.lv_ticks(owner, &NAGA_SIREN_RIP_TIDE_V.duration, idx);
+        let dmg = self.lv_int(carrier, &NAGA_SIREN_RIP_TIDE_V.damage, idx);
+        let dur = self.lv_ticks(carrier, &NAGA_SIREN_RIP_TIDE_V.duration, idx);
         let armor_milli = self
-            .lv(owner, &NAGA_SIREN_RIP_TIDE_V.armor_reduction, idx)
+            .lv(carrier, &NAGA_SIREN_RIP_TIDE_V.armor_reduction, idx)
             .0;
-        let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
+        let credit = if self.alive(group_owner) && self.team.get(group_owner).copied() == side {
+            group_owner
+        } else {
+            carrier
+        };
+        let amp = self.outgoing_spell_amp_bp(Some(credit), DamageKind::Magical);
         let debuff = ModifierKind::stat_mod(
             EffectId::RIP_TIDE,
             StatDelta {
@@ -461,14 +485,20 @@ impl World {
         );
         for enemy in victims {
             self.push_spell_hit(
-                Some(owner),
+                Some(credit),
                 AbilityId::RIP_TIDE,
                 enemy,
                 dmg,
                 DamageKind::Magical,
                 amp,
             );
-            self.apply_ability_stat_mod(enemy, debuff, Some(owner), AbilityId::RIP_TIDE, Some(dur));
+            self.apply_ability_stat_mod(
+                enemy,
+                debuff,
+                Some(credit),
+                AbilityId::RIP_TIDE,
+                Some(dur),
+            );
         }
     }
 
@@ -552,7 +582,7 @@ impl World {
                     && self.foes(caster, target)
                     && self.kind.get(target).is_some_and(|&kind| {
                         let def = bota_core::kind_def(kind);
-                        def.selectable && def.struck_by_area_spells
+                        kind != UnitKind::Roshan && def.selectable && def.struck_by_area_spells
                     })
                     && !self.ensnare_excludes_target(target)
                     && self
@@ -622,20 +652,41 @@ impl World {
     }
 
     fn update_naga_eelskin(&mut self) {
-        let owners: Vec<_> = self
-            .seats
+        let carriers: Vec<Entity> = self
+            .entities
             .iter()
-            .filter_map(|s| s.unit)
             .filter(|&unit| self.alive(unit) && self.carried_level(unit, AbilityId::EELSKIN) > 0)
             .collect();
-        for owner in owners {
-            let family = self.illusion_family(owner);
-            let radius = rules::units(self.lv_aoe(owner, &NAGA_SIREN_EELSKIN_V.radius, 0));
-            let per_unit = self.lv(owner, &NAGA_SIREN_EELSKIN_V.evasion_per_naga, 0).0;
+        let mut groups: Vec<(Entity, bota_proto::Team)> = Vec::new();
+        for &unit in &carriers {
+            let group_owner = self.illusion.get(unit).map_or(unit, |ill| ill.owner());
+            let Some(&side) = self.team.get(unit) else {
+                continue;
+            };
+            let key = (group_owner, side);
+            if !groups.contains(&key) {
+                groups.push(key);
+            }
+        }
+        for (group_owner, side) in groups {
+            let family: Vec<Entity> = carriers
+                .iter()
+                .copied()
+                .filter(|&unit| {
+                    self.team.get(unit) == Some(&side)
+                        && self.illusion.get(unit).map_or(unit, |ill| ill.owner()) == group_owner
+                })
+                .collect();
+            let owner_broken = self.alive(group_owner)
+                && self.team.get(group_owner) == Some(&side)
+                && self.carried_level(group_owner, AbilityId::EELSKIN) > 0
+                && self.broken(group_owner);
             for &unit in &family {
+                let radius = rules::units(self.lv_aoe(unit, &NAGA_SIREN_EELSKIN_V.radius, 0));
+                let per_unit = self.lv(unit, &NAGA_SIREN_EELSKIN_V.evasion_per_naga, 0).0;
                 let count = self
                     .pos(unit)
-                    .filter(|_| !self.broken(owner) && !self.broken(unit))
+                    .filter(|_| !owner_broken && !self.broken(unit))
                     .map_or(0, |at| {
                         family
                             .iter()
@@ -644,7 +695,7 @@ impl World {
                             })
                             .count() as i32
                     });
-                self.sync_eelskin_for_unit(unit, owner, (count * per_unit).clamp(0, 100_000));
+                self.sync_eelskin_for_unit(unit, group_owner, (count * per_unit).clamp(0, 100_000));
             }
         }
     }

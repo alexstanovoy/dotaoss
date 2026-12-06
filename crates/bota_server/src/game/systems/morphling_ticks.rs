@@ -73,31 +73,36 @@ impl World {
     fn tick_adaptive_strikes(&mut self) {
         let mut strikes = std::mem::take(&mut self.morphling.strikes);
         strikes.retain_mut(|strike| {
-            strike.land_in = strike.land_in.saturating_sub(1);
-            if strike.land_in > 0 {
+            let in_flight = self.tracking.iter().any(|(_, proj)| {
+                proj.owner == strike.owner
+                    && proj.target == strike.target
+                    && matches!(
+                        proj.payload,
+                        crate::game::TrackingPayload::SpellHit {
+                            ability: Ab::ADAPTIVE_STRIKE,
+                            ..
+                        }
+                    )
+            });
+            if in_flight {
+                strike.land_in = strike.land_in.saturating_sub(1);
                 return true;
             }
             if !self.alive(strike.target) {
                 return false;
             }
             let (owner, target) = (strike.owner, strike.target);
-            let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
-            self.push_spell_hit(
-                Some(owner),
-                Ab::ADAPTIVE_STRIKE,
-                target,
-                strike.damage,
-                DamageKind::Magical,
-                amp,
-            );
-            self.apply_ability_mod(
-                target,
-                ModifierKind::Stunned,
-                Some(owner),
-                Ab::ADAPTIVE_STRIKE,
-                Some(strike.stun_ticks.max(1)),
-            );
-            if !self.blocks_instant_effect(target, false) {
+            let landed = self.modifiers.get(target).is_some_and(|mods| {
+                mods.active().any(|m| {
+                    m.kind == ModifierKind::Stunned
+                        && m.source == Some(owner)
+                        && m.inflictor == Some(Inflictor::Ability(Ab::ADAPTIVE_STRIKE))
+                        && m.ticks_left
+                            .zip(m.ticks_total)
+                            .is_some_and(|(left, total)| left + 1 >= total)
+                })
+            });
+            if landed && !self.blocks_instant_effect(target, false) && strike.knockback > 0 {
                 let from = self.pos(owner).unwrap_or_default();
                 self.push_unit_away(
                     owner,
@@ -107,8 +112,8 @@ impl World {
                     strike.knockback,
                     strike.knockback_ticks.max(1),
                 );
+                self.ensure_stats(target);
             }
-            self.ensure_stats(target);
             false
         });
         strikes.append(&mut self.morphling.strikes);
@@ -180,9 +185,28 @@ impl World {
             return;
         }
         self.spend_mana(unit, cost);
+        let hp_before = self.health.get(unit).map_or(Fixed::ZERO, |h| h.hp);
+        let restoration_bp = self
+            .stats
+            .get(unit)
+            .map_or(rules::NOMINAL_BP, |s| s.restoration_bp);
         let step = if toward_agility { points } else { -points };
         self.morphling.shifted[at].agility += step;
         self.lay_shifted_points(unit, self.morphling.shifted[at].agility);
+        // Attribute Shift toward Strength respects negative Health Restoration (e.g. Skadi).
+        if !toward_agility
+            && restoration_bp < rules::NOMINAL_BP
+            && let Some(health) = self.health.get_mut(unit)
+        {
+            let gain = health.hp - hp_before;
+            if gain > Fixed::ZERO {
+                let scaled = Fixed {
+                    raw: (i64::from(gain.raw) * i64::from(restoration_bp.max(0))
+                        / i64::from(rules::NOMINAL_BP)) as i32,
+                };
+                health.hp = (hp_before + scaled).max(Fixed::ONE);
+            }
+        }
     }
 
     fn shiftable_attribute(&self, unit: Entity, toward_agility: bool, shifted: Fixed) -> Fixed {

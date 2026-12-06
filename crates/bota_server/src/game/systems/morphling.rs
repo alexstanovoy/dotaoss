@@ -148,9 +148,6 @@ impl World {
         else {
             return false;
         };
-        if !self.resolve_unit_spell_target(caster, uc.target, Ab::ADAPTIVE_STRIKE, true) {
-            return true;
-        }
         let data = &d::MORPHLING_ADAPTIVE_STRIKE_AGI_V;
         let attributes = self
             .stats
@@ -175,14 +172,32 @@ impl World {
             + i32::try_from(i64::from(attributes.agility.to_int()) * multiplier / 1000)
                 .unwrap_or(0);
         let stun = lerp(&data.stun_min, &data.stun_max, strength, agility);
+        let stun_ticks = bota_core::Ms(u32::try_from(stun).unwrap_or(0)).ticks();
         let knockback = lerp(&data.knockback_min, &data.knockback_max, strength, agility) / 1000;
         let speed = self.lv_int(caster, &data.projectile_speed, level).max(1);
         let distance =
             bota_core::isqrt64(uc.from.distance_squared(uc.to)) / i64::from(Fixed::ONE.raw);
-        let land_in =
-            u32::try_from(distance * i64::from(rules::TICKS_PER_SECOND) / i64::from(speed))
-                .unwrap_or(0)
-                .max(1);
+        let land_in = u32::try_from(
+            (distance * i64::from(rules::TICKS_PER_SECOND) + i64::from(speed) - 1)
+                / i64::from(speed),
+        )
+        .unwrap_or(0)
+        .max(1);
+        self.spawn_spell_projectile(
+            caster,
+            uc.target,
+            Ab::ADAPTIVE_STRIKE,
+            speed,
+            true,
+            damage,
+            bota_proto::DamageKind::Magical,
+            u16::try_from(stun_ticks.max(1)).unwrap_or(u16::MAX),
+            None,
+            0,
+            0,
+            false,
+            true,
+        );
         if self.morphling.strikes.len() >= MAX_ADAPTIVE_STRIKES {
             self.morphling.strikes.remove(0);
         }
@@ -191,7 +206,7 @@ impl World {
             target: uc.target,
             land_in,
             damage,
-            stun_ticks: bota_core::Ms(u32::try_from(stun).unwrap_or(0)).ticks(),
+            stun_ticks,
             knockback: i32::try_from(knockback).unwrap_or(0),
             knockback_ticks: self.lv_ticks(caster, &data.knockback_duration, level),
         });

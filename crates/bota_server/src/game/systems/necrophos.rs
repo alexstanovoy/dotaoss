@@ -135,7 +135,9 @@ impl World {
             .talented(caster, r::REAPERS_SCYTHE_DAMAGE_PER_HP_VALUE, level)
             .0;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        self.cancel_action(on);
+        if !self.blocks_instant_effect(on, false) {
+            self.cancel_action(on);
+        }
         let kind = Mk::ReapersScythe {
             level: level as u8,
             damage_per_hp_milli: per_hp.clamp(0, i32::from(u16::MAX)) as u16,

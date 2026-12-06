@@ -41,6 +41,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(debuff, MARS_SPEAR_IMPALE),
     EffectDef {
         strong_dispellable: true,
+        true_sight_target: true,
         ..effect!(debuff, MARS_SPEAR_STUN)
     },
     effect!(dispellable_debuff, MARS_SPEAR_BURN),

@@ -408,7 +408,7 @@ impl World {
             }
             self.push_spell_hit(Some(u), Ab::SHIELD_CRASH, v, dmg, Dk::Physical, amp);
         }
-        let total_barrier = base_shield + hero_shield * hero_hits;
+        let total_barrier = base_shield + if hero_hits > 0 { hero_shield } else { 0 };
         if total_barrier > 0 {
             let barrier = Mk::Barrier {
                 effect: Ef::SHIELD_CRASH_BUFF,
@@ -596,7 +596,8 @@ impl World {
             },
             ModFlags::DEBUFF_IMMUNE
                 .and(ModFlags::UNSLOWABLE)
-                .and(ModFlags::PHASED),
+                .and(ModFlags::PHASED)
+                .and(ModFlags::DISARMED),
         )
     }
 
