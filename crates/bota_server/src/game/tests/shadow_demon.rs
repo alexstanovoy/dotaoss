@@ -118,10 +118,15 @@ fn check_disruption_illusions(level: u8, bonus: i16, outgoing_pct: i32) {
     let target = stats_of(&f.world, f.foe);
     let expected_damage = target.damage + i32::from(bonus);
     for (earlier_hits, illusion) in illusions.into_iter().enumerate() {
-        assert!(f.has_modifier(illusion, |modifier| {
-            matches!(modifier.kind, ModifierKind::StatMod { effect: EffectId::SHADOW_DEMON_DISRUPTION, delta, .. }
-                if delta.damage == bonus)
-        }));
+        assert!(
+            !f.has_effect(illusion, EffectId::SHADOW_DEMON_DISRUPTION),
+            "Disruption illusion must not wear SHADOW_DEMON_DISRUPTION (would pause Disseminate)"
+        );
+        assert_eq!(
+            f.world.stat_bonus.get(illusion).map_or(0, |b| b.damage),
+            i32::from(bonus),
+            "Disruption level {level} illusion bonus damage"
+        );
         assert_eq!(
             stats_of(&f.world, illusion).damage,
             expected_damage,

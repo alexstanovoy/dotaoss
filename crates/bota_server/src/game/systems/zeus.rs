@@ -378,7 +378,13 @@ impl World {
         if !self.alive(cloud) {
             return;
         }
-        let bolt_lvl = usize::from(self.carried_level(zeus, AbilityId::LIGHTNING_BOLT).max(1) - 1);
+        let Some(bolt_lvl) = self
+            .carried_level(zeus, AbilityId::LIGHTNING_BOLT)
+            .checked_sub(1)
+            .map(usize::from)
+        else {
+            return;
+        };
         let Some(query) = self.enemy_area_query(zeus, cpos, crate::game::Radius::aoe(rad), true)
         else {
             return;

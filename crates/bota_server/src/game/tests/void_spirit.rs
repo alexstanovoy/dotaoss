@@ -167,11 +167,11 @@ fn aether_remnant_pulls_damages_and_shard_pierces_creeps() {
     let creep = spawn_creep(&mut f2.world, Team::Dire, f2.mid + Vec2::from_ints(350, 0));
     f2.cast(0, 0, eastward(f2.mid + Vec2::from_ints(200, 0)));
     let events = steps(&mut f2, 55);
-    // creep_damage_pct 50 of the impact_damage 240 of rank 4, no magic resistance on a creep, twice in 55 ticks.
+    // creep_damage_pct 50% of impact_damage 240 per second = 120 DPS -> 60 per 0.5s tick, twice in 55 ticks.
     assert_eq!(
         hits_by(&events, f2.hero, creep, Ab::AETHER_REMNANT),
-        [240 * 50 / 100; 2],
-        "the shard remnant deals half its impact to a creep in its gaze every damage_tick_rate"
+        [240 * 50 / 100 / 2; 2],
+        "the shard remnant deals 50% of its impact per second (60 per 0.5s tick) to a creep in its gaze"
     );
     assert_eq!(
         f2.world.void_spirit.remnants.len(),

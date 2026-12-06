@@ -85,7 +85,7 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
     );
     f.world.refresh_stats();
 
-    // P2 #11: Rooted Ursa is rejected at validate_order time (`with_root_disables(true)`).
+    // Dota 7.23f-7.42a: Rooted Ursa can still cast Earthshock in place (no hop displacement).
     f.world.put_modifier(
         f.hero,
         Modifier::new(ModifierKind::Rooted, Some(f.foe), None, Some(60)),
@@ -96,10 +96,30 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
         target: Target::None,
     };
     assert!(
-        f.world.validate_order(SlotId(0), None, &es_order).is_err(),
-        "Rooted Ursa must be rejected from casting Earthshock"
+        f.world.validate_order(SlotId(0), None, &es_order).is_ok(),
+        "Rooted Ursa must be allowed to cast Earthshock in place"
+    );
+    let rooted_pos = f.world.pos(f.hero).unwrap();
+    f.cast(0, 0, Target::None);
+    let _ = run(&mut f, 12);
+    assert_eq!(
+        f.world.pos(f.hero).unwrap(),
+        rooted_pos,
+        "Rooted Earthshock must slam in place without hopping forward"
     );
     f.step(65);
+    // Reset cooldown & health before testing normal unrooted Earthshock hop below.
+    if let Some(book) = f.world.abilities.get_mut(f.hero)
+        && let Some(slot) = book.slots.get_mut(0)
+    {
+        slot.cooldown = 0;
+    }
+    f.world.fill_pools(f.foe);
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == EffectId::EARTHSHOCK_SLOW
+        });
+    f.world.refresh_stats();
 
     // Normal Earthshock: hops 250u forward over 0.25s and slams for 260 Magical damage + -40% slow.
     let start_pos = f.world.pos(f.hero).unwrap();

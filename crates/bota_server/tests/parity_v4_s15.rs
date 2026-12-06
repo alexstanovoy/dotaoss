@@ -878,9 +878,11 @@ fn slardar_shard_slithereen_crush_does_not_shorten_active_corrosive_haze() {
         .find(|e| e.id == EffectId::SLARDAR_AMPLIFY_DAMAGE)
         .and_then(|e| e.ticks_left)
         .expect("Corrosive Haze still active after Shard Slithereen Crush");
+    // Slithereen Crush has a 0.35s (11-tick) cast point + 2-tick wait -> exact original deadline
+    // must remain intact (~524-526 ticks remaining, NOT overwritten down to 150 ticks).
     assert!(
-        ticks_after > 400,
-        "Shard Slithereen Crush (5s = 150 ticks) must not overwrite a longer active Corrosive Haze ({ticks_before} ticks remaining); shortened to {ticks_after} ticks"
+        ticks_after >= ticks_before.saturating_sub(15),
+        "Shard Slithereen Crush (5s = 150 ticks) must preserve the longer active Corrosive Haze deadline ({ticks_before} ticks remaining before crush, got {ticks_after} ticks)"
     );
 }
 
@@ -917,8 +919,9 @@ fn terrorblade_dark_unity_is_disabled_when_terrorblade_is_broken() {
         game.hero(0)
             .effects
             .iter()
-            .any(|e| e.id == EffectId::FAN_OF_KNIVES),
-        "setup: Terrorblade is Broken by Fan of Knives"
+            .any(|e| e.id == EffectId::FAN_OF_KNIVES)
+            && (game.hero(0).statuses.bits & bota_proto::StatusFlags::BROKEN) != 0,
+        "setup: Terrorblade is Broken (StatusFlags::BROKEN) by Fan of Knives"
     );
     assert!(
         !illusion_has_dark_unity(&game),
@@ -1059,23 +1062,31 @@ fn treant_eyes_in_the_forest_awards_50_gold_bounty_when_destroyed() {
         })
         .id;
 
-    let gold_before = game.view(1).players[1].gold.expect("own gold");
     game.order(
         1,
         Order::Attack {
             target: Target::Unit(eye),
         },
     );
+    let mut kill_gold_delta = None;
+    for _ in 0..180 {
+        let gold_tick_before = game.view(1).players[1].gold.expect("own gold");
+        game.wait(1);
+        if game.view(1).unit(eye).is_none() {
+            let gold_tick_after = game.view(1).players[1].gold.expect("own gold");
+            kill_gold_delta = Some(gold_tick_after - gold_tick_before);
+            break;
+        }
+    }
     assert!(
-        game.until(180, |g| g.view(1).unit(eye).is_none()),
+        game.view(1).unit(eye).is_none(),
         "setup: Axe destroyed the Eyes in the Forest ward"
     );
-    let gold_after = game.view(1).players[1].gold.expect("own gold");
-    // Account for passive gold over <=6s (<=10g): exact bounty should add +50g.
-    let gained = gold_after - gold_before;
-    assert!(
-        gained >= 50,
-        "Destroying Eyes in the Forest must award 50 gold bounty (KV BountyGoldMin/Max=50, Patch 7.40c); Axe gained only {gained}g ({gold_before} -> {gold_after})"
+    // Exact 50g bounty on the kill tick (pre-horn = 0 passive gold).
+    let gained = kill_gold_delta.expect("Eyes in the Forest kill tick observed");
+    assert_eq!(
+        gained, 50,
+        "Destroying Eyes in the Forest must award exact 50 gold bounty (KV BountyGoldMin/Max=50, Patch 7.40c); Axe gained {gained}g on kill tick"
     );
 }
 

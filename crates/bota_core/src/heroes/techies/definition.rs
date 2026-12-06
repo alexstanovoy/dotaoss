@@ -19,7 +19,7 @@ pub const PROXIMITY_MINE_UNIT: UnitDef = UnitDef {
     night_vision: 64,
     collision: 0,
     bound: crate::rules::COURIER_BOUND,
-    bounty_gold: GoldRange { min: 25, max: 25 },
+    bounty_gold: GoldRange { min: 15, max: 15 },
     bounty_xp: 0,
     hit_count: Some(HitCount::pips(false)),
     ..crate::unit::BARE_UNIT

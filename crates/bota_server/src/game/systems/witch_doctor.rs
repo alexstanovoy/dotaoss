@@ -737,7 +737,7 @@ impl World {
                                         target,
                                         last_pos,
                                         speed: rules::MALEDICT_SPREAD_SPEED,
-                                        disjointable: false,
+                                        disjointable: true,
                                         payload: TrackingPayload::MaledictSpread {
                                             damage,
                                             damage_amp_bp,
@@ -1025,11 +1025,20 @@ impl World {
             .of_kinds(kinds)
             .seen_by(side)
             .nearest();
-        self.area_targets(query).into_iter().find_map(|unit| {
-            let at = self.pos(unit)?;
-            (at.within(center, reach) && !exclude.contains(&unit) && !self.attack_immune(unit))
-                .then_some((unit, at))
-        })
+        self.area_targets(query)
+            .into_iter()
+            .filter_map(|unit| {
+                let at = self.pos(unit)?;
+                (at.within(center, reach) && !exclude.contains(&unit) && !self.attack_immune(unit))
+                    .then_some((unit, at))
+            })
+            .min_by_key(|&(unit, at)| {
+                (
+                    !self.is_hero(unit),
+                    at.distance_squared(center),
+                    unit.index().0,
+                )
+            })
     }
 
     fn ordered_death_ward_target(

@@ -2,7 +2,7 @@
 //! Deploy Turrets, Warp Flare (Shard), Keen Conveyance (linked to Rearm), Rearm, and Eureka!
 //! (Innate item CDR).
 
-use bota_core::heroes::tinker::TURRET_UNIT;
+use bota_core::heroes::tinker::TURRET_UNITS;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Scroll, StatDelta, UnitTargets,
     clamp_to_map, point_along, rules,
@@ -1038,16 +1038,17 @@ impl World {
                     raw: d.pos.y.raw + (i64::from(oy) * i64::from(pr) * one / 1000) as i32,
                 },
             });
+            let turret_def = &TURRET_UNITS[lvl.min(TURRET_UNITS.len() - 1)];
             let turret = self.spawn_timed_summon(
                 d.owner,
                 Ab::DEPLOY_TURRETS,
-                &TURRET_UNIT,
+                turret_def,
                 tpos,
                 dur,
                 None,
                 MAX_TURRETS_PER_OWNER,
             );
-            let extra_hp = (hp - TURRET_UNIT.max_hp).max(0);
+            let extra_hp = (hp - turret_def.max_hp).max(0);
             if extra_hp > 0 {
                 self.stat_bonus.insert(
                     turret,
@@ -1166,7 +1167,7 @@ impl World {
     fn turret_aim(&self, turret: &DeployedTurret, at: Vec2, range: i32) -> Option<(Entity, Vec2)> {
         let side = self.team.get(turret.unit).copied()?;
         let heroes = self
-            .enemy_area_targets(turret.owner, at, crate::game::Radius::aoe(range), true)
+            .enemy_area_targets(turret.owner, at, Radius::fixed(range), true)
             .into_iter()
             .filter(|&unit| self.is_hero(unit) && self.shows(side, unit));
         let away = |unit: Entity| self.pos(unit).map(|pos| pos.distance_squared(at));

@@ -95,8 +95,10 @@ impl World {
         if let HitEffect::PoisonAttack { level, shard } = fx {
             self.apply_poison_attack(by, on, usize::from(level), shard);
         }
-        let pred = self.has_ability_or_innate(by, AbilityId::PREDATOR)
-            && !self.wears_illusion(by)
+        let is_illu = self.wears_illusion(by);
+        let has_pred = self.has_ability_or_innate(by, AbilityId::PREDATOR)
+            || (is_illu && self.hero_innate(by) == Some(AbilityId::PREDATOR));
+        let pred = has_pred
             && !self.broken(by)
             && !self.is_spell_blocked(on, true)
             && self.is_hero_or_creep_hero(on);
@@ -114,7 +116,10 @@ impl World {
         } else {
             0
         };
-        let dmg = predator_damage(self.level.get(by).map_or(1, |l| l.0), bonus, hp, max_hp);
+        let mut dmg = predator_damage(self.level.get(by).map_or(1, |l| l.0), bonus, hp, max_hp);
+        if let Some(illu) = self.illusion.get(by) {
+            dmg = (i64::from(dmg) * i64::from(illu.dealt_bp) / i64::from(r::NOMINAL_BP)) as i32;
+        }
         if dmg > 0 {
             let amp = self.outgoing_damage_amp_bp(Some(by), DamageKind::Physical);
             self.push_spell_hit(

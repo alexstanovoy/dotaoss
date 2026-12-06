@@ -21,15 +21,18 @@ impl World {
     /// Q — Earthshock: hops forward `hop_distance` over `hop_duration`, then slams on landing
     /// for AoE Magical damage, slow, and Shard Fury Swipes stacks. Supports L25R 2-charge talent.
     pub(crate) fn cast_earthshock(&mut self, caster: Entity, lvl: usize) -> Option<CooldownAdjust> {
-        if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
+        if !self.alive(caster) {
             return None;
         }
         let origin = self.pos(caster)?;
         let facing = self.transform.get(caster)?.facing;
         let adjust = self.consume_ability_charge(caster, Ab::EARTHSHOCK)?;
-        let hop_dist = self
-            .lv_int(caster, &URSA_EARTHSHOCK_V.hop_distance, lvl)
-            .clamp(0, i32::from(u16::MAX)) as u16;
+        let hop_dist = if self.rooted(caster) || self.leashed(caster) {
+            0
+        } else {
+            self.lv_int(caster, &URSA_EARTHSHOCK_V.hop_distance, lvl)
+                .clamp(0, i32::from(u16::MAX)) as u16
+        };
         let hop_ticks = self
             .lv_ticks(caster, &URSA_EARTHSHOCK_V.hop_duration, lvl)
             .clamp(1, u32::from(u8::MAX)) as u8;

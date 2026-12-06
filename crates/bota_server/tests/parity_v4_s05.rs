@@ -1326,6 +1326,39 @@ fn s05_18_static_remnant_and_ball_lightning_grant_unobstructed_vision() {
         sees_loot,
         "Storm Spirit's Static Remnant must grant 100u unobstructed vision revealing dropped item 60u away"
     );
+
+    // Also verify Ball Lightning grants 400u unobstructed vision during active flight:
+    // drop a second branch behind trees / across fog along Storm's Ball Lightning zip path.
+    game.learn(0, AbilityId::BALL_LIGHTNING);
+    game.cheat(0, Cheat::TimeOfDay { night: true });
+    let zip_start = ARENA + Vec2::from_ints(-2000, 0);
+    let zip_end = ARENA + Vec2::from_ints(-1000, 0);
+    let zip_loot = ARENA + Vec2::from_ints(-1500, 250);
+    let branch2 = game.give_key(1, "item_branches");
+    game.place(1, zip_loot);
+    game.order(
+        1,
+        Order::Put {
+            slot: branch2,
+            target: Target::Pos(zip_loot),
+        },
+    );
+    game.wait(5);
+    game.place(1, ARENA + Vec2::from_ints(3000, 0));
+    game.place(0, zip_start);
+    game.cheat(0, Cheat::Refresh);
+    game.wait(2);
+    game.cast(0, AbilityId::BALL_LIGHTNING, Target::Pos(zip_end));
+    let sees_zip_loot = game.wait_for(45, |g| {
+        g.views[0]
+            .loot
+            .iter()
+            .any(|l| l.pos.within(zip_loot, Fixed::from_int(32)))
+    });
+    assert!(
+        sees_zip_loot,
+        "Storm Spirit's Ball Lightning must grant unobstructed vision (400u) during active flight"
+    );
 }
 
 // ============================================================================

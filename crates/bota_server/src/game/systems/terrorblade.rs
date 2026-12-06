@@ -140,7 +140,7 @@ impl World {
         );
         let mut enemies =
             self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true);
-        enemies.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero) && !self.wears_illusion(e));
+        enemies.retain(|&e| self.is_hero_or_creep_hero(e) && !self.wears_illusion(e));
         for enemy in enemies {
             self.start_reflection(
                 ReflectionLink {
@@ -613,7 +613,7 @@ impl World {
             if let Some(meta_lvl) = self.active_metamorphosis_level(u) {
                 self.pulse_metamorphosis_aura(u, meta_lvl);
             }
-            if self.carried_level(u, Ab::DARK_UNITY) > 0 {
+            if self.carried_level(u, Ab::DARK_UNITY) > 0 && !self.broken(u) {
                 self.pulse_dark_unity_aura(u);
             }
         }

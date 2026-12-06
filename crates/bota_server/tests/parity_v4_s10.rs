@@ -1781,52 +1781,60 @@ fn meepo_divided_we_stand_apportions_item_proc_chance_across_clones() {
 /// Zombie Damage talent (Dota 7.42), matching Tombstone zombies.
 #[test]
 fn undying_bite_creep_zombie_inherits_l15_zombie_damage_talent() {
-    let mut m = Scenario::duel(HeroId::UNDYING, HeroId::AXE);
-    m.settle_duel(ARENA, ARENA + Vec2::from_ints(1500, 0));
-    m.cheat(0, Cheat::Levels { count: 14 });
-    m.cheat(0, Cheat::ToggleUpgrade { scepter: false }); // Shard
-    // L15 talent `special_bonus_unique_undying` (slot 2): +20 Zombie Damage.
-    m.issue(
-        0,
-        Order::LearnTalent {
-            talent: TalentSlot(2),
-        },
-    );
-    m.cheat(
-        0,
-        Cheat::CreateCreeps {
-            enemy: true,
-            at: ARENA + Vec2::from_ints(120, 0),
-        },
-    );
-    let enemy_creep = m.views[0]
-        .units
-        .iter()
-        .find(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
-        .expect("enemy creep spawned")
-        .id;
-    let _face_at = m.views[0].unit(enemy_creep).unwrap().pos;
-    m.face(0, _face_at);
-    m.cast(0, AbilityId::UNDYING_BITE, Target::Unit(enemy_creep));
-    assert!(
-        m.until(25, |m| {
-            m.views[0]
-                .units
-                .iter()
-                .any(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
-        }),
-        "Undying Bite must convert enemy creep into a Zombie summon"
-    );
-    let zombie = m.views[0]
-        .units
-        .iter()
-        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
-        .expect("converted zombie");
-    // Base zombie damage is ~40; with L15 +20 talent it must be >= 56.
-    assert!(
-        zombie.attack_damage >= 56,
-        "S10-39: Undying Bite creep zombie must inherit L15 +20 Zombie Damage talent (got damage={})",
-        zombie.attack_damage
+    let measure = |with_talent: bool| -> i32 {
+        let mut m = Scenario::duel(HeroId::UNDYING, HeroId::AXE);
+        m.settle_duel(ARENA, ARENA + Vec2::from_ints(1500, 0));
+        m.cheat(0, Cheat::Levels { count: 14 });
+        m.cheat(0, Cheat::ToggleUpgrade { scepter: false }); // Shard
+        if with_talent {
+            // L15 talent `special_bonus_unique_undying` (slot 2): +20 Zombie Damage.
+            m.issue(
+                0,
+                Order::LearnTalent {
+                    talent: TalentSlot(2),
+                },
+            );
+        }
+        m.cheat(
+            0,
+            Cheat::CreateCreeps {
+                enemy: true,
+                at: ARENA + Vec2::from_ints(120, 0),
+            },
+        );
+        let enemy_creep = m.views[0]
+            .units
+            .iter()
+            .find(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
+            .expect("enemy creep spawned")
+            .id;
+        let face_at = m.views[0].unit(enemy_creep).unwrap().pos;
+        m.face(0, face_at);
+        m.cast(0, AbilityId::UNDYING_BITE, Target::Unit(enemy_creep));
+        assert!(
+            m.until(25, |m| {
+                m.views[0]
+                    .units
+                    .iter()
+                    .any(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
+            }),
+            "Undying Bite must convert enemy creep into a Zombie summon"
+        );
+        m.views[0]
+            .units
+            .iter()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
+            .expect("converted zombie")
+            .attack_damage
+    };
+
+    let base_dmg = measure(false);
+    let talented_dmg = measure(true);
+    // KV `npc_dota_unit_undying_zombie` AttackDamageMin is 34; L15 talent adds exact +20 -> 54.
+    assert_eq!(
+        talented_dmg - base_dmg,
+        20,
+        "S10-39: Undying Bite creep zombie must inherit L15 +20 Zombie Damage talent (base={base_dmg}, talented={talented_dmg})"
     );
 }
 
@@ -1835,47 +1843,73 @@ fn undying_bite_creep_zombie_inherits_l15_zombie_damage_talent() {
 /// 16% -> 16% * 0.85^3 = 9.83%, so an enemy hero at ~14% HP (post-damage) must survive.
 #[test]
 fn windranger_l25_powershot_execute_threshold_reduces_per_unit_pierced() {
-    let mut m = Scenario::duel(HeroId::WINDRUNNER, HeroId::AXE);
-    m.settle_duel(ARENA, ARENA + Vec2::from_ints(600, 0));
-    m.cheat(0, Cheat::Levels { count: 24 });
-    m.learn_to(0, AbilityId::POWERSHOT, 4);
-    // L25 talent `special_bonus_unique_windranger_7` (slot 7): Powershot Execute.
-    m.issue(
-        0,
-        Order::LearnTalent {
-            talent: TalentSlot(7),
-        },
-    );
-    m.cheat(1, Cheat::Levels { count: 24 });
-    let _ = m.item(1, "item_vitality_booster");
-    let _ = m.item(1, "item_vitality_booster");
-    let _ = m.item(1, "item_vitality_booster");
-    // Spawn a Dire creep wave directly between Windranger and Axe so the arrow pierces >=3 creeps first.
-    m.cheat(
-        0,
-        Cheat::CreateCreeps {
-            enemy: true,
-            at: ARENA + Vec2::from_ints(250, 0),
-        },
-    );
-    m.advance(2);
-    // Set Axe to ~15.5% HP (with ~4500 max HP -> ~700 HP; after pierced Powershot ~200 magic dmg, ~500 HP = ~11.1% HP).
-    // Full 16% unreduced threshold executes (<16%); reduced threshold after >=3 creeps is <=9.8% (must NOT execute!).
-    m.cheat(
-        1,
-        Cheat::SetPools {
-            health: 15,
-            mana: 100,
-        },
-    );
-    let axe_id = m.handle(1, 1);
-    let axe_pos = m.hero(1).pos;
-    m.face(0, axe_pos);
-    m.cast(0, AbilityId::POWERSHOT, Target::Pos(axe_pos));
-    m.advance(60);
+    let run = |spawn_creeps: bool| -> bool {
+        let mut m = Scenario::duel(HeroId::WINDRUNNER, HeroId::AXE);
+        m.settle_duel(ARENA, ARENA + Vec2::from_ints(600, 0));
+        m.cheat(0, Cheat::Levels { count: 24 });
+        m.learn_to(0, AbilityId::POWERSHOT, 4);
+        // L25 talent `special_bonus_unique_windranger_7` (slot 7): Powershot Execute.
+        m.issue(
+            0,
+            Order::LearnTalent {
+                talent: TalentSlot(7),
+            },
+        );
+        m.cheat(1, Cheat::Levels { count: 24 });
+        let _ = m.item(1, "item_heart");
+        let _ = m.item(1, "item_heart");
+        if spawn_creeps {
+            // Spawn a Dire creep wave directly between Windranger and Axe and freeze them in line
+            // so the arrow deterministically pierces >= 3 creeps before hitting Axe.
+            m.cheat(
+                0,
+                Cheat::CreateCreeps {
+                    enemy: true,
+                    at: ARENA + Vec2::from_ints(280, 0),
+                },
+            );
+            let creeps: Vec<_> = m.views[0]
+                .units
+                .iter()
+                .filter(|u| u.team == Team::Dire && bota_core::kind_def(u.kind).creep)
+                .map(|u| u.id)
+                .collect();
+            for creep in creeps {
+                m.cheat(
+                    0,
+                    Cheat::Stun {
+                        target: Target::Unit(creep),
+                        ticks: 120,
+                    },
+                );
+            }
+        }
+        m.advance(2);
+        // With 2x Heart (~5000+ max HP), 16% -> ~800 HP; after Powershot (~180-300 post-MR dmg),
+        // post-hit HP is ~11-12% — strictly below 16% (unpierced executes) and strictly above
+        // 16% * 0.85^3 = 9.83% (piercing >= 3 creeps must survive!).
+        m.cheat(
+            1,
+            Cheat::SetPools {
+                health: 16,
+                mana: 100,
+            },
+        );
+        let axe_id = m.handle(1, 1);
+        let axe_pos = m.hero(1).pos;
+        m.face(0, axe_pos);
+        m.cast(0, AbilityId::POWERSHOT, Target::Pos(axe_pos));
+        m.advance(60);
+        m.views[1].unit(axe_id).is_some_and(|u| u.hp > 0)
+    };
+
     assert!(
-        m.views[1].unit(axe_id).is_some_and(|u| u.hp > 0),
-        "S10-41: L25 Powershot execute threshold must decay 15% per unit pierced; after piercing creeps Axe at ~11% HP must survive (Axe was executed)"
+        !run(false),
+        "S10-41: unpierced full-channel L25 Powershot (16% execute threshold) must execute Axe at ~11% post-hit HP"
+    );
+    assert!(
+        run(true),
+        "S10-41: L25 Powershot execute threshold must decay x0.85 per unit pierced; after piercing creeps Axe at ~12% post-hit HP must survive"
     );
 }
 

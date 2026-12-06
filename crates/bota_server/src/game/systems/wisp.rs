@@ -271,7 +271,9 @@ impl World {
             (Some(a), Some(b)) => dist_units(a, b) > latch_dist,
             _ => false,
         };
-        let latching = needs_latch
+        let latching = !self.rooted(caster)
+            && !self.leashed(caster)
+            && needs_latch
             && self.start_body_follow(
                 caster,
                 ally,
@@ -495,7 +497,11 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            if slow_pct > 0 && slow_dur > 0 && self.kind.get(enemy) == Some(&UnitKind::Hero) {
+            if slow_pct > 0
+                && slow_dur > 0
+                && self.is_hero_or_creep_hero(enemy)
+                && !self.wears_illusion(enemy)
+            {
                 self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::stat_mod(
@@ -977,7 +983,7 @@ impl World {
         let radius = self.lv_fixed(caster, &WISP_SPIRITS_V.hero_hit_radius, level);
         self.wisp_enemies_near(caster, pos, radius, candidates, false)
             .into_iter()
-            .any(|enemy| self.kind.get(enemy) == Some(&UnitKind::Hero))
+            .any(|enemy| self.is_hero_or_creep_hero(enemy) && !self.wears_illusion(enemy))
     }
 
     fn spirit_hits_creeps(
@@ -1001,7 +1007,7 @@ impl World {
             candidates,
             true,
         ) {
-            if self.kind.get(enemy) == Some(&UnitKind::Hero)
+            if (self.is_hero_or_creep_hero(enemy) && !self.wears_illusion(enemy))
                 || particle
                     .creep_touches
                     .iter()

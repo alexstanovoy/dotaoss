@@ -231,6 +231,31 @@ impl World {
     /// Plague Wards (`poison_sting_potency`%, 50%) apply slow, Magical DoT, and
     /// L10 HP regen reduction. Respects Break.
     pub(crate) fn on_attack_landed_venomancer(&mut self, by: Entity, on: Entity) {
+        if self.alive(by) && !self.is_spell_blocked(by, false) {
+            let snakebite_caster = self.modifiers.get(by).and_then(|mods| {
+                mods.active().find_map(|held| {
+                    (held.kind.effect_id() == Ef::VENOMANCER_SNAKEBITE)
+                        .then_some(held.source)
+                        .flatten()
+                })
+            });
+            if let Some(caster) = snakebite_caster {
+                let level =
+                    usize::from(self.carried_level(caster, Ab::SNAKEBITE).saturating_sub(1)).min(3);
+                let base_dmg = self.lv_int(caster, &SNAKEBITE_V.base_damage, level);
+                if base_dmg > 0 {
+                    let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
+                    self.push_spell_hit(
+                        Some(caster),
+                        Ab::SNAKEBITE,
+                        by,
+                        base_dmg,
+                        Dk::Magical,
+                        amp,
+                    );
+                }
+            }
+        }
         if !self.alive(on)
             || self.structure(on)
             || self.kind.get(on) == Some(&UnitKind::Ward)
@@ -351,14 +376,16 @@ impl World {
         let impact_dmg = self.lv_int(caster, &NOXIOUS_PLAGUE_V.impact_damage, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         if impact_dmg > 0 {
-            self.push_spell_hit(
+            let mut hit = crate::game::Hit::spell(
                 Some(caster),
-                Ab::NOXIOUS_PLAGUE,
+                Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE)),
                 victim,
                 impact_dmg,
                 Dk::Magical,
                 amp,
             );
+            hit.spares = true;
+            self.hits.push_back(hit);
         }
         let data = &NOXIOUS_PLAGUE_V;
         let duration = self.lv_ticks(caster, &data.debuff_duration, lvl).max(1);
@@ -382,7 +409,7 @@ impl World {
                 amount: self.lv_int(caster, &data.damage_per_second, lvl),
                 kind: Dk::Magical,
                 is_heal: false,
-                lethal: true,
+                lethal: false,
                 delta: bota_core::PeriodicStats {
                     move_speed_pct: -self.lv_int(caster, &data.movement_slow, lvl).clamp(0, 100)
                         as i16,
@@ -398,12 +425,21 @@ impl World {
     }
 
     fn infect_noxious_plague(&mut self, mut spread: PlagueSpread) {
-        let PlagueSpread {
-            owner,
-            victim,
-            duration,
-            ..
-        } = spread;
+        let PlagueSpread { owner, victim, .. } = spread;
+        let existing_remaining = self.modifiers.get(victim).and_then(|mods| {
+            mods.active()
+                .find(|held| {
+                    matches!(
+                        held.kind.effect_id(),
+                        Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY
+                            | Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
+                    )
+                })
+                .and_then(|held| held.ticks_left)
+        });
+        let duration = existing_remaining.unwrap_or(spread.duration).max(1);
+        spread.duration = duration;
+        self.venomancer.plagues.retain(|p| p.victim != victim);
         self.remove_modifiers_where(victim, RemovalReason::Replaced, |held| {
             held.kind.effect_id() == Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
         });
@@ -556,15 +592,23 @@ impl World {
         let Some(center) = self.pos(host) else {
             return;
         };
-        let snakebite = self
+        let carried: Vec<_> = self
             .modifiers
             .get(host)
-            .and_then(|mods| {
-                mods.active().find(|held| {
-                    held.source == Some(caster) && held.kind.effect_id() == Ef::VENOMANCER_SNAKEBITE
-                })
+            .into_iter()
+            .flat_map(|mods| mods.active())
+            .filter(|held| {
+                held.source == Some(caster)
+                    && matches!(
+                        held.kind.effect_id(),
+                        Ef::VENOMANCER_SNAKEBITE
+                            | Ef::VENOMANCER_VENOMOUS_GALE
+                            | Ef::VENOMANCER_POISON_STING
+                            | Ef::VENOMANCER_POISON_STING_WARD
+                    )
             })
-            .copied();
+            .copied()
+            .collect();
         let mut targets = self.enemy_area_targets(
             caster,
             center,
@@ -577,20 +621,25 @@ impl World {
         let deals_impact = self.is_hero(host) && spread.impact_damage > 0;
         for enemy in targets {
             if deals_impact {
-                self.push_spell_hit(
+                let mut hit = crate::game::Hit::spell(
                     Some(caster),
-                    Ab::NOXIOUS_PLAGUE,
+                    Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE)),
                     enemy,
                     spread.impact_damage,
                     Dk::Magical,
                     spread.damage_amp_bp,
                 );
+                hit.spares = true;
+                self.hits.push_back(hit);
             }
-            if let Some(mut bite) = snakebite {
-                if let Mk::Periodic { ref mut since, .. } = bite.kind {
+            for mut debuff in carried.iter().copied() {
+                if let Mk::Periodic { ref mut since, .. } = debuff.kind {
                     *since = self.tick;
                 }
-                self.apply_modifier(super::modifiers::ApplyCtx::fixed(enemy), bite);
+                if let Some(full) = debuff.ticks_total {
+                    debuff.ticks_left = Some(full);
+                }
+                self.apply_modifier(super::modifiers::ApplyCtx::fixed(enemy), debuff);
             }
             self.infect_noxious_plague(PlagueSpread {
                 victim: enemy,

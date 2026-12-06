@@ -850,10 +850,17 @@ impl World {
             return;
         };
         self.ensure_stats(hero);
-        let base_int = self
-            .stats
+        let levels = self
+            .level
             .get(hero)
-            .map_or(Fixed::ZERO, |stats| stats.attributes.intelligence);
+            .map_or(0, |lvl| i32::from(lvl.0.max(1) - 1));
+        let base_int = self.def.get(hero).map_or(Fixed::ZERO, |def| {
+            let gain = Fixed {
+                raw: (i64::from(def.0.per_level.attributes.intelligence.raw) * i64::from(levels))
+                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+            };
+            def.0.attributes.intelligence + gain
+        });
         let pct = self.lv_int(hero, &WINTER_WYVERN_ELDWURMS_EDDA_V.tooltip_int_pct, 0);
         let bonus_int = (base_int * Fixed::from_ratio(pct, 100)).to_int() as i16;
         let Some(book) = self.abilities.get_mut(hero) else {

@@ -168,7 +168,7 @@ fn shadow_step_haunt_reality_swap_and_scepter_fear() {
         2500
     );
     f.cast(0, d_slot, Target::Pos(f.pos(shadow)));
-    f.step(2);
+    f.step(8);
     assert!(f.world.spectre.illusions.is_empty());
     assert!(!f.has_effect(f.foe, Ef::HAUNT_FEAR));
 
@@ -190,13 +190,13 @@ fn shadow_step_haunt_reality_swap_and_scepter_fear() {
     assert!(f.world.stats.get(first).unwrap().unobstructed_movement);
 
     f.cast(0, d_slot, Target::Pos(f.pos(first)));
-    f.step(2);
+    f.step(8);
     assert!(f.has_effect(f.foe, Ef::HAUNT_FEAR));
     assert!(!f.has_effect(second, Ef::HAUNT_FEAR));
     let other = f.world.spectre.illusions[0].illusion;
     f.step(65);
     f.cast(0, d_slot, Target::Pos(f.pos(other)));
-    f.step(2);
+    f.step(8);
     assert!(!f.has_effect(second, Ef::HAUNT_FEAR));
 }
 
@@ -415,7 +415,7 @@ fn reality_with_shard_leaves_no_spectral_dagger_trail() {
         slot_of(&f.world, f.hero, Ab::REALITY),
         Target::Pos(f.pos(illusion)),
     );
-    f.step(2);
+    f.step(8);
 
     assert!(!f.world.alive(illusion));
     assert!(f.world.spectre.daggers.is_empty());

@@ -7,7 +7,10 @@ abilities!(
     SUNDER
         .with_block(BlockTiming::Cast)
         .with_at_an_enemy(false)
-        .with_targets(TargetFilter::of(&[UnitKind::Hero], true))
+        .with_targets(TargetFilter::of(
+            &[UnitKind::Hero, UnitKind::CreepHero],
+            true,
+        ))
         .refusing_debuff_immune(),
     DARK_UNITY.with_granted_at(1),
 );

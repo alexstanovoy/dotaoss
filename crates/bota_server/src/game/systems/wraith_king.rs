@@ -11,8 +11,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    Dispel, DispelPower, Landed, Level, Prefer, Radius, RemovalReason, StatBonus, UnitOrder, World,
-    wire_id,
+    Dispel, DispelPower, Landed, Level, Modifier, ModifierAllegiance, ModifierExtra, Prefer,
+    Radius, RemovalReason, StatBonus, UnitOrder, World, wire_id,
 };
 use bota_core::heroes::wraith_king::data::{
     SKELETON_KING_BONE_GUARD_V as BONE_GUARD_V, SKELETON_KING_HELLFIRE_BLAST_V as HELLFIRE_BLAST_V,
@@ -387,9 +387,48 @@ impl World {
         (base.0 + 500 * hero_lvl) / 1000
     }
 
-    /// Heals Wraith King via Vampiric Spirit lifesteal when his Mortal Strike Shard curse deals damage.
+    /// Heals Wraith King via Vampiric Spirit lifesteal when his Mortal Strike Shard curse deals damage,
+    /// and stages Wraithfire Blast's 2.0s DoT so it runs after the stun duration ends.
     pub(crate) fn on_damage_wraith_king(&mut self, felt: &[Landed]) {
         for blow in felt {
+            if blow.inflictor == Some(Inflictor::Ability(Ab::WRAITHFIRE_BLAST))
+                && self.alive(blow.target)
+            {
+                let staged = self.modifiers.get(blow.target).and_then(|mods| {
+                    let stun_ticks = mods.active().find_map(|h| {
+                        (h.kind == Mk::Stunned
+                            && h.inflictor == Some(Inflictor::Ability(Ab::WRAITHFIRE_BLAST)))
+                        .then_some(h.ticks_left)
+                        .flatten()
+                    })?;
+                    let dot = mods.active().find(|h| {
+                        h.kind.effect_id() == Ef::WRAITHFIRE_BLAST_DOT
+                            && self.modifiers.extra(h).periodic_first_beat == 0
+                    })?;
+                    let Mk::Periodic { interval_ticks, .. } = dot.kind else {
+                        return None;
+                    };
+                    let dot_ticks = dot.ticks_left?;
+                    Some((*dot, stun_ticks, dot_ticks, interval_ticks))
+                });
+                if let Some((dot, stun_ticks, dot_ticks, interval_ticks)) = staged
+                    && stun_ticks > 0
+                {
+                    let total_ticks = stun_ticks.saturating_add(dot_ticks);
+                    let first_beat = stun_ticks
+                        .saturating_add(u32::from(interval_ticks.max(1)))
+                        .min(u32::from(u16::MAX)) as u16;
+                    let delayed =
+                        Modifier::new(dot.kind, dot.source, dot.inflictor, Some(total_ticks))
+                            .with_allegiance(ModifierAllegiance::Hostile)
+                            .with_ignore_sr(true)
+                            .with_extra(ModifierExtra {
+                                periodic_first_beat: first_beat,
+                                ..ModifierExtra::default()
+                            });
+                    self.put_stat_modifier(blow.target, delayed);
+                }
+            }
             if blow.inflictor == Some(Inflictor::Ability(Ab::MORTAL_STRIKE))
                 && blow.amount > 0
                 && let Some(wk) = blow.source

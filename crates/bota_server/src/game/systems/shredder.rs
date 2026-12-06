@@ -734,7 +734,7 @@ impl World {
                     true,
                 )
                 .into_iter()
-                .filter(|&enemy| self.is_hero(enemy))
+                .filter(|&enemy| self.is_non_illusion_hero(enemy))
                 .count() as i32;
             let gain = bomb
                 .shield_per_sec
@@ -874,6 +874,8 @@ impl World {
             .iter()
             .filter_map(|e| {
                 if !self.alive(e)
+                    || self.is_out_of_world(e)
+                    || self.stats.get(e).is_some_and(|s| s.invulnerable)
                     || self
                         .team
                         .get(e)

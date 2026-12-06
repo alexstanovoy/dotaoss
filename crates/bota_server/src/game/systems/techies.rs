@@ -409,7 +409,8 @@ impl World {
             caster,
             Mk::state(
                 Ef::BLAST_OFF_LEAP,
-                ModFlags::STUNNED
+                ModFlags::ROOTED
+                    .and(ModFlags::DISARMED)
                     .and(ModFlags::FLIES)
                     .and(ModFlags::FREE_PATHING),
             ),

@@ -153,7 +153,8 @@ impl World {
             let t = b.target;
             let lvl = self.carried_level(t, Ab::KRAKEN_SHELL);
             let psrc = b.source.is_some_and(|s| {
-                (self.is_hero(s) || self.owner.contains(s))
+                self.foes(s, t)
+                    && (self.is_hero(s) || self.owner.contains(s))
                     && matches!(self.team.get(s), Some(Team::Radiant | Team::Dire))
             });
             let ok = b.amount > 0 && !b.removal && !b.fatal && lvl > 0 && psrc;

@@ -414,7 +414,24 @@ fn avalanche_resists_status_once() {
     assert!(f.world.cast_tiny_avalanche(f.hero, 0, Target::Pos(aim)));
     let base = u32::from(f.world.tiny.avalanches[0].stun_ticks);
     assert!(base > 4);
-    super::modifier_funnel::assert_half_duration(&mut f, EffectId::TINY_AVALANCHE_STUN, base);
+    // Dota 7.42a: Avalanche stun ticks ignore Status Resistance so the target stays continuously stunned.
+    let mut ticks_left = None;
+    for _ in 0..30 {
+        f.step(1);
+        if let Some(left) = f.world.modifiers.get(f.foe).and_then(|mods| {
+            mods.active()
+                .find(|h| h.kind.effect_id() == EffectId::TINY_AVALANCHE_STUN)
+                .and_then(|h| h.ticks_left)
+        }) {
+            ticks_left = Some(left);
+            break;
+        }
+    }
+    assert_eq!(
+        ticks_left.expect("Avalanche stun applied"),
+        base,
+        "Avalanche stun must ignore 50% Status Resistance"
+    );
 }
 
 #[test]

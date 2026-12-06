@@ -108,6 +108,18 @@ impl World {
         let carrying_sven = scepter_charge
             && self.cast_origin_for(Some(caster), Some(AbilityId::STORM_BOLT))
                 == crate::game::CastOrigin::Primary;
+        if carrying_sven
+            && self.check_ability_spell_shield(
+                caster,
+                on,
+                AbilityId::STORM_BOLT,
+                (level + 1) as u8,
+                side,
+                self.item_wave_c.reflecting,
+            )
+        {
+            return true;
+        }
         let damage = bota_core::ability_rank_value(&rules::STORM_BOLT_DAMAGE, level)
             + if scepter_charge {
                 rules::STORM_BOLT_SCEPTER_BONUS_DAMAGE
@@ -250,7 +262,8 @@ impl World {
             proj.last_pos
         };
 
-        if self.alive(proj.target)
+        if !carrying_sven
+            && self.alive(proj.target)
             && !self.stats.get(proj.target).is_some_and(|s| s.invulnerable)
             && self.check_ability_spell_shield(
                 proj.owner,

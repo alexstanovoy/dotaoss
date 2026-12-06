@@ -721,7 +721,9 @@ impl World {
         }
         self.void_spirit.remnants[idx].creep_tick_acc = 0;
         let pct = self.lv_int(r.owner, &data.creep_damage_pct, lvl);
-        let creep_dmg = (impact_dmg * pct / 100).max(1);
+        let creep_dmg = (i64::from(impact_dmg) * i64::from(pct) * i64::from(creep_rate)
+            / (100 * i64::from(rules::TICKS_PER_SECOND)))
+        .max(1) as i32;
         for &e in in_gaze {
             if self.kind.get(e) != Some(&UnitKind::Hero) {
                 self.hits.push_back(Hit::spell(

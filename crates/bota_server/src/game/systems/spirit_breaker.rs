@@ -557,9 +557,6 @@ impl World {
             return None;
         };
         let orig = self.of_wire(id).filter(|&u| self.alive(u))?;
-        if !self.foes(enemy_caster, orig) {
-            return None;
-        }
         let def = bota_core::ability_def(ability)?;
         let orig_kind = self.kind.get(orig).copied()?;
         if !def.targets.takes(orig_kind, false)
@@ -855,12 +852,13 @@ impl World {
         gb_lvl: u8,
         idx: usize,
     ) {
-        self.end_charge_of_darkness(caster);
-        if self.is_out_of_world(target) {
-            return;
-        }
-        if gb_lvl > 0 {
+        let out_of_world = self.is_out_of_world(target);
+        if !out_of_world && gb_lvl > 0 {
             self.apply_greater_bash(caster, target, gb_lvl, 1);
+        }
+        self.end_charge_of_darkness(caster);
+        if out_of_world {
+            return;
         }
         let stun_ticks = self.lv_ticks(
             caster,
@@ -1057,7 +1055,7 @@ impl World {
 
                     let other_is_creep = self.kind.get(other).is_some_and(|&k| kind_def(k).creep);
                     let other_dmg = if other_is_creep {
-                        base_dmg * (100 - creep_pen.clamp(0, 100)) / 100
+                        base_dmg * creep_pen.clamp(0, 100) / 100
                     } else {
                         base_dmg
                     };

@@ -3,8 +3,8 @@
 
 use bota_core::{
     AbilityValue, Buff, Control, Dec, ItemPotency, ModifierKind as MK, Odds, Stat as S, Striker,
-    clamp_to_map, facing_towards, headshot_knockback_distance, keen_scope_damage, point_ahead,
-    rules as r,
+    clamp_to_map, facing_towards, headshot_knockback_distance, keen_scope_per_100_milli,
+    point_ahead, rules as r,
 };
 use bota_proto::{
     AbilityId as A, Angle, DamageKind as D, EffectId as E, Fixed, Inflictor, Target, Team,
@@ -270,6 +270,8 @@ impl World {
             self.ensure_stats(v);
         }
         if self.alive(src.0)
+            && !self.rooted(src.0)
+            && !self.leashed(src.0)
             && self
                 .pos(src.0)
                 .is_some_and(|pos| dist_units(pos, at) <= radius)
@@ -278,21 +280,25 @@ impl World {
         }
     }
 
-    /// Innate — Keen Scope: distance-scaled bonus Physical attack damage.
+    /// Innate — Keen Scope: distance-scaled percentage bonus Physical attack damage (excludes buildings).
     pub(crate) fn keen_scope_bonus(&self, atk: Entity, target: Entity) -> i32 {
         if !self.has_ability_or_innate(atk, A::KEEN_SCOPE)
             || self.broken(atk)
             || self.wears_illusion(atk)
+            || self.structure(target)
         {
             return 0;
         }
-        let (Some(from), Some(to)) = (self.pos(atk), self.pos(target)) else {
+        let (Some(from), Some(to), Some(stats)) =
+            (self.pos(atk), self.pos(target), self.stats.get(atk))
+        else {
             return 0;
         };
-        keen_scope_damage(
-            dist_units(from, to),
-            self.level.get(atk).map_or(1, |l| l.0.max(1)),
-        )
+        let dist = dist_units(from, to).max(0);
+        let level = self.level.get(atk).map_or(1, |l| l.0.max(1));
+        let per_100_milli = keen_scope_per_100_milli(level);
+        ((i64::from(stats.damage.max(0)) * i64::from(dist) * i64::from(per_100_milli))
+            / (i64::from(r::KEEN_SCOPE_DISTANCE) * 100_000)) as i32
     }
 
     /// R — Assassinate: crosshair reveal during windup, tracking shot, Scepter stun, kill refresh.

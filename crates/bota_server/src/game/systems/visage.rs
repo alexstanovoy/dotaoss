@@ -350,6 +350,11 @@ impl World {
             h.kind.effect_id() == EffectId::SILENT_AS_THE_GRAVE && h.source == Some(caster)
         });
         self.grant_silent_as_the_grave_bonus(caster, unit);
+        if unit == caster {
+            for familiar in self.visage_familiars_of(caster) {
+                self.grant_silent_as_the_grave_bonus(caster, familiar);
+            }
+        }
         true
     }
 
@@ -627,7 +632,7 @@ impl World {
             if blow.removal || blow.amount <= 0 {
                 continue;
             }
-            if !soul_carriers.is_empty() && self.is_hero(blow.target) {
+            if !soul_carriers.is_empty() && self.is_non_illusion_hero(blow.target) {
                 self.record_soul_assumption_damage(blow, &soul_carriers);
             }
             self.try_shed_cloak_layer(blow);
@@ -958,13 +963,12 @@ impl World {
                         incoming_damage_pct: -reduction,
                         ..StatDelta::ZERO
                     },
-                    ModFlags::FLIES.and(ModFlags::FLYING_VISION),
+                    ModFlags::NONE,
                 ),
                 Some(owner),
                 Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
                 None,
             )
-            .with_breakable(true)
             .with_cached_radius(Some(i32::from(reduction))),
         );
     }

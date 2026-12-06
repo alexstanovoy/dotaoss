@@ -49,6 +49,7 @@ pub struct ActiveSandStorm {
     pub invisible: bool,
     pub slow_pct: i16,
     pub blind_pct: i16,
+    pub keep_invis_tick: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -127,7 +128,7 @@ impl World {
         }
         self.place_unit(caster, landing, RelocationCause::Blink);
         self.forget_walk(caster);
-        self.reset_sand_storm_fade(caster);
+        self.finish_burrowstrike_sand_storm(caster, landing);
 
         self.hit_burrowstrike_targets(caster, side, idx, from, landing);
         self.schedule_burrowstrike_trail(caster, side, idx, from, landing);
@@ -260,6 +261,7 @@ impl World {
         let blind_pct = self.lv_int(caster, &data.blind_pct, idx).clamp(0, 100) as i16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
+        self.disjoint(caster);
         self.end_sand_storm(caster);
         if self.sand_king.storms.len() >= MAX_SAND_STORMS {
             let old = self.sand_king.storms.remove(0);
@@ -280,6 +282,7 @@ impl World {
             invisible: false,
             slow_pct,
             blind_pct,
+            keep_invis_tick: None,
         });
         self.apply_ability_stat_mod(
             caster,
@@ -291,10 +294,38 @@ impl World {
         true
     }
 
+    fn finish_burrowstrike_sand_storm(&mut self, caster: Entity, landing: Vec2) {
+        let mut inside_any = false;
+        for index in 0..self.sand_king.storms.len() {
+            if self.sand_king.storms[index].owner != caster {
+                continue;
+            }
+            let center = self.sand_king.storms[index].center;
+            let widened_rad = self.widened_of(caster, self.sand_king.storms[index].radius);
+            if landing.within(center, widened_rad) {
+                inside_any = true;
+                self.sand_king.storms[index].fade_left = 0;
+                self.sand_king.storms[index].invisible = true;
+                self.sand_king.storms[index].keep_invis_tick = Some(self.tick);
+            }
+        }
+        if inside_any {
+            self.set_sand_storm_invis(caster, true);
+        } else {
+            self.reset_sand_storm_fade(caster);
+        }
+    }
+
     pub(crate) fn reset_sand_storm_fade(&mut self, caster: Entity) {
         let mut broke_invis = false;
+        let tick = self.tick;
         for s in &mut self.sand_king.storms {
             if s.owner == caster {
+                if s.keep_invis_tick == Some(tick) {
+                    s.keep_invis_tick = None;
+                    continue;
+                }
+                s.keep_invis_tick = None;
                 s.fade_left = s.fade_delay;
                 if s.invisible {
                     s.invisible = false;

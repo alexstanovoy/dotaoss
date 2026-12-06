@@ -65,14 +65,41 @@ impl World {
             return false;
         };
         if lvl > rules::SALTWATER_SHIV_MS_STEAL.len()
+            || !self.attack_ready(c)
             || !self.alive(c)
             || self.disarmed(c)
             || !self.open_to_attack_from(c, on)
         {
             return false;
         }
+        self.set_orb_attack_cooldown(c);
+        let hits_before = self.hits.len();
         self.strike(c, on, &st);
-        self.apply_saltwater_shiv(c, on, lvl);
+        let mut tagged = false;
+        for hit in self.hits.iter_mut().skip(hits_before) {
+            if hit.attack && hit.source == Some(c) && hit.target == on && hit.inflictor.is_none() {
+                hit.inflictor = Some(Inflictor::Ability(AbilityId::SALTWATER_SHIV));
+                tagged = true;
+                break;
+            }
+        }
+        if !tagged {
+            // Ranged Ability Draft carrier: tag the launched projectile instead.
+            let last_proj = self
+                .entities
+                .iter()
+                .filter(|&entity| {
+                    self.projectile.get(entity).is_some_and(|proj| {
+                        proj.source == Some(c) && proj.target == on && proj.inflictor.is_none()
+                    })
+                })
+                .last();
+            if let Some(entity) = last_proj
+                && let Some(proj) = self.projectile.get_mut(entity)
+            {
+                proj.inflictor = Some(Inflictor::Ability(AbilityId::SALTWATER_SHIV));
+            }
+        }
         true
     }
 
@@ -187,7 +214,22 @@ impl World {
                 count,
             };
             self.put_mod(s, kind, s, AbilityId::ESSENCE_SHIFT, None);
+            self.add_modifier_stacks(
+                fall.root,
+                Some(s),
+                Some(Inflictor::Ability(AbilityId::ESSENCE_SHIFT)),
+                EffectId::ESSENCE_SHIFT_DEBUFF,
+                bota_core::Dispel::No,
+                1,
+                u16::MAX,
+                bota_core::StatDelta {
+                    agi_tenths: -10,
+                    ..bota_core::StatDelta::ZERO
+                },
+                None,
+            );
             self.ensure_stats(s);
+            self.ensure_stats(fall.root);
         }
     }
 
@@ -238,6 +280,19 @@ impl World {
 
     pub(crate) fn on_neutral_damage_slark(&mut self, felt: &[Landed]) {
         for blow in felt {
+            if blow.attack
+                && blow.inflictor == Some(Inflictor::Ability(AbilityId::SALTWATER_SHIV))
+                && let Some(by) = blow.source
+                && self.alive(by)
+                && self.alive(blow.target)
+                && self.foes(by, blow.target)
+            {
+                let lvl = usize::from(
+                    self.carried_level(by, AbilityId::SALTWATER_SHIV)
+                        .saturating_sub(1),
+                );
+                self.apply_saltwater_shiv(by, blow.target, lvl);
+            }
             let neutral =
                 blow.source.and_then(|s| self.team.get(s).copied()) == Some(Team::Neutral);
             if blow.amount > 0
@@ -268,6 +323,9 @@ impl World {
             .entities
             .iter()
             .filter_map(|e| {
+                if self.is_debuff_immune(e) {
+                    return None;
+                }
                 let (a, lim) = self
                     .alive(e)
                     .then(|| self.modifiers.get(e).and_then(SlarkState::pounce_leash))

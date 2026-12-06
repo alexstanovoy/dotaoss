@@ -221,7 +221,30 @@ impl World {
             },
             ModFlags::UNDISPELLABLE.when(undispellable),
         );
-        self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::CORROSIVE_HAZE, Some(duration));
+        let mut incoming = Modifier::new(
+            debuff,
+            Some(caster),
+            Some(Inflictor::Ability(Ab::CORROSIVE_HAZE)),
+            Some(duration),
+        );
+        self.adjust_modifier_duration(on, &mut incoming);
+        let existing_left = self
+            .modifiers
+            .get(on)
+            .and_then(|mods| {
+                mods.active()
+                    .filter(|h| h.kind.effect_id() == Ef::SLARDAR_AMPLIFY_DAMAGE)
+                    .filter_map(|h| h.ticks_left)
+                    .max()
+            })
+            .unwrap_or(0);
+        if existing_left > incoming.ticks_left.unwrap_or(0) {
+            incoming.ticks_left = Some(existing_left);
+            incoming.ticks_total = Some(existing_left);
+        }
+        incoming = incoming.with_ignore_sr(true);
+        self.put_modifier(on, incoming);
+        self.ensure_stats(on);
 
         let puddle_radius = self.widened_of(
             caster,

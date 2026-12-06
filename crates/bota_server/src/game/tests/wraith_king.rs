@@ -79,11 +79,21 @@ fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_and_talents() {
     // A level-one Pudge resists 27% (25% base, 0.125% for each of his 16 intelligence): 140 -> 102.2.
     assert_eq!(impact, [103], "L4 Wraithfire Blast impact");
 
-    // Step 65 more ticks for the two 1.0s DoT ticks (80 Magical each -> 58.4).
+    // During the 1.8s (54-tick) stun, no DoT ticks fire yet.
+    assert!(
+        f.step_hits(54, f.foe).is_empty(),
+        "Wraithfire Blast DoT must not tick while the 1.8s stun is still running"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::WRAITHFIRE_BLAST_DOT),
+        "Wraithfire Blast 2.0s DoT must remain active after the stun expires"
+    );
+
+    // Step 65 more ticks for the two 1.0s post-stun DoT ticks (80 Magical each -> 58.4).
     assert_eq!(
         f.step_hits(65, f.foe),
         [59, 59],
-        "L4 Wraithfire Blast DoT over 2.0s"
+        "L4 Wraithfire Blast DoT over 2.0s after stun ends"
     );
     assert!(!f.has_effect(f.foe, EffectId::WRAITHFIRE_BLAST_DOT));
 

@@ -1155,9 +1155,12 @@ fn tiny_shard_toss_bonus_damage_excludes_tossed_unit() {
     };
     let tossed_dmg = toss_dmg(axe_id);
     let landed_on_dmg = toss_dmg(sven_id);
+    let expected_landed_min = tossed_dmg * 118 / 100;
+    let expected_landed_max = (tossed_dmg * 122 + 99) / 100;
     assert!(
-        tossed_dmg < landed_on_dmg,
-        "expected Shard Toss +20% landing bonus to apply to Sven ({landed_on_dmg}) but NOT the tossed unit Axe (got {tossed_dmg})"
+        tossed_dmg < landed_on_dmg
+            && (expected_landed_min..=expected_landed_max).contains(&landed_on_dmg),
+        "expected Shard Toss +20% landing bonus to apply to Sven ({landed_on_dmg}, expected {expected_landed_min}..={expected_landed_max}) but NOT the tossed unit Axe (got {tossed_dmg})"
     );
 }
 
@@ -1229,6 +1232,12 @@ fn tiny_tree_grab_cooldown_starts_when_tree_is_thrown() {
         has_effect(game.hero(0), EffectId::TINY_TREE_GRAB),
         "fixture: Tiny must still hold the grabbed tree before throwing"
     );
+    let grab_slot = game.ability_slot(0, AbilityId::TINY_TREE_GRAB).0 as usize;
+    assert_eq!(
+        game.hero(0).abilities[grab_slot].cooldown_left,
+        0,
+        "Tree Grab cooldown must not start while holding the grabbed tree"
+    );
     game.cast(
         0,
         AbilityId::TINY_TOSS_TREE,
@@ -1236,10 +1245,9 @@ fn tiny_tree_grab_cooldown_starts_when_tree_is_thrown() {
     );
     game.until(20, |g| !has_effect(g.hero(0), EffectId::TINY_TREE_GRAB));
 
-    let grab_slot = game.ability_slot(0, AbilityId::TINY_TREE_GRAB).0 as usize;
     let cd_left = game.hero(0).abilities[grab_slot].cooldown_left;
     assert!(
-        cd_left >= 450,
+        cd_left >= 470,
         "expected Tree Grab L1 cooldown (480 ticks) to begin when the tree is thrown, got cooldown_left={cd_left}"
     );
 }
@@ -1364,9 +1372,11 @@ fn viper_illusion_deals_scaled_predator_damage() {
         } if *src == ill_id && *target == axe_id => Some(*amount),
         _ => None,
     });
+    // L10 ranged Manta illusion (28% dealt_bp) vs 40% HP Axe: Predator deals ~28% of real Viper's
+    // Predator physical damage (~3 vs ~12 post-armor).
     assert!(
-        predator_dmg.is_some_and(|dmg| dmg > 0),
-        "expected Viper Manta illusion to apply scaled Predator magical damage against a 40% HP hero, got {predator_dmg:?}"
+        predator_dmg.is_some_and(|dmg| (1..=6).contains(&dmg)),
+        "expected Viper Manta illusion to apply 28%-scaled Predator physical damage against a 40% HP hero, got {predator_dmg:?}"
     );
 }
 

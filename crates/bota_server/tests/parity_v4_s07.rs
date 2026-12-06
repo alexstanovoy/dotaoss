@@ -717,9 +717,12 @@ fn templar_assassin_psionic_projection_is_interrupted_by_root() {
     m.wait(75);
 
     let end_pos = m.hero(0).pos;
+    let proj_slot = m.slot(0, AbilityId::PSIONIC_PROJECTION).0 as usize;
+    let proj_cd = m.hero(0).abilities[proj_slot].cooldown_left;
     assert!(
-        end_pos.within(start_pos, Fixed::from_int(100)),
-        "Root (Frostbite) must interrupt Psionic Projection channel so TA stays near {start_pos:?}, but TA teleported to {end_pos:?}"
+        end_pos == start_pos && m.hero(0).channel.is_none() && proj_cd > 0,
+        "Root (Frostbite) must immediately interrupt Psionic Projection leaving TA at {start_pos:?} with channel ended and ability on cooldown (end={end_pos:?}, channel={:?}, cd={proj_cd})",
+        m.hero(0).channel
     );
 }
 
@@ -748,6 +751,7 @@ fn templar_assassin_second_stacking_meld_applies_armor_cut_before_damage() {
     let refresher = m.give(0, "item_refresher");
     m.wait(rules::FOUNTAIN_HEAL_LINGER_TICKS + 2);
 
+    let axe_armor_before = m.hero(1).armor;
     let axe = m.handle(0, 1);
 
     // First Meld strike (armor drops from base+20 by -8 before damage).
@@ -816,6 +820,12 @@ fn templar_assassin_second_stacking_meld_applies_armor_cut_before_damage() {
     assert_eq!(
         meld_stacks, 2,
         "fixture: both Meld armor debuffs stacked on target"
+    );
+    assert_eq!(
+        m.hero(1).armor,
+        axe_armor_before - Fixed::from_int(16),
+        "two stacking L4 Meld strikes must reduce target armor by exact -16 (before={axe_armor_before:?}, after={:?})",
+        m.hero(1).armor
     );
     // At ~22.3 armor, -8 armor (14.3 -> ~0.538x -> ~108 dmg) vs -16 armor (6.3 -> ~0.725x -> ~145 dmg)
     // raises the deterministic 200-damage Meld physical bonus hit by ~37 damage.
@@ -890,12 +900,9 @@ fn ursa_can_cast_earthshock_in_place_while_rooted() {
 /// Dota 7.41–7.42a: Consuming Eldwurm's Edda grants `+25%` of Winter Wyvern's
 /// **base** Intelligence at consumption time. Carried Intelligence items (such
 /// as Mystic Staff) must not inflate the permanent Intelligence granted.
-/// NOTE (DOTA_BUG): Real Dota 7.42a (build 6997) scales the grant off total
-/// Intelligence (including carried items), contradicting its own 7.41 patch
-/// notes; kept pending owner ruling.
 #[test]
 fn eldwurms_edda_scales_only_from_base_intelligence_not_item_intelligence() {
-    let run = |with_staffs: bool| -> Fixed {
+    let run = |with_staffs: bool| -> (Fixed, Fixed) {
         let mut m = Match::new(&[
             (Team::Radiant, HeroId::WINTER_WYVERN),
             (Team::Dire, HeroId::AXE),
@@ -904,6 +911,7 @@ fn eldwurms_edda_scales_only_from_base_intelligence_not_item_intelligence() {
         m.place(1, east(1200));
         m.cheat(0, Cheat::StartGame);
         m.learn_to(0, AbilityId::ARCTIC_BURN, 1);
+        let base_int_before = m.hero(0).attributes.intelligence;
         let s1 = if with_staffs {
             Some(m.give(0, "item_mystic_staff"))
         } else {
@@ -935,11 +943,17 @@ fn eldwurms_edda_scales_only_from_base_intelligence_not_item_intelligence() {
             );
         }
         m.wait(2);
-        m.hero(0).attributes.intelligence
+        (base_int_before, m.hero(0).attributes.intelligence)
     };
 
-    let int_naked = run(false);
-    let int_with_staffs = run(true);
+    let (base_int, int_naked) = run(false);
+    let (_, int_with_staffs) = run(true);
+    let expected_bonus = Fixed::from_int((base_int * Fixed::from_ratio(25, 100)).to_int());
+    assert_eq!(
+        int_naked,
+        base_int + expected_bonus,
+        "Eldwurm's Edda must grant +25% of base Intelligence ({expected_bonus} over {base_int}), got {int_naked}"
+    );
     assert_eq!(
         int_with_staffs, int_naked,
         "Eldwurm's Edda must scale from base Intelligence only; carrying 2x Mystic Staff (+50 item Int) inflated permanent Int from {int_naked} to {int_with_staffs}"

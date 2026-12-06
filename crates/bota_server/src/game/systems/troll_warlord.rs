@@ -66,6 +66,7 @@ pub struct TrollWarlordState {
     pub fervor_targets: Vec<FervorTarget>,
     pub axes: Vec<WhirlingAxes>,
     pub trance_units: Vec<BattleTranceLock>,
+    pub melee_units: Vec<Entity>,
 }
 
 impl TrollWarlordState {
@@ -74,8 +75,12 @@ impl TrollWarlordState {
             fervor_targets,
             axes,
             trance_units,
+            melee_units,
         } = self;
-        fervor_targets.is_empty() && axes.is_empty() && trance_units.is_empty()
+        fervor_targets.is_empty()
+            && axes.is_empty()
+            && trance_units.is_empty()
+            && melee_units.is_empty()
     }
 }
 impl World {
@@ -106,6 +111,7 @@ impl World {
             }
             lock.unit != entity
         });
+        self.troll_warlord.melee_units.retain(|&u| u != entity);
         self.remove_modifiers_where(entity, RemovalReason::Consumed, |h| {
             matches!(
                 h.kind.effect_id(),
@@ -114,23 +120,58 @@ impl World {
         });
     }
 
+    fn melee_stance_armor_tenths(&self, unit: Entity) -> i16 {
+        if self.broken(unit) {
+            return 0;
+        }
+        let interval = self
+            .lv_int(
+                unit,
+                &TROLL_WARLORD_SWITCH_STANCE_V.attack_speed_interval,
+                0,
+            )
+            .max(1);
+        let per = self
+            .lv_int(unit, &TROLL_WARLORD_SWITCH_STANCE_V.armor_per_interval, 0)
+            .max(0);
+        let base_as =
+            bota_core::heroes::troll_warlord::data::NPC_DOTA_HERO_TROLL_WARLORD.base_attack_speed;
+        let bonus_as = self
+            .stats
+            .get(unit)
+            .map_or(0, |s| (s.attack_speed.to_int() - base_as).max(0));
+        ((bonus_as / interval) * per * 10).clamp(0, i32::from(i16::MAX)) as i16
+    }
+
     /// Innate — Switch Stance: toggles between Ranged (default) and Melee stance.
     pub(crate) fn cast_switch_stance(&mut self, caster: Entity) -> bool {
         if !self.alive(caster) {
             return false;
         }
         if self.is_troll_melee(caster) {
+            self.troll_warlord.melee_units.retain(|&u| u != caster);
             self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == EffectId::TROLL_MELEE_STANCE
             });
         } else {
+            let armor_tenths = self.melee_stance_armor_tenths(caster);
             self.apply_ability_mod(
                 caster,
-                ModifierKind::state(EffectId::TROLL_MELEE_STANCE, ModFlags::NONE),
+                ModifierKind::stat_mod(
+                    EffectId::TROLL_MELEE_STANCE,
+                    StatDelta {
+                        armor_tenths,
+                        ..StatDelta::ZERO
+                    },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 AbilityId::SWITCH_STANCE,
                 None,
             );
+            if !self.troll_warlord.melee_units.contains(&caster) {
+                self.troll_warlord.melee_units.push(caster);
+            }
         }
         self.ensure_stats(caster);
         true
@@ -564,7 +605,7 @@ impl World {
                     status_resist_pct: status_res,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
+                flags: ModFlags::PHASED,
                 stackable: false,
             },
             Some(caster),
@@ -622,6 +663,11 @@ impl World {
 
     pub(crate) fn locks_trance_commands(&self, unit: Entity) -> bool {
         self.has_effect(unit, EffectId::BATTLE_TRANCE)
+            && self
+                .troll_warlord
+                .trance_units
+                .iter()
+                .any(|lock| lock.unit == unit && lock.target.is_some())
     }
 
     fn trance_target(&self, lock: BattleTranceLock, candidates: &Candidates) -> Option<Entity> {
@@ -652,7 +698,7 @@ impl World {
         let mut locks = std::mem::take(&mut self.troll_warlord.trance_units);
         locks.retain_mut(|lock| {
             let unit = lock.unit;
-            if !self.alive(unit) || !self.locks_trance_commands(unit) {
+            if !self.alive(unit) || !self.has_effect(unit, EffectId::BATTLE_TRANCE) {
                 self.clear_trance_attack(unit, lock.target);
                 return false;
             }
@@ -693,16 +739,56 @@ impl World {
                 } = &mut held.kind
                 {
                     *flags = if attacking {
-                        ModFlags::UNSLOWABLE
+                        ModFlags::PHASED.and(ModFlags::UNSLOWABLE)
                     } else {
-                        ModFlags::NONE
+                        ModFlags::PHASED
                     };
                 }
             }
         }
     }
 
+    fn tick_melee_stance_armor(&mut self) {
+        if self.troll_warlord.melee_units.is_empty() {
+            return;
+        }
+        let mut units = std::mem::take(&mut self.troll_warlord.melee_units);
+        units.retain(|&unit| {
+            if !self.alive(unit) || !self.is_troll_melee(unit) {
+                return false;
+            }
+            let armor_tenths = self.melee_stance_armor_tenths(unit);
+            let mut changed = false;
+            if let Some(mods) = self.modifiers.get_mut(unit) {
+                for held in &mut mods.0 {
+                    if let ModifierKind::StatMod {
+                        effect: EffectId::TROLL_MELEE_STANCE,
+                        delta,
+                        ..
+                    } = &mut held.kind
+                        && delta.armor_tenths != armor_tenths
+                    {
+                        delta.armor_tenths = armor_tenths;
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                self.ensure_stats(unit);
+            }
+            true
+        });
+        self.troll_warlord.melee_units = units;
+    }
+
     pub(crate) fn tick_troll_warlord(&mut self) {
+        if self.troll_warlord.axes.is_empty()
+            && self.troll_warlord.trance_units.is_empty()
+            && self.troll_warlord.melee_units.is_empty()
+        {
+            return;
+        }
+        self.tick_melee_stance_armor();
         if self.troll_warlord.axes.is_empty() && self.troll_warlord.trance_units.is_empty() {
             return;
         }

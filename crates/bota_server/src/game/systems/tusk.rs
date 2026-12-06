@@ -27,9 +27,6 @@ use bota_core::heroes::tusk::data::{
 /// Collision radius of each semicircular Ice Shards barrier segment.
 const ICE_SHARD_WALL_RADIUS: i32 = 48;
 
-/// Walrus PUNCH! slow percentage after landing (matches Dota 7.42).
-const WALRUS_PUNCH_SLOW_PCT: i16 = 40;
-
 impl World {
     /// Q — Ice Shards: launches a linear projectile that damages enemies along its path (Magical,
     /// hits BKB in 7.42) and forms an impassable semicircular ice barrier at the target point.
@@ -502,20 +499,7 @@ impl World {
             Ab::WALRUS_PUNCH,
             Some(air_ticks),
         );
-        self.apply_ability_stat_mod(
-            target,
-            Mk::stat_mod(
-                Ef::TUSK_WALRUS_PUNCH_SLOW,
-                StatDelta {
-                    move_speed_pct: -WALRUS_PUNCH_SLOW_PCT,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
-            Some(caster),
-            Ab::WALRUS_PUNCH,
-            Some(air_ticks),
-        );
+        self.ensure_stats(target);
     }
 
     /// The air stun and slow carried by a Walrus PUNCH! hit.

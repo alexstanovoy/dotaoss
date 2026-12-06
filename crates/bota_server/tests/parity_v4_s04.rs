@@ -1638,14 +1638,14 @@ fn spirit_breaker_charge_primary_target_receives_charged_greater_bash_damage() {
     m.cheat(
         1,
         Cheat::Teleport {
-            at: ARENA + Vec2::from_ints(600, 0),
+            at: ARENA + Vec2::from_ints(1600, 0),
         },
     );
     m.clear_events();
 
     let axe_for_sb = m.hero_handle(0, 1);
     m.cast(0, AbilityId::CHARGE_OF_DARKNESS, Target::Unit(axe_for_sb));
-    m.wait(60);
+    m.wait(120);
 
     let bash_dmg: i32 = m
         .damage_to(
@@ -1814,9 +1814,9 @@ fn spirit_breaker_scepter_cascading_bash_deals_20_pct_damage_to_creeps() {
         !creep_bash_dmg.is_empty(),
         "Scepter cascading bash must hit an enemy creep behind knocked-back Axe"
     );
-    // 20% of ~118 base dmg = ~24 (buggy 80% deals ~94).
+    // 20% of ~118 base dmg = ~24 (exact range 20..=28; buggy 80% deals ~94).
     assert!(
-        creep_bash_dmg[0] <= 35,
+        (18..=28).contains(&creep_bash_dmg[0]),
         "Scepter cascading bash must deal 20% damage to creeps (~24), got {}",
         creep_bash_dmg[0]
     );

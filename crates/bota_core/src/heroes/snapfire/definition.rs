@@ -24,6 +24,10 @@ abilities!(SPIT_CREEP.with_scepter(true).with_hidden(false),);
 
 pub const MORTIMER_KISSES: AbilityDef = AbilityDef {
     duration: ticks_of_ms(5500),
+    channel: crate::ChannelPolicy {
+        move_speed_pct: 1,
+        allows_items: false,
+    },
     ..ability_from_data(AbilityId::MORTIMER_KISSES, &data::SNAPFIRE_MORTIMER_KISSES)
 };
 

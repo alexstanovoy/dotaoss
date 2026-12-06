@@ -44,9 +44,9 @@ const MORTIMER_KISSES_TRAVEL: LobTravel = LobTravel {
 };
 
 impl World {
-    /// Innate — Boomstick: returns bonus flat attack damage (0..35% of `base_damage`) scaled
+    /// Innate — Boomstick: returns bonus outgoing damage (0..35% of `base_damage`) scaled
     /// inversely by distance between `attacker` and `target` (`distance_threshold_min`..`max`).
-    /// Respects Break and excludes illusions.
+    /// Applies to attacks and abilities, respects Break, and excludes illusions and buildings.
     pub(crate) fn boomstick_bonus_damage(
         &self,
         attacker: Entity,
@@ -56,6 +56,7 @@ impl World {
         if base_damage <= 0
             || self.broken(attacker)
             || self.wears_illusion(attacker)
+            || self.structure(target)
             || !self.has_ability_or_innate(attacker, Ab::BOOMSTICK)
         {
             return 0;
@@ -71,16 +72,16 @@ impl World {
             rules::units(self.lv_int(attacker, &BOOMSTICK_V.distance_threshold_max, 0)).raw,
         )
         .max(min_d + 1);
-        let amp_min = i64::from(self.lv_int(attacker, &BOOMSTICK_V.damage_amp_min, 0));
-        let amp_max = i64::from(self.lv_int(attacker, &BOOMSTICK_V.damage_amp_max, 0));
-        let amp_pct = if dist_raw <= min_d {
-            amp_max
+        let amp_min_bp = i64::from(self.lv_int(attacker, &BOOMSTICK_V.damage_amp_min, 0)) * 100;
+        let amp_max_bp = i64::from(self.lv_int(attacker, &BOOMSTICK_V.damage_amp_max, 0)) * 100;
+        let amp_bp = if dist_raw <= min_d {
+            amp_max_bp
         } else if dist_raw >= max_d {
-            amp_min
+            amp_min_bp
         } else {
-            amp_min + (amp_max - amp_min) * (max_d - dist_raw) / (max_d - min_d)
+            amp_min_bp + (amp_max_bp - amp_min_bp) * (max_d - dist_raw) / (max_d - min_d)
         };
-        (i64::from(base_damage) * amp_pct / 100).max(0) as i32
+        (i64::from(base_damage) * amp_bp / 10_000).max(0) as i32
     }
 
     /// Q — Scatterblast: cone blast dealing Magical damage (hits BKB in 7.42) + 100% MS/AS slow.
@@ -104,11 +105,74 @@ impl World {
         let dir = super::cast_helpers::unit_dir_or_facing(from, raw_to, fallback);
         let cast_range = self.reach_of(caster, SCATTERBLAST_DATA.cast_range[0]);
         let start_r = self.lv_int(caster, &SCATTERBLAST_V.blast_width_initial, level);
-        let end_r = self.lv_int(caster, &SCATTERBLAST_V.blast_width_end, level);
+        let end_r = self
+            .widened_of(
+                caster,
+                self.lv_int(caster, &SCATTERBLAST_V.blast_width_end, level),
+            )
+            .to_int();
 
-        let victims = self.enemies_in_cone(caster, from, dir, cast_range, start_r, end_r, true);
+        let victims = self.scatterblast_cone_targets(caster, from, dir, cast_range, start_r, end_r);
         self.scatterblast_targets(caster, level, from, victims);
         true
+    }
+
+    /// Scatterblast cone: `blast_width_initial` is fixed (no `affected_by_aoe_increase`),
+    /// while `blast_width_end` is widened by AoE bonuses.
+    fn scatterblast_cone_targets(
+        &self,
+        caster: Entity,
+        origin: Vec2,
+        dir: Vec2,
+        length: i32,
+        start_r: i32,
+        end_r: i32,
+    ) -> Vec<Entity> {
+        let Some(side) = self.team.get(caster).copied() else {
+            return Vec::new();
+        };
+        let fallback = self
+            .transform
+            .get(caster)
+            .map_or(Angle::default(), |t| t.facing);
+        let (dx_milli, dy_milli, _) =
+            super::ground_wave::unit_dir_milli(origin, origin + dir, fallback);
+        let len = i64::from(length.max(1));
+
+        self.entities
+            .iter()
+            .filter(|&other| {
+                if !self.valid_spell_hit_enemy(side, other, true) {
+                    return false;
+                }
+                let Some(vpos) = self.pos(other) else {
+                    return false;
+                };
+                let hull = i64::from(self.hull.get(other).map_or(0, |h| h.bound.to_int()));
+                let rx = i64::from(vpos.x.to_int()) - i64::from(origin.x.to_int());
+                let ry = i64::from(vpos.y.to_int()) - i64::from(origin.y.to_int());
+                let dx = i64::from(dx_milli);
+                let dy = i64::from(dy_milli);
+                let fwd = (rx.saturating_mul(dx) + ry.saturating_mul(dy)) / 1000;
+                let perp = (rx.saturating_mul(-dy) + ry.saturating_mul(dx)).abs() / 1000;
+                if fwd < -hull || fwd > len + hull {
+                    return false;
+                }
+                let t = fwd.clamp(0, len);
+                let allowed_r = i64::from(start_r) + i64::from(end_r - start_r) * t / len + hull;
+                if perp > allowed_r {
+                    return false;
+                }
+                if fwd < 0 {
+                    isqrt64(rx * rx + ry * ry) <= i64::from(start_r) + hull
+                } else if fwd > len {
+                    let ex = fwd - len;
+                    isqrt64(ex * ex + perp * perp) <= i64::from(end_r) + hull
+                } else {
+                    true
+                }
+            })
+            .collect()
     }
 
     fn scatterblast_targets(
@@ -138,9 +202,10 @@ impl World {
             } else {
                 base_dmg
             };
+            let dmg = dmg + self.boomstick_bonus_damage(caster, v, dmg);
             self.push_spell_hit(Some(caster), Ab::SCATTERBLAST, v, dmg, Dk::Magical, amp);
 
-            if self.alive(v) {
+            if self.alive(v) && !self.is_debuff_immune(v) {
                 self.slow_with_scatterblast(caster, v, level, point_blank);
                 if point_blank && shard_stun_ticks > 0 {
                     self.apply_ability_mod(
@@ -868,6 +933,7 @@ impl World {
     /// Per-tick Snapfire update: advances Firesnap Cookie hops, Gobble Up belly timers, and
     /// in-flight Mortimer Kisses / Spit Out magma globs.
     pub(crate) fn tick_snapfire(&mut self) {
+        self.retarget_mortimer_channels();
         self.tick_snapfire_hops();
         self.tick_snapfire_gobbles();
         self.tick_snapfire_globs();
@@ -877,6 +943,48 @@ impl World {
                 self.alive(s.owner) && self.has_effect(s.owner, Ef::SNAPFIRE_LIL_SHREDDER_BUFF)
             });
             self.snapfire.shredders = shredders;
+        }
+    }
+
+    fn retarget_mortimer_channels(&mut self) {
+        for index in 0..self.snapfire.channels.len() {
+            let (caster, min_r, max_r) = {
+                let chan = self.snapfire.channels[index];
+                (chan.caster, chan.min_range, chan.max_range)
+            };
+            let Some(from) = self.pos(caster) else {
+                continue;
+            };
+            let desired = self.orders.get(caster).and_then(|o| match o.current {
+                crate::game::UnitOrder::Move { pos } => Some(pos),
+                crate::game::UnitOrder::Direction { by } => Some(from + by),
+                _ => None,
+            });
+            if let Some(raw_to) = desired {
+                let aim = clamp_to_map(if raw_to == from {
+                    let facing = self
+                        .transform
+                        .get(caster)
+                        .map_or(Angle::default(), |t| t.facing);
+                    point_ahead(from, facing, min_r)
+                } else if from.within(raw_to, min_r) {
+                    point_ahead(from, facing_towards(from, raw_to), min_r)
+                } else if !from.within(raw_to, max_r) {
+                    move_towards(from, raw_to, max_r)
+                } else {
+                    raw_to
+                });
+                self.snapfire.channels[index].target_pos = aim;
+                if aim != from
+                    && let Some(tr) = self.transform.get_mut(caster)
+                {
+                    tr.facing = facing_towards(from, aim);
+                }
+                if let Some(orders) = self.orders.get_mut(caster) {
+                    orders.current = crate::game::UnitOrder::Stand;
+                }
+                self.forget_walk(caster);
+            }
         }
     }
 
@@ -925,11 +1033,13 @@ impl World {
                 true,
             );
             for v in victims {
+                let impact_dmg = hop.impact_damage
+                    + self.boomstick_bonus_damage(hop.caster, v, hop.impact_damage);
                 self.push_spell_hit(
                     Some(hop.caster),
                     Ab::FIRESNAP_COOKIE,
                     v,
-                    hop.impact_damage,
+                    impact_dmg,
                     Dk::Magical,
                     hop.damage_amp_bp,
                 );
@@ -1038,6 +1148,14 @@ impl World {
         }
         if let Some(p) = g.passenger {
             self.release_gobble_unit(p, g.target_pos);
+            if self.alive(p)
+                && self
+                    .kind
+                    .get(p)
+                    .is_some_and(|&kind| bota_core::kind_def(kind).creep)
+            {
+                self.kill_by_hp_removal(g.owner, p);
+            }
         }
         let ability = if g.from_spit {
             Ab::SPIT_CREEP
@@ -1052,11 +1170,13 @@ impl World {
         );
         for v in victims {
             if g.impact_damage > 0 {
+                let impact_dmg =
+                    g.impact_damage + self.boomstick_bonus_damage(g.owner, v, g.impact_damage);
                 self.push_spell_hit(
                     Some(g.owner),
                     ability,
                     v,
-                    g.impact_damage,
+                    impact_dmg,
                     Dk::Magical,
                     g.damage_amp_bp,
                 );

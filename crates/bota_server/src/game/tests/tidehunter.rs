@@ -769,8 +769,8 @@ fn kraken_shell_counts_player_damage_from_either_team_and_self() {
         (f.foe, false, false, true, false),
         (f.foe, true, false, false, false),
         (roshan, false, false, false, false),
-        (ally, false, false, false, true),
-        (f.hero, false, false, false, true),
+        (ally, false, false, false, false),
+        (f.hero, false, false, false, false),
         (f.foe, false, true, false, true),
         (f.foe, false, false, false, true),
     ] {

@@ -1324,6 +1324,7 @@ fn s03_20_spectre_spectral_dagger_path_benefits_spectre_illusions() {
         .expect("spectre illusion");
     let illu_id = illusion.id;
     let illu_pos = illusion.pos;
+    let illu_ms_before = illusion.move_speed;
 
     // Throw Spectral Dagger straight through the illusion's position.
     arena.cast(0, AbilityId::SPECTRAL_DAGGER, Target::Pos(illu_pos));
@@ -1331,8 +1332,11 @@ fn s03_20_spectre_spectral_dagger_path_benefits_spectre_illusions() {
 
     let illu_after = arena.view(0).unit(illu_id).expect("illusion alive");
     assert!(
-        has_effect(illu_after, EffectId::SPECTRAL_DAGGER_PATH),
-        "Spectre's illusions standing on the Spectral Dagger Shadow Path must receive its buff (effects: {:?})",
+        has_effect(illu_after, EffectId::SPECTRAL_DAGGER_HASTE)
+            && illu_after.move_speed > illu_ms_before,
+        "Spectre's illusions standing on the Spectral Dagger Shadow Path must receive its haste buff (ms {} -> {}, effects: {:?})",
+        illu_ms_before,
+        illu_after.move_speed,
         illu_after.effects.iter().map(|e| e.id).collect::<Vec<_>>()
     );
 }
@@ -1368,10 +1372,20 @@ fn s03_21_spectre_reality_has_invulnerable_travel_time() {
     let spec = arena.hero(0);
     assert!(
         has_status(spec, StatusFlags::INVULNERABLE)
-            || !spec.pos.within(far_enemy, rules::units(200)),
+            && !spec.pos.within(far_enemy, rules::units(200)),
         "Reality must have a 0.2s invulnerable travel time instead of arriving instantaneously (pos={:?}, invuln={})",
         spec.pos,
         has_status(spec, StatusFlags::INVULNERABLE)
+    );
+    // After 0.2s (6 ticks), Spectre must arrive at the illusion and leave invulnerability.
+    arena.advance(7);
+    let spec_done = arena.hero(0);
+    assert!(
+        !has_status(spec_done, StatusFlags::INVULNERABLE)
+            && spec_done.pos.within(far_enemy, rules::units(200)),
+        "Reality must complete after 0.2s travel and end invulnerability (pos={:?}, invuln={})",
+        spec_done.pos,
+        has_status(spec_done, StatusFlags::INVULNERABLE)
     );
 }
 
@@ -1476,10 +1490,10 @@ fn s03_25_void_spirit_shard_aether_remnant_creep_burn_deals_50_pct_per_second() 
     );
     let after_tick1 = arena.view(0).unit(creep).expect("creep").hp;
     let first_tick_dmg = start_hp - after_tick1;
-    // Rank 4 impact = 240 -> 50%/sec at 0.5s tick rate = 60 damage per tick (not 120!).
-    assert!(
-        (55..=65).contains(&first_tick_dmg),
-        "Shard Aether Remnant 0.5s burn tick must deal 60 damage (50% of 240 per second), got {first_tick_dmg}"
+    // Rank 4 impact = 240 -> 50%/sec at 0.5s tick rate = exact 60 damage per tick (not 120!).
+    assert_eq!(
+        first_tick_dmg, 60,
+        "Shard Aether Remnant 0.5s burn tick must deal exact 60 damage (50% of 240 per second), got {first_tick_dmg}"
     );
 }
 

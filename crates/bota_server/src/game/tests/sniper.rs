@@ -267,6 +267,15 @@ fn keen_scope_scales_attack_damage_with_distance_and_hero_level() {
     assert_eq!(close_bonus, 5);
     assert_eq!(far_bonus, 22);
 
+    // Percentage scaling: adding Divine Rapier (+350 damage) increases Keen Scope bonus proportionally.
+    super::hero_harness::give_item(&mut f.world, f.hero, SlotId(0), bota_proto::ItemId::RAPIER);
+    f.world.refresh_stats();
+    let far_with_rapier = f.world.keen_scope_bonus(f.hero, f.foe);
+    assert!(
+        far_with_rapier >= far_bonus + 75,
+        "Keen Scope must scale as % of Sniper's attack damage (without={far_bonus}, with_rapier={far_with_rapier})"
+    );
+
     f.world.put_modifier(
         f.hero,
         Modifier::new(ModifierKind::Broken, None, None, Some(60)),

@@ -1329,11 +1329,12 @@ mod s13 {
 
         // Dota 7.41+: "Techies are now rooted and disarmed instead of self-stunned during Blast Off's leap animation"
         let tazer_slot = m.slot(0, AbilityId::REACTIVE_TAZER);
+        let techies_id = m.hero(0).id;
         let rejects = m.try_order(
             0,
             Order::Cast {
                 slot: tazer_slot,
-                target: Target::None,
+                target: Target::Unit(techies_id),
             },
         );
         m.wait(3);
@@ -1399,14 +1400,22 @@ mod s13 {
             .id;
 
         let drow_hp_before = m.hero(1).hp;
-        let gold_before = m.views[1].players[1].gold.expect("setup: Dire gold");
         m.order(
             1,
             Order::Attack {
                 target: Target::Unit(mine),
             },
         );
-        m.wait(20);
+        let mut kill_gold_delta = None;
+        for _ in 0..20 {
+            let gold_tick_before = m.views[1].players[1].gold.expect("setup: Dire gold");
+            m.wait(1);
+            if m.views[1].unit(mine).is_none() {
+                let gold_tick_after = m.views[1].players[1].gold.expect("Dire gold");
+                kill_gold_delta = Some(gold_tick_after - gold_tick_before);
+                break;
+            }
+        }
 
         assert!(
             m.views[1].unit(mine).is_none(),
@@ -1418,11 +1427,11 @@ mod s13 {
             drow_hp_before,
             m.hero(1).hp
         );
-        // Dota 7.31d..7.42a (`npc_dota_techies_land_mine` BountyGoldMin/Max = 15): 15 gold (+ passive GPM <= 2).
-        let gained = m.views[1].players[1].gold.expect("Dire gold") - gold_before;
-        assert!(
-            (15..=17).contains(&gained),
-            "Destroying a Techies Proximity Mine must award 15 gold (gained {gained})"
+        // Dota 7.31d..7.42a (`npc_dota_techies_land_mine` BountyGoldMin/Max = 15): exact 15g on kill tick (pre-horn = 0 passive gold).
+        let gained = kill_gold_delta.expect("mine kill tick observed");
+        assert_eq!(
+            gained, 15,
+            "Destroying a Techies Proximity Mine must award exact 15 gold (gained {gained})"
         );
     }
 

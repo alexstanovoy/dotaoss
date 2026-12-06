@@ -189,6 +189,10 @@ impl World {
             self.storm_spirit.remnants.remove(old_idx);
         }
 
+        if let Some(&side) = self.team.get(caster) {
+            let vis_r = self.static_remnant_vision_radius(caster);
+            self.add_fow_viewer(side, pos, vis_r, 2);
+        }
         self.storm_spirit.remnants.push(StaticRemnant {
             owner: caster,
             pos,
@@ -541,6 +545,12 @@ impl World {
         self.set_order(caster, UnitOrder::Idle);
         self.forget_walk(caster);
 
+        if let Some(&side) = self.team.get(caster)
+            && let Some(pos) = self.pos(caster)
+        {
+            let vis_r = self.ball_lightning_vision_radius(caster, idx);
+            self.add_fow_viewer(side, pos, vis_r, 2);
+        }
         self.storm_spirit.zips.push(BallLightningZip {
             caster,
             target: dest,
@@ -729,10 +739,35 @@ impl World {
         self.tick_ball_lightning();
     }
 
+    fn static_remnant_vision_radius(&self, caster: Entity) -> i32 {
+        let lvl = usize::from(
+            self.carried_level(caster, AbilityId::STATIC_REMNANT)
+                .saturating_sub(1),
+        )
+        .min(3);
+        let data = &STORM_SPIRIT_STATIC_REMNANT_V;
+        let base = if bota_core::time_of_day(self.tick, self.schedule()).night {
+            self.lv_int(caster, &data.static_remnant_vision_radius_night, lvl)
+        } else {
+            self.lv_int(caster, &data.static_remnant_vision_radius_day, lvl)
+        };
+        self.widened_of(caster, base).to_int().max(1)
+    }
+
+    fn ball_lightning_vision_radius(&self, caster: Entity, idx: usize) -> i32 {
+        let base = self.lv_int(
+            caster,
+            &STORM_SPIRIT_BALL_LIGHTNING_V.ball_lightning_vision_radius,
+            idx,
+        );
+        self.widened_of(caster, base).to_int().max(1)
+    }
+
     fn tick_static_remnants(&mut self) {
         if !self.storm_spirit.remnants.is_empty() {
             let mut to_explode = Vec::new();
             let mut remnants = std::mem::take(&mut self.storm_spirit.remnants);
+            let mut viewers = Vec::new();
             remnants.retain_mut(|r| {
                 if r.arm_ticks_left > 0 {
                     r.arm_ticks_left -= 1;
@@ -762,9 +797,16 @@ impl World {
                     to_explode.push(*r);
                     return false;
                 }
+                if let Some(&side) = self.team.get(r.owner) {
+                    viewers.push((side, r.owner, r.pos));
+                }
                 true
             });
             self.storm_spirit.remnants = remnants;
+            for (side, owner, pos) in viewers {
+                let vis_r = self.static_remnant_vision_radius(owner);
+                self.add_fow_viewer(side, pos, vis_r, 1);
+            }
             for r in to_explode {
                 self.explode_static_remnant(r);
             }
@@ -794,6 +836,11 @@ impl World {
                 };
                 if let Some(t) = self.transform.get_mut(zip.caster) {
                     t.step_to(next);
+                }
+                if let Some(&side) = self.team.get(zip.caster) {
+                    let vis_r =
+                        self.ball_lightning_vision_radius(zip.caster, usize::from(zip.level));
+                    self.add_fow_viewer(side, next, vis_r, 1);
                 }
                 let tree_radius = self.widened_of(zip.caster, zip.aoe).to_int();
                 self.fell_trees_along(from, next, tree_radius, zip.caster);

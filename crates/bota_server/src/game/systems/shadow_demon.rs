@@ -685,21 +685,13 @@ impl World {
                 lifetime: IllusionLifetime::OnIllusion(duration),
                 bounty_override: None,
                 copy_hp_mana: true,
-            }) {
-                self.apply_ability_stat_mod(
-                    illusion,
-                    Mk::stat_mod(
-                        Ef::SHADOW_DEMON_DISRUPTION,
-                        StatDelta {
-                            damage,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
-                    Some(entry.caster),
-                    Ab::DISRUPTION,
-                    Some(duration),
-                );
+            }) && damage != 0
+            {
+                let bonus = self
+                    .stat_bonus
+                    .get_or_insert_with(illusion, Default::default);
+                bonus.damage = bonus.damage.saturating_add(i32::from(damage));
+                self.ensure_stats(illusion);
             }
         }
     }

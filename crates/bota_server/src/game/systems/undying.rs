@@ -16,7 +16,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
-use crate::game::{AreaQuery, Def, Landed, Modifier, Pierce, StatBonus, World};
+use crate::game::{AreaQuery, Def, InstantAttackSpec, Landed, Modifier, Pierce, StatBonus, World};
 use bota_core::heroes::undying::data::{
     UNDYING_BITE_V, UNDYING_CEASELESS_DIRGE_V, UNDYING_DECAY_V, UNDYING_FLESH_GOLEM_V,
     UNDYING_SOUL_RIP_V, UNDYING_TOMBSTONE_V,
@@ -356,7 +356,7 @@ impl World {
         {
             let duration = self.lv_ticks(u, &d.creep_zombie_duration, lvl).max(1);
             let hits = self.lv_int(u, &d.zombie_health, lvl).max(1) as u16;
-            self.spawn_timed_summon(
+            let z = self.spawn_timed_summon(
                 u,
                 Ab::UNDYING_BITE,
                 &TOMBSTONE_ZOMBIE_UNIT,
@@ -365,21 +365,30 @@ impl World {
                 Some(hits),
                 24,
             );
+            let bonus_dmg = self.lv_int(u, &UNDYING_TOMBSTONE_V.zombie_bonus_damage, 0);
+            if bonus_dmg > 0 {
+                let max_hp = self.stat_bonus.get(z).map_or(0, |b| b.max_hp);
+                self.stat_bonus.insert(
+                    z,
+                    StatBonus {
+                        max_hp,
+                        damage: bonus_dmg,
+                        ..Default::default()
+                    },
+                );
+                self.ensure_stats(z);
+            }
             self.kill_by_hp_removal(u, uc.target);
             return true;
         }
 
-        let damage =
-            self.lv_int(u, &d.damage, lvl) + self.stats.get(u).map_or(0, |stats| stats.damage);
-        let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Physical);
-        self.push_spell_hit(
-            Some(u),
-            Ab::UNDYING_BITE,
-            uc.target,
-            damage,
-            Dk::Physical,
-            amp,
-        );
+        self.perform_instant_attack(InstantAttackSpec {
+            inflictor: Some(Inflictor::Ability(Ab::UNDYING_BITE)),
+            roll_damage: true,
+            bonus_flat_damage: self.lv_int(u, &d.damage, lvl),
+            can_miss: false,
+            ..InstantAttackSpec::with_procs(u, uc.target)
+        });
         if self.is_hero(uc.target) {
             let bite = Mk::stat_mod(
                 Ef::UNDYING_BITE,

@@ -13,7 +13,7 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Hit, Modifier, RemovalReason, World};
+use crate::game::{CooldownAdjust, Hit, Modifier, ModifierAllegiance, RemovalReason, World};
 use crate::game::{InstantAttackSpec, Landed};
 use bota_core::heroes::tiny::data::{
     TINY_AVALANCHE_V, TINY_GROW_V, TINY_TOSS_TREE_V, TINY_TOSS_V, TINY_TREE_CHANNEL_V,
@@ -83,6 +83,7 @@ pub struct TinyState {
     pub tosses: Vec<TossFlight>,
     pub tree_throws: Vec<TreeThrowProj>,
     pub channels: Vec<TreeChannelEntry>,
+    pub tree_grab_held: Vec<Entity>,
 }
 
 impl TinyState {
@@ -92,8 +93,13 @@ impl TinyState {
             tosses,
             tree_throws,
             channels,
+            tree_grab_held,
         } = self;
-        avalanches.is_empty() && tosses.is_empty() && tree_throws.is_empty() && channels.is_empty()
+        avalanches.is_empty()
+            && tosses.is_empty()
+            && tree_throws.is_empty()
+            && channels.is_empty()
+            && tree_grab_held.is_empty()
     }
 }
 #[inline]
@@ -198,13 +204,20 @@ impl World {
                     Dk::Magical,
                     amp,
                 ));
-                self.apply_ability_mod(
-                    enemy,
-                    stun_mod,
-                    Some(wave.caster),
-                    Ab::TINY_AVALANCHE,
-                    Some(u32::from(wave.stun_ticks)),
-                );
+                if !self.is_spell_blocked(enemy, false) {
+                    self.put_modifier_allegiant(
+                        enemy,
+                        Modifier::new(
+                            stun_mod,
+                            Some(wave.caster),
+                            Some(Inflictor::Ability(Ab::TINY_AVALANCHE)),
+                            Some(u32::from(wave.stun_ticks)),
+                        )
+                        .with_ignore_sr(true),
+                        ModifierAllegiance::Hostile,
+                    );
+                    self.ensure_stats(enemy);
+                }
             }
             if wave.waves_left <= 1 {
                 self.tiny.avalanches.remove(idx);
@@ -415,7 +428,12 @@ impl World {
             if age >= dur {
                 self.tiny.tosses.remove(idx);
                 let landed = self.finish_toss_motion(flight.grabbed, flight.dest);
-                self.land_tiny_toss(flight.caster, landed, usize::from(flight.level));
+                self.land_tiny_toss(
+                    flight.caster,
+                    flight.grabbed,
+                    landed,
+                    usize::from(flight.level),
+                );
             } else {
                 if let Some(tr) = self.transform.get_mut(flight.grabbed) {
                     tr.step_to(next);
@@ -438,22 +456,24 @@ impl World {
         landed
     }
 
-    fn land_tiny_toss(&mut self, caster: Entity, landing: Vec2, lvl: usize) {
+    fn land_tiny_toss(&mut self, caster: Entity, grabbed: Entity, landing: Vec2, lvl: usize) {
         let idx = lvl.min(3);
         let radius = self.lv_int(caster, &TINY_TOSS_V.radius, idx);
-        let mut dmg = self.lv_int(caster, &TINY_TOSS_V.toss_damage, idx);
+        let mut base_dmg = self.lv_int(caster, &TINY_TOSS_V.toss_damage, idx);
         let grow_lvl = self.carried_level(caster, Ab::TINY_GROW);
         if grow_lvl > 0 && !self.broken(caster) {
-            dmg = dmg.saturating_add(self.lv_int(
+            base_dmg = base_dmg.saturating_add(self.lv_int(
                 caster,
                 &TINY_GROW_V.toss_bonus_damage,
                 usize::from(grow_lvl - 1).min(2),
             ));
         }
         let land_pct = self.lv_int(caster, &TINY_TOSS_V.toss_land_damage_pct, idx);
-        if land_pct > 0 {
-            dmg = (i64::from(dmg) * i64::from(100 + land_pct) / 100) as i32;
-        }
+        let land_dmg = if land_pct > 0 {
+            (i64::from(base_dmg) * i64::from(100 + land_pct) / 100) as i32
+        } else {
+            base_dmg
+        };
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let slow_ms = self.lv_int(caster, &TINY_GROW_V.land_movement_slow, 0);
         let slow_as = self.lv_int(caster, &TINY_GROW_V.land_attack_slow, 0);
@@ -471,11 +491,12 @@ impl World {
         for enemy in
             self.enemy_area_targets(caster, landing, crate::game::Radius::aoe(radius), true)
         {
+            let enemy_dmg = if enemy == grabbed { base_dmg } else { land_dmg };
             self.hits.push_back(Hit::spell(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TOSS)),
                 enemy,
-                dmg,
+                enemy_dmg,
                 Dk::Magical,
                 amp,
             ));
@@ -489,7 +510,7 @@ impl World {
                 );
             }
         }
-        self.toss_damage_buildings(caster, landing, radius, dmg, amp);
+        self.toss_damage_buildings(caster, landing, radius, land_dmg, amp);
     }
 
     fn toss_damage_buildings(
@@ -539,7 +560,7 @@ impl World {
         lvl: usize,
         target: Target,
     ) -> bool {
-        if !self.alive(caster) {
+        if !self.alive(caster) || self.has_effect(caster, Ef::TINY_TREE_GRAB) {
             return false;
         }
         let idx = lvl.min(3);
@@ -587,6 +608,9 @@ impl World {
                 None,
             ),
         );
+        if !self.tiny.tree_grab_held.contains(&caster) {
+            self.tiny.tree_grab_held.push(caster);
+        }
         true
     }
 
@@ -614,6 +638,7 @@ impl World {
         self.remove_stat_modifiers_where(caster, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::TINY_TREE_GRAB
         });
+        self.start_tree_grab_cooldown(caster);
 
         let speed = self.lv_int(caster, &TINY_TOSS_TREE_V.speed, idx).max(1);
         let splash = self.lv_int(caster, &TINY_TOSS_TREE_V.splash_radius, idx);
@@ -743,7 +768,7 @@ impl World {
             splash,
             bonus,
             Ab::TINY_TREE_CHANNEL,
-            false,
+            self.has_shard(caster),
         );
         true
     }
@@ -936,7 +961,40 @@ impl World {
             self.remove_stat_modifiers_where(attacker, RemovalReason::Replaced, |h| {
                 h.kind.effect_id() == Ef::TINY_TREE_GRAB
             });
+            self.start_tree_grab_cooldown(attacker);
         }
+    }
+
+    fn start_tree_grab_cooldown(&mut self, caster: Entity) {
+        self.tiny.tree_grab_held.retain(|&u| u != caster);
+        let lvl = self.carried_level(caster, Ab::TINY_TREE_GRAB);
+        if lvl > 0 {
+            let cd = self.ability_cooldown(caster, Ab::TINY_TREE_GRAB, lvl);
+            if let Some(book) = self.abilities.get_mut(caster)
+                && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::TINY_TREE_GRAB)
+            {
+                slot.cooldown = cd;
+            }
+        }
+    }
+
+    fn tick_tiny_tree_grab_hold(&mut self) {
+        if self.tiny.tree_grab_held.is_empty() {
+            return;
+        }
+        let mut held = std::mem::take(&mut self.tiny.tree_grab_held);
+        held.retain(|&unit| {
+            if !self.alive(unit) || !self.has_effect(unit, Ef::TINY_TREE_GRAB) {
+                return false;
+            }
+            if let Some(book) = self.abilities.get_mut(unit)
+                && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::TINY_TREE_GRAB)
+            {
+                slot.cooldown = 0;
+            }
+            true
+        });
+        self.tiny.tree_grab_held = held;
     }
 
     /// Per-tick Tiny state update.
@@ -944,9 +1002,11 @@ impl World {
         if self.tiny.avalanches.is_empty()
             && self.tiny.tosses.is_empty()
             && self.tiny.tree_throws.is_empty()
+            && self.tiny.tree_grab_held.is_empty()
         {
             return;
         }
+        self.tick_tiny_tree_grab_hold();
         self.tick_tiny_avalanches();
         self.tick_tiny_tosses();
         self.tick_tiny_tree_throws();
@@ -956,6 +1016,7 @@ impl World {
     pub(crate) fn teardown_tiny(&mut self, entity: Entity, full: bool) {
         self.tiny.channels.retain(|c| c.caster != entity);
         self.tiny.tosses.retain(|t| t.grabbed != entity);
+        self.tiny.tree_grab_held.retain(|&u| u != entity);
         if full {
             self.tiny.avalanches.retain(|a| a.caster != entity);
             let mut tosses = std::mem::take(&mut self.tiny.tosses);

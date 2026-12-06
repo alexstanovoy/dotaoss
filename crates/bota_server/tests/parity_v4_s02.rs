@@ -1637,9 +1637,10 @@ fn shadow_demon_disruption_illusions_do_not_pause_disseminate() {
         .and_then(|e| e.ticks_left)
         .expect("Disseminate still active after 1s");
 
-    assert!(
-        ticks_before.saturating_sub(ticks_after) >= 25,
-        "expected Disseminate duration on a Disruption illusion to tick down normally (before={ticks_before}, after={ticks_after})"
+    assert_eq!(
+        ticks_before.saturating_sub(ticks_after),
+        30,
+        "expected Disseminate duration on a Disruption illusion to tick down exactly 30 ticks over 30 ticks (before={ticks_before}, after={ticks_after})"
     );
 }
 
@@ -1707,6 +1708,8 @@ fn slark_saltwater_shiv_does_not_apply_debuff_on_missed_attack() {
     );
 
     let tinker_hp_before = game.hero(1).hp;
+    let tinker_id = game.hero(1).id;
+    game.events[1].clear();
     let tinker_target = game.target(0, 1);
     game.order(
         0,
@@ -1717,10 +1720,21 @@ fn slark_saltwater_shiv_does_not_apply_debuff_on_missed_attack() {
     );
     game.wait(20);
 
-    assert_eq!(
-        game.hero(1).hp,
+    let tinker_damaged = game.events[1].iter().any(|ev| {
+        matches!(
+            ev,
+            EventKind::Damaged {
+                target,
+                amount,
+                ..
+            } if *target == tinker_id && *amount > 0
+        )
+    });
+    assert!(
+        !tinker_damaged && game.hero(1).hp >= tinker_hp_before,
+        "fixture blinded Saltwater Shiv attack must have missed (no attack damage; hp {} -> {}, damaged={tinker_damaged})",
         tinker_hp_before,
-        "fixture blinded Saltwater Shiv attack must have missed (no attack damage)"
+        game.hero(1).hp
     );
     assert!(
         !game.has_effect(1, EffectId::SALTWATER_SHIV_DEBUFF),
@@ -1980,10 +1994,24 @@ fn venomancer_snakebite_deals_damage_when_debuffed_target_attacks() {
     );
 
     // L4 Snakebite DoT is 40 dps (~30 post-MR/sec), while on-attack re-trigger is 130 raw (~97 post-MR).
+    let axe_id = game.hero(1).id;
+    let max_snakebite_hit = game.events[1]
+        .iter()
+        .filter_map(|ev| match ev {
+            EventKind::Damaged {
+                target,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::SNAKEBITE)),
+                amount,
+                ..
+            } if *target == axe_id => Some(*amount),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
     let hp_loss = hp_before - game.hero(1).hp;
     assert!(
-        hp_loss >= 80,
-        "expected attacking while under L4 Snakebite to re-trigger 130 initial magic damage (~97 post-MR), got total HP loss of only {hp_loss}"
+        max_snakebite_hit >= 80 && hp_loss >= 80,
+        "expected attacking while under L4 Snakebite to emit a 130 raw (~95 post-MR) SNAKEBITE re-trigger hit, got max_hit={max_snakebite_hit}, hp_loss={hp_loss}"
     );
 }
 
@@ -2156,8 +2184,8 @@ fn venomancer_noxious_plague_reinfection_preserves_remaining_duration() {
         .effect_ticks_left(1, EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY)
         .unwrap_or(0);
     assert!(
-        remaining_after <= remaining_before,
-        "expected re-applying Noxious Plague not to reset remaining duration (before={remaining_before}, after={remaining_after})"
+        remaining_after <= remaining_before.saturating_sub(15),
+        "expected re-applying Noxious Plague to keep the original countdown ticking (before={remaining_before}, after={remaining_after})"
     );
 }
 

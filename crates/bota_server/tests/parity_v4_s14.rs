@@ -746,10 +746,10 @@ fn s14_10_sven_scepter_storm_hammer_blocked_by_linkens_on_cast_without_flying() 
         linkens_cd > 0,
         "setup: Linken's Sphere must trigger on Scepter Storm Hammer"
     );
-    assert!(
-        moved < 100,
+    assert_eq!(
+        moved, 0,
         "Dota 7.37+/7.42a: Scepter Storm Hammer must be blocked by Linken's Sphere on ability \
-         cast before displacement (Sven flew {moved}u into the Linken's target)"
+         cast with 0 travel (Sven flew {moved}u into the Linken's target)"
     );
 }
 
@@ -790,12 +790,17 @@ fn s14_11_wraith_king_wraithfire_blast_dot_and_slow_start_after_stun_ends() {
         "setup: Wraithfire Blast stun must finish"
     );
 
-    // Advance 20 ticks (0.67s) past stun end: the 2.0s DoT & slow should still have ~1.33s left.
-    game.wait(20);
+    // Advance 55 ticks (1.83s) past stun end: the 2.0s (60-tick) DoT & slow must still be active,
+    // and must expire within the next 10 ticks.
+    game.wait(55);
     assert!(
         Match::has_effect(game.hero(1), EffectId::WRAITHFIRE_BLAST_DOT),
-        "Dota 7.42a: Wraithfire Blast's 2.0s DoT and slow apply AFTER the stun ends, not \
-         simultaneously with the 1.8s stun (DoT already expired 0.67s after stun ended)"
+        "Dota 7.42a: Wraithfire Blast's 2.0s DoT and slow apply AFTER the stun ends, so it must still be active 55 ticks after stun expiry"
+    );
+    game.wait(10);
+    assert!(
+        !Match::has_effect(game.hero(1), EffectId::WRAITHFIRE_BLAST_DOT),
+        "Dota 7.42a: Wraithfire Blast's 2.0s post-stun DoT must finish after 60 ticks"
     );
 }
 
@@ -815,10 +820,11 @@ fn s14_12_troll_warlord_battle_stance_grants_armor_per_bonus_attack_speed() {
     game.give(0, "item_hyperstone");
     game.wait(2);
     let armor_after = game.hero(0).armor;
-    assert!(
-        armor_after >= armor_before + Fixed::from_int(2),
-        "Dota 7.42a: Troll Warlord Battle Stance innate grants +1 armor per 30 bonus attack \
-         speed (+2 armor from Hyperstone's +60 AS); armor stayed {armor_after:?} (before {armor_before:?})"
+    assert_eq!(
+        armor_after,
+        armor_before + Fixed::from_int(2),
+        "Dota 7.42a: Troll Warlord Battle Stance innate grants exact +1 armor per 30 bonus attack \
+         speed (+2 armor from Hyperstone's +60 AS); armor was {armor_after:?} (before {armor_before:?})"
     );
 }
 
@@ -873,6 +879,21 @@ fn s14_14_troll_warlord_battle_trance_allows_move_orders_when_no_target_in_range
         rejected.is_empty() && moved > 100,
         "Dota 7.35+/7.42a: Battle Trance must accept Move orders when no valid targets exist \
          within 900 range (rejected={rejected:?}, moved={moved}u)"
+    );
+    // Once an enemy enters Battle Trance's 900u search range, Move orders must be locked again.
+    let troll_pos = game.hero(0).pos;
+    game.place(1, troll_pos + Vec2::from_ints(500, 0));
+    game.wait(2);
+    let locked = game.issue(
+        0,
+        None,
+        Order::Move {
+            target: Target::Pos(troll_pos - Vec2::from_ints(400, 0)),
+        },
+    );
+    assert!(
+        !locked.is_empty(),
+        "Battle Trance must lock Move orders once a valid enemy target is within 900u"
     );
 }
 

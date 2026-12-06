@@ -1,27 +1,41 @@
 unit!(500);
 
-/// Uncontrollable missile-firing Turret deployed by Deploy Turrets.
-pub const TURRET_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_tinker_turret1"),
-    kind: UnitKind::Ward,
-    max_hp: 40,
-    max_mana: 0,
-    damage: 0,
-    damage_spread: 0,
-    attack_range: 0,
-    acquisition: 0,
-    armor: 0,
-    magic_resist_pct: 0,
-    move_speed: 0,
-    turn_rate: crate::turn_rate_brads(crate::Dec::of("0.55")), // KV of `npc_dota_tinker_turret*`
-    day_vision: 600,
-    night_vision: 600,
-    collision: crate::rules::COURIER_COLLISION,
-    bound: crate::rules::COURIER_BOUND,
-    bounty_gold: GoldRange { min: 15, max: 15 },
-    bounty_xp: 15,
-    ..crate::unit::BARE_UNIT
-};
+/// Uncontrollable missile-firing Turret deployed by Deploy Turrets (levels 1..4).
+const fn turret_unit(template: &'static str, bounty: i32) -> UnitDef {
+    UnitDef {
+        template: crate::Template::Unit(template),
+        kind: UnitKind::Ward,
+        max_hp: 40,
+        max_mana: 0,
+        damage: 0,
+        damage_spread: 0,
+        attack_range: 0,
+        acquisition: 0,
+        armor: 0,
+        magic_resist_pct: 0,
+        move_speed: 0,
+        turn_rate: crate::turn_rate_brads(crate::Dec::of("0.55")), // KV of `npc_dota_tinker_turret*`
+        day_vision: 700,
+        night_vision: 700,
+        collision: crate::rules::COURIER_COLLISION,
+        bound: crate::rules::COURIER_BOUND,
+        bounty_gold: GoldRange {
+            min: bounty,
+            max: bounty,
+        },
+        bounty_xp: bounty,
+        ..crate::unit::BARE_UNIT
+    }
+}
+
+pub const TURRET_UNITS: [UnitDef; 4] = [
+    turret_unit("npc_dota_tinker_turret1", 5),
+    turret_unit("npc_dota_tinker_turret1", 10),
+    turret_unit("npc_dota_tinker_turret1", 15),
+    turret_unit("npc_dota_tinker_turret1", 20),
+];
+
+pub const TURRET_UNIT: UnitDef = TURRET_UNITS[0];
 
 abilities!(
     LASER.with_block(BlockTiming::Cast),

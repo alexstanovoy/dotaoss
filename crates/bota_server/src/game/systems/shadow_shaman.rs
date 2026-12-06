@@ -212,9 +212,15 @@ impl World {
             .min(u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
+        let hostile = self.foes(caster, uc.target);
+        let flags = if hostile {
+            ModFlags::STUNNED
+        } else {
+            ModFlags::NONE
+        };
         self.apply_ability_stat_mod(
             uc.target,
-            Mk::state(Ef::SHADOW_SHAMAN_SHACKLES, ModFlags::STUNNED),
+            Mk::state(Ef::SHADOW_SHAMAN_SHACKLES, flags),
             Some(caster),
             Ab::SHACKLES,
             // One tick past the channel, so its last beat lands before the bind lifts: the
@@ -265,15 +271,17 @@ impl World {
             return false;
         }
         if link.next_tick_in <= 1 {
-            let damage = self.shackles_beat_damage(caster, &link);
-            self.push_spell_damage(
-                Some(caster),
-                Ab::SHACKLES,
-                link.victim,
-                damage,
-                Dk::Magical,
-                link.damage_amp_bp,
-            );
+            if self.foes(caster, link.victim) {
+                let damage = self.shackles_beat_damage(caster, &link);
+                self.push_spell_damage(
+                    Some(caster),
+                    Ab::SHACKLES,
+                    link.victim,
+                    damage,
+                    Dk::Magical,
+                    link.damage_amp_bp,
+                );
+            }
             link.next_tick_in = link.tick_interval;
         } else {
             link.next_tick_in -= 1;
@@ -298,6 +306,9 @@ impl World {
                         crate::game::Radius::aoe(link.scepter_shock_radius),
                         true,
                     ) {
+                        if enemy == link.victim {
+                            continue;
+                        }
                         self.push_spell_damage(
                             Some(caster),
                             Ab::ETHER_SHOCK,

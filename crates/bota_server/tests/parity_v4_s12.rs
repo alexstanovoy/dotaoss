@@ -1220,13 +1220,19 @@ fn tinker_level_one_deploy_turrets_awards_five_gold_and_five_xp_bounty() {
         Target::Pos(WEST + Vec2::from_ints(80, 0)),
     );
     s.advance(30);
-    let turret = s
+    let turret_unit = s
         .view(1)
         .units
         .iter()
         .find(|u| u.team == Team::Radiant && u.kind == UnitKind::WardCombat)
-        .expect("fixture: Tinker Turret (WardCombat) spawned")
-        .id;
+        .expect("fixture: Tinker Turret (WardCombat) spawned");
+    let turret = turret_unit.id;
+    let turret_def = &bota_core::heroes::tinker::TURRET_UNITS[0];
+    assert_eq!(
+        (turret_def.day_vision, turret_def.night_vision),
+        (700, 700),
+        "Tinker Turret KV vision must be 700/700"
+    );
 
     let gold_before = s.view(1).players[1].gold.expect("Axe gold");
     let xp_before = s.view(1).players[1].xp;
@@ -1236,13 +1242,13 @@ fn tinker_level_one_deploy_turrets_awards_five_gold_and_five_xp_bounty() {
             target: Target::Unit(turret),
         },
     );
-    s.advance(2);
+    s.advance(1);
 
     let gold_gained = s.view(1).players[1].gold.expect("Axe gold") - gold_before;
     let xp_gained = s.view(1).players[1].xp - xp_before;
     // Dota 7.41: "Gold Bounty: 5/10/15/20. XP Bounty: 5/10/15/20."
     assert!(
-        gold_gained <= 7 && xp_gained == 5,
+        (5..=6).contains(&gold_gained) && xp_gained == 5,
         "Level 1 Deploy Turrets must award 5 gold and 5 XP (7.41 / npc_dota_tinker_turret1), got gold_gained={gold_gained}, xp_gained={xp_gained}"
     );
 }

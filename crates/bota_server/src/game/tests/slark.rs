@@ -273,9 +273,9 @@ fn slark_saltwater_shiv_manual_autocast_stacking_and_basic_dispel() {
     let slark_ms_base = stats_of(&f.world, f.hero).move_speed.to_int();
     let foe_ms_base = stats_of(&f.world, f.foe).move_speed.to_int();
 
-    // 1. Manual cast on enemy hero.
+    // 1. Manual cast on enemy hero (attack-windup cast point ~0.5s).
     f.cast(0, e, Target::Unit(wire_id(f.foe)));
-    f.step(2);
+    f.step(20);
     assert_eq!(
         stats_of(&f.world, f.hero).move_speed.to_int(),
         slark_ms_base + 16,
@@ -625,7 +625,7 @@ fn slark_saltwater_shiv_direct_cast_routes_through_unit_target_pipeline_and_char
 
     // Normal direct-cast via Order::Cast charges enemy Magic Stick and applies debuff.
     f.cast(0, e, Target::Unit(wire_id(f.foe)));
-    f.step(3);
+    f.step(20);
     let stick_charges = f
         .world
         .inventory

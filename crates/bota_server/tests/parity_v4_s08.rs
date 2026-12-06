@@ -1395,12 +1395,22 @@ fn riki_l15_tricks_base_attack_damage_talent_scales_off_bonus_damage() {
 fn sniper_keen_scope_uses_flat_damage_and_applies_to_buildings() {
     let mut scene = Match::duel(HeroId::SNIPER, HeroId::SVEN);
     scene.level_to(0, 15);
+    scene.learn_to(0, AbilityId::TAKE_AIM, 4);
     scene.give_item(0, ItemId::RAPIER);
     scene.give_item(0, ItemId::RAPIER);
+    scene.level_to(1, 20);
+    scene.give_item(1, item_by_key("item_heart").expect("Heart ID"));
 
     let measure_hero_hit = |scene: &mut Match, dist: i32| -> i32 {
         scene.place(0, ARENA);
         scene.place(1, ARENA + Vec2::from_ints(dist, 0));
+        scene.issue(
+            1,
+            None,
+            Order::Move {
+                target: Target::None,
+            },
+        );
         scene.cheat(
             1,
             Cheat::RefreshHero {
@@ -1446,7 +1456,7 @@ fn sniper_keen_scope_uses_flat_damage_and_applies_to_buildings() {
     let close_dmg = measure_hero_hit(&mut scene, 150);
     let far_dmg = measure_hero_hit(&mut scene, 950);
     let hero_delta = far_dmg - close_dmg;
-    // At L15 with ~800 attack damage, +800u yields +(1.5 + 0.05*15)*8 = +18% = ~144 raw (~100+ post-armor).
+    // At L15 with 2x Rapier (~800 attack damage), +800u yields +(1.5 + 0.05*15)*8 = +18% raw.
     // Flat Keen Scope adds only +18 raw (~12 post-armor).
     assert!(
         hero_delta >= 70,
@@ -1455,7 +1465,6 @@ fn sniper_keen_scope_uses_flat_damage_and_applies_to_buildings() {
     );
 
     // Patch 7.41d: Keen Scope must not apply to buildings.
-    scene.learn_to(0, AbilityId::TAKE_AIM, 4);
     let tower = scene
         .view(0)
         .units
@@ -1551,9 +1560,9 @@ fn sniper_shard_concussive_grenade_knocks_sniper_back_while_rooted() {
         "Rooted Sniper must be able to cast Concussive Grenade"
     );
     let moved = distance_int(scene.hero(0).pos, before);
-    assert!(
-        moved <= 10,
-        "Concussive Grenade must not knock Sniper back while rooted, but pushed Sniper {moved}u"
+    assert_eq!(
+        moved, 0,
+        "Concussive Grenade must not knock Sniper back while rooted (expected exact 0 displacement, got {moved}u)"
     );
 }
 
@@ -1574,28 +1583,60 @@ fn visage_soul_assumption_counts_damage_to_illusions() {
     scene.give_item(1, ItemId::MANTA);
 
     scene.place(0, ARENA);
-    scene.place(1, ARENA + Vec2::from_ints(250, 0));
+    // Keep real Sven beyond Visage's 600u attack range during setup so Visage never auto-attacks
+    // real Sven and generates a spurious hero-damage Soul Assumption charge.
+    scene.place(1, ARENA + Vec2::from_ints(750, 0));
+    scene.issue(
+        0,
+        None,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    scene.issue(
+        1,
+        None,
+        Order::Move {
+            target: Target::None,
+        },
+    );
     scene.wait(2);
 
     scene.use_item(1, ItemId::MANTA, Target::None);
     scene.wait(8);
-    // Teleport real Sven far beyond Soul Assumption's 1800-unit gather radius.
+    // Teleport real Sven far beyond Soul Assumption's 1800-unit gather radius (and out of sight).
     scene.place(1, ARENA + Vec2::from_ints(3500, 0));
     scene.wait(2);
 
-    let illusion = scene
+    // Move Visage right next to the illusions and stun all illusions so they cannot hit Visage.
+    scene.place(0, ARENA + Vec2::from_ints(750, 0));
+    scene.wait(1);
+    let illusions: Vec<_> = scene
         .view(0)
         .units
         .iter()
-        .find(|unit| unit.team == Team::Dire && unit.hero == Some(HeroId::SVEN))
-        .expect("Dire Sven illusion must be visible to Visage")
-        .id;
+        .filter(|unit| unit.team == Team::Dire && unit.hero == Some(HeroId::SVEN))
+        .map(|unit| unit.id)
+        .collect();
+    let illusion = *illusions
+        .first()
+        .expect("Dire Sven illusion must be visible to Visage");
+    for &ill in &illusions {
+        scene.cheat(
+            0,
+            Cheat::Stun {
+                target: Target::Unit(ill),
+                ticks: 180,
+            },
+        );
+    }
+    scene.wait(1);
 
     // Shiva's Guard deals non-lethal AoE magical damage to the Manta illusions (without instant
     // illusion removal like Dagon).
     scene.clear_events();
     scene.use_item(0, shivas, Target::None);
-    scene.wait(25);
+    scene.wait(35);
 
     let damaged_illusion = scene.events[0].iter().any(|event| {
         matches!(
@@ -1608,9 +1649,9 @@ fn visage_soul_assumption_counts_damage_to_illusions() {
         "Shiva's Guard must deal non-lethal damage to the Sven illusion"
     );
 
-    // Bring real Sven in range and cast Soul Assumption: with 0 charges it deals only 20 base
-    // magical damage (~15 post-MR); counting illusion damage yields multiple charges (~200+ post-MR).
-    scene.place(1, ARENA + Vec2::from_ints(500, 0));
+    // Bring real Sven inside Soul Assumption's 1000u cast range (but beyond Visage's 600u attack
+    // range): with 0 charges it deals only 20 base magical damage (~15 post-MR).
+    scene.place(1, ARENA + Vec2::from_ints(1500, 0));
     scene.wait(2);
     scene.clear_events();
     let sven_target = scene.target(0, 1);
@@ -1631,9 +1672,9 @@ fn visage_soul_assumption_counts_damage_to_illusions() {
         })
         .expect("Soul Assumption projectile must hit Sven");
     assert!(
-        soul_dmg <= 30,
-        "Soul Assumption must not gain charges from damage dealt to illusions \
-         (expected ~15 post-MR base damage, got {soul_dmg})"
+        soul_dmg <= 20,
+        "Soul Assumption must gain 0 charges from damage dealt to illusions \
+         (expected ~15 post-MR base damage from 20 raw, got {soul_dmg})"
     );
 }
 
@@ -1697,10 +1738,11 @@ fn visage_silent_as_the_grave_fails_to_buff_familiar_damage() {
     let fam_after = scene.view(0).unit(fam_id).expect("Familiar alive");
     assert!(
         fam_after.attack_damage > fam_dmg_before
-            || has_effect(fam_after, EffectId::SILENT_AS_THE_GRAVE_BONUS),
+            && has_effect(fam_after, EffectId::SILENT_AS_THE_GRAVE_BONUS),
         "Silent as the Grave must also buff Visage's Familiars' attack damage when Visage breaks it \
-         (before={fam_dmg_before}, after={})",
-        fam_after.attack_damage
+         (before={fam_dmg_before}, after={}, has_buff={})",
+        fam_after.attack_damage,
+        has_effect(fam_after, EffectId::SILENT_AS_THE_GRAVE_BONUS)
     );
 }
 
@@ -1755,11 +1797,13 @@ fn visage_break_strips_familiar_natural_flight_and_cloak_reduction() {
     let fam_while_visage_broken = scene.view(0).unit(fam_id).expect("Familiar alive");
     assert!(
         has_status(fam_while_visage_broken, StatusFlags::FLYING_MOVEMENT)
-            && has_status(fam_while_visage_broken, StatusFlags::FLYING_VISION),
-        "Breaking Visage must not strip his Familiars' natural flying movement or flying vision \
-         (flying_move={}, flying_vision={})",
+            && has_status(fam_while_visage_broken, StatusFlags::FLYING_VISION)
+            && has_effect(fam_while_visage_broken, EffectId::GRAVEKEEPERS_CLOAK_AURA),
+        "Breaking Visage must not strip his Familiars' natural flying movement, flying vision, or existing Cloak aura \
+         (flying_move={}, flying_vision={}, cloak_aura={})",
         has_status(fam_while_visage_broken, StatusFlags::FLYING_MOVEMENT),
-        has_status(fam_while_visage_broken, StatusFlags::FLYING_VISION)
+        has_status(fam_while_visage_broken, StatusFlags::FLYING_VISION),
+        has_effect(fam_while_visage_broken, EffectId::GRAVEKEEPERS_CLOAK_AURA)
     );
 }
 
@@ -1810,9 +1854,9 @@ fn wisp_tether_latch_pulls_out_of_root_and_leash() {
     scene.wait(25);
 
     let moved = distance_int(scene.hero(0).pos, before);
-    assert!(
-        moved <= 20,
-        "Rooted Io must not be pulled toward an ally by Tether latch, but moved {moved}u"
+    assert_eq!(
+        moved, 0,
+        "Rooted Io must not be pulled toward an ally by Tether latch (expected exact 0 displacement, got {moved}u)"
     );
 }
 
@@ -1823,6 +1867,8 @@ fn wisp_spirits_detonate_on_illusions_and_ignore_creep_heroes() {
     let mut scene = Match::duel(HeroId::WISP, HeroId::LONE_DRUID);
     scene.level_to(0, 7);
     scene.learn_to(0, AbilityId::WISP_SPIRITS, 4);
+    // Dota 7.42a: Spirits' 25% hero-explosion slow (`scepter_slow_pct`) requires Aghanim's Scepter.
+    scene.cheat(0, Cheat::ToggleUpgrade { scepter: true });
 
     scene.place(0, ARENA);
     scene.place(1, ARENA + Vec2::from_ints(500, 0));
@@ -1841,13 +1887,13 @@ fn wisp_spirits_detonate_on_illusions_and_ignore_creep_heroes() {
         .expect("Lone Druid must summon Spirit Bear")
         .id;
 
-    // Move Lone Druid far away and place Spirit Bear right on Io's default Spirits ring.
+    // Move Lone Druid far away and place Spirit Bear right on Io's default Spirits ring (425u).
     scene.place(1, ARENA + Vec2::from_ints(3000, 0));
     scene.issue(
         1,
         Some(bear_id),
         Order::Move {
-            target: Target::Pos(ARENA + Vec2::from_ints(500, 0)),
+            target: Target::Pos(ARENA + Vec2::from_ints(425, 0)),
         },
     );
     scene.wait(25);
@@ -1860,8 +1906,6 @@ fn wisp_spirits_detonate_on_illusions_and_ignore_creep_heroes() {
     );
 
     scene.clear_events();
-    scene.cast(0, AbilityId::WISP_SPIRITS, Target::None);
-
     let mut max_single_hit = 0i32;
     let mut bear_slowed = false;
     for _ in 0..150 {
@@ -1892,12 +1936,82 @@ fn wisp_spirits_detonate_on_illusions_and_ignore_creep_heroes() {
         max_single_hit > 0,
         "Spirits must collide with Spirit Bear during orbit"
     );
-    // Level 4 Spirits hero explosion is 100 raw (~75 post-MR) + WISP_SPIRITS_SLOW;
-    // creep touch is only 35 raw (~26 post-MR) with no slow.
+    // Level 4 Spirits hero explosion is 90 raw (~67-72 post-MR) + Scepter WISP_SPIRITS_SLOW;
+    // creep touch is only 30 raw (~24 post-MR) with no slow.
     assert!(
         bear_slowed && max_single_hit >= 60,
         "Spirits must treat creep-hero Spirit Bear as a hero (detonate for hero damage and slow), \
          got max_single_hit={max_single_hit}, bear_slowed={bear_slowed}"
+    );
+
+    // Hero illusions must NOT detonate Spirits (receive only creep-touch damage and no hero slow).
+    scene.place(1, ARENA + Vec2::from_ints(425, 0));
+    scene.give_item(1, ItemId::MANTA);
+    scene.wait(2);
+    scene.use_item(1, ItemId::MANTA, Target::None);
+    scene.wait(8);
+    scene.place(1, ARENA + Vec2::from_ints(3000, 0));
+    scene.issue(
+        1,
+        Some(bear_id),
+        Order::Move {
+            target: Target::Pos(ARENA + Vec2::from_ints(3000, 0)),
+        },
+    );
+    scene.wait(25);
+    let illu_id = scene
+        .view(1)
+        .units
+        .iter()
+        .find(|u| u.team == Team::Dire && u.is_illusion)
+        .expect("Dire Lone Druid Manta illusion present")
+        .id;
+    scene.issue(
+        1,
+        Some(illu_id),
+        Order::Move {
+            target: Target::Pos(ARENA + Vec2::from_ints(425, 0)),
+        },
+    );
+    scene.wait(15);
+    scene.cheat(
+        0,
+        Cheat::Stun {
+            target: Target::Unit(illu_id),
+            ticks: 180,
+        },
+    );
+    scene.clear_events();
+    let mut illu_slowed = false;
+    let mut illu_hit_count = 0usize;
+    for _ in 0..120 {
+        scene.wait(1);
+        if scene
+            .view(1)
+            .unit(illu_id)
+            .is_some_and(|u| has_effect(u, EffectId::WISP_SPIRITS_SLOW))
+        {
+            illu_slowed = true;
+        }
+        illu_hit_count += scene.events[1]
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor: Some(Inflictor::Ability(AbilityId::WISP_SPIRITS)),
+                        ..
+                    } if *target == illu_id && *amount > 0
+                )
+            })
+            .count();
+        scene.clear_events();
+    }
+    assert!(
+        illu_hit_count > 0 && !illu_slowed,
+        "Spirits must pass through hero illusions as creeps (hit_count={illu_hit_count}, illu_slowed={illu_slowed})"
     );
 }
 

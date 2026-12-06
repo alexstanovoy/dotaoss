@@ -19,7 +19,10 @@ pub const PSIONIC_TRAP_UNIT: UnitDef = UnitDef {
 abilities!(
     imported,
     PSIONIC_TRAP_SPRING.with_hidden(false),
-    PSIONIC_PROJECTION.with_scepter(true).with_hidden(false),
+    PSIONIC_PROJECTION
+        .with_scepter(true)
+        .with_hidden(false)
+        .with_behavior_flags(crate::Behavior::ROOT_DISABLES),
     PSIONIC_TRAP.with_cast_range(CastRange::Levels(
         data::TEMPLAR_ASSASSIN_PSIONIC_TRAP.cast_range,
     )),

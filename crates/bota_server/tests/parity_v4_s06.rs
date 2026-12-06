@@ -1295,13 +1295,14 @@ fn snapfire_boomstick_amplifies_abilities_and_ignores_buildings() {
     };
 
     // Both 480u and 680u are beyond Scatterblast's 450u point-blank range, but 480u is inside
-    // Level 25 Boomstick's 620u threshold (~+11% raw amp) while 680u is outside (0% amp).
+    // Level 25 Boomstick's 620u threshold (+(620-480)*3500/(620-175) = +1101 bp) while 680u is 0%.
     let dmg_480 = scatterblast_dmg_at(480);
     let dmg_680 = scatterblast_dmg_at(680);
+    let expected_480 = (i64::from(dmg_680) * 11_101 / 10_000) as i32;
     assert!(
-        dmg_480 >= dmg_680 + 15,
-        "Boomstick must amplify Snapfire's abilities inside distance_threshold_max \
-         (at 480u got {dmg_480}, at 680u got {dmg_680}; expected >= +15)"
+        (dmg_480 - expected_480).abs() <= 2,
+        "Boomstick must amplify Snapfire's abilities by exact linear interpolation inside threshold_max \
+         (at 480u got {dmg_480}, expected {expected_480}±2 from 680u base {dmg_680})"
     );
 
     // Patch 7.41d: Boomstick must not amplify attack damage against enemy buildings.
@@ -1349,9 +1350,9 @@ fn snapfire_boomstick_amplifies_abilities_and_ignores_buildings() {
 
     let tower_close = tower_attack_at(200);
     let tower_far = tower_attack_at(650);
-    assert!(
-        (tower_close - tower_far).abs() <= 6,
-        "Boomstick must not apply to buildings (tower_close={tower_close}, tower_far={tower_far})"
+    assert_eq!(
+        tower_close, tower_far,
+        "Boomstick must not apply to buildings on matched roll (tower_close={tower_close}, tower_far={tower_far})"
     );
 }
 
@@ -1441,6 +1442,7 @@ fn snapfire_mortimer_kisses_can_be_retargeted_while_channeling() {
         7,
     );
     game.place(0, ARENA);
+    game.cheat(0, Cheat::AllVision { on: true });
     let east_spot = ARENA + Vec2::from_ints(900, 0);
     let north_spot = ARENA + Vec2::from_ints(0, 900);
     // Stand Axe at north_spot while initially aiming east_spot.

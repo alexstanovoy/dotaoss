@@ -87,8 +87,19 @@ pub(crate) struct HauntCast {
     serial: u32,
     used_reality: bool,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(crate) struct RealityFlight {
+    pub caster: Entity,
+    pub entry: SpectreIllusionEntry,
+    pub start_pos: Vec2,
+    pub dest_pos: Vec2,
+    pub total_ticks: u16,
+    pub elapsed_ticks: u16,
+}
+
 /// Active Spectre runtime state (Spectral Dagger flights, tracked trail targets,
-/// dark path nodes, and Shadow Step / Haunt illusions).
+/// dark path nodes, Shadow Step / Haunt illusions, and Reality flights).
 /// Empty by default, contributing zero bytes to `StateHash` when unused.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x76)]
@@ -97,6 +108,7 @@ pub struct SpectreState {
     pub(crate) tracked: Vec<(Entity, Entity)>,
     pub(crate) paths: Vec<SpectralPathNode>,
     pub(crate) illusions: Vec<SpectreIllusionEntry>,
+    pub(crate) reality_flights: Vec<RealityFlight>,
 }
 
 /// Computes Spectre's active Dispersion reflection/reduction percentage (`0` when unlearned,
@@ -440,9 +452,11 @@ impl World {
         true
     }
 
-    /// D — Reality: swaps Spectre to the nearest active Shadow Step or Haunt illusion.
+    /// D — Reality: flies invulnerably (`travel_time = 0.2s`) to the nearest active Shadow Step
+    /// or Haunt illusion, replacing it on arrival.
     pub(crate) fn cast_reality(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((_, aim, _)) = self.validate_point_cast(caster, Ab::REALITY, target, None) else {
+        let Some((from, aim, _)) = self.validate_point_cast(caster, Ab::REALITY, target, None)
+        else {
             return false;
         };
         let best = self
@@ -460,8 +474,108 @@ impl World {
             return false;
         };
         self.spectre.illusions.remove(idx);
-        let landing = self.resolve_landing_for(caster, ill_pos).at;
+        let travel_ticks = self
+            .lv_ticks(caster, &SPECTRE_REALITY_V.travel_time, 0)
+            .clamp(1, u32::from(u16::MAX)) as u16;
         self.disjoint(caster);
+        self.forget_walk(caster);
+        self.spectre.reality_flights.retain(|f| f.caster != caster);
+        self.spectre.reality_flights.push(RealityFlight {
+            caster,
+            entry,
+            start_pos: from,
+            dest_pos: ill_pos,
+            total_ticks: travel_ticks,
+            elapsed_ticks: 0,
+        });
+        self.apply_ability_stat_mod(
+            caster,
+            Mk::state(
+                Ef::SPECTRAL_DAGGER_FREE_PATHING,
+                ModFlags::INVULNERABLE
+                    .and(ModFlags::STUNNED)
+                    .and(ModFlags::PHASED),
+            ),
+            Some(caster),
+            Ab::REALITY,
+            Some(u32::from(travel_ticks).saturating_add(1)),
+        );
+        true
+    }
+
+    fn tick_reality_flights(&mut self) {
+        if self.spectre.reality_flights.is_empty() {
+            return;
+        }
+        let flights = std::mem::take(&mut self.spectre.reality_flights);
+        let mut kept = Vec::with_capacity(flights.len());
+        let mut arrived = Vec::new();
+        for mut flight in flights {
+            if !self.alive(flight.caster) {
+                self.remove_stat_modifiers_where(
+                    flight.caster,
+                    crate::game::RemovalReason::Teardown,
+                    |m| m.inflictor == Some(Inflictor::Ability(Ab::REALITY)),
+                );
+                continue;
+            }
+            if self.alive(flight.entry.illusion)
+                && let Some(ill_pos) = self.pos(flight.entry.illusion)
+            {
+                flight.dest_pos = ill_pos;
+            }
+            flight.elapsed_ticks = flight.elapsed_ticks.saturating_add(1);
+            if flight.elapsed_ticks >= flight.total_ticks {
+                arrived.push(flight);
+            } else {
+                let num = i64::from(flight.elapsed_ticks);
+                let den = i64::from(flight.total_ticks.max(1));
+                let pos = clamp_to_map(Vec2 {
+                    x: Fixed {
+                        raw: flight.start_pos.x.raw
+                            + ((i64::from(flight.dest_pos.x.raw)
+                                - i64::from(flight.start_pos.x.raw))
+                                * num
+                                / den) as i32,
+                    },
+                    y: Fixed {
+                        raw: flight.start_pos.y.raw
+                            + ((i64::from(flight.dest_pos.y.raw)
+                                - i64::from(flight.start_pos.y.raw))
+                                * num
+                                / den) as i32,
+                    },
+                });
+                if let Some(tf) = self.transform.get_mut(flight.caster) {
+                    tf.step_to(pos);
+                    if flight.dest_pos != pos {
+                        tf.facing = facing_towards(pos, flight.dest_pos);
+                    }
+                }
+                kept.push(flight);
+            }
+        }
+        self.spectre.reality_flights = kept;
+        for flight in arrived {
+            self.finish_reality_flight(flight);
+        }
+    }
+
+    fn finish_reality_flight(&mut self, flight: RealityFlight) {
+        let caster = flight.caster;
+        let entry = flight.entry;
+        self.remove_stat_modifiers_where(caster, crate::game::RemovalReason::Expired, |m| {
+            m.inflictor == Some(Inflictor::Ability(Ab::REALITY))
+        });
+        if !self.alive(caster) {
+            return;
+        }
+        let ill_pos = if self.alive(entry.illusion) {
+            self.pos(entry.illusion).unwrap_or(flight.dest_pos)
+        } else {
+            flight.dest_pos
+        };
+        let landing = self.resolve_landing_for(caster, ill_pos).at;
         let target_pos = self.pos(entry.target);
         self.place_unit(caster, landing, bota_proto::RelocationCause::Blink);
         if let Some(tf) = self.transform.get_mut(caster)
@@ -470,7 +584,9 @@ impl World {
         {
             tf.facing = facing_towards(landing, tpos);
         }
-        self.despawn(entry.illusion);
+        if self.entities.contains(entry.illusion) {
+            self.despawn(entry.illusion);
+        }
         if let Some(cast) = entry.haunt.filter(|cast| !cast.used_reality) {
             self.finish_first_haunt_reality(caster, cast, ill_pos);
         }
@@ -486,7 +602,6 @@ impl World {
                 Target::Unit(crate::game::wire_id(entry.target)),
             );
         }
-        true
     }
 
     fn finish_first_haunt_reality(&mut self, caster: Entity, cast: HauntCast, center: Vec2) {
@@ -541,9 +656,11 @@ impl World {
             && self.spectre.tracked.is_empty()
             && self.spectre.paths.is_empty()
             && self.spectre.illusions.is_empty()
+            && self.spectre.reality_flights.is_empty()
         {
             return;
         }
+        self.tick_reality_flights();
         self.tick_spectral_daggers();
         self.tick_spectral_tracked_trails();
         self.tick_spectral_path_auras();
@@ -675,16 +792,29 @@ impl World {
             path.ticks_left -= 1;
             path.ticks_left > 0
         });
-        let mut casters = Vec::new();
+        let mut beneficiaries = Vec::new();
         let mut enemies = Vec::new();
         for path in &self.spectre.paths {
+            let reach = self.widened_of(path.caster, path.radius);
             if self.alive(path.caster)
-                && self.pos(path.caster).is_some_and(|pos| {
-                    pos.within(path.pos, self.widened_of(path.caster, path.radius))
-                })
-                && !casters.iter().any(|&(caster, _)| caster == path.caster)
+                && self
+                    .pos(path.caster)
+                    .is_some_and(|pos| pos.within(path.pos, reach))
+                && !beneficiaries
+                    .iter()
+                    .any(|&(unit, _, _)| unit == path.caster)
             {
-                casters.push((path.caster, path.bonus_ms_pct));
+                beneficiaries.push((path.caster, path.caster, path.bonus_ms_pct));
+            }
+            for illusion in self.owned_illusions(path.caster) {
+                if self.alive(illusion)
+                    && self
+                        .pos(illusion)
+                        .is_some_and(|pos| pos.within(path.pos, reach))
+                    && !beneficiaries.iter().any(|&(unit, _, _)| unit == illusion)
+                {
+                    beneficiaries.push((illusion, path.caster, path.bonus_ms_pct));
+                }
             }
             for enemy in self.spectral_enemies_near(path.caster, path.pos, path.radius) {
                 if !enemies.iter().any(|&(target, _, _)| target == enemy) {
@@ -692,8 +822,8 @@ impl World {
                 }
             }
         }
-        for (caster, speed) in casters {
-            self.refresh_spectral_path_buffs(caster, speed);
+        for (unit, caster, speed) in beneficiaries {
+            self.refresh_spectral_path_buffs(unit, caster, speed);
         }
         for (enemy, caster, speed) in enemies {
             self.apply_spectral_path_effect(
@@ -709,12 +839,12 @@ impl World {
         }
     }
 
-    fn refresh_spectral_path_buffs(&mut self, caster: Entity, speed: i16) {
+    fn refresh_spectral_path_buffs(&mut self, unit: Entity, caster: Entity, speed: i16) {
         let data = &SPECTRE_SPECTRAL_DAGGER_V;
         let haste = self.lv_ticks(caster, &data.buff_persistence, 0).max(1);
         let grace = self.lv_ticks(caster, &data.dagger_grace_period, 0).max(1);
         self.apply_spectral_path_effect(
-            caster,
+            unit,
             caster,
             Ab::SPECTRAL_DAGGER,
             Ef::SPECTRAL_DAGGER_HASTE,
@@ -723,7 +853,7 @@ impl World {
             haste,
         );
         self.apply_spectral_path_effect(
-            caster,
+            unit,
             caster,
             Ab::SPECTRAL_DAGGER,
             Ef::SPECTRAL_DAGGER_FREE_PATHING,
@@ -731,7 +861,7 @@ impl World {
             ModFlags::FREE_PATHING,
             grace,
         );
-        self.ensure_stats(caster);
+        self.ensure_stats(unit);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -866,6 +996,7 @@ impl World {
 
     /// Cleans up Spectre runtime state on death, reincarnation, ResetHero, or despawn.
     pub(crate) fn teardown_spectre(&mut self, entity: Entity, full: bool) {
+        self.spectre.reality_flights.retain(|f| f.caster != entity);
         if full {
             self.spectre.daggers.retain(|d| d.caster != entity);
             self.spectre

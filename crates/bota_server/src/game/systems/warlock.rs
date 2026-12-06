@@ -627,7 +627,10 @@ impl World {
         if self.timed_summons.iter().any(|summon| {
             summon.entity == fallen && summon.ability == AbilityId::ELDRITCH_SUMMONING
         }) {
-            if credit.killer == Some(fallen) {
+            if !credit
+                .killer
+                .is_some_and(|killer| killer != fallen && self.is_hero(killer))
+            {
                 self.on_warlock_imp_lapsed(fallen);
             }
             return;

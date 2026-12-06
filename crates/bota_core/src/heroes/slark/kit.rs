@@ -109,7 +109,7 @@ pub const SALTWATER_SHIV: AbilityDef = AbilityDef {
     range: SALTWATER_SHIV_RANGE,
     pierces: Pierces::No,
     targets: TargetFilter::of(&[UnitKind::Hero], false),
-    ..imported_facts(&SLARK_SALTWATER_SHIV)
+    ..imported_facts(&SLARK_SALTWATER_SHIV).with_attack_windup()
 };
 
 pub const DEPTH_SHROUD: AbilityDef = AbilityDef {

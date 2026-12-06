@@ -33,6 +33,7 @@ const FOREST_EYE: bota_core::UnitDef = bota_core::UnitDef {
     template: bota_core::Template::Unit("npc_dota_treant_eyes"),
     day_vision: 0,
     night_vision: 0,
+    bounty_gold: bota_core::GoldRange { min: 50, max: 50 },
     hit_count: Some(bota_core::HitCount::pips(false)),
     ..bota_core::OBSERVER_WARD
 };

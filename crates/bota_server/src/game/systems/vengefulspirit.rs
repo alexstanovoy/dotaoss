@@ -453,6 +453,7 @@ impl World {
             .get_mut(illusion)
             .expect("spawn_illusion inserts Illusion")
             .strong = true;
+        self.set_illusion_full_vision(illusion);
         self.apply_ability_stat_mod(
             illusion,
             Mk::state(Ef::VENGEANCE_HYBRID, ModFlags::NONE),

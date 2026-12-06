@@ -580,7 +580,7 @@ fn silent_as_the_grave_ends_on_attack_launch_before_the_projectile_hits() {
     assert!(fx.has_effect(fx.hero, EffectId::SILENT_AS_THE_GRAVE_BONUS));
     for familiar in fx.world.visage_familiars_of(fx.hero) {
         assert!(fx.has_effect(familiar, EffectId::SILENT_AS_THE_GRAVE));
-        assert!(!fx.has_effect(familiar, EffectId::SILENT_AS_THE_GRAVE_BONUS));
+        assert!(fx.has_effect(familiar, EffectId::SILENT_AS_THE_GRAVE_BONUS));
     }
 }
 

@@ -733,6 +733,7 @@ impl World {
 
     fn hit_powershot_targets(&mut self, arrow: &mut PowershotArrow, from: Vec2, to: Vec2) {
         let candidates = self.take_entity_snapshot();
+        let mut hits: Vec<(i64, Entity)> = Vec::new();
         for other in candidates.iter().copied() {
             if arrow.struck.contains(&other)
                 || !self.alive(other)
@@ -754,24 +755,31 @@ impl World {
             let hull = self.hull.get(other).map_or(0, |hull| hull.bound.to_int());
             let pad = i64::from(rules::units(arrow.width + hull).raw);
             if segment_distance_squared(target_pos, from, to) <= pad.saturating_mul(pad) {
-                self.hit_powershot_target(arrow, other);
+                hits.push((from.distance_squared(target_pos), other));
             }
         }
         self.recycle_entity_snapshot(candidates);
+        hits.sort_unstable_by_key(|&(dist_sq, entity)| (dist_sq, entity.index().0));
+        for (_, other) in hits {
+            self.hit_powershot_target(arrow, other);
+        }
     }
 
     fn hit_powershot_target(&mut self, arrow: &mut PowershotArrow, target: Entity) {
         arrow.struck.push(target);
         let mut damage = i64::from(arrow.base_damage);
         let mut slow = i64::from(arrow.slow_pct);
+        let mut execute_bp = i64::from(arrow.execute_pct) * 100;
         let keep = i64::from(100 - arrow.damage_reduction_pct);
         for _ in 0..arrow.hits {
             damage = damage * keep / 100;
             slow = slow * keep / 100;
+            execute_bp = execute_bp * keep / 100;
         }
         arrow.hits = arrow.hits.saturating_add(1);
         let damage = damage.max(0) as i32;
-        self.queue_powershot_hit(arrow, target, damage);
+        let execute_pct = (execute_bp / 100).max(0) as i32;
+        self.queue_powershot_hit(arrow, target, damage, execute_pct);
         let slow_pct = (slow / 100) as i16;
         if arrow.slow_ticks > 0 && slow_pct > 0 {
             self.apply_ability_stat_mod(
@@ -791,10 +799,16 @@ impl World {
         }
     }
 
-    fn queue_powershot_hit(&mut self, arrow: &PowershotArrow, target: Entity, damage: i32) {
+    fn queue_powershot_hit(
+        &mut self,
+        arrow: &PowershotArrow,
+        target: Entity,
+        damage: i32,
+        execute_pct: i32,
+    ) {
         let source = Some(arrow.caster);
         let ability = Ab::POWERSHOT;
-        if arrow.execute_pct > 0
+        if execute_pct > 0
             && self.is_non_illusion_hero(target)
             && !self.blocks_instant_effect(target, false)
         {
@@ -802,7 +816,7 @@ impl World {
             let amp = (arrow.amp_bp + self.stolen_spell_amp_bp(source, ability))
                 .saturating_add(self.devour_spell_amp_bp(source, inflictor));
             let effect = HitEffect::ExecuteBelowHealth {
-                percent: arrow.execute_pct,
+                percent: execute_pct,
             };
             self.hits.push_back(
                 Hit::spell(source, inflictor, target, damage, Dk::Magical, amp).with_effect(effect),

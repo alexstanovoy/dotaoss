@@ -497,7 +497,11 @@ impl World {
         caster: Entity,
         target: Target,
     ) -> Option<crate::game::CooldownAdjust> {
-        if !self.alive(caster) || !self.has_scepter(caster) {
+        if !self.alive(caster)
+            || !self.has_scepter(caster)
+            || self.rooted(caster)
+            || self.leashed(caster)
+        {
             return None;
         }
         let aim = match target {
@@ -516,13 +520,16 @@ impl World {
         Some(crate::game::CooldownAdjust::None)
     }
 
-    /// Per-tick channel check for Psionic Projection: aborts if target trap is gone.
+    /// Per-tick channel check for Psionic Projection: aborts if rooted, leashed, or target trap is gone.
     pub(crate) fn psionic_projection_holds(&mut self, caster: Entity, _target: Target) -> bool {
-        self.templar_assassin
-            .projections
-            .iter()
-            .find(|p| p.caster == caster)
-            .is_some_and(|p| self.alive(p.trap))
+        !self.rooted(caster)
+            && !self.leashed(caster)
+            && self
+                .templar_assassin
+                .projections
+                .iter()
+                .find(|p| p.caster == caster)
+                .is_some_and(|p| self.alive(p.trap))
     }
 
     /// Cancels an interrupted Psionic Projection channel.
