@@ -450,7 +450,7 @@ fn a_locked_part_stays_out_of_the_build_when_the_courier_brings_the_rest() {
 }
 
 #[test]
-fn a_lock_is_set_not_flipped_and_only_an_item_that_is_a_part_of_a_recipe_or_stackable_takes_one() {
+fn a_lock_is_set_not_flipped_and_any_owned_non_neutral_item_takes_one() {
     let (mut world, hero) = a_hero(true);
     lay(
         world.inventory.get_mut(hero).expect("bag"),
@@ -468,9 +468,22 @@ fn a_lock_is_set_not_flipped_and_only_an_item_that_is_a_part_of_a_recipe_or_stac
     }
     advance_validated(&mut world, None, lock(0, false));
     assert!(!slot_of(&world, hero, 0).expect("held").locked);
-    assert_eq!(
-        refusal(&world, None, &lock(1, true)),
-        Err(RejectReason::CannotLockCombining)
+    advance_validated(&mut world, None, lock(1, true));
+    assert!(slot_of(&world, hero, 1).expect("rapier").locked);
+    advance_validated(
+        &mut world,
+        None,
+        lock(usize::from(ItemSlot::TOWN_PORTAL.0), true),
+    );
+    assert!(
+        world
+            .inventory
+            .get(hero)
+            .expect("bag")
+            .town_portal
+            .flatten()
+            .expect("tp scroll")
+            .locked
     );
     assert_eq!(
         refusal(&world, None, &lock(3, true)),
@@ -479,7 +492,7 @@ fn a_lock_is_set_not_flipped_and_only_an_item_that_is_a_part_of_a_recipe_or_stac
 }
 
 #[test]
-fn stackable_consumables_tango_and_mango_can_be_combine_locked_and_do_not_merge_while_locked() {
+fn stackable_consumables_tango_and_mango_keep_merging_same_item_charges_while_locked() {
     let (mut world, hero) = a_hero(true);
     world.seats[0].gold = 5000;
     advance_validated(
@@ -517,23 +530,17 @@ fn stackable_consumables_tango_and_mango_can_be_combine_locked_and_do_not_merge_
         },
     );
     assert_eq!(
-        slot_of(&world, hero, 0).expect("locked tango").charges,
-        3,
-        "locked Tango stack must not absorb newly bought Tangos"
+        slot_of(&world, hero, 0).map(|s| (s.id, s.charges, s.locked)),
+        Some((ItemId::TANGO, 6, true)),
+        "locked Tango stack still merges newly bought Tangos while staying locked"
     );
     assert_eq!(
-        slot_of(&world, hero, 1).expect("locked mango").charges,
-        1,
-        "locked Enchanted Mango stack must not absorb newly bought Mangos"
+        slot_of(&world, hero, 1).map(|s| (s.id, s.charges, s.locked)),
+        Some((ItemId::MANGO, 2, true)),
+        "locked Enchanted Mango stack still merges newly bought Mangos while staying locked"
     );
-    assert_eq!(
-        slot_of(&world, hero, 2).map(|s| (s.id, s.charges)),
-        Some((ItemId::TANGO, 3))
-    );
-    assert_eq!(
-        slot_of(&world, hero, 3).map(|s| (s.id, s.charges)),
-        Some((ItemId::MANGO, 1))
-    );
+    assert!(slot_of(&world, hero, 2).is_none());
+    assert!(slot_of(&world, hero, 3).is_none());
 
     advance_validated(&mut world, None, lock(0, false));
     assert!(!slot_of(&world, hero, 0).expect("unlocked tango").locked);

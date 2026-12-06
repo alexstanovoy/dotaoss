@@ -479,6 +479,16 @@ fn sell_or_disassemble(
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     if let Some(slot) = owned_item_slot(context, vm, args, id, 1)? {
+        if !disassemble {
+            let state = context.state.borrow();
+            state.require_own(vm, id)?;
+            // Dota 7.42a: Workshop ActionImmediate_SellItem away from any shop does not mark the
+            // item for sell or auto-sell it on shop return. Only issue Order::Sell when the slot
+            // can actually sell immediately (stash, universal shop, dead-hero sale, or at a shop).
+            if !workshop_can_sell_now(&state, id, slot) {
+                return Ok(0);
+            }
+        }
         let order = if disassemble {
             Order::Disassemble { slot }
         } else {
@@ -487,6 +497,24 @@ fn sell_or_disassemble(
         context.issue_hero(vm, id, order)?;
     }
     Ok(0)
+}
+
+fn workshop_can_sell_now(state: &State, id: EntityId, slot: ItemSlot) -> bool {
+    if bota_core::in_stash(usize::from(slot.0)) || state.is_dead_hero(id) {
+        return true;
+    }
+    let Some(snapshot) = state.snapshot.as_ref() else {
+        return false;
+    };
+    let rules = snapshot.rules();
+    if rules.universal_shop {
+        return true;
+    }
+    let Some(unit) = state.unit(id) else {
+        return false;
+    };
+    let shop = bota_core::MapShop::new(snapshot.map, &rules);
+    bota_core::at_any_shop(&shop, unit.pos, unit.bound)
 }
 
 fn owned_item_slot(

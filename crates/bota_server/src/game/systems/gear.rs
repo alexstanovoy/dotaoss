@@ -111,10 +111,7 @@ fn build_by_charges(
         };
         let lowest = taken.lowest().expect("a build takes a part");
         let joins = held.iter().find(|(at, stack)| {
-            stack.id == def.id
-                && !stack.locked
-                && stack.charges < def.stack_limit
-                && taken.count(*at) == 0
+            stack.id == def.id && stack.charges < def.stack_limit && taken.count(*at) == 0
         });
         let freed = held.iter().find(|(at, stack)| {
             let count = taken.count(*at);

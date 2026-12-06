@@ -47,8 +47,6 @@ pub fn merge_room(held: &impl HeldItem, incoming: &impl HeldItem, combine: bool)
     if held.owner() != incoming.owner()
         || held.mode() != incoming.mode()
         || held.for_sale() != incoming.for_sale()
-        || held.locked()
-        || incoming.locked()
         || held.charges() == 0
         || incoming.charges() == 0
     {
@@ -66,7 +64,11 @@ pub fn merge_room(held: &impl HeldItem, incoming: &impl HeldItem, combine: bool)
         return 0;
     };
     let fits = o1.checked_add(o2).is_some() && s1.checked_add(s2).is_some();
-    if combine && fits { u8::MAX } else { 0 }
+    if combine && fits && !held.locked() && !incoming.locked() {
+        u8::MAX
+    } else {
+        0
+    }
 }
 
 /// One container of stacks, as far as placing a stack in it goes.

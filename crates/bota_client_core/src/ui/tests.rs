@@ -5860,7 +5860,7 @@ fn require_stop_sends_the_casts_a_channel_goes_on_through() {
 }
 
 #[test]
-fn combine_lock_of_covers_recipe_parts_and_stackable_items() {
+fn combine_lock_of_covers_any_owned_inventory_item() {
     let mut app = a_started_app();
     let mut hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
     let stack = |id: ItemId, locked: bool| {
@@ -5874,6 +5874,7 @@ fn combine_lock_of_covers_recipe_parts_and_stackable_items() {
     hero.items[1] = stack(ItemId::MANGO, false);
     hero.items[2] = stack(ItemId::OBSERVER_WARD, false);
     hero.items[3] = stack(ItemId::RAPIER, false);
+    hero.town_portal = stack(ItemId::TOWN_PORTAL_SCROLL, true);
     let id = hero.id;
     app.handle(snapshot_of(
         10,
@@ -5883,5 +5884,7 @@ fn combine_lock_of_covers_recipe_parts_and_stackable_items() {
     assert_eq!(app.combine_lock_of(0), Some(true));
     assert_eq!(app.combine_lock_of(1), Some(false));
     assert_eq!(app.combine_lock_of(2), Some(false));
-    assert_eq!(app.combine_lock_of(3), None);
+    assert_eq!(app.combine_lock_of(3), Some(false));
+    assert_eq!(app.combine_lock_of(4), None);
+    assert_eq!(app.combine_lock_of(ItemSlot::TOWN_PORTAL.0), Some(true));
 }

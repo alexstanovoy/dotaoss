@@ -302,13 +302,16 @@ impl<'a> InventoryContext<'a> {
     }
 
     pub fn lock(&self, slot: ItemSlot) -> Verdict {
+        if slot == ItemSlot::NEUTRAL {
+            return Verdict::Illegal(RejectReason::ItemRestricted);
+        }
         let owned = self.owned_physical(slot);
         if !owned.is_legal() {
             return owned;
         }
         self.held(slot)
-            .map_or(Verdict::Illegal(RejectReason::EmptySlot), |item| {
-                bota_core::lock_refusal(item.id).into()
+            .map_or(Verdict::Illegal(RejectReason::EmptySlot), |_| {
+                Verdict::Legal
             })
     }
 

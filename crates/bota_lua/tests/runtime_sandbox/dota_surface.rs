@@ -293,27 +293,34 @@ fn combine_lock_of_nil_item_is_ignored() {
 }
 
 #[test]
-fn workshop_combine_lock_works_on_tango_and_mango_and_prevents_merging() {
+fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() {
     use crate::support;
     use bota_client_core::IssuedOrder;
-    use bota_proto::{HeroId, ItemId, Order, SlotId, Team};
+    use bota_proto::{Cheat, HeroId, ItemId, Order, SlotId, Team};
 
     let (mut local, mut sessions) = support::local_with_modifiers(
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
+    local.world_mut().cheats = true;
     local.world_mut().seats[0].gold = 5000;
-    let buy_tango = sessions[0]
-        .issue(IssuedOrder::hero(Order::Buy {
+    let setup: Vec<_> = [
+        Order::Buy {
             item: ItemId::TANGO,
-        }))
-        .expect("buy tango");
-    let buy_mango = sessions[0]
-        .issue(IssuedOrder::hero(Order::Buy {
+        },
+        Order::Buy {
             item: ItemId::MANGO,
-        }))
-        .expect("buy mango");
-    support::step_accepted(&mut local, &mut sessions, &[&[buy_tango, buy_mango], &[]]);
+        },
+        Order::Cheat {
+            cheat: Cheat::Item {
+                item: ItemId::RAPIER,
+            },
+        },
+    ]
+    .into_iter()
+    .map(|order| sessions[0].issue(IssuedOrder::hero(order)).expect("setup"))
+    .collect();
+    support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     let mut lock_lua = super::dota_conformance::workshop_team(
@@ -324,10 +331,16 @@ fn workshop_combine_lock_works_on_tango_and_mango_and_prevents_merging() {
             local bot = GetBot()
             local tango = bot:GetItemInSlot(0)
             local mango = bot:GetItemInSlot(1)
+            local rapier = bot:GetItemInSlot(2)
+            local tp = bot:GetItemInSlot(15)
             assert(tango ~= nil and tango:GetName() == 'item_tango' and not tango:IsCombineLocked())
             assert(mango ~= nil and mango:GetName() == 'item_enchanted_mango' and not mango:IsCombineLocked())
+            assert(rapier ~= nil and rapier:GetName() == 'item_rapier' and not rapier:IsCombineLocked())
+            assert(tp ~= nil and tp:GetName() == 'item_tpscroll' and not tp:IsCombineLocked())
             bot:ActionImmediate_SetItemCombineLock(tango, true)
             bot:ActionImmediate_SetItemCombineLock(mango, true)
+            bot:ActionImmediate_SetItemCombineLock(rapier, true)
+            bot:ActionImmediate_SetItemCombineLock(tp, true)
          end",
     );
     let turn = lock_lua.think(&sessions[0]).expect("lock think");
@@ -363,19 +376,19 @@ fn workshop_combine_lock_works_on_tango_and_mango_and_prevents_merging() {
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
-            local t0, m1 = bot:GetItemInSlot(0), bot:GetItemInSlot(1)
-            local t2, m3 = bot:GetItemInSlot(2), bot:GetItemInSlot(3)
-            assert(t0:IsCombineLocked() and t0:GetCurrentCharges() == 3, 'locked tango stays at 3')
-            assert(m1:IsCombineLocked() and m1:GetCurrentCharges() == 1, 'locked mango stays at 1')
-            assert(t2 ~= nil and t2:GetName() == 'item_tango' and not t2:IsCombineLocked())
-            assert(m3 ~= nil and m3:GetName() == 'item_enchanted_mango' and not m3:IsCombineLocked())
+            local t0, m1, r2, tp = bot:GetItemInSlot(0), bot:GetItemInSlot(1), bot:GetItemInSlot(2), bot:GetItemInSlot(15)
+            assert(t0:IsCombineLocked() and t0:GetCurrentCharges() == 6, 'locked tango merges 3->6')
+            assert(m1:IsCombineLocked() and m1:GetCurrentCharges() == 2, 'locked mango merges 1->2')
+            assert(r2:IsCombineLocked(), 'rapier accepts combine lock')
+            assert(tp:IsCombineLocked(), 'tp scroll accepts combine lock')
+            assert(bot:GetItemInSlot(3) == nil, 'same-item merges do not spill into empty slots')
          end",
     );
     support::assert_ran_clean(&check_lua.think(&sessions[0]).expect("check think"));
 }
 
 #[test]
-fn workshop_sell_item_away_from_shop_marks_unmarks_and_auto_sells_on_return() {
+fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
     use crate::support;
     use bota_client_core::IssuedOrder;
     use bota_proto::{Cheat, HeroId, ItemId, Order, SlotId, Team};
@@ -402,7 +415,8 @@ fn workshop_sell_item_away_from_shop_marks_unmarks_and_auto_sells_on_return() {
     support::step_accepted(&mut local, &mut sessions, &[&[away], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
-    // First ActionImmediate_SellItem away from shop marks for sell without removing item.
+    // Dota 7.42a: Workshop ActionImmediate_SellItem away from shop leaves the item unmarked
+    // and unsold when returning to fountain; calling it again at the fountain sells immediately.
     let mut sell_lua = super::dota_conformance::workshop_team(
         Team::Radiant,
         SlotId(0),
@@ -440,21 +454,10 @@ fn workshop_sell_item_away_from_shop_marks_unmarks_and_auto_sells_on_return() {
     send_sell(&mut local, &mut sessions, &mut sell_lua);
     assert_eq!(
         item_selling(&sessions),
-        Some(true),
-        "marked for sell away from shop"
-    );
-
-    // Second call away from shop toggles the mark off.
-    send_sell(&mut local, &mut sessions, &mut sell_lua);
-    assert_eq!(
-        item_selling(&sessions),
         Some(false),
-        "unmarked on second call"
+        "away from shop must not mark for sell"
     );
 
-    // Mark again, then return to fountain -> auto-sells on arrival.
-    send_sell(&mut local, &mut sessions, &mut sell_lua);
-    assert_eq!(item_selling(&sessions), Some(true), "marked again");
     let fountain = bota_core::fountain_pos(local.world().map, Team::Radiant);
     let home = sessions[0]
         .issue(IssuedOrder::hero(Order::Cheat {
@@ -465,7 +468,15 @@ fn workshop_sell_item_away_from_shop_marks_unmarks_and_auto_sells_on_return() {
     support::advance_sessions(&mut local, &mut sessions, 2);
     assert_eq!(
         item_selling(&sessions),
+        Some(false),
+        "returning to fountain must not auto-sell"
+    );
+
+    // Calling ActionImmediate_SellItem at the fountain sells immediately.
+    send_sell(&mut local, &mut sessions, &mut sell_lua);
+    assert_eq!(
+        item_selling(&sessions),
         None,
-        "marked item auto-sold upon reaching fountain"
+        "selling at fountain removes the item"
     );
 }

@@ -99,15 +99,10 @@ impl App {
                 .is_some_and(|item| item.disassembly.is_some())
     }
 
-    /// Whether what sits in an item slot is locked against combining, when
-    /// it can be locked at all: `None` for an empty slot, an item that cannot
-    /// be combine-locked, and a unit of another side.
+    /// Whether what sits in an item slot is locked against combining: `None`
+    /// for an empty slot or a unit of another side.
     pub fn combine_lock_of(&self, slot: u8) -> Option<bool> {
-        let item = self.item_in(slot)?;
-        bota_core::lock_refusal(item.id)
-            .is_ok()
-            .then_some(item.locked)
-            .flatten()
+        self.item_in(slot)?.locked
     }
 
     /// What one's own hero carries while it lies dead and is the one

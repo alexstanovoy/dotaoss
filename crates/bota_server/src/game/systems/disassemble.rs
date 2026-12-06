@@ -46,14 +46,15 @@ impl World {
     }
 
     /// Why a seat may not lock what one of its slots holds, or nothing when
-    /// it may.
+    /// it may: Dota 7.42a accepts combine-lock on any owned non-neutral item
+    /// (including `item_tpscroll` and `item_rapier`).
     pub(crate) fn lock_refusal(
         &self,
         unit: Entity,
         seat: &Seat,
         at: usize,
     ) -> Result<(), RejectReason> {
-        bota_core::lock_refusal(self.owned_recipe_stack(unit, seat, at)?.id)
+        self.owned_recipe_stack(unit, seat, at).map(|_| ())
     }
 
     /// Takes the build in a slot apart into its parts, every one locked. The
