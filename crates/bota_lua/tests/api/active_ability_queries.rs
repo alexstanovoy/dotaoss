@@ -313,6 +313,9 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                     sellable_slots: 0,
                     reincarnating: false,
                     neutral: None,
+                    max_hp: 0,
+                    max_mana: 0,
+                    recap: None,
                 };
                 view.units.retain(|unit| unit.id != own);
                 view.aggro.clear();

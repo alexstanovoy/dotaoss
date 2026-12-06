@@ -298,6 +298,41 @@ pub fn player_view(slot: u8) -> PlayerView {
             sellable_slots: 1,
             reincarnating: false,
             neutral: None,
+            max_hp: 1400,
+            max_mana: 603,
+            recap: Some(DeathRecap {
+                fell_at: 1490,
+                killer: RecapKiller {
+                    attacker: RecapAttacker::Hero(HeroId(3)),
+                    player: Some(SlotId(5)),
+                    level: 12,
+                },
+                rows: vec![
+                    RecapRow {
+                        attacker: RecapAttacker::Hero(HeroId(3)),
+                        attack: 300,
+                        entries: vec![RecapEntry {
+                            source: Inflictor::Ability(AbilityId(7)),
+                            damage: 120,
+                        }],
+                        total: 420,
+                    },
+                    RecapRow {
+                        attacker: RecapAttacker::Unit {
+                            kind: UnitKind::CreepNeutral,
+                            neutral: Some(NeutralId(2)),
+                            tier: None,
+                        },
+                        attack: 60,
+                        entries: Vec::new(),
+                        total: 60,
+                    },
+                ],
+                physical: 360,
+                magical: 120,
+                pure: 0,
+                total: 480,
+            }),
         }),
         kills: 3,
         deaths: 1,

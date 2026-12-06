@@ -1185,3 +1185,27 @@ variant EventKind 39 ItemProc {}
 field EventKind::ItemProc 0 item: ItemId
 field EventKind::ItemProc 1 carrier: Option<EntityId>
 field EventKind::ItemProc 2 target: Option<EntityId>
+field DeathRecap 0 fell_at: u32
+field DeathRecap 1 killer: RecapKiller
+field DeathRecap 2 rows: Vec<RecapRow>
+field DeathRecap 3 physical: i32
+field DeathRecap 4 magical: i32
+field DeathRecap 5 pure: i32
+field DeathRecap 6 total: i32
+field Kit 6 max_hp: i32
+field Kit 7 max_mana: i32
+field Kit 8 recap: Option<DeathRecap>
+variant RecapAttacker 0 Hero(HeroId)
+variant RecapAttacker 1 Unit {}
+field RecapAttacker::Unit 0 kind: UnitKind
+field RecapAttacker::Unit 1 neutral: Option<NeutralId>
+field RecapAttacker::Unit 2 tier: Option<CreepTier>
+field RecapEntry 0 source: Inflictor
+field RecapEntry 1 damage: i32
+field RecapKiller 0 attacker: RecapAttacker
+field RecapKiller 1 player: Option<SlotId>
+field RecapKiller 2 level: u8
+field RecapRow 0 attacker: RecapAttacker
+field RecapRow 1 attack: i32
+field RecapRow 2 entries: Vec<RecapEntry>
+field RecapRow 3 total: i32

@@ -428,6 +428,15 @@ impl World {
                 .fold(0u32, |mask, at| mask | (1u32 << at)),
             reincarnating: seat.reincarnating_at.is_some(),
             neutral: self.project_neutral(hero),
+            max_hp: self
+                .stats
+                .get(hero)
+                .map_or(0, |stats| stats.max_hp.to_int()),
+            max_mana: self
+                .stats
+                .get(hero)
+                .map_or(0, |stats| stats.max_mana.to_int()),
+            recap: seat.death_recap.clone(),
         }
     }
 
@@ -1104,7 +1113,7 @@ impl World {
         })
     }
 
-    fn creep_tier_shown(&self, entity: Entity) -> Option<CreepTier> {
+    pub(crate) fn creep_tier_shown(&self, entity: Entity) -> Option<CreepTier> {
         if !kind_def(*self.kind.get(entity)?).lane_creep {
             return None;
         }
@@ -1532,7 +1541,7 @@ impl World {
             .unwrap_or(Fixed::ZERO)
     }
 
-    pub(super) fn project_unit_kind(&self, entity: Entity, kind: UnitKind) -> UnitKind {
+    pub(crate) fn project_unit_kind(&self, entity: Entity, kind: UnitKind) -> UnitKind {
         let Some(definition) = self.def.get(entity).map(|held| held.0) else {
             return kind;
         };

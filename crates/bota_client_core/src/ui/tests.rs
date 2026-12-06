@@ -2518,6 +2518,9 @@ fn a_dead_heros_bag_slots_read_its_kit() {
         sellable_slots: 1,
         reincarnating: false,
         neutral: None,
+        max_hp: 0,
+        max_mana: 0,
+        recap: None,
     });
     app.handle(snapshot_of(1, Vec::new(), vec![dead]));
     assert_eq!(app.item_in(0), Some(boots), "its kit, while it lies dead");
@@ -2754,6 +2757,9 @@ fn a_respawning_heros_kit_accepts_base_items_but_no_dead_carrier_grants_secret_a
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
+            max_hp: 0,
+            max_mana: 0,
+            recap: None,
         });
         let mut body = hero.clone();
         if courier {

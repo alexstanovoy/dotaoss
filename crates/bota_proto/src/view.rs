@@ -720,6 +720,91 @@ pub struct Kit {
     pub reincarnating: bool,
     /// The fallen body's equipped neutral artifact, if any.
     pub neutral: Option<NeutralEquipmentView>,
+    /// The fallen hero's maximum health, as what it still wears makes it: Dota's dead HUD reads
+    /// `0 / max_hp`. Appended on the wire.
+    pub max_hp: i32,
+    /// The fallen hero's maximum mana, on the same terms: the dead HUD reads
+    /// `mana / max_mana`, the mana being what it fell with. Appended on the wire.
+    pub max_mana: i32,
+    /// What Dota's kill cam tells of the fall, for the fallen hero's side and full views. Absent
+    /// while the seat waits to be reincarnated, which counts no fall. Appended on the wire.
+    pub recap: Option<DeathRecap>,
+}
+
+/// What dealt damage, as a [`DeathRecap`] names it: Dota keys its kill cam by the attacker's
+/// unit type, so every illusion of a hero is that hero and every creep of one kind is one source.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RecapAttacker {
+    /// A hero, or an illusion or clone of it.
+    Hero(HeroId),
+    /// Any other unit: its kind, which neutral creep it is and which tier of lane creep.
+    Unit {
+        kind: UnitKind,
+        neutral: Option<NeutralId>,
+        tier: Option<CreepTier>,
+    },
+}
+
+/// The unit that landed a fallen hero's killing blow.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RecapKiller {
+    pub attacker: RecapAttacker,
+    /// The seat that controls the killer: a hero's own, an owned creep's owner. Absent for a
+    /// lane creep, a tower and a neutral. Dota's panel shows this seat's name beside the unit's.
+    pub player: Option<SlotId>,
+    /// The killer's level when it struck, as its unit view tells it; zero for a unit that has
+    /// none.
+    pub level: u8,
+}
+
+/// What one ability or item did to the fallen hero within a [`RecapRow`].
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RecapEntry {
+    pub source: Inflictor,
+    /// The damage it dealt, every blow counted in whole points rounded up.
+    pub damage: i32,
+}
+
+/// One source's share of a [`DeathRecap`].
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RecapRow {
+    pub attacker: RecapAttacker,
+    /// The damage of its attacks and of whatever no ability or item dealt.
+    pub attack: i32,
+    /// What its abilities and items dealt, the most damage first, at most
+    /// [`MAX_RECAP_ENTRIES`](crate::MAX_RECAP_ENTRIES) of them: the rest only count in `total`.
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_RECAP_ENTRIES }>"
+    )]
+    pub entries: Vec<RecapEntry>,
+    /// All it dealt: the attacks and every entry, those that did not fit included.
+    pub total: i32,
+}
+
+/// Dota's kill cam for one fall of a hero: who landed the killing blow and the damage the hero
+/// took in the [`RECAP_WINDOW_TICKS`](crate::RECAP_WINDOW_TICKS) up to it, by source.
+///
+/// A blow counts for the whole points it took off the hero, rounded up (the killing blow for what
+/// was left), after armor, resistance and barriers. The window runs across lives: what a hero took
+/// before a buyback counts toward its next fall.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DeathRecap {
+    /// The tick the hero fell.
+    pub fell_at: u32,
+    pub killer: RecapKiller,
+    /// The sources, the most damage first, as Dota's panel lists them: all of them while at most
+    /// [`MAX_RECAP_ROWS`](crate::MAX_RECAP_ROWS) dealt damage, else the heroes alone and the most
+    /// damaging of those. Sources of equal damage keep the order of their first blow.
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_RECAP_ROWS }>")]
+    pub rows: Vec<RecapRow>,
+    /// All the physical damage of the window, rows shown or not.
+    pub physical: i32,
+    /// All the magical damage of the window.
+    pub magical: i32,
+    /// All the pure damage of the window.
+    pub pure: i32,
+    /// All the damage of the window: physical, magical and pure together.
+    pub total: i32,
 }
 
 /// The equipped neutral artifact and its optional enchantment.
@@ -770,8 +855,8 @@ pub struct PlayerView {
         deserialize_with = "crate::bounded::option_seq::<_, _, { crate::limits::STASH_SLOTS }>"
     )]
     pub stash: Option<Vec<Option<ItemView>>>,
-    /// What the dead hero carries and has learned. Absent while the hero stands, and for the
-    /// opposing team.
+    /// What the dead hero carries and has learned, and its numbers and kill cam. Absent while the
+    /// hero stands, and for the opposing team.
     pub kit: Option<Kit>,
     /// Kills scored.
     pub kills: u16,

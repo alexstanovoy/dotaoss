@@ -64,6 +64,9 @@ fn normal_respawn_keeps_stash_access_and_reincarnation_does_not() {
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
+        max_hp: 0,
+        max_mana: 0,
+        recap: None,
     });
     assert!(stash_accessible(&view, &view.players[0], &statics));
     view.players[0].kit.as_mut().unwrap().reincarnating = true;

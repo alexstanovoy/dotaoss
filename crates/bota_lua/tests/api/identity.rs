@@ -68,6 +68,9 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
+        max_hp: 0,
+        max_mana: 0,
+        recap: None,
     });
     support::ingest_tick(&mut sessions[0], view, Vec::new());
     let turn = lua.think(&sessions[0]).expect("dead think");
@@ -177,6 +180,9 @@ fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
+            max_hp: 0,
+            max_mana: 0,
+            recap: None,
         });
     });
     let mut lua = team(&[0]);
@@ -213,6 +219,9 @@ fn bot_state_survives_the_dead_heros_unit_track_expiring() {
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
+        max_hp: 0,
+        max_mana: 0,
+        recap: None,
     });
     support::ingest_tick(&mut sessions[0], view, Vec::new());
     assert!(

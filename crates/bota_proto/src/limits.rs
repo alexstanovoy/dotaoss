@@ -150,6 +150,10 @@ limits! {
     /// Most units one tick's replay side facts give the enemy-facing ability bar of: any unit of a
     /// view may have one, each of at most [`MAX_ABILITY_SLOTS`] abilities.
     MAX_SIDE_BARS: usize = crate::game_limits::MAX_VIEW_UNITS;
+    /// Most sources a death recap lists.
+    MAX_RECAP_ROWS: usize = crate::game_limits::MAX_RECAP_ROWS;
+    /// Most abilities and items one row of a death recap lists.
+    MAX_RECAP_ENTRIES: usize = crate::game_limits::MAX_RECAP_ENTRIES;
 }
 
 pub use crate::game_limits::{COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS};

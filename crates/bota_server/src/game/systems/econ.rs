@@ -857,6 +857,7 @@ impl World {
                 self.note_persuaded_damage(blow.target);
             }
         }
+        self.note_recap_blows(felt);
         self.settle_lone_druid_blows(felt);
     }
 

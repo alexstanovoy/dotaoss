@@ -120,6 +120,9 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
+            max_hp: 0,
+            max_mana: 0,
+            recap: None,
         });
     });
     let mut lua = support::seat_team(

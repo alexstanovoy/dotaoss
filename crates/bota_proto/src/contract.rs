@@ -205,6 +205,15 @@
 //! [`PlayerView::courier_respawn_left`](crate::PlayerView::courier_respawn_left)
 //! (both absent for the opposing side and while the courier stands).
 //!
+//! The kit of a dead hero also tells its maximum health and mana (the dead HUD reads
+//! `0 / max_hp`) and, as Dota's kill cam shows it, the [`DeathRecap`](crate::DeathRecap) of the
+//! fall: the killer, one row to each kind of unit that dealt damage in the ten seconds up to the
+//! fall (a hero and its illusions one row, every creep of a kind one row), five rows at most,
+//! the most damaging first, each with its attack damage and up to five abilities and items by
+//! damage, and the damage by type and in all. It goes to the fallen hero's own side and to full
+//! views; the opposing side, which is told no kit, is told none of it. It ends with the fall:
+//! when the hero stands again the kit is gone with the rest of it.
+//!
 //! As Dota's scoreboard: of a seat of the other side,
 //! [`PlayerView`](crate::PlayerView) tells the hero's level and experience
 //! as they stood when the viewing side last saw the hero, and

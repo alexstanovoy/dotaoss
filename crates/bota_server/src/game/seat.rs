@@ -3,7 +3,7 @@
 use bota_proto::{HeroId, ItemId, SlotId, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::{Buyback, Entity, Inventory};
+use crate::game::{Buyback, DamageLedger, Entity, Inventory};
 
 /// Hard cap on tracked recent teleport entries to bound memory and state-hash work.
 pub const MAX_RECENT_TELEPORTS: usize = 32;
@@ -194,6 +194,16 @@ pub struct Seat {
     pub invulnerable: bool,
     /// Recent enemy participation, one entry per seat: who assisted this life.
     pub hurt_by: Vec<HeroContribution>,
+    /// The blows its hero took in the last ten seconds, for the kill cam of its next fall.
+    #[state_hash(
+        skip = "a log only the kill cam reads: it never changes what the simulation does, and the views that carry it are pinned by their stream digests"
+    )]
+    pub recap_ledger: DamageLedger,
+    /// The kill cam of its latest fall, told while its hero lies dead of it.
+    #[state_hash(
+        skip = "what the kill cam read off the ledger when the hero fell: told to the views, read by nothing in the simulation"
+    )]
+    pub death_recap: Option<bota_proto::DeathRecap>,
     /// Its buyback: the cooldown, and what its hero's next death owes.
     pub buyback: Buyback,
     /// Where its fallen hero rises, when the map raises it where it fell.
@@ -303,6 +313,8 @@ impl Seat {
             created: false,
             invulnerable: false,
             hurt_by: Vec::new(),
+            recap_ledger: DamageLedger::default(),
+            death_recap: None,
             buyback: Buyback::default(),
             respawn_spot: RespawnSpot::default(),
         }

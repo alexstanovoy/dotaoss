@@ -301,6 +301,7 @@ impl World {
             return;
         };
         self.leave_the_map(hero);
+        self.seats[index].death_recap = None;
         self.seats[index].fell = self.tick;
         self.seats[index].respawn_left = wait;
         // Its numbers are those of what it still wears.
@@ -396,6 +397,7 @@ impl World {
             return;
         }
         self.seats[index].respawn_left = 0;
+        self.seats[index].death_recap = None;
         self.seats[index].reincarnating_at = None;
         if self.seats[index].created {
             self.set_order(hero, crate::game::UnitOrder::Stand);

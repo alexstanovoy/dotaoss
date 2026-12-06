@@ -740,11 +740,17 @@ impl World {
     fn lay_fallen_down(&mut self, fallen: &FallenBody, credit: &FallCredit, counts_kill: bool) {
         let entity = fallen.root;
         let death_transform = self.transform.get(fallen.body).copied();
+        let recap = self
+            .seat_of(entity)
+            .and_then(|index| self.death_recap(index, fallen.killer));
         self.bury_seat(
             entity,
             credit.killer_team.filter(|_| credit.killer != Some(entity)),
             fallen.respawn_elapsed,
         );
+        if let Some(index) = self.seat_of(entity) {
+            self.seats[index].death_recap = recap;
+        }
         self.on_hero_death_vengefulspirit(
             fallen,
             credit.credited_hero.or(credit.killer),

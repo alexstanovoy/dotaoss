@@ -120,6 +120,9 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
+            max_hp: 0,
+            max_mana: 0,
+            recap: None,
         };
         let player = view
             .players

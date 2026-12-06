@@ -246,6 +246,9 @@ fn client_dead_sell_empty_slot_reports_empty_slot_not_hero_dead() {
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
+        max_hp: 0,
+        max_mana: 0,
+        recap: None,
     });
     let (_statics, session, _view) = make_session(&info, Vec::new(), vec![player], Vec::new());
 
@@ -282,6 +285,9 @@ fn client_learn_while_dead_reports_cannot_learn_when_kit_forbids() {
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
+        max_hp: 0,
+        max_mana: 0,
+        recap: None,
     });
     let (_statics, session, _view) = make_session(&info, Vec::new(), vec![player], Vec::new());
 
@@ -434,6 +440,9 @@ fn client_living_courier_sell_at_shop_while_hero_dead_is_legal() {
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
+        max_hp: 0,
+        max_mana: 0,
+        recap: None,
     });
     let (_statics, session, _view) = make_session(&info, vec![courier], vec![player], Vec::new());
 

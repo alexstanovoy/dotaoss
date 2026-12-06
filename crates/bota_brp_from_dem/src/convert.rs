@@ -3737,6 +3737,11 @@ impl Converter {
                         sellable_slots: kit_snap.sellable_slots,
                         reincarnating: mod_flags.reincarnating || s2_reincarnating,
                         neutral: kit_snap.neutral,
+                        max_hp: read_i32(ent, layout.max_hp.as_ref()).unwrap_or(0).max(0),
+                        max_mana: read_f32(ent, layout.max_mana.as_ref())
+                            .unwrap_or(0.0)
+                            .max(0.0) as i32,
+                        recap: None,
                     },
                 );
             }
@@ -5343,6 +5348,9 @@ impl Converter {
                         sellable_slots: 0,
                         reincarnating: false,
                         neutral: None,
+                        max_hp: 0,
+                        max_mana: 0,
+                        recap: None,
                     })
                 })
             } else {

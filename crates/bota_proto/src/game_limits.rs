@@ -59,3 +59,12 @@ pub const MAX_SCAN_RADARS: usize = 4;
 /// Maximum simultaneous Relocate warnings.
 pub const MAX_RELOCATE_WARNINGS: usize = 16;
 pub const MAX_DENY_ISSUERS: usize = 32;
+
+/// Ticks of damage a fallen hero's [`DeathRecap`](crate::DeathRecap) looks back over: Dota's
+/// kill cam takes the blows up to ten seconds old, the tenth second included (probed in the
+/// 7.42a client at the server's 30 ticks a second).
+pub const RECAP_WINDOW_TICKS: u32 = 300;
+/// Most sources a [`DeathRecap`](crate::DeathRecap) lists.
+pub const MAX_RECAP_ROWS: usize = 5;
+/// Most abilities and items a [`RecapRow`](crate::RecapRow) lists.
+pub const MAX_RECAP_ENTRIES: usize = 5;

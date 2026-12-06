@@ -52,6 +52,7 @@ mod dazzle;
 mod dead_purchases;
 mod dead_shop;
 mod death_prophet;
+mod death_recap;
 mod delay;
 mod determinism;
 mod disassembly;

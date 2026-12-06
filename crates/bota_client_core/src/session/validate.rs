@@ -895,6 +895,12 @@ fn players(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> 
         if let Some(kit) = &player.kit {
             check_limit("Kit.abilities", kit.abilities.len(), MAX_ABILITY_SLOTS)?;
             check_limit("Kit.items", kit.items.len(), HERO_ITEM_SLOTS)?;
+            if kit.max_hp < 0 || kit.max_mana < 0 {
+                return Err(SessionError::Stream("a fallen hero has a negative maximum"));
+            }
+            if let Some(recap) = &kit.recap {
+                death_recap(player.respawn_left, recap)?;
+            }
         }
     }
     let known = |slot| view.player(slot).is_some();
@@ -913,6 +919,68 @@ fn players(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> 
         return Err(SessionError::InvalidTeleports);
     }
     roster_rows(statics, view)
+}
+
+/// A death recap that adds up the way the server's kill cam makes it: told only while its hero
+/// lies dead, no negative damage, the types adding to the total, the rows most damaging first
+/// each holding what its parts sum to and all together within the total, the entries most
+/// damaging first.
+fn death_recap(respawn_left: u32, recap: &bota_proto::DeathRecap) -> Result<(), SessionError> {
+    let refuse = |why| Err(SessionError::Stream(why));
+    if respawn_left == 0 {
+        return refuse("a death recap is told of a hero that stands");
+    }
+    check_limit(
+        "DeathRecap.rows",
+        recap.rows.len(),
+        bota_proto::MAX_RECAP_ROWS,
+    )?;
+    if recap.physical < 0 || recap.magical < 0 || recap.pure < 0 {
+        return refuse("a death recap has negative damage");
+    }
+    let by_type = [recap.physical, recap.magical, recap.pure]
+        .into_iter()
+        .try_fold(0i32, i32::checked_add);
+    if by_type != Some(recap.total) {
+        return refuse("a death recap's damage by type does not add up to its total");
+    }
+    let mut shown = 0i32;
+    for pair in recap.rows.windows(2) {
+        if pair[0].total < pair[1].total {
+            return refuse("a death recap lists its sources out of order");
+        }
+    }
+    for row in &recap.rows {
+        check_limit(
+            "RecapRow.entries",
+            row.entries.len(),
+            bota_proto::MAX_RECAP_ENTRIES,
+        )?;
+        let listed = row
+            .entries
+            .iter()
+            .try_fold(row.attack, |sum, entry| sum.checked_add(entry.damage));
+        let ordered = row
+            .entries
+            .windows(2)
+            .all(|pair| pair[0].damage >= pair[1].damage);
+        let positive = row.attack >= 0 && row.entries.iter().all(|entry| entry.damage > 0);
+        if row
+            .entries
+            .iter()
+            .any(|entry| matches!(entry.source, bota_proto::Inflictor::MapRule(_)))
+        {
+            return refuse("a death recap entry names a map rule rather than an ability or item");
+        }
+        if !positive || listed.is_none_or(|listed| listed > row.total) || !ordered {
+            return refuse("a death recap row does not add up");
+        }
+        shown = shown.saturating_add(row.total);
+    }
+    if shown > recap.total {
+        return refuse("a death recap lists more damage than it took");
+    }
+    Ok(())
 }
 
 /// Every pick of the roster has its row, as picked; a row of a seat the
@@ -1395,7 +1463,143 @@ mod leak_tests {
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
+            max_hp: 0,
+            max_mana: 0,
+            recap: None,
         }
+    }
+
+    fn sound_recap() -> bota_proto::DeathRecap {
+        use bota_proto::{
+            AbilityId, DeathRecap, Inflictor, RecapAttacker, RecapEntry, RecapKiller, RecapRow,
+        };
+        let hero = RecapAttacker::Hero(HeroId::PUDGE);
+        DeathRecap {
+            fell_at: 9,
+            killer: RecapKiller {
+                attacker: hero,
+                player: Some(SlotId(1)),
+                level: 7,
+            },
+            rows: vec![
+                RecapRow {
+                    attacker: hero,
+                    attack: 100,
+                    entries: vec![
+                        RecapEntry {
+                            source: Inflictor::Ability(AbilityId::DRAGON_SLAVE),
+                            damage: 80,
+                        },
+                        RecapEntry {
+                            source: Inflictor::Ability(AbilityId::LIGHT_STRIKE_ARRAY),
+                            damage: 20,
+                        },
+                    ],
+                    total: 200,
+                },
+                RecapRow {
+                    attacker: RecapAttacker::Unit {
+                        kind: UnitKind::Tower,
+                        neutral: None,
+                        tier: None,
+                    },
+                    attack: 50,
+                    entries: Vec::new(),
+                    total: 50,
+                },
+            ],
+            physical: 150,
+            magical: 100,
+            pure: 0,
+            total: 250,
+        }
+    }
+
+    fn refused_recap(respawn_left: u32, edit: impl FnOnce(&mut bota_proto::DeathRecap)) -> String {
+        let mut recap = sound_recap();
+        edit(&mut recap);
+        match death_recap(respawn_left, &recap) {
+            Err(SessionError::Stream(why)) => why.to_owned(),
+            other => panic!("the recap was meant to be refused, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn death_recap_accepts_one_that_adds_up_for_a_hero_that_lies_dead() {
+        assert_eq!(death_recap(30, &sound_recap()), Ok(()));
+    }
+
+    #[test]
+    fn death_recap_is_refused_for_a_hero_that_stands() {
+        assert_eq!(
+            refused_recap(0, |_| {}),
+            "a death recap is told of a hero that stands"
+        );
+    }
+
+    #[test]
+    fn death_recap_is_refused_when_damage_by_type_misses_the_total() {
+        assert_eq!(
+            refused_recap(30, |recap| recap.pure = 1),
+            "a death recap's damage by type does not add up to its total"
+        );
+    }
+
+    #[test]
+    fn death_recap_is_refused_with_negative_damage() {
+        assert_eq!(
+            refused_recap(30, |recap| {
+                recap.physical = 260;
+                recap.magical = -10;
+            }),
+            "a death recap has negative damage"
+        );
+    }
+
+    #[test]
+    fn death_recap_is_refused_with_its_sources_out_of_order() {
+        assert_eq!(
+            refused_recap(30, |recap| recap.rows.reverse()),
+            "a death recap lists its sources out of order"
+        );
+    }
+
+    #[test]
+    fn death_recap_is_refused_for_a_row_that_lists_more_than_it_dealt() {
+        assert_eq!(
+            refused_recap(30, |recap| recap.rows[0].total = 150),
+            "a death recap row does not add up"
+        );
+    }
+
+    #[test]
+    fn death_recap_is_refused_with_its_entries_out_of_order() {
+        assert_eq!(
+            refused_recap(30, |recap| recap.rows[0].entries.reverse()),
+            "a death recap row does not add up"
+        );
+    }
+
+    #[test]
+    fn death_recap_is_refused_when_its_rows_list_more_than_it_took() {
+        assert_eq!(
+            refused_recap(30, |recap| {
+                recap.physical = 100;
+                recap.total = 200;
+            }),
+            "a death recap lists more damage than it took"
+        );
+    }
+
+    #[test]
+    fn death_recap_is_refused_when_an_entry_names_a_map_rule() {
+        assert_eq!(
+            refused_recap(30, |recap| {
+                recap.rows[0].entries[0].source =
+                    bota_proto::Inflictor::MapRule(bota_proto::MapRuleSource::FountainAura);
+            }),
+            "a death recap entry names a map rule rather than an ability or item"
+        );
     }
 
     type LeakCase = (&'static str, fn(&mut WorldView));
