@@ -2529,6 +2529,9 @@ impl World {
     /// Takes a talent of an entity's tree, when [`World::can_learn_talent`]
     /// allows it.
     pub fn learn_talent(&mut self, entity: Entity, slot: bota_proto::TalentSlot) -> bool {
+        if self.is_spirit_bear(entity) {
+            return self.learn_bear_talent(entity, slot);
+        }
         if !self.can_learn_talent(entity, slot) {
             return false;
         }
@@ -2583,6 +2586,9 @@ impl World {
     /// 20, 25, 27, 28, 29, and 30", so the opening levels are the whole
     /// count and no point counter is kept.
     pub fn can_learn_talent(&self, entity: Entity, slot: bota_proto::TalentSlot) -> bool {
+        if self.is_spirit_bear(entity) {
+            return self.can_learn_bear_talent(entity, slot);
+        }
         if !self.may_learn_directly(entity) {
             return false;
         }

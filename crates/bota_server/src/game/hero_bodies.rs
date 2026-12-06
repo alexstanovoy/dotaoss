@@ -89,6 +89,45 @@ impl World {
         self.is_hero(entity) || self.is_creep_hero(entity)
     }
 
+    /// Alias matching Dota's `IsConsideredHero`: hero bodies (including illusions) and creep-heroes.
+    #[inline]
+    pub fn is_considered_hero(&self, entity: Entity) -> bool {
+        self.is_hero_or_creep_hero(entity)
+    }
+
+    /// Whether `entity` is a basic (non-hero, non-creep-hero, non-boss) creep. When
+    /// `allow_ancient` is `false`, Ancient creeps are excluded.
+    #[inline]
+    pub fn is_basic_creep(&self, entity: Entity, allow_ancient: bool) -> bool {
+        self.kind.get(entity).is_some_and(|&kind| {
+            kind_def(kind).creep && !matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
+        }) && !self.is_creep_hero(entity)
+            && (allow_ancient || !self.is_ancient(entity))
+    }
+
+    /// Whether `entity` is a living combat unit that is not a structure, fixed ward/banner, or
+    /// courier (includes heroes, creeps, Roshan, and Tormentor).
+    #[inline]
+    pub fn is_combat_unit_non_building(&self, entity: Entity) -> bool {
+        self.alive(entity)
+            && self.kind.get(entity).is_some_and(|&kind| {
+                let def = kind_def(kind);
+                !def.structure && !def.fixed && kind != UnitKind::Courier
+            })
+    }
+
+    /// The unit kind used when checking ability target filters: Lone Druid's Spirit Bear is
+    /// treated as a hero for targeting (Patch 7.41+), so hero-only spells like Disruption can
+    /// target it despite `NOT_CREEP_HERO`.
+    #[inline]
+    pub fn effective_target_kind(&self, entity: Entity) -> Option<UnitKind> {
+        if self.is_spirit_bear(entity) {
+            Some(UnitKind::Hero)
+        } else {
+            self.kind.get(entity).copied()
+        }
+    }
+
     /// Whether `entity` is controlled by a player seat (hero, illusion, Spirit Bear, Tempest
     /// Double, Meepo clone, player summons, dominated/persuaded creeps).
     #[inline]

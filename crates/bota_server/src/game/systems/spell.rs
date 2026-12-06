@@ -528,10 +528,22 @@ impl World {
         self.put_modifier(on, held);
     }
 
-    /// The unit a cast is aimed at, when it is a foe.
+    /// The unit a cast is aimed at, when it is a foe (including enemy buildings when the spell's
+    /// target types include `BUILDING`).
     pub(super) fn foe_aimed_at(&self, cast: Cast, target: Target) -> Option<Entity> {
         let on = self.unit_aimed_at(target)?;
-        self.is_foe(cast.caster, on).then_some(on)
+        let allowed_building = cast
+            .ability
+            .entry()
+            .def
+            .target_types
+            .has(bota_core::UnitTargets::BUILDING)
+            && self.hostile_unseen(cast.caster, on)
+            && self
+                .kind
+                .get(on)
+                .is_some_and(|&kind| bota_core::kind_def(kind).structure);
+        (self.is_foe(cast.caster, on) || allowed_building).then_some(on)
     }
 
     /// The living unit a cast is aimed at.

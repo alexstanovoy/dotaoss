@@ -49,21 +49,18 @@ impl World {
             .unwrap_or(chain.at);
         let is_glaive =
             chain.inflictor == bota_proto::Inflictor::Ability(bota_proto::AbilityId::MOON_GLAIVE);
-        let mut next = self
-            .entities
-            .iter()
-            .filter(|other| {
+        let mut next = self.nearest_seeded(
+            chain.source,
+            from,
+            self.entities.iter().filter(|other| {
                 !chain.struck.contains(other)
                     && self.hostile(marker, *other)
                     && self.is_foe(marker, *other)
                     && self
                         .pos(*other)
                         .is_some_and(|pos| pos.within(from, chain.radius))
-            })
-            .min_by_key(|other| {
-                self.pos(*other)
-                    .map_or(i64::MAX, |pos| pos.distance_squared(from))
-            });
+            }),
+        );
         if next.is_none()
             && is_glaive
             && chain.struck.len() > 1
@@ -71,21 +68,18 @@ impl World {
         {
             chain.struck.clear();
             chain.struck.push(last);
-            next = self
-                .entities
-                .iter()
-                .filter(|other| {
+            next = self.nearest_seeded(
+                chain.source,
+                from,
+                self.entities.iter().filter(|other| {
                     *other != last
                         && self.hostile(marker, *other)
                         && self.is_foe(marker, *other)
                         && self
                             .pos(*other)
                             .is_some_and(|pos| pos.within(from, chain.radius))
-                })
-                .min_by_key(|other| {
-                    self.pos(*other)
-                        .map_or(i64::MAX, |pos| pos.distance_squared(from))
-                });
+                }),
+            );
         }
         let Some(next) = next else {
             return false;

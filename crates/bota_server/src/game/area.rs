@@ -78,6 +78,26 @@ pub enum Prefer {
     HeroThenNearest,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnitFilter(u8);
+
+impl UnitFilter {
+    pub const NONE: Self = Self(0);
+    pub const EXCLUDE_ROSHAN: Self = Self(1 << 0);
+    pub const EXCLUDE_ILLUSIONS: Self = Self(1 << 1);
+    pub const INCLUDE_CREEP_HEROES: Self = Self(1 << 2);
+    pub const EXCLUDE_BUILDINGS: Self = Self(1 << 3);
+    pub const PLAYER_UNITS_ONLY: Self = Self(1 << 4);
+
+    pub const fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub const fn has(self, flag: Self) -> bool {
+        (self.0 & flag.0) == flag.0
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AreaQuery {
     /// The side whose friends and foes [`AreaQuery::allegiance`] tells apart.
@@ -90,6 +110,8 @@ pub struct AreaQuery {
     pub sight: Sight,
     /// Restricts which normally eligible unit kinds can be picked.
     pub kinds: UnitTargets,
+    /// Additional unit-classification filters applied alongside [`AreaQuery::kinds`].
+    pub filter: UnitFilter,
     /// Whether invulnerable (non-banished) units are admitted.
     pub admits_invulnerable: bool,
     prefer: Option<Prefer>,
@@ -125,6 +147,7 @@ impl AreaQuery {
             pierce,
             sight: Sight::Ignore,
             kinds: AREA_KINDS,
+            filter: UnitFilter::NONE,
             admits_invulnerable: false,
             prefer: None,
             seeker: None,
@@ -134,6 +157,11 @@ impl AreaQuery {
     /// Takes only units of these kinds among those it takes at all.
     pub const fn of_kinds(self, kinds: UnitTargets) -> Self {
         Self { kinds, ..self }
+    }
+
+    /// Restricts or widens admission with canonical [`UnitFilter`] flags.
+    pub const fn with_filter(self, filter: UnitFilter) -> Self {
+        Self { filter, ..self }
     }
 
     pub const fn including_buildings(self) -> Self {
@@ -468,11 +496,33 @@ impl World {
             && self
                 .kind
                 .get(entity)
-                .is_some_and(|&kind| query.admits_kind(kind))
+                .is_some_and(|&kind| self.admits_kind_and_filter(query, entity, kind))
             && match query.sight {
                 Sight::Ignore => true,
                 Sight::Require(team) => self.target_visible_to_side(entity, team),
             }
+    }
+
+    fn admits_kind_and_filter(&self, query: AreaQuery, entity: Entity, kind: UnitKind) -> bool {
+        let filter = query.filter;
+        if filter.has(UnitFilter::EXCLUDE_ROSHAN) && kind == UnitKind::Roshan {
+            return false;
+        }
+        if filter.has(UnitFilter::EXCLUDE_ILLUSIONS) && self.wears_illusion(entity) {
+            return false;
+        }
+        if filter.has(UnitFilter::EXCLUDE_BUILDINGS) && kind_def(kind).structure {
+            return false;
+        }
+        if filter.has(UnitFilter::PLAYER_UNITS_ONLY) && !self.is_player_owned_unit(entity) {
+            return false;
+        }
+        if query.admits_kind(kind) {
+            return true;
+        }
+        filter.has(UnitFilter::INCLUDE_CREEP_HEROES)
+            && query.kinds.has(UnitTargets::HERO)
+            && self.is_creep_hero(entity)
     }
 
     fn admits_allegiance(&self, query: AreaQuery, entity: Entity) -> bool {

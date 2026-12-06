@@ -114,7 +114,7 @@ impl World {
         if def.id == AbilityId::REACTIVE_TAZER && own && self.is_creep_hero(mark) {
             return true;
         }
-        bota_core::ability_target_kind(def, self.kind.get(mark).copied(), own)
+        bota_core::ability_target_kind(def, self.effective_target_kind(mark), own)
     }
 
     /// The slot of the hidden ability an order at a unit casts instead of

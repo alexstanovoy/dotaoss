@@ -1662,9 +1662,8 @@ impl World {
         mark: Entity,
     ) -> Result<(), RejectReason> {
         let takes_kind = self
-            .kind
-            .get(mark)
-            .is_some_and(|&k| def.targets.takes(k, false));
+            .effective_target_kind(mark)
+            .is_some_and(|k| def.targets.takes(k, false));
         let shard_poison_attack = ability.id == bota_proto::AbilityId::POISON_ATTACK
             && self.has_shard(unit)
             && !self.is_escape_boxed(mark)

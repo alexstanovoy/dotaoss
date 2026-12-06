@@ -84,7 +84,7 @@ impl World {
             self.pos(on)?,
             self.team.get(caster).copied()?,
             self.team.get(on).copied()?,
-            self.kind.get(on).copied()?,
+            self.effective_target_kind(on)?,
             ability_def(ability)?,
         );
         let def = self.targeting(caster, def, false);

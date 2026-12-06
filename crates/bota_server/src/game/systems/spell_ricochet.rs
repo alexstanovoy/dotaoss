@@ -63,7 +63,12 @@ impl World {
 
     /// The units a shot may bounce to from `last`, the unit it hit: heroes and creeps of either side that stand
     /// within `range` of it, in slot order, but for `last` itself.
-    fn bounce_candidates(&self, last: Entity, range: i32) -> Vec<Entity> {
+    fn bounce_candidates(
+        &self,
+        ability: bota_proto::AbilityId,
+        last: Entity,
+        range: i32,
+    ) -> Vec<Entity> {
         let Some(at) = self.pos(last) else {
             return Vec::new();
         };
@@ -73,19 +78,19 @@ impl World {
             .filter(|other| {
                 *other != last
                     && self.alive(*other)
-                    && self.targetable_unit(*other)
+                    && self.targetable_unit(ability, *other)
                     && self.pos(*other).is_some_and(|pos| pos.within(at, reach))
             })
             .collect()
     }
 
-    /// Whether a unit is one a bouncing shot lands on: a hero or a creep, not a building, a ward
-    /// or anything damage passes by.
-    fn targetable_unit(&self, unit: Entity) -> bool {
+    /// Whether a unit is one a bouncing shot lands on: a hero or a creep, not a building, a ward,
+    /// a spell-immune courier, or anything damage passes by.
+    fn targetable_unit(&self, ability: bota_proto::AbilityId, unit: Entity) -> bool {
         self.kind.get(unit).is_some_and(|kind| {
             let def = bota_core::kind_def(*kind);
             !def.structure && !def.fixed
-        }) && !self.stats.get(unit).is_some_and(|stats| stats.invulnerable)
+        }) && self.spell_can_hit(ability, unit)
     }
 
     /// Bounces each shot that is due: to a unit picked uniformly at random from the candidates,
@@ -115,7 +120,7 @@ impl World {
                     Some(bota_proto::Inflictor::Ability(shot.ability)),
                     range,
                 );
-                let found = self.bounce_candidates(shot.last, range);
+                let found = self.bounce_candidates(shot.ability, shot.last, range);
                 let count = u32::try_from(found.len()).ok().filter(|count| *count > 0)?;
                 let mut draw = self
                     .rng

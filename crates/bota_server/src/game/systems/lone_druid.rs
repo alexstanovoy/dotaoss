@@ -137,10 +137,6 @@ impl World {
     /// Whether the living Spirit Bear `bear` could learn `slot` of its own tree now: the slot is
     /// free, and its druid's level has reached the level the slot opens at
     /// ([`bota_core::talent_floor`]) by what the bear learned, the druid's own tree aside.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Stage 2B's bear order admission")
-    )]
     pub(crate) fn can_learn_bear_talent(&self, bear: Entity, slot: TalentSlot) -> bool {
         let Some(druid) = self.bear_druid(bear).filter(|_| self.alive(bear)) else {
             return false;
@@ -157,10 +153,6 @@ impl World {
     /// The bear learns `slot` of its own tree, when [`World::can_learn_bear_talent`] allows it:
     /// its slot keeps the talent for every body to come, and the living body wears it now. The
     /// transition a `LearnTalent` order naming the bear's body takes.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Stage 2B's bear order execution")
-    )]
     pub(crate) fn learn_bear_talent(&mut self, bear: Entity, slot: TalentSlot) -> bool {
         if !self.can_learn_bear_talent(bear, slot) {
             return false;

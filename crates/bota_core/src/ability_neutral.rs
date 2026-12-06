@@ -1001,6 +1001,13 @@ const fn imported_neutral_def(
                 targets: imported.targets,
                 target_types: imported.target_types,
                 target_flags: imported.target_flags,
+                pierces: if row.pierces_immunity.is_some()
+                    || matches!(imported.pierces, crate::Pierces::Yes)
+                {
+                    imported.pierces
+                } else {
+                    engine.pierces
+                },
                 duration: if imported.duration > 0 {
                     imported.duration
                 } else {

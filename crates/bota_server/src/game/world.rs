@@ -841,6 +841,20 @@ impl World {
             .min_by_key(|&unit| (held != Some(unit), key(unit), self.tie_key(seeker, unit)))
     }
 
+    /// The candidate nearest to `from`, breaking equal-distance ties with `seeker`'s seeded
+    /// [`World::tie_key`] rather than entity slot order.
+    pub fn nearest_seeded(
+        &self,
+        seeker: Entity,
+        from: Vec2,
+        candidates: impl IntoIterator<Item = Entity>,
+    ) -> Option<Entity> {
+        self.best_ranked(seeker, None, candidates, |unit| {
+            self.pos(unit)
+                .map_or(i64::MAX, |pos| pos.distance_squared(from))
+        })
+    }
+
     /// The stream of the random choices `caster` makes this tick, one per `ordinal`: a number
     /// each place that rolls keeps to itself, so two rolls of one caster in one tick never read
     /// the same draws. Nothing another fight draws moves it.
