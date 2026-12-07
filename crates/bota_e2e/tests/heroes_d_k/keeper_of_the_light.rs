@@ -530,3 +530,313 @@ fn kotl_will_o_wisp_scepter_pulses_pull_mid_pulse_non_interrupt_per_source_and_r
     );
     let _ = Vec2::ZERO;
 }
+
+#[test]
+fn keeper_of_the_light_will_o_wisp_damages_enemy_lane_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    fn has_ability_damage(
+        s: &bota_testkit::TestServer,
+        seat: bota_testkit::SeatHandle,
+        since: bota_testkit::Checkpoint,
+        ability: AbilityId,
+        target_id: EntityId,
+    ) -> bool {
+        s.events_for(seat).since(since).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(ab)),
+                    amount,
+                    ..
+                } if target == target_id && ab == ability && amount > 0
+            )
+        })
+    }
+
+    let (mut s, [kotl, axe]) =
+        TestServer::arena_duel_at(HeroId::KEEPER_OF_THE_LIGHT, HeroId::AXE, 1200);
+    s.hero(kotl)
+        .level(18)
+        .max_abilities()
+        .scepter()
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe)
+        .at(arena_east(250))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    let aim = s.view(axe).pos;
+    s.create_creeps(kotl, true, aim);
+    let lane_creeps: Vec<EntityId> = s
+        .view_of(kotl)
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
+        .map(|u| u.id)
+        .collect();
+    assert!(!lane_creeps.is_empty());
+    let axe_id = s.entity_of(kotl, axe).unwrap();
+    let mark = s.checkpoint();
+    s.hero(kotl)
+        .cast_on(AbilityId::WILL_O_WISP, aim)
+        .until_cast();
+    s.advance(secs(2.6));
+    assert!(has_ability_damage(
+        &s,
+        kotl,
+        mark,
+        AbilityId::WILL_O_WISP,
+        axe_id
+    ));
+    assert!(lane_creeps.iter().any(|&c| has_ability_damage(
+        &s,
+        kotl,
+        mark,
+        AbilityId::WILL_O_WISP,
+        c
+    )));
+}
+
+#[test]
+fn kotl_blinding_light_destroys_trees_in_150_radius_on_landing() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dist(a: Vec2, b: Vec2) -> i32 {
+        let raw = bota_core::isqrt64(a.distance_squared(b).max(0));
+        (raw / i64::from(Fixed::ONE.raw)) as i32
+    }
+
+    let (mut s, [kotl, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
+                .at(ARENA)
+                .level(8)
+                .learn(Ab::BLINDING_LIGHT, 4),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(300)),
+        ])
+        .build();
+    let trees = s.map_trees().to_vec();
+    let dirs = [
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, 1),
+        (1, -1),
+        (-1, -1),
+    ];
+    let mut chosen = None;
+    'outer: for (idx, &tpos) in trees.iter().enumerate() {
+        for (dx, dy) in dirs {
+            let norm = if dx != 0 && dy != 0 { 1414 } else { 1000 };
+            let step = |d: i32| Vec2::from_ints(dx * d * 1000 / norm, dy * d * 1000 / norm);
+            let land = tpos - step(125);
+            let start = land - step(400);
+            let center = start - step(100);
+            if !(115..=135).contains(&dist(land, tpos))
+                || !trees
+                    .iter()
+                    .all(|&other| other == tpos || dist(other, land) > 170)
+            {
+                continue;
+            }
+            let try_tp = |s: &mut bota_testkit::TestServer, seat, at| {
+                let order = s.issue(
+                    seat,
+                    bota_client_core::IssuedOrder::hero(Order::Cheat {
+                        cheat: bota_proto::Cheat::Teleport { at },
+                    }),
+                );
+                let mut batches: Vec<&[bota_proto::OutgoingOrder]> = vec![&[]; 2];
+                let slice = [order];
+                batches[seat.index()] = &slice;
+                let rej = s.step_orders_raw(&batches);
+                rej[seat.index()].is_empty() && s.view(seat).pos.within(at, Fixed::from_int(8))
+            };
+            if try_tp(&mut s, kotl, center)
+                && try_tp(&mut s, axe, land)
+                && try_tp(&mut s, axe, start)
+            {
+                s.hero(kotl).stop();
+                s.hero(axe).stop();
+                chosen = Some((idx as u32, tpos, center));
+                break 'outer;
+            }
+        }
+    }
+    let (tree_idx, tree_pos, cast_at) = chosen.expect("open Blinding Light corridor near tree");
+    s.advance(ms(100));
+    s.hero(kotl)
+        .cast_on(Ab::BLINDING_LIGHT, cast_at)
+        .until_cast();
+    s.advance(secs(1.2));
+    let landed_dist = dist(s.view(axe).pos, tree_pos);
+    assert!(
+        (105..=145).contains(&landed_dist),
+        "Axe landed {landed_dist}u from tree"
+    );
+    assert!(
+        s.view_of(kotl).felled_trees.contains(&tree_idx),
+        "Blinding Light destroys tree within 150u of landing"
+    );
+    assert!(
+        s.view_of(kotl)
+            .felled_trees
+            .iter()
+            .all(|&idx| dist(trees[idx as usize], s.view(axe).pos) <= 160),
+        "Blinding Light must not fell trees outside 150u"
+    );
+}
+
+#[test]
+fn kotl_spirit_form_illuminate_ghost_releases_wave_after_kotl_dies() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [kotl, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
+                .at(ARENA)
+                .level(8)
+                .learn(Ab::ILLUMINATE, 3)
+                .learn(Ab::SPIRIT_FORM, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(800)),
+        ])
+        .build();
+    s.hero(kotl)
+        .cast(Ab::SPIRIT_FORM)
+        .until_effect(kotl, Ef::SPIRIT_FORM);
+    let m0 = s.checkpoint();
+    s.hero(kotl)
+        .cast_on(Ab::ILLUMINATE, arena_east(800))
+        .until_cast();
+    s.advance(ms(500));
+    s.hero(kotl).suicide();
+    s.advance(secs(4.0));
+    let dmg = s
+        .events_for(axe)
+        .since(m0)
+        .damaged(axe)
+        .by(Inflictor::Ability(Ab::ILLUMINATE))
+        .total();
+    assert!(
+        dmg > 0,
+        "Spirit Form Illuminate ghost still releases wave after KotL dies"
+    );
+}
+
+#[test]
+fn kotl_chakra_magic_reduces_charge_restore_time_of_basic_abilities() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [kotl, sniper, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
+                .at(ARENA)
+                .level(8)
+                .learn(Ab::CHAKRA_MAGIC, 4),
+            SeatSpec::radiant(HeroId::SNIPER)
+                .at(arena_east(200))
+                .learn(Ab::SHRAPNEL, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(2000)),
+        ])
+        .build();
+    s.hero(sniper)
+        .cast_on(Ab::SHRAPNEL, arena_east(600))
+        .until_cast();
+    s.advance(ms(200));
+    let before = s
+        .view(sniper)
+        .ability_charge_restore_remaining(Ab::SHRAPNEL);
+    let t0 = s.game_time();
+    assert!(before > secs(25.0));
+    s.hero(kotl).cast_on(Ab::CHAKRA_MAGIC, sniper).until_cast();
+    s.advance(ms(300));
+    let after = s
+        .view(sniper)
+        .ability_charge_restore_remaining(Ab::SHRAPNEL);
+    let elapsed = s.game_time().saturating_sub(t0);
+    let reduced = before.saturating_sub(after);
+    assert!(
+        reduced >= elapsed + secs(5.4) && reduced <= elapsed + secs(5.6),
+        "R4 Chakra Magic cuts Shrapnel charge restore by 5.5s (reduced={reduced:?}, elapsed={elapsed:?})"
+    );
+}
+
+#[test]
+fn kotl_will_o_wisp_hypnotizes_and_pulls_enemy_creeps() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [kotl, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
+                .at(ARENA)
+                .level(7)
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(3000)),
+        ])
+        .build();
+    let creeps = s.spawn_wave_creeps_at(kotl, true, arena_east(260));
+    let creep = creeps[0];
+    s.hero(kotl).cast_on(Ab::WILL_O_WISP, ARENA).until_cast();
+    s.wait_until(secs(2.0), "Will-O-Wisp hypnotizes enemy creep", |s| {
+        s.try_unit_view(creep)
+            .is_some_and(|u| u.has_effect(Ef::WILL_O_WISP))
+    });
+}

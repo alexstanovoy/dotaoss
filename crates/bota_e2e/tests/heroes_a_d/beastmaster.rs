@@ -744,3 +744,91 @@ fn thunderhide_is_a_creep_hero_refused_by_holy_persuasion_and_hand_of_midas() {
     assert_eq!(hv.team, Team::Radiant);
     assert_eq!(hv.owner, Some(bota_proto::SlotId(bm.index() as u8)));
 }
+
+#[test]
+fn raptors_turn_invisible_with_a_shadow_bladed_beastmaster() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [bm, lion]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::BEASTMASTER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SUMMON_RAPTOR, 1)
+                .item(ItemId::SHADOW_BLADE),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(-500, 0)),
+        ])
+        .build();
+    s.hero(bm)
+        .cast(AbilityId::SUMMON_RAPTOR)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(2.0));
+    let count = |srv: &TestServer| {
+        srv.view_of(lion)
+            .units()
+            .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
+            .count()
+    };
+    assert!(count(&s) > 0, "Lion sees raptors before Shadow Blade");
+    s.hero(bm)
+        .use_item(ItemId::SHADOW_BLADE)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(3.0));
+    assert!(s.entity_of(lion, bm).is_none());
+    assert_eq!(count(&s), 0);
+}
+
+/// S10-11: Beastmaster Primal Roar secondary shove pierces Debuff Immunity (BKB).
+#[test]
+fn beastmaster_primal_roar_shove_pierces_debuff_immunity() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [bm, axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::BEASTMASTER)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::PRIMAL_ROAR, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(350, 0)),
+            SeatSpec::dire(HeroId::LION)
+                .at(ARENA_WEST + Vec2::from_ints(180, 20))
+                .item("item_black_king_bar"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[bm, axe], secs(15.0));
+    s.hero(lion).hold();
+
+    s.hero(lion).use_item("item_black_king_bar").until_cast();
+    s.hero(lion).hold();
+    s.wait_for_status(lion, StatusFlags::MAGIC_IMMUNE, secs(0.5));
+    let lion_before = s.view(lion).pos;
+
+    s.hero(bm).face_toward(axe);
+    s.hero(bm).cast_on(AbilityId::PRIMAL_ROAR, axe).until_cast();
+    s.advance(secs(0.65));
+    let dist =
+        bota_core::isqrt64(s.view(lion).pos.distance_squared(lion_before)) >> Fixed::FRAC_BITS;
+    assert!(
+        (295..=305).contains(&dist),
+        "Primal Roar secondary shove must push BKB Lion aside by 300u, got {dist}"
+    );
+}

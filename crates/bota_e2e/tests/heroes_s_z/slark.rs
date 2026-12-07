@@ -538,3 +538,160 @@ fn slark_saltwater_shiv_direct_cast_routes_through_unit_target_pipeline_and_char
         "direct-cast Saltwater Shiv must grant a Magic Stick charge"
     );
 }
+
+#[test]
+fn slark_saltwater_shiv_respects_attack_cooldown() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [slark, axe]) = TestServer::arena_duel_at(HeroId::SLARK, HeroId::AXE, 120);
+    s.hero(slark).learn(AbilityId::SALTWATER_SHIV, 1);
+    let hp0 = s.view(axe).hp;
+    s.hero(slark).attack(axe).until_hit();
+    let hp1 = s.view(axe).hp;
+    assert!(hp1 < hp0);
+    let mark = s.checkpoint();
+    s.hero(slark).cast_on(AbilityId::SALTWATER_SHIV, axe);
+    s.advance(ms(70));
+    s.events_for(slark).since(mark).damaged(axe).assert_none();
+    assert!(s.view(axe).hp >= hp1);
+    assert!(!s.view(axe).has_effect(EffectId::SALTWATER_SHIV_DEBUFF));
+}
+
+#[test]
+fn slark_saltwater_shiv_does_not_apply_debuff_on_missed_attack() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [slark, tinker]) = TestServer::arena_duel_at(HeroId::SLARK, HeroId::TINKER, 120);
+    s.hero(slark).learn(AbilityId::SALTWATER_SHIV, 1);
+    s.hero(tinker)
+        .learn(AbilityId::LASER, 1)
+        .cast_on(AbilityId::LASER, slark)
+        .until_effect(slark, EffectId::TINKER_LASER_BLIND);
+    let hp0 = s.view(tinker).hp;
+    let mark = s.checkpoint();
+    s.hero(slark).cast_on(AbilityId::SALTWATER_SHIV, tinker);
+    s.advance(secs(0.7));
+    s.events_for(tinker)
+        .since(mark)
+        .damaged(tinker)
+        .positive()
+        .assert_none();
+    assert!(s.view(tinker).hp >= hp0);
+    assert!(!s.view(tinker).has_effect(EffectId::SALTWATER_SHIV_DEBUFF));
+}
+
+#[test]
+fn slark_essence_shift_permanent_steal_reduces_slain_enemy_agility() {
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [slark, axe]) = TestServer::arena_duel_at(HeroId::SLARK, HeroId::AXE, 120);
+    let base_agi = s.view(axe).attributes.agility;
+    s.set_hp(axe, 90);
+    s.hero(axe).hold();
+    s.hero(slark).attack(axe).until_death_of(axe);
+    s.advance(ms(70));
+    assert!(s.view(slark).has_effect(EffectId::ESSENCE_SHIFT_PERMANENT));
+    s.hero(axe).respawn();
+    s.hero(axe).hold();
+    // Wait for temporary Essence Shift debuff (20s at L1) to expire so only permanent -1 AGI remains.
+    s.advance(secs(21.0));
+    assert_eq!(s.view(axe).attributes.agility, base_agi - Fixed::ONE);
+}
+
+#[test]
+fn slark_pounce_leash_does_not_hold_debuff_immune_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [slark, axe]) = TestServer::arena_duel_at(HeroId::SLARK, HeroId::AXE, 180);
+    s.hero(slark).learn(AbilityId::POUNCE, 1).face_toward(axe);
+    s.hero(axe)
+        .item("item_black_king_bar")
+        .item("item_travel_boots");
+    s.hero(slark)
+        .cast(AbilityId::POUNCE)
+        .until_effect(axe, EffectId::POUNCE_LEASH);
+    let anchor = s.view(axe).pos;
+    s.hero(axe).use_item("item_black_king_bar");
+    s.hero(axe).move_to(east(anchor, 900));
+    s.advance(secs(1.5));
+    assert!(s.view(axe).has_status(StatusFlags::DEBUFF_IMMUNE));
+    assert!(s.view(axe).has_effect(EffectId::POUNCE_LEASH));
+    assert!(dist_units(anchor, s.view(axe).pos) > 450);
+}
+
+/// Dota 7.36a+/7.42a: Force Staff cannot push or break Slark's Pounce Leash on a non-Debuff-Immune
+/// target, while activating BKB suppresses Pounce Leash and allows Force Staff to push 600u.
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn force_staff_breaks_slark_pounce_leash() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::dist;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, slark]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .east(180)
+            .item(ItemId::FORCE_STAFF)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::SLARK)
+            .east(0)
+            .level(7)
+            .learn(AbilityId::POUNCE, 4)
+            .facing(arena_east(180)),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(slark)
+        .cast(AbilityId::POUNCE)
+        .until_effect(axe, EffectId::POUNCE_LEASH);
+
+    let pos0 = s.view(axe).pos;
+    let _ = s.hero(axe).try_use_item_on(ItemId::FORCE_STAFF, axe);
+    s.advance(secs(0.1));
+    s.expect_effect(axe, EffectId::POUNCE_LEASH);
+    assert!(
+        dist(s.view(axe).pos, pos0) < 1e-3,
+        "Force Staff must NOT displace a non-BKB leashed hero"
+    );
+
+    // Activate BKB to suppress non-piercing Pounce Leash, then Force Staff pushes full 600u.
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.hero(axe)
+        .use_item_on(ItemId::FORCE_STAFF, axe)
+        .until_cast();
+    s.wait_forced_move_end(axe);
+    s.expect_no_effect(axe, EffectId::POUNCE_LEASH);
+    let moved = dist(s.view(axe).pos, pos0);
+    // item_force_staff push_length 600.
+    assert!(
+        (moved - 600.0).abs() < 1e-3,
+        "Force Staff push under BKB must cover full 600u, got {moved}"
+    );
+}

@@ -644,3 +644,292 @@ fn spirit_siphon_drains_every_point_of_its_damage_per_second() {
     // 25 DPS for 6s at 4 beats/s reports 7 for each 6.25 beat (24 beats total).
     assert_eq!(reports, [7; 24]);
 }
+
+#[test]
+fn death_prophet_spirit_siphon_resumes_damage_after_self_cyclone() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dp, axe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::AXE, 200);
+    s.hero(dp).learn(AbilityId::SPIRIT_SIPHON, 1);
+    s.hero(axe).item(ItemId::CYCLONE);
+    let siphon = Inflictor::Ability(AbilityId::SPIRIT_SIPHON);
+    let m1 = s.checkpoint();
+    s.hero(dp).cast_on(AbilityId::SPIRIT_SIPHON, axe);
+    s.wait_until(secs(1.0), "Spirit Siphon damages Axe before Cyclone", |s| {
+        s.events_for(axe).since(m1).damaged(axe).by(siphon).any()
+    });
+    s.hero(axe).use_item_on(ItemId::CYCLONE, axe);
+    s.wait_until(secs(0.5), "Axe cycloned", |s| {
+        s.view(axe).has_status(StatusFlags::INVULNERABLE)
+    });
+    s.wait_until(secs(3.0), "Axe lands from Cyclone", |s| {
+        !s.view(axe).has_status(StatusFlags::INVULNERABLE)
+    });
+    let m2 = s.checkpoint();
+    s.advance(secs(0.6));
+    s.events_for(axe)
+        .since(m2)
+        .damaged(axe)
+        .by(siphon)
+        .assert_any();
+}
+
+#[test]
+fn death_prophet_manta_illusion_summons_a_witchcraft_ghost_on_attack() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dp, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DEATH_PROPHET)
+                .at(ARENA_WEST)
+                .item("item_manta"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hero(dp)
+        .use_item("item_manta")
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.0), "Manta illusion exists", |srv| {
+        srv.find_unit(dp, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION))
+            .is_some()
+    });
+    let illusion = s.require_unit(dp, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION));
+    s.hero(dp).stop();
+    let mark = s.checkpoint();
+    s.unit(illusion).attack(axe);
+    s.advance(secs(3.0));
+    let axe_id = s.entity_of(dp, axe).unwrap();
+    let attacks = s
+        .events_for(dp)
+        .since(mark)
+        .all()
+        .filter(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged { source: Some(src), target, amount, inflictor: None, .. }
+                    if src == illusion.id() && target == axe_id && amount > 0
+            )
+        })
+        .count();
+    assert!(attacks > 0, "illusion landed normal attacks");
+    let ghosts = s
+        .events_for(dp)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::WITCHCRAFT)
+        .count();
+    assert!(
+        ghosts > 0,
+        "Witchcraft ghost hit after Manta illusion attack"
+    );
+}
+
+#[test]
+fn scepter_spirit_siphon_reduces_lane_creep_attack_speed() {
+    use bota_core::rules;
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dp, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DEATH_PROPHET)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SPIRIT_SIPHON, 1)
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.create_creeps(dp, true, ARENA_EAST);
+    let dp_pos = s.view(dp).pos;
+    let creep = s.require_unit(dp, |u| {
+        u.team == Team::Dire
+            && u.kind == UnitKind::CreepMelee
+            && u.pos.within(dp_pos, rules::units(400))
+    });
+    let before = s.unit_view(creep).attack_speed;
+    s.hero(dp).cast_on(AbilityId::SPIRIT_SIPHON, creep);
+    s.wait_for_unit_effect(creep, EffectId::SPIRIT_SIPHON_SLOW, secs(1.0));
+    let after = s.unit_view(creep).attack_speed;
+    let expected = (before + (-120).max(rules::MIN_IAS)).max(rules::MIN_ATTACK_SPEED);
+    assert_eq!(after, expected);
+}
+
+#[test]
+fn death_prophet_silence_flight_is_visible_live_and_in_replay() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ReplayRecord;
+    use bota_proto::ServerMsg;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_proto::WorldView;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    fn assert_published_flight(
+        caster_hero: HeroId,
+        ability: AbilityId,
+        arrived: impl Fn(&TestServer, SeatHandle) -> bool,
+    ) {
+        let (mut s, [caster, axe]) = TestServer::builder()
+            .arena_defaults()
+            .with_replay_parity()
+            .seats([
+                SeatSpec::radiant(caster_hero)
+                    .at(ARENA_WEST)
+                    .learn(ability, 1),
+                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(0, 700)),
+            ])
+            .build();
+        let aim = s.view(axe).pos;
+        let in_flight = |v: &WorldView| {
+            v.projectiles
+                .iter()
+                .any(|p| p.inflictor == Some(Inflictor::Ability(ability)))
+        };
+        s.hero(caster).cast_on(ability, aim);
+        let mut live = false;
+        for _ in 0..60 {
+            if arrived(&s, axe) {
+                break;
+            }
+            live |= in_flight(&s.view_of(caster));
+            s.advance(ms(34));
+        }
+        assert!(arrived(&s, axe), "{ability:?} hit enemy at aim point");
+        let impact_time = s.game_time();
+        let team_views = s.project_replay_views(Team::Radiant);
+        let team_replay = team_views
+            .iter()
+            .take_while(|&(&t, _)| t < impact_time)
+            .any(|(_, v)| in_flight(v));
+        let full_replay = s.replay_records().iter().any(
+            |rec| matches!(rec, ReplayRecord::Msg(ServerMsg::Snapshot { view }) if in_flight(view)),
+        );
+        assert!(
+            live && full_replay && team_replay,
+            "{ability:?} in-flight: live={live}, full_replay={full_replay}, team_replay={team_replay}"
+        );
+    }
+
+    assert_published_flight(HeroId::DEATH_PROPHET, AbilityId::SILENCE, |s, axe| {
+        s.view(axe).has_effect(EffectId::DEATH_PROPHET_SILENCE)
+    });
+}
+
+#[test]
+fn death_prophet_spirit_siphon_damage_pierces_debuff_immunity() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let measure = |bkb: bool| -> i32 {
+        let (mut s, [dp, axe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::AXE, 250);
+        s.hero(dp).skills(&[(AbilityId::SPIRIT_SIPHON, 1)]);
+        s.hero(axe)
+            .root_self(secs(15.0))
+            .disarm_self(secs(15.0))
+            .at(arena_east(250));
+        if bkb {
+            s.hero(axe)
+                .item("item_black_king_bar")
+                .use_item("item_black_king_bar")
+                .until_cast();
+            s.wait_for_status(axe, StatusFlags::DEBUFF_IMMUNE, secs(0.5));
+        }
+        let mark = s.checkpoint();
+        s.hero(dp)
+            .cast_on(AbilityId::SPIRIT_SIPHON, axe)
+            .until_cast();
+        s.advance(secs(1.05));
+        s.ability_damage_since(dp, mark, AbilityId::SPIRIT_SIPHON, axe)
+    };
+    assert_eq!((measure(false), measure(true)), (20, 8));
+}
+
+#[test]
+fn death_prophet_witchcraft_return_heal_scales_from_actual_damage_dealt() {
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [dp, axe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::AXE, 500);
+    s.hero(dp).level(15).item(ItemId::RAPIER).set_pools(30, 100);
+    s.hero(axe)
+        .item("item_pavise")
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(500));
+
+    s.hero(dp).attack(axe).until_hit();
+    s.hero(dp).stop();
+    s.hero(axe).use_item_on("item_pavise", axe).until_cast();
+    let axe_hp0 = s.view(axe).hp;
+    let mark = s.checkpoint();
+    let mut prev_dp_hp = s.view(dp).hp;
+    let mut max_tick_heal = 0i32;
+    let mut barrier_hit = false;
+    for _ in 0..90 {
+        s.advance(ms(33));
+        let hp = s.view(dp).hp;
+        max_tick_heal = max_tick_heal.max(hp - prev_dp_hp);
+        prev_dp_hp = hp;
+        if s.view(axe).barriers.iter().any(|b| b.remaining < b.maximum) {
+            barrier_hit = true;
+        }
+    }
+    let witchcraft_healed: i32 = s
+        .events_for(dp)
+        .since(mark)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Healed {
+                inflictor: Some(Inflictor::Ability(AbilityId::WITCHCRAFT)),
+                amount,
+                ..
+            } => Some(amount),
+            _ => None,
+        })
+        .sum();
+    assert!(barrier_hit);
+    assert!(s.view(axe).hp >= axe_hp0);
+    assert_eq!(witchcraft_healed, 0);
+    assert!(max_tick_heal <= 3);
+}

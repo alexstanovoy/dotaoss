@@ -391,3 +391,147 @@ fn phantom_assassin_fan_of_knives_scepter_only_bkb_break_and_coup_de_grace() {
     s.hero(pa).reset_hero();
     assert!(!s.view(pa).has_effect(Ef::MARK_OF_DEATH));
 }
+
+#[test]
+fn phantom_assassin_l1_blur_grants_12_4_pct_move_speed() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 2. L1 PA Blur grants +12.4% movement speed.
+    let (mut sp, [pa, _axep]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PHANTOM_ASSASSIN).at(ARENA),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(9400, 5000)),
+        ])
+        .build();
+    let pa_base = sp.view(pa).move_speed;
+    sp.hero(pa).cast(Ab::BLUR).until_effect(pa, Ef::BLUR_ACTIVE);
+    let pa_exp = pa_base * Fixed::from_ratio(11_240, 10_000);
+    assert!((sp.view(pa).move_speed - pa_exp).abs() < Fixed::from_ratio(1, 100));
+}
+
+#[test]
+fn phantom_assassin_blur_survives_a_regular_attack_on_a_neutral_creep() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EntityId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    fn camp_neutral_id(
+        s: &bota_testkit::TestServer,
+        viewer: bota_testkit::SeatHandle,
+        kind: NeutralKind,
+        near: Vec2,
+    ) -> EntityId {
+        s.view_of(viewer)
+            .units
+            .iter()
+            .filter(|u| u.neutral_creep == Some(kind.id()))
+            .min_by_key(|u| u.pos.distance_squared(near))
+            .expect("neutral visible to hero")
+            .id
+    }
+
+    let (mut s, [pa, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::PHANTOM_ASSASSIN).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let _ = axe;
+    let (_golem_h, golem_pos) = s.spawn_camp_neutral(pa, NeutralKind::FrostbittenGolem);
+    s.hero(pa).at(golem_pos + Vec2::from_ints(-115, 0)).stop();
+    let golem_id = camp_neutral_id(&s, pa, NeutralKind::FrostbittenGolem, golem_pos);
+    s.hero(pa).cast(AbilityId::BLUR).until_cast();
+    s.wait_for_effect(pa, EffectId::BLUR_ACTIVE, secs(1.0));
+    let mark = s.checkpoint();
+    s.hero(pa).order(Order::Attack {
+        target: Target::Unit(golem_id),
+    });
+    s.wait_until(secs(1.5), "PA hits Frostbitten Golem", |s| {
+        s.events_for(pa)
+            .since(mark)
+            .damaged_unit(golem_id)
+            .by_attack()
+            .count()
+            >= 1
+    });
+    assert!(s.view(pa).has_effect(EffectId::BLUR_ACTIVE));
+}
+
+#[test]
+fn pa_blur_vanish_buffer_visible_and_fan_of_knives_ring_travel() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [pa, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(false)
+        .seats([
+            SeatSpec::radiant(HeroId::PHANTOM_ASSASSIN)
+                .at(ARENA)
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(900)),
+        ])
+        .build();
+    s.hero(pa).cast(Ab::BLUR).until_cast();
+    s.advance(ms(100));
+    assert!(
+        s.view_of(axe)
+            .units()
+            .all(|u| u.team != Team::Radiant || u.kind != UnitKind::Hero),
+        "PA invisible outside 600u vanish radius"
+    );
+    s.hero(pa).at(arena_east(600)).stop();
+    s.advance(ms(200));
+    assert!(s.view(pa).has_effect(Ef::BLUR_ACTIVE));
+    assert!(
+        s.view_of(axe)
+            .units()
+            .any(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero),
+        "7.42 Blur renders PA visible during 0.8s vanish buffer"
+    );
+
+    // 08: Fan of Knives travels as 1000-speed expanding ring (not instant hit at 500u).
+    s.hero(pa).at(ARENA).stop();
+    s.hero(axe).at(arena_east(500)).stop();
+    s.advance(secs(1.0));
+    let hp0 = s.view(axe).hp;
+    s.hero(pa).cast(Ab::FAN_OF_KNIVES).until_cast();
+    assert_eq!(
+        s.view(axe).hp,
+        hp0,
+        "Fan of Knives does not hit instantly at 500u"
+    );
+    assert!(!s.view(axe).has_effect(Ef::FAN_OF_KNIVES));
+    s.wait_until(secs(1.0), "expanding ring reaches Axe at 500u", |s| {
+        s.view(axe).has_effect(Ef::FAN_OF_KNIVES) && s.view(axe).hp < hp0
+    });
+}

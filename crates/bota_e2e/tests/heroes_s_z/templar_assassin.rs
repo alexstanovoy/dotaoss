@@ -555,3 +555,163 @@ fn psi_blades_spill_hits_every_victim_alike_and_carries_meld_without_bash() {
         assert!(!s.view(victim).has_effect(EffectId::STUNNED));
     }
 }
+
+#[test]
+fn templar_assassin_psionic_projection_is_interrupted_by_root() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [ta, cm]) =
+        TestServer::arena_duel_at(HeroId::TEMPLAR_ASSASSIN, HeroId::CRYSTAL_MAIDEN, 350);
+    s.hero(ta)
+        .level(18)
+        .scepter()
+        .skills(&[(AbilityId::PSIONIC_TRAP, 3)]);
+    s.hero(cm)
+        .level(7)
+        .skills(&[(AbilityId::FROSTBITE, 4)])
+        .root_self(secs(20.0))
+        .disarm_self(secs(20.0));
+    let trap_pos = ARENA_WEST + Vec2::from_ints(-1400, 0);
+    s.hero(ta)
+        .cast_on(AbilityId::PSIONIC_TRAP, trap_pos)
+        .until_cast();
+    s.advance(ms(450));
+    let start_pos = s.view(ta).pos;
+    s.hero(ta)
+        .cast_on(AbilityId::PSIONIC_PROJECTION, trap_pos)
+        .until_cast();
+    s.advance(ms(500));
+    assert!(s.view(ta).channel.is_some());
+    s.hero(cm).cast_on(AbilityId::FROSTBITE, ta).until_cast();
+    s.advance(secs(2.5));
+    assert_eq!(s.view(ta).pos, start_pos);
+    assert!(s.view(ta).channel.is_none());
+    assert!(
+        s.view(ta)
+            .ability(AbilityId::PSIONIC_PROJECTION)
+            .cooldown_left
+            > 0
+    );
+}
+
+#[test]
+fn templar_assassin_second_stacking_meld_applies_armor_cut_before_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [ta, axe]) = TestServer::arena_duel_at(HeroId::TEMPLAR_ASSASSIN, HeroId::AXE, 180);
+    s.hero(ta)
+        .level(15)
+        .skills(&[(AbilityId::MELD, 4)])
+        .item("item_refresher");
+    s.hero(axe)
+        .item("item_platemail")
+        .item("item_platemail")
+        .root_self(secs(20.0))
+        .disarm_self(secs(20.0))
+        .at(arena_east(180));
+    let armor0 = s.view(axe).armor;
+
+    s.hero(ta).cast(AbilityId::MELD).until_cast();
+    let m1 = s.checkpoint();
+    s.hero(ta).attack(axe).until_hit();
+    s.hero(ta).stop();
+    let first = s
+        .events_for(ta)
+        .since(m1)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::MELD))
+        .amounts()[0];
+    assert!(s.view(axe).has_effect(EffectId::MELD_ARMOR));
+
+    s.hero(ta).use_item("item_refresher").until_cast();
+    s.hero(ta).cast(AbilityId::MELD).until_cast();
+    let m2 = s.checkpoint();
+    s.hero(ta).attack(axe).until_hit();
+    s.hero(ta).stop();
+    let second = s
+        .events_for(ta)
+        .since(m2)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::MELD))
+        .amounts()[0];
+    assert_eq!(
+        s.view(axe)
+            .effects
+            .iter()
+            .filter(|e| e.id == EffectId::MELD_ARMOR)
+            .count(),
+        2
+    );
+    assert_eq!(s.view(axe).armor, armor0 - Fixed::from_int(16));
+    assert!(
+        second >= first + 25,
+        "second Meld ({second}) must exceed first ({first}) by >= 25"
+    );
+}
+
+/// H3-176 (M3): Two `templar_assassin_meld` hits stack armor reduction independently.
+/// Live Dota 7.42a Run 2: `ta_a0=11.33 -> ta_a1=2.33 -> ta_a2=-9.67`, `ta_meld_mod_count=2`.
+#[test]
+fn templar_assassin_two_meld_strikes_stack_armor_reduction() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_fixed_near;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [ta, axe]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .item("item_refresher"),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(150, 0))
+            .level(26)
+            .item(ItemId::HEART),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(10)
+    .build();
+
+    let armor_0 = s.view(axe).armor;
+    s.hero(ta).cast(AbilityId::MELD).until_cast();
+    s.hero(ta).attack(axe).until_hit_on(axe);
+    let armor_1 = s.view(axe).armor;
+    // bonus_armor -8 at level 4.
+    assert_fixed_near(
+        armor_0 - armor_1,
+        Fixed::from_int(8),
+        Fixed::from_ratio(1, 1000),
+        "precondition: 1st Meld strike must reduce target armor by 8",
+    );
+
+    s.hero(ta).use_item("item_refresher").until_cast();
+    s.hero(ta).cast(AbilityId::MELD).until_cast();
+    s.hero(ta).attack(axe).until_hit_on(axe);
+    let armor_2 = s.view(axe).armor;
+    assert_fixed_near(
+        armor_1 - armor_2,
+        Fixed::from_int(8),
+        Fixed::from_ratio(1, 1000),
+        "Dota 7.42a: 2nd Meld strike must stack armor reduction independently",
+    );
+}

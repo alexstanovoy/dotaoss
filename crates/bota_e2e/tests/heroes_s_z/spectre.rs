@@ -597,3 +597,60 @@ fn spectral_dagger_unit_impact_consumes_linkens_without_lotus_reflection() {
         assert!(!s.view(hero).has_effect(EffectId::SPECTRAL_DAGGER_TRACK));
     }
 }
+
+#[test]
+fn spectre_spectral_dagger_path_benefits_spectre_illusions() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [spec, _axe]) = TestServer::arena_duel_at(HeroId::SPECTRE, HeroId::AXE, 1000);
+    s.hero(spec)
+        .learn(AbilityId::SPECTRAL_DAGGER, 4)
+        .item(ItemId::MANTA)
+        .use_item(ItemId::MANTA);
+    s.wait_until(secs(1.0), "Spectre illusions spawn", |s| {
+        !s.illusions_of(spec).is_empty()
+    });
+    let ill = s.illusions_of(spec)[0];
+    let (ill_pos, ms0) = {
+        let u = s.unit_view(ill);
+        (u.pos, u.move_speed)
+    };
+    s.hero(spec).cast_on(AbilityId::SPECTRAL_DAGGER, ill_pos);
+    s.wait_until(secs(1.0), "illusion gains Spectral Dagger haste", |s| {
+        s.unit_view(ill).has_effect(EffectId::SPECTRAL_DAGGER_HASTE)
+    });
+    assert!(s.unit_view(ill).move_speed > ms0);
+}
+
+#[test]
+fn spectre_reality_has_invulnerable_travel_time() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [spec, axe]) = TestServer::arena_duel_at(HeroId::SPECTRE, HeroId::AXE, 600);
+    let far = east(ARENA_WEST, 600);
+    s.hero(spec).level(6).learn(AbilityId::SHADOW_STEP, 1);
+    s.hero(spec).cast_on(AbilityId::SHADOW_STEP, axe);
+    s.wait_until(secs(1.0), "Shadow Step illusion spawns", |s| {
+        !s.illusions_of(spec).is_empty()
+    });
+    s.hero(spec).cast_on(AbilityId::REALITY, far);
+    s.advance(ms(35));
+    let mid = s.view(spec);
+    assert!(mid.has_status(StatusFlags::INVULNERABLE) && dist_units(mid.pos, far) > 200);
+    s.advance(secs(0.25));
+    let end = s.view(spec);
+    assert!(!end.has_status(StatusFlags::INVULNERABLE) && dist_units(end.pos, far) <= 200);
+}

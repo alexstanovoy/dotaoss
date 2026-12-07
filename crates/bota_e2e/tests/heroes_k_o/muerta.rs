@@ -519,3 +519,362 @@ fn muerta_physical_lifesteal_ignores_dead_shot_and_pierce_the_veil_converts_sata
         "COMB-16: Pierce the Veil converts Satanic physical lifesteal to spell lifesteal"
     );
 }
+
+#[test]
+fn muerta_gunslinger_toggle_and_secondary_shots_target_nearby_tower() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::ModifierSpec;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    // 3. Muerta Gunslinger toggle state + secondary shots target nearby Dire tower.
+    {
+        let (mut sm, [muerta, axem]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .immortal_structures(false)
+            .seats([
+                SeatSpec::radiant(HeroId::MUERTA)
+                    .level(7)
+                    .learn(Ab::GUNSLINGER, 4),
+                SeatSpec::dire(HeroId::AXE),
+            ])
+            .build();
+        assert!(sm.view(muerta).ability_on(Ab::GUNSLINGER));
+        sm.hero(muerta).cast(Ab::GUNSLINGER).until_cast();
+        assert!(!sm.view(muerta).ability_on(Ab::GUNSLINGER));
+        sm.hero(muerta).cast(Ab::GUNSLINGER).until_cast();
+        assert!(sm.view(muerta).ability_on(Ab::GUNSLINGER));
+
+        let tower = sm.tower(axem, Team::Dire, 1, 1);
+        let tpos = sm.unit_view(tower).pos;
+        sm.hero(muerta)
+            .at(tpos + Vec2::from_ints(-300, -260))
+            .stop()
+            .invulnerable(true);
+        sm.hero(axem)
+            .at(tpos + Vec2::from_ints(-185, -145))
+            .stop()
+            .apply_modifier(
+                axem,
+                ModifierSpec {
+                    max_hp: 40_000,
+                    ..ModifierSpec::NOMINAL
+                },
+                secs(30.0),
+            )
+            .refresh_hero(false, true);
+        sm.advance(ms(100));
+        let tower_id_rad = sm
+            .view_of(muerta)
+            .units()
+            .find(|u| u.kind == UnitKind::Tower && u.team == Team::Dire && u.pos == tpos)
+            .expect("Dire tower visible to Muerta")
+            .id;
+        let muerta_id = sm.view(muerta).id;
+        sm.hero(muerta).attack(axem);
+        sm.wait_until(
+            secs(15.0),
+            "Gunslinger fires secondary shot at Dire tower",
+            |s| {
+                s.view_of(muerta)
+                    .projectiles
+                    .iter()
+                    .any(|p| p.source == Some(muerta_id) && p.target == Some(tower_id_rad))
+            },
+        );
+    }
+}
+
+#[test]
+fn muerta_supernatural_loses_half_its_stacks_on_death() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let (mut s, [muerta, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MUERTA).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 225)),
+            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 325)),
+        ])
+        .build();
+    s.hero(axe).suicide();
+    s.hero(sven).suicide();
+    assert_eq!(
+        s.view(muerta).effect_stacks(EffectId::SUPERNATURAL_STACKS),
+        Some(2)
+    );
+    s.hero(muerta).suicide().respawn();
+    assert_eq!(
+        s.view(muerta).effect_stacks(EffectId::SUPERNATURAL_STACKS),
+        Some(1)
+    );
+}
+
+#[test]
+fn muerta_pierce_the_veil_prevents_attacks_on_buildings() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [muerta, axe]) = TestServer::arena_duel_at(HeroId::MUERTA, HeroId::AXE, 1200);
+    let _ = axe;
+    s.all_vision(true);
+    s.hero(muerta).level(18).max_abilities().invulnerable(true);
+    let (tid, tpos) = s
+        .view_of(muerta)
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Dire && u.kind == UnitKind::Tower)
+        .min_by_key(|u| u.pos.distance_squared(ARENA_WEST))
+        .map(|u| (u.id, u.pos))
+        .expect("Dire tower");
+    s.hero(muerta).at(tpos - Vec2::from_ints(260, 0)).stop();
+    s.hero(muerta).cast(AbilityId::PIERCE_THE_VEIL).until_cast();
+    s.wait_for_effect(muerta, EffectId::PIERCE_THE_VEIL, secs(1.2));
+    let mark = s.checkpoint();
+    let _ = s.hero(muerta).try_order(Order::Attack {
+        target: Target::Unit(tid),
+    });
+    s.advance(secs(1.2));
+    let muerta_id = s.view(muerta).id;
+    let launched = s.events_for(muerta).since(mark).all().any(|e| {
+        matches!(
+            e.kind,
+            EventKind::AttackLaunched { attacker, target: Some(t) }
+                if attacker == muerta_id && t == tid
+        )
+    });
+    assert!(!launched, "Pierce the Veil must prevent attacking towers");
+}
+
+/// S09-08: Ethereal attacking requires Pierce the Veil learned and works while Muerta is ethereal.
+#[test]
+fn muerta_ethereal_attack_requires_pierce_the_veil_and_works_while_ethereal() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [muerta, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MUERTA).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(300, 0))
+                .item("item_ghost"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(20.0));
+    s.hero(muerta).hold();
+
+    // Level 1 Muerta (Pierce the Veil unlearned) cannot attack ethereal Axe.
+    s.hero(axe).use_item("item_ghost").until_cast();
+    s.wait_for_effect(axe, EffectId::GHOST_FORM, secs(1.0));
+    let mark = s.checkpoint();
+    let axe_id = s.entity_of(muerta, axe).unwrap();
+    let _ = s.hero(muerta).try_order(Order::Attack {
+        target: Target::Unit(axe_id),
+    });
+    s.advance(secs(2.0));
+    assert_eq!(
+        s.events_for(muerta)
+            .since(mark)
+            .damaged(axe)
+            .by_attack()
+            .count(),
+        0,
+        "L1 Muerta without Pierce the Veil must not attack ethereal targets"
+    );
+
+    // Level 6 Muerta (Pierce the Veil learned) can attack with magical damage while herself ethereal.
+    s.wait_for_effect_end(axe, EffectId::GHOST_FORM, secs(4.0));
+    s.hero(muerta)
+        .level(6)
+        .learn(AbilityId::PIERCE_THE_VEIL, 1)
+        .item("item_ghost");
+    s.hero(muerta).use_item("item_ghost").until_cast();
+    s.wait_for_effect(muerta, EffectId::GHOST_FORM, secs(1.0));
+    let mark2 = s.checkpoint();
+    let axe_id = s.entity_of(muerta, axe).unwrap();
+    let _ = s.hero(muerta).try_order(Order::Attack {
+        target: Target::Unit(axe_id),
+    });
+    s.wait_until(secs(2.0), "ethereal Muerta lands magical attack", |s| {
+        s.events_for(muerta)
+            .since(mark2)
+            .damaged(axe)
+            .kind(DamageKind::Magical)
+            .any()
+    });
+}
+
+/// S09-09: Muerta's physical lifesteal converts to spell lifesteal during Pierce the Veil.
+#[test]
+fn muerta_pierce_the_veil_converts_physical_lifesteal_to_spell_lifesteal() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [muerta, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MUERTA)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::PIERCE_THE_VEIL, 1)
+                .item("item_lifesteal"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(15.0));
+    s.hero(muerta).hold().set_pools(40, 100);
+
+    s.hero(muerta).cast(AbilityId::PIERCE_THE_VEIL).until_cast();
+    s.wait_for_effect(muerta, EffectId::PIERCE_THE_VEIL, secs(1.0));
+
+    let hp_before = s.view(muerta).hp;
+    let mark = s.checkpoint();
+    s.hero(muerta).attack(axe).until_hit();
+    let hp_gain = s.view(muerta).hp - hp_before;
+    let dmg = s
+        .events_for(muerta)
+        .since(mark)
+        .damaged(axe)
+        .kind(DamageKind::Magical)
+        .amounts()
+        .into_iter()
+        .next()
+        .expect("Pierce the Veil magical attack landed");
+    // Morbid Mask = 18% lifesteal; passive HP regen over the single attack windup is <= 2 HP.
+    let expected_ls = dmg * 18 / 100;
+    assert!(
+        (expected_ls..=expected_ls + 2).contains(&hp_gain),
+        "Morbid Mask during Pierce the Veil must lifesteal 18% ({expected_ls} HP on {dmg} magic dmg), got {hp_gain}"
+    );
+}
+
+/// S09-11: Muerta's Pierce the Veil disjoints incoming projectiles on transformation.
+#[test]
+fn muerta_pierce_the_veil_disjoints_incoming_projectiles() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [muerta, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MUERTA)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::PIERCE_THE_VEIL, 1),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(ARENA_WEST + Vec2::from_ints(550, 0))
+                .learn(AbilityId::STORM_BOLT, 1),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[muerta, sven], secs(15.0));
+
+    s.hero(sven)
+        .cast_on(AbilityId::STORM_BOLT, muerta)
+        .until_cast();
+    s.wait_until(secs(1.0), "Storm Hammer projectile in flight", |s| {
+        s.view_of(muerta)
+            .projectiles
+            .iter()
+            .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::STORM_BOLT)))
+    });
+
+    let mark = s.checkpoint();
+    s.hero(muerta).cast(AbilityId::PIERCE_THE_VEIL).until_cast();
+    s.advance(secs(2.0));
+    s.events_for(muerta)
+        .since(mark)
+        .damaged(muerta)
+        .by(Inflictor::Ability(AbilityId::STORM_BOLT))
+        .assert_none();
+}
+
+/// S09-12: Muerta's Spectral Slug knockback clamps to her attack range.
+#[test]
+fn muerta_spectral_slug_knockback_clamps_to_attack_range() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn fixed_dist(a: Vec2, b: Vec2) -> Fixed {
+        Fixed {
+            raw: bota_core::isqrt64(a.distance_squared(b)) as i32,
+        }
+    }
+
+    let (mut s, [muerta, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MUERTA).at(ARENA_WEST).shard(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(400, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[muerta, axe], secs(15.0));
+
+    let muerta_pos = s.view(muerta).pos;
+    let atk_range = s.view(muerta).attack_range.to_int();
+    s.hero(axe)
+        .at(muerta_pos + Vec2::from_ints(atk_range - 20, 0))
+        .hold();
+
+    s.hero(muerta)
+        .cast_on(AbilityId::SPECTRAL_SLUG, axe)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::SPECTRAL_SLUG_ETHEREAL, secs(2.0));
+    s.advance(secs(0.35));
+
+    let dist = fixed_dist(s.view(axe).pos, muerta_pos);
+    let edge_dist = dist - (s.view(muerta).bound + s.view(axe).bound);
+    assert!(
+        edge_dist <= Fixed::from_int(atk_range) && edge_dist >= Fixed::from_int(atk_range - 15),
+        "Spectral Slug must clamp knockback to Muerta's attack range ({atk_range}), ended at {edge_dist:?}"
+    );
+}

@@ -577,3 +577,94 @@ fn spirit_lance_l20_illusion_copies_scale_by_each_illusions_outgoing_share() {
         "expected [illusion_copy, real_lance], got {hits:?}"
     );
 }
+
+#[test]
+fn phantom_lancer_phantom_rush_view_on_flag_matches_enabled_state() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+
+    let (mut s, [pl, _axe]) = TestServer::arena_duel_at(HeroId::PHANTOM_LANCER, HeroId::AXE, 300);
+    s.hero(pl).learn(AbilityId::PHANTOM_RUSH, 1);
+    let initial = s
+        .view(pl)
+        .try_ability(AbilityId::PHANTOM_RUSH)
+        .expect("rush")
+        .on;
+    s.hero(pl).cast(AbilityId::PHANTOM_RUSH);
+    let toggled = s
+        .view(pl)
+        .try_ability(AbilityId::PHANTOM_RUSH)
+        .expect("rush")
+        .on;
+    assert_eq!((initial, toggled), (true, false));
+}
+
+#[test]
+fn phantom_lancer_illusory_armaments_not_disabled_by_break() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [pl, axe]) = TestServer::arena_duel_at(HeroId::PHANTOM_LANCER, HeroId::AXE, 120);
+    s.hero(pl).learn(AbilityId::SPIRIT_LANCE, 1);
+    s.apply_silver_edge_break(pl);
+    s.hero(pl).cast_on(AbilityId::SPIRIT_LANCE, axe);
+    s.wait_until(secs(1.0), "Spirit Lance spawns illusion", |s| {
+        !s.illusions_of(pl).is_empty()
+    });
+    assert!(
+        s.illusions_of(pl)
+            .iter()
+            .any(|&u| s.unit_view(u).has_effect(EffectId::ILLUSORY_ARMAMENTS_BUFF))
+    );
+}
+
+#[test]
+fn phantom_lancer_scepter_phantom_rush_illusions_do_not_spawn_juxtapose() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [pl, axe]) = TestServer::arena_duel_at(HeroId::PHANTOM_LANCER, HeroId::AXE, 1050);
+    let axe_spot = east(ARENA_WEST, 1050);
+    s.hero(pl)
+        .scepter()
+        .learn(AbilityId::PHANTOM_RUSH, 4)
+        .learn(AbilityId::JUXTAPOSE, 1)
+        .item(ItemId::MANTA)
+        .use_item(ItemId::MANTA);
+    s.hero(axe).stun(axe, secs(4.0));
+    s.wait_until(secs(0.5), "Manta spawns illusions", |s| {
+        !s.illusions_of(pl).is_empty()
+    });
+    s.hero(pl).at(east(ARENA_WEST, -2500));
+    let ill = s.illusions_of(pl)[0];
+    let init_ills = s.illusions_of(pl).len();
+    s.unit(ill).attack(axe);
+    let mut rushed = false;
+    let mut max_ills = init_ills;
+    for _ in 0..45 {
+        s.advance(ms(34));
+        if let Some(u) = s.try_unit_view(ill) {
+            if u.has_effect(EffectId::PHANTOM_RUSH_BOOST) {
+                rushed = true;
+            }
+            max_ills = max_ills.max(s.illusions_of(pl).len());
+            if dist_units(u.pos, axe_spot) < 200 {
+                break;
+            }
+        }
+    }
+    assert!(rushed);
+    assert_eq!(max_ills, init_ills);
+}

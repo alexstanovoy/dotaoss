@@ -466,3 +466,157 @@ fn pangolier_swashbuckle_cancels_roll_octarine_cdr_rollup_movement_and_hostile_r
         .try_cast(Ab::GYROSHELL)
         .expect_any_rejected();
 }
+
+#[test]
+fn pangolier_fortune_reduces_brewmaster_fire_stance_crit_proc_chance() {
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::ModifierSpec;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let crits = |defender: HeroId| -> usize {
+        let (mut s, [brew, foe]) = TestServer::builder()
+            .arena_defaults()
+            .wtf(true)
+            .seed(3)
+            .master_key([3; 32])
+            .seats([
+                SeatSpec::radiant(HeroId::BREWMASTER)
+                    .at(ARENA_WEST)
+                    .level(8)
+                    .max_abilities(),
+                SeatSpec::dire(defender).at(ARENA_WEST + Vec2::from_ints(170, 0)),
+            ])
+            .build();
+        s.hero(brew).cast(AbilityId::DRUNKEN_BRAWLER);
+        s.advance(secs(0.27));
+        let storm_as = s.view(brew).attack_speed;
+        s.hero(brew).cast(AbilityId::DRUNKEN_BRAWLER);
+        s.advance(secs(0.27));
+        assert!(s.view(brew).attack_speed > storm_as);
+        s.hero(brew).apply_modifier(
+            brew,
+            ModifierSpec {
+                physical_damage: 2500,
+                attack_speed: 600,
+                ..ModifierSpec::NOMINAL
+            },
+            secs(40.0),
+        );
+        s.hero(foe)
+            .apply_modifier(
+                foe,
+                ModifierSpec {
+                    max_hp: 40_000,
+                    ..ModifierSpec::NOMINAL
+                },
+                secs(40.0),
+            )
+            .set_pools(100, 100);
+        let mark = s.checkpoint();
+        s.hero(brew).attack(foe);
+        s.advance(secs(28.0));
+        let from = s.view(brew).id;
+        let to = s.entity_of(brew, foe).unwrap();
+        let attacks: Vec<bool> = s
+            .events_for(brew)
+            .since(mark)
+            .all()
+            .filter_map(|e| match e.kind {
+                EventKind::Damaged {
+                    source: Some(src),
+                    target,
+                    critical,
+                    inflictor: None,
+                    ..
+                } if src == from && target == to => Some(critical),
+                _ => None,
+            })
+            .take(60)
+            .collect();
+        assert_eq!(attacks.len(), 60);
+        attacks.into_iter().filter(|&c| c).count()
+    };
+    let ordinary = crits(HeroId::AXE);
+    let pango = crits(HeroId::PANGOLIER);
+    assert!(pango < ordinary, "Axe={ordinary}/60, Pangolier={pango}/60");
+}
+
+/// S09-16: Pangolier Shield Crash barrier is a flat 240 at rank 4 regardless of hero count hit.
+#[test]
+fn pangolier_shield_crash_barrier_does_not_multiply_by_heroes_hit() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [pango, axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PANGOLIER)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::SHIELD_CRASH, 4)
+                .facing(ARENA_WEST + Vec2::from_ints(400, 0)),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(225, 0)),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(225, 60)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[pango, axe, lion], secs(15.0));
+
+    s.hero(pango).cast(AbilityId::SHIELD_CRASH).until_cast();
+    s.wait_for_effect(pango, EffectId::SHIELD_CRASH_BUFF, secs(2.0));
+    let barrier = s
+        .view(pango)
+        .barriers
+        .iter()
+        .find(|b| b.effect == Some(EffectId::SHIELD_CRASH_BUFF))
+        .expect("Shield Crash barrier present")
+        .maximum;
+    assert_eq!(
+        barrier, 240,
+        "L4 Shield Crash hitting 2 enemy heroes must grant flat 240 barrier, got {barrier}"
+    );
+}
+
+/// S09-17: Pangolier is disarmed while Rolling Thunder (Gyroshell) is active.
+#[test]
+fn pangolier_rolling_thunder_disarms_caster() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [pango, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PANGOLIER)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::GYROSHELL, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(120, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(15.0));
+    s.hero(pango).hold();
+
+    s.hero(pango).cast(AbilityId::GYROSHELL).until_cast();
+    s.wait_for_effect(pango, EffectId::GYROSHELL, secs(2.0));
+    assert!(
+        s.view(pango).is_disarmed(),
+        "Pangolier must be disarmed during Rolling Thunder"
+    );
+}

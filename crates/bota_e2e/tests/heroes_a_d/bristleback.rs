@@ -476,3 +476,126 @@ fn rank_two_warpath_keeps_its_half_percent_move_speed_per_stack() {
         before * Fixed::from_int(105) / Fixed::from_int(100)
     );
 }
+
+#[test]
+fn bristleback_existing_warpath_stack_damage_survives_break() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 3. Existing Warpath stack damage survives Viper Strike Break.
+    let (mut sb, [bb, viper]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::BRISTLEBACK)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::WARPATH, 1)
+                .learn(Ab::QUILL_SPRAY, 1),
+            SeatSpec::dire(HeroId::VIPER)
+                .at(arena_east(250))
+                .level(6)
+                .learn(Ab::VIPER_STRIKE, 1),
+        ])
+        .build();
+    let bb_dmg0 = sb.view(bb).attack_damage;
+    sb.hero(bb).cast(Ab::QUILL_SPRAY).until_cast();
+    sb.wait_until(secs(1.0), "Warpath grants +12 damage", |s| {
+        s.view(bb).attack_damage == bb_dmg0 + 12
+    });
+    sb.hero(viper).cast_on(Ab::VIPER_STRIKE, bb).until_cast();
+    sb.wait_for_status(bb, StatusFlags::BROKEN, secs(2.0));
+    assert_eq!(
+        sb.view(bb).attack_damage,
+        bb_dmg0 + 12,
+        "existing Warpath stack survives Break"
+    );
+}
+
+#[test]
+fn bristleback_quill_spray_autocast_fires_automatically() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [bb, axe]) = TestServer::arena_duel_at(HeroId::BRISTLEBACK, HeroId::AXE, 250);
+    s.hero(bb)
+        .learn(AbilityId::QUILL_SPRAY, 1)
+        .toggle_auto(AbilityId::QUILL_SPRAY);
+    s.wait_for_effect(axe, EffectId::BRISTLEBACK_QUILL_SPRAY, secs(1.5));
+    assert!(
+        s.view(bb)
+            .ability_cooldown_remaining(AbilityId::QUILL_SPRAY)
+            > secs(0.0)
+    );
+}
+
+#[test]
+fn bristleback_excess_rear_damage_releases_multiple_quills_and_warpath_stacks() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [bb, sven]) = TestServer::arena_duel_at(HeroId::BRISTLEBACK, HeroId::SVEN, 500);
+    s.hero(bb).hold();
+    s.hero(sven).hold();
+    s.hero(bb)
+        .level(18)
+        .learn(AbilityId::BRISTLEBACK, 4)
+        .learn(AbilityId::QUILL_SPRAY, 4)
+        .learn(AbilityId::WARPATH, 3)
+        .item("item_heart")
+        .item("item_heart")
+        .control(bb, bota_proto::ControlKind::Disarm, secs(10.0))
+        .hold();
+    s.hero(sven).level(18);
+    for _ in 0..5 {
+        s.hero(sven).item("item_rapier");
+    }
+    let start_pos = bota_proto::Vec2::from_ints(8192, 8192);
+    s.hero(bb).at(start_pos).hold();
+    s.hero(sven).at(east(start_pos, 500)).hold();
+    // Walk West in open mid river so Bristleback turns and faces West, then stun briefly so he cannot auto-turn toward Sven.
+    s.hero(bb).move_to(east(start_pos, -300));
+    s.advance(ms(600));
+    s.hero(bb).hold();
+    let bb_pos = s.view(bb).pos;
+    assert!(
+        bb_pos.x < start_pos.x,
+        "Bristleback must face West after walking West (pos={bb_pos:?})"
+    );
+    s.hero(sven).at(east(bb_pos, 110)).stun(bb, secs(1.2));
+    let mark = s.checkpoint();
+    s.hero(sven).attack(bb).until_hit();
+    s.hero(sven).stop();
+    let hit_dmg = s
+        .events_for(bb)
+        .since(mark)
+        .damaged(bb)
+        .by_attack()
+        .amounts()[0];
+    s.advance(secs(0.85));
+    assert!(hit_dmg >= 550, "hit_dmg={hit_dmg}");
+    let expected = (hit_dmg / 200) as u32;
+    assert_eq!(
+        s.view(sven)
+            .effect_stack_count(EffectId::BRISTLEBACK_QUILL_SPRAY),
+        expected
+    );
+    assert_eq!(
+        s.view(bb).effect_stack_count(EffectId::BRISTLEBACK_WARPATH),
+        expected
+    );
+}

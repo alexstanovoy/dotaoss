@@ -581,3 +581,136 @@ fn razor_eye_of_the_storm_priority_armor_l20_scepter_buildings_and_stacking() {
         "two stacked Eye of the Storm casts strike independently (hits={storm_hits})"
     );
 }
+
+#[test]
+fn razor_storm_surge_prioritizes_a_second_hero_over_nearer_creeps() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [razor, lion, sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::RAZOR).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LION).at(arena_east(1200)),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(1400)),
+        ])
+        .build();
+    s.hero(razor).skills(&[(AbilityId::STORM_SURGE, 1)]);
+    s.hero(lion).skills(&[(AbilityId::HEX, 1)]);
+    let (_tad_h, camp_pos) = s.spawn_camp_neutral(razor, NeutralKind::Tadpole);
+    // Razor 290u west of Tadpole camp; Lion 525u away; Sven 500u away (farther than Tadpoles).
+    let razor_pos = camp_pos + Vec2::from_ints(-290, 0);
+    s.hero(razor)
+        .at(razor_pos)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(lion)
+        .at(razor_pos + Vec2::from_ints(-525, 0))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(sven)
+        .at(razor_pos + Vec2::from_ints(-435, -250))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    let mark = s.checkpoint();
+    s.hero(lion).cast_on(AbilityId::HEX, razor).until_cast();
+    s.advance(secs(1.0));
+    assert!(s.ability_damage_since(lion, mark, AbilityId::STORM_SURGE, lion) > 0);
+    assert!(s.ability_damage_since(sven, mark, AbilityId::STORM_SURGE, sven) > 0);
+}
+
+#[test]
+fn refresher_shard_cannot_let_razor_relink_a_hero_he_is_still_draining() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    use std::time::Duration;
+
+    let (mut s, [razor, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::RAZOR)
+                .at(ARENA_WEST)
+                .learn(AbilityId::STATIC_LINK, 1)
+                .item("item_refresher_shard"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(275, 0)),
+        ])
+        .build();
+    s.hero(razor)
+        .cast_on(AbilityId::STATIC_LINK, axe)
+        .until_effect(axe, EffectId::STATIC_LINK_DEBUFF);
+    s.advance(secs(1.0));
+    s.hero(razor)
+        .use_item("item_refresher_shard")
+        .until_cast_within(secs(1.0));
+    assert_eq!(
+        s.view(razor)
+            .ability_cooldown_remaining(AbilityId::STATIC_LINK),
+        Duration::ZERO
+    );
+    let mark = s.checkpoint();
+    let _ = s.hero(razor).try_cast_on(AbilityId::STATIC_LINK, axe);
+    s.advance(secs(0.67));
+    s.events_for(razor)
+        .since(mark)
+        .casts()
+        .by_seat(razor)
+        .ability(AbilityId::STATIC_LINK)
+        .assert_none();
+}
+
+/// H3-035 (M1): `razor_eye_of_the_storm` has `SPELL_IMMUNITY_ENEMIES_YES`.
+/// Live Dota 7.42a Run 1: armor dropped `3 -> 0` on BKB enemy while Eye of the Storm struck.
+#[test]
+fn razor_eye_of_the_storm_armor_reduction_pierces_debuff_immunity() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_fixed_near;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [razor, axe]) = TestServer::arena([
+        Seat::rad(HeroId::RAZOR).at(RIVER).level(18).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(200, 0))
+            .level(18)
+            .max_abilities()
+            .item("item_black_king_bar"),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(2)
+    .build();
+
+    let armor_before = s.view(axe).armor;
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.expect_status(axe, StatusFlags::MAGIC_IMMUNE);
+
+    s.hero(razor).cast(AbilityId::EYE_OF_THE_STORM).until_cast();
+    s.advance(secs(2.0)); // 4 strikes at 0.5s interval while BKB stays active
+    s.expect_status(axe, StatusFlags::MAGIC_IMMUNE);
+    assert_fixed_near(
+        armor_before - s.view(axe).armor,
+        Fixed::from_int(4),
+        Fixed::from_ratio(1, 1000),
+        "Dota 7.42a: Eye of the Storm armor reduction must actively reduce armor during BKB",
+    );
+}

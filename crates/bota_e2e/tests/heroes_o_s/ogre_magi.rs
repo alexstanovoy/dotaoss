@@ -433,3 +433,148 @@ fn fire_shield_ignores_creeps_and_spends_one_charge_on_sniper_headshot() {
         "Sniper attack + Headshot bonus damage must spend only 1 Fire Shield charge"
     );
 }
+
+#[test]
+fn ogre_magi_fire_shield_multicast_skips_an_already_shielded_ogre() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [ogre, axe, _sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::OGRE_MAGI)
+                .at(ARENA_WEST)
+                .level(30)
+                .learn(AbilityId::MULTICAST, 1)
+                .talent(TalentSlot(6))
+                .item("item_heart")
+                .item("item_heart")
+                .item("item_heart")
+                .item("item_refresher")
+                .shard()
+                .refresh(),
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(-800, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    assert!(s.view(ogre).attributes.strength.to_int() >= 240);
+    s.hero(ogre)
+        .cast_on(AbilityId::FIRE_SHIELD, ogre)
+        .until_effect(ogre, EffectId::FIRE_SHIELD);
+    s.advance(secs(2.0));
+    s.hero(ogre)
+        .use_item("item_refresher")
+        .until_cast_within(secs(1.0));
+    s.hero(axe).at(ARENA_WEST + Vec2::from_ints(220, 0));
+    let t0 = s.game_time();
+    let rem_before = s
+        .view(ogre)
+        .effect_remaining(EffectId::FIRE_SHIELD)
+        .unwrap();
+    s.hero(ogre)
+        .cast_on(AbilityId::FIRE_SHIELD, axe)
+        .until_effect(axe, EffectId::FIRE_SHIELD);
+    s.advance(secs(0.8));
+    let rem_after = s
+        .view(ogre)
+        .effect_remaining(EffectId::FIRE_SHIELD)
+        .unwrap();
+    let elapsed = s.game_time() - t0;
+    assert!(
+        rem_after.abs_diff(rem_before.saturating_sub(elapsed)) <= ms(40),
+        "Ogre's Fire Shield expiry must remain unchanged: before={rem_before:?}, elapsed={elapsed:?}, after={rem_after:?}"
+    );
+}
+
+/// S09-13: Ogre Magi Bloodlust rejects invulnerable Cycloned allied heroes.
+#[test]
+fn ogre_magi_bloodlust_rejects_invulnerable_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ogre, axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::OGRE_MAGI)
+                .at(ARENA_WEST)
+                .learn(AbilityId::BLOODLUST, 1),
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(150, 0))
+                .item("item_cyclone"),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(2250, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ogre, axe, lion], secs(15.0));
+
+    s.hero(axe).use_item_on("item_cyclone", axe).until_cast();
+    s.wait_for_effect(axe, EffectId::CYCLONE, secs(1.0));
+
+    let _ = s.hero(ogre).try_cast_on(AbilityId::BLOODLUST, axe);
+    s.advance(secs(1.0));
+    assert!(
+        !s.view(axe).has_effect(EffectId::BLOODLUST),
+        "Bloodlust must not target an invulnerable Cycloned hero"
+    );
+}
+
+/// H2-195: Ogre Magi Fire Shield must ignore spell damage (only blocks attacks)
+/// (live Dota 7.42a confirmed: Laguna Blade leaves 3->3 stacks and deals full damage).
+#[test]
+fn ogre_magi_fire_shield_ignores_spell_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [ogre, lina]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI).level(12).shard(),
+        Seat::dire(HeroId::LINA)
+            .east(300)
+            .level(12)
+            .learn(AbilityId::LAGUNA_BLADE, 3),
+    ])
+    .immortal_heroes(true)
+    .passive()
+    .build();
+
+    s.hero(ogre)
+        .cast_on(AbilityId::FIRE_SHIELD, ogre)
+        .until_effect(ogre, EffectId::FIRE_SHIELD);
+    let stacks_before = s
+        .view(ogre)
+        .effect_stacks(EffectId::FIRE_SHIELD)
+        .expect("Fire Shield should have 3 stacks");
+
+    let hp_before = s.view(ogre).hp;
+    s.hero(lina)
+        .cast_on(AbilityId::LAGUNA_BLADE, ogre)
+        .until_hit_on(ogre);
+    assert!(
+        s.view(ogre).hp < hp_before - 400,
+        "Laguna Blade must deal full spell damage through Fire Shield (before={hp_before}, after={})",
+        s.view(ogre).hp
+    );
+    assert_eq!(
+        s.view(ogre)
+            .effect_stacks(EffectId::FIRE_SHIELD)
+            .unwrap_or(0),
+        stacks_before,
+        "Ogre Fire Shield consumed stacks on Laguna Blade spell damage (H2-195)"
+    );
+}

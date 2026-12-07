@@ -1161,3 +1161,829 @@ fn invoker_talents_octarine_wtf_ability_draft_and_rubick_steal_snapshot() {
         "Rubick's stolen Sun Strike must keep donor's Exort-1 snapshot (175 Pure), not later Exort-7 (415)"
     );
 }
+
+#[test]
+fn invoker_shard_ghost_walk_damages_enemy_hero_not_lane_creeps() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::UnitKind;
+    use bota_proto::UpgradeKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 2. Invoker Shard Ghost Walk damages enemy hero and leaves enemy lane creeps unhurt.
+    let (mut si, [invoker, axei]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER)
+                .at(ARENA)
+                .level(25)
+                .max_abilities()
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(250)),
+        ])
+        .build();
+    si.hero(invoker)
+        .choose_upgrade(UpgradeKind::Shard, 1)
+        .refresh_hero(true, true);
+    for orb in [Ab::QUAS, Ab::QUAS, Ab::WEX, Ab::INVOKE] {
+        si.hero(invoker).cast(orb).until_cast();
+    }
+    let creeps = si.spawn_wave_creeps_at(invoker, true, arena_east(180));
+    let melee = creeps
+        .into_iter()
+        .find(|&c| si.unit_view(c).kind == UnitKind::CreepMelee)
+        .expect("Dire melee creep");
+    si.hero(invoker).stun(melee, secs(3.0));
+    let mi = si.checkpoint();
+    si.hero(invoker).cast(Ab::GHOST_WALK).until_cast();
+    si.advance(secs(1.6));
+    assert!(
+        si.events_for(invoker)
+            .since(mi)
+            .damaged(axei)
+            .by(Inflictor::Ability(Ab::GHOST_WALK))
+            .any()
+    );
+    let creep_dmg: i32 = si
+        .events_for(invoker)
+        .since(mi)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(Ab::GHOST_WALK)),
+                ..
+            } if target == melee.id() => Some(amount),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(
+        creep_dmg, 0,
+        "Shard Ghost Walk does not damage enemy lane creeps"
+    );
+}
+
+#[test]
+fn invoker_forged_spirit_does_not_melt_neutral_ogre_armor() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn camp_neutral_id(
+        s: &bota_testkit::TestServer,
+        viewer: bota_testkit::SeatHandle,
+        kind: NeutralKind,
+        near: Vec2,
+    ) -> EntityId {
+        s.view_of(viewer)
+            .units
+            .iter()
+            .filter(|u| u.neutral_creep == Some(kind.id()))
+            .min_by_key(|u| u.pos.distance_squared(near))
+            .expect("neutral visible to hero")
+            .id
+    }
+
+    let (mut s, [inv, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let _ = axe;
+    s.hero(inv).level(18).max_abilities();
+    let (_ogre_h, ogre_pos) = s.spawn_camp_neutral(inv, NeutralKind::OgreMauler);
+    s.hero(inv)
+        .at(ogre_pos + Vec2::from_ints(-250, 0))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    for orb in [AbilityId::EXORT, AbilityId::EXORT, AbilityId::QUAS] {
+        s.hero(inv).cast(orb).until_cast();
+    }
+    s.hero(inv).cast(AbilityId::INVOKE).until_cast();
+    s.hero(inv).cast(AbilityId::FORGE_SPIRIT).until_cast();
+    s.advance(ms(150));
+    let spirit = s.summons_on_team(inv, Team::Radiant)[0];
+    let ogre_id = camp_neutral_id(&s, inv, NeutralKind::OgreMauler, ogre_pos);
+    let ogre0 = s.view_of(inv).unit(ogre_id).expect("Ogre Mauler");
+    let (hp0, armor0) = (ogre0.hp, ogre0.armor);
+    s.unit(spirit).order(Order::Attack {
+        target: Target::Unit(ogre_id),
+    });
+    s.wait_until(secs(2.5), "Forged Spirit damages Ogre Mauler", |s| {
+        s.view_of(inv).unit(ogre_id).is_some_and(|u| u.hp < hp0)
+    });
+    let ogre1 = s.view_of(inv).unit(ogre_id).expect("Ogre Mauler alive");
+    assert_eq!(ogre1.armor, armor0);
+}
+
+#[test]
+fn invoker_cold_snap_requires_damage_above_the_ten_point_threshold() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn invoke_spell(s: &mut TestServer, invoker: SeatHandle, orbs: [AbilityId; 3]) {
+        for orb in orbs {
+            s.hero(invoker).cast(orb).until_cast();
+        }
+        s.hero(invoker).cast(AbilityId::INVOKE).until_cast();
+        s.advance(ms(100));
+    }
+
+    let (mut s, [invoker, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[invoker, axe], secs(15.0));
+    invoke_spell(&mut s, invoker, [AbilityId::QUAS; 3]);
+
+    s.hero(invoker)
+        .cast_on(AbilityId::COLD_SNAP, axe)
+        .until_cast();
+    s.advance(secs(1.2));
+    assert!(s.view(axe).has_effect(EffectId::COLD_SNAP));
+    assert!(!s.view(axe).is_stunned());
+
+    s.hero(invoker).damage_on(axe, 10, DamageKind::Pure);
+    assert!(
+        !s.view(axe).is_stunned(),
+        "exactly 10 damage must not trigger another Cold Snap freeze"
+    );
+}
+
+#[test]
+fn invoker_sun_strike_grants_experience_for_remote_neutral_kills() {
+    use bota_core::NeutralKind;
+    use bota_core::rules;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn invoke_spell(s: &mut TestServer, invoker: SeatHandle, orbs: [AbilityId; 3]) {
+        for orb in orbs {
+            s.hero(invoker).cast(orb).until_cast();
+        }
+        s.hero(invoker).cast(AbilityId::INVOKE).until_cast();
+        s.advance(ms(100));
+    }
+
+    let (mut s, [invoker, axe]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[invoker, axe], secs(15.0));
+    invoke_spell(&mut s, invoker, [AbilityId::EXORT; 3]);
+
+    let (kobold, target) = s.find_camp_neutral(invoker, NeutralKind::Kobold);
+    // Clear camp companions so Sun Strike isn't split across 5 creeps and kills the solo Kobold cleanly.
+    let others: Vec<_> = s
+        .view_of(invoker)
+        .units()
+        .filter(|u| {
+            u.team == Team::Neutral
+                && u.id != kobold.id()
+                && u.pos.within(target, bota_proto::Fixed::from_int(300))
+        })
+        .map(|u| u.id)
+        .collect();
+    for oid in others {
+        let other = s.unit_handle(invoker, oid);
+        s.hero(invoker).destroy(other);
+    }
+    // Move Invoker well outside XP_RADIUS of the camp Kobold.
+    let far_spot = if target.within(ARENA_WEST, rules::units(rules::XP_RADIUS + 300)) {
+        Vec2::from_ints(14000, 14000)
+    } else {
+        ARENA_WEST
+    };
+    s.hero(invoker).at(far_spot).hold();
+    assert!(!target.within(s.view(invoker).pos, rules::units(rules::XP_RADIUS)));
+
+    let xp_before = s.player(invoker).xp;
+    s.hero(invoker)
+        .cast_on(AbilityId::SUN_STRIKE, target)
+        .until_cast();
+    s.advance(secs(2.2));
+    assert_eq!(s.player(invoker).xp - xp_before, 18);
+}
+
+#[test]
+fn invoker_scepter_ice_floe_accepts_vector_targeting() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::UpgradeKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn invoke_spell(s: &mut TestServer, invoker: SeatHandle, orbs: [AbilityId; 3]) {
+        for orb in orbs {
+            s.hero(invoker).cast(orb).until_cast();
+        }
+        s.hero(invoker).cast(AbilityId::INVOKE).until_cast();
+    }
+
+    let (mut s, [invoker, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER)
+                .at(ARENA_WEST)
+                .level(30)
+                .max_abilities()
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[invoker, axe], secs(15.0));
+    s.hero(invoker)
+        .choose_upgrade(UpgradeKind::Scepter, 1)
+        .refresh();
+    invoke_spell(
+        &mut s,
+        invoker,
+        [AbilityId::QUAS, AbilityId::QUAS, AbilityId::EXORT],
+    );
+
+    let start = ARENA_WEST + Vec2::from_ints(450, 0);
+    let end = start + Vec2::from_ints(0, 300);
+    let slot = s.view(invoker).ability_slot(AbilityId::ICE_WALL);
+    s.hero(invoker)
+        .try_order(Order::Cast {
+            slot,
+            target: Target::Vector { start, end },
+        })
+        .expect_accepted();
+}
+
+#[test]
+fn invoker_tornado_deals_landing_damage_immediately_when_cyclone_is_dispelled_early() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn invoke_spell(s: &mut TestServer, invoker: SeatHandle, orbs: [AbilityId; 3]) {
+        for orb in orbs {
+            s.hero(invoker).cast(orb).until_cast();
+        }
+        s.hero(invoker).cast(AbilityId::INVOKE).until_cast();
+    }
+
+    let (mut s, [invoker, axe, oracle]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER)
+                .at(ARENA_WEST)
+                .level(30)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
+            SeatSpec::dire(HeroId::ORACLE)
+                .at(ARENA_WEST + Vec2::from_ints(0, 1500))
+                .level(18)
+                .max_abilities(),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[invoker, axe, oracle], secs(15.0));
+    invoke_spell(
+        &mut s,
+        invoker,
+        [AbilityId::WEX, AbilityId::WEX, AbilityId::QUAS],
+    );
+
+    let mark = s.checkpoint();
+    let axe_pos = s.view(axe).pos;
+    s.hero(invoker)
+        .cast_on(AbilityId::TORNADO, axe_pos)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::INVOKER_TORNADO, secs(1.0));
+
+    // Let Tornado wave clear Axe's spot, then dispel Tornado early via allied Oracle Fortune's End.
+    s.advance(secs(0.6));
+    let lifted_pos = s.view(axe).pos;
+    s.hero(oracle)
+        .at(lifted_pos + Vec2::from_ints(0, 100))
+        .hold();
+    s.hero(oracle)
+        .cast_on(AbilityId::FORTUNES_END, oracle)
+        .until_cast();
+    s.advance(ms(270));
+    s.hero(oracle).stop();
+    s.wait_for_effect_end(axe, EffectId::INVOKER_TORNADO, secs(1.5));
+
+    let dmg = s
+        .events_for(invoker)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::TORNADO))
+        .total();
+    assert!(
+        (230..=320).contains(&dmg),
+        "Tornado must deal full landing damage when dispelled early, got {dmg}"
+    );
+}
+
+#[test]
+fn invoker_scepter_tornado_twisters_deal_half_damage_to_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::UpgradeKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn invoke_spell(s: &mut TestServer, invoker: SeatHandle, orbs: [AbilityId; 3]) {
+        for orb in orbs {
+            s.hero(invoker).cast(orb).until_cast();
+        }
+        s.hero(invoker).cast(AbilityId::INVOKE).until_cast();
+    }
+
+    let (mut s, [invoker, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER)
+                .at(ARENA_WEST)
+                .level(30)
+                .max_abilities()
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(0, 1500)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[invoker, axe], secs(15.0));
+    s.hero(invoker)
+        .choose_upgrade(UpgradeKind::Scepter, 2)
+        .refresh();
+    invoke_spell(
+        &mut s,
+        invoker,
+        [AbilityId::WEX, AbilityId::WEX, AbilityId::QUAS],
+    );
+
+    s.hero(invoker)
+        .cast_on(AbilityId::TORNADO, ARENA_WEST + Vec2::from_ints(1200, 0))
+        .until_cast();
+    s.advance(secs(0.85));
+
+    let twister_spot = ARENA_WEST + Vec2::from_ints(400, 0);
+    s.hero(axe).at(twister_spot).hold();
+    let creep = s.spawn_wave_creep_at(invoker, true, twister_spot);
+    s.hero(invoker).control(creep, ControlKind::Root, secs(5.0));
+    s.advance(ms(100));
+
+    let mark = s.checkpoint();
+    s.advance(secs(1.0));
+    let hero_dmg = s
+        .events_for(invoker)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::TORNADO))
+        .total();
+    let creep_dmg = s
+        .events_for(invoker)
+        .since(mark)
+        .damaged_unit(creep.id())
+        .by(Inflictor::Ability(AbilityId::TORNADO))
+        .total();
+    assert!(hero_dmg > 0 && creep_dmg > 0);
+    // 0% MR creep at 0.5x takes ~2/3 of 25% MR hero damage.
+    assert!(
+        creep_dmg < hero_dmg && (creep_dmg * 3 - hero_dmg * 2).abs() <= 12,
+        "Scepter Tornado Twisters must deal 0.5x to creeps: creep={creep_dmg}, hero={hero_dmg}"
+    );
+}
+
+#[test]
+fn invoker_chaos_meteor_burn_stacks_independently_on_each_contact_tick() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn invoke_spell(s: &mut TestServer, invoker: SeatHandle, orbs: [AbilityId; 3]) {
+        for orb in orbs {
+            s.hero(invoker).cast(orb).until_cast();
+        }
+        s.hero(invoker).cast(AbilityId::INVOKE).until_cast();
+    }
+
+    let (mut s, [invoker, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER)
+                .at(ARENA_WEST)
+                .level(30)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(300, 0))
+                .level(30)
+                .max_abilities()
+                .item("item_heart"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[invoker, axe], secs(15.0));
+    invoke_spell(
+        &mut s,
+        invoker,
+        [AbilityId::EXORT, AbilityId::EXORT, AbilityId::WEX],
+    );
+
+    s.hero(invoker).control(axe, ControlKind::Root, secs(2.7));
+    s.hero(invoker)
+        .cast_on(
+            AbilityId::CHAOS_METEOR,
+            ARENA_WEST + Vec2::from_ints(250, 0),
+        )
+        .until_cast();
+    // Meteor impact delay (1.3s) + 2 contact ticks (~0.6s) -> 2 independent burn instances.
+    s.advance(secs(2.0));
+    assert!(s.view(axe).has_effect(EffectId::CHAOS_METEOR_BURN));
+
+    s.hero(axe).at(ARENA_WEST + Vec2::from_ints(0, 3000)).hold();
+    let mark = s.checkpoint();
+    s.advance(secs(3.5));
+    let burn_hits = s
+        .events_for(invoker)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::CHAOS_METEOR))
+        .count();
+    assert_eq!(
+        burn_hits, 6,
+        "2 independent 3s burn instances must deliver 6 pulses"
+    );
+}
+
+#[test]
+fn invoker_emp_does_not_restore_mana_from_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn invoke_spell(s: &mut TestServer, invoker: SeatHandle, orbs: [AbilityId; 3]) {
+        for orb in orbs {
+            s.hero(invoker).cast(orb).until_cast();
+        }
+        s.hero(invoker).cast(AbilityId::INVOKE).until_cast();
+    }
+
+    let (mut s, [invoker, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER)
+                .at(ARENA_WEST)
+                .level(30)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(3000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[invoker, axe], secs(15.0));
+    invoke_spell(
+        &mut s,
+        invoker,
+        [AbilityId::WEX, AbilityId::WEX, AbilityId::WEX],
+    );
+
+    s.create_creeps(axe, false, ARENA_WEST + Vec2::from_ints(300, 0));
+    s.advance(ms(100));
+    let (creep_id, creep_pos) = s
+        .view_of(invoker)
+        .units()
+        .find(|u| u.team == Team::Dire && u.kind == UnitKind::CreepRanged)
+        .map(|u| (u.id, u.pos))
+        .expect("Dire ranged creep with mana pool");
+    let creep = s.unit_handle(invoker, creep_id);
+    assert!(s.unit_view(creep).mana >= 300);
+    s.hero(invoker).control(creep, ControlKind::Stun, secs(5.0));
+
+    s.hero(invoker)
+        .cast_on(AbilityId::EMP, creep_pos)
+        .until_cast();
+    s.advance(secs(2.5));
+    s.hero(invoker).set_pools(100, 1);
+    let mana_before = s.view(invoker).mana;
+    let regen = s.view(invoker).mana_regen.to_int();
+    let invoker_id = s.view(invoker).id;
+    let mark = s.checkpoint();
+
+    s.advance(secs(0.85));
+    assert!(s.try_unit_view(creep).map_or(0, |u| u.mana) < 50);
+    let emp_mana_restored: i32 = s
+        .events_for(invoker)
+        .since(mark)
+        .raw()
+        .iter()
+        .filter_map(|ev| match ev.kind {
+            EventKind::Healed {
+                target,
+                mana,
+                inflictor: Some(Inflictor::Ability(AbilityId::EMP)),
+                ..
+            } if target == invoker_id && mana > 0 => Some(mana),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(emp_mana_restored, 0);
+    assert!(s.view(invoker).mana <= mana_before + regen + 5);
+}
+
+#[test]
+fn invoker_shard_sun_strike_spawns_one_forged_spirit_even_when_hitting_two_heroes() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UpgradeKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn invoke_spell(s: &mut TestServer, invoker: SeatHandle, orbs: [AbilityId; 3]) {
+        for orb in orbs {
+            s.hero(invoker).cast(orb).until_cast();
+        }
+        s.hero(invoker).cast(AbilityId::INVOKE).until_cast();
+    }
+
+    let (mut s, [invoker, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER)
+                .at(ARENA_WEST)
+                .level(30)
+                .max_abilities()
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST + Vec2::from_ints(40, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[invoker, axe, sven], secs(15.0));
+    s.hero(invoker)
+        .choose_upgrade(UpgradeKind::Shard, 3)
+        .refresh();
+    invoke_spell(
+        &mut s,
+        invoker,
+        [AbilityId::EXORT, AbilityId::EXORT, AbilityId::EXORT],
+    );
+
+    s.hero(invoker)
+        .cast_on(AbilityId::SUN_STRIKE, ARENA_EAST)
+        .until_cast();
+    s.advance(secs(2.0));
+    let spirits = s
+        .view_of(invoker)
+        .units()
+        .filter(|u| {
+            u.team == Team::Radiant
+                && u.summoned_by == Some(Inflictor::Ability(AbilityId::FORGE_SPIRIT))
+        })
+        .count();
+    assert_eq!(spirits, 1);
+}
+
+#[test]
+fn invoker_forged_spirit_melting_strike_caps_at_twenty_stacks_not_twenty_armor() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EntityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::TalentSlot;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn invoke_spell(s: &mut TestServer, invoker: SeatHandle, orbs: [AbilityId; 3]) {
+        for orb in orbs {
+            s.hero(invoker).cast(orb).until_cast();
+        }
+        s.hero(invoker).cast(AbilityId::INVOKE).until_cast();
+    }
+
+    let (mut s, [invoker, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::INVOKER)
+                .at(ARENA_WEST)
+                .level(30)
+                .max_abilities()
+                .talent(TalentSlot(4)),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_EAST)
+                .level(30)
+                .max_abilities()
+                .item("item_heart")
+                .item("item_heart"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(30.0));
+    s.hero(axe).refresh();
+    invoke_spell(
+        &mut s,
+        invoker,
+        [AbilityId::EXORT, AbilityId::EXORT, AbilityId::QUAS],
+    );
+    s.hero(invoker).cast(AbilityId::FORGE_SPIRIT).until_cast();
+    s.advance(ms(170));
+
+    let spirits: Vec<EntityId> = s
+        .view_of(invoker)
+        .units()
+        .filter(|u| {
+            u.team == Team::Radiant
+                && u.summoned_by == Some(Inflictor::Ability(AbilityId::FORGE_SPIRIT))
+        })
+        .map(|u| u.id)
+        .collect();
+    assert!(!spirits.is_empty());
+    s.hero(invoker)
+        .at(ARENA_WEST - Vec2::from_ints(1500, 0))
+        .hold();
+    for sid in spirits {
+        let spirit = s.unit_handle(invoker, sid);
+        s.unit(spirit).attack(axe);
+    }
+    for _ in 0..20 {
+        s.advance(secs(1.0));
+        s.hero(axe).set_pools(100, 100);
+    }
+    assert_eq!(
+        s.view(axe)
+            .effect(EffectId::MELTING_STRIKE)
+            .and_then(|e| e.stacks),
+        Some(20)
+    );
+}
+
+/// H2-007: Invoker Cold Snap must NOT proc damage or stun while victim is Debuff Immune (BKB).
+#[test]
+fn invoker_cold_snap_does_not_proc_through_debuff_immunity() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [inv, axe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(15)
+            .learn(AbilityId::QUAS, 7),
+        Seat::dire(HeroId::AXE).east(250).level(15),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    // Invoke Cold Snap (Q-Q-Q + Invoke).
+    for _ in 0..3 {
+        s.hero(inv).cast(AbilityId::QUAS).until_cast();
+    }
+    s.hero(inv).cast(AbilityId::INVOKE).until_cast();
+    s.hero(inv)
+        .cast_on(AbilityId::COLD_SNAP, axe)
+        .until_effect(axe, EffectId::COLD_SNAP);
+    s.wait_status_end(axe, StatusFlags::STUNNED);
+
+    // Apply non-dispelling Debuff Immunity so Cold Snap remains on Axe while Debuff Immune.
+    s.hero(axe).spell_immune(secs(10.0));
+    s.expect_effect(axe, EffectId::COLD_SNAP);
+
+    let mark = s.checkpoint();
+    s.hero(inv).attack(axe);
+    let stop_at = s.game_time() + secs(1.2);
+    let cold_snap_stunned = s.observe_until(
+        "Invoker attacks Debuff Immune Axe with Cold Snap",
+        |s| s.view(axe).is_stunned(),
+        |s| s.game_time() >= stop_at,
+    );
+    assert!(
+        !cold_snap_stunned,
+        "Cold Snap triggered freeze through Debuff Immunity (H2-007)"
+    );
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::COLD_SNAP)
+        .assert_none();
+}
+
+/// H2-005: Invoker must gain +1 bonus ability point at levels 6, 12, and 18
+/// (live Dota 7.42a confirmed: L6=7, L12=14, L18=21).
+#[test]
+fn invoker_gains_bonus_ability_points_at_levels_6_12_18() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [inv, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER).level(6),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let q = s.view(inv).ability_slot(AbilityId::QUAS);
+    let w = s.view(inv).ability_slot(AbilityId::WEX);
+    // Spend 7 skill points at level 6 (4 Quas + 3 Wex).
+    let mut spent = 0;
+    for slot in [q, q, q, w, w, w, q] {
+        if s.hero(inv).try_order(Order::Learn { slot }).is_accepted() {
+            spent += 1;
+        }
+    }
+    assert_eq!(
+        spent, 7,
+        "Invoker at level 6 should have 7 ability points (6 + bonus at L6), could only spend {spent} (H2-005)"
+    );
+}

@@ -1040,3 +1040,289 @@ fn spell_steal_draft_layout_duplicate_refusal_queued_click_and_monkey_king_no_ex
     );
     assert!(sr2.view(r1).mana >= mp0);
 }
+
+#[test]
+fn rubick_steals_rot_toggle_and_curiosity_grants_permanent_stack_on_same_tick_kill() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 4. Rubick Spell Steal steals Pudge Rot toggle; Curiosity grants permanent stack on same-tick cast+kill.
+    {
+        let (mut s, [rubick, pudge]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::RUBICK)
+                    .at(ARENA)
+                    .level(6)
+                    .learn(Ab::SPELL_STEAL, 1),
+                SeatSpec::dire(HeroId::PUDGE)
+                    .at(arena_east(450))
+                    .learn(Ab::ROT, 1),
+            ])
+            .build();
+        s.hero(pudge).cast(Ab::ROT).until_effect(pudge, Ef::ROT);
+        s.hero(rubick).cast_on(Ab::SPELL_STEAL, pudge).until_cast();
+        s.wait_until(secs(1.5), "Rubick steals Rot", |s| {
+            s.view(rubick).try_ability(Ab::ROT).is_some()
+        });
+    }
+    {
+        let (mut s, [rubick, slardar]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::RUBICK)
+                    .at(ARENA)
+                    .level(6)
+                    .learn(Ab::FADE_BOLT, 4),
+                SeatSpec::dire(HeroId::SLARDAR)
+                    .at(arena_east(350))
+                    .learn(Ab::GUARDIAN_SPRINT, 1),
+            ])
+            .build();
+        s.hero(rubick)
+            .control(rubick, ControlKind::Disarm, secs(30.0));
+        s.hero(slardar).set_pools(1, 100);
+        s.advance(ms(100));
+        let stacks0 = s.view(rubick).effect_stacks(Ef::CURIOSITY).unwrap_or(0);
+        s.hero(rubick).cast_on(Ab::FADE_BOLT, slardar);
+        // Fade Bolt has 0.1s cast point; Guardian Sprint is instant. Cast Sprint during windup so both resolve together.
+        s.advance(ms(65));
+        s.hero(slardar).cast(Ab::GUARDIAN_SPRINT);
+        s.wait_until(secs(0.6), "Fade Bolt kills Slardar", |s| {
+            s.player(slardar).respawn_left > 0
+        });
+        s.advance(secs(21.0));
+        let stacks1 = s.view(rubick).effect_stacks(Ef::CURIOSITY).unwrap_or(0);
+        assert!(
+            stacks1 > stacks0,
+            "same-tick cast+kill leaves permanent Curiosity stack ({stacks0}->{stacks1})"
+        );
+    }
+}
+
+#[test]
+fn rubick_telekinesis_still_lands_and_stuns_when_shortened_by_status_resistance() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [rubick, axe, pudge]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::RUBICK)
+                .at(ARENA_WEST)
+                .learn(AbilityId::TELEKINESIS, 1),
+            SeatSpec::dire(HeroId::AXE)
+                .at(east(ARENA_WEST, 300))
+                .item("item_sange_and_yasha"),
+            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 380)),
+        ])
+        .build();
+    s.hero(axe).hold();
+    s.hero(pudge).hold();
+    let axe_start = s.view(axe).pos;
+    s.hero(rubick)
+        .cast_on(AbilityId::TELEKINESIS, axe)
+        .until_effect(axe, EffectId::TELEKINESIS);
+    s.wait_until(secs(0.5), "Telekinesis Land ready on bar", |s| {
+        s.view(rubick)
+            .try_ability(AbilityId::TELEKINESIS_LAND)
+            .is_some()
+    });
+    s.hero(rubick)
+        .cast_on(AbilityId::TELEKINESIS_LAND, east(axe_start, 120));
+    s.wait_for_effect(pudge, EffectId::TELEKINESIS_STUN, secs(3.0));
+    assert_ne!(s.view(axe).pos, axe_start);
+}
+
+#[test]
+fn rubick_spell_steal_can_steal_toggle_abilities_such_as_pulse_nova() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [rubick, leshrac]) =
+        TestServer::arena_duel_at(HeroId::RUBICK, HeroId::LESHRAC, 300);
+    s.hero(rubick).learn(AbilityId::SPELL_STEAL, 1);
+    s.hero(leshrac)
+        .level(6)
+        .learn(AbilityId::PULSE_NOVA, 1)
+        .cast(AbilityId::PULSE_NOVA)
+        .until_effect(leshrac, EffectId::LESHRAC_PULSE_NOVA);
+    s.hero(rubick).cast_on(AbilityId::SPELL_STEAL, leshrac);
+    s.wait_until(secs(1.0), "Rubick steals Pulse Nova", |s| {
+        s.view(rubick).try_ability(AbilityId::PULSE_NOVA).is_some()
+    });
+}
+
+#[test]
+fn rubick_l25_stolen_spell_amp_applies_to_stolen_shadowraze() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let run = |with_l25: bool| -> i32 {
+        let (mut s, [rubick, sf]) =
+            TestServer::arena_duel_at(HeroId::RUBICK, HeroId::SHADOW_FIEND, 200);
+        s.hero(rubick).level(25).learn(AbilityId::SPELL_STEAL, 3);
+        if with_l25 {
+            s.hero(rubick).talent("special_bonus_unique_rubick_5");
+        }
+        s.hero(sf)
+            .learn(AbilityId::RAZE_NEAR, 4)
+            .cast(AbilityId::RAZE_NEAR)
+            .until_cast();
+        s.hero(rubick).cast_on(AbilityId::SPELL_STEAL, sf);
+        s.wait_until(secs(1.0), "Rubick steals Shadowraze", |s| {
+            s.view(rubick).try_ability(AbilityId::RAZE_NEAR).is_some()
+        });
+        s.hero(rubick).face_toward(sf);
+        let mark = s.checkpoint();
+        s.hero(rubick).cast(AbilityId::RAZE_NEAR).until_hit();
+        s.events_for(sf)
+            .since(mark)
+            .damaged(sf)
+            .by(Inflictor::Ability(AbilityId::RAZE_NEAR))
+            .total()
+    };
+    let base = run(false);
+    let boosted = run(true);
+    assert!(base > 0);
+    assert!(
+        (boosted - base * 130 / 100).abs() <= 5,
+        "base={base}, boosted={boosted}"
+    );
+}
+
+#[test]
+fn rubick_spell_steal_uses_150ms_cast_point_for_non_normal_when_stolen_spells() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [rubick, sf]) =
+        TestServer::arena_duel_at(HeroId::RUBICK, HeroId::SHADOW_FIEND, 200);
+    s.hero(rubick).learn(AbilityId::SPELL_STEAL, 1);
+    s.hero(sf)
+        .learn(AbilityId::RAZE_NEAR, 1)
+        .cast(AbilityId::RAZE_NEAR)
+        .until_cast();
+    s.hero(rubick).cast_on(AbilityId::SPELL_STEAL, sf);
+    s.wait_until(secs(1.0), "Rubick steals Shadowraze", |s| {
+        s.view(rubick).try_ability(AbilityId::RAZE_NEAR).is_some()
+    });
+    s.hero(rubick).face_toward(sf);
+    let mark = s.checkpoint();
+    let t0 = s.game_time();
+    s.hero(rubick).cast(AbilityId::RAZE_NEAR).until_hit();
+    let hit = s
+        .events_for(sf)
+        .since(mark)
+        .damaged(sf)
+        .by(Inflictor::Ability(AbilityId::RAZE_NEAR))
+        .first_time()
+        .expect("stolen raze hit");
+    let elapsed = hit.saturating_sub(t0);
+    assert!(
+        (ms(120)..=ms(220)).contains(&elapsed),
+        "expected ~150ms stolen cast point, got {elapsed:?}"
+    );
+}
+
+#[test]
+fn rubick_stolen_celestial_hammer_exposes_usable_converge_companion() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [rubick, db]) = TestServer::arena_duel_at(HeroId::RUBICK, HeroId::DAWNBREAKER, 400);
+    s.hero(rubick).learn(AbilityId::SPELL_STEAL, 1);
+    s.hero(db)
+        .learn(AbilityId::CELESTIAL_HAMMER, 1)
+        .cast_on(AbilityId::CELESTIAL_HAMMER, east(ARENA_WEST, 900))
+        .until_cast();
+    s.hero(rubick).cast_on(AbilityId::SPELL_STEAL, db);
+    s.wait_until(secs(1.0), "Rubick steals Celestial Hammer", |s| {
+        s.view(rubick)
+            .try_ability(AbilityId::CELESTIAL_HAMMER)
+            .is_some()
+    });
+    s.hero(rubick)
+        .cast_on(AbilityId::CELESTIAL_HAMMER, east(ARENA_WEST, 700))
+        .until_cast();
+    s.advance(ms(100));
+    assert_eq!(s.view(rubick).abilities[3].id, AbilityId::CONVERGE);
+}
+
+#[test]
+fn rubick_stolen_spell_amp_talent_amplifies_stolen_lucent_beam() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let measure = |with_talent: bool| -> i32 {
+        let (mut s, [rub, luna]) = TestServer::arena_duel_at(HeroId::RUBICK, HeroId::LUNA, 400);
+        s.hero(rub).level(25).skills(&[(AbilityId::SPELL_STEAL, 3)]);
+        if with_talent {
+            s.hero(rub).talent(TalentSlot(6));
+        }
+        s.hero(luna)
+            .level(18)
+            .skills(&[(AbilityId::LUCENT_BEAM, 4)])
+            .root_self(secs(15.0))
+            .disarm_self(secs(15.0));
+        s.hero(luna)
+            .cast_on(AbilityId::LUCENT_BEAM, rub)
+            .until_cast();
+        s.advance(secs(1.2));
+        s.hero(rub)
+            .cast_on(AbilityId::SPELL_STEAL, luna)
+            .until_cast();
+        s.wait_until(secs(1.5), "Rubick steals Lucent Beam", |s| {
+            s.view(rub).try_ability(AbilityId::LUCENT_BEAM).is_some()
+        });
+        s.hero(luna).refresh();
+        let mark = s.checkpoint();
+        s.hero(rub)
+            .cast_on(AbilityId::LUCENT_BEAM, luna)
+            .until_cast();
+        s.advance(secs(0.8));
+        s.ability_damage_since(rub, mark, AbilityId::LUCENT_BEAM, luna)
+    };
+    let without = measure(false);
+    let with = measure(true);
+    assert!(without > 150);
+    assert!(
+        (with - without * 130 / 100).abs() <= 5,
+        "without={without}, with={with}"
+    );
+}

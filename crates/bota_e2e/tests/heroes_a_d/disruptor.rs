@@ -798,3 +798,330 @@ fn kinetic_field_lets_a_blink_out_and_holds_a_blink_in() {
         "a blink into Kinetic Field is held inside like anyone standing inside"
     );
 }
+
+#[test]
+fn disruptor_glimpse_destroys_a_manta_illusion() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [dis, axe]) = TestServer::arena_duel_at(HeroId::DISRUPTOR, HeroId::AXE, 300);
+    s.hero(dis)
+        .skills(&[(AbilityId::GLIMPSE, 1)])
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe).item(ItemId::MANTA).at(arena_east(300)).stop();
+    s.hero(axe).use_item(ItemId::MANTA).until_cast();
+    s.wait_until(secs(1.0), "Axe Manta illusions spawn", |s| {
+        s.illusions_on_team(axe, Team::Dire).len() == 2
+    });
+    let illu_h = s.illusions_on_team(axe, Team::Dire)[0];
+    s.unit(illu_h).root_self(secs(10.0)).disarm_self(secs(10.0));
+    let illu_pos = s.unit_view(illu_h).pos;
+    // Resolve the disguised illusion's wire handle in Disruptor's view by position.
+    let illu_for_dis = s
+        .view_of(dis)
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Dire && u.hero == Some(HeroId::AXE))
+        .min_by_key(|u| u.pos.distance_squared(illu_pos))
+        .expect("Manta illusion visible to Disruptor")
+        .id;
+    s.hero(dis)
+        .cast_on(AbilityId::GLIMPSE, illu_for_dis)
+        .until_cast();
+    s.advance(secs(1.0));
+    assert!(s.view(dis).ability(AbilityId::GLIMPSE).cooldown_left > 0);
+    assert!(
+        s.try_unit_view(illu_h).is_none_or(|u| u.hp == 0),
+        "Glimpse must destroy the targeted Manta illusion"
+    );
+}
+
+#[test]
+fn disruptor_thunder_strike_pulse_slows_attack_speed() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [disruptor, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DISRUPTOR)
+                .at(ARENA_WEST)
+                .learn(AbilityId::THUNDER_STRIKE, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(200, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[disruptor, axe], secs(15.0));
+
+    let before = s.view(axe).attack_speed;
+    assert_eq!(before, 118);
+    s.hero(disruptor)
+        .cast_on(AbilityId::THUNDER_STRIKE, axe)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::THUNDER_STRIKE_SLOW, secs(1.0));
+    assert_eq!(s.view(axe).attack_speed, 20);
+}
+
+#[test]
+fn disruptor_shares_the_three_second_repulsion_lockout_between_field_and_fence() {
+    use bota_core::rules;
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let fence = ARENA_WEST + Vec2::from_ints(550, 0);
+    let (mut s, [disr, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DISRUPTOR)
+                .at(ARENA_WEST + Vec2::from_ints(200, -240))
+                .learn(AbilityId::KINETIC_FIELD, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(280, 0)),
+        ])
+        .build();
+    s.disarm_all(&[disr, axe], secs(15.0));
+    s.hero(disr).cast_on(AbilityId::KINETIC_FIELD, ARENA_WEST);
+    s.advance(secs(2.0));
+    s.hero(disr).cast_vector(
+        AbilityId::KINETIC_FENCE,
+        fence,
+        fence + Vec2::from_ints(300, 0),
+    );
+    s.advance(secs(0.77));
+
+    let m0 = s.checkpoint();
+    s.hero(axe).move_to(fence + Vec2::from_ints(180, 0));
+    s.wait_until(secs(1.0), "Axe takes first repulsion hit", |srv| {
+        srv.events_for(axe)
+            .since(m0)
+            .damaged(axe)
+            .by_ability(AbilityId::ELECTROMAGNETIC_REPULSION)
+            .count()
+            == 1
+    });
+    let first_t = s.game_time();
+    assert!(
+        !s.view(axe)
+            .has_effect(EffectId::DISRUPTOR_REPULSION_TOUCH_LOCKOUT)
+    );
+    let m1 = s.checkpoint();
+    s.advance(secs(2.5));
+    assert!(s.game_time() - first_t < secs(3.0));
+    assert!(s.view(axe).pos.x > fence.x - rules::units(150) && s.view(axe).pos.x < fence.x);
+    s.events_for(axe)
+        .since(m1)
+        .damaged(axe)
+        .by_ability(AbilityId::ELECTROMAGNETIC_REPULSION)
+        .assert_none();
+}
+
+#[test]
+fn disruptor_electromagnetic_repulsion_ignores_effect_radius() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [dis, snip]) = TestServer::arena_duel_at(HeroId::DISRUPTOR, HeroId::SNIPER, 700);
+    s.hero(dis)
+        .level(6)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(snip)
+        .level(6)
+        .item(ItemId::DAGON_5)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(700));
+    assert_eq!(
+        s.view(dis)
+            .ability(AbilityId::ELECTROMAGNETIC_REPULSION)
+            .cooldown_left,
+        0
+    );
+    let hp0 = s.view(dis).hp;
+    s.hero(snip).use_item_on(ItemId::DAGON_5, dis).until_cast();
+    s.advance(ms(350));
+    assert!(hp0 - s.view(dis).hp >= 400);
+    assert_eq!(
+        s.view(dis)
+            .ability(AbilityId::ELECTROMAGNETIC_REPULSION)
+            .cooldown_left,
+        0
+    );
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn disruptor_kinetic_field_lets_flying_units_pass_through() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::secs;
+    fn distance_int(a: Vec2, b: Vec2) -> i32 {
+        let dx = f64::from(a.x.to_int() - b.x.to_int());
+        let dy = f64::from(a.y.to_int() - b.y.to_int());
+        dx.hypot(dy).round() as i32
+    }
+
+    let (mut s, [dis, bat]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DISRUPTOR)
+                .at(arena_offset(-450, 0))
+                .level(7)
+                .learn(AbilityId::KINETIC_FIELD, 4),
+            SeatSpec::dire(HeroId::BATRIDER)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::FIREFLY, 1),
+        ])
+        .build();
+    s.hero(dis)
+        .cast_on(AbilityId::KINETIC_FIELD, ARENA_WEST)
+        .until_cast();
+    s.advance(secs(1.35));
+    s.hero(bat).cast(AbilityId::FIREFLY).until_cast();
+    assert!(s.view(bat).has_status(StatusFlags::FLYING_MOVEMENT));
+    s.hero(bat).move_to(arena_east(900));
+    s.advance(secs(2.0));
+    assert!(distance_int(s.view(bat).pos, ARENA_WEST) <= 350);
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn disruptor_thunder_strike_fails_to_grant_continuous_target_vision() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn distance_int(a: Vec2, b: Vec2) -> i32 {
+        let dx = f64::from(a.x.to_int() - b.x.to_int());
+        let dy = f64::from(a.y.to_int() - b.y.to_int());
+        dx.hypot(dy).round() as i32
+    }
+
+    let (mut s, [dis, am]) = ScenarioBuilder::new()
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::DISRUPTOR)
+                .at(ARENA_WEST)
+                .learn(AbilityId::THUNDER_STRIKE, 1),
+            SeatSpec::dire(HeroId::ANTIMAGE)
+                .at(arena_east(700))
+                .level(7)
+                .learn(AbilityId::ANTIMAGE_BLINK, 4),
+        ])
+        .build();
+    s.time_of_day(true);
+    s.hero(dis)
+        .cast_on(AbilityId::THUNDER_STRIKE, am)
+        .until_cast();
+    s.wait_for_effect(am, EffectId::THUNDER_STRIKE, secs(0.8));
+    s.hero(am)
+        .cast_on(AbilityId::ANTIMAGE_BLINK, arena_east(1900))
+        .until_cast();
+    s.advance(ms(600));
+    assert!(s.view(am).has_effect(EffectId::THUNDER_STRIKE));
+    assert!(distance_int(s.view(dis).pos, s.view(am).pos) >= 1500);
+    assert!(
+        s.entity_of(dis, am).is_some(),
+        "Thunder Strike grants continuous vision of target"
+    );
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn disruptor_shard_kinetic_field_pushes_trapped_enemy_outward_instead_of_inward() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn distance_int(a: Vec2, b: Vec2) -> i32 {
+        let dx = f64::from(a.x.to_int() - b.x.to_int());
+        let dy = f64::from(a.y.to_int() - b.y.to_int());
+        dx.hypot(dy).round() as i32
+    }
+
+    let (mut s, [dis, sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DISRUPTOR)
+                .at(arena_offset(-450, 0))
+                .level(7)
+                .learn(AbilityId::KINETIC_FIELD, 4),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(200)),
+        ])
+        .build();
+    s.hero(dis).shard();
+    s.hero(sven).root_self(secs(1.2));
+    s.hero(dis)
+        .cast_on(AbilityId::KINETIC_FIELD, ARENA_WEST)
+        .until_cast();
+    s.advance(secs(1.3));
+    assert!(distance_int(s.view(sven).pos, ARENA_WEST) < 300);
+    assert!(!s.view(sven).has_status(StatusFlags::ROOTED));
+
+    s.hero(sven).order(Order::MoveDirection {
+        toward: arena_east(800),
+    });
+    let mut touch_dist = None;
+    for _ in 0..45 {
+        s.advance(ms(33));
+        if s.view(sven)
+            .forced
+            .is_some_and(|f| f.ability == AbilityId::ELECTROMAGNETIC_REPULSION)
+        {
+            touch_dist = Some(distance_int(s.view(sven).pos, ARENA_WEST));
+            s.hero(sven).stop();
+            break;
+        }
+    }
+    let td = touch_dist.expect("Shard Kinetic Field touch repulsion triggered");
+    s.advance(ms(500));
+    let after = distance_int(s.view(sven).pos, ARENA_WEST);
+    assert!(after + 100 < td && after < 250, "touch={td}, after={after}");
+}

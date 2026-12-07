@@ -472,3 +472,172 @@ fn macropyre_scepter_pure_bkb_pierce_ice_edge_slow_and_reset_teardown() {
         0
     );
 }
+
+#[test]
+fn jakiro_ice_path_releases_late_arrivals_when_the_path_expires() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [jakiro, axe]) = TestServer::arena_duel_at(HeroId::JAKIRO, HeroId::AXE, 3000);
+    s.hero(jakiro)
+        .learn(AbilityId::ICE_PATH, 1)
+        .face_toward(east(ARENA_WEST, 800))
+        .cast_on(AbilityId::ICE_PATH, east(ARENA_WEST, 800))
+        .until_cast();
+    // Rank-1 Ice Path has 0.5s delay + 3.0s duration; teleport Axe in at 3.0s (0.5s left).
+    s.advance(secs(3.0));
+    s.hero(axe).at(east(ARENA_WEST, 240));
+    s.wait_for_effect(axe, EffectId::ICE_PATH_STUN, secs(0.3));
+    // Path expires ~0.5s later; stun must terminate with the path instead of lasting full 1.6s.
+    s.advance(secs(0.6));
+    assert!(!s.view(axe).has_effect(EffectId::ICE_PATH_STUN));
+}
+
+#[test]
+fn every_liquid_frost_instance_deals_its_full_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [jak, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::JAKIRO)
+                .at(ARENA_WEST)
+                .learn(AbilityId::LIQUID_FIRE, 1),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(400, 0)),
+        ])
+        .build();
+    assert_eq!(s.view(jak).ability_level(AbilityId::LIQUID_ICE), Some(1));
+    s.hero(jak).toggle_auto(AbilityId::LIQUID_ICE);
+    let mark = s.checkpoint();
+    s.hero(jak).attack(lion).until_hit_within(secs(3.0));
+    s.hero(jak).stop();
+    s.advance(secs(6.0));
+    let frost = s
+        .events_for(jak)
+        .since(mark)
+        .damaged(lion)
+        .by_ability(AbilityId::LIQUID_ICE)
+        .amounts();
+    assert!(frost.len() >= 10, "Liquid Frost ticks 10+ times: {frost:?}");
+    assert!(
+        frost.iter().all(|&a| a == frost[0]),
+        "all instances deal full damage: {frost:?}"
+    );
+}
+
+#[test]
+fn macropyre_leaves_trees_on_its_line_standing() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [jak, _lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::JAKIRO)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::MACROPYRE, 1),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(3000, 0)),
+        ])
+        .build();
+    let tree_at = ARENA_WEST + Vec2::from_ints(400, 0);
+    s.plant_tree(jak, tree_at);
+    let felled_before = s.view_of(jak).felled_trees.len();
+    s.hero(jak)
+        .cast_on(AbilityId::MACROPYRE, ARENA_WEST + Vec2::from_ints(800, 0))
+        .until_cast_within(secs(1.0));
+    s.advance(secs(1.0));
+    assert_eq!(s.view_of(jak).planted_trees.len(), 1);
+    assert_eq!(s.view_of(jak).felled_trees.len(), felled_before);
+}
+
+#[test]
+fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [brew, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::BREWMASTER).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_EAST)
+                .level(12)
+                .item("item_dagon_5"),
+        ])
+        .build();
+    assert_eq!(s.view(brew).move_speed, Fixed::from_int(310));
+    s.hero(axe)
+        .use_item_on("item_dagon_5", brew)
+        .until_effect(brew, EffectId::LIQUID_COURAGE);
+    assert!(
+        (s.view(brew).move_speed - Fixed::from_int(403)).abs() < Fixed::from_ratio(1, 100),
+        "Liquid Courage starts fast (403 MS), got {:?}",
+        s.view(brew).move_speed
+    );
+    s.advance(ms(900));
+    assert!(
+        (s.view(brew).move_speed - Fixed::from_int(403)).abs() < Fixed::from_ratio(1, 100),
+        "Liquid Courage stays fast near end of first second"
+    );
+    s.wait_until(
+        ms(200),
+        "Liquid Courage toggles to slow phase (279 MS)",
+        |srv| (srv.view(brew).move_speed - Fixed::from_int(279)).abs() < Fixed::from_ratio(1, 100),
+    );
+    s.advance(ms(900));
+    assert!(
+        (s.view(brew).move_speed - Fixed::from_int(279)).abs() < Fixed::from_ratio(1, 100),
+        "Liquid Courage stays slow near end of second second"
+    );
+    s.wait_until(
+        ms(200),
+        "Liquid Courage toggles back to fast phase (403 MS)",
+        |srv| (srv.view(brew).move_speed - Fixed::from_int(403)).abs() < Fixed::from_ratio(1, 100),
+    );
+}
+
+#[test]
+fn jakiro_double_trouble_continues_firing_second_attack_while_broken() {
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [jakiro, axe]) = TestServer::arena_duel_at(HeroId::JAKIRO, HeroId::AXE, 250);
+    s.apply_silver_edge_break(jakiro);
+    let mark = s.checkpoint();
+    s.hero(jakiro).attack(axe).until_hit();
+    s.hero(jakiro).stop();
+    s.advance(secs(0.5));
+    assert!(s.view(jakiro).has_status(StatusFlags::BROKEN));
+    let hits = s
+        .events_for(jakiro)
+        .since(mark)
+        .damaged(axe)
+        .positive()
+        .count();
+    assert_eq!(hits, 2);
+}

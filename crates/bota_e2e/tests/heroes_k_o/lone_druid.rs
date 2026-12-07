@@ -1744,3 +1744,556 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
         "stashed bear neutral cooldown must tick while bear is dead: death={cd_at_death:?}, reborn={cd_reborn:?}"
     );
 }
+
+#[test]
+fn lone_druid_scepter_bear_storage_and_entangle_truesight_and_creeps() {
+    use bota_core::rules;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::assert_duration_approx;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let setup_ld_bear_scepter = || {
+        let (mut s, [ld, bane]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::LONE_DRUID)
+                    .at(ARENA)
+                    .item("item_ultimate_scepter"),
+                SeatSpec::dire(HeroId::BANE)
+                    .at(arena_east(240))
+                    .learn(Ab::BRAIN_SAP, 1),
+            ])
+            .build();
+        s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+        s.wait_until(secs(1.0), "Spirit Bear summoned", |s| {
+            s.view_of(ld).units().any(|u| u.kind == UnitKind::CreepHero)
+        });
+        let bear = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
+        s.hero(ld).put_item("item_ultimate_scepter", bear);
+        (s, ld, bane, bear)
+    };
+
+    // 1, 2 & 3. Scepter given to Bear starts 6s cooldown; once ready, saves LD from lethal Brain Sap,
+    //           stores LD hidden from enemy, Summon Lone Druid releases with full pools (100 mana, 120s CD).
+    {
+        let (mut s, ld, bane, bear) = setup_ld_bear_scepter();
+        assert_duration_approx(
+            s.unit_view(bear).item_cooldown("item_ultimate_scepter"),
+            secs(6.0),
+            ms(50),
+            "Scepter given to Spirit Bear starts 6s cooldown",
+        );
+        s.advance(secs(6.1));
+        s.hero(ld).set_pools(1, 1);
+        let ld_id = s.view(ld).id;
+        s.hero(bane).cast_on(Ab::BRAIN_SAP, ld).until_cast();
+        s.advance(secs(1.0));
+        assert_eq!(
+            s.player(ld).deaths,
+            0,
+            "Bear Scepter stores LD on lethal damage"
+        );
+        assert!(
+            s.try_seen_hero(bane, ld).is_none(),
+            "stored LD hidden from enemy"
+        );
+        let bear_mana0 = s.unit_view(bear).mana;
+        s.unit(bear).cast(Ab::SPIRIT_BEAR_SUMMON_DRUID).until_cast();
+        s.wait_until(secs(1.0), "Spirit Bear releases LD", |s| {
+            s.try_view(ld)
+                .is_some_and(|u| u.hp == u.max_hp && u.mana == u.max_mana)
+        });
+        let restored = s.view(ld);
+        assert_eq!(
+            (restored.id, restored.hp, restored.mana),
+            (ld_id, restored.max_hp, restored.max_mana)
+        );
+        assert_eq!(s.unit_view(bear).mana, bear_mana0 - 100);
+        assert_duration_approx(
+            s.unit_view(bear)
+                .ability_cooldown_remaining(Ab::SPIRIT_BEAR_SUMMON_DRUID),
+            secs(120.0),
+            ms(200),
+            "Summon Lone Druid cooldown is 120s",
+        );
+    }
+
+    // 4. Killing Spirit Bear holding LD's spirit credits both LD death and Bane kill.
+    {
+        let (mut s, ld, bane, bear) = setup_ld_bear_scepter();
+        s.advance(secs(6.1));
+        s.hero(ld).set_pools(1, 1);
+        s.hero(bane).cast_on(Ab::BRAIN_SAP, ld).until_cast();
+        s.advance(secs(1.0));
+        assert_eq!(s.player(ld).deaths, 0);
+        s.hero(bane).destroy(bear);
+        assert_eq!(s.player(ld).deaths, 1);
+        assert_eq!(s.player(bane).kills, 1);
+        assert!(s.try_unit_view(bear).is_none());
+    }
+
+    // 5. Lone Druid Entangle reveals Glimmered enemy.
+    {
+        let (mut se, [ld, bane]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(false)
+            .seats([
+                SeatSpec::radiant(HeroId::LONE_DRUID)
+                    .at(ARENA)
+                    .learn(Ab::LONE_DRUID_ENTANGLE, 1)
+                    .scepter(),
+                SeatSpec::dire(HeroId::BANE)
+                    .at(arena_east(240))
+                    .item(ItemId::GLIMMER_CAPE),
+            ])
+            .build();
+        se.hero(ld)
+            .cast_on(Ab::LONE_DRUID_ENTANGLE, arena_east(240))
+            .until_effect(bane, Ef::LONE_DRUID_ENTANGLED);
+        se.hero(bane)
+            .use_item_on(ItemId::GLIMMER_CAPE, bane)
+            .until_effect(bane, Ef::GLIMMER_CAPE_FADE);
+        assert!(se.view(bane).has_status(StatusFlags::ROOTED));
+        assert!(
+            se.try_seen_hero(ld, bane).is_some(),
+            "Entangle reveals Glimmered enemy"
+        );
+    }
+
+    // 6. Lone Druid Entangle roots every enemy lane creep (>16) in its 350u radius.
+    {
+        let (mut sc, [ld, _axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::LONE_DRUID)
+                    .at(ARENA)
+                    .learn(Ab::LONE_DRUID_ENTANGLE, 1),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(2400)),
+            ])
+            .build();
+        let center = arena_east(200);
+        for _ in 0..8 {
+            sc.create_creeps(ld, true, center);
+        }
+        sc.hero(ld)
+            .cast_on(Ab::LONE_DRUID_ENTANGLE, center)
+            .until_cast();
+        sc.advance(ms(350));
+        let inside: Vec<_> = sc
+            .view_of(ld)
+            .units()
+            .filter(|u| {
+                u.team == Team::Dire
+                    && matches!(
+                        u.kind,
+                        UnitKind::CreepMelee | UnitKind::CreepFlagbearer | UnitKind::CreepRanged
+                    )
+                    && u.pos.within(center, rules::units(300))
+            })
+            .collect();
+        assert!(inside.len() > 16);
+        assert!(
+            inside
+                .iter()
+                .all(|c| c.has_effect(Ef::LONE_DRUID_ENTANGLED))
+        );
+    }
+}
+
+#[test]
+fn lone_druid_true_form_stuns_during_transformation() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ld, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LONE_DRUID)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ld, axe], secs(15.0));
+
+    s.hero(ld)
+        .cast(AbilityId::LONE_DRUID_TRUE_FORM)
+        .until_cast();
+    assert!(s.view(ld).is_stunned());
+}
+
+#[test]
+fn lone_druid_savage_roar_fears_enemies_near_the_distant_bear() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ld, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LONE_DRUID)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ld, axe], secs(15.0));
+
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    s.wait_until(secs(1.0), "Spirit Bear spawned", |s| {
+        s.view_of(ld)
+            .units()
+            .any(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepHero)
+    });
+    let bear_pos = s
+        .view_of(ld)
+        .units()
+        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepHero)
+        .unwrap()
+        .pos;
+    s.hero(ld).at(bear_pos + Vec2::from_ints(800, 0)).hold();
+    s.hero(axe).at(bear_pos + Vec2::from_ints(0, 100)).hold();
+
+    s.hero(ld)
+        .cast(AbilityId::LONE_DRUID_SAVAGE_ROAR)
+        .until_cast();
+    assert!(s.view(axe).has_status(StatusFlags::FEARED));
+}
+
+#[test]
+fn spirit_bear_receives_a_copy_of_lone_druids_neutral_artifact() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let gauntlets = item_by_key("item_gunpowder_gauntlets").expect("gunpowder_gauntlets");
+    let seed = 1u64;
+    let (mut s, [ld, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(seed)
+        .seats([
+            SeatSpec::radiant(HeroId::LONE_DRUID)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ld, axe], secs(20.0));
+    s.hero(ld).equip_neutral(2, gauntlets, None, false);
+    assert_eq!(s.view(ld).neutral.map(|n| n.artifact), Some(gauntlets));
+
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    s.wait_until(secs(1.0), "Spirit Bear receives neutral copy", |s| {
+        s.view_of(ld)
+            .units()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepHero)
+            .and_then(|u| u.neutral.map(|n| n.artifact))
+            == Some(gauntlets)
+    });
+}
+
+#[test]
+fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ld, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LONE_DRUID).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(950, 0))
+                .item("item_rod_of_atos"),
+        ])
+        .build();
+    s.hero(ld)
+        .cast(AbilityId::SPIRIT_BEAR)
+        .until_cast_within(secs(1.0));
+    let bear = s.require_unit(ld, |u| {
+        u.abilities
+            .iter()
+            .any(|a| a.id == AbilityId::SPIRIT_BEAR_RETURN)
+    });
+    let start = s.unit_view(bear).pos;
+    s.hero(ld).at(ARENA_WEST + Vec2::from_ints(1100, 0));
+    s.unit(bear).cast(AbilityId::SPIRIT_BEAR_RETURN);
+    s.advance(secs(0.1));
+    assert!(
+        s.unit_view(bear)
+            .channel
+            .is_some_and(|c| c.ability == AbilityId::SPIRIT_BEAR_RETURN)
+    );
+    s.hero(axe).use_item_on("item_rod_of_atos", bear);
+    s.wait_until(secs(1.0), "Atos rooted bear", |srv| {
+        srv.unit_view(bear).has_status(StatusFlags::ROOTED)
+    });
+    assert!(s.unit_view(bear).channel.is_none());
+    s.advance(secs(3.2));
+    assert_eq!(s.unit_view(bear).pos, start);
+}
+
+#[test]
+fn lone_druid_savage_roar_shard_dispels_and_buffs_allies() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [ld, sven, slardar]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LONE_DRUID)
+                .at(ARENA_WEST)
+                .learn(AbilityId::LONE_DRUID_SAVAGE_ROAR, 1)
+                .item("item_aghanims_shard"),
+            SeatSpec::radiant(HeroId::SVEN).at(east(ARENA_WEST, 180)),
+            SeatSpec::dire(HeroId::SLARDAR)
+                .at(east(ARENA_WEST, 400))
+                .level(6)
+                .learn(AbilityId::CORROSIVE_HAZE, 1),
+        ])
+        .build();
+    let as_before = s.view(sven).attack_speed;
+    let ms_before = s.view(sven).move_speed;
+    s.hero(slardar)
+        .cast_on(AbilityId::CORROSIVE_HAZE, ld)
+        .until_effect(ld, EffectId::SLARDAR_AMPLIFY_DAMAGE);
+    s.hero(ld)
+        .cast(AbilityId::LONE_DRUID_SAVAGE_ROAR)
+        .until_cast();
+    s.advance(secs(0.15));
+    let expected_ms = Fixed {
+        raw: (i64::from(ms_before.raw) * 110 / 100) as i32,
+    };
+    assert!(!s.view(ld).has_effect(EffectId::SLARDAR_AMPLIFY_DAMAGE));
+    assert_eq!(s.view(sven).attack_speed, as_before + 40);
+    assert!((s.view(sven).move_speed.raw - expected_ms.raw).abs() <= Fixed::from_int(1).raw);
+}
+
+#[test]
+fn lone_druid_l25_true_form_grants_70_percent_slow_resistance() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ld, spec]) = TestServer::arena_duel_at(HeroId::LONE_DRUID, HeroId::SPECTRE, 300);
+    s.hero(ld)
+        .level(25)
+        .learn(AbilityId::LONE_DRUID_TRUE_FORM, 3)
+        .talent("special_bonus_unique_lone_druid_8");
+    s.hero(spec).learn(AbilityId::SPECTRAL_DAGGER, 4);
+    s.hero(ld).cast(AbilityId::LONE_DRUID_TRUE_FORM);
+    s.wait_until(secs(3.0), "True Form finishes", |s| {
+        let v = s.view(ld);
+        v.has_effect(EffectId::LONE_DRUID_TRUE_FORM) && !v.has_status(StatusFlags::STUNNED)
+    });
+    let tf_ms = s.view(ld).move_speed;
+    s.hero(spec)
+        .cast_on(AbilityId::SPECTRAL_DAGGER, ld)
+        .until_effect(ld, EffectId::SPECTRAL_DAGGER_TRACK);
+    let slowed = s.view(ld).move_speed;
+    let min_ms = Fixed {
+        raw: (i64::from(tf_ms.raw) * 93 / 100) as i32,
+    };
+    let max_ms = Fixed {
+        raw: (i64::from(tf_ms.raw) * 95 / 100) as i32,
+    };
+    assert!(
+        (min_ms..=max_ms).contains(&slowed),
+        "tf={tf_ms}, slowed={slowed}"
+    );
+}
+
+#[test]
+fn lone_druid_spirit_bear_demolish_disabled_by_break() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [ld, axe]) = TestServer::builder()
+        .arena_defaults()
+        .immortal_structures(false)
+        .seats([
+            SeatSpec::radiant(HeroId::LONE_DRUID).level(8),
+            SeatSpec::dire(HeroId::AXE),
+        ])
+        .build();
+    let tower = s.tower(ld, Team::Dire, 1, 1);
+    let tower_pos = s.unit_view(tower).pos;
+    s.hero(ld).at(east(tower_pos, -200));
+    s.hero(axe).at(east(tower_pos, -320));
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    s.wait_until(secs(1.0), "Spirit Bear spawns", |s| {
+        s.find_unit(ld, |u| {
+            u.owner == Some(SlotId(ld.index() as u8)) && u.kind == UnitKind::CreepHero
+        })
+        .is_some()
+    });
+    let bear = s.require_unit(ld, |u| {
+        u.owner == Some(SlotId(ld.index() as u8)) && u.kind == UnitKind::CreepHero
+    });
+
+    let hp0 = s.unit_view(tower).hp;
+    s.unit(bear).attack(tower).until_hit();
+    s.unit(bear).stop();
+    let unbroken = hp0 - s.unit_view(tower).hp;
+
+    s.apply_silver_edge_break_unit(axe, bear);
+
+    let hp1 = s.unit_view(tower).hp;
+    s.unit(bear).attack(tower).until_hit();
+    s.unit(bear).stop();
+    let broken = hp1 - s.unit_view(tower).hp;
+    let expected_unbroken = broken * 120 / 100;
+    assert!(
+        broken < unbroken && (unbroken - expected_unbroken).abs() <= 3,
+        "unbroken={unbroken}, broken={broken}"
+    );
+}
+
+#[test]
+fn lone_druid_spirit_bear_can_learn_own_talents() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::SlotId;
+    use bota_proto::TalentSlot;
+    use bota_proto::UnitKind;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [ld, _axe]) = TestServer::arena_duel_at(HeroId::LONE_DRUID, HeroId::AXE, 400);
+    s.hero(ld)
+        .level(10)
+        .cast(AbilityId::SPIRIT_BEAR)
+        .until_cast();
+    let bear = s.require_unit(ld, |u| {
+        u.owner == Some(SlotId(ld.index() as u8)) && u.kind == UnitKind::CreepHero
+    });
+    let mr0 = s.unit_view(bear).magic_resist;
+    let ld_talents0 = s.view_of(ld).talents_of(ld);
+    s.unit(bear)
+        .try_order(Order::LearnTalent {
+            talent: TalentSlot(0),
+        })
+        .expect_accepted();
+    s.advance(ms(50));
+    assert!(s.unit_view(bear).magic_resist > mr0);
+    assert_eq!(s.view_of(ld).talents_of(ld), ld_talents0);
+    s.unit(bear)
+        .try_order(Order::LearnTalent {
+            talent: TalentSlot(1),
+        })
+        .expect_any_rejected();
+}
+
+#[test]
+fn echo_sabre_procs_on_lone_druid_spirit_bear_attacks() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ld, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LONE_DRUID)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_echo_sabre"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST).level(18),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ld, axe], secs(15.0));
+
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    s.wait_until(secs(1.0), "Spirit Bear spawned", |s| {
+        s.view_of(ld)
+            .units()
+            .any(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepHero)
+    });
+    let bear = s.unit_handle(
+        ld,
+        s.view_of(ld)
+            .units()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepHero)
+            .unwrap()
+            .id,
+    );
+    s.hero(ld).put_item("item_echo_sabre", bear);
+    s.wait_until(secs(1.0), "Spirit Bear carries Echo Sabre", |s| {
+        s.unit_view(bear).has_item("item_echo_sabre")
+    });
+    s.hero(ld).at(ARENA_WEST - Vec2::from_ints(500, 0)).hold();
+
+    s.unit(bear).attack(axe);
+    s.wait_until(secs(2.5), "Spirit Bear procs Echo Sabre", |s| {
+        s.unit_view(bear).item_cooldown("item_echo_sabre") > secs(0.0)
+            || s.view(axe).has_effect(EffectId::ECHO_SABRE_SLOW)
+    });
+}

@@ -615,3 +615,321 @@ fn sniper_shrapnel_illuminates_point_1500u_away_at_night() {
         |s| s.can_see_seat(sniper, sven3),
     );
 }
+
+#[test]
+fn sniper_assassinate_uses_bonus_potency_on_desolator_corruption() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sniper, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SNIPER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_desolator")
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(1350, 0))
+                .level(18),
+        ])
+        .build();
+    let armor0 = s.view(axe).armor;
+    s.hero(sniper)
+        .cast_on(AbilityId::ASSASSINATE, axe)
+        .until_effect(axe, EffectId::DESOLATOR_CORRUPTION);
+    assert_eq!(armor0 - s.view(axe).armor, Fixed::from_int(9));
+}
+
+#[test]
+fn sniper_assassinate_refreshes_after_dagon_kills_a_different_enemy_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [sniper, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SNIPER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh()
+                .item("item_dagon"),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 550)),
+            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 280)),
+        ])
+        .build();
+    s.hero(sniper)
+        .cast_on(AbilityId::ASSASSINATE, axe)
+        .until_hit();
+    assert!(s.is_alive(axe));
+    assert!(
+        s.view(sniper)
+            .ability_cooldown_remaining(AbilityId::ASSASSINATE)
+            > secs(0.0)
+    );
+    s.hero(sven).set_pools(10, 100);
+    s.hero(sniper)
+        .use_item_on("item_dagon", sven)
+        .until_death_of(sven);
+    assert_eq!(
+        s.view(sniper)
+            .ability_cooldown_remaining(AbilityId::ASSASSINATE),
+        secs(0.0)
+    );
+}
+
+#[test]
+fn take_aim_hides_an_enemy_behind_a_sniper_who_is_his_teams_only_vision_source() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sniper, axe, sven]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::SNIPER)
+                .at(ARENA_WEST + Vec2::from_ints(240, 0))
+                .learn(AbilityId::TAKE_AIM, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(550, 0)),
+        ])
+        .build();
+    s.hero(sniper).move_to(ARENA_WEST + Vec2::from_ints(335, 0));
+    s.advance(secs(0.4));
+    s.hero(sniper).stop();
+    assert!(s.entity_of(sniper, axe).is_some());
+    assert!(s.entity_of(sniper, sven).is_some());
+    s.hero(sniper)
+        .cast(AbilityId::TAKE_AIM)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.15));
+    assert!(
+        s.entity_of(sniper, sven).is_some(),
+        "Sven inside Take Aim cone"
+    );
+    assert!(
+        s.entity_of(sniper, axe).is_none(),
+        "Axe behind Sniper hidden by 140-deg cone"
+    );
+}
+
+#[test]
+fn sniper_keen_scope_uses_flat_damage_and_applies_to_buildings() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [snip, sven]) = TestServer::arena_duel_at(HeroId::SNIPER, HeroId::SVEN, 150);
+    s.all_vision(true);
+    s.hero(snip)
+        .level(15)
+        .skills(&[(AbilityId::TAKE_AIM, 4)])
+        .item(ItemId::RAPIER)
+        .item(ItemId::RAPIER);
+    s.hero(sven)
+        .level(20)
+        .item("item_heart")
+        .root_self(secs(25.0))
+        .disarm_self(secs(25.0));
+
+    let hit_sven = |s: &mut bota_testkit::TestServer, dist: i32| -> i32 {
+        s.hero(snip).at(ARENA_WEST);
+        s.hero(sven).at(arena_east(dist)).refresh();
+        let m = s.checkpoint();
+        s.hero(snip).attack(sven).until_hit();
+        s.hero(snip).stop();
+        s.events_for(sven)
+            .since(m)
+            .damaged(sven)
+            .by_attack()
+            .amounts()[0]
+    };
+    assert!(hit_sven(&mut s, 950) - hit_sven(&mut s, 150) >= 70);
+
+    let (tid, tpos) = s
+        .view_of(snip)
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Dire && u.kind == UnitKind::Tower)
+        .min_by_key(|u| (u.pos - ARENA_WEST).length_squared())
+        .map(|u| (u.id, u.pos))
+        .expect("Dire tower");
+    let hit_tower = |s: &mut bota_testkit::TestServer, dist: i32| -> i32 {
+        s.hero(snip)
+            .invulnerable(true)
+            .at(tpos - Vec2::from_ints(dist, 0));
+        let m = s.checkpoint();
+        s.hero(snip).order(Order::Attack {
+            target: Target::Unit(tid),
+        });
+        s.wait_until(secs(2.0), "Sniper hits tower", |s| {
+            s.events_for(snip)
+                .since(m)
+                .damaged_unit(tid)
+                .by_attack()
+                .count()
+                >= 1
+        });
+        s.hero(snip).stop();
+        s.events_for(snip)
+            .since(m)
+            .damaged_unit(tid)
+            .by_attack()
+            .amounts()[0]
+    };
+    let tc = hit_tower(&mut s, 150);
+    let tf = hit_tower(&mut s, 900);
+    assert!(
+        (tf - tc).abs() <= 8,
+        "Keen Scope must not apply to buildings: close={tc}, far={tf}"
+    );
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn sniper_shard_concussive_grenade_knocks_sniper_back_while_rooted() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn distance_int(a: Vec2, b: Vec2) -> i32 {
+        let dx = f64::from(a.x.to_int() - b.x.to_int());
+        let dy = f64::from(a.y.to_int() - b.y.to_int());
+        dx.hypot(dy).round() as i32
+    }
+
+    let (mut s, [snip, sven]) = TestServer::arena_duel_at(HeroId::SNIPER, HeroId::SVEN, 500);
+    s.hero(snip).shard();
+    s.hero(sven)
+        .item("item_rod_of_atos")
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(500));
+    s.hero(sven)
+        .use_item_on("item_rod_of_atos", snip)
+        .until_cast();
+    s.wait_for_status(snip, StatusFlags::ROOTED, secs(1.0));
+    let before = s.view(snip).pos;
+    s.hero(snip)
+        .cast_on(AbilityId::CONCUSSIVE_GRENADE, arena_east(300))
+        .until_cast();
+    s.advance(ms(850));
+    assert_eq!(distance_int(s.view(snip).pos, before), 0);
+}
+
+/// H3-138 (M5): `sniper_assassinate` must be reflected by Lotus Orb (`Echo Shell`).
+/// Live Dota 7.42a Run 2: `sniper_lotus_reflected_dmg = 253`.
+#[test]
+fn sniper_assassinate_is_reflected_by_lotus_orb() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sniper, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .at(RIVER)
+            .level(15)
+            .max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(400, 0))
+            .level(19)
+            .item(ItemId::LOTUS_ORB),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(16)
+    .passive()
+    .build();
+
+    s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
+    let sniper_hp_before = s.view(sniper).hp;
+    s.hero(sniper)
+        .cast_on(AbilityId::ASSASSINATE, axe)
+        .until_damage_on(sniper);
+
+    assert!(
+        s.view(axe).hp < s.view(axe).max_hp,
+        "precondition: Assassinate must have hit Axe"
+    );
+    assert!(
+        s.view(sniper).hp < sniper_hp_before,
+        "Dota 7.42a: Assassinate must be reflected onto Sniper by Lotus Orb"
+    );
+}
+
+/// H3-137 (M12): Killing an enemy hero with Level 1 `sniper_assassinate` resets its cooldown to 0.
+#[test]
+fn sniper_level_1_assassinate_kill_resets_cooldown_to_zero() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use std::time::Duration;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sniper, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .at(RIVER)
+            .level(7)
+            .learn(AbilityId::ASSASSINATE, 1),
+        Seat::dire(HeroId::LION)
+            .at(RIVER + Vec2::from_ints(400, 0))
+            .level(2)
+            .pools(1, 100),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(41)
+    .passive()
+    .build();
+
+    s.hero(sniper)
+        .cast_on(AbilityId::ASSASSINATE, lion)
+        .until_death_of(lion);
+    assert!(
+        !s.is_alive(lion),
+        "precondition: Assassinate must kill Lion"
+    );
+    assert_eq!(
+        s.view(sniper)
+            .ability_cooldown_remaining(AbilityId::ASSASSINATE),
+        Duration::ZERO,
+        "Dota 7.42a: Killing a hero with Level 1 Assassinate must reset cooldown to 0"
+    );
+}

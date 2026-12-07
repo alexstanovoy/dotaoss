@@ -448,3 +448,221 @@ fn wall_of_replica_bkb_slow_replica_sheet_and_no_fog_leak() {
     s.hero(ds).reset_hero();
     assert!(s.illusions_of(ds).is_empty());
 }
+
+#[test]
+fn dark_seer_wall_replica_burns_twenty_four_mana_with_copied_diffusal() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ds, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DARK_SEER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::WALL_OF_REPLICA, 1),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(250, 0))
+                .item("item_diffusal_blade"),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(385, 0)),
+        ])
+        .build();
+    s.disarm_all(&[ds, axe, sven], secs(10.0));
+    let center = s.view(axe).pos;
+    s.hero(ds)
+        .cast_vector(
+            AbilityId::WALL_OF_REPLICA,
+            center,
+            center + Vec2::from_ints(0, 300),
+        )
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.0), "Wall replica spawned", |srv| {
+        srv.find_unit(ds, |u| {
+            u.team == Team::Radiant && u.hero == Some(HeroId::AXE)
+        })
+        .is_some()
+    });
+    let replica = s.require_unit(ds, |u| {
+        u.team == Team::Radiant && u.hero == Some(HeroId::AXE)
+    });
+    assert!(s.unit_view(replica).has_item("item_diffusal_blade"));
+    let mana_before = s.view(sven).mana;
+    assert_eq!(mana_before, s.view(sven).max_mana);
+    s.unit(replica).attack(sven).until_hit_within(secs(2.0));
+    assert_eq!(mana_before - s.view(sven).mana, 24);
+}
+
+#[test]
+fn dark_seer_shard_surge_accepts_alt_cast_to_disable_its_trail() {
+    use bota_client_core::order_legality::Verdict;
+    use bota_proto::AbilityId;
+    use bota_proto::AbilitySlot;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::RejectReason;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ds, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DARK_SEER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SURGE, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(200, 0)),
+        ])
+        .build();
+    let slot = s
+        .view(ds)
+        .abilities
+        .iter()
+        .position(|a| a.id == AbilityId::SURGE)
+        .unwrap() as u8;
+    let toggle = Order::ToggleAuto {
+        slot: AbilitySlot(slot),
+    };
+    assert_eq!(
+        s.hero(ds).assert_exact_parity(toggle),
+        Verdict::Illegal(RejectReason::NotCastable)
+    );
+    s.hero(ds).shard();
+    assert!(s.player(ds).has_shard());
+    assert_eq!(s.hero(ds).assert_exact_parity(toggle), Verdict::Legal);
+    s.hero(ds).toggle_auto(AbilityId::SURGE);
+    s.hero(ds)
+        .cast_on(AbilityId::SURGE, ds)
+        .until_effect(ds, EffectId::DARK_SEER_SURGE);
+    let mark = s.checkpoint();
+    s.hero(ds).move_to(ARENA_WEST + Vec2::from_ints(450, 0));
+    s.advance(secs(2.0));
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::SURGE)
+        .assert_none();
+}
+
+#[test]
+fn dark_seer_shard_surge_trail_overlapping_zones_do_not_stack_dps() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [ds, axe]) = TestServer::arena_duel_at(HeroId::DARK_SEER, HeroId::AXE, 200);
+    s.hero(ds).shard().learn(AbilityId::SURGE, 1);
+    let mark = s.checkpoint();
+    s.hero(ds).cast_on(AbilityId::SURGE, ds).until_cast();
+    s.hero(ds).move_to(east(ARENA_WEST, 520));
+    s.advance(secs(2.0));
+    let q = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::SURGE));
+    let total = q.total();
+    let times = q.times();
+    assert!(!times.is_empty(), "Shard Surge Trail must damage Axe");
+    let spacing_ok = times
+        .windows(2)
+        .all(|w| w[1].saturating_sub(w[0]) >= ms(460) && w[1].saturating_sub(w[0]) <= ms(540));
+    assert!(total <= 60 && spacing_ok, "total={total}, times={times:?}");
+}
+
+#[test]
+fn dark_seer_vacuum_strong_dispel_stops_pull() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let center = east(ARENA_WEST, 100);
+    let (mut s, [ds, axe, ab]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DARK_SEER)
+                .at(east(ARENA_WEST, -200))
+                .learn(AbilityId::VACUUM, 4),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 450)),
+            SeatSpec::dire(HeroId::ABADDON)
+                .at(east(ARENA_WEST, 750))
+                .learn(AbilityId::APHOTIC_SHIELD, 1)
+                .facing(east(ARENA_WEST, 450)),
+        ])
+        .build();
+    let mark = s.checkpoint();
+    s.hero(ds)
+        .cast_on(AbilityId::VACUUM, center)
+        .until_effect(axe, EffectId::DARK_SEER_VACUUM);
+    s.hero(ab)
+        .cast_on(AbilityId::APHOTIC_SHIELD, axe)
+        .until_cast();
+    s.advance(secs(0.8));
+    let dist = dist_units(s.view(axe).pos, center);
+    let hits = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::VACUUM))
+        .count();
+    assert!(dist > 80 && hits > 0, "dist={dist}, hits={hits}");
+}
+
+/// M2 / heroes-01 H01-124: Dark Seer's Ion Shell on an ally must be a friendly buff
+/// (survives allied basic dispel like Manta, removed by enemy basic dispel like Nullifier).
+#[test]
+fn dark_seer_ion_shell_on_ally_is_friendly_buff_not_hostile_debuff() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [dark_seer, axe, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER).level(11).max_abilities(),
+        Seat::rad(HeroId::AXE)
+            .east(-180)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::LINA).east(250).item("item_nullifier"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(dark_seer)
+        .cast_on(AbilityId::ION_SHELL, axe)
+        .until_effect(axe, EffectId::DARK_SEER_ION_SHELL);
+    // Allied self-dispel (Manta) must NOT strip friendly Ion Shell.
+    let _ = s.spawn_manta_illusions(axe);
+    s.expect_effect(axe, EffectId::DARK_SEER_ION_SHELL);
+    // Enemy basic dispel (Nullifier) MUST strip friendly Ion Shell.
+    // Match real Axe by position since Manta illusions redact `player.unit` from enemy views.
+    let axe_pos = s.view(axe).pos;
+    let axe_seen = s.require_unit(lina, |u| u.hero == Some(HeroId::AXE) && u.pos == axe_pos);
+    s.hero(lina)
+        .use_item_on("item_nullifier", axe_seen)
+        .until_cast();
+    s.wait_effect_end(axe, EffectId::DARK_SEER_ION_SHELL);
+    s.expect_no_effect(axe, EffectId::DARK_SEER_ION_SHELL);
+}

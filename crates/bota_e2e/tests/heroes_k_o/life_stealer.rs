@@ -1216,3 +1216,307 @@ fn feast_adds_its_max_hp_damage_to_an_ordinary_swing() {
         "Feast adds max-HP damage to ordinary swing ({plain} -> {feasting})"
     );
 }
+
+#[test]
+fn lifestealer_shard_applies_open_wounds_on_exit_from_an_allied_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn leave_allied_hero_with_shard() -> (TestServer, [SeatHandle; 3]) {
+        let (mut s, [ls, sven, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::LIFE_STEALER)
+                    .at(ARENA_WEST)
+                    .level(18)
+                    .max_abilities()
+                    .shard(),
+                SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(100, 0)),
+                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(250, 0)),
+            ])
+            .build();
+        s.hold_and_disarm_all(&[ls, sven, axe], secs(15.0));
+        assert!(
+            s.player(ls).upgrades.is_some_and(|u| u.shard),
+            "Lifestealer has Shard"
+        );
+
+        s.hero(ls).cast_on(AbilityId::INFEST, sven).until_cast();
+        s.wait_for_effect(ls, EffectId::INFEST, secs(0.8));
+
+        let mark = s.checkpoint();
+        s.hero(ls).cast(AbilityId::CONSUME).until_cast();
+        s.wait_for_effect_end(ls, EffectId::INFEST, secs(0.5));
+        s.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::INFEST))
+            .assert_any();
+        (s, [ls, sven, axe])
+    }
+
+    let (s, [_ls, _sven, axe]) = leave_allied_hero_with_shard();
+    assert!(s.view(axe).has_effect(EffectId::OPEN_WOUNDS));
+}
+
+#[test]
+fn lifestealer_shard_reserves_infest_burn_for_consumed_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn leave_allied_hero_with_shard() -> (TestServer, [SeatHandle; 3]) {
+        let (mut s, [ls, sven, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::LIFE_STEALER)
+                    .at(ARENA_WEST)
+                    .level(18)
+                    .max_abilities()
+                    .shard(),
+                SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(100, 0)),
+                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(250, 0)),
+            ])
+            .build();
+        s.hold_and_disarm_all(&[ls, sven, axe], secs(15.0));
+        assert!(
+            s.player(ls).upgrades.is_some_and(|u| u.shard),
+            "Lifestealer has Shard"
+        );
+
+        s.hero(ls).cast_on(AbilityId::INFEST, sven).until_cast();
+        s.wait_for_effect(ls, EffectId::INFEST, secs(0.8));
+
+        let mark = s.checkpoint();
+        s.hero(ls).cast(AbilityId::CONSUME).until_cast();
+        s.wait_for_effect_end(ls, EffectId::INFEST, secs(0.5));
+        s.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::INFEST))
+            .assert_any();
+        (s, [ls, sven, axe])
+    }
+
+    let (s, [_ls, _sven, axe]) = leave_allied_hero_with_shard();
+    assert!(!s.view(axe).has_effect(EffectId::INFEST_DOT));
+}
+
+#[test]
+fn lifestealer_shard_infest_burn_scales_with_the_consumed_wildkins_health() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let burn = |hp_pct: u8| -> i32 {
+        let (mut s, [ls, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::LIFE_STEALER)
+                    .at(ARENA_WEST)
+                    .level(18)
+                    .max_abilities()
+                    .shard(),
+                SeatSpec::dire(HeroId::AXE)
+                    .at(ARENA_WEST + Vec2::from_ints(380, 0))
+                    .level(18),
+            ])
+            .build();
+        s.hold_and_disarm_all(&[ls, axe], secs(15.0));
+
+        let wildkin = s.spawn_demo_neutral_at(
+            ls,
+            NeutralKind::Wildkin,
+            ARENA_WEST + Vec2::from_ints(120, 0),
+        );
+        s.hero(ls).cast_on(AbilityId::INFEST, wildkin).until_cast();
+        s.wait_for_effect(ls, EffectId::INFEST, secs(0.6));
+        s.unit(wildkin).set_pools(hp_pct, 100);
+
+        s.hero(ls).cast(AbilityId::CONSUME).until_cast();
+        s.wait_for_unit_gone(wildkin, secs(0.5));
+        s.wait_for_effect(axe, EffectId::INFEST_DOT, secs(0.5));
+
+        let mark = s.checkpoint();
+        s.advance(secs(3.0));
+        s.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::INFEST))
+            .total()
+    };
+
+    let full = burn(80);
+    let wounded = burn(25);
+    assert!(
+        full > wounded && wounded > 0,
+        "Gorestorm must burn more from healthier consumed Wildkin (80%: {full}, 25%: {wounded})"
+    );
+}
+
+#[test]
+fn lifestealer_scepter_infest_cannot_enter_debuff_immune_enemy_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ls, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LIFE_STEALER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                .level(18)
+                .item("item_black_king_bar"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ls, axe], secs(15.0));
+
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.wait_for_status(axe, StatusFlags::MAGIC_IMMUNE, secs(0.5));
+    let _ = s.hero(ls).try_cast_on(AbilityId::INFEST, axe);
+    s.advance(secs(0.5));
+    assert!(!s.view(ls).has_effect(EffectId::INFEST));
+    assert!(!s.view(axe).has_effect(EffectId::INFEST_EFFECT));
+}
+
+#[test]
+fn lifestealer_shard_infest_dot_is_undispellable() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [ls, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LIFE_STEALER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .shard(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(180, 0))
+                .level(18)
+                .item("item_lotus_orb"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ls, axe], secs(15.0));
+
+    let creep = s.spawn_wave_creep_at(ls, true, ARENA_WEST + Vec2::from_ints(80, 0));
+    s.hero(ls).control(creep, ControlKind::Stun, secs(4.0));
+    s.hero(ls).cast_on(AbilityId::INFEST, creep).until_cast();
+    s.wait_for_effect(ls, EffectId::INFEST, secs(0.5));
+
+    s.hero(ls).cast(AbilityId::CONSUME).until_cast();
+    s.wait_for_effect(axe, EffectId::INFEST_DOT, secs(0.5));
+
+    s.hero(axe).use_item_on("item_lotus_orb", axe).until_cast();
+    s.advance(ms(100));
+    assert!(
+        s.view(axe).has_effect(EffectId::INFEST_DOT),
+        "Shard Infest DoT must be undispellable"
+    );
+}
+
+#[test]
+fn lifestealer_casting_infest_applies_basic_dispel_to_self() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ls, cm, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LIFE_STEALER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN)
+                .at(ARENA_WEST + Vec2::from_ints(300, 0))
+                .level(18)
+                .max_abilities(),
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(80, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ls, cm, sven], secs(15.0));
+
+    let ls_pos = s.view(ls).pos;
+    s.hero(cm)
+        .cast_on(AbilityId::CRYSTAL_NOVA, ls_pos)
+        .until_cast();
+    s.wait_for_effect(ls, EffectId::CRYSTAL_NOVA, secs(0.5));
+
+    s.hero(ls).cast_on(AbilityId::INFEST, sven).until_cast();
+    s.wait_for_effect(ls, EffectId::INFEST, secs(0.5));
+    assert!(!s.view(ls).has_effect(EffectId::CRYSTAL_NOVA));
+}
+
+/// H2-072: Lifestealer Scepter Infest on an enemy hero must NOT disarm the target (live Dota 7.42a confirmed).
+#[test]
+fn lifestealer_scepter_infest_does_not_disarm_enemy_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [ls, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(12)
+            .learn(AbilityId::INFEST, 2)
+            .scepter(),
+        Seat::rad(HeroId::SVEN).east(320),
+        Seat::dire(HeroId::AXE).east(200),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(ls).cast_on(AbilityId::INFEST, axe).until_cast();
+    let sven_hp0 = s.view(sven).hp;
+    s.hero(axe).attack(sven).until_hit_on(sven);
+    assert!(
+        s.view(sven).hp < sven_hp0,
+        "Lifestealer Scepter Infest disarmed enemy Axe so Axe could not attack Sven (H2-072)"
+    );
+}

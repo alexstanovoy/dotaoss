@@ -714,3 +714,238 @@ fn reactive_tazer_can_target_allied_spirit_bear_creep_hero() {
         .until_cast();
     s.wait_for_unit_effect(bear, EffectId::REACTIVE_TAZER, secs(1.0));
 }
+
+#[test]
+fn techies_blast_off_reports_its_nonlethal_pure_self_damage_live_and_in_team_replay() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [tech, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::TECHIES)
+                .at(ARENA_WEST)
+                .learn(AbilityId::BLAST_OFF, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(450, 0)),
+        ])
+        .build();
+    let before = s.view(tech).hp;
+    let mark = s.checkpoint();
+    s.hero(tech)
+        .cast_on(AbilityId::BLAST_OFF, ARENA_WEST + Vec2::from_ints(350, 0));
+    s.advance(secs(2.0));
+    let after = s.view(tech).hp;
+    assert!(0 < after && after < before);
+    let self_dmg = |e: &EventKind| {
+        matches!(
+            e,
+            EventKind::Damaged {
+                source: Some(src),
+                target,
+                amount,
+                kind: DamageKind::Pure,
+                inflictor: Some(Inflictor::Ability(AbilityId::BLAST_OFF)),
+                ..
+            } if src == target && *amount > 0
+        )
+    };
+    let live = s
+        .events_for(tech)
+        .since(mark)
+        .all()
+        .filter(|e| self_dmg(&e.kind))
+        .count();
+    let replay = s
+        .project_replay_events(Team::Radiant)
+        .into_iter()
+        .filter(|e| self_dmg(&e.kind))
+        .count();
+    assert_eq!((live, replay), (1, 1));
+}
+
+#[test]
+fn techies_shard_mad_does_no_damage_until_the_detonation_fuse_runs_out() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    use std::time::Duration;
+
+    let (mut s, [tech, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TECHIES).at(ARENA_WEST).shard(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hero(tech)
+        .cast_on(AbilityId::MUTUALLY_ASSURED_DESTRUCTION, ARENA_WEST)
+        .until_cast_within(secs(1.5));
+    let mark = s.checkpoint();
+    s.hero(tech)
+        .cast(AbilityId::FOCUSED_DETONATE)
+        .until_cast_within(secs(0.5));
+    // 1.5s fuse (45 ticks): zero damage at 1.466s (44 ticks), 1 blast at 1.5s (45 ticks).
+    s.advance(Duration::from_nanos(44 * 1_000_000_000 / 30));
+    s.events_for(tech)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::MUTUALLY_ASSURED_DESTRUCTION)
+        .assert_none();
+    s.advance(ms(34));
+    assert_eq!(
+        s.events_for(tech)
+            .since(mark)
+            .damaged(axe)
+            .by_ability(AbilityId::MUTUALLY_ASSURED_DESTRUCTION)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn techies_shard_mad_stays_hidden_from_enemies_before_detonation() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [tech, axe]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::TECHIES).at(ARENA_WEST).shard(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    assert!(s.entity_of(axe, tech).is_some());
+    let site = Vec2::from_ints(8130, 5000);
+    s.hero(tech)
+        .cast_on(AbilityId::MUTUALLY_ASSURED_DESTRUCTION, site)
+        .until_cast_within(secs(1.5));
+    s.advance(secs(2.0));
+    let barrel = |seat: SeatHandle| {
+        s.view_of(seat).units().any(|u| {
+            u.kind == UnitKind::WardCombat
+                && u.team == Team::Radiant
+                && u.pos.within(site, Fixed::from_int(48))
+        })
+    };
+    assert!(barrel(tech));
+    assert!(!barrel(axe));
+}
+
+#[test]
+fn techies_blast_off_leap_allows_casting_spells_instead_of_self_stun() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [techies, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::TECHIES)
+                .at(ARENA)
+                .level(2)
+                .learn(Ab::BLAST_OFF, 1)
+                .learn(Ab::REACTIVE_TAZER, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(2000)),
+        ])
+        .build();
+    s.hero(techies)
+        .cast_on(Ab::BLAST_OFF, arena_east(800))
+        .until_effect(techies, Ef::BLAST_OFF_LEAP);
+    s.hero(techies)
+        .cast_on(Ab::REACTIVE_TAZER, techies)
+        .until_effect(techies, Ef::REACTIVE_TAZER);
+}
+
+#[test]
+fn techies_proximity_mine_bounty_is_15_gold() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [techies, drow]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(false)
+        .seats([
+            SeatSpec::radiant(HeroId::TECHIES)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::PROXIMITY_MINES, 1),
+            SeatSpec::dire(HeroId::DROW_RANGER)
+                .at(arena_east(900))
+                .item("item_moon_shard")
+                .item("item_moon_shard")
+                .item("item_moon_shard"),
+        ])
+        .build();
+    s.hero(techies)
+        .cast_on(Ab::PROXIMITY_MINES, arena_east(200))
+        .until_cast();
+    s.hero(techies).at(arena_east(-1200)).stop();
+    s.advance(secs(1.4));
+    s.hero(drow).at(arena_east(320)).move_to(arena_east(310));
+    s.wait_until(secs(0.5), "Dire sees priming mine", |s| {
+        s.view_of(drow)
+            .units()
+            .any(|u| u.team == Team::Radiant && u.kind == UnitKind::WardCombat)
+    });
+    let mine_id = s
+        .view_of(drow)
+        .units()
+        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::WardCombat)
+        .expect("mine")
+        .id;
+    let gold0 = s.player(drow).gold.unwrap();
+    let hp0 = s.view(drow).hp;
+    s.hero(drow).attack(mine_id);
+    s.wait_until(secs(1.0), "Drow destroys mine", |s| {
+        s.view_of(drow).unit(mine_id).is_none()
+    });
+    assert!(
+        s.view(drow).hp >= hp0,
+        "mine destroyed rather than detonated"
+    );
+    assert_eq!(
+        s.player(drow).gold.unwrap() - gold0,
+        15,
+        "Proximity Mine bounty is exact 15 gold"
+    );
+}

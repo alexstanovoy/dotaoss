@@ -1315,3 +1315,76 @@ fn enemy_fountain_kill_awards_enemy_team_kill_gold() {
         "ECON-04: enemy Fountain kill must award enemy team kill gold"
     );
 }
+
+/// S09-33: Late-pick gold penalty exceeding STARTING_GOLD clamps to 0 without panicking on passive gold.
+#[test]
+fn late_pick_gold_penalty_clamps_to_zero_without_panicking() {
+    use bota_core::rules;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [rad, dire]) = TestServer::builder()
+        .arena_defaults()
+        .starting_gold_lost(vec![(SlotId(0), 602)])
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(500, 0)),
+        ])
+        .build();
+    assert_eq!(s.player(rad).gold(), 0);
+    assert_eq!(s.player(rad).current_net_worth, Some(0));
+    assert_eq!(s.player(dire).gold(), rules::STARTING_GOLD);
+
+    s.start_game();
+    s.advance(secs(2.0));
+    assert!(
+        s.player(rad).gold() > 0,
+        "seat 0 must earn passive gold cleanly from clamped 0 starting gold"
+    );
+}
+
+/// S10-18: Hero self-deny/suicide grants no enemy assists on scoreboard or `Died` event.
+#[test]
+fn hero_self_deny_grants_no_enemy_assists_or_galvanized_charges() {
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [storm, abaddon]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::STORM_SPIRIT).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::ABADDON).at(ARENA_WEST + Vec2::from_ints(300, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[abaddon], secs(15.0));
+    s.hero(storm).hold();
+
+    s.hero(storm).attack(abaddon).until_hit();
+    s.hero(storm)
+        .at(ARENA_WEST + Vec2::from_ints(-2500, 0))
+        .hold();
+
+    let mark = s.checkpoint();
+    s.hero(abaddon).suicide();
+    s.wait_for_death(abaddon, secs(0.5));
+    let died_assists = s
+        .events_for(storm)
+        .since(mark)
+        .raw()
+        .iter()
+        .find_map(|ev| match ev.kind {
+            EventKind::Died { assists, .. } => Some(assists),
+            _ => None,
+        });
+    assert_eq!((s.player(storm).assists, died_assists), (0, Some(0)));
+}

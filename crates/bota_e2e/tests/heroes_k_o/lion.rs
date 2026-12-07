@@ -710,3 +710,111 @@ fn hex_and_mana_drain_cast_at_eldwurms_edda_rank() {
         .until_cast();
     assert!(s2.view(lion2).is_channeling());
 }
+
+#[test]
+fn lion_finger_punch_does_not_credit_an_unmarked_dagon_kill() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lion, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LION)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_dagon"),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(420, 0))
+                .level(18),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(0, -320)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[lion, axe, sven], secs(15.0));
+
+    s.hero(lion)
+        .cast_on(AbilityId::FINGER_OF_DEATH, axe)
+        .until_cast();
+    s.advance(secs(0.8));
+    assert_eq!(s.view(lion).attack_range.to_int(), 250);
+    assert!(
+        !s.view(lion)
+            .has_effect(EffectId::LION_FINGER_OF_DEATH_KILL_COUNTER)
+    );
+
+    s.hero(sven).set_pools(10, 100);
+    let mark = s.checkpoint();
+    s.hero(lion).use_item_on("item_dagon", sven).until_hit();
+    s.wait_for_death(sven, secs(0.5));
+    s.events_for(lion)
+        .since(mark)
+        .damaged(sven)
+        .by(Inflictor::Item(ItemId::DAGON))
+        .assert_any();
+    assert!(
+        !s.view(lion)
+            .has_effect(EffectId::LION_FINGER_OF_DEATH_KILL_COUNTER)
+    );
+}
+
+#[test]
+fn lion_l25_aoe_hex_talent_allows_ground_target_cast() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [lion, axe]) = TestServer::arena_duel_at(HeroId::LION, HeroId::AXE, 300);
+    s.hero(lion)
+        .level(25)
+        .learn(AbilityId::HEX, 1)
+        .talent("special_bonus_unique_lion_4");
+    s.hero(lion)
+        .try_cast_on(AbilityId::HEX, east(ARENA_WEST, 360))
+        .expect_accepted();
+    s.wait_for_effect(axe, EffectId::LION_VOODOO, secs(0.5));
+}
+
+#[test]
+fn lion_mana_drain_rejects_zero_mana_melee_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::CreepTier;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [lion, _axe]) = TestServer::arena_duel_at(HeroId::LION, HeroId::AXE, 2000);
+    s.hero(lion).learn(AbilityId::MANA_DRAIN, 1);
+    let creep = s.spawn_demo_lane_creep(
+        lion,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        east(ARENA_WEST, 250),
+    );
+    assert_eq!(s.unit_view(creep).max_mana, 0);
+    let _ = s.hero(lion).try_cast_on(AbilityId::MANA_DRAIN, creep);
+    s.advance(secs(0.5));
+    assert!(!s.unit_view(creep).has_effect(EffectId::LION_MANA_DRAIN));
+    assert_eq!(
+        s.view(lion)
+            .ability_cooldown_remaining(AbilityId::MANA_DRAIN),
+        secs(0.0)
+    );
+}

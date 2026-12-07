@@ -512,3 +512,248 @@ fn viper_corrosive_skin_does_not_reflect_back_into_blade_mail() {
         "COMB-12: reflected Corrosive Skin must not bounce back via Blade Mail"
     );
 }
+
+#[test]
+fn predator_does_not_add_damage_against_a_wounded_neutral_creep() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EntityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    fn has_ability_damage(
+        s: &bota_testkit::TestServer,
+        seat: bota_testkit::SeatHandle,
+        since: bota_testkit::Checkpoint,
+        ability: AbilityId,
+        target_id: EntityId,
+    ) -> bool {
+        s.events_for(seat).since(since).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(ab)),
+                    amount,
+                    ..
+                } if target == target_id && ab == ability && amount > 0
+            )
+        })
+    }
+    fn camp_neutral_id(
+        s: &bota_testkit::TestServer,
+        viewer: bota_testkit::SeatHandle,
+        kind: NeutralKind,
+        near: Vec2,
+    ) -> EntityId {
+        s.view_of(viewer)
+            .units
+            .iter()
+            .filter(|u| u.neutral_creep == Some(kind.id()))
+            .min_by_key(|u| u.pos.distance_squared(near))
+            .expect("neutral visible to hero")
+            .id
+    }
+
+    let (mut s, [viper, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::VIPER).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1500)),
+        ])
+        .build();
+    let _ = axe;
+    s.hero(viper).level(18).max_abilities();
+    let (_cent_h, cent_pos) = s.spawn_camp_neutral(viper, NeutralKind::CentaurKhan);
+    s.hero(viper).at(cent_pos + Vec2::from_ints(-120, 0)).stop();
+    let cid = camp_neutral_id(&s, viper, NeutralKind::CentaurKhan, cent_pos);
+    s.hero(viper).damage_on(cid, 500, DamageKind::Pure);
+    let mark = s.checkpoint();
+    s.hero(viper).order(Order::Attack {
+        target: Target::Unit(cid),
+    });
+    s.wait_until(secs(1.5), "Viper hits Centaur", |s| {
+        s.events_for(viper)
+            .since(mark)
+            .damaged_unit(cid)
+            .by_attack()
+            .count()
+            >= 1
+    });
+    assert!(!has_ability_damage(
+        &s,
+        viper,
+        mark,
+        AbilityId::PREDATOR,
+        cid
+    ));
+}
+
+#[test]
+fn cyclone_interrupts_viper_nose_dive_and_mirana_leap() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let check_viper = || {
+        let (mut s, [viper, axe]) = TestServer::arena_duel_at(HeroId::VIPER, HeroId::AXE, 350);
+        s.hero(viper).level(7).scepter();
+        s.hero(axe).item(ItemId::CYCLONE);
+        s.hero(viper)
+            .cast_on(AbilityId::NOSE_DIVE, east(ARENA_WEST, 450))
+            .until_effect(viper, EffectId::VIPER_NOSE_DIVE);
+        s.hero(axe).use_item_on(ItemId::CYCLONE, viper);
+        s.wait_until(secs(0.5), "Viper cycloned", |s| {
+            s.view(viper).has_status(StatusFlags::INVULNERABLE)
+        });
+        let at_cyc = s.view(viper).pos;
+        s.advance(secs(0.5));
+        (at_cyc, s.view(viper).pos)
+    };
+    let check_mirana = || {
+        let (mut s, [mirana, axe]) = TestServer::arena_duel_at(HeroId::MIRANA, HeroId::AXE, 300);
+        s.hero(mirana).learn(AbilityId::LEAP, 4);
+        s.hero(axe).item(ItemId::CYCLONE);
+        s.hero(mirana)
+            .cast(AbilityId::LEAP)
+            .until_effect(mirana, EffectId::MIRANA_LEAP);
+        s.hero(axe).use_item_on(ItemId::CYCLONE, mirana);
+        s.wait_until(secs(0.5), "Mirana cycloned", |s| {
+            s.view(mirana).has_status(StatusFlags::INVULNERABLE)
+        });
+        let at_cyc = s.view(mirana).pos;
+        s.advance(secs(0.5));
+        (at_cyc, s.view(mirana).pos)
+    };
+    let (v0, v1) = check_viper();
+    let (m0, m1) = check_mirana();
+    assert_eq!(v0, v1);
+    assert_eq!(m0, m1);
+}
+
+#[test]
+fn viper_illusion_deals_scaled_predator_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [viper, axe]) = TestServer::arena_duel_at(HeroId::VIPER, HeroId::AXE, 350);
+    s.hero(viper)
+        .level(10)
+        .item(ItemId::MANTA)
+        .use_item(ItemId::MANTA);
+    s.hero(axe).set_pools(40, 100);
+    s.wait_until(secs(0.5), "Viper illusion spawns", |s| {
+        !s.illusions_of(viper).is_empty()
+    });
+    let ill = s.illusions_of(viper)[0];
+    s.hero(viper).stop();
+    let mark = s.checkpoint();
+    s.unit(ill).attack(axe).until_hit();
+    s.advance(ms(70));
+    let dmgs = s
+        .events_for(viper)
+        .since(mark)
+        .damaged(axe)
+        .by_source(ill.id())
+        .by(Inflictor::Ability(AbilityId::PREDATOR))
+        .amounts();
+    assert!(
+        !dmgs.is_empty() && (1..=6).contains(&dmgs[0]),
+        "dmgs={dmgs:?}"
+    );
+}
+
+/// H3-252 (M5): `viper_viper_strike` must be reflected by Lotus Orb (`Echo Shell`).
+/// Live Dota 7.42a Run 1: `viper_reflected_by_lotus = true`.
+#[test]
+fn viper_strike_is_reflected_by_lotus_orb() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [viper, axe]) = TestServer::arena([
+        Seat::rad(HeroId::VIPER).at(RIVER).level(15).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(300, 0))
+            .level(15)
+            .item(ItemId::LOTUS_ORB),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(15)
+    .build();
+
+    s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
+    s.hero(viper)
+        .cast_on(AbilityId::VIPER_STRIKE, axe)
+        .until_effect(viper, EffectId::VIPER_STRIKE_SLOW);
+}
+
+/// H3-253 (M9): `viper_viper_strike` (lvl 1: 70 dps over 6s) must deal all 6 damage ticks, not 5.
+#[test]
+fn viper_strike_deals_all_six_damage_ticks_over_six_seconds() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [viper, axe]) = TestServer::arena([
+        Seat::rad(HeroId::VIPER)
+            .at(RIVER)
+            .level(7)
+            .learn(AbilityId::VIPER_STRIKE, 1),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(21),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(34)
+    .passive()
+    .build();
+
+    let ticks = s
+        .measure(viper, |s| {
+            s.hero(viper)
+                .cast_on(AbilityId::VIPER_STRIKE, axe)
+                .until_effect(axe, EffectId::VIPER_STRIKE_SLOW);
+            s.wait_effect_end(axe, EffectId::VIPER_STRIKE_SLOW);
+        })
+        .damaged(axe)
+        .by_ability(AbilityId::VIPER_STRIKE)
+        .positive()
+        .count();
+    assert_eq!(
+        ticks, 6,
+        "Dota 7.42a: Viper Strike (6s duration, 1s interval) must emit 6 damage ticks, not 5 (got {ticks})"
+    );
+}

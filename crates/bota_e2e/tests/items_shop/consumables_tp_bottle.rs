@@ -1491,3 +1491,323 @@ fn center_targeted_tp_lands_closer_to_ancient() {
         "PATH-25: center-targeted TP lands closer to Ancient than tower center"
     );
 }
+
+#[test]
+fn interrupted_tp_scroll_clears_prior_standing_move_order() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [axe, _pudge]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA),
+            SeatSpec::dire(HeroId::PUDGE).at(arena_east(300)),
+        ])
+        .build();
+    s.hero(axe).refresh_hero(true, false);
+    s.hero(axe).move_to(arena_east(1500));
+    s.advance(ms(100));
+    s.hero(axe).order(Order::Use {
+        slot: ItemSlot::TOWN_PORTAL,
+        target: Target::None,
+    });
+    s.advance(ms(350));
+    let pos_during_tp = s.view(axe).pos;
+    s.hero(axe).stun(axe, ms(500));
+    s.advance(secs(2.0));
+    let moved = (s.view(axe).pos.x.to_int() - pos_during_tp.x.to_int()).abs();
+    assert!(
+        moved < 20,
+        "interrupted TP Scroll clears prior Move order (moved={moved}u)"
+    );
+}
+
+/// M2 / items-01 #25: `modifier_bottle_regeneration` is undispellable and must survive basic dispel.
+#[test]
+fn bottle_regeneration_survives_basic_dispel() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, oracle]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::BOTTLE)
+            .pools(50, 50),
+        Seat::dire(HeroId::ORACLE)
+            .east(550)
+            .level(11)
+            .max_abilities()
+            .item("item_nullifier"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(axe)
+        .use_item(ItemId::BOTTLE)
+        .until_effect(axe, EffectId::BOTTLE_REGENERATION);
+    s.hero(oracle)
+        .use_item_on("item_nullifier", axe)
+        .until_cast();
+    s.wait_until(secs(3.0), "Nullifier projectile lands on Axe", |s| {
+        s.view(axe)
+            .has_effect_from(Inflictor::Item(item("item_nullifier")))
+    });
+    s.expect_effect(axe, EffectId::BOTTLE_REGENERATION);
+}
+
+/// M7 / items-02 #38, #39: Enchanted Mango must be usable at 100% mana AND have `IMMEDIATE`
+/// behavior (does not interrupt an active channel).
+#[test]
+fn enchanted_mango_is_usable_at_full_mana_and_does_not_interrupt_channel() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [cm, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::MANGO),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .build();
+
+    assert_eq!(s.view(cm).mana, s.view(cm).max_mana, "setup: full mana");
+    s.hero(cm).cast(AbilityId::FREEZING_FIELD).until_cast();
+    s.wait_status(cm, StatusFlags::CHANNELLING);
+    // Top mana back up to 100% while still channeling to test BOTH full-mana usability AND IMMEDIATE.
+    s.hero(cm).set_pools(100, 100);
+    s.expect_status(cm, StatusFlags::CHANNELLING);
+    assert_eq!(s.view(cm).mana, s.view(cm).max_mana);
+
+    let accepted = s.hero(cm).try_use_item(ItemId::MANGO).is_accepted();
+    assert!(
+        accepted,
+        "Enchanted Mango must be usable at 100% mana during channel"
+    );
+    assert!(
+        !s.view(cm).has_item(ItemId::MANGO),
+        "Mango must be consumed"
+    );
+    s.expect_status(cm, StatusFlags::CHANNELLING);
+}
+
+/// M8 / items-01 #17: A 2-charge stack of Blood Grenade must grant +100 bonus HP (+50 per charge).
+#[test]
+fn blood_grenade_two_stack_grants_100_bonus_health() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+
+    let (mut s, [axe, _lina]) = TestServer::arena_duel(HeroId::AXE, HeroId::LINA);
+    let base_max_hp = s.view(axe).max_hp;
+    s.hero(axe)
+        .item(ItemId::BLOOD_GRENADE)
+        .item(ItemId::BLOOD_GRENADE);
+    assert_eq!(
+        s.view(axe).max_hp - base_max_hp,
+        100,
+        "Dota 7.42a: 2 charges of Blood Grenade must grant +100 bonus max HP (+50 per charge)"
+    );
+}
+
+/// items-05 B24: Quelling Blade must NOT add +8 bonus damage when denying an allied creep
+/// (live Dota 7.42a confirmed: allied creep 121.5 vs enemy creep 128.8).
+#[test]
+fn quelling_blade_does_not_add_bonus_damage_on_allied_creep_deny() {
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+
+    let measure_deny = |with_qb: bool| -> i32 {
+        let mut axe_spec = Seat::rad(HeroId::AXE);
+        if with_qb {
+            axe_spec = axe_spec.item(ItemId::QUELLING_BLADE);
+        }
+        let (mut s, [axe, _sven]) =
+            TestServer::arena([axe_spec, Seat::dire(HeroId::SVEN).east(250)])
+                .immortal_heroes(true)
+                .build();
+
+        let creep = s.spawn_demo_melee_creep(axe, Team::Radiant, arena_east(120));
+        s.deal_damage(axe, creep, 320, DamageKind::Pure);
+        let res = s.hero(axe).attack(creep).until_hit_on(creep);
+        res.events().damaged(creep).by_attack().amounts()[0]
+    };
+    let dmg_plain = measure_deny(false);
+    let dmg_qb = measure_deny(true);
+    assert_eq!(
+        dmg_qb, dmg_plain,
+        "Quelling Blade must NOT add +8 bonus damage on allied creep deny (plain={dmg_plain}, qb={dmg_qb})"
+    );
+}
+
+/// items-03 B22 & items-04 B-43/B-45: Magic Stick & Magic Wand are `Behavior::IMMEDIATE`
+/// and must NOT cancel an active cast point (e.g. Requiem of Souls) when activated
+/// (live Dota 7.42a confirmed: `DOTA_ABILITY_BEHAVIOR_IMMEDIATE = true`).
+#[test]
+fn magic_stick_is_immediate_and_does_not_cancel_cast_point() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sf, bb]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .level(6)
+            .learn(AbilityId::REQUIEM, 1)
+            .item(ItemId::MAGIC_STICK),
+        Seat::dire(HeroId::BRISTLEBACK)
+            .east(200)
+            .learn(AbilityId::QUILL_SPRAY, 4),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    // Charge Magic Stick via enemy Quill Spray.
+    s.hero(bb).cast(AbilityId::QUILL_SPRAY).until_cast();
+    assert!(
+        s.view(sf).item_charges(ItemId::MAGIC_STICK) >= 1,
+        "Magic Stick should gain >= 1 charge from Quill Spray"
+    );
+    s.hero(sf).set_pools(60, 100);
+
+    // Start casting Requiem of Souls (1.67s cast point), then pop Magic Stick mid-cast-point.
+    s.hero(sf).cast(AbilityId::REQUIEM);
+    s.wait_status(sf, StatusFlags::CASTING);
+
+    s.hero(sf).use_item(ItemId::MAGIC_STICK);
+    assert_eq!(
+        s.view(sf).item_charges(ItemId::MAGIC_STICK),
+        0,
+        "Magic Stick did not fire immediately during Requiem cast point (items-04 B-43)"
+    );
+    s.expect_status(sf, StatusFlags::CASTING);
+}
+
+/// I7-B11 (M3): `item_tango` and `item_flask` (Healing Salve) coexist without overwriting each other.
+/// Live Dota 7.42a Run 1: `tango_and_salve_coexist = true`.
+#[test]
+fn tango_and_healing_salve_coexist_without_overwriting() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(11)
+            .max_abilities()
+            .items([ItemId::TANGO, ItemId::HEALING_SALVE]),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(1200, 0))
+            .level(11),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(11)
+    .build();
+
+    let tree_pos = s.view(sven).pos + Vec2::from_ints(100, 0);
+    s.plant_tree(sven, tree_pos);
+    s.hero(sven)
+        .use_item_on(ItemId::TANGO, tree_pos)
+        .until_cast();
+    let regen_tango = s.view(sven).hp_regen;
+
+    s.hero(sven)
+        .use_item_on(ItemId::HEALING_SALVE, sven)
+        .until_cast();
+    let regen_both = s.view(sven).hp_regen;
+
+    // Salve is ~30 HP/s, Tango is 7 HP/s -> together they give ~37 HP/s over base
+    // (delta over regen_tango must be >= 28 HP/s).
+    assert!(
+        s.view(sven).has_effect_from(Inflictor::Item(ItemId::TANGO))
+            && s.view(sven)
+                .has_effect_from(Inflictor::Item(ItemId::HEALING_SALVE))
+            && (regen_both - regen_tango) >= Fixed::from_int(28),
+        "Dota 7.42a: Tango and Healing Salve must coexist and sum regen (regen_tango={regen_tango}, regen_both={regen_both})"
+    );
+}
+
+/// I7-B12 (M9): cancelling an `item_tpscroll` channel does NOT refund the scroll.
+#[test]
+fn tp_scroll_is_spent_when_a_cancelled_channel_ends() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [axe, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(RIVER)
+            .level(11)
+            .items([ItemId::TOWN_PORTAL_SCROLL; 2])
+            .refresh(),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(1500, 0))
+            .level(11),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(33)
+    .build();
+
+    let charges_before = s.view(axe).item_charges(ItemId::TOWN_PORTAL_SCROLL);
+    assert!(charges_before >= 2, "precondition: >=2 TP scrolls");
+
+    let tower = s.require_unit(axe, |u| {
+        u.team == Team::Radiant && u.kind == UnitKind::Tower
+    });
+    let tower_pos = s.unit_view(tower).pos;
+    s.hero(axe)
+        .face_toward(tower_pos)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, tower);
+    s.wait_status(axe, StatusFlags::CHANNELLING);
+    s.hero(axe).stop();
+    s.wait_status_end(axe, StatusFlags::CHANNELLING);
+
+    let charges_after = s.view(axe).item_charges(ItemId::TOWN_PORTAL_SCROLL);
+    assert_eq!(
+        charges_after,
+        charges_before - 1,
+        "Dota 7.42a: Cancelling a TP Scroll channel must still consume 1 scroll"
+    );
+}

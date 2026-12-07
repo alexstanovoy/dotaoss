@@ -1512,3 +1512,178 @@ fn grounded_invulnerable_hero_blocks_neutral_spawn_box() {
         "CREEP-15: grounded invulnerable hero inside spawn box must block neutral spawn"
     );
 }
+
+#[test]
+fn helm_of_the_overlord_keeps_a_dominated_black_dragons_fixed_bounty_at_neutral_growth() {
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item("item_helm_of_the_overlord"),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(500, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe, sven], secs(20.0));
+    s.start_game();
+
+    let (dragon, _dpos) = s.find_camp_neutral(axe, NeutralKind::BlackDragon);
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_overlord", dragon)
+        .until_cast();
+    s.wait_until(
+        secs(1.0),
+        "Helm of the Overlord captured Black Dragon",
+        |s| s.unit_view(dragon).team == Team::Radiant,
+    );
+
+    // Advance past neutral growth clock (450s = 7:30) and verify killing the dominated dragon
+    // still yields its exact fixed 250g Overlord capture bounty.
+    s.set_game_time(450);
+    s.advance(ms(100));
+    let dragon_for_sven = s.unit_handle(
+        sven,
+        s.view_of(sven)
+            .units()
+            .find(|u| {
+                u.team == Team::Radiant && u.neutral_creep == Some(NeutralKind::BlackDragon.id())
+            })
+            .expect("dominated Black Dragon visible to Sven")
+            .id,
+    );
+    let gold_before = s.player(sven).gold();
+    s.hero(sven).destroy(dragon_for_sven);
+    s.wait_for_unit_gone(dragon_for_sven, secs(0.5));
+    let gained = s.player(sven).gold() - gold_before;
+    assert!(
+        (250..=251).contains(&gained),
+        "Overlord-controlled Black Dragon must keep exact 250g death bounty after neutral growth, got {gained}"
+    );
+}
+
+#[test]
+fn a_camp_stacker_earns_at_least_thirty_percent_gold_when_an_ally_kills_a_stacked_creep() {
+    use bota_core::CampKind;
+    use bota_core::DOTA_ID;
+    use bota_core::map_of;
+    use bota_proto::AbilityId;
+    use bota_proto::Cheat;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let camp = map_of(DOTA_ID)
+        .camps
+        .iter()
+        .find(|c| {
+            c.kind == CampKind::Large
+                && c.pullable
+                && !c.flooded
+                && c.pos.x > Fixed::from_int(12_000)
+        })
+        .expect("Radiant dry large pull camp");
+    let (mut s, [kunkka, lina, _axe]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .night()
+        .seed(3)
+        .master_key([3; 32])
+        .seats([
+            SeatSpec::radiant(HeroId::KUNKKA)
+                .at(ARENA_WEST)
+                .learn(AbilityId::TORRENT, 1),
+            SeatSpec::radiant(HeroId::LINA)
+                .at(ARENA_WEST + Vec2::from_ints(-200, 0))
+                .item("item_dagon_5"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.spawn_neutrals();
+    let mut outside = camp.pos + Vec2::from_ints(650, 0);
+    for off in [
+        Vec2::from_ints(650, 0),
+        Vec2::from_ints(-650, 0),
+        Vec2::from_ints(0, -650),
+    ] {
+        s.hero(kunkka).at(camp.pos + off);
+        if !camp.spawn_box.contains(s.view(kunkka).pos) {
+            outside = s.view(kunkka).pos;
+            break;
+        }
+    }
+    assert!(!camp.spawn_box.contains(outside));
+    s.set_game_time(115);
+    s.hero(kunkka)
+        .cast_on(AbilityId::TORRENT, camp.pos)
+        .until_cast_within(secs(1.7));
+    s.hero(kunkka).at(outside);
+    s.wait_until(secs(3.0), "Torrent lifts camp", |srv| {
+        let lifted: Vec<bool> = srv
+            .view_of(kunkka)
+            .units()
+            .filter(|u| u.team == Team::Neutral && camp.spawn_box.contains(u.pos))
+            .map(|u| u.effects.iter().any(|e| e.id == EffectId::TORRENT_STUN))
+            .collect();
+        !lifted.is_empty() && lifted.into_iter().all(|b| b)
+    });
+    s.world_cheat(Cheat::CreepSpawning { on: true });
+    s.set_game_time(119);
+    s.advance(secs(1.05));
+
+    s.hero(lina).at(camp.pos + Vec2::from_ints(150, 0));
+    let stacked = s
+        .view_of(lina)
+        .units()
+        .filter(|u| {
+            u.team == Team::Neutral
+                && camp.spawn_box.contains(u.pos)
+                && u.effects.iter().any(|e| e.id == EffectId::STACKED_NEUTRAL)
+        })
+        .max_by_key(|u| u.max_hp)
+        .expect("stacked neutral spawned at 2:00");
+    let (stacked_id, hp) = (stacked.id, stacked.hp);
+    let stacked_h = s.unit_handle(lina, stacked_id);
+    if hp > 650 {
+        s.hero(lina)
+            .damage_on(stacked_h, (hp - 300) as u16, DamageKind::Pure);
+    }
+    let unreliable = |srv: &TestServer| {
+        let p = srv.player(kunkka);
+        p.gold() - p.reliable_gold.expect("reliable gold")
+    };
+    let before = unreliable(&s);
+    let mark = s.checkpoint();
+    s.hero(lina).use_item_on("item_dagon_5", stacked_h);
+    s.wait_for_unit_gone(stacked_h, secs(1.0));
+    let bounty = s
+        .events_for(lina)
+        .since(mark)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Died { unit, bounty, .. } if unit == stacked_id => bounty,
+            _ => None,
+        })
+        .expect("Lina earned bounty");
+    let bonus = unreliable(&s) - before;
+    assert_eq!(bonus, bounty * 30 / 100);
+}

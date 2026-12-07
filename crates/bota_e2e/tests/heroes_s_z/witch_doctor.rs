@@ -599,3 +599,420 @@ fn death_ward_pure_bkb_true_strike_scepter_bounce_no_lifesteal_kill_credit_and_s
         "Switcheroo ward fires learned Death Ward shots"
     );
 }
+
+#[test]
+fn witch_doctor_l20_maledict_spread_talent_hits_nearby_enemy() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn effect_by_key(key: &str) -> Ef {
+        bota_core::EFFECTS
+            .iter()
+            .find(|d| d.key == key)
+            .unwrap_or_else(|| panic!("unknown effect key: {key}"))
+            .id
+    }
+
+    // 9. Witch Doctor L20 Maledict spread talent hits nearby Sven on living Axe's burst.
+    {
+        let (mut s, [wd, axe, sven]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::WITCH_DOCTOR)
+                    .at(ARENA)
+                    .level(20)
+                    .max_abilities()
+                    .talent(bota_core::Talent::MaledictSpread),
+                SeatSpec::dire(HeroId::AXE)
+                    .at(arena_east(250))
+                    .level(21)
+                    .max_abilities()
+                    .item("item_vitality_booster"),
+                SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(8740, 5000)),
+            ])
+            .build();
+        let center = s.view(axe).pos;
+        s.hero(wd)
+            .cast_on(Ab::MALEDICT, center)
+            .until_effect(axe, effect_by_key("modifier_maledict"));
+        assert!(!s.view(sven).has_effect(effect_by_key("modifier_maledict")));
+        s.hero(axe).damage(190, DamageKind::Pure);
+        let m = s.checkpoint();
+        s.advance(secs(4.8));
+        assert!(s.view(axe).hp > 0);
+        assert!(
+            s.events_for(wd)
+                .since(m)
+                .damaged(axe)
+                .by(Inflictor::Ability(Ab::MALEDICT))
+                .any()
+        );
+        assert!(
+            s.events_for(wd)
+                .since(m)
+                .damaged(sven)
+                .by(Inflictor::Ability(Ab::MALEDICT))
+                .any()
+        );
+    }
+}
+
+#[test]
+fn death_ward_can_be_ordered_to_attack_a_specific_enemy_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [wd, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
+                .at(ARENA_WEST)
+                .level(19)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(8400, 5000)),
+        ])
+        .build();
+    let before: Vec<_> = s.view_of(wd).units().map(|u| u.id).collect();
+    let m1 = s.checkpoint();
+    s.hero(wd).cast_on(AbilityId::DEATH_WARD, ARENA_WEST);
+    s.advance(secs(1.0));
+    s.events_for(wd)
+        .since(m1)
+        .damaged(axe)
+        .by_ability(AbilityId::DEATH_WARD)
+        .assert_any();
+    let ward = s.require_unit(wd, |u| u.team == Team::Radiant && !before.contains(&u.id));
+    let m2 = s.checkpoint();
+    s.unit(ward).attack(sven);
+    s.advance(secs(1.4));
+    s.events_for(wd)
+        .since(m2)
+        .damaged(sven)
+        .by_ability(AbilityId::DEATH_WARD)
+        .assert_any();
+}
+
+#[test]
+fn death_ward_scepter_bounces_from_a_hero_to_enemy_lane_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    fn has_ability_damage(
+        s: &bota_testkit::TestServer,
+        seat: bota_testkit::SeatHandle,
+        since: bota_testkit::Checkpoint,
+        ability: AbilityId,
+        target_id: EntityId,
+    ) -> bool {
+        s.events_for(seat).since(since).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(ab)),
+                    amount,
+                    ..
+                } if target == target_id && ab == ability && amount > 0
+            )
+        })
+    }
+
+    let (mut s, [wd, axe]) = TestServer::arena_duel_at(HeroId::WITCH_DOCTOR, HeroId::AXE, 1200);
+    s.hero(wd)
+        .level(19)
+        .max_abilities()
+        .scepter()
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe)
+        .at(arena_east(250))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    let spawn = arena_east(370);
+    s.create_creeps(wd, true, spawn);
+    let axe_id = s.entity_of(wd, axe).unwrap();
+    let creeps: Vec<EntityId> = s
+        .view_of(wd)
+        .units
+        .iter()
+        .filter(|u| {
+            u.team == Team::Dire
+                && matches!(u.kind, UnitKind::CreepMelee | UnitKind::CreepRanged)
+                && u.pos.within(spawn, Fixed::from_int(220))
+        })
+        .map(|u| u.id)
+        .collect();
+    assert!(!creeps.is_empty());
+    let mark = s.checkpoint();
+    s.hero(wd)
+        .cast_on(AbilityId::DEATH_WARD, ARENA_WEST)
+        .until_cast();
+    s.advance(secs(1.4));
+    assert!(has_ability_damage(
+        &s,
+        wd,
+        mark,
+        AbilityId::DEATH_WARD,
+        axe_id
+    ));
+    assert!(
+        creeps
+            .iter()
+            .any(|&c| has_ability_damage(&s, wd, mark, AbilityId::DEATH_WARD, c))
+    );
+}
+
+/// S11-13: Scepter Death Ward bounces prioritize heroes over closer enemy creeps.
+#[test]
+fn witch_doctor_scepter_death_ward_bounces_prioritize_heroes_over_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::EntityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [wd, axe, lich]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
+                .at(ARENA_WEST)
+                .level(6)
+                .scepter()
+                .learn(AbilityId::DEATH_WARD, 1),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(8400, 5000)),
+            SeatSpec::dire(HeroId::LICH).at(Vec2::from_ints(8750, 5000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[wd, axe, lich], secs(15.0));
+
+    s.create_creeps(wd, true, Vec2::from_ints(8550, 5000));
+    let creeps: Vec<EntityId> = s
+        .view_of(wd)
+        .units()
+        .filter(|u| u.team == Team::Dire && bota_core::kind_def(u.kind).creep)
+        .map(|u| u.id)
+        .collect();
+    assert!(!creeps.is_empty());
+    for cid in creeps {
+        let c = s.unit_handle(wd, cid);
+        s.hero(wd).control(c, ControlKind::Stun, secs(10.0));
+    }
+
+    let axe_id = s.entity_of(wd, axe).unwrap();
+    let lich_id = s.entity_of(wd, lich).unwrap();
+    let ward_pos = Vec2::from_ints(8100, 5000);
+    let mark = s.checkpoint();
+    s.hero(wd).face_toward(ward_pos);
+    s.hero(wd)
+        .cast_on(AbilityId::DEATH_WARD, ward_pos)
+        .until_cast();
+
+    s.wait_until(secs(2.0), "Death Ward bounces off Axe", |s| {
+        s.events_for(wd).since(mark).raw().iter().any(|ev| {
+            matches!(
+                ev.kind,
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(AbilityId::DEATH_WARD)),
+                    amount,
+                    ..
+                } if amount > 0 && target != axe_id
+            )
+        })
+    });
+    let first_bounce = s
+        .events_for(wd)
+        .since(mark)
+        .raw()
+        .iter()
+        .find_map(|ev| match ev.kind {
+            EventKind::Damaged {
+                target,
+                inflictor: Some(Inflictor::Ability(AbilityId::DEATH_WARD)),
+                amount,
+                ..
+            } if amount > 0 && target != axe_id => Some(target),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(first_bounce, lich_id);
+}
+
+/// S11-14: Witch Doctor L20 Maledict spread talent launches disjointable projectiles dodged by Blink.
+#[test]
+fn witch_doctor_maledict_spread_talent_is_disjointable() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::TalentSlot;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let axe_pos = Vec2::from_ints(8250, 5000);
+    let lich_pos = Vec2::from_ints(8650, 5000);
+    let (mut s, [wd, axe, lich]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
+                .at(ARENA_WEST)
+                .level(20)
+                .learn(AbilityId::MALEDICT, 1)
+                .talent(TalentSlot(5)),
+            SeatSpec::dire(HeroId::AXE).at(axe_pos),
+            SeatSpec::dire(HeroId::LICH).at(lich_pos).item("item_blink"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[wd, axe, lich], secs(15.0));
+
+    let blink_dest = Vec2::from_ints(9600, 5000);
+    s.hero(lich).face_toward(blink_dest).hold();
+    let lich_hp_before = s.view(lich).hp;
+    s.hero(wd).face_toward(axe_pos);
+    s.hero(wd)
+        .cast_on(AbilityId::MALEDICT, axe_pos)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::MALEDICT, secs(0.8));
+    assert!(!s.view(lich).has_effect(EffectId::MALEDICT));
+
+    s.hero(wd).damage_on(axe, 400, DamageKind::Pure);
+    let lich_id = s.view(lich).id;
+    s.wait_until(
+        secs(5.0),
+        "Maledict spread projectile launches toward Lich",
+        |s| {
+            s.view_of(lich).projectiles.iter().any(|p| {
+                p.target == Some(lich_id)
+                    && p.inflictor == Some(Inflictor::Ability(AbilityId::MALEDICT))
+            })
+        },
+    );
+    let disjointable = s
+        .view_of(lich)
+        .projectiles
+        .iter()
+        .find(|p| {
+            p.target == Some(lich_id)
+                && p.inflictor == Some(Inflictor::Ability(AbilityId::MALEDICT))
+        })
+        .unwrap()
+        .disjointable;
+    s.hero(lich)
+        .use_item_on("item_blink", blink_dest)
+        .until_cast();
+    s.advance(secs(1.0));
+    assert!(disjointable && s.view(lich).hp >= lich_hp_before);
+}
+
+/// M2 / heroes-04 WD-03: Witch Doctor's Maledict must ignore target's Status Resistance.
+#[test]
+fn witch_doctor_maledict_ignores_status_resistance() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_fixed_near;
+    use bota_testkit::secs;
+
+    let (mut s, [wd, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::SANGE_AND_YASHA),
+    ])
+    .passive()
+    .build();
+
+    assert_fixed_near(
+        s.view(axe).status_resist,
+        Fixed::from_ratio(16, 100),
+        Fixed::from_ratio(1, 1000),
+        "setup: target must have the 16% status resistance of Sange & Yasha",
+    );
+    let pos = s.view(axe).pos;
+    s.hero(wd)
+        .cast_on(AbilityId::MALEDICT, pos)
+        .until_effect(axe, EffectId::MALEDICT);
+    let total = s
+        .view(axe)
+        .effect_duration(EffectId::MALEDICT)
+        .or_else(|| s.view(axe).effect_remaining(EffectId::MALEDICT))
+        .expect("timed Maledict");
+    assert!(
+        total >= secs(11.8),
+        "Dota 7.42a: Maledict must ignore Status Resistance (12.0s); got {total:?}"
+    );
+}
+
+/// M15 / heroes-04 WD-10: Witch Doctor's Voodoo Switcheroo (Shard) must do nothing when Death Ward
+/// is unlearned (level 0), NOT fire a level 1 Death Ward.
+#[test]
+fn witch_doctor_voodoo_switcheroo_does_nothing_when_death_ward_unlearned() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [wd, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR).level(11).shard(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .build();
+
+    assert_eq!(
+        s.view(wd).ability_level(AbilityId::DEATH_WARD),
+        Some(0),
+        "setup: Death Ward must remain unlearned (level 0)"
+    );
+    let log = s.measure(axe, |s| {
+        let _ = s.hero(wd).try_cast(AbilityId::VOODOO_SWITCHEROO);
+        s.advance(secs(2.5));
+    });
+    log.damaged(axe).assert_none();
+}

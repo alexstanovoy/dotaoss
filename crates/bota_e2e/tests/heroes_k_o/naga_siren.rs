@@ -913,3 +913,108 @@ fn naga_siren_reel_in_stops_when_its_target_is_banished() {
         s.view(naga).channel.is_none()
     });
 }
+
+#[test]
+fn naga_song_of_the_siren_keeps_in_range_enemies_asleep_during_aura_linger() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [naga, axe]) = TestServer::arena_duel_at(HeroId::NAGA_SIREN, HeroId::AXE, 320);
+    s.hero(naga)
+        .level(18)
+        .max_abilities()
+        .refresh()
+        .cast(AbilityId::SONG_OF_THE_SIREN)
+        .until_effect(axe, EffectId::SONG_OF_THE_SIREN);
+    assert!(s.view(naga).has_effect(EffectId::SONG_OF_THE_SIREN_AURA));
+    s.wait_for_effect_end(naga, EffectId::SONG_OF_THE_SIREN_AURA, secs(8.0));
+    assert!(s.view(axe).has_effect(EffectId::SONG_OF_THE_SIREN));
+    s.advance(secs(0.45));
+    assert!(!s.view(axe).has_effect(EffectId::SONG_OF_THE_SIREN));
+}
+
+#[test]
+fn enemy_owned_naga_illusions_proc_rip_tide_and_surviving_illusions_keep_eelskin() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [sd, naga]) =
+        TestServer::arena_duel_at(HeroId::SHADOW_DEMON, HeroId::NAGA_SIREN, 300);
+    s.hero(sd).level(18).skills(&[(AbilityId::DISRUPTION, 4)]);
+    s.hero(naga)
+        .level(18)
+        .skills(&[(AbilityId::RIP_TIDE, 4), (AbilityId::MIRROR_IMAGE, 4)])
+        .root_self(secs(20.0))
+        .disarm_self(secs(20.0))
+        .at(arena_east(300));
+    s.hero(sd).cast_on(AbilityId::DISRUPTION, naga).until_cast();
+    s.wait_until(secs(4.0), "Disruption spawns Radiant Naga illusions", |s| {
+        s.illusions_on_team(sd, Team::Radiant).len() >= 2
+    });
+    let illus = s.illusions_on_team(sd, Team::Radiant);
+    let evasion = s.unit_view(illus[0]).evasion;
+    let mark = s.checkpoint();
+    for ill in &illus {
+        s.unit(*ill).attack(naga);
+    }
+    s.advance(secs(5.0));
+    let dmg = s.ability_damage_since(sd, mark, AbilityId::RIP_TIDE, naga);
+    assert!(
+        dmg > 0 && evasion > Fixed::ZERO,
+        "Disruption Naga illusions must proc Rip Tide ({dmg}) and keep Eelskin ({evasion:?})"
+    );
+}
+
+#[test]
+fn song_of_the_siren_does_not_sleep_roshan() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [naga, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::NAGA_SIREN)
+                .at(ARENA_WEST)
+                .level(18)
+                .learn(AbilityId::SONG_OF_THE_SIREN, 3),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(2000)),
+        ])
+        .build();
+    let rosh_pos = s
+        .full_view()
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Roshan)
+        .expect("Roshan on map")
+        .pos;
+    s.hero(naga).at(rosh_pos + Vec2::from_ints(200, 0));
+    s.hero(naga).cast(AbilityId::SONG_OF_THE_SIREN).until_cast();
+    s.advance(secs(1.0));
+    let slept = s
+        .view_of(naga)
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Roshan)
+        .expect("Roshan visible")
+        .effects
+        .iter()
+        .any(|e| e.id == EffectId::SONG_OF_THE_SIREN);
+    assert!(!slept);
+}

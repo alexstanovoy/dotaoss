@@ -550,3 +550,177 @@ fn lycan_shapeshift_does_not_crit_structures() {
         "COMB-15: Lycan Shapeshift must not crit structures (normal={max_normal}, ss={max_ss})"
     );
 }
+
+#[test]
+fn maledict_curses_player_controlled_lycan_wolves() {
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    fn has_ability_damage(
+        s: &bota_testkit::TestServer,
+        seat: bota_testkit::SeatHandle,
+        since: bota_testkit::Checkpoint,
+        ability: AbilityId,
+        target_id: EntityId,
+    ) -> bool {
+        s.events_for(seat).since(since).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(ab)),
+                    amount,
+                    ..
+                } if target == target_id && ab == ability && amount > 0
+            )
+        })
+    }
+
+    let (mut s, [wd, lycan]) = TestServer::arena_duel_at(HeroId::WITCH_DOCTOR, HeroId::LYCAN, 1200);
+    s.hero(wd)
+        .level(19)
+        .max_abilities()
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(lycan)
+        .skills(&[(AbilityId::SUMMON_WOLVES, 1)])
+        .at(arena_east(250))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
+    s.wait_until(secs(1.0), "Lycan wolf spawns", |s| {
+        s.view_of(wd)
+            .units
+            .iter()
+            .any(|u| u.team == Team::Dire && u.kind == UnitKind::Summon)
+    });
+    let (wolf_id, wolf_pos) = s
+        .view_of(wd)
+        .units
+        .iter()
+        .find(|u| u.team == Team::Dire && u.kind == UnitKind::Summon)
+        .map(|u| (u.id, u.pos))
+        .unwrap();
+    let mark = s.checkpoint();
+    s.hero(wd)
+        .cast_on(AbilityId::MALEDICT, wolf_pos)
+        .until_cast();
+    s.advance(secs(1.1));
+    assert!(s.view_of(wd).unit(wolf_id).is_some_and(|u| u.hp > 0));
+    assert!(has_ability_damage(
+        &s,
+        wd,
+        mark,
+        AbilityId::MALEDICT,
+        wolf_id
+    ));
+}
+
+#[test]
+fn lycan_wolf_bite_uses_rank_three_shapeshift_cooldown() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_duration_approx;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [lycan, sven, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LYCAN)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter(),
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(150, 0)),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[lycan, sven, axe], secs(15.0));
+    assert_eq!(s.view(lycan).ability(AbilityId::SHAPESHIFT).level, Some(3));
+
+    s.hero(lycan)
+        .cast_on(AbilityId::WOLF_BITE, sven)
+        .until_cast();
+    assert_duration_approx(
+        s.view(lycan)
+            .ability_cooldown_remaining(AbilityId::WOLF_BITE),
+        secs(85.0),
+        ms(100),
+        "rank-3 Wolf Bite cooldown matches 85s Shapeshift",
+    );
+}
+
+/// H2-103: Lycan Pack Hunter bonus damage & heal must NOT proc through Debuff Immunity (BKB).
+#[test]
+fn lycan_pack_hunter_does_not_proc_through_debuff_immunity() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [lycan, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN).level(15),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .level(15)
+            .item("item_black_king_bar"),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    // Apply initial Pack Hunter mark while enemy is not BKB'd.
+    s.hero(lycan).attack(axe).until_hit_on(axe);
+    s.hero(lycan).stop();
+
+    // Enemy pops BKB, Lycan drops to 40% HP and attacks once.
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.hero(lycan).set_pools(40, 100);
+
+    let log = s.measure(lycan, |s| {
+        s.hero(lycan).attack(axe).until_hit_on(axe);
+    });
+    assert_eq!(
+        log.heals().by(AbilityId::PACK_HUNTER).total(),
+        0,
+        "Lycan Pack Hunter healed/procced while attacking a Debuff Immune (BKB) target (H2-103)"
+    );
+}
+
+/// H2-102: Lycan's L25 Wolves BAT talent (`special_bonus_unique_lycan_2`) must NOT reduce Lycan's own BAT
+/// (live Dota 7.42a confirmed: Lycan own BAT stays `1.7 -> 1.7`).
+#[test]
+fn lycan_wolves_bat_talent_does_not_reduce_lycan_own_bat() {
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [lycan, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN).level(25),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let at_before = s.view(lycan).attack_time;
+    s.hero(lycan).talent(TalentSlot(6)); // special_bonus_unique_lycan_2
+    assert_eq!(
+        s.view(lycan).attack_time,
+        at_before,
+        "Lycan Wolves BAT talent cut Lycan's own attack_time (H2-102)"
+    );
+}

@@ -634,3 +634,159 @@ fn dispose_rejects_debuff_immune_movement_and_banish_interrupts_the_push() {
     );
     assert!(!s.view(foe).has_effect(EffectId::MARCI_DISPOSE_SLOW));
 }
+
+#[test]
+fn marci_dispose_fells_the_tree_at_the_thrown_enemy_landing() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let landing = Vec2::from_ints(8032, 5024);
+    let (mut s, [marci, axe]) = TestServer::arena_duel_at(HeroId::MARCI, HeroId::AXE, 1500);
+    s.hero(marci).level(18).max_abilities();
+    s.plant_tree(marci, landing);
+    let tree = *s.view_of(marci).planted_trees.last().expect("planted tree");
+    s.hero(marci).at(tree + Vec2::from_ints(250, 0)).stop();
+    s.hero(axe)
+        .at(tree + Vec2::from_ints(400, 0))
+        .disarm_self(secs(10.0))
+        .stop();
+    s.hero(marci)
+        .cast_on(AbilityId::MARCI_DISPOSE, axe)
+        .until_cast();
+    s.advance(secs(1.0));
+    assert!(s.view(axe).pos.within(tree, Fixed::from_int(128)));
+    assert!(!s.view_of(marci).planted_trees.contains(&tree));
+}
+
+#[test]
+fn marci_rebound_initial_dash_can_be_disjointed() {
+    use bota_core::rules;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [marci, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::MARCI)
+                .at(ARENA)
+                .learn(Ab::MARCI_REBOUND, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(450))
+                .item("item_blink"),
+        ])
+        .build();
+    let blink_dest = ARENA + Vec2::from_ints(450, 350);
+    s.hero(axe).move_to(ARENA + Vec2::from_ints(450, 30));
+    s.hero(marci).stop();
+    s.advance(ms(180));
+    s.hero(axe).stop();
+
+    let axe_id = s.entity_of(marci, axe).expect("Axe visible");
+    let landing = arena_east(750);
+    let slot = s.view(marci).ability_slot(Ab::MARCI_REBOUND);
+    s.hero(marci).order(Order::Cast {
+        slot,
+        target: Target::VectorUnit {
+            unit: axe_id,
+            end: landing,
+        },
+    });
+    s.wait_until(secs(0.5), "Marci mid-Rebound dash", |s| {
+        s.view(marci).pos.x > ARENA.x + Fixed::from_int(50)
+            && s.view(marci).pos.x < ARENA.x + Fixed::from_int(300)
+    });
+    let marci_mid = s.view(marci).pos;
+    let axe_hp0 = s.view(axe).hp;
+    let m0 = s.checkpoint();
+    s.hero(axe)
+        .use_item_on("item_blink", blink_dest)
+        .until_cast();
+    assert!(s.view(axe).pos.within(blink_dest, rules::units(32)));
+    s.hero(marci).stop();
+    s.hero(axe).stop();
+    s.advance(secs(1.5));
+
+    let rebound_dmg = s
+        .events_for(marci)
+        .since(m0)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged {
+                inflictor: Some(Inflictor::Ability(Ab::MARCI_REBOUND)),
+                amount,
+                ..
+            } => Some(amount),
+            _ => None,
+        })
+        .sum::<i32>();
+    assert_eq!(
+        rebound_dmg, 0,
+        "Blinking disjoints Marci's Rebound initial dash"
+    );
+    assert!(s.view(axe).hp >= axe_hp0);
+    assert!(
+        s.view(marci).pos.within(marci_mid, rules::units(120))
+            && !s.view(marci).pos.within(blink_dest, rules::units(250))
+            && !s.view(marci).pos.within(landing, rules::units(250)),
+        "Disjointed Rebound aborts mid-dash"
+    );
+}
+
+/// H2-115: Marci Special Delivery cooldown scales with hero level (`200 - 5*lvl`: 100s at L20)
+/// (live Dota 7.42a confirmed: L1=195s, L20=100s).
+#[test]
+fn marci_special_delivery_cooldown_scales_with_hero_level() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [marci, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::MARCI).level(20),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let courier = s.courier(marci).expect("Marci courier");
+    let courier_pos = s.unit_view(courier).pos;
+    s.hero(marci).at(courier_pos);
+
+    let cast_ok = s
+        .hero(marci)
+        .try_cast(AbilityId::MARCI_SPECIAL_DELIVERY)
+        .is_accepted()
+        || s.hero(marci)
+            .try_cast_on(AbilityId::MARCI_SPECIAL_DELIVERY, courier)
+            .is_accepted();
+    assert!(cast_ok, "Marci Special Delivery should cast at L20");
+    s.wait_until(secs(2.0), "Special Delivery enters cooldown", |s| {
+        !s.view(marci)
+            .ability_ready(AbilityId::MARCI_SPECIAL_DELIVERY)
+    });
+    assert_eq!(
+        s.view(marci)
+            .ability_cooldown_remaining(AbilityId::MARCI_SPECIAL_DELIVERY),
+        secs(100.0),
+        "Marci L20 Special Delivery cooldown must be 100s when it starts (`200 - 5*20`) (H2-115)"
+    );
+}

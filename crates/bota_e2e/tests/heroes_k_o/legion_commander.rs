@@ -429,3 +429,216 @@ fn force_staff_blocked_on_legion_commander_during_duel() {
         "PATH-18: Force Staff must not push Legion Commander out of Duel"
     );
 }
+
+#[test]
+fn press_the_attack_keeps_each_overlapping_casts_movement_bonus() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lc, axe, _sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LEGION_COMMANDER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::radiant(HeroId::AXE).at(Vec2::from_ints(8150, 5000)),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(9200, 5000)),
+        ])
+        .build();
+    let base = s.view(axe).move_speed;
+    s.hero(lc)
+        .cast_on(AbilityId::PRESS_THE_ATTACK, axe)
+        .until_effect(axe, EffectId::PRESS_THE_ATTACK);
+    let single = s.view(axe).move_speed;
+    assert!(single > base);
+    s.hero(lc).refresh_hero(true, false);
+    s.hero(lc)
+        .cast_on(AbilityId::PRESS_THE_ATTACK, axe)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.2));
+    let expected = single + (single - base);
+    assert!((s.view(axe).move_speed - expected).abs() <= Fixed::from_ratio(1, 100));
+}
+
+#[test]
+fn scepter_press_the_attack_can_cleanse_an_ally_by_targeting_the_ground() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lc, axe, _sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LEGION_COMMANDER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter()
+                .refresh(),
+            SeatSpec::radiant(HeroId::AXE).at(Vec2::from_ints(8350, 5000)),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(9200, 5000)),
+        ])
+        .build();
+    s.hero(axe).stun(axe, secs(5.0));
+    assert!(s.view(axe).is_stunned());
+    s.hero(lc)
+        .cast_on(AbilityId::PRESS_THE_ATTACK, Vec2::from_ints(8300, 5000))
+        .until_effect(axe, EffectId::PRESS_THE_ATTACK);
+    assert!(!s.view(axe).is_stunned());
+}
+
+#[test]
+fn legion_commander_can_cast_press_the_attack_during_duel() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lc, axe]) = TestServer::arena_duel_at(HeroId::LEGION_COMMANDER, HeroId::AXE, 140);
+    s.hero(lc)
+        .level(7)
+        .learn(AbilityId::DUEL, 1)
+        .learn(AbilityId::PRESS_THE_ATTACK, 1)
+        .cast_on(AbilityId::DUEL, axe)
+        .until_effect(lc, EffectId::DUEL);
+    assert!(
+        !s.view(lc).has_status(StatusFlags::SILENCED),
+        "Duel does not silence caster"
+    );
+    s.hero(lc)
+        .try_cast_on(AbilityId::PRESS_THE_ATTACK, lc)
+        .expect_accepted();
+    s.wait_for_effect(lc, EffectId::PRESS_THE_ATTACK, secs(0.5));
+}
+
+#[test]
+fn legion_commander_moment_of_courage_waits_until_lc_is_attacking() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lc, sniper]) =
+        TestServer::arena_duel_at(HeroId::LEGION_COMMANDER, HeroId::SNIPER, 450);
+    s.hero(lc).learn(AbilityId::MOMENT_OF_COURAGE, 4);
+    s.hero(sniper)
+        .item("item_hyperstone")
+        .item("item_hyperstone");
+    let mark = s.checkpoint();
+    s.hero(sniper).attack(lc);
+    s.assert_stays(secs(4.0), "MoC does not trigger while LC is idle", |s| {
+        s.view(lc)
+            .ability_cooldown_remaining(AbilityId::MOMENT_OF_COURAGE)
+            == secs(0.0)
+            && !s.view(lc).has_effect(EffectId::MOMENT_OF_COURAGE_LIFESTEAL)
+    });
+    assert!(s.events_for(lc).since(mark).damaged(lc).count() >= 4);
+}
+
+#[test]
+fn legion_commander_moment_of_courage_lifesteal_not_amplified_by_holy_locket() {
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [lc, axe]) = TestServer::arena_duel_at(HeroId::LEGION_COMMANDER, HeroId::AXE, 120);
+    s.hero(lc)
+        .level(15)
+        .learn(AbilityId::MOMENT_OF_COURAGE, 4)
+        .item("item_holy_locket")
+        .set_pools(50, 100);
+    for _ in 0..4 {
+        s.hero(axe).item("item_vitality_booster");
+    }
+    s.hero(axe).item("item_hyperstone").item("item_hyperstone");
+    let lc_id = s.view(lc).id;
+    let axe_for_lc = s.entity_of(lc, axe).expect("LC sees Axe");
+    s.hero(lc).attack(axe);
+    s.hero(axe).attack(lc);
+    let mut observed = None;
+    for _ in 0..180 {
+        let mark = s.checkpoint();
+        s.advance(ms(34));
+        let evs = s.events_for(lc).since(mark);
+        if let Some(healed) = evs.all().find_map(|ev| match ev.kind {
+            EventKind::Healed {
+                target,
+                inflictor: Some(Inflictor::Ability(AbilityId::MOMENT_OF_COURAGE)),
+                amount,
+                ..
+            } if target == lc_id => Some(amount),
+            _ => None,
+        }) {
+            let dmg = evs
+                .all()
+                .find_map(|ev| match ev.kind {
+                    EventKind::Damaged {
+                        source: Some(src),
+                        target,
+                        amount,
+                        ..
+                    } if src == lc_id && target == axe_for_lc => Some(amount),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            if dmg > 0 {
+                observed = Some((dmg, healed));
+                break;
+            }
+        }
+    }
+    let (dmg, healed) = observed.expect("MoC counterattack lifesteal landed");
+    assert!(
+        (healed - dmg * 85 / 100).abs() <= 2,
+        "dmg={dmg}, healed={healed}"
+    );
+}
+
+/// H2-052: Legion Commander `Outfight Them!` (innate) must buff ONLY the hero who cast the spell,
+/// NOT Legion Commander or other bystanders (live Dota 7.42a confirmed).
+#[test]
+fn legion_commander_outfight_them_buffs_only_casting_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [lc, sven, lion, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER),
+        Seat::rad(HeroId::SVEN)
+            .east(150)
+            .level(6)
+            .learn(AbilityId::GODS_STRENGTH, 1),
+        Seat::rad(HeroId::LION).east(300),
+        Seat::dire(HeroId::AXE).east(600),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(sven)
+        .cast(AbilityId::GODS_STRENGTH)
+        .until_effect(sven, EffectId::OUTFIGHT_THEM_BUFF);
+    s.expect_no_effect(lc, EffectId::OUTFIGHT_THEM_BUFF);
+    s.expect_no_effect(lion, EffectId::OUTFIGHT_THEM_BUFF);
+}

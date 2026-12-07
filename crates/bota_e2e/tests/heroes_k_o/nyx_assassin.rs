@@ -638,3 +638,94 @@ fn nyx_scarab_burrow_l25_is_3x_and_vendetta_shard_is_200_pct_ms() {
         "Vendetta Shard (+200% MS) holds 550 MS under -40% slow"
     );
 }
+
+#[test]
+fn nyx_scarab_metabolism_breaks_on_enemy_lane_creep_hit() {
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn effect_by_key(key: &str) -> Ef {
+        bota_core::EFFECTS
+            .iter()
+            .find(|d| d.key == key)
+            .unwrap_or_else(|| panic!("unknown effect key: {key}"))
+            .id
+    }
+
+    // 3. Nyx Scarab Metabolism breaks when hit by an enemy lane creep.
+    let (mut sn, [nyx, _axen]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::NYX_ASSASSIN).at(ARENA),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let scarab_id = effect_by_key("modifier_nyx_assassin_scarab_metabolism");
+    sn.wait_for_effect(nyx, scarab_id, secs(5.0));
+    sn.create_creeps(nyx, true, arena_east(110));
+    sn.wait_for_effect_end(nyx, scarab_id, secs(4.0));
+}
+
+#[test]
+fn nyx_shard_vendetta_is_not_hasted_under_slow() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [nyx, lion]) = TestServer::arena_duel_at(HeroId::NYX_ASSASSIN, HeroId::LION, 300);
+    s.hero(nyx)
+        .level(6)
+        .skills(&[(AbilityId::VENDETTA, 1)])
+        .shard();
+    s.hero(lion)
+        .skills(&[(AbilityId::HEX, 1)])
+        .item("item_gem")
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(nyx).cast(AbilityId::VENDETTA).until_cast();
+    assert!(s.view(nyx).has_effect(EffectId::NYX_VENDETTA_FAST));
+    s.hero(lion).cast_on(AbilityId::HEX, nyx).until_cast();
+    s.wait_for_status(nyx, StatusFlags::HEXED, secs(0.8));
+    assert!(s.view(nyx).has_effect(EffectId::NYX_VENDETTA_FAST));
+    assert_eq!(s.view(nyx).move_speed.to_int(), 550);
+}
+
+/// H2-188: Nyx Assassin Burrow must apply +400 cast range and 25% CDR to items (e.g. Dagon)
+/// (live Dota 7.42a confirmed: Dagon CR 700->1100, CD 27->20.25s).
+#[test]
+fn nyx_burrow_applies_cast_range_and_cdr_to_items() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [nyx, axe]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(12)
+            .scepter()
+            .item(ItemId::DAGON),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(nyx).cast(AbilityId::BURROW).until_cast();
+    s.hero(nyx).use_item_on(ItemId::DAGON, axe).until_cast();
+    // Dagon L1 base CD is 27s; with 25% Burrow CDR it must be ~20.25s (< 23s).
+    let cd = s.view(nyx).item_cooldown(ItemId::DAGON);
+    assert!(
+        cd < secs(23.0),
+        "Nyx Burrow did not apply 25% CDR to Dagon: cd={cd:?} (expected ~20.25s) (H2-188)"
+    );
+}

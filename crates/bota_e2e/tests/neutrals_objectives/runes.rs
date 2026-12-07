@@ -2235,3 +2235,67 @@ fn regeneration_rune_damped_by_enemy_summon_damage() {
         s.view(axe17).hp_regen < regen_before / Fixed::from_int(2)
     });
 }
+
+/// S09-29: Activating an Illusion Rune disjoints incoming disjointable projectiles.
+#[test]
+fn illusion_rune_disjoints_incoming_projectiles() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::RuneKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item("item_bottle"),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(ARENA_WEST + Vec2::from_ints(550, 0))
+                .learn(AbilityId::STORM_BOLT, 1),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe, sven], secs(15.0));
+
+    s.hero(axe).demo_rune(RuneKind::Illusion);
+    let rune_id = s
+        .view_of(axe)
+        .runes
+        .first()
+        .expect("Illusion Rune spawned")
+        .id;
+    s.hero(axe).take(rune_id);
+    s.wait_until(secs(2.0), "Axe bottles Illusion Rune", |s| {
+        s.view(axe)
+            .items
+            .iter()
+            .flatten()
+            .any(|it| it.rune.is_some())
+    });
+    s.hero(axe).at(ARENA_WEST).hold();
+    s.hero(sven).at(ARENA_WEST + Vec2::from_ints(550, 0)).hold();
+
+    s.hero(sven)
+        .cast_on(AbilityId::STORM_BOLT, axe)
+        .until_cast();
+    s.wait_until(secs(1.0), "Storm Hammer projectile in flight", |s| {
+        s.view_of(axe)
+            .projectiles
+            .iter()
+            .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::STORM_BOLT)))
+    });
+
+    let mark = s.checkpoint();
+    s.hero(axe).use_item("item_bottle").until_cast();
+    s.advance(secs(2.0));
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::STORM_BOLT))
+        .assert_none();
+}

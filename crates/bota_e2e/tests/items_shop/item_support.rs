@@ -1207,3 +1207,209 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
         "Spellslinger refunded 0 mana for HP-paid cast"
     );
 }
+
+#[test]
+fn crellas_crozier_accumulates_movement_speed_stolen_from_sven() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, _sven]) = TestServer::arena_duel_at(HeroId::AXE, HeroId::SVEN, 200);
+    s.hero(axe).item("item_crellas_crozier");
+    assert_eq!(s.view(axe).move_speed, Fixed::from_int(315));
+    s.hero(axe).use_item("item_crellas_crozier");
+    s.advance(ms(170));
+    let first = s.view(axe).move_speed;
+    assert!((first - Fixed::from_ratio(3339, 10)).abs() < Fixed::from_ratio(1, 1000));
+    s.advance(secs(1.0));
+    let second = s.view(axe).move_speed;
+    assert!((second - Fixed::from_ratio(3528, 10)).abs() < Fixed::from_ratio(1, 1000));
+}
+
+#[test]
+fn buckler_aura_does_not_buff_allied_lane_creeps() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, _sven]) = TestServer::arena_duel_at(HeroId::AXE, HeroId::SVEN, 1200);
+    s.hero(axe).item("item_buckler");
+    let creep = s.spawn_demo_melee_creep(axe, Team::Radiant, arena_east(120));
+    s.unit(creep).root_self(secs(10.0)).disarm_self(secs(10.0));
+    s.advance(ms(400));
+    assert!(!s.unit_view(creep).has_effect(EffectId::BUCKLER_EFFECT));
+}
+
+/// S09-21: Shiva's Guard Arctic Blast flying vision (800 radius) follows the caster after Blink.
+#[test]
+fn shivas_guard_arctic_blast_vision_follows_caster() {
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let low_start = Vec2::from_ints(7906, 9400);
+    let low_near = Vec2::from_ints(7906, 10338);
+    let high_target = Vec2::from_ints(8192, 10624);
+    let (mut s, [axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(low_start)
+                .facing(low_near)
+                .item("item_shivas_guard")
+                .item("item_blink"),
+            SeatSpec::dire(HeroId::LION).at(high_target),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe, lion], secs(15.0));
+    s.time_of_day(true);
+    s.advance(ms(150));
+    assert!(
+        s.entity_of(axe, lion).is_none(),
+        "Lion on high ground must start in fog"
+    );
+
+    s.hero(axe).use_item("item_shivas_guard").until_cast();
+    s.hero(axe).use_item_on("item_blink", low_near).until_cast();
+    s.advance(ms(200));
+    assert!(
+        s.entity_of(axe, lion).is_some(),
+        "Arctic Blast flying vision must follow caster after Blink and reveal Lion uphill"
+    );
+}
+
+/// Local / items-01 #23: Boots of Bearing Endurance unslowable immunity must be part of the single
+/// basic-dispellable Endurance modifier (removed when enemy dispels Endurance with Nullifier).
+#[test]
+fn boots_of_bearing_endurance_slow_immunity_is_removed_by_basic_dispel() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, lina]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(11)
+            .max_abilities()
+            .item("item_boots_of_bearing"),
+        Seat::dire(HeroId::LINA)
+            .east(250)
+            .level(11)
+            .max_abilities()
+            .item("item_nullifier"),
+    ])
+    .passive()
+    .build();
+
+    let bob = item("item_boots_of_bearing");
+    s.hero(axe).use_item(bob).until_cast();
+    s.hero(lina).use_item_on("item_nullifier", axe).until_cast();
+    s.wait_until(secs(3.0), "Nullifier lands on Axe", |s| {
+        s.view(axe)
+            .has_effect_from(Inflictor::Item(item("item_nullifier")))
+    });
+    // Exclude passive Swiftness aura (`EffectId(119)`, undispellable, reports 15-tick aura linger).
+    let remaining_bob_effects: Vec<EffectId> = s
+        .view(axe)
+        .effects
+        .iter()
+        .filter(|e| {
+            e.inflictor == Some(Inflictor::Item(bob))
+                && e.id != EffectId(119)
+                && e.ticks_left.is_some()
+        })
+        .map(|e| e.id)
+        .collect();
+    assert!(
+        remaining_bob_effects.is_empty(),
+        "Dota 7.42a: Boots of Bearing active Endurance is a single basic-dispellable buff; lingering={remaining_bob_effects:?}"
+    );
+}
+
+/// items-05 B20: Pipe of Insight Barrier must still apply to invulnerable (Cycloned) allies
+/// (live Dota 7.42a confirmed).
+#[test]
+fn pipe_barrier_applies_to_invulnerable_allies() {
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+
+    let (mut s, [sven, axe, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item("item_pipe"),
+        Seat::rad(HeroId::AXE).east(200).item(ItemId::CYCLONE),
+        Seat::dire(HeroId::LION).east(500),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(axe).use_item_on(ItemId::CYCLONE, axe).until_cast();
+    s.wait_status(axe, StatusFlags::INVULNERABLE);
+
+    s.hero(sven).use_item("item_pipe").until_cast();
+    let pipe_id = item("item_pipe");
+    let has_barrier = s
+        .view(axe)
+        .effects
+        .iter()
+        .any(|e| e.inflictor == Some(Inflictor::Item(pipe_id)) && e.stacks.is_some());
+    assert!(
+        has_barrier,
+        "Pipe Barrier failed to apply to invulnerable (Cycloned) ally (items-05 B20)"
+    );
+}
+
+/// I6-B17 (M11): `item_shivas_guard` Arctic Blast grants `800`-radius flying vision around the
+/// caster for 2.0s in Dota 7.42a, revealing enemies across terrain/high-ground.
+#[test]
+fn shivas_guard_arctic_blast_grants_flying_vision_up_river_bank() {
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    // Low mid river (tier 0) -> high Dire bank (tier 1), 480u apart (< 800 flying vision radius,
+    // blocked by uphill terrain for ground vision).
+    let low_river = Vec2::from_ints(8814, 9200);
+    let high_bank = Vec2::from_ints(9214, 9470);
+    let (mut s, [axe, lion]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(low_river)
+            .level(15)
+            .item("item_shivas_guard"),
+        Seat::dire(HeroId::LION).at(high_bank).level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .with_fog()
+    .seed(48)
+    .build();
+
+    assert!(
+        !s.can_see(axe, lion),
+        "precondition: Dire Lion up the river bank must be hidden in fog before Arctic Blast"
+    );
+    s.hero(axe).use_item("item_shivas_guard").until_cast();
+    s.wait_until(
+        secs(1.0),
+        "Arctic Blast grants 800-radius flying vision",
+        |s| s.can_see(axe, lion),
+    );
+}

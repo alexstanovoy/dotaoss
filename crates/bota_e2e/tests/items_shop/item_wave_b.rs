@@ -598,3 +598,586 @@ fn wave_b_mage_slayer_witch_blade_parasma_hydras_diffusal_disperser_and_echo_sab
     });
     let _ = ARENA_EAST;
 }
+
+#[test]
+fn devastator_witch_blade_deals_reduced_periodic_damage_to_towers() {
+    use bota_core::item_by_key;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn devastator_tower_attack() -> (
+        TestServer,
+        SeatHandle,
+        SeatHandle,
+        bota_proto::EntityId,
+        Fixed,
+    ) {
+        let tower_pos = Vec2::from_ints(10048, 10064);
+        let (mut s, [drow, axe]) = TestServer::builder()
+            .arena_defaults()
+            .immortal_structures(false)
+            .seats([
+                SeatSpec::radiant(HeroId::DROW_RANGER)
+                    .at(tower_pos + Vec2::from_ints(-330, -220))
+                    .item("item_devastator"),
+                SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+            ])
+            .build();
+        let tower_dire_h = s.require_unit(axe, |u| {
+            u.kind == UnitKind::Tower && u.team == Team::Dire && u.pos == tower_pos
+        });
+        let initial_mr = s.unit_view(tower_dire_h).magic_resist;
+        let tower_rad = s.require_unit(drow, |u| u.kind == UnitKind::Tower && u.pos == tower_pos);
+        let mark = s.checkpoint();
+        s.hero(drow).attack(tower_rad);
+        s.wait_until(secs(3.0), "normal attack hit tower", |srv| {
+            srv.events_for(axe).since(mark).all().any(|e| {
+                matches!(
+                    e.kind,
+                    EventKind::Damaged { target, inflictor: None, amount, .. }
+                        if target == tower_dire_h.id() && amount > 0
+                )
+            })
+        });
+        s.hero(drow).stop();
+        (s, drow, axe, tower_dire_h.id(), initial_mr)
+    }
+
+    let (mut s, drow, axe, tower, _) = devastator_tower_attack();
+    let item = item_by_key("item_devastator").unwrap();
+    s.advance(secs(2.0));
+    let beats: Vec<i32> = s
+        .events_for(axe)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged {
+                target,
+                kind: DamageKind::Magical,
+                inflictor: Some(Inflictor::Item(src)),
+                amount,
+                ..
+            } if target == tower && src == item => Some(amount),
+            _ => None,
+        })
+        .collect();
+    let tower_mr = s.view_of(axe).unit(tower).unwrap().magic_resist;
+    let raw = s.view(drow).attributes.intelligence * Fixed::from_ratio(85 * 40, 10_000);
+    let expected = (raw * (Fixed::ONE - tower_mr)).to_int();
+    assert!(beats.iter().any(|&a| a > 0));
+    assert!(beats.iter().all(|&a| (a - expected).abs() <= 1));
+}
+
+#[test]
+fn devastator_magic_corruption_reduces_tower_magic_resistance() {
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn devastator_tower_attack() -> (
+        TestServer,
+        SeatHandle,
+        SeatHandle,
+        bota_proto::EntityId,
+        Fixed,
+    ) {
+        let tower_pos = Vec2::from_ints(10048, 10064);
+        let (mut s, [drow, axe]) = TestServer::builder()
+            .arena_defaults()
+            .immortal_structures(false)
+            .seats([
+                SeatSpec::radiant(HeroId::DROW_RANGER)
+                    .at(tower_pos + Vec2::from_ints(-330, -220))
+                    .item("item_devastator"),
+                SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+            ])
+            .build();
+        let tower_dire_h = s.require_unit(axe, |u| {
+            u.kind == UnitKind::Tower && u.team == Team::Dire && u.pos == tower_pos
+        });
+        let initial_mr = s.unit_view(tower_dire_h).magic_resist;
+        let tower_rad = s.require_unit(drow, |u| u.kind == UnitKind::Tower && u.pos == tower_pos);
+        let mark = s.checkpoint();
+        s.hero(drow).attack(tower_rad);
+        s.wait_until(secs(3.0), "normal attack hit tower", |srv| {
+            srv.events_for(axe).since(mark).all().any(|e| {
+                matches!(
+                    e.kind,
+                    EventKind::Damaged { target, inflictor: None, amount, .. }
+                        if target == tower_dire_h.id() && amount > 0
+                )
+            })
+        });
+        s.hero(drow).stop();
+        (s, drow, axe, tower_dire_h.id(), initial_mr)
+    }
+
+    let (s, _drow, axe, tower, initial_mr) = devastator_tower_attack();
+    let unit = s.view_of(axe).unit(tower).unwrap();
+    assert!(unit.has_effect(EffectId::DEVASTATOR_MAGIC_RESIST));
+    assert!(unit.magic_resist < initial_mr);
+}
+
+#[test]
+fn echo_sabre_second_strike_does_not_refresh_first_strike_slow() {
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [dk, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DRAGON_KNIGHT)
+                .at(ARENA_WEST)
+                .item("item_echo_sabre"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let mark = s.checkpoint();
+    s.hero(dk).attack(axe);
+    let hits = |srv: &TestServer| {
+        srv.events_for(axe)
+            .since(mark)
+            .all()
+            .filter(|e| {
+                matches!(
+                    e.kind,
+                    EventKind::Damaged { target, inflictor: None, amount, .. }
+                        if target == srv.view(axe).id && amount > 0
+                )
+            })
+            .count()
+    };
+    let expiry = |srv: &TestServer| {
+        srv.view(axe)
+            .effect_remaining(EffectId::ECHO_SABRE_SLOW)
+            .map(|r| srv.game_time() + r)
+    };
+    s.wait_until(secs(3.0), "first attack lands", |srv| hits(srv) >= 1);
+    let first_exp = expiry(&s).expect("first attack applies Echo Sabre slow");
+    s.wait_until(secs(1.0), "Echo Strike follow-up lands", |srv| {
+        hits(srv) >= 2
+    });
+    assert!(expiry(&s).is_none_or(|e| e <= first_exp + ms(5)));
+}
+
+#[test]
+fn hydras_breath_split_projectile_applies_miasma_to_the_secondary_target() {
+    use bota_core::item_by_key;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let hydra = item_by_key("item_hydras_breath").unwrap();
+    let (mut s, [viper, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VIPER).at(ARENA_WEST).item(hydra),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(220, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(330, 60)),
+        ])
+        .build();
+    let mark = s.checkpoint();
+    s.hero(viper).attack(axe);
+    s.wait_until(secs(12.0), "Hydra split projectile hit Sven", |srv| {
+        srv.events_for(sven)
+            .since(mark)
+            .damaged(sven)
+            .kind(DamageKind::Physical)
+            .by_item(hydra)
+            .any()
+    });
+    assert!(s.view(sven).has_effect(EffectId::HYDRAS_BREATH_POISON));
+}
+
+#[test]
+fn orb_of_corrosion_does_not_amplify_desolators_first_attack() {
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let strike = |with_corr: bool| {
+        let mut sven_spec = SeatSpec::radiant(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .item("item_desolator");
+        if with_corr {
+            sven_spec = sven_spec.item("item_orb_of_corrosion");
+        }
+        let (mut s, [sven, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                sven_spec,
+                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(430, 0)),
+            ])
+            .build();
+        let atk = s.view(sven).attack_damage;
+        let armor0 = s.view(axe).armor;
+        let mark = s.checkpoint();
+        s.hero(sven).attack(axe).until_hit_within(secs(2.0));
+        let hit_cut = armor0 - s.view(axe).armor;
+        let axe_id = s.view(axe).id;
+        let dmg = s
+            .events_for(axe)
+            .since(mark)
+            .all()
+            .find_map(|e| match e.kind {
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    inflictor: None,
+                    ..
+                } if target == axe_id && amount > 0 => Some(amount),
+                _ => None,
+            })
+            .unwrap();
+        s.advance(ms(34));
+        let settled_cut = armor0 - s.view(axe).armor;
+        (atk, hit_cut, settled_cut, dmg)
+    };
+    let (a0, h0, s0, d0) = strike(false);
+    let (a1, h1, s1, d1) = strike(true);
+    assert_eq!(a0, a1);
+    assert_eq!(s0, s1);
+    assert_eq!((d1, h1), (d0, h0));
+}
+
+#[test]
+fn hydras_breath_miasma_not_applied_by_illusions_or_to_roshan() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::ObjectiveKind;
+    use bota_proto::ObjectiveSet;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::offset;
+    use bota_testkit::secs;
+
+    let (mut s, [mirana, axe]) = TestServer::builder()
+        .all_vision(true)
+        .neutral_items(true)
+        .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Roshan))
+        .seats([
+            SeatSpec::radiant(HeroId::MIRANA)
+                .at(ARENA_WEST)
+                .item("item_hydras_breath")
+                .item(ItemId::MANTA),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 350)),
+        ])
+        .build();
+    s.hero(mirana).use_item(ItemId::MANTA);
+    s.wait_until(secs(0.5), "Mirana illusion spawns", |s| {
+        !s.illusions_of(mirana).is_empty()
+    });
+    let ill = s.illusions_of(mirana)[0];
+    s.hero(mirana).stop();
+    s.unit(ill).attack(axe).until_hit();
+    assert!(!s.view(axe).has_effect(EffectId::HYDRAS_BREATH_POISON));
+
+    // Step inside Roshan's day pit so Roshan is visible over the wire (pit interior blocks outside vision).
+    s.hero(mirana)
+        .at(offset(bota_core::ROSHAN_DAY_PIT, 0, 120))
+        .stop();
+    s.advance(ms(100));
+    let (roshan, _rosh_pos) = s.find_roshan(mirana).expect("Roshan in day pit");
+    s.hero(mirana).attack(roshan).until_hit();
+    assert!(
+        !s.unit_view(roshan)
+            .has_effect(EffectId::HYDRAS_BREATH_POISON)
+    );
+}
+
+/// M4 / items-02 #26: Illusions carrying Devastator apply Magic Corruption at their item potency.
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn parasma_illusions_apply_magic_corruption_debuff() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(13)
+            .max_abilities()
+            .items([ItemId::DEVASTATOR, ItemId::MANTA]),
+        Seat::dire(HeroId::AXE).east(250).level(13).max_abilities(),
+    ])
+    .build();
+
+    let mr_before = f64::from(s.view(axe).magic_resist.raw) / 65536.0;
+    let illusions = s.spawn_manta_illusions(sven);
+    // Move main hero far away so ONLY an illusion attacks Axe.
+    s.hero(sven).at(Vec2::from_ints(4000, 4000)).stop();
+    s.unit(illusions[0]).attack(axe).until_hit_on(axe);
+
+    let mr_after = f64::from(s.view(axe).magic_resist.raw) / 65536.0;
+    // Axe level 13: 25% base + 0.125% x (18 + 12 x 1.6 = 37.2 Intelligence), real Dota 0.2965.
+    assert!(
+        (mr_before - 0.2965).abs() < 1e-3,
+        "setup: Axe magic resistance got {mr_before}"
+    );
+    let manta = bota_core::item_def(ItemId::MANTA).unwrap();
+    let potency =
+        bota_core::ItemPotency::from_percent(manta.value_int("illusion_effectiveness") as u8);
+    let cut = potency.scale(15);
+    let expected = mr_before - (1.0 - mr_before) * f64::from(cut) / 100.0;
+    assert!(
+        (mr_after - expected).abs() < 0.001,
+        "before={mr_before:.3}, after={mr_after:.3}, expected={expected:.3}"
+    );
+}
+
+/// M12 / items-02 #23, #24: Desolator Soul Stealer must credit ONLY the caster of Corruption,
+/// not another Desolator-holding ally who finished the target without applying Corruption.
+#[test]
+fn desolator_soul_stealer_credits_only_corruption_caster_not_non_attacking_killer() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sven, lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::DESOLATOR),
+        Seat::rad(HeroId::LINA)
+            .east(-180)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::DESOLATOR),
+        Seat::dire(HeroId::AXE).east(250).pools(40, 100),
+    ])
+    .build();
+
+    let sven_atk_before = s.view(sven).attack_damage;
+    let lina_atk_before = s.view(lina).attack_damage;
+
+    s.hero(sven)
+        .attack(axe)
+        .until_effect(axe, EffectId::DESOLATOR_CORRUPTION);
+    s.hero(sven).stop();
+    // Lina (who also holds Desolator, never attacked) kills Axe with Laguna Blade.
+    s.hero(lina)
+        .cast_on(AbilityId::LAGUNA_BLADE, axe)
+        .until_death_of(axe);
+
+    assert_eq!(
+        s.view(sven).attack_damage - sven_atk_before,
+        2,
+        "Dota 7.42a: Desolator Soul Stealer must credit the Corruption caster Sven with +2 damage"
+    );
+    assert_eq!(
+        s.view(lina).attack_damage - lina_atk_before,
+        0,
+        "Dota 7.42a: Desolator Soul Stealer must NOT credit the non-attacking killer Lina"
+    );
+}
+
+/// Local / items-02 #34, #35: Echo Sabre must NOT apply slow on a missed attack (evaded by 100% Windrun).
+#[test]
+fn echo_sabre_does_not_apply_slow_on_missed_attack() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_fixed_near;
+
+    let (mut s, [sven, wr]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::ECHO_SABRE),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(250)
+            .level(11)
+            .max_abilities(),
+    ])
+    .build();
+
+    s.hero(wr).cast(AbilityId::WINDRUN).until_cast();
+    assert_fixed_near(
+        s.view(wr).evasion,
+        Fixed::ONE,
+        Fixed::from_ratio(1, 1000),
+        "setup: Windranger must have 100% evasion during Windrun",
+    );
+    let mark = s.checkpoint();
+    s.hero(sven).attack(wr);
+    let ever_slowed = s.observe_until(
+        "Sven attack misses Windrun",
+        |s| s.view(wr).has_effect(EffectId::ECHO_SABRE_SLOW),
+        |s| s.events_for(sven).since(mark).misses().by(sven).any(),
+    );
+    assert!(
+        !ever_slowed,
+        "Dota 7.42a: Echo Sabre must NOT apply slow debuff when the attack misses"
+    );
+}
+
+/// items-05 B11: Orb of Corrosion (-2 armor) must NOT stack with Desolator (-6 armor)
+/// (live Dota 7.42a confirmed: total armor reduction = 6, NOT 8).
+#[test]
+fn orb_of_corrosion_armor_reduction_does_not_stack_with_desolator() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_fixed_near;
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item(ItemId::DESOLATOR)
+            .item("item_orb_of_corrosion"),
+        Seat::dire(HeroId::AXE).east(120),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let base_armor = s.view(axe).armor;
+    s.hero(sven).attack(axe).until_hit_on(axe);
+    // Desolator corruption_armor -6; Orb of Corrosion's armor reduction must not stack with it.
+    assert_fixed_near(
+        base_armor - s.view(axe).armor,
+        Fixed::from_int(6),
+        Fixed::from_ratio(1, 1000),
+        "Orb of Corrosion must not stack with Desolator (items-05 B11)",
+    );
+}
+
+/// I6-B3 (M6): `item_revenants_brooch` Phantom Critical counts as a critical strike and MUST NOT
+/// stack with hero crits (e.g. Wraith King's guaranteed `skeleton_king_mortal_strike`) on the
+/// same attack.
+#[test]
+fn revenants_brooch_phantom_crit_does_not_stack_with_hero_crit() {
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [wk, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WRAITH_KING)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .neutral(3, "item_revenants_brooch", None),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(120, 0))
+            .level(26)
+            .items([ItemId::HEART; 2]),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(7)
+    .build();
+
+    // Repeatedly refresh Mortal Strike (guaranteed 100% crit on next attack) and verify
+    // Revenant's Brooch never procs on the SAME swing as Mortal Strike.
+    for swing in 0..25 {
+        s.hero(wk).refresh_hero(true, true);
+        s.hero(axe).refresh_hero(false, true);
+        let res = s.hero(wk).attack(axe).until_hit_on(axe);
+        let phys_crit = res
+            .events()
+            .damaged(axe)
+            .kind(DamageKind::Physical)
+            .critical()
+            .any();
+        let phantom_proc = res
+            .events()
+            .damaged(axe)
+            .kind(DamageKind::Magical)
+            .by_item(ItemId::REVENANTS_BROOCH)
+            .any();
+        assert!(
+            !(phys_crit && phantom_proc),
+            "Dota 7.42a: Revenant's Brooch Phantom Crit must NOT stack with Mortal Strike hero crit (swing {swing})"
+        );
+    }
+}
+
+/// I6-B22 (M8): `item_skadi` reduces attack speed by a percentage (`-25%`), not a flat `-25`.
+#[test]
+fn eye_of_skadi_reduces_attack_speed_by_percentage_not_flat_25() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sniper, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .item(ItemId::SKADI),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(300, 0))
+            .level(19)
+            .items(["item_moon_shard"; 2]),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(27)
+    .build();
+
+    let as_before = s.view(axe).attack_speed;
+    assert!(
+        as_before >= 350,
+        "precondition: Axe high AS (got {as_before})"
+    );
+    s.hero(sniper).attack(axe).until_hit_on(axe);
+    assert_eq!(
+        s.view(axe).attack_speed,
+        as_before * 75 / 100,
+        "Dota 7.42a: Eye of Skadi must reduce attack speed by 25% of the total, not a flat 25"
+    );
+}

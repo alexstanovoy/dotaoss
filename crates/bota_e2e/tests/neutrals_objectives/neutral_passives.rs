@@ -1397,3 +1397,301 @@ fn controlled_seal_pups_slow_once_within_range_and_leave_an_immune_hero_at_full_
     assert!(s.view(rad).move_speed < full);
     let _ = far_pup;
 }
+
+#[test]
+fn black_drake_aura_amplifies_banes_pure_brain_sap() {
+    use bota_core::NeutralKind;
+    use bota_core::effect_def;
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let sap = |drake_present: bool| -> i32 {
+        let (mut s, [bane, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::BANE)
+                    .at(ARENA_WEST)
+                    .learn(AbilityId::BRAIN_SAP, 1),
+                SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+            ])
+            .build();
+        s.start_game();
+        if drake_present {
+            let near = s.view(axe).pos + Vec2::from_ints(0, 165);
+            let _ = s.spawn_demo_neutral_at(bane, NeutralKind::BlackDrake, near);
+            s.wait_until(secs(0.5), "Black Drake aura on Axe", |srv| {
+                srv.view(axe).effects.iter().any(|e| {
+                    effect_def(e.id)
+                        .is_some_and(|d| d.key == "modifier_black_drake_magic_amplification")
+                })
+            });
+        }
+        let mark = s.checkpoint();
+        s.hero(bane)
+            .cast_on(AbilityId::BRAIN_SAP, axe)
+            .until_cast_within(secs(1.0));
+        s.events_for(bane)
+            .since(mark)
+            .damaged(axe)
+            .kind(DamageKind::Pure)
+            .by_ability(AbilityId::BRAIN_SAP)
+            .amounts()[0]
+    };
+    let base = sap(false);
+    let amp = sap(true);
+    assert!(
+        amp > base,
+        "Black Drake aura amplifies Brain Sap: {base} -> {amp}"
+    );
+}
+
+#[test]
+fn kobold_foreman_prospecting_stops_granting_gold_while_broken() {
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let kobold_kind = bota_core::NEUTRALS
+        .iter()
+        .find(|n| n.unit == "npc_dota_neutral_kobold")
+        .expect("Kobold Foreman")
+        .kind;
+    let (mut s, [lina, drow]) = TestServer::arena_duel_at(HeroId::LINA, HeroId::DROW_RANGER, 250);
+    s.start_game();
+    let foreman = s.spawn_demo_neutral_at(lina, kobold_kind, east(ARENA_WEST, 150));
+    s.hero(lina)
+        .item("item_helm_of_the_dominator")
+        .use_item_on("item_helm_of_the_dominator", foreman);
+    s.wait_until(secs(0.5), "Helm dominates Kobold", |s| {
+        s.unit_view(foreman).team == Team::Radiant
+    });
+    s.apply_silver_edge_break_unit(drow, foreman);
+    let measure_start = s.game_time();
+    let before = s.player(lina).gold();
+    s.advance(secs(3.0));
+    assert!(s.unit_view(foreman).has_status(StatusFlags::BROKEN));
+    let broken_gold = s.player(lina).gold() - before;
+
+    // Baseline match with no Kobold, measured over the exact same 3.0s game-time window so passive
+    // gold accumulator phase matches identically.
+    let (mut sb, [lina_b, _drow_b]) =
+        TestServer::arena_duel_at(HeroId::LINA, HeroId::DROW_RANGER, 250);
+    sb.start_game();
+    sb.wait_until(secs(5.0), "align measurement window", |srv| {
+        srv.game_time() >= measure_start
+    });
+    let before_b = sb.player(lina_b).gold();
+    sb.advance(secs(3.0));
+    let baseline_gold = sb.player(lina_b).gold() - before_b;
+
+    // Passive gold rate in early game is identical across both 3.0s windows; Prospecting (+20 GPM)
+    // would add +1 gold if active.
+    assert_eq!(broken_gold, baseline_gold);
+}
+
+#[test]
+fn frogmen_riverborn_aura_activates_inside_slardar_puddle() {
+    use bota_core::NeutralKind;
+    use bota_core::hero_def;
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn camp_neutral_id(
+        s: &bota_testkit::TestServer,
+        viewer: bota_testkit::SeatHandle,
+        kind: NeutralKind,
+        near: Vec2,
+    ) -> EntityId {
+        s.view_of(viewer)
+            .units
+            .iter()
+            .filter(|u| u.neutral_creep == Some(kind.id()))
+            .min_by_key(|u| u.pos.distance_squared(near))
+            .expect("neutral visible to hero")
+            .id
+    }
+
+    let (mut s, [slardar, lina]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::SLARDAR).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LINA).at(arena_east(1400)),
+        ])
+        .build();
+    let _ = lina;
+    s.start_game();
+    s.set_game_time(35 * 60);
+    s.hero(slardar)
+        .skills(&[(AbilityId::SLITHEREEN_CRUSH, 1)])
+        .item("item_helm_of_the_overlord");
+    let (_frog_h, frog_pos) = s.spawn_camp_neutral(slardar, NeutralKind::AncientFrog);
+    s.hero(slardar)
+        .at(frog_pos + Vec2::from_ints(-120, 0))
+        .stop();
+    let frog_id = camp_neutral_id(&s, slardar, NeutralKind::AncientFrog, frog_pos);
+    s.hero(slardar)
+        .use_item_on("item_helm_of_the_overlord", frog_id)
+        .until_cast();
+    s.advance(ms(150));
+    let dom_frog = s.require_unit(slardar, |u| {
+        u.team == Team::Radiant && u.neutral_creep == Some(NeutralKind::AncientFrog.id())
+    });
+    // Teleport Slardar and the dominated frog to dry land at ARENA_WEST and let water aura linger expire.
+    s.hero(slardar).at(ARENA_WEST).stop();
+    s.unit(dom_frog).at(arena_east(80)).stop();
+    s.advance(secs(1.0));
+    let dry_ms = s.unit_view(dom_frog).move_speed;
+    assert_eq!(
+        s.view(slardar).move_speed,
+        Fixed::from_int(hero_def(HeroId::SLARDAR).unwrap().unit.move_speed)
+    );
+    s.hero(slardar)
+        .cast(AbilityId::SLITHEREEN_CRUSH)
+        .until_cast();
+    s.advance(ms(850));
+    assert!(s.unit_view(dom_frog).move_speed > dry_ms);
+}
+
+#[test]
+fn bitter_chill_does_not_reduce_an_ogre_seal_pups_attack_speed() {
+    use bota_core::NeutralKind;
+    use bota_proto::EntityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn camp_neutral_id(
+        s: &bota_testkit::TestServer,
+        viewer: bota_testkit::SeatHandle,
+        kind: NeutralKind,
+        near: Vec2,
+    ) -> EntityId {
+        s.view_of(viewer)
+            .units
+            .iter()
+            .filter(|u| u.neutral_creep == Some(kind.id()))
+            .min_by_key(|u| u.pos.distance_squared(near))
+            .expect("neutral visible to hero")
+            .id
+    }
+
+    let (mut s, [tusk, cm, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::TUSK).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN).at(arena_east(400)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let _ = axe;
+    let (_pup_h, pup_pos) = s.spawn_camp_neutral(cm, NeutralKind::OgreSealPup);
+    s.hero(cm)
+        .at(pup_pos + Vec2::from_ints(200, 0))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(tusk)
+        .at(pup_pos + Vec2::from_ints(-200, 0))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.advance(ms(200));
+    let pup_id = camp_neutral_id(&s, cm, NeutralKind::OgreSealPup, pup_pos);
+    let near_as = s.view_of(cm).unit(pup_id).unwrap().attack_speed;
+    s.hero(tusk).at(pup_pos + Vec2::from_ints(-800, 0));
+    s.advance(ms(250));
+    let away_as = s.view_of(cm).unit(pup_id).unwrap().attack_speed;
+    assert_eq!(near_as, away_as);
+}
+
+#[test]
+fn forest_troll_high_priest_heal_amp_aura_outgoing_only_not_hp_regen() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [chen, axe, _sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::HAND_OF_GOD, 1)
+                .item("item_helm_of_the_dominator"),
+            SeatSpec::radiant(HeroId::AXE).at(Vec2::from_ints(11_000, 5000)),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(12_000, 9000)),
+        ])
+        .build();
+    let (priest, priest_pos) = s.spawn_camp_neutral(chen, NeutralKind::ForestTrollHighPriest);
+    s.hero(chen)
+        .at(priest_pos + Vec2::from_ints(1800, 0))
+        .stop();
+    s.advance(secs(1.0));
+    let regen_without = s.view(chen).hp_regen;
+
+    s.hero(chen).at(priest_pos + Vec2::from_ints(120, 0)).stop();
+    s.hero(chen)
+        .use_item_on("item_helm_of_the_dominator", priest)
+        .until_cast();
+    s.wait_until(secs(1.5), "Chen dominated High Priest", |s| {
+        s.unit_view(priest).team == Team::Radiant
+    });
+    s.advance(secs(1.0));
+    let regen_with = s.view(chen).hp_regen;
+    assert_eq!(
+        regen_with, regen_without,
+        "Heal Amplification Aura does not amplify passive hp_regen"
+    );
+
+    s.hero(axe).set_pools(20, 100);
+    let m0 = s.checkpoint();
+    s.hero(chen).cast(Ab::HAND_OF_GOD).until_cast();
+    s.advance(ms(150));
+    let healed: i32 = s
+        .events_for(axe)
+        .since(m0)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Healed { target, amount, .. } if target == s.view(axe).id => Some(amount),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(
+        healed, 230,
+        "Heal Amplification Aura (+15% SOURCE) amplifies 200 Hand of God to 230"
+    );
+}

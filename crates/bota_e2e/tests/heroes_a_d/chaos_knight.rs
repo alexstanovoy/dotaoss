@@ -598,3 +598,419 @@ fn armageddon_end_stays_off_bar_until_armageddon_runs_and_cancels_on_cast() {
     assert!(s.view(ck).try_ability(Ab::ARMAGEDDON_END).is_none());
     assert!(s.view(ck).ability(Ab::ARMAGEDDON).visible);
 }
+
+#[test]
+fn chaos_knight_reality_rift_turns_the_enemy_to_face_chaos_knight() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ck, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::CHAOS_KNIGHT)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::REALITY_RIFT, 1),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(8380, 5000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ck, sven], secs(15.0));
+
+    let east_aim = s.view(sven).pos + Vec2::from_ints(600, 0);
+    s.hero(sven).move_direction(east_aim);
+    s.wait_until(secs(2.0), "Sven turns east away from CK", |s| {
+        s.view(sven).facing.brads.wrapping_add(512) <= 1024
+    });
+    s.hero(sven).stop();
+    let facing_away = s.view(sven).facing;
+    assert!(
+        s.view(sven).pos.x > s.view(ck).pos.x && facing_away.brads.wrapping_add(512) <= 1024,
+        "Sven starts east of CK facing away: facing={facing_away:?}"
+    );
+
+    s.hero(ck)
+        .cast_on(AbilityId::REALITY_RIFT, sven)
+        .until_cast();
+    s.advance(secs(0.7));
+    let gap = s
+        .view(sven)
+        .facing
+        .brads
+        .wrapping_sub(s.view(ck).facing.brads);
+    assert_eq!(gap, 32768);
+}
+
+#[test]
+fn armageddon_winds_up_in_place_before_chaos_knight_charges() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ck, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::CHAOS_KNIGHT)
+                .at(ARENA_WEST)
+                .learn(AbilityId::PHANTASM, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hero(ck).cast(AbilityId::PHANTASM);
+    s.wait_until(secs(1.0), "Phantasm illusion", |srv| {
+        srv.find_unit(ck, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION))
+            .is_some()
+    });
+    let origin = s.view(ck).pos;
+    s.hero(ck)
+        .cast_on(AbilityId::ARMAGEDDON, origin + Vec2::from_ints(0, 700))
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.2));
+    assert_eq!(s.view(ck).pos, origin);
+}
+
+#[test]
+fn phantasm_of_each_same_hero_ally_keeps_its_own_owner_in_team_replay() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lina, ck, _axe1, _axe2]) = TestServer::builder()
+        .arena_defaults()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::LINA).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::CHAOS_KNIGHT)
+                .at(ARENA_EAST)
+                .learn(AbilityId::PHANTASM, 1)
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST + Vec2::from_ints(0, 200)),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST + Vec2::from_ints(0, 450)),
+        ])
+        .build();
+    s.hero(ck).cast(AbilityId::PHANTASM);
+    s.wait_until(secs(1.0), "both Axe illusions exist", |srv| {
+        srv.view_of(ck)
+            .units()
+            .filter(|u| {
+                u.hero == Some(HeroId::AXE) && u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
+            })
+            .count()
+            == 2
+    });
+    let counts = |v: bota_testkit::TeamView<'_>| {
+        [SlotId(2), SlotId(3)].map(|slot| {
+            v.units()
+                .filter(|u| {
+                    u.team == Team::Dire && u.hero == Some(HeroId::AXE) && u.owner == Some(slot)
+                })
+                .count()
+        })
+    };
+    assert_eq!(counts(s.view_of(lina)), [2, 2]);
+    s.assert_replay_view_matches_at_current(Team::Radiant, counts);
+}
+
+#[test]
+fn phantasms_of_two_same_hero_allies_read_the_same_live_and_in_both_team_replays_on_every_tick() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [_lina, ck, _axe1, _axe2]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::LINA).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::CHAOS_KNIGHT)
+                .at(ARENA_EAST)
+                .learn(AbilityId::PHANTASM, 1)
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST + Vec2::from_ints(0, 200)),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST + Vec2::from_ints(0, 450)),
+        ])
+        .build();
+    let mark = s.checkpoint();
+    s.hero(ck).cast(AbilityId::PHANTASM);
+    s.advance(secs(1.1));
+    assert_eq!(
+        s.view_of(ck)
+            .units()
+            .filter(|u| u.hero == Some(HeroId::AXE)
+                && u.effects.iter().any(|e| e.id == EffectId::ILLUSION))
+            .count(),
+        2
+    );
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn chaos_knight_shard_chaos_bolt_illusion_deals_full_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [ck, axe]) = TestServer::arena_duel_at(HeroId::CHAOS_KNIGHT, HeroId::AXE, 350);
+    s.hero(ck)
+        .level(11)
+        .learn(AbilityId::CHAOS_BOLT, 1)
+        .learn(AbilityId::PHANTASM, 1)
+        .shard()
+        .item(ItemId::HEART)
+        .item(ItemId::HEART);
+    s.advance(ms(40));
+    let (ck_min, ck_max) = (s.view(ck).attack_damage_min, s.view(ck).attack_damage_max);
+    let axe_armor = f64::from(s.view(axe).armor.raw) / f64::from(Fixed::ONE.raw);
+    let mult = 1.0 - (0.06 * axe_armor) / (1.0 + 0.06 * axe_armor.abs());
+    let exp_min = (f64::from(ck_min) * mult).floor() as i32;
+    let exp_max = (f64::from(ck_max) * mult).ceil() as i32;
+
+    let mark = s.checkpoint();
+    s.hero(ck).cast_on(AbilityId::CHAOS_BOLT, axe);
+    s.wait_until(secs(1.5), "Shard Chaos Bolt illusion spawns", |s| {
+        !s.illusions_of(ck).is_empty()
+    });
+    let ill = s.illusions_of(ck)[0];
+    s.hero(ck).stop();
+    s.wait_until(secs(3.0), "Shard illusion hits Axe", |s| {
+        s.events_for(ck)
+            .since(mark)
+            .damaged(axe)
+            .by_source(ill.id())
+            .by_attack()
+            .any()
+    });
+    let dealt = s
+        .events_for(ck)
+        .since(mark)
+        .damaged(axe)
+        .by_source(ill.id())
+        .by_attack()
+        .amounts()[0];
+    assert!(
+        (exp_min - 1..=exp_max + 1).contains(&dealt),
+        "dealt={dealt}, expected [{exp_min}..={exp_max}]"
+    );
+}
+
+#[test]
+fn chaos_knight_chaos_strike_lifesteal_applies_creep_penalty_and_ignores_heal_amp() {
+    use bota_proto::AbilityId;
+    use bota_proto::CreepTier;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+
+    let (mut s, [ck, _axe]) = TestServer::arena_duel_at(HeroId::CHAOS_KNIGHT, HeroId::AXE, 3000);
+    s.hero(ck)
+        .level(10)
+        .learn(AbilityId::CHAOS_STRIKE, 4)
+        .item("item_holy_locket")
+        .set_pools(40, 100);
+    let creep = s.spawn_demo_lane_creep(
+        ck,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        east(ARENA_WEST, 120),
+    );
+    let ck_id = s.view(ck).id;
+    let creep_id = creep.id();
+    s.hero(ck).attack(creep);
+    let mut observed = None;
+    for _ in 0..300 {
+        let hp0 = s.view(ck).hp;
+        let mark = s.checkpoint();
+        s.advance(ms(34));
+        let evs = s.events_for(ck).since(mark);
+        if let Some(dmg) = evs.all().find_map(|ev| match ev.kind {
+            EventKind::Damaged {
+                source: Some(src),
+                target,
+                critical: true,
+                amount,
+                ..
+            } if src == ck_id && target == creep_id => Some(amount),
+            _ => None,
+        }) {
+            let healed = evs
+                .all()
+                .find_map(|ev| match ev.kind {
+                    EventKind::Healed { target, amount, .. } if target == ck_id => Some(amount),
+                    _ => None,
+                })
+                .unwrap_or_else(|| s.view(ck).hp.saturating_sub(hp0));
+            observed = Some((dmg, healed));
+            break;
+        }
+    }
+    let (dmg, healed) = observed.expect("Chaos Strike crit landed on creep");
+    let expected = dmg * 36 / 100;
+    assert!(
+        (healed - expected).abs() <= 1,
+        "dmg={dmg}, healed={healed}, exp={expected}"
+    );
+}
+
+#[test]
+fn chaos_knight_scepter_phantasm_passive_triggers_on_manta_style() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [ck, _axe]) = TestServer::arena_duel_at(HeroId::CHAOS_KNIGHT, HeroId::AXE, 3000);
+    s.hero(ck)
+        .level(18)
+        .learn(AbilityId::PHANTASM, 3)
+        .scepter()
+        .item(ItemId::MANTA);
+    let mut extra = 0usize;
+    for _ in 0..16 {
+        s.hero(ck).refresh().use_item(ItemId::MANTA);
+        s.advance(ms(210));
+        let count = s.illusions_of(ck).len();
+        assert!(count >= 2);
+        extra += count - 2;
+    }
+    assert!(extra > 0);
+}
+
+#[test]
+fn chaos_knight_armageddon_teleports_nearby_illusions_and_destroys_trees() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [ck, _axe]) = TestServer::arena_duel_at(HeroId::CHAOS_KNIGHT, HeroId::AXE, 3000);
+    s.hero(ck)
+        .level(7)
+        .learn(AbilityId::PHANTASM, 1)
+        .cast(AbilityId::PHANTASM);
+    s.wait_until(secs(1.0), "Phantasm spawns illusions", |s| {
+        !s.illusions_of(ck).is_empty()
+    });
+    let west = east(ARENA_WEST, -500);
+    s.hero(ck).move_to(west).until_arrived();
+    let tree_spot = east(s.view(ck).pos, 120);
+    s.plant_tree(ck, tree_spot);
+    assert!(!s.view_of(ck).planted_trees.is_empty());
+
+    s.hero(ck)
+        .cast_on(AbilityId::ARMAGEDDON, east(ARENA_WEST, 300))
+        .until_effect(ck, EffectId::ARMAGEDDON_CHARGE);
+    let launch = s.view(ck).pos;
+    let max_ill_dist = s
+        .illusions_of(ck)
+        .into_iter()
+        .map(|u| dist_units(s.unit_view(u).pos, launch))
+        .max()
+        .unwrap_or(0);
+    s.advance(secs(1.5));
+    let charged_east = (s.view(ck).pos.x - launch.x).to_int();
+    assert!(
+        max_ill_dist <= 220 && s.view_of(ck).planted_trees.is_empty() && charged_east >= 500,
+        "max_ill_dist={max_ill_dist}, trees={}, dx={charged_east}",
+        s.view_of(ck).planted_trees.len()
+    );
+}
+
+#[test]
+fn chaos_bolt_cast_does_not_perturb_unrelated_attack_damage_rolls() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let attack_seq = |cast_bolt: bool| -> Vec<i32> {
+        let (mut s, [ck, axe, sven, viper]) = TestServer::builder()
+            .arena_defaults()
+            .seed(42)
+            .seats([
+                SeatSpec::radiant(HeroId::CHAOS_KNIGHT)
+                    .at(Vec2::from_ints(3000, 3000))
+                    .learn(AbilityId::CHAOS_BOLT, 1),
+                SeatSpec::radiant(HeroId::AXE)
+                    .at(ARENA_WEST)
+                    .item("item_hyperstone")
+                    .item("item_hyperstone"),
+                SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 120)),
+                SeatSpec::dire(HeroId::VIPER).at(Vec2::from_ints(3350, 3000)),
+            ])
+            .build();
+        s.hero(ck).control(ck, ControlKind::Disarm, secs(10.0));
+        s.hero(viper)
+            .control(viper, ControlKind::Disarm, secs(10.0));
+        if cast_bolt {
+            s.hero(ck).cast_on(AbilityId::CHAOS_BOLT, viper);
+        }
+        s.advance(secs(0.7));
+        let mark = s.checkpoint();
+        s.hero(axe).attack(sven);
+        s.wait_until(secs(5.0), "5 Axe auto-attacks on Sven", |s| {
+            s.events_for(axe)
+                .since(mark)
+                .damaged(sven)
+                .by_source_seat(axe)
+                .by_attack()
+                .count()
+                >= 5
+        });
+        s.events_for(axe)
+            .since(mark)
+            .damaged(sven)
+            .by_source_seat(axe)
+            .by_attack()
+            .amounts()
+            .into_iter()
+            .take(5)
+            .collect()
+    };
+    assert_eq!(attack_seq(true), attack_seq(false));
+}

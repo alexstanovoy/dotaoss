@@ -1564,3 +1564,83 @@ fn tormentor_alleviation_aura_affects_allied_summons() {
         "OBJ-07: allied summon inside Tormentor Alleviation zone must also receive MINIBOSS_ALLEVIATION_ACTIVE"
     );
 }
+
+/// S09-32: Tormentor Reflect instantly kills an isolated summon when no heroes are within 1200u.
+#[test]
+fn tormentor_reflect_kills_isolated_summon_with_no_hero_nearby() {
+    use bota_core::rules;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ObjectiveKind;
+    use bota_proto::ObjectiveSet;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const FAR_FOG: Vec2 = Vec2::from_ints(2000, 14000);
+
+    let (mut s, [lycan, axe]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Tormentor))
+        .seats([
+            SeatSpec::radiant(HeroId::LYCAN)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SUMMON_WOLVES, 1),
+            SeatSpec::dire(HeroId::AXE).at(FAR_FOG),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[lycan, axe], secs(20.0));
+    s.start_game();
+    s.set_game_time(15 * 60 + 5);
+    s.advance(ms(200));
+
+    let torm_pos = s
+        .full_view()
+        .units()
+        .find(|u| u.kind == UnitKind::Tormentor)
+        .expect("Tormentor spawned after 15:00")
+        .pos;
+    s.hero(lycan).at(torm_pos + Vec2::from_ints(-250, 0)).hold();
+    let torm_id = s
+        .view_of(lycan)
+        .units()
+        .find(|u| u.kind == UnitKind::Tormentor)
+        .expect("Tormentor visible to Lycan")
+        .id;
+    let tormentor = s.unit_handle(lycan, torm_id);
+
+    s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
+    s.wait_until(secs(2.0), "Lycan summons a Wolf", |s| {
+        s.view_of(lycan)
+            .units()
+            .any(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
+    });
+    let wolf = s.unit_handle(
+        lycan,
+        s.view_of(lycan)
+            .units()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
+            .unwrap()
+            .id,
+    );
+
+    // Move Lycan >1200u away from Tormentor so zero heroes stand inside reflect radius.
+    s.hero(lycan).at(ARENA_WEST).hold();
+    assert!(!s.view(lycan).pos.within(torm_pos, rules::units(1200)));
+
+    let mark = s.checkpoint();
+    s.unit(wolf).attack(tormentor);
+    s.wait_until(secs(4.0), "Wolf damages Tormentor", |s| {
+        s.events_for(lycan)
+            .since(mark)
+            .damaged_unit(torm_id)
+            .by_source(wolf.id())
+            .any()
+    });
+    s.wait_for_unit_gone(wolf, secs(1.0));
+}

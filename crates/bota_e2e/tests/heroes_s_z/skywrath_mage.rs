@@ -471,3 +471,293 @@ fn mystic_flare_even_damage_split_scepter_and_l25_talent() {
     assert!(hp_main - s4.view(foe4).hp > solo_dealt);
     assert!(hp_second - s4.view(far4).hp > 900);
 }
+
+#[test]
+fn skywrath_shield_of_the_scion_expires_arcane_bolt_int_independently() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 2. Skywrath Shield of the Scion expires +1 INT independently per Arcane Bolt (25s).
+    let (mut sw, [sky, axes]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SKYWRATH_MAGE)
+                .at(ARENA)
+                .learn(Ab::ARCANE_BOLT, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
+        ])
+        .build();
+    let int0 = sw.view(sky).attributes.intelligence;
+    let m1 = sw.checkpoint();
+    sw.hero(sky).cast_on(Ab::ARCANE_BOLT, axes).until_cast();
+    sw.wait_until(secs(2.0), "first Arcane Bolt lands", |s| {
+        s.events_for(sky)
+            .since(m1)
+            .damaged(axes)
+            .by(Inflictor::Ability(Ab::ARCANE_BOLT))
+            .any()
+    });
+    let t_hit1 = sw.game_time();
+    assert_eq!(
+        sw.view(sky).attributes.intelligence - int0,
+        Fixed::from_int(1)
+    );
+    sw.advance(secs(4.0));
+    sw.hero(sky).refresh_hero(true, true);
+    let m2 = sw.checkpoint();
+    sw.hero(sky).cast_on(Ab::ARCANE_BOLT, axes).until_cast();
+    sw.wait_until(secs(2.0), "second Arcane Bolt lands", |s| {
+        s.events_for(sky)
+            .since(m2)
+            .damaged(axes)
+            .by(Inflictor::Ability(Ab::ARCANE_BOLT))
+            .any()
+    });
+    assert_eq!(
+        sw.view(sky).attributes.intelligence - int0,
+        Fixed::from_int(2)
+    );
+    let remaining = (t_hit1 + secs(25.1)).saturating_sub(sw.game_time());
+    sw.advance(remaining);
+    assert_eq!(
+        sw.view(sky).attributes.intelligence - int0,
+        Fixed::from_int(1),
+        "first Arcane Bolt INT stack expires while second remains"
+    );
+}
+
+#[test]
+fn skywrath_shield_of_the_scion_does_not_trigger_from_dagon() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sky, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SKYWRATH_MAGE)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_dagon")
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
+        ])
+        .build();
+    let mark = s.checkpoint();
+    s.hero(sky)
+        .use_item_on("item_dagon", axe)
+        .until_damage_on(axe);
+    s.events_for(sky)
+        .since(mark)
+        .damaged(axe)
+        .by_item("item_dagon")
+        .assert_any();
+    assert!(
+        !s.view(sky)
+            .has_effect(EffectId::SHIELD_OF_THE_SCION_BARRIER)
+    );
+}
+
+#[test]
+fn skywrath_shield_of_the_scion_keeps_each_arcane_bolt_barrier_on_its_own_timer() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sky, axe]) = TestServer::arena_duel_at(HeroId::SKYWRATH_MAGE, HeroId::AXE, 250);
+    s.hero(sky).level(18).max_abilities().refresh();
+    let barrier =
+        |s: &TestServer| -> u32 { s.view(sky).barriers.iter().map(|b| b.remaining).sum() };
+    s.hero(sky).cast_on(AbilityId::ARCANE_BOLT, axe).until_hit();
+    let one_stack = barrier(&s);
+    assert!(one_stack > 0);
+    s.advance(secs(2.8));
+    s.hero(sky)
+        .refresh()
+        .cast_on(AbilityId::ARCANE_BOLT, axe)
+        .until_hit();
+    s.advance(secs(7.2));
+    assert_eq!(barrier(&s), one_stack);
+}
+
+#[test]
+fn skywrath_mystic_flare_destroys_manta_illusions_even_beside_a_real_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [sky, axe]) = TestServer::arena_duel_at(HeroId::SKYWRATH_MAGE, HeroId::AXE, 1200);
+    s.hero(sky)
+        .level(18)
+        .max_abilities()
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe).item(ItemId::MANTA).at(arena_east(350)).stop();
+    s.hero(axe).use_item(ItemId::MANTA).until_cast();
+    s.wait_until(secs(1.0), "Axe Manta illusions spawn", |s| {
+        s.illusions_on_team(axe, Team::Dire).len() == 2
+    });
+    let illus = s.illusions_on_team(axe, Team::Dire);
+    for &ill in &illus {
+        s.unit(ill).root_self(secs(10.0)).disarm_self(secs(10.0));
+    }
+    s.hero(sky)
+        .cast_on(AbilityId::MYSTIC_FLARE, arena_east(350))
+        .until_cast();
+    s.advance(ms(700));
+    let surviving = illus
+        .iter()
+        .filter(|&&ill| s.try_unit_view(ill).is_some_and(|u| u.hp > 0))
+        .count();
+    assert_eq!(surviving, 0);
+}
+
+#[test]
+fn skywrath_ancient_seal_silences_a_centaur_without_amplifying_spell_damage() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EntityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn camp_neutral_id(
+        s: &bota_testkit::TestServer,
+        viewer: bota_testkit::SeatHandle,
+        kind: NeutralKind,
+        near: Vec2,
+    ) -> EntityId {
+        s.view_of(viewer)
+            .units
+            .iter()
+            .filter(|u| u.neutral_creep == Some(kind.id()))
+            .min_by_key(|u| u.pos.distance_squared(near))
+            .expect("neutral visible to hero")
+            .id
+    }
+
+    let (mut s, [sky, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::SKYWRATH_MAGE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let _ = axe;
+    s.hero(sky).level(18).max_abilities().item(ItemId::DAGON);
+    let (_cent_h, cent_pos) = s.spawn_camp_neutral(sky, NeutralKind::CentaurKhan);
+    s.hero(sky)
+        .at(cent_pos + Vec2::from_ints(-250, 0))
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0));
+    let cid = camp_neutral_id(&s, sky, NeutralKind::CentaurKhan, cent_pos);
+
+    let m1 = s.checkpoint();
+    s.hero(sky).use_item_on(ItemId::DAGON, cid).until_cast();
+    s.advance(ms(300));
+    let before = s
+        .events_for(sky)
+        .since(m1)
+        .damaged_unit(cid)
+        .by(Inflictor::Item(ItemId::DAGON))
+        .amounts()[0];
+
+    s.hero(sky).refresh();
+    s.hero(sky)
+        .cast_on(AbilityId::ANCIENT_SEAL, cid)
+        .until_cast();
+    s.advance(ms(350));
+    assert!(
+        s.view_of(sky)
+            .unit(cid)
+            .expect("Centaur visible")
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::ANCIENT_SEAL)
+    );
+    let m2 = s.checkpoint();
+    s.hero(sky).use_item_on(ItemId::DAGON, cid).until_cast();
+    s.advance(ms(300));
+    let after = s
+        .events_for(sky)
+        .since(m2)
+        .damaged_unit(cid)
+        .by(Inflictor::Item(ItemId::DAGON))
+        .amounts()[0];
+    assert_eq!(after, before);
+}
+
+/// H3-105 (M12): `skywrath_mage_arcane_bolt` Aghanim's Scepter no longer fires an extra bolt
+/// (extra bolts moved to Aghanim's Shard in 7.36).
+#[test]
+fn skywrath_mage_scepter_without_shard_fires_only_one_arcane_bolt() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sky, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::SKYWRATH_MAGE)
+            .at(RIVER)
+            .level(15)
+            .max_abilities()
+            .scepter(), // Scepter ONLY (no Shard)
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(300, 0))
+            .level(15),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(300, 150))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(40)
+    .passive()
+    .build();
+
+    let sec_hp_before = s.view(sven).hp;
+    s.hero(sky)
+        .cast_on(AbilityId::ARCANE_BOLT, axe)
+        .until_hit_on(axe);
+    s.advance(secs(0.5));
+    assert!(
+        s.view(axe).hp < s.view(axe).max_hp,
+        "precondition: primary Arcane Bolt must hit Axe"
+    );
+    assert_eq!(
+        s.view(sven).hp,
+        sec_hp_before,
+        "Dota 7.42a: Scepter without Shard must NOT fire a second Arcane Bolt"
+    );
+}

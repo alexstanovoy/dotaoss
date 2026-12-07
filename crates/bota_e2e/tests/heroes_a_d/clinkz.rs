@@ -567,3 +567,127 @@ fn clinkz_level_1_death_pact_rejected_on_ancient_black_dragon() {
         "CREEP-04: lvl 1 Clinkz Death Pact rejected on level-6 Black Dragon"
     );
 }
+
+#[test]
+fn clinkz_death_pact_rejects_a_level_six_ancient_within_the_rank_cap() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    fn camp_neutral_id(
+        s: &bota_testkit::TestServer,
+        viewer: bota_testkit::SeatHandle,
+        kind: NeutralKind,
+        near: Vec2,
+    ) -> EntityId {
+        s.view_of(viewer)
+            .units
+            .iter()
+            .filter(|u| u.neutral_creep == Some(kind.id()))
+            .min_by_key(|u| u.pos.distance_squared(near))
+            .expect("neutral visible to hero")
+            .id
+    }
+
+    let (mut s, [clinkz, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::CLINKZ).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let _ = axe;
+    s.hero(clinkz).level(13).max_abilities();
+    assert_eq!(s.view(clinkz).ability(AbilityId::DEATH_PACT).level, Some(3));
+    let (_dragon_h, dragon_pos) = s.spawn_camp_neutral(clinkz, NeutralKind::BlackDragon);
+    s.hero(clinkz)
+        .at(dragon_pos + Vec2::from_ints(220, 0))
+        .stop();
+    let dragon_id = camp_neutral_id(&s, clinkz, NeutralKind::BlackDragon, dragon_pos);
+    let _ = s.hero(clinkz).try_cast_on(AbilityId::DEATH_PACT, dragon_id);
+    s.advance(ms(700));
+    assert!(
+        s.view_of(clinkz).unit(dragon_id).is_some_and(|u| u.hp > 0),
+        "rank-3 Death Pact must leave Ancient Black Dragon alive"
+    );
+}
+
+#[test]
+fn clinkz_death_pact_rejects_a_helm_dominated_harpy_creep_hero() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn camp_neutral_id(
+        s: &bota_testkit::TestServer,
+        viewer: bota_testkit::SeatHandle,
+        kind: NeutralKind,
+        near: Vec2,
+    ) -> EntityId {
+        s.view_of(viewer)
+            .units
+            .iter()
+            .filter(|u| u.neutral_creep == Some(kind.id()))
+            .min_by_key(|u| u.pos.distance_squared(near))
+            .expect("neutral visible to hero")
+            .id
+    }
+
+    let (mut s, [clinkz, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::CLINKZ).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    s.hero(clinkz).skills(&[(AbilityId::DEATH_PACT, 1)]);
+    s.hero(axe).item(ItemId::HELM_OF_THE_DOMINATOR);
+    let (_harpy_h, harpy_pos) = s.spawn_camp_neutral(axe, NeutralKind::HarpyStorm);
+    s.hero(axe)
+        .at(harpy_pos + Vec2::from_ints(180, 0))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(clinkz)
+        .at(harpy_pos + Vec2::from_ints(-180, 0))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    let harpy_for_axe = camp_neutral_id(&s, axe, NeutralKind::HarpyStorm, harpy_pos);
+    s.hero(axe)
+        .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, harpy_for_axe)
+        .until_cast();
+    s.advance(ms(350));
+    let harpy_for_clinkz = s
+        .view_of(clinkz)
+        .units
+        .iter()
+        .find(|u| u.team == Team::Dire && u.neutral_creep == Some(NeutralKind::HarpyStorm.id()))
+        .expect("Helm dominated Harpy visible to Clinkz")
+        .id;
+    let _ = s
+        .hero(clinkz)
+        .try_cast_on(AbilityId::DEATH_PACT, harpy_for_clinkz);
+    s.advance(ms(500));
+    assert!(
+        s.view_of(clinkz)
+            .unit(harpy_for_clinkz)
+            .is_some_and(|u| u.hp > 0),
+        "Death Pact must reject a Helm-dominated Harpy creep-hero"
+    );
+}

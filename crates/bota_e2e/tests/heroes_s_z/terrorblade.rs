@@ -681,3 +681,159 @@ fn reflection_keeps_other_casters_link_when_one_slow_is_removed() {
     );
     assert!(s.view(foe).has_effect(EffectId::REFLECTION_SLOW));
 }
+
+#[test]
+fn demon_zeal_reaches_a_conjure_image_made_after_the_cast() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [tb, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .wtf(true)
+        .at_game_time(905)
+        .seats([
+            SeatSpec::radiant(HeroId::TERRORBLADE)
+                .at(ARENA_WEST)
+                .level(30)
+                .max_abilities()
+                .gold(2000),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(3000, 0)),
+        ])
+        .build();
+    s.hero(tb).buy("item_aghanims_shard");
+    s.advance(ms(68));
+    s.hero(tb)
+        .cast(AbilityId::DEMON_ZEAL)
+        .until_effect(tb, EffectId::DEMON_ZEAL);
+    s.hero(tb)
+        .cast(AbilityId::CONJURE_IMAGE)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.5));
+    let main_id = s.view(tb).id;
+    let img = s.require_unit(tb, |u| {
+        u.id != main_id
+            && u.hero == Some(HeroId::TERRORBLADE)
+            && u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
+    });
+    assert!(s.unit_view(img).has_effect(EffectId::DEMON_ZEAL));
+}
+
+#[test]
+fn enemy_terrorblade_seat_hero_handle_with_a_conjure_image_matches_live_and_team_replay() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, tb]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::TERRORBLADE)
+                .at(ARENA_WEST + Vec2::from_ints(400, 0))
+                .level(12)
+                .max_abilities(),
+        ])
+        .build();
+    s.hero(tb).face_toward(axe);
+    s.hero(tb)
+        .cast(AbilityId::CONJURE_IMAGE)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.3));
+    assert_eq!(s.view_of(axe).units_of_hero(HeroId::TERRORBLADE).count(), 2);
+    assert!(s.view_of(axe).seat_player(tb).unwrap().unit.is_none());
+    s.assert_replay_view_matches_at_current(Team::Radiant, |v| {
+        v.seat_player(tb).unwrap().unit.is_some()
+    });
+}
+
+#[test]
+fn terrorblade_dark_unity_break_and_spirit_bear_reflection_sunder() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 12: Dark Unity disabled while Terrorblade is Broken.
+    let (mut s, [tb, pa]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::TERRORBLADE)
+                .at(ARENA)
+                .learn(Ab::CONJURE_IMAGE, 1),
+            SeatSpec::dire(HeroId::PHANTOM_ASSASSIN)
+                .at(arena_east(250))
+                .scepter(),
+        ])
+        .build();
+    s.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();
+    let ill = s.require_unit(tb, |u| u.is_illusion);
+    s.wait_for_unit_effect(ill, Ef::DARK_UNITY, secs(1.0));
+    s.hero(pa).cast(Ab::FAN_OF_KNIVES).until_cast();
+    s.wait_for_status(tb, StatusFlags::BROKEN, secs(1.0));
+    s.wait_for_unit_effect_end(ill, Ef::DARK_UNITY, secs(1.5));
+
+    // 13: Reflection and Sunder affect Lone Druid's Spirit Bear as a hero.
+    let (mut s2, [tb2, ld]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::TERRORBLADE)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::REFLECTION, 1)
+                .learn(Ab::SUNDER, 1),
+            SeatSpec::dire(HeroId::LONE_DRUID)
+                .at(arena_east(150))
+                .level(2),
+        ])
+        .build();
+    s2.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear_id = s2
+        .view_of(tb2)
+        .units()
+        .find(|u| u.team == Team::Dire && u.kind == UnitKind::CreepHero)
+        .expect("TB sees Spirit Bear")
+        .id;
+    let bpos = s2.view_of(tb2).unit(bear_id).unwrap().pos;
+    s2.hero(ld).at(arena_east(1500)).stop();
+    s2.hero(tb2).cast_on(Ab::REFLECTION, bpos).until_cast();
+    s2.advance(ms(200));
+    assert!(
+        s2.view_of(tb2)
+            .unit(bear_id)
+            .unwrap()
+            .has_effect(Ef::REFLECTION_SLOW),
+        "Reflection affects Spirit Bear"
+    );
+    s2.hero(tb2).set_pools(20, 100);
+    s2.hero(tb2).cast_on(Ab::SUNDER, bear_id).until_cast();
+    s2.advance(ms(200));
+    assert!(
+        s2.view(tb2).hp * 100 / s2.view(tb2).max_hp > 50,
+        "Sunder swaps HP with Spirit Bear"
+    );
+}

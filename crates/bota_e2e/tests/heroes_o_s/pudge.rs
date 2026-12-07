@@ -2271,3 +2271,154 @@ fn pudge_talents_dismember_duration_damage_flesh_heap_and_spell_lifesteal() {
         "8% spell lifesteal heals ~3-4 extra on Dismember bite (base={heal_base}, ls={heal_ls})"
     );
 }
+
+#[test]
+fn pudge_meat_hook_followthrough_stun_matches_live_and_team_replay() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 3. Team replay matches live Meat Hook followthrough stun (own team sees STUNNED, Dire does not).
+    let (mut sp, [pudge, axep]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::PUDGE)
+                .at(ARENA)
+                .learn(Ab::MEAT_HOOK, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA + Vec2::from_ints(0, 650)),
+        ])
+        .build();
+    sp.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(450))
+        .until_cast();
+    sp.wait_until(secs(2.0), "Pudge followthrough stunned", |s| {
+        s.view(pudge).has_status(StatusFlags::STUNNED)
+    });
+    let hook_stun = |v: bota_testkit::TeamView<'_>| {
+        let u = v
+            .as_view()
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::PUDGE))
+            .expect("Pudge visible");
+        (
+            u.statuses.bits & StatusFlags::STUNNED != 0,
+            u.effects.iter().any(|e| e.id == Ef::HOOK_FOLLOWTHROUGH),
+        )
+    };
+    assert_eq!(hook_stun(sp.view_of(pudge)), (true, false));
+    assert_eq!(hook_stun(sp.view_of(axep)), (false, false));
+    sp.assert_replay_view_matches_at_current(Team::Radiant, hook_stun);
+    sp.assert_replay_view_matches_at_current(Team::Dire, hook_stun);
+}
+
+#[test]
+fn pudge_meat_hook_does_not_instantly_execute_dominated_creep() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [pudge, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::PUDGE)
+                .at(ARENA)
+                .learn(Ab::MEAT_HOOK, 1),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(500))
+                .item("item_helm_of_the_dominator"),
+        ])
+        .build();
+    let wolf = s.spawn_demo_neutral_at(axe, NeutralKind::GiantWolf, arena_east(500));
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_dominator", wolf)
+        .until_cast();
+    s.wait_until(secs(1.0), "wolf dominated onto Dire", |s| {
+        s.unit_view(wolf).team == Team::Dire
+    });
+    assert!(s.unit_view(wolf).max_hp >= 1000);
+    s.hero(axe).at(ARENA + Vec2::from_ints(0, 700)).stop();
+    s.unit(wolf).at(arena_east(450)).stop();
+    s.advance(ms(150));
+
+    let wolf_pos = s.unit_view(wolf).pos;
+    let wolf_for_rad = s
+        .view_of(pudge)
+        .units()
+        .find(|u| u.neutral_creep == Some(NeutralKind::GiantWolf.id()))
+        .expect("Radiant sees dominated wolf")
+        .id;
+    let m0 = s.checkpoint();
+    s.hero(pudge).cast_on(Ab::MEAT_HOOK, wolf_pos).until_cast();
+    s.advance(secs(1.5));
+    let hook_dmg = s
+        .events_for(pudge)
+        .since(m0)
+        .damaged_unit(wolf_for_rad)
+        .by(Inflictor::Ability(Ab::MEAT_HOOK))
+        .kind(DamageKind::Pure)
+        .total();
+    assert_eq!(
+        hook_dmg, 150,
+        "Meat Hook deals exact 150 Pure to dominated creep"
+    );
+    assert!(
+        s.unit_view(wolf).hp > 500,
+        "Meat Hook must not instantly execute Helm-dominated creep-hero"
+    );
+}
+
+/// H3-007 (M12): `pudge_dismember` Aghanim's Shard ally-swallow was removed in patch 7.38.
+#[test]
+fn pudge_shard_dismember_cannot_swallow_allied_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [pudge, axe, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE)
+            .at(RIVER)
+            .level(15)
+            .max_abilities()
+            .shard(),
+        Seat::rad(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(120, 0))
+            .level(15),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(1500, 0))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(38)
+    .build();
+
+    let _ = s.hero(pudge).try_cast_on(AbilityId::DISMEMBER, axe);
+    s.advance(secs(0.5));
+    s.expect_no_effect(axe, EffectId::PUDGE_SWALLOW_HIDE);
+}

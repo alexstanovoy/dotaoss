@@ -1133,3 +1133,187 @@ fn client_session_determinism_skipped_ticks_ledger_tp_events_attack_launch_and_h
         ));
     }
 }
+
+/// S09-43: `Inbox::fold_previous_into` does not fold events across a spectator `ViewAs` viewer switch.
+#[test]
+fn client_inbox_does_not_fold_events_across_spectator_viewer_switch() {
+    use bota_client_core::ClientSession;
+    use bota_client_core::Inbox;
+    use bota_client_core::Observer;
+    use bota_client_core::SessionOptions;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::ServerMsg;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+
+    struct Idle;
+    impl Observer for Idle {
+        type Error = std::convert::Infallible;
+    }
+
+    let (s, [axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(250, 0)),
+        ])
+        .build();
+    let mut session =
+        ClientSession::spectator(s.session(axe).statics().clone(), SessionOptions::default());
+
+    let mut inbox = Inbox::default();
+    let base_rad = (*s.view_of(axe)).clone();
+    let base_dire = (*s.view_of(lion)).clone();
+    let rad_hero = s.view(axe).id;
+
+    // Push 34 Radiant Snapshot+Events pairs (>= FOLD_FROM = 64 messages), with a Radiant-only
+    // LevelUp event on step 34 right before switching ViewAs to Dire.
+    for step in 1u32..=34 {
+        let mut rad = base_rad.clone();
+        rad.tick = base_rad.tick + step;
+        rad.viewer = Some(Team::Radiant);
+        inbox
+            .push(ServerMsg::Snapshot { view: rad.clone() })
+            .expect("push radiant snapshot");
+        let events = if step == 34 {
+            vec![EventKind::LevelUp {
+                unit: rad_hero,
+                level: 2,
+            }]
+        } else {
+            Vec::new()
+        };
+        inbox
+            .push(ServerMsg::Events {
+                tick: rad.tick,
+                events,
+            })
+            .expect("push radiant events");
+    }
+
+    let mut dire = base_dire;
+    dire.tick = base_rad.tick + 35;
+    dire.viewer = Some(Team::Dire);
+    inbox
+        .push(ServerMsg::Snapshot { view: dire })
+        .expect("push dire snapshot");
+    inbox
+        .push(ServerMsg::Events {
+            tick: base_rad.tick + 35,
+            events: Vec::new(),
+        })
+        .expect("push dire events");
+
+    let mut obs = Idle;
+    for msg in inbox.take_all() {
+        session
+            .ingest(msg, &mut obs)
+            .expect("inbox messages ingest");
+    }
+    assert!(
+        !session.recent_events().iter().any(|ev| {
+            matches!(ev.kind, EventKind::LevelUp { unit, level: 2 } if unit == rad_hero)
+        }),
+        "Inbox must not fold Radiant-only events across a ViewAs switch into Dire's skipped_ticks"
+    );
+}
+
+#[test]
+fn client_ui_chat_dead_flag_and_passive_slot_press() {
+    use bota_client_core::ui::Intent;
+    use bota_client_core::ui::Slot;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::Audience;
+    use bota_proto::Body;
+    use bota_proto::ClientMsg;
+    use bota_proto::Heard;
+    use bota_proto::HeroId;
+    use bota_proto::Line;
+    use bota_proto::ServerMsg;
+    use bota_proto::SlotId;
+    use bota_proto::Speaker;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 25: dead flag matches respawn_left, not unit visibility.
+    let (mut s, [rad, _dire]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(false)
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(4000)),
+        ])
+        .build();
+    s.hero(rad).suicide();
+    s.advance(ms(150));
+    let snap = s.view_of(rad).as_view().clone();
+    assert!(snap.players[0].respawn_left > 0 && snap.players[0].unit.is_some());
+    assert!(snap.players[1].respawn_left == 0 && snap.players[1].unit.is_none());
+
+    let (mut app, _) = s.ui_app(rad);
+    app.handle(ServerMsg::Heard(Heard {
+        tick: Some(snap.tick),
+        from: Speaker::Seat(SlotId(0)),
+        line: Line {
+            to: Audience::Team,
+            body: Body::Text("dead ally".to_string()),
+        },
+    }));
+    app.handle(ServerMsg::Heard(Heard {
+        tick: Some(snap.tick),
+        from: Speaker::Seat(SlotId(1)),
+        line: Line {
+            to: Audience::All,
+            body: Body::Text("alive fogged enemy".to_string()),
+        },
+    }));
+    let lines: Vec<_> = app.chat.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].dead, "dead teammate marked dead=true");
+    assert!(!lines[1].dead, "alive fogged enemy marked dead=false");
+
+    // 26: pressing passive Great Cleave does not emit Cast or clear Storm Hammer aim.
+    let (s2, [sven, _axe2]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA)
+                .level(2)
+                .learn(Ab::STORM_BOLT, 1)
+                .learn(Ab::GREAT_CLEAVE, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(300)),
+        ])
+        .build();
+    let storm_slot = s2.view(sven).ability_slot(Ab::STORM_BOLT).0;
+    let cleave_slot = s2.view(sven).ability_slot(Ab::GREAT_CLEAVE).0;
+    assert!(s2.view(sven).ability(Ab::GREAT_CLEAVE).passive);
+    let (mut app2, sent) = s2.ui_app(sven);
+    app2.act(Intent::Press {
+        slot: Slot::Ability(storm_slot),
+        ctrl: false,
+    });
+    assert_eq!(app2.aiming, Some(Slot::Ability(storm_slot)));
+    sent.borrow_mut().clear();
+    app2.act(Intent::Press {
+        slot: Slot::Ability(cleave_slot),
+        ctrl: false,
+    });
+    assert!(
+        !sent
+            .borrow()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Order { .. })),
+        "pressing passive slot emits no Order"
+    );
+    assert_eq!(app2.aiming, Some(Slot::Ability(storm_slot)));
+}

@@ -421,3 +421,138 @@ fn ursa_abilities_work_on_non_ursa_body_reset_hero_and_deterministic() {
     };
     assert_eq!(run(), run(), "Ursa simulation must be bit-deterministic");
 }
+
+#[test]
+fn ursa_can_cast_earthshock_in_place_while_rooted() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [ursa, cm]) = TestServer::arena_duel_at(HeroId::URSA, HeroId::CRYSTAL_MAIDEN, 200);
+    s.hero(ursa).level(8).skills(&[(AbilityId::EARTHSHOCK, 4)]);
+    s.hero(cm)
+        .level(7)
+        .skills(&[(AbilityId::FROSTBITE, 4)])
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0));
+    s.hero(cm).cast_on(AbilityId::FROSTBITE, ursa).until_cast();
+    s.wait_for_effect(ursa, EffectId::FROSTBITE, secs(1.0));
+    let pos0 = s.view(ursa).pos;
+    let mark = s.checkpoint();
+    s.hero(ursa).cast(AbilityId::EARTHSHOCK).until_cast();
+    s.advance(ms(500));
+    assert!(s.ability_damage_since(ursa, mark, AbilityId::EARTHSHOCK, cm) > 0);
+    assert_eq!(
+        s.view(ursa).pos,
+        pos0,
+        "rooted Earthshock slams in place without hopping"
+    );
+}
+
+/// H3-233 (M6): `ursa_fury_swipes` bonus damage is proc physical damage and MUST NOT be
+/// multiplied by critical strikes. Live Dota 7.42a Run 2: `ursa_20_swipes_delta = 426 = 1.0x`
+/// on a Daedalus crit (NOT `2.25x`).
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn ursa_fury_swipes_bonus_damage_is_not_multiplied_by_crit() {
+    use bota_proto::DamageKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [ursa, axe]) = TestServer::arena([
+        Seat::rad(HeroId::URSA)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .items([ItemId::DAEDALUS; 4])
+            .item("item_moon_shard"),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(120, 0))
+            .level(26)
+            .items([ItemId::HEART; 6])
+            .refresh(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(19)
+    .build();
+
+    let armor = f64::from(s.view(axe).armor.raw) / f64::from(Fixed::ONE.raw);
+    let mut crit_hits: Vec<i32> = Vec::new();
+    let mut non_crit_hits: Vec<i32> = Vec::new();
+    s.hero(ursa).attack(axe);
+
+    let deadline = s.game_time() + secs(25.0);
+    while crit_hits.len() < 10 && s.game_time() < deadline {
+        let log = s.measure(ursa, |s| s.advance(secs(0.5)));
+        let phys = log.damaged(axe).kind(DamageKind::Physical).positive();
+        let crits = phys.critical().amounts();
+        let all = phys.amounts();
+        let non_crits = all.len().saturating_sub(crits.len());
+        crit_hits.extend(crits);
+        non_crit_hits.extend(std::iter::repeat_n(1, non_crits));
+        // Keep Axe topped up without dispelling Fury Swipes so Ursa gets 10 full crits.
+        if s.view(axe).hp < s.view(axe).max_hp / 2 {
+            s.hero(axe).set_pools(100, 100);
+        }
+    }
+    assert!(
+        crit_hits.len() >= 6,
+        "precondition: Ursa must land >= 6 crits while stacking Fury Swipes (got {})",
+        crit_hits.len()
+    );
+    let armor_mult = 1.0 - (0.06 * armor) / (1.0 + 0.06 * armor.abs());
+    let total_attacks = (crit_hits.len() + non_crit_hits.len()) as f64;
+    let max_expected_delta = (total_attacks * 42.0 * armor_mult * 1.15) as i32;
+    let actual_delta = *crit_hits.last().unwrap() - crit_hits[0];
+    assert!(
+        actual_delta <= max_expected_delta,
+        "Dota 7.42a: Fury Swipes bonus must NOT be multiplied by Daedalus crit (actual={actual_delta}, max={max_expected_delta}, crits={crit_hits:?})"
+    );
+}
+
+/// H3-235 (M7): `ursa_enrage` with Aghanim's Scepter must be castable while Taunted (e.g. Axe
+/// Berserker's Call).
+#[test]
+fn ursa_scepter_enrage_is_castable_while_taunted() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [ursa, axe]) = TestServer::arena([
+        Seat::rad(HeroId::URSA)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .scepter(),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(120, 0))
+            .level(19)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(24)
+    .build();
+
+    s.hero(axe).cast(AbilityId::BERSERKERS_CALL).until_cast();
+    let _ = s.hero(ursa).try_cast(AbilityId::URSA_ENRAGE);
+    assert!(
+        s.view(ursa)
+            .has_effect_from(Inflictor::Ability(AbilityId::URSA_ENRAGE)),
+        "Dota 7.42a: Scepter Ursa must be able to cast Enrage while taunted by Berserker's Call"
+    );
+}

@@ -784,3 +784,146 @@ fn order_legality_specialists_illusions_clones_brewmaster_kez_and_all_heroes_lea
     }
     let _ = ms(1);
 }
+
+#[test]
+fn client_legality_refuses_teammate_loot_attack_and_taunted_patrol() {
+    use bota_client_core::IssuedOrder;
+    use bota_client_core::order_legality::OrderContext;
+    use bota_client_core::order_legality::Verdict;
+    use bota_core::Catalogue;
+    use bota_core::DOTA_ID;
+    use bota_core::item_by_key;
+    use bota_core::map_of;
+    use bota_core::rules_for;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::RejectReason;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn check_client_legality(s: &TestServer, seat: SeatHandle, order: Order) -> Verdict {
+        let view = s.view_of(seat).as_view();
+        OrderContext::new(
+            view,
+            &view.players[seat.index()],
+            map_of(DOTA_ID),
+            rules_for(DOTA_ID, RulePreset::Default),
+            Catalogue::FULL,
+            true,
+        )
+        .check(None, order, false)
+    }
+
+    // 3. Client legality cannot certify attacking a teammate's dropped item (hidden ownership).
+    let (mut sl, [axe_l, am, _sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA).item("item_diadem"),
+            SeatSpec::radiant(HeroId::ANTIMAGE).at(arena_east(160)),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(500)),
+        ])
+        .build();
+    let diadem = item_by_key("item_diadem").expect("diadem");
+    sl.hero(axe_l).drop_item(diadem, ARENA);
+    sl.wait_until(secs(1.0), "teammate sees dropped Diadem", |s| {
+        s.view_of(am).loot.iter().any(|l| l.item == diadem)
+    });
+    let loot_id = sl
+        .view_of(am)
+        .loot
+        .iter()
+        .find(|l| l.item == diadem)
+        .expect("loot")
+        .id;
+    let atk_loot = Order::Attack {
+        target: Target::Unit(loot_id),
+    };
+    let verdict = check_client_legality(&sl, am, atk_loot);
+    let out_atk = sl.issue(am, IssuedOrder::hero(atk_loot));
+    let rej_atk = sl.step_orders_raw(&[&[], &[out_atk], &[]]);
+    assert_eq!(rej_atk[1], vec![RejectReason::WrongTargetKind]);
+    assert!(
+        !verdict.is_legal(),
+        "client legality must not certify attacking teammate loot: {verdict:?}"
+    );
+
+    // 4. Client legality refuses Patrol while taunted by Berserker's Call.
+    let (mut st, [dk, axe_t]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DRAGON_KNIGHT).at(ARENA),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(160))
+                .learn(Ab::BERSERKERS_CALL, 1),
+        ])
+        .build();
+    st.hero(axe_t).cast(Ab::BERSERKERS_CALL).until_cast();
+    st.wait_for_status(dk, StatusFlags::TAUNTED, secs(1.5));
+    let patrol = Order::Patrol {
+        to: st.view(dk).pos + Vec2::from_ints(400, 0),
+    };
+    let verdict = check_client_legality(&st, dk, patrol);
+    let out = st.issue(dk, IssuedOrder::hero(patrol));
+    let rej = st.step_orders_raw(&[&[out], &[]]);
+    assert_eq!(rej[0], vec![RejectReason::Disabled]);
+    assert_eq!(verdict, Verdict::Illegal(RejectReason::Disabled));
+}
+
+#[test]
+fn client_order_legality_does_not_certify_legal_when_server_rejects_ally_cast_in_riki_shard_smoke()
+{
+    use bota_client_core::order_legality::Verdict;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::RejectReason;
+    use bota_proto::StatusFlags;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let axe_spot = ARENA_WEST + Vec2::from_ints(180, 0);
+    let (mut s, [abaddon, axe, riki]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ABADDON)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::radiant(HeroId::AXE).at(axe_spot).level(18),
+            SeatSpec::dire(HeroId::RIKI)
+                .at(ARENA_WEST + Vec2::from_ints(360, 0))
+                .level(18)
+                .max_abilities()
+                .shard(),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[abaddon, axe, riki], secs(15.0));
+
+    s.hero(riki)
+        .cast_on(AbilityId::SMOKE_SCREEN, axe_spot)
+        .until_cast();
+    s.wait_for_status(axe, StatusFlags::SILENCED, secs(0.5));
+
+    let slot = s.view(abaddon).ability_slot(AbilityId::APHOTIC_SHIELD);
+    let axe_id = s.entity_of(abaddon, axe).unwrap();
+    let order = Order::Cast {
+        slot,
+        target: Target::Unit(axe_id),
+    };
+    let (client_verdict, server_res) = s.hero(abaddon).try_order_with_parity(order);
+    assert_eq!(server_res.rejected(), &[RejectReason::WrongTargetKind]);
+    assert_ne!(client_verdict, Verdict::Legal);
+}

@@ -396,3 +396,396 @@ fn scepter_nimbus_shard_lightning_hands_and_thundergods_wrath() {
         "Thundergod's Wrath must deal full damage to unseen invisible enemy hero"
     );
 }
+
+#[test]
+fn zeus_nimbus_strike_interval_is_unchanged_by_octarine_core() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 12. Zeus Nimbus strike interval is unchanged by Octarine Core.
+    {
+        let strikes = |with_oct: bool| {
+            let (mut s, [zeus, axe]) = ScenarioBuilder::new()
+                .arena_defaults()
+                .all_vision(true)
+                .seats([
+                    SeatSpec::radiant(HeroId::ZEUS)
+                        .at(ARENA)
+                        .level(19)
+                        .max_abilities()
+                        .item("item_ultimate_scepter"),
+                    SeatSpec::dire(HeroId::AXE)
+                        .at(arena_east(250))
+                        .level(19)
+                        .max_abilities(),
+                ])
+                .build();
+            if with_oct {
+                s.hero(zeus).item("item_octarine_core");
+            }
+            let cloud = s
+                .view(zeus)
+                .abilities
+                .iter()
+                .find(|a| bota_core::ability_def(a.id).is_some_and(|d| d.key == "zuus_cloud"))
+                .expect("zuus_cloud")
+                .id;
+            let m = s.checkpoint();
+            s.hero(zeus).cast_on(cloud, ARENA).until_cast();
+            s.advance(secs(2.2));
+            s.events_for(zeus)
+                .since(m)
+                .damaged(axe)
+                .by(Inflictor::Ability(Ab::LIGHTNING_BOLT))
+                .count()
+        };
+        assert_eq!(strikes(false), 1);
+        assert_eq!(
+            strikes(true),
+            1,
+            "Octarine Core leaves Nimbus strike interval unchanged"
+        );
+    }
+}
+
+#[test]
+fn nimbus_strikes_the_nearer_enemy_creep_before_a_more_distant_enemy_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn has_ability_damage(
+        s: &bota_testkit::TestServer,
+        seat: bota_testkit::SeatHandle,
+        since: bota_testkit::Checkpoint,
+        ability: AbilityId,
+        target_id: EntityId,
+    ) -> bool {
+        s.events_for(seat).since(since).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(ab)),
+                    amount,
+                    ..
+                } if target == target_id && ab == ability && amount > 0
+            )
+        })
+    }
+
+    let (mut s, [zeus, axe]) = TestServer::arena_duel_at(HeroId::ZEUS, HeroId::AXE, 1200);
+    s.hero(zeus)
+        .level(19)
+        .max_abilities()
+        .scepter()
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe)
+        .at(arena_east(400))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.create_creeps(zeus, true, ARENA_WEST);
+    let axe_id = s.entity_of(zeus, axe).unwrap();
+    let creep_ids: Vec<EntityId> = s
+        .view_of(zeus)
+        .units
+        .iter()
+        .filter(|u| {
+            u.team == Team::Dire && matches!(u.kind, UnitKind::CreepMelee | UnitKind::CreepRanged)
+        })
+        .map(|u| u.id)
+        .collect();
+    assert!(!creep_ids.is_empty());
+    let mark = s.checkpoint();
+    s.hero(zeus)
+        .cast_on(AbilityId::NIMBUS, ARENA_WEST)
+        .until_cast();
+    s.advance(ms(700));
+    let hit_creep = creep_ids
+        .iter()
+        .any(|&c| has_ability_damage(&s, zeus, mark, AbilityId::LIGHTNING_BOLT, c));
+    let hit_axe = has_ability_damage(&s, zeus, mark, AbilityId::LIGHTNING_BOLT, axe_id);
+    assert_eq!((hit_creep, hit_axe), (true, false));
+}
+
+#[test]
+fn zeus_nimbus_uses_742_quarter_pip_damage_for_illusions() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [zeus, axe]) = TestServer::arena_duel_at(HeroId::ZEUS, HeroId::AXE, 250);
+    s.hero(zeus)
+        .level(6)
+        .learn(AbilityId::LIGHTNING_BOLT, 1)
+        .item("item_ultimate_scepter")
+        .at(east(ARENA_WEST, -1500))
+        .refresh();
+    s.hero(axe).item(ItemId::MANTA).use_item(ItemId::MANTA);
+    s.wait_until(secs(0.5), "Manta illusions spawn", |s| {
+        !s.illusions_of(axe).is_empty()
+    });
+    s.hero(axe).stop();
+    let at = east(s.view(axe).pos, 200);
+    s.hero(zeus).cast_on(AbilityId::NIMBUS, at);
+    s.wait_until(secs(1.0), "Nimbus cloud spawns", |s| {
+        s.find_unit(axe, |u| {
+            u.team == Team::Radiant
+                && u.hit_health.is_some()
+                && u.effects.iter().any(|e| e.id == EffectId::ZEUS_CLOUD)
+        })
+        .is_some()
+    });
+    let cloud = s.require_unit(axe, |u| {
+        u.team == Team::Radiant
+            && u.hit_health.is_some()
+            && u.effects.iter().any(|e| e.id == EffectId::ZEUS_CLOUD)
+    });
+    let init_hp = s.unit_view(cloud).hit_health.expect("cloud hit_health");
+    let ill = s.illusions_of(axe)[0];
+    s.unit(ill).attack(cloud);
+    s.wait_until(secs(2.0), "illusion hits Nimbus", |s| {
+        s.unit_view(cloud).hit_health.is_some_and(|h| h < init_hp)
+    });
+    let after = s.unit_view(cloud).hit_health.expect("after hit");
+    assert_eq!(init_hp.raw / (init_hp - after).raw, 32);
+}
+
+#[test]
+fn zeus_nimbus_does_not_fire_lightning_bolt_when_bolt_is_unlearned() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [zeus, axe]) = TestServer::arena_duel_at(HeroId::ZEUS, HeroId::AXE, 300);
+    s.hero(zeus).scepter();
+    assert_eq!(
+        s.view(zeus).ability_level(AbilityId::LIGHTNING_BOLT),
+        Some(0)
+    );
+    let mark = s.checkpoint();
+    s.hero(zeus)
+        .cast_on(AbilityId::NIMBUS, east(ARENA_WEST, 300))
+        .until_cast();
+    s.advance(secs(0.7));
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::LIGHTNING_BOLT))
+        .assert_none();
+}
+
+/// M5 / heroes-04 ZUS-01: Zeus's Static Field innate must trigger on ordinary right-click attacks
+/// (without Shard / Lightning Hands).
+#[test]
+fn zeus_static_field_triggers_on_ordinary_right_click_attacks() {
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [zeus, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS).level(15).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::HEART),
+    ])
+    .build();
+
+    let res = s.hero(zeus).attack(axe).until_hit_on(axe);
+    let magic_dmg = res
+        .events_for(axe)
+        .damaged(axe)
+        .kind(DamageKind::Magical)
+        .total();
+    assert!(
+        magic_dmg > 0,
+        "Dota 7.42a: Zeus Static Field innate must deal magical HP% damage on ordinary right-click attacks; got magic_dmg={magic_dmg}"
+    );
+}
+
+/// M6 / heroes-04 ZUS-04: Zeus Arc Lightning blocked by primary target's Linken's Sphere
+/// must still bounce to nearby secondary enemies.
+#[test]
+fn zeus_arc_lightning_bounces_to_secondary_enemy_after_primary_linkens_block() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [zeus, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::LINKENS_SPHERE),
+        Seat::dire(HeroId::SVEN).east(400).level(11).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let sven_dmg = s
+        .measure(sven, |s| {
+            s.hero(zeus)
+                .cast_on(AbilityId::ARC_LIGHTNING, axe)
+                .until_damage_on(sven);
+        })
+        .damaged(sven)
+        .by_ability(AbilityId::ARC_LIGHTNING)
+        .total();
+    // Rank-four Arc Lightning deals 180 Magical into level-11 Sven's 28.875% resistance.
+    assert_eq!(sven_dmg, 129);
+}
+
+/// M6 / heroes-04 ZUS-08: Zeus Heavenly Jump must NOT disjoint tracking projectiles (e.g. Magic Missile).
+#[test]
+fn zeus_heavenly_jump_does_not_disjoint_tracking_projectiles() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [zeus, vs]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS).level(11).max_abilities(),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .east(550)
+            .level(11)
+            .max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let mark = s.checkpoint();
+    s.hero(vs)
+        .cast_on(AbilityId::MAGIC_MISSILE, zeus)
+        .until_launched();
+    assert!(
+        !s.view_of(zeus).projectiles.is_empty(),
+        "setup: Magic Missile projectile must be in flight"
+    );
+    s.hero(zeus).cast(AbilityId::HEAVENLY_JUMP).until_cast();
+    s.wait_for_damage_on(zeus, zeus, secs(3.0));
+    let missile_dmg = s
+        .events_for(zeus)
+        .since(mark)
+        .damaged(zeus)
+        .by_ability(AbilityId::MAGIC_MISSILE)
+        .total();
+    // Rank-four Magic Missile deals 340 Magical into level-11 Zeus's 32% resistance.
+    assert_eq!(missile_dmg, 232);
+}
+
+/// M9 / heroes-04 ZUS-17: Zeus's Thundergod's Wrath must damage invisible enemy heroes in Dota 7.42a.
+#[test]
+fn zeus_thundergods_wrath_damages_invisible_enemy_heroes() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [zeus, riki]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS).level(18).max_abilities(),
+        Seat::dire(HeroId::RIKI)
+            .at(Vec2::from_ints(9500, 5000))
+            .level(18)
+            .max_abilities(),
+    ])
+    .with_fog()
+    .build();
+
+    s.wait_status(riki, StatusFlags::INVISIBLE);
+    let riki_hp_before = s.view(riki).hp;
+    let log = s.measure(zeus, |s| {
+        s.hero(zeus).cast(AbilityId::THUNDERGODS_WRATH).until_cast();
+        s.wait_until(secs(2.0), "Thundergod's Wrath reveals Riki to Zeus", |s| {
+            s.can_see(zeus, riki)
+        });
+    });
+    // Check caster's POV: Dire's POV redacts `inflictor` when Zeus is in FoW.
+    let dmg = log
+        .damaged(riki)
+        .by_ability(AbilityId::THUNDERGODS_WRATH)
+        .total();
+    assert!(
+        dmg > 0 && s.view(riki).hp < riki_hp_before,
+        "Dota 7.42a: Thundergod's Wrath must damage invisible enemy heroes; got dmg={dmg}, hp={}->{}",
+        riki_hp_before,
+        s.view(riki).hp
+    );
+}
+
+/// M11 + M4 / heroes-04 ZUS-16: Zeus Lightning Hands must NOT be disabled by Break (e.g. Viper Strike)
+/// and must NOT proc on illusions.
+#[test]
+fn zeus_lightning_hands_works_while_broken_and_skips_illusions() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [zeus, viper]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS).level(15).max_abilities().shard(),
+        Seat::dire(HeroId::VIPER)
+            .east(250)
+            .level(15)
+            .max_abilities(),
+    ])
+    .build();
+
+    if !s.view(zeus).ability_on(AbilityId::LIGHTNING_HANDS) {
+        s.hero(zeus).cast(AbilityId::LIGHTNING_HANDS).until_cast();
+    }
+    // Viper Strike applies Break in Dota 7.42a.
+    s.hero(viper)
+        .cast_on(AbilityId::VIPER_STRIKE, zeus)
+        .until_effect(zeus, EffectId::VIPER_STRIKE_SLOW);
+
+    let packets = s
+        .measure(viper, |s| {
+            s.hero(zeus).attack(viper).until_hit_on(viper);
+        })
+        .damaged(viper)
+        .by_ability(AbilityId::ARC_LIGHTNING)
+        .amounts();
+    // Lightning Hands carries half of rank-four Arc Lightning's 180.
+    // Level-15 Viper has 47 INT and rank-four Corrosive Skin adds 25% MR.
+    assert!(!packets.is_empty());
+    assert!(packets.iter().all(|&amount| amount == 47), "{packets:?}");
+}

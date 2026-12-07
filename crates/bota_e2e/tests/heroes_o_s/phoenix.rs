@@ -389,3 +389,75 @@ fn phoenix_supernova_forces_temporary_daytime_during_night() {
         !s.is_night()
     });
 }
+
+#[test]
+fn phoenix_fire_spirits_and_viper_nethertoxin_publish_linear_projectiles() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+
+    let (mut s, [phoenix, viper]) = TestServer::arena_duel_at(HeroId::PHOENIX, HeroId::VIPER, 950);
+    s.hero(phoenix)
+        .learn(AbilityId::FIRE_SPIRITS, 1)
+        .cast(AbilityId::FIRE_SPIRITS);
+    s.hero(viper).learn(AbilityId::NETHERTOXIN, 1);
+    s.advance(ms(70));
+    s.hero(phoenix)
+        .cast_on(AbilityId::LAUNCH_FIRE_SPIRIT, east(ARENA_WEST, 950));
+    s.hero(viper).cast_on(AbilityId::NETHERTOXIN, ARENA_WEST);
+    let mut saw_spirit = false;
+    let mut saw_toxin = false;
+    for _ in 0..25 {
+        s.advance(ms(34));
+        for p in &s.view_of(phoenix).projectiles {
+            if !p.homing && p.inflictor == Some(Inflictor::Ability(AbilityId::LAUNCH_FIRE_SPIRIT)) {
+                saw_spirit = true;
+            }
+            if !p.homing && p.inflictor == Some(Inflictor::Ability(AbilityId::NETHERTOXIN)) {
+                saw_toxin = true;
+            }
+        }
+    }
+    assert!(saw_spirit && saw_toxin);
+}
+
+#[test]
+fn phoenix_scepter_supernova_ally_cast_range_is_450() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let cast_at = |dist: i32| -> bool {
+        let (mut s, [phoenix, axe, _sven]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::PHOENIX)
+                    .at(ARENA_WEST)
+                    .level(7)
+                    .learn(AbilityId::SUPERNOVA, 1)
+                    .scepter(),
+                SeatSpec::radiant(HeroId::AXE).at(east(ARENA_WEST, dist)),
+                SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 3000)),
+            ])
+            .build();
+        s.hero(phoenix)
+            .control(phoenix, bota_proto::ControlKind::Root, secs(5.0))
+            .cast_on(AbilityId::SUPERNOVA, axe);
+        s.advance(ms(70));
+        s.view_of(phoenix)
+            .units()
+            .any(|u| u.has_effect(EffectId::PHOENIX_SUN))
+    };
+    assert!(cast_at(490));
+    assert!(!cast_at(510));
+}

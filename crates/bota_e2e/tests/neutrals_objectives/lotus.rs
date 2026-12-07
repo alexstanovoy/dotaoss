@@ -799,3 +799,41 @@ fn a_cheese_or_greater_lotuses_locked_against_combining_keep_royale_from_being_b
         );
     }
 }
+
+#[test]
+fn team_replay_counts_a_scheduled_lotus_growth_while_the_pool_stays_in_fog() {
+    use bota_core::DOTA_LOTUS_POOLS;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let pool = DOTA_LOTUS_POOLS[0];
+    let (mut s, [axe, _sven]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(pool),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let pool_facts = |v: bota_testkit::TeamView<'_>| {
+        let u = v
+            .units()
+            .find(|u| u.kind == UnitKind::LotusPool && u.pos == pool)
+            .unwrap();
+        let p = v.pools.iter().find(|p| p.id == u.id).unwrap();
+        (p.lotuses, p.tier, p.next_in)
+    };
+    assert_eq!(pool_facts(s.view_of(axe)).0, 0);
+    s.hero(axe).at(ARENA_WEST);
+    s.set_game_time(179);
+    s.advance(secs(1.1));
+    assert_eq!(pool_facts(s.view_of(axe)).0, 1);
+    s.assert_replay_view_matches_at_current(Team::Radiant, pool_facts);
+}

@@ -528,3 +528,158 @@ fn night_stalker_abilities_work_in_ability_draft_on_another_hero() {
     );
     assert!(s.view(foe).has_effect(EffectId::STUNNED));
 }
+
+#[test]
+fn midnight_feast_heals_for_less_when_night_stalker_attacks_a_creep() {
+    use bota_core::rules;
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ns, axe]) = TestServer::builder()
+        .arena_defaults()
+        .night()
+        .seats([
+            SeatSpec::radiant(HeroId::NIGHT_STALKER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::MIDNIGHT_FEAST, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(130, 0)),
+        ])
+        .build();
+    let inflictor = Some(Inflictor::Ability(AbilityId::MIDNIGHT_FEAST));
+    s.hero(ns).set_pools(60, 100);
+    let m1 = s.checkpoint();
+    s.hero(ns).attack(axe).until_hit_within(secs(2.0));
+    s.hero(ns).stop();
+    let hero_heal = s
+        .events_for(ns)
+        .since(m1)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Healed {
+                amount,
+                inflictor: c,
+                ..
+            } if c == inflictor => Some(amount),
+            _ => None,
+        })
+        .expect("Midnight Feast healed on hero hit");
+
+    s.hero(ns).at(ARENA_WEST).set_pools(60, 100);
+    s.hero(axe).at(ARENA_EAST);
+    s.create_creeps(ns, true, ARENA_WEST + Vec2::from_ints(130, 0));
+    let ns_pos = s.view(ns).pos;
+    let creep = s
+        .find_units(ns, |u| {
+            u.team == Team::Dire && u.kind == UnitKind::CreepMelee
+        })
+        .into_iter()
+        .min_by_key(|&u| s.unit_view(u).pos.distance_squared(ns_pos))
+        .expect("Dire melee creep");
+    let m2 = s.checkpoint();
+    s.hero(ns).attack(creep).until_hit_within(secs(2.0));
+    let creep_heal = s
+        .events_for(ns)
+        .since(m2)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Healed {
+                amount,
+                inflictor: c,
+                ..
+            } if c == inflictor => Some(amount),
+            _ => None,
+        })
+        .expect("Midnight Feast healed on creep hit");
+    assert_eq!(hero_heal, 12);
+    assert_eq!(
+        creep_heal,
+        Fixed::from_int(12)
+            .scale_pct(rules::LIFESTEAL_CREEP_PCT)
+            .to_int()
+    );
+}
+
+#[test]
+fn night_stalker_midnight_feast_cannot_target_creep_hero_spirit_bear() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [ns, ld]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::NIGHT_STALKER)
+                .at(ARENA)
+                .level(7)
+                .learn(Ab::MIDNIGHT_FEAST, 1),
+            SeatSpec::dire(HeroId::LONE_DRUID).at(arena_east(200)),
+        ])
+        .build();
+    s.time_of_day(true);
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear_dire = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    let bear_for_ns = s
+        .view_of(ns)
+        .units()
+        .find(|u| u.team == Team::Dire && u.kind == UnitKind::CreepHero)
+        .expect("NS sees Spirit Bear")
+        .id;
+    s.hero(ns)
+        .try_cast_on(Ab::MIDNIGHT_FEAST, bear_for_ns)
+        .expect_any_rejected();
+    s.advance(ms(800));
+    assert!(s.unit_view(bear_dire).hp > 0);
+}
+
+/// H2-184: Night Stalker Dark Ascension's artificial night must survive Night Stalker's death.
+#[test]
+fn night_stalker_dark_ascension_night_survives_caster_death() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ns, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::NIGHT_STALKER)
+            .level(12)
+            .learn(AbilityId::DARK_ASCENSION, 2),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .day()
+    .build();
+
+    assert!(!s.is_night(), "Match should start in daytime");
+    s.hero(ns).cast(AbilityId::DARK_ASCENSION).until_cast();
+    s.wait_until(secs(1.0), "Dark Ascension turns day into night", |s| {
+        s.is_night()
+    });
+
+    // Night Stalker dies mid-Dark Ascension; artificial night must persist.
+    s.hero(ns).suicide();
+    s.wait_death(ns);
+    s.advance(secs(0.2));
+    assert!(
+        s.is_night(),
+        "Dark Ascension artificial night ended immediately on Night Stalker's death (H2-184)"
+    );
+}

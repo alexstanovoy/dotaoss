@@ -538,3 +538,334 @@ fn geomagnetic_grip_refuses_an_ally_held_in_black_hole() {
         .try_cast_on(AbilityId::GEOMAGNETIC_GRIP, ally)
         .expect_rejected(RejectReason::WrongTargetKind);
 }
+
+#[test]
+fn earth_spirit_stone_remnant_position_is_published_to_its_owner() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [es, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::EARTH_SPIRIT).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let position = ARENA_WEST + Vec2::from_ints(400, 0);
+    s.hero(es)
+        .cast_on(AbilityId::STONE_CALLER, position)
+        .until_cast_within(secs(1.0));
+    s.wait_until(
+        secs(1.0),
+        "Stone Remnant published in owner snapshot",
+        |srv| {
+            srv.view_of(es)
+                .units()
+                .any(|u| u.team == Team::Radiant && u.pos == position)
+        },
+    );
+}
+
+#[test]
+fn geomagnetic_grip_leaves_an_earthbound_ally_in_place() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [es, ally, meepo]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::EARTH_SPIRIT)
+                .at(ARENA_WEST)
+                .learn(AbilityId::GEOMAGNETIC_GRIP, 1),
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(350, 0)),
+            SeatSpec::dire(HeroId::MEEPO)
+                .at(ARENA_WEST + Vec2::from_ints(440, 185))
+                .learn(AbilityId::EARTHBIND, 1),
+        ])
+        .build();
+    let ally_pos = s.view(ally).pos;
+    s.hero(meepo)
+        .cast_on(AbilityId::EARTHBIND, ally_pos)
+        .until_effect(ally, EffectId::EARTHBIND);
+    let rooted_at = s.view(ally).pos;
+    let _ = s.hero(es).try_cast_on(AbilityId::GEOMAGNETIC_GRIP, ally);
+    s.advance(secs(0.5));
+    assert!(s.view(ally).has_effect(EffectId::EARTHBIND));
+    assert_eq!(s.view(ally).pos, rooted_at);
+}
+
+#[test]
+fn boulder_smash_damages_a_bkb_target_without_displacing_it() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [es, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::EARTH_SPIRIT)
+                .at(ARENA_WEST)
+                .learn(AbilityId::BOULDER_SMASH, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(100, 0)),
+        ])
+        .build();
+    s.disarm_all(&[es, axe], secs(10.0));
+    s.activate_bkb(axe);
+    let before = s.view(axe).pos;
+    let mark = s.checkpoint();
+    s.hero(es)
+        .cast_on(AbilityId::BOULDER_SMASH, axe)
+        .until_damage_on(axe);
+    assert!(
+        s.events_for(es)
+            .since(mark)
+            .damaged(axe)
+            .by_ability(AbilityId::BOULDER_SMASH)
+            .total()
+            > 0
+    );
+    for _ in 0..5 {
+        assert_eq!(s.view(axe).pos, before);
+        s.advance(ms(34));
+    }
+}
+
+/// S09-04: Earth Spirit L25 self-Magnetize aura applies remaining duration and Stone Remnants refresh it.
+#[test]
+fn earth_spirit_self_magnetize_duration_and_stone_refresh() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_duration_approx;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    use std::time::Duration;
+
+    let (mut s, [es, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::EARTH_SPIRIT)
+                .at(ARENA_WEST)
+                .level(25)
+                .learn(AbilityId::MAGNETIZE, 3)
+                .talent(TalentSlot(7)),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(150, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[es, axe], secs(20.0));
+
+    s.hero(es).cast(AbilityId::MAGNETIZE).until_cast();
+    s.wait_for_effect(es, EffectId::EARTH_SPIRIT_MAGNETIZE_SELF, secs(1.0));
+    let initial_self = s
+        .view(es)
+        .effect_remaining(EffectId::EARTH_SPIRIT_MAGNETIZE_SELF)
+        .expect("initial self-Magnetize duration");
+    assert_duration_approx(
+        initial_self,
+        secs(6.0),
+        ms(200),
+        "self-Magnetize initial 6s",
+    );
+
+    s.advance(secs(4.0));
+    let self_left = s
+        .view(es)
+        .effect_remaining(EffectId::EARTH_SPIRIT_MAGNETIZE_SELF)
+        .expect("self-Magnetize still active at 4s");
+    let enemy_left = s
+        .view(axe)
+        .effect_remaining(EffectId::EARTH_SPIRIT_MAGNETIZE)
+        .expect("enemy Magnetize active at 4s");
+    assert!(
+        enemy_left <= self_left + ms(100),
+        "self-Magnetize aura must apply remaining duration (~{self_left:?}), not reset enemy to 6s (got {enemy_left:?})"
+    );
+
+    let es_pos = s.view(es).pos;
+    s.hero(es)
+        .cast_on(AbilityId::STONE_CALLER, es_pos + Vec2::from_ints(50, 0))
+        .until_cast();
+    s.advance(secs(0.5));
+    let after_stone = s
+        .view(es)
+        .effect_remaining(EffectId::EARTH_SPIRIT_MAGNETIZE_SELF)
+        .unwrap_or(Duration::ZERO);
+    assert!(
+        after_stone > self_left && after_stone >= secs(5.3),
+        "Stone Remnant near self-Magnetized ES must refresh to ~6s: before={self_left:?}, after={after_stone:?}"
+    );
+}
+
+/// S09-05: Earth Spirit Rolling Boulder stuns enemy creeps it rolls through.
+#[test]
+fn earth_spirit_rolling_boulder_stuns_enemy_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [es, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::EARTH_SPIRIT)
+                .at(ARENA_WEST)
+                .learn(AbilityId::ROLLING_BOULDER, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2250, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[es, axe], secs(15.0));
+
+    let creep = s.spawn_wave_creep_at(es, true, ARENA_WEST + Vec2::from_ints(300, 0));
+    s.hero(es).control(creep, ControlKind::Root, secs(10.0));
+    let creep_pos = s.unit_view(creep).pos;
+
+    let mark = s.checkpoint();
+    s.hero(es)
+        .cast_on(AbilityId::ROLLING_BOULDER, creep_pos)
+        .until_cast();
+    s.wait_until(secs(2.0), "Rolling Boulder stuns enemy creep", |s| {
+        s.try_unit_view(creep).is_some_and(|u| u.is_stunned())
+    });
+    assert!(
+        s.events_for(es)
+            .since(mark)
+            .damaged_unit(creep.id())
+            .by(Inflictor::Ability(AbilityId::ROLLING_BOULDER))
+            .any(),
+        "Rolling Boulder must hit the enemy creep"
+    );
+}
+
+/// S09-06: Earth Spirit Rolling Boulder cooldown begins on roll completion, not cast start.
+#[test]
+fn earth_spirit_rolling_boulder_cooldown_starts_on_roll_completion() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_duration_approx;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [es, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::EARTH_SPIRIT)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::ROLLING_BOULDER, 4),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2250, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[es, axe], secs(15.0));
+
+    s.hero(es)
+        .cast_on(
+            AbilityId::ROLLING_BOULDER,
+            ARENA_WEST + Vec2::from_ints(750, 0),
+        )
+        .until_cast();
+    s.wait_for_effect(es, EffectId::ROLLING_BOULDER_CASTER, secs(2.0));
+    s.wait_for_effect_end(es, EffectId::ROLLING_BOULDER_CASTER, secs(3.0));
+
+    let cd = s
+        .view(es)
+        .ability_cooldown_remaining(AbilityId::ROLLING_BOULDER);
+    assert_duration_approx(
+        cd,
+        secs(4.0),
+        ms(100),
+        "L4 Rolling Boulder 4.0s cooldown must start when the roll completes",
+    );
+}
+
+/// S09-07: Earth Spirit Enchant Remnant (Petrify) reveals invisible enemy units without True Sight.
+#[test]
+fn earth_spirit_enchant_remnant_reveals_invisibility() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [es, axe]) = TestServer::builder()
+        .arena_defaults()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::EARTH_SPIRIT)
+                .at(ARENA_WEST)
+                .scepter()
+                .item("item_ward_sentry"),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                .item("item_invis_sword"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[es, axe], secs(15.0));
+
+    s.hero(es)
+        .use_item_on("item_ward_sentry", ARENA_WEST + Vec2::from_ints(60, 0))
+        .until_cast();
+    s.hero(axe).use_item("item_invis_sword").until_cast();
+    s.wait_for_status(axe, StatusFlags::INVISIBLE, secs(1.0));
+
+    s.hero(es).cast_on(AbilityId::PETRIFY, axe).until_cast();
+    s.wait_for_effect(axe, EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY, secs(1.0));
+
+    let ward_id = s
+        .view_of(es)
+        .units()
+        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::WardSentry)
+        .expect("Sentry Ward present")
+        .id;
+    let ward = s.unit_handle(es, ward_id);
+    s.hero(es).destroy(ward);
+
+    // Advance past Sentry Ward's 0.5s True Sight linger, within Petrify's 3.0s duration.
+    s.advance(secs(1.0));
+    assert!(
+        s.view(axe)
+            .has_effect(EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY)
+    );
+    assert!(
+        s.entity_of(es, axe).is_some(),
+        "Enchant Remnant must keep invisible target revealed without True Sight"
+    );
+}

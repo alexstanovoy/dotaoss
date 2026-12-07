@@ -782,3 +782,141 @@ fn ember_flame_guard_barrier_absorbs_after_magic_resistance() {
         "COMB-03: Flame Guard must absorb after MR (spent {spent} from 235 raw magic)"
     );
 }
+
+#[test]
+fn ember_fire_remnant_position_is_published_to_its_owner() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ember, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::EMBER_SPIRIT)
+                .at(ARENA_WEST)
+                .learn(AbilityId::FIRE_REMNANT, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let position = ARENA_WEST + Vec2::from_ints(400, 0);
+    s.hero(ember).cast_on(AbilityId::FIRE_REMNANT, position);
+    s.wait_until(secs(3.0), "Fire Remnant published at destination", |srv| {
+        srv.view_of(ember)
+            .units()
+            .any(|u| u.team == Team::Radiant && u.pos == position)
+    });
+}
+
+#[test]
+fn ember_sleight_scales_devastator_magic_corruption() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [ember, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::EMBER_SPIRIT)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SLEIGHT_OF_FIST, 1)
+                .item("item_devastator"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let baseline = s.view(axe).magic_resist;
+    let origin = s.view(axe).pos;
+    s.hero(ember)
+        .cast_on(AbilityId::SLEIGHT_OF_FIST, origin)
+        .until_effect(axe, EffectId::DEVASTATOR_MAGIC_RESIST);
+    s.advance(ms(34));
+    let expected = baseline - (Fixed::ONE - baseline) * Fixed::from_ratio(12, 100);
+    assert!((s.view(axe).magic_resist.raw - expected.raw).abs() <= Fixed::from_ratio(1, 1000).raw);
+}
+
+#[test]
+fn ember_spirit_activate_fire_remnant_damages_along_dash_path() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [ember, axe]) = TestServer::arena_duel_at(HeroId::EMBER_SPIRIT, HeroId::AXE, 700);
+    s.hero(ember).level(6).learn(AbilityId::FIRE_REMNANT, 1);
+    let dest = east(ARENA_WEST, 1400);
+    s.hero(ember).cast_on(AbilityId::FIRE_REMNANT, dest);
+    s.advance(secs(2.0));
+    let hp_before = s.view(axe).hp;
+    s.hero(ember)
+        .cast_on(AbilityId::ACTIVATE_FIRE_REMNANT, dest);
+    s.wait_until(secs(2.0), "Ember arrives at remnant", |s| {
+        dist_units(s.view(ember).pos, dest) <= 100
+    });
+    let dealt = hp_before - s.view(axe).hp;
+    assert!((68..=85).contains(&dealt), "dealt={dealt}");
+}
+
+#[test]
+fn ember_spirit_shard_remnant_does_not_burn_while_traveling() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [ember, axe]) = TestServer::arena_duel_at(HeroId::EMBER_SPIRIT, HeroId::AXE, 700);
+    s.hero(ember)
+        .level(6)
+        .learn(AbilityId::FIRE_REMNANT, 1)
+        .item("item_aghanims_shard");
+    s.advance(secs(0.2));
+    let hp_before = s.view(axe).hp;
+    s.hero(ember)
+        .cast_on(AbilityId::FIRE_REMNANT, east(ARENA_WEST, 1350));
+    s.advance(secs(1.33));
+    assert!(s.view(axe).hp >= hp_before);
+}
+
+#[test]
+fn ember_spirit_immolation_does_not_truncate_per_pulse_dps() {
+    use bota_proto::ControlKind;
+    use bota_proto::CreepTier;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [ember, _axe]) = TestServer::arena_duel_at(HeroId::EMBER_SPIRIT, HeroId::AXE, 1500);
+    s.hero(ember)
+        .level(2)
+        .control(ember, ControlKind::Disarm, secs(10.0));
+    let creep = s.spawn_demo_lane_creep(
+        ember,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        east(ARENA_WEST, 100),
+    );
+    let start_hp = s.unit_view(creep).hp;
+    s.advance(secs(5.0));
+    let net_loss = start_hp - s.unit_view(creep).hp;
+    assert!((56..=61).contains(&net_loss), "net_loss={net_loss}");
+}

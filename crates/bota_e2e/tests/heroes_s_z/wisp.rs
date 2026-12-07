@@ -611,3 +611,369 @@ fn wisp_reset_hero_crowded_draft_and_mutual_tether_tempest_double() {
         "tethered Tempest Double relays follow-up without infinite loop ({double_hits:?})"
     );
 }
+
+#[test]
+fn wisp_spirits_retain_selected_orbit_radius_after_expiry_and_recast() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 11. Wisp Spirits retain selected orbit radius after expiry & recast (black-box inner vs default hit!).
+    {
+        let test_recast_orbit = |narrow_first: bool| {
+            let (mut s, [io, near, far]) = ScenarioBuilder::new()
+                .arena_defaults()
+                .all_vision(true)
+                .seats([
+                    SeatSpec::radiant(HeroId::WISP)
+                        .at(ARENA)
+                        .level(19)
+                        .max_abilities(),
+                    SeatSpec::dire(HeroId::AXE).at(arena_east(2000)),
+                    SeatSpec::dire(HeroId::SVEN).at(arena_east(2200)),
+                ])
+                .build();
+            if narrow_first {
+                s.hero(io).cast(Ab::WISP_SPIRITS).until_cast();
+                s.advance(ms(400));
+                s.hero(io).cast(Ab::WISP_SPIRITS_IN).until_cast();
+                s.advance(secs(2.0));
+                // Wait past 15s Spirits duration so first Spirits expire completely.
+                s.advance(secs(16.0));
+                s.hero(io).refresh_hero(true, true);
+            }
+            // Cast Spirits FIRST while enemies are far away so they settle at target orbit
+            // (425u default vs 200u remembered), then move near (200u N) & far (455u S) enemies in
+            // (655u apart > 360u Spirit explosion radius so hitting one cannot splash the other).
+            s.hero(io).cast(Ab::WISP_SPIRITS).until_cast();
+            s.advance(secs(2.5));
+            let m = s.checkpoint();
+            s.hero(near).at(ARENA + Vec2::from_ints(0, 200)).stop();
+            s.hero(far).at(ARENA + Vec2::from_ints(0, -455)).stop();
+            s.advance(secs(3.0));
+            (
+                s.events_for(io)
+                    .since(m)
+                    .damaged(near)
+                    .by(Inflictor::Ability(Ab::WISP_SPIRITS))
+                    .any(),
+                s.events_for(io)
+                    .since(m)
+                    .damaged(far)
+                    .by(Inflictor::Ability(Ab::WISP_SPIRITS))
+                    .any(),
+            )
+        };
+        assert_eq!(
+            test_recast_orbit(false),
+            (false, true),
+            "default Spirits hit 455u, miss 200u"
+        );
+        assert_eq!(
+            test_recast_orbit(true),
+            (true, false),
+            "recast Spirits remember narrowed 200u orbit"
+        );
+    }
+}
+
+#[test]
+fn wisp_tether_uses_320_base_speed_floor_with_slower_ally() {
+    use bota_core::effect_def;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 13. Wisp Tether uses 320 base speed floor with slower Crystal Maiden and Boots.
+    {
+        let (mut s, [io, cm, _axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::WISP)
+                    .at(ARENA)
+                    .learn(Ab::WISP_TETHER, 1)
+                    .item("item_boots"),
+                SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN).at(arena_east(250)),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+            ])
+            .build();
+        assert_eq!(s.view(io).move_speed.to_int(), 365);
+        s.hero(io)
+            .cast_on(Ab::WISP_TETHER, cm)
+            .until_effect(cm, Ef::WISP_TETHER_HASTE);
+        assert_eq!(s.view(cm).move_speed.to_int(), 296);
+        assert_eq!(s.view(io).move_speed.to_int(), 320);
+    }
+
+    // Sanity check effect_def lookup used above doesn't warn unused.
+    assert!(effect_def(Ef::WISP_TETHER_HASTE).is_some());
+}
+
+#[test]
+fn wisp_relocate_leaves_a_tethered_allied_lane_creep_behind() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [io, axe]) = TestServer::arena_duel_at(HeroId::WISP, HeroId::AXE, 2000);
+    let _ = axe;
+    s.hero(io).level(19).max_abilities().at(ARENA_WEST).stop();
+    let dest = Vec2::from_ints(6200, 5000);
+    let spawn = arena_east(200);
+    s.create_creeps(io, false, spawn);
+    let cid = s
+        .view_of(io)
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepMelee)
+        .min_by_key(|u| u.pos.distance_squared(spawn))
+        .expect("allied lane creep")
+        .id;
+    s.hero(io).stun(cid, secs(6.0));
+    s.hero(io).cast_on(AbilityId::WISP_TETHER, cid).until_cast();
+    s.advance(ms(350));
+    assert!(s.view_of(io).unit(cid).is_some_and(|u| {
+        u.effects
+            .iter()
+            .any(|e| e.id == EffectId::WISP_TETHER_HASTE)
+    }));
+    s.hero(io)
+        .cast_on(AbilityId::WISP_RELOCATE, dest)
+        .until_cast();
+    s.advance(secs(2.2));
+    assert!(s.view_of(io).unit(cid).is_some_and(|u| {
+        u.effects
+            .iter()
+            .any(|e| e.id == EffectId::WISP_TETHER_HASTE)
+    }));
+    s.advance(secs(1.2));
+    assert!(s.view(io).pos.within(dest, Fixed::from_int(150)));
+    let creep = s.view_of(io).unit(cid).expect("lane creep survives");
+    assert!(!creep.pos.within(dest, Fixed::from_int(650)));
+}
+
+#[test]
+fn io_tether_latch_stops_pulling_when_io_is_stunned() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [io, axe, _sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WISP)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::radiant(HeroId::AXE).at(Vec2::from_ints(9050, 5000)),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(9850, 5000)),
+        ])
+        .build();
+    let origin = s.view(io).pos;
+    s.hero(io).cast_on(AbilityId::WISP_TETHER, axe);
+    s.advance(ms(68));
+    assert_ne!(s.view(io).pos, origin);
+    assert!(!s.view(io).pos.within(s.view(axe).pos, Fixed::from_int(500)));
+    s.hero(io).stun(io, secs(2.0));
+    let stunned_at = s.view(io).pos;
+    s.advance(secs(0.27));
+    assert!(s.view(io).is_stunned());
+    assert!(s.view(io).pos.within(stunned_at, Fixed::from_ratio(1, 100)));
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn wisp_tether_latch_pulls_out_of_root_and_leash() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn distance_int(a: Vec2, b: Vec2) -> i32 {
+        let dx = f64::from(a.x.to_int() - b.x.to_int());
+        let dy = f64::from(a.y.to_int() - b.y.to_int());
+        dx.hypot(dy).round() as i32
+    }
+
+    let (mut s, [io, sven, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WISP)
+                .at(ARENA_WEST)
+                .learn(AbilityId::WISP_TETHER, 1),
+            SeatSpec::radiant(HeroId::SVEN).at(arena_east(950)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(250)),
+        ])
+        .build();
+    s.hero(axe)
+        .item("item_rod_of_atos")
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe).use_item_on("item_rod_of_atos", io).until_cast();
+    s.wait_for_status(io, StatusFlags::ROOTED, secs(1.0));
+    let before = s.view(io).pos;
+    let _ = s.hero(io).try_cast_on(AbilityId::WISP_TETHER, sven);
+    s.advance(ms(850));
+    assert_eq!(distance_int(s.view(io).pos, before), 0);
+}
+
+#[test]
+fn wisp_spirits_detonate_on_illusions_and_ignore_creep_heroes() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [io, ld]) = TestServer::arena_duel_at(HeroId::WISP, HeroId::LONE_DRUID, 500);
+    s.hero(io)
+        .level(7)
+        .scepter()
+        .skills(&[(AbilityId::WISP_SPIRITS, 4)]);
+    s.hero(ld)
+        .root_self(secs(25.0))
+        .disarm_self(secs(25.0))
+        .at(arena_east(500));
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    s.wait_until(secs(1.5), "Spirit Bear spawns", |s| {
+        s.find_unit(ld, |u| u.kind == UnitKind::CreepHero).is_some()
+    });
+    let bear = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    s.hero(ld).at(arena_east(3000));
+    s.unit(bear)
+        .at(arena_east(425))
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0));
+
+    let m_bear = s.checkpoint();
+    let mut bear_slowed = false;
+    for _ in 0..150 {
+        s.advance(ms(33));
+        if s.try_unit_view(bear)
+            .is_some_and(|u| u.has_effect(EffectId::WISP_SPIRITS_SLOW))
+        {
+            bear_slowed = true;
+        }
+    }
+    let max_hit = s
+        .events_for(ld)
+        .since(m_bear)
+        .damaged_unit(bear.id())
+        .by(Inflictor::Ability(AbilityId::WISP_SPIRITS))
+        .amounts()
+        .into_iter()
+        .max()
+        .unwrap_or(0);
+    assert!(
+        bear_slowed && max_hit >= 60,
+        "Spirits detonate on Spirit Bear: max_hit={max_hit}, slowed={bear_slowed}"
+    );
+
+    // Manta illusion passes through as creep (no hero slow)!
+    s.unit(bear).at(arena_east(3000));
+    s.hero(ld)
+        .at(arena_east(425))
+        .item(ItemId::MANTA)
+        .use_item(ItemId::MANTA)
+        .until_cast();
+    s.advance(ms(300));
+    s.hero(ld).at(arena_east(3000));
+    let illu = s.illusions_on_team(ld, Team::Dire)[0];
+    s.unit(illu)
+        .at(arena_east(425))
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0));
+    let m_illu = s.checkpoint();
+    let mut illu_slowed = false;
+    for _ in 0..120 {
+        s.advance(ms(33));
+        if s.try_unit_view(illu)
+            .is_some_and(|u| u.has_effect(EffectId::WISP_SPIRITS_SLOW))
+        {
+            illu_slowed = true;
+        }
+    }
+    let illu_hits = s
+        .events_for(ld)
+        .since(m_illu)
+        .damaged_unit(illu.id())
+        .by(Inflictor::Ability(AbilityId::WISP_SPIRITS))
+        .count();
+    assert!(
+        illu_hits > 0 && !illu_slowed,
+        "Spirits treat hero illusions as creeps"
+    );
+}
+
+/// M14 / heroes-04 WSP-15: Wisp Relocate must NOT be cancelled by a brief Silence that expires
+/// before the cast delay completes (Silence is checked only at teleport completion in Dota 7.42a).
+#[test]
+fn wisp_relocate_completes_when_brief_silence_expires_before_teleport() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [wisp, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WISP).level(18).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    let dest = Vec2::from_ints(5000, 5000);
+    s.hero(wisp)
+        .cast_on(AbilityId::WISP_RELOCATE, dest)
+        .until_cast();
+    s.advance(secs(0.5));
+    // Apply a brief 0.5s Silence during the 3.5s Relocate delay.
+    s.hero(axe).control(wisp, ControlKind::Silence, secs(0.5));
+    s.wait_within(wisp, dest, 10);
+    assert_eq!(
+        s.view(wisp).pos,
+        dest,
+        "Dota 7.42a: Wisp Relocate must complete when brief Silence expires before teleport moment"
+    );
+}

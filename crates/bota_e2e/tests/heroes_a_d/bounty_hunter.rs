@@ -593,3 +593,331 @@ fn a_lotus_orb_sends_a_shuriken_back_as_the_original_strikes() {
         },
     );
 }
+
+#[test]
+fn bounty_hunter_shuriken_toss_projected_as_in_flight_missile() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 5. Bounty Hunter Shuriken Toss is projected as in-flight missile; Slardar Crush publishes 325u puddle ground zone.
+    {
+        let (mut sbh, [bh, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::BOUNTY_HUNTER)
+                    .at(ARENA)
+                    .learn(Ab::SHURIKEN_TOSS, 1),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(340)),
+            ])
+            .build();
+        let shuriken = Some(Inflictor::Ability(Ab::SHURIKEN_TOSS));
+        let mbh = sbh.checkpoint();
+        sbh.hero(bh).cast_on(Ab::SHURIKEN_TOSS, axe);
+        let saw_missile = std::cell::Cell::new(false);
+        sbh.wait_until(secs(1.2), "Shuriken flies and damages Axe", |s| {
+            if s.view_of(bh)
+                .projectiles
+                .iter()
+                .any(|p| p.inflictor == shuriken)
+            {
+                saw_missile.set(true);
+            }
+            s.events_for(bh)
+                .since(mbh)
+                .damaged(axe)
+                .by(Inflictor::Ability(Ab::SHURIKEN_TOSS))
+                .any()
+        });
+        assert!(saw_missile.get(), "Shuriken Toss missile visible in flight");
+    }
+}
+
+#[test]
+fn bounty_hunter_track_debuff_is_hidden_from_enemies() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [bh, axe]) = TestServer::arena_duel_at(HeroId::BOUNTY_HUNTER, HeroId::AXE, 350);
+    s.hero(bh).level(6).skills(&[(AbilityId::TRACK, 1)]);
+    s.hero(axe)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(350));
+    s.hero(bh).cast_on(AbilityId::TRACK, axe).until_cast();
+    let axe_id = s.entity_of(bh, axe).unwrap();
+    s.wait_until(secs(1.0), "Radiant sees Track on Axe", |s| {
+        s.view_of(bh).unit(axe_id).is_some_and(|u| {
+            u.effects
+                .iter()
+                .any(|e| e.id == EffectId::BOUNTY_HUNTER_TRACK)
+        })
+    });
+    assert!(!s.view(axe).has_effect(EffectId::BOUNTY_HUNTER_TRACK));
+}
+
+#[test]
+fn bounty_hunter_track_pays_bonus_gold_when_tracked_enemy_is_denied() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::secs;
+    const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
+
+    let (mut s, [bh, qop, axe, sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::BOUNTY_HUNTER)
+                .at(OPEN_MID)
+                .level(6)
+                .learn(AbilityId::TRACK, 1),
+            SeatSpec::radiant(HeroId::QUEEN_OF_PAIN)
+                .at(OPEN_MID + Vec2::from_ints(0, 250))
+                .learn(AbilityId::SHADOW_STRIKE, 1),
+            SeatSpec::dire(HeroId::AXE).at(OPEN_MID + Vec2::from_ints(350, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(OPEN_MID + Vec2::from_ints(450, 0)),
+        ])
+        .build();
+    s.hero(axe)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(OPEN_MID + Vec2::from_ints(350, 0));
+    s.hero(sven)
+        .root_self(secs(15.0))
+        .at(OPEN_MID + Vec2::from_ints(430, 0));
+    s.hero(bh).cast_on(AbilityId::TRACK, axe).until_cast();
+    s.hero(qop)
+        .cast_on(AbilityId::SHADOW_STRIKE, axe)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::QOP_SHADOW_STRIKE, secs(1.2));
+
+    s.hero(bh).at(OPEN_MID + Vec2::from_ints(-400, 0));
+    s.hero(qop).at(OPEN_MID + Vec2::from_ints(-400, 250));
+    s.hero(sven).item(ItemId::RAPIER);
+    s.hero(axe).set_pools(15, 100);
+    let gold0 = s.player(bh).gold.unwrap();
+    let mark = s.checkpoint();
+    s.hero(sven).attack(axe);
+    s.wait_until(secs(2.0), "Sven denies Axe", |s| {
+        s.events_for(sven)
+            .since(mark)
+            .all()
+            .any(|e| matches!(e.kind, EventKind::Died { denied: true, .. }))
+    });
+    let expected = bota_core::heroes::bounty_hunter::data::BOUNTY_HUNTER_TRACK_V
+        .bonus_gold_self
+        .first()
+        .int();
+    assert!(s.player(bh).gold.unwrap() - gold0 >= expected);
+}
+
+#[test]
+fn bounty_hunter_shuriken_toss_is_disjointable_by_blink() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [bh, axe]) = TestServer::arena_duel_at(HeroId::BOUNTY_HUNTER, HeroId::AXE, 360);
+    s.hero(bh).skills(&[(AbilityId::SHURIKEN_TOSS, 1)]);
+    s.hero(axe)
+        .item("item_blink")
+        .disarm_self(secs(10.0))
+        .stop()
+        .at(arena_east(360));
+    let shuriken = Some(Inflictor::Ability(AbilityId::SHURIKEN_TOSS));
+    s.hero(bh)
+        .cast_on(AbilityId::SHURIKEN_TOSS, axe)
+        .until_cast();
+    s.wait_until(secs(1.0), "Shuriken projectile in flight", |s| {
+        s.view_of(bh)
+            .projectiles
+            .iter()
+            .any(|p| p.inflictor == shuriken)
+    });
+    let mark = s.checkpoint();
+    s.hero(axe)
+        .use_item_on("item_blink", arena_east(1060))
+        .until_cast();
+    s.advance(secs(1.5));
+    assert_eq!(
+        s.ability_damage_since(axe, mark, AbilityId::SHURIKEN_TOSS, axe),
+        0
+    );
+}
+
+#[test]
+fn bounty_hunter_track_can_target_spirit_bear() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::UnitKind;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [bh, ld]) =
+        TestServer::arena_duel_at(HeroId::BOUNTY_HUNTER, HeroId::LONE_DRUID, 300);
+    s.hero(bh).level(6).skills(&[(AbilityId::TRACK, 1)]);
+    s.hero(ld)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(300));
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    s.wait_until(secs(1.5), "Spirit Bear visible", |s| {
+        s.view_of(bh)
+            .units
+            .iter()
+            .any(|u| u.kind == UnitKind::CreepHero)
+    });
+    let bear = s
+        .view_of(bh)
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::CreepHero)
+        .unwrap()
+        .id;
+    s.hero(bh).cast_on(AbilityId::TRACK, bear).until_cast();
+    s.advance(ms(500));
+    let tracked = s
+        .view_of(bh)
+        .unit(bear)
+        .unwrap()
+        .effects
+        .iter()
+        .any(|e| e.id == EffectId::BOUNTY_HUNTER_TRACK);
+    assert!(tracked);
+}
+
+#[test]
+fn shuriken_toss_equal_distance_bounce_breaks_ties_by_seed_not_slot() {
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::secs;
+    const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
+
+    let mut sven_hits = 0usize;
+    let mut viper_hits = 0usize;
+    for seed in 1u8..=20 {
+        let (mut s, [bh, axe, sven, viper]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .master_key([seed; 32])
+            .seats([
+                SeatSpec::radiant(HeroId::BOUNTY_HUNTER)
+                    .at(OPEN_MID)
+                    .level(6)
+                    .learn(AbilityId::SHURIKEN_TOSS, 1)
+                    .learn(AbilityId::TRACK, 1),
+                SeatSpec::dire(HeroId::AXE).at(OPEN_MID + Vec2::from_ints(200, 0)),
+                SeatSpec::dire(HeroId::SVEN).at(OPEN_MID + Vec2::from_ints(200, 650)),
+                SeatSpec::dire(HeroId::VIPER).at(OPEN_MID + Vec2::from_ints(200, -650)),
+            ])
+            .build();
+        s.wtf(true);
+        for (seat, pos) in [
+            (axe, OPEN_MID + Vec2::from_ints(200, 0)),
+            (sven, OPEN_MID + Vec2::from_ints(200, 650)),
+            (viper, OPEN_MID + Vec2::from_ints(200, -650)),
+        ] {
+            s.hero(seat)
+                .root_self(secs(15.0))
+                .disarm_self(secs(15.0))
+                .at(pos);
+        }
+        s.hero(bh).cast_on(AbilityId::TRACK, sven).until_cast();
+        s.hero(bh).cast_on(AbilityId::TRACK, viper).until_cast();
+        let sven_id = s.entity_of(bh, sven).unwrap();
+        let viper_id = s.entity_of(bh, viper).unwrap();
+        let mark = s.checkpoint();
+        s.hero(bh)
+            .cast_on(AbilityId::SHURIKEN_TOSS, axe)
+            .until_cast();
+        s.advance(secs(1.5));
+        let first = s
+            .events_for(bh)
+            .since(mark)
+            .all()
+            .find_map(|e| match e.kind {
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(AbilityId::SHURIKEN_TOSS)),
+                    ..
+                } if target == sven_id || target == viper_id => Some(target),
+                _ => None,
+            });
+        if first == Some(sven_id) {
+            sven_hits += 1;
+        } else {
+            viper_hits += 1;
+        }
+    }
+    assert!(
+        sven_hits > 0 && viper_hits > 0,
+        "sven={sven_hits}, viper={viper_hits}"
+    );
+}
+
+/// M16 / heroes-01 H01-057 & H01-208: Scepter must NOT increase Bounty Hunter Shuriken Toss CD to 6s
+/// (stays 5s) and must NOT halve Ember Spirit Activate Fire Remnant mana cost to 75 (stays 150).
+#[test]
+fn bh_scepter_shuriken_cd_stays_5s_and_ember_scepter_remnant_stays_150_mana() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [bh, ember, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BOUNTY_HUNTER)
+            .level(18)
+            .max_abilities()
+            .scepter(),
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .east(-180)
+            .level(18)
+            .max_abilities()
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    s.hero(bh)
+        .cast_on(AbilityId::SHURIKEN_TOSS, axe)
+        .until_cast();
+    assert_eq!(
+        s.view(bh)
+            .ability_cooldown_remaining(AbilityId::SHURIKEN_TOSS),
+        secs(5.0),
+        "Dota 7.42a: Scepter BH Shuriken CD must stay 5.0s when it starts"
+    );
+    assert_eq!(
+        s.view(ember)
+            .ability(AbilityId::ACTIVATE_FIRE_REMNANT)
+            .mana_cost,
+        Some(150),
+        "Dota 7.42a: Ember Activate Fire Remnant must stay 150 mana"
+    );
+}

@@ -511,3 +511,169 @@ fn shard_double_edge_slows_the_enemy_heroes_it_hits_and_no_creep() {
     );
     assert!(!s.unit_view(creep).has_effect(Ef::DOUBLE_EDGE_SLOW));
 }
+
+#[test]
+fn centaur_horsepower_respects_550_move_speed_cap() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [ct, _axe]) = TestServer::arena_duel_at(HeroId::CENTAUR, HeroId::AXE, 3000);
+    s.hero(ct)
+        .level(30)
+        .item("item_heart")
+        .item("item_heart")
+        .item("item_wind_waker")
+        .item("item_sange_and_yasha")
+        .item("item_ancient_janggo")
+        .item("item_smoke_of_deceit");
+    s.hero(ct).use_item("item_ancient_janggo");
+    s.hero(ct).use_item("item_smoke_of_deceit");
+    s.advance(ms(170));
+    assert!(s.view(ct).move_speed <= Fixed::from_int(550));
+}
+
+#[test]
+fn centaur_double_edge_shard_applies_strength_before_damage_and_scales_linearly() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ct, axe]) = TestServer::arena_duel_at(HeroId::CENTAUR, HeroId::AXE, 150);
+    s.hero(ct)
+        .level(25)
+        .learn(AbilityId::DOUBLE_EDGE, 4)
+        .item("item_aghanims_shard")
+        .item("item_heart")
+        .item("item_heart")
+        .item("item_heart");
+    s.hero(axe)
+        .level(25)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+    s.advance(secs(0.3));
+    let base_str = s.view(ct).attributes.strength;
+    let axe_mr = s.view(axe).magic_resist;
+    let mark = s.checkpoint();
+    s.hero(ct).cast_on(AbilityId::DOUBLE_EDGE, axe).until_hit();
+    let dmg = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::DOUBLE_EDGE))
+        .amounts()[0];
+    let str1 = s.view(ct).attributes.strength;
+    let gain1 = str1 - base_str;
+    assert!(gain1 > Fixed::ZERO && s.view(ct).has_effect(EffectId::DOUBLE_EDGE_BUFF));
+
+    let expected = |st: Fixed| -> i32 {
+        let raw = 330 * 65536_i64 + (i64::from(st.raw) * 135) / 100;
+        let post_mr = (raw * i64::from(Fixed::ONE.raw - axe_mr.raw)) / 65536;
+        ((post_mr + 32768) / 65536) as i32
+    };
+    assert!(
+        (dmg - expected(str1)).abs() <= 1,
+        "dmg={dmg}, exp={}",
+        expected(str1)
+    );
+
+    s.hero(ct)
+        .refresh()
+        .cast_on(AbilityId::DOUBLE_EDGE, axe)
+        .until_hit();
+    let gain2 = s.view(ct).attributes.strength - str1;
+    assert!(
+        (gain2.raw - gain1.raw).abs() <= 1,
+        "gain1={gain1}, gain2={gain2}"
+    );
+}
+
+#[test]
+fn centaur_hitch_a_ride_persists_through_blink_dagger() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [ct, sven, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::CENTAUR)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::STAMPEDE, 1)
+                .item("item_ultimate_scepter")
+                .item("item_blink"),
+            SeatSpec::radiant(HeroId::SVEN).at(east(ARENA_WEST, 120)),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 600)),
+        ])
+        .build();
+    s.hero(ct).cast(AbilityId::WORK_HORSE).until_cast();
+    s.hero(ct)
+        .cast_on(AbilityId::CENTAUR_MOUNT, sven)
+        .until_effect(sven, EffectId::CENTAUR_CART);
+    let dest = east(s.view(ct).pos, 1000);
+    s.hero(ct).use_item_on("item_blink", dest).until_cast();
+    s.advance(secs(0.3));
+    assert!(s.view(sven).has_effect(EffectId::CENTAUR_CART));
+}
+
+#[test]
+fn centaur_work_horse_stampede_uses_stampede_duration() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ct, _axe]) = TestServer::arena_duel_at(HeroId::CENTAUR, HeroId::AXE, 400);
+    s.hero(ct)
+        .level(6)
+        .learn(AbilityId::STAMPEDE, 1)
+        .item("item_ultimate_scepter")
+        .cast(AbilityId::WORK_HORSE)
+        .until_effect(ct, EffectId::CENTAUR_WORK_HORSE);
+    assert!(s.view(ct).has_effect(EffectId::CENTAUR_STAMPEDE));
+    s.advance(secs(3.25));
+    assert!(s.view(ct).has_effect(EffectId::CENTAUR_STAMPEDE));
+    assert!(s.view(ct).has_effect(EffectId::CENTAUR_WORK_HORSE));
+    s.advance(secs(0.45));
+    assert!(s.view(ct).has_effect(EffectId::CENTAUR_WORK_HORSE));
+    assert!(!s.view(ct).has_effect(EffectId::CENTAUR_STAMPEDE));
+}
+
+/// M8 / heroes-01 H01-086: Centaur Warrunner's Horsepower innate must NOT stack with Boots of Speed.
+#[test]
+fn centaur_horsepower_does_not_stack_with_boots() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [centaur, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(20)
+            .max_abilities()
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    let ms_without_boots = s.view(centaur).move_speed;
+    s.hero(centaur).item(ItemId::BOOTS);
+    assert_eq!(
+        s.view(centaur).move_speed,
+        ms_without_boots,
+        "Dota 7.42a: Centaur Horsepower must NOT stack with Boots of Speed"
+    );
+}

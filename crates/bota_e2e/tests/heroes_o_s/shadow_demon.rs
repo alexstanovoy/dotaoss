@@ -728,3 +728,296 @@ fn purge_lotus_reflection_and_refresher_refresh_wtf_charge_pools() {
         }
     }
 }
+
+#[test]
+fn shadow_demon_disruption_illusion_applies_menace_on_attack() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 3. Shadow Demon Disruption illusion applies Menace stack on its attack.
+    let (mut sd, [demon, bane_d]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SHADOW_DEMON)
+                .at(ARENA)
+                .learn(Ab::DISRUPTION, 1),
+            SeatSpec::dire(HeroId::BANE).at(arena_east(2000)),
+        ])
+        .build();
+    let caster_id = sd.view(demon).id;
+    sd.hero(demon).cast_on(Ab::DISRUPTION, demon).until_cast();
+    sd.wait_until(secs(4.0), "Disruption spawns 2 illusions", |s| {
+        s.view_of(demon)
+            .units()
+            .filter(|u| u.hero == Some(HeroId::SHADOW_DEMON) && u.id != caster_id)
+            .count()
+            == 2
+    });
+    let ills = sd.find_units(demon, |u| {
+        u.hero == Some(HeroId::SHADOW_DEMON) && u.id != caster_id
+    });
+    sd.hero(demon)
+        .stun(demon, secs(3.0))
+        .stun(ills[1], secs(3.0));
+    sd.hero(bane_d).at(arena_east(240)).stop();
+    let md = sd.checkpoint();
+    sd.unit(ills[0]).attack(bane_d);
+    let victim_id = sd.seen_hero(demon, bane_d).id;
+    sd.wait_until(secs(3.0), "Disruption illusion damages Bane", |s| {
+        s.events_for(demon).since(md).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged { source: Some(src), target, amount, .. }
+                    if src == ills[0].id() && target == victim_id && amount > 0
+            )
+        })
+    });
+    assert_eq!(
+        sd.view(bane_d).effect_stacks(Ef::SHADOW_DEMON_MENACE),
+        Some(1)
+    );
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn shadow_demon_demonic_purge_end_damage_hits_disrupted_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sd, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SHADOW_DEMON)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::DISRUPTION, 1)
+                .learn(AbilityId::DEMONIC_PURGE, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
+        ])
+        .build();
+    s.disarm_all(&[sd], secs(10.0));
+    let mark = s.checkpoint();
+    s.hero(sd).cast_on(AbilityId::DEMONIC_PURGE, axe);
+    s.advance(secs(110.0 / 30.0));
+    s.hero(sd).cast_on(AbilityId::DISRUPTION, axe);
+    s.advance(secs(40.0 / 30.0));
+    assert!(!s.view(axe).has_world_body());
+    assert!(s.entity_of(sd, axe).is_none());
+    s.advance(secs(70.0 / 30.0));
+    assert_eq!(
+        s.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by_ability(AbilityId::DEMONIC_PURGE)
+            .amounts(),
+        vec![219]
+    );
+    s.events_for(sd)
+        .since(mark)
+        .damaged_any()
+        .by_ability(AbilityId::DEMONIC_PURGE)
+        .assert_none();
+}
+
+#[test]
+fn shadow_demon_disseminate_reflects_pre_mitigation_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sd, axe, lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SHADOW_DEMON)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::DISSEMINATE, 4),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(250, 0))
+                .item("item_cloak")
+                .item("item_pipe")
+                .item("item_glimmer_cape")
+                .item("item_mage_slayer"),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_WEST + Vec2::from_ints(350, 0)),
+        ])
+        .build();
+    s.hero(sd)
+        .cast_on(AbilityId::DISSEMINATE, axe)
+        .until_cast_within(secs(1.0));
+    let lina_hp0 = s.view(lina).hp;
+    s.hero(sd).damage_on(axe, 1000, DamageKind::Magical);
+    s.advance(secs(0.17));
+    assert!(lina_hp0 - s.view(lina).hp >= 220);
+}
+
+#[test]
+fn shadow_demon_disseminate_hp_removal_does_not_mute_blink_dagger() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sd, axe, lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SHADOW_DEMON)
+                .at(ARENA_WEST)
+                .learn(AbilityId::DISSEMINATE, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(250, 0)),
+            SeatSpec::dire(HeroId::LINA)
+                .at(ARENA_WEST + Vec2::from_ints(350, 0))
+                .item("item_blink"),
+        ])
+        .build();
+    s.hero(sd)
+        .cast_on(AbilityId::DISSEMINATE, axe)
+        .until_cast_within(secs(1.0));
+    let mark = s.checkpoint();
+    s.hero(sd).damage_on(axe, 400, DamageKind::Pure);
+    s.advance(secs(0.1));
+    let lina_id = s.view(lina).id;
+    let removal = s
+        .events_for(lina)
+        .since(mark)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Damaged {
+                target,
+                inflictor: Some(Inflictor::Ability(AbilityId::DISSEMINATE)),
+                amount,
+                removal,
+                ..
+            } if target == lina_id && amount > 0 => Some(removal),
+            _ => None,
+        });
+    let blink = s.view(lina).item("item_blink");
+    assert_eq!(
+        (removal, blink.cooldown_left, blink.mute_left),
+        (Some(true), 0, 0)
+    );
+}
+
+#[test]
+fn shadow_demon_disseminate_duration_pauses_during_disruption() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sd, axe]) = TestServer::arena_duel_at(HeroId::SHADOW_DEMON, HeroId::AXE, 300);
+    s.hero(sd)
+        .learn(AbilityId::DISRUPTION, 1)
+        .learn(AbilityId::DISSEMINATE, 1)
+        .cast_on(AbilityId::DISSEMINATE, axe)
+        .until_effect(axe, EffectId::SHADOW_DEMON_DISSEMINATE);
+    s.hero(sd).cast_on(AbilityId::DISRUPTION, axe);
+    s.advance(secs(6.5));
+    assert!(s.view(axe).has_effect(EffectId::SHADOW_DEMON_DISSEMINATE));
+}
+
+#[test]
+fn shadow_demon_demonic_cleanse_does_not_share_scepter_charges_with_demonic_purge() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sd, _axe]) = TestServer::arena_duel_at(HeroId::SHADOW_DEMON, HeroId::AXE, 400);
+    s.hero(sd)
+        .level(12)
+        .learn(AbilityId::DEMONIC_PURGE, 2)
+        .item("item_aghanims_shard")
+        .item("item_ultimate_scepter");
+    assert_eq!(s.view(sd).ability_charges(AbilityId::DEMONIC_PURGE), 2);
+    s.hero(sd)
+        .cast_on(AbilityId::DEMONIC_CLEANSE, sd)
+        .until_cast();
+    assert_eq!(s.view(sd).ability_charges(AbilityId::DEMONIC_PURGE), 2);
+    assert_eq!(s.view(sd).ability_charges(AbilityId::DEMONIC_CLEANSE), 0);
+    assert!(
+        s.view(sd)
+            .ability_cooldown_remaining(AbilityId::DEMONIC_CLEANSE)
+            > secs(33.0)
+    );
+}
+
+#[test]
+fn shadow_demon_disruption_can_target_spirit_bear() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sd, ld]) =
+        TestServer::arena_duel_at(HeroId::SHADOW_DEMON, HeroId::LONE_DRUID, 250);
+    s.hero(sd).learn(AbilityId::DISRUPTION, 1);
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    let bear = s.require_unit(sd, |u| {
+        u.team == Team::Dire && u.kind == UnitKind::CreepHero
+    });
+    s.hero(sd)
+        .try_cast_on(AbilityId::DISRUPTION, bear)
+        .expect_accepted();
+}
+
+#[test]
+fn shadow_demon_disruption_illusions_do_not_pause_disseminate() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [sd, axe]) = TestServer::arena_duel_at(HeroId::SHADOW_DEMON, HeroId::AXE, 250);
+    s.hero(sd)
+        .learn(AbilityId::DISRUPTION, 1)
+        .learn(AbilityId::DISSEMINATE, 1)
+        .cast_on(AbilityId::DISRUPTION, axe);
+    s.wait_until(secs(3.5), "Disruption illusions spawn", |s| {
+        !s.illusions_of(sd).is_empty()
+    });
+    let ill = s.illusions_of(sd)[0];
+    s.hero(sd).cast_on(AbilityId::DISSEMINATE, ill);
+    s.wait_until(secs(0.6), "Disseminate on illusion", |s| {
+        s.unit_view(ill)
+            .has_effect(EffectId::SHADOW_DEMON_DISSEMINATE)
+    });
+    let before = s
+        .unit_view(ill)
+        .effect_remaining(EffectId::SHADOW_DEMON_DISSEMINATE)
+        .expect("before");
+    s.advance(secs(1.0));
+    let after = s
+        .unit_view(ill)
+        .effect_remaining(EffectId::SHADOW_DEMON_DISSEMINATE)
+        .expect("after");
+    let drop = before.saturating_sub(after);
+    assert!(drop >= ms(950) && drop <= ms(1050), "drop={drop:?}");
+}

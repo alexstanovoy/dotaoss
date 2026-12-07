@@ -440,3 +440,434 @@ fn warlock_golem_slow_resistance_mitigates_crystal_nova() {
         "PATH-05: Warlock Golem (60% SR) under 50% Crystal Nova must retain ~288 MS, got {slowed_ms:?}"
     );
 }
+
+#[test]
+fn shadow_word_applies_its_first_damage_tick_in_half_a_second() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [warlock, axe]) = TestServer::arena_duel_at(HeroId::WARLOCK, HeroId::AXE, 250);
+    s.hero(warlock).level(6).max_abilities().refresh();
+    let mark = s.checkpoint();
+    s.hero(warlock)
+        .cast_on(AbilityId::SHADOW_WORD, axe)
+        .until_effect(axe, EffectId::SHADOW_WORD);
+    s.advance(ms(550));
+    s.events_for(warlock)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::SHADOW_WORD))
+        .assert_any();
+}
+
+#[test]
+fn shadow_word_follows_its_carrier_to_a_new_nearby_enemy() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [warlock, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WARLOCK)
+                .at(ARENA_WEST)
+                .level(6)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 250)),
+            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 650)),
+        ])
+        .build();
+    s.hero(warlock)
+        .cast_on(AbilityId::SHADOW_WORD, axe)
+        .until_effect(axe, EffectId::SHADOW_WORD);
+    assert!(!s.view(sven).has_effect(EffectId::SHADOW_WORD));
+    let mark = s.checkpoint();
+    s.hero(axe).at(east(ARENA_WEST, 520));
+    s.wait_until(secs(1.5), "Shadow Word damages nearby Sven", |s| {
+        s.events_for(warlock)
+            .since(mark)
+            .damaged(sven)
+            .by(Inflictor::Ability(AbilityId::SHADOW_WORD))
+            .any()
+    });
+}
+
+#[test]
+fn fatal_bonds_casts_before_and_after_refresher_keep_separate_link_groups() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+
+    let (mut s, [warlock, axe, lina, sven, am]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WARLOCK)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh()
+                .item("item_refresher"),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, -450)),
+            SeatSpec::dire(HeroId::LINA).at(east(ARENA_WEST, -560)),
+            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 450)),
+            SeatSpec::dire(HeroId::ANTIMAGE).at(east(ARENA_WEST, 560)),
+        ])
+        .build();
+    s.hero(warlock)
+        .cast_on(AbilityId::FATAL_BONDS, axe)
+        .until_effect(axe, EffectId::FATAL_BONDS);
+    assert!(s.view(lina).has_effect(EffectId::FATAL_BONDS));
+    assert!(!s.view(sven).has_effect(EffectId::FATAL_BONDS));
+    s.hero(warlock).use_item("item_refresher").until_cast();
+    s.hero(warlock)
+        .cast_on(AbilityId::FATAL_BONDS, sven)
+        .until_effect(sven, EffectId::FATAL_BONDS);
+    assert!(s.view(am).has_effect(EffectId::FATAL_BONDS));
+
+    let mark = s.checkpoint();
+    s.hero(warlock).damage_on(axe, 300, DamageKind::Pure);
+    s.advance(ms(70));
+    let bonds = Inflictor::Ability(AbilityId::FATAL_BONDS);
+    s.events_for(warlock)
+        .since(mark)
+        .damaged(lina)
+        .by(bonds)
+        .assert_any();
+    s.events_for(warlock)
+        .since(mark)
+        .damaged(sven)
+        .by(bonds)
+        .assert_none();
+    s.events_for(warlock)
+        .since(mark)
+        .damaged(am)
+        .by(bonds)
+        .assert_none();
+}
+
+#[test]
+fn fatal_bonds_skips_an_invisible_secondary_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [warlock, axe, bh]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(false)
+        .seats([
+            SeatSpec::radiant(HeroId::WARLOCK).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+            SeatSpec::dire(HeroId::BOUNTY_HUNTER).at(arena_east(1400)),
+        ])
+        .build();
+    s.hero(warlock)
+        .level(6)
+        .max_abilities()
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe)
+        .at(arena_east(250))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(bh)
+        .level(6)
+        .max_abilities()
+        .at(arena_east(430))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(bh).cast(AbilityId::SHADOW_WALK).until_cast();
+    s.wait_for_status(bh, StatusFlags::INVISIBLE, secs(1.5));
+    assert!(s.entity_of(warlock, bh).is_none());
+    s.hero(warlock)
+        .cast_on(AbilityId::FATAL_BONDS, axe)
+        .until_cast();
+    s.advance(ms(500));
+    assert!(s.view(axe).has_effect(EffectId::FATAL_BONDS));
+    assert!(!s.view(bh).has_effect(EffectId::FATAL_BONDS));
+}
+
+#[test]
+fn chaotic_offering_fells_a_planted_tree_in_its_impact_area() {
+    use bota_core::rules;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [wl, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WARLOCK)
+                .at(ARENA_WEST)
+                .learn(AbilityId::CHAOTIC_OFFERING, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let tree = Vec2::from_ints(8032, 5024);
+    s.plant_tree(wl, tree);
+    assert!(s.view_of(wl).planted_trees.contains(&tree));
+    s.hero(wl)
+        .cast_on(AbilityId::CHAOTIC_OFFERING, tree)
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(2.0), "Golem landed at tree", |srv| {
+        srv.view_of(wl).units().any(|u| {
+            u.team == Team::Radiant
+                && u.kind != UnitKind::Hero
+                && u.pos.within(tree, rules::units(100))
+        })
+    });
+    assert!(!s.view_of(wl).planted_trees.contains(&tree));
+}
+
+#[test]
+fn killing_a_warlock_imp_with_laguna_blade_does_not_detonate_it() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [wl, lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WARLOCK)
+                .at(ARENA_WEST)
+                .learn(AbilityId::UPHEAVAL, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::LINA)
+                .at(ARENA_WEST + Vec2::from_ints(0, 330))
+                .learn(AbilityId::LAGUNA_BLADE, 1),
+        ])
+        .build();
+    let center = s.view(wl).pos;
+    s.hero(wl).cast_on(AbilityId::UPHEAVAL, center);
+    s.wait_until(secs(4.0), "Minor Imp spawns", |srv| {
+        srv.find_unit(wl, |u| {
+            u.team == Team::Radiant && u.kind == UnitKind::Summon
+        })
+        .is_some()
+    });
+    let imp = s.require_unit(wl, |u| {
+        u.team == Team::Radiant && u.kind == UnitKind::Summon
+    });
+    s.hero(wl).stun(imp, secs(3.0)).stop();
+    let mark = s.checkpoint();
+    s.hero(lina)
+        .cast_on(AbilityId::LAGUNA_BLADE, imp)
+        .until_cast_within(secs(1.0));
+    s.wait_for_unit_gone(imp, secs(1.0));
+    s.advance(secs(0.15));
+    s.events_for(lina)
+        .since(mark)
+        .damaged(lina)
+        .by_ability(AbilityId::ELDRITCH_SUMMONING)
+        .assert_none();
+}
+
+/// S09-20: Warlock Minor Imp explodes when killed by enemy lane creeps (non-hero kill).
+#[test]
+fn warlock_minor_imp_explodes_when_killed_by_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [warlock, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WARLOCK)
+                .at(ARENA_WEST)
+                .learn(AbilityId::FATAL_BONDS, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(150, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[warlock, axe], secs(20.0));
+
+    let victim = s.spawn_demo_melee_creep(axe, Team::Dire, ARENA_WEST + Vec2::from_ints(180, 0));
+    let killer = s.spawn_demo_melee_creep(axe, Team::Dire, ARENA_WEST + Vec2::from_ints(210, 0));
+    s.hero(warlock)
+        .control(victim, ControlKind::Root, secs(20.0));
+    s.hero(warlock)
+        .control(killer, ControlKind::Root, secs(20.0));
+
+    // Bond and destroy `victim` so a Radiant Minor Imp spawns right beside Dire Axe & `killer`.
+    let victim_for_warlock = s.unit_handle(
+        warlock,
+        s.view_of(warlock)
+            .units()
+            .find(|u| {
+                u.team == Team::Dire
+                    && u.pos
+                        .within(ARENA_WEST + Vec2::from_ints(180, 0), Fixed::from_int(30))
+            })
+            .expect("victim creep visible to Warlock")
+            .id,
+    );
+    s.hero(warlock)
+        .cast_on(AbilityId::FATAL_BONDS, victim_for_warlock)
+        .until_cast();
+    s.wait_for_unit_effect(victim_for_warlock, EffectId::FATAL_BONDS, secs(1.0));
+    s.hero(warlock).destroy(victim_for_warlock);
+    s.wait_until(secs(1.0), "Minor Imp spawns from Fatal Bonds kill", |s| {
+        s.view_of(warlock)
+            .units()
+            .any(|u| u.team == Team::Radiant && u.has_effect(EffectId::WARLOCK_IMP_SPEED))
+    });
+
+    let imp_for_warlock = s.unit_handle(
+        warlock,
+        s.view_of(warlock)
+            .units()
+            .find(|u| u.team == Team::Radiant && u.has_effect(EffectId::WARLOCK_IMP_SPEED))
+            .unwrap()
+            .id,
+    );
+    let imp_for_axe = s.unit_handle(
+        axe,
+        s.view_of(axe)
+            .units()
+            .find(|u| u.team == Team::Radiant && u.has_effect(EffectId::WARLOCK_IMP_SPEED))
+            .expect("Minor Imp visible to Dire")
+            .id,
+    );
+    // Root the Imp so it doesn't run off, chip it to low HP, and let the Dire creep deliver the killing blow.
+    s.hero(axe)
+        .control(imp_for_axe, ControlKind::Root, secs(10.0));
+    let imp_pos = s.unit_view(imp_for_axe).pos;
+    s.unit(killer).at(imp_pos + Vec2::from_ints(60, 0)).hold();
+    if s.unit_view(imp_for_axe).hp > 25 {
+        let chip = (s.unit_view(imp_for_axe).hp - 15) as u16;
+        s.hero(axe).damage_on(imp_for_axe, chip, DamageKind::Pure);
+    }
+
+    let mark = s.checkpoint();
+    s.unit(killer).attack(imp_for_axe);
+    s.wait_for_unit_gone(imp_for_warlock, secs(3.0));
+    s.advance(ms(150));
+    s.events_for(warlock)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::ELDRITCH_SUMMONING))
+        .assert_any();
+}
+
+/// M1 / heroes-04 WRL-01: Warlock Fatal Bonds must transfer pre-mitigation damage of the
+/// SAME DamageKind (non-HP-Removal) and break Blink Dagger on bonded allies.
+#[test]
+fn warlock_fatal_bonds_transfers_pre_mitigation_same_damage_kind_and_breaks_blink() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use std::time::Duration;
+
+    let (mut s, [warlock, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK).level(15).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250).level(15).max_abilities(),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::BLINK_DAGGER)
+            .items(["item_platemail"; 4]),
+    ])
+    .build();
+
+    s.hero(warlock)
+        .cast_on(AbilityId::FATAL_BONDS, axe)
+        .until_effect(axe, EffectId::FATAL_BONDS);
+    s.expect_effect(sven, EffectId::FATAL_BONDS);
+
+    let log = s.measure(sven, |s| {
+        s.hero(warlock).attack(axe).until_damage_on(sven);
+    });
+    log.damaged(sven)
+        .by_ability(AbilityId::FATAL_BONDS)
+        .kind(DamageKind::Physical)
+        .removal(false)
+        .positive()
+        .assert_any();
+    assert_eq!(
+        s.view(sven).item_cooldown(ItemId::BLINK_DAGGER),
+        Duration::ZERO
+    );
+    assert!(
+        s.view(sven).item_mute(ItemId::BLINK_DAGGER) > Duration::ZERO,
+        "Fatal Bonds mutes Blink Dagger"
+    );
+}
+
+/// M2 / heroes-04 WRL-07: Warlock Chaotic Offering (Rain of Chaos) must stun after a 0.5s delay,
+/// NOT immediately on the cast-completion tick.
+#[test]
+fn warlock_rain_of_chaos_stuns_after_half_second_delay_not_on_cast_tick() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [warlock, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250).level(11).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let target_pos = s.view(axe).pos;
+    s.hero(warlock)
+        .cast_on(AbilityId::CHAOTIC_OFFERING, target_pos)
+        .until_cast();
+    s.expect_no_status(axe, StatusFlags::STUNNED);
+    s.wait_for_status(axe, StatusFlags::STUNNED, secs(1.0));
+}

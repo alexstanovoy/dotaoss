@@ -548,3 +548,134 @@ fn storm_bolt_alt_cast_releases_sven_when_target_dies_or_scepter_lost_mid_flight
     assert!(!s2.view(hero2).is_invulnerable());
     s2.wait_for_no_projectiles(hero2, secs(1.5));
 }
+
+#[test]
+fn sven_warcry_buffs_the_allied_hero_and_leaves_the_lane_creep_unchanged() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::ms;
+
+    let (mut s, [sven, axe, tide]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::AXE).at(arena_east(140)),
+            SeatSpec::dire(HeroId::TIDEHUNTER).at(arena_east(1200)),
+        ])
+        .build();
+    let _ = tide;
+    s.hero(sven)
+        .skills(&[(AbilityId::WARCRY, 1)])
+        .at(ARENA_WEST)
+        .stop();
+    s.hero(axe).at(arena_east(140)).stop();
+    s.create_creeps(sven, false, arena_offset(0, 140));
+    let cid = s
+        .view_of(sven)
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepMelee)
+        .min_by_key(|u| u.pos.distance_squared(arena_offset(0, 140)))
+        .expect("allied lane creep")
+        .id;
+    let armor0 = s.view_of(sven).unit(cid).unwrap().armor;
+    s.hero(sven).cast(AbilityId::WARCRY).until_cast();
+    s.advance(ms(100));
+    assert!(s.view(axe).has_effect(EffectId::WARCRY));
+    let creep = s.view_of(sven).unit(cid).unwrap();
+    assert!(!creep.effects.iter().any(|e| e.id == EffectId::WARCRY));
+    assert_eq!(creep.armor, armor0);
+}
+
+#[test]
+fn sven_scepter_storm_hammer_blocked_by_linkens_on_cast_without_flying() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dist(a: Vec2, b: Vec2) -> i32 {
+        let raw = bota_core::isqrt64(a.distance_squared(b).max(0));
+        (raw / i64::from(Fixed::ONE.raw)) as i32
+    }
+
+    let (mut s, [sven, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA)
+                .level(8)
+                .learn(Ab::STORM_BOLT, 4)
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(650))
+                .item("item_sphere"),
+        ])
+        .build();
+    let start = s.view(sven).pos;
+    s.hero(sven).cast_on(Ab::STORM_BOLT, axe).until_cast();
+    s.advance(secs(1.5));
+    assert!(
+        !s.view(axe).item_ready("item_sphere"),
+        "Linken's Sphere triggers on Scepter Storm Hammer"
+    );
+    assert_eq!(
+        dist(start, s.view(sven).pos),
+        0,
+        "Sven does not fly into Linken's target"
+    );
+}
+
+/// H3-166 (M2): `sven_great_cleave` `cleave_distance` (700) has `affected_by_aoe_increase = 1`
+/// in Dota 7.42a VPK KV, whereas `cleave_starting_width` does NOT.
+#[test]
+fn sven_great_cleave_distance_scales_with_aoe_bonus() {
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, axe1, axe2]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(15)
+            .max_abilities()
+            .item("item_gungir"), // Gleipnir (+60 AoE -> 760u cleave distance)
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(120, 0))
+            .level(15),
+        // Secondary Axe at 755u past Sven (> base 700u cleave_distance, < 760u with Gleipnir).
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(755, 0))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(6)
+    .build();
+
+    let sec_hp_before = s.view(axe2).hp;
+    s.hero(sven).attack(axe1).until_hit_on(axe1);
+    assert!(
+        s.view(axe1).hp < s.view(axe1).max_hp,
+        "precondition: Sven must have landed an attack on primary target"
+    );
+    assert!(
+        s.view(axe2).hp < sec_hp_before,
+        "Dota 7.42a: Great Cleave distance with Gleipnir must hit secondary enemy at 755u"
+    );
+}

@@ -938,3 +938,59 @@ fn dominate_and_persuade_reject_creep_heroes_and_enforce_full_hotd_overlord_cont
     assert!(s.try_unit_view(creep).is_none());
     let _ = Vec2::ZERO;
 }
+
+#[test]
+fn enchantress_rabblerouser_amplifies_enchanted_neutral_creep_damage() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::offset;
+    use bota_testkit::secs;
+
+    let hit_at_level = |lvl: u8| -> i32 {
+        let (mut s, [ench, axe]) =
+            TestServer::arena_duel_at(HeroId::ENCHANTRESS, HeroId::AXE, 1500);
+        s.hero(ench).level(lvl).learn(AbilityId::ENCHANT, 1);
+        let pos = east(ARENA_WEST, 180);
+        let wildkin = s.spawn_demo_neutral_at(ench, NeutralKind::Wildkin, pos);
+        s.unit(wildkin).hold();
+        s.hero(ench).cast_on(AbilityId::ENCHANT, wildkin);
+        s.wait_until(secs(1.0), "Wildkin Enchanted", |s| {
+            s.unit_view(wildkin).owner == Some(SlotId(ench.index() as u8))
+        });
+        s.hero(ench).at(east(ARENA_WEST, -1500));
+        s.unit(wildkin).move_to(offset(pos, 0, 900)).until_arrived();
+        let iso = s.unit_view(wildkin).pos;
+        s.hero(axe).at(east(iso, 110));
+        let hp0 = s.view(axe).hp;
+        s.unit(wildkin).attack(axe).until_hit();
+        hp0 - s.view(axe).hp
+    };
+    let d1 = hit_at_level(1);
+    let d25 = hit_at_level(25);
+    assert!(
+        d25 >= d1 * 130 / 100 && d25 <= d1 * 205 / 100 && d25 > d1 + 10,
+        "d1={d1}, d25={d25}"
+    );
+}
+
+#[test]
+fn enchantress_enchant_talents_do_not_buff_hero_at_enchant_level_zero() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [ench, _axe]) = TestServer::arena_duel_at(HeroId::ENCHANTRESS, HeroId::AXE, 400);
+    s.hero(ench).level(10);
+    assert_eq!(s.view(ench).ability_level(AbilityId::ENCHANT), Some(0));
+    let armor0 = s.view(ench).armor;
+    s.hero(ench).talent(TalentSlot(1));
+    s.advance(ms(170));
+    assert_eq!(s.view(ench).armor, armor0);
+}

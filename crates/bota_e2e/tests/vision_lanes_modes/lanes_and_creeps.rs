@@ -1088,3 +1088,69 @@ fn flagbearer_mr_aura_scales_with_game_clock() {
         "CREEP-11: Flagbearer MR aura must scale with game clock ({mr_early:?} -> {mr_late:?})"
     );
 }
+
+#[test]
+fn a_pulled_lane_creep_follows_last_seen_position_when_its_hero_target_goes_invisible() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn pulled_lane_creep_after_invisible_hero_turns(turn: i32) -> Vec2 {
+        let (mut s, [drow, axe]) = TestServer::builder()
+            .no_creeps()
+            .with_fog()
+            .at_game_time(330)
+            .seats([
+                SeatSpec::radiant(HeroId::DROW_RANGER)
+                    .at(ARENA_WEST)
+                    .item("item_invis_sword"),
+                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(550, 0)),
+            ])
+            .build();
+        s.create_creeps(axe, false, ARENA_WEST + Vec2::from_ints(415, 0));
+        let puller_id = s.entity_of(axe, drow).expect("Dire sees Drow before pull");
+        s.hero(drow).attack(axe);
+        let creep = s
+            .view_of(axe)
+            .units()
+            .filter(|u| {
+                u.team == Team::Dire
+                    && u.kind == UnitKind::CreepMelee
+                    && s.view_of(axe).aggro.iter().any(|a| {
+                        a.unit == u.id
+                            && a.target == Some(puller_id)
+                            && a.held_for.is_some_and(|t| t > 50)
+                    })
+            })
+            .max_by_key(|u| u.pos.distance_squared(s.view(drow).pos))
+            .expect("Drow's attack order pulls melee creep")
+            .id;
+        let creep_h = s.unit_handle(axe, creep);
+        s.hero(drow).stop().use_item("item_invis_sword");
+        s.wait_until(secs(0.7), "Shadow Blade hides Drow", |srv| {
+            srv.entity_of(axe, drow).is_none()
+        });
+        s.hero(drow)
+            .move_to(ARENA_WEST + Vec2::from_ints(0, 450 * turn));
+        for _ in 0..8 {
+            s.advance(ms(30));
+            assert!(s.entity_of(axe, drow).is_none());
+            assert!(
+                !s.unit_view(creep_h)
+                    .pos
+                    .within(s.view(drow).pos, Fixed::from_int(64))
+            );
+        }
+        s.unit_view(creep_h).pos
+    }
+
+    let north = pulled_lane_creep_after_invisible_hero_turns(1);
+    let south = pulled_lane_creep_after_invisible_hero_turns(-1);
+    assert_eq!(north, south);
+}

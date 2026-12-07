@@ -2121,3 +2121,488 @@ fn midas_transmute_on_last_neutral_awards_both_madstone_bundles() {
         s.session(axe5).my_madstone().unwrap_or(0) >= mad5_before + 4
     });
 }
+
+#[test]
+fn mystical_reduces_diffusal_blade_mana_burn() {
+    use bota_core::item_by_key;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let mystical = item_by_key("item_enhancement_mystical").expect("mystical");
+    let measure_burn = |artifact: &str, ench: Option<ItemId>| -> i32 {
+        // Dazzle (Universal) can roll both Mystical and Alert enchantments at Tier 3.
+        let (mut s, [sven, dazzle]) = TestServer::builder()
+            .arena_defaults()
+            .seed(7)
+            .seats([
+                SeatSpec::radiant(HeroId::SVEN)
+                    .at(ARENA_WEST)
+                    .item("item_diffusal_blade")
+                    .item("item_hyperstone")
+                    .item("item_hyperstone"),
+                SeatSpec::dire(HeroId::DAZZLE).at(east(ARENA_WEST, 100)),
+            ])
+            .build();
+        s.hero(sven).hold();
+        s.hero(dazzle)
+            .hold()
+            .equip_neutral(3, artifact, ench, false)
+            .refresh();
+        let before = s.view(dazzle).mana;
+        assert_eq!(before, s.view(dazzle).max_mana);
+        // Land 3 quick attacks (Diffusal burns 40 raw/hit -> 120 raw vs 102 with 15% vs 100.2 with 16.5% Bauble).
+        for _ in 0..3 {
+            s.hero(sven).attack(dazzle).until_hit();
+        }
+        s.hero(sven).stop();
+        before - s.view(dazzle).mana
+    };
+    let alert = item_by_key("item_enhancement_alert").expect("alert");
+    let bauble_mystical = measure_burn("item_enchanters_bauble", Some(mystical));
+    let plain_mystical = measure_burn("item_vile_phial", Some(mystical));
+    let no_mystical = measure_burn("item_vile_phial", Some(alert));
+    assert!(
+        bauble_mystical < plain_mystical && plain_mystical < no_mystical,
+        "bauble+mystical={bauble_mystical}, plain+mystical={plain_mystical}, none={no_mystical}"
+    );
+}
+
+#[test]
+fn madstone_bundle_is_collected_when_a_hero_walks_over_it() {
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .neutral_items(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    s.start_game();
+    s.spawn_neutrals();
+    let pos = s
+        .full_view()
+        .units
+        .iter()
+        .find(|u| {
+            u.team == Team::Neutral
+                && u.neutral_creep.is_some()
+                && !matches!(u.kind, UnitKind::Roshan | UnitKind::Tormentor)
+        })
+        .expect("at least one neutral camp spawned")
+        .pos;
+    // Plant a Radiant observer ward right on the camp so both creeps and dropped loot stay visible.
+    s.hero(sven).item("item_ward_observer").at(pos).stop();
+    s.hero(sven).use_item_on("item_ward_observer", pos);
+    s.advance(ms(150));
+    s.hero(axe)
+        .at(pos + Vec2::from_ints(350, 0))
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0));
+    s.hero(sven).at(pos + Vec2::from_ints(-220, 0)).stop();
+    let mark = s.checkpoint();
+    let mut killed = 0usize;
+    for _ in 0..12 {
+        let Some(cid) = s
+            .view_of(sven)
+            .units
+            .iter()
+            .find(|u| {
+                u.team == Team::Neutral
+                    && u.neutral_creep.is_some()
+                    && !matches!(u.kind, UnitKind::Roshan | UnitKind::Tormentor)
+                    && u.pos.within(pos, Fixed::from_int(550))
+            })
+            .map(|u| u.id)
+        else {
+            break;
+        };
+        s.hero(sven).destroy(cid);
+        killed += 1;
+    }
+    assert!(killed > 0, "must destroy camp creeps");
+    s.advance(ms(67));
+    let bundle = s
+        .view_of(sven)
+        .loot
+        .iter()
+        .find(|l| l.item == ItemId::MADSTONE_BUNDLE)
+        .copied()
+        .unwrap_or_else(|| {
+            panic!(
+                "contested camp clear drops a visible Madstone Bundle (killed={killed}, loot={:?}, full_loot={:?})",
+                s.view_of(sven).loot,
+                s.full_view().loot
+            )
+        });
+    s.hero(sven).move_to(bundle.pos);
+    s.advance(secs(2.5));
+    assert!(s.view(sven).pos.within(bundle.pos, Fixed::from_int(100)));
+    assert!(!s.view_of(sven).loot.iter().any(|l| l.id == bundle.id));
+    let madstone = s
+        .events_for(sven)
+        .since(mark)
+        .all()
+        .filter_map(|e| match &e.kind {
+            EventKind::NeutralCrafting(view) => Some(view.madstone),
+            _ => None,
+        })
+        .last()
+        .unwrap_or(0);
+    assert!(
+        madstone >= 2,
+        "walking over Madstone Bundle must award Madstone, got {madstone}"
+    );
+}
+
+#[test]
+fn titanic_reduces_hyperstone_attack_speed_by_nine_percent() {
+    use bota_core::item_by_key;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    fn attack_speed_with_enchantment(key: &str) -> Fixed {
+        let ench = item_by_key(key).expect("enchantment");
+        let art = item_by_key("item_imp_claw").expect("tier 2 artifact");
+        let (mut s, [meepo, _foe]) = TestServer::builder()
+            .arena_defaults()
+            .neutral_items(true)
+            .seed(7)
+            .seats([
+                SeatSpec::radiant(HeroId::MEEPO)
+                    .at(ARENA_WEST)
+                    .item("item_hyperstone"),
+                SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+            ])
+            .build();
+        s.hero(meepo).equip_neutral(2, art, Some(ench), false);
+        let h = s.view(meepo);
+        assert_eq!(
+            h.neutral.and_then(|n| n.enchantment).map(|e| e.item),
+            Some(ench)
+        );
+        Fixed {
+            raw: h.attack_speed * Fixed::ONE.raw + i32::from(h.attack_speed_fraction),
+        }
+    }
+
+    let normal = attack_speed_with_enchantment("item_enhancement_mystical");
+    let titanic = attack_speed_with_enchantment("item_enhancement_titanic");
+    let expected = normal * Fixed::from_ratio(91, 100);
+    assert!(
+        (titanic.raw - expected.raw).abs() <= 256,
+        "Titanic must give 91% of control AS: normal={normal:?}, expected={expected:?}, got={titanic:?}"
+    );
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn enhancement_tough_knockback_resist_is_not_double_applied_on_gust() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let tough = item_by_key("item_enhancement_tough").expect("item_enhancement_tough");
+    let measure = |with_tough: bool| -> f64 {
+        let (mut s, [drow, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .neutral_items(with_tough)
+            .seed(0)
+            .seats([
+                SeatSpec::radiant(HeroId::DROW_RANGER)
+                    .at(ARENA_WEST)
+                    .learn(AbilityId::GUST, 1),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(150)),
+            ])
+            .build();
+        if with_tough {
+            s.hero(axe)
+                .equip_neutral(3, "item_serrated_shiv", Some(tough), false);
+            assert_eq!(
+                s.view(axe).neutral.unwrap().enchantment.unwrap().item,
+                tough
+            );
+        }
+        s.hero(drow).at(ARENA_WEST);
+        s.hero(axe).stop().at(arena_east(150));
+        let start = s.view(axe).pos;
+        s.hero(drow).cast_on(AbilityId::GUST, start).until_cast();
+        s.advance(secs(1.5));
+        f64::from((s.view(axe).pos.x - start.x).raw) / f64::from(Fixed::ONE.raw)
+    };
+    let clean = measure(false);
+    let with_tough = measure(true);
+    let expected = clean * 0.60;
+    assert!(
+        clean >= 200.0 && (with_tough - expected).abs() <= 2.0,
+        "clean={clean}, tough={with_tough}"
+    );
+}
+
+/// items-03 B02: `item_enhancement_nimble` (-2 HP regen) must clamp hero HP regen at >= 0,
+/// NEVER draining HP (live Dota 7.42a confirmed: Enchantress L1 1.95 -> 0.0).
+#[test]
+fn item_enhancement_nimble_cannot_reduce_hp_regen_below_zero() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+
+    // Medusa is Agility (can legitimately craft Tier 3 Nimble L2 = -2 HP regen) with 0.25 L1 HP regen.
+    let (s, [medusa, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA).neutral(
+            3,
+            "item_safety_bubble",
+            Some(item("item_enhancement_nimble")),
+        ),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    assert!(
+        s.view(medusa).hp_regen >= Fixed::ZERO,
+        "Medusa L1 with Nimble L2 (-2 HP regen) had negative hp_regen={:?} (items-03 B02)",
+        s.view(medusa).hp_regen
+    );
+}
+
+/// items-03 B01: `item_enhancement_hulking` reduces Attack Speed by -30% (percentage), NOT flat -30
+/// (live Dota 7.42a confirmed: AS 4.278 -> 2.9946 = 0.70x).
+#[test]
+fn item_enhancement_hulking_reduces_attack_speed_by_percentage() {
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).items(["item_moon_shard"; 3]),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let as_plain = s.view(sven).attack_speed;
+    assert!(
+        as_plain >= 400,
+        "Sven with 3x Moon Shard should have AS >= 400, got {as_plain}"
+    );
+    s.hero(sven).equip_neutral(
+        4,
+        item("item_safety_bubble"),
+        Some(item("item_enhancement_hulking")),
+        false,
+    );
+    assert_eq!(
+        s.view(sven).attack_speed,
+        as_plain * 70 / 100,
+        "Hulking must cut attack speed by 30% of the total, not a flat 30 (items-03 B01)"
+    );
+}
+
+/// items-03 B05 & H2-182: `item_enhancement_manic` uses linear cast-time reduction `1.0 - speed/100`
+/// (0.80x = 2.4s for 3.0s Furion Teleportation, NOT hyperbolic 0.833x = 2.5s).
+#[test]
+fn item_enhancement_manic_uses_linear_cast_time_reduction() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+
+    let (mut s, [furion, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::FURION)
+            .level(18)
+            .learn(AbilityId::TELEPORTATION, 4)
+            .neutral(
+                4,
+                "item_safety_bubble",
+                Some(item("item_enhancement_manic")),
+            )
+            .facing(arena_east(500)),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(furion)
+        .cast_on(AbilityId::TELEPORTATION, arena_east(500));
+    s.wait_status(furion, StatusFlags::CASTING);
+    let t0 = s.game_time();
+    s.wait_status_end(furion, StatusFlags::CASTING);
+    let elapsed = s.game_time() - t0;
+    // 3.0s * (1.0 - 0.20) = 2.4s linear (hyperbolic would be 2.5s).
+    assert_eq!(
+        elapsed,
+        secs(2.4),
+        "Teleportation (3.0s) with Manic (+20 cast speed) took {elapsed:?} instead of linear 2.4s (items-03 B05)"
+    );
+}
+
+/// items-03 B06: `item_enhancement_manic` (-18% BAT) must compose with BAT overrides (Snapfire Lil' Shredder)
+/// (live Dota 7.42a confirmed: BAT override 1.0 -> 0.82 with Manic).
+#[test]
+fn item_enhancement_manic_bat_percentage_stacks_with_bat_override() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+
+    let (mut s, [snap, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SNAPFIRE)
+            .level(18)
+            .learn(AbilityId::LIL_SHREDDER, 4),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(snap).cast(AbilityId::LIL_SHREDDER).until_cast();
+    let at_shredder_plain = s.view(snap).attack_time;
+    s.hero(snap).equip_neutral(
+        4,
+        item("item_safety_bubble"),
+        Some(item("item_enhancement_manic")),
+        false,
+    );
+    assert_eq!(
+        s.view(snap).attack_time,
+        at_shredder_plain * 82 / 100,
+        "Manic (-18% BAT) must compose with Snapfire Lil' Shredder's 1.0s BAT override (items-03 B06)"
+    );
+}
+
+/// items-03 B03: `item_enhancement_evolved` must NOT boost neutral artifacts (like Safety Bubble shield = 125)
+/// (live Dota 7.42a confirmed: `sb_blocked_with_evolved = 125 == sb_kv`).
+#[test]
+fn item_enhancement_evolved_does_not_boost_neutral_artifacts() {
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).neutral(
+            4,
+            "item_safety_bubble",
+            Some(item("item_enhancement_evolved")),
+        ),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let hp0 = s.view(sven).hp;
+    s.deal_damage(axe, sven, 200, DamageKind::Pure);
+    let blocked = 200 - (hp0 - s.view(sven).hp);
+    assert!(
+        blocked <= 125,
+        "Evolved boosted Safety Bubble shield above 125: blocked={blocked} (items-03 B03)"
+    );
+}
+
+/// items-03 B04: `item_enhancement_evolved` must NOT be stripped from illusions
+/// (live Dota 7.42a confirmed: illusion avg dmg 154.7 with Evolved vs 132.3 without).
+#[test]
+fn item_enhancement_evolved_works_on_illusions() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+
+    let spawn_manta_ill_stats = |ench: &str| -> (i32, i32) {
+        let (mut s, [sven, _axe]) = TestServer::arena([
+            Seat::rad(HeroId::SVEN)
+                .level(15)
+                .item("item_ultimate_orb")
+                .item(ItemId::MANTA)
+                .neutral(4, "item_safety_bubble", Some(item(ench))),
+            Seat::dire(HeroId::AXE).east(250),
+        ])
+        .immortal_heroes(true)
+        .build();
+
+        let ills = s.spawn_manta_illusions(sven);
+        let ill = s.unit_view(ills[0]);
+        (ill.max_hp, ill.attack_damage_min)
+    };
+    let (hp_plain, dmg_plain) = spawn_manta_ill_stats("item_enhancement_fleetfooted");
+    let (hp_evolved, dmg_evolved) = spawn_manta_ill_stats("item_enhancement_evolved");
+    assert!(
+        hp_evolved > hp_plain && dmg_evolved > dmg_plain,
+        "Manta illusion lost Evolved item potency bonus: plain=({hp_plain} hp, {dmg_plain} dmg), evolved=({hp_evolved} hp, {dmg_evolved} dmg) (items-03 B04)"
+    );
+}
+
+/// items-03 B07: `Behavior::ATTACK` orbs (like Silencer Glaives of Wisdom) must NOT receive
+/// `cast_range_bonus` from Keen-Eyed or Aether Lens (live Dota 7.42a confirmed).
+#[test]
+fn keen_eyed_does_not_extend_attack_orb_cast_range() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::item;
+
+    // Silencer (Intelligence) legitimately crafts Tier 2 Keen-Eyed (+100 cast range) and has
+    // Behavior::ATTACK orb Glaives of Wisdom (base attack range 600u + ~48u hulls = ~648u).
+    let (mut s, [silencer, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .learn(AbilityId::GLAIVES_OF_WISDOM, 4)
+            .neutral(
+                2,
+                "item_safety_bubble",
+                Some(item("item_enhancement_keen_eyed")),
+            ),
+        // 710u away: beyond 600u orb range, inside 700u+ with Keen-Eyed.
+        Seat::dire(HeroId::AXE).east(710),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let pos0 = s.view(silencer).pos;
+    s.hero(silencer)
+        .cast_on(AbilityId::GLAIVES_OF_WISDOM, axe)
+        .until_launched();
+    let walked = dist_units(s.view(silencer).pos, pos0);
+    assert!(
+        walked >= 20,
+        "Keen-Eyed extended Behavior::ATTACK orb Glaives of Wisdom reach (walked={walked}u) (items-03 B07)"
+    );
+}

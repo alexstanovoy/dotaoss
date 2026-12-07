@@ -507,3 +507,123 @@ fn overclocking_recovery_debuff_survives_strong_dispel_and_draft_kits() {
         "main keeps its Chainmail"
     );
 }
+
+#[test]
+fn walking_over_own_power_cog_does_not_permanently_destroy_it() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [clock, _axe]) = TestServer::arena_duel_at(HeroId::RATTLETRAP, HeroId::AXE, 1200);
+    s.hero(clock).level(8).skills(&[(AbilityId::POWER_COGS, 4)]);
+    s.hero(clock).cast(AbilityId::POWER_COGS).until_cast();
+    s.advance(ms(350));
+    let cog_count = |s: &bota_testkit::TestServer| {
+        s.view_of(clock)
+            .units
+            .iter()
+            .filter(|u| {
+                u.team == Team::Radiant && u.effects.iter().any(|e| e.id == EffectId::POWER_COG)
+            })
+            .count()
+    };
+    assert_eq!(cog_count(&s), 8);
+    s.hero(clock).move_to(arena_east(500));
+    s.advance(secs(1.5));
+    assert_eq!(
+        cog_count(&s),
+        8,
+        "walking over own Power Cogs must sink them, not destroy them"
+    );
+}
+
+#[test]
+fn hookshot_stun_radius_and_rocket_flare_vision_widen_with_aoe_bonuses() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [clock, axe, sven]) = ScenarioBuilder::new()
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::RATTLETRAP)
+                .at(ARENA_WEST)
+                .level(18)
+                .learn(AbilityId::HOOKSHOT, 3)
+                .learn(AbilityId::ROCKET_FLARE, 4),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(600)),
+            SeatSpec::dire(HeroId::SVEN).at(arena_offset(600, 220)),
+        ])
+        .build();
+    s.hero(clock).item("item_gungir");
+    s.hero(axe)
+        .root_self(secs(25.0))
+        .disarm_self(secs(25.0))
+        .at(arena_east(600));
+    s.hero(sven)
+        .root_self(secs(25.0))
+        .disarm_self(secs(25.0))
+        .at(arena_offset(600, 220));
+    let m1 = s.checkpoint();
+    s.hero(clock)
+        .cast_on(AbilityId::HOOKSHOT, arena_east(600))
+        .until_cast();
+    s.advance(secs(2.3));
+    assert!(s.ability_damage_since(clock, m1, AbilityId::HOOKSHOT, sven) > 0);
+
+    // Drop Iron Branch at 630u east of ARENA_WEST (outside base 600u flare vision, inside 660u widened vision).
+    let loot_spot = arena_east(630);
+    s.hero(axe).item("item_branches").at(loot_spot);
+    let slot = ItemSlot(
+        s.view(axe)
+            .items
+            .iter()
+            .position(|it| it.is_some())
+            .expect("branch slot") as u8,
+    );
+    s.hero(axe).order(Order::Put {
+        slot,
+        target: Target::Pos(loot_spot),
+    });
+    s.advance(ms(200));
+    s.hero(clock).at(arena_offset(-2500, 0));
+    s.hero(axe).at(arena_east(3000));
+    s.hero(sven).at(arena_offset(3000, 200));
+    s.advance(ms(350));
+    assert!(
+        !s.view_of(clock)
+            .loot
+            .iter()
+            .any(|l| l.pos.within(loot_spot, Fixed::from_int(32)))
+    );
+
+    s.hero(clock)
+        .cast_on(AbilityId::ROCKET_FLARE, ARENA_WEST)
+        .until_cast();
+    s.wait_until(
+        secs(4.0),
+        "widened Rocket Flare reveals dropped branch at 630u",
+        |s| {
+            s.view_of(clock)
+                .loot
+                .iter()
+                .any(|l| l.pos.within(loot_spot, Fixed::from_int(32)))
+        },
+    );
+}

@@ -465,3 +465,558 @@ fn venomancer_abilities_work_on_drafted_non_venomancer_body() {
             > 0
     );
 }
+
+#[test]
+fn venomancer_poison_sting_is_lethal_after_stopping_attacks() {
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 5. Venomancer Poison Sting is lethal after Venomancer stops attacking.
+    {
+        let (mut s, [veno, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::VENOMANCER)
+                    .at(ARENA)
+                    .level(18)
+                    .max_abilities(),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
+            ])
+            .build();
+        s.hero(veno).attack(axe);
+        s.wait_for_effect(axe, Ef::VENOMANCER_POISON_STING, secs(1.5));
+        s.hero(veno).at(arena_east(-1450)).stop();
+        s.hero(axe).set_pools(1, 100);
+        let extra = (s.view(axe).hp - 2) as u16;
+        s.hero(axe).damage(extra, DamageKind::Pure);
+        s.wait_until(secs(1.5), "Poison Sting finishes Axe", |s| {
+            s.try_view(axe).is_none()
+        });
+    }
+}
+
+#[test]
+fn venomancer_plague_ward_prioritizes_enemy_hero_over_closer_lane_creep() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 4. Newly spawned Plague Ward targets nearest enemy hero before nearer lane creep (DOTA_BUG S02-11).
+    let (mut sv, [veno, axe_v]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VENOMANCER)
+                .at(ARENA)
+                .learn(Ab::PLAGUE_WARD, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(450)),
+        ])
+        .build();
+    sv.start_game();
+    sv.create_creeps(veno, true, arena_east(140));
+    let hero_id = sv.seen_hero(veno, axe_v).id;
+    let mv = sv.checkpoint();
+    sv.hero(veno).cast_on(Ab::PLAGUE_WARD, ARENA).until_cast();
+    sv.wait_until(secs(1.2), "Plague Ward lands first attack", |s| {
+        let Some(ward) = s
+            .view_of(veno)
+            .units()
+            .find(|u| u.has_effect(Ef::VENOMANCER_PLAGUE_WARD))
+        else {
+            return false;
+        };
+        s.events_for(veno).since(mv).all().any(|e| {
+            matches!(e.kind, EventKind::Damaged { source: Some(src), inflictor: None, .. } if src == ward.id)
+        })
+    });
+    let ward_id = sv
+        .view_of(veno)
+        .units()
+        .find(|u| u.has_effect(Ef::VENOMANCER_PLAGUE_WARD))
+        .expect("Plague Ward")
+        .id;
+    let first_victim = sv
+        .events_for(veno)
+        .since(mv)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Damaged {
+                source: Some(src),
+                target,
+                inflictor: None,
+                ..
+            } if src == ward_id => Some(target),
+            _ => None,
+        })
+        .expect("ward attack");
+    assert_eq!(
+        first_victim, hero_id,
+        "Plague Ward prioritizes enemy hero over closer lane creep"
+    );
+}
+
+#[test]
+fn noxious_plague_slows_the_host_without_slowing_nearby_enemies() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let (mut s, [veno, axe, pudge]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VENOMANCER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 200)),
+            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 420)),
+        ])
+        .build();
+    let host_ms = s.view(axe).move_speed;
+    let peer_ms = s.view(pudge).move_speed;
+    s.hero(veno)
+        .cast_on(AbilityId::NOXIOUS_PLAGUE, axe)
+        .until_effect(axe, EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY);
+    assert!(s.view(axe).move_speed < host_ms);
+    assert_eq!(s.view(pudge).move_speed, peer_ms);
+}
+
+#[test]
+fn noxious_plague_basic_dispel_triggers_spread_without_ending_the_original_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [veno, axe, pudge]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VENOMANCER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(east(ARENA_WEST, 200))
+                .item("item_lotus_orb"),
+            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 420)),
+        ])
+        .build();
+    s.hero(veno)
+        .cast_on(AbilityId::NOXIOUS_PLAGUE, axe)
+        .until_effect(axe, EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY);
+    let mark = s.checkpoint();
+    s.hero(axe).use_item_on("item_lotus_orb", axe);
+    s.advance(secs(1.3));
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::NOXIOUS_PLAGUE))
+        .assert_any();
+    assert!(
+        s.view(pudge)
+            .has_effect(EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS)
+    );
+}
+
+#[test]
+fn noxious_plague_spreads_the_casters_snakebite_on_natural_expiration() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [veno, axe, pudge]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VENOMANCER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(east(ARENA_WEST, 200))
+                .level(18),
+            SeatSpec::dire(HeroId::PUDGE)
+                .at(east(ARENA_WEST, 420))
+                .level(18),
+        ])
+        .build();
+    s.hero(veno)
+        .cast_on(AbilityId::NOXIOUS_PLAGUE, axe)
+        .until_effect(axe, EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY);
+    s.hero(veno).cast_on(AbilityId::SNAKEBITE, axe).until_cast();
+    s.wait_for_effect(
+        pudge,
+        EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS,
+        secs(5.5),
+    );
+    s.events_for(axe)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::SNAKEBITE))
+        .assert_any();
+    s.advance(secs(1.2));
+    s.events_for(pudge)
+        .damaged(pudge)
+        .by(Inflictor::Ability(AbilityId::SNAKEBITE))
+        .assert_any();
+}
+
+#[test]
+fn spread_noxious_plague_has_fixed_duration_through_status_resistance() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ModifierSpec;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [veno, axe, pudge, sk]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VENOMANCER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(east(ARENA_WEST, 200))
+                .level(18),
+            SeatSpec::dire(HeroId::PUDGE)
+                .at(east(ARENA_WEST, 430))
+                .level(18),
+            SeatSpec::dire(HeroId::SAND_KING)
+                .at(east(ARENA_WEST, 630))
+                .level(18),
+        ])
+        .build();
+    s.hero(sk).apply_modifier(
+        sk,
+        ModifierSpec {
+            status_resist: 5_000,
+            ..ModifierSpec::NOMINAL
+        },
+        secs(10.0),
+    );
+    assert!(s.view(sk).status_resist > s.view(pudge).status_resist);
+    s.hero(veno).cast_on(AbilityId::NOXIOUS_PLAGUE, axe);
+    s.wait_for_effect(
+        pudge,
+        EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS,
+        secs(6.0),
+    );
+    let dur = |seat: SeatHandle| {
+        s.view(seat)
+            .effect_duration(EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS)
+            .expect("spread duration")
+    };
+    assert_eq!(dur(sk), dur(pudge));
+}
+
+#[test]
+fn plague_ward_poison_sting_stacks_with_venomancers_poison_sting() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [veno, axe]) = TestServer::arena_duel_at(HeroId::VENOMANCER, HeroId::AXE, 200);
+    s.hero(veno)
+        .level(18)
+        .max_abilities()
+        .refresh()
+        .attack(axe)
+        .until_effect(axe, EffectId::VENOMANCER_POISON_STING);
+    s.hero(veno)
+        .cast_on(AbilityId::PLAGUE_WARD, east(ARENA_WEST, 360));
+    s.wait_for_effect(axe, EffectId::VENOMANCER_POISON_STING_WARD, secs(2.0));
+    assert!(s.view(axe).has_effect(EffectId::VENOMANCER_POISON_STING));
+}
+
+#[test]
+fn noxious_plague_deals_its_first_health_based_tick_at_impact() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [veno, axe]) = TestServer::arena_duel_at(HeroId::VENOMANCER, HeroId::AXE, 200);
+    s.hero(veno).level(18).max_abilities().refresh();
+    s.hero(axe).level(18);
+    let np = Inflictor::Ability(AbilityId::NOXIOUS_PLAGUE);
+    let mark = s.checkpoint();
+    s.hero(veno).cast_on(AbilityId::NOXIOUS_PLAGUE, axe);
+    s.wait_until(secs(1.5), "Noxious Plague impacts Axe", |s| {
+        s.events_for(veno).since(mark).damaged(axe).by(np).any()
+    });
+    let first_t = s
+        .events_for(veno)
+        .since(mark)
+        .damaged(axe)
+        .by(np)
+        .first_time()
+        .expect("impact time");
+    let same_instant = s
+        .events_for(veno)
+        .since(mark)
+        .damaged(axe)
+        .by(np)
+        .times()
+        .into_iter()
+        .filter(|&t| t == first_t)
+        .count();
+    assert_eq!(same_instant, 2);
+}
+
+#[test]
+fn venomancer_snakebite_deals_damage_when_debuffed_target_attacks() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [veno, axe]) = TestServer::arena_duel_at(HeroId::VENOMANCER, HeroId::AXE, 250);
+    s.hero(veno)
+        .level(7)
+        .learn(AbilityId::SNAKEBITE, 4)
+        .cast_on(AbilityId::SNAKEBITE, axe)
+        .until_effect(axe, EffectId::VENOMANCER_SNAKEBITE);
+    let __v1 = s.view(veno).pos;
+    s.hero(axe).at(east(__v1, 80));
+    s.hero(veno).stun(veno, secs(2.0));
+    let hp0 = s.view(axe).hp;
+    let mark = s.checkpoint();
+    s.hero(axe).attack(veno).until_hit();
+    s.hero(axe).stop();
+    s.advance(ms(70));
+    let max_hit = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::SNAKEBITE))
+        .amounts()
+        .into_iter()
+        .max()
+        .unwrap_or(0);
+    assert!(max_hit >= 80 && hp0 - s.view(axe).hp >= 80);
+}
+
+#[test]
+fn venomancer_noxious_plague_initial_impact_is_non_lethal() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+
+    let (mut s, [veno, axe]) = TestServer::arena_duel_at(HeroId::VENOMANCER, HeroId::AXE, 250);
+    s.hero(veno).level(6).learn(AbilityId::NOXIOUS_PLAGUE, 1);
+    s.hero(axe).set_pools(1, 100);
+    s.hero(veno)
+        .cast_on(AbilityId::NOXIOUS_PLAGUE, axe)
+        .until_hit();
+    assert!(s.is_alive(axe));
+}
+
+#[test]
+fn venomancer_noxious_plague_spread_copies_venomous_gale_and_poison_sting() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::offset;
+    use bota_testkit::secs;
+
+    let (mut s, [veno, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VENOMANCER)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::VENOMOUS_GALE, 1)
+                .learn(AbilityId::NOXIOUS_PLAGUE, 1),
+            SeatSpec::dire(HeroId::AXE)
+                .at(east(ARENA_WEST, 160))
+                .item("item_heart"),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(offset(ARENA_WEST, 160, 420))
+                .item("item_heart"),
+        ])
+        .build();
+    s.hero(veno)
+        .attack(axe)
+        .until_effect(axe, EffectId::VENOMANCER_POISON_STING);
+    s.hero(veno).stop();
+    s.hero(veno)
+        .cast_on(AbilityId::VENOMOUS_GALE, east(ARENA_WEST, 600))
+        .until_effect(axe, EffectId::VENOMANCER_VENOMOUS_GALE);
+    s.hero(veno)
+        .cast_on(AbilityId::NOXIOUS_PLAGUE, axe)
+        .until_effect(axe, EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS);
+    assert!(!s.view(sven).has_effect(EffectId::VENOMANCER_VENOMOUS_GALE));
+    assert!(!s.view(sven).has_effect(EffectId::VENOMANCER_POISON_STING));
+    s.wait_for_effect(sven, EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, secs(5.0));
+    assert!(s.view(sven).has_effect(EffectId::VENOMANCER_VENOMOUS_GALE));
+    assert!(s.view(sven).has_effect(EffectId::VENOMANCER_POISON_STING));
+}
+
+#[test]
+fn venomancer_noxious_plague_reinfection_preserves_remaining_duration() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [veno, axe]) = TestServer::arena_duel_at(HeroId::VENOMANCER, HeroId::AXE, 250);
+    s.hero(veno).level(6).learn(AbilityId::NOXIOUS_PLAGUE, 1);
+    s.hero(axe).item("item_heart");
+    s.hero(veno)
+        .cast_on(AbilityId::NOXIOUS_PLAGUE, axe)
+        .until_effect(axe, EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY);
+    s.advance(secs(2.5));
+    let before = s
+        .view(axe)
+        .effect_remaining(EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY)
+        .expect("active");
+    assert!(before < secs(2.0));
+    s.hero(veno)
+        .refresh()
+        .cast_on(AbilityId::NOXIOUS_PLAGUE, axe)
+        .until_cast();
+    s.advance(secs(0.6));
+    let after = s
+        .view(axe)
+        .effect_remaining(EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY)
+        .unwrap_or(secs(0.0));
+    assert!(after <= before.saturating_sub(secs(0.5)));
+}
+
+#[test]
+fn venomancer_poison_sting_does_not_break_blink_dagger_or_healing_salve() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [veno, axe]) = TestServer::arena_duel_at(HeroId::VENOMANCER, HeroId::AXE, 250);
+    s.hero(axe).item("item_blink").item("item_flask");
+    s.hero(veno)
+        .attack(axe)
+        .until_effect(axe, EffectId::VENOMANCER_POISON_STING);
+    s.hero(veno).stop();
+    s.advance(secs(3.1));
+    let hp_ref = s.view(axe).hp;
+    s.wait_until(secs(1.2), "one Poison Sting tick fires", |s| {
+        s.view(axe).hp < hp_ref
+    });
+    assert!(s.view(axe).has_effect(EffectId::VENOMANCER_POISON_STING));
+    s.hero(axe)
+        .set_pools(50, 100)
+        .use_item_on("item_flask", axe)
+        .until_effect(axe, EffectId::MENDING);
+    s.advance(secs(1.3));
+    assert_eq!(s.view(axe).item_cooldown("item_blink"), secs(0.0));
+    let blink_muted = s
+        .view(axe)
+        .items
+        .iter()
+        .flatten()
+        .find(|i| i.id == ItemId::BLINK_DAGGER)
+        .expect("blink")
+        .mute_left;
+    assert_eq!(blink_muted, 0);
+    assert!(s.view(axe).has_effect(EffectId::MENDING));
+}
+
+/// S10-19: Allied hero under Venomous Gale below 25% HP is deniable via ally `Order::Attack`.
+#[test]
+fn allied_hero_under_venomous_gale_below_quarter_hp_is_deniable() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [veno, axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VENOMANCER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::VENOMOUS_GALE, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(420, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[veno, axe], secs(15.0));
+    s.hero(lion).hold();
+
+    let axe_pos = s.view(axe).pos;
+    s.hero(veno).face_toward(axe_pos);
+    s.hero(veno)
+        .cast_on(AbilityId::VENOMOUS_GALE, axe_pos)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::VENOMANCER_VENOMOUS_GALE, secs(1.5));
+
+    s.hero(axe).set_pools(10, 100);
+    let mark = s.checkpoint();
+    s.hero(lion).attack(axe);
+    let axe_for_lion = s.entity_of(lion, axe).unwrap();
+    let lion_self = s.view(lion).id;
+    s.wait_until(secs(1.5), "Lion swings to deny Venomous-Galed Axe", |s| {
+        s.events_for(lion).since(mark).raw().iter().any(|ev| {
+            matches!(
+                ev.kind,
+                EventKind::AttackLaunched { attacker, target }
+                    if attacker == lion_self && target == Some(axe_for_lion)
+            )
+        })
+    });
+}

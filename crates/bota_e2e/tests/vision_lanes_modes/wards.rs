@@ -1022,3 +1022,149 @@ fn deward_gold_credit_includes_ward_bound_at_1055u() {
         "VIS-16: Sentry owner CM receives >=100g Observer deward bounty at 1055u"
     );
 }
+
+#[test]
+fn sentry_ward_blocks_a_second_allied_sentry_within_300_units_for_one_second() {
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, luna, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA_WEST)
+                .item("item_ward_sentry"),
+            SeatSpec::radiant(HeroId::LUNA)
+                .at(ARENA_WEST - Vec2::from_ints(180, 0))
+                .item("item_ward_sentry"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[sven, luna, axe], secs(15.0));
+
+    let first_pos = Vec2::from_ints(8150, 5000);
+    let second_pos = Vec2::from_ints(8020, 5000);
+    let count = |s: &TestServer| {
+        s.view_of(sven)
+            .units()
+            .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::WardSentry)
+            .count()
+    };
+
+    s.hero(sven)
+        .use_item_on("item_ward_sentry", first_pos)
+        .until_cast();
+    s.advance(ms(100));
+    assert_eq!(count(&s), 1);
+
+    let _ = s.hero(luna).try_use_item_on("item_ward_sentry", second_pos);
+    s.advance(ms(100));
+    assert_eq!(count(&s), 1);
+    assert_eq!(s.view(luna).item("item_ward_sentry").charges, Some(1));
+
+    s.advance(secs(1.0));
+    s.hero(luna)
+        .use_item_on("item_ward_sentry", second_pos)
+        .until_cast();
+    s.advance(ms(100));
+    assert_eq!(count(&s), 2);
+}
+
+/// I7-B32 (M2): Observer Ward plant range (500) does NOT scale with Cast Range bonuses (patch 7.40).
+/// Live Dota 7.42a Run 1: `obs_range_base=500`, `obs_range_with_lens=500`.
+#[test]
+fn observer_ward_plant_range_ignores_aether_lens() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [lion, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .at(RIVER)
+            .level(11)
+            .max_abilities()
+            .items([ItemId::AETHER_LENS, ItemId::OBSERVER_WARD]),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(1200, 0))
+            .level(11)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(7)
+    .build();
+
+    let pos0 = s.view(lion).pos;
+    // Plant at 620u (> 500 base range, < 725 Aether Lens range): Lion must walk closer before planting.
+    s.hero(lion)
+        .use_item_on(ItemId::OBSERVER_WARD, pos0 + Vec2::from_ints(620, 0))
+        .until_cast();
+    let walked = dist_units(s.view(lion).pos, pos0);
+    assert!(
+        walked >= 80,
+        "Dota 7.42a: Observer Ward plant range (500u) must NOT scale with Aether Lens; Lion walked only {walked}u"
+    );
+}
+
+/// I7-B33 (M12): Observer Ward double-click protection rejects planting a 2nd allied Observer
+/// Ward within 300 units within 1.0s (patch 7.40).
+#[test]
+fn observer_ward_blocks_second_allied_ward_within_300_units_and_1_second() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [lion, axe, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .at(RIVER)
+            .level(11)
+            .item(ItemId::OBSERVER_WARD),
+        Seat::rad(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(0, 100))
+            .level(11)
+            .item(ItemId::OBSERVER_WARD),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(1500, 0))
+            .level(11),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(44)
+    .build();
+
+    s.hero(lion)
+        .use_item_on(ItemId::OBSERVER_WARD, RIVER + Vec2::from_ints(200, 0))
+        .until_cast();
+    let _ = s
+        .hero(axe)
+        .try_use_item_on(ItemId::OBSERVER_WARD, RIVER + Vec2::from_ints(250, 0));
+    s.advance(secs(0.1));
+
+    let planted = s
+        .find_units(lion, |u| {
+            u.kind == UnitKind::Ward && u.team == Team::Radiant
+        })
+        .len();
+    assert_eq!(
+        planted, 1,
+        "Dota 7.42a: Planting a 2nd allied Observer Ward 50u away within 1s must be rejected (planted={planted})"
+    );
+}

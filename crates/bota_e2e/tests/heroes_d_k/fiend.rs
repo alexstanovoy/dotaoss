@@ -1715,3 +1715,225 @@ fn raze_rejection_invulnerability_allies_zero_and_sub_one_damage_and_failed_cast
         .expect_rejected(RejectReason::HeroDead);
     assert_eq!(raze_stacks_on(&s2, foe2), 1);
 }
+
+#[test]
+fn shadow_fiend_r1_requiem_line_applies_1_2s_base_fear() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::assert_duration_approx;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn effect_by_key(key: &str) -> Ef {
+        bota_core::EFFECTS
+            .iter()
+            .find(|d| d.key == key)
+            .unwrap_or_else(|| panic!("unknown effect key: {key}"))
+            .id
+    }
+
+    // 2. Shadow Fiend first R1 Requiem line applies 1.2s base fear duration.
+    let (mut ssf, [sf, axesf]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::SHADOW_FIEND)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::RAZE_MID, 1)
+                .learn(Ab::REQUIEM, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(625)),
+        ])
+        .build();
+    let golem = ssf.spawn_demo_neutral_at(sf, NeutralKind::RockGolem, arena_east(100));
+    let hp = ssf.unit_view(golem).hp;
+    ssf.unit(golem).damage((hp - 1) as u16, DamageKind::Pure);
+    ssf.hero(sf).attack(golem);
+    ssf.wait_for_unit_gone(golem, secs(4.0));
+    ssf.hero(sf).stop().cast(Ab::REQUIEM).until_cast();
+    let fear_id = effect_by_key("modifier_nevermore_requiem_fear");
+    ssf.wait_for_effect(axesf, fear_id, secs(3.5));
+    assert_duration_approx(
+        ssf.view(axesf)
+            .effect_duration(fear_id)
+            .expect("fear total"),
+        secs(1.2),
+        ms(40),
+        "first R1 Requiem line applies 1.2s fear",
+    );
+}
+
+#[test]
+fn shadow_fiend_l25_shadowraze_attack_damage_not_amplified_by_kaya_or_spell_rapier() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sf, axe]) = TestServer::arena_duel_at(HeroId::SHADOW_FIEND, HeroId::AXE, 200);
+    s.hero(sf)
+        .level(25)
+        .learn(AbilityId::RAZE_NEAR, 4)
+        .talent("special_bonus_unique_nevermore_raze_procsattacks")
+        .item(ItemId::KAYA)
+        .item(ItemId::RAPIER)
+        .use_item(ItemId::RAPIER)
+        .until_cast();
+    let sf_max_atk = s.view(sf).attack_damage_max;
+    let axe_armor = s.view(axe).armor;
+    let scale = 100 * i64::from(Fixed::ONE.raw);
+    let armor_term = 6 * i64::from(axe_armor.raw).abs();
+    let max_unamped_phys = if axe_armor.raw >= 0 {
+        (i64::from(sf_max_atk) * scale / (scale + armor_term)) as i32 + 3
+    } else {
+        sf_max_atk + 3
+    };
+    let mr = s.view(axe).magic_resist;
+    let expected_magic = 270 * 135 / 100 * (Fixed::ONE.raw - mr.raw) / Fixed::ONE.raw;
+
+    let mark = s.checkpoint();
+    s.hero(sf)
+        .face_toward(axe)
+        .cast(AbilityId::RAZE_NEAR)
+        .until_hit();
+    let raze = Inflictor::Ability(AbilityId::RAZE_NEAR);
+    let phys = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(raze)
+        .kind(DamageKind::Physical)
+        .amounts();
+    let magic = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(raze)
+        .kind(DamageKind::Magical)
+        .amounts();
+    assert!(!phys.is_empty() && !magic.is_empty());
+    assert!(
+        (magic[0] - expected_magic).abs() <= 5,
+        "magic={}, exp={expected_magic}",
+        magic[0]
+    );
+    assert!(
+        phys[0] <= max_unamped_phys,
+        "phys={}, max={max_unamped_phys}",
+        phys[0]
+    );
+}
+
+/// S09-26: Shard Shadowraze with Timeless debuff amplification extends stack duration without panic.
+#[test]
+fn shadowraze_shard_with_debuff_amp_does_not_panic_server() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let artifact = item_by_key("item_heavy_blade").expect("item_heavy_blade");
+    let timeless = item_by_key("item_enhancement_timeless").expect("item_enhancement_timeless");
+    let seed = 1u64;
+    let (mut s, [sf, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(seed)
+        .seats([
+            SeatSpec::radiant(HeroId::SHADOW_FIEND)
+                .at(ARENA_WEST)
+                .shard()
+                .learn(AbilityId::RAZE_NEAR, 1)
+                .facing(ARENA_WEST + Vec2::from_ints(200, 0)),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(200, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[sf, axe], secs(30.0));
+    s.hero(sf).equip_neutral(4, artifact, Some(timeless), false);
+    s.hero(sf).at(ARENA_WEST).face_toward(axe).hold();
+
+    s.hero(sf).cast(AbilityId::RAZE_NEAR).until_cast();
+    s.wait_for_effect(axe, EffectId::SHADOWRAZE, secs(1.0));
+    // Base Shadowraze stack duration is 6.0s; Timeless (+15% debuff amp -> 6.9s) extends past 6.0s.
+    s.advance(secs(6.2));
+    assert!(
+        s.view(axe).has_effect(EffectId::SHADOWRAZE),
+        "Timeless-amplified Shard Shadowraze stack must outlast base 6.0s without panicking"
+    );
+}
+
+/// H2-179: Shadow Fiend Shadowraze stack bonus must be suppressed by Debuff Immunity (BKB)
+/// (live Dota 7.42a confirmed: 3-stack BKB = 79 dmg == 0-stack BKB = 79 dmg).
+#[test]
+fn shadow_fiend_shadowraze_stacks_suppressed_by_debuff_immunity() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::secs;
+
+    let (mut s, [sf, axe1, axe2]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .level(15)
+            .learn(AbilityId::RAZE_NEAR, 4)
+            .facing(arena_east(500)),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .level(15)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .east(1500)
+            .level(15)
+            .item(ItemId::HEART),
+    ])
+    .immortal_heroes(true)
+    .passive()
+    .build();
+
+    for _ in 0..3 {
+        s.hero(sf)
+            .refresh()
+            .cast(AbilityId::RAZE_NEAR)
+            .until_damage_on(axe1);
+    }
+
+    // Bring fresh Axe 2 right beside stacked Axe 1, apply non-dispelling Debuff Immunity to both.
+    s.hero(axe2)
+        .at(arena_offset(200, 20))
+        .spell_immune(secs(10.0))
+        .set_pools(100, 100);
+    s.hero(axe1).spell_immune(secs(10.0)).set_pools(100, 100);
+    s.hero(sf).refresh();
+
+    let hp1_before = s.view(axe1).hp;
+    let hp2_before = s.view(axe2).hp;
+    s.hero(sf).cast(AbilityId::RAZE_NEAR).until_damage_on(axe2);
+
+    let dmg_stacked = hp1_before - s.view(axe1).hp;
+    let dmg_fresh = hp2_before - s.view(axe2).hp;
+    assert!(
+        dmg_fresh > 20,
+        "Shadowraze should hit BKB Axe 2 for base magical damage through BKB (got {dmg_fresh})"
+    );
+    assert_eq!(
+        dmg_stacked, dmg_fresh,
+        "3-stack Shadowraze on BKB dealt {dmg_stacked} vs 0-stack BKB {dmg_fresh} (H2-179)"
+    );
+}

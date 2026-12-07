@@ -778,3 +778,1131 @@ fn wave_a_disables_orchid_bloodthorn_eblade_nullifier_soul_ring_moon_shard_and_s
     );
     let _ = ARENA_EAST;
 }
+
+#[test]
+fn bloodthorn_soul_rend_gives_lycan_wolves_true_strike() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::ModifierSpec;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Bloodthorn Soul Rend gives Lycan wolves True Strike against 3x Butterfly.
+    let (mut s, [lycan, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LYCAN)
+                .at(ARENA)
+                .learn(Ab::SUMMON_WOLVES, 1)
+                .item("item_bloodthorn"),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(200))
+                .item(ItemId::BUTTERFLY)
+                .item(ItemId::BUTTERFLY)
+                .item(ItemId::BUTTERFLY),
+        ])
+        .build();
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    s.wait_until(secs(1.0), "wolf summoned", |s| {
+        s.view_of(lycan)
+            .units()
+            .any(|u| u.has_effect(Ef::LYCAN_WOLF))
+    });
+    let wolf = s.require_unit(lycan, |u| u.effects.iter().any(|e| e.id == Ef::LYCAN_WOLF));
+    s.hero(lycan).apply_modifier(
+        wolf,
+        ModifierSpec {
+            attack_speed: 1000,
+            ..ModifierSpec::NOMINAL
+        },
+        secs(10.0),
+    );
+    s.hero(lycan)
+        .use_item_on("item_bloodthorn", axe)
+        .until_effect(axe, Ef::BLOODTHORN_DEBUFF);
+    let m = s.checkpoint();
+    s.unit(wolf).attack(axe);
+    s.advance(secs(2.5));
+    let axe_id = s.seen_hero(lycan, axe).id;
+    let attacks = s
+        .events_for(lycan)
+        .since(m)
+        .all()
+        .filter(|e| matches!(
+            e.kind,
+            EventKind::AttackLaunched { attacker, target: Some(t) } if attacker == wolf.id() && t == axe_id
+        ))
+        .count();
+    let misses = s
+        .events_for(lycan)
+        .since(m)
+        .all()
+        .filter(|e| matches!(
+            e.kind,
+            EventKind::Missed { source: Some(src), target } if src == wolf.id() && target == axe_id
+        ))
+        .count();
+    assert!(
+        attacks >= 4 && misses == 0,
+        "Soul Rend gives wolf True Strike (attacks={attacks}, misses={misses})"
+    );
+}
+
+#[test]
+fn bloodthorn_does_not_give_true_strike_to_another_players_hero() {
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::ModifierSpec;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let misses = |apply_soul_rend: bool| -> usize {
+        let (mut s, [bh, sven, jugg]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::BOUNTY_HUNTER)
+                    .at(ARENA_WEST)
+                    .item("item_bloodthorn")
+                    .refresh(),
+                SeatSpec::dire(HeroId::SVEN)
+                    .at(Vec2::from_ints(8380, 5000))
+                    .item("item_butterfly")
+                    .item("item_butterfly")
+                    .item("item_butterfly"),
+                SeatSpec::radiant(HeroId::JUGGERNAUT).at(Vec2::from_ints(8250, 5050)),
+            ])
+            .build();
+        s.hero(jugg).apply_modifier(
+            jugg,
+            ModifierSpec {
+                attack_speed: 1000,
+                ..ModifierSpec::NOMINAL
+            },
+            secs(10.0),
+        );
+        if apply_soul_rend {
+            s.hero(bh)
+                .use_item_on("item_bloodthorn", sven)
+                .until_cast_within(secs(1.0));
+            assert!(s.view(sven).has_status(StatusFlags::SILENCED));
+        } else {
+            s.advance(secs(0.17));
+        }
+        let mark = s.checkpoint();
+        s.hero(jugg).attack(sven);
+        s.advance(secs(3.7));
+        let jugg_id = s.view(jugg).id;
+        let sven_id = s.entity_of(jugg, sven).unwrap();
+        let launched = s
+            .events_for(jugg)
+            .since(mark)
+            .all()
+            .filter(|e| {
+                matches!(
+                    e.kind,
+                    EventKind::AttackLaunched { attacker, target: Some(on) }
+                        if attacker == jugg_id && on == sven_id
+                )
+            })
+            .count();
+        assert!(launched >= 6);
+        s.events_for(jugg)
+            .since(mark)
+            .all()
+            .filter(|e| {
+                matches!(
+                    e.kind,
+                    EventKind::Missed { source: Some(by), target: on }
+                        if by == jugg_id && on == sven_id
+                )
+            })
+            .count()
+    };
+    assert!(misses(false) > 0);
+    assert!(misses(true) > 0);
+}
+
+#[test]
+fn crimson_guard_block_tracks_the_casters_max_health_after_activation() {
+    use bota_core::item_by_key;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::offset;
+    use bota_testkit::secs;
+
+    let opening_hit = |gain_health: bool| -> i32 {
+        let (mut s, [lina, axe, sven]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::LINA)
+                    .at(ARENA_WEST)
+                    .item("item_crimson_guard"),
+                SeatSpec::radiant(HeroId::AXE).at(east(ARENA_WEST, 200)),
+                SeatSpec::dire(HeroId::SVEN)
+                    .at(offset(ARENA_WEST, 200, 75))
+                    .item(ItemId::RAPIER),
+            ])
+            .build();
+        let crimson = item_by_key("item_crimson_guard").expect("crimson");
+        s.hero(lina).use_item("item_crimson_guard");
+        s.wait_until(secs(0.3), "Axe receives Guard", |s| {
+            s.view(axe)
+                .effects
+                .iter()
+                .any(|e| e.inflictor == Some(Inflictor::Item(crimson)))
+        });
+        let hp0 = s.view(lina).max_hp;
+        if gain_health {
+            s.hero(lina).item(ItemId::HEART);
+            assert!(s.view(lina).max_hp > hp0);
+        }
+        let mark = s.checkpoint();
+        s.hero(sven).attack(axe).until_hit();
+        s.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by_source_seat(sven)
+            .kind(DamageKind::Physical)
+            .amounts()[0]
+    };
+    assert!(opening_hit(true) < opening_hit(false));
+}
+
+#[test]
+fn skypiercer_riposte_stops_accelerating_next_to_an_invisible_clinkz() {
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, clinkz]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA_WEST)
+                .item("item_skypiercer"),
+            SeatSpec::dire(HeroId::CLINKZ)
+                .at(east(ARENA_WEST, 250))
+                .item("item_invis_sword"),
+        ])
+        .build();
+    s.hero(sven)
+        .use_item_on("item_skypiercer", clinkz)
+        .until_cast();
+    let cd0 = s.view(sven).item_cooldown("item_skypiercer");
+    assert!(cd0 > secs(3.0));
+    s.advance(secs(0.6));
+    let vis_drop = cd0.saturating_sub(s.view(sven).item_cooldown("item_skypiercer"));
+    // 2.25x acceleration: 0.6s wall-time drops cooldown by ~1.35s.
+    assert!(vis_drop >= secs(1.2), "vis_drop={vis_drop:?}");
+
+    s.hero(clinkz).use_item("item_invis_sword");
+    s.wait_until(secs(1.0), "Clinkz invisible & undetected", |s| {
+        s.view(clinkz).has_status(StatusFlags::INVISIBLE) && s.entity_of(sven, clinkz).is_none()
+    });
+    let cd1 = s.view(sven).item_cooldown("item_skypiercer");
+    s.advance(secs(1.0));
+    let invis_drop = cd1.saturating_sub(s.view(sven).item_cooldown("item_skypiercer"));
+    assert!(
+        invis_drop >= ms(950) && invis_drop <= ms(1100),
+        "invis_drop={invis_drop:?}"
+    );
+}
+
+#[test]
+fn skypiercer_can_disarm_again_after_its_accelerated_cooldown() {
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, axe]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::AXE, 250);
+    s.hero(sven)
+        .item("item_skypiercer")
+        .use_item_on("item_skypiercer", axe)
+        .until_cast();
+    assert!(s.view(axe).has_status(StatusFlags::DISARMED));
+    s.advance(secs(7.0));
+    assert_eq!(s.view(sven).item_cooldown("item_skypiercer"), secs(0.0));
+    s.hero(sven)
+        .use_item_on("item_skypiercer", axe)
+        .until_cast();
+    assert!(s.view(axe).has_status(StatusFlags::DISARMED));
+}
+
+#[test]
+fn veil_of_discord_applies_spell_weakness_to_cycloned_enemies() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn effect_by_key(key: &str) -> EffectId {
+        bota_core::EFFECTS
+            .iter()
+            .find(|d| d.key == key)
+            .unwrap_or_else(|| panic!("unknown effect key: {key}"))
+            .id
+    }
+
+    let (mut s, [warlock, axe]) = TestServer::arena_duel_at(HeroId::WARLOCK, HeroId::AXE, 250);
+    s.hero(warlock)
+        .item("item_veil_of_discord")
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe)
+        .item("item_wind_waker")
+        .at(arena_east(250))
+        .refresh()
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe).use_item_on("item_wind_waker", axe).until_cast();
+    let wind_waker = effect_by_key("modifier_wind_waker");
+    let veil_debuff = effect_by_key("modifier_item_veil_of_discord_debuff");
+    s.wait_for_effect(axe, wind_waker, secs(0.5));
+    s.hero(warlock)
+        .use_item("item_veil_of_discord")
+        .until_cast();
+    s.advance(ms(100));
+    assert!(s.view(axe).has_effect(veil_debuff));
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn crimson_guard_active_does_not_apply_ranged_hero_penalty_to_towers() {
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .immortal_structures(false)
+        .seats([SeatSpec::radiant(HeroId::AXE), SeatSpec::dire(HeroId::SVEN)])
+        .build();
+    let tower = s.tower(axe, Team::Radiant, 1, 1);
+    let tower_pos = s.unit_view(tower).pos;
+    s.hero(axe)
+        .at(east(tower_pos, 120))
+        .control(axe, ControlKind::Disarm, secs(10.0))
+        .item("item_crimson_guard");
+    s.hero(sven).at(east(tower_pos, 180)).item("item_relic");
+    s.advance(ms(70));
+
+    let expected_block = 70 + (s.view(axe).max_hp * 2 / 100);
+    let (atk_min, atk_max) = (
+        s.view(sven).attack_damage_min,
+        s.view(sven).attack_damage_max,
+    );
+    assert!(atk_min > expected_block);
+    let tower_armor = f64::from(s.unit_view(tower).armor.raw) / f64::from(Fixed::ONE.raw);
+    let armor_mult = 1.0 - (0.06 * tower_armor) / (1.0 + 0.06 * tower_armor);
+    let exp_min = (((atk_min - expected_block) as f64) * 0.5 * armor_mult).floor() as i32;
+    let exp_max = (((atk_max - expected_block) as f64) * 0.5 * armor_mult).ceil() as i32;
+
+    s.hero(axe).use_item("item_crimson_guard");
+    s.wait_until(secs(0.5), "tower gains Guard", |s| {
+        s.unit_view(tower).has_effect(EffectId::CRIMSON_GUARD_EXTRA)
+    });
+    let mark = s.checkpoint();
+    s.hero(sven).attack(tower).until_hit();
+    let hit = s
+        .events_for(axe)
+        .since(mark)
+        .damaged_unit(tower.id())
+        .amounts()[0];
+    assert!(
+        (exp_min..=exp_max).contains(&hit),
+        "hit={hit}, expected [{exp_min}..={exp_max}]"
+    );
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn item_nullifier_allied_forced_movement_reduction_misses_hero_abilities() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn distance_int(a: Vec2, b: Vec2) -> i32 {
+        let dx = f64::from(a.x.to_int() - b.x.to_int());
+        let dy = f64::from(a.y.to_int() - b.y.to_int());
+        dx.hypot(dy).round() as i32
+    }
+
+    let measure = |nullified: bool| -> i32 {
+        let (mut s, [snap, sven, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::SNAPFIRE)
+                    .at(arena_offset(-180, 0))
+                    .learn(AbilityId::FIRESNAP_COOKIE, 1),
+                SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(450)),
+            ])
+            .build();
+        s.hero(axe)
+            .item("item_nullifier")
+            .root_self(secs(10.0))
+            .disarm_self(secs(10.0));
+        // Face Sven east.
+        s.hero(sven).move_to(arena_east(30));
+        s.advance(ms(170));
+        s.hero(sven).stop();
+        if nullified {
+            s.hero(axe).use_item_on("item_nullifier", sven).until_cast();
+            s.wait_for_effect(sven, EffectId::NULLIFIER_MUTE, secs(1.2));
+        }
+        let start = s.view(sven).pos;
+        s.hero(snap)
+            .cast_on(AbilityId::FIRESNAP_COOKIE, sven)
+            .until_cast();
+        s.advance(secs(1.5));
+        distance_int(s.view(sven).pos, start)
+    };
+    let normal = measure(false);
+    let nullified = measure(true);
+    assert!(
+        normal >= 350 && (nullified - normal * 40 / 100).abs() <= 2,
+        "normal={normal}, nullified={nullified}"
+    );
+}
+
+#[test]
+fn skypiercer_riposte_activates_from_enemy_hero_in_fog_of_war() {
+    use bota_core::rules;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const MID_OPEN: Vec2 = Vec2::from_ints(9000, 9000);
+
+    let (mut s, [axe, pudge]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(false)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(MID_OPEN + Vec2::from_ints(-110, 0))
+                .item("item_skypiercer"),
+            SeatSpec::dire(HeroId::PUDGE).at(MID_OPEN + Vec2::from_ints(150, 0)),
+        ])
+        .build();
+    s.hero(axe).stop();
+    s.hero(pudge).stop();
+    s.hero(axe)
+        .use_item_on("item_skypiercer", pudge)
+        .until_cast();
+    assert!(s.view(axe).item_cooldown("item_skypiercer") >= secs(13.0));
+
+    for dy in [-128, 0, 128] {
+        s.plant_tree(axe, MID_OPEN + Vec2::from_ints(0, dy));
+    }
+    s.hero(axe).at(MID_OPEN + Vec2::from_ints(-110, 0)).stop();
+    s.hero(pudge).at(MID_OPEN + Vec2::from_ints(150, 0)).stop();
+    s.advance(ms(200));
+    assert!(
+        s.view_of(axe)
+            .units()
+            .all(|u| u.hero != Some(HeroId::PUDGE)),
+        "Pudge occluded in Fog of War by tree screen"
+    );
+    assert!(s.view(axe).pos.within(s.view(pudge).pos, rules::units(500)));
+
+    let cd0 = s.view(axe).item_cooldown("item_skypiercer");
+    s.advance(secs(4.0));
+    let cd1 = s.view(axe).item_cooldown("item_skypiercer");
+    let elapsed_cd = cd0.saturating_sub(cd1);
+    assert!(
+        elapsed_cd >= secs(8.8) && elapsed_cd <= secs(9.2),
+        "Skypiercer Riposte accelerates CD at 2.25x (9.0s in 4.0s) for fogged enemy (got {elapsed_cd:?})"
+    );
+}
+
+#[test]
+fn soul_ring_replacement_deducts_previous_temporary_mana() {
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [axe, _pudge]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA)
+                .level(16)
+                .item("item_soul_ring"),
+            SeatSpec::dire(HeroId::PUDGE).at(arena_east(400)),
+        ])
+        .build();
+    s.hero(axe).set_pools(100, 20);
+    let base_mana = s.view(axe).mana;
+    s.hero(axe).use_item("item_soul_ring").until_cast();
+    assert!(s.view(axe).mana >= base_mana + 165);
+    s.hero(axe).refresh_hero(true, false);
+    s.hero(axe).use_item("item_soul_ring").until_cast();
+    assert!(
+        s.view(axe).mana <= base_mana + 180,
+        "replacing Soul Ring deducts prior +170 immediately"
+    );
+    s.advance(secs(11.0));
+    assert!(
+        s.view(axe).mana <= base_mana + 50,
+        "both Soul Ring temporary mana grants deducted by expiry"
+    );
+}
+
+/// A06 + B47 (ARCH-04 / U02): Refreshing Orchid Malevolence or Bloodthorn must preserve
+/// previously accumulated Soul Burn / Soul Rend damage for the end burst.
+#[test]
+fn orchid_and_bloodthorn_refresh_preserve_accumulated_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    // Case 1: Bloodthorn Soul Rend refreshed after Finger of Death.
+    {
+        let (mut s, [lion, axe]) = TestServer::arena([
+            Seat::rad(HeroId::LION)
+                .level(19)
+                .max_abilities()
+                .item("item_bloodthorn"),
+            Seat::dire(HeroId::AXE)
+                .east(250)
+                .level(19)
+                .max_abilities()
+                .items([ItemId::HEART; 3]),
+        ])
+        .passive()
+        .build();
+
+        s.hero(lion)
+            .use_item_on("item_bloodthorn", axe)
+            .until_effect(axe, EffectId::BLOODTHORN_DEBUFF);
+        s.hero(lion)
+            .cast_on(AbilityId::FINGER_OF_DEATH, axe)
+            .until_hit_on(axe);
+        let burst = s
+            .measure(axe, |s| {
+                s.hero(lion)
+                    .refresh()
+                    .use_item_on("item_bloodthorn", axe)
+                    .until_cast();
+                s.wait_effect_end(axe, EffectId::BLOODTHORN_DEBUFF);
+            })
+            .damaged(axe)
+            .by_item("item_bloodthorn")
+            .total();
+        // Finger of Death deals 800 Magical; Soul Rend repeats 60% of the
+        // settled loss through level-19 Axe's 31.85% resistance.
+        assert_eq!(burst, 223);
+    }
+
+    // Case 2: Orchid Malevolence Soul Burn refreshed after 1000 pure damage.
+    {
+        let (mut s, [lion, axe]) = TestServer::arena([
+            Seat::rad(HeroId::LION).level(15).item("item_orchid"),
+            Seat::dire(HeroId::AXE)
+                .east(250)
+                .level(25)
+                .item(ItemId::HEART),
+        ])
+        .preset(RulePreset::SoloMid)
+        .immortal_heroes(true)
+        .passive()
+        .build();
+
+        s.hero(lion)
+            .use_item_on("item_orchid", axe)
+            .until_effect(axe, EffectId::ORCHID_MALEVOLENCE_DEBUFF);
+        s.deal_damage(lion, axe, 1000, DamageKind::Pure);
+        let pop_damage = s
+            .measure(lion, |s| {
+                s.hero(lion)
+                    .refresh()
+                    .use_item_on("item_orchid", axe)
+                    .until_cast();
+                s.wait_effect_end(axe, EffectId::ORCHID_MALEVOLENCE_DEBUFF);
+            })
+            .damaged(axe)
+            .by_item("item_orchid")
+            .total();
+        // Orchid repeats 30% of the injected 1,000 Pure as Magical through
+        // level-25 Axe's 32.05% magic resistance.
+        assert_eq!(pop_damage, 204);
+    }
+}
+
+/// M1 / items-01 #16: Blade Mail reflected damage must put attacker's Blink Dagger on 3s CD
+/// and break Bottle regeneration (Dota 7.42a live confirmed).
+#[test]
+fn blade_mail_reflected_damage_breaks_blink_and_bottle() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    use std::time::Duration;
+
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(15)
+            .max_abilities()
+            .items([ItemId::BLINK_DAGGER, ItemId::BOTTLE])
+            .pools(60, 60),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(15)
+            .max_abilities()
+            .item("item_blade_mail"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lina)
+        .use_item(ItemId::BOTTLE)
+        .until_effect(lina, EffectId::BOTTLE_REGENERATION);
+    s.hero(axe).use_item("item_blade_mail").until_cast();
+    assert!(s.view(lina).item_ready(ItemId::BLINK_DAGGER));
+
+    s.hero(lina).cast_on(AbilityId::LAGUNA_BLADE, axe);
+    s.wait_until(secs(2.0), "Blade Mail reflection mutes Blink Dagger", |s| {
+        s.view(lina).item_mute(ItemId::BLINK_DAGGER) > Duration::ZERO
+    });
+    assert_eq!(
+        s.view(lina).item_mute(ItemId::BLINK_DAGGER),
+        secs(3.0),
+        "Blade Mail reflection mutes Blink Dagger for exactly blink_damage_cooldown"
+    );
+    s.expect_no_effect(lina, EffectId::BOTTLE_REGENERATION);
+}
+
+/// M1 / items-01 #14: Passive Blade Mail return damage must NOT stack across multiple copies.
+#[test]
+fn blade_mail_passive_return_does_not_stack_across_two_copies() {
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let run = |copies: usize| -> i32 {
+        let mut axe_spec = Seat::dire(HeroId::AXE).east(250).level(10).max_abilities();
+        for _ in 0..copies {
+            axe_spec = axe_spec.item("item_blade_mail");
+        }
+        let (mut s, [sven, axe]) =
+            TestServer::arena([Seat::rad(HeroId::SVEN).level(10).max_abilities(), axe_spec])
+                .build();
+
+        let log = s.measure(sven, |s| {
+            s.hero(sven).attack(axe).until_damage_on(sven);
+        });
+        let dmg = log.damaged(sven).by_item("item_blade_mail").total();
+        assert!(
+            dmg > 0,
+            "expected Blade Mail passive return for {copies} copies"
+        );
+        dmg
+    };
+    let dmg_one = run(1);
+    let dmg_two = run(2);
+    assert_eq!(
+        dmg_two, dmg_one,
+        "Dota 7.42a: 2x Blade Mail passive return must not stack (1 copy={dmg_one}, 2 copies={dmg_two})"
+    );
+}
+
+/// M2 / items-01 #12: Black King Bar Avatar duration must NOT be extended by buff amplification
+/// (such as Largo's Encore innate).
+#[test]
+fn black_king_bar_avatar_ignores_buff_duration_amplification() {
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+
+    let (mut s, [largo, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(25)
+            .max_abilities()
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    s.hero(largo).use_item("item_black_king_bar").until_cast();
+    let bkb = s
+        .view(largo)
+        .effect_from(Inflictor::Item(item("item_black_king_bar")))
+        .expect("setup: BKB immune buff must be active");
+    let dur = s.ticks_to_dur(bkb.ticks_total.or(bkb.ticks_left).expect("timed BKB buff"));
+    assert_eq!(
+        dur,
+        secs(9.0),
+        "Dota 7.42a: BKB first-use Avatar must remain fixed at 9.0s under Largo Encore buff amp"
+    );
+}
+
+/// M2 / items-01 #20: Moving Bloodstone to backpack during Bloodpact must remove its Spell Lifesteal bonus.
+#[test]
+fn bloodstone_bloodpact_loses_spell_lifesteal_when_moved_to_backpack() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let sample = |cast: bool| {
+        let (mut s, [lina, axe]) = TestServer::arena([
+            Seat::rad(HeroId::LINA)
+                .level(19)
+                .max_abilities()
+                .item("item_bloodstone")
+                .pools(40, 100),
+            Seat::dire(HeroId::AXE).east(250).level(19).max_abilities(),
+        ])
+        .passive()
+        .build();
+
+        s.hero(lina).use_item("item_bloodstone").until_cast();
+        s.hero(lina).backpack("item_bloodstone", 0);
+        let before = s.view(lina).hp;
+        let mark = s.checkpoint();
+        if cast {
+            s.hero(lina).cast_on(AbilityId::LAGUNA_BLADE, axe);
+        }
+        s.advance(secs(1.0));
+        if cast {
+            s.events_for(lina)
+                .since(mark)
+                .damaged(axe)
+                .by_ability(AbilityId::LAGUNA_BLADE)
+                .assert_any();
+        }
+        s.view(lina).hp - before
+    };
+    assert_eq!(
+        sample(true),
+        sample(false),
+        "backpacked Bloodstone grants zero spell lifesteal"
+    );
+}
+
+/// M8 / items-01 #27 & items-02 #14, #15: Crimson Guard aura (+2 armor) must STACK with Assault Cuirass (+5)
+/// on allied heroes (+7 total) and must NOT affect allied lane creeps (creeps get only +5 from AC).
+#[test]
+fn crimson_guard_aura_stacks_with_assault_cuirass_and_skips_lane_creeps() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::assert_fixed_near;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sven, _lina]) = TestServer::arena([
+        Seat::rad(HeroId::AXE),
+        Seat::rad(HeroId::SVEN).east(-180),
+        Seat::dire(HeroId::LINA).east(250),
+    ])
+    .build();
+
+    let creep = s.spawn_demo_melee_creep(axe, Team::Radiant, arena_east(-100));
+    let ally_armor_base = s.view(sven).armor;
+    let creep_armor_base = s.unit_view(creep).armor;
+
+    s.hero(axe).item("item_assault").item("item_crimson_guard");
+    s.wait_until(secs(2.0), "AC + Crimson Guard auras apply", |s| {
+        s.view(sven).armor - ally_armor_base >= Fixed::from_int(7)
+            && s.unit_view(creep).armor - creep_armor_base >= Fixed::from_int(5)
+    });
+    assert_fixed_near(
+        s.view(sven).armor - ally_armor_base,
+        Fixed::from_int(7),
+        Fixed::from_ratio(1, 1000),
+        "Dota 7.42a: Crimson Guard (+2) must stack with AC (+5) on allied hero (+7 total)",
+    );
+    assert_fixed_near(
+        s.unit_view(creep).armor - creep_armor_base,
+        Fixed::from_int(5),
+        Fixed::from_ratio(1, 1000),
+        "Dota 7.42a: Crimson Guard must NOT buff lane creeps (+5 from AC only)",
+    );
+}
+
+/// M16 / items-01 #1: Abyssal Blade Overwhelm must deal 0 damage (pure stun), NOT 120 physical damage.
+#[test]
+fn abyssal_blade_overwhelm_deals_zero_damage() {
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(11)
+            .max_abilities()
+            .item("item_abyssal_blade"),
+        Seat::dire(HeroId::SVEN).east(250).level(11).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let log = s.measure(sven, |s| {
+        s.hero(axe)
+            .use_item_on("item_abyssal_blade", sven)
+            .until_cast();
+        s.wait_status(sven, StatusFlags::STUNNED);
+    });
+    log.damaged(sven)
+        .by_item("item_abyssal_blade")
+        .assert_none();
+}
+
+/// items-05 B10: Moon Shard bonus night vision (+400) must NOT stack across multiple Moon Shards
+/// (live Dota 7.42a confirmed: 0->800, 1->1200, 2->1200).
+#[test]
+fn moon_shard_night_vision_does_not_stack() {
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item("item_moon_shard"),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .night()
+    .immortal_heroes(true)
+    .build();
+
+    let vis_one = s.view(sven).vision_radius.unwrap().to_int();
+    s.hero(sven).item("item_moon_shard");
+    let vis_two = s.view(sven).vision_radius.unwrap().to_int();
+    assert_eq!(
+        vis_two, vis_one,
+        "Second Moon Shard stacked night vision: 1x={vis_one}, 2x={vis_two} (items-05 B10)"
+    );
+}
+
+/// I6-B26 & I6-B27 (M3): Self-cast `item_solar_crest` applies full `350` physical barrier
+/// (`modifier_item_pavise_shield`) and fractional `+2.5` armor (`5 * 0.5`).
+#[test]
+fn solar_crest_self_cast_grants_full_350_barrier_and_2_5_armor() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(11)
+            .item("item_solar_crest"),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(1200, 0))
+            .level(11),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(12)
+    .build();
+
+    let armor_before = s.view(sven).armor;
+    s.hero(sven)
+        .use_item_on("item_solar_crest", sven)
+        .until_cast();
+
+    let armor_delta = s.view(sven).armor - armor_before;
+    let sc_id = item("item_solar_crest");
+    let barrier_stacks = s
+        .view(sven)
+        .effects
+        .iter()
+        .find_map(|e| {
+            (e.inflictor == Some(Inflictor::Item(sc_id)))
+                .then_some(e.stacks)
+                .flatten()
+        })
+        .unwrap_or(0);
+    assert_eq!(
+        barrier_stacks, 350,
+        "Dota 7.42a: Self-cast Solar Crest must grant full 350 physical barrier, not 175"
+    );
+    assert_eq!(
+        armor_delta,
+        Fixed::from_ratio(5, 2),
+        "Dota 7.42a: Self-cast Solar Crest must grant +2.5 armor, not truncated +2"
+    );
+}
+
+/// I7-B23 (M6): Damage Block (Vanguard / Crimson Guard) MUST NOT block attacks from `UnitKind::Ward`
+/// (e.g. Venomancer Plague Ward). Live Dota 7.42a Run 2: `plague_ward_dmg_through_crimson = 42`.
+#[test]
+fn crimson_guard_damage_block_does_not_block_plague_ward_attacks() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [cg_axe, plain_axe, veno]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(RIVER)
+            .level(19)
+            .item("item_crimson_guard"),
+        Seat::rad(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(0, 220))
+            .level(19),
+        Seat::dire(HeroId::VENOMANCER)
+            .at(RIVER + Vec2::from_ints(400, 0))
+            .level(19)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(22)
+    .passive()
+    .build();
+
+    let ward_spot = RIVER + Vec2::from_ints(200, 110);
+    s.hero(veno)
+        .face_toward(ward_spot)
+        .cast_on(AbilityId::PLAGUE_WARD, ward_spot)
+        .until_cast();
+    let ward = s.wait_spawn(veno, "Plague Ward", |u| {
+        u.team == Team::Dire && u.kind == UnitKind::WardCombat
+    });
+    // Move Venomancer away so only the Plague Ward attacks the two Axes.
+    s.hero(veno).at(RIVER + Vec2::from_ints(1500, 0)).stop();
+
+    // 1) Measure single Plague Ward hit on plain Axe (no Damage Block).
+    let plain_hit = s
+        .measure(plain_axe, |s| {
+            s.unit(ward).attack(plain_axe).until_hit_on(plain_axe);
+        })
+        .damaged(plain_axe)
+        .kind(DamageKind::Physical)
+        .positive()
+        .amounts()[0];
+    assert!(
+        plain_hit >= 10,
+        "precondition: Plague Ward must deal unblocked physical damage to plain Axe (got {plain_hit})"
+    );
+
+    // 2) Activate Crimson Guard on Axe and have the same Plague Ward hit him.
+    s.hero(cg_axe).use_item("item_crimson_guard").until_cast();
+    let cg_hit = s
+        .measure(cg_axe, |s| {
+            s.unit(ward).attack(cg_axe).until_hit_on(cg_axe);
+        })
+        .damaged(cg_axe)
+        .kind(DamageKind::Physical)
+        .positive()
+        .amounts()[0];
+    // Crimson Guard gives +8 armor (~7-8% mitigation), while Damage Block would absorb 75+ (to 0).
+    assert!(
+        cg_hit * 2 >= plain_hit,
+        "Dota 7.42a: Crimson Guard Damage Block must NOT block Plague Ward attacks (plain={plain_hit}, cg={cg_hit})"
+    );
+}
+
+/// I6-B1 (M9): `item_refresher` cooldown pauses while in backpack (`CooldownPausedOutOfInventory=1`)
+/// and `item_refresher_shard` shares that paused remaining cooldown.
+#[test]
+fn refresher_orb_cooldown_pauses_in_backpack_for_shared_refresher_shard() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [lion, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .item("item_refresher"),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(1200, 0))
+            .level(19),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(30)
+    .build();
+
+    s.hero(lion).use_item("item_refresher").until_cast();
+    let cd_after_cast = s.view(lion).item_cooldown("item_refresher");
+    assert!(
+        cd_after_cast > secs(100.0),
+        "precondition: Refresher on 180s CD"
+    );
+
+    // Move Refresher Orb into backpack slot 0 (ItemSlot(6)) and wait 10 seconds.
+    s.hero(lion).backpack("item_refresher", 0);
+    s.advance(secs(10.0));
+
+    // Give Refresher Shard -> its shared CD must match the PAUSED Orb CD, not 10s lower!
+    s.hero(lion).item(ItemId::REFRESHER_SHARD);
+    let shard_cd = s.view(lion).item_cooldown(ItemId::REFRESHER_SHARD);
+    let orb_cd = s.view(lion).item_cooldown("item_refresher");
+    assert!(
+        orb_cd >= cd_after_cast.saturating_sub(secs(0.15))
+            && orb_cd >= shard_cd
+            && orb_cd - shard_cd <= secs(0.15),
+        "Dota 7.42a: Refresher Shard must share the paused Refresher Orb CD (after_cast={cd_after_cast:?}, orb={orb_cd:?}, shard={shard_cd:?})"
+    );
+}
+
+/// I6-B14 & I6-B29 (M10): `item_shadow_amulet` fade IS basic-dispellable, while `item_soul_ring`
+/// buff is NOT dispellable.
+#[test]
+fn shadow_amulet_is_dispellable_and_soul_ring_is_undispellable() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, axe, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(15)
+            .item("item_soul_ring"),
+        Seat::rad(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(0, 150))
+            .level(15)
+            .item(ItemId::SHADOW_AMULET),
+        Seat::dire(HeroId::LION)
+            .at(RIVER + Vec2::from_ints(550, 0))
+            .level(15)
+            .item("item_nullifier"),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(35)
+    .passive()
+    .build();
+
+    s.hero(sven).use_item("item_soul_ring").until_cast();
+    s.hero(axe)
+        .use_item_on(ItemId::SHADOW_AMULET, sven)
+        .until_effect(sven, EffectId::SHADOW_AMULET_FADE);
+    let sr_id = item("item_soul_ring");
+    assert!(
+        s.view(sven).has_effect_from(Inflictor::Item(sr_id)),
+        "precondition: Soul Ring buff active"
+    );
+
+    // Enemy casts Nullifier (continuous basic enemy dispel) on Sven.
+    s.hero(lion)
+        .use_item_on("item_nullifier", sven)
+        .until_cast();
+    s.wait_effect_end(sven, EffectId::SHADOW_AMULET_FADE);
+    s.expect_no_effect(sven, EffectId::SHADOW_AMULET_FADE);
+    assert!(
+        s.view(sven).has_effect_from(Inflictor::Item(sr_id)),
+        "Dota 7.42a: Basic dispel must keep Soul Ring buff"
+    );
+}
+
+/// I6-B28 (Local): `item_solar_crest` passive `+25` MS uses `MOVESPEED_BONUS_CONSTANT` and
+/// stacks with `item_wind_lace` (`+15` MS).
+#[test]
+fn solar_crest_passive_move_speed_stacks_with_wind_lace() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(11)
+            .item("item_solar_crest"),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(1500, 0))
+            .level(11),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(45)
+    .build();
+
+    let ms_crest = s.view(sven).move_speed;
+    s.hero(sven).item(ItemId::WIND_LACE);
+    assert_eq!(
+        s.view(sven).move_speed,
+        ms_crest + Fixed::from_int(15),
+        "Dota 7.42a: Solar Crest passive +25 MS must stack with Wind Lace +15 MS"
+    );
+}

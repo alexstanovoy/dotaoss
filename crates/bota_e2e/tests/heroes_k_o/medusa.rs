@@ -556,3 +556,252 @@ fn medusa_stone_gaze_slows_facing_enemy_turn_rate() {
         "PATH-07: Stone Gaze must slow turn rate (base={base_turn_delta}, gaze={gaze_turn_delta})"
     );
 }
+
+#[test]
+fn medusa_cold_blooded_ignores_unit_target_wrath_beyond_2000u() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Medusa Cold Blooded ignores unit-target Wrath from > 2000u.
+    let counter_cd = |dist: i32| {
+        let (mut s, [np, medusa]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::FURION)
+                    .at(arena_east(dist))
+                    .learn(Ab::WRATH_OF_NATURE, 1),
+                SeatSpec::dire(HeroId::MEDUSA)
+                    .at(ARENA)
+                    .learn(Ab::MYSTIC_SNAKE, 1)
+                    .shard(),
+            ])
+            .build();
+        assert_eq!(
+            s.view(medusa).ability_cooldown_remaining(Ab::COLD_BLOODED),
+            ms(0)
+        );
+        let m = s.checkpoint();
+        s.hero(np).cast_on(Ab::WRATH_OF_NATURE, medusa).until_cast();
+        s.wait_until(secs(2.2), "Wrath hits Medusa", |s| {
+            s.events_for(np)
+                .since(m)
+                .damaged(medusa)
+                .by(Inflictor::Ability(Ab::WRATH_OF_NATURE))
+                .any()
+        });
+        s.view(medusa).ability_cooldown_remaining(Ab::COLD_BLOODED)
+    };
+    assert!(
+        counter_cd(550) > ms(0),
+        "within 2000u triggers Cold Blooded"
+    );
+    assert_eq!(
+        counter_cd(2800),
+        ms(0),
+        "beyond 2000u leaves Cold Blooded ready"
+    );
+}
+
+#[test]
+fn medusa_gorgons_grasp_hits_an_enemy_only_once_across_volley_overlap() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dusa, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEDUSA)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let target = s.view(axe).pos;
+    let mark = s.checkpoint();
+    s.hero(dusa)
+        .cast_on(AbilityId::GORGON_GRASP, target)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(1.7));
+    let bursts: Vec<i32> = s
+        .events_for(dusa)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::GORGON_GRASP)
+        .amounts()
+        .into_iter()
+        .filter(|&a| a >= 35)
+        .collect();
+    assert_eq!(bursts.len(), 1, "only one burst per cast: {bursts:?}");
+}
+
+#[test]
+fn medusa_split_shot_reduces_primary_target_attack_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [medusa, lion]) = TestServer::arena_duel_at(HeroId::MEDUSA, HeroId::LION, 300);
+    s.hero(medusa).learn(AbilityId::SPLIT_SHOT, 1);
+
+    let m1 = s.checkpoint();
+    s.hero(medusa).attack(lion).until_hit();
+    s.hero(medusa).stop();
+    let off_dmg = s.events_for(lion).since(m1).damaged(lion).amounts()[0];
+    s.advance(secs(0.7));
+
+    s.hero(medusa).cast(AbilityId::SPLIT_SHOT);
+    s.wait_for_effect(medusa, EffectId::MEDUSA_SPLIT_SHOT, secs(0.5));
+    let m2 = s.checkpoint();
+    s.hero(medusa).attack(lion).until_hit();
+    let on_dmg = s.events_for(lion).since(m2).damaged(lion).amounts()[0];
+    let expected = off_dmg / 2;
+    assert!(
+        (on_dmg - expected).abs() <= 4 && on_dmg * 100 <= off_dmg * 56,
+        "off={off_dmg}, on={on_dmg}"
+    );
+}
+
+#[test]
+fn medusa_illusions_created_with_split_shot_active_inherit_split_shot() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [medusa, _axe]) = TestServer::arena_duel_at(HeroId::MEDUSA, HeroId::AXE, 400);
+    s.hero(medusa)
+        .learn(AbilityId::SPLIT_SHOT, 1)
+        .item(ItemId::MANTA)
+        .cast(AbilityId::SPLIT_SHOT);
+    s.wait_for_effect(medusa, EffectId::MEDUSA_SPLIT_SHOT, secs(0.5));
+    s.hero(medusa).use_item(ItemId::MANTA);
+    s.wait_until(secs(0.5), "2 Medusa illusions", |s| {
+        s.illusions_of(medusa).len() == 2
+    });
+    assert!(
+        s.illusions_of(medusa)
+            .iter()
+            .all(|&u| s.unit_view(u).has_effect(EffectId::MEDUSA_SPLIT_SHOT))
+    );
+}
+
+#[test]
+fn medusa_mystic_snake_projectile_speed_increases_per_jump() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [medusa, axe, lion, zeus]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEDUSA)
+                .at(ARENA_WEST)
+                .learn(AbilityId::MYSTIC_SNAKE, 4),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 400)),
+            SeatSpec::dire(HeroId::LION).at(east(ARENA_WEST, 800)),
+            SeatSpec::dire(HeroId::ZEUS).at(east(ARENA_WEST, 1200)),
+        ])
+        .build();
+    for seat in [axe, lion, zeus] {
+        s.hero(seat).stun(seat, secs(6.0));
+    }
+    let mark = s.checkpoint();
+    s.hero(medusa).cast_on(AbilityId::MYSTIC_SNAKE, axe);
+    let snake = Inflictor::Ability(AbilityId::MYSTIC_SNAKE);
+    s.wait_until(secs(6.0), "Mystic Snake hits Zeus", |s| {
+        s.events_for(zeus).since(mark).damaged(zeus).by(snake).any()
+    });
+    let t0 = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(snake)
+        .first_time()
+        .expect("Axe hit");
+    let t1 = s
+        .events_for(lion)
+        .since(mark)
+        .damaged(lion)
+        .by(snake)
+        .first_time()
+        .expect("Lion hit");
+    let t2 = s
+        .events_for(zeus)
+        .since(mark)
+        .damaged(zeus)
+        .by(snake)
+        .first_time()
+        .expect("Zeus hit");
+    let leg1 = t1.saturating_sub(t0);
+    let leg2 = t2.saturating_sub(t1);
+    assert!(
+        leg2 < leg1 && (ms(590)..=ms(750)).contains(&leg1) && (ms(490)..=ms(650)).contains(&leg2),
+        "leg1={leg1:?}, leg2={leg2:?}"
+    );
+}
+
+#[test]
+fn medusa_gorgons_grasp_volleys_advance_forward_by_volley_spread() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [medusa, axe]) = TestServer::arena_duel_at(HeroId::MEDUSA, HeroId::AXE, 800);
+    s.hero(medusa).learn(AbilityId::GORGON_GRASP, 1);
+    s.hero(axe).stun(axe, secs(4.0));
+    let mark = s.checkpoint();
+    let t_start = s.game_time();
+    s.hero(medusa)
+        .cast_on(AbilityId::GORGON_GRASP, east(ARENA_WEST, 400));
+    s.wait_until(secs(3.0), "Gorgon's Grasp hits Axe at +800u", |s| {
+        s.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::GORGON_GRASP))
+            .any()
+    });
+    let hit_time = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::GORGON_GRASP))
+        .first_time()
+        .expect("hit time");
+    let elapsed = hit_time.saturating_sub(t_start);
+    assert!(
+        elapsed >= ms(1150) && s.view(axe).has_effect(EffectId::GORGON_GRASP_ROOT),
+        "elapsed={elapsed:?}"
+    );
+}

@@ -740,3 +740,255 @@ fn shard_encore_duplicates_linkens_sphere_spellblock_independently() {
     assert!(!s.view(ally).is_hexed());
     assert!(!s.view(largo).is_hexed());
 }
+
+#[test]
+fn enemy_largo_ability_bar_during_amphibian_rhapsody_matches_live_and_team_replay() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, largo]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LARGO)
+                .at(ARENA_EAST)
+                .level(12)
+                .max_abilities(),
+        ])
+        .build();
+    s.hero(largo)
+        .cast(AbilityId::AMPHIBIAN_RHAPSODY)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.3));
+    assert!(
+        s.view_of(largo)
+            .hero_ability_bar(HeroId::LARGO)
+            .unwrap()
+            .contains(&AbilityId::LARGO_SONG_FIGHT_SONG)
+    );
+    assert!(s.view_of(axe).hero_ability_bar(HeroId::LARGO).is_some());
+    s.assert_replay_view_matches_at_current(Team::Radiant, |v| v.hero_ability_bar(HeroId::LARGO));
+}
+
+#[test]
+fn largo_in_amphibian_rhapsody_reads_the_same_live_and_in_both_team_replays_on_every_tick() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [_axe, largo]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LARGO)
+                .at(ARENA_EAST)
+                .level(12)
+                .max_abilities(),
+        ])
+        .build();
+    let mark = s.checkpoint();
+    s.hero(largo).cast(AbilityId::AMPHIBIAN_RHAPSODY);
+    s.advance(secs(1.6));
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn catchy_lick_on_a_rune_refunds_its_mana() {
+    use bota_core::DOTA_RUNE_SPOTS;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RuneKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let spot = DOTA_RUNE_SPOTS[0].at;
+    let (mut s, [largo, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LARGO)
+                .at(spot + Vec2::from_ints(350, 0))
+                .level(4)
+                .learn(AbilityId::CATCHY_LICK, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(3000, 0)),
+        ])
+        .build();
+    s.spawn_rune(RuneKind::Haste, spot);
+    let rune = s.view_of(largo).rune_of_kind(RuneKind::Haste).unwrap().id;
+    s.hero(largo).refresh();
+    let before = s.view(largo).mana;
+    assert_eq!(before, s.view(largo).max_mana);
+    let mark = s.checkpoint();
+    s.hero(largo)
+        .cast_on(AbilityId::CATCHY_LICK, rune)
+        .until_cast_within(secs(1.0));
+    let cast_t = s
+        .events_for(largo)
+        .since(mark)
+        .casts()
+        .ability(AbilityId::CATCHY_LICK)
+        .first_time()
+        .unwrap();
+    s.advance(secs(0.5));
+    let elapsed = s.game_time() - cast_t;
+    assert_eq!(
+        s.view(largo)
+            .ability_cooldown_remaining(AbilityId::CATCHY_LICK),
+        secs(15.0) - elapsed
+    );
+    assert_eq!(s.view(largo).mana, before);
+}
+
+#[test]
+fn largo_croak_of_genius_reverberates_spell_damage_without_double_magic_resistance() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [largo, axe]) = TestServer::arena_duel_at(HeroId::LARGO, HeroId::AXE, 300);
+    s.hero(largo)
+        .level(15)
+        .skills(&[(AbilityId::CATCHY_LICK, 4), (AbilityId::CROAK_OF_GENIUS, 4)]);
+    s.hero(axe)
+        .item("item_cloak")
+        .item("item_cloak")
+        .root_self(secs(20.0))
+        .disarm_self(secs(20.0))
+        .at(arena_east(300));
+    s.hero(largo)
+        .cast_on(AbilityId::CROAK_OF_GENIUS, largo)
+        .until_cast();
+    s.wait_for_effect(largo, EffectId::LARGO_CROAK_OF_GENIUS_BUFF, secs(1.0));
+    let mark = s.checkpoint();
+    s.hero(largo)
+        .cast_on(AbilityId::CATCHY_LICK, axe)
+        .until_cast();
+    s.advance(secs(6.2));
+    let initial = s.ability_damage_since(largo, mark, AbilityId::CATCHY_LICK, axe);
+    let reverb = s.ability_damage_since(largo, mark, AbilityId::CROAK_OF_GENIUS, axe);
+    assert!(initial > 0);
+    let expected = initial * 40 / 100;
+    assert!(
+        (reverb - expected).abs() <= 5,
+        "initial={initial}, expected~={expected}, got={reverb}"
+    );
+}
+
+#[test]
+fn largo_shard_encore_repeats_essence_distiller_heal_to_largo() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [largo, sven, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LARGO).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::SVEN).at(arena_east(200)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(400)),
+        ])
+        .build();
+    s.hero(largo).shard().item("item_essence_distiller");
+    s.hero(sven)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(200));
+    s.hero(largo).destroy(axe);
+    s.advance(ms(100));
+    assert!(
+        s.view(largo)
+            .item("item_essence_distiller")
+            .charges
+            .unwrap_or(0)
+            >= 1
+    );
+    s.hero(largo)
+        .use_item_on("item_essence_distiller", sven)
+        .until_cast();
+    s.advance(ms(150));
+    assert!(s.view(sven).has_effect(EffectId::ESSENCE_DISTILLER_HEAL));
+    assert!(
+        s.view(largo).has_effect(EffectId::ESSENCE_DISTILLER_HEAL),
+        "Shard Encore repeats Essence Distiller heal onto Largo"
+    );
+}
+
+#[test]
+fn largo_groovin_armor_aura_persists_while_groovin_stacks_linger() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [largo, sven, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LARGO)
+                .at(ARENA_WEST)
+                .level(20)
+                .learn(AbilityId::AMPHIBIAN_RHAPSODY, 3)
+                .talent(TalentSlot(4)),
+            SeatSpec::radiant(HeroId::SVEN).at(arena_east(200)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    s.hero(sven)
+        .root_self(secs(20.0))
+        .disarm_self(secs(20.0))
+        .at(arena_east(200));
+    s.hero(largo)
+        .cast(AbilityId::AMPHIBIAN_RHAPSODY)
+        .until_cast();
+    s.advance(ms(100));
+    s.hero(largo)
+        .cast(AbilityId::LARGO_SONG_FIGHT_SONG)
+        .until_cast();
+    s.advance(secs(1.0));
+    s.hero(largo)
+        .cast(AbilityId::LARGO_SONG_FIGHT_SONG)
+        .until_cast();
+    s.advance(secs(0.7));
+    assert!(s.view(largo).has_effect(EffectId::LARGO_GROOVIN));
+    assert!(s.view(sven).has_effect(EffectId::LARGO_GROOVIN_ALLY_ARMOR));
+
+    // Toggle Rhapsody OFF -> Groovin' stacks linger 5s and ally keeps armor aura!
+    s.hero(largo)
+        .cast(AbilityId::AMPHIBIAN_RHAPSODY)
+        .until_cast();
+    s.advance(secs(1.0));
+    assert!(s.view(largo).has_effect(EffectId::LARGO_GROOVIN));
+    assert!(
+        s.view(sven).has_effect(EffectId::LARGO_GROOVIN_ALLY_ARMOR),
+        "ally keeps Groovin' Armor Aura while stacks linger"
+    );
+}

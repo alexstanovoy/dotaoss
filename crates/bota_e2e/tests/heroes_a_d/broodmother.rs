@@ -661,3 +661,174 @@ fn spinners_snare_ignores_shadow_demons_illusion_copy() {
         "Spinner's Snare must NOT trigger on illusions"
     );
 }
+
+#[test]
+fn broodmother_l25_bat_talent_applies_to_spiderlings() {
+    use bota_proto::AbilityId;
+    use bota_proto::CreepTier;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [brood, _axe]) = TestServer::arena_duel_at(HeroId::BROODMOTHER, HeroId::AXE, 1200);
+    s.hero(brood)
+        .level(25)
+        .learn(AbilityId::SPAWN_SPIDERLINGS, 3)
+        .learn(AbilityId::INSATIABLE_HUNGER, 4)
+        .talent("special_bonus_unique_broodmother_1");
+    let creep = s.spawn_demo_lane_creep(
+        brood,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        east(ARENA_WEST, 180),
+    );
+    s.hero(brood).damage_on(creep, 450, DamageKind::Pure);
+    s.hero(brood).cast_on(AbilityId::SPAWN_SPIDERLINGS, creep);
+    s.wait_until(secs(2.0), "Spiderlings spawn", |s| {
+        !s.summons_of(brood).is_empty()
+    });
+    s.hero(brood).cast(AbilityId::INSATIABLE_HUNGER);
+    s.wait_until(secs(1.0), "Spiderling gains Insatiable Hunger", |s| {
+        s.summons_of(brood)
+            .iter()
+            .any(|&u| s.unit_view(u).has_effect(EffectId::INSATIABLE_HUNGER))
+    });
+    let sp = s
+        .summons_of(brood)
+        .into_iter()
+        .find(|&u| s.unit_view(u).has_effect(EffectId::INSATIABLE_HUNGER))
+        .expect("buffed spiderling");
+    assert_eq!(s.unit_view(sp).attack_time, 1450);
+}
+
+#[test]
+fn broodmother_spiders_milk_stacks_across_kills() {
+    use bota_proto::AbilityId;
+    use bota_proto::CreepTier;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [brood, axe]) = TestServer::arena_duel_at(HeroId::BROODMOTHER, HeroId::AXE, 120);
+    s.hero(brood).level(10);
+    let creep = s.spawn_demo_lane_creep(
+        brood,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        east(ARENA_WEST, -120),
+    );
+    let creep_max_hp = s.unit_view(creep).max_hp;
+    let axe_max_hp = s.view(axe).max_hp;
+    s.hero(brood).set_pools(20, 100);
+    s.hero(axe).set_pools(1, 100);
+    s.hero(brood).damage_on(creep, 520, DamageKind::Pure);
+
+    let mark = s.checkpoint();
+    s.hero(brood)
+        .attack(axe)
+        .until_effect(brood, EffectId::SPIDERS_MILK_HEAL);
+    s.hero(brood).attack(creep);
+    s.wait_until(secs(1.5), "creep dies", |s| {
+        s.try_unit_view(creep).is_none()
+    });
+    s.advance(secs(3.5));
+
+    let healed = s.healed_on_by(
+        brood,
+        brood,
+        Inflictor::Ability(AbilityId::SPIDERS_MILK),
+        mark,
+    );
+    let expected = 6 * (axe_max_hp * 39 / 1000) + 6 * (creep_max_hp * 39 * 60 / 100_000);
+    assert_eq!(healed, expected);
+}
+
+#[test]
+fn broodmother_spinners_snare_casts_globally_on_distant_web() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::offset;
+    use bota_testkit::secs;
+
+    let (mut s, [brood, _axe]) = TestServer::arena_duel_at(HeroId::BROODMOTHER, HeroId::AXE, 1800);
+    s.hero(brood)
+        .learn(AbilityId::SPIN_WEB, 1)
+        .item("item_ultimate_scepter");
+    s.hero(brood)
+        .cast_on(AbilityId::SPIN_WEB, ARENA_WEST)
+        .until_cast();
+    let far = east(ARENA_WEST, -1600);
+    s.hero(brood).at(far);
+    s.hero(brood).cast_vector(
+        AbilityId::STICKY_SNARE,
+        offset(ARENA_WEST, 0, -150),
+        offset(ARENA_WEST, 0, 150),
+    );
+    s.advance(secs(0.5));
+    let v = s.view(brood);
+    assert!(dist_units(v.pos, far) <= 50);
+    let snare = v
+        .try_ability(AbilityId::STICKY_SNARE)
+        .expect("Sticky Snare");
+    assert!(snare.cooldown_left > 0 || snare.charges < 2);
+}
+
+#[test]
+fn broodmother_spinners_snare_not_triggered_by_illusions() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::offset;
+    use bota_testkit::secs;
+
+    let (mut s, [brood, axe]) = TestServer::arena_duel_at(HeroId::BROODMOTHER, HeroId::AXE, 700);
+    s.hero(brood)
+        .learn(AbilityId::SPIN_WEB, 1)
+        .item("item_ultimate_scepter");
+    let snare_pos = east(ARENA_WEST, 300);
+    s.hero(brood)
+        .cast_on(AbilityId::SPIN_WEB, snare_pos)
+        .until_cast();
+    s.hero(brood)
+        .cast_vector(
+            AbilityId::STICKY_SNARE,
+            offset(snare_pos, 0, -250),
+            offset(snare_pos, 0, 250),
+        )
+        .until_cast();
+    s.advance(secs(2.5));
+
+    s.hero(axe).item(ItemId::MANTA).use_item(ItemId::MANTA);
+    s.wait_until(secs(1.0), "Manta illusions spawn", |s| {
+        !s.illusions_of(axe).is_empty()
+    });
+    let ill = s.illusions_of(axe)[0];
+    s.unit(ill).move_to(ARENA_WEST);
+    s.assert_stays(secs(2.3), "illusion never triggers Spinner's Snare", |s| {
+        s.try_unit_view(ill)
+            .is_some_and(|u| !u.has_effect(EffectId::STICKY_SNARE_ROOT))
+    });
+}

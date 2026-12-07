@@ -649,3 +649,157 @@ fn smoke_screen_and_blink_strike_cast_at_eldwurms_edda_fifth_rank() {
         "Edda fifth-rank Blink Strike strikes enemy"
     );
 }
+
+#[test]
+fn riki_smoke_screen_publishes_its_visible_zone_with_a_private_timer() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_proto::WorldView;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+
+    let (mut s, [riki, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::RIKI)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SMOKE_SCREEN, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let center = ARENA_WEST + Vec2::from_ints(200, 0);
+    s.hero(riki)
+        .cast_on(AbilityId::SMOKE_SCREEN, center)
+        .until_effect(axe, EffectId::RIKI_SMOKE_SCREEN);
+    let zone = |v: &WorldView| {
+        v.ground_zones
+            .iter()
+            .find(|z| z.ability == AbilityId::SMOKE_SCREEN && z.center == center && z.radius == 400)
+            .map(|z| z.remaining_ticks)
+    };
+    assert_eq!(zone(&s.view_of(riki)), Some(135));
+    assert_eq!(zone(&s.view_of(axe)), Some(0));
+}
+
+#[test]
+fn riki_scepter_tricks_of_the_trade_ground_cast_gets_ally_bonus() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [riki, sven]) = TestServer::arena_duel_at(HeroId::RIKI, HeroId::SVEN, 150);
+    s.hero(riki)
+        .level(6)
+        .skills(&[(AbilityId::TRICKS_OF_THE_TRADE, 1)])
+        .scepter();
+    s.hero(sven)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(150));
+    let sven_id = s.entity_of(riki, sven).unwrap();
+    let m0 = s.checkpoint();
+    s.hero(riki)
+        .cast_on(AbilityId::TRICKS_OF_THE_TRADE, ARENA_WEST)
+        .until_cast();
+    let mut phase_ticks = 0u32;
+    let mut attacks = 0usize;
+    let mut backstabs = 0usize;
+    let mut count_events = |s: &bota_testkit::TestServer, mark| {
+        for e in s.events_for(riki).since(mark).all() {
+            match e.kind {
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    inflictor: None,
+                    ..
+                } if target == sven_id && amount > 0 => attacks += 1,
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    inflictor: Some(Inflictor::Ability(AbilityId::RIKI_INNATE_BACKSTAB)),
+                    ..
+                } if target == sven_id && amount > 0 => backstabs += 1,
+                _ => {}
+            }
+        }
+    };
+    if s.view(riki)
+        .has_effect(EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE)
+    {
+        phase_ticks += 1;
+        count_events(&s, m0);
+    }
+    for _ in 0..110 {
+        let m = s.checkpoint();
+        s.advance(ms(33));
+        if s.view(riki)
+            .has_effect(EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE)
+        {
+            phase_ticks += 1;
+            count_events(&s, m);
+        }
+    }
+    assert_eq!((attacks, backstabs, phase_ticks), (4, 4, 60));
+}
+
+#[test]
+fn riki_l15_tricks_base_attack_damage_talent_scales_off_bonus_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::TalentSlot;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let measure = |with_talent: bool| -> i32 {
+        let (mut s, [riki, sven]) = TestServer::arena_duel_at(HeroId::RIKI, HeroId::SVEN, 350);
+        s.hero(riki)
+            .level(15)
+            .skills(&[(AbilityId::TRICKS_OF_THE_TRADE, 4)])
+            .item(ItemId::RAPIER)
+            .item(ItemId::RAPIER);
+        if with_talent {
+            s.hero(riki).talent(TalentSlot(3));
+        }
+        s.hero(sven)
+            .level(25)
+            .root_self(secs(10.0))
+            .disarm_self(secs(10.0))
+            .at(arena_east(350));
+        let mark = s.checkpoint();
+        s.hero(riki)
+            .cast_on(AbilityId::TRICKS_OF_THE_TRADE, ARENA_WEST)
+            .until_cast();
+        s.wait_until(secs(1.5), "Tricks hits Sven", |s| {
+            s.events_for(sven)
+                .since(mark)
+                .damaged(sven)
+                .by_attack()
+                .count()
+                >= 1
+        });
+        s.events_for(sven)
+            .since(mark)
+            .damaged(sven)
+            .by_attack()
+            .amounts()[0]
+    };
+    let delta = measure(true) - measure(false);
+    assert!(
+        (1..=15).contains(&delta),
+        "L15 Tricks scales off base dmg only, got delta={delta}"
+    );
+}

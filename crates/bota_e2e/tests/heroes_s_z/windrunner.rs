@@ -455,3 +455,264 @@ fn focusfire_rapid_attacks_cancel_tracks_ult_l25_cd_and_reset_teardown() {
     s.hero(wr).reset_hero();
     assert!(!s.view(wr).has_effect(EffectId::FOCUSFIRE));
 }
+
+#[test]
+fn windrunner_powershot_slow_weakens_after_pierce_and_on_partial_channel() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 7 & 8. Windrunner Powershot slow weakens after passing through first enemy and on partial channel.
+    {
+        let (mut s, [wr, a1, a2]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::WINDRUNNER)
+                    .at(ARENA)
+                    .level(6)
+                    .max_abilities(),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(250)),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(430)),
+            ])
+            .build();
+        let b1 = s.view(a1).move_speed;
+        let b2 = s.view(a2).move_speed;
+        let aim = s.view(a2).pos;
+        s.hero(wr).cast_on(Ab::POWERSHOT, aim).until_cast();
+        s.wait_for_effect(a1, Ef::POWERSHOT_SLOW, secs(2.0));
+        s.wait_for_effect(a2, Ef::POWERSHOT_SLOW, secs(2.0));
+        let slow1 = b1 - s.view(a1).move_speed;
+        let slow2 = b2 - s.view(a2).move_speed;
+        assert!(slow1 > slow2 && slow2 > Fixed::ZERO);
+    }
+    {
+        let measure_ps = |early: bool| {
+            let (mut s, [wr, axe]) = ScenarioBuilder::new()
+                .arena_defaults()
+                .all_vision(true)
+                .seats([
+                    SeatSpec::radiant(HeroId::WINDRUNNER)
+                        .at(ARENA)
+                        .level(6)
+                        .max_abilities(),
+                    SeatSpec::dire(HeroId::AXE).at(arena_east(250)),
+                ])
+                .build();
+            let base = s.view(axe).move_speed;
+            let aim = s.view(axe).pos;
+            s.hero(wr).cast_on(Ab::POWERSHOT, aim);
+            if early {
+                s.advance(ms(500));
+                s.hero(wr).stop();
+            }
+            s.wait_for_effect(axe, Ef::POWERSHOT_SLOW, secs(2.0));
+            base - s.view(axe).move_speed
+        };
+        let partial = measure_ps(true);
+        let full = measure_ps(false);
+        assert!(partial < full && partial > Fixed::ZERO);
+    }
+}
+
+#[test]
+fn focus_fire_scales_desolator_corruption_to_seventy_five_percent() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+
+    let (mut s, [wr, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WINDRUNNER)
+                .at(ARENA_WEST)
+                .level(6)
+                .max_abilities()
+                .item("item_desolator")
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let before = s.view(axe).armor;
+    s.hero(wr)
+        .cast_on(AbilityId::FOCUSFIRE, axe)
+        .until_effect(axe, EffectId::DESOLATOR_CORRUPTION);
+    assert_eq!(before - s.view(axe).armor, Fixed::from_ratio(9, 2));
+}
+
+#[test]
+fn tailwind_fades_before_its_stack_expires() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [wr, axe]) = TestServer::arena_duel_at(HeroId::WINDRUNNER, HeroId::AXE, 250);
+    s.hero(wr).level(6).max_abilities().refresh();
+    let base = s.view(wr).move_speed;
+    s.hero(wr)
+        .cast_on(AbilityId::SHACKLESHOT, axe)
+        .until_effect(wr, EffectId::TAILWIND);
+    let peak = s.view(wr).move_speed;
+    assert!(peak > base);
+    s.advance(secs(1.5));
+    assert!(s.view(wr).has_effect(EffectId::TAILWIND));
+    let fading = s.view(wr).move_speed;
+    assert!(fading < peak && fading > base);
+}
+
+#[test]
+fn tailwind_raises_windrangers_movement_cap_even_without_a_stack() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [wr, axe, _sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WINDRUNNER)
+                .at(ARENA_WEST)
+                .item("item_travel_boots_2")
+                .item("item_wind_lace")
+                .item("item_wind_waker")
+                .item("item_sange_and_yasha")
+                .item("item_silver_edge")
+                .item("item_mask_of_madness"),
+            SeatSpec::radiant(HeroId::AXE)
+                .at(east(ARENA_WEST, -180))
+                .item("item_boots_of_bearing"),
+            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 250)),
+        ])
+        .build();
+    s.hero(wr).use_item("item_mask_of_madness");
+    s.hero(wr).use_item("item_silver_edge");
+    s.hero(axe).use_item("item_boots_of_bearing");
+    s.advance(secs(0.4));
+    assert!(!s.view(wr).has_effect(EffectId::TAILWIND));
+    assert_eq!(s.view(wr).move_speed.to_int(), 600);
+}
+
+/// S10-05: Windranger Scepter Tailwind grants stacks when attacking enemy towers.
+#[test]
+fn windranger_scepter_tailwind_grants_stacks_attacking_enemy_towers() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [wr, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WINDRUNNER)
+                .at(ARENA_WEST)
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(3000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(15.0));
+
+    let tower = s.nearest_tower(wr, Team::Dire, ARENA_WEST);
+    let tower_pos = s.unit_view(tower).pos;
+    s.hero(wr).at(tower_pos + Vec2::from_ints(-400, 0)).hold();
+
+    let hp_before = s.unit_view(tower).hp;
+    s.hero(wr).attack(tower);
+    s.wait_until(secs(2.0), "Windranger attacks enemy tower", |s| {
+        s.unit_view(tower).hp < hp_before
+    });
+    assert!(
+        s.view(wr).has_effect(EffectId::TAILWIND),
+        "Scepter Windranger must gain Tailwind when attacking an enemy tower"
+    );
+}
+
+/// S10-41: Windranger L25 Powershot execute threshold decays by 15% per unit pierced.
+#[test]
+fn windranger_l25_powershot_execute_threshold_reduces_per_unit_pierced() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::EntityId;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let run = |spawn_creeps: bool| -> bool {
+        let (mut s, [wr, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::WINDRUNNER)
+                    .at(ARENA_WEST)
+                    .level(25)
+                    .learn(AbilityId::POWERSHOT, 4)
+                    .talent(TalentSlot(7)),
+                SeatSpec::dire(HeroId::AXE)
+                    .at(ARENA_WEST + Vec2::from_ints(600, 0))
+                    .level(25)
+                    .item("item_heart")
+                    .item("item_heart"),
+            ])
+            .build();
+        s.hold_and_disarm_all(&[wr, axe], secs(15.0));
+
+        if spawn_creeps {
+            s.create_creeps(wr, true, ARENA_WEST + Vec2::from_ints(280, 0));
+            let creeps: Vec<EntityId> = s
+                .view_of(wr)
+                .units()
+                .filter(|u| u.team == Team::Dire && bota_core::kind_def(u.kind).creep)
+                .map(|u| u.id)
+                .collect();
+            for cid in creeps {
+                let c = s.unit_handle(wr, cid);
+                s.hero(wr).control(c, ControlKind::Stun, secs(4.0));
+            }
+        }
+        s.advance(ms(100));
+        s.hero(axe).set_pools(16, 100);
+
+        let axe_pos = s.view(axe).pos;
+        s.hero(wr).face_toward(axe_pos);
+        s.hero(wr)
+            .cast_on(AbilityId::POWERSHOT, axe_pos)
+            .until_cast();
+        s.advance(secs(2.0));
+        s.is_alive(axe)
+    };
+
+    assert!(
+        !run(false),
+        "unpierced L25 Powershot must execute Axe at ~11% post-hit HP"
+    );
+    assert!(
+        run(true),
+        "piercing >=3 creeps decays execute threshold so Axe survives"
+    );
+}

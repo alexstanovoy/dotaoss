@@ -666,3 +666,371 @@ fn persuasion_cannot_retake_helm_of_the_overlord_creep_hero() {
     assert!(s.unit_view(wildkin).max_hp >= 1800);
     assert_eq!(s.unit_view(wildkin).team, Team::Dire);
 }
+
+#[test]
+fn chen_unsummons_remote_kobold_and_refills_dark_troll_mana_on_persuade() {
+    use bota_client_core::IssuedOrder;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::DamageKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::SlotId;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 2. Chen unsummons remote Kobold Soldier past 3s damage lockout; refills Dark Troll Summoner mana on persuade.
+    {
+        let (mut sc, [chen, _axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .with_spectator()
+            .seats([
+                SeatSpec::radiant(HeroId::CHEN).learn(Ab::HOLY_PERSUASION, 1),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(2000)),
+            ])
+            .build();
+        let fountain = sc.view(chen).pos;
+        let (kobold, kpos) = sc.spawn_camp_neutral(chen, NeutralKind::KoboldTunneler);
+        sc.hero(chen).at(kpos + Vec2::from_ints(0, 175)).stop();
+        sc.hero(chen)
+            .cast_on(Ab::HOLY_PERSUASION, kobold)
+            .until_cast();
+        sc.wait_until(secs(1.5), "Kobold persuaded", |s| {
+            s.unit_view(kobold).owner == Some(SlotId(0))
+        });
+        sc.unit(kobold).at(ARENA).stop();
+        sc.hero(chen).at(fountain).stop();
+        sc.advance(secs(3.5));
+        sc.hero(chen).refresh_hero(true, true);
+        assert!(
+            !sc.view(chen)
+                .pos
+                .within(sc.unit_view(kobold).pos, Fixed::from_int(1000))
+        );
+        sc.hero(chen)
+            .cast_on(Ab::HOLY_PERSUASION, kobold)
+            .until_cast();
+        sc.wait_for_unit_gone(kobold, secs(1.2));
+    }
+    {
+        let (mut st, [chen, _axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .with_spectator()
+            .seats([
+                SeatSpec::radiant(HeroId::CHEN)
+                    .level(9)
+                    .learn(Ab::HOLY_PERSUASION, 4),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(2000)),
+            ])
+            .build();
+        st.start_game();
+        let (troll, tpos) = st.spawn_camp_neutral(chen, NeutralKind::DarkTrollWarlord);
+        st.hero(chen).at(tpos + Vec2::from_ints(0, 155)).stop();
+        let troll_id = st
+            .view_of(chen)
+            .units()
+            .find(|u| u.neutral_creep == Some(NeutralKind::DarkTrollWarlord.id()))
+            .expect("Chen sees Dark Troll")
+            .id;
+        st.step_issued(
+            chen,
+            &[IssuedOrder::hero(Order::Cheat {
+                cheat: bota_proto::Cheat::Damage {
+                    target: Target::Unit(troll_id),
+                    amount: 600,
+                    kind: DamageKind::Pure,
+                },
+            })],
+        );
+        st.wait_until(secs(2.5), "Dark Troll casts Raise Dead", |s| {
+            s.unit_view(troll).max_mana - s.unit_view(troll).mana >= 30
+        });
+        st.hero(chen)
+            .cast_on(Ab::HOLY_PERSUASION, troll)
+            .until_cast();
+        st.wait_until(secs(1.0), "Chen persuades Dark Troll", |s| {
+            s.unit_view(troll).owner == Some(SlotId(0))
+        });
+        assert_eq!(st.unit_view(troll).mana, st.unit_view(troll).max_mana);
+    }
+}
+
+#[test]
+fn chen_persuaded_fell_spirit_vex_waits_for_its_projectile_to_arrive() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [chen, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::HOLY_PERSUASION, 1),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(8380, 5000)),
+        ])
+        .build();
+    let creep = s.spawn_demo_neutral_at(
+        chen,
+        NeutralKind::FelBeast,
+        ARENA_WEST + Vec2::from_ints(90, 0),
+    );
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, creep)
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.0), "Fel Beast persuaded", |srv| {
+        srv.unit_view(creep).team == Team::Radiant
+    });
+    s.unit(creep).stop();
+    let vex = NeutralAbility::Vex.id();
+    s.unit(creep)
+        .cast_on(vex, sven)
+        .until_cast_within(secs(1.0));
+    let control = s.view(sven).statuses.bits & (StatusFlags::SILENCED | StatusFlags::DISARMED);
+    assert_eq!(
+        control, 0,
+        "Vex cannot disable distant target on launch tick"
+    );
+}
+
+#[test]
+fn chen_persuaded_harpy_scout_take_off_grants_flying_movement() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+    fn persuade_neutral(
+        s: &mut TestServer,
+        chen: SeatHandle,
+        kind: NeutralKind,
+    ) -> bota_testkit::UnitHandle {
+        s.hero(chen).level(6).learn(AbilityId::HOLY_PERSUASION, 1);
+        let unit = s.spawn_demo_neutral_at(chen, kind, east(ARENA_WEST, 90));
+        s.hero(chen)
+            .cast_on(AbilityId::HOLY_PERSUASION, unit)
+            .until_cast();
+        s.wait_until(secs(1.0), "Holy Persuasion converts neutral", |s| {
+            s.unit_view(unit).team == Team::Radiant
+        });
+        s.unit(unit).stop();
+        unit
+    }
+
+    let (mut s, [chen, _sven]) = TestServer::arena_duel_at(HeroId::CHEN, HeroId::SVEN, 380);
+    let scout = persuade_neutral(&mut s, chen, NeutralKind::HarpyScout);
+    let take_off = NeutralAbility::TakeOff.id();
+    s.unit(scout).cast(take_off).until_cast();
+    s.advance(secs(1.0));
+    assert!(s.unit_view(scout).has_status(StatusFlags::FLYING_MOVEMENT));
+}
+
+#[test]
+fn chen_persuaded_harpy_scout_take_off_spends_mana_over_time() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+    fn persuade_neutral(
+        s: &mut TestServer,
+        chen: SeatHandle,
+        kind: NeutralKind,
+    ) -> bota_testkit::UnitHandle {
+        s.hero(chen).level(6).learn(AbilityId::HOLY_PERSUASION, 1);
+        let unit = s.spawn_demo_neutral_at(chen, kind, east(ARENA_WEST, 90));
+        s.hero(chen)
+            .cast_on(AbilityId::HOLY_PERSUASION, unit)
+            .until_cast();
+        s.wait_until(secs(1.0), "Holy Persuasion converts neutral", |s| {
+            s.unit_view(unit).team == Team::Radiant
+        });
+        s.unit(unit).stop();
+        unit
+    }
+
+    let (mut s, [chen, _sven]) = TestServer::arena_duel_at(HeroId::CHEN, HeroId::SVEN, 380);
+    let scout = persuade_neutral(&mut s, chen, NeutralKind::HarpyScout);
+    let take_off = NeutralAbility::TakeOff.id();
+    s.unit(scout).cast(take_off).until_cast();
+    s.advance(secs(1.0));
+    let mp0 = s.unit_view(scout).mana;
+    s.advance(secs(2.0));
+    assert!(s.unit_view(scout).mana < mp0);
+}
+
+/// S10-25: Chen L25 talent Hand of God applies a Strong Dispel removing stuns from allies.
+#[test]
+fn chen_l25_hand_of_god_applies_strong_dispel_removing_stuns() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::TalentSlot;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [chen, axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN)
+                .at(ARENA_WEST + Vec2::from_ints(0, 400))
+                .level(25)
+                .learn(AbilityId::HAND_OF_GOD, 1)
+                .talent(TalentSlot(7)),
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(200, 0)),
+            SeatSpec::dire(HeroId::LION)
+                .at(ARENA_WEST + Vec2::from_ints(450, 0))
+                .level(7)
+                .learn(AbilityId::EARTH_SPIKE, 4),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[chen, axe, lion], secs(15.0));
+
+    s.hero(lion).face_toward(axe);
+    s.hero(lion)
+        .cast_on(AbilityId::EARTH_SPIKE, axe)
+        .until_cast();
+    s.wait_for_status(axe, StatusFlags::STUNNED, secs(1.5));
+
+    s.hero(chen).cast(AbilityId::HAND_OF_GOD).until_cast();
+    s.advance(secs(0.5));
+    assert!(!s.view(axe).is_stunned());
+}
+
+/// S10-26: Chen Scepter Hand of God does not grant Debuff Immunity to Chen himself.
+#[test]
+fn chen_scepter_hand_of_god_does_not_make_chen_himself_debuff_immune() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [chen, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN)
+                .at(ARENA_WEST)
+                .level(6)
+                .scepter()
+                .learn(AbilityId::HAND_OF_GOD, 1),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(350, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[chen, lion], secs(15.0));
+
+    s.hero(chen).cast(AbilityId::HAND_OF_GOD).until_cast();
+    s.wait_for_status(chen, StatusFlags::CHANNELLING, secs(0.8));
+    s.advance(ms(170));
+    assert!(!s.view(chen).has_effect(EffectId::HAND_OF_GOD_SCEPTER));
+    assert!(!s.view(chen).has_status(StatusFlags::DEBUFF_IMMUNE));
+}
+
+/// S10-27: Chen Hand of God heals banished/hidden allies (under Shadow Demon Disruption).
+#[test]
+fn chen_hand_of_god_heals_banished_allies() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [chen, axe, sd]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN)
+                .at(ARENA_WEST)
+                .level(18)
+                .learn(AbilityId::HAND_OF_GOD, 3),
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(200, 0)),
+            SeatSpec::dire(HeroId::SHADOW_DEMON)
+                .at(ARENA_WEST + Vec2::from_ints(400, 0))
+                .learn(AbilityId::DISRUPTION, 1),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[chen, axe, sd], secs(15.0));
+
+    s.hero(axe).set_pools(30, 100);
+    let hp_before = s.view(axe).hp;
+    s.hero(sd).face_toward(axe);
+    s.hero(sd).cast_on(AbilityId::DISRUPTION, axe).until_cast();
+    s.wait_for_status(axe, StatusFlags::OUT_OF_GAME, secs(1.0));
+
+    s.hero(chen).cast(AbilityId::HAND_OF_GOD).until_cast();
+    s.wait_for_status_end(axe, StatusFlags::OUT_OF_GAME, secs(3.5));
+    let expected = (hp_before + 600).min(s.view(axe).max_hp);
+    assert!(s.view(axe).hp >= expected);
+}
+
+/// S10-28: Chen starts with a melee lane creep as Anointed Zealot summonable at match start.
+#[test]
+fn chen_starts_with_anointed_zealot_summonable_at_match_start() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [chen, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(800, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[chen, axe], secs(15.0));
+
+    s.hero(chen).cast(AbilityId::ZEALOT).until_cast();
+    s.advance(secs(0.85));
+    let chen_id = s.view(chen).id;
+    assert!(s.view_of(chen).units().any(|u| {
+        u.team == Team::Radiant
+            && u.owner == Some(SlotId(0))
+            && u.id != chen_id
+            && u.kind != UnitKind::Courier
+    }));
+}

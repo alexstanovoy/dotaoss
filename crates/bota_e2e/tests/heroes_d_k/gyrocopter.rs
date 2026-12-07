@@ -785,3 +785,391 @@ fn melee_hero_with_drafted_flak_cannon_and_split_shot_fires_secondary_targets() 
         );
     }
 }
+
+#[test]
+fn gyrocopter_homing_missile_crosshair_visible_only_to_own_team_live_and_replay() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitView;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 2. Homing Missile crosshair visible only to Gyrocopter's team (live + TeamProjector replay).
+    let (mut sg, [gyro, axeg]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::GYROCOPTER)
+                .at(ARENA)
+                .learn(Ab::HOMING_MISSILE, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(350)),
+        ])
+        .build();
+    sg.hero(gyro).cast_on(Ab::HOMING_MISSILE, axeg).until_cast();
+    sg.advance(ms(800));
+    let crosshairs = |u: &UnitView| {
+        u.effects
+            .iter()
+            .filter(|e| e.id == Ef::HOMING_MISSILE)
+            .count()
+    };
+    assert_eq!(crosshairs(sg.seen_hero(gyro, axeg).as_view()), 1);
+    assert_eq!(crosshairs(sg.view(axeg).as_view()), 0);
+    let mark = sg.checkpoint();
+    let rad_views = sg.project_replay_views(Team::Radiant);
+    let dire_views = sg.project_replay_views(Team::Dire);
+    for (team, views, expected) in [(Team::Radiant, &rad_views, 1), (Team::Dire, &dire_views, 0)] {
+        let view = views
+            .get(&mark.time())
+            .expect("replay snapshot at crosshair time");
+        let axe_u = view
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::AXE))
+            .expect("Axe visible on crosshair tick");
+        assert_eq!(crosshairs(axe_u), expected, "{team:?} replay crosshair");
+    }
+}
+
+#[test]
+fn rocket_barrage_rng_does_not_perturb_separate_fight_dagon_hit_order() {
+    use bota_client_core::IssuedOrder;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::ControlKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 4. Rocket Barrage RNG draws do not alter simultaneous Dagon hit order in a separate fight.
+    let simultaneous_hits = |seed: u8, fire_rockets: bool| -> [usize; 2] {
+        let other = arena_east(2300);
+        let (mut sb, [gyro, lion, pugna, axe, sven]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .master_key([seed; 32])
+            .seats([
+                SeatSpec::radiant(HeroId::GYROCOPTER)
+                    .at(ARENA)
+                    .learn(Ab::ROCKET_BARRAGE, 1),
+                SeatSpec::radiant(HeroId::LION).at(other).item("item_dagon"),
+                SeatSpec::radiant(HeroId::PUGNA)
+                    .at(other + Vec2::from_ints(-100, 0))
+                    .item("item_dagon"),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(180)),
+                SeatSpec::dire(HeroId::SVEN).at(other + Vec2::from_ints(150, 0)),
+            ])
+            .build();
+        for seat in [gyro, lion, pugna, axe, sven] {
+            sb.hero(seat).control(seat, ControlKind::Disarm, secs(15.0));
+        }
+        // Face Lion & Pugna toward Sven via a brief move step so simultaneous Dagons fire on same frame.
+        sb.hero(lion).move_to(other + Vec2::from_ints(10, 0));
+        sb.hero(pugna).move_to(other + Vec2::from_ints(-90, 0));
+        sb.advance(ms(400));
+        sb.hero(lion).at(other).stop();
+        sb.hero(pugna).at(other + Vec2::from_ints(-100, 0)).stop();
+        let m_rb = sb.checkpoint();
+        let sync_time = sb.game_time() + secs(4.8);
+        if fire_rockets {
+            sb.hero(gyro).cast(Ab::ROCKET_BARRAGE).until_cast();
+        }
+        let rem = sync_time.saturating_sub(sb.game_time());
+        if !rem.is_zero() {
+            sb.advance(rem);
+        }
+        if fire_rockets {
+            assert!(
+                sb.events_for(gyro)
+                    .since(m_rb)
+                    .damaged(axe)
+                    .by(Inflictor::Ability(Ab::ROCKET_BARRAGE))
+                    .any()
+            );
+        }
+        let dagon = ItemId::DAGON;
+        let l_slot = sb.view(lion).item_slot(dagon);
+        let p_slot = sb.view(pugna).item_slot(dagon);
+        let sven_for_l = sb.seen_hero(lion, sven).id;
+        let sven_for_p = sb.seen_hero(pugna, sven).id;
+        let left_id = sb.view(lion).id;
+        let right_id = sb.seen_hero(lion, pugna).id;
+        let m_d = sb.checkpoint();
+        sb.step_seat_orders(&[
+            (
+                lion,
+                IssuedOrder::hero(Order::Use {
+                    slot: l_slot,
+                    target: Target::Unit(sven_for_l),
+                }),
+            ),
+            (
+                pugna,
+                IssuedOrder::hero(Order::Use {
+                    slot: p_slot,
+                    target: Target::Unit(sven_for_p),
+                }),
+            ),
+        ]);
+        assert!(sb.view(sven).hp > 0);
+        let hits: Vec<usize> = sb
+            .events_for(lion)
+            .since(m_d)
+            .all()
+            .filter_map(|e| match e.kind {
+                EventKind::Damaged {
+                    source: Some(src),
+                    target,
+                    inflictor: Some(Inflictor::Item(it)),
+                    ..
+                } if target == sven_for_l && it == dagon => {
+                    [left_id, right_id].iter().position(|id| *id == src)
+                }
+                _ => None,
+            })
+            .collect();
+        hits.try_into()
+            .expect("both Dagon hits landed on same step")
+    };
+    for seed in 1..=8 {
+        assert_eq!(
+            simultaneous_hits(seed, false),
+            simultaneous_hits(seed, true),
+            "seed {seed}: Rocket Barrage RNG must not perturb separate fight hit order"
+        );
+    }
+}
+
+#[test]
+fn gyrocopter_flak_cannon_scales_diffusal_mana_burn_on_secondary_attacks() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [gyro, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::GYROCOPTER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_diffusal_blade")
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(175, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(250, 100)),
+        ])
+        .build();
+    s.hero(gyro)
+        .cast(AbilityId::FLAK_CANNON)
+        .until_cast_within(secs(0.5));
+    s.hero(axe).refresh();
+    s.hero(sven).refresh();
+    let before = [s.view(axe).mana, s.view(sven).mana];
+    let mark = s.checkpoint();
+    s.hero(gyro).attack(axe);
+    let (mut hit0, mut hit1) = (false, false);
+    let (mut loss0, mut loss1) = (0, 0);
+    for _ in 0..35 {
+        if !hit0 && s.events_for(gyro).since(mark).damaged(axe).any() {
+            hit0 = true;
+            loss0 = before[0] - s.view(axe).mana;
+        }
+        if !hit1 && s.events_for(gyro).since(mark).damaged(sven).any() {
+            hit1 = true;
+            loss1 = before[1] - s.view(sven).mana;
+        }
+        if hit0 && hit1 {
+            break;
+        }
+        s.advance(ms(34));
+    }
+    assert_eq!((hit0, hit1), (true, true));
+    assert_eq!(loss0, 40);
+    assert_eq!(loss1, 20);
+}
+
+#[test]
+fn gyrocopter_flak_cannon_secondary_attacks_cannot_crit_with_daedalus() {
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ModifierSpec;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [gyro, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .wtf(true)
+        .seats([
+            SeatSpec::radiant(HeroId::GYROCOPTER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_greater_crit")
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(175, 0))
+                .level(18),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(ARENA_WEST + Vec2::from_ints(250, 100))
+                .level(18),
+        ])
+        .build();
+    for foe in [axe, sven] {
+        s.hero(foe)
+            .level(30)
+            .item("item_heart")
+            .item("item_heart")
+            .item("item_heart")
+            .apply_modifier(
+                foe,
+                ModifierSpec {
+                    max_hp: 40_000,
+                    ..ModifierSpec::NOMINAL
+                },
+                secs(20.0),
+            )
+            .refresh();
+    }
+    let mark = s.checkpoint();
+    for _ in 0..3 {
+        s.hero(axe).set_pools(100, 100);
+        s.hero(sven).set_pools(100, 100);
+        s.hero(gyro).cast(AbilityId::FLAK_CANNON);
+        s.hero(gyro).attack(axe);
+        s.advance(secs(4.0));
+    }
+    let gyro_id = s.view(gyro).id;
+    let axe_id = s.entity_of(gyro, axe).unwrap();
+    let sven_id = s.entity_of(gyro, sven).unwrap();
+    let (mut p_crits, mut s_crits, mut s_hits) = (0, 0, 0);
+    for e in s.events_for(gyro).since(mark).all() {
+        if let EventKind::Damaged {
+            source: Some(src),
+            target,
+            inflictor: None | Some(Inflictor::Ability(AbilityId::FLAK_CANNON)),
+            critical,
+            ..
+        } = e.kind
+            && src == gyro_id
+        {
+            if target == axe_id {
+                p_crits += usize::from(critical);
+            }
+            if target == sven_id {
+                s_hits += 1;
+                s_crits += usize::from(critical);
+            }
+        }
+    }
+    assert!(p_crits > 0 && s_hits >= 8 && s_crits == 0);
+}
+
+#[test]
+fn gyrocopter_flak_cannon_attributes_secondary_damage_to_the_ability() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [gyro, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::GYROCOPTER)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(175, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(250, 100)),
+        ])
+        .build();
+    s.hero(gyro).cast(AbilityId::FLAK_CANNON);
+    let mark = s.checkpoint();
+    s.hero(gyro).attack(axe).until_hit_within(secs(1.5));
+    s.wait_until(secs(1.0), "Flak secondary hit Sven", |srv| {
+        srv.events_for(gyro)
+            .since(mark)
+            .damaged(sven)
+            .kind(DamageKind::Physical)
+            .any()
+    });
+    let gyro_id = s.view(gyro).id;
+    let sven_id = s.entity_of(gyro, sven).unwrap();
+    let infl = s
+        .events_for(gyro)
+        .since(mark)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Damaged {
+                source: Some(src),
+                target,
+                kind: DamageKind::Physical,
+                inflictor,
+                ..
+            } if src == gyro_id && target == sven_id => Some(inflictor),
+            _ => None,
+        });
+    assert_eq!(infl, Some(Some(Inflictor::Ability(AbilityId::FLAK_CANNON))));
+}
+
+/// M5 / heroes-01 H01-238: Gyrocopter's Flak Cannon split attacks must proc attack modifiers
+/// (e.g. Desolator armor corruption) on secondary targets (Dota 7.42a live confirmed).
+#[test]
+fn gyrocopter_flak_cannon_split_attacks_proc_desolator_on_secondary_targets() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [gyro, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::GYROCOPTER)
+            .level(13)
+            .max_abilities()
+            .item(ItemId::DESOLATOR),
+        Seat::dire(HeroId::AXE).east(250).level(13).max_abilities(),
+        Seat::dire(HeroId::SVEN).east(400).level(13).max_abilities(),
+    ])
+    .build();
+
+    let sven_armor_before = s.view(sven).armor;
+    s.hero(gyro).cast(AbilityId::FLAK_CANNON).until_cast();
+    s.hero(gyro).attack(axe).until_damage_on(sven);
+    assert_eq!(
+        sven_armor_before - s.view(sven).armor,
+        Fixed::from_int(3),
+        "Flak Cannon's 50% item potency halves Desolator's armor reduction"
+    );
+}

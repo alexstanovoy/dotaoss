@@ -534,3 +534,333 @@ fn winters_curse_bkb_primary_taunt_protection_entrant_extension_and_kill_credit(
     assert!(se.view(foee).has_effect(EffectId::WINTERS_CURSE_AURA));
     assert!(se.view(entrante).has_effect(EffectId::WINTERS_CURSE_TAUNT));
 }
+
+#[test]
+fn winter_wyvern_eldwurms_edda_includes_attribute_bonus_in_base_int() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 3. Winter Wyvern Eldwurm's Edda includes learned Attribute Bonus ranks in base INT (+25%).
+    let (mut se, [ww, _axee]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WINTER_WYVERN).at(ARENA).level(17),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(800)),
+        ])
+        .build();
+    let int0 = se.view(ww).attributes.intelligence;
+    for _ in 0..4 {
+        se.step_issued(
+            ww,
+            &[bota_client_core::IssuedOrder::hero(
+                Order::LearnAttributeBonus,
+            )],
+        );
+    }
+    let before_edda = se.view(ww).attributes.intelligence;
+    assert_eq!(before_edda - int0, Fixed::from_int(8));
+    se.hero(ww).learn_ability_order(Ab::ARCTIC_BURN);
+    se.start_game();
+    se.set_game_time(601);
+    se.advance(ms(50));
+    se.hero(ww).consume_edda(Ab::ARCTIC_BURN);
+    assert_eq!(se.view(ww).ability(Ab::ARCTIC_BURN).level, Some(2));
+    assert_eq!(
+        (se.view(ww).attributes.intelligence - before_edda).to_int(),
+        before_edda.to_int() / 4,
+        "Edda includes Attribute Bonus in base INT"
+    );
+}
+
+#[test]
+fn winter_wyvern_winters_curse_dispels_ghost_scepter() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn effect_by_key(key: &str) -> Ef {
+        bota_core::EFFECTS
+            .iter()
+            .find(|d| d.key == key)
+            .unwrap_or_else(|| panic!("unknown effect key: {key}"))
+            .id
+    }
+
+    // 10. Winter's Curse dispels Ghost Scepter ethereal buff.
+    {
+        let (mut s, [ww, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::WINTER_WYVERN)
+                    .at(ARENA)
+                    .level(19)
+                    .max_abilities(),
+                SeatSpec::dire(HeroId::AXE)
+                    .at(arena_east(250))
+                    .item("item_ghost"),
+            ])
+            .build();
+        let ghost_ef = effect_by_key("modifier_ghost_state");
+        s.hero(axe)
+            .use_item("item_ghost")
+            .until_effect(axe, ghost_ef);
+        s.hero(ww)
+            .cast_on(Ab::WINTERS_CURSE, axe)
+            .until_effect(axe, Ef::WINTERS_CURSE_AURA);
+        assert!(
+            !s.view(axe).has_effect(ghost_ef),
+            "Winter's Curse dispels Ghost Scepter"
+        );
+    }
+}
+
+#[test]
+fn winter_wyvern_cold_embrace_r1_delivers_16_quarter_second_heal_pulses() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 6. Cold Embrace R1 delivers 16 quarter-second heal pulses over 4s.
+    let (mut sw, [ww, _axew]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WINTER_WYVERN)
+                .at(ARENA)
+                .learn(Ab::COLD_EMBRACE, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(500)),
+        ])
+        .build();
+    sw.hero(ww).set_pools(50, 100);
+    let max_hp = sw.view(ww).max_hp;
+    let m_ce = sw.checkpoint();
+    sw.hero(ww)
+        .cast_on(Ab::COLD_EMBRACE, ww)
+        .until_effect(ww, Ef::COLD_EMBRACE);
+    sw.wait_for_effect_end(ww, Ef::COLD_EMBRACE, secs(4.5));
+    let ww_id = sw.view(ww).id;
+    let pulses: Vec<i32> = sw
+        .events_for(ww)
+        .since(m_ce)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Healed {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(Ab::COLD_EMBRACE)),
+                ..
+            } if target == ww_id => Some(amount),
+            _ => None,
+        })
+        .collect();
+    let per_pulse = (32_000 + max_hp * 15) / 4_000;
+    assert_eq!(
+        pulses,
+        vec![per_pulse; 16],
+        "Cold Embrace delivers 16 exact quarter-second pulses"
+    );
+}
+
+#[test]
+fn enemy_world_view_does_not_leak_eldwurms_edda_max_level() {
+    use bota_proto::AbilitySlot;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Order;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 2500)),
+        ])
+        .build();
+    s.hero(sven)
+        .item(ItemId::ELDWURMS_EDDA)
+        .order(Order::ConsumeEdda {
+            slot: AbilitySlot(0),
+        });
+    assert_eq!(s.view(sven).abilities[0].max_level, 5);
+    s.hero(sven).at(east(ARENA_WEST, 250));
+    s.advance(ms(70));
+    let seen = s
+        .view_of(axe)
+        .seat_hero(sven)
+        .expect("Radiant sees Dire Sven");
+    assert_eq!(seen.abilities[0].max_level, 4);
+}
+
+#[test]
+fn eldwurms_edda_scales_only_from_base_intelligence_not_item_intelligence() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+
+    let run = |with_staffs: bool| -> (Fixed, Fixed) {
+        let (mut s, [ww, _axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .at_game_time(605)
+            .seats([
+                SeatSpec::radiant(HeroId::WINTER_WYVERN)
+                    .at(ARENA_WEST)
+                    .learn(AbilityId::ARCTIC_BURN, 1),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+            ])
+            .build();
+        let base_int = s.view(ww).attributes.intelligence;
+        if with_staffs {
+            s.hero(ww)
+                .item("item_mystic_staff")
+                .item("item_mystic_staff");
+        }
+        let slot = bota_proto::AbilitySlot(
+            s.view(ww)
+                .abilities
+                .iter()
+                .position(|a| a.id == AbilityId::ARCTIC_BURN)
+                .expect("Arctic Burn slot") as u8,
+        );
+        s.hero(ww).order(Order::ConsumeEdda { slot });
+        s.advance(ms(100));
+        assert!(s.view(ww).has_effect(EffectId::ELDWURMS_EDDA));
+        if with_staffs {
+            for idx in 0..2u8 {
+                s.hero(ww).order(Order::Put {
+                    slot: bota_proto::ItemSlot(idx),
+                    target: Target::None,
+                });
+            }
+            s.advance(ms(100));
+        }
+        (base_int, s.view(ww).attributes.intelligence)
+    };
+    let (base_int, int_naked) = run(false);
+    let (_, int_staffs) = run(true);
+    let expected_bonus = Fixed::from_int((base_int * Fixed::from_ratio(25, 100)).to_int());
+    assert_eq!(int_naked, base_int + expected_bonus);
+    assert_eq!(
+        int_staffs, int_naked,
+        "Edda scales strictly from base Intelligence"
+    );
+}
+
+/// M7 / heroes-04 WW-12, WD-12 & items-02 #36: Winter Wyvern's Eldwurm's Edda and Witch Doctor's
+/// Gris-Gris belong in the dedicated neutral slot (`SpeciallyAllowedInNeutralSlot`), NOT main inventory slot 0.
+#[test]
+fn winter_wyvern_edda_and_witch_doctor_grisgris_do_not_occupy_main_inventory_slot() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (s, [ww, wd, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::WINTER_WYVERN),
+        Seat::rad(HeroId::WITCH_DOCTOR).east(-180),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    assert!(
+        !s.view(ww).bag_item_ids().contains(&ItemId::ELDWURMS_EDDA),
+        "Dota 7.42a: Eldwurm's Edda spawns in neutral slot 16, NOT main bag slots 0..6"
+    );
+    assert!(
+        !s.view(wd).bag_item_ids().contains(&ItemId::GRISGRIS),
+        "Dota 7.42a: Gris-Gris spawns in neutral slot 16, NOT main bag slots 0..6"
+    );
+}
+
+/// Local / heroes-04 WW-01, WW-02: Non-Scepter Winter Wyvern Arctic Burn must refresh on repeat attacks,
+/// and Scepter Arctic Burn toggle ON must spend initial activation mana.
+#[test]
+fn winter_wyvern_scepter_arctic_burn_toggle_costs_mana_and_non_scepter_refreshes() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    use std::cell::Cell;
+
+    // Part A (WW-01): Non-Scepter Arctic Burn refreshes debuff duration on repeat attack.
+    let (mut s, [ww, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WINTER_WYVERN).level(13).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250).level(13).max_abilities(),
+    ])
+    .build();
+
+    s.hero(ww).cast(AbilityId::ARCTIC_BURN).until_cast();
+    s.hero(ww)
+        .attack(axe)
+        .until_effect(axe, EffectId::ARCTIC_BURN_SLOW);
+    let prev_rem = Cell::new(
+        s.view(axe)
+            .effect_remaining(EffectId::ARCTIC_BURN_SLOW)
+            .expect("setup: Arctic Burn debuff must be applied on first hit"),
+    );
+    s.wait_until(
+        secs(3.0),
+        "repeat hit refreshes Arctic Burn duration",
+        |s| {
+            if let Some(rem) = s.view(axe).effect_remaining(EffectId::ARCTIC_BURN_SLOW) {
+                if rem > prev_rem.get() + ms(150) {
+                    return true;
+                }
+                prev_rem.set(rem);
+            }
+            false
+        },
+    );
+
+    // Part B (WW-02): Scepter toggle ON spends activation mana (~100/115), not 0.
+    let (mut s2, [ww2, _axe2]) = TestServer::arena([
+        Seat::rad(HeroId::WINTER_WYVERN)
+            .level(13)
+            .max_abilities()
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+    let mana_before = s2.view(ww2).mana;
+    s2.hero(ww2).cast(AbilityId::ARCTIC_BURN).until_cast();
+    let mana_spent = mana_before - s2.view(ww2).mana;
+    assert!(
+        mana_spent >= 80,
+        "Dota 7.42a: Scepter Arctic Burn toggle ON must spend initial mana; got {mana_spent}"
+    );
+}

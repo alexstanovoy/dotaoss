@@ -1116,3 +1116,443 @@ fn a_drink_is_refused_at_an_invulnerable_ally_and_costs_nothing() {
     assert_eq!(s.view(brew).mana, mana0);
     assert!(s.view(brew).ability_ready(Ab::LIQUID_COURAGE));
 }
+
+#[test]
+fn brewmaster_late_ignited_cinder_brew_compresses_all_eight_burn_ticks_into_remaining_duration() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [brew, _sven]) = TestServer::arena_duel_at(HeroId::BREWMASTER, HeroId::SVEN, 1500);
+    s.hero(brew)
+        .learn(AbilityId::CINDER_BREW, 1)
+        .learn(AbilityId::THUNDER_CLAP, 1);
+    let at = east(ARENA_WEST, 220);
+    let wildkin = s.spawn_demo_neutral_at(brew, NeutralKind::EnragedWildkin, at);
+    assert_eq!(s.unit_view(wildkin).magic_resist, Fixed::ZERO);
+
+    s.hero(brew).cast_on(AbilityId::CINDER_BREW, at);
+    s.wait_until(secs(1.0), "Wildkin doused by Cinder Brew", |s| {
+        s.unit_view(wildkin).has_effect(EffectId::CINDER_BREW)
+    });
+    s.advance(secs(2.5));
+    let mark = s.checkpoint();
+    s.hero(brew).cast(AbilityId::THUNDER_CLAP).until_cast();
+    s.advance(secs(6.5));
+    let q = s
+        .events_for(brew)
+        .since(mark)
+        .damaged_unit(wildkin.id())
+        .by(Inflictor::Ability(AbilityId::CINDER_BREW))
+        .kind(DamageKind::Magical);
+    let amounts = q.amounts();
+    let times = q.times();
+    assert_eq!(amounts, [10; 8]);
+    assert!(
+        times.windows(2).all(|w| {
+            let dt = w[1].saturating_sub(w[0]);
+            dt >= ms(520) && dt <= ms(780)
+        }),
+        "times={times:?}"
+    );
+}
+
+#[test]
+fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::SlotId;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [brew, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::BREWMASTER)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::PRIMAL_SPLIT, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hero(brew)
+        .cast(AbilityId::PRIMAL_SPLIT)
+        .until_cast_within(secs(1.5));
+    s.wait_until(secs(1.5), "Fire Brewling spawned", |srv| {
+        srv.find_unit(brew, |u| {
+            u.owner == Some(SlotId(0)) && u.abilities.iter().any(|a| a.id == AbilityId::CINDER_DASH)
+        })
+        .is_some()
+    });
+    let fire = s.controlled_with_ability(brew, AbilityId::CINDER_DASH);
+    // Open flat arena spot (clear northwards 400u for both fire and axe).
+    let start = ARENA_WEST;
+    let offset = Vec2::from_ints(120, 0);
+    let pull = Vec2::from_ints(0, 400);
+    s.unit(fire).at(start);
+    s.hero(axe).at(start + offset);
+    let fire_start = s.unit_view(fire).pos;
+    let axe_start = s.view(axe).pos;
+    let axe_id = s.entity_of(brew, axe).unwrap();
+    let slot = s
+        .unit_view(fire)
+        .abilities
+        .iter()
+        .position(|a| a.id == AbilityId::CINDER_DASH)
+        .unwrap() as u8;
+    let mark = s.checkpoint();
+    s.unit(fire).order(Order::Cast {
+        slot: bota_proto::AbilitySlot(slot),
+        target: Target::VectorUnit {
+            unit: axe_id,
+            end: axe_start + Vec2::from_ints(0, 600),
+        },
+    });
+    s.wait_until(secs(1.0), "Cinder Dash committed", |srv| {
+        srv.events_for(brew)
+            .since(mark)
+            .casts()
+            .ability(AbilityId::CINDER_DASH)
+            .any()
+    });
+    // pull_duration = 0.5s.
+    s.advance(secs(0.5));
+    let eps = Fixed::from_ratio(1, 100);
+    let near = |a: Vec2, b: Vec2| (a.x - b.x).abs() < eps && (a.y - b.y).abs() < eps;
+    assert!(
+        near(s.view(axe).pos, axe_start + pull),
+        "axe={:?} vs {:?}",
+        s.view(axe).pos,
+        axe_start + pull
+    );
+    assert!(
+        near(s.unit_view(fire).pos, fire_start + pull),
+        "fire={:?} vs {:?}",
+        s.unit_view(fire).pos,
+        fire_start + pull
+    );
+}
+
+#[test]
+fn fire_brewling_gains_brewmasters_fire_stance_attack_speed() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn fire_brewling_attack_speed(brawler: u8) -> i32 {
+        let mut brew_spec = SeatSpec::radiant(HeroId::BREWMASTER)
+            .at(ARENA_WEST)
+            .level(12)
+            .learn(AbilityId::PRIMAL_SPLIT, 1);
+        if brawler > 0 {
+            brew_spec = brew_spec.learn(AbilityId::DRUNKEN_BRAWLER, brawler);
+        }
+        let (mut s, [brew, _axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([brew_spec, SeatSpec::dire(HeroId::AXE).at(ARENA_EAST)])
+            .build();
+        s.hero(brew)
+            .cast(AbilityId::PRIMAL_SPLIT)
+            .until_cast_within(secs(1.5));
+        s.wait_until(secs(1.5), "Fire Brewling", |srv| {
+            srv.find_unit(brew, |u| {
+                u.owner == Some(SlotId(0))
+                    && u.abilities.iter().any(|a| a.id == AbilityId::CINDER_DASH)
+            })
+            .is_some()
+        });
+        let fire = s.controlled_with_ability(brew, AbilityId::CINDER_DASH);
+        s.unit_view(fire).attack_speed
+    }
+
+    let without = fire_brewling_attack_speed(0);
+    let with = fire_brewling_attack_speed(4);
+    assert_eq!(with - without, 40);
+}
+
+#[test]
+fn earth_element_resists_eighty_percent_of_thunder_clap_slow() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [b1, b2]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::BREWMASTER)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::PRIMAL_SPLIT, 1),
+            SeatSpec::dire(HeroId::BREWMASTER)
+                .at(ARENA_EAST)
+                .level(12)
+                .learn(AbilityId::THUNDER_CLAP, 4),
+        ])
+        .build();
+    s.hero(b1)
+        .cast(AbilityId::PRIMAL_SPLIT)
+        .until_cast_within(secs(1.5));
+    s.wait_until(secs(1.5), "Earth Brewling", |srv| {
+        srv.find_unit(b1, |u| {
+            u.owner == Some(SlotId(0))
+                && u.abilities.iter().any(|a| a.id == AbilityId::EARTH_ELEMENT)
+        })
+        .is_some()
+    });
+    let earth = s.controlled_with_ability(b1, AbilityId::EARTH_ELEMENT);
+    let base = s.unit_view(earth).move_speed;
+    let at = s.unit_view(earth).pos;
+    s.hero(b2).at(at + Vec2::from_ints(150, 0));
+    s.hero(b2).cast(AbilityId::THUNDER_CLAP);
+    s.wait_for_unit_effect(earth, EffectId::THUNDER_CLAP, secs(1.0));
+    let expected = base * Fixed::from_ratio(90, 100);
+    assert!((s.unit_view(earth).move_speed - expected).abs() < Fixed::from_ratio(1, 100));
+}
+
+#[test]
+fn scepter_primal_split_brewlings_receive_brewed_up_bonus() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [brew, _axe]) = TestServer::arena_duel_at(HeroId::BREWMASTER, HeroId::AXE, 600);
+    s.hero(brew).level(18).scepter().skills(&[
+        (AbilityId::DRUNKEN_BRAWLER, 4),
+        (AbilityId::PRIMAL_SPLIT, 3),
+    ]);
+    s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
+    s.wait_until(secs(2.0), "Earth Brewling spawns", |s| {
+        s.find_unit(brew, |u| {
+            u.abilities.iter().any(|a| a.id == AbilityId::HURL_BOULDER)
+        })
+        .is_some()
+    });
+    let earth = s.controlled_with_ability(brew, AbilityId::HURL_BOULDER);
+    assert_eq!(s.unit_view(earth).armor, Fixed::from_ratio(63, 2));
+}
+
+#[test]
+fn scepter_primal_split_cancel_starts_with_three_second_cooldown() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [brew, _axe]) = TestServer::arena_duel_at(HeroId::BREWMASTER, HeroId::AXE, 600);
+    s.hero(brew)
+        .level(18)
+        .scepter()
+        .skills(&[(AbilityId::PRIMAL_SPLIT, 3)]);
+    s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
+    s.wait_until(secs(2.0), "Scepter Brewling spawns", |s| {
+        s.find_unit(brew, |u| {
+            u.abilities
+                .iter()
+                .any(|a| a.id == AbilityId::PRIMAL_SPLIT_CANCEL)
+        })
+        .is_some()
+    });
+    let unit = s.controlled_with_ability(brew, AbilityId::PRIMAL_SPLIT_CANCEL);
+    let cd = s
+        .unit_view(unit)
+        .ability(AbilityId::PRIMAL_SPLIT_CANCEL)
+        .cooldown_left;
+    assert!(
+        (87..=90).contains(&cd),
+        "Scepter Primal Split Cancel starts on 3s CD (got {cd})"
+    );
+}
+
+#[test]
+fn fire_brewling_crit_inherits_brewmaster_level_25_stance_talent() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_proto::UnitKind;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::secs;
+
+    let (mut s, [brew, axe]) = TestServer::arena_duel_at(HeroId::BREWMASTER, HeroId::AXE, 150);
+    s.hero(brew)
+        .level(25)
+        .skills(&[
+            (AbilityId::DRUNKEN_BRAWLER, 4),
+            (AbilityId::PRIMAL_SPLIT, 3),
+        ])
+        .talent(TalentSlot(7));
+    s.hero(axe)
+        .level(25)
+        .item("item_heart")
+        .item("item_heart")
+        .item("item_heart")
+        .item("item_heart")
+        .root_self(secs(25.0))
+        .disarm_self(secs(25.0))
+        .at(arena_east(150));
+
+    s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
+    s.wait_until(secs(2.0), "Fire Brewling spawns", |s| {
+        s.find_unit(brew, |u| {
+            u.abilities
+                .iter()
+                .any(|a| a.id == AbilityId::PERMANENT_IMMOLATION)
+        })
+        .is_some()
+    });
+    let fire = s.controlled_with_ability(brew, AbilityId::PERMANENT_IMMOLATION);
+    let others = s.find_units(brew, |u| u.id != fire.id() && u.kind == UnitKind::CreepHero);
+    for b in others {
+        s.unit(b).move_to(arena_offset(-1200, 0));
+    }
+
+    let mark = s.checkpoint();
+    s.unit(fire).attack(axe);
+    let axe_id = s.entity_of(brew, axe).unwrap();
+    let fire_id = fire.id();
+    let scan_hits = |s: &bota_testkit::TestServer| {
+        let mut normal = None;
+        let mut crit = None;
+        for e in s.events_for(brew).since(mark).all() {
+            if let EventKind::Damaged {
+                source: Some(src),
+                target,
+                amount,
+                kind: DamageKind::Physical,
+                critical,
+                ..
+            } = e.kind
+                && src == fire_id
+                && target == axe_id
+            {
+                if critical {
+                    crit.get_or_insert(amount);
+                } else {
+                    normal.get_or_insert(amount);
+                }
+            }
+        }
+        (normal, crit)
+    };
+    s.wait_until(secs(17.5), "Fire Brewling lands normal + crit hits", |s| {
+        let (n, c) = scan_hits(s);
+        n.is_some() && c.is_some()
+    });
+    let (Some(n), Some(c)) = scan_hits(&s) else {
+        unreachable!()
+    };
+    assert!(
+        c * 100 >= n * 240 && c * 100 <= n * 300,
+        "Fire Brewling L25 1.5x stance crit must be ~270%: normal={n}, crit={c}"
+    );
+}
+
+#[test]
+fn drunken_brawler_brewed_up_extension_defers_hangover_start() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [brew, _axe]) = TestServer::arena_duel_at(HeroId::BREWMASTER, HeroId::AXE, 1200);
+    s.hero(brew).level(12).skills(&[
+        (AbilityId::DRUNKEN_BRAWLER, 4),
+        (AbilityId::THUNDER_CLAP, 4),
+        (AbilityId::CINDER_BREW, 1),
+    ]);
+    let armor0 = s.view(brew).armor.to_int();
+    s.hero(brew).cast(AbilityId::THUNDER_CLAP).until_cast();
+    s.wait_until(secs(1.0), "Brewed Up active", |s| {
+        s.view(brew).armor.to_int() >= armor0 + 12
+    });
+    let t_start = s.game_time();
+    s.advance(secs(1.0));
+    s.hero(brew)
+        .cast_on(AbilityId::CINDER_BREW, arena_east(300))
+        .until_cast();
+    s.wait_until(secs(8.0), "extended Brewed Up expires", |s| {
+        s.view(brew).armor.to_int() <= armor0
+    });
+    let dur = s.game_time().saturating_sub(t_start);
+    assert!(
+        dur >= secs(6.8) && dur <= secs(7.3),
+        "Cinder Brew extends Brewed Up to 7.0s (got {dur:?})"
+    );
+    // 7.5s after expiry is still inside the 9.0s Hangover (past unshifted 5s+9s=14s).
+    s.advance(secs(7.5));
+    s.hero(brew).cast(AbilityId::THUNDER_CLAP).until_cast();
+    s.advance(secs(0.7));
+    assert!(
+        s.view(brew).armor.to_int() <= armor0 + 1,
+        "must still be Hungover 7.5s after expiry"
+    );
+}
+
+/// Local / heroes-01 H01-066: Brewmaster's Brewed Up must grant +150% stance power (2.5x total),
+/// so Earth Lv4 armor (+9) increases by +13.5 to +22.5, NOT +4.5 (1.5x).
+#[test]
+fn brewmaster_brewed_up_grants_plus_150_pct_stance_power() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::assert_fixed_near;
+    use bota_testkit::secs;
+
+    let (mut s, [brew, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::BREWMASTER).level(14).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    // Earth stance is default on Drunken Brawler Lv4 (+9 armor).
+    let armor_before = s.view(brew).armor;
+    s.hero(brew)
+        .cast_on(AbilityId::CINDER_BREW, arena_east(80))
+        .until_cast();
+    s.wait_until(secs(2.0), "Brewed Up raises Earth stance armor", |s| {
+        s.view(brew).armor > armor_before
+    });
+    assert_fixed_near(
+        s.view(brew).armor - armor_before,
+        Fixed::from_ratio(27, 2),
+        Fixed::from_ratio(1, 1000),
+        "Dota 7.42a: Brewed Up is +150% (2.5x) stance power -> Earth Lv4 armor (+9) must rise by +13.5, NOT +4.5",
+    );
+}

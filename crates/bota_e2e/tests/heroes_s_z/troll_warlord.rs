@@ -486,3 +486,89 @@ fn fervor_stacks_on_attacks_that_land_on_a_building() {
     let _ = ItemId::BOOTS;
     let _ = ms(1);
 }
+
+#[test]
+fn troll_warlord_battle_stance_grants_armor_per_bonus_attack_speed() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [troll, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TROLL_WARLORD).at(ARENA),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(2000)),
+        ])
+        .build();
+    s.hero(troll).cast(Ab::SWITCH_STANCE).until_cast();
+    s.advance(ms(100));
+    let armor0 = s.view(troll).armor;
+    s.hero(troll).item("item_hyperstone");
+    s.advance(ms(100));
+    assert_eq!(
+        s.view(troll).armor,
+        armor0 + Fixed::from_int(2),
+        "+60 bonus AS grants exact +2 armor in Battle Stance"
+    );
+}
+
+#[test]
+fn troll_battle_trance_phased_and_move_orders_without_targets() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::StatusFlags;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dist(a: Vec2, b: Vec2) -> i32 {
+        let raw = bota_core::isqrt64(a.distance_squared(b).max(0));
+        (raw / i64::from(Fixed::ONE.raw)) as i32
+    }
+
+    let (mut s, [troll, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::TROLL_WARLORD)
+                .at(ARENA)
+                .level(7)
+                .learn(Ab::BATTLE_TRANCE, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(3500)),
+        ])
+        .build();
+    s.hero(troll)
+        .cast(Ab::BATTLE_TRANCE)
+        .until_effect(troll, Ef::BATTLE_TRANCE);
+    assert!(
+        s.view(troll).has_status(StatusFlags::PHASED),
+        "Battle Trance grants phased movement"
+    );
+    let start = s.view(troll).pos;
+    s.hero(troll).move_to(arena_east(500));
+    s.advance(ms(700));
+    assert!(
+        dist(start, s.view(troll).pos) > 100,
+        "Battle Trance accepts Move orders when no valid enemy within 900u"
+    );
+    let tpos = s.view(troll).pos;
+    s.hero(axe).at(tpos + Vec2::from_ints(500, 0)).stop();
+    s.advance(ms(100));
+    s.hero(troll)
+        .try_order(Order::Move {
+            target: Target::Pos(tpos - Vec2::from_ints(400, 0)),
+        })
+        .expect_any_rejected();
+}

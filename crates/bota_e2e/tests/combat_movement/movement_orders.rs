@@ -1449,3 +1449,43 @@ fn blink_dagger_finds_clear_space_radially_around_blocked_tree() {
         "PATH-21: Blink Dagger radially finds clear space <=120u from blocked tree"
     );
 }
+
+#[test]
+fn refused_shift_queued_order_preserves_move_on_session_resume() {
+    use bota_client_core::IssuedOrder;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::RejectReason;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Refused shift-queued order preserves previous Move on ClientSession::resume.
+    let (mut s, [sf, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SHADOW_FIEND),
+            SeatSpec::dire(HeroId::AXE),
+        ])
+        .build();
+    let walk = Order::Move {
+        target: Target::Pos(ARENA),
+    };
+    s.step_issued(sf, &[IssuedOrder::hero(walk)]);
+    let raze = Order::Cast {
+        slot: bota_proto::AbilitySlot(0),
+        target: Target::None,
+    };
+    let queued = s.issue(sf, IssuedOrder::hero(raze).queued());
+    let rejected = s.step_orders_raw(&[&[queued], &[]]);
+    assert_eq!(rejected[0], vec![RejectReason::NotLearned]);
+    assert!(s.view(sf).queue.is_empty());
+    let resumed: Vec<Order> = s.resume_seat(sf).into_iter().map(|o| o.order).collect();
+    assert_eq!(
+        resumed,
+        vec![walk],
+        "refused shift order preserves active Move on resume"
+    );
+}

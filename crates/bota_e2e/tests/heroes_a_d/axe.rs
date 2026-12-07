@@ -860,3 +860,163 @@ fn culling_blade_starts_full_cooldown_at_cast_commit() {
         "rank-1 Culling Blade starts full 80s cooldown at commit, got {cd:?}"
     );
 }
+
+#[test]
+fn axe_counter_helix_scepter_keeps_enemy_attacks_against_other_heroes_intact() {
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let debuff = bota_core::EFFECTS
+        .iter()
+        .find(|e| e.key == "modifier_axe_counter_helix_damage_reduction")
+        .unwrap()
+        .id;
+    let (mut s, [axe, tiny, lina]) = TestServer::builder()
+        .arena_defaults()
+        .seed(7)
+        .master_key([7; 32])
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(Vec2::from_ints(8130, 5000))
+                .level(18)
+                .max_abilities()
+                .scepter()
+                .refresh(),
+            SeatSpec::radiant(HeroId::TINY).at(Vec2::from_ints(8250, 5150)),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
+        ])
+        .build();
+    s.hero(axe)
+        .attack(lina)
+        .until_effect_within(lina, debuff, secs(6.5));
+    s.hero(axe).stop();
+    let hit_damage = |srv: &mut TestServer, defender: SeatHandle| -> i32 {
+        let m = srv.checkpoint();
+        srv.hero(lina).attack(defender).until_hit_within(secs(2.0));
+        srv.hero(lina).stop();
+        assert!(srv.view(lina).has_effect(debuff));
+        let lina_id = srv.entity_of(axe, lina).unwrap();
+        let def_id = srv.entity_of(axe, defender).unwrap();
+        srv.events_for(axe)
+            .since(m)
+            .all()
+            .find_map(|e| match e.kind {
+                EventKind::Damaged {
+                    source: Some(by),
+                    target: on,
+                    inflictor: None,
+                    amount,
+                    ..
+                } if by == lina_id && on == def_id => Some(amount),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(s.view(tiny).armor, Fixed::ZERO);
+    // Tiny has 0 armor and 16 innate melee block; Lina's attack damage against Tiny is unreduced by Helix.
+    let tiny_dmg = hit_damage(&mut s, tiny);
+    let min_unreduced_tiny = s.view(lina).attack_damage_min - 16;
+    assert!(
+        tiny_dmg >= min_unreduced_tiny,
+        "Helix debuff must not reduce Lina's attacks vs Tiny: {tiny_dmg} >= {min_unreduced_tiny}"
+    );
+    s.hero(lina).item("item_rapier");
+    let floor = bota_core::mitigate(
+        s.view(lina).attack_damage_min - 16,
+        DamageKind::Physical,
+        s.view(axe).armor,
+        0,
+    );
+    let axe_dmg = hit_damage(&mut s, axe);
+    assert!(
+        axe_dmg < floor,
+        "Helix reduces Lina's attacks vs Axe: {axe_dmg} < {floor}"
+    );
+}
+
+#[test]
+fn axe_one_man_army_strength_fades_while_allied_hero_is_nearby() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, lina, _sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item("item_platemail"),
+            SeatSpec::radiant(HeroId::LINA).at(east(ARENA_WEST, -1500)),
+            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 250)),
+        ])
+        .build();
+    s.advance(secs(0.2));
+    let alone = s.view(axe).attributes.strength;
+    s.hero(lina).at(east(ARENA_WEST, -160));
+    s.advance(secs(1.5));
+    let halfway = s.view(axe).attributes.strength;
+    s.advance(secs(2.0));
+    let with_ally = s.view(axe).attributes.strength;
+    assert_eq!(with_ally, Fixed::from_int(25));
+    assert!(alone > with_ally && with_ally < halfway && halfway < alone);
+}
+
+#[test]
+fn axe_culling_blade_kill_on_spirit_bear_resets_cooldown_and_grants_buff() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::UnitKind;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, ld]) = TestServer::arena_duel_at(HeroId::AXE, HeroId::LONE_DRUID, 200);
+    s.hero(axe)
+        .level(6)
+        .skills(&[(AbilityId::CULLING_BLADE, 1)]);
+    s.hero(ld)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(200));
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    s.wait_until(secs(1.5), "Spirit Bear spawned", |s| {
+        s.find_unit(ld, |u| u.kind == UnitKind::CreepHero).is_some()
+    });
+    let bear_ld = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    s.unit(bear_ld)
+        .at(arena_east(120))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .set_pools(5, 100);
+    let bear_axe = s
+        .view_of(axe)
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::CreepHero)
+        .unwrap()
+        .id;
+    s.hero(axe)
+        .cast_on(AbilityId::CULLING_BLADE, bear_axe)
+        .until_cast();
+    s.wait_until(secs(1.0), "Spirit Bear culled", |s| {
+        s.view_of(axe).unit(bear_axe).is_none()
+    });
+    assert_eq!(
+        s.view(axe).ability(AbilityId::CULLING_BLADE).cooldown_left,
+        0
+    );
+    assert!(s.view(axe).has_effect(EffectId::CULLING_BLADE_BOOST));
+}

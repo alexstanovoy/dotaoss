@@ -941,3 +941,128 @@ fn oracle_fortunes_end_rejects_direct_targeting_of_invulnerable_unit() {
         "COMB-20: Oracle Fortune's End rejects direct targeting of invulnerable unit"
     );
 }
+
+#[test]
+fn oracle_false_promise_settles_damage_after_astral_imprisonment_ends() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [oracle, od]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ORACLE)
+                .at(ARENA_WEST)
+                .level(13)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::radiant(HeroId::OBSIDIAN_DESTROYER)
+                .at(east(ARENA_WEST, 170))
+                .level(13)
+                .max_abilities()
+                .refresh(),
+        ])
+        .build();
+    s.hero(oracle)
+        .cast_on(AbilityId::FALSE_PROMISE, od)
+        .until_effect(od, EffectId::ORACLE_FALSE_PROMISE);
+    let hp = s.view(od).hp;
+    s.hero(od).damage(300, DamageKind::Pure);
+    assert_eq!(s.view(od).hp, hp);
+    let left = s
+        .view(od)
+        .effect_remaining(EffectId::ORACLE_FALSE_PROMISE)
+        .expect("False Promise remaining");
+    s.advance(left.saturating_sub(secs(0.9)));
+    s.hero(od)
+        .cast_on(AbilityId::ASTRAL_IMPRISONMENT, od)
+        .until_effect(od, EffectId::ASTRAL_IMPRISONMENT_PRISON);
+    s.wait_for_effect_end(od, EffectId::ORACLE_FALSE_PROMISE, secs(1.5));
+    let hp_banished = s.view(od).hp;
+    s.wait_for_effect_end(od, EffectId::ASTRAL_IMPRISONMENT_PRISON, secs(5.0));
+    s.advance(ms(100));
+    let hp_released = s.view(od).hp;
+    assert!(hp_banished == hp && hp_released <= hp - 100);
+}
+
+#[test]
+fn oracle_rain_of_destiny_published_in_world_view_zones() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let (mut s, [oracle, axe]) = TestServer::arena_duel_at(HeroId::ORACLE, HeroId::AXE, 200);
+    s.hero(oracle).item("item_aghanims_shard");
+    s.hero(oracle)
+        .cast_on(AbilityId::RAIN_OF_DESTINY, east(ARENA_WEST, 200))
+        .until_effect(axe, EffectId::ORACLE_RAIN_OF_DESTINY);
+    assert!(
+        s.view_of(oracle)
+            .ground_zones
+            .iter()
+            .any(|z| z.ability == AbilityId::RAIN_OF_DESTINY)
+    );
+}
+
+/// H2-204: Oracle `The Lovers` (innate) amplifies ONLY outgoing heals, NOT incoming heals from allies
+/// or passive HP regen (live Dota 7.42a confirmed: from_ally=100, self=140, to_ally=140).
+#[test]
+fn oracle_the_lovers_amplifies_only_outgoing_healing() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::RuneSet;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+
+    // Find a deterministic seed where Scepter Oracle draws Diviner's Deck card "The Lovers".
+    let (mut s, [oracle, sven, _axe]) = (1u64..=80)
+        .find_map(|seed| {
+            let (mut cand, seats) = TestServer::arena([
+                Seat::rad(HeroId::ORACLE).level(10).scepter().pools(40, 100),
+                Seat::rad(HeroId::SVEN)
+                    .east(150)
+                    .level(10)
+                    .item("item_mekansm"),
+                Seat::dire(HeroId::AXE).east(360),
+            ])
+            .preset(RulePreset::SoloMid)
+            .seed(seed)
+            .master_key([seed as u8; 32])
+            .rule(|r| r.runes = RuneSet::NONE)
+            .immortal_heroes(true)
+            .build();
+            cand.advance(secs(0.1));
+            cand.view(seats[0])
+                .has_effect(EffectId::ORACLE_DECK_THE_LOVERS)
+                .then_some((cand, seats))
+        })
+        .expect("found seed where Scepter Oracle draws Diviner's Deck 'The Lovers'");
+
+    let healed = s
+        .measure(oracle, |s| {
+            s.hero(sven).use_item("item_mekansm").until_cast();
+        })
+        .heals()
+        .on(oracle)
+        .by(item("item_mekansm"))
+        .total();
+    // If The Lovers wrongly amplified incoming heals by +40%, Mekansm would heal 350.
+    // item_mekansm heal_amount 250.
+    assert_eq!(
+        healed, 250,
+        "Oracle The Lovers wrongly amplified incoming ally Mekansm heal (H2-204)"
+    );
+}

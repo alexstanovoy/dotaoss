@@ -584,3 +584,196 @@ fn a_doomed_hero_may_be_denied_strictly_below_a_quarter_of_its_health_while_doom
         "below 25% HP while Doomed, ally must be able to deny"
     );
 }
+
+#[test]
+fn doom_lvl_pain_still_detonates_after_doom_dies() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [doom, axe]) = TestServer::arena_duel_at(HeroId::DOOM_BRINGER, HeroId::AXE, 90);
+    s.hero(doom)
+        .attack(axe)
+        .until_effect(axe, EffectId::LVL_PAIN_DEBUFF);
+    let mark = s.checkpoint();
+    s.hero(doom).suicide();
+    s.wait_until(secs(3.5), "Lvl? Pain detonates after Doom dies", |s| {
+        s.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::LVL_PAIN))
+            .any()
+    });
+}
+
+/// S11-04: Doom ultimate applies a Basic Dispel on cast (purging Frost Shield).
+#[test]
+fn doom_ultimate_applies_basic_dispel_on_cast() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [doom, lich]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DOOM_BRINGER)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::DOOM, 1),
+            SeatSpec::dire(HeroId::LICH)
+                .at(Vec2::from_ints(8250, 5000))
+                .learn(AbilityId::FROST_SHIELD, 1),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[doom, lich], secs(15.0));
+
+    s.hero(lich)
+        .cast_on(AbilityId::FROST_SHIELD, lich)
+        .until_cast();
+    s.wait_for_effect(lich, EffectId::LICH_FROST_SHIELD, secs(0.5));
+
+    s.hero(doom).face_toward(lich);
+    s.hero(doom).cast_on(AbilityId::DOOM, lich).until_cast();
+    s.wait_for_effect(lich, EffectId::DOOM, secs(1.0));
+    assert!(
+        !s.view(lich).has_effect(EffectId::LICH_FROST_SHIELD),
+        "Doom must apply Basic Dispel on cast and purge Frost Shield"
+    );
+}
+
+/// S11-05: Neutral abilities stolen by Doom Devour auto-level at 15:00 (-> 2) and 30:00 (-> 3).
+#[test]
+fn doom_devoured_neutral_ability_auto_levels_at_fifteen_minutes() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [doom, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DOOM_BRINGER)
+                .at(ARENA_WEST)
+                .level(8)
+                .learn(AbilityId::DEVOUR, 4),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(14000, 14000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[doom, axe], secs(15.0));
+    s.start_game();
+    s.set_game_time(65);
+    s.spawn_neutrals();
+
+    let (creep_id, creep_pos, stolen_ability) = s
+        .view_of(doom)
+        .units()
+        .find_map(|unit| {
+            let kind = unit.neutral_creep.and_then(NeutralKind::of)?;
+            if kind.def().ancient {
+                return None;
+            }
+            let ability = kind.neutral().abilities.iter().copied().find(|ab| {
+                let def = &ab.entry().def;
+                !def.hidden && def.max_level >= 2
+            })?;
+            Some((unit.id, unit.pos, ability.id()))
+        })
+        .expect("non-ancient neutral creep with scaling ability exists");
+    let creep = s.unit_handle(doom, creep_id);
+    s.hero(doom)
+        .at(Vec2::from_ints(
+            creep_pos.x.to_int() - 120,
+            creep_pos.y.to_int(),
+        ))
+        .face_toward(creep_pos)
+        .hold();
+
+    s.hero(doom).cast_on(AbilityId::DEVOUR, creep).until_cast();
+    s.wait_until(
+        secs(1.0),
+        "Doom acquires devoured ability at level 1",
+        |s| {
+            s.view(doom)
+                .abilities
+                .iter()
+                .find(|ab| ab.id == stolen_ability)
+                .and_then(|ab| ab.level)
+                == Some(1)
+        },
+    );
+
+    s.set_game_time(15 * 60 + 5);
+    s.advance(secs(0.4));
+    assert_eq!(
+        s.view(doom)
+            .abilities
+            .iter()
+            .find(|ab| ab.id == stolen_ability)
+            .and_then(|ab| ab.level),
+        Some(2)
+    );
+
+    let expected_30 = bota_core::ability_def(stolen_ability).map_or(3, |d| 3u8.min(d.max_level));
+    s.set_game_time(30 * 60 + 5);
+    s.advance(secs(0.4));
+    assert_eq!(
+        s.view(doom)
+            .abilities
+            .iter()
+            .find(|ab| ab.id == stolen_ability)
+            .and_then(|ab| ab.level),
+        Some(expected_30)
+    );
+}
+
+/// M8 / heroes-01 H01-173: Doom must block all healing (`DISABLE_HEALING`) even when the doomed target
+/// carries incoming restoration amplification (e.g. Sange & Yasha).
+#[test]
+fn doom_blocks_healing_even_with_restoration_amplification() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [doom, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::SANGE_AND_YASHA)
+            .item("item_mekansm")
+            .pools(40, 100),
+    ])
+    .passive()
+    .build();
+
+    s.hero(doom)
+        .cast_on(AbilityId::DOOM, axe)
+        .until_effect(axe, EffectId::DOOM);
+    let healed = s
+        .measure(axe, |s| {
+            s.hero(axe).use_item("item_mekansm").until_cast();
+        })
+        .heals()
+        .on(axe)
+        .total();
+    assert_eq!(
+        healed, 0,
+        "Dota 7.42a: Doom must completely block Mekansm healing even with Sange & Yasha restoration amp"
+    );
+}

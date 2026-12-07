@@ -1,6 +1,5 @@
-//! Unified protocol-only E2E test suite for Shard s10:
-//! Client/replay parity, economy/buyback/bounty/death-cost/recap/kill-credit,
-//! view contracts, core 7.42a mechanics, and hero/item 7.42a parity.
+//! Unified protocol-only E2E test suite for client/replay parity,
+//! economy/buyback/bounty/death-cost/recap/kill-credit, and view contracts.
 
 #![allow(clippy::too_many_lines, clippy::float_arithmetic)]
 
@@ -8,10 +7,6 @@ mod client_replay_parity;
 mod economy_bounty_credit;
 mod economy_buyback;
 mod economy_death_cost_recap;
-mod parity_742a_group_a;
-mod parity_742a_group_b1;
-mod parity_742a_group_b2;
-mod parity_742a_group_c;
 mod view_contract_privacy;
 mod view_contract_units;
 mod view_contract_world;

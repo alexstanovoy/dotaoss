@@ -642,3 +642,111 @@ fn manual_arcane_orb_order_waits_for_attack_cooldown_before_winding_up() {
     );
     let _ = Team::Radiant;
 }
+
+#[test]
+fn objurgation_barriers_stack_instead_of_replacing() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [od, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .wtf(true)
+        .seats([
+            SeatSpec::radiant(HeroId::OBSIDIAN_DESTROYER)
+                .at(ARENA_WEST)
+                .level(30)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(3000, 0)),
+        ])
+        .build();
+    s.hero(od)
+        .cast(AbilityId::OBJURGATION)
+        .until_cast_within(secs(0.5));
+    s.advance(secs(0.15));
+    s.hero(od)
+        .cast(AbilityId::OBJURGATION)
+        .until_cast_within(secs(0.5));
+    s.advance(secs(0.15));
+    let barrier = (300 + s.view(od).max_mana * 12 / 100) as u16;
+    let mark = s.checkpoint();
+    s.hero(od).damage(barrier + 1, DamageKind::Pure);
+    s.hero(od).damage(barrier, DamageKind::Pure);
+    assert_eq!(
+        s.events_for(od).since(mark).damaged(od).amounts(),
+        vec![0, 1]
+    );
+}
+
+#[test]
+fn objurgation_scepter_trigger_refreshes_on_death() {
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [od, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::OBSIDIAN_DESTROYER)
+                .at(ARENA_WEST)
+                .level(30)
+                .max_abilities()
+                .item("item_ultimate_scepter"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(3000, 0)),
+        ])
+        .build();
+    s.hero(od).set_pools(30, 100);
+    let first = s.view(od).hp;
+    s.hero(od).damage(1000, DamageKind::Pure);
+    s.advance(ms(68));
+    assert!(s.try_view(od).is_some_and(|u| u.hp >= first));
+
+    s.hero(od).suicide();
+    s.wait_for_death(od, secs(1.0));
+    s.hero(od).respawn();
+    s.wait_for_respawn(od, secs(1.0));
+    s.hero(od).at(ARENA_WEST).set_pools(30, 100);
+    let second = s.view(od).hp;
+    s.hero(od).damage(1000, DamageKind::Pure);
+    s.advance(ms(68));
+    assert!(s.try_view(od).is_some_and(|u| u.hp >= second));
+}
+
+/// H2-192: Outworld Destroyer Astral Imprisonment max-mana steal must preserve current mana
+/// (live Dota 7.42a confirmed: OD 300->300, victim 200->200).
+#[test]
+fn outworld_destroyer_astral_mana_steal_preserves_current_mana() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [od, lion]) = TestServer::arena([
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .level(12)
+            .learn(AbilityId::ASTRAL_IMPRISONMENT, 4),
+        Seat::dire(HeroId::LION).east(250).level(12).pools(100, 50),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let lion_mana_before = s.view(lion).mana;
+    s.hero(od)
+        .cast_on(AbilityId::ASTRAL_IMPRISONMENT, lion)
+        .until_cast();
+    let lion_mana_after = s.view(lion).mana;
+    assert!(
+        lion_mana_after >= lion_mana_before,
+        "Astral Imprisonment drained victim's current mana: before={lion_mana_before}, after={lion_mana_after} (H2-192)"
+    );
+}

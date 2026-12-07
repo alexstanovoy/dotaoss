@@ -604,3 +604,93 @@ fn mirana_sacred_arrow_impact_leaves_vision_for_3110_ms() {
         "Sacred Arrow impact vision lasts 3.11s",
     );
 }
+
+#[test]
+fn starstorm_retargets_its_second_meteor_when_the_first_target_dies() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [mirana, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MIRANA)
+                .at(ARENA_WEST)
+                .learn(AbilityId::STARFALL, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(100, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(240, 0)),
+        ])
+        .build();
+    s.hero(axe).set_pools(1, 100);
+    let mark = s.checkpoint();
+    s.hero(mirana)
+        .cast(AbilityId::STARFALL)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(2.2));
+    s.events_for(mirana)
+        .since(mark)
+        .deaths()
+        .of_seat(axe)
+        .assert_any();
+    assert_eq!(
+        s.events_for(mirana)
+            .since(mark)
+            .damaged(sven)
+            .by_ability(AbilityId::STARFALL)
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn mirana_sacred_arrow_creep_kill_does_not_deal_overkill_pure_damage_to_fatal_bonds() {
+    use bota_proto::AbilityId;
+    use bota_proto::CreepTier;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::offset;
+    use bota_testkit::secs;
+
+    let (mut s, [mirana, warlock, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MIRANA)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SACRED_ARROW, 1),
+            SeatSpec::radiant(HeroId::WARLOCK)
+                .at(offset(ARENA_WEST, 0, 200))
+                .learn(AbilityId::FATAL_BONDS, 4),
+            SeatSpec::dire(HeroId::AXE).at(offset(ARENA_WEST, 300, 150)),
+        ])
+        .build();
+    let creep = s.spawn_demo_lane_creep(
+        mirana,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        east(ARENA_WEST, 300),
+    );
+    s.hero(warlock)
+        .cast_on(AbilityId::FATAL_BONDS, creep)
+        .until_effect(axe, EffectId::FATAL_BONDS);
+    s.hero(warlock).at(east(ARENA_WEST, -1500));
+    let axe_hp0 = s.view(axe).hp;
+    let creep_pos = s.unit_view(creep).pos;
+    s.hero(mirana).cast_on(AbilityId::SACRED_ARROW, creep_pos);
+    s.wait_until(secs(1.5), "Sacred Arrow kills creep", |s| {
+        s.try_unit_view(creep).is_none()
+    });
+    s.advance(ms(70));
+    assert_eq!((axe_hp0 - s.view(axe).hp).max(0), 0);
+}

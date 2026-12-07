@@ -1383,3 +1383,69 @@ fn minimum_attack_speed_floors_at_base_minus_80() {
         |s| s.view(ls).attack_speed == 40,
     );
 }
+
+/// S09-31: Incoming Heal Amp (Holy Locket +15%) stacks diminishingly with Health Restoration (Sange +16%).
+#[test]
+fn incoming_heal_amp_stacks_diminishingly_with_health_restoration() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const FAR_FOG: Vec2 = Vec2::from_ints(2000, 14000);
+
+    let (mut s, [omni, axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::OMNIKNIGHT)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::PURIFICATION, 4)
+                .item("item_holy_locket"),
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(150, 0))
+                .item("item_sange"),
+            SeatSpec::dire(HeroId::LION).at(FAR_FOG),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[omni, axe, lion], secs(30.0));
+
+    // Wait for Holy Locket's passive 10s charge generation so it holds >= 1 charge.
+    s.wait_until(secs(12.0), "Holy Locket gains at least 1 charge", |s| {
+        s.view(omni).item("item_holy_locket").charges.unwrap_or(0) >= 1
+    });
+    s.hero(axe).set_pools(20, 100);
+    s.hero(omni)
+        .use_item_on("item_holy_locket", axe)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::HOLY_LOCKET_BUFF, secs(1.0));
+
+    let mark = s.checkpoint();
+    s.hero(omni)
+        .cast_on(AbilityId::PURIFICATION, axe)
+        .until_cast();
+    s.advance(secs(1.0));
+    let axe_id = s.entity_of(omni, axe).unwrap();
+    let healed = s
+        .events_for(omni)
+        .since(mark)
+        .raw()
+        .iter()
+        .find_map(|ev| match ev.kind {
+            EventKind::Healed {
+                target,
+                inflictor: Some(Inflictor::Ability(AbilityId::PURIFICATION)),
+                amount,
+                ..
+            } if target == axe_id => Some(amount),
+            _ => None,
+        })
+        .expect("Purification healed Axe");
+    // 300 * 1.10 (Locket outgoing) = 330; diminishing 1 + (1 - 0.84*0.85) = 1.286 -> 424 HP (not 440).
+    assert_eq!(healed, 424);
+}

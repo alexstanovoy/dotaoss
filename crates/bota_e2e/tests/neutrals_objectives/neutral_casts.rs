@@ -1985,3 +1985,1915 @@ fn wild_centaur_conqueror_casts_war_stomp_on_two_heroes() {
         },
     );
 }
+
+#[test]
+fn radigull_egg_survives_first_illusion_attack_with_three_of_four_pips() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::SlotId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::UnitHandle;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dominate_camp_neutral(
+        s: &mut TestServer,
+        seat: SeatHandle,
+        kind: NeutralKind,
+        at: Option<Vec2>,
+    ) -> UnitHandle {
+        let (creep, pos) = s.spawn_camp_neutral(seat, kind);
+        s.hero(seat).at(pos + Vec2::from_ints(150, 0)).stop();
+        let helm = ItemId::HELM_OF_THE_DOMINATOR;
+        if s.view(seat).try_item(helm).is_none() {
+            s.hero(seat).item(helm);
+        }
+        s.hero(seat).use_item_on(helm, creep).until_cast();
+        s.wait_until(secs(1.5), "neutral dominated by seat", |s| {
+            s.try_unit_view(creep).is_some_and(|u| {
+                u.team == seat.team() && u.owner == Some(SlotId(seat.index() as u8))
+            })
+        });
+        if let Some(dest) = at {
+            s.unit(creep).at(dest).stop();
+        } else {
+            s.unit(creep).stop();
+        }
+        creep
+    }
+
+    // 2. Radigull Egg survives first illusion attack with 3/4 pips.
+    let (mut sr, [axe, tb]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA),
+            SeatSpec::dire(HeroId::TERRORBLADE)
+                .at(arena_east(600))
+                .learn(Ab::CONJURE_IMAGE, 1),
+        ])
+        .build();
+    let radigull = dominate_camp_neutral(&mut sr, axe, NeutralKind::Radigull, Some(ARENA));
+    let rpos = sr.unit_view(radigull).pos;
+    sr.hero(tb).at(rpos + Vec2::from_ints(330, 0)).stop();
+    sr.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();
+    sr.wait_until(secs(1.5), "TB illusion spawns", |s| {
+        s.view_of(tb)
+            .units()
+            .any(|u| u.team == Team::Dire && u.has_effect(Ef::ILLUSION))
+    });
+    let ill = sr.require_unit(tb, |u| {
+        u.team == Team::Dire && u.effects.iter().any(|e| e.id == Ef::ILLUSION)
+    });
+    sr.unit(radigull)
+        .cast_on(
+            NeutralAbility::Eggstremism.id(),
+            rpos + Vec2::from_ints(250, 0),
+        )
+        .until_cast();
+    sr.wait_until(secs(1.6), "2 Radigull eggs spawn", |s| {
+        s.view_of(tb)
+            .units()
+            .filter(|u| {
+                u.team == Team::Radiant
+                    && u.kind == UnitKind::WardCombat
+                    && u.pos.within(rpos, Fixed::from_int(300))
+            })
+            .count()
+            == 2
+    });
+    let egg_id = sr
+        .view_of(tb)
+        .units()
+        .filter(|u| {
+            u.team == Team::Radiant
+                && u.kind == UnitKind::WardCombat
+                && u.pos.within(rpos, Fixed::from_int(300))
+        })
+        .min_by_key(|u| u.pos.distance_squared(sr.unit_view(ill).pos))
+        .expect("egg")
+        .id;
+    let egg_pos = sr.view_of(tb).unit(egg_id).expect("egg").pos;
+    sr.unit(ill).at(egg_pos + Vec2::from_ints(60, 0)).stop();
+    let m_atk = sr.checkpoint();
+    sr.unit(ill).attack(egg_id);
+    sr.wait_until(secs(1.8), "illusion hits egg", |s| {
+        s.events_for(tb).since(m_atk).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged { source: Some(src), target, .. }
+                    | EventKind::Died { killer: Some(src), unit: target, .. }
+                if src == ill.id() && target == egg_id
+            )
+        })
+    });
+    assert_eq!(
+        sr.view_of(tb).unit(egg_id).and_then(|u| u.hit_health),
+        Some(Fixed::from_int(3)),
+        "one illusion attack leaves 3/4 pip on Radigull egg"
+    );
+}
+
+#[test]
+fn wildkin_tornado_channels_10s_and_lingers_10s_after_stop_or_completion() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::SlotId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::UnitHandle;
+    use bota_testkit::arena_east;
+    use bota_testkit::assert_duration_approx;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dominate_camp_neutral(
+        s: &mut TestServer,
+        seat: SeatHandle,
+        kind: NeutralKind,
+        at: Option<Vec2>,
+    ) -> UnitHandle {
+        let (creep, pos) = s.spawn_camp_neutral(seat, kind);
+        s.hero(seat).at(pos + Vec2::from_ints(150, 0)).stop();
+        let helm = ItemId::HELM_OF_THE_DOMINATOR;
+        if s.view(seat).try_item(helm).is_none() {
+            s.hero(seat).item(helm);
+        }
+        s.hero(seat).use_item_on(helm, creep).until_cast();
+        s.wait_until(secs(1.5), "neutral dominated by seat", |s| {
+            s.try_unit_view(creep).is_some_and(|u| {
+                u.team == seat.team() && u.owner == Some(SlotId(seat.index() as u8))
+            })
+        });
+        if let Some(dest) = at {
+            s.unit(creep).at(dest).stop();
+        } else {
+            s.unit(creep).stop();
+        }
+        creep
+    }
+
+    // 3. Wildkin Tornado channels (10s) and lingers 10s both after early Stop and after full completion.
+    let summon_tornado = || {
+        let (mut sw, [axe, _sven]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .with_spectator()
+            .seats([
+                SeatSpec::radiant(HeroId::AXE).at(ARENA),
+                SeatSpec::dire(HeroId::SVEN).at(arena_east(1200)),
+            ])
+            .build();
+        let wildkin = dominate_camp_neutral(&mut sw, axe, NeutralKind::Wildkin, None);
+        let at = sw.unit_view(wildkin).pos;
+        sw.unit(wildkin)
+            .cast_on(NeutralAbility::Tornado.id(), at)
+            .until_cast();
+        sw.wait_until(secs(1.5), "Tornado summoned", |s| {
+            s.view_of(axe)
+                .units()
+                .any(|u| u.neutral_creep == Some(NeutralKind::WildkinTornado.id()))
+        });
+        let tornado = sw.require_unit(axe, |u| {
+            u.neutral_creep == Some(NeutralKind::WildkinTornado.id())
+        });
+        (sw, wildkin, tornado)
+    };
+    {
+        let (mut sw, wildkin, tornado) = summon_tornado();
+        assert!(sw.unit_view(wildkin).is_channeling());
+        assert_eq!(
+            sw.unit_view(wildkin).channel.map(|c| c.ability),
+            Some(NeutralAbility::Tornado.id())
+        );
+        sw.unit(wildkin).stop();
+        assert!(!sw.unit_view(wildkin).is_channeling());
+        let stopped = sw.game_time();
+        sw.advance(secs(9.9));
+        assert!(
+            sw.try_unit_view(tornado).is_some(),
+            "Tornado still lingers at 9.9s after Stop"
+        );
+        sw.wait_for_unit_gone(tornado, secs(0.3));
+        assert_duration_approx(
+            sw.game_time() - stopped,
+            secs(10.0),
+            ms(100),
+            "Tornado post-stop linger",
+        );
+    }
+    {
+        let (mut sw, wildkin, tornado) = summon_tornado();
+        sw.wait_until(secs(10.5), "Wildkin 10s channel completes", |s| {
+            !s.unit_view(wildkin).is_channeling()
+        });
+        let completed = sw.game_time();
+        sw.advance(secs(9.9));
+        assert!(
+            sw.try_unit_view(tornado).is_some(),
+            "Tornado still lingers at 9.9s after completion"
+        );
+        sw.wait_for_unit_gone(tornado, secs(0.3));
+        assert_duration_approx(
+            sw.game_time() - completed,
+            secs(10.0),
+            ms(100),
+            "Tornado post-completion linger",
+        );
+    }
+}
+
+#[test]
+fn dominated_high_priest_autocast_heal_heals_wounded_owner() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::SlotId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::UnitHandle;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dominate_camp_neutral(
+        s: &mut TestServer,
+        seat: SeatHandle,
+        kind: NeutralKind,
+        at: Option<Vec2>,
+    ) -> UnitHandle {
+        let (creep, pos) = s.spawn_camp_neutral(seat, kind);
+        s.hero(seat).at(pos + Vec2::from_ints(150, 0)).stop();
+        let helm = ItemId::HELM_OF_THE_DOMINATOR;
+        if s.view(seat).try_item(helm).is_none() {
+            s.hero(seat).item(helm);
+        }
+        s.hero(seat).use_item_on(helm, creep).until_cast();
+        s.wait_until(secs(1.5), "neutral dominated by seat", |s| {
+            s.try_unit_view(creep).is_some_and(|u| {
+                u.team == seat.team() && u.owner == Some(SlotId(seat.index() as u8))
+            })
+        });
+        if let Some(dest) = at {
+            s.unit(creep).at(dest).stop();
+        } else {
+            s.unit(creep).stop();
+        }
+        creep
+    }
+
+    // 1. Dominated Forest Troll High Priest with Heal autocast heals wounded owner.
+    let (mut s, [lina, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::LINA).at(ARENA),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let priest = dominate_camp_neutral(&mut s, lina, NeutralKind::ForestTrollHighPriest, None);
+    let heal_id = NeutralAbility::Heal.id();
+    if !s.unit_view(priest).ability_on(heal_id) {
+        s.unit(priest).toggle_auto(heal_id);
+    }
+    assert!(s.unit_view(priest).ability_on(heal_id));
+    let m = s.checkpoint();
+    s.hero(lina).set_pools(50, 100);
+    s.advance(secs(2.5));
+    assert!(
+        s.healed_on_by(lina, lina, Inflictor::Ability(heal_id), m) > 0,
+        "autocasting High Priest heals wounded owner"
+    );
+}
+
+#[test]
+fn prowler_shaman_wild_above_90pct_vs_controlled_petrify() {
+    use bota_client_core::IssuedOrder;
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::ControlKind;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 3. Wild Prowler Shaman swing started above 90% HP does NOT petrify; player-controlled Prowler petrifies at 100% HP.
+    let (mut sp, [axep, _linap]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA),
+            SeatSpec::dire(HeroId::LINA).at(arena_east(1200)),
+        ])
+        .build();
+    sp.start_game();
+    let (prowler, spot) = sp.spawn_camp_neutral(axep, NeutralKind::ProwlerShaman);
+    sp.hero(axep).control(axep, ControlKind::Disarm, secs(10.0));
+    let mp = sp.checkpoint();
+    sp.hero(axep).at(spot + Vec2::from_ints(100, 0)).stop();
+    // Prowler Shaman attack point is 0.4s; damage below 90% HP mid-swing before first hit lands.
+    sp.advance(ms(180));
+    assert!(
+        !sp.events_for(axep).since(mp).all().any(|e| matches!(
+            e.kind,
+            EventKind::Damaged { source: Some(src), inflictor: None, .. } if src == prowler.id()
+        )),
+        "first swing has not landed yet when Prowler drops below 90% HP"
+    );
+    assert!(sp.unit_view(prowler).hp * 100 > sp.unit_view(prowler).max_hp * 90);
+    let prowler_id = sp
+        .view_of(axep)
+        .units()
+        .find(|u| u.neutral_creep == Some(NeutralKind::ProwlerShaman.id()))
+        .expect("Axe sees Prowler Shaman")
+        .id;
+    sp.step_issued(
+        axep,
+        &[IssuedOrder::hero(Order::Cheat {
+            cheat: bota_proto::Cheat::Damage {
+                target: Target::Unit(prowler_id),
+                amount: 240,
+                kind: DamageKind::Pure,
+            },
+        })],
+    );
+    assert!(sp.unit_view(prowler).hp * 100 < sp.unit_view(prowler).max_hp * 90);
+    sp.wait_until(secs(1.5), "first swing lands on Axe", |s| {
+        s.events_for(axep).since(mp).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged { source: Some(src), inflictor: None, .. } if src == prowler_id
+            )
+        })
+    });
+    assert!(
+        !sp.view(axep)
+            .has_effect_from(Inflictor::Ability(NeutralAbility::Petrify.id())),
+        "wild Prowler swing started above 90% HP does not petrify"
+    );
+
+    // Player-controlled Prowler Shaman (via Helm of the Overlord) petrifies at 100% HP.
+    let (mut so, [axeo, linao]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA)
+                .item("item_helm_of_the_overlord"),
+            SeatSpec::dire(HeroId::LINA).at(arena_east(1200)),
+        ])
+        .build();
+    so.start_game();
+    let (shaman, spot_o) = so.spawn_camp_neutral(axeo, NeutralKind::ProwlerShaman);
+    so.hero(axeo).at(spot_o + Vec2::from_ints(-200, 0)).stop();
+    so.hero(axeo)
+        .use_item_on("item_helm_of_the_overlord", shaman)
+        .until_cast();
+    so.wait_until(secs(1.5), "Overlord dominates Prowler Shaman", |s| {
+        s.unit_view(shaman).team == Team::Radiant
+    });
+    so.hero(linao).at(spot_o + Vec2::from_ints(100, 0)).stop();
+    so.unit(shaman).attack(linao);
+    so.wait_for_effect_from(
+        linao,
+        Inflictor::Ability(NeutralAbility::Petrify.id()),
+        secs(3.0),
+    );
+}
+
+#[test]
+fn dominated_froglet_mage_cannot_cast_water_bubble_on_allied_ward() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::RejectReason;
+    use bota_proto::SlotId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 6. Dominated Froglet Mage cannot cast Water Bubble on an allied Observer Ward.
+    let (mut sf, [cm, _axef]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN)
+                .at(ARENA)
+                .item(ItemId::HELM_OF_THE_DOMINATOR)
+                .item("item_ward_observer"),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    sf.set_game_time(5 * 60 + 1);
+    let (frog, fpos) = sf.spawn_camp_neutral(cm, NeutralKind::FrogletMage);
+    sf.hero(cm).at(fpos + Vec2::from_ints(180, 0)).stop();
+    sf.hero(cm)
+        .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, frog)
+        .until_cast();
+    sf.wait_until(secs(1.0), "Froglet dominated", |s| {
+        s.unit_view(frog).owner == Some(SlotId(0))
+    });
+    sf.hero(cm)
+        .use_item_on("item_ward_observer", fpos + Vec2::from_ints(120, 0))
+        .until_cast();
+    sf.wait_until(secs(0.5), "Observer Ward placed", |s| {
+        s.view_of(cm)
+            .units()
+            .any(|u| u.team == Team::Radiant && u.kind == UnitKind::Ward)
+    });
+    let ward = sf.require_unit(cm, |u| u.team == Team::Radiant && u.kind == UnitKind::Ward);
+    let bubble = NeutralAbility::WaterBubbleSmall.entry().def.id;
+    sf.unit(frog)
+        .try_cast_on(bubble, ward)
+        .expect_rejected(RejectReason::WrongTargetKind);
+    sf.advance(ms(700));
+    assert!(
+        !sf.unit_view(ward)
+            .has_effect_from(Inflictor::Ability(bubble))
+    );
+}
+
+#[test]
+fn dominated_enraged_wildkin_hurricane_pushes_allies_and_enemies_400u() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::SlotId;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::UnitHandle;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dominate_camp_neutral(
+        s: &mut TestServer,
+        seat: SeatHandle,
+        kind: NeutralKind,
+        at: Option<Vec2>,
+    ) -> UnitHandle {
+        let (creep, pos) = s.spawn_camp_neutral(seat, kind);
+        s.hero(seat).at(pos + Vec2::from_ints(150, 0)).stop();
+        let helm = ItemId::HELM_OF_THE_DOMINATOR;
+        if s.view(seat).try_item(helm).is_none() {
+            s.hero(seat).item(helm);
+        }
+        s.hero(seat).use_item_on(helm, creep).until_cast();
+        s.wait_until(secs(1.5), "neutral dominated by seat", |s| {
+            s.try_unit_view(creep).is_some_and(|u| {
+                u.team == seat.team() && u.owner == Some(SlotId(seat.index() as u8))
+            })
+        });
+        if let Some(dest) = at {
+            s.unit(creep).at(dest).stop();
+        } else {
+            s.unit(creep).stop();
+        }
+        creep
+    }
+
+    // 3. Dominated Enraged Wildkin Hurricane pushes both allies and enemies 400u along cast vector.
+    for push_enemy in [false, true] {
+        let (mut sw, [axe, sven]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .with_spectator()
+            .seats([
+                SeatSpec::radiant(HeroId::AXE).at(ARENA),
+                SeatSpec::dire(HeroId::SVEN).at(arena_east(800)),
+            ])
+            .build();
+        let wildkin = dominate_camp_neutral(&mut sw, axe, NeutralKind::EnragedWildkin, Some(ARENA));
+        let target_seat = if push_enemy { sven } else { axe };
+        sw.hero(target_seat).at(arena_east(180)).stop();
+        let start = sw.view(target_seat).pos;
+        let target_id = sw.seen_hero(axe, target_seat).id;
+        let end = start + Vec2::from_ints(0, 400);
+        sw.unit(wildkin)
+            .cast_on(
+                NeutralAbility::Hurricane.id(),
+                Target::VectorUnit {
+                    unit: target_id,
+                    end,
+                },
+            )
+            .until_cast();
+        sw.advance(secs(2.0));
+        let disp = sw.view(target_seat).pos - start;
+        assert!(
+            disp.within(Vec2::from_ints(0, 400), Fixed::from_ratio(1, 100)),
+            "Hurricane pushes target 400u north (enemy={push_enemy}, disp={disp:?})"
+        );
+    }
+}
+
+#[test]
+fn kobold_soldier_steal_weapon_travels_before_hitting_enemy() {
+    use bota_core::NEUTRALS;
+    use bota_core::NeutralAbility;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let kind = NEUTRALS
+        .iter()
+        .find(|n| n.unit == "npc_dota_neutral_kobold_tunneler")
+        .expect("Kobold Soldier")
+        .kind;
+    let (mut s, [lina, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LINA)
+                .at(ARENA_WEST)
+                .item("item_helm_of_the_dominator"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let kobold = s.spawn_demo_neutral_at(lina, kind, ARENA_WEST + Vec2::from_ints(90, 0));
+    s.hero(lina)
+        .use_item_on("item_helm_of_the_dominator", kobold)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.15));
+    s.hero(axe).at(Vec2::from_ints(8520, 5000));
+    let ability = NeutralAbility::StealWeaponCast.id();
+    let axe_pos = s.view(axe).pos;
+    let mark = s.checkpoint();
+    s.unit(kobold).cast_on(ability, axe_pos);
+    s.wait_until(secs(1.8), "Kobold Steal Weapon cast completed", |srv| {
+        srv.events_for(lina).since(mark).all().any(|e| matches!(
+            e.kind,
+            EventKind::AbilityCast { caster, ability: got, .. } if caster == kobold.id() && got == ability
+        ))
+    });
+    let immediate = s.view(axe).is_broken();
+    s.wait_for_status(axe, StatusFlags::BROKEN, secs(1.0));
+    assert!(!immediate, "Steal Weapon must travel before applying Break");
+}
+
+#[test]
+fn ice_shaman_incendiary_bomb_applies_burn_on_projectile_impact() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA_WEST)
+                .item("item_helm_of_the_overlord"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(620, 0)),
+        ])
+        .build();
+    let shaman = s.spawn_demo_neutral_at(
+        sven,
+        NeutralKind::IceShaman,
+        ARENA_WEST + Vec2::from_ints(100, 0),
+    );
+    s.hero(sven)
+        .use_item_on("item_helm_of_the_overlord", shaman)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.15));
+    assert_eq!(s.unit_view(shaman).team, Team::Radiant);
+    s.hero(axe).set_pools(80, 100);
+    let bomb = NeutralAbility::IcefireBomb.id();
+    let has_burn = |srv: &TestServer| {
+        srv.view(axe)
+            .effects
+            .iter()
+            .any(|e| e.inflictor == Some(Inflictor::Ability(bomb)))
+    };
+    s.unit(shaman)
+        .cast_on(bomb, axe)
+        .until_cast_within(secs(1.0));
+    let on_release = has_burn(&s);
+    s.wait_until(secs(1.5), "Incendiary Bomb lands", has_burn);
+    assert!(!on_release, "Incendiary Bomb waits for projectile travel");
+}
+
+#[test]
+fn frog_spike_damage_arrives_after_the_activation_tick() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    for (kind, spell) in [
+        (NeutralKind::Froglet, NeutralAbility::ArmOfTheDeep),
+        (NeutralKind::GrownFrog, NeutralAbility::TendrilsOfTheDeep),
+    ] {
+        let (mut s, [axe, pudge]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+                SeatSpec::dire(HeroId::PUDGE)
+                    .at(ARENA_WEST + Vec2::from_ints(360, 0))
+                    .item("item_helm_of_the_dominator"),
+            ])
+            .build();
+        let frog_pos = ARENA_WEST + Vec2::from_ints(230, 0);
+        let frog = s.spawn_demo_neutral_at(pudge, kind, frog_pos);
+        s.hero(pudge)
+            .use_item_on("item_helm_of_the_dominator", frog)
+            .until_cast_within(secs(1.0));
+        s.wait_until(secs(1.0), "frog dominated by Dire", |srv| {
+            srv.find_unit(pudge, |u| {
+                u.neutral_creep == Some(kind.id()) && u.team == Team::Dire
+            })
+            .is_some()
+        });
+        let dom_frog = s.require_unit(pudge, |u| {
+            u.neutral_creep == Some(kind.id()) && u.team == Team::Dire
+        });
+        s.unit(dom_frog).at(frog_pos);
+        let ability = spell.id();
+        let axe_pos = s.view(axe).pos;
+        let mark = s.checkpoint();
+        s.unit(dom_frog)
+            .cast_on(ability, axe_pos)
+            .until_cast_within(secs(1.5));
+        s.wait_until(secs(2.0), "frog spike hits Axe", |srv| {
+            srv.events_for(axe)
+                .since(mark)
+                .damaged(axe)
+                .by_ability(ability)
+                .any()
+        });
+        let cast_t = s
+            .events_for(axe)
+            .since(mark)
+            .casts()
+            .ability(ability)
+            .first_time()
+            .unwrap();
+        let hit_t = s
+            .events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by_ability(ability)
+            .first_time()
+            .unwrap();
+        assert!(
+            hit_t > cast_t,
+            "{kind:?} spike hit ({hit_t:?}) must follow cast ({cast_t:?})"
+        );
+    }
+}
+
+#[test]
+fn ancient_frog_congregation_of_the_deep_fires_traveling_projectiles() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(0, 350))
+                .item("item_helm_of_the_overlord"),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_WEST + Vec2::from_ints(270, 0)),
+        ])
+        .build();
+    let frog = s.spawn_demo_neutral_at(axe, NeutralKind::AncientFrog, ARENA_WEST);
+    s.hero(axe).face_toward(ARENA_WEST);
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_overlord", frog)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.15));
+    s.hero(lina).set_pools(100, 100);
+    let ability = NeutralAbility::CongregationsOfTheDeep.id();
+    assert_eq!(s.unit_view(frog).ability_level(ability), Some(2));
+    let hp_before = s.view(lina).hp;
+    let mark = s.checkpoint();
+    s.unit(frog).cast(ability).until_cast_within(secs(1.0));
+    assert_eq!(s.view(lina).hp, hp_before);
+    assert!(!s.view(lina).is_stunned());
+    s.wait_until(secs(1.0), "Congregation projectile hits Lina", |srv| {
+        srv.events_for(lina)
+            .since(mark)
+            .damaged(lina)
+            .by_ability(ability)
+            .any()
+    });
+    assert_eq!(
+        s.events_for(lina)
+            .since(mark)
+            .damaged(lina)
+            .by_ability(ability)
+            .amounts(),
+        vec![197]
+    );
+}
+
+#[test]
+fn dominated_snowball_shot_first_hits_after_its_cast_event() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    for kind in [NeutralKind::WarpineRaider, NeutralKind::OdobenusFrostmage] {
+        let (mut s, [chen, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::CHEN)
+                    .at(ARENA_WEST)
+                    .item("item_helm_of_the_overlord"),
+                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(580, 0)),
+            ])
+            .build();
+        let mage = s.spawn_demo_neutral_at(chen, kind, ARENA_WEST + Vec2::from_ints(80, 0));
+        s.hero(chen)
+            .use_item_on("item_helm_of_the_overlord", mage)
+            .until_cast_within(secs(1.0));
+        s.advance(secs(0.2));
+        let snowball = NeutralAbility::SnowballShot.id();
+        let mark = s.checkpoint();
+        s.unit(mage).cast_on(snowball, axe).until_damage_on(axe);
+        let cast_t = s
+            .events_for(chen)
+            .since(mark)
+            .casts()
+            .ability(snowball)
+            .first_time()
+            .unwrap();
+        let hit_t = s
+            .events_for(chen)
+            .since(mark)
+            .damaged(axe)
+            .by_ability(snowball)
+            .first_time()
+            .unwrap();
+        assert!(
+            hit_t > cast_t,
+            "{kind:?} Snowball Shot must travel before hitting"
+        );
+    }
+}
+
+#[test]
+fn ogre_frostmage_ice_armor_slows_enemy_melee_attackers() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item("item_helm_of_the_dominator"),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(150, 0)),
+        ])
+        .build();
+    let ogre = s.spawn_demo_neutral_at(
+        axe,
+        NeutralKind::OgreMagi,
+        ARENA_WEST + Vec2::from_ints(0, 120),
+    );
+    s.hero(axe)
+        .face_toward(ARENA_WEST + Vec2::from_ints(0, 120))
+        .use_item_on("item_helm_of_the_dominator", ogre)
+        .until_cast_within(secs(1.0));
+    s.advance(ms(68));
+    assert_eq!(s.unit_view(ogre).team, Team::Radiant);
+    let armor0 = s.view(axe).armor;
+    s.unit(ogre)
+        .cast_on(NeutralAbility::IceArmor.id(), axe)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.5));
+    assert!(s.view(axe).armor > armor0);
+    assert!(
+        s.view(axe)
+            .effects
+            .iter()
+            .any(|e| { e.inflictor == Some(Inflictor::Ability(NeutralAbility::IceArmor.id())) })
+    );
+    let before = (s.view(sven).move_speed, s.view(sven).attack_speed);
+    s.hero(sven).attack(axe).until_hit_within(secs(2.0));
+    s.advance(ms(34));
+    let after = (s.view(sven).move_speed, s.view(sven).attack_speed);
+    assert!(after.0 < before.0 && after.1 < before.1);
+}
+
+#[test]
+fn water_bubble_still_heals_allies_when_dispelled_early() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_core::WATER_BUBBLE_EFFECT;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sd]) = TestServer::arena_duel_at(HeroId::AXE, HeroId::SHADOW_DEMON, 400);
+    s.hero(sd).level(6).learn(AbilityId::DEMONIC_PURGE, 1);
+    let frog = s.spawn_demo_neutral_at(axe, NeutralKind::GrownFrogMage, east(ARENA_WEST, 120));
+    s.hero(axe)
+        .item("item_helm_of_the_dominator")
+        .use_item_on("item_helm_of_the_dominator", frog);
+    s.wait_until(secs(0.5), "Helm dominates Marshmage", |s| {
+        s.unit_view(frog).team == Team::Radiant
+    });
+    s.hero(axe).set_pools(40, 100);
+    let bubble = NeutralAbility::WaterBubbleMedium.entry().def.id;
+    s.unit(frog)
+        .cast_on(bubble, axe)
+        .until_effect(axe, WATER_BUBBLE_EFFECT);
+    let hp_before = s.view(axe).hp;
+    s.hero(sd)
+        .cast_on(AbilityId::DEMONIC_PURGE, axe)
+        .until_cast();
+    s.wait_for_effect_end(axe, WATER_BUBBLE_EFFECT, secs(0.8));
+    assert!(s.view(axe).hp >= hp_before + 50);
+}
+
+#[test]
+fn wildkin_tornado_uses_the_casts_rank_for_its_flying_speed() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).item("item_helm_of_the_dominator"),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe, sven], secs(20.0));
+    s.start_game();
+    s.set_game_time(3600);
+    let fountain = s.view(axe).pos;
+
+    let (wildkin, wpos) = s.spawn_camp_neutral(axe, NeutralKind::Wildkin);
+    s.hero(axe).at(wpos + Vec2::from_ints(150, 0)).hold();
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_dominator", wildkin)
+        .until_cast();
+    s.wait_until(secs(1.0), "Helm of the Dominator captured Wildkin", |s| {
+        s.unit_view(wildkin).team == Team::Radiant
+    });
+    assert_eq!(
+        s.unit_view(wildkin)
+            .ability(NeutralAbility::Tornado.id())
+            .level,
+        Some(3)
+    );
+
+    // Move Wildkin beside Radiant fountain (away from river water currents) and cast Tornado.
+    s.unit(wildkin)
+        .at(fountain + Vec2::from_ints(150, 0))
+        .hold();
+    let dry_target = fountain + Vec2::from_ints(340, 0);
+    s.unit(wildkin)
+        .cast_on(NeutralAbility::Tornado.id(), dry_target)
+        .until_cast();
+    s.wait_until(secs(1.5), "Wildkin Tornado spawned", |s| {
+        s.view_of(axe)
+            .units()
+            .any(|u| u.neutral_creep == Some(NeutralKind::WildkinTornado.id()))
+    });
+    let tornado = s
+        .view_of(axe)
+        .units()
+        .find(|u| u.neutral_creep == Some(NeutralKind::WildkinTornado.id()))
+        .unwrap();
+    assert_eq!(tornado.move_speed, bota_proto::Fixed::from_int(155));
+}
+
+#[test]
+fn dominated_harpy_scout_is_disarmed_while_take_off_is_active() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::StatusFlags;
+    use bota_proto::Target;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, lina]) = TestServer::builder()
+        .arena_defaults()
+        .seed(7)
+        .master_key([7; 32])
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item("item_helm_of_the_dominator"),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
+        ])
+        .build();
+    let pos = ARENA_WEST + Vec2::from_ints(220, 0);
+    let scout = s.spawn_demo_neutral_at(axe, NeutralKind::HarpyScout, pos);
+    s.hero(axe)
+        .at(pos + Vec2::from_ints(-220, 0))
+        .face_toward(pos);
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_dominator", scout)
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.0), "Harpy dominated", |srv| {
+        srv.find_unit(axe, |u| {
+            u.neutral_creep == Some(NeutralKind::HarpyScout.id()) && u.team == Team::Radiant
+        })
+        .is_some()
+    });
+    let dom = s.require_unit(axe, |u| {
+        u.neutral_creep == Some(NeutralKind::HarpyScout.id()) && u.team == Team::Radiant
+    });
+    s.unit(dom).cast(NeutralAbility::TakeOff.id());
+    s.wait_until(secs(1.0), "Take Off flying", |srv| {
+        srv.unit_view(dom).has_status(StatusFlags::FLYING_MOVEMENT)
+    });
+    let spos = s.unit_view(dom).pos;
+    s.hero(lina).at(spos + Vec2::from_ints(130, 0));
+    let mark = s.checkpoint();
+    let lina_id = s.entity_of(axe, lina).unwrap();
+    let _ = s.unit(dom).try_order(Order::Attack {
+        target: Target::Unit(lina_id),
+    });
+    s.advance(secs(1.0));
+    assert!(s.unit_view(dom).has_status(StatusFlags::FLYING_MOVEMENT));
+    let target_id = s.entity_of(axe, lina).unwrap();
+    let shots = s
+        .events_for(axe)
+        .since(mark)
+        .all()
+        .filter(|e| {
+            matches!(
+                e.kind,
+                EventKind::AttackLaunched { attacker, target: Some(on) }
+                    if attacker == dom.id() && on == target_id
+            )
+        })
+        .count();
+    assert_eq!(shots, 0);
+}
+
+#[test]
+fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, drow]) = TestServer::builder()
+        .arena_defaults()
+        .night()
+        .seed(3)
+        .master_key([3; 32])
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item("item_helm_of_the_dominator"),
+            SeatSpec::dire(HeroId::DROW_RANGER).at(ARENA_EAST),
+        ])
+        .build();
+    let pos = ARENA_WEST + Vec2::from_ints(220, 0);
+    let ogre = s.spawn_demo_neutral_at(axe, NeutralKind::OgreMagi, pos);
+    s.hero(axe)
+        .at(pos + Vec2::from_ints(90, 0))
+        .face_toward(pos);
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_dominator", ogre)
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.2), "Ogre dominated", |srv| {
+        srv.find_unit(axe, |u| {
+            u.neutral_creep == Some(NeutralKind::OgreMagi.id()) && u.team == Team::Radiant
+        })
+        .is_some()
+    });
+    let dom = s.require_unit(axe, |u| {
+        u.neutral_creep == Some(NeutralKind::OgreMagi.id()) && u.team == Team::Radiant
+    });
+    let spell = Some(Inflictor::Ability(NeutralAbility::IceArmor.id()));
+    s.unit(dom).cast_on(NeutralAbility::IceArmor.id(), axe);
+    s.wait_until(secs(1.4), "Ice Armor buff applied", |srv| {
+        srv.view(axe).effects.iter().any(|e| e.inflictor == spell)
+    });
+
+    s.hero(axe).at(ARENA_WEST + Vec2::from_ints(240, 0));
+    s.hero(drow)
+        .at(ARENA_WEST + Vec2::from_ints(550, 0))
+        .face_toward(axe);
+    s.advance(ms(34));
+    let before = (s.view(drow).move_speed, s.view(drow).attack_speed);
+    s.hero(drow).attack(axe).until_hit_within(secs(2.0));
+    s.advance(ms(34));
+    let after = (s.view(drow).move_speed, s.view(drow).attack_speed);
+    let drow_view = s.view(drow);
+    let slow = drow_view.effects.iter().find(|e| e.inflictor == spell);
+    let (move_pct, attack_slow, _) = bota_core::ogre_ice_armor_slow(1);
+    assert!(slow.is_some());
+    assert_eq!(after.0, before.0.mul_ratio(100 + move_pct, 100));
+    assert_eq!(after.1, before.1 + attack_slow);
+}
+
+#[test]
+fn neutral_froglet_does_not_cast_arm_of_the_deep_against_single_hero() {
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .all_vision(true)
+        .at_game_time(65)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 2000)),
+        ])
+        .build();
+    let (frog, frog_pos) = s.spawn_camp_neutral(axe, NeutralKind::Froglet);
+    s.hero(axe).at(east(frog_pos, -150));
+    let _ = sven;
+    s.hero(axe).attack(frog);
+    s.assert_stays(
+        secs(4.0),
+        "Froglet does not cast Arm of the Deep vs 1 hero",
+        |s| {
+            !s.view(axe).has_status(StatusFlags::STUNNED)
+                && s.try_unit_view(frog).is_none_or(|u| u.mana == u.max_mana)
+        },
+    );
+}
+
+#[test]
+fn odobenus_frostmage_snowball_shot_does_not_bounce_to_spell_immune_courier() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [chen, axe]) = TestServer::arena_duel_at(HeroId::CHEN, HeroId::AXE, 2500);
+    s.hero(chen).learn(AbilityId::HOLY_PERSUASION, 4);
+    let courier = s.courier(axe).expect("Dire courier");
+    let axe_spot = east(ARENA_WEST, 450);
+    let courier_spot = east(ARENA_WEST, 550);
+    s.unit(courier)
+        .move_to(courier_spot)
+        .until_arrived_within(secs(60.0));
+    s.hero(axe).at(axe_spot).stun(axe, secs(4.0));
+    assert!(dist_units(s.unit_view(courier).pos, s.view(axe).pos) < 250);
+
+    let mage = s.spawn_demo_neutral_at(chen, NeutralKind::OdobenusFrostmage, ARENA_WEST);
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, mage)
+        .until_cast();
+    s.wait_until(secs(1.0), "Chen dominates Frostmage", |s| {
+        s.unit_view(mage).team == Team::Radiant
+    });
+    s.hero(chen).at(east(ARENA_WEST, -1500));
+
+    let mark = s.checkpoint();
+    let axe_for_chen = s.entity_of(chen, axe).expect("Chen sees Axe");
+    s.unit(mage).order(Order::Cast {
+        slot: bota_proto::AbilitySlot(0),
+        target: Target::Unit(axe_for_chen),
+    });
+    s.advance(secs(0.4));
+    s.unit(mage).move_to(east(ARENA_WEST, -600));
+    s.wait_until(secs(2.5), "Snowball Shot hits Axe", |s| {
+        s.events_for(axe).since(mark).damaged(axe).any()
+    });
+    s.advance(secs(1.0));
+    let courier_slowed = s.unit_view(courier).effects.iter().any(|e| {
+        bota_core::effect_def(e.id)
+            .is_some_and(|d| d.key == "modifier_warpine_raider_seed_shot_slow")
+    });
+    assert!(!courier_slowed);
+    s.events_for(axe)
+        .since(mark)
+        .damaged_unit(courier.id())
+        .assert_none();
+}
+
+#[test]
+fn ancient_frog_congregations_requires_three_enemies_in_crowd() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_offset;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, _luna]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST).level(18),
+            SeatSpec::dire(HeroId::LUNA).at(arena_offset(-4000, 0)),
+        ])
+        .build();
+    s.start_game();
+    s.set_game_time(35 * 60);
+    let (frog, frog_pos) = s.spawn_camp_neutral(axe, NeutralKind::AncientFrog);
+    s.hero(axe).at(frog_pos + Vec2::from_ints(150, 0));
+    let mark = s.checkpoint();
+    s.hero(axe).attack(frog);
+    s.advance(secs(4.0));
+    assert_eq!(
+        s.ability_damage_since(axe, mark, NeutralAbility::CongregationsOfTheDeep.id(), axe),
+        0,
+        "wild Ancient Frog must not cast Congregations against 1 solo hero"
+    );
+}
+
+#[test]
+fn ancient_frog_congregations_range_widens_with_aoe() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [doom, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::DOOM_BRINGER)
+                .at(ARENA_WEST)
+                .level(18)
+                .learn(AbilityId::DEVOUR, 4),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(470)),
+        ])
+        .build();
+    s.hero(doom).shard().item("item_gungir");
+    s.start_game();
+    s.set_game_time(35 * 60);
+    let (frog, frog_pos) = s.spawn_camp_neutral(doom, NeutralKind::AncientFrog);
+    s.hero(doom).at(frog_pos + Vec2::from_ints(150, 0));
+    s.hero(doom).cast_on(AbilityId::DEVOUR, frog).until_cast();
+    s.wait_until(secs(1.0), "Doom acquires Congregations", |s| {
+        s.view(doom)
+            .try_ability(NeutralAbility::CongregationsOfTheDeep.id())
+            .is_some()
+    });
+    s.hero(doom).at(ARENA_WEST);
+    s.hero(axe)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(470));
+    // Face Doom due east toward Axe at +470 (allow full turn from Devour facing).
+    s.hero(doom).move_to(arena_east(470));
+    s.advance(ms(500));
+    s.hero(doom).stop().at(ARENA_WEST);
+    let mark = s.checkpoint();
+    s.hero(doom)
+        .cast(NeutralAbility::CongregationsOfTheDeep.id())
+        .until_cast();
+    s.advance(secs(1.2));
+    assert!(
+        s.ability_damage_since(doom, mark, NeutralAbility::CongregationsOfTheDeep.id(), axe) > 0
+    );
+}
+
+#[test]
+fn ogre_bruiser_ogre_smash_radius_is_widened_by_chasm_stone() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [doom, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::DOOM_BRINGER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::DEVOUR, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(425)),
+        ])
+        .build();
+    s.start_game();
+    let (ogre, ogre_pos) = s.spawn_camp_neutral(doom, NeutralKind::OgreMauler);
+    s.hero(doom)
+        .at(ogre_pos + Vec2::from_ints(150, 0))
+        .cast_on(AbilityId::DEVOUR, ogre)
+        .until_cast();
+    s.wait_until(secs(1.0), "Doom gets Ogre Smash", |s| {
+        s.view(doom)
+            .try_ability(NeutralAbility::OgreSmash.id())
+            .is_some()
+    });
+    s.hero(doom).at(ARENA_WEST).item(ItemId::CHASM_STONE);
+    s.hero(axe)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(425));
+    let mark = s.checkpoint();
+    s.hero(doom)
+        .cast_on(NeutralAbility::OgreSmash.id(), arena_east(200))
+        .until_cast();
+    s.advance(secs(2.5));
+    assert!(s.ability_damage_since(axe, mark, NeutralAbility::OgreSmash.id(), axe) > 0);
+}
+
+#[test]
+fn satyr_hellcaller_shockwave_accepts_unit_target_cast() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [doom, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::DOOM_BRINGER)
+                .at(ARENA_WEST)
+                .level(8)
+                .learn(AbilityId::DEVOUR, 4),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(350)),
+        ])
+        .build();
+    s.start_game();
+    let (satyr, satyr_pos) = s.spawn_camp_neutral(doom, NeutralKind::SatyrHellcaller);
+    s.hero(doom)
+        .at(satyr_pos + Vec2::from_ints(150, 0))
+        .cast_on(AbilityId::DEVOUR, satyr)
+        .until_cast();
+    s.wait_until(secs(1.0), "Doom gets Shockwave", |s| {
+        s.view(doom)
+            .try_ability(NeutralAbility::Shockwave.id())
+            .is_some()
+    });
+    s.hero(doom).at(ARENA_WEST);
+    s.hero(axe)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(350));
+    let mark = s.checkpoint();
+    s.hero(doom)
+        .cast_on(NeutralAbility::Shockwave.id(), axe)
+        .until_cast();
+    s.advance(secs(1.5));
+    assert!(s.ability_damage_since(doom, mark, NeutralAbility::Shockwave.id(), axe) > 0);
+}
+
+#[test]
+fn froglet_mage_water_bubble_cannot_target_debuff_immune_ally() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_core::WATER_BUBBLE_EFFECT;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, _sven]) = TestServer::arena_duel_at(HeroId::AXE, HeroId::SVEN, 2000);
+    s.start_game();
+    s.all_vision(true);
+    let (frog, frog_pos) = s.spawn_camp_neutral(axe, NeutralKind::FrogletMage);
+    s.hero(axe)
+        .at(frog_pos + Vec2::from_ints(150, 0))
+        .item("item_helm_of_the_dominator")
+        .use_item_on("item_helm_of_the_dominator", frog)
+        .until_cast();
+    s.wait_until(secs(1.5), "Froglet Mage dominated", |s| {
+        s.unit_view(frog).team == Team::Radiant
+    });
+    s.unit(frog).at(arena_east(150)).stop();
+    s.hero(axe)
+        .at(ARENA_WEST)
+        .item("item_black_king_bar")
+        .use_item("item_black_king_bar")
+        .until_cast();
+    let _ = s
+        .unit(frog)
+        .try_cast_on(NeutralAbility::WaterBubbleSmall.id(), axe);
+    s.advance(ms(600));
+    assert!(!s.view(axe).has_effect(WATER_BUBBLE_EFFECT));
+}
+
+/// S09-25: Ogre Seal `ogre_seal_flop` slam radius widens with AoE bonus (+60 Shiva's: 275 -> 335).
+#[test]
+fn ogre_seal_flop_radius_widens_with_aoe_bonus() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [doom, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DOOM_BRINGER)
+                .at(ARENA_WEST)
+                .level(10)
+                .shard()
+                .learn(AbilityId::DEVOUR, 4)
+                .item("item_shivas_guard"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[doom, axe], secs(20.0));
+
+    let seal = s.spawn_demo_neutral_at(
+        doom,
+        NeutralKind::OgreSeal,
+        ARENA_WEST + Vec2::from_ints(120, 0),
+    );
+    s.hero(doom).cast_on(AbilityId::DEVOUR, seal).until_cast();
+    let flop_id = NeutralAbility::SealFlop.id();
+    s.wait_until(secs(1.0), "Doom acquires ogre_seal_flop", |s| {
+        s.view(doom).abilities.iter().any(|a| a.id == flop_id)
+    });
+
+    s.hero(doom)
+        .at(ARENA_WEST)
+        .face_toward(ARENA_WEST + Vec2::from_ints(1000, 0))
+        .hold();
+    s.hero(axe)
+        .at(ARENA_WEST + Vec2::from_ints(400, 310))
+        .hold();
+    s.hero(doom).control(axe, ControlKind::Stun, secs(5.0));
+
+    let mark = s.checkpoint();
+    s.hero(doom).cast(flop_id).until_cast();
+    s.advance(secs(3.0));
+    s.events_for(doom)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(flop_id))
+        .assert_any();
+}
+
+/// S10-02: Harpy Scout Take Off survives enemy slows using `EffectId::SLOWED`.
+#[test]
+fn harpy_scout_take_off_survives_enemy_slow() {
+    use bota_core::DOTA_RUNE_SPOTS;
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::UnitHandle;
+    use bota_testkit::secs;
+    fn dominate_neutral(s: &mut TestServer, seat: SeatHandle, kind: NeutralKind) -> UnitHandle {
+        let (neutral, pos) = s.find_camp_neutral(seat, kind);
+        s.hero(seat).item("item_helm_of_the_dominator");
+        s.hero(seat)
+            .at(pos + Vec2::from_ints(90, 0))
+            .face_toward(pos)
+            .hold();
+        s.hero(seat)
+            .use_item_on("item_helm_of_the_dominator", neutral)
+            .until_cast();
+        let want_slot = SlotId(seat.index() as u8);
+        s.wait_until(secs(1.5), "Helm of the Dominator dominates neutral", |s| {
+            s.try_unit_view(neutral)
+                .is_some_and(|u| u.owner == Some(want_slot))
+        });
+        neutral
+    }
+
+    let (mut s, [chen, meepo]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::MEEPO).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[chen], secs(30.0));
+    let harpy = dominate_neutral(&mut s, chen, NeutralKind::HarpyScout);
+    let water = DOTA_RUNE_SPOTS[0].at;
+
+    s.unit(harpy).at(water).hold();
+    s.hero(meepo).at(water + Vec2::from_ints(90, 0)).hold();
+    s.hero(chen).at(water + Vec2::from_ints(-1200, 0)).hold();
+
+    s.unit(harpy)
+        .cast(NeutralAbility::TakeOff.id())
+        .until_cast();
+    s.wait_until(secs(2.0), "Harpy Scout Take Off activates flying", |s| {
+        s.unit_view(harpy).has_status(StatusFlags::FLYING_MOVEMENT)
+    });
+
+    let harpy_for_meepo = s.unit_handle(
+        meepo,
+        s.view_of(meepo)
+            .units()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepNeutral)
+            .expect("Meepo sees flying Harpy Scout")
+            .id,
+    );
+    let hp_before = s.unit_view(harpy).hp;
+    s.hero(meepo).attack(harpy_for_meepo);
+    s.wait_until(secs(2.0), "Meepo hits Harpy Scout in water", |s| {
+        s.unit_view(harpy).hp < hp_before
+    });
+    assert!(
+        s.unit_view(harpy).has_status(StatusFlags::FLYING_MOVEMENT),
+        "enemy Geomancy water slow must not cancel Harpy Scout Take Off flying buff"
+    );
+}
+
+/// S10-44: Harpy Scout Take Off drains 4% of max mana per second (8/s on 200 max mana).
+#[test]
+fn harpy_scout_take_off_drains_four_percent_max_mana_per_second() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::UnitHandle;
+    use bota_testkit::secs;
+    fn dominate_neutral(s: &mut TestServer, seat: SeatHandle, kind: NeutralKind) -> UnitHandle {
+        let (neutral, pos) = s.find_camp_neutral(seat, kind);
+        s.hero(seat).item("item_helm_of_the_dominator");
+        s.hero(seat)
+            .at(pos + Vec2::from_ints(90, 0))
+            .face_toward(pos)
+            .hold();
+        s.hero(seat)
+            .use_item_on("item_helm_of_the_dominator", neutral)
+            .until_cast();
+        let want_slot = SlotId(seat.index() as u8);
+        s.wait_until(secs(1.5), "Helm of the Dominator dominates neutral", |s| {
+            s.try_unit_view(neutral)
+                .is_some_and(|u| u.owner == Some(want_slot))
+        });
+        neutral
+    }
+
+    let (mut s, [chen, axe]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[chen, axe], secs(20.0));
+    let harpy = dominate_neutral(&mut s, chen, NeutralKind::HarpyScout);
+
+    s.unit(harpy)
+        .cast(NeutralAbility::TakeOff.id())
+        .until_cast();
+    s.wait_until(secs(2.0), "Harpy Scout Take Off activates", |s| {
+        s.unit_view(harpy).has_status(StatusFlags::DISARMED)
+    });
+    let max_mana = s.unit_view(harpy).max_mana;
+    let mana_before = s.unit_view(harpy).mana;
+    assert_eq!(max_mana, 200);
+    s.advance(secs(5.0));
+    let net_loss = mana_before - s.unit_view(harpy).mana;
+    assert!(
+        (34..=36).contains(&net_loss),
+        "Harpy Scout Take Off must drain 4% max mana/s (net ~35 over 5s), got {net_loss}"
+    );
+}
+
+/// S11-17: Wild Croaker (`GrownFrog`) does not cast Tendrils of the Deep against a lone hero.
+#[test]
+fn grown_frog_does_not_cast_tendrils_of_the_deep_against_a_lone_hero() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, _lich]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LICH).at(Vec2::from_ints(14000, 14000)),
+        ])
+        .build();
+    s.start_game();
+    s.set_game_time(20 * 60 + 5);
+    let (frog, frog_pos) = s.find_camp_neutral(axe, NeutralKind::GrownFrog);
+    s.hero(axe).at(frog_pos).hold();
+
+    let mark = s.checkpoint();
+    s.hero(axe).attack(frog);
+    s.advance(secs(4.0));
+    let tendrils = NeutralAbility::TendrilsOfTheDeep.id();
+    assert!(
+        s.events_for(axe).since(mark).damaged(axe).any(),
+        "wild GrownFrog camp must fight back against lone Axe"
+    );
+    assert!(
+        !s.events_for(axe)
+            .since(mark)
+            .casts()
+            .ability(tendrils)
+            .any(),
+        "wild GrownFrog must not cast Tendrils of the Deep against a lone hero"
+    );
+}
+
+#[test]
+fn player_controlled_prowler_shaman_procs_petrify_at_full_health() {
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .level(18)
+                .item(ItemId::HELM_OF_THE_OVERLORD),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST).level(18),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe, sven], secs(20.0));
+
+    let (shaman, shaman_pos) = s.find_camp_neutral(axe, NeutralKind::ProwlerShaman);
+    s.hero(axe)
+        .use_item_on(ItemId::HELM_OF_THE_OVERLORD, shaman)
+        .until_cast();
+    s.advance(ms(200));
+
+    s.hero(axe).at(shaman_pos + Vec2::from_ints(2000, 0)).hold();
+    s.hero(sven).at(shaman_pos + Vec2::from_ints(90, 0)).hold();
+    assert_eq!(s.unit_view(shaman).hp, s.unit_view(shaman).max_hp);
+
+    s.unit(shaman).attack(sven);
+    s.wait_for_status(sven, StatusFlags::ROOTED, secs(2.0));
+}
+
+#[test]
+fn prowler_shaman_petrify_roots_debuff_immune_enemy() {
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .level(18)
+                .item(ItemId::HELM_OF_THE_OVERLORD),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(ARENA_EAST)
+                .level(18)
+                .item("item_black_king_bar"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe, sven], secs(20.0));
+
+    let (shaman, shaman_pos) = s.find_camp_neutral(axe, NeutralKind::ProwlerShaman);
+    s.hero(axe)
+        .use_item_on(ItemId::HELM_OF_THE_OVERLORD, shaman)
+        .until_cast();
+    s.advance(ms(200));
+
+    s.unit(shaman).set_pools(50, 100);
+    s.hero(axe).at(shaman_pos + Vec2::from_ints(2000, 0)).hold();
+    s.hero(sven).at(shaman_pos + Vec2::from_ints(90, 0)).hold();
+    s.hero(sven).use_item("item_black_king_bar").until_cast();
+    s.wait_for_status(sven, StatusFlags::MAGIC_IMMUNE, secs(0.5));
+
+    s.unit(shaman).attack(sven);
+    s.wait_for_status(sven, StatusFlags::ROOTED, secs(2.0));
+}
+
+#[test]
+fn giant_wolf_intimidate_reduces_total_attack_damage_including_bonus() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [axe, pudge]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA)
+                .item("item_helm_of_the_dominator"),
+            SeatSpec::dire(HeroId::PUDGE)
+                .at(arena_east(120))
+                .item("item_rapier"),
+        ])
+        .build();
+    let dmg0 = s.view(pudge).attack_damage;
+    assert!(dmg0 >= 380);
+    let wolf = s.spawn_demo_neutral_at(axe, NeutralKind::GiantWolf, ARENA);
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_dominator", wolf)
+        .until_cast();
+    s.wait_until(secs(1.0), "wolf dominated", |s| {
+        s.unit_view(wolf).team == Team::Radiant
+    });
+    s.unit(wolf)
+        .cast(NeutralAbility::Intimidate.id())
+        .until_cast();
+    s.advance(ms(200));
+    let dmg1 = s.view(pudge).attack_damage;
+    let expected = dmg0 * 40 / 100;
+    assert!(
+        (expected - 1..=expected + 1).contains(&dmg1),
+        "Intimidate reduces TOTAL damage by 60% ({dmg0} -> expected {expected}±1, got {dmg1})"
+    );
+}
+
+#[test]
+fn ancient_frog_mage_water_bubble_large_heal_radius_scales_with_aoe() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [doom, axe, _pudge]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::DOOM_BRINGER)
+                .at(ARENA)
+                .learn(Ab::DEVOUR, 1)
+                .shard()
+                .item("item_gungir"),
+            SeatSpec::radiant(HeroId::AXE).at(arena_east(710)),
+            SeatSpec::dire(HeroId::PUDGE).at(arena_east(2000)),
+        ])
+        .build();
+    let frog = s.spawn_demo_neutral_at(doom, NeutralKind::AncientFrogMage, ARENA);
+    s.hero(doom).cast_on(Ab::DEVOUR, frog).until_cast();
+    s.advance(ms(500));
+    let doom_pos = s.view(doom).pos;
+    s.hero(axe).at(doom_pos + Vec2::from_ints(710, 0)).stop();
+    s.hero(doom).stop();
+    s.advance(ms(100));
+
+    let bubble = NeutralAbility::WaterBubbleLarge.id();
+    s.hero(doom).cast_on(bubble, doom).until_cast();
+    s.hero(axe).set_pools(50, 100);
+    let hp0 = s.view(axe).hp;
+    s.hero(doom).damage(400, DamageKind::Magical);
+    s.advance(ms(200));
+    assert!(
+        s.view(axe).hp - hp0 >= 80,
+        "Water Bubble (Large) with Gleipnir +75 AoE heals ally at 710u"
+    );
+}
+
+#[test]
+fn ice_shaman_icefire_bomb_can_target_and_damage_enemy_tower() {
+    use bota_core::NeutralAbility;
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dist(a: Vec2, b: Vec2) -> i32 {
+        let raw = bota_core::isqrt64(a.distance_squared(b).max(0));
+        (raw / i64::from(Fixed::ONE.raw)) as i32
+    }
+
+    let (mut s, [chen, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN)
+                .at(ARENA)
+                .level(8)
+                .learn(Ab::HOLY_PERSUASION, 4)
+                .learn(Ab::HAND_OF_GOD, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(3500)),
+        ])
+        .build();
+    s.hero(chen).invulnerable(true);
+    let (tower_id, tower_pos) = s
+        .view_of(chen)
+        .units()
+        .filter(|u| u.team == Team::Dire && u.kind == UnitKind::Tower)
+        .min_by_key(|u| dist(u.pos, ARENA))
+        .map(|u| (u.id, u.pos))
+        .expect("Dire tower");
+    let stand = tower_pos + Vec2::from_ints(-420, -420);
+    s.hero(chen).at(stand).stop();
+    let shaman =
+        s.spawn_demo_neutral_at(chen, NeutralKind::IceShaman, stand + Vec2::from_ints(80, 0));
+    s.hero(chen)
+        .cast_on(Ab::HOLY_PERSUASION, shaman)
+        .until_cast();
+    s.wait_until(secs(1.0), "Chen dominated Ice Shaman", |s| {
+        s.unit_view(shaman).team == Team::Radiant
+    });
+    let m0 = s.checkpoint();
+    let bomb = NeutralAbility::IcefireBomb.id();
+    s.unit(shaman).cast_on(bomb, tower_id).until_cast();
+    s.advance(secs(2.5));
+    let dmg = s
+        .events_for(chen)
+        .since(m0)
+        .damaged_unit(tower_id)
+        .by(Inflictor::Ability(bomb))
+        .total();
+    assert!(dmg > 0, "Icefire Bomb damages enemy tower");
+}

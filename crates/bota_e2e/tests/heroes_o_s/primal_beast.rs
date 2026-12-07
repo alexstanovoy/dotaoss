@@ -358,3 +358,338 @@ fn rock_throw_shard_min_range_damage_stun_and_pulverize_bkb_lotus_reset() {
     s.advance(secs(0.6));
     assert!(!s.view(foe).has_effect(Ef::PULVERIZE_SELF));
 }
+
+#[test]
+fn primal_beast_rock_throw_forward_fragment_hits_525u_past_impact() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 4. Primal Beast Rock Throw forward fragment hits Axe 525u past impact.
+    let (mut sp, [pb, centaur, axep]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::PRIMAL_BEAST).at(ARENA).shard(),
+            SeatSpec::dire(HeroId::CENTAUR).at(arena_east(700)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1225)),
+        ])
+        .build();
+    let impact = sp.view(centaur).pos;
+    sp.hero(axep).at(impact + Vec2::from_ints(525, 0)).stop();
+    let mp = sp.checkpoint();
+    sp.hero(pb).cast_on(Ab::ROCK_THROW, impact).until_cast();
+    sp.advance(secs(3.0));
+    assert!(
+        sp.events_for(centaur)
+            .since(mp)
+            .damaged(centaur)
+            .by(Inflictor::Ability(Ab::ROCK_THROW))
+            .any()
+    );
+    assert!(
+        sp.events_for(axep)
+            .since(mp)
+            .damaged(axep)
+            .by(Inflictor::Ability(Ab::ROCK_THROW))
+            .any()
+    );
+}
+
+#[test]
+fn primal_beast_onslaught_knocks_back_allies_and_ignores_chasm_stone_aoe() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Onslaught knocks back allied hero in its path.
+    let (mut s, [pb, axe, sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::PRIMAL_BEAST)
+                .at(ARENA)
+                .learn(Ab::ONSLAUGHT, 1),
+            SeatSpec::radiant(HeroId::AXE).at(arena_east(250)),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(550)),
+        ])
+        .build();
+    let m = s.checkpoint();
+    s.hero(pb)
+        .cast_on(Ab::ONSLAUGHT, arena_east(1000))
+        .until_cast();
+    let ally_forced = std::cell::Cell::new(false);
+    s.wait_until(secs(4.5), "Onslaught damages Sven after passing Axe", |s| {
+        if s.view(axe).is_forced_moving() {
+            ally_forced.set(true);
+        }
+        s.events_for(pb)
+            .since(m)
+            .damaged(sven)
+            .by(Inflictor::Ability(Ab::ONSLAUGHT))
+            .any()
+    });
+    assert!(
+        ally_forced.get(),
+        "Onslaught must knock back allied Axe in its path"
+    );
+
+    // 2. Onslaught collision radius ignores Chasm Stone AoE bonus.
+    let hits_bystander = |with_chasm: bool| {
+        let (mut sc, [pbc, axec, svenc]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::PRIMAL_BEAST)
+                    .at(ARENA)
+                    .learn(Ab::ONSLAUGHT, 1),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(530)),
+                SeatSpec::dire(HeroId::SVEN).at(ARENA + Vec2::from_ints(420, 244)),
+            ])
+            .build();
+        if with_chasm {
+            sc.hero(pbc).item("item_chasm_stone");
+        }
+        let mc = sc.checkpoint();
+        sc.hero(pbc)
+            .cast_on(Ab::ONSLAUGHT, arena_east(1000))
+            .until_cast();
+        sc.advance(secs(4.2));
+        assert!(
+            sc.events_for(pbc)
+                .since(mc)
+                .damaged(axec)
+                .by(Inflictor::Ability(Ab::ONSLAUGHT))
+                .any()
+        );
+        sc.events_for(pbc)
+            .since(mc)
+            .damaged(svenc)
+            .by(Inflictor::Ability(Ab::ONSLAUGHT))
+            .any()
+    };
+    assert!(!hits_bystander(false));
+    assert!(
+        !hits_bystander(true),
+        "Chasm Stone must not widen Onslaught hit radius"
+    );
+}
+
+#[test]
+fn primal_beast_l25_colossal_trample_talent_misimplemented() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::TalentSlot;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let measure = |with_talent: bool| -> (i32, i32) {
+        let (mut s, [pb, sven]) =
+            TestServer::arena_duel_at(HeroId::PRIMAL_BEAST, HeroId::SVEN, 120);
+        s.hero(pb).level(25).skills(&[(AbilityId::TRAMPLE, 1)]);
+        if with_talent {
+            s.hero(pb).talent(TalentSlot(7));
+        }
+        s.hero(sven)
+            .item(ItemId::DIFFUSAL_BLADE)
+            .root_self(secs(10.0))
+            .disarm_self(secs(10.0))
+            .at(arena_east(120));
+        let mark = s.checkpoint();
+        s.hero(pb).cast(AbilityId::TRAMPLE).until_cast();
+        s.hero(sven)
+            .use_item_on(ItemId::DIFFUSAL_BLADE, pb)
+            .until_cast();
+        let slowed_ms = s.view(pb).move_speed.to_int();
+        s.hero(pb).move_to(arena_east(220));
+        s.wait_until(secs(1.5), "Trample stomps Sven", |s| {
+            s.events_for(sven)
+                .since(mark)
+                .damaged(sven)
+                .by(Inflictor::Ability(AbilityId::TRAMPLE))
+                .count()
+                >= 1
+        });
+        let dmg = s
+            .events_for(sven)
+            .since(mark)
+            .damaged(sven)
+            .by(Inflictor::Ability(AbilityId::TRAMPLE))
+            .amounts()[0];
+        (dmg, slowed_ms)
+    };
+    let (d0, ms0) = measure(false);
+    let (d1, ms1) = measure(true);
+    assert!(
+        d1 == d0 && ms1 >= ms0 + 50 && ms1 >= 180,
+        "without=({d0},{ms0}), with=({d1},{ms1})"
+    );
+}
+
+#[test]
+fn primal_beast_rock_throw_grants_no_uproar_stacks() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [pb, sven]) = TestServer::arena_duel_at(HeroId::PRIMAL_BEAST, HeroId::SVEN, 650);
+    s.hero(pb)
+        .level(6)
+        .skills(&[(AbilityId::UPROAR, 1)])
+        .shard();
+    s.hero(sven)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(650));
+    assert_eq!(
+        s.view(pb)
+            .effect_stacks(EffectId::UPROAR_STACKS)
+            .unwrap_or(0),
+        0
+    );
+    let mark = s.checkpoint();
+    s.hero(pb)
+        .cast_on(AbilityId::ROCK_THROW, arena_east(650))
+        .until_cast();
+    s.advance(secs(2.3));
+    assert!(s.ability_damage_since(sven, mark, AbilityId::ROCK_THROW, sven) > 0);
+    assert_eq!(s.view(pb).effect_stacks(EffectId::UPROAR_STACKS), Some(2));
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn primal_beast_onslaught_cannot_be_cancelled_with_stop() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    fn distance_int(a: Vec2, b: Vec2) -> i32 {
+        let dx = f64::from(a.x.to_int() - b.x.to_int());
+        let dy = f64::from(a.y.to_int() - b.y.to_int());
+        dx.hypot(dy).round() as i32
+    }
+
+    let (mut s, [pb, _sven]) = TestServer::arena_duel_at(HeroId::PRIMAL_BEAST, HeroId::SVEN, 2500);
+    s.hero(pb).skills(&[(AbilityId::ONSLAUGHT, 1)]);
+    s.hero(pb)
+        .cast_on(AbilityId::ONSLAUGHT, arena_east(1800))
+        .until_cast();
+    s.wait_for_effect(pb, EffectId::ONSLAUGHT_RUSH, secs(3.0));
+    let pos_at_stop = s.view(pb).pos;
+    s.hero(pb).stop();
+    s.advance(ms(400));
+    assert!(!s.view(pb).has_effect(EffectId::ONSLAUGHT_RUSH));
+    assert!(distance_int(s.view(pb).pos, pos_at_stop) <= 40);
+}
+
+#[test]
+fn primal_beast_scepter_uproar_projectiles_never_splinter() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    use std::collections::BTreeSet;
+
+    let (mut s, [pb, sven]) = TestServer::arena_duel_at(HeroId::PRIMAL_BEAST, HeroId::SVEN, 150);
+    s.hero(pb)
+        .level(6)
+        .skills(&[(AbilityId::UPROAR, 1)])
+        .scepter();
+    s.hero(sven).root_self(secs(10.0)).at(arena_east(150));
+    s.hero(sven).attack(pb);
+    s.wait_until(secs(2.0), "1 Uproar stack", |s| {
+        s.view(pb)
+            .effect_stacks(EffectId::UPROAR_STACKS)
+            .unwrap_or(0)
+            >= 1
+    });
+    s.hero(sven).stop().at(arena_offset(0, 2500));
+    s.hero(pb).cast(AbilityId::UPROAR).until_cast();
+    let mut seen_ids = BTreeSet::new();
+    let mut max_pos_y = 0i32;
+    let mut min_neg_y = 0i32;
+    for _ in 0..160 {
+        s.advance(ms(33));
+        for p in &s.view_of(pb).projectiles {
+            if p.inflictor == Some(Inflictor::Ability(AbilityId::UPROAR)) {
+                seen_ids.insert(p.id);
+                let dy = (p.pos.y - ARENA_WEST.y).to_int();
+                max_pos_y = max_pos_y.max(dy);
+                min_neg_y = min_neg_y.min(dy);
+            }
+        }
+    }
+    assert_eq!(seen_ids.len(), 18);
+    assert!(max_pos_y > 100 && min_neg_y < -100);
+}
+
+/// H2-230: Primal Beast Colossal grants +% AoE (1107u at ~4660 HP), NOT flat +23u (923u).
+#[test]
+fn primal_beast_colossal_grants_percentage_aoe_not_flat() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+
+    let (mut s, [pb, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(25)
+            .learn(AbilityId::UPROAR, 4)
+            .items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::AXE)
+            .east(500)
+            .level(15)
+            .item(ItemId::DAGON_5),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    // Accumulate 1 Uproar stack from real enemy hero damage (>= 50 post-mitigation).
+    s.hero(axe)
+        .use_item_on(ItemId::DAGON_5, pb)
+        .until_effect(pb, EffectId::UPROAR_STACKS);
+    // Move 1040u away: inside 1107u (+23%), outside 923u (+23 flat).
+    s.hero(axe).at(arena_east(1040)).stop();
+    s.hero(pb).cast(AbilityId::UPROAR).until_cast();
+
+    let slowed = s.view(axe).has_status(StatusFlags::SLOWED)
+        || s.view(axe)
+            .has_effect_from(Inflictor::Ability(AbilityId::UPROAR));
+    assert!(
+        slowed,
+        "Primal Beast Colossal should scale Uproar 900u radius by +% (~1107u) to hit enemy at 1040u (H2-230)"
+    );
+}

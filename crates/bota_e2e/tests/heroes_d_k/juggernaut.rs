@@ -658,3 +658,185 @@ fn omnislash_invulnerability_invis_early_end_linkens_l25_and_spin_item_tp_order_
     );
     let _ = Vec2::ZERO;
 }
+
+#[test]
+fn juggernaut_healing_ward_adds_percentage_health_regeneration_to_allied_heroes() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let (mut s, [jugg, sven, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::JUGGERNAUT)
+                .at(ARENA_WEST)
+                .learn(AbilityId::HEALING_WARD, 1),
+            SeatSpec::radiant(HeroId::SVEN).at(east(ARENA_WEST, 220)),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 900)),
+        ])
+        .build();
+    let regen0 = s.view(sven).hp_regen;
+    let ward_regen = Fixed::from_ratio(s.view(sven).max_hp * 2, 100);
+    let __v1 = s.view(sven).pos;
+    s.hero(jugg)
+        .cast_on(AbilityId::HEALING_WARD, __v1)
+        .until_effect(sven, EffectId::HEALING_WARD_HEAL);
+    let gained = s.view(sven).hp_regen - regen0;
+    assert!((gained - ward_regen).abs() < Fixed::from_ratio(1, 1000));
+}
+
+#[test]
+fn juggernaut_break_preserves_existing_bladeform_agility_and_speed() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [jugg, sd]) =
+        TestServer::arena_duel_at(HeroId::JUGGERNAUT, HeroId::SHADOW_DEMON, 2000);
+    s.hero(sd)
+        .level(6)
+        .learn(AbilityId::DEMONIC_PURGE, 1)
+        .item("item_ultimate_scepter");
+    s.advance(secs(12.0));
+    let stacks0 = s.view(jugg).effect_stacks(EffectId::BLADEFORM).unwrap_or(0);
+    assert!(stacks0 >= 4);
+    let agi0 = s.view(jugg).attributes.agility;
+
+    let __v1 = s.view(jugg).pos;
+    s.hero(sd).at(east(__v1, 400));
+    s.hero(sd).cast_on(AbilityId::DEMONIC_PURGE, jugg);
+    s.wait_until(secs(1.0), "Scepter Demonic Purge breaks Jugg", |s| {
+        s.view(jugg).has_status(StatusFlags::BROKEN)
+    });
+    assert_eq!(
+        s.view(jugg).effect_stacks(EffectId::BLADEFORM),
+        Some(stacks0)
+    );
+    assert_eq!(s.view(jugg).attributes.agility, agi0);
+}
+
+#[test]
+fn juggernaut_omnislash_does_not_target_enemy_towers() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [jugg, axe]) = TestServer::builder()
+        .arena_defaults()
+        .immortal_structures(false)
+        .seats([
+            SeatSpec::radiant(HeroId::JUGGERNAUT)
+                .level(6)
+                .learn(AbilityId::OMNISLASH, 1),
+            SeatSpec::dire(HeroId::AXE),
+        ])
+        .build();
+    let tower = s.tower(axe, Team::Dire, 1, 1);
+    let tower_pos = s.unit_view(tower).pos;
+    let tower_hp0 = s.unit_view(tower).hp;
+    s.hero(axe).at(east(tower_pos, -140)).set_pools(1, 100);
+    s.hero(jugg).at(east(tower_pos, -240));
+    s.hero(jugg)
+        .cast_on(AbilityId::OMNISLASH, axe)
+        .until_effect(jugg, EffectId::OMNISLASH);
+    s.wait_for_effect_end(jugg, EffectId::OMNISLASH, secs(1.4));
+    assert!(!s.is_alive(axe));
+    assert_eq!(s.unit_view(tower).hp, tower_hp0);
+}
+
+#[test]
+fn juggernaut_omnislash_waits_grace_period_before_ending() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [jugg, cm, lina, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::JUGGERNAUT)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::OMNISLASH, 1),
+            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN).at(east(ARENA_WEST, 120)),
+            SeatSpec::dire(HeroId::LINA).at(east(ARENA_WEST, 150)),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 1500)),
+        ])
+        .build();
+    s.hero(cm).set_pools(1, 100);
+    s.hero(lina).set_pools(1, 100);
+    let axe_hp0 = s.view(axe).hp;
+    s.hero(jugg).cast_on(AbilityId::OMNISLASH, cm);
+    s.wait_until(secs(2.0), "CM dies to slash #1", |s| !s.is_alive(cm));
+    let t1 = s.game_time();
+    s.wait_until(secs(2.0), "Lina dies to slash #2", |s| !s.is_alive(lina));
+    let t2 = s.game_time();
+    let interval = t2.saturating_sub(t1).max(ms(34));
+
+    // Wait interval + 67ms (< 150ms grace window): Omnislash stays active and picks up Axe.
+    s.advance(interval + ms(67));
+    assert!(s.view(jugg).has_effect(EffectId::OMNISLASH));
+    let __v1 = s.view(jugg).pos;
+    s.hero(axe).at(east(__v1, 120));
+    s.advance(interval + ms(170));
+    assert!(s.view(jugg).has_effect(EffectId::OMNISLASH) && s.view(axe).hp < axe_hp0);
+
+    // Move Axe away past the 150ms empty-target grace window: Omnislash ends.
+    s.hero(axe).at(east(ARENA_WEST, 1500));
+    s.wait_for_effect_end(jugg, EffectId::OMNISLASH, interval + ms(300));
+}
+
+/// H2-018: Juggernaut Bladeform must reset stacks & enter linger on enemy lane creep damage
+/// (live Dota 7.42a confirmed: creep attack resets `1 -> 0`).
+#[test]
+fn juggernaut_bladeform_fades_on_creep_damage() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [jugg, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.wait_stacks(jugg, EffectId::BLADEFORM, 1);
+    let mark = s.checkpoint();
+    s.create_creeps(jugg, true, arena_east(80));
+    s.wait_until(secs(5.0), "enemy creep deals damage to Juggernaut", |s| {
+        s.events_for(jugg)
+            .since(mark)
+            .damaged(jugg)
+            .positive()
+            .any()
+    });
+
+    let stacks_after = s.view(jugg).effect_stacks(EffectId::BLADEFORM).unwrap_or(0);
+    assert_eq!(
+        stacks_after, 0,
+        "Juggernaut Bladeform did not reset on lane creep attack (H2-018)"
+    );
+}

@@ -496,3 +496,161 @@ fn charge_of_darkness_continues_through_brief_banish() {
         "Charge of Darkness must continue through brief target banish"
     );
 }
+
+#[test]
+fn spirit_breaker_empowering_haste_gains_a_stack_from_abyssal_blade_stun() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sb, axe]) = TestServer::arena_duel_at(HeroId::SPIRIT_BREAKER, HeroId::AXE, 105);
+    s.hero(sb)
+        .item("item_abyssal_blade")
+        .use_item_on("item_abyssal_blade", axe);
+    s.wait_until(secs(0.4), "Abyssal stuns Axe", |s| {
+        s.view(axe).has_status(StatusFlags::STUNNED)
+    });
+    assert!(s.view(sb).has_effect(EffectId::BULL_RUSH));
+}
+
+#[test]
+fn spirit_breaker_charge_primary_target_receives_charged_greater_bash_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [sb, axe]) = TestServer::arena_duel_at(HeroId::SPIRIT_BREAKER, HeroId::AXE, 1600);
+    s.hero(sb)
+        .learn(AbilityId::CHARGE_OF_DARKNESS, 4)
+        .learn(AbilityId::GREATER_BASH, 4);
+    let mark = s.checkpoint();
+    s.hero(sb).cast_on(AbilityId::CHARGE_OF_DARKNESS, axe);
+    let bash = Inflictor::Ability(AbilityId::GREATER_BASH);
+    s.wait_until(secs(4.0), "Charge arrives and bashes Axe", |s| {
+        s.events_for(axe).since(mark).damaged(axe).by(bash).any()
+    });
+    let dmg = s.events_for(axe).since(mark).damaged(axe).by(bash).total();
+    assert!(dmg >= 190, "dmg={dmg}");
+}
+
+#[test]
+fn spirit_breaker_planar_pocket_redirects_enemy_ally_spell() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let (mut s, [sb, axe, ds]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SPIRIT_BREAKER)
+                .at(ARENA_WEST)
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 300)),
+            SeatSpec::dire(HeroId::DARK_SEER)
+                .at(east(ARENA_WEST, 450))
+                .learn(AbilityId::SURGE, 1),
+        ])
+        .build();
+    s.hero(sb)
+        .cast_on(AbilityId::PLANAR_POCKET, axe)
+        .until_effect(axe, EffectId::PLANAR_POCKET_AURA);
+    s.hero(ds).cast_on(AbilityId::SURGE, axe).until_cast();
+    assert!(s.view(sb).has_effect(EffectId::DARK_SEER_SURGE));
+    assert!(!s.view(axe).has_effect(EffectId::DARK_SEER_SURGE));
+}
+
+#[test]
+fn spirit_breaker_planar_pocket_redirects_enemy_targeted_item_dagon() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let (mut s, [sb, axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SPIRIT_BREAKER)
+                .at(ARENA_WEST)
+                .shard(),
+            SeatSpec::radiant(HeroId::AXE).at(east(ARENA_WEST, 250)),
+            SeatSpec::dire(HeroId::LION)
+                .at(east(ARENA_WEST, 500))
+                .item(ItemId::DAGON_2),
+        ])
+        .build();
+    s.hero(sb)
+        .cast_on(AbilityId::PLANAR_POCKET, axe)
+        .until_effect(axe, EffectId::PLANAR_POCKET_AURA);
+    let mark = s.checkpoint();
+    s.hero(lion).use_item_on(ItemId::DAGON_2, axe).until_cast();
+    let dagon = Inflictor::Item(ItemId::DAGON_2);
+    s.events_for(sb)
+        .since(mark)
+        .damaged(sb)
+        .by(dagon)
+        .assert_any();
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(dagon)
+        .assert_none();
+}
+
+#[test]
+fn spirit_breaker_scepter_cascading_bash_deals_20_pct_damage_to_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [sb, axe]) = TestServer::arena_duel_at(HeroId::SPIRIT_BREAKER, HeroId::AXE, 200);
+    s.hero(sb)
+        .level(18)
+        .scepter()
+        .learn(AbilityId::GREATER_BASH, 4)
+        .learn(AbilityId::NETHER_STRIKE, 3);
+    s.hero(axe).hold();
+    s.create_creeps(sb, true, east(ARENA_WEST, 330));
+    let creep_ids: Vec<_> = s
+        .view_of(sb)
+        .units()
+        .filter(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
+        .map(|u| u.id)
+        .collect();
+    assert!(!creep_ids.is_empty());
+    let mark = s.checkpoint();
+    s.hero(sb)
+        .cast_on(AbilityId::NETHER_STRIKE, axe)
+        .until_cast();
+    s.advance(secs(1.5));
+    let dmgs: Vec<i32> = creep_ids
+        .iter()
+        .flat_map(|&cid| {
+            s.events_for(sb)
+                .since(mark)
+                .damaged_unit(cid)
+                .by(Inflictor::Ability(AbilityId::GREATER_BASH))
+                .amounts()
+        })
+        .collect();
+    assert!(!dmgs.is_empty());
+    assert!((18..=28).contains(&dmgs[0]), "creep_bash_dmg={}", dmgs[0]);
+}

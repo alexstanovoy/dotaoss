@@ -1355,3 +1355,639 @@ fn divided_we_stand_apportions_flat_item_bonuses_across_meepo_bodies() {
     assert!(d_main_hp > Fixed::ZERO && (d_main_hp - d_clone_hp).abs() <= Fixed::from_ratio(1, 20));
     assert!(d_main_mp > Fixed::ZERO && (d_main_mp - d_clone_mp).abs() <= Fixed::from_ratio(1, 20));
 }
+
+#[test]
+fn meepo_geomancy_slows_enemies_when_attacking_from_the_river() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::secs;
+
+    let river = Vec2::from_ints(8768, 9024);
+    let (mut s, [meepo, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEEPO).at(river),
+            SeatSpec::dire(HeroId::AXE).at(river + Vec2::from_ints(90, 0)),
+        ])
+        .build();
+    s.hero(axe)
+        .at(river + Vec2::from_ints(90, 0))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(meepo).at(river).attack(axe).until_hit();
+    // meepo_geomancy water_move_slow 2% of Axe's 315 MS = 308.7.
+    assert!(
+        (s.view(axe).move_speed - Fixed::from_ratio(3087, 10)).abs() < Fixed::from_ratio(1, 1000),
+        "Geomancy must slow Axe by 2% from water, got {:?}",
+        s.view(axe).move_speed
+    );
+}
+
+#[test]
+fn meepo_ransack_steals_only_sixty_percent_against_a_dark_troll() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    fn has_ability_damage(
+        s: &bota_testkit::TestServer,
+        seat: bota_testkit::SeatHandle,
+        since: bota_testkit::Checkpoint,
+        ability: AbilityId,
+        target_id: EntityId,
+    ) -> bool {
+        s.events_for(seat).since(since).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(ab)),
+                    amount,
+                    ..
+                } if target == target_id && ab == ability && amount > 0
+            )
+        })
+    }
+    fn camp_neutral_id(
+        s: &bota_testkit::TestServer,
+        viewer: bota_testkit::SeatHandle,
+        kind: NeutralKind,
+        near: Vec2,
+    ) -> EntityId {
+        s.view_of(viewer)
+            .units
+            .iter()
+            .filter(|u| u.neutral_creep == Some(kind.id()))
+            .min_by_key(|u| u.pos.distance_squared(near))
+            .expect("neutral visible to hero")
+            .id
+    }
+
+    let (mut s, [meepo, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::MEEPO).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let _ = axe;
+    s.hero(meepo).level(6).skills(&[(AbilityId::RANSACK, 3)]);
+    let (_troll_h, troll_pos) = s.spawn_camp_neutral(meepo, NeutralKind::DarkTroll);
+    s.hero(meepo)
+        .at(troll_pos + Vec2::from_ints(-105, 0))
+        .stop();
+    let troll_id = camp_neutral_id(&s, meepo, NeutralKind::DarkTroll, troll_pos);
+    let mark = s.checkpoint();
+    s.hero(meepo).order(Order::Attack {
+        target: Target::Unit(troll_id),
+    });
+    s.wait_until(secs(1.5), "Meepo lands Ransack on Dark Troll", |s| {
+        has_ability_damage(s, meepo, mark, AbilityId::RANSACK, troll_id)
+    });
+    let dmg = s
+        .events_for(meepo)
+        .since(mark)
+        .damaged_unit(troll_id)
+        .by(Inflictor::Ability(AbilityId::RANSACK))
+        .amounts()[0];
+    assert_eq!(dmg, 7);
+}
+
+#[test]
+fn meepo_earthbind_roots_heroes_and_leaves_roshan_unbound() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [meepo, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::MEEPO).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    s.start_game();
+    s.hero(meepo).skills(&[(AbilityId::EARTHBIND, 1)]);
+    let rosh_pos = s
+        .full_view()
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Roshan)
+        .expect("Roshan spawned")
+        .pos;
+    s.hero(meepo).at(rosh_pos + Vec2::from_ints(405, 0)).stop();
+    s.hero(axe)
+        .at(rosh_pos + Vec2::from_ints(120, 0))
+        .disarm_self(secs(10.0))
+        .stop();
+    s.hero(meepo)
+        .cast_on(AbilityId::EARTHBIND, rosh_pos)
+        .until_cast();
+    s.advance(ms(700));
+    assert!(s.view(axe).has_status(StatusFlags::ROOTED));
+    let rosh_bits = s
+        .full_view()
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Roshan)
+        .expect("Roshan present")
+        .statuses
+        .bits;
+    assert_eq!(rosh_bits & StatusFlags::ROOTED, 0);
+}
+
+#[test]
+fn meepo_earns_half_lane_experience_after_two_bodies_have_recently_farmed() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn kill_ranged_creep_with_meepo(s: &mut TestServer, meepo: SeatHandle, use_clone: bool) -> i32 {
+        let main_id = s.view(meepo).id;
+        let clone = s.require_unit(meepo, |u| {
+            u.kind == UnitKind::Hero
+                && u.owner == Some(SlotId(meepo.index() as u8))
+                && u.id != main_id
+        });
+        let (at, other_at) = if use_clone {
+            (s.unit_view(clone).pos, s.view(meepo).pos)
+        } else {
+            (s.view(meepo).pos, s.unit_view(clone).pos)
+        };
+        s.create_creeps(meepo, true, at);
+        let creep = s.require_unit(meepo, |u| {
+            u.kind == UnitKind::CreepRanged
+                && u.team == Team::Dire
+                && u.hp > 0
+                && u.pos.within(at, Fixed::from_int(350))
+        });
+        assert!(
+            !s.unit_view(creep)
+                .pos
+                .within(other_at, Fixed::from_int(1500))
+        );
+        s.hero(meepo).damage_on(creep, 290, DamageKind::Pure);
+        let xp_before = s.player(meepo).xp;
+        if use_clone {
+            s.unit(clone).cast_on(AbilityId::POOF, clone);
+        } else {
+            s.hero(meepo).cast_on(AbilityId::POOF, meepo);
+        }
+        s.wait_for_unit_gone(creep, secs(2.5));
+        s.player(meepo).xp - xp_before
+    }
+
+    let (mut s, [meepo, _foe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEEPO)
+                .at(ARENA_WEST)
+                .level(4)
+                .learn(AbilityId::DIVIDED_WE_STAND, 1)
+                .learn(AbilityId::POOF, 1),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    s.hero(meepo).at(Vec2::from_ints(8400, 8400));
+    let t0 = s.game_time();
+    assert_eq!(kill_ranged_creep_with_meepo(&mut s, meepo, true), 69);
+    let _ = kill_ranged_creep_with_meepo(&mut s, meepo, false);
+    s.hero(meepo).refresh_hero(true, false);
+    let gain = kill_ranged_creep_with_meepo(&mut s, meepo, false);
+    assert!(s.game_time() - t0 < secs(10.0));
+    assert_eq!(gain, 34);
+}
+
+#[test]
+fn meepo_clone_cannot_reuse_disperser_while_the_main_item_is_cooling_down() {
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::SlotId;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    use std::time::Duration;
+
+    let (mut s, [meepo, _foe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEEPO)
+                .at(ARENA_WEST)
+                .level(4)
+                .learn(AbilityId::DIVIDED_WE_STAND, 1)
+                .item(ItemId::DISPERSER),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    s.advance(ms(68));
+    let main_id = s.view(meepo).id;
+    let clone = s.require_unit(meepo, |u| {
+        u.kind == UnitKind::Hero && u.owner == Some(SlotId(meepo.index() as u8)) && u.id != main_id
+    });
+    s.hero(meepo)
+        .use_item_on(ItemId::DISPERSER, meepo)
+        .until_cast_within(secs(1.0));
+    assert!(s.view(meepo).item_cooldown(ItemId::DISPERSER) > Duration::ZERO);
+    let mark = s.checkpoint();
+    let _ = s.unit(clone).try_use_item_on(ItemId::DISPERSER, clone);
+    s.advance(secs(0.4));
+    assert_eq!(
+        s.events_for(meepo)
+            .since(mark)
+            .all()
+            .filter(|e| matches!(
+                e.kind,
+                EventKind::ItemUsed { caster: Some(c), item: ItemId::DISPERSER, .. } if c == clone.id()
+            ))
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn meepo_clone_does_not_copy_bottle_from_the_main_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::SlotId;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [meepo, _foe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEEPO)
+                .at(ARENA_WEST)
+                .level(4)
+                .learn(AbilityId::DIVIDED_WE_STAND, 1)
+                .item(ItemId::BOTTLE),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    s.advance(ms(68));
+    let main_id = s.view(meepo).id;
+    let clone = s.require_unit(meepo, |u| {
+        u.kind == UnitKind::Hero && u.owner == Some(SlotId(meepo.index() as u8)) && u.id != main_id
+    });
+    assert!(!s.unit_view(clone).has_item(ItemId::BOTTLE));
+}
+
+#[test]
+fn meepo_with_one_clone_burns_half_of_dispersers_mana_per_attack() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [meepo, foe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEEPO)
+                .at(ARENA_WEST)
+                .level(4)
+                .learn(AbilityId::DIVIDED_WE_STAND, 1)
+                .item(ItemId::DISPERSER),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(110, 0)),
+        ])
+        .build();
+    s.disarm_all(&[foe], secs(10.0));
+    let before = s.view(foe).mana;
+    s.hero(meepo).attack(foe).until_hit_within(secs(2.0));
+    assert_eq!(before - s.view(foe).mana, 20);
+}
+
+/// S10-34: Meepo Geomancy grants +1 HP regen within 250u of a tree.
+#[test]
+fn meepo_geomancy_grants_tree_hp_regen_near_trees() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [meepo, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEEPO).at(Vec2::from_ints(8192, 8192)),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(14000, 14000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[meepo, axe], secs(15.0));
+
+    let open = Vec2::from_ints(8192, 8192);
+    assert!(
+        s.session(meepo)
+            .statics()
+            .trees()
+            .iter()
+            .all(|t| !t.within(open, Fixed::from_int(250)))
+    );
+    s.advance(ms(200));
+    let regen_open = s.view(meepo).hp_regen;
+
+    let tree = s
+        .session(meepo)
+        .statics()
+        .trees()
+        .iter()
+        .copied()
+        .find(|t| t.within(ARENA_WEST, Fixed::from_int(1500)))
+        .expect("a tree near ARENA_WEST");
+    s.hero(meepo).at(tree + Vec2::from_ints(-80, 0)).hold();
+    s.advance(ms(200));
+    assert!(s.view(meepo).hp_regen >= regen_open + Fixed::from_ratio(9, 10));
+}
+
+/// S10-35: Meepo Shard Divided We Stand does not share damage with a carried allied lane creep.
+#[test]
+fn meepo_shard_divided_we_stand_does_not_share_damage_with_carried_allied_creep() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [meepo, lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEEPO)
+                .at(ARENA_WEST)
+                .level(11)
+                .learn(AbilityId::DIVIDED_WE_STAND, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::LINA)
+                .at(ARENA_WEST + Vec2::from_ints(300, 0))
+                .level(11)
+                .learn(AbilityId::LAGUNA_BLADE, 1),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[meepo, lina], secs(15.0));
+
+    let creep = s.spawn_wave_creep_at(meepo, false, ARENA_WEST + Vec2::from_ints(60, 0));
+    let creep_hp_before = s.unit_view(creep).hp;
+    s.hero(meepo)
+        .cast_on(AbilityId::DIVIDED_WE_STAND, creep)
+        .until_cast();
+    s.wait_for_effect(meepo, EffectId::FLING_CARRIER, secs(1.0));
+
+    s.hero(lina).face_toward(meepo);
+    s.hero(lina)
+        .cast_on(AbilityId::LAGUNA_BLADE, meepo)
+        .until_cast();
+    s.advance(secs(1.2));
+    assert_eq!(
+        s.try_unit_view(creep).map_or(0, |u| u.hp),
+        creep_hp_before,
+        "Meepo carrying an allied creep must not share enemy damage with the creep"
+    );
+}
+
+/// S10-36: Meepo Shard Fling travels at 1000 speed (~0.6s over 600u), not instant teleport.
+#[test]
+fn meepo_shard_fling_travels_at_1000_speed_instead_of_instant_teleport() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_duration_approx;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [meepo, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEEPO)
+                .at(ARENA_WEST)
+                .level(11)
+                .learn(AbilityId::DIVIDED_WE_STAND, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(600, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[meepo, axe], secs(15.0));
+
+    let main_id = s.view(meepo).id;
+    let clone = s.unit_handle(
+        meepo,
+        s.view_of(meepo)
+            .units()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero && u.id != main_id)
+            .expect("Meepo clone exists")
+            .id,
+    );
+    s.hero(meepo)
+        .cast_on(AbilityId::DIVIDED_WE_STAND, clone)
+        .until_cast();
+    s.wait_for_effect(meepo, EffectId::FLING_CARRIER, secs(1.0));
+
+    let axe_pos = s.view(axe).pos;
+    s.hero(meepo).face_toward(axe_pos);
+    s.hero(meepo)
+        .cast_on(AbilityId::FLING_RELEASE, axe_pos)
+        .until_cast();
+    let cast_time = s.game_time();
+    assert!(
+        !s.unit_view(clone).pos.within(axe_pos, Fixed::from_int(100)),
+        "Fling over 600u must still be in flight on cast, not teleport immediately"
+    );
+    s.wait_until(secs(1.4), "flung clone reaches target", |s| {
+        s.unit_view(clone).pos.within(axe_pos, Fixed::from_int(32))
+    });
+    let flight = s.game_time() - cast_time;
+    assert_duration_approx(
+        flight,
+        secs(0.6),
+        ms(80),
+        "600u Fling at 1000 u/s takes ~0.6s",
+    );
+}
+
+/// S10-37: Divided We Stand apportions item proc chances (MKB pierce) across Meepo clones.
+#[test]
+fn meepo_divided_we_stand_apportions_item_proc_chance_across_clones() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let measure_mkb_procs = |ult_level: u8| -> (usize, usize) {
+        let mut meepo_spec = SeatSpec::radiant(HeroId::MEEPO)
+            .at(ARENA_WEST)
+            .level(21)
+            .item("item_monkey_king_bar")
+            .item("item_moon_shard")
+            .item("item_moon_shard");
+        if ult_level > 0 {
+            meepo_spec = meepo_spec.learn(AbilityId::DIVIDED_WE_STAND, ult_level);
+        }
+        let (mut s, [meepo, axe]) = TestServer::builder()
+            .arena_defaults()
+            .master_key([3; 32])
+            .seats([
+                meepo_spec,
+                SeatSpec::dire(HeroId::AXE)
+                    .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                    .level(25)
+                    .item("item_heart")
+                    .item("item_heart"),
+            ])
+            .build();
+        s.hold_and_disarm_all(&[axe], secs(45.0));
+
+        let main_id = s.view(meepo).id;
+        let clones: Vec<EntityId> = s
+            .view_of(meepo)
+            .units()
+            .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero && u.id != main_id)
+            .map(|u| u.id)
+            .collect();
+        assert_eq!(clones.len(), usize::from(ult_level));
+        for cid in clones {
+            let c = s.unit_handle(meepo, cid);
+            s.unit(c).at(ARENA_WEST + Vec2::from_ints(-1500, 0)).hold();
+        }
+        s.advance(ms(200));
+
+        let mkb = item_by_key("item_monkey_king_bar").expect("MKB");
+        let mark = s.checkpoint();
+        s.hero(meepo).attack(axe);
+        s.wait_until(secs(35.0), "main Meepo completes >=40 attacks", |s| {
+            s.events_for(meepo)
+                .since(mark)
+                .damaged(axe)
+                .by_source(main_id)
+                .by_attack()
+                .count()
+                >= 40
+        });
+        let hits = s
+            .events_for(meepo)
+            .since(mark)
+            .damaged(axe)
+            .by_source(main_id)
+            .by_attack()
+            .count();
+        let procs = s
+            .events_for(meepo)
+            .since(mark)
+            .damaged(axe)
+            .by_source(main_id)
+            .by(Inflictor::Item(mkb))
+            .count();
+        (procs, hits)
+    };
+
+    let (procs_1, hits_1) = measure_mkb_procs(0);
+    let (procs_2, hits_2) = measure_mkb_procs(1);
+    let (procs_4, hits_4) = measure_mkb_procs(3);
+    assert!(
+        procs_1 >= 26 && procs_2 < procs_1 && procs_4 < procs_2 && procs_4 <= 14,
+        "MKB proc rate must drop monotonically with clone count (1={procs_1}/{hits_1}, 2={procs_2}/{hits_2}, 4={procs_4}/{hits_4})"
+    );
+}
+
+/// H2-140: Meepo Earthbind root must reveal invisible targets (live Dota 7.42a confirmed).
+#[test]
+fn meepo_earthbind_reveals_invisible_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+
+    let (mut s, [meepo, bh]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .learn(AbilityId::EARTHBIND, 4),
+        Seat::dire(HeroId::BOUNTY_HUNTER)
+            .east(300)
+            .item(ItemId::GLIMMER_CAPE),
+    ])
+    .immortal_heroes(true)
+    .with_fog()
+    .build();
+
+    s.hero(bh)
+        .use_item_on(ItemId::GLIMMER_CAPE, bh)
+        .until_cast();
+    s.wait_status(bh, StatusFlags::INVISIBLE);
+
+    s.hero(meepo)
+        .cast_on(AbilityId::EARTHBIND, arena_east(300))
+        .until_cast();
+    s.wait_status(bh, StatusFlags::ROOTED);
+    assert!(
+        s.can_see(meepo, bh),
+        "Meepo Earthbind root must reveal invisible enemy to Radiant (H2-140)"
+    );
+}

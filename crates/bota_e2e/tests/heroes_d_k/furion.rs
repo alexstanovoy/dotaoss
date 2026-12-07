@@ -521,3 +521,328 @@ fn sprout_magical_damage_pays_debuff_immunity_magic_resistance() {
         );
     }
 }
+
+#[test]
+fn wrath_of_nature_hits_past_16_and_breaks_ties_by_seed() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EntityId;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    use std::collections::BTreeSet;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Hits every visible target past 16th bounce.
+    let (mut s, [np, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::FURION)
+                .at(ARENA)
+                .learn(Ab::WRATH_OF_NATURE, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(550)),
+        ])
+        .build();
+    for dy in [-320, -160, 0, 160, 320] {
+        s.create_creeps(np, true, ARENA + Vec2::from_ints(550, dy));
+    }
+    let creeps: Vec<EntityId> = s
+        .view_of(np)
+        .units()
+        .filter(|u| {
+            u.team == Team::Dire
+                && matches!(
+                    u.kind,
+                    UnitKind::CreepMelee | UnitKind::CreepFlagbearer | UnitKind::CreepRanged
+                )
+        })
+        .map(|u| u.id)
+        .collect();
+    assert!(creeps.len() >= 18, "fixture spawns >= 18 creeps");
+    let axe_id = s.seen_hero(np, axe).id;
+    let eligible: BTreeSet<EntityId> = creeps.into_iter().chain([axe_id]).collect();
+    let m = s.checkpoint();
+    s.hero(np).cast_on(Ab::WRATH_OF_NATURE, ARENA).until_cast();
+    s.advance(secs(5.0));
+    let hit: BTreeSet<EntityId> = s
+        .events_for(np)
+        .since(m)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged {
+                target,
+                inflictor: Some(Inflictor::Ability(Ab::WRATH_OF_NATURE)),
+                ..
+            } => Some(target),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        hit, eligible,
+        "Wrath of Nature must hit every visible enemy past 16th bounce"
+    );
+
+    // 2. Equal-distance ties break using match seed (not spawn order).
+    let first_target = |seed: u8| -> (usize, usize) {
+        let (mut st, [np_t, a_t, s_t]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .master_key([seed; 32])
+            .seats([
+                SeatSpec::radiant(HeroId::FURION)
+                    .at(ARENA)
+                    .learn(Ab::WRATH_OF_NATURE, 1),
+                SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(15528, 15304)),
+                SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(15578, 15160)),
+            ])
+            .build();
+        let p1 = st.seen_hero(np_t, a_t).pos;
+        let p2 = st.seen_hero(np_t, s_t).pos;
+        let adj = Vec2 {
+            x: Fixed {
+                raw: (p1.x.raw ^ p2.x.raw) & 1,
+            },
+            y: Fixed {
+                raw: (p1.y.raw ^ p2.y.raw) & 1,
+            },
+        };
+        if adj != Vec2::ZERO {
+            st.hero(s_t).at(p2 + adj).stop();
+        }
+        let e1 = st.seen_hero(np_t, a_t);
+        let e2 = st.seen_hero(np_t, s_t);
+        let aim = e1.pos + (e2.pos - e1.pos) * Fixed::from_ratio(1, 2);
+        assert_eq!(e1.pos.distance_squared(aim), e2.pos.distance_squared(aim));
+        let cands = [e1.id, e2.id];
+        let mk = st.checkpoint();
+        st.hero(np_t).cast_on(Ab::WRATH_OF_NATURE, aim).until_cast();
+        st.advance(secs(1.2));
+        let hits: Vec<EntityId> = st
+            .events_for(np_t)
+            .since(mk)
+            .all()
+            .filter_map(|e| match e.kind {
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(Ab::WRATH_OF_NATURE)),
+                    ..
+                } => Some(target),
+                _ => None,
+            })
+            .collect();
+        let first = hits.first().expect("Wrath hit an enemy");
+        let idx = cands
+            .iter()
+            .position(|id| id == first)
+            .expect("hit candidate");
+        (idx, hits.len())
+    };
+    let mut wins = [0usize; 2];
+    for seed in 1..=8 {
+        let (first, hits) = first_target(seed);
+        assert_eq!(hits, 2);
+        wins[first] += 1;
+    }
+    assert!(
+        wins.into_iter().all(|c| c > 0),
+        "equal-distance Wrath ties must vary by seed, got {wins:?}"
+    );
+}
+
+#[test]
+fn furion_treant_includes_hero_bonus_in_the_same_physical_attack() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [np, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::FURION)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(190, 0)),
+        ])
+        .build();
+    let tree = ARENA_WEST + Vec2::from_ints(100, 0);
+    s.plant_tree(np, tree);
+    s.hero(np)
+        .cast_on(AbilityId::FORCE_OF_NATURE, tree)
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.0), "Treant summoned", |srv| {
+        srv.find_unit(np, |u| {
+            u.team == Team::Radiant && u.kind == UnitKind::Summon
+        })
+        .is_some()
+    });
+    let treant = s.require_unit(np, |u| {
+        u.team == Team::Radiant && u.kind == UnitKind::Summon
+    });
+    let mark = s.checkpoint();
+    s.unit(treant).attack(axe);
+    s.advance(secs(2.4));
+    let axe_id = s.entity_of(np, axe).unwrap();
+    let (mut reg, mut bonus) = (0, 0);
+    for e in s.events_for(np).since(mark).all() {
+        if let EventKind::Damaged {
+            source: Some(src),
+            target,
+            kind: DamageKind::Physical,
+            inflictor,
+            ..
+        } = e.kind
+            && src == treant.id()
+            && target == axe_id
+        {
+            match inflictor {
+                None => reg += 1,
+                Some(Inflictor::Ability(AbilityId::FORCE_OF_NATURE)) => bonus += 1,
+                _ => {}
+            }
+        }
+    }
+    assert!(reg > 0 && bonus == 0);
+}
+
+#[test]
+fn a_tango_off_a_sprout_tree_lasts_the_ordinary_16_seconds() {
+    use bota_core::rules;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [np, _lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::FURION)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SPROUT, 1)
+                .item(ItemId::TANGO),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(1500, 0)),
+        ])
+        .build();
+    s.hero(np)
+        .cast_on(AbilityId::SPROUT, ARENA_WEST + Vec2::from_ints(300, 0))
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.0), "Sprout planted trees", |srv| {
+        !srv.view_of(np).planted_trees.is_empty()
+    });
+    let tree = *s
+        .view_of(np)
+        .planted_trees
+        .iter()
+        .min_by_key(|t| t.distance_squared(ARENA_WEST))
+        .unwrap();
+    s.hero(np)
+        .use_item_on(ItemId::TANGO, tree)
+        .until_cast_within(secs(2.0));
+    let dur = s
+        .view(np)
+        .effects
+        .iter()
+        .find(|e| e.inflictor == Some(Inflictor::Item(ItemId::TANGO)))
+        .and_then(|e| e.ticks_total);
+    assert_eq!(dur, Some(16 * rules::TICKS_PER_SECOND));
+}
+
+#[test]
+fn natures_prophet_treants_are_not_capped_at_twelve() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [np, _axe]) = TestServer::arena_duel_at(HeroId::FURION, HeroId::AXE, 2000);
+    s.hero(np)
+        .level(25)
+        .skills(&[(AbilityId::FORCE_OF_NATURE, 4)])
+        .talent(TalentSlot(4))
+        .item("item_refresher");
+    let center = s.find_forest_cluster(18, 340);
+    s.hero(np).at(center + Vec2::from_ints(200, 0));
+    s.hero(np)
+        .cast_on(AbilityId::FORCE_OF_NATURE, center)
+        .until_cast();
+    s.advance(secs(1.2));
+    assert_eq!(s.summons_on_team(np, Team::Radiant).len(), 7);
+    s.hero(np).use_item("item_refresher").until_cast();
+    s.hero(np)
+        .cast_on(AbilityId::FORCE_OF_NATURE, center)
+        .until_cast();
+    s.advance(secs(1.2));
+    assert_eq!(s.summons_on_team(np, Team::Radiant).len(), 14);
+}
+
+/// M13 / heroes-01 H01-226: Nature's Prophet Treant gold bounty must be 18..=24 (per Dota 7.42a `npc_units.txt`),
+/// NOT 8..=12.
+#[test]
+fn furion_treant_gold_bounty_is_18_to_24() {
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+
+    let (mut s, [furion, axe]) = TestServer::arena([
+        Seat::rad(HeroId::FURION).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    let tree_spot = arena_east(100);
+    s.plant_tree(furion, tree_spot);
+    s.hero(furion)
+        .cast_on(AbilityId::FORCE_OF_NATURE, tree_spot)
+        .until_cast();
+    let treant = s.wait_spawn(axe, "Furion Treant", |u| {
+        u.team == Team::Radiant && u.kind == UnitKind::Summon
+    });
+    let treant_id = treant.id();
+    let log = s.measure(axe, |s| {
+        s.hero(axe).destroy(treant);
+    });
+    let bounty = log
+        .deaths()
+        .of_unit(treant_id)
+        .iter()
+        .find_map(|e| match e.kind {
+            EventKind::Died { bounty, .. } => bounty,
+            _ => None,
+        })
+        .expect("setup: Treant death must emit bounty");
+    assert!(
+        (18..=24).contains(&bounty),
+        "Dota 7.42a: Furion Treant gold bounty must be 18..=24 (npc_units.txt), NOT 8..=12; got bounty={bounty}"
+    );
+}

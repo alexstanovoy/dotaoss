@@ -695,3 +695,213 @@ fn admirals_rum_ignores_allies_lane_creeps_and_hp_removal() {
     s.hero(necro).use_item_on(ItemId::DAGON, kunkka).until_hit();
     assert!(s.view(kunkka).has_effect(EffectId::GHOSTSHIP_RUM_ABSORB));
 }
+
+#[test]
+fn kunkka_admirals_rum_and_return_interrupts_channel() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Hit below 65% HP during Ghostship Rum keeps Admiral's Rum ready; L6 Admiral's Rum adds +9.25% MS.
+    let (mut sk, [kunkka, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KUNKKA)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::GHOSTSHIP, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(110)),
+        ])
+        .build();
+    sk.hero(kunkka)
+        .control(kunkka, ControlKind::Disarm, secs(15.0));
+    sk.hero(kunkka)
+        .cast_on(Ab::GHOSTSHIP, ARENA + Vec2::from_ints(0, 650))
+        .until_cast();
+    sk.wait_until(secs(4.0), "Ghostship grants Rum", |s| {
+        s.view(kunkka).effects.iter().any(|e| {
+            e.id == Ef::GHOSTSHIP_RUM_ABSORB
+                && e.inflictor == Some(Inflictor::Ability(Ab::GHOSTSHIP))
+        })
+    });
+    sk.hero(kunkka).set_pools(66, 100);
+    sk.hero(axe).attack(kunkka);
+    sk.wait_until(secs(2.0), "Axe drops Kunkka below 65%", |s| {
+        s.view(kunkka).hp * 100 < s.view(kunkka).max_hp * 65
+    });
+    assert_eq!(
+        sk.view(kunkka).ability_cooldown_remaining(Ab::ADMIRALS_RUM),
+        ms(0)
+    );
+
+    let (mut sk2, [k2, axe2]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KUNKKA).at(ARENA).level(6),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(110)),
+        ])
+        .build();
+    sk2.hero(k2).set_pools(66, 100);
+    let base_ms = sk2.view(k2).move_speed;
+    sk2.hero(axe2).attack(k2);
+    sk2.wait_until(secs(2.0), "Admiral's Rum triggers", |s| {
+        s.view(k2).effects.iter().any(|e| {
+            e.id == Ef::GHOSTSHIP_RUM_ABSORB
+                && e.inflictor == Some(Inflictor::Ability(Ab::ADMIRALS_RUM))
+        })
+    });
+    let expected = base_ms * Fixed::from_ratio(10_925, 10_000);
+    assert!((sk2.view(k2).move_speed - expected).abs() < Fixed::from_ratio(1, 100));
+
+    // 4. Kunkka Return interrupts marked Crystal Maiden's Freezing Field channel.
+    let (mut sr, [kr, cm]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KUNKKA)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::X_MARKS_THE_SPOT, 1),
+            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN)
+                .at(arena_east(250))
+                .level(6)
+                .learn(Ab::FREEZING_FIELD, 1),
+        ])
+        .build();
+    let marked = sr.view(cm).pos;
+    sr.hero(kr)
+        .cast_on(Ab::X_MARKS_THE_SPOT, cm)
+        .until_effect(cm, Ef::X_MARKS_THE_SPOT);
+    sr.hero(cm).at(Vec2::from_ints(8750, 5000)).stop();
+    sr.hero(cm).cast(Ab::FREEZING_FIELD).until_cast();
+    sr.wait_until(secs(1.0), "CM channeling Freezing Field", |s| {
+        s.view(cm)
+            .channel
+            .is_some_and(|c| c.ability == Ab::FREEZING_FIELD)
+    });
+    sr.hero(kr).cast(Ab::KUNKKA_RETURN).until_cast();
+    sr.wait_until(secs(1.0), "Return relocates CM to mark", |s| {
+        s.view(cm).pos == marked
+    });
+    assert!(
+        sr.view(cm).channel.is_none(),
+        "Return interrupts Freezing Field"
+    );
+}
+
+#[test]
+fn kunkka_admirals_rum_triggers_when_a_tower_hit_crosses_the_threshold() {
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let tower_pos = Vec2::from_ints(10048, 10064);
+    let (mut s, [kunkka, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KUNKKA).at(tower_pos + Vec2::from_ints(-220, 0)),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let tower = s.require_unit(kunkka, |u| {
+        u.kind == UnitKind::Tower && u.team == Team::Dire && u.pos == tower_pos
+    });
+    s.hero(kunkka).set_pools(66, 100);
+    let mark = s.checkpoint();
+    let kunkka_id = s.view(kunkka).id;
+    s.wait_until(secs(3.5), "tower hits Kunkka", |srv| {
+        srv.events_for(kunkka).since(mark).all().any(|e| matches!(
+            e.kind,
+            EventKind::Damaged { source: Some(from), target, .. } if from == tower.id() && target == kunkka_id
+        ))
+    });
+    assert!(s.view(kunkka).hp * 100 < s.view(kunkka).max_hp * 65);
+    assert!(s.view(kunkka).has_effect(EffectId::GHOSTSHIP_RUM_ABSORB));
+}
+
+#[test]
+fn kunkka_scepter_ghostship_fires_two_forward_cannonballs() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [kk, axe]) = ScenarioBuilder::new()
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::KUNKKA)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::GHOSTSHIP, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(150)),
+        ])
+        .build();
+    s.hero(kk).scepter();
+    s.hero(axe)
+        .item("item_ward_observer")
+        .use_item_on("item_ward_observer", arena_east(100))
+        .until_cast();
+    s.advance(ms(200));
+    s.hero(axe)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(1300));
+    let mark = s.checkpoint();
+    s.hero(kk)
+        .cast_on(AbilityId::GHOSTSHIP, arena_east(600))
+        .until_cast();
+    s.advance(secs(6.0));
+    let hits = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::GHOSTSHIP))
+        .count();
+    assert_eq!(hits, 4, "2 fleet ships x 2 forward cannonballs = 4 hits");
+}
+
+#[test]
+fn kunkka_tidal_wave_disarms_without_stunning_spell_or_item_casts() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [kk, axe]) = TestServer::arena_duel_at(HeroId::KUNKKA, HeroId::AXE, 250);
+    s.hero(kk).shard();
+    s.hero(axe)
+        .item("item_black_king_bar")
+        .root_self(secs(10.0))
+        .at(arena_east(250));
+    s.hero(kk)
+        .cast_on(AbilityId::TIDAL_WAVE, arena_east(250))
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::TIDAL_WAVE_KNOCKBACK, secs(1.5));
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    assert!(s.view(axe).has_status(StatusFlags::DEBUFF_IMMUNE));
+}

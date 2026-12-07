@@ -676,3 +676,315 @@ fn hoodwink_sharpshooter_release_slot_rooted_no_recoil_pierce_break_and_recoil()
         "Unrooted Sharpshooter must recoil Hoodwink backward >200u"
     );
 }
+
+#[test]
+fn hoodwink_decoy_does_not_counter_trigger_on_shivas_guard_area_damage() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [hw, lina]) = TestServer::arena_duel_at(HeroId::HOODWINK, HeroId::LINA, 450);
+    s.hero(hw)
+        .level(18)
+        .max_abilities()
+        .refresh()
+        .item("item_ultimate_scepter")
+        .item("item_heavens_halberd");
+    s.hero(lina).item("item_shivas_guard");
+    s.hero(hw)
+        .use_item_on("item_heavens_halberd", lina)
+        .until_completed();
+    assert!(s.view(lina).has_status(StatusFlags::DISARMED));
+    s.hero(hw).cast(AbilityId::HOODWINK_DECOY);
+    s.wait_until(secs(1.0), "Decoy illusion spawns", |s| {
+        !s.illusions_of(hw).is_empty()
+    });
+    let decoy = s.illusions_of(hw)[0];
+    let hp0 = s.unit_view(decoy).hp;
+    let shivas = item_by_key("item_shivas_guard").expect("shivas");
+    let mark = s.checkpoint();
+    s.hero(lina).use_item("item_shivas_guard");
+    s.wait_until(secs(2.0), "Shiva's damages Decoy", |s| {
+        s.events_for(hw)
+            .since(mark)
+            .damaged_unit(decoy.id())
+            .by(Inflictor::Item(shivas))
+            .positive()
+            .any()
+    });
+    let dmg = s
+        .events_for(hw)
+        .since(mark)
+        .damaged_unit(decoy.id())
+        .by(Inflictor::Item(shivas))
+        .amounts()[0];
+    assert!(dmg < hp0);
+    assert!(
+        s.try_unit_view(decoy).is_some(),
+        "Shiva's AoE damage must leave Decoy alive without counter-Bushwhack"
+    );
+}
+
+#[test]
+fn hoodwink_bushwhack_ignores_enemies_invisible_from_shadow_blade() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::secs;
+
+    let center = Vec2::from_ints(8250, 5000);
+    let (mut s, [hw, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(false)
+        .seats([
+            SeatSpec::radiant(HeroId::HOODWINK).at(center + Vec2::from_ints(0, -230)),
+            SeatSpec::dire(HeroId::AXE).at(center + Vec2::from_ints(0, -100)),
+        ])
+        .build();
+    s.hero(hw)
+        .level(18)
+        .max_abilities()
+        .at(center + Vec2::from_ints(0, -230))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe)
+        .item("item_invis_sword")
+        .at(center + Vec2::from_ints(0, -100))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.plant_tree(hw, center);
+    s.hero(axe).use_item("item_invis_sword").until_cast();
+    s.wait_for_status(axe, StatusFlags::INVISIBLE, secs(1.0));
+    s.hero(hw)
+        .cast_on(AbilityId::HOODWINK_BUSHWHACK, center)
+        .until_cast();
+    s.advance(secs(1.0));
+    assert!(s.view(axe).has_status(StatusFlags::INVISIBLE));
+    assert!(!s.view(axe).has_status(StatusFlags::STUNNED));
+}
+
+#[test]
+fn hoodwink_bushwhack_pulls_each_enemy_to_its_nearest_tree() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let center = Vec2::from_ints(8250, 5000);
+    let west = center + Vec2::from_ints(-95, 0);
+    let east = center + Vec2::from_ints(175, 0);
+    let (mut s, [hw, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::HOODWINK)
+                .at(center + Vec2::from_ints(0, -230))
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(west + Vec2::from_ints(0, -100)),
+            SeatSpec::dire(HeroId::SVEN).at(east + Vec2::from_ints(0, -100)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[hw, axe, sven], secs(15.0));
+
+    s.plant_tree(hw, west);
+    s.plant_tree(hw, east);
+    s.hero(hw)
+        .cast_on(AbilityId::HOODWINK_BUSHWHACK, center)
+        .until_cast();
+    s.wait_for_status(axe, StatusFlags::STUNNED, secs(1.0));
+    s.wait_for_status(sven, StatusFlags::STUNNED, secs(1.0));
+    let sven_pos = s.view(sven).pos;
+    assert!(sven_pos.distance_squared(east) < sven_pos.distance_squared(west));
+}
+
+#[test]
+fn hoodwink_decoy_aims_and_fires_sharpshooter_without_player_input() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [hw, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::HOODWINK)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_ultimate_scepter"),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(8650, 5000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[hw, axe], secs(15.0));
+
+    let mark = s.checkpoint();
+    s.hero(hw).cast(AbilityId::HOODWINK_DECOY).until_cast();
+    s.wait_until(secs(5.5), "Decoy fires Sharpshooter at Axe", |s| {
+        s.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::HOODWINK_SHARPSHOOTER))
+            .any()
+    });
+}
+
+#[test]
+fn hoodwink_mistwoods_wayfarer_does_not_target_acorn_or_bushwhack_tree() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [hw, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::HOODWINK)
+                .at(ARENA)
+                .level(30)
+                .learn(Ab::HOODWINK_ACORN_SHOT, 1)
+                .item("item_heart")
+                .item("item_heart")
+                .item("item_heart")
+                .item("item_heart")
+                .item("item_heart"),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(900))
+                .item("item_moon_shard")
+                .item("item_moon_shard")
+                .item("item_moon_shard")
+                .item("item_moon_shard"),
+        ])
+        .build();
+    let tree_spot = ARENA + Vec2::from_ints(0, 120);
+    s.hero(hw)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, tree_spot)
+        .until_cast();
+    s.wait_until(secs(1.0), "Acorn tree planted", |s| {
+        !s.view_of(hw).planted_trees.is_empty()
+    });
+    s.hero(axe).at(arena_east(120)).attack(hw);
+    s.advance(secs(10.0));
+    assert!(
+        !s.view_of(hw).planted_trees.is_empty(),
+        "Mistwoods Wayfarer must not redirect attacks onto Acorn Shot tree"
+    );
+}
+
+#[test]
+fn hoodwink_sharpshooter_stops_on_spirit_bear_for_full_damage() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [hw, ld]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::HOODWINK)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::HOODWINK_SHARPSHOOTER, 1),
+            SeatSpec::dire(HeroId::LONE_DRUID).at(arena_east(350)),
+        ])
+        .build();
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    let bpos = s.unit_view(bear).pos;
+    let dx = bpos.x.to_int() - ARENA.x.to_int();
+    let dy = bpos.y.to_int() - ARENA.y.to_int();
+    let druid_pos = Vec2::from_ints(bpos.x.to_int() + dx, bpos.y.to_int() + dy);
+    s.hero(ld).at(druid_pos).stop();
+    s.unit(bear).stop();
+    s.advance(ms(150));
+
+    let bear_hp0 = s.unit_view(bear).hp;
+    let druid_hp0 = s.view(ld).hp;
+    let m0 = s.checkpoint();
+    s.hero(hw)
+        .cast_on(Ab::HOODWINK_SHARPSHOOTER, druid_pos)
+        .until_cast();
+    s.advance(secs(6.0));
+    let bear_lost = bear_hp0 - s.unit_view(bear).hp;
+    let druid_dmg = s
+        .events_for(ld)
+        .since(m0)
+        .damaged(ld)
+        .by(Inflictor::Ability(Ab::HOODWINK_SHARPSHOOTER))
+        .total();
+    assert!(
+        bear_lost >= 350,
+        "Sharpshooter hits Spirit Bear (lost={bear_lost})"
+    );
+    assert_eq!(
+        druid_dmg, 0,
+        "Sharpshooter stops on Spirit Bear, missing Lone Druid behind"
+    );
+    assert!(s.view(ld).hp >= druid_hp0);
+}
+
+/// M5 / heroes-01 H01-248: Hoodwink Acorn Shot bonus damage (180 at Lv4) must NOT be multiplied
+/// by `base_damage_pct` (80%): expected pre-armor = `0.8 * atk + 180`, NOT `0.8 * (atk + 180)`.
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn hoodwink_acorn_shot_bonus_damage_is_not_reduced_by_base_damage_pct() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [hw, axe]) = TestServer::arena([
+        Seat::rad(HeroId::HOODWINK).level(15).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250).level(15).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let atk = f64::from(s.view(hw).attack_damage);
+    let armor = f64::from(s.view(axe).armor.raw) / 65536.0;
+    let mult = 1.0 - (0.06 * armor) / (1.0 + 0.06 * armor.abs());
+    let expected_dota = (0.8 * atk + 180.0) * mult;
+    let buggy_bota = 0.8 * (atk + 180.0) * mult;
+    let midpoint = (expected_dota + buggy_bota) * 0.5;
+
+    let dmg = s
+        .measure(axe, |s| {
+            s.hero(hw)
+                .cast_on(AbilityId::HOODWINK_ACORN_SHOT, axe)
+                .until_damage_on(axe);
+        })
+        .damaged(axe)
+        .kind(DamageKind::Physical)
+        .amounts()[0];
+    assert!(
+        f64::from(dmg) > midpoint,
+        "Dota 7.42a: Acorn Shot Lv4 must deal (0.8*atk + 180)*mult (~{expected_dota:.1}), NOT 0.8*(atk + 180)*mult (~{buggy_bota:.1}); got dmg={dmg}"
+    );
+}

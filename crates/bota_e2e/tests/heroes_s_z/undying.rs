@@ -596,3 +596,372 @@ fn undying_ceaseless_dirge_auto_respawn_blocks_buyback() {
         "ECON-08: Ceaseless Dirge auto-respawn blocks buyback"
     );
 }
+
+#[test]
+fn undying_shard_bite_persists_through_manta_executes_non_ancient_and_heals() {
+    use bota_core::NeutralKind;
+    use bota_core::rules;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::SlotId;
+    use bota_proto::StatusFlags;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1, 2 & 3. Undying Shard Bite: silence + melee conversion survive Manta basic dispel;
+    //           instantly kills non-ancient Centaur Khan and spawns controllable zombie; heals for damage dealt.
+    {
+        let (mut s, [undying, drow]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::UNDYING)
+                    .at(ARENA)
+                    .level(18)
+                    .max_abilities()
+                    .shard(),
+                SeatSpec::dire(HeroId::DROW_RANGER)
+                    .at(arena_east(200))
+                    .item("item_manta"),
+            ])
+            .build();
+        let ranged = s.view(drow).attack_range;
+        s.hero(undying).cast_on(Ab::UNDYING_BITE, drow).until_cast();
+        assert!(
+            s.view(drow).has_status(StatusFlags::SILENCED) && s.view(drow).attack_range < ranged
+        );
+        s.hero(drow).use_item("item_manta").until_cast();
+        s.advance(ms(250));
+        assert!(
+            s.view(drow).has_status(StatusFlags::SILENCED) && s.view(drow).attack_range < ranged
+        );
+    }
+    {
+        let (mut s, [undying, _axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::UNDYING)
+                    .at(ARENA)
+                    .level(18)
+                    .max_abilities()
+                    .shard(),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(1500)),
+            ])
+            .build();
+        let khan = s.spawn_demo_neutral_at(undying, NeutralKind::CentaurKhan, arena_east(200));
+        assert!(s.unit_view(khan).hp > 600);
+        s.hero(undying).cast_on(Ab::UNDYING_BITE, khan).until_cast();
+        s.wait_for_unit_gone(khan, secs(1.2));
+        assert!(s.view_of(undying).units().any(|u| {
+            u.owner == Some(SlotId(0))
+                && u.kind != UnitKind::Hero
+                && u.kind != UnitKind::Courier
+                && u.pos.within(arena_east(200), rules::units(220))
+        }));
+    }
+    {
+        let (mut s, [undying, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::UNDYING)
+                    .at(ARENA)
+                    .level(18)
+                    .max_abilities()
+                    .shard(),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
+            ])
+            .build();
+        s.hero(undying).set_pools(30, 100);
+        let paid_min = bota_core::Damage::whole(250 + s.view(undying).attack_damage_min - 16)
+            .mitigate(DamageKind::Physical, s.view(axe).armor, 0);
+        let paid_max = bota_core::Damage::whole(250 + s.view(undying).attack_damage_max).mitigate(
+            DamageKind::Physical,
+            s.view(axe).armor,
+            0,
+        );
+        let m = s.checkpoint();
+        s.hero(undying).cast_on(Ab::UNDYING_BITE, axe).until_cast();
+        s.advance(ms(600));
+        let dmg = s
+            .events_for(undying)
+            .since(m)
+            .damaged(axe)
+            .by(Inflictor::Ability(Ab::UNDYING_BITE))
+            .total();
+        let healed = s.healed_on_by(undying, undying, Inflictor::Ability(Ab::UNDYING_BITE), m);
+        assert!((paid_min.ceil()..=paid_max.ceil()).contains(&dmg));
+        assert!((dmg - 1..=dmg).contains(&healed));
+    }
+}
+
+#[test]
+fn soul_rip_does_not_drain_invisible_riki() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [undying, axe, riki]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(false)
+        .seats([
+            SeatSpec::radiant(HeroId::UNDYING).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+            SeatSpec::dire(HeroId::RIKI).at(arena_east(1400)),
+        ])
+        .build();
+    s.hero(undying)
+        .level(18)
+        .max_abilities()
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe)
+        .at(arena_east(200))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(riki)
+        .item("item_shadow_amulet")
+        .at(arena_east(350))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(riki)
+        .use_item_on("item_shadow_amulet", riki)
+        .until_cast();
+    s.wait_for_status(riki, StatusFlags::INVISIBLE, secs(2.5));
+    assert!(s.entity_of(undying, riki).is_none());
+    let mark = s.checkpoint();
+    s.hero(undying)
+        .cast_on(AbilityId::SOUL_RIP, axe)
+        .until_cast();
+    s.advance(secs(1.0));
+    assert_eq!(
+        s.ability_damage_since(riki, mark, AbilityId::SOUL_RIP, riki),
+        0
+    );
+}
+
+#[test]
+fn destroying_a_tombstone_gives_no_experience() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [und, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::UNDYING)
+                .at(ARENA_WEST)
+                .learn(AbilityId::TOMBSTONE, 1),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(900, 0)),
+        ])
+        .build();
+    s.hero(und)
+        .cast_on(AbilityId::TOMBSTONE, ARENA_WEST + Vec2::from_ints(500, 0))
+        .until_cast_within(secs(1.0));
+    let stone = s.require_unit(und, |u| {
+        u.owner == Some(SlotId(0)) && u.kind == UnitKind::WardCombat
+    });
+    let xp_before = s.player(sven).xp;
+    s.hero(sven).attack(stone);
+    s.wait_for_unit_gone(stone, secs(20.0));
+    assert_eq!(s.player(sven).xp - xp_before, 0);
+}
+
+#[test]
+fn tombstone_zombies_die_with_their_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [und, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::UNDYING)
+                .at(ARENA_WEST)
+                .learn(AbilityId::TOMBSTONE, 1),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(500, 0)),
+        ])
+        .build();
+    s.hero(und)
+        .cast_on(AbilityId::TOMBSTONE, ARENA_WEST + Vec2::from_ints(400, 0))
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(2.0), "zombie spawns at Lion", |srv| {
+        srv.view_of(und)
+            .units()
+            .any(|u| u.owner == Some(SlotId(0)) && u.kind == UnitKind::Summon)
+    });
+    s.hero(lion)
+        .set_pools(1, 100)
+        .damage(1000, DamageKind::Pure);
+    s.wait_for_death(lion, secs(1.0));
+    s.advance(secs(0.15));
+    assert_eq!(
+        s.view_of(und)
+            .units()
+            .filter(|u| u.owner == Some(SlotId(0)) && u.kind == UnitKind::Summon)
+            .count(),
+        0
+    );
+}
+
+/// S10-06: Undying Shard Bite lands an attack triggering Flesh Golem plague and Desolator.
+#[test]
+fn undying_bite_lands_attack_triggering_flesh_golem_and_desolator() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [undying, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::UNDYING)
+                .at(ARENA_WEST)
+                .level(6)
+                .shard()
+                .learn(AbilityId::FLESH_GOLEM, 1)
+                .item("item_desolator"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(180, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(15.0));
+    s.hero(undying).hold();
+
+    s.hero(undying).cast(AbilityId::FLESH_GOLEM).until_cast();
+    s.wait_for_effect(undying, EffectId::FLESH_GOLEM, secs(0.5));
+    let armor_before = s.view(axe).armor;
+
+    s.hero(undying).face_toward(axe);
+    s.hero(undying)
+        .cast_on(AbilityId::UNDYING_BITE, axe)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::UNDYING_BITE, secs(1.0));
+    assert!(s.view(axe).has_effect(EffectId::FLESH_GOLEM_PLAGUE));
+    assert!(s.view(axe).armor < armor_before);
+}
+
+/// S10-39: Undying Shard Bite creep-converted zombies inherit L15 `+20` Zombie Damage talent.
+#[test]
+fn undying_bite_creep_zombie_inherits_l15_zombie_damage_talent() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let measure = |with_talent: bool| -> i32 {
+        let mut spec = SeatSpec::radiant(HeroId::UNDYING)
+            .at(ARENA_WEST)
+            .level(15)
+            .shard();
+        if with_talent {
+            spec = spec.talent(TalentSlot(2));
+        }
+        let (mut s, [undying, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                spec,
+                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(1500, 0)),
+            ])
+            .build();
+        s.hold_and_disarm_all(&[undying, axe], secs(15.0));
+
+        let creep = s.spawn_wave_creep_at(undying, true, ARENA_WEST + Vec2::from_ints(120, 0));
+        s.hero(undying).face_toward(creep);
+        s.hero(undying)
+            .cast_on(AbilityId::UNDYING_BITE, creep)
+            .until_cast();
+        s.wait_until(secs(1.0), "Undying Bite converts creep to Zombie", |s| {
+            s.view_of(undying)
+                .units()
+                .any(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
+        });
+        s.view_of(undying)
+            .units()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
+            .expect("converted zombie")
+            .attack_damage
+    };
+
+    assert_eq!(measure(true) - measure(false), 20);
+}
+
+/// H3-226 (M1): `undying_bite` has `SpellImmunityType = SPELL_IMMUNITY_ENEMIES_NO`.
+/// Live Dota 7.42a Run 1: BKB enemy is NOT debuffed/slowed by Zombie Bite.
+#[test]
+fn undying_bite_does_not_slow_debuff_immune_enemy() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [undying, axe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .at(RIVER)
+            .level(15)
+            .max_abilities()
+            .shard(),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(200, 0))
+            .level(15)
+            .max_abilities()
+            .item("item_black_king_bar"),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(1)
+    .build();
+
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.expect_status(axe, StatusFlags::MAGIC_IMMUNE);
+    let ms_before = s.view(axe).move_speed;
+
+    let _ = s.hero(undying).try_cast_on(AbilityId::UNDYING_BITE, axe);
+    s.advance(secs(0.5));
+    assert_eq!(
+        s.view(axe).move_speed,
+        ms_before,
+        "Dota 7.42a: undying_bite (SPELL_IMMUNITY_ENEMIES_NO) must NOT slow a Debuff Immune enemy"
+    );
+}

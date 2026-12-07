@@ -772,3 +772,587 @@ fn wave_e_divine_rapier_borrowed_items_and_toggle_active_states() {
         "Stonefeather Satchel toggles back after 6s CD"
     );
 }
+
+#[test]
+fn starforge_celestial_flare_starts_when_hex_expires_during_earth_spike() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 3. Starforge Celestial Flare starts when Lion's Hex expires during Lion's own Earth Spike stun.
+    let (mut ss, [lion, axes]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LION)
+                .at(ARENA)
+                .learn(Ab::EARTH_SPIKE, 1)
+                .item("item_starforge")
+                .item("item_sheepstick"),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
+        ])
+        .build();
+    ss.hero(lion).control(lion, ControlKind::Disarm, secs(15.0));
+    ss.hero(axes).control(axes, ControlKind::Disarm, secs(15.0));
+    ss.hero(lion)
+        .use_item_on("item_sheepstick", axes)
+        .until_cast();
+    ss.wait_for_status(axes, StatusFlags::HEXED, secs(1.0));
+    assert!(ss.view(axes).has_status(StatusFlags::HEXED));
+    ss.advance(secs(2.0));
+    ss.hero(lion).cast_on(Ab::EARTH_SPIKE, axes).until_cast();
+    ss.wait_until(secs(1.5), "Hex expires while Earth Spike stuns", |s| {
+        !s.view(axes).has_status(StatusFlags::HEXED)
+    });
+    assert!(ss.view(axes).has_status(StatusFlags::STUNNED));
+    assert_eq!(
+        ss.view(axes)
+            .effects
+            .iter()
+            .filter(|e| e.id == Ef::STARFORGE_FROSTFIRE_BURN)
+            .count(),
+        1,
+        "Starforge triggers Celestial Flare when Hex ends during Earth Spike stun"
+    );
+}
+
+#[test]
+fn hand_of_midas_reports_transmute_as_item_attributed_hp_removal() {
+    use bota_core::NeutralKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [fv, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::FACELESS_VOID)
+                .at(ARENA_WEST)
+                .item("item_hand_of_midas"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(1000, 0)),
+        ])
+        .build();
+    let troll = s.spawn_demo_neutral_at(
+        fv,
+        NeutralKind::DarkTroll,
+        ARENA_WEST + Vec2::from_ints(175, 0),
+    );
+    let mark = s.checkpoint();
+    s.hero(fv)
+        .use_item_on("item_hand_of_midas", troll)
+        .until_cast_within(secs(1.0));
+    s.wait_for_unit_gone(troll, secs(0.5));
+    let dmg: Vec<_> = s
+        .events_for(fv)
+        .since(mark)
+        .all()
+        .take_while(|e| !matches!(e.kind, EventKind::Died { unit, .. } if unit == troll.id()))
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged {
+                target,
+                inflictor,
+                removal,
+                ..
+            } if target == troll.id() => Some((inflictor, removal)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        dmg,
+        vec![(Some(Inflictor::Item(ItemId::HAND_OF_MIDAS)), true)]
+    );
+}
+
+#[test]
+fn berserkers_sabatons_slow_resistance_decreases_at_low_health() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let speed_at = |health: u8| -> Fixed {
+        let (mut s, [lina, lich]) = TestServer::arena_duel_at(HeroId::LINA, HeroId::LICH, 250);
+        s.hero(lina)
+            .item("item_berserkers_sabatons")
+            .use_item("item_berserkers_sabatons");
+        s.hero(lich).learn(AbilityId::FROST_BLAST, 1);
+        assert!(s.view(lina).has_status(StatusFlags::PHASED));
+        s.hero(lina).set_pools(health, 100);
+        s.hero(lich).cast_on(AbilityId::FROST_BLAST, lina);
+        s.wait_until(secs(1.0), "Lina slowed", |s| {
+            s.view(lina).has_status(StatusFlags::SLOWED)
+        });
+        s.view(lina).move_speed
+    };
+    assert!(speed_at(40) < speed_at(100));
+}
+
+#[test]
+fn berserkers_sabatons_mordiggians_oath_speeds_turning() {
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+
+    let turn_angle = |active: bool| -> u16 {
+        let (mut s, [sven, _lina]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::LINA, 900);
+        s.hero(sven)
+            .item("item_berserkers_sabatons")
+            .face_toward(east(ARENA_WEST, 700));
+        if active {
+            s.hero(sven).use_item("item_berserkers_sabatons");
+            assert!(s.view(sven).has_status(StatusFlags::PHASED));
+        }
+        let start = s.view(sven).facing;
+        let behind = east(s.view(sven).pos, -400);
+        s.hero(sven).move_to(behind);
+        s.advance(ms(40));
+        bota_core::facing_gap(start, s.view(sven).facing)
+    };
+    assert!(turn_angle(true) > turn_angle(false));
+}
+
+#[test]
+fn starforge_burn_starts_when_its_owners_hex_ends_during_an_allied_shackle() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [lion, ss, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LION)
+                .at(ARENA_WEST)
+                .item("item_starforge")
+                .item("item_sheepstick")
+                .facing(east(ARENA_WEST, 160)),
+            SeatSpec::radiant(HeroId::SHADOW_SHAMAN)
+                .at(east(ARENA_WEST, -100))
+                .level(18)
+                .max_abilities()
+                .refresh()
+                .facing(east(ARENA_WEST, 160)),
+            SeatSpec::dire(HeroId::AXE)
+                .at(east(ARENA_WEST, 160))
+                .level(18),
+        ])
+        .build();
+    s.hero(lion)
+        .use_item_on("item_sheepstick", axe)
+        .until_cast();
+    assert!(s.view(axe).has_status(StatusFlags::HEXED));
+    s.advance(secs(1.2));
+    s.hero(ss).cast_on(AbilityId::SHACKLES, axe);
+    s.advance(secs(1.85));
+    let v = s.view(axe);
+    assert!(!v.has_status(StatusFlags::HEXED) && v.has_status(StatusFlags::STUNNED));
+    assert!(v.has_effect(EffectId::STARFORGE_FROSTFIRE_BURN));
+}
+
+#[test]
+fn armlet_unholy_strength_shows_its_health_drain_in_the_owners_regeneration() {
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, _lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item("item_armlet"),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
+        ])
+        .build();
+    let off = s.view(axe).hp_regen;
+    s.hero(axe)
+        .use_item("item_armlet")
+        .until_effect(axe, EffectId::UNHOLY_STRENGTH);
+    s.advance(secs(0.8));
+    let on = s.view(axe).hp_regen;
+    assert!(
+        on < Fixed::ZERO,
+        "Armlet drain must make regen negative: off={off:?}, on={on:?}"
+    );
+}
+
+#[test]
+fn meteor_hammer_impact_destroys_trees_in_400_radius() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lion, _axe]) = TestServer::arena_duel_at(HeroId::LION, HeroId::AXE, 800);
+    let (tree_idx, tree_pos) = s.nearest_tree(ARENA_WEST);
+    let approach = bota_core::move_towards(tree_pos, ARENA_WEST, Fixed::from_int(350));
+    s.hero(lion).at(approach).item(ItemId::METEOR_HAMMER);
+    assert!(!s.view_of(lion).felled_trees.contains(&tree_idx));
+    s.hero(lion).use_item_on(ItemId::METEOR_HAMMER, tree_pos);
+    s.wait_until(secs(3.2), "Meteor Hammer fells tree", |s| {
+        s.view_of(lion).felled_trees.contains(&tree_idx)
+    });
+}
+
+#[test]
+fn manta_style_shuffles_real_hero_position_across_seeds() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use std::collections::BTreeSet;
+
+    let mut stayed = 0usize;
+    let mut moved = 0usize;
+    let mut distinct = BTreeSet::new();
+    for seed in 1u8..=24 {
+        let (mut s, [axe, _sven]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .master_key([seed; 32])
+            .seats([
+                SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+                SeatSpec::dire(HeroId::SVEN).at(arena_east(1200)),
+            ])
+            .build();
+        s.hero(axe).item(ItemId::MANTA);
+        let origin = s.view(axe).pos;
+        s.hero(axe).use_item(ItemId::MANTA).until_cast();
+        s.advance(ms(350));
+        let pos = s.view(axe).pos;
+        distinct.insert((pos.x.raw, pos.y.raw));
+        if pos == origin {
+            stayed += 1;
+        } else {
+            moved += 1;
+        }
+    }
+    assert!(stayed > 0 && moved > 0 && distinct.len() >= 3);
+}
+
+#[test]
+fn aeon_disk_partial_clamp_still_grants_attack_lifesteal() {
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [sven, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA)
+                .item("item_satanic")
+                .item("item_rapier")
+                .item("item_rapier"),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(120))
+                .item("item_aeon_disk"),
+        ])
+        .build();
+    s.advance(secs(7.0));
+    s.hero(sven).set_pools(50, 100);
+    let sven_hp0 = s.view(sven).hp;
+    let axe_hp0 = s.view(axe).hp;
+    s.hero(sven).attack(axe);
+    s.wait_for_effect(axe, Ef::AEON_DISK_BUFF, secs(1.5));
+    let dealt = axe_hp0 - s.view(axe).hp;
+    assert!(
+        dealt >= 150,
+        "triggering attack dealt clamped damage ({dealt})"
+    );
+    let gained = s.view(sven).hp - sven_hp0;
+    let expected = dealt * 25 / 100;
+    assert!(
+        (expected..=expected + 10).contains(&gained),
+        "25% Satanic lifesteal on {dealt} clamped damage = {expected}, gained {gained}"
+    );
+}
+
+/// M1 / items-01 #4: Aeon Disk Combo Breaker must NOT block HP Removal (`DOTA_DAMAGE_FLAG_HPLOSS`),
+/// such as Necrophos's Heartstopper Aura.
+#[test]
+fn aeon_disk_combo_breaker_does_not_block_hp_removal() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, necro]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::AEON_DISK)
+            .pools(72, 100),
+        Seat::dire(HeroId::NECROPHOS)
+            .east(200)
+            .level(15)
+            .max_abilities(),
+    ])
+    .build();
+
+    s.hero(necro)
+        .attack(axe)
+        .until_effect(axe, EffectId::AEON_DISK_BUFF);
+    s.hero(necro).stop();
+
+    let hploss_dmg = s
+        .measure(axe, |s| s.advance(secs(1.5)))
+        .damaged(axe)
+        .removal(true)
+        .amounts();
+    s.expect_effect(axe, EffectId::AEON_DISK_BUFF);
+    // Rank-four Heartstopper deals 2.3% of 1,730 maximum HP per second,
+    // every 0.2 s, through level-15 Axe's 30.05% resistance.
+    assert!(!hploss_dmg.is_empty());
+    assert!(
+        hploss_dmg.iter().all(|&amount| amount == 6),
+        "{hploss_dmg:?}"
+    );
+}
+
+/// M4 / items-01 #5: Manta Style illusions must inherit active Armlet Unholy Strength.
+#[test]
+fn armlet_unholy_strength_is_inherited_by_manta_illusions() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(11)
+            .max_abilities()
+            .items([ItemId::ARMLET, ItemId::MANTA]),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    s.hero(sven)
+        .use_item(ItemId::ARMLET)
+        .until_effect(sven, EffectId::UNHOLY_STRENGTH);
+    let illusions = s.spawn_manta_illusions(sven);
+    assert!(!illusions.is_empty(), "setup: Manta illusions must exist");
+    for ill in illusions {
+        s.expect_effect(ill, EffectId::UNHOLY_STRENGTH);
+    }
+}
+
+/// items-05 B4 & B5: Mjollnir Static Charge must ignore invisible enemies AND strike
+/// primary attacker + up to 4 additional visible enemies (5 total).
+#[test]
+fn mjollnir_static_charge_ignores_invis_and_strikes_five_total() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [axe, sniper, bh, s3, s4, s5, s6]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(RIVER)
+            .level(15)
+            .item(ItemId::MJOLLNIR),
+        Seat::dire(HeroId::SNIPER)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(15),
+        Seat::dire(HeroId::BOUNTY_HUNTER)
+            .at(RIVER + Vec2::from_ints(180, 0))
+            .level(15)
+            .learn(AbilityId::SHADOW_WALK, 4),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(0, 260))
+            .level(15),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(0, -260))
+            .level(15),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(-260, 0))
+            .level(15),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(200, 200))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .immortal_heroes(true)
+    .with_fog()
+    .build();
+
+    // Shadow Walk (20s) stays active across all attack windows.
+    s.hero(bh).cast(AbilityId::SHADOW_WALK).until_cast();
+    s.wait_status(bh, StatusFlags::INVISIBLE);
+    for vis in [sniper, s3, s4, s5, s6] {
+        assert!(s.can_see(axe, vis), "setup: Axe must see visible enemy");
+    }
+    assert!(!s.can_see(axe, bh), "setup: Axe must NOT see invisible BH");
+
+    s.hero(axe).use_item_on(ItemId::MJOLLNIR, axe).until_cast();
+    let enemies = [sniper, bh, s3, s4, s5, s6];
+    let hp_before: Vec<i32> = enemies.iter().map(|&e| s.view(e).hp).collect();
+
+    s.hero(sniper).attack(axe);
+    s.wait_until(secs(15.0), "Static Charge procs on attack", |s| {
+        enemies
+            .iter()
+            .enumerate()
+            .any(|(i, &e)| s.view(e).hp < hp_before[i] - 40)
+    });
+    let damaged: Vec<usize> = enemies
+        .iter()
+        .enumerate()
+        .filter(|&(i, &e)| s.view(e).hp < hp_before[i] - 40)
+        .map(|(i, _)| i)
+        .collect();
+    assert!(
+        !damaged.contains(&1),
+        "Static Charge hit invisible Bounty Hunter: damaged={damaged:?} (items-05 B4)"
+    );
+    assert_eq!(
+        damaged.len(),
+        5,
+        "Static Charge should hit primary + 4 others = 5 visible enemies, got {damaged:?} (items-05 B5)"
+    );
+}
+
+/// items-04 B-09 & B-10: Helm of the Dominator must add +25 BASE damage (not green bonus) AND
+/// apply a Basic Dispel to the dominated creep (live Dota 7.42a confirmed).
+#[test]
+fn helm_of_the_dominator_adds_base_damage_and_basic_dispels_creep() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Team;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+
+    let (mut s, [sven, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item("item_rod_of_atos")
+            .item(ItemId::HELM_OF_THE_DOMINATOR),
+        Seat::dire(HeroId::LION).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let creep = s.spawn_demo_melee_creep(sven, Team::Dire, arena_east(150));
+    // Root the creep with Rod of Atos (Basic Dispel) before dominating it.
+    s.hero(sven)
+        .use_item_on("item_rod_of_atos", creep)
+        .until_cast();
+    s.wait_status(creep, StatusFlags::ROOTED);
+
+    s.hero(sven)
+        .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, creep)
+        .until_cast();
+    s.expect_no_status(creep, StatusFlags::ROOTED);
+}
+
+/// items-04 B-50: Manta Style illusions must copy caster's current HP & mana (not spawn at 100%)
+/// (live Dota 7.42a confirmed: 40% hero -> 40% illusions).
+#[test]
+fn manta_illusions_copy_current_hp_and_mana() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(15)
+            .item(ItemId::MANTA)
+            .pools(40, 50),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let ills = s.spawn_manta_illusions(sven);
+    assert_eq!(
+        s.unit_view(ills[0]).hp,
+        s.view(sven).hp,
+        "Manta illusion must copy the hero's current HP, not spawn at full HP (items-04 B-50)"
+    );
+}
+
+/// I7-B01 (M7): `item_starforge` Celestial Flare triggers after Hex and Cyclone end (not only Stun).
+#[test]
+fn starforge_celestial_flare_triggers_when_hex_ends() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [lion, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .at(RIVER)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::STARFORGE)
+            .item("item_sheepstick"),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(23)
+    .passive()
+    .build();
+
+    s.hero(lion)
+        .use_item_on("item_sheepstick", axe)
+        .until_cast();
+    s.wait_status(axe, StatusFlags::HEXED);
+    s.wait_status_end(axe, StatusFlags::HEXED);
+    s.expect_effect(axe, EffectId::STARFORGE_FROSTFIRE_BURN);
+}

@@ -783,3 +783,204 @@ fn anchor_smash_lifesteals_from_enemy_heroes() {
         "Satanic must lifesteal off Anchor Smash (dealt={dealt}, healed={healed})"
     );
 }
+
+#[test]
+fn tidehunter_eats_a_leviathans_catch_fish_250_units_away() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [tide, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TIDEHUNTER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::GUSH, 1),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(450, 0)),
+        ])
+        .build();
+    s.hero(tide)
+        .cast_on(AbilityId::GUSH, lion)
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.0), "Gush landed", |srv| {
+        srv.view(lion)
+            .effects
+            .iter()
+            .any(|e| e.inflictor == Some(Inflictor::Ability(AbilityId::GUSH)))
+    });
+    s.hero(tide).stop().at(ARENA_WEST - Vec2::from_ints(150, 0));
+    let hp_before = s.view(tide).max_hp;
+    s.hero(lion)
+        .set_pools(1, 100)
+        .damage(1000, DamageKind::Pure);
+    s.wait_for_death(lion, secs(1.0));
+    let fish_pos = s
+        .view_of(tide)
+        .units()
+        .find(|u| u.kind == UnitKind::WardCombat && u.team == Team::Radiant)
+        .expect("Leviathan's Catch fish spawned")
+        .pos;
+    // Outside 275 pickup radius -> still uneaten.
+    s.hero(tide).at(fish_pos - Vec2::from_ints(300, 0)).stop();
+    s.advance(ms(68));
+    assert_eq!(s.view(tide).max_hp, hp_before);
+    // Within 275 pickup radius (250u) -> eaten for +5 max HP!
+    s.hero(tide).at(fish_pos - Vec2::from_ints(250, 0)).stop();
+    s.wait_until(secs(0.5), "fish eaten within 275u", |srv| {
+        srv.view(tide).max_hp > hp_before
+    });
+    assert_eq!(s.view(tide).max_hp - hp_before, 5);
+}
+
+#[test]
+fn dead_in_the_water_anchor_uses_742_quarter_pip_damage_for_illusions() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [tide, axe]) = TestServer::arena_duel_at(HeroId::TIDEHUNTER, HeroId::AXE, 250);
+    s.hero(tide).shard().hold();
+    s.hero(axe).item(ItemId::MANTA).use_item(ItemId::MANTA);
+    s.wait_until(secs(1.0), "Manta illusions spawn", |s| {
+        !s.illusions_of(axe).is_empty() && s.try_view(axe).is_some_and(|u| !u.is_out_of_game())
+    });
+    s.hero(axe).hold();
+    let real_axe_pos = s.view(axe).pos;
+    let axe_target = s
+        .view_of(tide)
+        .units()
+        .find(|u| u.hero == Some(HeroId::AXE) && u.pos == real_axe_pos)
+        .expect("real Axe visible to Tidehunter at its position")
+        .id;
+    s.hero(tide)
+        .cast_on(AbilityId::DEAD_IN_THE_WATER, axe_target);
+    s.wait_until(secs(1.0), "Anchor spawns", |s| {
+        s.find_unit(axe, |u| {
+            u.team == Team::Radiant
+                && u.hit_health.is_some()
+                && u.kind != UnitKind::Hero
+                && dist_units(u.pos, real_axe_pos) < 500
+        })
+        .is_some()
+    });
+    let anchor = s.require_unit(axe, |u| {
+        u.team == Team::Radiant
+            && u.hit_health.is_some()
+            && u.kind != UnitKind::Hero
+            && dist_units(u.pos, real_axe_pos) < 500
+    });
+    let init_hp = s.unit_view(anchor).hit_health.expect("anchor hit_health");
+    let ill = s.illusions_of(axe)[0];
+    let anchor_pos = s.unit_view(anchor).pos;
+    s.unit(ill).at(east(anchor_pos, 80)).attack(anchor);
+    s.wait_until(secs(2.0), "illusion hits anchor", |s| {
+        s.unit_view(anchor).hit_health.is_some_and(|h| h < init_hp)
+    });
+    let after = s.unit_view(anchor).hit_health.expect("after hit");
+    assert_eq!(init_hp.raw / (init_hp - after).raw, 16);
+}
+
+#[test]
+fn tidehunter_kraken_shell_ignores_allied_hero_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let (mut s, [tide, oracle, veno]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TIDEHUNTER)
+                .at(ARENA_WEST)
+                .level(10)
+                .learn(AbilityId::KRAKEN_SHELL, 4)
+                .item("item_heart"),
+            SeatSpec::radiant(HeroId::ORACLE)
+                .at(east(ARENA_WEST, -180))
+                .level(10)
+                .learn(AbilityId::PURIFYING_FLAMES, 4),
+            SeatSpec::dire(HeroId::VENOMANCER)
+                .at(east(ARENA_WEST, 250))
+                .learn(AbilityId::VENOMOUS_GALE, 1),
+        ])
+        .build();
+    let __v1 = s.view(tide).pos;
+    s.hero(veno)
+        .cast_on(AbilityId::VENOMOUS_GALE, __v1)
+        .until_effect(tide, EffectId::VENOMANCER_VENOMOUS_GALE);
+    s.hero(oracle)
+        .cast_on(AbilityId::PURIFYING_FLAMES, tide)
+        .until_hit();
+    s.hero(oracle)
+        .refresh()
+        .cast_on(AbilityId::PURIFYING_FLAMES, tide)
+        .until_hit();
+    assert!(s.view(tide).has_effect(EffectId::VENOMANCER_VENOMOUS_GALE));
+}
+
+/// H3-185 (M7): `tidehunter_dead_in_the_water` (Shard) leashes the target, blocking Blink.
+#[test]
+fn tidehunter_dead_in_the_water_leashes_target_and_blocks_blink() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [tide, am]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER)
+            .at(RIVER)
+            .level(15)
+            .max_abilities()
+            .shard(),
+        Seat::dire(HeroId::ANTIMAGE)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(15)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(25)
+    .passive()
+    .build();
+
+    s.hero(tide)
+        .cast_on(AbilityId::DEAD_IN_THE_WATER, am)
+        .until_cast();
+    s.wait_until(secs(2.0), "Dead in the Water anchor attaches to AM", |s| {
+        s.view(am)
+            .has_effect_from(Inflictor::Ability(AbilityId::DEAD_IN_THE_WATER))
+    });
+    let am_pos_before = s.view(am).pos;
+    let _ = s.hero(am).try_cast_on(
+        AbilityId::ANTIMAGE_BLINK,
+        am_pos_before + Vec2::from_ints(800, 0),
+    );
+    s.advance(secs(0.6));
+    assert_eq!(
+        (s.view(am).pos.x - am_pos_before.x).to_int().abs(),
+        0,
+        "Dota 7.42a: Dead in the Water must leash Anti-Mage and prevent Blink"
+    );
+}

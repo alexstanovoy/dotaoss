@@ -431,3 +431,177 @@ fn drafted_vengeance_illusion_from_clone_death_belongs_to_main_and_sets_respawn(
     assert_eq!(s.view(vs).pos, respawn_spot);
     assert!(s.try_unit_view(ill).is_none());
 }
+
+#[test]
+fn vengeful_spirit_shard_magic_missile_bounce_uses_aether_lens_range() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 4. Vengeful Spirit Shard Magic Missile bounce uses Aether Lens cast range (580u).
+    {
+        let (mut s, [vs, axe, pudge]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::VENGEFUL_SPIRIT)
+                    .at(ARENA)
+                    .level(18)
+                    .max_abilities()
+                    .shard()
+                    .item("item_aether_lens"),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
+                SeatSpec::dire(HeroId::PUDGE).at(arena_east(780)),
+            ])
+            .build();
+        let m = s.checkpoint();
+        s.hero(vs).cast_on(Ab::MAGIC_MISSILE, axe).until_cast();
+        s.advance(secs(2.0));
+        assert!(
+            s.events_for(vs)
+                .since(m)
+                .damaged(axe)
+                .by(Inflictor::Ability(Ab::MAGIC_MISSILE))
+                .any()
+        );
+        assert!(
+            s.events_for(vs)
+                .since(m)
+                .damaged(pudge)
+                .by(Inflictor::Ability(Ab::MAGIC_MISSILE))
+                .any()
+        );
+    }
+}
+
+#[test]
+fn caduceus_does_not_damage_a_target_that_disjoints_magic_missile() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [vs, jugg]) =
+        TestServer::arena_duel_at(HeroId::VENGEFUL_SPIRIT, HeroId::JUGGERNAUT, 500);
+    s.hero(vs)
+        .learn(AbilityId::MAGIC_MISSILE, 1)
+        .item(ItemId::CADUCEUS);
+    s.hero(jugg).item(ItemId::MANTA);
+    let mark = s.checkpoint();
+    s.hero(vs)
+        .cast_on(AbilityId::MAGIC_MISSILE, jugg)
+        .until_launched();
+    s.hero(jugg).use_item(ItemId::MANTA);
+    s.advance(secs(1.0));
+    s.events_for(jugg)
+        .since(mark)
+        .damaged(jugg)
+        .by(Inflictor::Ability(AbilityId::MAGIC_MISSILE))
+        .assert_none();
+    s.events_for(jugg)
+        .since(mark)
+        .damaged(jugg)
+        .by(Inflictor::Item(ItemId::CADUCEUS))
+        .assert_none();
+}
+
+#[test]
+fn nether_swap_interrupts_an_allied_town_portal_channel() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::SlotId;
+    use bota_proto::Target;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [vs, cm, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VENGEFUL_SPIRIT).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN).at(arena_east(250)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let _ = axe;
+    s.hero(vs).level(18).max_abilities().at(ARENA_WEST).stop();
+    s.hero(cm).at(arena_east(250)).refresh().stop();
+    s.hero(cm).order(Order::Use {
+        slot: ItemSlot::TOWN_PORTAL,
+        target: Target::None,
+    });
+    s.wait_until(secs(0.6), "CM channels TP", |s| {
+        s.view_of(cm)
+            .teleports
+            .iter()
+            .any(|tp| tp.slot == SlotId(1))
+    });
+    s.hero(vs).cast_on(AbilityId::NETHER_SWAP, cm).until_cast();
+    s.advance(ms(800));
+    assert!(
+        !s.view_of(cm)
+            .teleports
+            .iter()
+            .any(|tp| tp.slot == SlotId(1))
+    );
+}
+
+#[test]
+fn vengeful_spirit_retribution_treads_and_scepter_illusion_vision() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [vs, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VENGEFUL_SPIRIT)
+                .at(ARENA)
+                .level(7)
+                .learn(Ab::VENGEANCE_AURA, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(2500)),
+        ])
+        .build();
+    s.time_of_day(false);
+    let ms0 = s.view(vs).move_speed;
+    s.hero(vs).item("item_power_treads");
+    s.advance(ms(100));
+    assert_eq!(
+        s.view(vs).move_speed - ms0,
+        Fixed::from_int(55),
+        "Retribution grants melee +55 MS on Power Treads"
+    );
+
+    s.hero(vs).scepter().suicide();
+    s.advance(ms(200));
+    let illusion = s
+        .view_of(vs)
+        .units()
+        .find(|u| u.has_effect(Ef::VENGEANCE_HYBRID))
+        .expect("Scepter spawns VENGEANCE_HYBRID strong illusion");
+    assert_eq!(
+        illusion.vision_radius,
+        Some(Fixed::from_int(1800)),
+        "Scepter strong illusion keeps full 1800 daytime hero vision"
+    );
+}

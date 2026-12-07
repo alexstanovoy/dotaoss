@@ -465,3 +465,97 @@ fn reincarnation_passive_self_cast_slow_skeletons_aegis_priority_scepter_and_l25
         "self-cast Reincarnation charges nearby enemy Magic Stick"
     );
 }
+
+#[test]
+fn wraith_king_wraith_delay_reduces_respawn_timer_by_wraith_duration() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let measure_respawn = |hero: HeroId| -> std::time::Duration {
+        let (mut s, [victim, lina]) = TestServer::arena_duel_at(hero, HeroId::LINA, 300);
+        s.hero(victim).level(10).set_pools(1, 100);
+        s.hero(lina)
+            .level(6)
+            .learn(AbilityId::LAGUNA_BLADE, 1)
+            .cast_on(AbilityId::LAGUNA_BLADE, victim);
+        s.wait_until(secs(6.0), "victim enters respawn", |s| {
+            s.player(victim).respawn_remaining() > secs(0.0)
+        });
+        s.player(victim).respawn_remaining()
+    };
+    let plain = measure_respawn(HeroId::AXE);
+    let wk = measure_respawn(HeroId::WRAITH_KING);
+    assert!(wk + secs(3.0) <= plain, "plain={plain:?}, wk={wk:?}");
+}
+
+#[test]
+fn wraith_king_shard_reincarnation_skips_skeletons_when_bone_guard_is_unlearned() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [wk, axe]) = TestServer::arena_duel_at(HeroId::WRAITH_KING, HeroId::AXE, 1200);
+    let _ = axe;
+    s.hero(wk)
+        .level(6)
+        .shard()
+        .skills(&[(AbilityId::REINCARNATION, 1)])
+        .at(ARENA_WEST)
+        .stop();
+    let count_rad = |s: &bota_testkit::TestServer| {
+        s.view_of(wk)
+            .units
+            .iter()
+            .filter(|u| {
+                u.team == Team::Radiant && !matches!(u.kind, UnitKind::Hero | UnitKind::Courier)
+            })
+            .count()
+    };
+    let before = count_rad(&s);
+    s.hero(wk).cast(AbilityId::REINCARNATION).until_cast();
+    s.advance(secs(1.0));
+    assert_eq!(count_rad(&s).saturating_sub(before), 0);
+}
+
+#[test]
+fn wraith_king_wraithfire_blast_dot_and_slow_start_after_stun_ends() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [wk, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::WRAITH_KING)
+                .at(ARENA)
+                .level(8)
+                .learn(Ab::WRAITHFIRE_BLAST, 4),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(250)),
+        ])
+        .build();
+    s.hero(wk).cast_on(Ab::WRAITHFIRE_BLAST, axe).until_cast();
+    s.wait_for_status(axe, StatusFlags::STUNNED, secs(1.5));
+    s.wait_for_status_end(axe, StatusFlags::STUNNED, secs(2.5));
+    s.advance(secs(1.83));
+    assert!(
+        s.view(axe).has_effect(Ef::WRAITHFIRE_BLAST_DOT),
+        "2.0s DoT still active 1.83s after stun ends"
+    );
+    s.advance(ms(350));
+    assert!(!s.view(axe).has_effect(Ef::WRAITHFIRE_BLAST_DOT));
+}

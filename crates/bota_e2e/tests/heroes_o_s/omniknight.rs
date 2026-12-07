@@ -549,3 +549,168 @@ fn hammer_of_purity_misses_on_evasion_scales_only_white_damage_and_universal_dra
         "Universal hero drafted Hammer Pure damage={dealt}, expected ~{expected} (white={white})"
     );
 }
+
+#[test]
+fn hammer_of_purity_healing_includes_the_physical_attack_against_a_hero() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [omni, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::OMNIKNIGHT)
+                .at(ARENA_WEST)
+                .learn(AbilityId::HAMMER_OF_PURITY, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(180, 0)),
+        ])
+        .build();
+    s.hero(omni).set_pools(20, 100);
+    s.disarm_all(&[axe], secs(6.0));
+    assert_eq!(
+        (
+            s.view(omni).attack_damage_min,
+            s.view(omni).attack_damage_max
+        ),
+        (53, 63)
+    );
+    let axe_armor = s.view(axe).armor;
+
+    let mark = s.checkpoint();
+    s.hero(omni)
+        .cast_on(AbilityId::HAMMER_OF_PURITY, axe)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(4.5));
+
+    let omni_id = s.view(omni).id;
+    let axe_id = s.entity_of(omni, axe).unwrap();
+    let hammer = Some(Inflictor::Ability(AbilityId::HAMMER_OF_PURITY));
+    let impact_time = s
+        .events_for(omni)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::HAMMER_OF_PURITY)
+        .first_time()
+        .expect("Hammer pure damage landed");
+    let phys_report: i32 = s
+        .events_for(omni)
+        .since(mark)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged {
+                source: Some(src),
+                target,
+                amount,
+                kind: DamageKind::Physical,
+                inflictor: None,
+                ..
+            } if src == omni_id && target == axe_id && e.time == impact_time => Some(amount),
+            _ => None,
+        })
+        .sum();
+    let pure_report = s
+        .events_for(omni)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::HAMMER_OF_PURITY)
+        .total();
+    let heals: Vec<i32> = s
+        .events_for(omni)
+        .since(mark)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Healed {
+                target,
+                amount,
+                inflictor,
+                ..
+            } if target == omni_id && inflictor == hammer => Some(amount),
+            _ => None,
+        })
+        .collect();
+    assert!(phys_report > 0 && pure_report > 0);
+    let pure_only_pulse = (30 + 53 * 25 / 100) * 40 / 400;
+    let valid_pulses: Vec<i32> = (53..=63)
+        .filter(|&roll| {
+            let mit = bota_core::mitigate(roll, DamageKind::Physical, axe_armor, 0);
+            (mit - phys_report).abs() <= 1 || (mit - (phys_report - 1)).abs() <= 1
+        })
+        .map(|roll| ((30 + 53 * 25 / 100) + roll) * 40 / 400)
+        .collect();
+    assert_eq!(
+        heals.len(),
+        4,
+        "Hammer of Purity heals in 4 pulses: {heals:?}"
+    );
+    assert!(heals.iter().all(|&h| h == heals[0] && h > pure_only_pulse));
+    assert!(
+        valid_pulses.contains(&heals[0]),
+        "each heal pulse {} must match (pure + physical roll) * 40% / 4 in {:?}",
+        heals[0],
+        valid_pulses
+    );
+}
+
+/// S09-15: Omniknight Hammer of Purity deals flat bonus pure damage + base attack damage percent.
+#[test]
+fn omniknight_hammer_of_purity_flat_vs_base_damage_percent() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::TalentSlot;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [omni, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::OMNIKNIGHT)
+                .at(ARENA_WEST)
+                .level(25)
+                .learn(AbilityId::HAMMER_OF_PURITY, 4)
+                .talent(TalentSlot(6)),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(120, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(15.0));
+    s.hero(omni).hold();
+
+    // With zero bonus-damage items, attack_damage_min equals base_attack_damage.
+    let base_dmg = s.view(omni).attack_damage_min;
+    let mark = s.checkpoint();
+    s.hero(omni)
+        .cast_on(AbilityId::HAMMER_OF_PURITY, axe)
+        .until_cast();
+    s.wait_until(secs(2.0), "Hammer of Purity Pure damage lands", |s| {
+        s.events_for(omni)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::HAMMER_OF_PURITY))
+            .kind(DamageKind::Pure)
+            .any()
+    });
+    let actual_pure = s
+        .events_for(omni)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::HAMMER_OF_PURITY))
+        .kind(DamageKind::Pure)
+        .amounts()[0];
+    // L4 KV: 85 flat + (90 + 75 L25 talent) = 165% of base attack damage.
+    let expected_pure = 85 + (base_dmg * 165) / 100;
+    assert_eq!(
+        actual_pure, expected_pure,
+        "Hammer of Purity L4 + L25 (base_dmg={base_dmg}) expected {expected_pure} Pure, got {actual_pure}"
+    );
+}

@@ -555,3 +555,65 @@ fn an_autocast_leech_seed_spends_soul_ring_mana_first() {
         s.view(hero).mana
     );
 }
+
+#[test]
+fn treant_eyes_in_the_forest_awards_50_gold_bounty_when_destroyed() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [treant, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(false)
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::TREANT).at(ARENA).shard(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(200))
+                .item("item_gem")
+                .item("item_moon_shard"),
+        ])
+        .build();
+    let tree_pos = *s
+        .map_trees()
+        .iter()
+        .min_by_key(|pos| pos.distance_squared(ARENA))
+        .expect("tree near arena");
+    s.hero(treant).at(tree_pos + Vec2::from_ints(120, 0)).stop();
+    s.hero(axe).at(tree_pos + Vec2::from_ints(120, 120)).stop();
+    s.advance(ms(100));
+    s.hero(treant)
+        .cast_on(Ab::EYES_IN_THE_FOREST, tree_pos)
+        .until_cast();
+    s.advance(ms(150));
+    let eye_id = s
+        .view_of(axe)
+        .units()
+        .find(|u| {
+            u.team == Team::Radiant
+                && matches!(
+                    u.kind,
+                    UnitKind::Ward | UnitKind::WardCombat | UnitKind::Summon
+                )
+        })
+        .expect("Dire sees Eye with Gem")
+        .id;
+    let gold0 = s.player(axe).gold.unwrap();
+    s.hero(axe).attack(eye_id);
+    s.wait_until(secs(6.0), "Axe destroys Eyes in the Forest", |s| {
+        s.view_of(axe).unit(eye_id).is_none()
+    });
+    assert_eq!(
+        s.player(axe).gold.unwrap() - gold0,
+        50,
+        "destroying Eyes in the Forest pays exact 50 gold"
+    );
+}

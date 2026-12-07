@@ -1126,15 +1126,10 @@ paths = [
     "crates/bota_server/tests/match_lifecycle/cheats.rs",
     "crates/bota_server/tests/match_lifecycle/pause.rs",
     "crates/bota_e2e/tests/testkit_contract.rs",
-    "crates/bota_e2e/tests/parity_misc_a/**",
     "crates/bota_e2e/tests/contracts_economy/client_replay_parity.rs",
     "crates/bota_e2e/tests/contracts_economy/view_contract_privacy.rs",
     "crates/bota_e2e/tests/contracts_economy/view_contract_units.rs",
     "crates/bota_e2e/tests/contracts_economy/view_contract_world.rs",
-    "crates/bota_e2e/tests/contracts_economy/parity_742a_group_a.rs",
-    "crates/bota_e2e/tests/contracts_economy/parity_742a_group_b1.rs",
-    "crates/bota_e2e/tests/contracts_economy/parity_742a_group_b2.rs",
-    "crates/bota_e2e/tests/contracts_economy/parity_742a_group_c.rs",
 ]
 tests = [
     { crate = "bota_server", target = "lib", filters = ["game_loop::transport_tests::matches::"] },
@@ -1155,16 +1150,11 @@ tests = [
         "pause::",
     ] },
     { crate = "bota_e2e", target = "test:testkit_contract" },
-    { crate = "bota_e2e", target = "test:parity_misc_a" },
     { crate = "bota_e2e", target = "test:contracts_economy", filters = [
         "client_replay_parity::",
         "view_contract_privacy::",
         "view_contract_units::",
         "view_contract_world::",
-        "parity_742a_group_a::",
-        "parity_742a_group_b1::",
-        "parity_742a_group_b2::",
-        "parity_742a_group_c::",
     ] },
 ]
 # Whole matches play every system: any change to the simulation's code runs them too (a change to its tests does not).

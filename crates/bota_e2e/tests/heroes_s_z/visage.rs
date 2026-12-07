@@ -502,3 +502,265 @@ fn stone_form_shard_cloak_cast_silent_as_the_grave_and_reset_teardown() {
         .is_empty()
     );
 }
+
+#[test]
+fn visage_scepter_silent_as_the_grave_invisibility_is_independent_for_familiars() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::StatusFlags;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 6. Visage Scepter Silent as the Grave invisibility is independent for Visage and Familiars.
+    {
+        let (mut s, [visage, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::VISAGE)
+                    .at(ARENA)
+                    .level(18)
+                    .max_abilities()
+                    .scepter(),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(1600)),
+            ])
+            .build();
+        s.hero(visage).cast(Ab::SUMMON_FAMILIARS).until_cast();
+        s.advance(ms(700));
+        s.hero(visage).cast(Ab::SILENT_AS_THE_GRAVE).until_cast();
+        s.wait_for_status(visage, StatusFlags::INVISIBLE, secs(1.5));
+        let fam = s.require_unit(visage, |u| {
+            u.owner == Some(SlotId(0))
+                && u.effects.iter().any(|e| e.id == Ef::SILENT_AS_THE_GRAVE)
+                && u.kind != UnitKind::Hero
+        });
+        assert!(s.unit_view(fam).has_status(StatusFlags::INVISIBLE));
+        s.hero(axe).at(arena_east(520)).stop();
+        s.unit(fam).attack(axe);
+        s.wait_until(secs(3.0), "familiar breaks its own invisibility", |s| {
+            !s.unit_view(fam).has_status(StatusFlags::INVISIBLE)
+        });
+        assert!(
+            s.view(visage).has_status(StatusFlags::INVISIBLE),
+            "Visage stays invisible"
+        );
+    }
+}
+
+#[test]
+fn visage_soul_assumption_counts_damage_to_illusions() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [vis, sven]) = TestServer::arena_duel_at(HeroId::VISAGE, HeroId::SVEN, 1200);
+    s.hero(vis)
+        .level(7)
+        .skills(&[(AbilityId::SOUL_ASSUMPTION, 4)])
+        .item("item_shivas_guard")
+        .at(ARENA_WEST)
+        .stop();
+    s.hero(sven)
+        .level(10)
+        .item(ItemId::MANTA)
+        .at(arena_east(750))
+        .stop();
+    s.hero(sven).use_item(ItemId::MANTA).until_cast();
+    s.advance(ms(300));
+    s.hero(sven).at(arena_east(3500)).stop();
+    s.hero(vis).at(arena_east(750)).stop();
+    let illus: Vec<_> = s
+        .view_of(vis)
+        .units
+        .iter()
+        .filter(|u| {
+            u.team == Team::Dire
+                && u.hero == Some(HeroId::SVEN)
+                && u.pos.within(arena_east(750), Fixed::from_int(400))
+        })
+        .map(|u| u.id)
+        .collect();
+    assert!(!illus.is_empty());
+    for &ill in &illus {
+        s.hero(vis).stun(ill, secs(6.0));
+    }
+    let m_shiva = s.checkpoint();
+    s.hero(vis).use_item("item_shivas_guard").until_cast();
+    s.advance(secs(1.2));
+    let shiva_dmg = s
+        .events_for(vis)
+        .since(m_shiva)
+        .damaged_unit(illus[0])
+        .total();
+    assert!(
+        shiva_dmg >= 200,
+        "Shiva must damage illusion >= 200, got {shiva_dmg}, illus={illus:?}"
+    );
+
+    s.hero(sven)
+        .at(arena_east(1500))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    let sven_pos = s.view(sven).pos;
+    let sven_for_vis = s
+        .view_of(vis)
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Dire && u.hero == Some(HeroId::SVEN))
+        .min_by_key(|u| (u.pos - sven_pos).length_squared())
+        .expect("Sven visible to Visage")
+        .id;
+    let m_soul = s.checkpoint();
+    s.hero(vis)
+        .cast_on(AbilityId::SOUL_ASSUMPTION, sven_for_vis)
+        .until_cast();
+    s.advance(secs(1.5));
+    let soul_dmg = s.ability_damage_since(sven, m_soul, AbilityId::SOUL_ASSUMPTION, sven);
+    assert!(
+        soul_dmg > 0 && soul_dmg <= 20,
+        "0 charges -> base ~15 dmg, got {soul_dmg}"
+    );
+}
+
+#[test]
+fn visage_silent_as_the_grave_fails_to_buff_familiar_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [vis, sven]) = TestServer::arena_duel_at(HeroId::VISAGE, HeroId::SVEN, 550);
+    s.hero(vis).level(6).scepter().skills(&[
+        (AbilityId::GRAVE_CHILL, 1),
+        (AbilityId::SUMMON_FAMILIARS, 1),
+    ]);
+    s.hero(sven)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(550));
+    s.hero(vis).cast(AbilityId::SUMMON_FAMILIARS).until_cast();
+    s.advance(ms(500));
+    let fam = s.controlled_with_ability(vis, AbilityId::SUMMON_FAMILIARS_STONE_FORM);
+    let dmg0 = s.unit_view(fam).attack_damage;
+    s.hero(vis)
+        .cast(AbilityId::SILENT_AS_THE_GRAVE)
+        .until_cast();
+    s.advance(ms(100));
+    s.hero(vis)
+        .cast_on(AbilityId::GRAVE_CHILL, sven)
+        .until_cast();
+    s.wait_for_effect(vis, EffectId::SILENT_AS_THE_GRAVE_BONUS, secs(1.0));
+    assert!(s.unit_view(fam).attack_damage > dmg0);
+    assert!(
+        s.unit_view(fam)
+            .has_effect(EffectId::SILENT_AS_THE_GRAVE_BONUS)
+    );
+}
+
+#[test]
+fn visage_break_strips_familiar_natural_flight_and_cloak_reduction() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [vis, sd]) = TestServer::arena_duel_at(HeroId::VISAGE, HeroId::SHADOW_DEMON, 450);
+    s.hero(vis).level(6).skills(&[
+        (AbilityId::GRAVEKEEPERS_CLOAK, 4),
+        (AbilityId::SUMMON_FAMILIARS, 1),
+    ]);
+    s.hero(sd)
+        .level(6)
+        .scepter()
+        .skills(&[(AbilityId::DEMONIC_PURGE, 1)])
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0));
+    s.hero(vis).cast(AbilityId::SUMMON_FAMILIARS).until_cast();
+    s.advance(ms(500));
+    let fam = s.controlled_with_ability(vis, AbilityId::SUMMON_FAMILIARS_STONE_FORM);
+    assert!(s.unit_view(fam).has_status(StatusFlags::FLYING_MOVEMENT));
+    assert!(s.unit_view(fam).has_status(StatusFlags::FLYING_VISION));
+    s.hero(sd)
+        .cast_on(AbilityId::DEMONIC_PURGE, vis)
+        .until_cast();
+    s.wait_for_status(vis, StatusFlags::BROKEN, secs(1.5));
+    assert!(s.unit_view(fam).has_status(StatusFlags::FLYING_MOVEMENT));
+    assert!(s.unit_view(fam).has_status(StatusFlags::FLYING_VISION));
+    assert!(
+        s.unit_view(fam)
+            .has_effect(EffectId::GRAVEKEEPERS_CLOAK_AURA)
+    );
+}
+
+/// H3-258 (M7): Break on Visage disables gaining new Gravekeeper's Cloak layers, NOT damage
+/// reduction from existing layers.
+#[test]
+fn visage_break_preserves_damage_reduction_of_existing_cloak_layers() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [visage, sd]) = TestServer::arena([
+        Seat::rad(HeroId::VISAGE)
+            .at(RIVER)
+            .level(19)
+            .max_abilities(),
+        Seat::dire(HeroId::SHADOW_DEMON)
+            .at(RIVER + Vec2::from_ints(500, 0))
+            .level(19)
+            .max_abilities()
+            .scepter(), // Scepter Demonic Purge applies Break without upfront damage
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(26)
+    .passive()
+    .build();
+
+    // Wait for all 4 Gravekeeper's Cloak layers to stack.
+    s.advance(secs(4.0));
+    s.hero(sd)
+        .cast_on(AbilityId::DEMONIC_PURGE, visage)
+        .until_cast();
+    assert!(
+        s.view(visage)
+            .has_effect_from(Inflictor::Ability(AbilityId::DEMONIC_PURGE)),
+        "precondition: Visage must be Broken by Scepter Demonic Purge"
+    );
+
+    let hp_before = s.view(visage).hp;
+    s.deal_damage(visage, visage, 200, DamageKind::Pure);
+    let dmg_taken = hp_before - s.view(visage).hp;
+    // Level 4 Cloak: 4 layers x 20% = 80% DR -> 200 Pure leaves 40.
+    assert_eq!(
+        dmg_taken, 40,
+        "Dota 7.42a: Break must NOT disable existing Gravekeeper's Cloak layers (took {dmg_taken} of 200 Pure)"
+    );
+}

@@ -520,3 +520,249 @@ fn talented_tiny_orders_toss_at_a_ground_point() {
     );
     assert!(s.view(foe).pos.within(point, Fixed::from_int(32)));
 }
+
+#[test]
+fn tiny_tree_throw_applies_witch_blade_poison_beyond_melee_range() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 3. Tiny Tree Throw applies Witch Blade poison to target beyond melee range.
+    let (mut st, [tiny, axet, hood]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TINY)
+                .at(ARENA)
+                .learn(Ab::TINY_TREE_GRAB, 1)
+                .item(ItemId::WITCH_BLADE),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+            SeatSpec::radiant(HeroId::HOODWINK)
+                .at(arena_east(120))
+                .learn(Ab::HOODWINK_ACORN_SHOT, 1),
+        ])
+        .build();
+    for seat in [axet, hood] {
+        st.hero(seat).control(seat, ControlKind::Disarm, secs(15.0));
+    }
+    let tree = ARENA + Vec2::from_ints(10, 150);
+    st.hero(hood)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, tree)
+        .until_cast();
+    st.wait_until(secs(1.2), "Acorn tree planted", |s| {
+        s.view_of(tiny).planted_trees.contains(&tree)
+    });
+    st.hero(tiny)
+        .cast_on(Ab::TINY_TREE_GRAB, tree)
+        .until_effect(tiny, Ef::TINY_TREE_GRAB);
+    st.hero(axet).at(arena_east(550)).stop();
+    let m_toss = st.checkpoint();
+    let hp0 = st.view(axet).hp;
+    st.hero(tiny).cast_on(Ab::TINY_TOSS_TREE, axet).until_cast();
+    st.wait_until(secs(1.5), "Tree Throw hits Axe", |s| {
+        s.events_for(tiny)
+            .since(m_toss)
+            .damaged(axet)
+            .by(Inflictor::Ability(Ab::TINY_TOSS_TREE))
+            .any()
+    });
+    assert!(st.view(axet).hp < hp0, "Tree Throw damages Axe");
+    assert!(
+        st.view(axet).has_effect(Ef::WITCH_BLADE_SLOW),
+        "Tree Throw applies ready Witch Blade poison"
+    );
+}
+
+#[test]
+fn tiny_avalanche_stun_ignores_status_resistance() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ModifierSpec;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [tiny, axe]) = TestServer::arena_duel_at(HeroId::TINY, HeroId::AXE, 250);
+    s.hero(tiny).learn(AbilityId::TINY_AVALANCHE, 1);
+    s.hero(axe).apply_modifier(
+        axe,
+        ModifierSpec {
+            status_resist: 5_000,
+            ..ModifierSpec::NOMINAL
+        },
+        secs(10.0),
+    );
+    let __v1 = s.view(axe).pos;
+    s.hero(tiny).cast_on(AbilityId::TINY_AVALANCHE, __v1);
+    s.wait_until(secs(1.0), "Avalanche stuns Axe", |s| {
+        s.view(axe).has_status(StatusFlags::STUNNED)
+    });
+    s.assert_stays(secs(1.0), "zero unstunned gaps during Avalanche", |s| {
+        s.view(axe).has_status(StatusFlags::STUNNED)
+    });
+}
+
+#[test]
+fn tiny_shard_toss_bonus_damage_excludes_tossed_unit() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [tiny, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TINY)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::TINY_TOSS, 1)
+                .learn(AbilityId::TINY_GROW, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 100)),
+            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 500)),
+        ])
+        .build();
+    let toss = Inflictor::Ability(AbilityId::TINY_TOSS);
+    let mark = s.checkpoint();
+    s.hero(tiny).cast_on(AbilityId::TINY_TOSS, sven);
+    s.wait_until(secs(2.7), "Toss lands on Sven", |s| {
+        s.events_for(tiny).since(mark).damaged(sven).by(toss).any()
+    });
+    let tossed_dmg = s
+        .events_for(tiny)
+        .since(mark)
+        .damaged(axe)
+        .by(toss)
+        .amounts()[0];
+    let landed_dmg = s
+        .events_for(tiny)
+        .since(mark)
+        .damaged(sven)
+        .by(toss)
+        .amounts()[0];
+    assert!(
+        tossed_dmg < landed_dmg
+            && (tossed_dmg * 118 / 100..=(tossed_dmg * 122 + 99) / 100).contains(&landed_dmg),
+        "tossed={tossed_dmg}, landed={landed_dmg}"
+    );
+}
+
+#[test]
+fn tiny_tree_grab_cooldown_starts_when_tree_is_thrown() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [tiny, _axe]) = TestServer::arena_duel_at(HeroId::TINY, HeroId::AXE, 3000);
+    s.hero(tiny).learn(AbilityId::TINY_TREE_GRAB, 1);
+    let tree_spot = east(ARENA_WEST, 100);
+    s.plant_tree(tiny, tree_spot);
+    s.hero(tiny)
+        .cast_on(AbilityId::TINY_TREE_GRAB, tree_spot)
+        .until_effect(tiny, EffectId::TINY_TREE_GRAB);
+    s.advance(secs(16.0));
+    assert!(s.view(tiny).has_effect(EffectId::TINY_TREE_GRAB));
+    assert_eq!(
+        s.view(tiny)
+            .ability_cooldown_remaining(AbilityId::TINY_TREE_GRAB),
+        secs(0.0)
+    );
+    s.hero(tiny)
+        .cast_on(AbilityId::TINY_TOSS_TREE, east(ARENA_WEST, 400));
+    s.wait_for_effect_end(tiny, EffectId::TINY_TREE_GRAB, secs(1.0));
+    assert!(
+        s.view(tiny)
+            .ability_cooldown_remaining(AbilityId::TINY_TREE_GRAB)
+            >= secs(15.5)
+    );
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn tiny_insurmountable_slow_resistance_reduces_enemy_attack_speed_slows() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [tiny, phoenix]) = TestServer::arena_duel_at(HeroId::TINY, HeroId::PHOENIX, 400);
+    s.hero(tiny)
+        .level(30)
+        .item("item_sange_and_yasha")
+        .item("item_hyperstone")
+        .item("item_hyperstone");
+    s.hero(phoenix).learn(AbilityId::FIRE_SPIRITS, 4);
+    s.advance(ms(70));
+    let str_val = f64::from(s.view(tiny).attributes.strength.raw) / f64::from(Fixed::ONE.raw);
+    let insurm_sr = (str_val * 0.0015).clamp(0.0, 1.0);
+    let total_sr = 1.0 - (1.0 - insurm_sr) * (1.0 - 0.30);
+    let expected_lost = (140.0 * (1.0 - total_sr)).round() as i32;
+    let as_before = s.view(tiny).attack_speed;
+
+    s.hero(phoenix).cast(AbilityId::FIRE_SPIRITS);
+    s.advance(ms(70));
+    let __v1 = s.view(tiny).pos;
+    s.hero(phoenix)
+        .cast_on(AbilityId::LAUNCH_FIRE_SPIRIT, __v1)
+        .until_effect(tiny, EffectId::FIRE_SPIRIT_BURN);
+    let as_lost = as_before - s.view(tiny).attack_speed;
+    assert!(
+        (as_lost - expected_lost).abs() <= 2,
+        "lost={as_lost}, exp={expected_lost}"
+    );
+}
+
+/// H3-197 (M8): `tiny_grow` applies a 0.65 multiplier to attack speed.
+#[test]
+fn tiny_grow_reduces_attack_speed_by_percentage_not_flat_35() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [tiny, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::TINY)
+            .at(RIVER)
+            .level(19)
+            .items(["item_moon_shard"; 2]),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(1200, 0))
+            .level(7),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(28)
+    .build();
+
+    // Tiny has 85 base attack speed and zero natural Agility. Two Moon Shards add 280.
+    let attack_speed = 85 + 2 * 140;
+    assert_eq!(s.view(tiny).attack_speed, attack_speed);
+    // Learn just Grow to keep Attribute Bonus from changing the Agility input.
+    s.hero(tiny).learn(AbilityId::TINY_GROW, 3);
+    assert_eq!(s.view(tiny).ability_level(AbilityId::TINY_GROW), Some(3));
+    assert_eq!(
+        s.view(tiny).attack_speed,
+        attack_speed * 65 / 100,
+        "the view truncates the exact 237.25 attack speed"
+    );
+}

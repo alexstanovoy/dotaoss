@@ -756,3 +756,279 @@ fn oracle_w23b_warp_flare_projectile_travels_at_1900_speed() {
     assert!(!s.view(foe).has_effect(EffectId::TINKER_WARP_GRENADE));
     s.wait_for_effect(foe, EffectId::TINKER_WARP_GRENADE, ms(200));
 }
+
+#[test]
+fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
+    use bota_core::rules;
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    use std::time::Duration;
+
+    let drop = ARENA_WEST + Vec2::from_ints(380, 0);
+    let (mut s, [tinker, axe, _sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TINKER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::DEPLOY_TURRETS, 1),
+            SeatSpec::dire(HeroId::AXE).at(drop + Vec2::from_ints(490, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    let mark = s.checkpoint();
+    s.hero(tinker).cast_on(AbilityId::DEPLOY_TURRETS, drop);
+    s.wait_until(secs(2.0), "turrets stand around drop", |srv| {
+        srv.view_of(tinker)
+            .units()
+            .filter(|u| {
+                u.team == Team::Radiant && u.hero.is_none() && u.pos.within(drop, rules::units(150))
+            })
+            .count()
+            == 3
+    });
+    let launch_t = s.game_time();
+    let target = s.view(axe).pos;
+    let mut turrets: Vec<_> = s
+        .view_of(tinker)
+        .units()
+        .filter(|u| {
+            u.team == Team::Radiant && u.hero.is_none() && u.pos.within(drop, rules::units(150))
+        })
+        .map(|u| (u.id, u.pos))
+        .collect();
+    turrets.sort_by_key(|&(id, _)| id);
+    s.wait_until(secs(3.0), "three opening missiles land", |srv| {
+        srv.events_for(tinker)
+            .since(mark)
+            .damaged(axe)
+            .by_ability(AbilityId::DEPLOY_TURRETS)
+            .count()
+            >= 3
+    });
+    let hit_times = s
+        .events_for(tinker)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::DEPLOY_TURRETS)
+        .times();
+    let contact = i64::from(Fixed::from_int(70 + 24).raw);
+    let step = i64::from(Fixed::from_int(45).raw);
+    for (i, (&(_, at), &stagger_ms)) in turrets.iter().zip(&[0u64, 500, 1000]).enumerate() {
+        let dist = bota_core::isqrt64(at.distance_squared(target));
+        let flight_ticks = ((dist - contact).max(1) as u64).div_ceil(step as u64);
+        let expected = launch_t
+            + Duration::from_millis(stagger_ms)
+            + Duration::from_nanos((flight_ticks - 1) * 1_000_000_000 / 30);
+        let diff = hit_times[i].abs_diff(expected);
+        assert!(
+            diff <= ms(35),
+            "missile {i}: actual={:?}, expected={expected:?}",
+            hit_times[i]
+        );
+    }
+}
+
+#[test]
+fn deployed_turrets_keep_their_first_target_when_a_closer_enemy_arrives() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let drop = ARENA_WEST + Vec2::from_ints(380, 0);
+    let (mut s, [tinker, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TINKER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::DEPLOY_TURRETS, 1),
+            SeatSpec::dire(HeroId::AXE).at(drop + Vec2::from_ints(490, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    let m0 = s.checkpoint();
+    s.hero(tinker).cast_on(AbilityId::DEPLOY_TURRETS, drop);
+    s.wait_until(secs(3.0), "all 3 turrets fire at Axe", |srv| {
+        srv.events_for(tinker)
+            .since(m0)
+            .damaged(axe)
+            .by_ability(AbilityId::DEPLOY_TURRETS)
+            .count()
+            >= 3
+    });
+    s.hero(sven).at(drop + Vec2::from_ints(0, 315));
+    let m1 = s.checkpoint();
+    s.advance(secs(1.7));
+    s.events_for(tinker)
+        .since(m1)
+        .damaged(sven)
+        .by_ability(AbilityId::DEPLOY_TURRETS)
+        .assert_none();
+    s.events_for(tinker)
+        .since(m1)
+        .damaged(axe)
+        .by_ability(AbilityId::DEPLOY_TURRETS)
+        .assert_any();
+}
+
+#[test]
+fn deploy_turrets_destroys_a_tree_at_the_drop_impact() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [tinker, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TINKER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::DEPLOY_TURRETS, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let plant_at = ARENA_WEST + Vec2::from_ints(85, 0);
+    s.plant_tree(tinker, plant_at);
+    let tree = s.view_of(tinker).planted_trees[0];
+    s.hero(tinker).at(tree - Vec2::from_ints(390, 0));
+    s.hero(tinker)
+        .cast_on(AbilityId::DEPLOY_TURRETS, tree)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(1.0));
+    assert!(!s.view_of(tinker).planted_trees.contains(&tree));
+}
+
+#[test]
+fn tinker_level_one_deploy_turrets_awards_five_gold_and_five_xp_bounty() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [tinker, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TINKER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::DEPLOY_TURRETS, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(500, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[tinker, axe], secs(15.0));
+    s.hero(tinker).refresh();
+
+    s.hero(tinker)
+        .cast_on(
+            AbilityId::DEPLOY_TURRETS,
+            ARENA_WEST + Vec2::from_ints(80, 0),
+        )
+        .until_cast();
+    s.advance(secs(1.0));
+    let turret = s.unit_handle(
+        axe,
+        s.view_of(axe)
+            .units()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::WardCombat)
+            .expect("Tinker Turret spawned")
+            .id,
+    );
+    let turret_def = &bota_core::heroes::tinker::TURRET_UNITS[0];
+    assert_eq!((turret_def.day_vision, turret_def.night_vision), (700, 700));
+
+    let gold_before = s.player(axe).gold();
+    let xp_before = s.player(axe).xp;
+    s.hero(axe).destroy(turret);
+    s.advance(ms(50));
+    let gold_gained = s.player(axe).gold() - gold_before;
+    let xp_gained = s.player(axe).xp - xp_before;
+    assert!((5..=6).contains(&gold_gained) && xp_gained == 5);
+}
+
+#[test]
+fn tinker_deploy_turrets_target_range_is_not_widened_by_aoe_bonuses() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let run_with_shiva = |give_shiva: bool| -> (i32, i32) {
+        let open_mid = Vec2::from_ints(8400, 8400);
+        let mut tinker_spec = SeatSpec::radiant(HeroId::TINKER)
+            .at(open_mid)
+            .level(18)
+            .max_abilities();
+        if give_shiva {
+            tinker_spec = tinker_spec.item("item_shivas_guard");
+        }
+        let (mut s, [tinker, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                tinker_spec,
+                SeatSpec::dire(HeroId::AXE)
+                    .at(open_mid + Vec2::from_ints(2000, 0))
+                    .level(18),
+            ])
+            .build();
+        s.hold_and_disarm_all(&[tinker, axe], secs(15.0));
+        s.hero(tinker).refresh();
+
+        s.hero(tinker)
+            .cast_on(
+                AbilityId::DEPLOY_TURRETS,
+                open_mid + Vec2::from_ints(100, 0),
+            )
+            .until_cast();
+        s.advance(ms(740));
+
+        let east_turret_pos = s
+            .view_of(tinker)
+            .units()
+            .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::WardCombat)
+            .max_by_key(|u| u.pos.x.raw)
+            .expect("deployed turrets spawned")
+            .pos;
+        s.hero(axe)
+            .at(east_turret_pos + Vec2::from_ints(845, 0))
+            .hold();
+        s.hero(tinker).control(axe, ControlKind::Stun, secs(5.0));
+        let actual_dx = (s.view(axe).pos.x.raw - east_turret_pos.x.raw) / Fixed::ONE.raw;
+        assert!((840..=850).contains(&actual_dx));
+
+        let hp_before = s.view(axe).hp;
+        s.advance(secs(3.7));
+        (hp_before, s.view(axe).hp)
+    };
+
+    let (b0, b1) = run_with_shiva(false);
+    assert_eq!(b1, b0);
+    let (s0, s1) = run_with_shiva(true);
+    assert_eq!(s1, s0);
+}

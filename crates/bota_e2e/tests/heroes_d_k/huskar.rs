@@ -563,3 +563,200 @@ fn life_break_leap_stun_immunity_move_attack_lockout_and_roshan_target() {
     sr.wait_for_effect(huskar_r, EffectId::HUSKAR_LIFE_BREAK_CHARGE, secs(1.5));
     let _ = Team::Neutral;
 }
+
+#[test]
+fn huskar_inner_fire_knocks_nearby_enemies_to_four_hundred_units() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [huskar, axe]) = TestServer::arena_duel_at(HeroId::HUSKAR, HeroId::AXE, 1200);
+    s.hero(huskar)
+        .level(18)
+        .max_abilities()
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe)
+        .at(arena_east(200))
+        .disarm_self(secs(10.0))
+        .stop();
+    let origin = s.view(huskar).pos;
+    s.hero(huskar).cast(AbilityId::INNER_FIRE).until_cast();
+    s.advance(secs(1.5));
+    let enemy = s.view(axe);
+    assert!(enemy.has_status(StatusFlags::SILENCED));
+    assert!(
+        !origin.within(enemy.pos, Fixed::from_int(390))
+            && origin.within(enemy.pos, Fixed::from_int(410)),
+        "Inner Fire must knock target to ~400u: origin={origin:?}, pos={:?}",
+        enemy.pos
+    );
+}
+
+#[test]
+fn huskar_inner_fire_min_kb_and_life_break_linkens_and_roshan() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dist(a: Vec2, b: Vec2) -> i32 {
+        let raw = bota_core::isqrt64(a.distance_squared(b).max(0));
+        (raw / i64::from(Fixed::ONE.raw)) as i32
+    }
+
+    // 01: Inner Fire knocks enemy at 450u back by exact 25u.
+    let (mut s, [huskar, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::HUSKAR)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::INNER_FIRE, 1)
+                .learn(Ab::LIFE_BREAK, 1),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(450))
+                .item("item_sphere"),
+        ])
+        .build();
+    let before = s.view(axe).pos;
+    s.hero(huskar).cast(Ab::INNER_FIRE).until_cast();
+    s.advance(secs(1.3));
+    assert!(s.view(axe).has_effect(Ef::HUSKAR_INNER_FIRE_DISARM));
+    assert!((24..=26).contains(&dist(before, s.view(axe).pos)));
+
+    // 02: Life Break triggers Linken's Sphere on cast without leaping.
+    s.hero(axe).at(arena_east(500)).stop();
+    let h_start = s.view(huskar).pos;
+    s.hero(huskar).cast_on(Ab::LIFE_BREAK, axe).until_cast();
+    assert!(!s.view(huskar).has_effect(Ef::HUSKAR_LIFE_BREAK_CHARGE));
+    assert!(dist(h_start, s.view(huskar).pos) < 5);
+    assert!(!s.view(axe).item_ready("item_sphere"));
+
+    // 03: Life Break deals 0 damage to Roshan (after popping Spell Block with Dagon).
+    s.start_game();
+    s.hero(huskar).item("item_dagon");
+    let rpos = s
+        .full_view()
+        .units()
+        .find(|u| u.kind == UnitKind::Roshan)
+        .expect("Roshan")
+        .pos;
+    s.hero(huskar).at(rpos + Vec2::from_ints(120, 0)).stop();
+    let roshan_id = s
+        .view_of(huskar)
+        .units()
+        .find(|u| u.kind == UnitKind::Roshan)
+        .expect("Huskar sees Roshan")
+        .id;
+    s.hero(huskar)
+        .use_item_on("item_dagon", roshan_id)
+        .until_cast();
+    s.advance(ms(200));
+    s.hero(huskar).refresh();
+    let hp0 = s.view_of(huskar).unit(roshan_id).unwrap().hp;
+    let m0 = s.checkpoint();
+    s.hero(huskar)
+        .cast_on(Ab::LIFE_BREAK, roshan_id)
+        .until_cast();
+    s.wait_until(secs(1.5), "Life Break lands on Roshan", |s| {
+        s.view_of(huskar)
+            .unit(roshan_id)
+            .is_some_and(|u| u.has_effect(Ef::HUSKAR_LIFE_BREAK_SLOW))
+    });
+    assert_eq!(
+        s.events_for(huskar)
+            .since(m0)
+            .damaged_unit(roshan_id)
+            .by(Inflictor::Ability(Ab::LIFE_BREAK))
+            .total(),
+        0,
+        "Life Break deals 0 damage to Roshan"
+    );
+    assert!(s.view_of(huskar).unit(roshan_id).unwrap().hp >= hp0);
+}
+
+/// H2-002: Huskar Cauterize (Shard Berserker's Blood active) health cost must be reduced by
+/// Magic Resistance (live Dota 7.42a confirmed: 204 -> 121 with 2x Cloak).
+#[test]
+fn huskar_cauterize_health_cost_is_reduced_by_magic_resistance() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [huskar, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(15)
+            .learn(AbilityId::BERSERKERS_BLOOD, 4)
+            .shard()
+            .items([ItemId::CLOAK; 2]),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let hp_before = s.view(huskar).hp;
+    s.hero(huskar)
+        .cast(AbilityId::BERSERKERS_BLOOD)
+        .until_cast();
+    let spent = hp_before - s.view(huskar).hp;
+    // Raw 30% of hp_before vs MR-reduced (~50% MR -> ~15% of hp_before).
+    let raw_30pct = hp_before * 30 / 100;
+    assert!(
+        spent < raw_30pct * 80 / 100,
+        "Huskar Cauterize spent raw ~30% HP ({spent} vs raw {raw_30pct}) ignoring Magic Resistance (H2-002)"
+    );
+}
+
+/// H2-003: Huskar Inner Fire health cost must NOT be amplified by Spell Amplification.
+#[test]
+fn huskar_inner_fire_health_cost_not_amplified_by_spell_amp() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [huskar, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(15)
+            .learn(AbilityId::INNER_FIRE, 4)
+            .refresh(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let hp0 = s.view(huskar).hp;
+    s.hero(huskar).cast(AbilityId::INNER_FIRE).until_cast();
+    let spent_plain = hp0 - s.view(huskar).hp;
+
+    // Give Kaya (pure +10% spell amp, no STR -> same max HP) and recast at same HP.
+    s.hero(huskar).item(ItemId::KAYA).refresh();
+    let hp1 = s.view(huskar).hp;
+    s.hero(huskar).cast(AbilityId::INNER_FIRE).until_cast();
+    let spent_with_kaya = hp1 - s.view(huskar).hp;
+
+    assert!(
+        spent_with_kaya <= spent_plain,
+        "Spell Amp (Kaya) increased Huskar Inner Fire health cost: plain={spent_plain}, kaya={spent_with_kaya} (H2-003)"
+    );
+}

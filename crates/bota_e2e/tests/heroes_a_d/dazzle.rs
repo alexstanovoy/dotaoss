@@ -588,3 +588,305 @@ fn poison_touch_impact_deals_no_instant_damage() {
         .amounts();
     assert_eq!(first_tick, [51]);
 }
+
+#[test]
+fn disarmed_dazzle_deals_spell_damage_without_a_scepter_shadow_wave_attack() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dazzle, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DAZZLE)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hero(dazzle)
+        .control(dazzle, ControlKind::Disarm, secs(4.0));
+    let mark = s.checkpoint();
+    s.hero(dazzle)
+        .cast_on(AbilityId::SHADOW_WAVE, dazzle)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.5));
+    assert!(s.view(dazzle).has_status(StatusFlags::DISARMED));
+    s.events_for(dazzle)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::SHADOW_WAVE)
+        .assert_any();
+    let auto_hits = s
+        .events_for(dazzle)
+        .since(mark)
+        .all()
+        .filter(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged { source: Some(src), target, inflictor: None, .. }
+                    if src == s.view(dazzle).id && target == s.entity_of(dazzle, axe).unwrap()
+            )
+        })
+        .count();
+    assert_eq!(auto_hits, 0);
+}
+
+#[test]
+fn scepter_shadow_wave_accepts_an_enemy_hero_as_its_primary_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dazzle, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DAZZLE)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hero(dazzle)
+        .cast_on(AbilityId::SHADOW_WAVE, axe)
+        .until_cast_within(secs(1.0));
+}
+
+#[test]
+fn through_the_realm_cannot_pull_dazzles_rooted_body() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dazzle, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DAZZLE)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .shard()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(9000, 5000)),
+        ])
+        .build();
+    s.hero(dazzle)
+        .cast_on(AbilityId::NOTHL_PROJECTION, Vec2::from_ints(8400, 5000))
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.0), "Nothl body exists", |srv| {
+        srv.find_unit(dazzle, |u| {
+            u.effects
+                .iter()
+                .any(|e| e.id == EffectId::NOTHL_PROJECTION_BODY)
+        })
+        .is_some()
+    });
+    let body = s.require_unit(dazzle, |u| {
+        u.effects
+            .iter()
+            .any(|e| e.id == EffectId::NOTHL_PROJECTION_BODY)
+    });
+    let start = s.unit_view(body).pos;
+    s.wait_until(secs(2.0), "Nothl spirit separates from body", |srv| {
+        !srv.view(dazzle).pos.within(start, Fixed::from_int(200))
+    });
+    s.hero(dazzle).control(body, ControlKind::Root, secs(4.0));
+    assert!(s.unit_view(body).has_status(StatusFlags::ROOTED));
+    assert!(!s.view(dazzle).pos.within(start, Fixed::from_int(200)));
+
+    let _ = s.hero(dazzle).try_cast(AbilityId::THROUGH_THE_REALM);
+    s.advance(secs(0.4));
+    assert!(
+        s.unit_view(body)
+            .pos
+            .within(start, Fixed::from_ratio(1, 100))
+    );
+}
+
+/// S09-01: Dazzle Nothl Projection preserves active physical-body stuns when projection ends.
+#[test]
+fn dazzle_nothl_projection_end_preserves_body_stun() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dazzle, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DAZZLE)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::NOTHL_PROJECTION, 1),
+            SeatSpec::dire(HeroId::LION).at(ARENA_WEST + Vec2::from_ints(150, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[dazzle, lion], secs(15.0));
+
+    s.hero(dazzle)
+        .cast_on(
+            AbilityId::NOTHL_PROJECTION,
+            ARENA_WEST + Vec2::from_ints(-450, 0),
+        )
+        .until_cast();
+    s.wait_for_effect(dazzle, EffectId::NOTHL_PROJECTION_SOUL, secs(1.0));
+
+    // Past the 1.0s minimum projection duration, stun the physical body for 6.0s.
+    s.advance(secs(1.1));
+    let body_id = s
+        .view_of(lion)
+        .units()
+        .find(|u| u.team == Team::Radiant && u.has_effect(EffectId::NOTHL_PROJECTION_BODY))
+        .expect("Dazzle physical body visible to Dire")
+        .id;
+    let body = s.unit_handle(lion, body_id);
+    s.hero(lion).control(body, ControlKind::Stun, secs(6.0));
+    assert!(s.unit_view(body).is_stunned());
+
+    s.hero(dazzle)
+        .cast(AbilityId::NOTHL_PROJECTION_END)
+        .until_cast();
+    s.wait_for_effect_end(dazzle, EffectId::NOTHL_PROJECTION_SOUL, secs(2.0));
+    assert!(
+        s.view(dazzle).is_stunned(),
+        "Dazzle must inherit the physical body's remaining stun when Nothl Projection ends"
+    );
+}
+
+/// S09-02: Non-Dazzle ally heals on Dazzle's Nothl Projection physical body persist on shared HP.
+#[test]
+fn dazzle_nothl_projection_body_preserves_ally_heal() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dazzle, omni, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DAZZLE)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::NOTHL_PROJECTION, 1),
+            SeatSpec::radiant(HeroId::OMNIKNIGHT)
+                .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                .level(7)
+                .learn(AbilityId::PURIFICATION, 4),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2250, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[dazzle, omni, axe], secs(15.0));
+
+    s.hero(dazzle).set_pools(40, 100);
+    let hp_before = s.view(dazzle).hp;
+
+    s.hero(dazzle)
+        .cast_on(
+            AbilityId::NOTHL_PROJECTION,
+            ARENA_WEST + Vec2::from_ints(-450, 0),
+        )
+        .until_cast();
+    s.wait_for_effect(dazzle, EffectId::NOTHL_PROJECTION_SOUL, secs(1.0));
+
+    let body_id = s
+        .view_of(omni)
+        .units()
+        .find(|u| u.team == Team::Radiant && u.has_effect(EffectId::NOTHL_PROJECTION_BODY))
+        .expect("physical body visible to ally Omniknight")
+        .id;
+    let body = s.unit_handle(omni, body_id);
+    s.hero(omni)
+        .cast_on(AbilityId::PURIFICATION, body)
+        .until_cast();
+    s.advance(secs(1.0));
+
+    let expected_hp = (hp_before + 270).min(s.view(dazzle).max_hp);
+    assert!(
+        s.view(dazzle).hp >= expected_hp,
+        "ally L4 Purification on physical body must persist onto Dazzle's shared HP: before={hp_before}, after={}, expected>={expected_hp}",
+        s.view(dazzle).hp
+    );
+}
+
+/// S09-03: Nothl Projection travels at 1700 u/s rather than instant-blinking 450u.
+#[test]
+fn dazzle_nothl_projection_travels_at_1700_speed_not_instant_blink() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const FAR_FOG: Vec2 = Vec2::from_ints(2000, 14000);
+    fn fixed_dist(a: Vec2, b: Vec2) -> Fixed {
+        Fixed {
+            raw: bota_core::isqrt64(a.distance_squared(b)) as i32,
+        }
+    }
+
+    let (mut s, [dazzle, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DAZZLE)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::NOTHL_PROJECTION, 1),
+            SeatSpec::dire(HeroId::AXE).at(FAR_FOG),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[dazzle, axe], secs(15.0));
+
+    let start_pos = s.view(dazzle).pos;
+    let dest = ARENA_WEST + Vec2::from_ints(450, 0);
+    s.hero(dazzle)
+        .cast_on(AbilityId::NOTHL_PROJECTION, dest)
+        .until_cast();
+    s.wait_for_effect(dazzle, EffectId::NOTHL_PROJECTION_SOUL, secs(1.0));
+
+    let dist = fixed_dist(s.view(dazzle).pos, start_pos);
+    assert!(
+        dist > Fixed::ZERO && dist < Fixed::from_int(120),
+        "Nothl Projection must travel at 1700 u/s (~57 u/tick), not instant-blink 450u; got dist={dist:?}"
+    );
+    s.advance(secs(0.35));
+    assert_eq!(s.view(dazzle).pos, dest);
+}

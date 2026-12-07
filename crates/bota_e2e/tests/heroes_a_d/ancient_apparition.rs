@@ -577,3 +577,255 @@ fn l25_aoe_cold_feet_projects_point_aim_and_casts_at_ground_point() {
         .until_effect(foe, EffectId::COLD_FEET);
     assert!(s.unit_view(creep).has_effect(EffectId::COLD_FEET));
 }
+
+#[test]
+fn ancient_apparition_without_bone_chill_talent_does_not_mark_neutral() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 5. Ancient Apparition without Bone Chill talent does not mark Centaur Outrunner.
+    let (mut saa, [aa, _axea]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::ANCIENT_APPARITION)
+                .at(ARENA)
+                .learn(Ab::COLD_FEET, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let (centaur, cpos) = saa.spawn_camp_neutral(aa, NeutralKind::CentaurOutrunner);
+    saa.hero(aa).at(cpos + Vec2::from_ints(180, 0)).stop();
+    let centaur_id = saa
+        .view_of(aa)
+        .units()
+        .find(|u| u.neutral_creep == Some(NeutralKind::CentaurOutrunner.id()))
+        .expect("AA sees Centaur Outrunner")
+        .id;
+    let maa = saa.checkpoint();
+    saa.hero(aa).cast_on(Ab::COLD_FEET, centaur_id).until_cast();
+    saa.advance(secs(1.0));
+    assert!(saa.events_for(aa).since(maa).all().any(|e| matches!(
+        e.kind,
+        EventKind::Damaged { target, inflictor: Some(Inflictor::Ability(Ab::COLD_FEET)), amount, .. }
+            if target == centaur_id && amount > 0
+    )));
+    assert!(!saa.unit_view(centaur).has_effect(Ef::BONE_CHILL_DEBUFF));
+}
+
+#[test]
+fn ancient_apparition_ice_blast_credits_ally_who_crosses_shatter_threshold() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [aa, lina, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ANCIENT_APPARITION)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::radiant(HeroId::LINA)
+                .at(Vec2::from_ints(8075, 5150))
+                .learn(AbilityId::DRAGON_SLAVE, 1),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(8550, 5000)),
+        ])
+        .build();
+    s.hero(aa)
+        .control(aa, bota_proto::ControlKind::Disarm, secs(15.0));
+    let axe_pos = s.view(axe).pos;
+    s.hero(aa).face_toward(axe_pos);
+    s.hero(aa).cast_on(AbilityId::ICE_BLAST, axe_pos);
+    s.advance(secs(0.47));
+    s.hero(aa)
+        .cast(AbilityId::ICE_BLAST_RELEASE)
+        .until_effect(axe, EffectId::ICE_BLAST);
+    s.hero(axe).set_pools(20, 100);
+    let axe_id = s.entity_of(aa, axe).unwrap();
+    let lina_id = s.entity_of(aa, lina).unwrap();
+    let mark = s.checkpoint();
+    s.hero(lina)
+        .at(axe_pos + Vec2::from_ints(-200, 0))
+        .face_toward(axe_pos);
+    s.hero(lina).cast_on(AbilityId::DRAGON_SLAVE, axe_pos);
+    s.wait_for_death(axe, secs(1.2));
+    let credit = s
+        .events_for(aa)
+        .since(mark)
+        .all()
+        .find_map(|e| match &e.kind {
+            EventKind::Died {
+                unit,
+                credited_hero,
+                ..
+            } if *unit == axe_id => credited_hero.as_deref().copied(),
+            _ => None,
+        });
+    assert_eq!(credit, Some(lina_id));
+}
+
+#[test]
+fn ancient_apparition_bone_chill_stacks_expire_independently() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [aa, axe]) = TestServer::builder()
+        .arena_defaults()
+        .wtf(true)
+        .seats([
+            SeatSpec::radiant(HeroId::ANCIENT_APPARITION)
+                .at(ARENA_WEST)
+                .learn(AbilityId::CHILLING_TOUCH, 1),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 250)),
+        ])
+        .build();
+    s.hero(aa)
+        .cast_on(AbilityId::CHILLING_TOUCH, axe)
+        .until_effect(axe, EffectId::BONE_CHILL_DEBUFF);
+    s.hero(aa).stop();
+    let first_at = s.game_time();
+    s.advance(secs(2.0));
+    s.hero(aa).cast_on(AbilityId::CHILLING_TOUCH, axe);
+    s.wait_until(secs(1.5), "2 Bone Chill stacks", |s| {
+        s.view(axe).effect_stacks(EffectId::BONE_CHILL_DEBUFF) == Some(2)
+    });
+    s.hero(aa).stop();
+    let remaining = (first_at + secs(4.15)).saturating_sub(s.game_time());
+    s.advance(remaining);
+    assert_eq!(
+        s.view(axe).effect_stacks(EffectId::BONE_CHILL_DEBUFF),
+        Some(1)
+    );
+}
+
+#[test]
+fn ice_blast_does_not_shatter_illusions() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ModifierSpec;
+    use bota_proto::Target;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [aa, naga]) =
+        TestServer::arena_duel_at(HeroId::ANCIENT_APPARITION, HeroId::NAGA_SIREN, 1200);
+    s.hero(aa)
+        .level(18)
+        .skills(&[(AbilityId::ICE_BLAST, 3)])
+        .at(ARENA_WEST)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0));
+    s.hero(naga)
+        .level(18)
+        .skills(&[(AbilityId::MIRROR_IMAGE, 1)])
+        .at(arena_east(400))
+        .stop();
+    s.hero(naga).cast(AbilityId::MIRROR_IMAGE).until_cast();
+    s.wait_until(secs(2.0), "Dire Mirror Image spawns", |s| {
+        !s.illusions_on_team(naga, Team::Dire).is_empty()
+    });
+    let illu = s.illusions_on_team(naga, Team::Dire)[0];
+    // Move real Naga away; keep illusion rooted at its spot below 12% shatter threshold with high MR so base impact doesn't kill it.
+    s.hero(naga).at(arena_east(1800)).stop();
+    s.unit(illu)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .set_pools(11, 100)
+        .apply_modifier(
+            Target::None,
+            ModifierSpec {
+                magic_resist: 9_800,
+                ..ModifierSpec::NOMINAL
+            },
+            secs(10.0),
+        );
+    let illu_pos = s.unit_view(illu).pos;
+    let max_hp = s.unit_view(illu).max_hp;
+    let hp0 = s.unit_view(illu).hp;
+    assert!(hp0 > 30 && i64::from(hp0) * 100 <= i64::from(max_hp) * 12);
+
+    let mark = s.checkpoint();
+    let d = illu_pos - s.view(aa).pos;
+    let dist = (i64::from(d.x.to_int()).pow(2) + i64::from(d.y.to_int()).pow(2)).isqrt() as i32;
+    let travel_ms = ((dist * 1000 / 1500).saturating_sub(33)).max(33) as u64;
+    s.hero(aa)
+        .cast_on(AbilityId::ICE_BLAST, illu_pos)
+        .until_cast();
+    s.advance(ms(travel_ms));
+    s.hero(aa).cast(AbilityId::ICE_BLAST_RELEASE).until_cast();
+    s.advance(secs(1.5));
+
+    let illu_id = illu.id();
+    let hit = s.events_for(naga).since(mark).all().any(|e| {
+        matches!(e.kind, EventKind::Damaged { inflictor: Some(Inflictor::Ability(AbilityId::ICE_BLAST)), target, .. } if target == illu_id)
+    });
+    let shattered = s.events_for(naga).since(mark).all().any(|e| {
+        matches!(e.kind, EventKind::Damaged { inflictor: Some(Inflictor::Ability(AbilityId::ICE_BLAST)), target, kind: DamageKind::Pure, removal: true, .. } if target == illu_id)
+    });
+    assert!(hit, "Ice Blast must impact the Dire illusion");
+    assert!(
+        !shattered && s.try_unit_view(illu).is_some(),
+        "Ice Blast must not shatter illusions"
+    );
+}
+
+#[test]
+fn aoe_cold_feet_talent_does_not_trigger_linkens_sphere() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::TalentSlot;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [aa, axe]) =
+        TestServer::arena_duel_at(HeroId::ANCIENT_APPARITION, HeroId::AXE, 300);
+    s.hero(aa)
+        .level(25)
+        .skills(&[(AbilityId::COLD_FEET, 4)])
+        .talent(TalentSlot(7));
+    s.hero(axe)
+        .item(ItemId::LINKENS_SPHERE)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(300));
+    s.hero(aa).cast_on(AbilityId::COLD_FEET, axe).until_cast();
+    s.advance(ms(500));
+    assert!(s.view(axe).has_effect(EffectId::COLD_FEET));
+    assert_eq!(s.view(axe).item(ItemId::LINKENS_SPHERE).cooldown_left, 0);
+}

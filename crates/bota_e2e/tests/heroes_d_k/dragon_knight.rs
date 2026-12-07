@@ -321,3 +321,187 @@ fn dragon_knight_abilities_work_on_non_dk_body_in_ability_draft() {
     assert!(s.ability_damage_since(lion, mark, AbilityId::DRAGON_TAIL, foe) > 0);
     assert!(s.view(foe).is_stunned());
 }
+
+#[test]
+fn dragon_tail_has_base_splash_without_wyrms_wrath() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dk, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DRAGON_KNIGHT)
+                .at(ARENA_WEST + Vec2::from_ints(-105, 0))
+                .learn(AbilityId::DRAGON_TAIL, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(ARENA_WEST + Vec2::from_ints(250, 0))
+                .item("item_phase_boots"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[dk, axe, sven], secs(15.0));
+
+    s.hero(sven).use_item("item_phase_boots").until_cast();
+    s.hero(sven).at(ARENA_WEST + Vec2::from_ints(0, 40)).hold();
+    assert!(
+        s.view(axe)
+            .pos
+            .within(s.view(sven).pos, bota_proto::Fixed::from_int(50))
+    );
+
+    let mark = s.checkpoint();
+    s.hero(dk).cast_on(AbilityId::DRAGON_TAIL, axe).until_cast();
+    s.advance(secs(1.0));
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::DRAGON_TAIL))
+        .assert_any();
+    s.events_for(sven)
+        .since(mark)
+        .damaged(sven)
+        .by(Inflictor::Ability(AbilityId::DRAGON_TAIL))
+        .assert_any();
+}
+
+#[test]
+fn dragon_knight_elder_dragon_form_increases_breathe_fire_cast_range_by_350() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+
+    let (mut s, [dk, _axe]) = TestServer::arena_duel_at(HeroId::DRAGON_KNIGHT, HeroId::AXE, 1200);
+    s.hero(dk).level(18).skills(&[
+        (AbilityId::BREATHE_FIRE, 4),
+        (AbilityId::ELDER_DRAGON_FORM, 3),
+    ]);
+    assert_eq!(
+        s.view(dk).ability(AbilityId::BREATHE_FIRE).range,
+        Some(1000)
+    );
+    s.hero(dk).cast(AbilityId::ELDER_DRAGON_FORM).until_cast();
+    assert!(s.view(dk).has_effect(EffectId::ELDER_DRAGON_FORM));
+    assert_eq!(
+        s.view(dk).ability(AbilityId::BREATHE_FIRE).range,
+        Some(1350)
+    );
+}
+
+#[test]
+fn dragon_knight_elder_dragon_splash_does_not_apply_wyrms_wrath_to_secondary_targets() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [dk, axe, sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DRAGON_KNIGHT)
+                .at(ARENA_WEST)
+                .level(18)
+                .learn(AbilityId::WYRMS_WRATH, 4)
+                .learn(AbilityId::ELDER_DRAGON_FORM, 2),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(300)),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(450)),
+        ])
+        .build();
+    s.hero(axe)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(300));
+    s.hero(sven)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(450));
+    s.hero(dk).cast(AbilityId::ELDER_DRAGON_FORM).until_cast();
+    let mark = s.checkpoint();
+    s.hero(dk).attack(axe).until_hit();
+    s.hero(dk).stop();
+    s.advance(ms(200));
+    assert!(s.ability_damage_since(dk, mark, AbilityId::WYRMS_WRATH, axe) > 0);
+    assert_eq!(
+        s.ability_damage_since(dk, mark, AbilityId::WYRMS_WRATH, sven),
+        0
+    );
+}
+
+/// M7 / heroes-01 H01-183: Dragon Knight's Elder Dragon Form must increase Fireball cast range by +350 (600 -> 950).
+#[test]
+fn dragon_knight_elder_dragon_form_extends_fireball_cast_range_by_350() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [dk, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT)
+            .level(18)
+            .max_abilities()
+            .shard(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    assert_eq!(
+        s.view(dk).ability_range(AbilityId::FIREBALL),
+        600,
+        "Fireball cast range in human form"
+    );
+    s.hero(dk).cast(AbilityId::ELDER_DRAGON_FORM).until_cast();
+    assert_eq!(
+        s.view(dk).ability_range(AbilityId::FIREBALL),
+        950,
+        "Dota 7.42a: Elder Dragon Form must increase Fireball cast range by +350 (600 -> 950)"
+    );
+}
+
+/// M8 / heroes-01 H01-180: Dragon Knight's Breathe Fire must reduce TOTAL attack damage (including bonus
+/// damage such as Divine Rapier), not just base attack damage.
+#[test]
+fn dragon_knight_breathe_fire_reduces_total_attack_damage_including_bonus() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [dk, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT).level(13).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(13)
+            .max_abilities()
+            .item(ItemId::RAPIER),
+    ])
+    .passive()
+    .build();
+
+    let atk_before = s.view(axe).attack_damage;
+    assert!(
+        atk_before >= 300,
+        "setup: Axe with Divine Rapier must have >=300 attack damage, got {atk_before}"
+    );
+    let pos = s.view(axe).pos;
+    s.hero(dk)
+        .cast_on(AbilityId::BREATHE_FIRE, pos)
+        .until_damage_on(axe);
+    let atk_after = s.view(axe).attack_damage;
+    let reduction = atk_before - atk_after;
+    // Lv4 Breathe Fire is -30% total damage -> ~100 reduction on ~343 total (vs ~30 if base-only).
+    assert!(
+        reduction >= 80,
+        "Dota 7.42a: Breathe Fire must reduce TOTAL attack damage including Rapier; before={atk_before}, after={atk_after}, reduction={reduction}"
+    );
+}

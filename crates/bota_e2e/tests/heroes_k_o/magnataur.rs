@@ -414,3 +414,169 @@ fn reverse_polarity_bkb_piercing_pull_stun_damage_l15r_stats_and_l25l_duration()
     );
     s.wait_for_effect_end(foe, EffectId::MAGNATAUR_RP_STUN, secs(1.2));
 }
+
+#[test]
+fn magnus_l25_shockwave_return_distance_talent_does_not_extend_outgoing_reach() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 5. Magnus L25 Shockwave +200 return distance talent does not extend outgoing reach.
+    let (mut sm, [magnus, axem]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::MAGNATAUR)
+                .at(ARENA)
+                .level(25)
+                .max_abilities()
+                .talent(bota_proto::TalentSlot(7)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1510)),
+        ])
+        .build();
+    let mm = sm.checkpoint();
+    sm.hero(magnus)
+        .cast_on(Ab::SHOCKWAVE, arena_east(800))
+        .until_cast();
+    sm.advance(secs(1.2));
+    assert!(
+        !sm.events_for(magnus)
+            .since(mm)
+            .damaged(axem)
+            .by(Inflictor::Ability(Ab::SHOCKWAVE))
+            .any(),
+        "+200 return distance must not extend outgoing Shockwave"
+    );
+}
+
+#[test]
+fn empower_cannot_be_cast_on_magnus_himself() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [mag, _foe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MAGNATAUR)
+                .at(ARENA_WEST)
+                .learn(AbilityId::EMPOWER, 1),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let mark = s.checkpoint();
+    let _ = s.hero(mag).try_cast_on(AbilityId::EMPOWER, mag);
+    s.advance(secs(0.6));
+    s.events_for(mag)
+        .since(mark)
+        .casts()
+        .by_seat(mag)
+        .ability(AbilityId::EMPOWER)
+        .assert_none();
+}
+
+#[test]
+fn reverse_polarity_recast_adds_a_second_all_attributes_talent_stack() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [mag, _foe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MAGNATAUR)
+                .at(ARENA_WEST)
+                .level(15)
+                .learn(AbilityId::REVERSE_POLARITY, 1)
+                .talent(TalentSlot(3)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let original = s.view(mag).attributes.strength;
+    let mark = s.checkpoint();
+    s.hero(mag)
+        .cast(AbilityId::REVERSE_POLARITY)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.2));
+    assert_eq!(
+        s.view(mag).attributes.strength - original,
+        Fixed::from_int(14)
+    );
+
+    s.hero(mag).refresh_hero(true, false);
+    s.hero(mag)
+        .cast(AbilityId::REVERSE_POLARITY)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.2));
+    assert_eq!(
+        s.events_for(mag)
+            .since(mark)
+            .casts()
+            .by_seat(mag)
+            .ability(AbilityId::REVERSE_POLARITY)
+            .count(),
+        2
+    );
+    assert_eq!(
+        s.view(mag).attributes.strength - original,
+        Fixed::from_int(28)
+    );
+}
+
+/// H2-112: Magnus `Solid Core` (50% knockback resistance) must reduce enemy ability knockbacks
+/// (such as Sniper's Concussive Grenade) by 50% vs a normal hero.
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn magnus_solid_core_reduces_enemy_concussive_grenade_knockback_by_half() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::dist;
+
+    let (mut s, [magnus, sven, sniper]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR).east(350), // 100u east of impact (8250, 5000)
+        Seat::rad(HeroId::SVEN).east(150),      // 100u west of impact (8250, 5000)
+        Seat::dire(HeroId::SNIPER).east(0).level(10).shard(),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let mag0 = s.view(magnus).pos;
+    let sven0 = s.view(sven).pos;
+    s.hero(sniper)
+        .cast_on(AbilityId::CONCUSSIVE_GRENADE, arena_east(250))
+        .until_cast();
+    s.wait_forced_move(sven);
+    s.wait_forced_move_end(sven);
+    s.wait_forced_move_end(magnus);
+
+    let sven_moved = dist(s.view(sven).pos, sven0);
+    let mag_moved = dist(s.view(magnus).pos, mag0);
+    // sniper_concussive_grenade knockback_distance 475; Solid Core halves it.
+    assert!(
+        (sven_moved - 475.0).abs() < 1e-3,
+        "Sniper Concussive Grenade must knock Sven back 475u, got {sven_moved}"
+    );
+    assert!(
+        (mag_moved - 237.5).abs() < 1e-3,
+        "Magnus Solid Core must cut Concussive Grenade knockback by 50% (237.5u), got {mag_moved} (H2-112)"
+    );
+}

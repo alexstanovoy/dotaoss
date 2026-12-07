@@ -565,3 +565,171 @@ fn chain_frost_linger_respects_fow_stays_anchored_after_death_and_cleans_up() {
     g.hero(newcomer).at(death_spot + Vec2::from_ints(150, 0));
     g.wait_for_effect(newcomer, EffectId::LICH_CHAINFROST_SLOW, secs(2.0));
 }
+
+#[test]
+fn lich_ice_spire_frost_shield_chain_frost_frost_blast_and_bounty() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let spawn_spire = |ab: Ab| {
+        let (mut s, [lich, drow]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::LICH)
+                    .at(ARENA)
+                    .level(6)
+                    .shard()
+                    .learn(ab, 1),
+                SeatSpec::dire(HeroId::DROW_RANGER).at(arena_east(540)),
+            ])
+            .build();
+        s.hero(lich).control(lich, ControlKind::Disarm, secs(30.0));
+        s.hero(drow).control(drow, ControlKind::Disarm, secs(0.05));
+        s.hero(lich)
+            .cast_on(Ab::ICE_SPIRE, arena_east(320))
+            .until_cast();
+        s.wait_until(secs(1.0), "Ice Spire stands", |s| {
+            s.view_of(lich)
+                .units()
+                .any(|u| u.has_effect(Ef::LICH_ICE_SPIRE))
+        });
+        let spire = s.require_unit(lich, |u| {
+            u.effects.iter().any(|e| e.id == Ef::LICH_ICE_SPIRE)
+        });
+        (s, lich, drow, spire)
+    };
+
+    // 1. Frost Shield pulse restores 1 Ice Spire pip (DOTA_BUG S04-04 settled ruling).
+    {
+        let (mut s, lich, drow, spire) = spawn_spire(Ab::FROST_SHIELD);
+        let full = s.unit_view(spire).hit_health.expect("pip health");
+        s.hero(drow).attack(spire);
+        s.wait_until(secs(2.5), "Drow removes 1 pip", |s| {
+            s.unit_view(spire).hit_health.expect("pip") < full
+        });
+        s.hero(drow).stop();
+        assert_eq!(
+            s.unit_view(spire).hit_health,
+            Some(full - Fixed::from_int(4))
+        );
+        s.hero(lich).cast_on(Ab::FROST_SHIELD, spire).until_cast();
+        s.wait_until(secs(2.0), "Frost Shield restores pip", |s| {
+            s.unit_view(spire).has_effect(Ef::LICH_FROST_SHIELD)
+                && s.unit_view(spire).hit_health == Some(full)
+        });
+    }
+
+    // 2. Chain Frost bounce costs Ice Spire 1 pip.
+    {
+        let (mut s, lich, drow, spire) = spawn_spire(Ab::CHAIN_FROST);
+        let full = s.unit_view(spire).hit_health.expect("pip health");
+        let spire_pos = s.unit_view(spire).pos;
+        let m = s.checkpoint();
+        s.hero(lich).cast_on(Ab::CHAIN_FROST, drow).until_cast();
+        s.wait_until(secs(3.0), "Chain Frost bounces onto Ice Spire", |s| {
+            s.events_for(lich).since(m).all().any(|e| {
+                matches!(
+                    e.kind,
+                    EventKind::Landed { at, inflictor: Inflictor::Ability(Ab::CHAIN_FROST), .. }
+                        if at == spire_pos
+                )
+            })
+        });
+        assert_eq!(
+            s.unit_view(spire).hit_health,
+            Some(full - Fixed::from_int(4))
+        );
+    }
+
+    // 3 & 4. Destroyed Ice Spire casts Frost Blast on nearby Drow and pays 20 unreliable gold.
+    {
+        let (mut s, _lich, drow, spire) = spawn_spire(Ab::FROST_BLAST);
+        s.hero(drow).at(arena_east(470)).stop();
+        let unreliable = |s: &TestServer| {
+            let p = s.player(drow);
+            p.gold.unwrap() - p.reliable_gold.unwrap()
+        };
+        let gold0 = unreliable(&s);
+        let m = s.checkpoint();
+        s.hero(drow).attack(spire);
+        s.wait_for_unit_gone(spire, secs(9.0));
+        s.advance(ms(100));
+        assert_eq!(
+            s.events_for(drow)
+                .since(m)
+                .damaged(drow)
+                .by(Inflictor::Ability(Ab::FROST_BLAST))
+                .count(),
+            1,
+            "destroyed Ice Spire blasts nearby Drow once"
+        );
+        assert_eq!(
+            unreliable(&s) - gold0,
+            20,
+            "Ice Spire pays 20 unreliable gold"
+        );
+    }
+}
+
+#[test]
+fn lich_chain_frost_bounces_to_a_new_target_during_its_linger_window() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lich, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LICH)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(15000, 15000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[lich, axe, sven], secs(15.0));
+
+    let mark = s.checkpoint();
+    s.hero(lich)
+        .cast_on(AbilityId::CHAIN_FROST, axe)
+        .until_cast();
+    s.wait_until(secs(1.5), "Chain Frost hits Axe", |s| {
+        s.events_for(lich)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::CHAIN_FROST))
+            .any()
+    });
+    s.hero(sven).at(ARENA_WEST + Vec2::from_ints(480, 0)).hold();
+    s.wait_until(
+        secs(1.5),
+        "Chain Frost bounces to newly arrived Sven",
+        |s| {
+            s.events_for(lich)
+                .since(mark)
+                .damaged(sven)
+                .by(Inflictor::Ability(AbilityId::CHAIN_FROST))
+                .any()
+        },
+    );
+}

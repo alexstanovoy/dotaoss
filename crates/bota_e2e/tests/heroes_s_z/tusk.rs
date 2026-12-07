@@ -400,3 +400,219 @@ fn tag_team_aura_does_not_add_bonus_damage_through_bkb() {
         .assert_none();
     assert!(!s.view(foe).has_effect(EffectId::TUSK_TAG_TEAM_SLOW));
 }
+
+#[test]
+fn tusk_snowball_ally_boarding_drinking_buddies_and_tag_team_wolf_exclusion() {
+    use bota_client_core::IssuedOrder;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Tusk right-clicking ally during rolling Snowball boards ally; Drinking Buddies +30% MS.
+    {
+        let (mut s, [tusk, sven, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::TUSK)
+                    .at(ARENA)
+                    .learn(Ab::SNOWBALL, 1)
+                    .shard(),
+                SeatSpec::radiant(HeroId::SVEN).at(arena_east(120)),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(600)),
+            ])
+            .build();
+        s.hero(tusk)
+            .cast_on(Ab::SNOWBALL, axe)
+            .until_effect(tusk, Ef::TUSK_SNOWBALL_MOVEMENT);
+        let start = s.view(tusk).pos;
+        s.hero(tusk).cast(Ab::LAUNCH_SNOWBALL).until_cast();
+        s.wait_until(secs(0.5), "Snowball starts rolling", |s| {
+            s.view(tusk).pos != start
+        });
+        assert!(!s.view(sven).has_effect(Ef::TUSK_SNOWBALL_MOVEMENT));
+        let sven_id = s.seen_hero(tusk, sven).id;
+        s.step_issued(
+            tusk,
+            &[IssuedOrder::hero(Order::Move {
+                target: Target::Unit(sven_id),
+            })],
+        );
+        assert!(
+            s.view(sven).has_effect(Ef::TUSK_SNOWBALL_MOVEMENT),
+            "right-click boards ally mid-roll"
+        );
+    }
+    {
+        let (mut s, [tusk, sven, _axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::TUSK).at(ARENA).shard(),
+                SeatSpec::radiant(HeroId::SVEN).at(arena_east(140)),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(1000)),
+            ])
+            .build();
+        let base_ms = s.view(sven).move_speed;
+        s.hero(tusk)
+            .cast_on(Ab::DRINKING_BUDDIES, sven)
+            .until_effect(sven, Ef::TUSK_DRINKING_BUDDIES_BUFF);
+        let expected = base_ms.mul_ratio(130, 100);
+        assert!((s.view(sven).move_speed - expected).abs() <= Fixed::from_ratio(1, 100));
+    }
+
+    // 2. Tusk Tag Team does not proc on another hero's summoned wolf attack.
+    {
+        let (mut s, [tusk, lycan, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::TUSK)
+                    .at(ARENA)
+                    .learn(Ab::TAG_TEAM, 1),
+                SeatSpec::radiant(HeroId::LYCAN)
+                    .at(arena_east(220))
+                    .learn(Ab::SUMMON_WOLVES, 1),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(130)),
+            ])
+            .build();
+        s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+        s.wait_until(secs(1.0), "wolf spawns", |s| {
+            s.view_of(lycan)
+                .units()
+                .any(|u| u.has_effect(Ef::LYCAN_WOLF))
+        });
+        let wolf = s.require_unit(lycan, |u| u.effects.iter().any(|e| e.id == Ef::LYCAN_WOLF));
+        s.hero(tusk)
+            .cast(Ab::TAG_TEAM)
+            .until_effect(axe, Ef::TUSK_TAG_TEAM);
+        let m = s.checkpoint();
+        s.unit(wolf).attack(axe);
+        s.advance(secs(2.2));
+        let axe_id = s.seen_hero(lycan, axe).id;
+        let hits: Vec<Option<Inflictor>> = s
+            .events_for(lycan)
+            .since(m)
+            .all()
+            .filter_map(|e| match e.kind {
+                EventKind::Damaged {
+                    source: Some(src),
+                    target,
+                    inflictor,
+                    ..
+                } if src == wolf.id() && target == axe_id => Some(inflictor),
+                _ => None,
+            })
+            .collect();
+        assert!(hits.contains(&None), "wolf landed ordinary hit");
+        assert!(
+            !hits.contains(&Some(Inflictor::Ability(Ab::TAG_TEAM))),
+            "wolf does not proc Tag Team"
+        );
+    }
+}
+
+#[test]
+fn snowball_windup_leaves_bystanding_allied_hero_outside() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [tusk, cm, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TUSK).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN).at(arena_east(100)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    s.hero(tusk).level(18).max_abilities().at(ARENA_WEST).stop();
+    s.hero(cm).at(arena_east(100)).stop();
+    s.hero(axe)
+        .at(arena_east(450))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(tusk).cast_on(AbilityId::SNOWBALL, axe).until_cast();
+    s.advance(ms(600));
+    assert!(s.view(tusk).has_effect(EffectId::TUSK_SNOWBALL_MOVEMENT));
+    assert!(!s.view(cm).has_effect(EffectId::TUSK_SNOWBALL_MOVEMENT));
+}
+
+#[test]
+fn walrus_kick_damages_enemy_hero_at_landing() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::secs;
+
+    let (mut s, [tusk, axe, pudge]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::TUSK).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+            SeatSpec::dire(HeroId::PUDGE).at(arena_east(1400)),
+        ])
+        .build();
+    s.hero(tusk)
+        .level(18)
+        .max_abilities()
+        .scepter()
+        .at(ARENA_WEST)
+        .stop();
+    s.hero(axe)
+        .at(arena_east(150))
+        .disarm_self(secs(10.0))
+        .stop();
+    s.hero(pudge)
+        .at(arena_offset(1300, 100))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    let mark = s.checkpoint();
+    s.hero(tusk)
+        .cast_on(AbilityId::WALRUS_KICK, axe)
+        .until_cast();
+    s.advance(secs(1.8));
+    assert!(s.ability_damage_since(tusk, mark, AbilityId::WALRUS_KICK, axe) > 0);
+    assert!(
+        s.view(axe)
+            .pos
+            .within(s.view(pudge).pos, Fixed::from_int(250))
+    );
+    assert!(s.ability_damage_since(tusk, mark, AbilityId::WALRUS_KICK, pudge) > 0);
+}
+
+#[test]
+fn tusk_walrus_punch_does_not_apply_removed_40_pct_slow() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+
+    let (mut s, [tusk, axe]) = TestServer::arena_duel_at(HeroId::TUSK, HeroId::AXE, 110);
+    s.hero(tusk).level(6).learn(AbilityId::WALRUS_PUNCH, 1);
+    let base_ms = s.view(axe).move_speed;
+    s.hero(tusk)
+        .cast_on(AbilityId::WALRUS_PUNCH, axe)
+        .until_effect(axe, EffectId::TUSK_WALRUS_PUNCH_AIR);
+    s.hero(tusk).stop();
+    assert_eq!(s.view(axe).move_speed, base_ms);
+}

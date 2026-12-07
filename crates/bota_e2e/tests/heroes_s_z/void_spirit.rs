@@ -512,3 +512,89 @@ fn void_spirit_shard_aether_remnant_true_sight_covers_gaze_segment() {
         "VIS-05: Aether Remnant Shard True Sight reveals invisible Riki near gaze segment end"
     );
 }
+
+#[test]
+fn void_spirit_shard_aether_remnant_creep_burn_deals_50_pct_per_second() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::CreepTier;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [vs, _axe]) = TestServer::arena_duel_at(HeroId::VOID_SPIRIT, HeroId::AXE, 1500);
+    s.hero(vs)
+        .level(8)
+        .learn(AbilityId::AETHER_REMNANT, 4)
+        .item("item_aghanims_shard")
+        .control(vs, ControlKind::Disarm, secs(6.0));
+    let creep_pos = east(ARENA_WEST, 600);
+    let creep = s.spawn_demo_lane_creep(
+        vs,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        creep_pos,
+    );
+    s.hero(vs).stun(creep, secs(6.0));
+    let hp0 = s.unit_view(creep).hp;
+    s.hero(vs).cast_vector(
+        AbilityId::AETHER_REMNANT,
+        east(creep_pos, -100),
+        east(creep_pos, 200),
+    );
+    s.wait_until(secs(2.0), "first burn tick", |s| {
+        s.unit_view(creep).hp < hp0
+    });
+    assert_eq!(hp0 - s.unit_view(creep).hp, 60);
+}
+
+/// H3-266 (M6): `void_spirit_astral_step` instant attacks MUST NOT cleave.
+/// Live Dota 7.42a Run 2: `vs_primary_dmg = 517, vs_secondary_cleave = 0`.
+#[test]
+fn void_spirit_astral_step_instant_attacks_do_not_cleave() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [vs, axe1, axe2]) = TestServer::arena([
+        Seat::rad(HeroId::VOID_SPIRIT)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .item(ItemId::BATTLE_FURY),
+        // Primary Axe on Astral Step path; secondary Axe behind landing inside Battle Fury cone.
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(26),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(500, 0))
+            .level(26),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(20)
+    .build();
+
+    let sec_hp_before = s.view(axe2).hp;
+    s.hero(vs)
+        .cast_on(AbilityId::ASTRAL_STEP, RIVER + Vec2::from_ints(220, 0))
+        .until_damage_on(axe1);
+    assert!(
+        s.view(axe1).hp < s.view(axe1).max_hp,
+        "precondition: Astral Step must hit primary Axe"
+    );
+    assert_eq!(
+        s.view(axe2).hp,
+        sec_hp_before,
+        "Dota 7.42a: Astral Step instant attacks must NOT cleave onto secondary enemy"
+    );
+}

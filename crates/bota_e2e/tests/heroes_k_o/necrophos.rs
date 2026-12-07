@@ -653,12 +653,18 @@ fn death_seeker_speed_is_1100_and_blocked_by_linkens_and_reflected_by_lotus() {
         s.hero(foe)
             .use_item_on(ItemId::LOTUS_ORB, foe)
             .until_completed();
+        let necro_hp0 = s.view(necro).hp;
         s.hero(necro).cast_on(AbilityId::DEATH_SEEKER, foe);
         s.wait_for_status(necro, StatusFlags::OUT_OF_GAME, secs(0.6));
         s.wait_for_status_end(necro, StatusFlags::OUT_OF_GAME, secs(1.2));
         assert!(
             !s.view(necro).has_status(StatusFlags::ETHEREAL),
             "Lotus Orb must NOT reflect Death Seeker onto Necrophos"
+        );
+        assert_eq!(
+            s.view(necro).hp,
+            necro_hp0,
+            "Lotus Orb must NOT reflect Death Seeker damage onto Necrophos"
         );
         assert!(
             s.view(foe).has_status(StatusFlags::ETHEREAL),
@@ -772,4 +778,176 @@ fn heartstopper_aura_decays_at_eldwurms_edda_fifth_rank() {
         "Eldwurm's Edda rank 5 Heartstopper must deal more decay than rank 4 ({r5} vs {r4})"
     );
     let _ = Team::Radiant;
+}
+
+#[test]
+fn necrophos_death_seeker_lands_at_the_cast_position_of_a_moving_ally() {
+    use bota_core::rules;
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [necro, sven, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::NECROPHOS)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .shard()
+                .refresh(),
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(590, 0)),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(1200, 0)),
+        ])
+        .build();
+    let cast_pos = s.view(sven).pos;
+    let mark = s.checkpoint();
+    s.hero(necro)
+        .cast_on(AbilityId::DEATH_SEEKER, sven)
+        .until_cast_within(secs(1.0));
+    s.hero(sven).at(cast_pos + Vec2::from_ints(0, 480));
+    s.advance(secs(2.2));
+    let landed = s
+        .events_for(necro)
+        .since(mark)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Landed {
+                at,
+                inflictor: Inflictor::Ability(AbilityId::DEATH_SEEKER),
+                ..
+            } => Some(at),
+            _ => None,
+        })
+        .expect("Death Seeker landed");
+    assert!(landed.within(cast_pos, rules::units(80)));
+}
+
+/// S10-13: Necrophos Reaper's Scythe does not cancel TP channel on a Debuff Immune enemy.
+#[test]
+fn necrophos_reapers_scythe_does_not_cancel_debuff_immune_channel() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::StatusFlags;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [necro, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::NECROPHOS)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::REAPERS_SCYTHE, 1),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(300, 0))
+                .item("item_black_king_bar"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[necro, axe], secs(15.0));
+
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.wait_for_status(axe, StatusFlags::MAGIC_IMMUNE, secs(0.5));
+    s.hero(axe).refresh_hero(true, false);
+    s.hero(axe).order(Order::Use {
+        slot: ItemSlot(bota_core::rules::TOWN_PORTAL_SLOT as u8),
+        target: Target::None,
+    });
+    s.wait_for_status(axe, StatusFlags::CHANNELLING, secs(0.5));
+
+    s.hero(necro).face_toward(axe);
+    s.hero(necro)
+        .cast_on(AbilityId::REAPERS_SCYTHE, axe)
+        .until_cast();
+    s.advance(secs(0.85));
+    assert!(
+        s.view(axe).has_status(StatusFlags::CHANNELLING),
+        "Reaper's Scythe must not cancel TP channel on Debuff Immune Axe"
+    );
+}
+
+/// H2-176: Necrophos Death Pulse must NOT launch projectiles at invisible enemies.
+#[test]
+fn necrophos_death_pulse_ignores_invisible_enemies() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [necro, bh]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(15)
+            .learn(AbilityId::DEATH_PULSE, 4),
+        Seat::dire(HeroId::BOUNTY_HUNTER)
+            .east(220)
+            .level(15)
+            .learn(AbilityId::SHADOW_WALK, 4),
+    ])
+    .preset(RulePreset::SoloMid)
+    .immortal_heroes(true)
+    .with_fog()
+    .build();
+
+    s.hero(bh).cast(AbilityId::SHADOW_WALK).until_cast();
+    s.wait_status(bh, StatusFlags::INVISIBLE);
+
+    let hp_before = s.view(bh).hp;
+    s.hero(necro).cast(AbilityId::DEATH_PULSE).until_cast();
+    s.advance(secs(1.5));
+    assert_eq!(
+        s.view(bh).hp,
+        hp_before,
+        "Death Pulse hit an invisible enemy without true sight (H2-176)"
+    );
+}
+
+/// H2-174: Necrophos Reaper's Scythe stun duration (1.5s) must ignore Status Resistance
+/// (live Dota 7.42a confirmed: `duration = 1.55` even with 24.4% Status Resistance).
+#[test]
+fn necrophos_reapers_scythe_stun_ignores_status_resistance() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [necro, axe]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(12)
+            .learn(AbilityId::REAPERS_SCYTHE, 2),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(15)
+            .items([ItemId::SANGE_AND_YASHA; 2]),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(necro).cast_on(AbilityId::REAPERS_SCYTHE, axe);
+    s.wait_status(axe, StatusFlags::STUNNED);
+    let t0 = s.game_time();
+    s.wait_status_end(axe, StatusFlags::STUNNED);
+    let stun_dur = s.game_time() - t0;
+    // 1.5s full duration; with status resistance reduction it drops to <= 1.2s.
+    assert!(
+        stun_dur >= ms(1430),
+        "Reaper's Scythe stun was shortened by Status Resistance to {stun_dur:?} (expected 1.5s) (H2-174)"
+    );
 }

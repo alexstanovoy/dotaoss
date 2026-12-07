@@ -481,3 +481,132 @@ fn antimage_mana_void_ministun_aoe_bkb_single_widening_linkens_lotus_and_talents
         secs(0.0)
     );
 }
+
+#[test]
+fn antimage_empowered_mana_break_blocks_arcane_blink_mana_gain() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [am, lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ANTIMAGE)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter()
+                .refresh(),
+            SeatSpec::dire(HeroId::LINA)
+                .at(ARENA_EAST)
+                .item("item_arcane_blink"),
+        ])
+        .build();
+    s.hero(am)
+        .cast_on(AbilityId::ANTIMAGE_BLINK, Vec2::from_ints(8140, 5000))
+        .until_cast_within(secs(1.0));
+    s.hero(am)
+        .attack(lina)
+        .until_effect(lina, EffectId::EMPOWERED_MANA_BREAK_DEBUFF);
+    s.hero(am).stop();
+    let before = s.view(lina).mana;
+    assert!(s.view(lina).max_mana - before > 20);
+    // Wait past Blink's 3s damage cooldown while Empowered Mana Break (6s) is still active.
+    s.advance(secs(3.1));
+    assert!(
+        s.view(lina)
+            .has_effect(EffectId::EMPOWERED_MANA_BREAK_DEBUFF)
+    );
+    let dest = Vec2::from_ints(8400, 5000);
+    s.hero(lina)
+        .face_toward(dest)
+        .use_item_on("item_arcane_blink", dest)
+        .until_cast_within(secs(1.0));
+    assert_eq!(s.view(lina).pos, dest);
+    assert_eq!(s.view(lina).mana, before);
+}
+
+#[test]
+fn antimage_mana_void_mini_stuns_all_enemies_in_aoe() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [am, sven, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ANTIMAGE)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::MANA_VOID, 1),
+            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 200)),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 340)),
+        ])
+        .build();
+    s.hero(sven).set_pools(100, 50);
+    s.hero(axe).set_pools(100, 50);
+    s.hero(am).cast_on(AbilityId::MANA_VOID, sven);
+    s.wait_until(secs(1.0), "Mana Void mini-stuns primary target", |s| {
+        s.view(sven).has_status(StatusFlags::STUNNED)
+    });
+    assert!(
+        s.view(axe).has_status(StatusFlags::STUNNED),
+        "Mana Void must also mini-stun secondary enemies within 500 AoE"
+    );
+}
+
+/// M6 / heroes-01 H01-024: Anti-Mage Mana Void cast into Lotus Orb must reflect ONCE, not twice.
+#[test]
+fn antimage_mana_void_reflects_only_once_against_lotus_orb() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [am, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(18)
+            .max_abilities()
+            .pools(100, 40),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(18)
+            .max_abilities()
+            .item(ItemId::LOTUS_ORB)
+            .pools(100, 20),
+    ])
+    .passive()
+    .build();
+
+    s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
+    let hits = s
+        .measure(am, |s| {
+            s.hero(am)
+                .cast_on(AbilityId::MANA_VOID, axe)
+                .until_damage_on(am);
+            s.advance(secs(1.0));
+        })
+        .damaged(am)
+        .by_ability(AbilityId::MANA_VOID)
+        .positive()
+        .amounts();
+    assert_eq!(
+        hits.len(),
+        1,
+        "Dota 7.42a: Mana Void vs Lotus Orb must reflect ONCE, not twice; got {} hits: {hits:?}",
+        hits.len()
+    );
+}

@@ -1030,3 +1030,83 @@ fn an_arcane_curse_its_target_lengthens_stays_within_its_full_length_for_clients
     // Advancing steps validates every subsequent spectator + seat ClientSession snapshot cleanly.
     s.advance(ms(150));
 }
+
+#[test]
+fn silencer_brain_drain_caps_at_base_int_minus_one() {
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 6. Silencer Brain Drain caps at base INT - 1 (never steals Mystic Staff bonus INT).
+    {
+        let (mut s, [silencer, pa]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::SILENCER).at(ARENA),
+                SeatSpec::dire(HeroId::PHANTOM_ASSASSIN)
+                    .at(arena_east(300))
+                    .item("item_mystic_staff"),
+            ])
+            .build();
+        for _ in 0..16 {
+            s.hero(pa).suicide();
+            s.advance(ms(100));
+            s.hero(pa).respawn().at(arena_east(300)).stop();
+        }
+        let stolen = s
+            .view(silencer)
+            .effect_stacks(Ef::BRAIN_DRAIN_GAIN)
+            .unwrap_or(0);
+        assert!(
+            stolen <= 14,
+            "Brain Drain caps at 14 from L1 PA (15 base INT), got {stolen}"
+        );
+    }
+}
+
+/// H3-094 (M4): `silencer_glaives_of_wisdom` must NOT steal Intelligence from enemy illusions.
+/// Live Dota 7.42a Run 1: `silencer_int_gained_from_illu = 0`.
+#[test]
+fn silencer_glaives_of_wisdom_does_not_steal_int_from_illusion() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Order;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [silencer, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .at(RIVER)
+            .level(15)
+            .max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(300, 0))
+            .level(15)
+            .item(ItemId::MANTA),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(13)
+    .build();
+
+    let ills = s.spawn_manta_illusions(axe);
+    let int_before = s.view(silencer).attributes.intelligence;
+    let glaives = s.view(silencer).ability_slot(AbilityId::GLAIVES_OF_WISDOM);
+    s.hero(silencer).order(Order::ToggleAuto { slot: glaives });
+    s.hero(silencer).attack(ills[0]).until_hit_on(ills[0]);
+
+    assert_eq!(
+        s.view(silencer).attributes.intelligence,
+        int_before,
+        "Dota 7.42a: Glaives of Wisdom must NOT steal INT from enemy illusions"
+    );
+}

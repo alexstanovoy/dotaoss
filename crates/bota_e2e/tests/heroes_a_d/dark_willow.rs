@@ -381,3 +381,153 @@ fn bedlam_and_terrorize_mutually_exclusive_fountain_fear_and_reset() {
     assert!(!s.view(dw).has_effect(Ef::DARK_WILLOW_BEDLAM));
     assert!(!s.view(dw).has_effect(Ef::SHADOW_REALM_BUFF));
 }
+
+#[test]
+fn dark_willow_terrorize_already_in_flight_survives_caster_death() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dw, axe]) = TestServer::arena_duel_at(HeroId::DARK_WILLOW, HeroId::AXE, 750);
+    s.hero(dw).level(6).learn(AbilityId::TERRORIZE, 1);
+    let pos = s.view(axe).pos;
+    s.hero(dw).cast_on(AbilityId::TERRORIZE, pos).until_cast();
+    assert!(!s.view(axe).has_effect(EffectId::DARK_WILLOW_FEAR));
+    s.hero(dw).suicide();
+    assert!(!s.is_alive(dw));
+    s.wait_for_effect(axe, EffectId::DARK_WILLOW_FEAR, secs(1.5));
+}
+
+/// S11-01: Bramble Maze provides True Sight over rooted invisible enemies.
+#[test]
+fn dark_willow_bramble_maze_reveals_rooted_invisible_enemy() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let maze_center = Vec2::from_ints(8150, 5000);
+    let target_pos = Vec2::from_ints(8350, 5000);
+    let (mut s, [dw, bh]) = TestServer::builder()
+        .arena_defaults()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::DARK_WILLOW)
+                .at(ARENA_WEST)
+                .learn(AbilityId::BRAMBLE_MAZE, 1),
+            SeatSpec::dire(HeroId::BOUNTY_HUNTER)
+                .at(target_pos)
+                .learn(AbilityId::SHADOW_WALK, 1),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[dw, bh], secs(15.0));
+
+    s.hero(bh).cast(AbilityId::SHADOW_WALK).until_cast();
+    s.advance(secs(2.0));
+    s.hero(bh).at(target_pos).hold();
+    assert!(s.view(bh).is_invisible());
+    assert!(s.entity_of(dw, bh).is_none());
+
+    s.hero(dw).face_toward(maze_center);
+    s.hero(dw)
+        .cast_on(AbilityId::BRAMBLE_MAZE, maze_center)
+        .until_cast();
+    s.wait_for_effect(bh, EffectId::BRAMBLE_MAZE_ROOT, secs(2.0));
+    assert!(
+        s.entity_of(dw, bh).is_some(),
+        "Bramble Maze must provide True Sight over rooted invisible enemies"
+    );
+}
+
+/// S11-02: Shadow Realm blocks ally ability and item targeting while allowing self-targeting.
+#[test]
+fn dark_willow_shadow_realm_blocks_ally_ability_and_item_targeting() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [dw, lich, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DARK_WILLOW)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SHADOW_REALM, 1)
+                .item("item_glimmer_cape"),
+            SeatSpec::radiant(HeroId::LICH)
+                .at(Vec2::from_ints(8180, 5000))
+                .learn(AbilityId::FROST_SHIELD, 1)
+                .item("item_glimmer_cape"),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(9200, 5000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[dw, lich, axe], secs(15.0));
+
+    s.hero(dw).cast(AbilityId::SHADOW_REALM).until_cast();
+    s.wait_for_effect(dw, EffectId::SHADOW_REALM_BUFF, secs(0.5));
+
+    let _ = s.hero(lich).try_cast_on(AbilityId::FROST_SHIELD, dw);
+    s.advance(secs(0.5));
+    assert!(!s.view(dw).has_effect(EffectId::LICH_FROST_SHIELD));
+
+    let _ = s.hero(lich).try_use_item_on("item_glimmer_cape", dw);
+    s.advance(ms(200));
+    assert!(!s.view(dw).has_effect(EffectId::GLIMMER_CAPE_FADE));
+
+    // Self-casting Glimmer Cape during Shadow Realm remains allowed.
+    s.hero(dw).use_item_on("item_glimmer_cape", dw).until_cast();
+    s.wait_for_effect(dw, EffectId::GLIMMER_CAPE_FADE, secs(0.5));
+}
+
+/// S11-03: Pixie Dust empowers to 100% whenever Dark Willow becomes untargetable (Escape Act).
+#[test]
+fn dark_willow_pixie_dust_empowers_inside_ringmaster_escape_act() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [dw, rm, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DARK_WILLOW)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SHADOW_REALM, 1)
+                .item("item_ring_of_tarrasque"),
+            SeatSpec::radiant(HeroId::RINGMASTER)
+                .at(Vec2::from_ints(8180, 5000))
+                .learn(AbilityId::ESCAPE_ACT, 1),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(9200, 5000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[dw, rm, axe], secs(20.0));
+
+    let baseline_regen = s.view(dw).hp_regen;
+    s.hero(dw).cast(AbilityId::SHADOW_REALM).until_cast();
+    s.wait_for_effect(dw, EffectId::SHADOW_REALM_BUFF, secs(0.5));
+    let realm_regen = s.view(dw).hp_regen;
+    assert!(realm_regen > baseline_regen);
+
+    s.wait_for_effect_end(dw, EffectId::SHADOW_REALM_BUFF, secs(6.0));
+    assert_eq!(s.view(dw).hp_regen, baseline_regen);
+
+    s.hero(rm).face_toward(dw);
+    s.hero(rm).cast_on(AbilityId::ESCAPE_ACT, dw).until_cast();
+    s.wait_for_effect(dw, EffectId::RINGMASTER_ESCAPE_ACT, secs(0.8));
+    assert_eq!(s.view(dw).hp_regen, realm_regen);
+}

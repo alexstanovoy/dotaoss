@@ -2284,3 +2284,48 @@ fn summon_lifetimes_permanent_companions_and_illusion_disclosure_match_replay() 
     );
     s_tb.assert_all_replay_parity_since(mark_tb);
 }
+
+/// S09-34: Single valid `<= MAX_PAYLOAD_LEN` Snapshot carrying `skipped_ticks` respects `MAX_DECODED_BYTES`.
+#[test]
+fn snapshot_skipped_ticks_respects_max_decoded_bytes_cap() {
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::MAX_DECODED_BYTES;
+    use bota_proto::MAX_PAYLOAD_LEN;
+    use bota_proto::ServerMsg;
+    use bota_proto::SkippedTick;
+    use bota_proto::SlotId;
+    use bota_proto::decode_payload;
+    use bota_proto::encode_frame_to_vec;
+    use bota_testkit::TestServer;
+
+    let (s, [axe, _lion]) = TestServer::arena_duel_held(HeroId::AXE, HeroId::LION, 250);
+    let mut view = (*s.view_of(axe)).clone();
+    view.skipped_ticks.clear();
+    let per_tick = 1_045_000;
+    let payload_events = vec![EventKind::BoughtBack { slot: SlotId(0) }; per_tick];
+    view.skipped_ticks = vec![
+        SkippedTick {
+            tick: view.tick.saturating_sub(2),
+            events: payload_events.clone(),
+        },
+        SkippedTick {
+            tick: view.tick.saturating_sub(1),
+            events: payload_events,
+        },
+    ];
+    let frame = encode_frame_to_vec(&ServerMsg::Snapshot { view }).expect("encode snapshot");
+    let wire = &frame[4..];
+    assert!(wire.len() <= MAX_PAYLOAD_LEN);
+    if let Ok(ServerMsg::Snapshot { view: decoded }) = decode_payload::<ServerMsg>(wire) {
+        let live_bytes: usize = decoded
+            .skipped_ticks
+            .iter()
+            .map(|st| st.events.len() * std::mem::size_of::<EventKind>())
+            .sum();
+        assert!(
+            live_bytes <= MAX_DECODED_BYTES,
+            "decoded {live_bytes} live bytes > MAX_DECODED_BYTES ({MAX_DECODED_BYTES})"
+        );
+    }
+}

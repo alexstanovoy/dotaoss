@@ -2315,3 +2315,259 @@ fn legality_parity_5v5_trance_infest_spirit_swallow_duel_taunt_and_ball_lightnin
         Verdict::Illegal(RejectReason::Disabled)
     );
 }
+
+#[test]
+fn enemy_ability_bar_does_not_leak_hidden_shard_upgrade() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, drow]) = TestServer::arena_duel_at(HeroId::AXE, HeroId::DROW_RANGER, 300);
+    s.hero(drow)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(300));
+    let sees_glacier = |s: &bota_testkit::TestServer| {
+        let did = s.entity_of(axe, drow).unwrap();
+        s.view_of(axe)
+            .unit(did)
+            .unwrap()
+            .abilities
+            .iter()
+            .any(|a| a.id == AbilityId::GLACIER)
+    };
+    assert!(!sees_glacier(&s));
+    s.hero(drow).shard();
+    s.advance(ms(100));
+    assert!(s.view_of(axe).player(SlotId(1)).unwrap().upgrades.is_none());
+    assert!(
+        !sees_glacier(&s),
+        "enemy ability bar must not leak hidden Aghanim's Shard"
+    );
+}
+
+/// S09-36: `EventKind::LevelUp` for a visible enemy hero does not leak fogged enemy illusions.
+#[test]
+fn level_up_does_not_leak_fogged_enemy_illusions() {
+    use bota_proto::EffectId;
+    use bota_proto::EntityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const FAR_FOG: Vec2 = Vec2::from_ints(2000, 14000);
+
+    let (mut s, [axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LION).at(FAR_FOG).item("item_manta"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe, lion], secs(15.0));
+
+    s.hero(lion).use_item("item_manta").until_cast();
+    s.wait_until(secs(1.0), "2 fogged Dire illusions exist", |s| {
+        s.view_of(lion)
+            .units()
+            .filter(|u| u.team == Team::Dire && u.has_effect(EffectId::ILLUSION))
+            .count()
+            >= 2
+    });
+    s.hero(lion).at(ARENA_WEST + Vec2::from_ints(200, 0)).hold();
+    s.advance(ms(100));
+    assert_eq!(
+        s.view_of(axe)
+            .units()
+            .filter(|u| u.team == Team::Dire && u.hero.is_some())
+            .count(),
+        1
+    );
+
+    let mark = s.checkpoint();
+    s.hero(lion).experience(500);
+    s.advance(ms(100));
+    let level_ups: Vec<EntityId> = s
+        .events_for(axe)
+        .since(mark)
+        .raw()
+        .iter()
+        .filter_map(|ev| match ev.kind {
+            EventKind::LevelUp { unit, .. } => Some(unit),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        level_ups.len(),
+        1,
+        "Radiant must receive exactly 1 LevelUp for the 1 visible enemy hero: {level_ups:?}"
+    );
+}
+
+/// S09-37: Expiring/destroying fogged enemy illusions does not rotate visible enemy hero's handle.
+#[test]
+fn fogged_illusion_expiry_does_not_rotate_visible_hero_handle() {
+    use bota_proto::EffectId;
+    use bota_proto::EntityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const FAR_FOG: Vec2 = Vec2::from_ints(2000, 14000);
+
+    let (mut s, [axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LION).at(FAR_FOG).item("item_manta"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe, lion], secs(15.0));
+
+    s.hero(lion).use_item("item_manta").until_cast();
+    s.wait_until(secs(1.0), "2 fogged Dire illusions exist", |s| {
+        s.view_of(lion)
+            .units()
+            .filter(|u| u.team == Team::Dire && u.has_effect(EffectId::ILLUSION))
+            .count()
+            >= 2
+    });
+    s.hero(lion).at(ARENA_WEST + Vec2::from_ints(200, 0)).hold();
+    s.advance(ms(100));
+
+    let id_before = s.entity_of(axe, lion).expect("Lion visible to Radiant");
+    let fog_ills: Vec<EntityId> = s
+        .view_of(lion)
+        .units()
+        .filter(|u| u.team == Team::Dire && u.has_effect(EffectId::ILLUSION))
+        .map(|u| u.id)
+        .collect();
+    assert_eq!(fog_ills.len(), 2);
+    for ill_id in fog_ills {
+        let ill = s.unit_handle(lion, ill_id);
+        s.hero(lion).destroy(ill);
+    }
+    s.advance(ms(150));
+
+    let id_after = s
+        .entity_of(axe, lion)
+        .expect("Lion still visible to Radiant");
+    assert_eq!(id_after, id_before);
+}
+
+/// S09-38: `AggroView::chasing` does not leak a fogged target's low HP on the escape tick.
+#[test]
+fn aggro_chasing_does_not_leak_fogged_target_low_hp() {
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let run_escape = |dire_hp_pct: u8| -> (bool, Option<bota_proto::AggroView>) {
+        let low_axe = Vec2::from_ints(7906, 10338);
+        let low_lion = Vec2::from_ints(7906, 10050);
+        let high_fog = Vec2::from_ints(8192, 10624);
+        let (mut s, [axe, lion]) = TestServer::builder()
+            .arena_defaults()
+            .with_fog()
+            .seats([
+                SeatSpec::radiant(HeroId::AXE).at(low_axe),
+                SeatSpec::dire(HeroId::LION).at(low_lion).item("item_blink"),
+            ])
+            .build();
+        s.hero(lion).set_pools(dire_hp_pct, 100);
+        s.hero(axe).attack(lion);
+        s.advance(ms(100));
+
+        s.hero(lion).face_toward(high_fog);
+        s.hero(lion).use_item_on("item_blink", high_fog);
+        let lion_visible = s.entity_of(axe, lion).is_some();
+        let axe_id = s.view(axe).id;
+        let aggro = s
+            .view_of(axe)
+            .aggro
+            .iter()
+            .find(|a| a.unit == axe_id)
+            .cloned();
+        (lion_visible, aggro)
+    };
+
+    let (vis_low, aggro_low) = run_escape(20);
+    let (vis_high, aggro_high) = run_escape(80);
+    assert!(
+        !vis_low && !vis_high,
+        "Lion must be in fog on the Blink tick"
+    );
+    assert_eq!(aggro_low, aggro_high);
+    assert_ne!(aggro_low.as_ref().map(|a| a.chasing), Some(true));
+}
+
+/// S11-18: Live enemy Fog-of-War `UnitView::activity` does not unmask disguising Manta illusions.
+#[test]
+fn live_enemy_view_activity_does_not_unmask_disguising_illusion() {
+    use bota_proto::ActivityFlags;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, lich]) = TestServer::builder()
+        .arena_defaults()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item("item_manta")
+                .item("item_phase_boots"),
+            SeatSpec::dire(HeroId::LICH).at(Vec2::from_ints(8400, 5000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe, lich], secs(15.0));
+
+    s.hero(axe).use_item("item_manta").until_cast();
+    s.advance(secs(0.35));
+    s.hero(axe).use_item("item_phase_boots").until_cast();
+    s.advance(ms(100));
+
+    let dire_axes: Vec<_> = s
+        .view_of(lich)
+        .units()
+        .filter(|u| u.team == Team::Radiant && u.hero == Some(HeroId::AXE))
+        .collect();
+    assert_eq!(dire_axes.len(), 3);
+    assert!(
+        dire_axes
+            .windows(2)
+            .all(|pair| pair[0].move_speed == pair[1].move_speed)
+    );
+    let rates: Vec<(u32, ActivityFlags)> = dire_axes
+        .iter()
+        .map(|u| (u.activity.rate_bp, u.activity.modifiers))
+        .collect();
+    assert!(
+        rates.windows(2).all(|pair| pair[0] == pair[1]),
+        "UnitView::activity must not diverge between real hero and disguising illusions: {rates:?}"
+    );
+}

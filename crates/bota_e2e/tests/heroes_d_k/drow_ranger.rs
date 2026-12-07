@@ -416,3 +416,243 @@ fn multishot_frost_arrows_bonus_damage_does_not_pierce_debuff_immunity() {
     assert!(first_hit(4, false) > first_hit(0, false));
     assert_eq!(first_hit(4, true), first_hit(0, true));
 }
+
+#[test]
+fn drow_multishot_arrows_are_published_in_team_view_and_replay() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ReplayRecord;
+    use bota_proto::ServerMsg;
+    use bota_proto::Vec2;
+    use bota_proto::WorldView;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [drow, axe]) = TestServer::builder()
+        .arena_defaults()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::DROW_RANGER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::MULTISHOT, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(630, 0)),
+        ])
+        .build();
+    let aim = s.view(axe).pos;
+    let mark = s.checkpoint();
+    s.hero(drow)
+        .cast_on(AbilityId::MULTISHOT, aim)
+        .until_effect(drow, EffectId::MULTISHOT_CHANNEL);
+    s.advance(secs(0.1));
+    let arrows = |v: &WorldView| {
+        v.projectiles
+            .iter()
+            .filter(|m| m.inflictor == Some(Inflictor::Ability(AbilityId::MULTISHOT)))
+            .count()
+    };
+    let live = arrows(&s.view_of(drow));
+    s.advance(secs(2.0));
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::MULTISHOT)
+        .assert_any();
+    let recorded = s
+        .replay_records()
+        .iter()
+        .filter_map(|rec| match rec {
+            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(arrows(view)),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(live > 0 && recorded > 0, "live={live}, recorded={recorded}");
+}
+
+#[test]
+fn drow_ranger_multishot_scales_from_base_attack_damage_not_bonus_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let measure = |with_relic: bool| -> i32 {
+        let (mut s, [drow, axe]) = TestServer::arena_duel_at(HeroId::DROW_RANGER, HeroId::AXE, 350);
+        s.hero(drow).skills(&[(AbilityId::MULTISHOT, 1)]);
+        if with_relic {
+            s.hero(drow).item("item_relic");
+        }
+        s.hero(axe)
+            .root_self(secs(10.0))
+            .disarm_self(secs(10.0))
+            .at(arena_east(350));
+        let mark = s.checkpoint();
+        s.hero(drow)
+            .cast_on(AbilityId::MULTISHOT, arena_east(350))
+            .until_cast();
+        s.advance(secs(1.35));
+        s.events_for(drow)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::MULTISHOT))
+            .amounts()[0]
+    };
+    assert_eq!(measure(true), measure(false));
+}
+
+#[test]
+fn drow_ranger_glacier_blocks_movement_in_front_not_behind() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
+
+    let (mut s, [drow, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DROW_RANGER).at(OPEN_MID),
+            SeatSpec::dire(HeroId::AXE).at(OPEN_MID + Vec2::from_ints(500, 0)),
+        ])
+        .build();
+    // Face Drow due East, cast Glacier.
+    s.hero(drow).move_to(OPEN_MID + Vec2::from_ints(200, 0));
+    s.advance(ms(200));
+    s.hero(drow).stop().shard();
+    let drow_pos = s.view(drow).pos;
+    s.hero(drow).cast(AbilityId::GLACIER).until_cast();
+    s.advance(ms(100));
+
+    // In front (East) is blocked.
+    s.hero(axe)
+        .at(drow_pos + Vec2::from_ints(260, 0))
+        .move_to(drow_pos);
+    s.advance(secs(1.2));
+    assert!(!s.view(axe).pos.within(drow_pos, Fixed::from_int(80)));
+
+    // Behind (West) is open.
+    s.hero(axe)
+        .at(drow_pos - Vec2::from_ints(260, 0))
+        .move_to(drow_pos);
+    s.advance(secs(1.2));
+    assert!(s.view(axe).pos.within(drow_pos, Fixed::from_int(80)));
+}
+
+#[test]
+fn drow_ranger_glacier_high_ground_damage_bonus_requires_elevation_advantage() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
+
+    let (mut s, [drow, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DROW_RANGER).at(OPEN_MID),
+            SeatSpec::dire(HeroId::AXE).at(OPEN_MID + Vec2::from_ints(1200, 0)),
+        ])
+        .build();
+    s.hero(drow).shard().stop();
+    let base_dmg = s.view(drow).attack_damage;
+    s.hero(drow).cast(AbilityId::GLACIER).until_cast();
+    s.advance(ms(100));
+    let drow_pos = s.view(drow).pos;
+    assert_eq!(
+        s.view(drow).attack_damage,
+        base_dmg,
+        "sheet damage unchanged"
+    );
+
+    // Equal elevation on Glacier vs lower flat mid-river ground 350u east.
+    s.hero(axe)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(drow_pos + Vec2::from_ints(60, 0));
+    let m1 = s.checkpoint();
+    s.hero(drow).attack(axe).until_hit();
+    s.hero(drow).stop();
+    let same_hit = s.events_for(drow).since(m1).damaged(axe).amounts()[0];
+
+    s.hero(axe).at(drow_pos + Vec2::from_ints(350, 0));
+    let m2 = s.checkpoint();
+    s.hero(drow).attack(axe).until_hit();
+    s.hero(drow).stop();
+    let low_hit = s.events_for(drow).since(m2).damaged(axe).amounts()[0];
+    assert!(
+        low_hit >= same_hit + 6,
+        "Glacier +25% high-ground bonus requires elevation advantage: same={same_hit}, low={low_hit}, base={base_dmg}"
+    );
+}
+
+/// S10-17: Drow Ranger Multishot is a non-channeling modifier and coexists with TP Scroll.
+#[test]
+fn multishot_is_non_channeling_and_coexists_with_town_portal_scroll() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::StatusFlags;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [drow, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DROW_RANGER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::MULTISHOT, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(500, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[drow, axe], secs(15.0));
+    s.hero(drow).refresh_hero(true, false).face_toward(axe);
+
+    let axe_pos = s.view(axe).pos;
+    s.hero(drow)
+        .cast_on(AbilityId::MULTISHOT, axe_pos)
+        .until_cast();
+    s.wait_for_effect(drow, EffectId::MULTISHOT_CHANNEL, secs(0.5));
+    assert!(!s.view(drow).has_status(StatusFlags::CHANNELLING));
+
+    let mark = s.checkpoint();
+    s.hero(drow).order(Order::Use {
+        slot: ItemSlot(bota_core::rules::TOWN_PORTAL_SLOT as u8),
+        target: Target::None,
+    });
+    s.advance(ms(170));
+    assert!(s.view(drow).has_status(StatusFlags::CHANNELLING));
+    assert!(s.view(drow).has_effect(EffectId::MULTISHOT_CHANNEL));
+
+    s.advance(secs(2.0));
+    let post_tp_hits = s
+        .events_for(drow)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::MULTISHOT))
+        .count();
+    assert!(
+        post_tp_hits >= 2,
+        "Multishot must keep firing remaining waves while TP channels (got {post_tp_hits})"
+    );
+}

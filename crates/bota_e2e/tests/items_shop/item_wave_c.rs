@@ -863,3 +863,874 @@ fn wave_c_invisibility_dust_gem_deward_and_smoke_of_deceit() {
     );
     let _ = (ARENA_EAST, RuneKind::Illusion);
 }
+
+#[test]
+fn harpoon_from_rooted_caster_pulls_enemy_without_moving_caster() {
+    use bota_proto::ControlKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 5. Harpoon from rooted caster pulls enemy and leaves caster in place.
+    let (mut sh, [sven, axeh]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA)
+                .item(ItemId::HARPOON),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(500)),
+        ])
+        .build();
+    sh.hero(sven).control(sven, ControlKind::Root, secs(4.0));
+    let (caster_at, enemy_at) = (sh.view(sven).pos, sh.view(axeh).pos);
+    sh.hero(sven)
+        .use_item_on(ItemId::HARPOON, axeh)
+        .until_cast();
+    sh.wait_until(secs(1.5), "Harpoon pulls Axe", |s| {
+        s.view(axeh).pos != enemy_at
+    });
+    sh.advance(ms(400));
+    assert!(sh.view(sven).has_status(StatusFlags::ROOTED));
+    assert_eq!(
+        sh.view(sven).pos,
+        caster_at,
+        "rooted Harpoon caster stays in place"
+    );
+}
+
+#[test]
+fn harpoon_waits_for_projectile_impact_before_pulling_an_enemy() {
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA_WEST)
+                .item("item_harpoon"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(600, 0)),
+        ])
+        .build();
+    let before = (s.view(sven).pos, s.view(axe).pos);
+    s.hero(sven).use_item_on("item_harpoon", axe);
+    s.advance(ms(68));
+    let early = (s.view(sven).pos, s.view(axe).pos);
+    s.advance(secs(0.8));
+    assert!(
+        s.view(sven).pos.distance_squared(s.view(axe).pos) < before.0.distance_squared(before.1)
+    );
+    assert_eq!(early, before);
+}
+
+#[test]
+fn shadow_blade_backstab_does_not_add_damage_to_the_first_attack_on_a_tower() {
+    use bota_core::effect_def;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let tower_dmg = |shadow_walk: bool| -> i32 {
+        let (mut s, [axe, _sven]) = TestServer::builder()
+            .arena_defaults()
+            .immortal_structures(false)
+            .seats([
+                SeatSpec::radiant(HeroId::AXE)
+                    .at(ARENA_WEST)
+                    .item("item_invis_sword"),
+                SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+            ])
+            .build();
+        let tower = s
+            .view_of(axe)
+            .units()
+            .filter(|u| u.kind == UnitKind::Tower && u.team == Team::Dire)
+            .min_by_key(|u| u.pos.distance_squared(ARENA_WEST))
+            .unwrap();
+        let (tower_id, tower_pos) = (tower.id, tower.pos);
+        let tower_h = s.unit_handle(axe, tower_id);
+        s.hero(axe)
+            .at(tower_pos - Vec2::from_ints(175, 0))
+            .invulnerable(true);
+        if shadow_walk {
+            s.hero(axe).use_item("item_invis_sword");
+        }
+        s.advance(secs(1.0));
+        assert_eq!(
+            s.view(axe).effects.iter().any(|e| {
+                effect_def(e.id)
+                    .is_some_and(|d| d.key == "modifier_item_invisibility_edge_windwalk")
+            }),
+            shadow_walk
+        );
+        let mark = s.checkpoint();
+        s.hero(axe).attack(tower_h);
+        s.advance(secs(1.5));
+        let axe_id = s.view(axe).id;
+        s.events_for(axe)
+            .since(mark)
+            .all()
+            .find_map(|e| match e.kind {
+                EventKind::Damaged {
+                    source: Some(src),
+                    target,
+                    amount,
+                    kind: DamageKind::Physical,
+                    ..
+                } if src == axe_id && target == tower_id => Some(amount),
+                _ => None,
+            })
+            .expect("Axe hit tower")
+    };
+    let ordinary = tower_dmg(false);
+    let from_sw = tower_dmg(true);
+    assert!(
+        from_sw <= ordinary + 6,
+        "ordinary={ordinary}, shadow_walk={from_sw}"
+    );
+}
+
+#[test]
+fn swift_blink_uses_a_damage_mute_without_resetting_its_cooldown() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+
+    let (mut s, [axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item("item_swift_blink"),
+            SeatSpec::dire(HeroId::LION)
+                .at(ARENA_WEST + Vec2::from_ints(200, 0))
+                .level(18)
+                .max_abilities()
+                .refresh(),
+        ])
+        .build();
+    s.hero(lion)
+        .cast_on(AbilityId::FINGER_OF_DEATH, axe)
+        .until_damage_on(axe);
+    let swift = s.view(axe).item("item_swift_blink");
+    assert_eq!((swift.mute_left > 0, swift.cooldown_left), (true, 0));
+}
+
+#[test]
+fn phase_boots_increase_melee_turn_rate_while_active() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+
+    let measure = |active: bool| -> u16 {
+        let (mut s, [pudge, _axe]) = TestServer::arena_duel_at(HeroId::PUDGE, HeroId::AXE, 1600);
+        s.hero(pudge)
+            .item("item_phase_boots")
+            .face_toward(east(ARENA_WEST, 600));
+        if active {
+            s.hero(pudge).use_item("item_phase_boots");
+            assert!(s.view(pudge).has_effect(EffectId::PHASED));
+        }
+        let old = s.view(pudge).facing;
+        let behind = east(s.view(pudge).pos, -600);
+        s.hero(pudge).move_to(behind);
+        s.advance(ms(70));
+        bota_core::facing_gap(s.view(pudge).facing, old)
+    };
+    let normal = measure(false);
+    let active = measure(true);
+    assert!(normal > 0 && normal < 32_768 && active > normal);
+}
+
+#[test]
+fn lotus_orb_reflects_life_drain_as_a_sustained_link() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [pugna, axe]) = TestServer::arena_duel_at(HeroId::PUGNA, HeroId::AXE, 330);
+    s.hero(pugna).learn(AbilityId::LIFE_DRAIN, 1);
+    s.hero(axe)
+        .item("item_lotus_orb")
+        .use_item_on("item_lotus_orb", axe);
+    let drain = Inflictor::Ability(AbilityId::LIFE_DRAIN);
+    s.hero(pugna).cast_on(AbilityId::LIFE_DRAIN, axe);
+    s.advance(secs(1.0));
+    assert!(s.events_for(axe).damaged(axe).by(drain).positive().count() >= 2);
+    let mark = s.checkpoint();
+    s.hero(pugna).stop();
+    s.advance(secs(0.6));
+    let axe_for_pugna = s.entity_of(pugna, axe).expect("Pugna sees Axe");
+    let reflected = s
+        .view(pugna)
+        .effects
+        .iter()
+        .any(|e| e.id == EffectId::PUGNA_LIFE_DRAIN && e.caster == Some(axe_for_pugna));
+    let extra = s
+        .events_for(pugna)
+        .since(mark)
+        .damaged(pugna)
+        .by(drain)
+        .positive()
+        .count();
+    assert!(reflected && extra >= 1);
+}
+
+#[test]
+fn force_staff_pushes_rooted_target_but_not_non_bkb_pounce_leash() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dist(a: Vec2, b: Vec2) -> i32 {
+        let raw = bota_core::isqrt64(a.distance_squared(b).max(0));
+        (raw / i64::from(Fixed::ONE.raw)) as i32
+    }
+
+    // 17a: Force Staff pushes rooted target full 600u.
+    let (mut s, [rad, dire]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA)
+                .item("item_force_staff"),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(400))
+                .item("item_rod_of_atos"),
+        ])
+        .build();
+    s.hero(dire)
+        .use_item_on("item_rod_of_atos", rad)
+        .until_cast();
+    s.wait_for_status(rad, StatusFlags::ROOTED, secs(1.0));
+    let start = s.view(rad).pos;
+    s.hero(rad).use_item_on("item_force_staff", rad);
+    s.advance(ms(850));
+    assert!(
+        (dist(start, s.view(rad).pos) - 600).abs() <= 5,
+        "Force Staff pushes rooted target full 600u"
+    );
+
+    // 17b: Force Staff does not break Slark Pounce Leash on non-BKB target.
+    let (mut s2, [axe, slark]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .facing_each_other()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA)
+                .item("item_force_staff"),
+            SeatSpec::dire(HeroId::SLARK)
+                .at(arena_east(180))
+                .learn(Ab::POUNCE, 1),
+        ])
+        .build();
+    s2.hero(slark).cast(Ab::POUNCE);
+    s2.wait_for_status(axe, StatusFlags::LEASHED, secs(1.0));
+    let _ = s2.hero(axe).try_use_item_on("item_force_staff", axe);
+    s2.advance(ms(850));
+    assert!(
+        s2.view(axe).has_status(StatusFlags::LEASHED),
+        "Force Staff cannot break non-BKB Pounce Leash"
+    );
+}
+
+#[test]
+fn harpoon_tree_pull_does_not_move_rooted_caster() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const MID_OPEN: Vec2 = Vec2::from_ints(9000, 9000);
+    fn dist(a: Vec2, b: Vec2) -> i32 {
+        let raw = bota_core::isqrt64(a.distance_squared(b).max(0));
+        (raw / i64::from(Fixed::ONE.raw)) as i32
+    }
+
+    let (mut s, [sven, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(MID_OPEN)
+                .item("item_harpoon"),
+            SeatSpec::dire(HeroId::AXE)
+                .at(MID_OPEN + Vec2::from_ints(0, 200))
+                .item("item_rod_of_atos"),
+        ])
+        .build();
+    let tree_pos = MID_OPEN + Vec2::from_ints(120, 0);
+    s.plant_tree(sven, tree_pos);
+    s.hero(sven).at(MID_OPEN + Vec2::from_ints(-320, 0)).stop();
+    s.hero(axe).at(MID_OPEN + Vec2::from_ints(-320, 200)).stop();
+    s.advance(ms(100));
+
+    s.hero(axe)
+        .use_item_on("item_rod_of_atos", sven)
+        .until_cast();
+    s.wait_for_status(sven, StatusFlags::ROOTED, secs(1.0));
+    let start = s.view(sven).pos;
+    let _ = s.hero(sven).try_use_item_on("item_harpoon", tree_pos);
+    s.advance(ms(850));
+    assert_eq!(
+        dist(start, s.view(sven).pos),
+        0,
+        "Rooted caster not pulled by Harpoon tree"
+    );
+    assert!(
+        !s.view(sven).item_ready("item_harpoon"),
+        "Harpoon tree cast while Rooted still spends cooldown"
+    );
+}
+
+/// B15 + C39 (ARCH-01 / U00): Activating `item_invis_sword`, `item_silver_edge`, or
+/// `item_shadow_amulet` via `Order::Use` must grant invisibility after fade time rather than
+/// immediately self-revealing in `World::begin`.
+#[test]
+fn invisibility_items_order_use_do_not_immediately_self_reveal() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let cases = [
+        (
+            ItemId::SHADOW_BLADE,
+            EffectId::SHADOW_BLADE_INVIS,
+            false,
+            secs(0.6),
+        ),
+        (
+            ItemId::SILVER_EDGE,
+            EffectId::SILVER_EDGE_INVIS,
+            false,
+            secs(0.6),
+        ),
+        (
+            ItemId::SHADOW_AMULET,
+            EffectId::SHADOW_AMULET_FADE,
+            true,
+            secs(1.6),
+        ),
+    ];
+    for (item_id, expected_effect, self_target, wait_dur) in cases {
+        let (mut s, [sven, _axe]) = TestServer::arena([
+            Seat::rad(HeroId::SVEN).at(RIVER).level(15).item(item_id),
+            Seat::dire(HeroId::AXE)
+                .at(RIVER + Vec2::from_ints(1500, 0))
+                .level(15),
+        ])
+        .preset(RulePreset::SoloMid)
+        .seed(49)
+        .build();
+        if self_target {
+            s.hero(sven).use_item_on(item_id, sven);
+        } else {
+            s.hero(sven).use_item(item_id);
+        }
+        s.wait_for_status(sven, StatusFlags::INVISIBLE, wait_dur);
+        s.expect_effect(sven, expected_effect);
+    }
+}
+
+/// M2 / items-02 #19: Early basic dispel of Eul's Scepter Cyclone on an enemy must still trigger
+/// its 50 magical landing damage via OnDestroy.
+#[test]
+fn cyclone_early_basic_dispel_still_deals_landing_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [lina, axe, oracle, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::CYCLONE),
+        Seat::dire(HeroId::AXE).east(250).level(15).max_abilities(),
+        Seat::dire(HeroId::ORACLE)
+            .east(550)
+            .level(15)
+            .max_abilities(),
+        Seat::dire(HeroId::SVEN).east(300).level(15).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let cyc_dmg = s
+        .measure(axe, |s| {
+            s.hero(lina).use_item_on(ItemId::CYCLONE, axe).until_cast();
+            s.wait_status(axe, StatusFlags::INVULNERABLE);
+            // Allied Oracle casts Fortune's End on adjacent Sven so its AoE splashes onto
+            // cycloned Axe and applies an early basic dispel.
+            s.hero(oracle)
+                .cast_on(AbilityId::FORTUNES_END, sven)
+                .until_cast();
+            s.hero(oracle).stop();
+            s.wait_status_end(axe, StatusFlags::INVULNERABLE);
+        })
+        .damaged(axe)
+        .by_item(ItemId::CYCLONE)
+        .total();
+    // Cyclone's 50 Magical into level-15 Axe's 30.05% resistance.
+    assert_eq!(cyc_dmg, 35);
+}
+
+/// items-04 B-01: Gleipnir (`item_gungir`) root must reveal invisible enemies (live Dota 7.42a confirmed).
+#[test]
+fn gleipnir_root_reveals_invisible_target() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+
+    let (mut s, [lion, bh]) = TestServer::arena([
+        Seat::rad(HeroId::LION).item("item_gungir"),
+        Seat::dire(HeroId::BOUNTY_HUNTER)
+            .east(300)
+            .item(ItemId::GLIMMER_CAPE),
+    ])
+    .immortal_heroes(true)
+    .with_fog()
+    .build();
+
+    s.hero(bh)
+        .use_item_on(ItemId::GLIMMER_CAPE, bh)
+        .until_cast();
+    s.wait_status(bh, StatusFlags::INVISIBLE);
+
+    s.hero(lion)
+        .use_item_on("item_gungir", arena_east(300))
+        .until_cast();
+    s.wait_status(bh, StatusFlags::ROOTED);
+    assert!(
+        s.can_see(lion, bh),
+        "Gleipnir root must reveal invisible Bounty Hunter to Radiant (items-04 B-01)"
+    );
+}
+
+/// items-04 B-28: Shadow Blade backstab (+175) must be added POST-crit, NOT multiplied by crit
+/// (live Dota 7.42a confirmed: plain 450% crit = 379 vs +Shadow Blade = 496, delta = +117 ~ 1x 175).
+#[test]
+fn shadow_blade_backstab_bonus_does_not_multiply_with_crit() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [pa, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN)
+            .level(18)
+            .learn(AbilityId::COUP_DE_GRACE, 3)
+            .item("item_moon_shard")
+            .item(ItemId::SHADOW_BLADE),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .level(20)
+            .items([ItemId::HEART; 2]),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    // Step 1: Get Deadly Focus and measure plain Coup de Grace damage.
+    s.hero(pa).attack(axe);
+    s.wait_for_effect(pa, EffectId::MARK_OF_DEATH, secs(20.0));
+    s.hero(pa).stop();
+    s.hero(axe).set_pools(100, 100);
+    let hp_plain0 = s.view(axe).hp;
+    s.hero(pa).attack(axe);
+    s.wait_effect_end(pa, EffectId::MARK_OF_DEATH);
+    let plain_crit_dmg = hp_plain0 - s.view(axe).hp;
+
+    // Step 2: Get Deadly Focus again, apply faded Shadow Blade invisibility, and strike.
+    s.hero(pa).attack(axe);
+    s.wait_for_effect(pa, EffectId::MARK_OF_DEATH, secs(20.0));
+    s.hero(pa).stop();
+    s.hero(pa).use_item(ItemId::SHADOW_BLADE).until_cast();
+    s.wait_status(pa, StatusFlags::INVISIBLE);
+    s.hero(axe).set_pools(100, 100);
+
+    let hp_sb0 = s.view(axe).hp;
+    s.hero(pa).attack(axe);
+    s.wait_effect_end(pa, EffectId::MARK_OF_DEATH);
+    let sb_crit_dmg = hp_sb0 - s.view(axe).hp;
+
+    let delta = sb_crit_dmg - plain_crit_dmg;
+    assert!(
+        delta > 50,
+        "Shadow Blade backstab should add bonus damage (plain={plain_crit_dmg}, sb={sb_crit_dmg})"
+    );
+    assert!(
+        delta <= 200,
+        "Shadow Blade backstab (+175) was multiplied by PA 450% crit: plain={plain_crit_dmg}, sb={sb_crit_dmg}, delta={delta} (items-04 B-28)"
+    );
+}
+
+/// items-03 B10: Glimmer Cape grants +20 FLAT movement speed ONLY after fade completes (invis active),
+/// NOT +20% and NOT during fade (live Dota 7.42a confirmed: 315 -> 315 during fade -> 335 once invis).
+#[test]
+fn glimmer_cape_grants_flat_movespeed_only_after_fade_completes() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).items([ItemId::BOOTS, ItemId::GLIMMER_CAPE]),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let ms_base = s.view(sven).move_speed.to_int();
+    s.hero(sven)
+        .use_item_on(ItemId::GLIMMER_CAPE, sven)
+        .until_cast();
+    // During fade (not yet invisible), move speed must stay at base.
+    s.expect_no_status(sven, StatusFlags::INVISIBLE);
+    assert_eq!(
+        s.view(sven).move_speed.to_int(),
+        ms_base,
+        "Glimmer Cape granted speed during fade before invisibility (items-03 B10)"
+    );
+
+    s.wait_status(sven, StatusFlags::INVISIBLE);
+    assert_eq!(
+        s.view(sven).move_speed.to_int() - ms_base,
+        20,
+        "Glimmer Cape should grant flat +20 MS when invisible (items-03 B10)"
+    );
+}
+
+/// items-04 B-19: Hurricane Pike +100 attack speed buff must apply ONLY when attacking the pushed target,
+/// NOT while idle or attacking a different enemy (live Dota 7.42a confirmed: base=idle=other=1.938).
+#[test]
+fn hurricane_pike_attack_speed_applies_only_to_pushed_target() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sniper, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .level(15)
+            .item(ItemId::HURRICANE_PIKE),
+        Seat::dire(HeroId::AXE).east(250),
+        Seat::dire(HeroId::SVEN).offset(250, 200),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let as_base = s.view(sniper).attack_speed;
+    s.hero(sniper)
+        .use_item_on(ItemId::HURRICANE_PIKE, axe)
+        .until_cast();
+    s.wait_forced_move_end(sniper);
+
+    s.hero(sniper).attack(sven).until_launched();
+    assert_eq!(
+        s.view(sniper).attack_speed,
+        as_base,
+        "Hurricane Pike granted +100 AS while attacking unrelated enemy Sven (items-04 B-19)"
+    );
+}
+
+/// items-04 B-06: Harpoon melee pull must bring caster & target within melee attack range (<=175u)
+/// (live Dota 7.42a confirmed: Sven+Axe at 700u -> final distance `82.0u`).
+#[test]
+fn harpoon_melee_pull_closes_within_melee_range() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item(ItemId::HARPOON),
+        Seat::dire(HeroId::AXE).east(650), // 650u apart (< 700u cast range)
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(sven).use_item_on(ItemId::HARPOON, axe).until_cast();
+    s.wait_forced_move(sven);
+    s.wait_forced_move_end(sven);
+    s.wait_forced_move_end(axe);
+
+    let final_dist = dist_units(s.view(sven).pos, s.view(axe).pos);
+    assert!(
+        final_dist <= 175,
+        "Harpoon melee pull left Sven & Axe {final_dist}u apart (expected <=175u melee range) (items-04 B-06)"
+    );
+}
+
+/// items-04 B-40: Lotus Orb Echo Shell must NOT reflect targeted neutral items (e.g. Crippling Crossbow)
+/// (live Dota 7.42a confirmed).
+#[test]
+fn lotus_orb_does_not_reflect_targeted_neutral_items() {
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).neutral(2, "item_crippling_crossbow", None),
+        Seat::dire(HeroId::AXE).east(250).item(ItemId::LOTUS_ORB),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
+    s.hero(sven).use_neutral_on(axe).until_cast();
+    s.advance(secs(0.8));
+
+    assert!(
+        !s.view(sven)
+            .has_effect_from(Inflictor::Item(item("item_crippling_crossbow"))),
+        "Lotus Orb reflected targeted neutral item Crippling Crossbow onto caster (items-04 B-40)"
+    );
+}
+
+/// I6-B18 & I6-B19 (M6): `item_silver_edge` windwalk attack grants True Strike (hits 100%
+/// evasion Windrun) and caps target's movement speed at `200` (`max_movement_speed = 200`).
+#[test]
+fn silver_edge_windwalk_grants_true_strike_and_200_ms_cap() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, wr]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::SILVER_EDGE),
+        Seat::dire(HeroId::WINDRUNNER)
+            .at(RIVER + Vec2::from_ints(120, 0))
+            .level(15)
+            .max_abilities()
+            .item(ItemId::TRAVEL_BOOTS),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(17)
+    .build();
+
+    s.hero(wr).cast(AbilityId::WINDRUN).until_cast();
+    s.hero(sven).use_item(ItemId::SILVER_EDGE).until_cast();
+    s.wait_status(sven, StatusFlags::INVISIBLE);
+    assert_eq!(s.view(wr).evasion, Fixed::ONE, "precondition: 100% evasion");
+    assert!(
+        s.view(wr).move_speed > Fixed::from_int(350),
+        "precondition: Windrunner must have high MS"
+    );
+
+    let hp_before = s.view(wr).hp;
+    s.hero(sven).attack(wr).until_hit_on(wr);
+    assert!(
+        s.view(wr).hp < hp_before,
+        "Dota 7.42a: Silver Edge windwalk attack must have True Strike and hit through 100% Windrun evasion"
+    );
+    assert_eq!(
+        s.view(wr).move_speed,
+        Fixed::from_int(200),
+        "Dota 7.42a: Silver Edge debuff must cap target move speed to 200"
+    );
+}
+
+/// I6-B8 (M9): `AbilitySharedCooldown` (`atos`) must synchronize cooldown between `item_rod_of_atos`
+/// and `item_gungir` (Gleipnir) even when Gleipnir is obtained/pulled after Atos is cast.
+#[test]
+fn rod_of_atos_shares_cooldown_with_newly_acquired_gleipnir() {
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [lion, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .at(RIVER)
+            .level(15)
+            .max_abilities()
+            .item("item_rod_of_atos"),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(300, 0))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(31)
+    .build();
+
+    s.hero(lion)
+        .use_item_on("item_rod_of_atos", axe)
+        .until_cast();
+    assert!(
+        s.view(lion).item_cooldown("item_rod_of_atos") > secs(10.0),
+        "precondition: Atos on cooldown"
+    );
+
+    s.hero(lion).item("item_gungir");
+    assert_eq!(
+        s.view(lion).item_cooldown("item_gungir"),
+        s.view(lion).item_cooldown("item_rod_of_atos"),
+        "Dota 7.42a: Gleipnir shares AbilitySharedCooldown 'atos' with Rod of Atos"
+    );
+}
+
+/// I6-B31 (M9): Passive Linken's block puts ALL Linken's Spheres carried by the hero on cooldown.
+#[test]
+fn linkens_sphere_passive_block_puts_second_sphere_on_cooldown() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::ItemSlot;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [axe, lion]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(RIVER)
+            .level(15)
+            .items([ItemId::LINKENS_SPHERE; 2]),
+        Seat::dire(HeroId::LION)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(15)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(32)
+    .build();
+
+    s.hero(lion).cast_on(AbilityId::HEX, axe).until_cast();
+    let s0_cd = s
+        .view(axe)
+        .item_in(ItemSlot(0))
+        .expect("sphere 0")
+        .cooldown_left;
+    let s1_cd = s
+        .view(axe)
+        .item_in(ItemSlot(1))
+        .expect("sphere 1")
+        .cooldown_left;
+    assert!(s0_cd > 0, "precondition: first Linken's Sphere blocked Hex");
+    assert!(
+        s1_cd > 0,
+        "Dota 7.42a: Passive Linken's block must put BOTH Linken's Spheres on cooldown (s0={s0_cd}, s1={s1_cd})"
+    );
+}
+
+/// I6-B31 part 1 (M9): `item_sphere` Transfer Spellblock buff duration equals effective cooldown
+/// after CDR (Octarine Core 20% CDR: `14s * 0.80 = 11.2s`).
+#[test]
+fn linkens_sphere_transfer_duration_scales_with_octarine_cdr() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, axe, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(15)
+            .items([ItemId::LINKENS_SPHERE, ItemId::OCTARINE_CORE]),
+        Seat::rad(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(150, 0))
+            .level(15),
+        Seat::dire(HeroId::LION)
+            .at(RIVER + Vec2::from_ints(1500, 0))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(46)
+    .build();
+
+    s.hero(sven)
+        .use_item_on(ItemId::LINKENS_SPHERE, axe)
+        .until_effect(axe, EffectId::SPHERE_TARGET);
+    let total = s
+        .view(axe)
+        .effect_duration(EffectId::SPHERE_TARGET)
+        .or_else(|| s.view(axe).effect_remaining(EffectId::SPHERE_TARGET))
+        .expect("precondition: ally received Transfer Spellblock");
+    // 11.2s with Octarine Core (vs un-scaled 14.0s).
+    assert!(
+        total <= secs(12.0),
+        "Dota 7.42a: Transfer Spellblock duration with Octarine Core must scale to ~11.2s, not 14s (got {total:?})"
+    );
+}

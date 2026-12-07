@@ -469,3 +469,159 @@ fn a_drafted_meepo_clone_carries_its_own_natural_order() {
         "drafted Meepo clone carries its own Natural Order aura"
     );
 }
+
+#[test]
+fn elder_titan_astral_spirit_matches_move_speed_with_and_without_wind_lace() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::SlotId;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Astral Spirit matches Elder Titan's move speed with and without Wind Lace.
+    for with_lace in [false, true] {
+        let (mut s, [et, _axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::ELDER_TITAN)
+                    .at(ARENA)
+                    .learn(Ab::ANCESTRAL_SPIRIT, 1),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(800)),
+            ])
+            .build();
+        if with_lace {
+            s.hero(et).item(ItemId::WIND_LACE);
+        }
+        let owner_ms = s.view(et).move_speed;
+        s.hero(et)
+            .cast_on(Ab::ANCESTRAL_SPIRIT, arena_east(250))
+            .until_cast();
+        s.wait_until(secs(1.0), "Astral Spirit spawns", |s| {
+            s.view_of(et).units().any(|u| {
+                u.owner == Some(SlotId(0))
+                    && u.kind != UnitKind::Hero
+                    && u.kind != UnitKind::Courier
+            })
+        });
+        let spirit_ms = s
+            .view_of(et)
+            .units()
+            .find(|u| {
+                u.owner == Some(SlotId(0))
+                    && u.kind != UnitKind::Hero
+                    && u.kind != UnitKind::Courier
+            })
+            .expect("spirit")
+            .move_speed;
+        assert_eq!(
+            spirit_ms, owner_ms,
+            "Astral Spirit matches ET speed (lace={with_lace})"
+        );
+    }
+}
+
+#[test]
+fn elder_titan_shard_echo_stomp_does_not_swap_while_frostbitten() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [et, cm]) =
+        TestServer::arena_duel_at(HeroId::ELDER_TITAN, HeroId::CRYSTAL_MAIDEN, 250);
+    s.hero(et)
+        .level(7)
+        .shard()
+        .skills(&[(AbilityId::ANCESTRAL_SPIRIT, 1), (AbilityId::ECHO_STOMP, 1)])
+        .at(ARENA_WEST)
+        .disarm_self(secs(10.0))
+        .stop();
+    s.hero(cm)
+        .level(7)
+        .skills(&[(AbilityId::FROSTBITE, 4)])
+        .at(arena_east(250))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    let stomp_slot = s
+        .view(et)
+        .abilities
+        .iter()
+        .position(|a| a.id == AbilityId::ECHO_STOMP)
+        .expect("Echo Stomp slot") as u8;
+    s.hero(et).order(Order::ToggleAuto {
+        slot: bota_proto::AbilitySlot(stomp_slot),
+    });
+    s.hero(et)
+        .cast_on(AbilityId::ANCESTRAL_SPIRIT, arena_east(480))
+        .until_cast();
+    s.hero(cm).cast_on(AbilityId::FROSTBITE, et).until_cast();
+    s.wait_for_status(et, StatusFlags::ROOTED, secs(1.0));
+    let origin = s.view(et).pos;
+    s.hero(et).cast(AbilityId::ECHO_STOMP).until_cast();
+    s.wait_for_effect(cm, EffectId::ECHO_STOMP_SLEEP, secs(2.5));
+    assert!(s.view(et).has_status(StatusFlags::ROOTED));
+    assert_eq!(s.view(et).pos, origin);
+}
+
+#[test]
+fn elder_titan_echo_stomp_spirit_damage_and_sleep_match_742a() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [et, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::ELDER_TITAN)
+                .at(ARENA)
+                .level(8)
+                .learn(Ab::ECHO_STOMP, 4),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
+        ])
+        .build();
+    let mr = s.view(axe).magic_resist;
+    let m0 = s.checkpoint();
+    s.hero(et)
+        .cast(Ab::ECHO_STOMP)
+        .until_effect(axe, Ef::ECHO_STOMP_SLEEP);
+    let sleep_dur = s
+        .view(axe)
+        .effect_duration(Ef::ECHO_STOMP_SLEEP)
+        .expect("Echo Stomp sleep duration");
+    assert_eq!(sleep_dur, secs(4.4), "R4 Echo Stomp sleeps for 4.4s");
+    s.advance(ms(100));
+    let magic_dmg = s
+        .events_for(axe)
+        .since(m0)
+        .damaged(axe)
+        .by(Inflictor::Ability(Ab::ECHO_STOMP))
+        .kind(DamageKind::Magical)
+        .total();
+    let expected = 200 * (Fixed::ONE.raw - mr.raw) / Fixed::ONE.raw;
+    assert!(
+        (magic_dmg - expected).abs() <= 2,
+        "R4 Echo Stomp spirit magical damage ~{expected} (200 raw), got {magic_dmg}"
+    );
+}

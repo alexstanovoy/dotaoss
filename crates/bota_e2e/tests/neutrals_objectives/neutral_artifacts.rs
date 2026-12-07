@@ -2282,3 +2282,2561 @@ fn crossbow_slow_fades_before_the_restoration_debuff_expires() {
         "restoration debuff still active halfway through duration"
     );
 }
+
+#[test]
+fn conjurers_catalyst_does_not_pool_spell_damage_across_enemies() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Conjurer's Catalyst does not pool spell damage across different enemies (<150 each).
+    let catalyst = item_by_key("item_conjurers_catalyst").expect("catalyst");
+    let (mut s, [zeus, axe, sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .neutral_items(true)
+        .seats([
+            SeatSpec::radiant(HeroId::ZEUS)
+                .at(ARENA)
+                .learn(Ab::LIGHTNING_BOLT, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(400)),
+        ])
+        .build();
+    s.hero(zeus).equip_neutral(4, catalyst, None, false);
+    let m = s.checkpoint();
+    s.hero(zeus).cast_on(Ab::LIGHTNING_BOLT, axe).until_cast();
+    s.advance(ms(600));
+    s.hero(zeus).refresh_hero(true, true);
+    s.hero(zeus).cast_on(Ab::LIGHTNING_BOLT, sven).until_cast();
+    s.advance(ms(600));
+    let bolts: Vec<i32> = s
+        .events_for(zeus)
+        .since(m)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged {
+                inflictor: Some(Inflictor::Ability(Ab::LIGHTNING_BOLT)),
+                amount,
+                ..
+            } => Some(amount),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(bolts.as_slice(), [a, b] if *a < 150 && *b < 150 && a + b >= 150),
+        "each bolt is sub-threshold individually: {bolts:?}"
+    );
+    let procs = s
+        .events_for(zeus)
+        .since(m)
+        .all()
+        .filter(|e| matches!(e.kind, EventKind::Damaged { inflictor: Some(Inflictor::Item(it)), .. } if it == catalyst))
+        .count();
+    assert_eq!(
+        procs, 0,
+        "Conjurer's Catalyst does not pool damage across enemies"
+    );
+}
+
+#[test]
+fn conjurers_catalyst_uses_creep_tier_damage_on_lane_creep_overload() {
+    use bota_core::item_by_key;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let catalyst = item_by_key("item_conjurers_catalyst").expect("catalyst");
+    // 2. Conjurer's Catalyst uses 20 base creep-tier damage when a lane creep overheats.
+    let (mut sc, [lina, axec]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .neutral_items(true)
+        .seats([
+            SeatSpec::radiant(HeroId::LINA)
+                .at(ARENA)
+                .item(ItemId::DAGON),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
+        ])
+        .build();
+    sc.hero(lina).equip_neutral(4, catalyst, None, false);
+    let creeps = sc.spawn_wave_creeps_at(lina, true, ARENA + Vec2::from_ints(250, 110));
+    let melee = creeps
+        .into_iter()
+        .find(|&c| sc.unit_view(c).kind == UnitKind::CreepMelee)
+        .expect("Dire melee creep");
+    let mc = sc.checkpoint();
+    sc.hero(lina).use_item_on(ItemId::DAGON, melee).until_cast();
+    sc.advance(ms(400));
+    let cat_dmg = sc
+        .events_for(axec)
+        .since(mc)
+        .damaged(axec)
+        .by(Inflictor::Item(catalyst))
+        .total();
+    assert!(
+        cat_dmg > 0 && cat_dmg <= 40,
+        "creep overload uses 20 base dmg per trigger (got {cat_dmg})"
+    );
+}
+
+#[test]
+fn foragers_kit_grants_no_gold_or_cooldown_without_nearby_tree() {
+    use bota_core::item_by_key;
+    use bota_core::rules;
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 4. Forager's Kit grants neither gold nor cooldown without a nearby tree.
+    let kit = item_by_key("item_foragers_kit").expect("foragers_kit");
+    let (mut sf, [linaf, _axef]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .neutral_items(true)
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::LINA).at(ARENA),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
+        ])
+        .build();
+    let trees = sf.map_trees().to_vec();
+    let open = (7500..=10000)
+        .step_by(250)
+        .flat_map(|x| {
+            (4750..=8000)
+                .step_by(250)
+                .map(move |y| Vec2::from_ints(x, y))
+        })
+        .find(|&p| trees.iter().all(|&t| !t.within(p, rules::units(320))))
+        .expect("open spot without trees");
+    sf.hero(linaf)
+        .at(open)
+        .stop()
+        .equip_neutral(1, kit, None, false);
+    let gold0 = sf.player(linaf).gold.unwrap();
+    let out_kit = sf.issue(
+        linaf,
+        bota_client_core::IssuedOrder::hero(Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::None,
+        }),
+    );
+    let _ = sf.step_orders_raw(&[&[out_kit], &[]]);
+    sf.advance(ms(100));
+    assert_eq!(sf.player(linaf).gold.unwrap() - gold0, 0);
+    assert_eq!(sf.view(linaf).item_cooldown(kit), ms(0));
+}
+
+#[test]
+fn red_ledger_lists_two_enemies_and_auto_renews_when_exhausted() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1 & 2. Red Ledger lists 2 enemies (50g each) and auto-renews when exhausted.
+    let ledger_id = item_by_key("item_red_ledger").expect("red_ledger");
+    let run_ledger = |enemies: &[HeroId], use_ledger: bool| {
+        let mut specs = vec![
+            SeatSpec::radiant(HeroId::LINA)
+                .at(arena_east(-150))
+                .level(6)
+                .learn(Ab::LAGUNA_BLADE, 1),
+        ];
+        let offsets = [arena_east(130), ARENA + Vec2::from_ints(130, 130)];
+        for (i, &h) in enemies.iter().enumerate() {
+            specs.push(SeatSpec::dire(h).at(offsets[i]));
+        }
+        let (mut s, seats) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .neutral_items(true)
+            .seats_vec(specs)
+            .build();
+        let lina = seats[0];
+        s.start_game();
+        if use_ledger {
+            s.hero(lina).equip_neutral(1, ledger_id, None, false);
+            s.hero(lina).use_neutral().until_cast();
+        } else {
+            s.advance(ms(200));
+        }
+        (s, seats)
+    };
+    let exec_laguna = |s: &mut bota_testkit::TestServer,
+                       seats: &[bota_testkit::SeatHandle],
+                       victim_idx: usize|
+     -> i32 {
+        let lina = seats[0];
+        let victim = seats[victim_idx];
+        s.hero(lina).refresh_hero(true, true);
+        s.hero(victim).set_pools(1, 100);
+        let gold0 = s.player(lina).gold.unwrap();
+        let m = s.checkpoint();
+        let v_id = s.seen_hero(lina, victim).id;
+        s.hero(lina).cast_on(Ab::LAGUNA_BLADE, victim).until_cast();
+        s.wait_until(secs(1.2), "Laguna kills victim", |s| {
+            s.player(victim).respawn_left > 0
+        });
+        let bounty = s
+            .events_for(lina)
+            .since(m)
+            .all()
+            .find_map(|e| match e.kind {
+                EventKind::Died { unit, bounty, .. } if unit == v_id => bounty,
+                _ => None,
+            })
+            .expect("kill bounty");
+        s.player(lina).gold.unwrap() - gold0 - bounty
+    };
+    {
+        let enemies = [HeroId::AXE, HeroId::JUGGERNAUT];
+        let (mut plain, p_seats) = run_ledger(&enemies, false);
+        let (mut ledger, l_seats) = run_ledger(&enemies, true);
+        let r0 = exec_laguna(&mut ledger, &l_seats, 1) - exec_laguna(&mut plain, &p_seats, 1);
+        let r1 = exec_laguna(&mut ledger, &l_seats, 2) - exec_laguna(&mut plain, &p_seats, 2);
+        assert_eq!(
+            [r0, r1],
+            [50, 50],
+            "Red Ledger pays 50g for each of two targets"
+        );
+    }
+    {
+        let enemies = [HeroId::AXE];
+        let (mut plain, p_seats) = run_ledger(&enemies, false);
+        let (mut ledger, l_seats) = run_ledger(&enemies, true);
+        assert_eq!(
+            exec_laguna(&mut ledger, &l_seats, 1) - exec_laguna(&mut plain, &p_seats, 1),
+            50
+        );
+        for (battle, seats) in [(&mut plain, &p_seats), (&mut ledger, &l_seats)] {
+            let v = seats[1];
+            battle.hero(v).respawn().at(arena_east(130)).stop();
+        }
+        assert_eq!(
+            exec_laguna(&mut ledger, &l_seats, 1) - exec_laguna(&mut plain, &p_seats, 1),
+            50,
+            "Red Ledger auto-renews exhausted list"
+        );
+    }
+}
+
+#[test]
+fn balmhook_procs_on_marci_vector_rebound_anchor() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 3. Balmhook procs on Marci's vector Rebound anchor (positive control: Bodyguard).
+    let balmhook = item_by_key("item_balmhook").expect("item_balmhook");
+    let (mut sm, [marci, ally, _foe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .neutral_items(true)
+        .seats([
+            SeatSpec::radiant(HeroId::MARCI)
+                .at(ARENA)
+                .learn(Ab::MARCI_REBOUND, 1)
+                .learn(Ab::MARCI_BODYGUARD, 1),
+            SeatSpec::radiant(HeroId::AXE).at(arena_east(200)),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(1200)),
+        ])
+        .build();
+    sm.hero(marci).equip_neutral(3, balmhook, None, false);
+    assert_eq!(sm.view(marci).neutral.expect("neutral").artifact, balmhook);
+    let ally_id = sm.seen_hero(marci, ally).id;
+    let end = sm.view(ally).pos + Vec2::from_ints(300, 0);
+    sm.hero(marci)
+        .cast_on(Ab::MARCI_REBOUND, Target::VectorUnit { unit: ally_id, end })
+        .until_effect(ally, Ef::MARCI_REBOUND_SPEED);
+    let rebound_balm = sm.view(ally).has_effect(Ef::BALMHOOK_PROTECTION);
+    sm.wait_until(secs(2.0), "Marci lands", |s| {
+        !s.view(marci).is_forced_moving()
+    });
+    sm.hero(marci).at(ARENA).stop();
+    sm.hero(marci)
+        .cast_on(Ab::MARCI_BODYGUARD, ally)
+        .until_effect(ally, Ef::MARCI_BODYGUARD_BARRIER);
+    assert!(
+        sm.view(ally).has_effect(Ef::BALMHOOK_PROTECTION),
+        "Bodyguard procs Balmhook"
+    );
+    assert!(
+        rebound_balm,
+        "vector Rebound procs Balmhook on allied anchor"
+    );
+}
+
+#[test]
+fn helm_of_the_hivemind_counts_spirit_bear_copy() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 2. Helm of the Hivemind counts Spirit Bear wearing its copy (92% -> 84% max HP).
+    let helm = item_by_key("item_helm_of_the_hivemind").expect("hivemind");
+    let (mut sh, [ld, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .neutral_items(true)
+        .seats([
+            SeatSpec::radiant(HeroId::LONE_DRUID).at(ARENA),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(400)),
+        ])
+        .build();
+    sh.hero(ld).equip_neutral(4, helm, None, false);
+    let hp_one = sh.view(ld).max_hp;
+    sh.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    sh.wait_until(secs(1.5), "Spirit Bear spawns with copied Helm", |s| {
+        s.view_of(ld).units().any(|u| {
+            u.kind == UnitKind::CreepHero
+                && u.owner == Some(SlotId(0))
+                && u.neutral.is_some_and(|n| n.artifact == helm)
+        })
+    });
+    sh.advance(secs(0.6));
+    let expected = (hp_one * 84 * 2 + 92) / (92 * 2);
+    assert_eq!(
+        sh.view(ld).max_hp,
+        expected,
+        "Hivemind counts Spirit Bear wearer"
+    );
+}
+
+#[test]
+fn harmonizer_mana_discount_shrinks_when_ability_goes_on_cooldown() {
+    use bota_core::item_by_key;
+    use bota_core::rules;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 3. Harmonizer mana discount shrinks when Lunar Orbit goes on cooldown.
+    let harmonizer = item_by_key("item_harmonizer").expect("harmonizer");
+    let (mut sh, [lh, _axeh]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .neutral_items(true)
+        .seats([
+            SeatSpec::radiant(HeroId::LUNA)
+                .at(ARENA)
+                .level(4)
+                .learn(Ab::LUCENT_BEAM, 1)
+                .learn(Ab::LUNAR_ORBIT, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(400)),
+        ])
+        .build();
+    sh.start_game();
+    sh.hero(lh).equip_neutral(3, harmonizer, None, false);
+    let before = sh.view(lh).try_ability_mana_cost(Ab::LUCENT_BEAM).unwrap();
+    sh.hero(lh).cast(Ab::LUNAR_ORBIT).until_cast();
+    assert!(sh.view(lh).ability_cooldown_remaining(Ab::LUNAR_ORBIT) > ms(0));
+    let after = sh.view(lh).try_ability_mana_cost(Ab::LUCENT_BEAM).unwrap();
+    let cost = |ready| bota_core::cost_after(90, rules::NOMINAL_BP - 700 * ready);
+    assert_eq!((before, after), (cost(2), cost(1)));
+}
+
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn brick_drains_marci_shared_bodyguard_barrier_before_physical_damage() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 4. Brick drains Marci's shared Bodyguard barrier (180) before dealing 150 physical damage.
+    {
+        let brick = item_by_key("item_brick").expect("brick");
+        let (mut sb, [axe, marci, sven]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .neutral_items(true)
+            .seats([
+                SeatSpec::radiant(HeroId::AXE).at(ARENA),
+                SeatSpec::dire(HeroId::MARCI)
+                    .at(arena_east(340))
+                    .level(3)
+                    .learn(Ab::MARCI_BODYGUARD, 2),
+                SeatSpec::dire(HeroId::SVEN).at(arena_east(250)),
+            ])
+            .build();
+        sb.hero(axe).equip_neutral(2, brick, None, false);
+        sb.hero(marci)
+            .cast_on(Ab::MARCI_BODYGUARD, sven)
+            .until_effect(sven, Ef::MARCI_BODYGUARD_BARRIER);
+        let armor = f64::from(sb.view(sven).armor.to_f32());
+        let mb = sb.checkpoint();
+        sb.hero(axe).use_neutral_on(sven).until_cast();
+        sb.advance(secs(1.0));
+        let dmg = sb
+            .events_for(sven)
+            .since(mb)
+            .damaged(sven)
+            .by(Inflictor::Item(brick))
+            .total();
+        let expected = (150.0 / (1.0 + 0.06 * armor)).ceil() as i32;
+        assert_eq!(
+            dmg, expected,
+            "Brick drains 180 shared barrier before 150 physical damage"
+        );
+    }
+}
+
+#[test]
+fn chipped_vest_returns_muertas_magical_attack_as_magical_damage() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let vest = item_by_key("item_chipped_vest").unwrap();
+    let (mut s, [muerta, axe]) = TestServer::builder()
+        .arena_defaults()
+        .neutral_items(true)
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::MUERTA)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::PIERCE_THE_VEIL, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(200, 0)),
+        ])
+        .build();
+    s.hero(axe).equip_neutral(1, vest, None, false);
+    s.hero(muerta)
+        .cast(AbilityId::PIERCE_THE_VEIL)
+        .until_effect(muerta, EffectId::PIERCE_THE_VEIL);
+    let mark = s.checkpoint();
+    s.hero(muerta).attack(axe).until_hit_within(secs(2.0));
+    let reflected: Vec<DamageKind> = s
+        .events_for(muerta)
+        .since(mark)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged {
+                kind,
+                inflictor: Some(Inflictor::Item(id)),
+                ..
+            } if id == vest => Some(kind),
+            _ => None,
+        })
+        .collect();
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .kind(DamageKind::Magical)
+        .assert_any();
+    assert!(!reflected.is_empty() && reflected.iter().all(|&k| k == DamageKind::Magical));
+}
+
+#[test]
+fn imp_claw_critical_multiplier_includes_dormant_curio_potency() {
+    use bota_core::item_by_key;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let crit_dmg = |curio: bool| -> i32 {
+        let claw = item_by_key("item_imp_claw").unwrap();
+        let (mut s, [axe, sven]) = TestServer::builder()
+            .arena_defaults()
+            .neutral_items(true)
+            .seed(7)
+            .seats([
+                SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+                SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(110, 0)),
+            ])
+            .build();
+        s.hero(axe).equip_neutral(2, claw, None, curio);
+        let mark = s.checkpoint();
+        s.hero(axe).attack(sven).until_hit_within(secs(2.0));
+        let sven_id = s.view(sven).id;
+        s.events_for(sven)
+            .since(mark)
+            .all()
+            .find_map(|e| match e.kind {
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    critical: true,
+                    ..
+                } if target == sven_id => Some(amount),
+                _ => None,
+            })
+            .expect("Imp Claw guaranteed crit")
+    };
+    let base = crit_dmg(false);
+    let boosted = crit_dmg(true);
+    assert!(
+        boosted >= base * 125 / 100,
+        "base={base}, boosted={boosted}"
+    );
+}
+
+#[test]
+fn serrated_shiv_procs_with_true_strike_through_tinker_laser_blind() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::ModifierSpec;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let shiv = item_by_key("item_serrated_shiv").unwrap();
+    let (mut s, [axe, tinker]) = TestServer::builder()
+        .arena_defaults()
+        .neutral_items(true)
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::TINKER)
+                .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                .level(18)
+                .max_abilities()
+                .refresh(),
+        ])
+        .build();
+    s.hero(axe).equip_neutral(3, shiv, None, false);
+    s.hero(axe).apply_modifier(
+        axe,
+        ModifierSpec {
+            attack_speed: 500,
+            ..ModifierSpec::NOMINAL
+        },
+        secs(50.0),
+    );
+    let mark = s.checkpoint();
+    for _ in 0..6 {
+        s.hero(tinker).refresh();
+        s.hero(tinker)
+            .cast_on(AbilityId::LASER, axe)
+            .until_cast_within(secs(1.0));
+        s.hero(axe).attack(tinker);
+        s.advance(secs(2.2));
+        s.hero(axe).stop().refresh();
+    }
+    let axe_id = s.view(axe).id;
+    let tinker_id = s.entity_of(axe, tinker).unwrap();
+    let misses = s
+        .events_for(axe)
+        .since(mark)
+        .all()
+        .filter(|e| matches!(
+            e.kind,
+            EventKind::Missed { source: Some(src), target } if src == axe_id && target == tinker_id
+        ))
+        .count();
+    assert!(
+        misses >= 10,
+        "expected >=10 misses under Laser, got {misses}"
+    );
+    s.events_for(axe)
+        .since(mark)
+        .damaged(tinker)
+        .by_item(shiv)
+        .assert_any();
+}
+
+#[test]
+fn dormant_curio_partisans_brand_preserves_fractional_spell_amplification() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::TalentSlot;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let vital = item_by_key("item_enhancement_vital").expect("vital");
+    let (mut s, [bane, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::BANE)
+                .at(ARENA_WEST)
+                .level(25)
+                .max_abilities()
+                .talent(TalentSlot(7)),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 450)),
+        ])
+        .build();
+    s.hero(bane)
+        .equip_neutral(2, "item_partisans_brand", Some(vital), true);
+    let mark = s.checkpoint();
+    s.hero(bane).cast_on(AbilityId::BRAIN_SAP, axe).until_hit();
+    let dmg = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::BRAIN_SAP))
+        .amounts()[0];
+    assert_eq!(dmg, 628);
+}
+
+#[test]
+fn vile_phial_four_hits_from_two_allies_trigger_poison_on_the_shared_target() {
+    use bota_core::item_by_key;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::offset;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, luna, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::LUNA).at(offset(ARENA_WEST, 20, 100)),
+            SeatSpec::dire(HeroId::AXE)
+                .at(east(ARENA_WEST, 130))
+                .level(21)
+                .refresh(),
+        ])
+        .build();
+    s.hero(sven)
+        .equip_neutral(3, "item_vile_phial", None, false);
+    s.hero(luna)
+        .equip_neutral(3, "item_vile_phial", None, false);
+    let phial = item_by_key("item_vile_phial").expect("vile phial");
+    let mark = s.checkpoint();
+    for attacker in [sven, luna, sven, luna] {
+        s.hero(attacker).attack(axe).until_hit();
+        s.hero(attacker).stop();
+    }
+    s.advance(secs(1.1));
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Item(phial))
+        .positive()
+        .assert_any();
+}
+
+#[test]
+fn vile_phial_first_attack_projects_the_timed_counter_to_the_victim() {
+    use bota_core::item_by_key;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 130)),
+        ])
+        .build();
+    s.hero(sven).hold();
+    s.hero(axe).hold();
+    s.hero(sven)
+        .equip_neutral(3, "item_vile_phial", None, false);
+    s.hero(sven).attack(axe).until_hit();
+    s.hero(sven).stop();
+    let phial = item_by_key("item_vile_phial").expect("vile phial");
+    let counter = s
+        .view(axe)
+        .effects
+        .iter()
+        .find(|e| e.inflictor == Some(Inflictor::Item(phial)))
+        .copied()
+        .expect("Toxic Tincture counter visible");
+    assert_eq!(counter.stacks, Some(1));
+    let total = s
+        .view(axe)
+        .effect_duration(counter.id)
+        .expect("counter duration");
+    assert_eq!(total, secs(10.0));
+}
+
+#[test]
+fn vile_phial_with_dormant_curio_reduces_cheese_healing_by_forty_five_point_five_percent() {
+    use bota_core::item_by_key;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let quick = item_by_key("item_enhancement_quickened").expect("quickened");
+    let (mut s, [sven, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE)
+                .at(east(ARENA_WEST, 130))
+                .level(30)
+                .item("item_heart")
+                .item("item_cheese")
+                .refresh(),
+        ])
+        .build();
+    s.hero(sven)
+        .equip_neutral(3, "item_vile_phial", Some(quick), true);
+    let phial = item_by_key("item_vile_phial").expect("vile phial");
+    for _ in 0..4 {
+        s.hero(sven).attack(axe).until_hit();
+        s.hero(sven).stop();
+    }
+    assert!(
+        s.view(axe)
+            .effects
+            .iter()
+            .any(|e| e.inflictor == Some(Inflictor::Item(phial)))
+    );
+    s.hero(axe).set_pools(20, 100);
+    assert!(s.view(axe).max_hp - s.view(axe).hp >= 2500);
+    let mark = s.checkpoint();
+    s.hero(axe).use_item("item_cheese").until_cast();
+    let cheese = item_by_key("item_cheese").expect("cheese");
+    assert_eq!(
+        s.healed_on_by(axe, axe, Inflictor::Item(cheese), mark),
+        1362
+    );
+}
+
+#[test]
+fn polliwog_charm_grants_water_movespeed_inside_slardar_puddle() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+
+    let brawny = bota_core::item_by_key("item_enhancement_brawny");
+    let (mut s, [slardar, axe, lina]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seed(0)
+        .neutral_items(true)
+        .seats([
+            SeatSpec::radiant(HeroId::SLARDAR).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::AXE).at(arena_east(80)),
+            SeatSpec::dire(HeroId::LINA).at(arena_east(1400)),
+        ])
+        .build();
+    let _ = lina;
+    s.hero(slardar)
+        .skills(&[(AbilityId::SLITHEREEN_CRUSH, 1)])
+        .at(ARENA_WEST)
+        .stop();
+    s.hero(axe)
+        .equip_neutral(1, "item_polliwog_charm", brawny, false)
+        .at(arena_east(80))
+        .stop();
+    let axe_self = s.view(axe).id;
+    s.hero(axe).order(Order::Use {
+        slot: ItemSlot::NEUTRAL,
+        target: Target::Unit(axe_self),
+    });
+    s.advance(ms(150));
+    let dry_ms = s.view(axe).move_speed;
+    s.hero(slardar)
+        .cast(AbilityId::SLITHEREEN_CRUSH)
+        .until_cast();
+    s.advance(ms(850));
+    let puddle_ms = s.view(axe).move_speed;
+    assert!(
+        (puddle_ms - Fixed::from_ratio(3465, 10)).abs() < Fixed::from_ratio(1, 1000),
+        "Polliwog Charm +10% water MS in Slardar puddle: dry={dry_ms:?}, puddle={puddle_ms:?}"
+    );
+}
+
+#[test]
+fn psychic_headband_breaks_slark_pounce_leash() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [lina, axe, slark]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seed(0)
+        .neutral_items(true)
+        .seats([
+            SeatSpec::radiant(HeroId::LINA).at(arena_offset(-200, 0)),
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SLARK).at(arena_east(1200)),
+        ])
+        .build();
+    s.hero(lina)
+        .equip_neutral(2, "item_psychic_headband", None, false)
+        .at(arena_offset(-200, 0))
+        .stop();
+    s.hero(axe).at(ARENA_WEST).disarm_self(secs(10.0)).stop();
+    s.hero(slark)
+        .skills(&[(AbilityId::POUNCE, 1)])
+        .at(arena_east(220))
+        .move_to(ARENA_WEST);
+    s.advance(ms(250));
+    s.hero(slark).cast(AbilityId::POUNCE).until_cast();
+    s.wait_for_effect(axe, EffectId::POUNCE_LEASH, secs(1.0));
+    let axe_for_lina = s.entity_of(lina, axe).unwrap();
+    s.hero(lina).order(Order::Use {
+        slot: ItemSlot::NEUTRAL,
+        target: Target::Unit(axe_for_lina),
+    });
+    s.advance(ms(450));
+    assert!(!s.view(axe).has_effect(EffectId::POUNCE_LEASH));
+}
+
+#[test]
+fn rattlecage_does_not_fire_at_invisible_enemies() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, lina, pudge]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(false)
+        .seed(0)
+        .neutral_items(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LINA).at(arena_east(1200)),
+            SeatSpec::dire(HeroId::PUDGE).at(arena_east(1400)),
+        ])
+        .build();
+    s.hero(axe)
+        .equip_neutral(3, "item_rattlecage", None, false)
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(lina)
+        .level(6)
+        .skills(&[(AbilityId::LAGUNA_BLADE, 1)])
+        .at(arena_east(550))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(pudge)
+        .item("item_invis_sword")
+        .at(arena_east(220))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(pudge).use_item("item_invis_sword").until_cast();
+    s.wait_for_status(pudge, StatusFlags::INVISIBLE, secs(1.0));
+    assert!(s.entity_of(axe, pudge).is_none());
+
+    let hp0 = s.view(pudge).hp;
+    s.hero(lina)
+        .cast_on(AbilityId::LAGUNA_BLADE, axe)
+        .until_cast();
+    s.advance(secs(1.0));
+    assert_eq!(s.view(pudge).hp, hp0);
+}
+
+#[test]
+fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
+    use bota_core::item_by_key;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let kit = item_by_key("item_foragers_kit").expect("Forager's Kit");
+    let (mut s, [lina, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .neutral_items(true)
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::LINA).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.plant_tree(lina, ARENA_WEST + Vec2::from_ints(85, 0));
+    s.hero(lina).equip_neutral(1, kit, None, false);
+    assert_eq!(s.view(lina).neutral.map(|n| n.artifact), Some(kit));
+    let has_food = |srv: &TestServer| {
+        srv.view(lina).items.iter().flatten().any(|item| {
+            bota_core::item_def(item.id).is_some_and(|d| {
+                matches!(
+                    d.key,
+                    "item_foragers_health" | "item_foragers_mana" | "item_foragers_stats"
+                )
+            })
+        })
+    };
+    let gold0 = s.player(lina).gold();
+    s.wait_until(secs(3.0), "Forager's Kit grants food", |srv| {
+        has_food(srv) || srv.player(lina).gold() > gold0 + 25
+    });
+    assert!(
+        has_food(&s) || s.player(lina).gold() > gold0,
+        "Forager's Kit must forage beside the tree"
+    );
+    // If gold rolled instead of food on this seed, verify food placement deterministically using seed 0..12.
+    if !has_food(&s) {
+        let mut found_food = false;
+        for seed in 0u64..12 {
+            let (mut s2, [l2, _]) = TestServer::builder()
+                .arena_defaults()
+                .neutral_items(true)
+                .seed(seed)
+                .seats([
+                    SeatSpec::radiant(HeroId::LINA).at(ARENA_WEST),
+                    SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+                ])
+                .build();
+            s2.plant_tree(l2, ARENA_WEST + Vec2::from_ints(85, 0));
+            s2.hero(l2).equip_neutral(1, kit, None, false);
+            s2.advance(secs(2.5));
+            if s2.view(l2).items.iter().flatten().any(|item| {
+                bota_core::item_def(item.id).is_some_and(|d| {
+                    matches!(
+                        d.key,
+                        "item_foragers_health" | "item_foragers_mana" | "item_foragers_stats"
+                    )
+                })
+            }) {
+                found_food = true;
+                break;
+            }
+        }
+        assert!(
+            found_food,
+            "Forager's Kit must place a food reward in an empty inventory slot"
+        );
+    }
+}
+
+#[test]
+fn jidi_pollen_bag_first_damage_pulse_lands_on_the_activation_tick() {
+    use bota_core::item_by_key;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let bag = item_by_key("item_jidi_pollen_bag").expect("Jidi Pollen Bag");
+    let (mut s, [kunkka, lich]) = TestServer::builder()
+        .arena_defaults()
+        .neutral_items(true)
+        .seed(11)
+        .seats([
+            SeatSpec::radiant(HeroId::KUNKKA).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LICH).at(ARENA_WEST + Vec2::from_ints(240, 0)),
+        ])
+        .build();
+    s.disarm_all(&[kunkka, lich], secs(10.0));
+    s.hero(kunkka).equip_neutral(2, bag, None, false);
+    let mark = s.checkpoint();
+    s.hero(kunkka).use_neutral().until_damage_on(lich);
+    let act_t = s
+        .events_for(kunkka)
+        .since(mark)
+        .item_uses()
+        .item(bag)
+        .first_time()
+        .unwrap();
+    let dmg_t = s
+        .events_for(kunkka)
+        .since(mark)
+        .damaged(lich)
+        .by_item(bag)
+        .first_time()
+        .unwrap();
+    assert_eq!(
+        dmg_t, act_t,
+        "first Pollen Bag damage pulse must land on activation tick"
+    );
+}
+
+#[test]
+fn helm_of_the_hivemind_does_not_count_tempest_double() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::SlotId;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [aw, _axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::ARC_WARDEN)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::TEMPEST_DOUBLE, 1),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 400)),
+        ])
+        .build();
+    let helm = item_by_key("item_helm_of_the_hivemind").expect("Hivemind");
+    s.hero(aw)
+        .equip_neutral(4, "item_helm_of_the_hivemind", None, false);
+    let before = s.view(aw).max_hp;
+    let aw_id = s.view(aw).id;
+    s.hero(aw)
+        .cast_on(AbilityId::TEMPEST_DOUBLE, east(ARENA_WEST, 120));
+    s.wait_until(secs(1.0), "Tempest Double spawns with Hivemind", |s| {
+        s.view_of(aw).units().any(|u| {
+            u.id != aw_id
+                && u.kind == UnitKind::Hero
+                && u.owner == Some(SlotId(aw.index() as u8))
+                && u.neutral.is_some_and(|n| n.artifact == helm)
+        })
+    });
+    assert_eq!(s.view(aw).max_hp, before);
+}
+
+#[test]
+fn stonefeather_satchel_scales_greater_bash_knockback_distance() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let measure = |rocks_mode: bool| -> i64 {
+        let (mut s, [sb, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seed(7)
+            .seats([
+                SeatSpec::radiant(HeroId::SPIRIT_BREAKER)
+                    .at(ARENA_WEST)
+                    .learn(AbilityId::GREATER_BASH, 4)
+                    .learn(AbilityId::NETHER_STRIKE, 3),
+                SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 200)),
+            ])
+            .build();
+        s.hero(axe)
+            .equip_neutral(1, "item_stonefeather_satchel", None, false);
+        if rocks_mode {
+            s.hero(axe).use_neutral();
+            s.advance(ms(70));
+        }
+        let start = s.view(axe).pos;
+        s.hero(sb)
+            .cast_on(AbilityId::NETHER_STRIKE, axe)
+            .until_cast();
+        s.advance(secs(1.5));
+        dist_units(start, s.view(axe).pos)
+    };
+    let feathers = measure(false);
+    let rocks = measure(true);
+    assert!(
+        feathers >= 370 && (195..=235).contains(&rocks),
+        "feathers={feathers}, rocks={rocks}"
+    );
+    assert!(
+        feathers * 100 >= rocks * 180 && feathers * 100 <= rocks * 192,
+        "ratio feathers={feathers}, rocks={rocks}"
+    );
+}
+
+#[test]
+fn crippling_crossbow_heal_reduction_scales_with_dormant_curio() {
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let measure_heal = |with_curio: bool| -> i32 {
+        let (mut s, [r, d]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .neutral_items(true)
+            .seed(0)
+            .seats([
+                SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(300)),
+            ])
+            .build();
+        s.hero(r)
+            .equip_neutral(2, "item_crippling_crossbow", None, with_curio);
+        s.hero(r).at(ARENA_WEST);
+        s.hero(d)
+            .at(arena_east(300))
+            .root_self(secs(10.0))
+            .disarm_self(secs(10.0))
+            .set_pools(40, 100);
+        let dire_id = s.entity_of(r, d).unwrap();
+        s.hero(r).order(Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::Unit(dire_id),
+        });
+        s.wait_for_effect(d, EffectId::CRIPPLING_CROSSBOW, secs(1.5));
+        s.hero(d).item("item_mekansm");
+        let mark = s.checkpoint();
+        s.hero(d).use_item("item_mekansm").until_cast();
+        s.advance(ms(100));
+        let d_self = s.entity_of(d, d).unwrap();
+        s.events_for(d)
+            .since(mark)
+            .all()
+            .filter_map(|e| match e.kind {
+                EventKind::Healed { target, amount, .. } if target == d_self => Some(amount),
+                _ => None,
+            })
+            .sum()
+    };
+    assert_eq!((measure_heal(false), measure_heal(true)), (150, 120));
+}
+
+#[test]
+fn jidi_pollen_bag_radius_ignores_aoe_bonuses() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [r, d]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .neutral_items(true)
+        .seed(0)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(945)),
+        ])
+        .build();
+    s.hero(r)
+        .equip_neutral(2, "item_jidi_pollen_bag", None, false)
+        .item("item_gungir")
+        .at(ARENA_WEST);
+    s.hero(d)
+        .at(arena_east(945))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(r).order(Order::Use {
+        slot: ItemSlot::NEUTRAL,
+        target: Target::None,
+    });
+    s.advance(ms(200));
+    assert!(!s.view(d).has_effect(EffectId::JIDI_POLLEN_BAG));
+}
+
+#[test]
+fn item_demonicon_summons_lack_mana_break_last_will_and_purge() {
+    use bota_proto::AbilitySlot;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, lion]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::LION, 300);
+    s.hero(sven).level(6).item("item_demonicon");
+    s.hero(lion)
+        .level(10)
+        .item(ItemId::DAGON_5)
+        .root_self(secs(25.0))
+        .disarm_self(secs(25.0))
+        .at(arena_east(300));
+    s.hero(sven).use_item("item_demonicon").until_cast();
+    s.advance(ms(150));
+    let summons = s.summons_on_team(sven, Team::Radiant);
+    assert_eq!(summons.len(), 4);
+    let archer = *summons
+        .iter()
+        .find(|&&u| s.unit_view(u).attack_range.to_int() > 300)
+        .unwrap();
+    let warrior = *summons
+        .iter()
+        .find(|&&u| s.unit_view(u).attack_range.to_int() <= 200)
+        .unwrap();
+    let purge_slot = s
+        .unit_view(archer)
+        .abilities
+        .iter()
+        .position(|a| a.id == bota_core::NECRONOMICON_ARCHER_PURGE)
+        .map(|i| AbilitySlot(i as u8))
+        .expect("Archer Purge");
+    assert_eq!(
+        s.unit_view(warrior).true_sight_radius.map(Fixed::to_int),
+        Some(1000)
+    );
+
+    // Warrior Mana Break!
+    let mana0 = s.view(lion).mana;
+    s.unit(warrior).attack(lion).until_hit();
+    s.unit(warrior).stop();
+    assert!(
+        mana0 - s.view(lion).mana >= 40,
+        "Warrior Mana Break burns >= 40 mana"
+    );
+
+    // Archer Purge slows Lion!
+    let ms0 = s.view(lion).move_speed;
+    let lion_id = s.entity_of(sven, lion).unwrap();
+    s.unit(archer).order(Order::Cast {
+        slot: purge_slot,
+        target: Target::Unit(lion_id),
+    });
+    s.advance(ms(500));
+    assert!(s.view(lion).move_speed < ms0, "Archer Purge slows Lion");
+
+    // Lion kills Warrior with Dagon 5 -> Warrior Last Will deals >= 400 Magical damage to Lion!
+    while s.unit_view(warrior).hp > 400 {
+        s.hero(sven).damage_on(warrior, 350, DamageKind::Pure);
+    }
+    let warrior_for_lion = s
+        .view_of(lion)
+        .units
+        .iter()
+        .find(|u| {
+            u.kind == UnitKind::Summon && u.team == Team::Radiant && u.attack_range.to_int() <= 200
+        })
+        .unwrap()
+        .id;
+    let m_lw = s.checkpoint();
+    s.hero(lion)
+        .use_item_on(ItemId::DAGON_5, warrior_for_lion)
+        .until_cast();
+    s.advance(ms(200));
+    assert!(s.try_unit_view(warrior).is_none());
+    let lion_self = s.entity_of(lion, lion).unwrap();
+    let lw_dmg: i32 = s
+        .events_for(lion)
+        .since(m_lw)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged {
+                target,
+                amount,
+                kind: DamageKind::Magical,
+                ..
+            } if target == lion_self => Some(amount),
+            _ => None,
+        })
+        .sum();
+    assert!(
+        lw_dmg >= 400,
+        "Warrior Last Will deals >= 400 Magical dmg (got {lw_dmg})"
+    );
+}
+
+/// S09-22: Witchbane (`item_heavy_blade`) + Dormant Curio (+30% potency) deals 5.2% max mana damage.
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn witchbane_dormant_curio_preserves_5_2_percent_max_mana_damage() {
+    use bota_core::item_by_key;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let witchbane = item_by_key("item_heavy_blade").expect("item_heavy_blade");
+    let seed = 1u64;
+    let (mut s, [axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seed(seed)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LION)
+                .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                .item("item_energy_booster")
+                .item("item_energy_booster")
+                .item("item_energy_booster")
+                .item("item_energy_booster")
+                .item("item_energy_booster")
+                .item("item_energy_booster"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[lion], secs(30.0));
+    s.hero(axe).hold();
+    s.hero(axe).equip_neutral(4, witchbane, None, true);
+    s.advance(ms(100));
+
+    let max_mana = s.view(lion).max_mana;
+    let magic_resist = s.view(lion).magic_resist;
+    assert!(max_mana >= 1800, "Lion max_mana={max_mana}");
+
+    let mark = s.checkpoint();
+    s.hero(axe).attack(lion).until_hit();
+    let actual = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(lion)
+        .by(Inflictor::Item(witchbane))
+        .amounts()
+        .into_iter()
+        .next()
+        .expect("Witchbane Subjugate proc damaged Lion");
+    let mr = f64::from(magic_resist.raw) / f64::from(Fixed::ONE.raw);
+    let expected = (f64::from(max_mana) * 0.052 * (1.0 - mr)).ceil() as i32;
+    let truncated_5pct = (f64::from(max_mana) * 0.05 * (1.0 - mr)).ceil() as i32;
+    assert!(expected > truncated_5pct);
+    assert!(
+        (expected - 1..=expected).contains(&actual),
+        "Witchbane + Curio must deal 5.2% max mana ({expected} post-MR, vs 5%={truncated_5pct}), got {actual}"
+    );
+}
+
+/// S10-01: Mana Draught does not overwrite an active Clarity buff.
+#[test]
+fn mana_draught_does_not_overwrite_active_clarity_buff() {
+    use bota_core::item_by_key;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let md = item_by_key("item_mana_draught").expect("item_mana_draught");
+    let seed = 1u64;
+    let (mut s, [lina, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(seed)
+        .seats([
+            SeatSpec::radiant(HeroId::LINA)
+                .at(ARENA_WEST)
+                .item("item_clarity"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[lina, axe], secs(30.0));
+    s.hero(lina).equip_neutral(2, md, None, false);
+    s.hero(lina).set_pools(100, 10);
+
+    s.hero(lina).use_item_on("item_clarity", lina).until_cast();
+    s.wait_for_effect(lina, EffectId::CLARITY, secs(0.5));
+    s.hero(lina).use_neutral().until_cast();
+    s.advance(secs(7.0));
+    assert!(
+        s.view(lina).has_effect(EffectId::CLARITY),
+        "Clarity (25s) must remain active after 6s Mana Draught expires"
+    );
+}
+
+/// S10-07: Defiant Shell counter-attack misses 100% Evasion (Windranger Windrun).
+#[test]
+fn defiant_shell_counterattack_misses_windrun_evasion() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let shell = item_by_key("item_defiant_shell").expect("item_defiant_shell");
+    let seed = 1u64;
+    let (mut s, [wr, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(seed)
+        .seats([
+            SeatSpec::radiant(HeroId::WINDRUNNER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::WINDRUN, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(120, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(30.0));
+    s.hero(wr).hold();
+    s.hero(axe).equip_neutral(2, shell, None, false);
+
+    s.hero(wr).cast(AbilityId::WINDRUN).until_cast();
+    s.wait_for_effect(wr, EffectId::WINDRUN, secs(0.5));
+    let wr_hp_before = s.view(wr).hp;
+    let axe_hp_before = s.view(axe).hp;
+    s.hero(wr).attack(axe);
+    s.wait_until(secs(1.5), "Windranger hits Defiant Shell Axe", |s| {
+        s.view(axe).hp < axe_hp_before
+    });
+    s.advance(ms(200));
+    assert_eq!(
+        s.view(wr).hp,
+        wr_hp_before,
+        "Defiant Shell counter-attack must miss 100% Evasion (Windrun)"
+    );
+}
+
+/// S10-43: Mana Draught (`DOTA_UNIT_TARGET_HERO`) rejects allied lane creep targets.
+#[test]
+fn mana_draught_rejects_allied_lane_creep_target() {
+    use bota_core::item_by_key;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let md = item_by_key("item_mana_draught").expect("item_mana_draught");
+    let seed = 1u64;
+    let (mut s, [lina, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(seed)
+        .seats([
+            SeatSpec::radiant(HeroId::LINA).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[lina, axe], secs(20.0));
+    s.hero(lina).equip_neutral(2, md, None, false);
+
+    let creep = s.spawn_wave_creep_at(lina, false, ARENA_WEST + Vec2::from_ints(150, 0));
+    let effects_before: Vec<EffectId> = s.unit_view(creep).effects.iter().map(|e| e.id).collect();
+    let res = s.hero(lina).try_order(Order::Use {
+        slot: ItemSlot(bota_proto::NEUTRAL_SLOT as u8),
+        target: Target::Unit(creep.id()),
+    });
+    assert!(!res.rejected().is_empty());
+    assert_eq!(s.view(lina).neutral_cooldown_remaining(), secs(0.0));
+    let effects_after: Vec<EffectId> = s.unit_view(creep).effects.iter().map(|e| e.id).collect();
+    assert_eq!(effects_after, effects_before);
+}
+
+/// S11-15: Harmonizer grants 0% spell lifesteal at 0 CDs and +9% per ability on cooldown (18% at 2).
+#[test]
+fn harmonizer_spell_lifesteal_scales_per_ability_on_cooldown() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let harmonizer = item_by_key("item_harmonizer").expect("item_harmonizer");
+    let seed = 1u64;
+    let (mut s, [lich, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(seed)
+        .seats([
+            SeatSpec::radiant(HeroId::LICH)
+                .at(ARENA_WEST)
+                .level(4)
+                .learn(AbilityId::FROST_BLAST, 1)
+                .learn(AbilityId::FROST_SHIELD, 1)
+                .learn(AbilityId::SINISTER_GAZE, 1)
+                .item("item_dagon"),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(8350, 5000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[lich, axe], secs(30.0));
+    s.hero(lich).equip_neutral(3, harmonizer, None, false);
+    s.hero(lich).set_pools(40, 100);
+
+    // 0 abilities on CD -> 0% spell lifesteal.
+    let hp_before_zero = s.view(lich).hp;
+    s.hero(lich).face_toward(axe);
+    s.hero(lich).use_item_on("item_dagon", axe).until_hit();
+    let gain_zero = s.view(lich).hp - hp_before_zero;
+
+    // 2 abilities on CD (Frost Shield + Frost Blast) -> 18% spell lifesteal (~54 HP on 300 post-MR).
+    s.hero(lich).refresh().set_pools(40, 100);
+    s.hero(lich)
+        .cast_on(AbilityId::FROST_SHIELD, lich)
+        .until_cast();
+    s.hero(lich)
+        .cast_on(AbilityId::FROST_BLAST, axe)
+        .until_cast();
+    assert!(
+        s.view(lich)
+            .ability_cooldown_remaining(AbilityId::FROST_SHIELD)
+            > secs(0.0)
+    );
+    assert!(
+        s.view(lich)
+            .ability_cooldown_remaining(AbilityId::FROST_BLAST)
+            > secs(0.0)
+    );
+
+    s.hero(lich).set_pools(40, 100);
+    let hp_before_two = s.view(lich).hp;
+    s.hero(lich).use_item_on("item_dagon", axe).until_hit();
+    let gain_two = s.view(lich).hp - hp_before_two;
+    assert!(
+        gain_zero <= 1 && (52..=56).contains(&gain_two),
+        "Harmonizer spell lifesteal must be 0% at 0 CDs and 18% (~54) at 2 CDs (got zero={gain_zero}, two={gain_two})"
+    );
+}
+
+/// S11-16: Harmonizer mana cost reduction ignores 0-cooldown abilities like Voodoo Restoration.
+#[test]
+fn harmonizer_mana_cost_reduction_ignores_zero_cooldown_abilities() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let harmonizer = item_by_key("item_harmonizer").expect("item_harmonizer");
+    let seed = 1u64;
+    let (mut s, [wd, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seed(seed)
+        .seats([
+            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
+                .at(ARENA_WEST)
+                .level(3)
+                .learn(AbilityId::PARALYZING_CASK, 1),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(9500, 5000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[wd, axe], secs(20.0));
+    s.hero(wd).equip_neutral(3, harmonizer, None, false);
+
+    let cost_before = s.view(wd).ability_mana_cost(AbilityId::PARALYZING_CASK);
+    s.hero(wd).learn(AbilityId::VOODOO_RESTORATION, 1);
+    assert_eq!(
+        s.view(wd).ability_mana_cost(AbilityId::PARALYZING_CASK),
+        cost_before
+    );
+}
+
+#[test]
+fn vile_phial_toxic_tincture_scales_heal_reduction_by_illusion_potency() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // Pick a non-negative-damage Tier 3 enchantment (avoid Greedy's -70 bonus_damage at L1).
+    let ench = Some(bota_proto::ItemId(176));
+    let (mut s, [tb, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .neutral_items(true)
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::TERRORBLADE)
+                .at(arena_east(-1500))
+                .learn(Ab::CONJURE_IMAGE, 1)
+                .item("item_moon_shard"),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(150))
+                .item("item_mekansm")
+                .item("item_heart"),
+        ])
+        .build();
+    s.hero(axe).control(axe, ControlKind::Disarm, secs(15.0));
+    s.hero(tb).equip_neutral(3, "item_vile_phial", ench, false);
+    s.hero(tb).at(ARENA).stop();
+    s.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();
+    let ill = s.require_unit(tb, |u| u.is_illusion);
+    assert_eq!(
+        s.unit_view(ill).neutral.map(|n| n.artifact),
+        item_by_key("item_vile_phial"),
+        "illusion copied Vile Phial"
+    );
+    s.hero(tb).at(arena_east(-1500)).stop();
+    s.unit(ill).attack(axe);
+    s.wait_for_effect(axe, Ef::VILE_PHIAL_POISON, secs(7.0));
+    s.unit(ill).move_to(arena_east(-1500));
+    s.hero(axe).set_pools(40, 100);
+    let m0 = s.checkpoint();
+    s.hero(axe).use_item("item_mekansm").until_cast();
+    let healed: i32 = s
+        .events_for(axe)
+        .since(m0)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Healed { target, amount, .. } if target == s.view(axe).id => Some(amount),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(
+        healed, 232,
+        "20%-potency illusion scales Vile Phial heal reduction to 7% (250 * 0.93 = 232)"
+    );
+}
+
+#[test]
+fn stormcrafter_bottled_lightning_emits_stormcrafter_item_proc() {
+    use bota_core::item_by_key;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [axe, _sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .neutral_items(true)
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(300)),
+        ])
+        .build();
+    s.hero(axe)
+        .equip_neutral(3, "item_stormcrafter", None, false);
+    let m0 = s.checkpoint();
+    s.wait_until(secs(7.0), "Stormcrafter emits ItemProc", |s| {
+        s.events_for(axe)
+            .since(m0)
+            .all()
+            .any(|e| matches!(e.kind, EventKind::ItemProc { .. }))
+    });
+    let stormcrafter = item_by_key("item_stormcrafter").unwrap();
+    assert!(
+        s.events_for(axe).since(m0).all().any(|e| matches!(
+            e.kind,
+            EventKind::ItemProc { item, .. } if item == stormcrafter
+        )),
+        "Bottled Lightning emits ItemProc for item_stormcrafter"
+    );
+}
+
+/// M2 + M5 / items-01 #8, #9: Balmhook must trigger on ally-targeted items (Healing Salve)
+/// and stack alongside `modifier_flask_healing` without overwriting it.
+#[test]
+fn balmhook_triggers_on_healing_salve_and_stacks_without_overwriting() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+
+    let (mut s, [lina, axe, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .neutral(3, "item_balmhook", None)
+            .item(ItemId::HEALING_SALVE),
+        Seat::rad(HeroId::AXE).east(-180).pools(40, 100),
+        Seat::dire(HeroId::SVEN).east(250),
+    ])
+    .build();
+
+    s.hero(lina)
+        .face_toward(axe)
+        .use_item_on(ItemId::HEALING_SALVE, axe)
+        .until_effect(axe, EffectId::MENDING);
+    assert!(
+        s.view(axe)
+            .has_effect_from(Inflictor::Item(item("item_balmhook"))),
+        "Dota 7.42a: casting Healing Salve on ally with Balmhook must apply BOTH Salve and Balmhook protection"
+    );
+}
+
+/// M5 / items-02 #28: Dezun Bloodrite must charge 25% of mana cost as HP on active item casts (e.g. Dagon).
+#[test]
+fn dezun_bloodrite_charges_health_cost_on_active_item_casts() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(15)
+            .max_abilities()
+            .neutral(4, "item_dezun_bloodrite", None)
+            .item(ItemId::DAGON),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .build();
+
+    let hp_before = s.view(lina).hp;
+    s.hero(lina).use_item_on(ItemId::DAGON, axe).until_cast();
+    let hp_lost = hp_before - s.view(lina).hp;
+    // health_pct = 25 of Dagon's level 1 mana cost (120).
+    assert_eq!(
+        hp_lost, 30,
+        "Dota 7.42a: Dezun Bloodrite must charge 25% of Dagon's mana cost as HP on item cast"
+    );
+}
+
+/// M8 / items-01 #29: Ceremonial Robe aura must reduce magic resistance on enemy lane creeps (-10% MR).
+#[test]
+fn ceremonial_robe_aura_reduces_magic_resistance_on_enemy_creeps() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+
+    let (mut s, [lina, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).neutral(3, "item_ceremonial_robe", None),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    let spot = s.view(lina).pos;
+    let creep = s.spawn_demo_melee_creep(lina, Team::Dire, spot);
+    // Move Lina far away first to measure baseline enemy creep MR without Ceremonial Robe aura.
+    s.hero(lina).at(Vec2::from_ints(9500, 5000)).stop();
+    s.wait_until(secs(2.0), "Ceremonial Robe aura fades out of range", |s| {
+        !s.unit_view(creep)
+            .has_effect_from(Inflictor::Item(item("item_ceremonial_robe")))
+    });
+    let mr_without_robe = s.unit_view(creep).magic_resist;
+    let creep_pos = s.unit_view(creep).pos;
+    // Teleport Lina (carrying Ceremonial Robe) right next to the enemy creep.
+    s.hero(lina).at(creep_pos).stop();
+    s.wait_until(
+        secs(2.0),
+        "Ceremonial Robe aura reduces enemy creep MR",
+        |s| s.unit_view(creep).magic_resist < mr_without_robe,
+    );
+    let mr_with_robe = s.unit_view(creep).magic_resist;
+    assert!(
+        mr_without_robe - mr_with_robe > Fixed::from_ratio(5, 100),
+        "Dota 7.42a: Ceremonial Robe aura must reduce enemy creep MR by 10%; without={mr_without_robe:?}, with={mr_with_robe:?}"
+    );
+}
+
+/// M10 / items-02 #30, #33: Dezun Bloodrite's `+15%` AoE bonus must widen Dust of Appearance radius
+/// (`1050 * 1.15 = 1207.5`), hitting an enemy standing at 1120 units.
+#[test]
+fn dezun_bloodrite_aoe_pct_widens_dust_of_appearance_radius() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .at(Vec2::from_ints(7500, 5000))
+            .neutral(4, "item_dezun_bloodrite", None)
+            .item(ItemId::DUST_OF_APPEARANCE),
+        Seat::dire(HeroId::AXE).at(Vec2::from_ints(8620, 5000)),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lina)
+        .use_item(ItemId::DUST_OF_APPEARANCE)
+        .until_effect(axe, EffectId::DUST_OF_APPEARANCE);
+    s.expect_effect(axe, EffectId::DUST_OF_APPEARANCE);
+}
+
+/// M12 / items-02 #4, #6: Conjurer's Catalyst Overheat must fire multiple times on large spell hits
+/// (> 300 damage) and must NOT damage the overheated primary target itself (only nearby enemies).
+#[test]
+fn conjurers_catalyst_triggers_multiple_times_and_does_not_damage_overheated_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+
+    // Fleetfooted changes neither spell amplification nor the artifact's potency.
+    let (mut s, [lina, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).level(18).max_abilities().neutral(
+            4,
+            "item_conjurers_catalyst",
+            Some(item("item_enhancement_fleetfooted")),
+        ),
+        Seat::dire(HeroId::AXE).east(250).level(18).max_abilities(),
+        Seat::dire(HeroId::SVEN).east(350).level(18).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let mark = s.checkpoint();
+    // Rank-three Laguna Blade deals 690 Magical through level-18 Axe's resistance,
+    // leaving over 450 and under 600. Each 150 landed damage triggers one proc.
+    s.hero(lina)
+        .cast_on(AbilityId::LAGUNA_BLADE, axe)
+        .until_damage_on(sven);
+    s.advance(secs(0.5));
+
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by_item("item_conjurers_catalyst")
+        .assert_none();
+    let sven_procs = s
+        .events_for(sven)
+        .since(mark)
+        .damaged(sven)
+        .by_item("item_conjurers_catalyst")
+        .amounts();
+    // Catalyst's 80 Magical hits level-18 Sven with 47.5 INT for 55.25.
+    assert_eq!(sven_procs, [56; 3]);
+}
+
+/// M12 / items-02 #32, #40: First-time Tier 3 craft of Enchanter's Bauble must start at level 1 (+10% amp),
+/// NOT level 3 (+20% from `art_stack.level = offer.tier`).
+#[test]
+fn enchanters_bauble_first_tier3_craft_starts_at_10_pct_not_20_pct() {
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+
+    let brawny = Some(item("item_enhancement_brawny"));
+    let (with_bauble, [axe_bauble, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).neutral(3, "item_enchanters_bauble", brawny),
+        Seat::dire(HeroId::SVEN).east(250),
+    ])
+    .build();
+    let (baseline, [axe_base, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).neutral(3, "item_stormcrafter", brawny),
+        Seat::dire(HeroId::SVEN).east(250),
+    ])
+    .build();
+
+    let ench_level = with_bauble
+        .view(axe_bauble)
+        .neutral
+        .as_ref()
+        .and_then(|n| n.enchantment)
+        .expect("brawny enchantment")
+        .level;
+    // item_enhancement_brawny health_bonus per enchantment level.
+    let base_hp_bonus = [110, 170, 230][usize::from(ench_level - 1)];
+    let extra_hp = with_bauble.view(axe_bauble).max_hp - baseline.view(axe_base).max_hp;
+    assert_eq!(
+        extra_hp,
+        base_hp_bonus / 10,
+        "Dota 7.42a: first Tier 3 craft of Enchanter's Bauble must start at +10% (NOT +20% = {}); base_hp_bonus={base_hp_bonus}",
+        base_hp_bonus / 5
+    );
+}
+
+/// M13 / items-02 #22: Recasting Book of the Dead (`item_demonicon`) must kill previous summons
+/// so only 4 summons exist at once, not 8.
+#[test]
+fn demonicon_recast_kills_previous_summons() {
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [lina, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).neutral(4, "item_demonicon", None),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    s.hero(lina).use_neutral().until_cast();
+    assert_eq!(
+        s.summons_of(lina).len(),
+        4,
+        "setup: first Demonicon cast must spawn 4 units"
+    );
+    s.hero(lina).refresh().use_neutral().until_cast();
+    assert_eq!(
+        s.summons_of(lina).len(),
+        4,
+        "Dota 7.42a: recasting Book of the Dead must kill previous 4 summons (total 4, not 8)"
+    );
+}
+
+/// items-04 B-37: Kobold Cup `buff_radius` (1000) is NOT widened by AoE bonuses (live Dota 7.42a confirmed).
+#[test]
+fn kobold_cup_buff_radius_is_not_widened_by_aoe_bonus() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sven, axe, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .items(["item_gungir", "item_shivas_guard"])
+            .neutral(1, "item_kobold_cup", None),
+        // 1040u away (> 1000u base Kobold Cup radius, < 1075u+ widened by Gleipnir/Shiva's).
+        Seat::rad(HeroId::AXE).east(1040),
+        Seat::dire(HeroId::LION).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(sven).use_neutral().until_effect(sven, EffectId(134));
+    s.expect_no_effect(axe, EffectId(134));
+}
+
+/// items-04 B-23: Idol of Scree'Auk active must grant phased movement (`NoUnitCollision`, live Dota 7.42a confirmed).
+#[test]
+fn idol_of_screeauk_grants_phased_movement() {
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).neutral(3, "item_idol_of_screeauk", None),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(sven).use_neutral().until_cast();
+    s.expect_status(sven, StatusFlags::PHASED);
+}
+
+/// items-04 B-26: Imp Claw must NOT spend its 7s cooldown when a higher crit (PA Coup de Grace) procs
+/// (live Dota 7.42a confirmed: `ic_cd_after_cdg = 0`).
+#[test]
+fn imp_claw_does_not_spend_cooldown_when_higher_crit_procs() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+    use std::time::Duration;
+
+    let (mut s, [pa, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN)
+            .level(18)
+            .learn(AbilityId::COUP_DE_GRACE, 3),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    // Attack until PA gains Deadly Focus (MARK_OF_DEATH) guaranteeing a 450% Coup de Grace crit.
+    s.hero(pa).attack(axe);
+    s.wait_for_effect(pa, EffectId::MARK_OF_DEATH, secs(20.0));
+    s.hero(pa).stop();
+
+    // Equip Imp Claw right before landing the guaranteed 450% Coup de Grace hit.
+    s.hero(pa)
+        .equip_neutral(2, item("item_imp_claw"), None, false);
+    s.hero(pa).attack(axe);
+    s.wait_effect_end(pa, EffectId::MARK_OF_DEATH);
+
+    assert_eq!(
+        s.view(pa).neutral_cooldown_remaining(),
+        Duration::ZERO,
+        "Imp Claw spent cooldown even though PA 450% crit won (items-04 B-26)"
+    );
+}
+
+/// items-05 B23: Possessed Mask must heal +7 HP even when attack damage is fully absorbed by a barrier
+/// (live Dota 7.42a confirmed: Pavise barrier -> 0 HP lost, attacker heals +7).
+#[test]
+fn possessed_mask_heals_when_attack_is_absorbed_by_barrier() {
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .neutral(1, "item_possessed_mask", None)
+            .pools(50, 100),
+        Seat::dire(HeroId::AXE).east(120).item("item_pavise"),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(axe).use_item_on("item_pavise", axe).until_cast();
+    let mark = s.checkpoint();
+    s.hero(sven).attack(axe);
+    s.wait_until(
+        secs(3.0),
+        "Possessed Mask heals through Pavise barrier",
+        |s| {
+            s.events_for(sven)
+                .since(mark)
+                .heals()
+                .by(item("item_possessed_mask"))
+                .total()
+                > 0
+        },
+    );
+}
+
+/// items-05 B1: Metamorphic Mandible (`Pupate`) must reduce 30% of TOTAL armor (base + bonus),
+/// NOT only 30% of base armor (live Dota 7.42a confirmed: 25.25 -> 17.675, drop 7.575).
+#[test]
+fn metamorphic_mandible_reduces_total_armor_not_only_base() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_fixed_near;
+    use bota_testkit::item;
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .items(["item_platemail"; 2])
+            .neutral(
+                2,
+                "item_metamorphic_mandible",
+                Some(item("item_enhancement_brawny")),
+            ),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let armor_before = s.view(sven).armor;
+    s.hero(sven).use_neutral().until_cast();
+    let drop = armor_before - s.view(sven).armor;
+    assert_fixed_near(
+        drop,
+        armor_before.scale_pct(30),
+        Fixed::from_ratio(1, 1000),
+        "Metamorphic Mandible must reduce armor by 30% of the total (items-05 B1)",
+    );
+}
+
+/// items-05 B22: Polliwog Charm (`Ribbit`) must grant +10% bonus movement speed in water
+/// (live Dota 7.42a confirmed: land 315 -> river 346.5).
+#[test]
+fn polliwog_charm_grants_bonus_movespeed_in_water() {
+    use bota_core::cell_is_water;
+    use bota_core::rules;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_fixed_near;
+    use bota_testkit::item;
+    const RIVER_WATER: Vec2 = Vec2::from_ints(8768, 9024);
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).at(RIVER_WATER).neutral(
+            1,
+            "item_polliwog_charm",
+            Some(item("item_enhancement_brawny")),
+        ),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let pos = s.view(sven).pos;
+    let statics = s.session(sven).statics();
+    let on_water = statics
+        .cell_of(pos)
+        .is_some_and(|(cx, cy)| cell_is_water(statics.terrain()[cy * rules::GRID_CELLS + cx]));
+    assert!(on_water, "Sven should stand on river water tile");
+
+    let ms_before = s.view(sven).move_speed;
+    s.hero(sven).use_neutral_on(sven).until_cast();
+    assert_fixed_near(
+        s.view(sven).move_speed,
+        ms_before.scale_pct(110),
+        Fixed::from_ratio(1, 100),
+        "Polliwog Charm must give +10% water movement speed (items-05 B22)",
+    );
+}
+
+/// items-04 B-32: Jidi Pollen Bag DoT (`HPLOSS`) must NOT disable Blink Dagger
+/// (live Dota 7.42a confirmed: `blink_cd = 0`).
+#[test]
+fn jidi_pollen_bag_hp_loss_does_not_disable_blink_dagger() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    use std::time::Duration;
+
+    let (mut s, [axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).neutral(2, "item_jidi_pollen_bag", None),
+        Seat::dire(HeroId::SVEN)
+            .east(150)
+            .level(15)
+            .item(ItemId::BLINK_DAGGER),
+    ])
+    .immortal_heroes(true)
+    .passive()
+    .build();
+
+    s.hero(axe).use_neutral().until_cast();
+    s.advance(secs(1.4));
+    assert_eq!(
+        s.view(sven).item_cooldown(ItemId::BLINK_DAGGER),
+        Duration::ZERO,
+        "Jidi Pollen Bag HPLOSS DoT put Blink Dagger on cooldown (items-04 B-32)"
+    );
+    assert_eq!(
+        s.view(sven).item_mute(ItemId::BLINK_DAGGER),
+        Duration::ZERO,
+        "Jidi Pollen Bag HPLOSS DoT muted Blink Dagger (items-04 B-32)"
+    );
+}
+
+/// I7-B26 (M4): `item_vile_phial` Toxic Tincture stacks must be applied by illusions (patch 7.42).
+/// Live Dota 7.42a Run 1: `vile_phial_illu_mods_on_target` contains `modifier_item_vile_phial_counter`.
+#[test]
+fn vile_phial_illusions_apply_toxic_tincture() {
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .item(ItemId::MANTA)
+            .neutral(3, "item_vile_phial", None),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(150, 0))
+            .level(26)
+            .item(ItemId::HEART),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(7)
+    .build();
+
+    let illus = s.spawn_manta_illusions(sven);
+    // Move real Sven far away so ONLY his Manta illusions attack Axe.
+    s.hero(sven).at(RIVER + Vec2::from_ints(-1500, 0)).stop();
+    for &illu in &illus {
+        s.unit(illu).attack(axe);
+    }
+    let vp_id = item("item_vile_phial");
+    s.wait_until(
+        secs(4.0),
+        "Vile Phial illusions apply Toxic Tincture",
+        |s| s.view(axe).has_effect_from(Inflictor::Item(vp_id)),
+    );
+    assert!(
+        s.view(axe).hp < s.view(axe).max_hp,
+        "precondition: illusions must have landed attacks on Axe"
+    );
+}
+
+/// I6-B30 (M6): `item_specialists_array` Crackshot MUST NOT trigger while Gyrocopter's
+/// `gyrocopter_flak_cannon` is active. Live Dota 7.42a Run 1: `spec_array_cd_during_flak = 0`.
+#[test]
+fn specialists_array_does_not_proc_during_flak_cannon() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [gyro, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::GYROCOPTER)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .item(ItemId::SPECIALISTS_ARRAY)
+            .item("item_moon_shard")
+            .item("item_refresher"),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(26)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(250, 120))
+            .level(26)
+            .item(ItemId::HEART),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(220)
+    .build();
+
+    // Fire 2 full Flak Cannon volleys (10+ attacks) strictly while Flak Cannon is active.
+    let mark = s.checkpoint();
+    for volley in 0..2 {
+        if volley == 1 {
+            s.hero(gyro).use_item("item_refresher").until_cast();
+        }
+        s.hero(gyro).cast(AbilityId::FLAK_CANNON).until_cast();
+        let vm = s.checkpoint();
+        s.hero(gyro).attack(axe);
+        s.wait_until(secs(5.0), "5 Flak Cannon attacks land on Axe", |s| {
+            s.events_for(gyro)
+                .since(vm)
+                .damaged(axe)
+                .kind(DamageKind::Physical)
+                .positive()
+                .count()
+                >= 5
+        });
+        s.hero(gyro).stop();
+        s.advance(secs(0.35));
+    }
+
+    let log = s.events_for(gyro).since(mark);
+    let axe_hits = log
+        .damaged(axe)
+        .kind(DamageKind::Physical)
+        .positive()
+        .count();
+    let sven_hits = log
+        .damaged(sven)
+        .kind(DamageKind::Physical)
+        .positive()
+        .count();
+    assert!(
+        axe_hits >= 10,
+        "precondition: Gyrocopter must land >= 10 Flak Cannon attacks on Axe (got {axe_hits})"
+    );
+    assert!(
+        sven_hits <= axe_hits,
+        "Dota 7.42a: Specialist's Array Crackshot must NOT fire extra split projectiles during Flak Cannon (axe={axe_hits}, sven={sven_hits})"
+    );
+}
+
+/// I7-B05 (M10): `item_stormcrafter` Bottled Lightning MUST NOT zap invisible enemies.
+#[test]
+fn stormcrafter_does_not_zap_invisible_enemy() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [axe, bh]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(RIVER)
+            .level(15)
+            .neutral(3, "item_stormcrafter", None),
+        Seat::dire(HeroId::BOUNTY_HUNTER)
+            .at(RIVER + Vec2::from_ints(1200, 0))
+            .level(15)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .with_fog()
+    .seed(7)
+    .build();
+
+    s.hero(bh).cast(AbilityId::SHADOW_WALK).until_cast();
+    s.wait_status(bh, StatusFlags::INVISIBLE);
+    s.hero(bh).at(RIVER + Vec2::from_ints(300, 0)).stop();
+    s.hero(axe).stop();
+    s.expect_status(bh, StatusFlags::INVISIBLE);
+
+    let log = s.measure(bh, |s| s.advance(secs(7.0))); // > 6s Stormcrafter interval
+    log.damaged(bh).by_item("item_stormcrafter").assert_none();
+}
+
+/// I6-B4 & I6-B5 (M11): `item_riftshadow_prism` spawns a FULL-HP **strong illusion** that
+/// survives instant-kill Hex.
+#[test]
+fn riftshadow_prism_spawns_full_hp_strong_illusion_surviving_hex() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(15)
+            .neutral(4, "item_riftshadow_prism", None)
+            .pools(50, 100),
+        Seat::dire(HeroId::LION)
+            .at(RIVER + Vec2::from_ints(300, 0))
+            .level(15)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(7)
+    .passive()
+    .build();
+
+    s.hero(sven).use_neutral().until_cast();
+    let illu = s.wait_spawn(sven, "Riftshadow Prism illusion", |u| {
+        u.team == Team::Radiant && u.is_illusion
+    });
+    assert_eq!(
+        s.unit_view(illu).hp,
+        s.unit_view(illu).max_hp,
+        "Dota 7.42a: Riftshadow Prism must spawn a FULL-HP illusion"
+    );
+
+    let illu_pos = s.unit_view(illu).pos;
+    let illu_from_dire = s.require_unit(lion, |u| {
+        u.team == Team::Radiant && u.kind == UnitKind::Hero && u.pos == illu_pos
+    });
+    s.hero(lion)
+        .cast_on(AbilityId::HEX, illu_from_dire)
+        .until_cast();
+    assert!(
+        s.try_unit_view(illu).is_some_and(|u| u.hp > 0),
+        "Dota 7.42a: Riftshadow Prism creates a Strong Illusion that must survive Hex"
+    );
+}
+
+/// I6-B10 & I6-B11 (M11): `item_seeds_of_serenity` Verdurous Dale grants an HP-regen aura of
+/// `3 + 25%` of caster HP/s (reflected in `hp_regen`).
+#[test]
+fn seeds_of_serenity_grants_25pct_caster_hp_regen_aura() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [axe, lion, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(RIVER)
+            .level(19)
+            .items([ItemId::HEART; 2])
+            .neutral(1, "item_seeds_of_serenity", None),
+        Seat::rad(HeroId::LION)
+            .at(RIVER + Vec2::from_ints(120, 0))
+            .level(2),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(1500, 0))
+            .level(11),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(7)
+    .build();
+
+    let caster_regen = s.view(axe).hp_regen;
+    assert!(
+        caster_regen >= Fixed::from_int(50),
+        "precondition: caster with 2x Heart must have >=50 HP/s regen (got {caster_regen})"
+    );
+    let ally_regen_before = s.view(lion).hp_regen;
+    let ally_pos = s.view(lion).pos;
+    s.hero(axe).use_neutral_on(ally_pos).until_cast();
+    s.wait_until(
+        secs(1.0),
+        "Seeds of Serenity regen aura applies to ally",
+        |s| s.view(lion).hp_regen > ally_regen_before,
+    );
+    let ally_regen_delta = s.view(lion).hp_regen - ally_regen_before;
+    assert!(
+        ally_regen_delta >= Fixed::from_int(14),
+        "Dota 7.42a: Seeds of Serenity must grant 3 + 25% of caster HP/s ({caster_regen}) as HP regen aura (delta={ally_regen_delta})"
+    );
+}
+
+/// I7-B04 (M11): `item_stonefeather_satchel` (Pound of Feathers / Rocks) scales self-cast
+/// Force Staff forced-movement distance by ±30% (`780u` vs `420u` vs base `600u`).
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn stonefeather_satchel_scales_self_force_staff_distance() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [lion, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .at(RIVER)
+            .level(15)
+            .item(ItemId::FORCE_STAFF)
+            .neutral(1, "item_stonefeather_satchel", None),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(1500, 0))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(7)
+    .build();
+
+    let p0 = s.view(lion).pos;
+    s.hero(lion)
+        .use_item_on(ItemId::FORCE_STAFF, lion)
+        .until_cast();
+    s.wait_forced_move_end(lion);
+    let dist_mode_1 = dist(s.view(lion).pos, p0);
+
+    // Reset position, toggle Stonefeather Satchel to the other mode, and Force Staff self again.
+    s.hero(lion).at(RIVER).refresh_hero(true, true);
+    s.hero(lion).use_neutral().until_cast();
+    let p1 = s.view(lion).pos;
+    s.hero(lion)
+        .use_item_on(ItemId::FORCE_STAFF, lion)
+        .until_cast();
+    s.wait_forced_move_end(lion);
+    let dist_mode_2 = dist(s.view(lion).pos, p1);
+
+    // Force Staff pushes 600; Feathers +30%, Rocks -30%.
+    assert!(
+        (dist_mode_1 - 780.0).abs() < 1e-3,
+        "Stonefeather Feathers Force Staff distance: got {dist_mode_1}, expected 780.0"
+    );
+    assert!(
+        (dist_mode_2 - 420.0).abs() < 1e-3,
+        "Stonefeather Rocks Force Staff distance: got {dist_mode_2}, expected 420.0"
+    );
+}

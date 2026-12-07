@@ -792,3 +792,412 @@ fn ink_trail_tracks_invisible_hero_for_source_team_and_phantom_grants_200_vision
     assert!(s2.entity_of(grim2, near_foe).is_some());
     assert!(s2.entity_of(grim2, far_foe).is_none());
 }
+
+#[test]
+fn grimstroke_dark_portrait_uses_half_potency_for_the_cloned_diffusal_blade() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [grim, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::GRIMSTROKE)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_ultimate_scepter")
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(250, 0))
+                .item("item_diffusal_blade"),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(325, 0)),
+        ])
+        .build();
+    s.hero(sven).refresh();
+    s.hero(grim)
+        .cast_on(AbilityId::DARK_PORTRAIT, axe)
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.5), "Dark Portrait illusion", |srv| {
+        srv.find_unit(grim, |u| {
+            u.team == Team::Radiant && u.hero == Some(HeroId::AXE)
+        })
+        .is_some()
+    });
+    let illu = s.require_unit(grim, |u| {
+        u.team == Team::Radiant && u.hero == Some(HeroId::AXE)
+    });
+    let before = s.view(sven).mana;
+    let hp0 = s.view(sven).hp;
+    s.unit(illu).attack(sven);
+    s.wait_until(secs(2.0), "Portrait hits Sven", |srv| {
+        srv.view(sven).hp < hp0
+    });
+    assert_eq!(before - s.view(sven).mana, 20);
+}
+
+#[test]
+fn grimstroke_soulbind_applies_ink_trail_to_the_bound_enemy() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    // Owner DOTA_BUG ruling S11-06: Soulbind applies Ink Trail to the bound target.
+    let (mut s, [grim, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::GRIMSTROKE)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SOULBIND, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(245, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(400, 0)),
+        ])
+        .build();
+    s.disarm_all(&[grim, axe, sven], secs(10.0));
+    s.hero(grim)
+        .cast_on(AbilityId::SOULBIND, axe)
+        .until_effect(axe, EffectId::SOULBIND);
+    assert!(s.view(axe).has_effect(EffectId::INK_TRAIL_DEBUFF));
+}
+
+#[test]
+fn grimstroke_stroke_of_fate_counts_illusions_as_heroes() {
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let cast_stroke = |with_illu: bool| -> i32 {
+        let (mut s, [grim, sven]) =
+            TestServer::arena_duel_at(HeroId::GRIMSTROKE, HeroId::SVEN, 700);
+        s.hero(grim)
+            .level(7)
+            .skills(&[(AbilityId::STROKE_OF_FATE, 4)])
+            .toggle_auto(AbilityId::STROKE_OF_FATE);
+        s.hero(sven)
+            .root_self(secs(10.0))
+            .disarm_self(secs(10.0))
+            .at(arena_east(700));
+        if with_illu {
+            s.hero(sven)
+                .item(ItemId::MANTA)
+                .use_item(ItemId::MANTA)
+                .until_cast();
+            s.advance(ms(300));
+            let illus = s.illusions_on_team(sven, Team::Dire);
+            assert_eq!(illus.len(), 2);
+            s.hero(sven).at(arena_east(700)).root_self(secs(10.0));
+            s.unit(illus[0])
+                .at(arena_east(350))
+                .root_self(secs(10.0))
+                .disarm_self(secs(10.0));
+            s.unit(illus[1])
+                .at(arena_offset(700, 800))
+                .root_self(secs(10.0))
+                .disarm_self(secs(10.0));
+        }
+        let mark = s.checkpoint();
+        s.hero(grim)
+            .cast_on(AbilityId::STROKE_OF_FATE, arena_east(900))
+            .until_cast();
+        s.advance(secs(2.3));
+        let hits: Vec<(bota_proto::EntityId, i32)> = s
+            .events_for(sven)
+            .since(mark)
+            .all()
+            .filter_map(|e| match e.kind {
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    inflictor: Some(Inflictor::Ability(AbilityId::STROKE_OF_FATE)),
+                    ..
+                } => Some((target, amount)),
+                _ => None,
+            })
+            .collect();
+        if with_illu {
+            assert_eq!(hits.len(), 2);
+        }
+        let sven_id = s.entity_of(sven, sven).unwrap();
+        hits.into_iter()
+            .find_map(|(t, a)| (t == sven_id).then_some(a))
+            .expect("real Sven hit")
+    };
+    let delta = cast_stroke(true) - cast_stroke(false);
+    assert!(
+        (24..=32).contains(&delta),
+        "illusion adds creep bonus (+40 raw ~26-30 post-MR), got delta={delta}"
+    );
+}
+
+#[test]
+fn grimstroke_soulbind_fails_to_duplicate_reflected_spells() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [grim, sven, lion, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::GRIMSTROKE)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::SOULBIND, 1),
+            SeatSpec::radiant(HeroId::SVEN).at(arena_east(200)),
+            SeatSpec::dire(HeroId::LION)
+                .at(arena_east(500))
+                .learn(AbilityId::HEX, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_offset(500, 250)),
+        ])
+        .build();
+    s.hero(sven)
+        .item(ItemId::LOTUS_ORB)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(lion).root_self(secs(10.0)).disarm_self(secs(10.0));
+    s.hero(axe).root_self(secs(10.0)).disarm_self(secs(10.0));
+
+    s.hero(grim).cast_on(AbilityId::SOULBIND, lion).until_cast();
+    s.wait_for_effect(lion, EffectId::SOULBIND, secs(0.8));
+    assert!(s.view(axe).has_effect(EffectId::SOULBIND));
+    s.hero(sven)
+        .use_item_on(ItemId::LOTUS_ORB, sven)
+        .until_cast();
+    s.hero(lion).cast_on(AbilityId::HEX, sven).until_cast();
+    s.advance(ms(350));
+    assert!(s.view(lion).has_status(StatusFlags::HEXED));
+    assert!(s.view(axe).has_status(StatusFlags::HEXED));
+}
+
+#[test]
+fn grimstroke_soulbind_ignores_primary_status_resistance() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::secs;
+
+    let (mut s, [grim, sven, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::GRIMSTROKE)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::SOULBIND, 1),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(400)),
+            SeatSpec::dire(HeroId::AXE).at(arena_offset(400, 250)),
+        ])
+        .build();
+    s.hero(sven)
+        .item("item_sange_and_yasha")
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0));
+    s.hero(axe).root_self(secs(15.0)).disarm_self(secs(15.0));
+    assert!(s.view(sven).status_resist > Fixed::ZERO);
+
+    s.hero(grim).cast_on(AbilityId::SOULBIND, sven).until_cast();
+    s.wait_for_effect(sven, EffectId::SOULBIND, secs(0.8));
+    assert!(s.view(axe).has_effect(EffectId::SOULBIND));
+    s.advance(secs(4.7));
+    assert!(
+        s.view(sven).has_effect(EffectId::SOULBIND) && s.view(axe).has_effect(EffectId::SOULBIND)
+    );
+    s.advance(secs(0.6));
+    assert!(
+        !s.view(sven).has_effect(EffectId::SOULBIND) && !s.view(axe).has_effect(EffectId::SOULBIND)
+    );
+}
+
+#[test]
+fn grimstroke_dark_portrait_suffers_illusion_vision_penalty() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [grim, sven]) = TestServer::arena_duel_at(HeroId::GRIMSTROKE, HeroId::SVEN, 500);
+    s.time_of_day(false);
+    s.hero(grim).scepter();
+    s.hero(sven)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(500));
+    let sven_vis = s.view(sven).vision_radius.unwrap().to_int();
+    assert_eq!(sven_vis, 1800);
+    s.hero(grim)
+        .cast_on(AbilityId::DARK_PORTRAIT, sven)
+        .until_cast();
+    s.advance(ms(500));
+    let portrait_vis = s
+        .view_of(grim)
+        .units
+        .iter()
+        .find(|u| u.team == Team::Radiant && u.is_illusion && u.hero == Some(HeroId::SVEN))
+        .expect("Dark Portrait Sven illusion")
+        .vision_radius
+        .unwrap()
+        .to_int();
+    assert_eq!(portrait_vis, sven_vis);
+}
+
+#[test]
+fn grimstroke_illusion_ink_trail_grants_zero_damage_reduction_to_grimstroke() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    for use_portrait in [false, true] {
+        let (mut s, [grim, sven]) =
+            TestServer::arena_duel_at(HeroId::GRIMSTROKE, HeroId::SVEN, 150);
+        s.hero(grim).level(20).disarm_self(secs(30.0));
+        if use_portrait {
+            s.hero(grim).scepter();
+        } else {
+            s.hero(grim).item(ItemId::MANTA);
+        }
+        s.hero(sven)
+            .item(ItemId::RAPIER)
+            .root_self(secs(30.0))
+            .at(arena_east(150));
+        let m0 = s.checkpoint();
+        s.hero(sven).attack(grim).until_hit();
+        s.hero(sven).stop();
+        let baseline = s
+            .events_for(grim)
+            .since(m0)
+            .damaged(grim)
+            .by_attack()
+            .amounts()[0];
+        assert!(!s.view(sven).has_effect(EffectId::INK_TRAIL_DEBUFF));
+
+        s.hero(grim).refresh();
+        if use_portrait {
+            s.hero(grim)
+                .at(arena_offset(-400, 0))
+                .cast_on(AbilityId::DARK_PORTRAIT, sven)
+                .until_cast();
+        } else {
+            s.hero(grim).use_item(ItemId::MANTA).until_cast();
+            s.advance(ms(300));
+            let ill = s.illusions_on_team(grim, Team::Radiant)[0];
+            s.hero(grim).at(arena_offset(-700, 0));
+            s.unit(ill).attack(sven);
+        }
+        s.wait_for_effect(sven, EffectId::INK_TRAIL_DEBUFF, secs(2.5));
+        s.hero(grim).at(ARENA_WEST);
+        let grim_pos = s.view(grim).pos;
+        let grim_for_sven = s
+            .view_of(sven)
+            .units
+            .iter()
+            .filter(|u| u.team == Team::Radiant && u.hero == Some(HeroId::GRIMSTROKE))
+            .min_by_key(|u| (u.pos - grim_pos).length_squared())
+            .expect("Grimstroke visible to Sven")
+            .id;
+        let m1 = s.checkpoint();
+        s.hero(sven).order(Order::Attack {
+            target: Target::Unit(grim_for_sven),
+        });
+        s.wait_until(secs(2.0), "Sven hits Grimstroke", |s| {
+            s.events_for(grim)
+                .since(m1)
+                .damaged(grim)
+                .by_attack()
+                .count()
+                >= 1
+        });
+        s.hero(sven).stop();
+        let reduced = s
+            .events_for(grim)
+            .since(m1)
+            .damaged(grim)
+            .by_attack()
+            .amounts()[0];
+        assert!(s.view(sven).has_effect(EffectId::INK_TRAIL_DEBUFF));
+        let expected = baseline * 85 / 100;
+        assert!(
+            (reduced - expected).abs() <= 6,
+            "portrait={use_portrait}, base={baseline}, red={reduced}"
+        );
+    }
+}
+
+#[test]
+fn grimstroke_soulbind_fails_to_duplicate_items_past_cast_range() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [grim, sven, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::GRIMSTROKE)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::SOULBIND, 1),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(500)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(950)),
+        ])
+        .build();
+    s.hero(grim).item(ItemId::CYCLONE);
+    s.hero(sven).root_self(secs(10.0)).disarm_self(secs(10.0));
+    s.hero(axe).root_self(secs(10.0)).disarm_self(secs(10.0));
+    s.hero(grim).cast_on(AbilityId::SOULBIND, sven).until_cast();
+    s.wait_for_effect(sven, EffectId::SOULBIND, secs(0.8));
+    assert!(s.view(axe).has_effect(EffectId::SOULBIND));
+    s.hero(grim).use_item_on(ItemId::CYCLONE, sven).until_cast();
+    s.advance(ms(300));
+    assert!(s.view(sven).has_effect(EffectId::CYCLONE));
+    assert!(s.view(axe).has_effect(EffectId::CYCLONE));
+}

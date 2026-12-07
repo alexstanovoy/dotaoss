@@ -893,3 +893,177 @@ fn chronosphere_freezes_owned_courier_and_ward_without_hastening_them() {
         );
     }
 }
+
+#[test]
+fn chronosphere_geometry_is_published_while_the_dome_freezes_units() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+
+    let (mut s, [fv, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::FACELESS_VOID)
+                .at(ARENA_WEST)
+                .learn(AbilityId::CHRONOSPHERE, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let center = s.view(axe).pos;
+    s.hero(fv)
+        .cast_on(AbilityId::CHRONOSPHERE, center)
+        .until_effect(axe, EffectId::CHRONOSPHERE_FREEZE);
+    let rad_view = s.view_of(fv);
+    let radiant = rad_view
+        .ground_zones
+        .iter()
+        .find(|z| z.ability == AbilityId::CHRONOSPHERE);
+    let dire_view = s.view_of(axe);
+    let dire = dire_view
+        .ground_zones
+        .iter()
+        .find(|z| z.ability == AbilityId::CHRONOSPHERE);
+    assert!(radiant.is_some_and(|z| z.center == center && z.remaining_ticks == 113));
+    assert!(dire.is_some_and(|z| z.center == center && z.remaining_ticks == 0));
+}
+
+#[test]
+fn recasting_time_dilation_leaves_the_first_debuff_active() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [fv, foe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::FACELESS_VOID)
+                .at(ARENA_WEST)
+                .learn(AbilityId::TIME_DILATION, 1),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let mark = s.checkpoint();
+    s.hero(fv)
+        .cast(AbilityId::TIME_DILATION)
+        .until_effect(foe, EffectId::TIME_DILATION_SLOW);
+    s.hero(fv).refresh_hero(true, false);
+    s.hero(fv)
+        .cast(AbilityId::TIME_DILATION)
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.15));
+    assert_eq!(
+        s.events_for(fv)
+            .since(mark)
+            .casts()
+            .by_seat(fv)
+            .ability(AbilityId::TIME_DILATION)
+            .count(),
+        2
+    );
+    let distinct = s
+        .view(foe)
+        .effects
+        .iter()
+        .filter(|e| e.id == EffectId::TIME_DILATION_SLOW)
+        .count();
+    assert_eq!(distinct, 2);
+}
+
+#[test]
+fn faceless_void_shard_time_dilation_self_buff_pauses_in_chronosphere() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [fv, axe]) = TestServer::arena_duel_at(HeroId::FACELESS_VOID, HeroId::AXE, 200);
+    s.hero(fv)
+        .level(18)
+        .shard()
+        .skills(&[(AbilityId::TIME_DILATION, 4), (AbilityId::CHRONOSPHERE, 3)]);
+    s.hero(axe)
+        .root_self(secs(20.0))
+        .disarm_self(secs(20.0))
+        .at(arena_east(200));
+
+    s.hero(fv).cast(AbilityId::TIME_DILATION).until_cast();
+    s.wait_for_effect(fv, EffectId::TIME_DILATION_SELFBUFF, secs(1.0));
+    s.hero(fv)
+        .cast_on(AbilityId::CHRONOSPHERE, ARENA_WEST)
+        .until_cast();
+    s.wait_for_effect(fv, EffectId::CHRONOSPHERE_SELFBUFF, secs(1.0));
+    let left_before = s
+        .view(fv)
+        .effect(EffectId::TIME_DILATION_SELFBUFF)
+        .and_then(|e| e.ticks_left)
+        .expect("self-buff ticks_left");
+    s.advance(secs(2.0));
+    assert!(s.view(fv).has_effect(EffectId::CHRONOSPHERE_SELFBUFF));
+    let left_after = s
+        .view(fv)
+        .effect(EffectId::TIME_DILATION_SELFBUFF)
+        .and_then(|e| e.ticks_left)
+        .unwrap_or(0);
+    assert_eq!(
+        left_after, left_before,
+        "TIME_DILATION_SELFBUFF must pause inside Chronosphere"
+    );
+}
+
+/// items-03 B17: Force Staff must NOT push a unit trapped inside Faceless Void's Chronosphere
+/// (live Dota 7.42a confirmed: `moved_chrono_order = 0`, `fs_cd_after_chrono = 0`).
+#[test]
+fn force_staff_cannot_push_unit_inside_chronosphere() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    // Chronosphere centered at RIVER + (350, 0) (radius 500 -> covers RIVER-150..RIVER+850).
+    // Sven at RIVER + (100, 0) is inside Chrono; Lion at RIVER + (-250, 0) is OUTSIDE Chrono
+    // and only 350u from Sven (< 550u enemy Force Staff range).
+    let (mut s, [fv, lion, sven]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .at(RIVER + Vec2::from_ints(-100, 0))
+            .level(6)
+            .learn(AbilityId::CHRONOSPHERE, 1),
+        Seat::rad(HeroId::LION)
+            .at(RIVER + Vec2::from_ints(-250, 0))
+            .item(ItemId::FORCE_STAFF),
+        Seat::dire(HeroId::SVEN).at(RIVER + Vec2::from_ints(100, 0)),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.hero(fv)
+        .cast_on(AbilityId::CHRONOSPHERE, RIVER + Vec2::from_ints(350, 0))
+        .until_effect(sven, EffectId::CHRONOSPHERE_FREEZE);
+    s.expect_no_effect(lion, EffectId::CHRONOSPHERE_FREEZE);
+
+    let pos0 = s.view(sven).pos;
+    let _ = s.hero(lion).try_use_item_on(ItemId::FORCE_STAFF, sven);
+    s.advance(secs(0.7));
+    assert_eq!(
+        dist_units(s.view(sven).pos, pos0),
+        0,
+        "Force Staff pushed a victim inside Chronosphere (items-03 B17)"
+    );
+}

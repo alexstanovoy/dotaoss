@@ -431,3 +431,189 @@ fn dark_carnival_souvenirs_on_enemy_death_and_reset_teardown() {
     s.advance(ms(100));
     assert!(!s.view(rm).has_effect(Ef::RINGMASTER_SOUVENIR_CHARGES));
 }
+
+#[test]
+fn ringmaster_l4_tame_the_beasts_full_channel_deals_500_base_damage() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 3. Ringmaster L4 Tame the Beasts full channel deals 4 * 125 = 500 base dmg (~366 after Axe MR).
+    {
+        let (mut s, [rm, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::RINGMASTER)
+                    .at(ARENA)
+                    .level(7)
+                    .learn(Ab::TAME_THE_BEASTS, 4),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(260)),
+            ])
+            .build();
+        let m = s.checkpoint();
+        s.hero(rm)
+            .cast_on(Ab::TAME_THE_BEASTS, arena_east(260))
+            .until_cast();
+        s.advance(secs(2.0));
+        let dmg = s
+            .events_for(rm)
+            .since(m)
+            .damaged(axe)
+            .by(Inflictor::Ability(Ab::TAME_THE_BEASTS))
+            .total();
+        assert!(
+            dmg >= 360,
+            "L4 full-channel Tame deals 4*125 raw (~366 post-MR), got {dmg}"
+        );
+    }
+}
+
+#[test]
+fn ringmaster_scepter_escape_act_skips_daggers_when_impalement_arts_is_unlearned() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [rm, axe]) = TestServer::arena_duel_at(HeroId::RINGMASTER, HeroId::AXE, 1200);
+    s.hero(rm)
+        .scepter()
+        .skills(&[(AbilityId::ESCAPE_ACT, 1)])
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe)
+        .at(arena_east(450))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    let hp0 = s.view(axe).hp;
+    s.hero(rm).cast_on(AbilityId::ESCAPE_ACT, rm).until_cast();
+    s.advance(secs(5.0));
+    assert_eq!(s.view(axe).hp, hp0);
+    assert!(
+        !s.view(axe)
+            .has_effect(EffectId::RINGMASTER_IMPALEMENT_BLEED)
+    );
+}
+
+/// S11-12: Ringmaster Wheel of Wonder does not slow, mesmerize, or prematurely detonate on BKB.
+#[test]
+fn ringmaster_wheel_of_wonder_does_not_slow_or_mesmerize_debuff_immune_enemy() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_duration_approx;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let origin = Vec2::from_ints(9000, 9000);
+    let axe_spot = Vec2::from_ints(9920, 9000);
+    let wheel_spot = Vec2::from_ints(10200, 9000);
+    let (mut s, [rm, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::RINGMASTER)
+                .at(origin)
+                .level(6)
+                .learn(AbilityId::WHEEL_OF_WONDER, 1),
+            SeatSpec::dire(HeroId::AXE)
+                .at(axe_spot)
+                .item("item_black_king_bar"),
+        ])
+        .build();
+    s.start_game();
+    s.hold_and_disarm_all(&[rm, axe], secs(15.0));
+
+    let base_ms = s.view(axe).move_speed;
+    s.hero(axe).face_toward(wheel_spot);
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    assert!(s.view(axe).has_status(StatusFlags::DEBUFF_IMMUNE));
+
+    let mark = s.checkpoint();
+    s.hero(rm).face_toward(wheel_spot);
+    let cast_time = s.game_time();
+    s.hero(rm)
+        .cast_on(AbilityId::WHEEL_OF_WONDER, wheel_spot)
+        .until_cast();
+
+    // Wheel cast point (0.2s) + 1200u roll at 1200 u/s (1.0s) = ~1.2s to arm, then full 4.0s
+    // trap_duration -> detonation at ~5.2s from cast (vs premature ~4.2s if BKB mesmerized).
+    s.wait_until(secs(6.0), "Wheel of Wonder detonates on Axe", |s| {
+        if s.view(axe).has_status(StatusFlags::DEBUFF_IMMUNE) {
+            assert!(
+                s.view(axe).move_speed >= base_ms && !s.view(axe).is_taunted(),
+                "BKB must block Wheel slow & taunt"
+            );
+        }
+        s.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::WHEEL_OF_WONDER))
+            .amounts()
+            .into_iter()
+            .any(|amt| amt >= 40)
+    });
+    let elapsed = s.game_time() - cast_time;
+    assert_duration_approx(
+        elapsed,
+        secs(5.2),
+        ms(200),
+        "BKB enemy must not trigger premature Wheel detonation (~4.2s vs full ~5.2s)",
+    );
+}
+
+/// H3-049 (M10): `ringmaster_the_box` (Escape Act) has `SpellDispellableType = SPELL_DISPELLABLE_YES`.
+#[test]
+fn ringmaster_the_box_is_removable_by_basic_enemy_dispel() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [rm, axe, oracle]) = TestServer::arena([
+        Seat::rad(HeroId::RINGMASTER)
+            .at(RIVER)
+            .level(15)
+            .max_abilities(),
+        Seat::rad(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(120, 0))
+            .level(15),
+        Seat::dire(HeroId::ORACLE)
+            .at(RIVER + Vec2::from_ints(300, 0))
+            .level(15)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(36)
+    .passive()
+    .build();
+
+    s.hero(rm)
+        .cast_on(AbilityId::ESCAPE_ACT, axe)
+        .until_effect(axe, EffectId::RINGMASTER_ESCAPE_ACT);
+    // Deliver basic enemy AoE dispel via Oracle Fortune's End on adjacent Ringmaster.
+    s.hero(oracle)
+        .cast_on(AbilityId::FORTUNES_END, rm)
+        .until_cast();
+    s.hero(oracle).stop();
+    s.wait_effect_end(axe, EffectId::RINGMASTER_ESCAPE_ACT);
+    s.expect_no_effect(axe, EffectId::RINGMASTER_ESCAPE_ACT);
+}

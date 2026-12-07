@@ -513,3 +513,156 @@ fn napalm_triggers_on_an_attack_and_the_seed_damage_it_causes() {
         2 * report_napalm(24, keep)
     );
 }
+
+#[test]
+fn batrider_smoldering_resin_deals_physical_damage_after_attack() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [bat, lina]) = TestServer::arena_duel_held(HeroId::BATRIDER, HeroId::LINA, 250);
+    s.hold_and_disarm_all(&[lina], secs(15.0));
+
+    s.hero(bat).attack(lina);
+    s.wait_for_effect(lina, EffectId::SMOLDERING_RESIN, secs(4.0));
+    s.hero(bat).hold();
+
+    let mark = s.checkpoint();
+    s.wait_until(secs(2.0), "Smoldering Resin ticks on Lina", |s| {
+        s.events_for(lina)
+            .since(mark)
+            .damaged(lina)
+            .by(Inflictor::Ability(AbilityId::SMOLDERING_RESIN))
+            .any()
+    });
+    assert!(
+        s.events_for(lina)
+            .since(mark)
+            .damaged(lina)
+            .by(Inflictor::Ability(AbilityId::SMOLDERING_RESIN))
+            .kind(DamageKind::Physical)
+            .any()
+    );
+}
+
+#[test]
+fn batrider_sticky_napalm_first_cast_deals_only_application_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [bat, lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::BATRIDER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::STICKY_NAPALM, 1),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[bat, lina], secs(15.0));
+
+    let mark = s.checkpoint();
+    let lina_pos = s.view(lina).pos;
+    s.hero(bat)
+        .cast_on(AbilityId::STICKY_NAPALM, lina_pos)
+        .until_cast();
+    s.advance(secs(1.0));
+    s.events_for(lina)
+        .since(mark)
+        .damaged(lina)
+        .by(Inflictor::Ability(
+            AbilityId::STICKY_NAPALM_APPLICATION_DAMAGE,
+        ))
+        .assert_any();
+    s.events_for(lina)
+        .since(mark)
+        .damaged(lina)
+        .by(Inflictor::Ability(AbilityId::STICKY_NAPALM))
+        .assert_none();
+}
+
+#[test]
+fn flaming_lasso_keeps_its_kv_gap_while_batrider_walks() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [bat, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::BATRIDER)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::FLAMING_LASSO, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(150, 0)),
+        ])
+        .build();
+    s.hero(bat)
+        .cast_on(AbilityId::FLAMING_LASSO, axe)
+        .until_effect(axe, EffectId::FLAMING_LASSO);
+    s.hero(bat).move_to(ARENA_WEST - Vec2::from_ints(850, 0));
+    s.advance(secs(1.07));
+    assert!(s.view(axe).has_effect(EffectId::FLAMING_LASSO));
+    let distance = bota_core::isqrt64(s.view(axe).pos.distance_squared(s.view(bat).pos));
+    let gap = Fixed {
+        raw: distance as i32,
+    };
+    assert!(
+        (gap - Fixed::from_int(300)).abs() <= Fixed::from_ratio(1, 256),
+        "Flaming Lasso gap must be 300, got {gap:?}"
+    );
+}
+
+#[test]
+fn batrider_flaming_lasso_grabs_enemy_during_force_staff_push() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [bat, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::BATRIDER)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::FLAMING_LASSO, 1),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(380))
+                .item("item_force_staff"),
+        ])
+        .build();
+    s.hero(axe).move_to(ARENA);
+    s.hero(bat).move_to(arena_east(380));
+    s.advance(ms(200));
+    s.hero(bat).stop();
+    s.hero(axe).use_item_on("item_force_staff", axe);
+    s.hero(bat).cast_on(Ab::FLAMING_LASSO, axe).until_cast();
+    s.advance(ms(400));
+    assert!(
+        s.view(axe).has_effect(Ef::FLAMING_LASSO),
+        "Flaming Lasso grabs enemy during Force Staff forced movement"
+    );
+}

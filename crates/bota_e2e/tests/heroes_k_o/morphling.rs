@@ -1075,3 +1075,404 @@ fn morph_copies_base_range_and_applies_take_aim_once() {
         "Morph copies Sniper base range + Take Aim once + Ebb and Flow",
     );
 }
+
+#[test]
+fn morphling_scepter_echoes_copied_unit_target_storm_hammer() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Morphling Scepter echoes a copied unit-target spell (Storm Hammer = 3 hits).
+    let (mut sm, [morph, sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::MORPHLING)
+                .at(ARENA)
+                .level(18)
+                .max_abilities()
+                .item("item_ultimate_scepter"),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(arena_east(400))
+                .level(18)
+                .max_abilities(),
+        ])
+        .build();
+    sm.hero(morph)
+        .cast_on(Ab::MORPH, sven)
+        .until_effect(morph, Ef::MORPH);
+    let mm = sm.checkpoint();
+    sm.hero(morph).cast_on(Ab::STORM_BOLT, sven).until_cast();
+    sm.advance(secs(2.2));
+    assert_eq!(
+        sm.events_for(sven)
+            .since(mm)
+            .damaged(sven)
+            .by(Inflictor::Ability(Ab::STORM_BOLT))
+            .count(),
+        3,
+        "copied Storm Hammer lands with two Scepter echoes"
+    );
+}
+
+#[test]
+fn scepter_morph_keeps_excluded_spells_on_the_ordered_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let cases = [
+        (
+            HeroId::SPIRIT_BREAKER,
+            AbilityId::CHARGE_OF_DARKNESS,
+            Some(EffectId::CHARGE_OF_DARKNESS_TARGET),
+        ),
+        (
+            HeroId::ENCHANTRESS,
+            AbilityId::ENCHANT,
+            Some(EffectId::ENCHANT_SLOW),
+        ),
+        (HeroId::PHANTOM_ASSASSIN, AbilityId::PHANTOM_STRIKE, None),
+    ];
+    for (donor, spell, effect) in cases {
+        let dist = if spell == AbilityId::CHARGE_OF_DARKNESS {
+            525
+        } else {
+            250
+        };
+        let (mut s, [morph, target, bystander]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::MORPHLING)
+                    .at(ARENA_WEST)
+                    .level(6)
+                    .learn(AbilityId::MORPH, 1)
+                    .scepter(),
+                SeatSpec::dire(donor)
+                    .at(ARENA_WEST + Vec2::from_ints(dist, 0))
+                    .learn(spell, 1),
+                SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(dist, 280)),
+            ])
+            .build();
+        s.hero(morph)
+            .cast_on(AbilityId::MORPH, target)
+            .until_effect(morph, EffectId::MORPH);
+        s.hero(morph).cast_on(spell, target);
+        let observe = match spell {
+            AbilityId::PHANTOM_STRIKE => 25,
+            AbilityId::ENCHANT => 60,
+            _ => 30,
+        };
+        let (mut primary, mut secondary) = (false, false);
+        for _ in 0..observe {
+            if let Some(mark) = effect {
+                primary |= s
+                    .view_of(morph)
+                    .seat_hero(target)
+                    .is_some_and(|u| u.has_effect(mark));
+                secondary |= s
+                    .view_of(morph)
+                    .seat_hero(bystander)
+                    .is_some_and(|u| u.has_effect(mark));
+            } else if s.view(morph).has_effect(EffectId::PHANTOM_STRIKE) {
+                let c = s.view(morph).pos;
+                let tp = s.view(target).pos;
+                let bp = s.view(bystander).pos;
+                let d1 = c.distance_squared(tp);
+                let d2 = c.distance_squared(bp);
+                primary |= d1 < d2;
+                secondary |= d2 < d1;
+            }
+            s.advance(ms(34));
+        }
+        assert!(primary, "primary cast must take effect for {spell:?}");
+        assert!(
+            !secondary,
+            "excluded {spell:?} must not echo onto bystander"
+        );
+    }
+}
+
+#[test]
+fn scepter_morph_echo_hex_expires_before_the_primary_hex() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [morph, lion, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MORPHLING)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter()
+                .refresh(),
+            SeatSpec::dire(HeroId::LION)
+                .at(ARENA_EAST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(8600, 5000)),
+        ])
+        .build();
+    s.hero(morph)
+        .cast_on(AbilityId::MORPH, lion)
+        .until_effect(morph, EffectId::MORPH);
+    s.hero(morph)
+        .cast_on(AbilityId::HEX, lion)
+        .until_effect(lion, EffectId::LION_VOODOO);
+    assert_eq!(
+        s.view(lion).effect_remaining(EffectId::LION_VOODOO),
+        Some(secs(3.2))
+    );
+    s.advance(ms(160));
+    assert_eq!(s.view(axe).effect_remaining(EffectId::LION_VOODOO), None);
+    s.wait_for_effect(axe, EffectId::LION_VOODOO, ms(100));
+    assert_eq!(
+        s.view(lion).effect_remaining(EffectId::LION_VOODOO),
+        Some(secs(3.0))
+    );
+    assert_eq!(
+        s.view(axe).effect_remaining(EffectId::LION_VOODOO),
+        Some(secs(1.6))
+    );
+}
+
+/// S11-06: Morphling Waveform OVERSHOOT casts immediately beyond range and clamps to rank-1 700u.
+#[test]
+fn morphling_waveform_overshoots_immediately_without_walking() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [morph, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MORPHLING)
+                .at(ARENA_WEST)
+                .learn(AbilityId::WAVEFORM, 1),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(9500, 5000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[morph, axe], secs(15.0));
+
+    let far_aim = Vec2::from_ints(9400, 5000);
+    s.hero(morph).face_toward(far_aim);
+    s.hero(morph).at(ARENA_WEST).hold();
+    s.hero(morph).cast_on(AbilityId::WAVEFORM, far_aim);
+    s.wait_for_effect(morph, EffectId::WAVEFORM, secs(0.5));
+    s.wait_for_effect_end(morph, EffectId::WAVEFORM, secs(1.2));
+    let moved_x = s.view(morph).pos.x.to_int() - ARENA_WEST.x.to_int();
+    assert!(
+        (moved_x - 700).abs() <= 20,
+        "Waveform past 700 range must clamp to 700u, got moved_x={moved_x}"
+    );
+}
+
+/// S11-07: Adaptive Strike emits a disjointable tracking projectile (~1150 u/s) dodged by Blink.
+#[test]
+#[allow(clippy::float_arithmetic)]
+fn morphling_adaptive_strike_is_a_disjointable_tracking_projectile() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [morph, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MORPHLING)
+                .at(ARENA_WEST)
+                .learn(AbilityId::ADAPTIVE_STRIKE, 1),
+            SeatSpec::dire(HeroId::AXE)
+                .at(Vec2::from_ints(8550, 5000))
+                .item("item_blink"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[morph, axe], secs(15.0));
+
+    let blink_dest = Vec2::from_ints(9500, 5000);
+    s.hero(axe).face_toward(blink_dest).hold();
+    let axe_hp_before = s.view(axe).hp;
+    s.hero(morph).face_toward(axe);
+    s.hero(morph)
+        .cast_on(AbilityId::ADAPTIVE_STRIKE, axe)
+        .until_cast();
+    s.wait_until(
+        secs(0.5),
+        "Adaptive Strike projectile visible in flight",
+        |s| {
+            s.view_of(morph).projectiles.iter().any(|p| {
+                p.inflictor == Some(Inflictor::Ability(AbilityId::ADAPTIVE_STRIKE))
+                    && p.disjointable
+            })
+        },
+    );
+    let t0 = s.game_time();
+    let p0 = s
+        .view_of(morph)
+        .projectiles
+        .iter()
+        .find(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ADAPTIVE_STRIKE)))
+        .unwrap()
+        .pos;
+    s.advance(ms(100));
+    let t1 = s.game_time();
+    let p1 = s
+        .view_of(morph)
+        .projectiles
+        .iter()
+        .find(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ADAPTIVE_STRIKE)))
+        .expect("projectile still in flight")
+        .pos;
+    let speed = (p1.x - p0.x).to_int() as f64 / (t1 - t0).as_secs_f64();
+    assert!(
+        (1050.0..=1250.0).contains(&speed),
+        "Adaptive Strike projectile must travel at ~1150 u/s, got {speed:.1}"
+    );
+
+    let mark = s.checkpoint();
+    s.hero(axe)
+        .use_item_on("item_blink", blink_dest)
+        .until_cast();
+    s.advance(secs(1.0));
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::ADAPTIVE_STRIKE))
+        .assert_none();
+    assert!(s.view(axe).hp >= axe_hp_before);
+}
+
+/// S11-08: Attribute Shift (Strength) HP gain respects Eye of Skadi's -50% Health Restoration.
+#[test]
+fn morphling_attribute_shift_strength_respects_negative_health_restoration() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let measure = |with_skadi: bool| {
+        let mut axe_spec = SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(9500, 5000));
+        if with_skadi {
+            axe_spec = axe_spec.item("item_skadi");
+        }
+        let (mut s, [morph, axe]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::MORPHLING)
+                    .at(ARENA_WEST)
+                    .level(8)
+                    .learn(AbilityId::ATTRIBUTE_SHIFT_AGI, 4),
+                axe_spec,
+            ])
+            .build();
+        s.hold_and_disarm_all(&[morph], secs(20.0));
+        if !with_skadi {
+            s.hold_and_disarm_all(&[axe], secs(20.0));
+        } else {
+            s.hero(axe).at(Vec2::from_ints(8120, 5000)).hold();
+            s.hero(axe).attack(morph);
+            s.wait_for_effect(morph, EffectId::SKADI_SLOW, secs(2.0));
+            s.hold_and_disarm_all(&[axe], secs(20.0));
+            s.hero(axe).at(Vec2::from_ints(9500, 5000)).hold();
+        }
+        s.hero(morph).set_pools(30, 100);
+        let hp_before = s.view(morph).hp;
+        let str_before = s.view(morph).attributes.strength;
+        let regen_per_sec = s.view(morph).hp_regen.to_int();
+        s.hero(morph)
+            .cast(AbilityId::ATTRIBUTE_SHIFT_STR)
+            .until_cast();
+        s.advance(secs(1.0));
+        (
+            s.view(morph).hp - hp_before - regen_per_sec,
+            s.view(morph).attributes.strength - str_before,
+        )
+    };
+
+    let (base_gain, base_str) = measure(false);
+    let (skadi_gain, skadi_str) = measure(true);
+    assert!(base_str.to_int() >= 10 && base_gain >= 200);
+    assert_eq!(skadi_str, base_str);
+    let pct = skadi_gain * 100 / base_gain;
+    assert!(
+        (47..=53).contains(&pct),
+        "Skadi -50% restoration must cut Attribute Shift STR HP gain to ~50% (base={base_gain}, skadi={skadi_gain}, pct={pct}%)"
+    );
+}
+
+/// H2-153: Strength shifted from Agility adds 20 points to both current and maximum HP.
+#[test]
+fn morphling_attribute_shift_adds_flat_hp_per_strength() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [morph, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(10)
+            .learn(AbilityId::ATTRIBUTE_SHIFT_AGI, 4)
+            .pools(20, 100),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    let hp0 = s.view(morph).hp;
+    let max0 = s.view(morph).max_hp;
+    let strength0 = s.view(morph).attributes.strength;
+    s.hero(morph)
+        .cast(AbilityId::ATTRIBUTE_SHIFT_STR)
+        .until_cast();
+    s.wait_until(secs(2.0), "Morphling shifts +15 STR", |s| {
+        s.view(morph).attributes.strength - strength0 >= Fixed::from_int(15)
+    });
+
+    let d_str = (s.view(morph).attributes.strength - strength0).to_int();
+    let d_max = s.view(morph).max_hp - max0;
+    let d_hp = s.view(morph).hp - hp0;
+    assert_eq!(d_str, 15);
+    assert_eq!(d_max, 15 * 20);
+    assert!(
+        d_hp >= d_max,
+        "Morphling STR shift preserved HP% instead of flat +HP/STR: d_max={d_max}, d_hp={d_hp} (H2-153)"
+    );
+}

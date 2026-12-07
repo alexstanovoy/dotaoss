@@ -372,3 +372,265 @@ fn pit_of_malice_dormant_root_resumes_after_avatar() {
         !s.view(foe2).has_status(StatusFlags::ROOTED)
     });
 }
+
+#[test]
+fn underlord_invading_force_applies_after_natures_prophet_teleportation() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [ul, np, lina]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ABYSSAL_UNDERLORD).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::FURION).at(arena_east(200)),
+            SeatSpec::dire(HeroId::LINA).at(arena_east(1200)),
+        ])
+        .build();
+    let _ = (ul, lina);
+    s.hero(np).level(18).max_abilities();
+    let dest = Vec2::from_ints(7600, 5000);
+    s.hero(np)
+        .cast_on(AbilityId::TELEPORTATION, dest)
+        .until_cast();
+    s.wait_until(secs(5.0), "NP arrives via Teleportation", |s| {
+        s.view(np).pos == dest
+    });
+    assert!(s.view(np).has_effect(EffectId::RAID_BOSS_BARRIER));
+}
+
+#[test]
+fn underlord_firestorm_burn_does_not_apply_to_roshan() {
+    use bota_core::DOTA_ID;
+    use bota_core::map_of;
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::secs;
+
+    let pit = map_of(DOTA_ID).lairs[0].day;
+    let (mut s, [ul, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ABYSSAL_UNDERLORD)
+                .at(pit + Vec2::from_ints(-200, 0))
+                .learn(AbilityId::FIRESTORM, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST),
+        ])
+        .build();
+    let (rosh_id, rosh_pos) = s
+        .view_of(ul)
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Roshan)
+        .map(|u| (u.id, u.pos))
+        .expect("Roshan in day pit");
+    s.hero(ul)
+        .cast_on(AbilityId::FIRESTORM, rosh_pos)
+        .until_cast();
+    s.advance(secs(1.5));
+    let burned = s
+        .view_of(ul)
+        .unit(rosh_id)
+        .expect("Roshan alive")
+        .effects
+        .iter()
+        .any(|e| e.id == EffectId::FIRESTORM_BURN);
+    assert!(!burned, "Firestorm max-HP% burn debuff must ignore Roshan");
+}
+
+#[test]
+fn underlord_shard_firestorm_reduces_burn_duration_and_interval() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [ul, axe]) = TestServer::arena_duel_at(HeroId::ABYSSAL_UNDERLORD, HeroId::AXE, 200);
+    s.hero(ul).skills(&[(AbilityId::FIRESTORM, 1)]).shard();
+    s.hero(axe)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(200));
+    s.hero(ul)
+        .cast_on(AbilityId::FIRESTORM, arena_east(200))
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::FIRESTORM_BURN, secs(1.2));
+    let total = s
+        .view(axe)
+        .effect(EffectId::FIRESTORM_BURN)
+        .unwrap()
+        .ticks_total
+        .unwrap();
+    assert_eq!(
+        total, 45,
+        "Shard Firestorm cuts burn duration 2.0s -> 1.5s (45t)"
+    );
+}
+
+#[test]
+fn underlord_death_keeps_fiends_gate_portals_and_ally_invading_force() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::UnitKind;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [ul, sven, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ABYSSAL_UNDERLORD)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::DARK_PORTAL, 1),
+            SeatSpec::radiant(HeroId::SVEN).at(arena_east(80)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(250)),
+        ])
+        .build();
+    s.hero(axe)
+        .root_self(secs(20.0))
+        .disarm_self(secs(20.0))
+        .at(arena_east(250));
+    s.hero(ul)
+        .cast_on(AbilityId::DARK_PORTAL, arena_east(2200))
+        .until_cast();
+    s.wait_until(secs(1.0), "Fiend's Gate portal spawns", |s| {
+        s.view_of(ul)
+            .units
+            .iter()
+            .any(|u| u.kind == UnitKind::TwinGate && u.pos.within(ARENA_WEST, Fixed::from_int(350)))
+    });
+    let portal = s
+        .view_of(ul)
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::TwinGate && u.pos.within(ARENA_WEST, Fixed::from_int(350)))
+        .unwrap()
+        .id;
+    s.hero(sven).order(Order::Move {
+        target: Target::Unit(portal),
+    });
+    s.wait_for_effect(sven, EffectId::RAID_BOSS_BUFF, secs(4.0));
+    s.hero(axe).destroy(ul);
+    s.advance(ms(150));
+    assert!(
+        s.view_of(sven).unit(portal).is_some(),
+        "Fiend's Gate survives Underlord death"
+    );
+    assert!(
+        s.view(sven).has_effect(EffectId::RAID_BOSS_BUFF),
+        "Invading Force persists after Underlord death"
+    );
+}
+
+#[test]
+fn underlord_atrophy_aura_grants_hero_damage_when_spirit_bear_dies() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::UnitKind;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [ul, ld]) =
+        TestServer::arena_duel_at(HeroId::ABYSSAL_UNDERLORD, HeroId::LONE_DRUID, 250);
+    s.hero(ul).level(10).skills(&[(AbilityId::ATROPHY_AURA, 1)]);
+    s.hero(ld)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(250));
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    s.wait_until(secs(1.5), "Spirit Bear under Atrophy Aura", |s| {
+        s.view_of(ul).units.iter().any(|u| {
+            u.kind == UnitKind::CreepHero
+                && u.effects
+                    .iter()
+                    .any(|e| e.id == EffectId::ATROPHY_AURA_DEBUFF)
+        })
+    });
+    let bear = s
+        .view_of(ul)
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::CreepHero)
+        .unwrap()
+        .id;
+    let dmg0 = s.view(ul).attack_damage;
+    s.hero(ul).destroy(bear);
+    s.advance(ms(150));
+    assert!(s.view(ul).has_effect(EffectId::ATROPHY_AURA_DAMAGE));
+    assert_eq!(s.view(ul).attack_damage - dmg0, 30);
+}
+
+/// M2 / heroes-01 H01-007: Underlord's death must NOT destroy already-placed Firestorm or Pit of Malice zones.
+#[test]
+fn abyssal_underlord_death_does_not_destroy_active_firestorm_or_pit() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [underlord, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .level(13)
+            .max_abilities(),
+        Seat::dire(HeroId::AXE).east(250).level(13).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let target_pos = s.view(axe).pos;
+    let first_waves: Vec<i32> = s
+        .measure(axe, |s| {
+            s.hero(underlord)
+                .cast_on(AbilityId::FIRESTORM, target_pos)
+                .until_damage_on(axe);
+        })
+        .damaged(axe)
+        .by_ability(AbilityId::FIRESTORM)
+        .amounts()
+        .into_iter()
+        .filter(|&a| a > 50)
+        .collect();
+    // Rank-four Firestorm deals 105 Magical per second. Level-13 Axe's
+    // 37.2 INT adds 4.65% to his 25% base MR.
+    assert_eq!(first_waves, [74]);
+
+    // Kill Underlord immediately after wave 1; remaining waves (every 1.0s) must keep hitting!
+    let post_death_waves: Vec<i32> = s
+        .measure(axe, |s| {
+            s.hero(underlord).suicide();
+            s.advance(secs(2.5));
+        })
+        .damaged(axe)
+        .by_ability(AbilityId::FIRESTORM)
+        .amounts()
+        .into_iter()
+        .filter(|&a| a > 50)
+        .collect();
+    assert_eq!(post_death_waves, [74; 2]);
+}

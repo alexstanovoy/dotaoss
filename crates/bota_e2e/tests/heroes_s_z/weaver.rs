@@ -413,3 +413,93 @@ fn time_lapse_rewinds_pos_hp_mana_dispels_scepter_ally_buyback_aegis_and_ice_bla
         );
     }
 }
+
+#[test]
+fn threads_of_fate_lingers_when_an_enemy_dies_during_setup() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [weaver, axe]) = TestServer::arena_duel_at(HeroId::WEAVER, HeroId::AXE, 140);
+    s.hero(weaver)
+        .level(6)
+        .max_abilities()
+        .refresh()
+        .item("item_dagon");
+    s.hero(axe).set_pools(35, 100);
+    let base = s.view(weaver).attack_damage;
+    let mark = s.checkpoint();
+    s.hero(weaver).cast(AbilityId::SHUKUCHI);
+    s.wait_until(secs(0.5), "Shukuchi damages Axe", |s| {
+        s.events_for(weaver)
+            .since(mark)
+            .damaged(axe)
+            .by(Inflictor::Ability(AbilityId::SHUKUCHI))
+            .any()
+    });
+    assert!(
+        !s.view(axe)
+            .has_effect(EffectId::THREADS_OF_FATE_ESTABLISHED)
+    );
+    s.hero(weaver)
+        .use_item_on("item_dagon", axe)
+        .until_death_of(axe);
+    assert!(s.view(weaver).attack_damage > base);
+}
+
+/// M8 / heroes-04 WVR-06 & WR-01: Weaver's Shukuchi stays capped at 550 MS (not uncapped),
+/// and Windranger's Tailwind grants +35% MS (not +35 flat).
+#[test]
+fn weaver_shukuchi_capped_at_550_and_windrunner_tailwind_is_percent_not_flat() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_fixed_near;
+
+    let (mut s, [weaver, wr, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER)
+            .level(13)
+            .max_abilities()
+            .items([ItemId::TRAVEL_BOOTS, ItemId::YASHA]),
+        Seat::rad(HeroId::WINDRUNNER)
+            .east(-180)
+            .level(13)
+            .max_abilities(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .build();
+
+    s.hero(weaver).cast(AbilityId::SHUKUCHI).until_cast();
+    s.wait_status(weaver, StatusFlags::INVISIBLE);
+    assert_fixed_near(
+        s.view(weaver).move_speed,
+        Fixed::from_int(550),
+        Fixed::from_ratio(1, 1000),
+        "Dota 7.42a: Shukuchi MS must cap at 550",
+    );
+
+    let wr_ms_before = s.view(wr).move_speed;
+    assert_fixed_near(
+        wr_ms_before,
+        Fixed::from_int(285),
+        Fixed::from_ratio(1, 1000),
+        "setup: Windranger base movement speed",
+    );
+    s.hero(wr)
+        .cast_on(AbilityId::SHACKLESHOT, axe)
+        .until_effect(wr, EffectId::TAILWIND);
+    let wr_gain = s.view(wr).move_speed - wr_ms_before;
+    assert!(
+        wr_gain >= Fixed::from_int(80),
+        "Dota 7.42a: Tailwind must grant +35% (not +35 flat); got wr_gain={wr_gain:?}"
+    );
+}

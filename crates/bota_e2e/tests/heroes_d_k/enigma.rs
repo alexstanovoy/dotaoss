@@ -574,3 +574,200 @@ fn malefice_stun_landing_under_avatar_takes_hold_when_avatar_ends() {
     );
     s.wait_for_status_end(foe, StatusFlags::STUNNED, secs(0.5));
 }
+
+#[test]
+fn enigma_malefice_shard_summons_an_eidolon_when_afflicted_hero_dies() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [enigma, axe]) = TestServer::arena_duel_at(HeroId::ENIGMA, HeroId::AXE, 250);
+    s.hero(enigma)
+        .learn(AbilityId::MALEFICE, 1)
+        .shard()
+        .cast_on(AbilityId::MALEFICE, axe);
+    s.wait_until(secs(1.0), "first Shard Eidolon spawns", |s| {
+        !s.summons_of(enigma).is_empty()
+    });
+    assert!(s.view(axe).has_effect(EffectId::ENIGMA_MALEFICE));
+    let before = s.summons_of(enigma).len();
+    s.hero(enigma).destroy(axe);
+    s.advance(ms(70));
+    assert_eq!(s.summons_of(enigma).len(), before + 1);
+}
+
+#[test]
+fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::ControlKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ModifierSpec;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [enigma, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ENIGMA)
+                .at(ARENA_WEST)
+                .learn(AbilityId::DEMONIC_CONVERSION, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(2200, 0)),
+        ])
+        .build();
+    s.hero(enigma)
+        .cast_on(
+            AbilityId::DEMONIC_CONVERSION,
+            ARENA_WEST + Vec2::from_ints(110, 0),
+        )
+        .until_cast_within(secs(1.0));
+    s.advance(secs(0.5));
+    let originals = s.find_units(enigma, |u| {
+        u.team == Team::Radiant
+            && u.kind == UnitKind::Summon
+            && u.effects
+                .iter()
+                .any(|e| e.inflictor == Some(Inflictor::Ability(AbilityId::DEMONIC_CONVERSION)))
+    });
+    assert_eq!(originals.len(), 3);
+    for &idle in &originals[1..] {
+        s.hero(enigma)
+            .control(idle, ControlKind::Disarm, secs(10.0));
+    }
+    let parent = originals[0];
+    s.hero(enigma).apply_modifier(
+        parent,
+        ModifierSpec {
+            attack_speed: 500,
+            ..ModifierSpec::NOMINAL
+        },
+        secs(10.0),
+    );
+    s.disarm_all(&[enigma, axe, sven], secs(15.0));
+    let at = s.unit_view(parent).pos;
+    s.hero(axe).at(at + Vec2::from_ints(100, 130));
+    s.hero(sven).at(at + Vec2::from_ints(290, 75));
+    s.unit(parent).attack(sven);
+    let orig_ids: Vec<_> = originals.iter().map(|u| u.id()).collect();
+    s.wait_until(secs(5.0), "parent Eidolon splits", |srv| {
+        srv.find_unit(enigma, |u| {
+            u.team == Team::Radiant
+                && u.kind == UnitKind::Summon
+                && !orig_ids.contains(&u.id)
+                && u.effects
+                    .iter()
+                    .any(|e| e.inflictor == Some(Inflictor::Ability(AbilityId::DEMONIC_CONVERSION)))
+        })
+        .is_some()
+    });
+    let child = s.require_unit(enigma, |u| {
+        u.team == Team::Radiant
+            && u.kind == UnitKind::Summon
+            && !orig_ids.contains(&u.id)
+            && u.effects
+                .iter()
+                .any(|e| e.inflictor == Some(Inflictor::Ability(AbilityId::DEMONIC_CONVERSION)))
+    });
+    let mark = s.checkpoint();
+    s.wait_until(secs(3.0), "child Eidolon attacks", |srv| {
+        srv.events_for(enigma).since(mark).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged { source: Some(src), inflictor: None, .. } if src == child.id()
+            )
+        })
+    });
+    let victim = s
+        .events_for(enigma)
+        .since(mark)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Damaged {
+                source: Some(src),
+                target,
+                inflictor: None,
+                ..
+            } if src == child.id() => Some(target),
+            _ => None,
+        });
+    assert_eq!(victim, s.entity_of(enigma, sven));
+}
+
+#[test]
+fn enigma_eidolon_l4_stats_and_splits_while_enigma_dead() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [enigma, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::ENIGMA)
+                .at(ARENA)
+                .level(15)
+                .learn(Ab::DEMONIC_CONVERSION, 4),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(250))
+                .item("item_heart")
+                .item("item_heart"),
+        ])
+        .build();
+    s.hero(enigma)
+        .cast_on(Ab::DEMONIC_CONVERSION, arena_east(120))
+        .until_cast();
+    s.advance(ms(100));
+    let eidolons = s.find_units(enigma, |u| {
+        u.team == Team::Radiant && u.kind == UnitKind::Summon
+    });
+    assert_eq!(eidolons.len(), 3);
+    let e0 = s.unit_view(eidolons[0]);
+    assert!((e0.magic_resist_bp() - 6000).abs() <= 50, "Eidolon 60% MR");
+    assert_eq!(e0.armor, Fixed::from_int(5));
+    assert!(
+        (e0.hp_regen - Fixed::from_int(4)).abs() < Fixed::from_ratio(1, 100),
+        "L4 Eidolon hp_regen ~4.0, got {:?}",
+        e0.hp_regen
+    );
+    assert_eq!((e0.attack_damage_min, e0.attack_damage_max), (48, 54));
+    assert_eq!(e0.attack_point, 200);
+
+    for &other in &eidolons[1..] {
+        s.unit(other).move_to(arena_east(-1200));
+    }
+    s.hero(enigma).suicide();
+    s.advance(ms(100));
+    assert!(s.player(enigma).respawn_left > 0);
+    s.unit(eidolons[0]).attack(axe);
+    s.wait_until(
+        secs(12.0),
+        "Eidolon splits on 6th attack while Enigma is dead",
+        |s| {
+            s.player(enigma).respawn_left > 0
+                && s.view_of(enigma)
+                    .units()
+                    .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
+                    .count()
+                    == 4
+        },
+    );
+}

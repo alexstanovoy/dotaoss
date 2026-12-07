@@ -548,3 +548,224 @@ fn drafted_scepter_freezing_field_requires_learned_frostbite_and_edda_nova() {
     s.hero(cm).cast_on(Ab::CRYSTAL_NOVA, __v1).until_cast();
     assert!(s.view(foe).has_effect(Ef::CRYSTAL_NOVA));
 }
+
+#[test]
+fn crystal_clone_does_not_apply_unlearned_frostbite_when_enemy_destroys_it() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [cm, lina]) = TestServer::arena_duel_at(HeroId::CRYSTAL_MAIDEN, HeroId::LINA, 350);
+    s.hero(cm).shard().at(ARENA_WEST).stop();
+    assert_eq!(s.view(cm).ability(AbilityId::FROSTBITE).level, Some(0));
+    s.hero(lina)
+        .item(ItemId::DAGON_2)
+        .at(arena_east(250))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(cm)
+        .cast_on(
+            AbilityId::CRYSTAL_CLONE,
+            ARENA_WEST - Vec2::from_ints(240, 0),
+        )
+        .until_cast();
+    s.advance(ms(500));
+    let clone_id = s
+        .view_of(lina)
+        .units
+        .iter()
+        .find(|u| {
+            u.effects
+                .iter()
+                .any(|e| e.id == EffectId::CRYSTAL_CLONE_STATUE)
+        })
+        .expect("enemy sees Crystal Clone")
+        .id;
+    s.hero(lina)
+        .use_item_on(ItemId::DAGON_2, clone_id)
+        .until_cast();
+    s.advance(ms(350));
+    assert!(s.view_of(lina).unit(clone_id).is_none_or(|u| u.hp == 0));
+    assert!(!s.view(lina).has_effect(EffectId::FROSTBITE));
+}
+
+#[test]
+fn crystal_maiden_glacial_guard_barriers_keep_independent_eight_second_durations() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn barrier_for_effect(s: &TestServer, seat: SeatHandle, effect: EffectId) -> u32 {
+        s.view(seat)
+            .barriers
+            .iter()
+            .filter(|b| b.effect == Some(effect))
+            .map(|b| b.remaining)
+            .sum()
+    }
+
+    let (mut s, [cm, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[cm, axe], secs(20.0));
+
+    s.hero(cm).cast_on(AbilityId::FROSTBITE, axe).until_cast();
+    s.advance(secs(0.5));
+    let first_barrier = barrier_for_effect(&s, cm, EffectId::CRYSTAL_NOVA_BARRIER);
+    assert!(first_barrier > 0);
+
+    // Wait 5.0s then cast Crystal Nova to stack a second independent 8.0s barrier.
+    s.advance(secs(5.0));
+    let axe_pos = s.view(axe).pos;
+    s.hero(cm)
+        .cast_on(AbilityId::CRYSTAL_NOVA, axe_pos)
+        .until_cast();
+    s.advance(secs(0.5));
+    let combined = barrier_for_effect(&s, cm, EffectId::CRYSTAL_NOVA_BARRIER);
+    let second_barrier = combined.saturating_sub(first_barrier);
+    assert!(second_barrier > 0);
+
+    // Advance 3.5s: first barrier (~9s old > 8s) expires while second (~4s < 8s) persists.
+    s.advance(secs(3.5));
+    assert_eq!(
+        barrier_for_effect(&s, cm, EffectId::CRYSTAL_NOVA_BARRIER),
+        second_barrier
+    );
+}
+
+/// M4 + M8 / heroes-01 H01-114: Crystal Maiden's Arcane Aura must grant mana regen to allied lane creeps.
+#[test]
+fn crystal_maiden_arcane_aura_grants_mana_regen_to_allied_lane_creeps() {
+    use bota_proto::AbilityId;
+    use bota_proto::CreepTier;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::assert_fixed_near;
+    use bota_testkit::secs;
+
+    let (mut s, [cm, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    let ranged = s.spawn_demo_lane_creep(
+        cm,
+        Team::Radiant,
+        UnitKind::CreepRanged,
+        CreepTier::Normal,
+        arena_east(-100),
+    );
+    let mreg_before = s.unit_view(ranged).mana_regen;
+    s.hero(cm).level(11).max_abilities();
+    s.wait_until(
+        secs(2.0),
+        "Arcane Aura updates allied creep mana regen",
+        |s| s.unit_view(ranged).mana_regen > mreg_before,
+    );
+    // proximity_mana_regen_tooltip per level (the creep stands within the 1200 proximity radius).
+    let close_mana_regen = [
+        Fixed::from_ratio(12, 10),
+        Fixed::from_ratio(18, 10),
+        Fixed::from_ratio(24, 10),
+        Fixed::from_ratio(30, 10),
+    ];
+    let level = s
+        .view(cm)
+        .ability_level(AbilityId::BRILLIANCE_AURA)
+        .expect("Arcane Aura level");
+    assert_fixed_near(
+        s.unit_view(ranged).mana_regen - mreg_before,
+        close_mana_regen[usize::from(level) - 1],
+        Fixed::from_ratio(1, 1000),
+        "Dota 7.42a: Crystal Maiden Arcane Aura must give allied lane creeps its close mana regen",
+    );
+}
+
+/// Local / heroes-01 H01-113: Crystal Maiden Scepter Freezing Field must apply Frostbite to each
+/// enemy hero at most ONCE per cast, NOT repeatedly every 1.75s.
+#[test]
+fn crystal_maiden_scepter_freezing_field_frostbites_enemy_only_once() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    let (mut s, [cm, axe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(18)
+            .max_abilities()
+            .scepter(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(18)
+            .max_abilities()
+            .items([ItemId::HEART; 3]),
+    ])
+    .build();
+
+    s.hero(cm).invulnerable(true);
+    s.hero(cm).cast(AbilityId::FREEZING_FIELD).until_cast();
+    let applications = Cell::new(0u32);
+    let prev_rem: Cell<Option<Duration>> = Cell::new(None);
+    let stop_at = s.game_time() + secs(6.0);
+    // Keep Axe topped up over the 6s Freezing Field window and count distinct Frostbite applications.
+    let mut next_heal = s.game_time() + secs(1.0);
+    while s.game_time() < stop_at {
+        let seg_end = next_heal.min(stop_at);
+        let _ = s.observe_until(
+            "observe Frostbite applications during Scepter Freezing Field",
+            |s| {
+                match s.view(axe).effect_remaining(EffectId::FROSTBITE) {
+                    Some(rem) => {
+                        let prev = prev_rem.get();
+                        if prev.is_none_or(|p| rem > p + ms(300)) {
+                            applications.set(applications.get() + 1);
+                        }
+                        prev_rem.set(Some(rem));
+                    }
+                    None => prev_rem.set(None),
+                }
+                false
+            },
+            |s| s.game_time() >= seg_end,
+        );
+        s.hero(axe).set_pools(100, 100);
+        next_heal += secs(1.0);
+    }
+    assert_eq!(
+        applications.get(),
+        1,
+        "Dota 7.42a: Scepter Freezing Field applies Frostbite ONCE per cast to a given enemy, NOT repeatedly every 1.75s"
+    );
+}

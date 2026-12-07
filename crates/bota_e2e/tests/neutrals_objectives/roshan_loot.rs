@@ -882,3 +882,147 @@ fn physical_inventory_an_illusion_cannot_receive_a_real_item_or_charge() {
         "real item remains on ground"
     );
 }
+
+#[test]
+fn block_of_cheese_regenerates_one_hundred_barrier_per_second() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn damage_savory_shield() -> (TestServer, SeatHandle, u32) {
+        let (mut s, [axe, sven]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::AXE)
+                    .at(ARENA_WEST)
+                    .item("item_royale_with_cheese"),
+                SeatSpec::dire(HeroId::SVEN)
+                    .at(ARENA_EAST)
+                    .item("item_dagon"),
+            ])
+            .build();
+        let cap = |srv: &TestServer| {
+            srv.view(axe)
+                .effect(EffectId::ROYALE_WITH_CHEESE_SHIELD)
+                .and_then(|e| e.stacks)
+                .expect("Savory Shield capacity")
+        };
+        s.hero(axe)
+            .use_item("item_royale_with_cheese")
+            .until_effect(axe, EffectId::ROYALE_WITH_CHEESE_SHIELD);
+        assert_eq!(cap(&s), 500);
+        let hp = s.view(axe).hp;
+        s.hero(sven).use_item_on("item_dagon", axe);
+        s.wait_until(secs(1.0), "barrier absorbed Dagon", |srv| cap(srv) < 500);
+        assert_eq!(s.view(axe).hp, hp);
+        let c = cap(&s);
+        (s, axe, c)
+    }
+
+    let (mut s, axe, mut before) = damage_savory_shield();
+    let cap = |srv: &TestServer| {
+        srv.view(axe)
+            .effect(EffectId::ROYALE_WITH_CHEESE_SHIELD)
+            .and_then(|e| e.stacks)
+            .unwrap()
+    };
+    s.wait_until(secs(6.2), "Savory Shield starts recharging", |srv| {
+        cap(srv) > before
+    });
+    before = cap(&s);
+    assert!(before < 400);
+    s.advance(secs(1.0));
+    assert_eq!(cap(&s) - before, 100);
+}
+
+#[test]
+fn block_of_cheese_waits_to_recharge_after_an_absorbed_enemy_hit() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatHandle;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn damage_savory_shield() -> (TestServer, SeatHandle, u32) {
+        let (mut s, [axe, sven]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::AXE)
+                    .at(ARENA_WEST)
+                    .item("item_royale_with_cheese"),
+                SeatSpec::dire(HeroId::SVEN)
+                    .at(ARENA_EAST)
+                    .item("item_dagon"),
+            ])
+            .build();
+        let cap = |srv: &TestServer| {
+            srv.view(axe)
+                .effect(EffectId::ROYALE_WITH_CHEESE_SHIELD)
+                .and_then(|e| e.stacks)
+                .expect("Savory Shield capacity")
+        };
+        s.hero(axe)
+            .use_item("item_royale_with_cheese")
+            .until_effect(axe, EffectId::ROYALE_WITH_CHEESE_SHIELD);
+        assert_eq!(cap(&s), 500);
+        let hp = s.view(axe).hp;
+        s.hero(sven).use_item_on("item_dagon", axe);
+        s.wait_until(secs(1.0), "barrier absorbed Dagon", |srv| cap(srv) < 500);
+        assert_eq!(s.view(axe).hp, hp);
+        let c = cap(&s);
+        (s, axe, c)
+    }
+
+    let (mut s, axe, before) = damage_savory_shield();
+    s.advance(secs(1.0));
+    let after = s
+        .view(axe)
+        .effect(EffectId::ROYALE_WITH_CHEESE_SHIELD)
+        .and_then(|e| e.stacks)
+        .unwrap();
+    assert_eq!(after, before);
+}
+
+/// I6-B9 (M11): `item_royale_with_cheese` (Block of Cheese) grants a `500` all-damage barrier
+/// for 5 minutes.
+#[test]
+fn royale_with_cheese_grants_500_damage_barrier() {
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(15)
+            .item(ItemId::ROYALE_WITH_CHEESE),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(1200, 0))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(37)
+    .build();
+
+    s.hero(sven)
+        .use_item(ItemId::ROYALE_WITH_CHEESE)
+        .until_cast();
+    let hp_before = s.view(sven).hp;
+    s.deal_damage(sven, sven, 300, DamageKind::Pure);
+    assert_eq!(
+        s.view(sven).hp,
+        hp_before,
+        "Dota 7.42a: Block of Cheese 500 Savory Shield must absorb 300 Pure damage completely"
+    );
+}

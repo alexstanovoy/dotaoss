@@ -475,3 +475,399 @@ fn life_drain_oblivion_savant_shard_refract_ally_transfer_strong_illusion_and_re
     assert!(s2.unit_view(ill).hp < ill_hp0);
     assert!(s2.view(pugna2).hp > p_hp0 + 30);
 }
+
+#[test]
+fn pugna_nether_ward_zaps_battery_assault_but_allows_pavise() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [pugna, cw, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PUGNA)
+                .at(ARENA_WEST)
+                .learn(AbilityId::NETHER_WARD, 1),
+            SeatSpec::dire(HeroId::RATTLETRAP)
+                .at(ARENA_WEST + Vec2::from_ints(450, 0))
+                .learn(AbilityId::BATTERY_ASSAULT, 1)
+                .item("item_pavise"),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(550, 150)),
+        ])
+        .build();
+    s.hero(pugna)
+        .cast_on(AbilityId::NETHER_WARD, ARENA_WEST + Vec2::from_ints(110, 0));
+    s.wait_until(secs(1.0), "Nether Ward stands", |srv| {
+        srv.view_of(pugna).units().any(|u| {
+            u.effects
+                .iter()
+                .any(|e| e.id == EffectId::PUGNA_NETHER_WARD)
+        })
+    });
+    let mark = s.checkpoint();
+    s.hero(cw)
+        .use_item_on("item_pavise", sven)
+        .until_effect(sven, EffectId(182));
+    assert_eq!(
+        s.events_for(cw)
+            .since(mark)
+            .damaged(cw)
+            .by_ability(AbilityId::NETHER_WARD)
+            .count(),
+        0
+    );
+    s.hero(cw).cast(AbilityId::BATTERY_ASSAULT);
+    s.wait_until(secs(1.0), "Nether Ward zaps Clockwerk", |srv| {
+        srv.events_for(cw)
+            .since(mark)
+            .damaged(cw)
+            .by_ability(AbilityId::NETHER_WARD)
+            .any()
+    });
+}
+
+#[test]
+fn pugna_scepter_life_drain_keeps_both_enemy_links_active() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::offset;
+    use bota_testkit::secs;
+
+    let (mut s, [pugna, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PUGNA)
+                .at(ARENA_WEST)
+                .item("item_ultimate_scepter")
+                .learn(AbilityId::LIFE_DRAIN, 1),
+            SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 310)),
+            SeatSpec::dire(HeroId::SVEN).at(offset(ARENA_WEST, 310, 150)),
+        ])
+        .build();
+    let drain = Inflictor::Ability(AbilityId::LIFE_DRAIN);
+    s.hero(pugna).cast_on(AbilityId::LIFE_DRAIN, axe);
+    s.wait_until(secs(1.0), "first Life Drain ticks on Axe", |s| {
+        s.events_for(axe).damaged(axe).by(drain).positive().any()
+    });
+    let mark = s.checkpoint();
+    s.hero(pugna).cast_on(AbilityId::LIFE_DRAIN, sven);
+    s.advance(secs(1.0));
+    let axe_hits = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(drain)
+        .positive()
+        .count();
+    let sven_hits = s
+        .events_for(sven)
+        .since(mark)
+        .damaged(sven)
+        .by(drain)
+        .positive()
+        .count();
+    assert!(sven_hits >= 2 && axe_hits >= 2 && s.view(axe).has_effect(EffectId::PUGNA_LIFE_DRAIN));
+}
+
+#[test]
+fn pugna_life_drain_does_not_instantly_destroy_enemy_illusion() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [pugna, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PUGNA)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_EAST)
+                .level(18)
+                .max_abilities()
+                .item("item_manta"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[pugna, axe], secs(15.0));
+
+    s.hero(axe).use_item("item_manta").until_cast();
+    s.advance(secs(0.35));
+    let ill_pos = s
+        .view_of(axe)
+        .units()
+        .find(|u| u.team == Team::Dire && u.has_effect(EffectId::ILLUSION))
+        .expect("Dire Axe Manta illusion")
+        .pos;
+    let ill_id = s
+        .view_of(pugna)
+        .units()
+        .find(|u| {
+            u.team == Team::Dire
+                && u.hero == Some(HeroId::AXE)
+                && u.pos.within(ill_pos, Fixed::from_int(10))
+        })
+        .expect("Dire Axe Manta illusion visible to Pugna")
+        .id;
+    let ill = s.unit_handle(pugna, ill_id);
+    let hp_before = s.unit_view(ill).hp;
+
+    s.hero(pugna)
+        .cast_on(AbilityId::LIFE_DRAIN, ill)
+        .until_cast();
+    s.advance(secs(1.2));
+    let hp_after = s.try_unit_view(ill).map(|u| u.hp);
+    assert!(
+        hp_after.is_some_and(|hp| hp > 0 && hp < hp_before),
+        "Life Drain must damage illusion normally without instant-killing (before={hp_before}, after={hp_after:?})"
+    );
+}
+
+#[test]
+fn pugna_oblivion_savant_allows_blink_during_town_portal_scroll_without_cancelling_tp() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [pugna, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PUGNA)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item(ItemId::BLINK_DAGGER),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[pugna, axe], secs(15.0));
+    s.hero(pugna).refresh();
+
+    let tower = s.nearest_tower(pugna, Team::Radiant, ARENA_WEST);
+    let tower_pos = s.unit_view(tower).pos;
+    s.hero(pugna).order(Order::Use {
+        slot: ItemSlot::TOWN_PORTAL,
+        target: Target::Pos(tower_pos),
+    });
+    s.advance(secs(0.35));
+    assert!(!s.view_of(pugna).teleports.is_empty());
+
+    s.hero(pugna)
+        .use_item_on(ItemId::BLINK_DAGGER, ARENA_WEST + Vec2::from_ints(0, 400))
+        .until_cast();
+    s.advance(ms(170));
+    assert!(
+        !s.view_of(pugna).teleports.is_empty(),
+        "Oblivion Savant must let Pugna Blink during TP without cancelling TP"
+    );
+}
+
+#[test]
+fn pugna_decrepify_on_debuff_immune_ally_does_not_disarm_them() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [pugna, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PUGNA)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(150, 0))
+                .level(18)
+                .item("item_black_king_bar"),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[pugna, sven], secs(15.0));
+    s.hero(axe).hold();
+
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.wait_for_status(axe, StatusFlags::MAGIC_IMMUNE, secs(0.5));
+    s.hero(pugna)
+        .cast_on(AbilityId::DECREPIFY, axe)
+        .until_cast();
+    s.advance(secs(0.35));
+    assert!(!s.view(axe).has_status(StatusFlags::ETHEREAL));
+    assert!(!s.view(axe).is_disarmed());
+}
+
+/// H3-014 (M6): `pugna_nether_ward` deals zap damage BEFORE the enemy spell takes effect; if the
+/// zap kills the caster, the spell does not fire.
+#[test]
+fn pugna_nether_ward_kills_caster_before_spell_effect_fires() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [pugna, sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA).at(RIVER).level(19).max_abilities(),
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(500, 0))
+            .level(19),
+        Seat::dire(HeroId::LINA)
+            .at(RIVER + Vec2::from_ints(950, 0))
+            .level(19)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(21)
+    .passive()
+    .build();
+
+    s.hero(pugna)
+        .cast_on(AbilityId::NETHER_WARD, RIVER + Vec2::from_ints(200, 0))
+        .until_cast();
+    // Drop Lina to 5% HP (~70 HP): guaranteed fatal to lvl 4 Nether Ward zap on Laguna Blade.
+    s.hero(lina).set_pools(5, 100);
+    let ally_hp_before = s.view(sven).hp;
+
+    let log = s.measure(pugna, |s| {
+        s.hero(lina)
+            .cast_on(AbilityId::LAGUNA_BLADE, sven)
+            .until_death_of(lina);
+        s.advance(secs(0.5));
+    });
+    log.damaged(lina)
+        .by_ability(AbilityId::NETHER_WARD)
+        .positive()
+        .assert_any();
+    assert!(
+        !s.is_alive(lina),
+        "precondition: Nether Ward zap must kill Lina"
+    );
+    assert_eq!(
+        s.view(sven).hp,
+        ally_hp_before,
+        "Dota 7.42a: Lethal Nether Ward zap must prevent Laguna Blade from damaging ally"
+    );
+}
+
+/// H3-017 (M8): Allied `pugna_decrepify` amplifies BOTH incoming and OUTGOING heals (+25% at lvl 4).
+#[test]
+fn pugna_decrepify_amplifies_ally_outgoing_heal() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::item;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [pugna, lion, axe, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA).at(RIVER).level(15).max_abilities(),
+        Seat::rad(HeroId::LION)
+            .at(RIVER + Vec2::from_ints(150, 0))
+            .level(15)
+            .max_abilities()
+            .item("item_mekansm"),
+        Seat::rad(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(300, 0))
+            .level(15)
+            .pools(20, 100),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(1500, 0))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(29)
+    .build();
+
+    s.hero(pugna)
+        .cast_on(AbilityId::DECREPIFY, lion)
+        .until_cast();
+    let healed = s
+        .measure(axe, |s| {
+            s.hero(lion).use_item("item_mekansm").until_cast();
+        })
+        .heals()
+        .on(axe)
+        .by(item("item_mekansm"))
+        .amounts();
+    // Decrepify adds 25% outgoing healing to Mekansm's 250. Heals report by truncation.
+    assert_eq!(healed, [312]);
+}
+
+/// H3-016 (M12): `pugna_life_drain` has `health_to_mana_rate = 0` in 7.42a: draining a full-HP
+/// low-mana ally neither restores ally mana nor deals self-damage to Pugna.
+#[test]
+fn pugna_life_drain_on_full_hp_ally_does_not_restore_mana_or_self_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [pugna, axe, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA).at(RIVER).level(19).max_abilities(),
+        Seat::rad(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(200, 0))
+            .level(19)
+            .pools(100, 0),
+        Seat::dire(HeroId::SVEN)
+            .at(RIVER + Vec2::from_ints(1500, 0))
+            .level(15),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(39)
+    .build();
+
+    let pugna_hp_before = s.view(pugna).hp;
+    let ally_mana_before = s.view(axe).mana;
+    s.hero(pugna)
+        .cast_on(AbilityId::LIFE_DRAIN, axe)
+        .until_cast();
+    s.advance(secs(1.5));
+
+    let self_dmg = pugna_hp_before - s.view(pugna).hp;
+    let mana_gained = s.view(axe).mana - ally_mana_before;
+    assert!(
+        self_dmg <= 0 && mana_gained <= 15,
+        "Dota 7.42a: Life Drain (health_to_mana_rate=0) on a full-HP ally must NOT damage Pugna or restore mana (self_dmg={self_dmg}, mana_gained={mana_gained})"
+    );
+}

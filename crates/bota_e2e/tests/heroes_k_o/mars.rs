@@ -610,3 +610,311 @@ fn bulwark_point_target_faces_aim_and_grants_phased_movement() {
     assert!(s.view(mars).is_phased());
     assert_eq!(s.view(mars).facing, expected_facing);
 }
+
+#[test]
+fn mars_arena_spear_knockback_persists_after_contact() {
+    use bota_proto::AbilityId;
+    use bota_proto::EntityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn has_ability_damage(
+        s: &bota_testkit::TestServer,
+        seat: bota_testkit::SeatHandle,
+        since: bota_testkit::Checkpoint,
+        ability: AbilityId,
+        target_id: EntityId,
+    ) -> bool {
+        s.events_for(seat).since(since).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(Inflictor::Ability(ab)),
+                    amount,
+                    ..
+                } if target == target_id && ab == ability && amount > 0
+            )
+        })
+    }
+
+    let (mut s, [mars, axe]) = TestServer::arena_duel_at(HeroId::MARS, HeroId::AXE, 1200);
+    s.hero(mars)
+        .level(6)
+        .skills(&[(AbilityId::ARENA_OF_BLOOD, 1)])
+        .at(ARENA_WEST)
+        .stop();
+    let center = s.view(mars).pos;
+    s.hero(axe)
+        .at(center + Vec2::from_ints(490, 120))
+        .disarm_self(secs(10.0))
+        .stop();
+    let axe_id = s.entity_of(mars, axe).unwrap();
+    let mark = s.checkpoint();
+    s.hero(mars)
+        .cast_on(AbilityId::ARENA_OF_BLOOD, center)
+        .until_cast();
+    s.wait_until(secs(1.0), "Arena spear hits Axe", |s| {
+        has_ability_damage(s, mars, mark, AbilityId::ARENA_OF_BLOOD, axe_id)
+    });
+    assert!(
+        s.view(axe)
+            .forced
+            .is_some_and(|m| m.ability == AbilityId::ARENA_OF_BLOOD)
+    );
+}
+
+#[test]
+fn mars_dauntless_keeps_the_same_regen_when_an_allied_hero_arrives() {
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [mars, ally, _sven, _lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MARS).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::AXE).at(Vec2::from_ints(6500, 5000)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+            SeatSpec::dire(HeroId::LION).at(Vec2::from_ints(8500, 5000)),
+        ])
+        .build();
+    s.advance(secs(0.15));
+    assert!(s.view(mars).has_effect(EffectId::MARS_DAUNTLESS));
+    let without_ally = s.view(mars).hp_regen;
+    s.hero(ally).at(Vec2::from_ints(7750, 5000));
+    s.advance(secs(0.15));
+    let with_ally = s.view(mars).hp_regen;
+    assert!((with_ally - without_ally).abs() <= Fixed::from_ratio(1, 100));
+}
+
+#[test]
+fn mars_spear_of_mars_impales_spirit_bear() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [mars, ld]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::MARS)
+                .at(ARENA)
+                .learn(Ab::MARS_SPEAR, 1),
+            SeatSpec::dire(HeroId::LONE_DRUID).at(arena_east(300)),
+        ])
+        .build();
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    let bear_pos = s.unit_view(bear).pos;
+    s.hero(ld).at(ARENA + Vec2::from_ints(0, 800)).stop();
+    let dir = Vec2::from_ints(
+        bear_pos.x.to_int() - ARENA.x.to_int(),
+        bear_pos.y.to_int() - ARENA.y.to_int(),
+    );
+    let tree_spot = Vec2::from_ints(
+        bear_pos.x.to_int() + dir.x.to_int() / 2,
+        bear_pos.y.to_int() + dir.y.to_int() / 2,
+    );
+    s.hero(mars).at(bear_pos);
+    s.plant_tree(mars, tree_spot);
+    s.hero(mars).at(ARENA).stop();
+    s.unit(bear).stop();
+    s.advance(ms(150));
+
+    let hp0 = s.unit_view(bear).hp;
+    let bpos = s.unit_view(bear).pos;
+    s.hero(mars).cast_on(Ab::MARS_SPEAR, bpos).until_cast();
+    s.wait_until(secs(1.5), "Spear impales Spirit Bear", |s| {
+        s.unit_view(bear).has_effect(Ef::MARS_SPEAR_STUN)
+    });
+    assert!(s.unit_view(bear).hp < hp0, "Spear damages Spirit Bear");
+}
+
+#[test]
+fn mars_spear_stun_reveals_invisible_targets() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const MID_OPEN: Vec2 = Vec2::from_ints(9000, 9000);
+
+    let (mut s, [mars, bh]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(false)
+        .seats([
+            SeatSpec::radiant(HeroId::MARS)
+                .at(MID_OPEN + Vec2::from_ints(200, 0))
+                .learn(Ab::MARS_SPEAR, 1),
+            SeatSpec::dire(HeroId::BOUNTY_HUNTER)
+                .at(MID_OPEN + Vec2::from_ints(200, 0))
+                .learn(Ab::SHADOW_WALK, 1),
+        ])
+        .build();
+    s.plant_tree(mars, MID_OPEN + Vec2::from_ints(360, 0));
+    s.hero(mars).at(MID_OPEN + Vec2::from_ints(-700, 0)).stop();
+    s.hero(bh).at(MID_OPEN + Vec2::from_ints(200, 0)).stop();
+    s.hero(bh).cast(Ab::SHADOW_WALK).until_cast();
+    s.wait_until(secs(2.0), "BH invisible", |s| s.view(bh).is_invisible());
+    s.hero(mars).at(MID_OPEN).stop();
+    s.advance(ms(100));
+    assert!(
+        s.view_of(mars)
+            .units()
+            .all(|u| u.hero != Some(HeroId::BOUNTY_HUNTER)),
+        "invisible BH hidden before Spear"
+    );
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, MID_OPEN + Vec2::from_ints(400, 0))
+        .until_cast();
+    s.wait_until(secs(1.5), "invisible BH impaled by Spear", |s| {
+        s.view(bh).has_effect(Ef::MARS_SPEAR_STUN)
+    });
+    assert!(
+        s.view_of(mars)
+            .units()
+            .any(|u| u.hero == Some(HeroId::BOUNTY_HUNTER)),
+        "Spear impale stun reveals invisible victim"
+    );
+}
+
+#[test]
+fn mars_shard_spear_trail_does_not_stack_and_lingers_dot() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [mars, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::MARS)
+                .at(ARENA)
+                .learn(Ab::MARS_SPEAR, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA + Vec2::from_ints(300, 160)),
+        ])
+        .build();
+    s.hero(mars).stop();
+    s.hero(axe).stop();
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(900))
+        .until_cast();
+    s.wait_until(secs(1.0), "Axe burned by Shard trail", |s| {
+        s.view(axe).has_effect(Ef::MARS_SPEAR_BURN)
+    });
+    assert!(!s.view(axe).has_effect(Ef::MARS_SPEAR_IMPALE));
+
+    s.hero(axe).at(ARENA + Vec2::from_ints(300, 550)).stop();
+    let m0 = s.checkpoint();
+    s.advance(secs(2.2));
+    let pulses = s
+        .events_for(axe)
+        .since(m0)
+        .damaged(axe)
+        .by(Inflictor::Ability(Ab::MARS_SPEAR))
+        .count();
+    assert_eq!(pulses, 4, "Shard trail lingers for exact 2.0s (4 pulses)");
+    assert!(!s.view(axe).has_effect(Ef::MARS_SPEAR_BURN));
+}
+
+#[test]
+fn mars_bulwark_active_does_not_redirect_attacks_at_allies_in_front() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [mars, axe, drow]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::MARS)
+                .at(ARENA)
+                .learn(Ab::BULWARK, 1),
+            SeatSpec::radiant(HeroId::AXE).at(arena_east(300)),
+            SeatSpec::dire(HeroId::DROW_RANGER).at(arena_east(650)),
+        ])
+        .build();
+    s.hero(mars).move_to(arena_east(50));
+    s.advance(ms(350));
+    s.hero(mars).stop();
+    s.hero(mars)
+        .cast(Ab::BULWARK)
+        .until_effect(mars, Ef::MARS_BULWARK_ACTIVE);
+    let axe_hp0 = s.view(axe).hp;
+    let mars_hp0 = s.view(mars).hp;
+    s.hero(drow).attack(axe);
+    s.advance(secs(3.0));
+    assert_eq!(
+        s.view(mars).hp,
+        mars_hp0,
+        "Bulwark must not redirect projectiles at ally 300u in front"
+    );
+    assert!(s.view(axe).hp < axe_hp0, "Drow hits allied Axe in front");
+}
+
+/// H2-120: Mars `Dauntless` (innate) must NOT feedback-explode with HP regen amplification (SnY + Heart)
+/// (live Dota 7.42a confirmed: bounded at `215.664` with SnY+Heart+5 enemies).
+#[test]
+fn mars_dauntless_hp_regen_does_not_explode_with_regen_amp() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [mars, _axe, _sven, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(15)
+            .items([ItemId::SANGE_AND_YASHA, ItemId::HEART]),
+        Seat::dire(HeroId::AXE).east(150),
+        Seat::dire(HeroId::SVEN).offset(0, 150),
+        Seat::dire(HeroId::LION).east(-150),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    s.advance(secs(0.7));
+    assert!(
+        s.view(mars).hp_regen < Fixed::from_int(250),
+        "Mars Dauntless + SnY + Heart HP regen exploded to {:?}/s (H2-120)",
+        s.view(mars).hp_regen
+    );
+}

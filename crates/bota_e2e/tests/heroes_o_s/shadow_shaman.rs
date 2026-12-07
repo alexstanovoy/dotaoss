@@ -653,3 +653,177 @@ fn mass_serpent_ward_ring_geometry_sync_volley_talents_split_shot_urnaconda_and_
         .amounts();
     assert_eq!(dr_dmg, [234], "drafted Ether Shock works on Sven");
 }
+
+#[test]
+fn shadow_shaman_scepter_shackles_radiates_ether_shock_and_fowl_play_dies_to_scythe() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 5. Shadow Shaman Scepter Shackles radiates Ether Shock around shackled target; Fowl Play does NOT stop Reaper's Scythe.
+    {
+        let (mut s, [ss, axe, pudge, lina]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::SHADOW_SHAMAN)
+                    .at(ARENA)
+                    .level(7)
+                    .learn(Ab::ETHER_SHOCK, 4)
+                    .learn(Ab::SHACKLES, 4)
+                    .item("item_ultimate_scepter"),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(300)),
+                SeatSpec::dire(HeroId::PUDGE).at(ARENA + Vec2::from_ints(300, 480)),
+                SeatSpec::dire(HeroId::LINA).at(ARENA + Vec2::from_ints(300, -480)),
+            ])
+            .build();
+        let m = s.checkpoint();
+        s.hero(ss).cast_on(Ab::SHACKLES, axe).until_cast();
+        s.advance(secs(1.9));
+        assert!(
+            s.events_for(ss)
+                .since(m)
+                .damaged(pudge)
+                .by(Inflictor::Ability(Ab::ETHER_SHOCK))
+                .any()
+        );
+        assert!(
+            s.events_for(ss)
+                .since(m)
+                .damaged(lina)
+                .by(Inflictor::Ability(Ab::ETHER_SHOCK))
+                .any()
+        );
+    }
+    {
+        let (mut s, [ss, necro]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(true)
+            .seats([
+                SeatSpec::radiant(HeroId::SHADOW_SHAMAN).at(ARENA),
+                SeatSpec::dire(HeroId::NECROPHOS)
+                    .at(arena_east(350))
+                    .level(6)
+                    .learn(Ab::REAPERS_SCYTHE, 1),
+            ])
+            .build();
+        s.hero(ss).set_pools(20, 100);
+        s.hero(necro).cast_on(Ab::REAPERS_SCYTHE, ss).until_cast();
+        s.advance(secs(2.6));
+        assert!(
+            s.player(ss).respawn_left > 0,
+            "Reaper's Scythe kills through Fowl Play"
+        );
+    }
+}
+
+#[test]
+fn shadow_shaman_fowl_play_disjoints_incoming_projectiles() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [ss, wk]) =
+        TestServer::arena_duel_at(HeroId::SHADOW_SHAMAN, HeroId::WRAITH_KING, 1200);
+    s.hero(ss)
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(wk)
+        .skills(&[(AbilityId::WRAITHFIRE_BLAST, 1)])
+        .at(arena_east(500))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(wk)
+        .cast_on(AbilityId::WRAITHFIRE_BLAST, ss)
+        .until_cast();
+    s.advance(ms(33));
+    s.hero(ss).damage(1000, DamageKind::Pure);
+    s.wait_for_effect(ss, EffectId::FOWL_PLAY_CHICKEN, secs(0.5));
+    s.advance(secs(1.0));
+    assert!(!s.view(ss).has_effect(EffectId::WRAITHFIRE_BLAST_DOT));
+}
+
+#[test]
+fn shadow_shaman_scepter_shackles_on_ally_does_not_stun_or_damage_ally() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ss, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SHADOW_SHAMAN)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter(),
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(150, 0))
+                .level(18),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ss, axe, sven], secs(15.0));
+    s.advance(secs(2.5));
+
+    let hp_before = s.view(axe).hp;
+    s.hero(ss).cast_on(AbilityId::SHACKLES, axe).until_cast();
+    s.advance(secs(1.0));
+    assert!(s.view(axe).has_effect(EffectId::SHADOW_SHAMAN_SHACKLES));
+    assert!(!s.view(axe).is_stunned());
+    assert!(s.view(axe).hp >= hp_before);
+}
+
+#[test]
+fn shadow_shaman_scepter_shackles_ether_shock_does_not_damage_the_shackled_enemy() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ss, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SHADOW_SHAMAN)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(150, 0))
+                .level(18),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[ss, axe], secs(15.0));
+
+    let mark = s.checkpoint();
+    s.hero(ss).cast_on(AbilityId::SHACKLES, axe).until_cast();
+    s.advance(secs(1.5));
+    s.events_for(ss)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::ETHER_SHOCK))
+        .assert_none();
+}

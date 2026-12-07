@@ -335,3 +335,289 @@ fn dream_coil_leash_break_scepter_rapid_fire_through_disarm_stun_status_resist_a
     s2.hero(puck2).reset_hero();
     assert!(!s2.view(foe2).is_leashed());
 }
+
+#[test]
+fn illusory_orb_pulses_around_its_current_position() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::TalentSlot;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let damage_at = |distance: i32| {
+        let (mut s, [puck, sven]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::PUCK)
+                    .at(ARENA_WEST)
+                    .level(10)
+                    .learn(AbilityId::ILLUSORY_ORB, 4)
+                    .talent(TalentSlot(1)),
+                SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(distance, 0)),
+            ])
+            .build();
+        let mark = s.checkpoint();
+        s.hero(puck)
+            .cast_on(
+                AbilityId::ILLUSORY_ORB,
+                ARENA_WEST + Vec2::from_ints(700, 0),
+            )
+            .until_cast_within(secs(1.0));
+        s.advance(secs(2.2));
+        s.events_for(puck)
+            .since(mark)
+            .damaged(sven)
+            .by_ability(AbilityId::ILLUSORY_ORB)
+            .amounts()
+    };
+    assert_eq!(damage_at(115), vec![230]);
+    assert_eq!(damage_at(350), vec![230, 7]);
+}
+
+#[test]
+fn puck_dream_coil_does_not_apply_removed_initial_stun() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [puck, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PUCK)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[puck, axe], secs(15.0));
+
+    let axe_pos = s.view(axe).pos;
+    s.hero(puck)
+        .cast_on(AbilityId::DREAM_COIL, axe_pos)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::DREAM_COIL, secs(0.5));
+    assert!(!s.view(axe).is_stunned());
+    assert!(s.view(axe).has_status(StatusFlags::LEASHED));
+}
+
+#[test]
+fn puck_curved_illusory_orb_persists_past_linear_travel_time() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [puck, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PUCK)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[puck, axe], secs(15.0));
+
+    let start = ARENA_WEST + Vec2::from_ints(900, 0);
+    let end = start + Vec2::from_ints(0, 400);
+    let slot = s.view(puck).ability_slot(AbilityId::ILLUSORY_ORB);
+    s.hero(puck).order(Order::Cast {
+        slot,
+        target: Target::Vector { start, end },
+    });
+    s.wait_until(secs(0.5), "curved Illusory Orb in flight", |s| {
+        s.view_of(puck)
+            .projectiles
+            .iter()
+            .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ILLUSORY_ORB)))
+    });
+    let launch_time = s.game_time();
+    let mut max_dy = 0i32;
+    let mut last_seen = launch_time;
+    for _ in 0..56 {
+        s.advance(ms(100));
+        if let Some(orb) = s
+            .view_of(puck)
+            .projectiles
+            .iter()
+            .find(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ILLUSORY_ORB)))
+        {
+            last_seen = s.game_time();
+            max_dy = max_dy.max((orb.pos.y - ARENA_WEST.y).to_int());
+        }
+    }
+    let flight = last_seen - launch_time;
+    // Linear orb expires at 2.6s; curved orb persists past 2.6s up to ~5.2s while curving laterally.
+    assert!(
+        flight >= secs(3.0) && flight <= secs(5.6) && max_dy > 50,
+        "curved Illusory Orb must curve laterally (max_dy={max_dy}) and last 3.0..=5.6s (got {flight:?})"
+    );
+}
+
+#[test]
+fn puck_scepter_dream_coil_rapid_fire_launches_ranged_projectile_from_coil_center() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [puck, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::PUCK)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(350, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[puck, axe], secs(15.0));
+
+    let coil_center = ARENA_WEST + Vec2::from_ints(50, 0);
+    s.hero(puck)
+        .cast_on(AbilityId::DREAM_COIL, coil_center)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::DREAM_COIL, secs(0.5));
+
+    // Move Puck far away so only Scepter Dream Coil Rapid Fire can attack Axe.
+    s.hero(puck)
+        .at(ARENA_WEST - Vec2::from_ints(2000, 0))
+        .hold();
+    s.advance(ms(100));
+    let hp_before = s.view(axe).hp;
+    s.wait_until(
+        secs(3.0),
+        "Scepter Dream Coil launches ranged projectile",
+        |s| {
+            assert!(
+                s.view(axe).hp >= hp_before
+                    || s.view_of(puck)
+                        .projectiles
+                        .iter()
+                        .any(|p| p.team == Team::Radiant && p.inflictor.is_none() && p.homing),
+                "Scepter Dream Coil must launch a projectile before dealing damage"
+            );
+            s.view_of(puck)
+                .projectiles
+                .iter()
+                .any(|p| p.team == Team::Radiant && p.inflictor.is_none() && p.homing)
+        },
+    );
+    let origin = s
+        .view_of(puck)
+        .projectiles
+        .iter()
+        .find(|p| p.team == Team::Radiant && p.inflictor.is_none() && p.homing)
+        .unwrap()
+        .pos;
+    assert!(
+        origin.within(coil_center, Fixed::from_int(100)),
+        "Rapid Fire projectile must originate at coil center {coil_center:?}, got {origin:?}"
+    );
+}
+
+/// H3-003 (M2): Aether Lens adds 225 cast range to Waning Rift's 350 maximum distance.
+#[test]
+fn puck_waning_rift_blink_distance_scales_with_aether_lens() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [puck, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .at(RIVER)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::AETHER_LENS),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(1200, 0))
+            .level(11)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(5)
+    .build();
+
+    let aim = s.view(puck).pos + Vec2::from_ints(500, 0);
+    s.hero(puck)
+        .cast_on(AbilityId::WANING_RIFT, aim)
+        .until_cast();
+    assert_eq!(s.view(puck).pos, aim);
+}
+
+/// H3-005 (M3): Two `puck_dream_coil` casts attach two independent Dream Coil modifiers.
+/// Live Dota 7.42a Run 2: `puck_coil_count = 2`.
+#[test]
+fn puck_two_dream_coils_attach_independently_to_same_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [puck, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .item("item_refresher"),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(19),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(9)
+    .passive()
+    .build();
+
+    let axe_pos = s.view(axe).pos;
+    s.hero(puck)
+        .cast_on(AbilityId::DREAM_COIL, axe_pos)
+        .until_effect(axe, EffectId::DREAM_COIL);
+    s.hero(puck).use_item("item_refresher").until_cast();
+    s.hero(puck)
+        .cast_on(AbilityId::DREAM_COIL, axe_pos)
+        .until_cast();
+    s.wait_status_end(axe, StatusFlags::STUNNED);
+
+    assert_eq!(
+        s.view(axe).effect_count(EffectId::DREAM_COIL),
+        2,
+        "Dota 7.42a: Two Refreshed Dream Coils must both stay attached independently"
+    );
+}

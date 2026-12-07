@@ -609,3 +609,84 @@ fn thirst_updates_move_speed_on_application_and_removal() {
     s.advance(ms(150));
     assert_eq!(s.view(bs).move_speed, base);
 }
+
+#[test]
+fn blood_rite_and_nethertoxin_publish_ground_zones_to_viewers() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [bs, viper]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::VIPER, 400);
+    s.hero(bs).learn(AbilityId::BLOOD_RITE, 1);
+    s.hero(viper).learn(AbilityId::NETHERTOXIN, 1);
+    let spot = east(ARENA_WEST, 200);
+    s.hero(bs).cast_on(AbilityId::BLOOD_RITE, spot);
+    s.hero(viper).cast_on(AbilityId::NETHERTOXIN, spot);
+    s.advance(secs(1.0));
+    let abilities: Vec<_> = s
+        .view_of(bs)
+        .ground_zones
+        .iter()
+        .map(|z| z.ability)
+        .collect();
+    assert!(
+        abilities.contains(&AbilityId::BLOOD_RITE) && abilities.contains(&AbilityId::NETHERTOXIN)
+    );
+}
+
+/// Local / heroes-01 H01-053: Bloodseeker Shard Bloodrage must NOT grant heal on attack
+/// (Dota 7.42a Shard deals 35 flat Pure damage only, 0 heal).
+#[test]
+fn bloodseeker_shard_bloodrage_does_not_heal_on_attack() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let sample = |attack: bool| {
+        let (mut s, [bs, axe]) = TestServer::arena([
+            Seat::rad(HeroId::BLOODSEEKER)
+                .level(13)
+                .max_abilities()
+                .shard()
+                .pools(40, 100),
+            Seat::dire(HeroId::AXE)
+                .east(250)
+                .level(13)
+                .max_abilities()
+                .items([ItemId::HEART; 2]),
+        ])
+        .build();
+
+        // Keep Axe from fighting back so Bloodseeker's HP changes only from Bloodrage drain vs Shard heal.
+        s.hero(axe).stun_self(secs(4.0));
+        s.hero(bs).cast(AbilityId::BLOODRAGE).until_cast();
+        let before = s.view(bs).hp;
+        let mark = s.checkpoint();
+        if attack {
+            s.hero(bs).attack(axe);
+        } else {
+            s.hero(bs).stop();
+        }
+        s.advance(secs(1.5));
+        if attack {
+            s.events_for(axe)
+                .since(mark)
+                .damaged(axe)
+                .by_ability(AbilityId::BLOODRAGE)
+                .assert_any();
+        }
+        s.view(bs).hp - before
+    };
+    // Both paths pay the same Bloodrage drain and gain the same natural regeneration.
+    assert_eq!(
+        sample(true),
+        sample(false),
+        "Bloodrage grants no on-attack heal"
+    );
+}

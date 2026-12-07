@@ -545,3 +545,122 @@ fn slardar_standard_kit_never_bashes_with_skull_basher() {
         "drafted kits without Bash of the Deep keep item Bash"
     );
 }
+
+#[test]
+fn slardar_slithereen_crush_publishes_325u_puddle_ground_zone() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    {
+        let (mut ssl, [slardar, _axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::SLARDAR)
+                    .at(ARENA)
+                    .learn(Ab::SLITHEREEN_CRUSH, 1),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(1000)),
+            ])
+            .build();
+        let center = ssl.view(slardar).pos;
+        assert!(
+            !ssl.view(slardar)
+                .has_effect(Ef::SLARDAR_SEABORN_SENTINEL_RIVER)
+        );
+        ssl.hero(slardar)
+            .cast(Ab::SLITHEREEN_CRUSH)
+            .until_effect(slardar, Ef::SLARDAR_SEABORN_SENTINEL_RIVER);
+        let sv = ssl.view_of(slardar);
+        let puddles: Vec<_> = sv
+            .ground_zones
+            .iter()
+            .filter(|z| z.ability == Ab::SLITHEREEN_CRUSH && z.team == Team::Radiant)
+            .collect();
+        assert!(
+            matches!(puddles.as_slice(), [p] if p.center == center && p.radius == 325 && p.remaining_ticks > 0),
+            "Crush publishes active 325u puddle ground zone: {puddles:?}"
+        );
+    }
+}
+
+#[test]
+fn slardar_guardian_sprint_slow_resistance_fades_after_the_initial_burst() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [slardar, sniper]) =
+        TestServer::arena_duel_at(HeroId::SLARDAR, HeroId::SNIPER, 250);
+    s.hero(slardar).level(18).max_abilities().refresh().hold();
+    s.hero(sniper)
+        .level(7)
+        .learn(AbilityId::SHRAPNEL, 4)
+        .hold()
+        .cast_on(AbilityId::SHRAPNEL, ARENA_WEST)
+        .until_cast();
+    s.wait_for_effect(slardar, EffectId::SHRAPNEL_SLOW, secs(2.0));
+    s.hero(slardar).cast(AbilityId::GUARDIAN_SPRINT);
+    s.advance(secs(1.7));
+    let unslowed = s.view(slardar).move_speed;
+    s.advance(secs(1.3));
+    assert!(s.view(slardar).has_effect(EffectId::SLARDAR_SPRINT));
+    let midway = s.view(slardar).move_speed;
+    s.advance(secs(1.7));
+    assert!(s.view(slardar).has_effect(EffectId::SLARDAR_SPRINT));
+    let later = s.view(slardar).move_speed;
+    assert!(midway > later && midway < unslowed);
+}
+
+#[test]
+fn slardar_shard_slithereen_crush_does_not_shorten_active_corrosive_haze() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [slardar, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::SLARDAR)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::SLITHEREEN_CRUSH, 1)
+                .learn(Ab::CORROSIVE_HAZE, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(150)),
+        ])
+        .build();
+    s.hero(slardar)
+        .cast_on(Ab::CORROSIVE_HAZE, axe)
+        .until_cast();
+    let rem0 = s
+        .view(axe)
+        .effect_remaining(Ef::SLARDAR_AMPLIFY_DAMAGE)
+        .expect("Corrosive Haze active");
+    assert!(rem0 > secs(15.0));
+    s.hero(slardar).cast(Ab::SLITHEREEN_CRUSH).until_cast();
+    let rem1 = s
+        .view(axe)
+        .effect_remaining(Ef::SLARDAR_AMPLIFY_DAMAGE)
+        .expect("Corrosive Haze still active");
+    assert!(
+        rem1 >= rem0.saturating_sub(ms(550)),
+        "Shard Slithereen Crush preserves 18s Corrosive Haze deadline ({rem0:?} -> {rem1:?})"
+    );
+}

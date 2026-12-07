@@ -572,3 +572,202 @@ fn drafted_galvanized_loses_main_heros_temporary_charge_when_clone_dies() {
         "clone death must drop main hero's temporary Galvanized charge while keeping permanent regen"
     );
 }
+
+#[test]
+fn storm_spirit_galvanized_gains_l3_charge_while_broken() {
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Storm Spirit Galvanized gains its L3 charge while Broken.
+    let measure_galv = |broken: bool| {
+        let (mut s, [storm, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::STORM_SPIRIT).at(ARENA),
+                SeatSpec::dire(HeroId::AXE)
+                    .at(arena_east(110))
+                    .item("item_silver_edge"),
+            ])
+            .build();
+        if broken {
+            s.hero(axe).use_item("item_silver_edge").until_cast();
+            s.advance(ms(500));
+            s.hero(axe).attack(storm);
+            s.wait_for_status(storm, StatusFlags::BROKEN, secs(2.0));
+        }
+        s.hero(storm).level(3);
+        assert_eq!(s.view(storm).level, 3);
+        assert_eq!(s.view(storm).has_status(StatusFlags::BROKEN), broken);
+        s.view(storm).mana_regen
+    };
+    assert_eq!(
+        measure_galv(true),
+        measure_galv(false),
+        "Galvanized L3 regen survives Break"
+    );
+}
+
+#[test]
+fn storm_spirit_galvanized_keeps_earned_mana_regen_when_silver_edge_breaks_him() {
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+
+    let (mut s, [storm, _axe]) = TestServer::arena_duel_at(HeroId::STORM_SPIRIT, HeroId::AXE, 110);
+    let baseline = s.view(storm).mana_regen;
+    s.hero(storm).level(3);
+    let earned = s.view(storm).mana_regen;
+    assert!(earned > baseline);
+    s.apply_silver_edge_break(storm);
+    assert_eq!(s.view(storm).mana_regen, earned);
+}
+
+#[test]
+fn storm_spirit_galvanized_adds_exactly_point_three_five_mana_regen_for_one_kill() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+
+    let (mut s, [storm, axe]) = TestServer::arena_duel_at(HeroId::STORM_SPIRIT, HeroId::AXE, 250);
+    s.hero(storm).item("item_dagon");
+    s.hero(axe).set_pools(10, 100);
+    let level0 = s.view(storm).level;
+    let baseline = s.view(storm).mana_regen;
+    s.hero(storm)
+        .use_item_on("item_dagon", axe)
+        .until_death_of(axe);
+    assert_eq!(s.view(storm).level, level0);
+    let delta = s.view(storm).mana_regen - baseline;
+    assert!((delta - Fixed::from_ratio(35, 100)).abs() < Fixed::from_ratio(1, 1000));
+}
+
+#[test]
+fn storm_brewling_dispel_magic_dispels_invulnerable_cyclone_target() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [brew, axe]) = TestServer::arena_duel_at(HeroId::BREWMASTER, HeroId::AXE, 250);
+    s.hero(brew)
+        .level(18)
+        .skills(&[(AbilityId::PRIMAL_SPLIT, 3)]);
+    s.hero(axe)
+        .root_self(secs(20.0))
+        .disarm_self(secs(20.0))
+        .at(arena_east(250));
+    s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
+    s.wait_until(secs(2.0), "Storm Brewling spawns", |s| {
+        s.find_unit(brew, |u| {
+            u.abilities.iter().any(|a| a.id == AbilityId::STORM_CYCLONE)
+        })
+        .is_some()
+    });
+    let storm = s.controlled_with_ability(brew, AbilityId::STORM_CYCLONE);
+    s.unit(storm)
+        .cast_on(AbilityId::STORM_CYCLONE, axe)
+        .until_cast();
+    s.wait_for_effect(axe, EffectId::STORM_CYCLONE, secs(1.0));
+    let axe_pos = s.view(axe).pos;
+    s.unit(storm)
+        .cast_on(AbilityId::DISPEL_MAGIC, axe_pos)
+        .until_cast();
+    s.advance(secs(0.8));
+    assert!(!s.view(axe).has_effect(EffectId::STORM_CYCLONE));
+}
+
+#[test]
+fn static_remnant_and_ball_lightning_grant_unobstructed_vision() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ItemSlot;
+    use bota_proto::Order;
+    use bota_proto::Target;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::arena_offset;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [storm, axe]) = ScenarioBuilder::new()
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::STORM_SPIRIT)
+                .at(ARENA_WEST)
+                .level(8)
+                .learn(AbilityId::STATIC_REMNANT, 4),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(460)),
+        ])
+        .build();
+    let remnant_spot = arena_east(400);
+    let loot_spot = arena_east(460);
+    s.hero(axe).item("item_branches").at(loot_spot);
+    let slot = ItemSlot(
+        s.view(axe)
+            .items
+            .iter()
+            .position(|it| it.is_some())
+            .expect("branch slot") as u8,
+    );
+    s.hero(axe).order(Order::Put {
+        slot,
+        target: Target::Pos(loot_spot),
+    });
+    s.advance(ms(200));
+    s.hero(axe).at(arena_east(3000));
+
+    s.hero(storm)
+        .at(remnant_spot)
+        .cast_on(AbilityId::STATIC_REMNANT, remnant_spot)
+        .until_cast();
+    s.advance(ms(150));
+    s.hero(storm).at(arena_offset(-4000, 0));
+    s.advance(ms(350));
+    assert!(
+        s.view_of(storm)
+            .loot
+            .iter()
+            .any(|l| l.pos.within(loot_spot, Fixed::from_int(32)))
+    );
+
+    // Ball Lightning grants 400u unobstructed vision during flight!
+    s.hero(storm).skills(&[(AbilityId::BALL_LIGHTNING, 1)]);
+    s.time_of_day(true);
+    let zip_loot = arena_offset(-1500, 250);
+    s.hero(axe).item("item_branches").at(zip_loot);
+    let slot2 = ItemSlot(
+        s.view(axe)
+            .items
+            .iter()
+            .position(|it| it.is_some())
+            .expect("branch2 slot") as u8,
+    );
+    s.hero(axe).order(Order::Put {
+        slot: slot2,
+        target: Target::Pos(zip_loot),
+    });
+    s.advance(ms(200));
+    s.hero(axe).at(arena_east(3000));
+    s.hero(storm).at(arena_offset(-2000, 0)).refresh();
+    s.hero(storm)
+        .cast_on(AbilityId::BALL_LIGHTNING, arena_offset(-1000, 0))
+        .until_cast();
+    s.wait_until(secs(1.5), "Ball Lightning flight reveals loot", |s| {
+        s.view_of(storm)
+            .loot
+            .iter()
+            .any(|l| l.pos.within(zip_loot, Fixed::from_int(32)))
+    });
+}

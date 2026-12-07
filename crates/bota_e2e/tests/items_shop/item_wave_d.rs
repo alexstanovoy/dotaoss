@@ -534,3 +534,327 @@ fn wave_d_holy_locket_phylactery_bloodslinger_distiller_and_consecrated_wraps() 
         "+15% MS burst on charge gain"
     );
 }
+
+#[test]
+fn spirit_vessel_excludes_own_urn_in_either_slot_order() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Spirit Vessel excludes same holder's Urn in either slot order.
+    let urn = ItemId::URN_OF_SHADOWS;
+    let vessel = ItemId::SPIRIT_VESSEL;
+    for items in [[urn, vessel], [vessel, urn]] {
+        let (mut s, [lion, axe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats([
+                SeatSpec::radiant(HeroId::LION).at(ARENA),
+                SeatSpec::dire(HeroId::AXE).at(arena_east(250)),
+            ])
+            .build();
+        for item in items {
+            s.hero(lion).item(item);
+            assert_eq!(s.view(lion).item_charges(item), 0);
+        }
+        s.hero(lion).destroy(axe);
+        assert_eq!(
+            (
+                s.view(lion).item_charges(urn),
+                s.view(lion).item_charges(vessel)
+            ),
+            (0, 2),
+            "only Vessel charges in either slot order"
+        );
+    }
+}
+
+#[test]
+fn bloodslinger_flight_is_visible_to_both_teams_and_recorded_for_replay() {
+    use bota_core::item_by_key;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_proto::WorldView;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let item = item_by_key("item_bloodslinger").expect("Bloodslinger");
+    let inflictor = Inflictor::Item(item);
+    let (mut s, [chen, sven]) = TestServer::builder()
+        .arena_defaults()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN).at(ARENA_WEST).item(item),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(8380, 5000)),
+        ])
+        .build();
+    let target = s.view(sven).pos;
+    let mark = s.checkpoint();
+    s.hero(chen).use_item_on(item, target);
+    s.advance(secs(0.27));
+    s.events_for(chen)
+        .since(mark)
+        .item_uses()
+        .item(item)
+        .assert_any();
+    assert!(!s.events_for(chen).since(mark).all().any(|e| matches!(
+        e.kind,
+        EventKind::Landed { inflictor: of, .. } if of == inflictor
+    )));
+    let has_shot = |v: &WorldView| v.projectiles.iter().any(|p| p.inflictor == Some(inflictor));
+    let live = [has_shot(&s.view_of(chen)), has_shot(&s.view_of(sven))];
+    let shot_t = s.game_time();
+    s.advance(secs(0.85));
+    assert!(s.events_for(sven).since(mark).all().any(|e| matches!(
+        e.kind,
+        EventKind::Landed { inflictor: of, at, .. } if of == inflictor && at == target
+    )));
+    let recorded = s
+        .project_replay_views(Team::Radiant)
+        .get(&shot_t)
+        .is_some_and(has_shot);
+    assert_eq!((live, recorded), ([true, true], true));
+}
+
+#[test]
+fn bloodslinger_records_its_health_cost_as_self_hp_removal() {
+    use bota_core::item_by_key;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ReplayRecord;
+    use bota_proto::ServerMsg;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let item = item_by_key("item_bloodslinger").unwrap();
+    let (mut s, [chen, sven]) = TestServer::builder()
+        .arena_defaults()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN).at(ARENA_WEST).item(item),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(8380, 5000)),
+        ])
+        .build();
+    let pos = s.view(sven).pos;
+    let mark = s.checkpoint();
+    s.hero(chen).use_item_on(item, pos);
+    s.advance(secs(0.3));
+    let is_cost = |e: &EventKind| {
+        matches!(
+            e,
+            EventKind::Damaged {
+                source: Some(src),
+                target,
+                amount: 100,
+                kind: DamageKind::Pure,
+                inflictor: Some(Inflictor::Item(used)),
+                removal: true,
+                ..
+            } if src == target && *used == item
+        )
+    };
+    let live = s
+        .events_for(chen)
+        .since(mark)
+        .all()
+        .any(|e| is_cost(&e.kind));
+    let recorded = s.replay_records().iter().any(|rec| {
+        matches!(rec, ReplayRecord::Msg(ServerMsg::Events { events, .. }) if events.iter().any(is_cost))
+    });
+    assert_eq!((live, recorded), (true, true));
+}
+
+#[test]
+fn urn_of_shadows_gains_one_charge_when_owner_dies_with_zero_charges() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(ItemId::URN_OF_SHADOWS),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe, sven], secs(15.0));
+    assert_eq!(s.view(axe).item(ItemId::URN_OF_SHADOWS).charges, Some(0));
+
+    s.hero(sven).destroy(axe);
+    s.wait_for_death(axe, secs(0.5));
+    let player = s.player(axe);
+    let kit = player.kit.as_ref().expect("dead Axe kit");
+    let charges = kit
+        .items
+        .iter()
+        .flatten()
+        .find(|it| it.id == ItemId::URN_OF_SHADOWS)
+        .and_then(|it| it.charges)
+        .unwrap_or(0);
+    assert_eq!(charges, 1);
+}
+
+/// A22 + B43 (ARCH-01 / U06): Phylactery and Caduceus enemy procs must NOT deal damage or spend
+/// cooldown when the triggering spell is blocked by Linken's Sphere.
+#[test]
+fn phylactery_and_caduceus_do_not_proc_when_blocked_by_linkens() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let cases = [
+        (
+            ItemId::CADUCEUS,
+            HeroId::LINA,
+            15u8,
+            AbilityId::LAGUNA_BLADE,
+        ),
+        (ItemId::PHYLACTERY, HeroId::LION, 7u8, AbilityId::MANA_DRAIN),
+    ];
+    for (item_id, caster_hero, level, ability) in cases {
+        let (mut s, [caster, axe]) = TestServer::arena([
+            Seat::rad(caster_hero)
+                .level(level)
+                .max_abilities()
+                .item(item_id),
+            Seat::dire(HeroId::AXE)
+                .east(250)
+                .level(level)
+                .max_abilities()
+                .item(ItemId::LINKENS_SPHERE),
+        ])
+        .passive()
+        .build();
+
+        let hp0 = s.view(axe).hp;
+        let log = s.measure(axe, |s| {
+            s.hero(caster).cast_on(ability, axe).until_cast();
+            s.wait_until(
+                secs(2.0),
+                "Linken's Sphere triggers on blocked spell",
+                |s| !s.view(axe).item_ready(ItemId::LINKENS_SPHERE),
+            );
+        });
+        log.damaged(axe).by_item(item_id).assert_none();
+        assert!(
+            s.view(caster).item_ready(item_id),
+            "{item_id:?} must not go on cooldown when {ability:?} is blocked by Linken's"
+        );
+        assert_eq!(s.view(axe).hp, hp0);
+    }
+}
+
+/// I7-B21 (M1): Casting `item_urn_of_shadows` on a Debuff Immune enemy is refused without
+/// spending a charge. Live Dota 7.42a Run 2: `bkb_was_active=true`, `bkb_ch: 5 -> 5`.
+#[test]
+fn urn_of_shadows_refuses_debuff_immune_enemy_without_spending_charge() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [lion, axe, cm]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .at(RIVER)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::URN_OF_SHADOWS),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(11)
+            .max_abilities()
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .at(RIVER + Vec2::from_ints(300, 100))
+            .level(2),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(4)
+    .build();
+
+    // Kill Crystal Maiden to give Lion Urn charges.
+    s.hero(lion).destroy(cm);
+    s.wait_death(cm);
+    let charges_before = s.view(lion).item_charges(ItemId::URN_OF_SHADOWS);
+    assert!(charges_before >= 1, "precondition: Urn must have charges");
+
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.expect_status(axe, StatusFlags::MAGIC_IMMUNE);
+
+    let _ = s.hero(lion).try_use_item_on(ItemId::URN_OF_SHADOWS, axe);
+    assert_eq!(
+        s.view(lion).item_charges(ItemId::URN_OF_SHADOWS),
+        charges_before,
+        "Dota 7.42a: Urn of Shadows must NOT spend a charge when aimed at a BKB enemy"
+    );
+}
+
+/// I7-B18 (M12): `item_urn_of_shadows` grants charges to ALL allied Urn holders simultaneously
+/// alongside 1 Spirit Vessel holder (patch 7.40).
+#[test]
+fn urn_of_shadows_and_spirit_vessel_both_gain_charges_on_same_kill() {
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [sven, axe, lion, puck]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(RIVER)
+            .level(11)
+            .item(ItemId::URN_OF_SHADOWS),
+        Seat::rad(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(100, 0))
+            .level(11)
+            .item(ItemId::URN_OF_SHADOWS),
+        Seat::rad(HeroId::LION)
+            .at(RIVER + Vec2::from_ints(200, 0))
+            .level(11)
+            .item(ItemId::SPIRIT_VESSEL),
+        Seat::dire(HeroId::PUCK)
+            .at(RIVER + Vec2::from_ints(300, 0))
+            .level(11),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(43)
+    .build();
+
+    s.hero(sven).destroy(puck);
+    s.wait_death(puck);
+    let u0 = s.view(sven).item_charges(ItemId::URN_OF_SHADOWS);
+    let u1 = s.view(axe).item_charges(ItemId::URN_OF_SHADOWS);
+    let v2 = s.view(lion).item_charges(ItemId::SPIRIT_VESSEL);
+    assert!(
+        u0 > 0 && u1 > 0 && v2 > 0,
+        "Dota 7.42a: All allied Urns AND the nearest Spirit Vessel must gain charges (u0={u0}, u1={u1}, v2={v2})"
+    );
+}

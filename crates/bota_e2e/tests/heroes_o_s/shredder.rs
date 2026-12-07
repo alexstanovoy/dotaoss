@@ -615,3 +615,131 @@ fn flamethrower_cone_buildings_status_resist_chakram_dormant_bkb_fog_and_draft_b
             && s.view(sven).abilities[chakram_idx].id == Ab::CHAKRAM
     });
 }
+
+#[test]
+fn shredder_stationary_chakram_cuts_trees_planted_inside_its_radius() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [timber, axe]) = TestServer::arena_duel_at(HeroId::SHREDDER, HeroId::AXE, 1200);
+    s.hero(timber)
+        .level(6)
+        .skills(&[(AbilityId::CHAKRAM, 1)])
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe)
+        .item("item_branches")
+        .at(arena_east(450))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(timber)
+        .cast_on(AbilityId::CHAKRAM, arena_east(300))
+        .until_cast();
+    s.advance(secs(1.0));
+    s.hero(axe)
+        .use_item_on("item_branches", arena_east(340))
+        .until_cast();
+    s.advance(ms(150));
+    assert!(!s.view_of(timber).planted_trees.is_empty());
+    s.advance(secs(1.6));
+    assert!(s.view_of(timber).planted_trees.is_empty());
+}
+
+#[test]
+fn timbersaw_scepter_reactive_armor_does_not_count_illusions() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [timber, axe]) = TestServer::arena_duel_at(HeroId::SHREDDER, HeroId::AXE, 180);
+    s.hero(timber)
+        .learn(AbilityId::REACTIVE_ARMOR, 1)
+        .item("item_ultimate_scepter");
+    s.hero(axe).item(ItemId::MANTA).use_item(ItemId::MANTA);
+    s.wait_until(secs(1.0), "2 Manta illusions", |s| {
+        s.illusions_of(axe).len() >= 2
+    });
+    s.hero(axe).at(east(ARENA_WEST, 2000));
+    s.hero(timber).cast(AbilityId::REACTIVE_ARMOR);
+    s.advance(secs(2.0));
+    let total: u32 = s.view(timber).barriers.iter().map(|b| b.remaining).sum();
+    assert_eq!(total, 350);
+}
+
+#[test]
+fn timbersaw_flamethrower_ignores_invulnerable_enemies() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [timber, axe]) = TestServer::arena_duel_at(HeroId::SHREDDER, HeroId::AXE, 180);
+    s.hero(timber).item("item_aghanims_shard").face_toward(axe);
+    s.hero(axe)
+        .item(ItemId::CYCLONE)
+        .use_item_on(ItemId::CYCLONE, axe);
+    s.wait_until(secs(0.5), "Axe cycloned", |s| {
+        s.view(axe).has_status(StatusFlags::INVULNERABLE)
+    });
+    s.hero(timber).cast(AbilityId::FLAMETHROWER);
+    s.advance(secs(1.3));
+    assert!(s.view(axe).has_status(StatusFlags::INVULNERABLE));
+    assert!(!s.view(axe).has_effect(EffectId::FLAMETHROWER_DAMAGE));
+}
+
+/// H3-089 (M4): `shredder_reactive_armor` grants creep stacks (1), not hero stacks (4), from
+/// enemy illusion attacks.
+#[test]
+fn shredder_reactive_armor_does_not_grant_hero_stacks_from_illusion() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [timber, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SHREDDER)
+            .at(RIVER)
+            .level(15)
+            .max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(150, 0))
+            .level(15)
+            .item(ItemId::MANTA),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(14)
+    .build();
+
+    let ills = s.spawn_manta_illusions(axe);
+    // Move real Axe away so only his illusion attacks Timbersaw.
+    s.hero(axe).at(RIVER + Vec2::from_ints(1200, 0)).stop();
+
+    s.unit(ills[0]).attack(timber).until_hit_on(timber);
+    let first_stacks = s
+        .view(timber)
+        .effect_from(Inflictor::Ability(AbilityId::REACTIVE_ARMOR))
+        .and_then(|e| e.stacks)
+        .expect("precondition: illusion attack must trigger Reactive Armor");
+    assert_eq!(
+        first_stacks, 1,
+        "Dota 7.42a: Enemy illusion attack must grant 1 creep stack of Reactive Armor, not 4 hero stacks (got {first_stacks})"
+    );
+}

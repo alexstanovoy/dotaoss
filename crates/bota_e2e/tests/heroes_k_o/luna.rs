@@ -445,3 +445,257 @@ fn pipe_barrier_absorbs_after_lunar_orbit_incoming_damage_reduction() {
         wrong_barrier_first
     );
 }
+
+#[test]
+fn luna_l25_lucent_beam_closest_targets_and_moon_glaive_diffusal_mana_burn() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    // 1. Luna L25 Lucent Beam talent picks 2 closest units (creeps over farther hero).
+    let (mut s, [luna, axe, sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LUNA)
+                .at(ARENA)
+                .level(25)
+                .learn(Ab::LUCENT_BEAM, 1)
+                .talent(bota_proto::TalentSlot(6)),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(530)),
+        ])
+        .build();
+    s.create_creeps(luna, true, ARENA + Vec2::from_ints(230, 80));
+    let m = s.checkpoint();
+    s.hero(luna).cast_on(Ab::LUCENT_BEAM, axe).until_cast();
+    s.wait_until(secs(1.0), "Lucent Beam damages Axe", |s| {
+        s.events_for(luna)
+            .since(m)
+            .damaged(axe)
+            .by(Inflictor::Ability(Ab::LUCENT_BEAM))
+            .any()
+    });
+    assert_eq!(
+        s.events_for(luna)
+            .since(m)
+            .damaged(sven)
+            .by(Inflictor::Ability(Ab::LUCENT_BEAM))
+            .total(),
+        0,
+        "farther hero takes 0 Lucent Beam damage when two creeps are closer"
+    );
+
+    // 2. Luna Moon Glaive first bounce burns 60% of Diffusal Blade's 40 mana (= 24).
+    let (mut sg, [lg, axeg, sveng]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LUNA)
+                .at(ARENA)
+                .learn(Ab::MOON_GLAIVE, 1)
+                .item(ItemId::DIFFUSAL_BLADE),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(400)),
+        ])
+        .build();
+    let m1 = sg.view(axeg).mana;
+    let m2 = sg.view(sveng).mana;
+    let mg = sg.checkpoint();
+    sg.hero(lg).attack(axeg);
+    sg.wait_until(secs(1.5), "Luna launches primary attack", |s| {
+        let lid = s.view(lg).id;
+        let aid = s.seen_hero(lg, axeg).id;
+        s.events_for(lg).since(mg).all().any(|e| matches!(
+            e.kind,
+            EventKind::AttackLaunched { attacker, target: Some(t) } if attacker == lid && t == aid
+        ))
+    });
+    sg.hero(lg).stop();
+    sg.wait_until(secs(1.2), "Moon Glaive bounces to Sven", |s| {
+        s.events_for(lg).since(mg).damaged(sveng).any()
+    });
+    assert_eq!(m1 - sg.view(axeg).mana, 40, "primary burns 40 mana");
+    assert_eq!(
+        m2 - sg.view(sveng).mana,
+        24,
+        "first bounce burns 60% = 24 mana"
+    );
+}
+
+#[test]
+fn luna_eclipse_skips_invisible_bounty_hunter() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [luna, bh]) = TestServer::arena_duel_at(HeroId::LUNA, HeroId::BOUNTY_HUNTER, 1200);
+    s.all_vision(false);
+    s.hero(luna)
+        .level(18)
+        .max_abilities()
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(bh)
+        .level(18)
+        .max_abilities()
+        .at(arena_east(250))
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(bh).cast(AbilityId::SHADOW_WALK).until_cast();
+    s.wait_for_status(bh, StatusFlags::INVISIBLE, secs(1.5));
+    assert!(s.entity_of(luna, bh).is_none());
+    let mark = s.checkpoint();
+    s.hero(luna).cast(AbilityId::ECLIPSE).until_cast();
+    s.advance(secs(2.6));
+    assert_eq!(s.ability_damage_since(bh, mark, AbilityId::ECLIPSE, bh), 0);
+}
+
+#[test]
+fn lunar_orbit_collision_radius_ignores_aoe_bonuses() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [luna, axe]) = TestServer::arena_duel_at(HeroId::LUNA, HeroId::AXE, 480);
+    s.hero(luna)
+        .level(8)
+        .skills(&[(AbilityId::LUNAR_ORBIT, 4)])
+        .item("item_gungir");
+    s.hero(axe)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(480));
+    let mark = s.checkpoint();
+    s.hero(luna).cast(AbilityId::LUNAR_ORBIT).until_cast();
+    s.advance(secs(3.0));
+    assert_eq!(
+        s.ability_damage_since(luna, mark, AbilityId::LUNAR_ORBIT, axe),
+        0
+    );
+}
+
+#[test]
+fn moon_glaives_bounces_do_not_inherit_primary_target_critical_strike() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [luna, axe, sven]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LUNA)
+                .at(ARENA_WEST)
+                .level(18)
+                .learn(AbilityId::MOON_GLAIVE, 4),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(250)).level(18),
+            SeatSpec::dire(HeroId::SVEN).at(arena_east(400)).level(18),
+        ])
+        .build();
+    s.hero(luna).item("item_greater_crit");
+    for seat in [axe, sven] {
+        s.hero(seat)
+            .item("item_heart")
+            .item("item_heart")
+            .item("item_heart")
+            .item("item_heart")
+            .root_self(secs(20.0))
+            .disarm_self(secs(20.0));
+    }
+    let axe_id = s.entity_of(luna, axe).unwrap();
+    let sven_id = s.entity_of(luna, sven).unwrap();
+    let mark = s.checkpoint();
+    s.hero(luna).attack(axe);
+    let scan_bounces = |s: &bota_testkit::TestServer| {
+        let mut noncrit_bounce = None;
+        let mut crit_bounce = None;
+        let mut last_crit = None;
+        for e in s.events_for(luna).since(mark).all() {
+            if let EventKind::Damaged {
+                target,
+                amount,
+                kind: DamageKind::Physical,
+                critical,
+                inflictor,
+                ..
+            } = e.kind
+            {
+                if target == axe_id && inflictor.is_none() {
+                    last_crit = Some(critical);
+                } else if target == sven_id
+                    && inflictor == Some(Inflictor::Ability(AbilityId::MOON_GLAIVE))
+                    && let Some(was_crit) = last_crit
+                {
+                    if was_crit {
+                        crit_bounce.get_or_insert(amount);
+                    } else {
+                        noncrit_bounce.get_or_insert(amount);
+                    }
+                }
+            }
+        }
+        (noncrit_bounce, crit_bounce)
+    };
+    s.wait_until(
+        secs(10.0),
+        "both noncrit and crit primary Moon Glaive bounces",
+        |s| {
+            let (n, c) = scan_bounces(s);
+            n.is_some() && c.is_some()
+        },
+    );
+    let (Some(n), Some(c)) = scan_bounces(&s) else {
+        unreachable!()
+    };
+    assert!(
+        (c - n).abs() <= 15,
+        "Moon Glaive bounce must not inherit Daedalus crit: normal={n}, after_crit={c}"
+    );
+}
+
+/// H2-094: Luna Lunar Blessing aura must be global ONLY at night (NOT during daytime)
+/// (live Dota 7.42a confirmed: `day_far = false`, `night_far = true`).
+#[test]
+fn luna_lunar_blessing_is_global_only_at_night() {
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [_luna, sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA).at(Vec2::from_ints(4000, 4000)),
+        Seat::rad(HeroId::SVEN).at(Vec2::from_ints(11000, 11000)), // > 9000u away from Luna
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .day()
+    .immortal_heroes(true)
+    .build();
+
+    s.advance(secs(0.6));
+    s.expect_no_effect(sven, EffectId::LUNAR_BLESSING);
+
+    s.time_of_day(true);
+    s.wait_effect(sven, EffectId::LUNAR_BLESSING);
+}

@@ -1556,3 +1556,218 @@ fn watcher_state_change_cancels_competing_enemy_channel() {
         "OBJ-13: Dire's competing channel must cancel when Radiant lights the Watcher"
     );
 }
+
+#[test]
+fn opposing_team_replay_hides_the_actor_of_a_public_capture_or_shrine() {
+    use bota_core::DOTA_ID;
+    use bota_core::DOTA_OUTPOSTS;
+    use bota_core::DOTA_SHRINES;
+    use bota_core::map_of;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    // 1. Outpost capture
+    let outpost_pos = DOTA_OUTPOSTS
+        .iter()
+        .find(|o| o.home == Team::Radiant)
+        .unwrap()
+        .at;
+    let (_, _, t2_pos) = *map_of(DOTA_ID)
+        .radiant_towers
+        .iter()
+        .find(|(_, tier, _)| *tier == 2)
+        .unwrap();
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(outpost_pos + Vec2::from_ints(180, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(outpost_pos + Vec2::from_ints(0, 160)),
+        ])
+        .build();
+    s.start_game();
+    let t2 = s.require_unit(axe, |u| u.kind == UnitKind::Tower && u.pos == t2_pos);
+    s.hero(axe).destroy(t2);
+    s.disarm_all(&[axe, sven], secs(15.0));
+    let outpost = s.require_unit(sven, |u| {
+        u.kind == UnitKind::Outpost && u.pos == outpost_pos
+    });
+    let m_out = s.checkpoint();
+    s.hero(sven).attack(outpost);
+    s.wait_until(secs(8.0), "Radiant receives Dire Outpost capture", |srv| {
+        srv.events_for(axe).since(m_out).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Captured {
+                    team: Team::Dire,
+                    ..
+                }
+            )
+        })
+    });
+    assert!(s.entity_of(axe, sven).is_some());
+    let live_out = s
+        .events_for(axe)
+        .since(m_out)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Captured {
+                by,
+                team: Team::Dire,
+                ..
+            } => Some(by),
+            _ => None,
+        });
+    assert_eq!(live_out, Some(None));
+    let replay_out = s
+        .project_replay_events(Team::Radiant)
+        .into_iter()
+        .find_map(|e| match e.kind {
+            EventKind::Captured {
+                by,
+                team: Team::Dire,
+                ..
+            } => Some(by),
+            _ => None,
+        });
+    assert_eq!(replay_out, Some(None));
+
+    // 2. Shrine activation
+    let shrine = DOTA_SHRINES[0];
+    let (mut s2, [axe2, sven2]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(shrine + Vec2::from_ints(180, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(shrine + Vec2::from_ints(450, 0)),
+        ])
+        .build();
+    s2.disarm_all(&[axe2, sven2], secs(10.0));
+    s2.set_game_time(419);
+    let m_shr = s2.checkpoint();
+    s2.wait_until(secs(5.0), "Dire sees Radiant shrine activation", |srv| {
+        srv.events_for(sven2).since(m_shr).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::ShrineActivated {
+                    team: Team::Radiant,
+                    xp: 200,
+                    ..
+                }
+            )
+        })
+    });
+    assert!(s2.entity_of(sven2, axe2).is_some());
+    let live_shr = s2
+        .events_for(sven2)
+        .since(m_shr)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::ShrineActivated {
+                by,
+                team: Team::Radiant,
+                xp: 200,
+                ..
+            } => Some(by),
+            _ => None,
+        });
+    assert_eq!(live_shr, Some(None));
+    let replay_shr = s2
+        .project_replay_events(Team::Dire)
+        .into_iter()
+        .find_map(|e| match e.kind {
+            EventKind::ShrineActivated {
+                by,
+                team: Team::Radiant,
+                xp: 200,
+                ..
+            } => Some(by),
+            _ => None,
+        });
+    assert_eq!(replay_shr, Some(None));
+}
+
+#[test]
+fn fogged_wisdom_shrine_leaks_objective_ready_through_fog() {
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::secs;
+
+    let (mut s, [sven, axe]) = ScenarioBuilder::new()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats([SeatSpec::radiant(HeroId::SVEN), SeatSpec::dire(HeroId::AXE)])
+        .build();
+    s.set_game_time(419);
+    s.advance(secs(2.0));
+    let shrine_pos = s
+        .view_of(sven)
+        .units
+        .iter()
+        .filter(|u| u.kind == UnitKind::Shrine)
+        .min_by_key(|u| u.pos.x)
+        .expect("Radiant Wisdom Shrine")
+        .pos;
+    let dire_before = s
+        .view_of(axe)
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Shrine && u.pos == shrine_pos)
+        .unwrap()
+        .objective_ready;
+    s.hero(sven).at(shrine_pos);
+    let mark = s.checkpoint();
+    s.advance(secs(4.0));
+    assert!(
+        s.events_for(sven)
+            .since(mark)
+            .all()
+            .any(|e| matches!(e.kind, EventKind::ShrineActivated { .. }))
+    );
+    assert!(s.entity_of(axe, sven).is_none());
+    assert!(
+        !s.events_for(axe)
+            .since(mark)
+            .all()
+            .any(|e| matches!(e.kind, EventKind::ShrineActivated { .. }))
+    );
+    let dire_after = s
+        .view_of(axe)
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Shrine && u.pos == shrine_pos)
+        .unwrap()
+        .objective_ready;
+    assert!(dire_before.is_none() && dire_after.is_none());
+
+    let replay_views = s.project_replay_views(Team::Dire);
+    assert!(
+        replay_views.values().all(|v| {
+            v.units
+                .iter()
+                .find(|u| u.kind == UnitKind::Shrine && u.pos == shrine_pos)
+                .and_then(|u| u.objective_ready)
+                .is_none()
+        }),
+        "replay TeamProjector must redact fogged Wisdom Shrine objective_ready"
+    );
+    let replay_events = s.project_replay_events(Team::Dire);
+    assert!(
+        !replay_events
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::ShrineActivated { .. }))
+    );
+}

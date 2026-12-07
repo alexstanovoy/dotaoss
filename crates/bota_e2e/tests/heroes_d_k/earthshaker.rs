@@ -428,3 +428,150 @@ fn scepter_enchant_totem_projects_point_aim_and_accepts_ground_and_self_targets(
     assert!(s.view(es).has_effect(EffectId::ENCHANT_TOTEM));
     assert_eq!(s.view(es).pos, start);
 }
+
+#[test]
+fn echo_slam_counts_manta_illusions_as_one_echo_each() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [es, axe]) = TestServer::arena_duel_at(HeroId::EARTHSHAKER, HeroId::AXE, 250);
+    s.hero(es)
+        .level(6)
+        .skills(&[(AbilityId::ECHO_SLAM, 1)])
+        .at(ARENA_WEST)
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0));
+    s.hero(axe).item(ItemId::MANTA).at(arena_east(250)).stop();
+    s.hero(axe).use_item(ItemId::MANTA).until_cast();
+    s.wait_until(secs(1.0), "Axe + 2 Manta illusions present", |s| {
+        s.view_of(axe)
+            .units
+            .iter()
+            .filter(|u| u.hero == Some(HeroId::AXE))
+            .count()
+            == 3
+    });
+    let mark = s.checkpoint();
+    s.hero(es).cast(AbilityId::ECHO_SLAM).until_cast();
+    s.advance(secs(2.0));
+    let instances = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::ECHO_SLAM))
+        .count();
+    assert_eq!(instances, 3);
+}
+
+#[test]
+fn earthshaker_with_shard_is_blocked_by_his_own_fissure() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    fn walk_across_fissure(shard: bool) -> Vec2 {
+        let b = TestServer::builder().arena_defaults();
+        let mut es_spec = SeatSpec::radiant(HeroId::EARTHSHAKER)
+            .at(ARENA_WEST)
+            .learn(AbilityId::FISSURE, 1);
+        if shard {
+            es_spec = es_spec.shard();
+        }
+        let (mut s, [es, _foe]) = b
+            .seats([es_spec, SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST)])
+            .build();
+        let origin = s.view(es).pos;
+        s.hero(es)
+            .cast_on(AbilityId::FISSURE, origin + Vec2::from_ints(900, 0))
+            .until_cast_within(secs(1.5));
+        s.hero(es).at(origin + Vec2::from_ints(650, 160));
+        s.hero(es).move_to(origin + Vec2::from_ints(650, -160));
+        s.advance(secs(1.4));
+        s.view(es).pos - origin
+    }
+
+    let ordinary = walk_across_fissure(false);
+    assert!(
+        ordinary.y > Fixed::ZERO,
+        "control Fissure stops crossing: {ordinary:?}"
+    );
+    let upgraded = walk_across_fissure(true);
+    assert!(
+        upgraded.y > Fixed::ZERO,
+        "Shard Fissure must still stop crossing to south side: {upgraded:?}"
+    );
+}
+
+#[test]
+fn earthshaker_enchant_totem_does_not_grant_true_strike() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [es, wr]) = TestServer::arena_duel_at(HeroId::EARTHSHAKER, HeroId::WINDRUNNER, 120);
+    s.hero(es).skills(&[(AbilityId::ENCHANT_TOTEM, 1)]);
+    s.hero(wr)
+        .skills(&[(AbilityId::WINDRUN, 1)])
+        .root_self(secs(10.0))
+        .disarm_self(secs(10.0))
+        .at(arena_east(120));
+    s.hero(es).cast(AbilityId::ENCHANT_TOTEM).until_cast();
+    s.hero(wr).cast(AbilityId::WINDRUN).until_cast();
+    s.wait_for_effect(wr, EffectId::WINDRUN, secs(1.0));
+    let mark = s.checkpoint();
+    let wr_id = s.entity_of(es, wr).unwrap();
+    s.hero(es).attack(wr);
+    s.wait_until(secs(2.0), "ES attack misses Windrun", |s| {
+        s.events_for(es)
+            .since(mark)
+            .all()
+            .any(|e| matches!(e.kind, EventKind::Missed { target, .. } if target == wr_id))
+    });
+    assert!(
+        s.view(es).has_effect(EffectId::ENCHANT_TOTEM),
+        "miss does not consume Enchant Totem"
+    );
+}
+
+#[test]
+fn earthshaker_slugger_does_not_trigger_on_plain_auto_attack_kills() {
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [es, axe]) = TestServer::arena_duel_at(HeroId::EARTHSHAKER, HeroId::AXE, 320);
+    s.hero(axe)
+        .root_self(secs(15.0))
+        .disarm_self(secs(15.0))
+        .at(arena_east(320));
+    let creep = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(120));
+    s.unit(creep).root_self(secs(15.0)).disarm_self(secs(15.0));
+    s.hero(es).damage_on(creep, 500, DamageKind::Pure);
+    let hp0 = s.view(axe).hp;
+    let mark = s.checkpoint();
+    s.hero(es).attack(creep);
+    s.wait_until(secs(2.0), "creep dies to plain auto-attack", |s| {
+        s.try_unit_view(creep).is_none()
+    });
+    s.advance(secs(1.0));
+    assert_eq!(s.view(axe).hp, hp0);
+    assert_eq!(s.events_for(axe).since(mark).damaged(axe).count(), 0);
+}

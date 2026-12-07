@@ -1143,3 +1143,525 @@ fn kez_ability_draft_paired_sai_action_and_no_hidden_shodo_sai() {
         "drafted Katana runs no hidden Shodo Sai"
     );
 }
+
+#[test]
+fn kez_grappling_claw_waits_for_hook_impact_before_pulling() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [kez, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KEZ)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(800, 0)),
+        ])
+        .build();
+    let start = s.view(kez).pos;
+    s.hero(kez)
+        .cast_on(AbilityId::GRAPPLING_CLAW, axe)
+        .until_cast_within(secs(0.5));
+    assert_eq!(s.view(kez).pos, start, "Kez stays put until hook impacts");
+}
+
+#[test]
+fn kez_raptor_dance_does_not_cleave_through_battle_fury() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [kez, axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KEZ)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_bfury")
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(325, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(550, 0)),
+        ])
+        .build();
+    let mark = s.checkpoint();
+    s.hero(kez).cast(AbilityId::RAPTOR_DANCE);
+    s.advance(secs(4.0));
+    s.events_for(kez)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(AbilityId::RAPTOR_DANCE)
+        .assert_any();
+    s.events_for(kez)
+        .since(mark)
+        .damaged(sven)
+        .by_item("item_bfury")
+        .assert_none();
+}
+
+#[test]
+fn kez_echo_slash_fells_iron_branch_tree_in_its_path() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let tree_at = Vec2::from_ints(8032, 5024);
+    let (mut s, [kez, axe]) = TestServer::arena_duel_at(HeroId::KEZ, HeroId::AXE, 1500);
+    let _ = axe;
+    s.hero(kez).level(18).max_abilities();
+    s.plant_tree(kez, tree_at);
+    // Walk briefly east so Kez faces directly toward the planted tree.
+    s.hero(kez)
+        .at(tree_at + Vec2::from_ints(-550, 0))
+        .move_to(tree_at);
+    s.advance(ms(400));
+    s.hero(kez).stop().at(tree_at + Vec2::from_ints(-550, 0));
+    assert_eq!(s.view_of(kez).planted_trees.len(), 1);
+
+    s.hero(kez).cast(AbilityId::ECHO_SLASH).until_cast();
+    s.advance(secs(1.0));
+    assert!(s.view_of(kez).planted_trees.is_empty());
+}
+
+#[test]
+fn kez_grappling_claw_destroys_the_targeted_iron_branch_tree() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let tree = Vec2::from_ints(8032, 5024);
+    let (mut s, [kez, axe]) = TestServer::arena_duel_at(HeroId::KEZ, HeroId::AXE, 1500);
+    let _ = axe;
+    s.hero(kez).level(18).max_abilities();
+    s.plant_tree(kez, tree);
+    s.hero(kez).at(tree + Vec2::from_ints(-500, 0)).stop();
+    assert!(s.view_of(kez).planted_trees.contains(&tree));
+
+    s.hero(kez)
+        .cast_on(AbilityId::GRAPPLING_CLAW, tree)
+        .until_cast();
+    s.advance(secs(1.5));
+    assert!(!s.view_of(kez).planted_trees.contains(&tree));
+}
+
+#[test]
+fn kez_scepter_resets_switch_and_spares_the_alternate_cooldown() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [kez, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KEZ)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_ultimate_scepter"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[kez, axe], secs(15.0));
+
+    s.hero(kez).cast(AbilityId::SWITCH_DISCIPLINE).until_cast();
+    assert!(
+        s.view(kez)
+            .ability_cooldown_remaining(AbilityId::SWITCH_DISCIPLINE)
+            > secs(0.0)
+    );
+    s.hero(kez).cast(AbilityId::FALCON_RUSH).until_cast();
+    s.advance(ms(100));
+    assert_eq!(
+        s.view(kez)
+            .ability_cooldown_remaining(AbilityId::SWITCH_DISCIPLINE),
+        secs(0.0),
+        "Scepter must refresh Switch Discipline after first Sai cast"
+    );
+    // Switch back to Katana and confirm Echo Slash was spared from cooldown.
+    s.hero(kez).cast(AbilityId::SWITCH_DISCIPLINE).until_cast();
+    assert_eq!(
+        s.view(kez)
+            .ability_cooldown_remaining(AbilityId::ECHO_SLASH),
+        secs(0.0),
+        "Scepter must spare Katana counterpart Echo Slash cooldown"
+    );
+}
+
+#[test]
+fn falcon_rush_echo_scales_with_bonus_attack_damage() {
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [kez, sky]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KEZ)
+                .at(ARENA_WEST)
+                .learn(AbilityId::ECHO_SLASH, 1)
+                .item("item_demon_edge")
+                .item("item_demon_edge")
+                .item("item_demon_edge")
+                .item("item_demon_edge"),
+            SeatSpec::dire(HeroId::SKYWRATH_MAGE).at(ARENA_WEST + Vec2::from_ints(120, 0)),
+        ])
+        .build();
+    s.hero(kez)
+        .cast(AbilityId::SWITCH_DISCIPLINE)
+        .until_cast_within(secs(0.5));
+    s.hero(kez)
+        .cast(AbilityId::FALCON_RUSH)
+        .until_cast_within(secs(0.5));
+    let mark = s.checkpoint();
+    s.hero(kez).attack(sky);
+    s.wait_until(secs(1.2), "Falcon Rush echo hit", |srv| {
+        srv.events_for(kez)
+            .since(mark)
+            .damaged(sky)
+            .by_ability(AbilityId::FALCON_RUSH)
+            .any()
+    });
+    let echo = s
+        .events_for(kez)
+        .since(mark)
+        .damaged(sky)
+        .by_ability(AbilityId::FALCON_RUSH)
+        .amounts()[0];
+    let kez_id = s.view(kez).id;
+    let sky_id = s.entity_of(kez, sky).unwrap();
+    let attack = s
+        .events_for(kez)
+        .since(mark)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Damaged {
+                source: Some(src),
+                target,
+                amount,
+                inflictor: None,
+                ..
+            } if src == kez_id && target == sky_id => Some(amount),
+            _ => None,
+        })
+        .unwrap();
+    let (min_raw, max_raw) = (22 + 27 + 4 * 40, 28 + 27 + 4 * 40);
+    assert_eq!(
+        (s.view(kez).attack_damage_min, s.view(kez).attack_damage_max),
+        (min_raw, max_raw)
+    );
+    let landed_report = |raw_tenths: i32| (raw_tenths * 100 + 1009) / 1010;
+    let possible: Vec<i32> = (min_raw..=max_raw)
+        .filter(|&r| landed_report(r * 10) == attack)
+        .map(|r| landed_report(r * 3))
+        .collect();
+    let expected = *possible
+        .first()
+        .expect("weapon roll explains attack report");
+    assert!(possible.iter().all(|&x| x == expected));
+    assert_eq!(echo, expected);
+}
+
+/// S10-29: Kez Shodo Sai passive crits without applying a stun mark.
+#[test]
+fn kez_shodo_sai_passive_crits_without_applying_stun_mark() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [kez, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KEZ)
+                .at(ARENA_WEST)
+                .level(19)
+                .max_abilities()
+                .item("item_moon_shard")
+                .item("item_moon_shard"),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                .level(21)
+                .item("item_heart"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(20.0));
+    s.hero(kez).cast(AbilityId::SWITCH_DISCIPLINE).until_cast();
+    s.advance(ms(100));
+
+    let mark = s.checkpoint();
+    s.hero(kez).attack(axe);
+    let saw_mark_or_stun = s.wait_until_opt(secs(8.0), |s| {
+        s.view(axe).has_effect(EffectId::SHODO_SAI_MARK) || s.view(axe).is_stunned()
+    });
+    assert!(
+        !saw_mark_or_stun,
+        "Shodo Sai passive must never apply SHODO_SAI_MARK or stun"
+    );
+    s.events_for(kez)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::SHODO_SAI))
+        .assert_any();
+}
+
+/// S10-30: Kez Shard adds +0.2s stun to the Shodo Sai mark trigger (1.0s), not to Parry (0.4s).
+#[test]
+fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::assert_duration_approx;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [kez, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KEZ)
+                .at(ARENA_WEST)
+                .level(19)
+                .max_abilities()
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(120, 0)),
+        ])
+        .build();
+    s.hero(kez).hold();
+    s.hero(axe).hold();
+
+    s.hero(kez).cast(AbilityId::SWITCH_DISCIPLINE).until_cast();
+    s.advance(ms(100));
+    let axe_pos = s.view(axe).pos;
+    s.hero(kez).face_toward(axe_pos);
+    s.hero(kez)
+        .cast_on(AbilityId::SHODO_SAI, axe_pos)
+        .until_cast();
+    s.wait_for_effect(kez, EffectId::SHODO_SAI_PARRY, secs(0.5));
+    s.hold_and_disarm_all(&[kez], secs(0.8));
+
+    s.hero(axe).attack(kez);
+    s.wait_for_effect(axe, EffectId::SHODO_SAI_MARK, secs(1.5));
+    let parry_start = s.game_time();
+    s.hero(axe).hold();
+    s.wait_for_status_end(axe, StatusFlags::STUNNED, secs(1.0));
+    let parry_dur = s.game_time() - parry_start;
+    assert_duration_approx(
+        parry_dur,
+        secs(0.4),
+        ms(100),
+        "Shard must not extend Parry counter-stun past 0.4s",
+    );
+
+    s.wait_for_status_end(kez, StatusFlags::DISARMED, secs(1.0));
+    s.hero(kez).attack(axe);
+    s.wait_for_status(axe, StatusFlags::STUNNED, secs(1.5));
+    let mark_start = s.game_time();
+    s.hero(kez).hold();
+    s.wait_for_status_end(axe, StatusFlags::STUNNED, secs(2.0));
+    let mark_dur = s.game_time() - mark_start;
+    assert_duration_approx(
+        mark_dur,
+        secs(1.0),
+        ms(100),
+        "Shard Shodo Sai mark trigger stun must be 1.0s (0.8s + 0.2s)",
+    );
+}
+
+/// S10-31: Switch Discipline Katana swap grants +12% damage consumed on the first Katana hit.
+#[test]
+fn kez_switch_discipline_katana_swap_grants_pct_bonus_consumed_on_first_hit() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [kez, axe]) = TestServer::builder()
+        .arena_defaults()
+        .master_key([3; 32])
+        .seats([
+            SeatSpec::radiant(HeroId::KEZ)
+                .at(ARENA_WEST)
+                .item("item_rapier"),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                .item("item_heart")
+                .item("item_heart"),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(15.0));
+    s.hero(kez).hold();
+
+    s.hero(kez).cast(AbilityId::SWITCH_DISCIPLINE).until_cast();
+    s.advance(ms(100));
+    s.hero(kez).refresh_hero(true, false);
+    s.hero(kez).cast(AbilityId::SWITCH_DISCIPLINE).until_cast();
+    s.wait_for_effect(kez, EffectId::KEZ_KATANA_SWAP, secs(0.5));
+    s.hero(axe).refresh_hero(false, true);
+
+    let mark1 = s.checkpoint();
+    s.hero(kez).attack(axe).until_hit();
+    s.hero(kez).hold();
+    s.advance(ms(50));
+    let first_hit = s
+        .events_for(kez)
+        .since(mark1)
+        .damaged(axe)
+        .by_attack()
+        .amounts()[0];
+    assert!(
+        !s.view(kez).has_effect(EffectId::KEZ_KATANA_SWAP),
+        "Katana swap bonus must be consumed on first Katana hit"
+    );
+
+    let mark2 = s.checkpoint();
+    s.hero(kez).attack(axe).until_hit();
+    let second_hit = s
+        .events_for(kez)
+        .since(mark2)
+        .damaged(axe)
+        .by_attack()
+        .amounts()[0];
+    let expected_first = second_hit * 112 / 100;
+    assert!(
+        (first_hit - expected_first).abs() <= 20,
+        "Katana swap first hit must deal +12% over unboosted hit (first={first_hit}, second={second_hit}, expected~={expected_first})"
+    );
+}
+
+/// S10-32: Kez Echo Slash deals equal damage on opening and echo strikes.
+#[test]
+fn kez_echo_slash_deals_equal_damage_on_opening_and_echo_strikes() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [kez, axe]) = TestServer::builder()
+        .arena_defaults()
+        .master_key([3; 32])
+        .seats([
+            SeatSpec::radiant(HeroId::KEZ)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::ECHO_SLASH, 4),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(200, 0))
+                .level(21),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[kez, axe], secs(15.0));
+
+    let mark = s.checkpoint();
+    s.hero(kez).face_toward(axe);
+    s.hero(kez).cast(AbilityId::ECHO_SLASH).until_cast();
+    s.advance(secs(2.0));
+    let hits = s
+        .events_for(kez)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::ECHO_SLASH))
+        .amounts();
+    assert!(
+        hits.len() >= 2,
+        "Echo Slash must record both strikes: {hits:?}"
+    );
+    assert!(
+        (hits[0] - hits[1]).abs() <= 15,
+        "Echo Slash strikes diverged: {hits:?}"
+    );
+}
+
+/// S10-33: Kez Grappling Claw on a tree destroys the tree and lands at the tree's position.
+#[test]
+fn kez_grappling_claw_tree_lands_at_tree_position() {
+    use bota_proto::AbilityId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [kez, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::KEZ)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::GRAPPLING_CLAW, 4),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(14000, 14000)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[kez, axe], secs(15.0));
+
+    let (tree_idx, tree) = s
+        .session(kez)
+        .statics()
+        .trees()
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, t)| t.within(ARENA_WEST, Fixed::from_int(1500)))
+        .expect("a tree near ARENA_WEST");
+    s.hero(kez)
+        .at(tree + Vec2::from_ints(-400, 0))
+        .face_toward(tree)
+        .hold();
+
+    s.hero(kez)
+        .cast_on(AbilityId::GRAPPLING_CLAW, tree)
+        .until_cast();
+    s.advance(secs(1.5));
+    assert!(
+        s.view(kez).pos.distance_squared(tree) <= Fixed::from_int(10).squared_raw(),
+        "Grappling Claw must land at tree {tree:?}, got {:?}",
+        s.view(kez).pos
+    );
+    assert!(s.view_of(kez).felled_trees.contains(&(tree_idx as u32)));
+}

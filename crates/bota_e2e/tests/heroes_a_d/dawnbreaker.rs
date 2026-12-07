@@ -296,3 +296,414 @@ fn solar_guardian_global_channel_pulses_scepter_land_forced_day_and_reset() {
         "own reset ends forced day"
     );
 }
+
+#[test]
+fn dawnbreaker_celestial_hammer_leaves_a_fire_trail_on_automatic_return() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [db, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DAWNBREAKER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::CELESTIAL_HAMMER, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(750, 500)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[db, axe], secs(15.0));
+
+    s.hero(db)
+        .cast_on(
+            AbilityId::CELESTIAL_HAMMER,
+            ARENA_WEST + Vec2::from_ints(650, 0),
+        )
+        .until_cast();
+    s.wait_until(
+        secs(5.5),
+        "Celestial Hammer automatic return leaves fire trail",
+        |s| {
+            s.view_of(db)
+                .ground_zones
+                .iter()
+                .any(|z| z.ability == AbilityId::CELESTIAL_HAMMER)
+        },
+    );
+}
+
+#[test]
+fn solar_guardian_recalls_celestial_hammer_before_takeoff() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [db, axe, _sven]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DAWNBREAKER)
+                .at(ARENA_WEST)
+                .learn(AbilityId::CELESTIAL_HAMMER, 1)
+                .learn(AbilityId::SOLAR_GUARDIAN, 1),
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(500, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(-1600, 0)),
+        ])
+        .build();
+    s.hero(db)
+        .cast_on(
+            AbilityId::CELESTIAL_HAMMER,
+            ARENA_WEST + Vec2::from_ints(650, 0),
+        )
+        .until_cast_within(secs(1.0));
+    assert!(
+        s.view(db)
+            .abilities
+            .iter()
+            .any(|a| a.id == AbilityId::CONVERGE)
+    );
+    let axe_pos = s.view(axe).pos;
+    s.hero(db).cast_on(AbilityId::SOLAR_GUARDIAN, axe_pos);
+    s.wait_until(secs(1.0), "Solar Guardian channeling", |srv| {
+        srv.view(db)
+            .channel
+            .is_some_and(|c| c.ability == AbilityId::SOLAR_GUARDIAN)
+    });
+    s.hero(db).stop();
+    assert!(s.view(db).channel.is_none());
+    // Solar Guardian recalled the Celestial Hammer before takeoff, so Converge is gone.
+    assert!(
+        !s.view(db)
+            .abilities
+            .iter()
+            .any(|a| a.id == AbilityId::CONVERGE)
+    );
+    assert!(
+        s.view(db)
+            .abilities
+            .iter()
+            .any(|a| a.id == AbilityId::CELESTIAL_HAMMER)
+    );
+}
+
+#[test]
+fn dawnbreaker_l10_celestial_hammer_ally_trail_grants_movespeed_not_heal() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [db, axe, _lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DAWNBREAKER)
+                .at(ARENA_WEST)
+                .level(10)
+                .learn(AbilityId::CELESTIAL_HAMMER, 1)
+                .talent("special_bonus_unique_dawnbreaker_celestial_hammer_targets_allies"),
+            SeatSpec::radiant(HeroId::AXE).at(east(ARENA_WEST, 250)),
+            SeatSpec::dire(HeroId::LION).at(east(ARENA_WEST, 1500)),
+        ])
+        .build();
+    s.hero(axe).damage(250, DamageKind::Pure);
+    let base_ms = s.view(axe).move_speed;
+    let mark = s.checkpoint();
+    s.hero(db)
+        .cast_on(AbilityId::CELESTIAL_HAMMER, east(ARENA_WEST, 600))
+        .until_cast();
+    s.advance(secs(0.5));
+    s.hero(db).cast(AbilityId::CONVERGE);
+    let mut max_ms = base_ms;
+    for _ in 0..30 {
+        s.advance(ms(50));
+        max_ms = max_ms.max(s.view(axe).move_speed);
+    }
+    let heals = s.healed_on_by(
+        axe,
+        axe,
+        Inflictor::Ability(AbilityId::CELESTIAL_HAMMER),
+        mark,
+    );
+    let expected = Fixed::from_ratio(base_ms.to_int() * 124, 100);
+    assert!(
+        (max_ms.raw - expected.raw).abs() <= 1 && heals == 0,
+        "base={base_ms}, max={max_ms}, expected={expected}, heals={heals}"
+    );
+}
+
+#[test]
+fn dawnbreaker_starbreaker_cannot_be_cast_while_hammer_is_out() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [db, _axe]) = TestServer::arena_duel_at(HeroId::DAWNBREAKER, HeroId::AXE, 800);
+    s.hero(db)
+        .learn(AbilityId::STARBREAKER, 1)
+        .learn(AbilityId::CELESTIAL_HAMMER, 1)
+        .cast_on(AbilityId::CELESTIAL_HAMMER, east(ARENA_WEST, 950))
+        .until_cast();
+    let _ = s
+        .hero(db)
+        .try_cast_on(AbilityId::STARBREAKER, east(ARENA_WEST, 200));
+    s.advance(secs(0.4));
+    assert!(!s.view(db).has_effect(EffectId::STARBREAKER_CASTER));
+    assert_eq!(
+        s.view(db)
+            .ability_cooldown_remaining(AbilityId::STARBREAKER),
+        secs(0.0)
+    );
+}
+
+#[test]
+fn dawnbreaker_shard_starbreaker_blocks_celestial_hammer_during_combo() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [db, _axe]) = TestServer::arena_duel_at(HeroId::DAWNBREAKER, HeroId::AXE, 500);
+    s.hero(db)
+        .shard()
+        .learn(AbilityId::STARBREAKER, 1)
+        .learn(AbilityId::CELESTIAL_HAMMER, 1)
+        .cast_on(AbilityId::STARBREAKER, east(ARENA_WEST, 200))
+        .until_effect(db, EffectId::STARBREAKER_CASTER);
+    let _ = s
+        .hero(db)
+        .try_cast_on(AbilityId::CELESTIAL_HAMMER, east(ARENA_WEST, 500));
+    s.advance(secs(0.3));
+    assert_eq!(
+        s.view(db)
+            .ability_cooldown_remaining(AbilityId::CELESTIAL_HAMMER),
+        secs(0.0)
+    );
+}
+
+#[test]
+fn dawnbreaker_shard_starbreaker_respects_215_movespeed_floor() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+
+    let (mut s, [db, _axe]) = TestServer::arena_duel_at(HeroId::DAWNBREAKER, HeroId::AXE, 500);
+    s.hero(db).shard().learn(AbilityId::STARBREAKER, 1);
+    assert_eq!(s.view(db).move_speed, Fixed::from_int(300));
+    s.hero(db)
+        .cast_on(AbilityId::STARBREAKER, east(ARENA_WEST, 200))
+        .until_effect(db, EffectId::STARBREAKER_CASTER);
+    assert_eq!(s.view(db).move_speed, Fixed::from_int(215));
+}
+
+#[test]
+fn dawnbreaker_break_of_dawn_vision_bonus_decays_through_day() {
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let (mut s, [db, _axe]) = TestServer::arena_duel_at(HeroId::DAWNBREAKER, HeroId::AXE, 400);
+    s.set_game_time(5);
+    s.advance(ms(70));
+    let early = s.view(db).vision_radius.expect("vision radius");
+    assert!(early > Fixed::from_int(1800));
+    s.set_game_time(270);
+    s.advance(ms(70));
+    let late = s.view(db).vision_radius.expect("vision radius");
+    assert!(late < early - Fixed::from_int(150));
+}
+
+#[test]
+fn dawnbreaker_solar_guardian_scepter_aura_follows_dawnbreaker_after_landing() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let land_spot = east(ARENA_WEST, 1000);
+    let blink_spot = east(ARENA_WEST, 1900);
+    let lion_spot = east(ARENA_WEST, 2050);
+    let (mut s, [db, _axe, lion]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::DAWNBREAKER)
+                .at(ARENA_WEST)
+                .scepter()
+                .learn(AbilityId::SOLAR_GUARDIAN, 1)
+                .item(ItemId::BLINK_DAGGER),
+            SeatSpec::radiant(HeroId::AXE).at(land_spot),
+            SeatSpec::dire(HeroId::LION).at(lion_spot),
+        ])
+        .build();
+    s.hero(db).cast_on(AbilityId::SOLAR_GUARDIAN, land_spot);
+    s.wait_until(secs(6.5), "Dawnbreaker lands from Solar Guardian", |s| {
+        let v = s.view(db);
+        dist_units(v.pos, land_spot) < 120 && !v.has_effect(EffectId::SOLAR_GUARDIAN_AIR)
+    });
+    let mark = s.checkpoint();
+    s.hero(db)
+        .use_item_on(ItemId::BLINK_DAGGER, blink_spot)
+        .until_cast();
+    assert!(dist_units(s.view(db).pos, lion_spot) < 300);
+    s.advance(secs(2.0));
+    s.events_for(lion)
+        .since(mark)
+        .damaged(lion)
+        .by(Inflictor::Ability(AbilityId::SOLAR_GUARDIAN))
+        .assert_any();
+}
+
+#[test]
+fn dawnbreaker_celestial_hammer_fire_trail_does_not_stack_overlapping_burn() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [db, axe]) = TestServer::arena_duel_at(HeroId::DAWNBREAKER, HeroId::AXE, 100);
+    s.hero(db)
+        .learn(AbilityId::CELESTIAL_HAMMER, 1)
+        .cast_on(AbilityId::CELESTIAL_HAMMER, east(ARENA_WEST, 700))
+        .until_cast();
+    s.advance(secs(0.6));
+    let mark = s.checkpoint();
+    s.hero(db).cast(AbilityId::CONVERGE);
+    s.advance(secs(3.0));
+    let q = s
+        .events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Ability(AbilityId::CELESTIAL_HAMMER));
+    let total = q.total();
+    let times = q.times();
+    assert!(!times.is_empty());
+    let spacing_ok = times
+        .windows(2)
+        .all(|w| w[1].saturating_sub(w[0]) >= ms(460) && w[1].saturating_sub(w[0]) <= ms(540));
+    assert!(total <= 45 && spacing_ok, "total={total}, times={times:?}");
+}
+
+#[test]
+fn dawnbreaker_converge_movement_capped_at_celestial_hammer_cast_range() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let (mut s, [db, _axe]) = TestServer::arena_duel_at(HeroId::DAWNBREAKER, HeroId::AXE, 1500);
+    s.hero(db)
+        .learn(AbilityId::CELESTIAL_HAMMER, 1)
+        .cast_on(AbilityId::CELESTIAL_HAMMER, east(ARENA_WEST, 700))
+        .until_cast();
+    s.advance(secs(0.7));
+    let far_west = east(ARENA_WEST, -2400);
+    s.hero(db).at(far_west);
+    let before = s.view(db).pos;
+    s.hero(db).cast(AbilityId::CONVERGE);
+    s.advance(secs(3.0));
+    let traveled = dist_units(before, s.view(db).pos);
+    assert!((699..=701).contains(&traveled), "traveled={traveled}");
+}
+
+#[test]
+fn dawnbreaker_starbreaker_applies_self_stun_recovery_after_final_smash() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::TestServer;
+    use bota_testkit::dist_units;
+    use bota_testkit::east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [db, _axe]) = TestServer::arena_duel_at(HeroId::DAWNBREAKER, HeroId::AXE, 500);
+    s.hero(db)
+        .learn(AbilityId::STARBREAKER, 1)
+        .cast_on(AbilityId::STARBREAKER, east(ARENA_WEST, 200))
+        .until_effect(db, EffectId::STARBREAKER_CASTER);
+    s.wait_for_effect_end(db, EffectId::STARBREAKER_CASTER, secs(2.0));
+    let pos_at_smash = s.view(db).pos;
+    s.hero(db).move_to(east(pos_at_smash, 600));
+    s.advance(ms(130));
+    assert_eq!(dist_units(pos_at_smash, s.view(db).pos), 0);
+    s.advance(ms(200));
+    s.hero(db).move_to(east(pos_at_smash, 600));
+    s.advance(ms(200));
+    assert!(dist_units(pos_at_smash, s.view(db).pos) > 20);
+}
+
+/// M3 / heroes-01 H01-140: Dawnbreaker's Starbreaker final smash stun must NOT pierce Debuff Immunity (BKB).
+#[test]
+fn dawnbreaker_starbreaker_smash_stun_does_not_pierce_debuff_immunity() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [db, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(150)
+            .level(11)
+            .max_abilities()
+            .item("item_black_king_bar"),
+    ])
+    .build();
+
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    let target_pos = s.view(axe).pos;
+    s.hero(db)
+        .cast_on(AbilityId::STARBREAKER, target_pos)
+        .until_cast();
+    let stop_at = s.game_time() + secs(2.0);
+    let stunned_during_bkb = s.observe_until(
+        "Starbreaker completes while Axe is Debuff Immune",
+        |s| s.view(axe).is_debuff_immune() && s.view(axe).is_stunned(),
+        |s| s.game_time() >= stop_at,
+    );
+    assert!(
+        !stunned_during_bkb,
+        "Dota 7.42a: Starbreaker final smash stun must NOT pierce BKB Debuff Immunity"
+    );
+}

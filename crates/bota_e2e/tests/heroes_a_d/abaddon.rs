@@ -716,3 +716,199 @@ fn scepter_mist_coil_heals_an_ally_near_the_primary_target_for_320() {
     });
     assert_eq!(s.healed_on_by(ab, lion, coil, mark), 320);
 }
+
+#[test]
+fn abaddon_withering_mist_tracks_target_current_health_for_healing() {
+    use bota_proto::EffectId;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+
+    let salve_regen = |health: u8| -> Fixed {
+        let (mut s, [ab, lina]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::LINA, 100);
+        s.hero(lina).item("item_flask");
+        s.hero(ab)
+            .attack(lina)
+            .until_effect(lina, EffectId::WITHERING_MIST);
+        s.hero(ab).stop();
+        s.hero(lina)
+            .set_pools(health, 100)
+            .use_item_on("item_flask", lina);
+        s.advance(ms(70));
+        assert!(s.view(lina).has_effect(EffectId::WITHERING_MIST));
+        s.view(lina).hp_regen
+    };
+    assert!(salve_regen(80) > salve_regen(25));
+}
+
+#[test]
+fn abaddon_rank_one_curse_grants_twenty_two_and_a_half_attack_speed() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [aba, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ABADDON)
+                .at(ARENA_WEST)
+                .learn(AbilityId::CURSE_OF_AVERNUS, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(150, 0)),
+        ])
+        .build();
+    s.disarm_all(&[axe], secs(10.0));
+    let base_speed = u32::try_from(s.view(aba).attack_speed).unwrap();
+    assert_eq!(base_speed, 122);
+    s.hero(aba)
+        .attack(axe)
+        .until_effect(aba, EffectId::CURSE_OF_AVERNUS_BUFF);
+    let denom = base_speed * 2 + 45;
+    let expected = (1500 * 200 * 2 + denom) / (2 * denom);
+    assert_eq!(s.view(aba).attack_time, expected);
+}
+
+/// S10-03: Abaddon Curse of Avernus applies to enemy towers on attack.
+#[test]
+fn abaddon_curse_of_avernus_applies_to_enemy_towers() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [abaddon, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ABADDON)
+                .at(ARENA_WEST)
+                .learn(AbilityId::CURSE_OF_AVERNUS, 1),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(3000, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(15.0));
+
+    let tower = s.nearest_tower(abaddon, Team::Dire, ARENA_WEST);
+    let tower_pos = s.unit_view(tower).pos;
+    s.hero(abaddon)
+        .at(tower_pos + Vec2::from_ints(-140, 0))
+        .hold();
+
+    let hp_before = s.unit_view(tower).hp;
+    s.hero(abaddon).attack(tower);
+    s.wait_until(secs(2.0), "Abaddon attacks enemy tower", |s| {
+        s.unit_view(tower).hp < hp_before
+    });
+    assert!(
+        s.unit_view(tower)
+            .has_effect(EffectId::CURSE_OF_AVERNUS_DEBUFF),
+        "Abaddon attack on enemy tower must apply CURSE_OF_AVERNUS_DEBUFF"
+    );
+}
+
+/// S10-24: Abaddon Mist Coil self-cost is a Health Cost unaffected by incoming damage amp.
+#[test]
+fn abaddon_mist_coil_health_cost_ignores_incoming_damage_amplification() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [abaddon, undying]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ABADDON)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::MIST_COIL, 4),
+            SeatSpec::dire(HeroId::UNDYING)
+                .at(ARENA_WEST + Vec2::from_ints(140, 0))
+                .level(18)
+                .learn(AbilityId::FLESH_GOLEM, 3),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[abaddon], secs(15.0));
+    s.hero(undying).hold();
+
+    s.hero(undying).cast(AbilityId::FLESH_GOLEM).until_cast();
+    s.wait_for_effect(undying, EffectId::FLESH_GOLEM, secs(0.5));
+    s.hero(undying).attack(abaddon).until_hit();
+    s.wait_for_effect(abaddon, EffectId::FLESH_GOLEM_PLAGUE, secs(0.5));
+    s.hero(undying).hold();
+    s.advance(ms(100));
+
+    let mark = s.checkpoint();
+    s.hero(abaddon).face_toward(undying);
+    s.hero(abaddon)
+        .cast_on(AbilityId::MIST_COIL, undying)
+        .until_cast();
+    s.advance(ms(100));
+    let self_cost = s
+        .events_for(abaddon)
+        .since(mark)
+        .damaged(abaddon)
+        .by(Inflictor::Ability(AbilityId::MIST_COIL))
+        .amounts();
+    assert_eq!(self_cost, vec![128]);
+}
+
+/// Local / heroes-01 H01-001, H01-002: Abaddon Shard Aphotic Shield must immediately reflect 75%
+/// absorbed damage while active.
+#[test]
+fn abaddon_scepter_mist_coil_heals_allies_and_shard_shield_reflects_on_absorb() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [ab, sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON).level(18).max_abilities().shard(),
+        Seat::rad(HeroId::SVEN).east(-180).level(18).max_abilities(),
+        Seat::dire(HeroId::LINA).east(250).level(18).max_abilities(),
+    ])
+    .build();
+
+    s.hero(ab)
+        .cast_on(AbilityId::APHOTIC_SHIELD, ab)
+        .until_effect(ab, EffectId::APHOTIC_SHIELD);
+    assert_eq!(
+        s.view(ab).effect_stacks(EffectId::APHOTIC_SHIELD),
+        Some(210),
+        "damage_absorb at level 4"
+    );
+    // Single right-click (~70 dmg) leaves 210-HP shield intact, must immediately reflect 75% to Lina.
+    let mark = s.checkpoint();
+    s.hero(sven).hold();
+    s.hero(ab).hold();
+    s.hero(lina).attack(ab);
+    s.wait_until(
+        secs(3.0),
+        "Aphotic Shield reflects absorbed damage to Lina",
+        |s| {
+            s.events_for(lina)
+                .since(mark)
+                .damaged(lina)
+                .by_ability(AbilityId::APHOTIC_SHIELD)
+                .positive()
+                .any()
+        },
+    );
+    s.expect_effect(ab, EffectId::APHOTIC_SHIELD);
+}

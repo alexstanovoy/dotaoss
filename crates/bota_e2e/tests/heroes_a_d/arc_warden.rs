@@ -1240,3 +1240,441 @@ fn tempest_double_restrictions_spell_steal_edda_scepter_gift_ability_draft_and_h
         "handed Flux keeps burning after Double death"
     );
 }
+
+#[test]
+fn arc_warden_tempest_double_cannot_proc_skull_basher() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::ModifierSpec;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [arc, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ARC_WARDEN)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item("item_basher")
+                .refresh(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_EAST)
+                .item("item_heart"),
+        ])
+        .build();
+    s.hero(axe)
+        .apply_modifier(
+            axe,
+            ModifierSpec {
+                max_hp: 40_000,
+                ..ModifierSpec::NOMINAL
+            },
+            secs(30.0),
+        )
+        .set_pools(100, 100);
+    s.hero(arc)
+        .cast_on(AbilityId::TEMPEST_DOUBLE, Vec2::from_ints(8100, 5000));
+    let arc_id = s.view(arc).id;
+    s.wait_until(secs(1.5), "Tempest Double spawned", |srv| {
+        srv.find_unit(arc, |u| {
+            u.hero == Some(HeroId::ARC_WARDEN) && u.id != arc_id
+        })
+        .is_some()
+    });
+    s.hero(arc).stop();
+    let clone = s.require_unit(arc, |u| {
+        u.hero == Some(HeroId::ARC_WARDEN) && u.id != arc_id
+    });
+    s.unit(clone).apply_modifier(
+        clone,
+        ModifierSpec {
+            attack_speed: 600,
+            physical_damage: 2500,
+            ..ModifierSpec::NOMINAL
+        },
+        secs(24.0),
+    );
+    assert!(s.unit_view(clone).has_item(ItemId::SKULL_BASHER));
+    let mark = s.checkpoint();
+    s.unit(clone).attack(axe);
+    let mut bash = false;
+    for _ in 0..160 {
+        s.advance(ms(100));
+        if s.view(axe).has_effect(EffectId::BASHED) {
+            bash = true;
+            break;
+        }
+    }
+    assert!(s.events_for(arc).since(mark).all().any(|e| matches!(
+        e.kind,
+        EventKind::Damaged { source: Some(src), .. } if src == clone.id()
+    )));
+    assert!(!bash);
+}
+
+#[test]
+fn arc_warden_runic_infusion_retains_half_attribute_after_rune_pickup() {
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::RuneKind;
+    use bota_proto::Target;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::east;
+    use bota_testkit::secs;
+
+    let spot = bota_core::map_of(bota_core::DOTA_ID).rune_spots[0].at;
+    let (mut s, [aw, _lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ARC_WARDEN).at(spot),
+            SeatSpec::dire(HeroId::LINA).at(east(ARENA_WEST, 250)),
+        ])
+        .build();
+    s.spawn_rune(RuneKind::Haste, spot);
+    let rune_id = s
+        .view_of(aw)
+        .rune_of_kind(RuneKind::Haste)
+        .expect("Haste rune")
+        .id;
+    let str0 = s.view(aw).attributes.strength;
+    let mark = s.checkpoint();
+    s.hero(aw).take(Target::Unit(rune_id));
+    s.wait_until(secs(1.5), "Haste rune activated", |s| {
+        s.events_for(aw)
+            .since(mark)
+            .find(|ev| {
+                matches!(
+                    ev,
+                    EventKind::RuneActivated {
+                        kind: RuneKind::Haste,
+                        ..
+                    }
+                )
+            })
+            .is_some()
+    });
+    assert_eq!(
+        s.view(aw).attributes.strength - str0,
+        Fixed::from_ratio(3, 2)
+    );
+}
+
+#[test]
+fn arc_warden_magnetic_field_activates_power_rune_without_pickup_order() {
+    use bota_core::DOTA_ID;
+    use bota_core::map_of;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RuneKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let spot = map_of(DOTA_ID)
+        .rune_spots
+        .iter()
+        .min_by_key(|spot| spot.at.distance_squared(ARENA_WEST))
+        .expect("map rune spot")
+        .at;
+    let (mut s, [arc, lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ARC_WARDEN)
+                .at(spot + Vec2::from_ints(350, 0))
+                .learn(AbilityId::MAGNETIC_FIELD, 1),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[arc, lina], secs(15.0));
+
+    s.spawn_rune(RuneKind::Haste, spot);
+    let rune = *s
+        .view_of(arc)
+        .runes
+        .iter()
+        .find(|r| r.kind == RuneKind::Haste)
+        .expect("spawned Haste rune");
+    s.hero(arc)
+        .cast_on(AbilityId::MAGNETIC_FIELD, rune.pos)
+        .until_cast();
+    s.advance(secs(2.5));
+    assert!(
+        !s.view_of(arc).runes.iter().any(|r| r.id == rune.id),
+        "Haste rune must be activated inside Magnetic Field"
+    );
+}
+
+#[test]
+fn magnetic_field_draws_a_visible_haste_rune_from_outside_its_evasion_radius() {
+    use bota_core::DOTA_ID;
+    use bota_core::map_of;
+    use bota_proto::AbilityId;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::RuneKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let spot = map_of(DOTA_ID)
+        .rune_spots
+        .iter()
+        .min_by_key(|s| s.at.distance_squared(ARENA_WEST))
+        .expect("rune spot")
+        .at;
+    let center = spot + Vec2::from_ints(450, 0);
+    let (mut s, [arc, _lina]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ARC_WARDEN)
+                .at(center)
+                .learn(AbilityId::MAGNETIC_FIELD, 1),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
+        ])
+        .build();
+    s.spawn_rune(RuneKind::Haste, spot);
+    let rune = *s.view_of(arc).rune_of_kind(RuneKind::Haste).unwrap();
+    assert!(!rune.pos.within(center, Fixed::from_int(330)));
+    assert!(rune.pos.within(center, Fixed::from_int(800)));
+
+    let mark = s.checkpoint();
+    s.hero(arc)
+        .cast_on(AbilityId::MAGNETIC_FIELD, center)
+        .until_cast_within(secs(1.0));
+    // 45 ticks = 1.5s pulls 115 units; still outside 300+30 activation buffer.
+    s.advance(secs(1.5));
+    let current = *s.view_of(arc).rune_of_kind(RuneKind::Haste).unwrap();
+    let expected = rune.pos + Vec2::from_ints(115, 0);
+    assert_eq!(current.pos.y, expected.y);
+    assert!((current.pos.x - expected.x).abs() <= Fixed::from_ratio(1, 1000));
+
+    // Next pull activates the Haste rune on Arc Warden.
+    s.advance(ms(34));
+    let arc_id = s.view(arc).id;
+    assert!(s.events_for(arc).since(mark).all().any(|e| matches!(
+        e.kind,
+        EventKind::RuneActivated { unit, kind: RuneKind::Haste, .. } if unit == arc_id
+    )));
+}
+
+#[test]
+fn arc_warden_magnetic_field_pulls_and_activates_bounty_rune() {
+    use bota_core::DOTA_ID;
+    use bota_core::RuneSpotKind;
+    use bota_core::map_of;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RuneKind;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let bounty_spot = map_of(DOTA_ID)
+        .rune_spots
+        .iter()
+        .find(|spot| spot.kind == RuneSpotKind::Jungle(Team::Radiant))
+        .expect("Radiant bounty rune spot")
+        .at;
+    let (mut s, [aw, _axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ARC_WARDEN)
+                .at(bounty_spot + Vec2::from_ints(-450, 0))
+                .level(6)
+                .learn(AbilityId::MAGNETIC_FIELD, 4),
+            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(14000, 14000)),
+        ])
+        .build();
+    s.start_game();
+    s.spawn_rune(RuneKind::Bounty, bounty_spot);
+    s.advance(ms(150));
+    let start_pos = s
+        .view_of(aw)
+        .runes
+        .iter()
+        .find(|r| r.kind == RuneKind::Bounty)
+        .expect("visible Bounty Rune")
+        .pos;
+    let gold_before = s.player(aw).gold;
+    let field_center = s.view(aw).pos;
+    s.hero(aw)
+        .cast_on(AbilityId::MAGNETIC_FIELD, field_center)
+        .until_cast();
+    s.advance(secs(1.5));
+    let moved_or_activated = match s
+        .view_of(aw)
+        .runes
+        .iter()
+        .find(|r| r.kind == RuneKind::Bounty)
+    {
+        None => s.player(aw).gold > gold_before,
+        Some(rune) => rune.pos != start_pos,
+    };
+    assert!(
+        moved_or_activated,
+        "Magnetic Field must pull and/or activate visible Bounty Rune"
+    );
+}
+
+#[test]
+fn arc_warden_flux_deals_no_damage_after_basic_dispel_in_final_interval() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [aw, axe]) = TestServer::arena_duel_at(HeroId::ARC_WARDEN, HeroId::AXE, 500);
+    s.hero(aw).level(7).skills(&[(AbilityId::FLUX, 4)]);
+    s.hero(axe)
+        .root_self(secs(20.0))
+        .disarm_self(secs(20.0))
+        .item(ItemId::LOTUS_ORB)
+        .at(arena_east(500));
+    s.hero(aw).cast_on(AbilityId::FLUX, axe).until_cast();
+    s.wait_for_effect(axe, EffectId::FLUX_DEBUFF, secs(1.0));
+    // Advance to 5.6s (after 11th 0.5s beat, inside final 0.5s before 6.0s).
+    s.advance(secs(5.6));
+    assert!(s.view(axe).has_effect(EffectId::FLUX_DEBUFF));
+    s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
+    s.advance(ms(50));
+    assert!(!s.view(axe).has_effect(EffectId::FLUX_DEBUFF));
+    let mark = s.checkpoint();
+    s.advance(secs(1.0));
+    assert_eq!(s.ability_damage_since(aw, mark, AbilityId::FLUX, axe), 0);
+}
+
+#[test]
+fn urn_of_shadows_on_tempest_double_does_not_gain_charges_from_enemy_death() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let (mut s, [arc, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ARC_WARDEN)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item(ItemId::URN_OF_SHADOWS),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[arc, axe], secs(15.0));
+    s.hero(arc).refresh();
+
+    s.hero(arc)
+        .cast_on(
+            AbilityId::TEMPEST_DOUBLE,
+            ARENA_EAST - Vec2::from_ints(100, 0),
+        )
+        .until_cast();
+    s.advance(secs(0.35));
+    let arc_id = s.view(arc).id;
+    let double = s.unit_handle(
+        arc,
+        s.view_of(arc)
+            .units()
+            .find(|u| {
+                u.team == Team::Radiant && u.hero == Some(HeroId::ARC_WARDEN) && u.id != arc_id
+            })
+            .expect("Tempest Double spawned")
+            .id,
+    );
+    s.hero(arc).at(ARENA_WEST - Vec2::from_ints(2500, 0)).hold();
+    s.advance(ms(100));
+
+    s.hero(arc).destroy(axe);
+    s.advance(ms(100));
+    assert_eq!(
+        s.unit_view(double)
+            .item(ItemId::URN_OF_SHADOWS)
+            .charges
+            .unwrap_or(0),
+        0
+    );
+}
+
+/// M4 / items-01 #13: Arc Warden's Tempest Double must inherit the main hero's BKB duration tier,
+/// not start at a fresh 9.0s tier.
+#[test]
+fn arc_warden_tempest_double_inherits_main_hero_bkb_duration_tier() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Team;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::item;
+    use bota_testkit::secs;
+
+    let (mut s, [aw, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(15)
+            .max_abilities()
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    // Burn main hero's BKB 3 times (9s -> 8s -> 7s -> next is 7s floor in 7.42a).
+    for _ in 0..3 {
+        s.hero(aw).use_item("item_black_king_bar").until_cast();
+        s.hero(aw).refresh();
+    }
+    let main_id = s.view(aw).id;
+    s.hero(aw)
+        .cast_on(AbilityId::TEMPEST_DOUBLE, arena_east(100))
+        .until_cast();
+    let double = s.wait_spawn(aw, "Tempest Double", |u| {
+        u.team == Team::Radiant && u.hero == Some(HeroId::ARC_WARDEN) && u.id != main_id
+    });
+    s.unit(double).use_item("item_black_king_bar").until_cast();
+    let bkb_eff = s
+        .unit_view(double)
+        .effect_from(Inflictor::Item(item("item_black_king_bar")))
+        .expect("setup: Tempest Double must have BKB buff");
+    let dur = s.ticks_to_dur(bkb_eff.ticks_total.or(bkb_eff.ticks_left).expect("timed"));
+    // Dota 7.42a BKB has 3 duration tiers: 9s -> 8s -> 7s.
+    assert_eq!(
+        dur,
+        secs(7.0),
+        "Dota 7.42a: Tempest Double must inherit main hero's 7.0s BKB tier, not fresh 9.0s"
+    );
+}

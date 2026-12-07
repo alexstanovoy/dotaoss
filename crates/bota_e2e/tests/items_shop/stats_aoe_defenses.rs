@@ -1168,3 +1168,158 @@ fn soul_ring_overflow_mana_survives_max_mana_drop() {
         "COMB-24: Soul Ring +170 overflow mana survives max_mana drop"
     );
 }
+
+#[test]
+fn infused_raindrop_does_not_spend_charges_on_jidi_pollen_bag_hp_removal() {
+    use bota_core::item_by_key;
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let bag = item_by_key("item_jidi_pollen_bag").unwrap();
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .arena_defaults()
+        .neutral_items(true)
+        .seed(7)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::UNDYING)
+                .at(ARENA_WEST + Vec2::from_ints(160, 0))
+                .level(30)
+                .learn(AbilityId::FLESH_GOLEM, 3)
+                .item("item_infused_raindrop")
+                .item("item_heart")
+                .item("item_heart")
+                .item("item_heart")
+                .item("item_heart")
+                .item("item_heart"),
+        ])
+        .build();
+    s.hero(sven)
+        .cast(AbilityId::FLESH_GOLEM)
+        .until_effect(sven, EffectId::FLESH_GOLEM);
+    s.hero(sven).set_pools(100, 100);
+    s.hero(axe).equip_neutral(2, bag, None, false);
+    let charges_before = s.view(sven).item("item_infused_raindrop").charges;
+    let mark = s.checkpoint();
+    s.hero(axe).use_neutral();
+    s.advance(secs(2.3));
+    assert!(s.view(sven).max_hp > 9000);
+    let sven_id = s.view(sven).id;
+    assert!(s.events_for(sven).since(mark).all().any(|e| matches!(
+        e.kind,
+        EventKind::Damaged { target, inflictor: Some(Inflictor::Item(it)), removal: true, .. }
+            if target == sven_id && it == bag
+    )));
+    assert_eq!(
+        s.view(sven).item("item_infused_raindrop").charges,
+        charges_before
+    );
+}
+
+/// S09-23: Duplicate spell-lifesteal items (two Bloodstones) stack additively to 40%.
+#[test]
+fn duplicate_spell_lifesteal_items_stack_additively() {
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::ItemId;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lion, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LION)
+                .at(ARENA_WEST)
+                .item("item_bloodstone")
+                .item("item_bloodstone")
+                .item("item_dagon"),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[lion, axe], secs(15.0));
+    s.hero(lion).set_pools(30, 100);
+
+    let hp_before = s.view(lion).hp;
+    let mark = s.checkpoint();
+    s.hero(lion).use_item_on("item_dagon", axe).until_hit();
+    let hp_gain = s.view(lion).hp - hp_before;
+    let dealt = s
+        .events_for(lion)
+        .since(mark)
+        .damaged(axe)
+        .by(Inflictor::Item(ItemId::DAGON))
+        .amounts()[0];
+    let expected_two = dealt * 40 / 100;
+    assert!(
+        (expected_two - 2..=expected_two + 3).contains(&hp_gain),
+        "two Bloodstones must stack spell lifesteal to 40% ({expected_two} HP on {dealt} dealt), got {hp_gain}"
+    );
+}
+
+/// I7-B30 (M12): Multiple copies of `item_voodoo_mask` stack Spell Lifesteal additively in 7.42.
+#[test]
+fn two_voodoo_masks_stack_spell_lifesteal_additively() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [lina1, lina2, axe1, axe2]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .item(ItemId::VOODOO_MASK)
+            .pools(20, 100),
+        Seat::rad(HeroId::LINA)
+            .at(RIVER + Vec2::from_ints(0, 500))
+            .level(19)
+            .max_abilities()
+            .items([ItemId::VOODOO_MASK; 2])
+            .pools(20, 100),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(26)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(250, 500))
+            .level(26)
+            .item(ItemId::HEART),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(42)
+    .passive()
+    .build();
+
+    let l0_b = s.view(lina1).hp;
+    let l1_b = s.view(lina2).hp;
+    s.hero(lina1).cast_on(AbilityId::LAGUNA_BLADE, axe1);
+    s.hero(lina2)
+        .cast_on(AbilityId::LAGUNA_BLADE, axe2)
+        .until_hit_on(axe2);
+    let heal_1 = s.view(lina1).hp - l0_b;
+    let heal_2 = s.view(lina2).hp - l1_b;
+    assert!(
+        heal_1 > 50,
+        "precondition: 1x Voodoo Mask must spell lifesteal from Laguna Blade (got {heal_1})"
+    );
+    assert!(
+        heal_2 >= heal_1 + 50,
+        "Dota 7.42a: Two Voodoo Masks must stack additively (30% vs 15%; heal_1={heal_1}, heal_2={heal_2})"
+    );
+}

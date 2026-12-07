@@ -472,3 +472,130 @@ fn sonic_wave_pure_pierces_bkb_knockback_debuff_amp_and_succubus_proximity_lifes
         "+15% debuff amp extends Sonic Wave from 13 to 15 beats"
     );
 }
+
+#[test]
+fn qop_scepter_shadow_strike_reflect_and_blink_min_range() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    fn dist(a: Vec2, b: Vec2) -> i32 {
+        let raw = bota_core::isqrt64(a.distance_squared(b).max(0));
+        (raw / i64::from(Fixed::ONE.raw)) as i32
+    }
+
+    let (mut s, [qop, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::QUEEN_OF_PAIN)
+                .at(ARENA)
+                .level(8)
+                .learn(Ab::SHADOW_STRIKE, 1)
+                .learn(Ab::QOP_BLINK, 1)
+                .learn(Ab::SCREAM_OF_PAIN, 4)
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(350)),
+        ])
+        .build();
+    s.hero(qop)
+        .cast_on(Ab::SHADOW_STRIKE, axe)
+        .until_effect(axe, Ef::QOP_SHADOW_STRIKE);
+    s.hero(qop).refresh();
+    let m0 = s.checkpoint();
+    s.hero(qop).cast_on(Ab::SHADOW_STRIKE, axe).until_cast();
+    s.advance(secs(1.0));
+    let axe_scream = s
+        .events_for(qop)
+        .since(m0)
+        .damaged_unit(s.entity_of(qop, axe).unwrap())
+        .by(Inflictor::Ability(Ab::SCREAM_OF_PAIN))
+        .total();
+    let self_reflect = s
+        .events_for(qop)
+        .since(m0)
+        .damaged(qop)
+        .by(Inflictor::Ability(Ab::SCREAM_OF_PAIN))
+        .total();
+    assert!(axe_scream >= 200);
+    assert!(
+        (45..=65).contains(&self_reflect),
+        "Scepter Shadow Strike Scream reflects 25% damage to QoP (got {self_reflect})"
+    );
+
+    // 10: QoP Blink enforces 200u minimum range.
+    s.hero(qop).at(ARENA).stop();
+    let start = s.view(qop).pos;
+    s.hero(qop)
+        .cast_on(Ab::QOP_BLINK, arena_east(50))
+        .until_cast();
+    assert_eq!(
+        dist(start, s.view(qop).pos),
+        200,
+        "QoP Blink min_blink_range = 200"
+    );
+}
+
+/// H3-023 (M3): Two `queenofpain_sonic_wave` casts in quick succession stack damage independently
+/// (patch 7.41e).
+#[test]
+fn queen_of_pain_two_sonic_waves_stack_independently() {
+    use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
+    use bota_proto::HeroId;
+    use bota_proto::ItemId;
+    use bota_proto::RulePreset;
+    use bota_proto::Vec2;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
+
+    let (mut s, [qop, axe]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .at(RIVER)
+            .level(19)
+            .max_abilities()
+            .item("item_refresher")
+            .items(["item_mystic_staff"; 3])
+            .refresh(),
+        Seat::dire(HeroId::AXE)
+            .at(RIVER + Vec2::from_ints(250, 0))
+            .level(26)
+            .items([ItemId::HEART; 2]),
+    ])
+    .preset(RulePreset::SoloMid)
+    .seed(8)
+    .passive()
+    .build();
+
+    let axe_pos = s.view(axe).pos;
+    let total_pure = s
+        .measure(qop, |s| {
+            s.hero(qop)
+                .cast_on(AbilityId::SONIC_WAVE, axe_pos)
+                .until_damage_on(axe);
+            s.hero(qop).use_item("item_refresher").until_cast();
+            let axe_pos2 = s.view(axe).pos;
+            s.hero(qop)
+                .cast_on(AbilityId::SONIC_WAVE, axe_pos2)
+                .until_cast();
+            s.advance(secs(3.0)); // let both Sonic Wave DoTs finish completely
+        })
+        .damaged(axe)
+        .kind(DamageKind::Pure)
+        .total();
+    // Level 3 Sonic Wave = 585 Pure each.
+    assert_eq!(
+        total_pure,
+        2 * 585,
+        "Dota 7.42a: Two Refreshed Sonic Waves must stack independently"
+    );
+}

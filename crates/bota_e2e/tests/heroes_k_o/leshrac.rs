@@ -510,3 +510,228 @@ fn pulse_nova_resistance_follows_a_talent_learned_while_on() {
         450
     );
 }
+
+#[test]
+fn shard_split_earth_marks_the_pending_echo_for_both_teams() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lesh, axe]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LESHRAC)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SPLIT_EARTH, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
+        ])
+        .build();
+    let center = s.view(axe).pos;
+    let mark = s.checkpoint();
+    s.hero(lesh).cast_on(AbilityId::SPLIT_EARTH, center);
+    s.wait_until(secs(2.0), "initial Split Earth hit", |srv| {
+        srv.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by_ability(AbilityId::SPLIT_EARTH)
+            .count()
+            == 1
+    });
+    s.advance(secs(1.0));
+    let marked = [lesh, axe].map(|seat| {
+        s.view_of(seat)
+            .ground_zones
+            .iter()
+            .any(|z| z.ability == AbilityId::SPLIT_EARTH && z.center == center)
+    });
+    s.wait_until(secs(5.0), "Shard echo hit", |srv| {
+        srv.events_for(axe)
+            .since(mark)
+            .damaged(axe)
+            .by_ability(AbilityId::SPLIT_EARTH)
+            .count()
+            == 2
+    });
+    assert_eq!(marked, [true, true]);
+}
+
+#[test]
+fn a_public_split_earth_echo_matches_live_and_replay_through_fog() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_proto::WorldView;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lesh, riki]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::LESHRAC)
+                .at(ARENA_WEST)
+                .learn(AbilityId::SPLIT_EARTH, 1)
+                .shard(),
+            SeatSpec::dire(HeroId::RIKI)
+                .at(Vec2::from_ints(15528, 15304))
+                .learn(AbilityId::SMOKE_SCREEN, 1),
+        ])
+        .build();
+    let smoke_at = s.view(riki).pos;
+    s.hero(riki).cast_on(AbilityId::SMOKE_SCREEN, smoke_at);
+    let center = s.view(lesh).pos + Vec2::from_ints(225, 0);
+    let mark = s.checkpoint();
+    s.hero(lesh).cast_on(AbilityId::SPLIT_EARTH, center);
+    let marker = |v: &WorldView| {
+        v.ground_zones
+            .iter()
+            .find(|z| z.ability == AbilityId::SPLIT_EARTH && z.center == center)
+            .copied()
+    };
+    s.wait_until(secs(2.0), "Dire sees public Split Earth echo", |srv| {
+        marker(&srv.view_of(riki)).is_some()
+    });
+    let echo = marker(&s.view_of(riki)).unwrap();
+    assert_eq!(echo.remaining_ticks, 0);
+    assert!(
+        s.view_of(riki)
+            .ground_zones
+            .iter()
+            .any(|z| z.ability == AbilityId::SMOKE_SCREEN)
+    );
+    assert!(
+        s.view_of(riki)
+            .units()
+            .all(|u| u.hero != Some(HeroId::LESHRAC))
+    );
+    assert!(
+        s.view_of(lesh)
+            .ground_zones
+            .iter()
+            .all(|z| z.ability != AbilityId::SMOKE_SCREEN)
+    );
+
+    s.advance(secs(11.0));
+    assert!(marker(&s.view_of(lesh)).is_none());
+    assert!(marker(&s.view_of(riki)).is_none());
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn leshrac_split_earth_stuns_for_1_7s_51_ticks() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [lesh, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::LESHRAC)
+                .at(ARENA)
+                .level(8)
+                .learn(Ab::SPLIT_EARTH, 4),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(300)),
+        ])
+        .build();
+    s.hero(lesh)
+        .cast_on(Ab::SPLIT_EARTH, arena_east(300))
+        .until_cast();
+    s.wait_for_status(axe, StatusFlags::STUNNED, secs(1.0));
+    let t_start = s.game_time();
+    s.wait_for_status_end(axe, StatusFlags::STUNNED, secs(2.5));
+    let stunned = s.game_time().saturating_sub(t_start);
+    assert_eq!(stunned, secs(1.7), "Split Earth stuns for exact 1.7s");
+}
+
+#[test]
+fn leshrac_nihilism_does_not_dispel_invulnerable_cyclone() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::StatusFlags;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [lesh, axe]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::LESHRAC)
+                .at(ARENA)
+                .level(7)
+                .scepter(),
+            SeatSpec::dire(HeroId::AXE)
+                .at(arena_east(300))
+                .item("item_cyclone"),
+        ])
+        .build();
+    s.hero(lesh)
+        .cast(Ab::GREATER_LIGHTNING_STORM)
+        .until_effect(lesh, Ef::LESHRAC_NIHILISM);
+    s.hero(axe).use_item_on("item_cyclone", lesh).until_cast();
+    s.advance(ms(500));
+    assert!(
+        s.view(lesh).has_status(StatusFlags::INVULNERABLE),
+        "Nihilism must not self-dispel enemy Eul's Cyclone"
+    );
+}
+
+/// H2-056: Leshrac Lightning Storm must NOT bounce to invisible enemies (live Dota 7.42a confirmed).
+#[test]
+fn leshrac_lightning_storm_does_not_bounce_to_invisible_enemies() {
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::RulePreset;
+    use bota_proto::StatusFlags;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+
+    let (mut s, [lesh, axe, bh]) = TestServer::arena([
+        Seat::rad(HeroId::LESHRAC)
+            .level(15)
+            .learn(AbilityId::LIGHTNING_STORM, 4),
+        Seat::dire(HeroId::AXE).east(250).level(15),
+        Seat::dire(HeroId::BOUNTY_HUNTER)
+            .east(420)
+            .level(15)
+            .learn(AbilityId::SHADOW_WALK, 4),
+    ])
+    .preset(RulePreset::SoloMid)
+    .immortal_heroes(true)
+    .with_fog()
+    .build();
+
+    s.hero(bh).cast(AbilityId::SHADOW_WALK).until_cast();
+    s.wait_status(bh, StatusFlags::INVISIBLE);
+
+    let invis_hp_before = s.view(bh).hp;
+    s.hero(lesh)
+        .cast_on(AbilityId::LIGHTNING_STORM, axe)
+        .until_cast();
+    s.advance(secs(1.5));
+    assert_eq!(
+        s.view(bh).hp,
+        invis_hp_before,
+        "Lightning Storm bounced to invisible Bounty Hunter without true sight (H2-056)"
+    );
+}

@@ -762,3 +762,370 @@ fn primal_spring_early_accepts_a_point_while_preserving_the_original_landing() {
     });
     let _ = AbilitySlot(0);
 }
+
+#[test]
+fn controlled_ghost_damage_locks_monkey_kings_tree_dance() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilityId;
+    use bota_proto::HeroId;
+    use bota_proto::Team;
+    use bota_proto::Vec2;
+    use bota_testkit::ARENA_EAST;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::secs;
+    use std::time::Duration;
+
+    let (mut s, [axe, mk]) = TestServer::builder()
+        .arena_defaults()
+        .seed(3)
+        .master_key([3; 32])
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item("item_helm_of_the_dominator"),
+            SeatSpec::dire(HeroId::MONKEY_KING)
+                .at(ARENA_EAST)
+                .learn(AbilityId::TREE_DANCE, 1),
+        ])
+        .build();
+    let at = ARENA_WEST + Vec2::from_ints(200, 0);
+    let ghost = s.spawn_demo_neutral_at(axe, NeutralKind::Ghost, at);
+    s.hero(axe).at(at + Vec2::from_ints(40, 0)).face_toward(at);
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_dominator", ghost)
+        .until_cast_within(secs(1.0));
+    s.wait_until(secs(1.0), "Ghost converted", |srv| {
+        srv.find_unit(axe, |u| {
+            u.neutral_creep == Some(NeutralKind::Ghost.id()) && u.team == Team::Radiant
+        })
+        .is_some()
+    });
+    let dom = s.require_unit(axe, |u| {
+        u.neutral_creep == Some(NeutralKind::Ghost.id()) && u.team == Team::Radiant
+    });
+    let gpos = s.unit_view(dom).pos;
+    s.disarm_all(&[axe, mk], secs(10.0));
+    s.hero(mk).at(gpos + Vec2::from_ints(220, 0));
+    assert_eq!(
+        s.view(mk).ability_cooldown_remaining(AbilityId::TREE_DANCE),
+        Duration::ZERO
+    );
+    s.unit(dom).attack(mk).until_hit_within(secs(3.0));
+    assert_eq!(
+        s.view(mk).ability_cooldown_remaining(AbilityId::TREE_DANCE),
+        secs(3.0)
+    );
+}
+
+/// S09-41: Mischief disguise hides `AggroView` in replay (`TeamProjector`) and `LevelUp` live.
+#[test]
+fn mischief_disguise_hides_aggro_in_replay_and_level_up_live() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::EventKind;
+    use bota_proto::Fixed;
+    use bota_proto::HeroId;
+    use bota_proto::ServerMsg;
+    use bota_proto::Team;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_replay::project::TeamProjector;
+    use bota_testkit::ARENA_WEST;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::TestServer;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+
+    let mk_spot = ARENA_WEST + Vec2::from_ints(450, 0);
+    let (mut s, [axe, mk]) = TestServer::builder()
+        .arena_defaults()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::MONKEY_KING).at(mk_spot),
+        ])
+        .build();
+    s.hold_and_disarm_all(&[axe], secs(15.0));
+
+    // Spawn a Radiant creep right beside Monkey King to trigger aggressive stance without revealing Mischief.
+    let _creep = s.spawn_wave_creep_at(axe, false, mk_spot + Vec2::from_ints(-100, 0));
+    s.hero(mk).cast(AbilityId::MISCHIEF).until_cast();
+    s.wait_for_effect(mk, EffectId::MISCHIEF_TRANSFORM, secs(1.0));
+    s.advance(ms(150));
+
+    let mk_rad_id = s
+        .view_of(axe)
+        .units()
+        .find(|u| {
+            u.team == Team::Dire
+                && u.kind == UnitKind::CreepMelee
+                && u.pos.within(mk_spot, Fixed::from_int(80))
+        })
+        .expect("disguised MK visible to Radiant as CreepMelee")
+        .id;
+    assert!(s.view_of(axe).aggro.iter().all(|a| a.unit != mk_rad_id));
+
+    let mark = s.checkpoint();
+    s.hero(mk).experience(500);
+    s.advance(ms(100));
+    assert!(
+        !s.events_for(axe)
+            .since(mark)
+            .raw()
+            .iter()
+            .any(|ev| matches!(ev.kind, EventKind::LevelUp { unit, .. } if unit == mk_rad_id)),
+        "live Radiant events must not emit LevelUp naming Mischief-disguised MK"
+    );
+
+    let mut projector = TeamProjector::new(Team::Radiant);
+    let mut leaked_aggro = false;
+    for record in s.replay_records() {
+        if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record) {
+            for agg in &view.aggro {
+                if view
+                    .unit(agg.unit)
+                    .is_some_and(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
+                {
+                    leaked_aggro = true;
+                }
+            }
+        }
+    }
+    assert!(
+        !leaked_aggro,
+        "TeamProjector must strip AggroView from Mischief-disguised MK"
+    );
+}
+
+#[test]
+fn monkey_king_boundless_strike_hits_tormentor() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::UnitKind;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [mk, _axe]) = ScenarioBuilder::new()
+        .map(bota_core::DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::MONKEY_KING)
+                .at(ARENA)
+                .learn(Ab::BOUNDLESS_STRIKE, 1)
+                .item("item_rapier"),
+            SeatSpec::dire(HeroId::AXE).at(arena_east(2000)),
+        ])
+        .build();
+    s.start_game();
+    s.set_game_time(900);
+    s.advance(ms(200));
+    let tpos = s
+        .full_view()
+        .units()
+        .find(|u| u.kind == UnitKind::Tormentor)
+        .expect("Tormentor spawned at 15:00")
+        .pos;
+    s.hero(mk).at(tpos + Vec2::from_ints(-250, 0)).stop();
+    s.advance(ms(150));
+    let tormentor_id = s
+        .view_of(mk)
+        .units()
+        .find(|u| u.kind == UnitKind::Tormentor)
+        .expect("MK sees Tormentor")
+        .id;
+    let m0 = s.checkpoint();
+    s.hero(mk).cast_on(Ab::BOUNDLESS_STRIKE, tpos).until_cast();
+    s.advance(secs(1.0));
+    assert!(
+        s.events_for(mk)
+            .since(m0)
+            .damaged_unit(tormentor_id)
+            .by(Inflictor::Ability(Ab::BOUNDLESS_STRIKE))
+            .any(),
+        "Boundless Strike must hit Tormentor"
+    );
+}
+
+#[test]
+fn monkey_king_transfiguration_disjoints_projectiles() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::ControlKind;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Inflictor;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::arena_east;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+
+    let (mut s, [mk, vs]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::MONKEY_KING)
+                .at(ARENA)
+                .level(6)
+                .learn(Ab::WUKONGS_COMMAND, 1),
+            SeatSpec::dire(HeroId::VENGEFUL_SPIRIT)
+                .at(arena_east(600))
+                .learn(Ab::MAGIC_MISSILE, 1),
+        ])
+        .build();
+    s.hero(mk).control(mk, ControlKind::Disarm, secs(20.0));
+    s.hero(vs).control(vs, ControlKind::Disarm, secs(20.0));
+    s.hero(mk).cast_on(Ab::WUKONGS_COMMAND, ARENA).until_cast();
+    s.advance(secs(1.2));
+    s.hero(mk).at(ARENA).stop();
+    s.hero(vs).at(arena_east(620)).stop();
+    s.advance(ms(100));
+
+    let hp0 = s.view(mk).hp;
+    let m0 = s.checkpoint();
+    s.hero(vs).cast_on(Ab::MAGIC_MISSILE, mk);
+    s.wait_until(secs(1.0), "Magic Missile mid-flight", |s| {
+        s.view_of(mk)
+            .projectiles
+            .iter()
+            .any(|p| p.inflictor == Some(Inflictor::Ability(Ab::MAGIC_MISSILE)))
+    });
+    s.hero(mk)
+        .cast_on(Ab::TRANSFIGURATION, arena_east(300))
+        .until_effect(mk, Ef::WUKONGS_COMMAND_SOLDIER);
+    assert!(
+        !s.view_of(mk)
+            .projectiles
+            .iter()
+            .any(|p| p.inflictor == Some(Inflictor::Ability(Ab::MAGIC_MISSILE))),
+        "Transfiguration disjoints Magic Missile immediately on swap"
+    );
+    s.advance(secs(1.5));
+    assert_eq!(
+        s.events_for(mk)
+            .since(m0)
+            .damaged(mk)
+            .by(Inflictor::Ability(Ab::MAGIC_MISSILE))
+            .total(),
+        0
+    );
+    assert!(s.view(mk).hp >= hp0);
+}
+
+#[test]
+fn monkey_king_tree_dance_leap_interrupted_by_root() {
+    use bota_proto::AbilityId as Ab;
+    use bota_proto::EffectId as Ef;
+    use bota_proto::HeroId;
+    use bota_proto::Vec2;
+    use bota_testkit::ScenarioBuilder;
+    use bota_testkit::SeatSpec;
+    use bota_testkit::ms;
+    use bota_testkit::secs;
+    const MID_OPEN: Vec2 = Vec2::from_ints(9000, 9000);
+
+    let (mut s, [mk, cm]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::MONKEY_KING)
+                .at(MID_OPEN)
+                .learn(Ab::TREE_DANCE, 1),
+            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN)
+                .at(MID_OPEN + Vec2::from_ints(1200, 0))
+                .learn(Ab::FROSTBITE, 1),
+        ])
+        .build();
+    let tree_a = MID_OPEN + Vec2::from_ints(-180, 0);
+    let tree_b = MID_OPEN + Vec2::from_ints(320, 0);
+    s.plant_tree(mk, tree_a);
+    s.hero(mk).at(MID_OPEN + Vec2::from_ints(180, 0));
+    s.plant_tree(mk, tree_b);
+    s.hero(mk).at(MID_OPEN + Vec2::from_ints(-300, 0)).stop();
+    s.advance(ms(100));
+
+    s.hero(mk).cast_on(Ab::TREE_DANCE, tree_a).until_cast();
+    s.wait_until(
+        secs(2.5),
+        "MK perched on Tree A and Tree Dance ready",
+        |s| s.view(mk).has_effect(Ef::TREE_DANCE_PERCH) && s.view(mk).ability_ready(Ab::TREE_DANCE),
+    );
+    s.hero(mk).cast_on(Ab::TREE_DANCE, tree_b);
+    s.hero(cm).at(MID_OPEN + Vec2::from_ints(100, 150)).stop();
+    s.advance(ms(100));
+    s.hero(cm).cast_on(Ab::FROSTBITE, mk).until_cast();
+    s.advance(secs(1.2));
+    assert!(
+        !s.view(mk).has_effect(Ef::TREE_DANCE_PERCH),
+        "Rooting Monkey King mid-Tree Dance leap interrupts the leap"
+    );
+}
+
+/// H2-146: Monkey King Boundless Strike hitting 3 enemy heroes spends only ONE Jingu Mastery charge
+/// (live Dota 7.42a confirmed: 4 -> 3, NOT 4 -> 1).
+#[test]
+fn monkey_king_boundless_strike_spends_single_jingu_charge() {
+    use bota_proto::AbilityId;
+    use bota_proto::EffectId;
+    use bota_proto::HeroId;
+    use bota_testkit::Seat;
+    use bota_testkit::TestServer;
+    use bota_testkit::arena_east;
+    use bota_testkit::secs;
+
+    let (mut s, [mk, axe, sven, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(12)
+            .skills(&[
+                (AbilityId::BOUNDLESS_STRIKE, 4),
+                (AbilityId::JINGU_MASTERY, 4),
+            ])
+            .item("item_moon_shard"),
+        Seat::dire(HeroId::AXE).east(180).level(12),
+        Seat::dire(HeroId::SVEN).east(350).level(12),
+        Seat::dire(HeroId::LION).east(520).level(12),
+    ])
+    .immortal_heroes(true)
+    .build();
+
+    // Build 4 Jingu Mastery stacks by attacking Axe 4 times.
+    s.hero(mk).attack(axe);
+    s.wait_for_effect(mk, EffectId::JINGU_MASTERY_BUFF, secs(10.0));
+    s.hero(mk).stop();
+
+    s.hero(mk)
+        .cast_on(AbilityId::BOUNDLESS_STRIKE, arena_east(520))
+        .until_cast();
+    s.hero(mk).stop();
+    s.wait_effect(axe, EffectId::BOUNDLESS_STRIKE_STUN);
+    s.expect_effect(sven, EffectId::BOUNDLESS_STRIKE_STUN);
+    s.expect_effect(lion, EffectId::BOUNDLESS_STRIKE_STUN);
+    s.expect_effect(mk, EffectId::JINGU_MASTERY_BUFF);
+
+    // Count remaining Jingu Mastery buffed attacks on Axe until JINGU_MASTERY_BUFF drops:
+    // 4 initial charges - 1 spent on Boundless Strike = exactly 3 remaining charges.
+    let remaining_charges = s
+        .measure(mk, |s| {
+            s.hero(mk).attack(axe);
+            s.wait_effect_end(mk, EffectId::JINGU_MASTERY_BUFF);
+        })
+        .damaged(axe)
+        .by_attack()
+        .count();
+    assert_eq!(
+        remaining_charges, 3,
+        "Boundless Strike hitting 3 heroes left {remaining_charges} Jingu charges instead of 3 (H2-146)"
+    );
+}
