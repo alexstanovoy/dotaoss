@@ -1,119 +1,80 @@
 //! Behavioral protocol tests for Keeper of the Light (`npc_dota_hero_keeper_of_the_light`, Dota 7.42a).
 
 use bota_proto::{
-    AbilityId, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, RejectReason, StatusFlags,
-    TalentSlot, Team, UnitKind, Vec2,
+    AbilityId as Ab, AbilitySlot, Cheat, EffectId as Ef, EntityId, Fixed, HeroId, Inflictor,
+    ItemId, Order, OutgoingOrder, RejectReason, StatusFlags, TalentSlot, Target, Team, UnitKind,
+    Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, ScenarioBuilder, SeatSpec, TestServer, arena_east, arena_offset, ms, secs,
+    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, dist_units, ms, secs,
 };
 
-#[test]
-fn kotl_l1_stats_bright_speed_break_and_lingering_sight() {
-    // 1. L1 MS = 310 + Bright Speed (24 INT / 3 = +8) = 318; Break drops MS to 310 and restores on expiry.
-    let (mut s, [kotl, sd]) =
-        TestServer::arena_duel_at(HeroId::KEEPER_OF_THE_LIGHT, HeroId::SHADOW_DEMON, 400);
-    s.hero(kotl).disarm_self(secs(25.0));
-    s.hero(sd)
-        .level(6)
-        .skills(&[(AbilityId::DEMONIC_PURGE, 1)])
-        .scepter()
-        .disarm_self(secs(25.0));
-    assert_eq!(s.view(kotl).move_speed, Fixed::from_int(318));
-    s.hero(sd)
-        .cast_on(AbilityId::DEMONIC_PURGE, kotl)
-        .until_cast();
-    s.wait_for_status(kotl, StatusFlags::BROKEN, secs(2.0));
-    // Wait until Demonic Purge slow ends or check Manta/BKB? Wait: Demonic Purge slows too!
-    // Use Hoodwink Sharpshooter Break? Or check Bright Speed on Viper's Viper Strike / Nethertoxin!
-    // Nyx Vendetta applies pure Break with ZERO slow -> Bright Speed +8 MS drops 318 -> 310 and returns on expiry!
-    let (mut sb, [kotl_b, nyx]) =
-        TestServer::arena_duel_at(HeroId::KEEPER_OF_THE_LIGHT, HeroId::NYX_ASSASSIN, 150);
-    sb.hero(kotl_b)
-        .root_self(secs(20.0))
-        .disarm_self(secs(20.0));
-    sb.hero(nyx)
-        .level(6)
-        .skills(&[(AbilityId::VENDETTA, 1)])
-        .root_self(secs(20.0))
-        .at(arena_east(150));
-    assert_eq!(sb.view(kotl_b).move_speed, Fixed::from_int(318));
-    sb.hero(nyx).cast(AbilityId::VENDETTA).until_cast();
-    sb.hero(nyx).attack(kotl_b).until_hit();
-    sb.hero(nyx).stop();
-    sb.wait_for_status(kotl_b, StatusFlags::BROKEN, secs(2.0));
-    assert_eq!(
-        sb.view(kotl_b).move_speed,
-        Fixed::from_int(310),
-        "Break suppresses Bright Speed +8 MS"
-    );
-    sb.wait_until(secs(6.0), "Break clears", |s| {
-        !s.view(kotl_b).has_status(StatusFlags::BROKEN)
-    });
-    assert_eq!(sb.view(kotl_b).move_speed, Fixed::from_int(318));
-
-    // 2. Bright Speed lingering sight in fog reveals an enemy behind KotL for ~3s after moving away, then expires!
-    let (mut sf, [kotl_f, foe_f]) = ScenarioBuilder::new()
-        .no_creeps()
-        .with_fog()
-        .seats([
-            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(arena_east(150)),
-        ])
-        .build();
-    sf.hero(kotl_f).disarm_self(secs(15.0));
-    sf.hero(foe_f)
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0))
-        .at(arena_east(150));
-    // Move KotL 350u east (leaves Bright Speed sight node), then teleport far away -> Radiant still sees foe_f!
-    sf.hero(kotl_f).at(arena_east(350));
-    sf.advance(ms(100));
-    sf.hero(kotl_f).at(arena_offset(-2500, 0));
-    sf.advance(ms(100));
-    assert!(
-        sf.entity_of(kotl_f, foe_f).is_some(),
-        "Bright Speed lingering sight keeps area visible to Radiant"
-    );
-    sf.advance(secs(3.2));
-    assert!(
-        sf.entity_of(kotl_f, foe_f).is_none(),
-        "Bright Speed lingering sight expires after 3s"
-    );
-    let _ = (s, sd);
+fn kotl_duel(lvl: u8, skills: &[(Ab, u8)], dx: i32) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(lvl)
+            .skills(skills),
+        Seat::dire(HeroId::PUDGE).east(dx),
+    ])
+    .passive()
+    .build()
 }
 
 #[test]
-fn kotl_illuminate_early_release_bkb_spirit_form_ghost_heal_shard_and_talents() {
-    // 1. Channel + early release in place + L10L -2s CD (13s -> 11s = 330t) + L25L +175 dmg + hits through BKB!
-    let (mut s, [kotl, foe]) =
-        TestServer::arena_duel_at(HeroId::KEEPER_OF_THE_LIGHT, HeroId::PUDGE, 500);
+fn kotl_bright_speed_stats_and_break() {
+    // L1 MS = 310 + Bright Speed (24 INT / 3 = +8) = 318; pure Break drops MS to 310 and restores on expiry.
+    let (mut s, [kotl, _]) = kotl_duel(1, &[], 400);
+    assert_eq!(s.view(kotl).move_speed, Fixed::from_int(318));
+
+    s.break_passives(kotl, secs(3.0));
+    s.wait_status(kotl, StatusFlags::BROKEN);
+    assert_eq!(s.view(kotl).move_speed, Fixed::from_int(310));
+    s.wait_status_end(kotl, StatusFlags::BROKEN);
+    assert_eq!(s.view(kotl).move_speed, Fixed::from_int(318));
+}
+
+#[test]
+fn kotl_bright_speed_lingering_sight_in_fog() {
+    let (mut s, [kotl, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT),
+        Seat::dire(HeroId::PUDGE).east(150),
+    ])
+    .with_fog()
+    .passive()
+    .build();
+    s.hero(foe).root_self(secs(15.0));
+
+    // Move KotL 350u east (leaves Bright Speed sight node), then teleport far away -> Radiant still sees foe.
+    s.hero(kotl).at(arena_east(350));
+    s.advance(ms(100));
+    s.hero(kotl).at(arena_offset(-2500, 0));
+    s.advance(ms(100));
+    assert!(s.can_see(kotl, foe), "lingering sight keeps area visible");
+    s.advance(secs(3.2));
+    assert!(!s.can_see(kotl, foe), "lingering sight expires after 3s");
+}
+
+#[test]
+fn kotl_illuminate_early_release_talents_and_bkb() {
+    let (mut s, [kotl, foe]) = kotl_duel(25, &[(Ab::ILLUMINATE, 4)], 500);
     s.hero(kotl)
-        .level(25)
-        .skills(&[(AbilityId::ILLUMINATE, 4)])
         .talent(TalentSlot(0)) // L10L -2s CD -> 11s (330t)
         .talent(TalentSlot(6)) // L25L +175 dmg
-        .root_self(secs(30.0))
-        .disarm_self(secs(30.0));
-    s.hero(foe)
-        .root_self(secs(30.0))
-        .disarm_self(secs(30.0))
-        .item("item_black_king_bar")
-        .at(arena_east(500));
+        .root_self(secs(30.0));
+    s.hero(foe).root_self(secs(30.0));
 
     let hp0 = s.view(foe).hp;
     s.hero(kotl)
-        .cast_on(AbilityId::ILLUMINATE, arena_east(500))
+        .cast_on(Ab::ILLUMINATE, arena_east(500))
         .until_cast();
     s.advance(secs(1.5));
-    // Re-press slot 0 (ILLUMINATE_END) to release early in place!
-    s.hero(kotl).order(bota_proto::Order::Cast {
-        slot: bota_proto::AbilitySlot(0),
-        target: bota_proto::Target::None,
+    // Re-press slot 0 (ILLUMINATE_END) to release early in place.
+    s.hero(kotl).order(Order::Cast {
+        slot: AbilitySlot(0),
+        target: Target::None,
     });
     s.advance(ms(50));
-    // Once released, slot 0 swaps back to ILLUMINATE; L10L -2s CD gives 11s (330t) - ~1.5s elapsed (~285t).
-    let cd = s.view(kotl).ability(AbilityId::ILLUMINATE).cooldown_left;
+    let cd = s.view(kotl).ability(Ab::ILLUMINATE).cooldown_left;
     assert!(
         (260..=300).contains(&cd),
         "L10L -2s CD = 11s total (~285t left after 1.5s channel, got {cd})"
@@ -121,524 +82,139 @@ fn kotl_illuminate_early_release_bkb_spirit_form_ghost_heal_shard_and_talents() 
     s.advance(secs(1.3));
     assert!(
         s.view(foe).hp < hp0,
-        "early-released Illuminate must damage foe"
+        "early-released Illuminate damages foe"
     );
 
     // 7.42 BKB still takes mitigated Magical wave damage.
     s.hero(kotl).refresh();
-    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.activate_bkb(foe);
     let hp_bkb = s.view(foe).hp;
     s.hero(kotl)
-        .cast_on(AbilityId::ILLUMINATE, arena_east(500))
+        .cast_on(Ab::ILLUMINATE, arena_east(500))
         .until_cast();
     s.advance(secs(4.2));
     assert!(s.view(foe).hp < hp_bkb, "7.42 Illuminate hits through BKB");
+}
 
-    // 2. Spirit Form (+MS bonus, +200 cast range, non-channeling ghost Illuminate heals ally 300 without Shard / 500 with Shard!).
-    let (mut sf, [kf, ally, _foe]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
-                .at(ARENA_WEST)
-                .level(20)
-                .learn(AbilityId::ILLUMINATE, 4)
-                .learn(AbilityId::SPIRIT_FORM, 3)
-                .talent(TalentSlot(3))
-                .talent(TalentSlot(5)),
-            SeatSpec::radiant(HeroId::SVEN)
-                .at(arena_east(250))
-                .level(10),
-            SeatSpec::dire(HeroId::PUDGE).at(arena_east(2500)),
-        ])
-        .build();
-    sf.hero(kf).root_self(secs(30.0)).disarm_self(secs(30.0));
-    sf.hero(ally)
-        .root_self(secs(30.0))
-        .disarm_self(secs(30.0))
-        .at(arena_east(250));
+#[test]
+fn kotl_spirit_form_ghost_illuminate_heals_with_and_without_shard() {
+    let (mut s, [kotl, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(20)
+            .skills(&[(Ab::ILLUMINATE, 4), (Ab::SPIRIT_FORM, 3)])
+            .talent(TalentSlot(3))
+            .talent(TalentSlot(5)),
+        Seat::rad(HeroId::SVEN).east(250).level(10),
+        Seat::dire(HeroId::PUDGE).east(2500),
+    ])
+    .passive()
+    .build();
+    s.hero(kotl).root_self(secs(30.0));
+    s.hero(ally).root_self(secs(30.0));
 
-    let ms0 = sf.view(kf).move_speed;
-    sf.hero(kf).cast(AbilityId::SPIRIT_FORM).until_cast();
-    sf.advance(ms(50));
-    assert!(sf.view(kf).has_effect(EffectId::SPIRIT_FORM));
-    assert!(sf.view(kf).move_speed > ms0 + Fixed::from_int(20));
+    let ms0 = s.view(kotl).move_speed;
+    s.hero(kotl)
+        .cast(Ab::SPIRIT_FORM)
+        .until_effect(kotl, Ef::SPIRIT_FORM);
+    assert!(s.view(kotl).move_speed > ms0 + Fixed::from_int(20));
 
     for (with_shard, expected_heal) in [(false, 300), (true, 500)] {
         if with_shard {
-            sf.hero(kf).shard();
+            s.hero(kotl).shard();
         }
-        sf.hero(kf).refresh();
-        sf.hero(ally).set_pools(20, 100);
-        let mark = sf.checkpoint();
-        // During Spirit Form, HUD slot 0 holds Spirit Form Illuminate (non-channeling ghost cast).
-        sf.hero(kf).order(bota_proto::Order::Cast {
-            slot: bota_proto::AbilitySlot(0),
-            target: bota_proto::Target::Pos(arena_east(800)),
-        });
-        sf.advance(ms(50));
-        assert!(
-            sf.view(kf).channel.is_none(),
-            "Spirit Form Illuminate does not channel"
-        );
-        sf.advance(secs(4.0));
-        let healed: Vec<i32> = sf
-            .events_for(kf)
-            .since(mark)
-            .all()
-            .filter_map(|e| match e.kind {
-                EventKind::Healed {
-                    amount,
-                    inflictor: Some(Inflictor::Ability(AbilityId::ILLUMINATE)),
-                    ..
-                } => Some(amount),
-                _ => None,
+        s.hero(kotl).refresh();
+        s.hero(ally).set_pools(20, 100);
+        let healed = s
+            .measure(kotl, |s| {
+                // During Spirit Form, HUD slot 0 holds Spirit Form Illuminate (non-channeling ghost cast).
+                s.hero(kotl).order(Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Pos(arena_east(800)),
+                });
+                s.advance(ms(50));
+                assert!(
+                    s.view(kotl).channel.is_none(),
+                    "ghost Illuminate does not channel"
+                );
+                s.advance(secs(4.0));
             })
-            .collect();
+            .heals()
+            .by(Ab::ILLUMINATE)
+            .amounts();
         assert_eq!(healed, vec![expected_heal], "shard={with_shard}");
     }
 }
 
 #[test]
-fn kotl_blinding_light_and_chakra_magic_strong_dispel_cdr_and_charges() {
-    // 1. Blinding Light: L4 casts at 715u (725 cast range) without walking, deals dmg + blind + knockback; BKB blocks knockback only.
-    let (mut s, [kotl, foe]) =
-        TestServer::arena_duel_at(HeroId::KEEPER_OF_THE_LIGHT, HeroId::PUDGE, 450);
+fn kotl_spirit_form_illuminate_ghost_releases_wave_after_kotl_dies() {
+    let (mut s, [kotl, axe]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(8)
+            .skills(&[(Ab::ILLUMINATE, 3), (Ab::SPIRIT_FORM, 1)]),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .build();
     s.hero(kotl)
-        .level(15)
-        .skills(&[(AbilityId::BLINDING_LIGHT, 4)])
+        .cast(Ab::SPIRIT_FORM)
+        .until_effect(kotl, Ef::SPIRIT_FORM);
+    let dmg = s
+        .measure(axe, |s| {
+            s.hero(kotl)
+                .cast_on(Ab::ILLUMINATE, arena_east(800))
+                .until_cast();
+            s.advance(ms(500));
+            s.hero(kotl).suicide();
+            s.advance(secs(4.0));
+        })
+        .damaged(axe)
+        .by(Inflictor::Ability(Ab::ILLUMINATE))
+        .total();
+    assert!(
+        dmg > 0,
+        "Spirit Form Illuminate ghost releases wave after death"
+    );
+}
+
+#[test]
+fn kotl_blinding_light_damage_blind_knockback_and_bkb() {
+    let (mut s, [kotl, foe]) = kotl_duel(15, &[(Ab::BLINDING_LIGHT, 4)], 450);
+    s.hero(kotl)
         .talent(TalentSlot(1))
         .talent(TalentSlot(2))
-        .root_self(secs(30.0))
-        .disarm_self(secs(30.0));
-    s.hero(foe)
-        .disarm_self(secs(30.0))
-        .item("item_black_king_bar")
-        .at(arena_east(450));
+        .root_self(secs(30.0));
 
-    let hp0 = s.view(foe).hp;
-    let x0 = s.view(foe).pos.x;
+    let (hp0, x0) = (s.view(foe).hp, s.view(foe).pos.x);
     s.hero(kotl)
-        .cast_on(AbilityId::BLINDING_LIGHT, arena_east(350))
+        .cast_on(Ab::BLINDING_LIGHT, arena_east(350))
         .until_cast();
     s.advance(secs(0.8));
     assert!(s.view(foe).hp < hp0);
-    assert!(s.view(foe).has_effect(EffectId::BLINDING_LIGHT));
-    assert!(
-        s.view(foe).pos.x > x0 + Fixed::from_int(50),
-        "Blinding Light knocks enemy away"
-    );
+    s.expect_effect(foe, Ef::BLINDING_LIGHT);
+    assert!(s.view(foe).pos.x > x0 + Fixed::from_int(50));
 
     // BKB takes Magical damage without knockback.
-    s.hero(foe)
-        .root_self(secs(10.0))
-        .at(arena_east(450))
-        .use_item("item_black_king_bar")
-        .until_cast();
+    s.hero(foe).root_self(secs(10.0)).at(arena_east(450));
+    s.activate_bkb(foe);
     s.hero(kotl).refresh();
-    let bkb_x = s.view(foe).pos.x;
-    let bkb_hp = s.view(foe).hp;
+    let (bkb_x, bkb_hp) = (s.view(foe).pos.x, s.view(foe).hp);
     s.hero(kotl)
-        .cast_on(AbilityId::BLINDING_LIGHT, arena_east(370))
+        .cast_on(Ab::BLINDING_LIGHT, arena_east(370))
         .until_cast();
     s.advance(secs(0.6));
     assert!(s.view(foe).hp < bkb_hp);
-    assert_eq!(
-        s.view(foe).pos.x,
-        bkb_x,
-        "BKB blocks Blinding Light knockback"
-    );
-
-    // 2. Chakra Magic: refuses enemy target, restores 300 mana, L25R Strong Dispels stun, reduces ally basic CD & Shrapnel charge timer by 5.5s (165t)!
-    let (mut sc, [kc, ally, sniper, foe_c]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
-                .at(ARENA_WEST)
-                .level(25)
-                .learn(AbilityId::ILLUMINATE, 4)
-                .learn(AbilityId::CHAKRA_MAGIC, 4)
-                .talent(TalentSlot(7)), // L25R Strong Dispel
-            SeatSpec::radiant(HeroId::SVEN)
-                .at(arena_east(200))
-                .level(10)
-                .learn(AbilityId::STORM_BOLT, 1),
-            SeatSpec::radiant(HeroId::SNIPER)
-                .at(arena_offset(200, 150))
-                .level(6)
-                .learn(AbilityId::SHRAPNEL, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(arena_east(500)),
-        ])
-        .build();
-    for u in [kc, ally, sniper, foe_c] {
-        sc.hero(u).root_self(secs(30.0)).disarm_self(secs(30.0));
-    }
-    sc.hero(kc)
-        .try_cast_on(AbilityId::CHAKRA_MAGIC, foe_c)
-        .expect_rejected(RejectReason::WrongTargetKind);
-
-    // Put ally Storm Bolt on CD, drain ally mana, stun ally -> L25R Chakra Magic strong-dispels stun, restores mana, cuts CD by 5.5s!
-    sc.hero(ally)
-        .cast_on(AbilityId::STORM_BOLT, foe_c)
-        .until_cast();
-    sc.hero(ally).set_pools(100, 5).stun_self(secs(2.0));
-    let cd_before = sc.view(ally).ability(AbilityId::STORM_BOLT).cooldown_left;
-    sc.hero(kc)
-        .cast_on(AbilityId::CHAKRA_MAGIC, ally)
-        .until_cast();
-    sc.advance(ms(150));
-    assert!(
-        !sc.view(ally).has_effect(EffectId::STUNNED),
-        "L25R Chakra Magic Strong Dispels"
-    );
-    assert!(sc.view(ally).mana >= 250);
-    let cd_after = sc.view(ally).ability(AbilityId::STORM_BOLT).cooldown_left;
-    assert!(
-        cd_before - cd_after >= 150,
-        "Chakra Magic L4 cuts basic ability CD by 5.5s (165t): {cd_before} -> {cd_after}"
-    );
-
-    // Chakra Magic reduces Sniper Shrapnel charge-restore timer by 5.5s (165t)!
-    sc.hero(sniper)
-        .cast_on(AbilityId::SHRAPNEL, arena_east(500))
-        .until_cast();
-    sc.advance(ms(100));
-    let restore0 = sc
-        .view(sniper)
-        .ability(AbilityId::SHRAPNEL)
-        .charge_restore_left;
-    sc.hero(kc)
-        .refresh()
-        .cast_on(AbilityId::CHAKRA_MAGIC, sniper)
-        .until_cast();
-    let restore1 = sc
-        .view(sniper)
-        .ability(AbilityId::SHRAPNEL)
-        .charge_restore_left;
-    assert!(
-        restore0 - restore1 >= 155,
-        "Chakra Magic cuts Shrapnel charge-restore timer by 165t: {restore0} -> {restore1}"
-    );
-}
-
-#[test]
-fn kotl_solar_bind_spirit_form_distance_slow_linkens_lotus_and_shard_charges() {
-    let (mut s, [kotl, foe]) =
-        TestServer::arena_duel_at(HeroId::KEEPER_OF_THE_LIGHT, HeroId::PUDGE, 450);
-    s.hero(kotl)
-        .level(20)
-        .skills(&[(AbilityId::SPIRIT_FORM, 3)])
-        .talent(TalentSlot(4))
-        .shard()
-        .root_self(secs(30.0))
-        .disarm_self(secs(30.0));
-    s.hero(foe)
-        .item(ItemId::LINKENS_SPHERE)
-        .item(ItemId::LOTUS_ORB)
-        .disarm_self(secs(30.0))
-        .at(arena_east(450));
-
-    // Outside Spirit Form, Solar Bind is hidden/not castable and does NOT spend Linken's.
-    assert!(
-        !s.view(kotl)
-            .abilities
-            .iter()
-            .any(|a| a.id == AbilityId::SOLAR_BIND && a.level.unwrap_or(0) > 0)
-            || s.view(foe).item(ItemId::LINKENS_SPHERE).cooldown_left == 0
-    );
-
-    // Enter Spirit Form -> pop Linken's (1st Shard charge), then 2nd Shard charge lands Solar Bind (-MR, distance slow)!
-    s.hero(kotl).cast(AbilityId::SPIRIT_FORM).until_cast();
-    s.advance(ms(50));
-    let mr0 = s.view(foe).magic_resist;
-    let ms0 = s.view(foe).move_speed;
-    // 1st cast blocked by Linken's Sphere -> no SOLAR_BIND, Linken's goes on CD, KotL still has 1 Shard charge left!
-    s.hero(kotl)
-        .cast_on(AbilityId::SOLAR_BIND, foe)
-        .until_cast();
-    s.advance(ms(100));
-    assert!(
-        !s.view(foe).has_effect(EffectId::SOLAR_BIND),
-        "Linken's blocks Solar Bind"
-    );
-    assert!(s.view(foe).item(ItemId::LINKENS_SPHERE).cooldown_left > 0);
-    assert!(
-        s.view(kotl).ability_ready(AbilityId::SOLAR_BIND),
-        "Shard gives 2nd Solar Bind charge"
-    );
-
-    // 2nd cast lands Solar Bind -> reduces MR, and moving intensifies slow!
-    s.hero(kotl)
-        .cast_on(AbilityId::SOLAR_BIND, foe)
-        .until_cast();
-    s.advance(ms(100));
-    assert!(s.view(foe).has_effect(EffectId::SOLAR_BIND));
-    assert!(s.view(foe).magic_resist < mr0, "Solar Bind reduces MR");
-    assert_eq!(s.view(foe).move_speed, ms0, "0 slow before moving");
-    s.hero(foe).move_to(arena_east(900));
-    s.advance(secs(1.0));
-    assert!(
-        s.view(foe).move_speed < ms0,
-        "Solar Bind slow intensifies as target moves"
-    );
-
-    // Lotus Orb reflection onto KotL wearing Linken's blocks 1st reflection, 2nd reflects incoming rank onto KotL!
-    let (mut sr, [kr, fr]) =
-        TestServer::arena_duel_at(HeroId::KEEPER_OF_THE_LIGHT, HeroId::PUDGE, 450);
-    sr.hero(kr)
-        .level(18)
-        .skills(&[(AbilityId::SPIRIT_FORM, 3)])
-        .shard()
-        .item(ItemId::LINKENS_SPHERE)
-        .root_self(secs(20.0))
-        .disarm_self(secs(20.0));
-    sr.hero(fr)
-        .item(ItemId::LOTUS_ORB)
-        .root_self(secs(20.0))
-        .disarm_self(secs(20.0))
-        .at(arena_east(450));
-    sr.hero(kr).cast(AbilityId::SPIRIT_FORM).until_cast();
-    sr.hero(fr).use_item_on(ItemId::LOTUS_ORB, fr).until_cast();
-    let kr_mr0 = sr.view(kr).magic_resist;
-    sr.hero(kr).cast_on(AbilityId::SOLAR_BIND, fr).until_cast();
-    sr.advance(ms(100));
-    assert!(
-        !sr.view(kr).has_effect(EffectId::SOLAR_BIND),
-        "KotL's Linken's blocks 1st reflection"
-    );
-    assert!(sr.view(kr).item(ItemId::LINKENS_SPHERE).cooldown_left > 0);
-    sr.hero(kr).cast_on(AbilityId::SOLAR_BIND, fr).until_cast();
-    sr.advance(ms(100));
-    assert!(
-        sr.view(kr).has_effect(EffectId::SOLAR_BIND),
-        "2nd reflection lands on KotL"
-    );
-    assert!(sr.view(kr).magic_resist < kr_mr0);
-}
-
-#[test]
-fn kotl_will_o_wisp_scepter_pulses_pull_mid_pulse_non_interrupt_per_source_and_reset() {
-    // 1. Will-O-Wisp damages, hypnotizes, and pulls enemy toward beacon; ResetHero cleans up beacon!
-    let (mut s, [kotl, foe]) =
-        TestServer::arena_duel_at(HeroId::KEEPER_OF_THE_LIGHT, HeroId::PUDGE, 400);
-    s.hero(kotl)
-        .level(18)
-        .skills(&[(AbilityId::SPIRIT_FORM, 3)])
-        .scepter()
-        .root_self(secs(20.0))
-        .disarm_self(secs(20.0));
-    s.hero(foe).disarm_self(secs(20.0)).at(arena_east(400));
-
-    let hp0 = s.view(foe).hp;
-    let x0 = s.view(foe).pos.x;
-    s.hero(kotl)
-        .cast_on(AbilityId::WILL_O_WISP, arena_east(200))
-        .until_cast();
-    s.advance(secs(1.6));
-    assert!(
-        s.view(foe).hp < hp0,
-        "Will-O-Wisp pulse deals Magical damage"
-    );
-    assert!(s.view(foe).has_effect(EffectId::WILL_O_WISP));
-    assert!(
-        s.view(foe).pos.x < x0,
-        "Will-O-Wisp pulls enemy toward beacon"
-    );
-
-    s.hero(kotl).reset_hero();
-    s.advance(ms(100));
-    assert!(
-        !s.view_of(kotl)
-            .units
-            .iter()
-            .any(|u| u.team == Team::Radiant && u.kind == UnitKind::WardCombat),
-        "ResetHero must tear down Will-O-Wisp beacon"
-    );
-
-    // 2. Two overlapping wisps hypnotize channeling CM mid-pulse WITHOUT interrupting Freezing Field
-    // (Dire ally Force Staffs channeling CM west into the active mid-pulse radius without cancelling channel!),
-    // and destroying beacon 1 keeps beacon 2's hypnosis active until beacon 2 is destroyed!
-    let (mut s2, [k2, cm, dire_ally]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::SPIRIT_FORM, 3)
-                .scepter(),
-            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN)
-                .at(arena_east(1050))
-                .level(18)
-                .learn(AbilityId::FREEZING_FIELD, 3),
-            SeatSpec::dire(HeroId::PUDGE).at(arena_east(1150)),
-        ])
-        .build();
-    s2.hero(k2).root_self(secs(20.0)).disarm_self(secs(20.0));
-    s2.hero(cm)
-        .disarm_self(secs(20.0))
-        .at(arena_east(1050))
-        .face_toward(ARENA_WEST);
-    s2.hero(dire_ally)
-        .item(ItemId::FORCE_STAFF)
-        .root_self(secs(20.0))
-        .disarm_self(secs(20.0))
-        .at(arena_east(1150));
-
-    s2.hero(k2)
-        .cast_on(AbilityId::WILL_O_WISP, arena_east(200))
-        .until_cast();
-    s2.hero(k2)
-        .refresh()
-        .cast_on(AbilityId::WILL_O_WISP, arena_offset(200, 70))
-        .until_cast();
-    let wisps: Vec<_> = s2
-        .view_of(k2)
-        .units
-        .iter()
-        .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::WardCombat)
-        .map(|u| u.id)
-        .collect();
-    assert_eq!(wisps.len(), 2);
-    // Wait 1.15s so both beacons are actively mid-pulse, then start Freezing Field outside 650u radius
-    // and have dire_ally Force Staff CM 600u west into both beacons mid-pulse!
-    s2.advance(secs(1.15));
-    s2.hero(cm).cast(AbilityId::FREEZING_FIELD).until_cast();
-    assert!(s2.view(cm).channel.is_some());
-    s2.hero(dire_ally)
-        .use_item_on(ItemId::FORCE_STAFF, cm)
-        .until_cast();
-    s2.advance(secs(0.55));
-    assert!(s2.view(cm).has_effect(EffectId::WILL_O_WISP));
-    assert!(
-        s2.view(cm).channel.is_some(),
-        "mid-pulse hypnosis does not interrupt channel"
-    );
-
-    // Destroy 1st beacon -> 2nd beacon's hypnosis remains active!
-    let w1 = s2.require_unit(k2, |u| u.id == wisps[0]);
-    let w2 = s2.require_unit(k2, |u| u.id == wisps[1]);
-    s2.hero(k2).destroy(w1);
-    s2.advance(ms(50));
-    assert!(
-        s2.view(cm).has_effect(EffectId::WILL_O_WISP),
-        "2nd beacon keeps hypnosis active"
-    );
-    s2.hero(k2).destroy(w2);
-    s2.advance(ms(50));
-    assert!(
-        !s2.view(cm).has_effect(EffectId::WILL_O_WISP),
-        "destroying 2nd beacon ends hypnosis"
-    );
-    let _ = Vec2::ZERO;
-}
-
-#[test]
-fn keeper_of_the_light_will_o_wisp_damages_enemy_lane_creeps() {
-    use bota_proto::AbilityId;
-    use bota_proto::EntityId;
-    use bota_proto::EventKind;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::Team;
-    use bota_proto::UnitKind;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::TestServer;
-    use bota_testkit::arena_east;
-    use bota_testkit::secs;
-    fn has_ability_damage(
-        s: &bota_testkit::TestServer,
-        seat: bota_testkit::SeatHandle,
-        since: bota_testkit::Checkpoint,
-        ability: AbilityId,
-        target_id: EntityId,
-    ) -> bool {
-        s.events_for(seat).since(since).all().any(|e| {
-            matches!(
-                e.kind,
-                EventKind::Damaged {
-                    target,
-                    inflictor: Some(Inflictor::Ability(ab)),
-                    amount,
-                    ..
-                } if target == target_id && ab == ability && amount > 0
-            )
-        })
-    }
-
-    let (mut s, [kotl, axe]) =
-        TestServer::arena_duel_at(HeroId::KEEPER_OF_THE_LIGHT, HeroId::AXE, 1200);
-    s.hero(kotl)
-        .level(18)
-        .max_abilities()
-        .scepter()
-        .at(ARENA_WEST)
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
-    s.hero(axe)
-        .at(arena_east(250))
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
-    let aim = s.view(axe).pos;
-    s.create_creeps(kotl, true, aim);
-    let lane_creeps: Vec<EntityId> = s
-        .view_of(kotl)
-        .units
-        .iter()
-        .filter(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
-        .map(|u| u.id)
-        .collect();
-    assert!(!lane_creeps.is_empty());
-    let axe_id = s.entity_of(kotl, axe).unwrap();
-    let mark = s.checkpoint();
-    s.hero(kotl)
-        .cast_on(AbilityId::WILL_O_WISP, aim)
-        .until_cast();
-    s.advance(secs(2.6));
-    assert!(has_ability_damage(
-        &s,
-        kotl,
-        mark,
-        AbilityId::WILL_O_WISP,
-        axe_id
-    ));
-    assert!(lane_creeps.iter().any(|&c| has_ability_damage(
-        &s,
-        kotl,
-        mark,
-        AbilityId::WILL_O_WISP,
-        c
-    )));
+    assert_eq!(s.view(foe).pos.x, bkb_x, "BKB blocks knockback");
 }
 
 #[test]
 fn kotl_blinding_light_destroys_trees_in_150_radius_on_landing() {
-    use bota_proto::AbilityId as Ab;
-    use bota_proto::Fixed;
-    use bota_proto::HeroId;
-    use bota_proto::Order;
-    use bota_proto::Vec2;
-    use bota_testkit::ScenarioBuilder;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::arena_east;
-    use bota_testkit::ms;
-    use bota_testkit::secs;
-    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
-    fn dist(a: Vec2, b: Vec2) -> i32 {
-        let raw = bota_core::isqrt64(a.distance_squared(b).max(0));
-        (raw / i64::from(Fixed::ONE.raw)) as i32
-    }
-
-    let (mut s, [kotl, axe]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .all_vision(true)
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
-                .at(ARENA)
-                .level(8)
-                .learn(Ab::BLINDING_LIGHT, 4),
-            SeatSpec::dire(HeroId::AXE).at(arena_east(300)),
-        ])
-        .build();
+    let (mut s, [kotl, axe]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(8)
+            .learn(Ab::BLINDING_LIGHT, 4),
+        Seat::dire(HeroId::AXE).east(300),
+    ])
+    .with_replay_parity()
+    .build();
     let trees = s.map_trees().to_vec();
     let dirs = [
         (1, 0),
@@ -650,34 +226,32 @@ fn kotl_blinding_light_destroys_trees_in_150_radius_on_landing() {
         (1, -1),
         (-1, -1),
     ];
+    let try_tp = |s: &mut TestServer, seat: SeatHandle, at| {
+        let ord = s.issue(
+            seat,
+            bota_client_core::IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Teleport { at },
+            }),
+        );
+        let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; 2];
+        let slice = [ord];
+        batches[seat.index()] = &slice;
+        s.step_orders_raw(&batches)[seat.index()].is_empty()
+            && s.view(seat).pos.within(at, Fixed::from_int(8))
+    };
     let mut chosen = None;
     'outer: for (idx, &tpos) in trees.iter().enumerate() {
         for (dx, dy) in dirs {
             let norm = if dx != 0 && dy != 0 { 1414 } else { 1000 };
             let step = |d: i32| Vec2::from_ints(dx * d * 1000 / norm, dy * d * 1000 / norm);
-            let land = tpos - step(125);
-            let start = land - step(400);
-            let center = start - step(100);
-            if !(115..=135).contains(&dist(land, tpos))
+            let (land, start, center) = (tpos - step(125), tpos - step(525), tpos - step(625));
+            if !(115..=135).contains(&dist_units(land, tpos))
                 || !trees
                     .iter()
-                    .all(|&other| other == tpos || dist(other, land) > 170)
+                    .all(|&o| o == tpos || dist_units(o, land) > 170)
             {
                 continue;
             }
-            let try_tp = |s: &mut bota_testkit::TestServer, seat, at| {
-                let order = s.issue(
-                    seat,
-                    bota_client_core::IssuedOrder::hero(Order::Cheat {
-                        cheat: bota_proto::Cheat::Teleport { at },
-                    }),
-                );
-                let mut batches: Vec<&[bota_proto::OutgoingOrder]> = vec![&[]; 2];
-                let slice = [order];
-                batches[seat.index()] = &slice;
-                let rej = s.step_orders_raw(&batches);
-                rej[seat.index()].is_empty() && s.view(seat).pos.within(at, Fixed::from_int(8))
-            };
             if try_tp(&mut s, kotl, center)
                 && try_tp(&mut s, axe, land)
                 && try_tp(&mut s, axe, start)
@@ -695,100 +269,60 @@ fn kotl_blinding_light_destroys_trees_in_150_radius_on_landing() {
         .cast_on(Ab::BLINDING_LIGHT, cast_at)
         .until_cast();
     s.advance(secs(1.2));
-    let landed_dist = dist(s.view(axe).pos, tree_pos);
+    let landed_dist = dist_units(s.view(axe).pos, tree_pos);
     assert!(
         (105..=145).contains(&landed_dist),
-        "Axe landed {landed_dist}u from tree"
+        "landed {landed_dist}u from tree"
     );
-    assert!(
-        s.view_of(kotl).felled_trees.contains(&tree_idx),
-        "Blinding Light destroys tree within 150u of landing"
-    );
+    assert!(s.view_of(kotl).felled_trees.contains(&tree_idx));
     assert!(
         s.view_of(kotl)
             .felled_trees
             .iter()
-            .all(|&idx| dist(trees[idx as usize], s.view(axe).pos) <= 160),
-        "Blinding Light must not fell trees outside 150u"
+            .all(|&idx| dist_units(trees[idx as usize], s.view(axe).pos) <= 160)
     );
 }
 
 #[test]
-fn kotl_spirit_form_illuminate_ghost_releases_wave_after_kotl_dies() {
-    use bota_proto::AbilityId as Ab;
-    use bota_proto::EffectId as Ef;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::Vec2;
-    use bota_testkit::ScenarioBuilder;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::arena_east;
-    use bota_testkit::ms;
-    use bota_testkit::secs;
-    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
-
-    let (mut s, [kotl, axe]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .all_vision(true)
-        .seats([
-            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
-                .at(ARENA)
-                .level(8)
-                .learn(Ab::ILLUMINATE, 3)
-                .learn(Ab::SPIRIT_FORM, 1),
-            SeatSpec::dire(HeroId::AXE).at(arena_east(800)),
-        ])
-        .build();
+fn kotl_chakra_magic_strong_dispel_cdr_and_charge_restore() {
+    let (mut s, [kotl, ally, sniper, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(25)
+            .skills(&[(Ab::ILLUMINATE, 4), (Ab::CHAKRA_MAGIC, 4)])
+            .talent(TalentSlot(7)), // L25R Strong Dispel
+        Seat::rad(HeroId::SVEN)
+            .east(200)
+            .level(10)
+            .learn(Ab::STORM_BOLT, 1),
+        Seat::rad(HeroId::SNIPER)
+            .offset(200, 150)
+            .level(6)
+            .learn(Ab::SHRAPNEL, 1),
+        Seat::dire(HeroId::PUDGE).east(500),
+    ])
+    .passive()
+    .build();
+    for u in [kotl, ally, sniper, foe] {
+        s.hero(u).root_self(secs(30.0));
+    }
     s.hero(kotl)
-        .cast(Ab::SPIRIT_FORM)
-        .until_effect(kotl, Ef::SPIRIT_FORM);
-    let m0 = s.checkpoint();
-    s.hero(kotl)
-        .cast_on(Ab::ILLUMINATE, arena_east(800))
-        .until_cast();
-    s.advance(ms(500));
-    s.hero(kotl).suicide();
-    s.advance(secs(4.0));
-    let dmg = s
-        .events_for(axe)
-        .since(m0)
-        .damaged(axe)
-        .by(Inflictor::Ability(Ab::ILLUMINATE))
-        .total();
-    assert!(
-        dmg > 0,
-        "Spirit Form Illuminate ghost still releases wave after KotL dies"
-    );
-}
+        .try_cast_on(Ab::CHAKRA_MAGIC, foe)
+        .expect_rejected(RejectReason::WrongTargetKind);
 
-#[test]
-fn kotl_chakra_magic_reduces_charge_restore_time_of_basic_abilities() {
-    use bota_proto::AbilityId as Ab;
-    use bota_proto::HeroId;
-    use bota_proto::Vec2;
-    use bota_testkit::ScenarioBuilder;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::arena_east;
-    use bota_testkit::ms;
-    use bota_testkit::secs;
-    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+    // Ally Storm Bolt on CD + drained mana + stun -> L25R Chakra Magic strong-dispels, restores mana, cuts CD by 5.5s.
+    s.hero(ally).cast_on(Ab::STORM_BOLT, foe).until_cast();
+    s.hero(ally).set_pools(100, 5).stun_self(secs(2.0));
+    let cd_before = s.view(ally).ability(Ab::STORM_BOLT).cooldown_left;
+    s.hero(kotl).cast_on(Ab::CHAKRA_MAGIC, ally).until_cast();
+    s.advance(ms(150));
+    s.expect_no_effect(ally, Ef::STUNNED);
+    assert!(s.view(ally).mana >= 250);
+    let cd_after = s.view(ally).ability(Ab::STORM_BOLT).cooldown_left;
+    assert!(cd_before - cd_after >= 150, "{cd_before} -> {cd_after}");
 
-    let (mut s, [kotl, sniper, _axe]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .all_vision(true)
-        .seats([
-            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
-                .at(ARENA)
-                .level(8)
-                .learn(Ab::CHAKRA_MAGIC, 4),
-            SeatSpec::radiant(HeroId::SNIPER)
-                .at(arena_east(200))
-                .learn(Ab::SHRAPNEL, 1),
-            SeatSpec::dire(HeroId::AXE).at(arena_east(2000)),
-        ])
-        .build();
+    // R4 Chakra Magic cuts Sniper Shrapnel charge-restore timer by 5.5s.
     s.hero(sniper)
-        .cast_on(Ab::SHRAPNEL, arena_east(600))
+        .cast_on(Ab::SHRAPNEL, arena_east(500))
         .until_cast();
     s.advance(ms(200));
     let before = s
@@ -796,7 +330,10 @@ fn kotl_chakra_magic_reduces_charge_restore_time_of_basic_abilities() {
         .ability_charge_restore_remaining(Ab::SHRAPNEL);
     let t0 = s.game_time();
     assert!(before > secs(25.0));
-    s.hero(kotl).cast_on(Ab::CHAKRA_MAGIC, sniper).until_cast();
+    s.hero(kotl)
+        .refresh_hero(true, true)
+        .cast_on(Ab::CHAKRA_MAGIC, sniper)
+        .until_cast();
     s.advance(ms(300));
     let after = s
         .view(sniper)
@@ -810,31 +347,204 @@ fn kotl_chakra_magic_reduces_charge_restore_time_of_basic_abilities() {
 }
 
 #[test]
-fn kotl_will_o_wisp_hypnotizes_and_pulls_enemy_creeps() {
-    use bota_proto::AbilityId as Ab;
-    use bota_proto::EffectId as Ef;
-    use bota_proto::HeroId;
-    use bota_proto::Vec2;
-    use bota_testkit::ScenarioBuilder;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::arena_east;
-    use bota_testkit::secs;
-    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
+fn kotl_solar_bind_spirit_form_shard_charges_linkens_and_distance_slow() {
+    let (mut s, [kotl, foe]) = kotl_duel(20, &[(Ab::SPIRIT_FORM, 3)], 450);
+    s.hero(kotl)
+        .talent(TalentSlot(4))
+        .shard()
+        .root_self(secs(30.0));
+    s.hero(foe).item(ItemId::LINKENS_SPHERE);
 
-    let (mut s, [kotl, _axe]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .all_vision(true)
-        .seats([
-            SeatSpec::radiant(HeroId::KEEPER_OF_THE_LIGHT)
-                .at(ARENA)
-                .level(7)
-                .scepter(),
-            SeatSpec::dire(HeroId::AXE).at(arena_east(3000)),
-        ])
-        .build();
-    let creeps = s.spawn_wave_creeps_at(kotl, true, arena_east(260));
-    let creep = creeps[0];
-    s.hero(kotl).cast_on(Ab::WILL_O_WISP, ARENA).until_cast();
+    // Outside Spirit Form, Solar Bind is hidden/not castable and does NOT spend Linken's.
+    assert!(
+        !s.view(kotl)
+            .abilities
+            .iter()
+            .any(|a| a.id == Ab::SOLAR_BIND && a.level.unwrap_or(0) > 0)
+            || s.view(foe).item_ready(ItemId::LINKENS_SPHERE)
+    );
+
+    s.hero(kotl)
+        .cast(Ab::SPIRIT_FORM)
+        .until_effect(kotl, Ef::SPIRIT_FORM);
+    let (mr0, ms0) = (s.view(foe).magic_resist, s.view(foe).move_speed);
+    // 1st Shard charge blocked by Linken's -> no SOLAR_BIND, Linken's on CD, 2nd Shard charge ready.
+    s.hero(kotl).cast_on(Ab::SOLAR_BIND, foe).until_cast();
+    s.advance(ms(100));
+    s.expect_no_effect(foe, Ef::SOLAR_BIND);
+    assert!(!s.view(foe).item_ready(ItemId::LINKENS_SPHERE));
+    assert!(s.view(kotl).ability_ready(Ab::SOLAR_BIND));
+
+    // 2nd charge lands Solar Bind -> reduces MR, and moving intensifies slow.
+    s.hero(kotl)
+        .cast_on(Ab::SOLAR_BIND, foe)
+        .until_effect(foe, Ef::SOLAR_BIND);
+    assert!(s.view(foe).magic_resist < mr0);
+    assert_eq!(s.view(foe).move_speed, ms0, "0 slow before moving");
+    s.hero(foe).move_to(arena_east(900));
+    s.advance(secs(1.0));
+    assert!(s.view(foe).move_speed < ms0);
+}
+
+#[test]
+fn kotl_solar_bind_lotus_reflection_and_linkens() {
+    let (mut s, [kotl, foe]) = kotl_duel(18, &[(Ab::SPIRIT_FORM, 3)], 450);
+    s.hero(kotl)
+        .shard()
+        .item(ItemId::LINKENS_SPHERE)
+        .root_self(secs(20.0));
+    s.hero(foe).root_self(secs(20.0));
+    s.hero(kotl).cast(Ab::SPIRIT_FORM).until_cast();
+    s.activate_lotus(foe);
+
+    let mr0 = s.view(kotl).magic_resist;
+    s.hero(kotl).cast_on(Ab::SOLAR_BIND, foe).until_cast();
+    s.advance(ms(100));
+    s.expect_no_effect(kotl, Ef::SOLAR_BIND);
+    assert!(!s.view(kotl).item_ready(ItemId::LINKENS_SPHERE));
+    s.hero(kotl)
+        .cast_on(Ab::SOLAR_BIND, foe)
+        .until_effect(kotl, Ef::SOLAR_BIND);
+    assert!(s.view(kotl).magic_resist < mr0);
+}
+
+#[test]
+fn kotl_will_o_wisp_scepter_pulses_pull_and_reset() {
+    let (mut s, [kotl, foe]) = kotl_duel(18, &[(Ab::SPIRIT_FORM, 3)], 400);
+    s.hero(kotl).scepter().root_self(secs(20.0));
+
+    let (hp0, x0) = (s.view(foe).hp, s.view(foe).pos.x);
+    s.hero(kotl)
+        .cast_on(Ab::WILL_O_WISP, arena_east(200))
+        .until_cast();
+    s.advance(secs(1.6));
+    assert!(s.view(foe).hp < hp0);
+    s.expect_effect(foe, Ef::WILL_O_WISP);
+    assert!(s.view(foe).pos.x < x0, "Will-O-Wisp pulls toward beacon");
+
+    s.hero(kotl).reset_hero();
+    s.advance(ms(100));
+    assert!(
+        !s.view_of(kotl)
+            .units
+            .iter()
+            .any(|u| u.team == Team::Radiant && u.kind == UnitKind::WardCombat),
+        "ResetHero must tear down Will-O-Wisp beacon"
+    );
+}
+
+#[test]
+fn kotl_will_o_wisp_overlapping_mid_pulse_non_interrupt_and_per_source_hypnosis() {
+    let (mut s, [kotl, cm, dire_ally]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(18)
+            .learn(Ab::SPIRIT_FORM, 3)
+            .scepter(),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(1050)
+            .level(18)
+            .learn(Ab::FREEZING_FIELD, 3)
+            .facing(ARENA_WEST),
+        Seat::dire(HeroId::PUDGE)
+            .east(1150)
+            .item(ItemId::FORCE_STAFF),
+    ])
+    .passive()
+    .build();
+    s.hero(kotl).root_self(secs(20.0));
+    s.hero(dire_ally).root_self(secs(20.0));
+
+    s.hero(kotl)
+        .cast_on(Ab::WILL_O_WISP, arena_east(200))
+        .until_cast()
+        .refresh()
+        .cast_on(Ab::WILL_O_WISP, arena_offset(200, 70))
+        .until_cast();
+    let wisps: Vec<_> = s
+        .view_of(kotl)
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::WardCombat)
+        .map(|u| u.id)
+        .collect();
+    assert_eq!(wisps.len(), 2);
+
+    // Wait 1.15s so both beacons are actively mid-pulse, then Force Staff channeling CM into both beacons.
+    s.advance(secs(1.15));
+    s.hero(cm).cast(Ab::FREEZING_FIELD).until_cast();
+    assert!(s.view(cm).channel.is_some());
+    s.hero(dire_ally)
+        .use_item_on(ItemId::FORCE_STAFF, cm)
+        .until_cast();
+    s.advance(secs(0.55));
+    s.expect_effect(cm, Ef::WILL_O_WISP);
+    assert!(
+        s.view(cm).channel.is_some(),
+        "mid-pulse hypnosis keeps channel"
+    );
+
+    // Destroying beacon 1 keeps beacon 2's hypnosis active until beacon 2 is destroyed.
+    let w1 = s.require_unit(kotl, |u| u.id == wisps[0]);
+    let w2 = s.require_unit(kotl, |u| u.id == wisps[1]);
+    s.hero(kotl).destroy(w1);
+    s.advance(ms(50));
+    s.expect_effect(cm, Ef::WILL_O_WISP);
+    s.hero(kotl).destroy(w2);
+    s.advance(ms(50));
+    s.expect_no_effect(cm, Ef::WILL_O_WISP);
+}
+
+#[test]
+fn keeper_of_the_light_will_o_wisp_damages_enemy_lane_creeps() {
+    let (mut s, [kotl, axe]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(18)
+            .max_abilities()
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .build();
+    s.hero(kotl).root_self(secs(10.0));
+    s.hero(axe).root_self(secs(10.0));
+    let aim = s.view(axe).pos;
+    s.create_creeps(kotl, true, aim);
+    let lane_creeps: Vec<EntityId> = s
+        .view_of(kotl)
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
+        .map(|u| u.id)
+        .collect();
+    assert!(!lane_creeps.is_empty());
+
+    let log = s.measure(kotl, |s| {
+        s.hero(kotl).cast_on(Ab::WILL_O_WISP, aim).until_cast();
+        s.advance(secs(2.6));
+    });
+    log.damaged(axe)
+        .by_ability(Ab::WILL_O_WISP)
+        .positive()
+        .assert_any();
+    assert!(lane_creeps.iter().any(|&c| {
+        log.damaged_unit(c)
+            .by_ability(Ab::WILL_O_WISP)
+            .positive()
+            .any()
+    }));
+}
+
+#[test]
+fn kotl_will_o_wisp_hypnotizes_and_pulls_enemy_creeps() {
+    let (mut s, [kotl, _]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT).level(7).scepter(),
+        Seat::dire(HeroId::AXE).east(3000),
+    ])
+    .build();
+    let creep = s.spawn_wave_creeps_at(kotl, true, arena_east(260))[0];
+    s.hero(kotl)
+        .cast_on(Ab::WILL_O_WISP, ARENA_WEST)
+        .until_cast();
     s.wait_until(secs(2.0), "Will-O-Wisp hypnotizes enemy creep", |s| {
         s.try_unit_view(creep)
             .is_some_and(|u| u.has_effect(Ef::WILL_O_WISP))
