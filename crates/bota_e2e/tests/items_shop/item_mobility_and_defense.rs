@@ -14,17 +14,16 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, neutral_tier_of, secs};
 
-use super::{item, spaced_duel, team_arena};
-
+use bota_testkit::item;
 // =============================================================================
 // 1. Blink Upgrades, Force Staff, Hurricane Pike, Harpoon & Caduceus
 // =============================================================================
 
 #[test]
-fn wave_c_blink_upgrades_force_staff_pike_harpoon_and_caduceus() {
+fn blink_upgrades_force_staff_pike_harpoon_and_caduceus() {
     // 1. Arcane Blink (+250 HP, +100 MP, 9s CD), Swift Blink (phased, +35 Agi, +MS),
     //    Overwhelming Blink (Str burst + slow + DoT; under BKB deals reduced magic while slow stays dormant!).
-    let (mut s, [hero, _foe]) = spaced_duel(HeroId::LION, HeroId::PUDGE, 700);
+    let (mut s, [hero, _foe]) = TestServer::arena_duel_at(HeroId::LION, HeroId::PUDGE, 700);
     s.hero(hero)
         .level(15)
         .item("item_arcane_blink")
@@ -46,7 +45,7 @@ fn wave_c_blink_upgrades_force_staff_pike_harpoon_and_caduceus() {
     let ab_cd = s.view(hero).item_cooldown("item_arcane_blink");
     assert!(ab_cd >= secs(8.5) && ab_cd <= secs(9.2));
 
-    let (mut s_sw, [sven, _]) = spaced_duel(HeroId::SVEN, HeroId::PUDGE, 800);
+    let (mut s_sw, [sven, _]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::PUDGE, 800);
     s_sw.hero(sven).item("item_swift_blink");
     let (ms_sw0, as_sw0) = (s_sw.view(sven).move_speed, s_sw.view(sven).attack_speed);
     s_sw.hero(sven)
@@ -61,7 +60,7 @@ fn wave_c_blink_upgrades_force_staff_pike_harpoon_and_caduceus() {
         "Swift Blink grants +35 Agi (+35 AS)"
     );
 
-    let (mut s_ov, [pudge, target]) = spaced_duel(HeroId::PUDGE, HeroId::LION, 500);
+    let (mut s_ov, [pudge, target]) = TestServer::arena_duel_at(HeroId::PUDGE, HeroId::LION, 500);
     s_ov.hero(pudge).item("item_overwhelming_blink");
     s_ov.hero(target).spell_immune(secs(1.0));
     let (t_hp0, t_ms_bkb) = (s_ov.view(target).hp, s_ov.view(target).move_speed);
@@ -95,7 +94,7 @@ fn wave_c_blink_upgrades_force_staff_pike_harpoon_and_caduceus() {
     );
 
     // 2. Force Staff: pushes 600 along facing, fells planted tree; enemy cast at 800u (within 850u enemy range) casts without walking!
-    let (mut sf, [lion_f, foe_f]) = spaced_duel(HeroId::LION, HeroId::PUDGE, 800);
+    let (mut sf, [lion_f, foe_f]) = TestServer::arena_duel_at(HeroId::LION, HeroId::PUDGE, 800);
     sf.hero(lion_f).level(15).item("item_force_staff");
     let start_f = sf.view(lion_f).pos;
     let foe_f0 = sf.view(foe_f).pos;
@@ -149,7 +148,8 @@ fn wave_c_blink_upgrades_force_staff_pike_harpoon_and_caduceus() {
     );
 
     // 3. Hurricane Pike: ordered on enemy at 550u walks into 425u enemy range, pushes both apart & grants unlimited-range attacks!
-    let (mut sp, [sf_p, foe_p]) = spaced_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE, 550);
+    let (mut sp, [sf_p, foe_p]) =
+        TestServer::arena_duel_at(HeroId::SHADOW_FIEND, HeroId::PUDGE, 550);
     sp.hero(sf_p).level(15).item("item_hurricane_pike");
     sp.hero(sf_p)
         .use_item_on("item_hurricane_pike", foe_p)
@@ -168,7 +168,7 @@ fn wave_c_blink_upgrades_force_staff_pike_harpoon_and_caduceus() {
     );
 
     // 4. Harpoon: pulls caster & enemy together + Echo Strike 100% slow (0 AS slow); tree target pulls caster to tree!
-    let (mut sh, [sven_h, foe_h]) = spaced_duel(HeroId::SVEN, HeroId::LION, 550);
+    let (mut sh, [sven_h, foe_h]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::LION, 550);
     sh.hero(sven_h).level(15).item("item_harpoon");
     sh.hero(sven_h)
         .use_item_on("item_harpoon", foe_h)
@@ -279,10 +279,15 @@ fn wave_c_blink_upgrades_force_staff_pike_harpoon_and_caduceus() {
 // =============================================================================
 
 #[test]
-fn wave_c_cyclone_wind_waker_linkens_lotus_and_nullifier_interactions() {
+fn cyclone_wind_waker_linkens_lotus_and_nullifier_interactions() {
     // 1. Eul's Scepter (rejects allies, self basic dispel + invuln + 0 drop dmg + friendly buff survives ally dispel,
     //    enemy cast deals 50 drop dmg) & Wind Waker (casts on ally, self-cyclone moves at 300 MS)!
-    let (mut s, [lion, foe, ally]) = team_arena(HeroId::LION, HeroId::PUDGE, HeroId::SVEN);
+    let (mut s, [lion, foe, ally]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::LION),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::SVEN).offset(0, 120),
+    ])
+    .build();
     s.hero(lion).level(15).item("item_cyclone");
     s.hero(foe).at(ARENA_WEST + Vec2::from_ints(300, 0));
     let cyc_slot = s.view(lion).slot_of("item_cyclone").unwrap();
@@ -324,7 +329,12 @@ fn wave_c_cyclone_wind_waker_linkens_lotus_and_nullifier_interactions() {
         "Eul's enemy cyclone deals drop damage on landing"
     );
 
-    let (mut sw, [lw, _fw, aw]) = team_arena(HeroId::LION, HeroId::PUDGE, HeroId::SVEN);
+    let (mut sw, [lw, _fw, aw]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::LION),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::SVEN).offset(0, 120),
+    ])
+    .build();
     sw.hero(lw).level(15).item("item_wind_waker");
     sw.hero(lw).use_item_on("item_wind_waker", aw).until_cast();
     assert!(
@@ -530,7 +540,7 @@ fn wave_c_cyclone_wind_waker_linkens_lotus_and_nullifier_interactions() {
 // =============================================================================
 
 #[test]
-fn wave_c_invisibility_dust_gem_deward_and_smoke_of_deceit() {
+fn invisibility_dust_gem_deward_and_smoke_of_deceit() {
     // 1. Shadow Amulet (-35% MS fade -> invis), Glimmer Cape (+20 flat MS, 375 barrier, re-fades after cast,
     //    barrier kept under Shadow Blade), Shadow Blade (+175 backstab, kept under ally Glimmer),
     //    Silver Edge (+300 backstab + Break; Evolved boosts Break to 6s, Curio does NOT)!
@@ -582,7 +592,7 @@ fn wave_c_invisibility_dust_gem_deward_and_smoke_of_deceit() {
     );
 
     // Shadow Blade (+175 backstab) & Silver Edge (+300 backstab + Break; Evolved = 6s Break, Curio = 5s Break)!
-    let (mut s_sb, [sven_sb, foe_sb]) = spaced_duel(HeroId::SVEN, HeroId::PUDGE, 100);
+    let (mut s_sb, [sven_sb, foe_sb]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::PUDGE, 100);
     s_sb.hero(sven_sb)
         .item(ItemId::SHADOW_BLADE)
         .use_item(ItemId::SHADOW_BLADE)

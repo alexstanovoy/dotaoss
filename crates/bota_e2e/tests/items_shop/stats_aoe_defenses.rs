@@ -16,8 +16,6 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
 
-use super::{duel, fountain_duel, spaced_duel};
-
 // =============================================================================
 // 1. Item Numbers, Stat Lineages, Cast Range, CDR, Heart, Lifesteal & Restoration
 // =============================================================================
@@ -26,18 +24,18 @@ use super::{duel, fountain_duel, spaced_duel};
 fn stat_items_melee_vs_ranged_phase_treads_blink_lens_and_faerie_fire() {
     // 1. Phase Boots & Quelling Blade melee vs ranged differences (+10% phased MS ranged vs +20% melee;
     //    two Quelling Blades quell as one); Power Treads builds from Belt/Band/Robe.
-    let (mut s, [melee, ranged]) = spaced_duel(HeroId::SVEN, HeroId::LINA, 250);
+    let (mut s, [melee, ranged]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::LINA, 250);
     let m_ms0 = s.view(melee).move_speed;
     let r_ms0 = s.view(ranged).move_speed;
-    s.hero(melee).item(super::item("item_phase_boots"));
-    s.hero(ranged).item(super::item("item_phase_boots"));
+    s.hero(melee).item(bota_testkit::item("item_phase_boots"));
+    s.hero(ranged).item(bota_testkit::item("item_phase_boots"));
     let m_base = s.view(melee).move_speed;
     let r_base = s.view(ranged).move_speed;
     s.hero(melee)
-        .use_item(super::item("item_phase_boots"))
+        .use_item(bota_testkit::item("item_phase_boots"))
         .until_cast();
     s.hero(ranged)
-        .use_item(super::item("item_phase_boots"))
+        .use_item(bota_testkit::item("item_phase_boots"))
         .until_cast();
     // Melee gets +20%, ranged gets +10%.
     let m_pct = (s.view(melee).move_speed - m_base).to_f32() / m_base.to_f32();
@@ -54,7 +52,7 @@ fn stat_items_melee_vs_ranged_phase_treads_blink_lens_and_faerie_fire() {
 
     // 2. Blink Dagger past 1200 lands at 1200 without walking (no pre-7.42 960 penalty),
     //    and Aether Lens extends Blink range (+200 in 7.42a -> lands 1300+ off)!
-    let (mut s2, [hero, foe]) = duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s2, [hero, foe]) = TestServer::arena_duel(HeroId::SVEN, HeroId::PUDGE);
     s2.hero(hero).item(ItemId::BLINK_DAGGER);
     let p0 = s2.view(hero).pos;
     let mk = s2.checkpoint();
@@ -76,7 +74,7 @@ fn stat_items_melee_vs_ranged_phase_treads_blink_lens_and_faerie_fire() {
     s2.hero(hero)
         .at(p0)
         .refresh()
-        .item(super::item("item_aether_lens"));
+        .item(bota_testkit::item("item_aether_lens"));
     s2.hero(hero)
         .use_item_on(ItemId::BLINK_DAGGER, p0 + Vec2::from_ints(-1300, 0))
         .until_cast();
@@ -87,14 +85,14 @@ fn stat_items_melee_vs_ranged_phase_treads_blink_lens_and_faerie_fire() {
     );
 
     // 3. Faerie Fire adds +2 damage passively and restores 85 HP immediately on use.
-    let (mut s3, [h3, _]) = duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s3, [h3, _]) = TestServer::arena_duel(HeroId::SVEN, HeroId::PUDGE);
     let dmg0 = s3.view(h3).attack_damage;
-    s3.hero(h3).item(super::item("item_faerie_fire"));
+    s3.hero(h3).item(bota_testkit::item("item_faerie_fire"));
     assert_eq!(s3.view(h3).attack_damage, dmg0 + 2);
     s3.hero(h3).set_pools(40, 100);
     let hp0 = s3.view(h3).hp;
     s3.hero(h3)
-        .use_item(super::item("item_faerie_fire"))
+        .use_item(bota_testkit::item("item_faerie_fire"))
         .until_cast();
     assert!(s3.view(h3).hp >= hp0 + 84);
     assert_eq!(s3.view(h3).attack_damage, dmg0);
@@ -118,11 +116,12 @@ fn yasha_sange_kaya_lineages_octarine_dragon_lance_heart_cloak_and_restoration_s
     // 1. Two Yashas do NOT stack MS; Yasha + Phase add rather than multiply; SnY beats Yasha (once, better);
     //    different lineages (Yasha + Sange + Kaya) each count!
     let base_ms = s.view(hero).move_speed.to_f32();
-    s.hero(hero).item(super::item("item_yasha"));
+    s.hero(hero).item(bota_testkit::item("item_yasha"));
     let ms_y1 = s.view(hero).move_speed;
-    s.hero(hero).item(super::item("item_yasha"));
+    s.hero(hero).item(bota_testkit::item("item_yasha"));
     assert_eq!(s.view(hero).move_speed, ms_y1, "two Yashas count once");
-    s.hero(hero).item(super::item("item_sange_and_yasha"));
+    s.hero(hero)
+        .item(bota_testkit::item("item_sange_and_yasha"));
     let ms_sny = s.view(hero).move_speed;
     assert!(
         ms_sny > ms_y1,
@@ -167,7 +166,7 @@ fn yasha_sange_kaya_lineages_octarine_dragon_lance_heart_cloak_and_restoration_s
     s2.hero(sf).cast(AbilityId::RAZE_NEAR).until_cast();
     let dmg_base = s2.events_for(sf).since(m0).damaged(pudge).total();
     // Add Kaya -> +6% spell amp; second Kaya adds nothing!
-    s2.hero(sf).refresh().item(super::item("item_kaya"));
+    s2.hero(sf).refresh().item(bota_testkit::item("item_kaya"));
     s2.hero(pudge).refresh();
     s2.advance(secs(8.5)); // let raze stack expire
     let m1 = s2.checkpoint();
@@ -177,7 +176,7 @@ fn yasha_sange_kaya_lineages_octarine_dragon_lance_heart_cloak_and_restoration_s
         dmg_k1 > dmg_base,
         "Kaya amplifies Raze ({dmg_k1} > {dmg_base})"
     );
-    s2.hero(sf).refresh().item(super::item("item_kaya"));
+    s2.hero(sf).refresh().item(bota_testkit::item("item_kaya"));
     s2.hero(pudge).refresh();
     s2.advance(secs(8.5));
     let m2 = s2.checkpoint();
@@ -194,8 +193,8 @@ fn yasha_sange_kaya_lineages_octarine_dragon_lance_heart_cloak_and_restoration_s
                 .at(ARENA_WEST)
                 .level(15)
                 .learn(AbilityId::RAZE_NEAR, 4)
-                .item(super::item("item_kaya_and_sange"))
-                .item(super::item("item_octarine_core")),
+                .item(bota_testkit::item("item_kaya_and_sange"))
+                .item(bota_testkit::item("item_octarine_core")),
             SeatSpec::dire(HeroId::PUDGE).at(ARENA_EAST),
         ])
         .build();
@@ -224,14 +223,14 @@ fn yasha_sange_kaya_lineages_octarine_dragon_lance_heart_cloak_and_restoration_s
     assert!((210..=220).contains(&cd_oct), "Octarine 20% CDR: {cd_oct}");
 
     // 3. Dragon Lance lengthens ranged attack (+130) & melee (+25) ONCE; Heart missing-HP regen ONCE!
-    let (mut s4, [lina, sven]) = duel(HeroId::LINA, HeroId::SVEN);
+    let (mut s4, [lina, sven]) = TestServer::arena_duel(HeroId::LINA, HeroId::SVEN);
     let lr0 = s4.view(lina).attack_range;
     let mr0 = s4.view(sven).attack_range;
-    s4.hero(lina).item(super::item("item_dragon_lance"));
-    s4.hero(sven).item(super::item("item_dragon_lance"));
+    s4.hero(lina).item(bota_testkit::item("item_dragon_lance"));
+    s4.hero(sven).item(bota_testkit::item("item_dragon_lance"));
     assert_eq!(s4.view(lina).attack_range, lr0 + Fixed::from_int(130));
     assert_eq!(s4.view(sven).attack_range, mr0 + Fixed::from_int(25));
-    s4.hero(lina).item(super::item("item_dragon_lance"));
+    s4.hero(lina).item(bota_testkit::item("item_dragon_lance"));
     assert_eq!(
         s4.view(lina).attack_range,
         lr0 + Fixed::from_int(130),
@@ -239,7 +238,7 @@ fn yasha_sange_kaya_lineages_octarine_dragon_lance_heart_cloak_and_restoration_s
     );
     // Heart missing HP regen scales with missing HP and does not double-stack!
     s4.hero(sven)
-        .item(super::item("item_heart"))
+        .item(bota_testkit::item("item_heart"))
         .set_pools(50, 100);
     let reg_h1 = s4.view(sven).hp_regen;
     s4.hero(sven).set_pools(100, 100);
@@ -250,14 +249,16 @@ fn yasha_sange_kaya_lineages_octarine_dragon_lance_heart_cloak_and_restoration_s
     );
 
     // 4. Cloak magic resistance stacks multiplicatively on real hero, NOT on illusions!
-    let (mut s5, [h5, f5]) = duel(HeroId::SVEN, HeroId::LINA);
+    let (mut s5, [h5, f5]) = TestServer::arena_duel(HeroId::SVEN, HeroId::LINA);
     let base_mr = s5.view(h5).magic_resist;
     s5.hero(h5)
-        .item(super::item("item_cloak"))
-        .item(super::item("item_manta"));
+        .item(bota_testkit::item("item_cloak"))
+        .item(bota_testkit::item("item_manta"));
     let hero_mr = s5.view(h5).magic_resist;
     assert!(hero_mr > base_mr && hero_mr > Fixed::from_ratio(30, 100));
-    s5.hero(h5).use_item(super::item("item_manta")).until_cast();
+    s5.hero(h5)
+        .use_item(bota_testkit::item("item_manta"))
+        .until_cast();
     s5.advance(ms(200));
     let ill = s5
         .view(h5)
@@ -284,7 +285,7 @@ fn lifesteal_and_spell_lifesteal_rules_morbid_mask_and_voodoo_mask() {
                 .at(ARENA_WEST)
                 .level(15)
                 .item(ItemId::MORBID_MASK)
-                .item(super::item("item_rapier")),
+                .item(bota_testkit::item("item_rapier")),
             SeatSpec::dire(HeroId::PUDGE)
                 .at(ARENA_WEST + Vec2::from_ints(100, 0))
                 .level(15),
@@ -328,7 +329,7 @@ fn lifesteal_and_spell_lifesteal_rules_morbid_mask_and_voodoo_mask() {
                 .at(ARENA_WEST)
                 .level(15)
                 .learn(AbilityId::RAZE_NEAR, 4)
-                .item(super::item("item_voodoo_mask")),
+                .item(bota_testkit::item("item_voodoo_mask")),
             SeatSpec::dire(HeroId::PUDGE)
                 .at(ARENA_WEST + Vec2::from_ints(200, 0))
                 .level(15),
@@ -354,7 +355,7 @@ fn lifesteal_and_spell_lifesteal_rules_morbid_mask_and_voodoo_mask() {
                 .at(ARENA_WEST)
                 .level(15)
                 .learn(AbilityId::LASER, 4)
-                .item(super::item("item_voodoo_mask")),
+                .item(bota_testkit::item("item_voodoo_mask")),
             SeatSpec::dire(HeroId::PUDGE).at(ARENA_EAST).level(15),
         ])
         .build();
@@ -407,7 +408,7 @@ fn aoe_chasm_stone_shivas_guard_non_stacking_widening_and_out_of_world_return() 
 
     // Equip Chasm Stone (+40 AoE -> 340u radius) -> Blood Grenade now hits foe 325u from aim!
     s.hero(sf)
-        .item(super::item("item_chasm_stone"))
+        .item(bota_testkit::item("item_chasm_stone"))
         .item(ItemId::BLOOD_GRENADE)
         .refresh();
     let m1 = s.checkpoint();
@@ -424,7 +425,7 @@ fn aoe_chasm_stone_shivas_guard_non_stacking_widening_and_out_of_world_return() 
     // Two Chasm Stones do NOT stack (+40 only, not +80): let previous DoT expire, move foe to 360u -> misses!
     s.advance(secs(5.5));
     s.hero(sf)
-        .item(super::item("item_chasm_stone"))
+        .item(bota_testkit::item("item_chasm_stone"))
         .item(ItemId::BLOOD_GRENADE)
         .refresh();
     s.hero(foe).at(aim + Vec2::from_ints(360, 0));
@@ -447,7 +448,7 @@ fn aoe_chasm_stone_shivas_guard_non_stacking_widening_and_out_of_world_return() 
             SeatSpec::radiant(HeroId::SHADOW_FIEND)
                 .at(ARENA_WEST)
                 .level(15)
-                .item(super::item("item_shivas_guard")),
+                .item(bota_testkit::item("item_shivas_guard")),
             SeatSpec::dire(HeroId::PUCK)
                 .at(ARENA_WEST + Vec2::from_ints(300, 0))
                 .level(6)
@@ -458,7 +459,7 @@ fn aoe_chasm_stone_shivas_guard_non_stacking_widening_and_out_of_world_return() 
     let m_sh = s2.checkpoint();
     s2.hero(puck).cast(AbilityId::PHASE_SHIFT).until_cast();
     s2.hero(sf2)
-        .use_item(super::item("item_shivas_guard"))
+        .use_item(bota_testkit::item("item_shivas_guard"))
         .until_cast();
     // Phase Shift lasts 0.75s at rank 1; Arctic Blast travels at 400u/s to 900u (840+60) -> passes 300u at 0.75s!
     // Wait out full wave -> Puck struck once it emerges inside the wave!
@@ -467,7 +468,7 @@ fn aoe_chasm_stone_shivas_guard_non_stacking_widening_and_out_of_world_return() 
         .events_for(sf2)
         .since(m_sh)
         .damaged(puck)
-        .by(Inflictor::Item(super::item("item_shivas_guard")))
+        .by(Inflictor::Item(bota_testkit::item("item_shivas_guard")))
         .count();
     assert_eq!(
         hits, 1,
@@ -488,12 +489,12 @@ fn ghost_form_ethereal_4s_disarm_phys_immune_30pct_magic_in_flight_loss_and_basi
                 .at(ARENA_WEST)
                 .level(15)
                 .item(ItemId::GHOST_SCEPTER)
-                .item(super::item("item_manta")),
+                .item(bota_testkit::item("item_manta")),
             SeatSpec::dire(HeroId::LINA)
                 .at(ARENA_WEST + Vec2::from_ints(500, 0))
                 .level(15)
                 .learn(AbilityId::DRAGON_SLAVE, 4)
-                .item(super::item("item_disperser")),
+                .item(bota_testkit::item("item_disperser")),
         ])
         .build();
 
@@ -570,7 +571,7 @@ fn ghost_form_ethereal_4s_disarm_phys_immune_30pct_magic_in_flight_loss_and_basi
 
     // 3. Offensive basic dispel (enemy Disperser) ends Ghost Form immediately!
     s.hero(foe)
-        .use_item_on(super::item("item_disperser"), hero)
+        .use_item_on(bota_testkit::item("item_disperser"), hero)
         .until_cast();
     assert!(
         !s.view(hero).has_status(StatusFlags::ETHEREAL),
@@ -595,7 +596,7 @@ fn ghost_form_ethereal_4s_disarm_phys_immune_30pct_magic_in_flight_loss_and_basi
 #[test]
 fn infused_raindrops_threshold_120_block_cd_sequential_illusion_stock_regen_and_bkb_mr() {
     // 1. Stock opens 270s (3:00 post-horn with 90s pregame) into match, 1 at a time!
-    let (mut s_st, [h_st, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s_st, [h_st, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s_st.hero(h_st).set_gold(5000);
     assert_eq!(
         s_st.view_of(h_st)
@@ -694,7 +695,9 @@ fn infused_raindrops_threshold_120_block_cd_sequential_illusion_stock_regen_and_
     );
 
     // Physical attack does NOT consume Raindrops; illusion's Raindrops block NOTHING!
-    s.hero(hero).refresh().item(super::item("item_manta"));
+    s.hero(hero)
+        .refresh()
+        .item(bota_testkit::item("item_manta"));
     let chg_before = s.view(hero).item_in(ItemSlot(0)).unwrap().charges;
     s.hero(foe).attack(hero).until_hit();
     assert_eq!(
@@ -703,7 +706,7 @@ fn infused_raindrops_threshold_120_block_cd_sequential_illusion_stock_regen_and_
     );
 
     s.hero(hero)
-        .use_item(super::item("item_manta"))
+        .use_item(bota_testkit::item("item_manta"))
         .until_cast();
     s.advance(ms(200));
     let ill = s
@@ -731,10 +734,10 @@ fn infused_raindrops_threshold_120_block_cd_sequential_illusion_stock_regen_and_
             SeatSpec::radiant(HeroId::SVEN)
                 .at(ARENA_WEST)
                 .level(15)
-                .item(super::item("item_black_king_bar"))
-                .item(super::item("item_cloak"))
+                .item(bota_testkit::item("item_black_king_bar"))
+                .item(bota_testkit::item("item_cloak"))
                 .item(ItemId::BLINK_DAGGER)
-                .item(super::item("item_octarine_core")),
+                .item(bota_testkit::item("item_octarine_core")),
             SeatSpec::dire(HeroId::LION)
                 .at(ARENA_EAST)
                 .level(18)
@@ -751,7 +754,7 @@ fn infused_raindrops_threshold_120_block_cd_sequential_illusion_stock_regen_and_
     // BKB grants +60% MR stacked multiplicatively with base MR + Cloak!
     let mr_off = s2.view(bkb_hero).magic_resist;
     s2.hero(bkb_hero)
-        .use_item(super::item("item_black_king_bar"))
+        .use_item(bota_testkit::item("item_black_king_bar"))
         .until_cast();
     let mr_on = s2.view(bkb_hero).magic_resist;
     assert!(
@@ -773,7 +776,7 @@ fn refresher_orb_skips_ceaseless_dirge_and_restores_shrapnel_and_scepter_pounce_
             SeatSpec::radiant(HeroId::UNDYING)
                 .at(ARENA_WEST)
                 .level(15)
-                .item(super::item("item_refresher")),
+                .item(bota_testkit::item("item_refresher")),
             SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST).level(15),
         ])
         .build();
@@ -798,7 +801,7 @@ fn refresher_orb_skips_ceaseless_dirge_and_restores_shrapnel_and_scepter_pounce_
         .unwrap()
         .cooldown_left;
     s.hero(undying)
-        .use_item(super::item("item_refresher"))
+        .use_item(bota_testkit::item("item_refresher"))
         .until_cast();
     let cd_after = s
         .view(undying)
@@ -820,7 +823,7 @@ fn refresher_orb_skips_ceaseless_dirge_and_restores_shrapnel_and_scepter_pounce_
                 .at(ARENA_WEST)
                 .level(15)
                 .learn(AbilityId::SHRAPNEL, 4)
-                .item(super::item("item_refresher")),
+                .item(bota_testkit::item("item_refresher")),
             SeatSpec::dire(HeroId::PUDGE).at(ARENA_EAST),
         ])
         .build();
@@ -839,7 +842,7 @@ fn refresher_orb_skips_ceaseless_dirge_and_restores_shrapnel_and_scepter_pounce_
         0
     );
     s2.hero(sniper)
-        .use_item(super::item("item_refresher"))
+        .use_item(bota_testkit::item("item_refresher"))
         .until_cast();
     assert_eq!(
         s2.view(sniper)
@@ -861,7 +864,7 @@ fn refresher_orb_skips_ceaseless_dirge_and_restores_shrapnel_and_scepter_pounce_
                 .level(15)
                 .learn(AbilityId::POUNCE, 4)
                 .scepter()
-                .item(super::item("item_refresher")),
+                .item(bota_testkit::item("item_refresher")),
             SeatSpec::dire(HeroId::PUDGE).at(ARENA_EAST),
         ])
         .build();
@@ -878,7 +881,7 @@ fn refresher_orb_skips_ceaseless_dirge_and_restores_shrapnel_and_scepter_pounce_
         0
     );
     s3.hero(slark)
-        .use_item(super::item("item_refresher"))
+        .use_item(bota_testkit::item("item_refresher"))
         .until_cast();
     assert_eq!(
         s3.view(slark)
@@ -910,7 +913,7 @@ fn item_visibility_fog_redaction_invisible_events_replay_parity_and_invis_disjoi
                 .level(15)
                 .item(ItemId::SHADOW_BLADE)
                 .item(ItemId::BLINK_DAGGER)
-                .item(super::item("item_mekansm")),
+                .item(bota_testkit::item("item_mekansm")),
             SeatSpec::dire(HeroId::LINA)
                 .at(ARENA_WEST + Vec2::from_ints(300, 0))
                 .level(15),
@@ -928,7 +931,7 @@ fn item_visibility_fog_redaction_invisible_events_replay_parity_and_invis_disjoi
     // Use Mekansm while invisible in enemy-lit area (Wait: using Mek breaks SB? Let's test Shadow Amulet or
     // Blink to enemy-lit ground while invisible -> enemy must NOT see ItemUsed while caster invisible!).
     s.hero(rad)
-        .use_item(super::item("item_mekansm"))
+        .use_item(bota_testkit::item("item_mekansm"))
         .until_cast();
     // Verify replay matches live snapshots byte-for-byte!
     s.assert_replay_parity_since(Team::Dire, mk);

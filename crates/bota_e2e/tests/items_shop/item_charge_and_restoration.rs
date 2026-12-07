@@ -10,14 +10,13 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, ms, secs};
 
-use super::{fountain_duel, item, spaced_duel};
-
+use bota_testkit::item;
 // =============================================================================
 // 1. Urn of Shadows & Spirit Vessel (Charge Priority, Heal/DoT, SR, Linken's, Fog)
 // =============================================================================
 
 #[test]
-fn wave_d_urn_vessel_charge_priority_heal_dot_sr_linkens_and_recipes() {
+fn urn_vessel_charge_priority_heal_dot_sr_linkens_and_recipes() {
     // 1. 7.40+ charge rules: allied Urn + Spirit Vessel BOTH gain +2 on kill; two Vessels compete
     //    (empty Vessel beats closer charged Vessel & excludes its holder's Urn; equal distance awards earlier holder);
     //    bearer's own death also charges their Vessel!
@@ -91,7 +90,7 @@ fn wave_d_urn_vessel_charge_priority_heal_dot_sr_linkens_and_recipes() {
     );
 
     // Bearer's own death charges their Spirit Vessel!
-    let (mut s_own, [bearer, foe_own]) = spaced_duel(HeroId::SVEN, HeroId::LION, 200);
+    let (mut s_own, [bearer, foe_own]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::LION, 200);
     s_own
         .hero(bearer)
         .item("item_urn_of_shadows")
@@ -249,7 +248,7 @@ fn wave_d_urn_vessel_charge_priority_heal_dot_sr_linkens_and_recipes() {
     );
 
     // 3. Recipe charge inheritance: Urn(2) -> Spirit Vessel preserves 2 charges!
-    let (mut sr, [rh, rf]) = fountain_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE);
+    let (mut sr, [rh, rf]) = TestServer::fountain_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE);
     sr.start_game();
     let home = sr.fountain_stand_pos(Team::Radiant);
     sr.hero(rh)
@@ -273,7 +272,7 @@ fn wave_d_urn_vessel_charge_priority_heal_dot_sr_linkens_and_recipes() {
 // =============================================================================
 
 #[test]
-fn wave_d_holy_locket_phylactery_bloodslinger_distiller_and_consecrated_wraps() {
+fn holy_locket_phylactery_bloodslinger_distiller_and_consecrated_wraps() {
     // 1. Holy Locket: +10% passive outgoing heal amp (not incoming), +1 charge every 10s,
     //    ally cast spends all charges with +15% active incoming heal amp (not HP regen) & 13s CD,
     //    rejects illusions, restores Cycloned AND Astral-Imprisoned allies!
@@ -391,7 +390,8 @@ fn wave_d_holy_locket_phylactery_bloodslinger_distiller_and_consecrated_wraps() 
     assert!(sp.view(lion_p).item_cooldown("item_phylactery") >= secs(7.5));
 
     // 3. Bloodslinger: reusable (30s CD, 100 HP cost), decaying slow (30% -> 15%), impact + DoT!
-    let (mut sb, [sf_b, foe_b]) = spaced_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE, 400);
+    let (mut sb, [sf_b, foe_b]) =
+        TestServer::arena_duel_at(HeroId::SHADOW_FIEND, HeroId::PUDGE, 400);
     sb.hero(sf_b).item("item_bloodslinger");
     let (b_hp0, f_ms0, f_hp0) = (
         sb.view(sf_b).hp,

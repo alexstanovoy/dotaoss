@@ -13,17 +13,17 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
 
-use super::{fountain_duel, item, spaced_duel, team_arena};
-
+use bota_testkit::item;
 // =============================================================================
 // 1. Dagon 1-5, Eye of Skadi, Desolator (+ Soul Stealer), Ethereal Blade Scaling
 // =============================================================================
 
 #[test]
-fn wave_b_dagon_tiers_skadi_desolator_and_ether_blast_attribute_scaling() {
+fn dagon_tiers_skadi_desolator_and_ether_blast_attribute_scaling() {
     // 1. Dagon 1 -> 2 -> 3 -> 4 -> 5 upgrade chain, cast range (+60..+180, non-stacking with Aether Lens +200),
     //    800 magical nuke with NO innate lifesteal, 15s CD, instant illusion kill, BKB & courier rejection!
-    let (mut s, [hero, foe]) = fountain_duel(HeroId::SHADOW_FIEND, HeroId::SHADOW_FIEND);
+    let (mut s, [hero, foe]) =
+        TestServer::fountain_duel(HeroId::SHADOW_FIEND, HeroId::SHADOW_FIEND);
     s.start_game();
     // Dagon 1 builds from Crown + Wizard Hat + Recipe (home) + Point Booster (secret shop).
     let home = s.fountain_stand_pos(Team::Radiant);
@@ -144,7 +144,7 @@ fn wave_b_dagon_tiers_skadi_desolator_and_ether_blast_attribute_scaling() {
     );
 
     // 2. Eye of Skadi: +32 all stats (+640 max HP, +384 max MP, +32 AS), pierces BKB, -40% MS slow on ranged / -20% melee, -25% AS, -50% heal!
-    let (mut s2, [sf2, foe2]) = spaced_duel(HeroId::SHADOW_FIEND, HeroId::LION, 200);
+    let (mut s2, [sf2, foe2]) = TestServer::arena_duel_at(HeroId::SHADOW_FIEND, HeroId::LION, 200);
     let hp_pre_skadi = s2.view(sf2).max_hp;
     let mp_pre_skadi = s2.view(sf2).max_mana;
     let as_pre_skadi = s2.view(sf2).attack_speed;
@@ -295,7 +295,7 @@ fn wave_b_dagon_tiers_skadi_desolator_and_ether_blast_attribute_scaling() {
     );
 
     // 4. Ether Blast scales with caster's attributes (+1.0x * 1.30 ethereal) and IGNORES target's attributes!
-    let (mut s4, [sf4, foe4]) = spaced_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE, 300);
+    let (mut s4, [sf4, foe4]) = TestServer::arena_duel_at(HeroId::SHADOW_FIEND, HeroId::PUDGE, 300);
     s4.hero(sf4).item("item_ethereal_blade");
     let m_eb0 = s4.checkpoint();
     s4.hero(sf4)
@@ -349,7 +349,7 @@ fn wave_b_dagon_tiers_skadi_desolator_and_ether_blast_attribute_scaling() {
 // =============================================================================
 
 #[test]
-fn wave_b_mage_slayer_witch_blade_parasma_hydras_diffusal_disperser_and_echo_sabre() {
+fn mage_slayer_witch_blade_parasma_hydras_diffusal_disperser_and_echo_sabre() {
     // 1. Mage Slayer: -40% outgoing spell amp, 6 physical 0.5s beats over 3s (18 raw/beat -> lethal!).
     let (mut s, [sven, foe]) = TestServer::builder()
         .arena_defaults()
@@ -413,7 +413,7 @@ fn wave_b_mage_slayer_witch_blade_parasma_hydras_diffusal_disperser_and_echo_sab
     s.wait_for_death(foe, secs(2.0));
 
     // 2. Witch Blade (+300 proj speed, True Strike through Butterfly, 9s CD, 4 ticks) & Parasma (-15% MR even on CD!).
-    let (mut s2, [sf2, foe2]) = spaced_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE, 200);
+    let (mut s2, [sf2, foe2]) = TestServer::arena_duel_at(HeroId::SHADOW_FIEND, HeroId::PUDGE, 200);
     s2.hero(sf2).item("item_witch_blade");
     s2.hero(foe2)
         .item("item_butterfly")
@@ -438,7 +438,8 @@ fn wave_b_mage_slayer_witch_blade_parasma_hydras_diffusal_disperser_and_echo_sab
         "Witch Blade fires all 4 ticks over 4.0s"
     );
     // Parasma: while 7s poison is on CD, passive -15% MR cut STILL applies on attack!
-    let (mut s2p, [sf2p, foe2p]) = spaced_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE, 200);
+    let (mut s2p, [sf2p, foe2p]) =
+        TestServer::arena_duel_at(HeroId::SHADOW_FIEND, HeroId::PUDGE, 200);
     s2p.hero(sf2p).item("item_devastator");
     let mr2_0 = s2p.view(foe2p).magic_resist;
     s2p.hero(sf2p).attack(foe2p).until_hit();
@@ -462,7 +463,7 @@ fn wave_b_mage_slayer_witch_blade_parasma_hydras_diffusal_disperser_and_echo_sab
     assert!(s2p.view(foe2p).magic_resist < mr2_0);
 
     // 3. Hydra's Breath: +150 ranged attack range, 3 lethal 2.5% max-HP magical poison ticks over 3s!
-    let (mut s3, [sf3, foe3]) = spaced_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE, 200);
+    let (mut s3, [sf3, foe3]) = TestServer::arena_duel_at(HeroId::SHADOW_FIEND, HeroId::PUDGE, 200);
     let r0 = s3.view(sf3).attack_range;
     s3.hero(sf3).item("item_hydras_breath");
     assert_eq!(s3.view(sf3).attack_range, r0 + Fixed::from_int(150));
@@ -489,8 +490,12 @@ fn wave_b_mage_slayer_witch_blade_parasma_hydras_diffusal_disperser_and_echo_sab
 
     // 4. Diffusal Blade (40 mana burn, active Inhibit slows enemy, rejects self & courier)
     //    & Disperser (Suppress self/ally/enemy, skips bystanders, doesn't dispel through BKB, 40% slow resist)!
-    let (mut s4, [sf4, foe4, ally4]) =
-        team_arena(HeroId::SHADOW_FIEND, HeroId::PUDGE, HeroId::SVEN);
+    let (mut s4, [sf4, foe4, ally4]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::SHADOW_FIEND),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::SVEN).offset(0, 120),
+    ])
+    .build();
     s4.hero(sf4).item("item_diffusal_blade");
     s4.hero(foe4).at(ARENA_WEST + Vec2::from_ints(200, 0));
     let mp4_0 = s4.view(foe4).mana;
@@ -566,7 +571,8 @@ fn wave_b_mage_slayer_witch_blade_parasma_hydras_diffusal_disperser_and_echo_sab
     );
 
     // 5. Echo Sabre: ranged no-op (0 slow, 0 CD); melee applies ECHO_SABRE_HASTE + 100% MS slow + 0 AS slow + rapid 2nd hit!
-    let (mut s5r, [sf5, foe5r]) = spaced_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE, 180);
+    let (mut s5r, [sf5, foe5r]) =
+        TestServer::arena_duel_at(HeroId::SHADOW_FIEND, HeroId::PUDGE, 180);
     s5r.hero(sf5)
         .item("item_echo_sabre")
         .attack(foe5r)
@@ -575,7 +581,7 @@ fn wave_b_mage_slayer_witch_blade_parasma_hydras_diffusal_disperser_and_echo_sab
     assert!(!s5r.view(foe5r).has_effect(EffectId::ECHO_SABRE_SLOW));
     assert_eq!(s5r.view(sf5).item_cooldown("item_echo_sabre"), secs(0.0));
 
-    let (mut s5m, [pudge5, foe5m]) = spaced_duel(HeroId::PUDGE, HeroId::SVEN, 120);
+    let (mut s5m, [pudge5, foe5m]) = TestServer::arena_duel_at(HeroId::PUDGE, HeroId::SVEN, 120);
     s5m.hero(pudge5).item("item_echo_sabre");
     let as5_0 = s5m.view(foe5m).attack_speed;
     let m_echo = s5m.checkpoint();

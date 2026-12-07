@@ -14,17 +14,16 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, neutral_tier_of, secs};
 
-use super::{fountain_duel, item, spaced_duel, team_arena};
-
+use bota_testkit::item;
 // =============================================================================
 // 1. Manta, Illusion Rune, Armlet, Berserker's Sabatons & Aeon Disk
 // =============================================================================
 
 #[test]
-fn wave_e_manta_illusion_rune_armlet_sabatons_and_aeon_disk() {
+fn manta_illusion_rune_armlet_sabatons_and_aeon_disk() {
     // 1. Manta Style: basic dispel, 0.1s invuln split, 2 illusions (18s, inventory snapshot);
     //    Illusion Rune: 2x 75s illusions!
-    let (mut s, [hero, foe]) = spaced_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE, 400);
+    let (mut s, [hero, foe]) = TestServer::arena_duel_at(HeroId::SHADOW_FIEND, HeroId::PUDGE, 400);
     s.hero(hero).item("item_manta").item("item_diffusal_blade");
     s.hero(foe).control(hero, ControlKind::Root, secs(5.0));
     s.hero(hero).use_item("item_manta").until_cast();
@@ -66,7 +65,7 @@ fn wave_e_manta_illusion_rune_armlet_sabatons_and_aeon_disk() {
 
     // 2. Armlet (+25 Str, +64 Sven dmg, +4 armor, non-lethal drain & toggle-off, ramp stacks 0..18,
     //    lent HP returned unconverted on toggle-off & backpack!) & Berserker's Sabatons (+30 Str, phased, 380->456 MS)!
-    let (mut sa, [sven_a, _]) = spaced_duel(HeroId::SVEN, HeroId::PUDGE, 800);
+    let (mut sa, [sven_a, _]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::PUDGE, 800);
     sa.hero(sven_a).item("item_armlet");
     let (hp_a0, dmg_a0, arm_a0) = (
         sa.view(sven_a).max_hp,
@@ -112,7 +111,7 @@ fn wave_e_manta_illusion_rune_armlet_sabatons_and_aeon_disk() {
     );
 
     // Berserker's Sabatons: +30 Str, phased, 380 -> 456 (+20% MS)!
-    let (mut sb, [sven_b, _]) = spaced_duel(HeroId::SVEN, HeroId::PUDGE, 800);
+    let (mut sb, [sven_b, _]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::PUDGE, 800);
     sb.hero(sven_b).item("item_berserkers_sabatons");
     let hp_b0 = sb.view(sven_b).max_hp;
     assert_eq!(sb.view(sven_b).move_speed, Fixed::from_int(380));
@@ -214,7 +213,7 @@ fn wave_e_manta_illusion_rune_armlet_sabatons_and_aeon_disk() {
 // =============================================================================
 
 #[test]
-fn wave_e_midas_helm_dominator_overlord_travel_boots_meteor_starforge_and_mjollnir() {
+fn midas_helm_dominator_overlord_travel_boots_meteor_starforge_and_mjollnir() {
     // 1. Hand of Midas (+160 unrel gold, rejects Ancients, enemy dominated creeps, heroes, wards)
     //    & Helm of the Dominator (1000 HP, 370 MS, 50% bounty, replaces previous, dies on sale)
     //    & Overlord (dominates Black Dragon keeping 2000 HP floor + 380 MS, 100% bounty, blocks enemy recapture/Enchant/Sacred Arrow)!
@@ -563,11 +562,16 @@ fn wave_e_midas_helm_dominator_overlord_travel_boots_meteor_starforge_and_mjolln
 // =============================================================================
 
 #[test]
-fn wave_e_divine_rapier_borrowed_items_and_toggle_active_states() {
+fn divine_rapier_borrowed_items_and_toggle_active_states() {
     // 1. Divine Rapier: +350 atk mode -> toggles to +100 atk & +25% spell amp on 6s CD;
     //    drops on death; muted on teammate; enemy pickup makes it Free (+350 atk) & undroppable (`ItemRestricted`);
     //    courier cannot take Rapier; Spirit Bear frees enemy Rapier; dropped Rapier & Gem do NOT inflate buyback!
-    let (mut s, [owner, enemy, ally]) = team_arena(HeroId::SVEN, HeroId::PUDGE, HeroId::SVEN);
+    let (mut s, [owner, enemy, ally]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::SVEN),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::SVEN).offset(0, 120),
+    ])
+    .build();
     s.hero(enemy).at(ARENA_WEST + Vec2::from_ints(80, 0));
     s.hero(ally).at(ARENA_WEST + Vec2::from_ints(0, 60));
     let base_dmg = s.view(owner).attack_damage;
@@ -628,7 +632,8 @@ fn wave_e_divine_rapier_borrowed_items_and_toggle_active_states() {
         .expect_rejected(RejectReason::ItemRestricted);
 
     // Spirit Bear frees enemy Rapier!
-    let (mut sld, [druid, dire_r]) = spaced_duel(HeroId::LONE_DRUID, HeroId::PUDGE, 120);
+    let (mut sld, [druid, dire_r]) =
+        TestServer::arena_duel_at(HeroId::LONE_DRUID, HeroId::PUDGE, 120);
     sld.hero(druid).cast(AbilityId::SPIRIT_BEAR).until_cast();
     let bear = sld.require_unit(druid, |u| u.kind == UnitKind::CreepHero);
     sld.hero(dire_r).item("item_rapier");
@@ -650,7 +655,7 @@ fn wave_e_divine_rapier_borrowed_items_and_toggle_active_states() {
     );
 
     // Dropped Rapier & Gem do NOT inflate buyback cost!
-    let (mut sbb, [hbb, fbb]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut sbb, [hbb, fbb]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     sbb.start_game();
     sbb.hero(hbb).set_gold(15_000).at(ARENA_WEST);
     let bb_before = sbb.player(hbb).buyback_cost().unwrap();

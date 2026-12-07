@@ -14,8 +14,7 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, ms, neutral_tier_of, secs};
 
-use super::item;
-
+use bota_testkit::item;
 fn support_arena() -> (TestServer, [bota_testkit::SeatHandle; 3]) {
     TestServer::builder()
         .arena_defaults()
@@ -729,7 +728,7 @@ fn support_pipe_drums_bearing_radiance_shivas_tranquils_mkb_and_wire_fog() {
     );
 
     // Stash disassembly & reassembly remembers break!
-    let (mut s5d, [h5d, _]) = super::fountain_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE);
+    let (mut s5d, [h5d, _]) = TestServer::fountain_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE);
     s5d.start_game();
     s5d.hero(h5d).set_gold(10_000).buy("item_tranquil_boots");
     let st0 = ItemSlot(bota_proto::HERO_ITEM_SLOTS as u8);

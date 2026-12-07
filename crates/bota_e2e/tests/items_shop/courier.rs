@@ -12,11 +12,9 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
 
-use super::fountain_duel;
-
 #[test]
 fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
-    let (mut s, [hero, foe]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, foe]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     let home = s.fountain_pos(Team::Radiant);
     let dire_f = s.fountain_pos(Team::Dire);
@@ -96,24 +94,24 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
     );
 
     // 3. Courier collects stash ONLY at its own fountain (not at enemy fountain!).
-    s.hero(hero).buy(super::item("item_boots")); // stash
+    s.hero(hero).buy(bota_testkit::item("item_boots")); // stash
     s.unit(cour).at(dire_f + Vec2::from_ints(-200, -200));
     s.courier_cast(hero, AbilityId::TAKE_STASH);
     s.advance(ms(300));
     assert!(
-        !s.unit_view(cour).has_item(super::item("item_boots")),
+        !s.unit_view(cour).has_item(bota_testkit::item("item_boots")),
         "courier cannot collect stash from enemy fountain"
     );
     assert!(
         s.player(hero)
             .stash_item_ids()
-            .contains(&super::item("item_boots"))
+            .contains(&bota_testkit::item("item_boots"))
     );
 
     // 4. Empty errand sends courier home; courier sent for stash carries existing cargo too;
     //    courier told to Move onto a unit follows it; Return/Move/Stop replace delivery!
     s.unit(cour).at(ARENA_WEST + Vec2::from_ints(-200, 0));
-    s.hero(hero).sell(super::item("item_boots")); // empty stash
+    s.hero(hero).sell(bota_testkit::item("item_boots")); // empty stash
     let c_pos0 = s.unit_view(cour).pos;
     s.courier_cast(hero, AbilityId::DELIVER);
     s.advance(secs(1.0));
@@ -125,11 +123,12 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
     // Auxiliary Burst/Shield leaves delivery tracking a moving owner, while Return/Move/Stop replaces it!
     let home_stand = s.fountain_stand_pos(Team::Radiant);
     s.hero(hero).level(20);
-    s.hero(hero).buy(super::item("item_gloves"));
+    s.hero(hero).buy(bota_testkit::item("item_gloves"));
     s.unit(cour).at(home_stand);
     s.courier_cast(hero, AbilityId::TAKE_STASH);
     s.wait_until(secs(2.0), "courier picked up Gloves", |srv| {
-        srv.unit_view(cour).has_item(super::item("item_gloves"))
+        srv.unit_view(cour)
+            .has_item(bota_testkit::item("item_gloves"))
     });
     s.unit(cour).at(ARENA_WEST + Vec2::from_ints(-700, 0));
     s.courier_cast(hero, AbilityId::DELIVER);
@@ -137,7 +136,7 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
     s.courier_cast(hero, AbilityId::BURST);
     s.courier_cast(hero, AbilityId::SHIELD);
     s.hero(hero).move_to(ARENA_WEST + Vec2::from_ints(400, 0));
-    s.wait_for_item(hero, super::item("item_gloves"), secs(8.0));
+    s.wait_for_item(hero, bota_testkit::item("item_gloves"), secs(8.0));
 
     // Move/Stop/Return cancels delivery!
     s.hero(hero).at(ARENA_WEST).buy(ItemId::BELT);
@@ -200,11 +199,12 @@ fn courier_overflow_merge_tp_slot_backpack_no_regen_dead_owner_and_locked_cargo(
     let tp_before = s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL);
     s.unit(cour).at(home);
     s.hero(hero)
-        .buy(super::item("item_boots"))
+        .buy(bota_testkit::item("item_boots"))
         .buy(ItemId::TOWN_PORTAL_SCROLL);
     s.courier_cast(hero, AbilityId::TAKE_STASH);
     s.wait_until(secs(2.0), "courier holds Boots + TP", |srv| {
-        srv.unit_view(cour).has_item(super::item("item_boots"))
+        srv.unit_view(cour)
+            .has_item(bota_testkit::item("item_boots"))
             && srv.unit_view(cour).has_item(ItemId::TOWN_PORTAL_SCROLL)
     });
     s.unit(cour).at(ARENA_WEST + Vec2::from_ints(-100, 0));
@@ -213,7 +213,7 @@ fn courier_overflow_merge_tp_slot_backpack_no_regen_dead_owner_and_locked_cargo(
         srv.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL) == tp_before + 1
     });
     assert!(
-        s.unit_view(cour).has_item(super::item("item_boots")),
+        s.unit_view(cour).has_item(bota_testkit::item("item_boots")),
         "undeliverable Boots stays intact aboard courier"
     );
 
@@ -232,7 +232,7 @@ fn courier_overflow_merge_tp_slot_backpack_no_regen_dead_owner_and_locked_cargo(
     });
     // Stash has Gloves (slot 0, doesn't fit) then Mango (slot 1, merges into courier's Mango!).
     s.hero(hero)
-        .buy(super::item("item_gloves"))
+        .buy(bota_testkit::item("item_gloves"))
         .buy(ItemId::MANGO);
     s.courier_cast(hero, AbilityId::TAKE_STASH);
     s.wait_until(secs(2.0), "courier merges Mango past Gloves", |srv| {
@@ -241,7 +241,7 @@ fn courier_overflow_merge_tp_slot_backpack_no_regen_dead_owner_and_locked_cargo(
     assert!(
         s.player(hero)
             .stash_item_ids()
-            .contains(&super::item("item_gloves"))
+            .contains(&bota_testkit::item("item_gloves"))
     );
 
     // 4. Return items & delivery skip combine-locked cargo; dead owner returns unlocked cargo to stash
@@ -258,36 +258,39 @@ fn courier_overflow_merge_tp_slot_backpack_no_regen_dead_owner_and_locked_cargo(
     s2.start_game();
     let c2 = s2.courier_unit(h2);
     s2.hero(h2)
-        .buy(super::item("item_boots"))
-        .buy(super::item("item_gloves"));
+        .buy(bota_testkit::item("item_boots"))
+        .buy(bota_testkit::item("item_gloves"));
     s2.courier_cast(h2, AbilityId::TAKE_STASH);
     s2.wait_until(secs(2.0), "c2 has Boots + Gloves", |srv| {
-        srv.unit_view(c2).has_item(super::item("item_boots"))
-            && srv.unit_view(c2).has_item(super::item("item_gloves"))
+        srv.unit_view(c2).has_item(bota_testkit::item("item_boots"))
+            && srv
+                .unit_view(c2)
+                .has_item(bota_testkit::item("item_gloves"))
     });
     // Lock Boots on courier -> RETURN_ITEMS stashes Gloves, skips locked Boots!
     s2.unit(c2)
-        .set_combine_lock(super::item("item_boots"), true);
+        .set_combine_lock(bota_testkit::item("item_boots"), true);
     s2.courier_cast(h2, AbilityId::COURIER_RETURN_STASH);
     s2.wait_until(secs(2.0), "unlocked Gloves returned to stash", |srv| {
         srv.player(h2)
             .stash_item_ids()
-            .contains(&super::item("item_gloves"))
+            .contains(&bota_testkit::item("item_gloves"))
     });
     assert!(
-        s2.unit_view(c2).has_item(super::item("item_boots")),
+        s2.unit_view(c2).has_item(bota_testkit::item("item_boots")),
         "locked Boots skipped by Return Items"
     );
     // Delivery also skips locked Boots (delivers Gloves, leaves Boots aboard!).
     s2.courier_cast(h2, AbilityId::TAKE_STASH);
     s2.wait_until(secs(2.0), "c2 has Gloves again", |srv| {
-        srv.unit_view(c2).has_item(super::item("item_gloves"))
+        srv.unit_view(c2)
+            .has_item(bota_testkit::item("item_gloves"))
     });
     s2.unit(c2).at(ARENA_WEST + Vec2::from_ints(-100, 0));
     s2.courier_cast(h2, AbilityId::DELIVER);
-    s2.wait_for_item(h2, super::item("item_gloves"), secs(4.0));
+    s2.wait_for_item(h2, bota_testkit::item("item_gloves"), secs(4.0));
     assert!(
-        s2.unit_view(c2).has_item(super::item("item_boots")),
+        s2.unit_view(c2).has_item(bota_testkit::item("item_boots")),
         "delivery skips combine-locked cargo"
     );
     // Owner dies -> courier returns home on its own and puts unlocked cargo back in stash while keeping locked cargo aboard!
@@ -308,14 +311,17 @@ fn courier_overflow_merge_tp_slot_backpack_no_regen_dead_owner_and_locked_cargo(
         |srv| srv.player(h2).stash_item_ids().contains(&ItemId::BELT),
     );
     assert!(
-        s2.unit_view(c2).has_item(super::item("item_boots")),
+        s2.unit_view(c2).has_item(bota_testkit::item("item_boots")),
         "locked Boots stays aboard courier after owner death"
     );
 
     // 5. Marked Bottle holding a rune is NOT collected by courier or sold!
     let (mut s3, [h3, _]) = TestServer::arena_duel(HeroId::SVEN, HeroId::PUDGE);
-    s3.hero(h3).item(super::item("item_bottle"));
-    let bslot = s3.view(h3).slot_of(super::item("item_bottle")).unwrap();
+    s3.hero(h3).item(bota_testkit::item("item_bottle"));
+    let bslot = s3
+        .view(h3)
+        .slot_of(bota_testkit::item("item_bottle"))
+        .unwrap();
     s3.hero(h3).sell_slot(bslot); // mark empty bottle away!
     assert_eq!(s3.view(h3).item_in(bslot).unwrap().selling, Some(true));
     // Pick up a Double Damage rune into Bottle -> Bottle now holds rune!
@@ -326,7 +332,7 @@ fn courier_overflow_merge_tp_slot_backpack_no_regen_dead_owner_and_locked_cargo(
         .take(rune.id);
     s3.wait_until(secs(3.0), "Bottle stores DD rune", |srv| {
         srv.view(h3)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .is_some_and(|v| v.rune.is_some())
     });
     let c3 = s3.courier_unit(h3);
@@ -334,7 +340,7 @@ fn courier_overflow_merge_tp_slot_backpack_no_regen_dead_owner_and_locked_cargo(
     s3.courier_cast(h3, AbilityId::DELIVER);
     s3.advance(secs(1.0));
     assert!(
-        s3.view(h3).has_item(super::item("item_bottle")),
+        s3.view(h3).has_item(bota_testkit::item("item_bottle")),
         "marked Bottle holding a rune is not collected by courier"
     );
 
@@ -346,8 +352,11 @@ fn courier_overflow_merge_tp_slot_backpack_no_regen_dead_owner_and_locked_cargo(
     s4.hero(h4)
         .at(home4)
         .item(ItemId::GEM_OF_TRUE_SIGHT)
-        .item(super::item("item_aegis"));
-    let aegis_slot = s4.view(h4).slot_of(super::item("item_aegis")).unwrap();
+        .item(bota_testkit::item("item_aegis"));
+    let aegis_slot = s4
+        .view(h4)
+        .slot_of(bota_testkit::item("item_aegis"))
+        .unwrap();
     s4.hero(h4)
         .try_order(Order::Put {
             slot: aegis_slot,
@@ -504,10 +513,11 @@ fn courier_pip_health_damage_immunity_bounty_respawn_cargo_retention_and_privacy
     s.unit(cour).at(home);
     s.hero(hero)
         .at(home)
-        .buy(super::item("item_boots"))
-        .put_item(super::item("item_boots"), cour);
+        .buy(bota_testkit::item("item_boots"))
+        .put_item(bota_testkit::item("item_boots"), cour);
     s.wait_until(secs(2.0), "courier holds Boots", |srv| {
-        srv.unit_view(cour).has_item(super::item("item_boots"))
+        srv.unit_view(cour)
+            .has_item(bota_testkit::item("item_boots"))
     });
     s.hero(hero).at(ARENA_WEST);
     s.unit(cour).at(ARENA_WEST + Vec2::from_ints(60, 0));
@@ -562,7 +572,7 @@ fn courier_pip_health_damage_immunity_bounty_respawn_cargo_retention_and_privacy
     );
     assert_eq!(
         s.player(hero).dead_courier_item_ids(),
-        vec![super::item("item_boots")],
+        vec![bota_testkit::item("item_boots")],
         "dead courier retains regular cargo in courier_bag"
     );
     // Teammate sees allied courier respawn countdown, enemy does NOT!
@@ -586,7 +596,8 @@ fn courier_pip_health_damage_immunity_bounty_respawn_cargo_retention_and_privacy
     let reborn = s.wait_for_courier_respawn(hero, expected_resp + secs(3.0));
     assert_eq!(s.player(hero).courier_respawn_left, None);
     assert!(
-        s.unit_view(reborn).has_item(super::item("item_boots")),
+        s.unit_view(reborn)
+            .has_item(bota_testkit::item("item_boots")),
         "reborn courier keeps its cargo through death"
     );
 
@@ -607,8 +618,8 @@ fn courier_pip_health_damage_immunity_bounty_respawn_cargo_retention_and_privacy
     // Enemy Manta illusion attacks courier -> takes same 1/8th share!
     s2.hero(f2)
         .at(ARENA_WEST + Vec2::from_ints(120, 0))
-        .item(super::item("item_manta"))
-        .use_item(super::item("item_manta"))
+        .item(bota_testkit::item("item_manta"))
+        .use_item(bota_testkit::item("item_manta"))
         .until_cast();
     s2.advance(ms(200));
     let ill_id = s2

@@ -15,15 +15,13 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
 
-use super::fountain_duel;
-
 // =============================================================================
 // 1. Combining
 // =============================================================================
 
 #[test]
 fn combining_in_stash_across_shop_on_courier_delivery_and_catalogue_limits() {
-    let (mut s, [hero, _foe]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, _foe]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     let home = s.fountain_pos(Team::Radiant);
     let cour = s.courier_unit(hero);
@@ -32,79 +30,91 @@ fn combining_in_stash_across_shop_on_courier_delivery_and_catalogue_limits() {
     // 1. Parts bought away build in the stash (Power Treads = Boots + Gloves + Belt).
     s.hero(hero)
         .at(ARENA_WEST)
-        .buy(super::item("item_boots"))
-        .buy(super::item("item_gloves"))
+        .buy(bota_testkit::item("item_boots"))
+        .buy(bota_testkit::item("item_gloves"))
         .buy(ItemId::BELT);
     assert_eq!(
         s.player(hero).stash_item_ids(),
-        vec![super::item("item_power_treads")]
+        vec![bota_testkit::item("item_power_treads")]
     );
-    s.hero(hero).sell(super::item("item_power_treads"));
+    s.hero(hero).sell(bota_testkit::item("item_power_treads"));
 
     // 2. Stash and hero build together at shop, NOT afar.
-    s.hero(hero).at(home).buy(super::item("item_boots"));
+    s.hero(hero).at(home).buy(bota_testkit::item("item_boots"));
     s.hero(hero)
         .at(ARENA_WEST)
-        .buy(super::item("item_gloves"))
+        .buy(bota_testkit::item("item_gloves"))
         .buy(ItemId::BELT);
-    assert!(s.view(hero).has_item(super::item("item_boots")));
-    assert!(!s.view(hero).has_item(super::item("item_power_treads")));
+    assert!(s.view(hero).has_item(bota_testkit::item("item_boots")));
+    assert!(
+        !s.view(hero)
+            .has_item(bota_testkit::item("item_power_treads"))
+    );
     assert!(
         !s.player(hero)
             .stash_item_ids()
-            .contains(&super::item("item_power_treads"))
+            .contains(&bota_testkit::item("item_power_treads"))
     );
     // Stepping into shop merges hero's Boots + stash's Gloves & Belt!
     s.hero(hero).at(home);
-    s.wait_for_item(hero, super::item("item_power_treads"), secs(1.0));
+    s.wait_for_item(hero, bota_testkit::item("item_power_treads"), secs(1.0));
     assert!(s.player(hero).stash_item_ids().is_empty());
-    s.hero(hero).sell(super::item("item_power_treads"));
+    s.hero(hero).sell(bota_testkit::item("item_power_treads"));
 
     // 3. Parts on courier build on courier; courier delivery builds with hero's held parts.
     s.hero(hero)
         .at(ARENA_WEST)
-        .buy(super::item("item_boots"))
-        .buy(super::item("item_gloves"));
+        .buy(bota_testkit::item("item_boots"))
+        .buy(bota_testkit::item("item_gloves"));
     s.courier_cast(hero, AbilityId::TAKE_STASH);
     s.wait_until(secs(2.0), "courier holds Boots + Gloves", |srv| {
-        srv.unit_view(cour).has_item(super::item("item_boots"))
-            && srv.unit_view(cour).has_item(super::item("item_gloves"))
+        srv.unit_view(cour)
+            .has_item(bota_testkit::item("item_boots"))
+            && srv
+                .unit_view(cour)
+                .has_item(bota_testkit::item("item_gloves"))
     });
     // Put Belt into stash -> courier takes Belt -> builds Power Treads right on the courier!
     s.hero(hero).buy(ItemId::BELT);
     s.courier_cast(hero, AbilityId::TAKE_STASH);
     s.wait_until(secs(2.0), "parts build on courier", |srv| {
         srv.unit_view(cour)
-            .has_item(super::item("item_power_treads"))
+            .has_item(bota_testkit::item("item_power_treads"))
     });
-    s.unit(cour).sell(super::item("item_power_treads"));
+    s.unit(cour).sell(bota_testkit::item("item_power_treads"));
 
     // Hero carries Boots away, courier brings Gloves + Belt -> builds Power Treads on hero!
-    s.hero(hero).at(home).buy(super::item("item_boots"));
+    s.hero(hero).at(home).buy(bota_testkit::item("item_boots"));
     s.hero(hero)
         .at(ARENA_WEST)
-        .buy(super::item("item_gloves"))
+        .buy(bota_testkit::item("item_gloves"))
         .buy(ItemId::BELT);
     s.courier_cast(hero, AbilityId::TAKE_STASH);
     s.wait_until(secs(2.0), "courier took Gloves+Belt", |srv| {
-        srv.unit_view(cour).has_item(super::item("item_gloves"))
+        srv.unit_view(cour)
+            .has_item(bota_testkit::item("item_gloves"))
     });
     s.unit(cour).at(ARENA_WEST + Vec2::from_ints(-120, 0));
     s.courier_cast(hero, AbilityId::DELIVER);
-    s.wait_for_item(hero, super::item("item_power_treads"), secs(5.0));
-    assert!(!s.view(hero).has_item(super::item("item_boots")));
+    s.wait_for_item(hero, bota_testkit::item("item_power_treads"), secs(5.0));
+    assert!(!s.view(hero).has_item(bota_testkit::item("item_boots")));
 
     // 4. Composite purchase credits parts held on courier and in stash!
-    s.hero(hero).at(home).sell(super::item("item_power_treads"));
+    s.hero(hero)
+        .at(home)
+        .sell(bota_testkit::item("item_power_treads"));
     s.unit(cour).at(home);
-    s.hero(hero).at(ARENA_WEST).buy(super::item("item_boots")); // in stash
+    s.hero(hero)
+        .at(ARENA_WEST)
+        .buy(bota_testkit::item("item_boots")); // in stash
     s.courier_cast(hero, AbilityId::TAKE_STASH);
     s.wait_until(secs(2.0), "courier holds Boots", |srv| {
-        srv.unit_view(cour).has_item(super::item("item_boots"))
+        srv.unit_view(cour)
+            .has_item(bota_testkit::item("item_boots"))
     });
-    s.hero(hero).buy(super::item("item_gloves")); // in stash
+    s.hero(hero).buy(bota_testkit::item("item_gloves")); // in stash
     let g0 = s.player(hero).gold();
-    s.hero(hero).buy(super::item("item_power_treads")); // only pays 450g for Belt!
+    s.hero(hero).buy(bota_testkit::item("item_power_treads")); // only pays 450g for Belt!
     assert!((448..=452).contains(&(g0 - s.player(hero).gold())));
 
     // 5. Earlier catalogue builds none of the later items (e.g., 7.42-era items excluded from minimal catalogue).
@@ -127,7 +137,7 @@ fn combining_in_stash_across_shop_on_courier_delivery_and_catalogue_limits() {
                 hc,
                 None,
                 Order::Buy {
-                    item: super::item("item_power_treads")
+                    item: bota_testkit::item("item_power_treads")
                 },
                 false
             )
@@ -137,43 +147,46 @@ fn combining_in_stash_across_shop_on_courier_delivery_and_catalogue_limits() {
 
 #[test]
 fn combining_preserves_oldest_purchase_longest_waits_and_unused_refunds_full_within_10s() {
-    let (mut s, [hero, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     s.hero(hero).set_gold(20_000);
     // 1. Fresh combined purchase refunds in full within 10s!
-    s.hero(hero).buy(super::item("item_power_treads"));
+    s.hero(hero).buy(bota_testkit::item("item_power_treads"));
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_power_treads"))
+            .try_item(bota_testkit::item("item_power_treads"))
             .unwrap()
             .sell_price,
         Some(1400)
     );
-    s.hero(hero).sell(super::item("item_power_treads"));
+    s.hero(hero).sell(bota_testkit::item("item_power_treads"));
 
     // 2. Oldest purchase timestamp & longest component cooldown/mute preserved on combine:
     // Buy Boots early, wait 11s (past refund window), then buy Gloves + Belt -> Treads inherits old
     // Boots timestamp -> sells for half (700g)!
-    s.hero(hero).buy(super::item("item_boots"));
+    s.hero(hero).buy(bota_testkit::item("item_boots"));
     s.advance(secs(11.0));
     s.hero(hero)
-        .buy(super::item("item_gloves"))
+        .buy(bota_testkit::item("item_gloves"))
         .buy(ItemId::BELT);
-    assert!(s.view(hero).has_item(super::item("item_power_treads")));
+    assert!(
+        s.view(hero)
+            .has_item(bota_testkit::item("item_power_treads"))
+    );
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_power_treads"))
+            .try_item(bota_testkit::item("item_power_treads"))
             .unwrap()
             .sell_price,
         Some(700),
         "combined item keeps oldest component's purchase timestamp"
     );
-    s.hero(hero).sell(super::item("item_power_treads"));
+    s.hero(hero).sell(bota_testkit::item("item_power_treads"));
 
     // Longest cooldown preserved: use Magic Stick (17s CD), then buy 2x Branch + Recipe -> Wand keeps Stick CD!
-    s.hero(hero).buy(super::item("item_magic_stick"));
+    s.hero(hero).buy(bota_testkit::item("item_magic_stick"));
     // Give foe near hero to cast so Stick has 1 charge, OR use Blink -> Arcane Blink!
-    let (mut s2, [h2, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s2, [h2, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s2.start_game();
     let home = s2.fountain_pos(Team::Radiant);
     s2.hero(h2).set_gold(20_000).buy(ItemId::BLINK_DAGGER);
@@ -186,12 +199,17 @@ fn combining_preserves_oldest_purchase_longest_waits_and_unused_refunds_full_wit
     let sec2 = s2.secret_shop_pos(Team::Radiant);
     s2.hero(h2)
         .at(home)
-        .buy(super::item("item_recipe_arcane_blink"))
+        .buy(bota_testkit::item("item_recipe_arcane_blink"))
         .at(sec2)
-        .buy(super::item("item_mystic_staff"));
-    assert!(s2.view(h2).has_item(super::item("item_arcane_blink")));
+        .buy(bota_testkit::item("item_mystic_staff"));
     assert!(
-        s2.view(h2).item_cooldown(super::item("item_arcane_blink")) > secs(10.0),
+        s2.view(h2)
+            .has_item(bota_testkit::item("item_arcane_blink"))
+    );
+    assert!(
+        s2.view(h2)
+            .item_cooldown(bota_testkit::item("item_arcane_blink"))
+            > secs(10.0),
         "combined item inherits component cooldown"
     );
 }
@@ -219,10 +237,10 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
 
     // 1. Disassembling Power Treads returns its parts (Boots, Gloves, Belt) ALL combine-locked;
     //    view shows locked & disassembly to own side, neither to enemy!
-    s.hero(hero).buy(super::item("item_power_treads"));
+    s.hero(hero).buy(bota_testkit::item("item_power_treads"));
     let treads_view = s
         .view(hero)
-        .try_item(super::item("item_power_treads"))
+        .try_item(bota_testkit::item("item_power_treads"))
         .unwrap();
     assert!(matches!(
         treads_view.disassembly,
@@ -232,7 +250,7 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
         s.view_of(foe)
             .seat_hero(hero)
             .unwrap()
-            .try_item(super::item("item_power_treads"))
+            .try_item(bota_testkit::item("item_power_treads"))
             .unwrap()
             .disassembly,
         None,
@@ -240,10 +258,11 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
     );
     // Toggle Power Treads to Agility (Band of Elvenskin) -> wait: using Treads ends 10s window?
     // Check: before using, toggle attribute or check default Strength -> disassembles into Belt!
-    s.hero(hero).disassemble(super::item("item_power_treads"));
+    s.hero(hero)
+        .disassemble(bota_testkit::item("item_power_treads"));
     for part in [
-        super::item("item_boots"),
-        super::item("item_gloves"),
+        bota_testkit::item("item_boots"),
+        bota_testkit::item("item_gloves"),
         ItemId::BELT,
     ] {
         let v = s.view(hero).try_item(part).expect("part present");
@@ -261,51 +280,51 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
     }
     // Locked item still sells for normal price and is NOT counted by composite buy!
     let g_lock = s.player(hero).gold();
-    s.hero(hero).sell(super::item("item_gloves"));
+    s.hero(hero).sell(bota_testkit::item("item_gloves"));
     assert!(s.player(hero).gold() - g_lock >= 450);
     s.hero(hero)
-        .sell(super::item("item_boots"))
+        .sell(bota_testkit::item("item_boots"))
         .sell(ItemId::BELT);
 
     // 2. 10s window expires cleanly; using a build ends the window immediately.
-    s.hero(hero).buy(super::item("item_power_treads"));
+    s.hero(hero).buy(bota_testkit::item("item_power_treads"));
     s.advance(secs(10.5));
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_power_treads"))
+            .try_item(bota_testkit::item("item_power_treads"))
             .unwrap()
             .disassembly,
         None
     );
     let pt_slot = s
         .view(hero)
-        .slot_of(super::item("item_power_treads"))
+        .slot_of(bota_testkit::item("item_power_treads"))
         .unwrap();
     s.hero(hero)
         .try_order(Order::Disassemble { slot: pt_slot })
         .expect_rejected(RejectReason::NotDisassemblable);
-    s.hero(hero).sell(super::item("item_power_treads"));
+    s.hero(hero).sell(bota_testkit::item("item_power_treads"));
 
-    s.hero(hero).buy(super::item("item_phase_boots"));
+    s.hero(hero).buy(bota_testkit::item("item_phase_boots"));
     assert!(
         s.view(hero)
-            .try_item(super::item("item_phase_boots"))
+            .try_item(bota_testkit::item("item_phase_boots"))
             .unwrap()
             .disassembly
             .is_some()
     );
     s.hero(hero)
-        .use_item(super::item("item_phase_boots"))
+        .use_item(bota_testkit::item("item_phase_boots"))
         .until_cast();
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_phase_boots"))
+            .try_item(bota_testkit::item("item_phase_boots"))
             .unwrap()
             .disassembly,
         None,
         "using a build ends its disassembly window"
     );
-    s.hero(hero).sell(super::item("item_phase_boots"));
+    s.hero(hero).sell(bota_testkit::item("item_phase_boots"));
 
     // 3. Perseverance (secret-shop parts -> hero buys at secret shop) has Always disassembly past 10s;
     let sec = s.secret_shop_pos(Team::Radiant);
@@ -313,12 +332,12 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
         .at(sec)
         .buy(ItemId::PERSEVERANCE)
         .at(home)
-        .buy(super::item("item_hand_of_midas"))
+        .buy(bota_testkit::item("item_hand_of_midas"))
         .buy(ItemId::IRON_BRANCH);
     let _ = cour;
     let midas_slot = s
         .view(hero)
-        .slot_of(super::item("item_hand_of_midas"))
+        .slot_of(bota_testkit::item("item_hand_of_midas"))
         .unwrap();
     let br_slot = s.view(hero).slot_of(ItemId::IRON_BRANCH).unwrap();
     s.hero(hero)
@@ -336,12 +355,15 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
         Some(Disassembly::Always)
     );
     s.hero(hero).disassemble(ItemId::PERSEVERANCE);
-    assert!(s.view(hero).has_item(super::item("item_ring_of_health")));
-    assert!(s.view(hero).has_item(super::item("item_void_stone")));
+    assert!(
+        s.view(hero)
+            .has_item(bota_testkit::item("item_ring_of_health"))
+    );
+    assert!(s.view(hero).has_item(bota_testkit::item("item_void_stone")));
     for it in [
-        super::item("item_ring_of_health"),
-        super::item("item_void_stone"),
-        super::item("item_hand_of_midas"),
+        bota_testkit::item("item_ring_of_health"),
+        bota_testkit::item("item_void_stone"),
+        bota_testkit::item("item_hand_of_midas"),
         ItemId::IRON_BRANCH,
     ] {
         s.hero(hero).sell(it);
@@ -350,21 +372,26 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
     // 4. Disassembly clears cooldown and mute on every component (Echo Sabre uses secret-shop Void Stone!).
     s.hero(hero)
         .at(sec)
-        .buy(super::item("item_void_stone"))
+        .buy(bota_testkit::item("item_void_stone"))
         .at(home)
-        .buy(super::item("item_echo_sabre"))
+        .buy(bota_testkit::item("item_echo_sabre"))
         .at(ARENA_WEST);
     s.hero(hero)
-        .backpack(super::item("item_echo_sabre"), 0)
-        .unbackpack(super::item("item_echo_sabre"), 0)
-        .backpack(super::item("item_echo_sabre"), 0)
-        .unbackpack(super::item("item_echo_sabre"), 0);
-    assert!(s.view(hero).item_mute(super::item("item_echo_sabre")) > secs(4.0));
-    s.hero(hero).disassemble(super::item("item_echo_sabre"));
+        .backpack(bota_testkit::item("item_echo_sabre"), 0)
+        .unbackpack(bota_testkit::item("item_echo_sabre"), 0)
+        .backpack(bota_testkit::item("item_echo_sabre"), 0)
+        .unbackpack(bota_testkit::item("item_echo_sabre"), 0);
+    assert!(
+        s.view(hero)
+            .item_mute(bota_testkit::item("item_echo_sabre"))
+            > secs(4.0)
+    );
+    s.hero(hero)
+        .disassemble(bota_testkit::item("item_echo_sabre"));
     for part in [
-        super::item("item_ogre_axe"),
-        super::item("item_broadsword"),
-        super::item("item_void_stone"),
+        bota_testkit::item("item_ogre_axe"),
+        bota_testkit::item("item_broadsword"),
+        bota_testkit::item("item_void_stone"),
     ] {
         assert!(
             s.view(hero).has_item(part),
@@ -376,33 +403,35 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
 
     // 5. Disassembling in backpack, on courier, and in stash (within reach); overflow drops on ground!
     s.hero(hero)
-        .buy(super::item("item_power_treads"))
-        .backpack(super::item("item_power_treads"), 0);
-    s.hero(hero).disassemble(super::item("item_power_treads"));
+        .buy(bota_testkit::item("item_power_treads"))
+        .backpack(bota_testkit::item("item_power_treads"), 0);
+    s.hero(hero)
+        .disassemble(bota_testkit::item("item_power_treads"));
     assert_eq!(
-        s.view(hero).slot_of(super::item("item_boots")),
+        s.view(hero).slot_of(bota_testkit::item("item_boots")),
         Some(ItemSlot(6))
     );
     for it in [
-        super::item("item_boots"),
-        super::item("item_gloves"),
+        bota_testkit::item("item_boots"),
+        bota_testkit::item("item_gloves"),
         ItemId::BELT,
     ] {
         s.hero(hero).sell(it);
     }
     // On courier
     s.hero(hero)
-        .buy(super::item("item_power_treads"))
-        .put_item(super::item("item_power_treads"), cour);
+        .buy(bota_testkit::item("item_power_treads"))
+        .put_item(bota_testkit::item("item_power_treads"), cour);
     s.wait_until(secs(2.0), "courier holds Treads", |srv| {
         srv.unit_view(cour)
-            .has_item(super::item("item_power_treads"))
+            .has_item(bota_testkit::item("item_power_treads"))
     });
-    s.unit(cour).disassemble(super::item("item_power_treads"));
-    assert!(s.unit_view(cour).has_item(super::item("item_boots")));
+    s.unit(cour)
+        .disassemble(bota_testkit::item("item_power_treads"));
+    assert!(s.unit_view(cour).has_item(bota_testkit::item("item_boots")));
     for it in [
-        super::item("item_boots"),
-        super::item("item_gloves"),
+        bota_testkit::item("item_boots"),
+        bota_testkit::item("item_gloves"),
         ItemId::BELT,
     ] {
         s.unit(cour).sell(it);
@@ -410,10 +439,10 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
     // In stash (within reach at home, refused when away!)
     s.hero(hero)
         .at(ARENA_WEST)
-        .buy(super::item("item_power_treads"));
+        .buy(bota_testkit::item("item_power_treads"));
     let st_pt = s
         .player(hero)
-        .stash_slot_of(super::item("item_power_treads"))
+        .stash_slot_of(bota_testkit::item("item_power_treads"))
         .unwrap();
     s.hero(hero)
         .try_order(Order::Disassemble { slot: st_pt })
@@ -422,11 +451,11 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
     assert!(
         s.player(hero)
             .stash_item_ids()
-            .contains(&super::item("item_boots"))
+            .contains(&bota_testkit::item("item_boots"))
     );
     for it in [
-        super::item("item_boots"),
-        super::item("item_gloves"),
+        bota_testkit::item("item_boots"),
+        bota_testkit::item("item_gloves"),
         ItemId::BELT,
     ] {
         s.hero(hero).sell(it);
@@ -436,11 +465,12 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
     for _ in 0..8 {
         s.hero(hero).buy(ItemId::IRON_BRANCH);
     }
-    s.hero(hero).buy(super::item("item_power_treads"));
-    s.hero(hero).disassemble(super::item("item_power_treads"));
+    s.hero(hero).buy(bota_testkit::item("item_power_treads"));
+    s.hero(hero)
+        .disassemble(bota_testkit::item("item_power_treads"));
     assert!(
         s.view_of(hero)
-            .loot_of(super::item("item_gloves"))
+            .loot_of(bota_testkit::item("item_gloves"))
             .is_some()
             || s.view_of(hero).loot_of(ItemId::BELT).is_some(),
         "overflow disassembled parts drop onto ground"
@@ -460,12 +490,12 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
         .build();
     s2.start_game();
     s2.hero(h2)
-        .buy(super::item("item_power_treads"))
-        .put_item(super::item("item_power_treads"), a2);
-    s2.wait_for_item(a2, super::item("item_power_treads"), secs(3.0));
+        .buy(bota_testkit::item("item_power_treads"))
+        .put_item(bota_testkit::item("item_power_treads"), a2);
+    s2.wait_for_item(a2, bota_testkit::item("item_power_treads"), secs(3.0));
     let a_pt = s2
         .view(a2)
-        .slot_of(super::item("item_power_treads"))
+        .slot_of(bota_testkit::item("item_power_treads"))
         .unwrap();
     s2.hero(a2)
         .try_order(Order::Disassemble { slot: a_pt })
@@ -477,11 +507,12 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
         })
         .expect_rejected(RejectReason::NotYourItem);
     // Returning to owner does NOT restore disassembly window!
-    s2.hero(a2).put_item(super::item("item_power_treads"), h2);
-    s2.wait_for_item(h2, super::item("item_power_treads"), secs(3.0));
+    s2.hero(a2)
+        .put_item(bota_testkit::item("item_power_treads"), h2);
+    s2.wait_for_item(h2, bota_testkit::item("item_power_treads"), secs(3.0));
     assert_eq!(
         s2.view(h2)
-            .try_item(super::item("item_power_treads"))
+            .try_item(bota_testkit::item("item_power_treads"))
             .unwrap()
             .disassembly,
         None,
@@ -490,18 +521,18 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
 
     // 7. Carrier death ends carried disassembly window, while stash keeps its own window!
     s2.hero(h2)
-        .sell(super::item("item_power_treads"))
-        .buy(super::item("item_power_treads"));
+        .sell(bota_testkit::item("item_power_treads"))
+        .buy(bota_testkit::item("item_power_treads"));
     s2.hero(h2)
         .at(ARENA_WEST)
-        .buy(super::item("item_power_treads")); // second Treads in stash
+        .buy(bota_testkit::item("item_power_treads")); // second Treads in stash
     s2.hero(f2).destroy(h2);
     s2.wait_for_death(h2, secs(1.0));
     s2.hero(h2).respawn();
     s2.wait_for_respawn(h2, secs(1.0));
     assert_eq!(
         s2.view(h2)
-            .try_item(super::item("item_power_treads"))
+            .try_item(bota_testkit::item("item_power_treads"))
             .unwrap()
             .disassembly,
         None,
@@ -518,13 +549,13 @@ fn disassembly_window_use_death_foreign_carriers_overflow_and_rules() {
         DisassembleRule::Always
     );
     assert_eq!(
-        item_def(super::item("item_hand_of_midas"))
+        item_def(bota_testkit::item("item_hand_of_midas"))
             .unwrap()
             .disassemble,
         DisassembleRule::Never
     );
     assert_eq!(
-        item_def(super::item("item_power_treads"))
+        item_def(bota_testkit::item("item_power_treads"))
             .unwrap()
             .disassemble,
         DisassembleRule::Window
@@ -550,17 +581,23 @@ fn disassembly_wand_charges_treads_attribute_and_combine_lock_semantics() {
     let cour = s.courier_unit(hero);
 
     // 1. Wand that gathered charges transfers them back to Magic Stick upon disassembly!
-    s.hero(hero).buy(super::item("item_magic_wand"));
+    s.hero(hero).buy(bota_testkit::item("item_magic_wand"));
     s.hero(foe)
         .at(home + Vec2::from_ints(400, 0))
         .invulnerable(true);
     s.hero(foe)
         .cast_on(AbilityId::DRAGON_SLAVE, home)
         .until_cast();
-    assert_eq!(s.view(hero).item_charges(super::item("item_magic_wand")), 1);
-    s.hero(hero).disassemble(super::item("item_magic_wand"));
     assert_eq!(
-        s.view(hero).item_charges(super::item("item_magic_stick")),
+        s.view(hero)
+            .item_charges(bota_testkit::item("item_magic_wand")),
+        1
+    );
+    s.hero(hero)
+        .disassemble(bota_testkit::item("item_magic_wand"));
+    assert_eq!(
+        s.view(hero)
+            .item_charges(bota_testkit::item("item_magic_stick")),
         1,
         "disassembled Wand returns gathered charges to Stick"
     );
@@ -573,19 +610,20 @@ fn disassembly_wand_charges_treads_attribute_and_combine_lock_semantics() {
 
     // 2. Power Treads built from Band of Elvenskin (Agility) or Robe (Intelligence) disassembles into its matching attribute component!
     s.hero(hero)
-        .buy(super::item("item_boots"))
-        .buy(super::item("item_gloves"))
-        .buy(super::item("item_robe"));
+        .buy(bota_testkit::item("item_boots"))
+        .buy(bota_testkit::item("item_gloves"))
+        .buy(bota_testkit::item("item_robe"));
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_power_treads"))
+            .try_item(bota_testkit::item("item_power_treads"))
             .unwrap()
             .mode,
         Some(Attribute::Intelligence)
     );
-    s.hero(hero).disassemble(super::item("item_power_treads"));
+    s.hero(hero)
+        .disassemble(bota_testkit::item("item_power_treads"));
     assert!(
-        s.view(hero).has_item(super::item("item_robe")),
+        s.view(hero).has_item(bota_testkit::item("item_robe")),
         "Int Treads disassembles into Robe of the Magi"
     );
     for slot_i in 0..9 {
@@ -597,63 +635,77 @@ fn disassembly_wand_charges_treads_attribute_and_combine_lock_semantics() {
     // 3. Combine lock: set (not flipped), blocks combining in bag/stash/courier/delivery,
     //    doesn't count in composite buy, stackable Tango/Mango keep merging while locked,
     //    and locking/disassembling does not interrupt walking!
-    s.hero(hero).buy(super::item("item_boots"));
+    s.hero(hero).buy(bota_testkit::item("item_boots"));
     s.hero(hero)
-        .set_combine_lock(super::item("item_boots"), true)
-        .set_combine_lock(super::item("item_boots"), true); // idempotent set, NOT flip!
+        .set_combine_lock(bota_testkit::item("item_boots"), true)
+        .set_combine_lock(bota_testkit::item("item_boots"), true); // idempotent set, NOT flip!
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_boots"))
+            .try_item(bota_testkit::item("item_boots"))
             .unwrap()
             .locked,
         Some(true)
     );
     // Buying Gloves + Belt does NOT combine with locked Boots!
     s.hero(hero)
-        .buy(super::item("item_gloves"))
+        .buy(bota_testkit::item("item_gloves"))
         .buy(ItemId::BELT);
-    assert!(!s.view(hero).has_item(super::item("item_power_treads")));
+    assert!(
+        !s.view(hero)
+            .has_item(bota_testkit::item("item_power_treads"))
+    );
     // Composite buy does NOT credit locked Boots (pays full 1400g -> or buys Boots+Gloves+Belt using unlocked Gloves+Belt!).
     let g0 = s.player(hero).gold();
-    s.hero(hero).buy(super::item("item_power_treads")); // unlocked Gloves+Belt are credited, locked Boots is NOT -> pays 500g for fresh Boots!
+    s.hero(hero).buy(bota_testkit::item("item_power_treads")); // unlocked Gloves+Belt are credited, locked Boots is NOT -> pays 500g for fresh Boots!
     assert!((498..=502).contains(&(g0 - s.player(hero).gold())));
-    assert!(s.view(hero).has_item(super::item("item_boots")));
-    assert!(s.view(hero).has_item(super::item("item_power_treads")));
-    s.hero(hero).sell(super::item("item_power_treads"));
+    assert!(s.view(hero).has_item(bota_testkit::item("item_boots")));
+    assert!(
+        s.view(hero)
+            .has_item(bota_testkit::item("item_power_treads"))
+    );
+    s.hero(hero).sell(bota_testkit::item("item_power_treads"));
 
     // Locked Boots stays out of combine when courier brings Gloves + Belt!
     s.hero(hero)
         .at(ARENA_WEST)
-        .buy(super::item("item_gloves"))
+        .buy(bota_testkit::item("item_gloves"))
         .buy(ItemId::BELT);
     s.courier_cast(hero, AbilityId::TAKE_STASH);
     s.wait_until(secs(2.0), "courier holds Gloves+Belt", |srv| {
-        srv.unit_view(cour).has_item(super::item("item_gloves"))
+        srv.unit_view(cour)
+            .has_item(bota_testkit::item("item_gloves"))
     });
     s.unit(cour).at(ARENA_WEST + Vec2::from_ints(-100, 0));
     s.courier_cast(hero, AbilityId::DELIVER);
-    s.wait_for_item(hero, super::item("item_gloves"), secs(4.0));
+    s.wait_for_item(hero, bota_testkit::item("item_gloves"), secs(4.0));
     assert!(
-        !s.view(hero).has_item(super::item("item_power_treads")),
+        !s.view(hero)
+            .has_item(bota_testkit::item("item_power_treads")),
         "locked Boots stays out of build on courier delivery"
     );
     // Unlocking Boots triggers combine immediately!
     s.hero(hero)
-        .set_combine_lock(super::item("item_boots"), false);
-    assert!(s.view(hero).has_item(super::item("item_power_treads")));
+        .set_combine_lock(bota_testkit::item("item_boots"), false);
+    assert!(
+        s.view(hero)
+            .has_item(bota_testkit::item("item_power_treads"))
+    );
 
     // Locked Tango & Mango still merge same-item charges on purchase!
     s.hero(hero)
         .at(home)
-        .buy(super::item("item_tango"))
+        .buy(bota_testkit::item("item_tango"))
         .buy(ItemId::MANGO);
     s.hero(hero)
-        .set_combine_lock(super::item("item_tango"), true)
+        .set_combine_lock(bota_testkit::item("item_tango"), true)
         .set_combine_lock(ItemId::MANGO, true);
     s.hero(hero)
-        .buy(super::item("item_tango"))
+        .buy(bota_testkit::item("item_tango"))
         .buy(ItemId::MANGO);
-    assert_eq!(s.view(hero).item_charges(super::item("item_tango")), 6);
+    assert_eq!(
+        s.view(hero).item_charges(bota_testkit::item("item_tango")),
+        6
+    );
     assert_eq!(s.view(hero).item_charges(ItemId::MANGO), 2);
 
     // Lock / disassemble does not interrupt an ongoing Move order!
@@ -662,7 +714,7 @@ fn disassembly_wand_charges_treads_attribute_and_combine_lock_semantics() {
     s.advance(ms(150));
     let pos_mid = s.view(hero).pos;
     s.hero(hero)
-        .set_combine_lock(super::item("item_tango"), false);
+        .set_combine_lock(bota_testkit::item("item_tango"), false);
     s.advance(ms(300));
     assert!(
         s.view(hero).pos.distance_squared(dest) < pos_mid.distance_squared(dest),
@@ -695,38 +747,44 @@ fn backpack_first_entry_grace_exhaustion_second_visit_shops_and_privacy() {
 
     // 1. First visit returns without downtime within 5s; own side sees backpack view, enemy sees None!
     s.hero(hero)
-        .item(super::item("item_boots"))
-        .backpack(super::item("item_boots"), 0);
+        .item(bota_testkit::item("item_boots"))
+        .backpack(bota_testkit::item("item_boots"), 0);
     assert!(s.player(hero).backpack_grace_left(0) > secs(4.5));
     assert!(
         s.view_of(foe).seat_player(hero).unwrap().backpack.is_none(),
         "backpack grace is own-side only"
     );
     s.advance(secs(3.0));
-    s.hero(hero).unbackpack(super::item("item_boots"), 0);
-    assert_eq!(s.view(hero).item_mute(super::item("item_boots")), secs(0.0));
+    s.hero(hero).unbackpack(bota_testkit::item("item_boots"), 0);
+    assert_eq!(
+        s.view(hero).item_mute(bota_testkit::item("item_boots")),
+        secs(0.0)
+    );
 
     // 2. Second visit does NOT renew grace -> 6s mute!
     s.hero(hero)
-        .backpack(super::item("item_boots"), 0)
-        .unbackpack(super::item("item_boots"), 0);
-    assert!(s.view(hero).item_mute(super::item("item_boots")) > secs(5.5));
+        .backpack(bota_testkit::item("item_boots"), 0)
+        .unbackpack(bota_testkit::item("item_boots"), 0);
+    assert!(s.view(hero).item_mute(bota_testkit::item("item_boots")) > secs(5.5));
     // Home shop clears existing backpack inactivity immediately!
     s.hero(hero).at(home);
     s.advance(ms(100));
-    assert_eq!(s.view(hero).item_mute(super::item("item_boots")), secs(0.0));
+    assert_eq!(
+        s.view(hero).item_mute(bota_testkit::item("item_boots")),
+        secs(0.0)
+    );
 
     // Secret shop & enemy base shop also clear existing backpack inactivity!
     for shop_pos in [sec, dire_f + Vec2::from_ints(-250, -250)] {
         s.hero(hero)
             .at(ARENA_WEST)
-            .backpack(super::item("item_boots"), 0)
-            .unbackpack(super::item("item_boots"), 0);
-        assert!(s.view(hero).item_mute(super::item("item_boots")) > secs(5.0));
+            .backpack(bota_testkit::item("item_boots"), 0)
+            .unbackpack(bota_testkit::item("item_boots"), 0);
+        assert!(s.view(hero).item_mute(bota_testkit::item("item_boots")) > secs(5.0));
         s.hero(hero).at(shop_pos);
         s.advance(ms(100));
         assert_eq!(
-            s.view(hero).item_mute(super::item("item_boots")),
+            s.view(hero).item_mute(bota_testkit::item("item_boots")),
             secs(0.0),
             "shop at {shop_pos:?} clears backpack mute"
         );
@@ -735,38 +793,40 @@ fn backpack_first_entry_grace_exhaustion_second_visit_shops_and_privacy() {
     // 3. 5s in backpack exhausts first-entry grace -> returning triggers 6s mute!
     s.hero(hero)
         .at(ARENA_WEST)
-        .item(super::item("item_gloves"))
-        .backpack(super::item("item_gloves"), 0);
+        .item(bota_testkit::item("item_gloves"))
+        .backpack(bota_testkit::item("item_gloves"), 0);
     s.advance(secs(5.2));
     assert_eq!(s.player(hero).backpack_grace_left(0), secs(0.0));
-    s.hero(hero).unbackpack(super::item("item_gloves"), 1);
-    assert!(s.view(hero).item_mute(super::item("item_gloves")) > secs(5.5));
+    s.hero(hero)
+        .unbackpack(bota_testkit::item("item_gloves"), 1);
+    assert!(s.view(hero).item_mute(bota_testkit::item("item_gloves")) > secs(5.5));
 
     // 4. Dropping & retrieving does NOT renew consumed first-entry grace,
     //    but ANOTHER hero has its own first-entry grace for the same item!
-    s.wait_for_item_unmuted(hero, super::item("item_gloves"), secs(6.5));
+    s.wait_for_item_unmuted(hero, bota_testkit::item("item_gloves"), secs(6.5));
     s.hero(hero).drop_item(
-        super::item("item_gloves"),
+        bota_testkit::item("item_gloves"),
         ARENA_WEST + Vec2::from_ints(40, 0),
     );
-    let gl_loot = s.wait_for_loot(hero, super::item("item_gloves"), secs(1.0));
+    let gl_loot = s.wait_for_loot(hero, bota_testkit::item("item_gloves"), secs(1.0));
     s.hero(hero).take(gl_loot);
-    s.wait_for_item(hero, super::item("item_gloves"), secs(1.0));
+    s.wait_for_item(hero, bota_testkit::item("item_gloves"), secs(1.0));
     s.hero(hero)
-        .backpack(super::item("item_gloves"), 0)
-        .unbackpack(super::item("item_gloves"), 1);
+        .backpack(bota_testkit::item("item_gloves"), 0)
+        .unbackpack(bota_testkit::item("item_gloves"), 1);
     assert!(
-        s.view(hero).item_mute(super::item("item_gloves")) > secs(5.0),
+        s.view(hero).item_mute(bota_testkit::item("item_gloves")) > secs(5.0),
         "ground drop does not renew same hero's grace"
     );
-    s.wait_for_item_unmuted(hero, super::item("item_gloves"), secs(6.5));
-    s.hero(hero).put_item(super::item("item_gloves"), ally);
-    s.wait_for_item(ally, super::item("item_gloves"), secs(2.0));
+    s.wait_for_item_unmuted(hero, bota_testkit::item("item_gloves"), secs(6.5));
+    s.hero(hero)
+        .put_item(bota_testkit::item("item_gloves"), ally);
+    s.wait_for_item(ally, bota_testkit::item("item_gloves"), secs(2.0));
     s.hero(ally)
-        .backpack(super::item("item_gloves"), 0)
-        .unbackpack(super::item("item_gloves"), 0);
+        .backpack(bota_testkit::item("item_gloves"), 0)
+        .unbackpack(bota_testkit::item("item_gloves"), 0);
     assert_eq!(
-        s.view(ally).item_mute(super::item("item_gloves")),
+        s.view(ally).item_mute(bota_testkit::item("item_gloves")),
         secs(0.0),
         "another hero has its own first-entry grace for the same item"
     );
@@ -789,24 +849,30 @@ fn backpack_grace_history_across_assembly_disassembly_wards_merges_and_predictio
 
     // 1. Assembly & disassembly inherit consumed backpack history; fresh component cannot renew exhausted grace!
     s.hero(hero)
-        .item(super::item("item_boots"))
-        .backpack(super::item("item_boots"), 0);
+        .item(bota_testkit::item("item_boots"))
+        .backpack(bota_testkit::item("item_boots"), 0);
     s.advance(secs(5.2)); // Boots grace exhausted!
-    s.hero(hero).unbackpack(super::item("item_boots"), 0);
-    s.wait_for_item_unmuted(hero, super::item("item_boots"), secs(6.5));
+    s.hero(hero).unbackpack(bota_testkit::item("item_boots"), 0);
+    s.wait_for_item_unmuted(hero, bota_testkit::item("item_boots"), secs(6.5));
     // Add fresh Gloves & Belt -> assembles Power Treads -> inherits Boots's consumed grace!
     s.hero(hero)
-        .item(super::item("item_gloves"))
+        .item(bota_testkit::item("item_gloves"))
         .item(ItemId::BELT);
-    assert!(s.view(hero).has_item(super::item("item_power_treads")));
-    s.hero(hero)
-        .backpack(super::item("item_power_treads"), 0)
-        .unbackpack(super::item("item_power_treads"), 0);
     assert!(
-        s.view(hero).item_mute(super::item("item_power_treads")) > secs(5.0),
+        s.view(hero)
+            .has_item(bota_testkit::item("item_power_treads"))
+    );
+    s.hero(hero)
+        .backpack(bota_testkit::item("item_power_treads"), 0)
+        .unbackpack(bota_testkit::item("item_power_treads"), 0);
+    assert!(
+        s.view(hero)
+            .item_mute(bota_testkit::item("item_power_treads"))
+            > secs(5.0),
         "fresh components cannot renew exhausted Boots grace in Treads"
     );
-    s.hero(hero).disassemble(super::item("item_power_treads"));
+    s.hero(hero)
+        .disassemble(bota_testkit::item("item_power_treads"));
     // Disassembled Belt (even though originally fresh!) inherits Treads's consumed history!
     s.hero(hero)
         .backpack(ItemId::BELT, 0)
@@ -827,17 +893,17 @@ fn backpack_grace_history_across_assembly_disassembly_wards_merges_and_predictio
         .build();
     s2.start_game();
     s2.hero(h2)
-        .item(super::item("item_boots"))
-        .backpack(super::item("item_boots"), 0);
+        .item(bota_testkit::item("item_boots"))
+        .backpack(bota_testkit::item("item_boots"), 0);
     s2.advance(secs(2.5)); // Boots has ~2.5s grace left
     s2.hero(h2)
-        .item(super::item("item_gloves"))
-        .backpack(super::item("item_gloves"), 1); // Gloves has 5s grace left
+        .item(bota_testkit::item("item_gloves"))
+        .backpack(bota_testkit::item("item_gloves"), 1); // Gloves has 5s grace left
     let boots_rem = s2.player(h2).backpack_grace_left(0);
     s2.hero(h2).item(ItemId::BELT); // combines into Power Treads in backpack!
     let pt_slot = s2
         .view(h2)
-        .slot_of(super::item("item_power_treads"))
+        .slot_of(bota_testkit::item("item_power_treads"))
         .unwrap();
     let bp_idx = usize::from(pt_slot.0).saturating_sub(bota_proto::INVENTORY_SLOTS);
     assert!(
@@ -863,12 +929,17 @@ fn backpack_grace_history_across_assembly_disassembly_wards_merges_and_predictio
     s3.hero(h3).unbackpack(ItemId::OBSERVER_WARD, 0);
     s3.wait_for_item_unmuted(h3, ItemId::OBSERVER_WARD, secs(6.5));
     s3.hero(h3).item(ItemId::SENTRY_WARD); // merges into Ward Dispenser!
-    assert!(s3.view(h3).has_item(super::item("item_ward_dispenser")));
-    s3.hero(h3)
-        .backpack(super::item("item_ward_dispenser"), 0)
-        .unbackpack(super::item("item_ward_dispenser"), 0);
     assert!(
-        s3.view(h3).item_mute(super::item("item_ward_dispenser")) > secs(5.0),
+        s3.view(h3)
+            .has_item(bota_testkit::item("item_ward_dispenser"))
+    );
+    s3.hero(h3)
+        .backpack(bota_testkit::item("item_ward_dispenser"), 0)
+        .unbackpack(bota_testkit::item("item_ward_dispenser"), 0);
+    assert!(
+        s3.view(h3)
+            .item_mute(bota_testkit::item("item_ward_dispenser"))
+            > secs(5.0),
         "new Ward Dispenser inherits exhausted Observer grace"
     );
 
@@ -905,11 +976,11 @@ fn backpack_grace_history_across_assembly_disassembly_wards_merges_and_predictio
         s5.hero(a5).item(ItemId::IRON_BRANCH);
     }
     s5.hero(h5)
-        .item(super::item("item_boots"))
-        .backpack(super::item("item_boots"), 0);
+        .item(bota_testkit::item("item_boots"))
+        .backpack(bota_testkit::item("item_boots"), 0);
     s5.advance(secs(2.0));
     let g_before = s5.player(h5).backpack_grace_left(0);
-    s5.hero(h5).put_item(super::item("item_boots"), a5);
+    s5.hero(h5).put_item(bota_testkit::item("item_boots"), a5);
     s5.advance(ms(200));
     let g_after = s5.player(h5).backpack_grace_left(0);
     assert!(
@@ -931,7 +1002,7 @@ fn backpack_grace_history_across_assembly_disassembly_wards_merges_and_predictio
     s6.start_game();
     s6.hero(h6)
         .item(ItemId::OBSERVER_WARD)
-        .item(super::item("item_boots"));
+        .item(bota_testkit::item("item_boots"));
     // Let delayed cheats flush.
     s6.advance(ms(300));
     s6.hero(h6).backpack(ItemId::OBSERVER_WARD, 0);
@@ -941,12 +1012,16 @@ fn backpack_grace_history_across_assembly_disassembly_wards_merges_and_predictio
     // Client prediction of swapping Dispenser out of backpack matches server mute!
     let disp_slot = s6
         .view(h6)
-        .slot_of(super::item("item_ward_dispenser"))
+        .slot_of(bota_testkit::item("item_ward_dispenser"))
         .unwrap();
     if disp_slot.0 >= bota_proto::INVENTORY_SLOTS as u8 {
         s6.hero(h6).move_item(disp_slot, ItemSlot(1));
         s6.advance(ms(300));
-        assert!(s6.view(h6).item_mute(super::item("item_ward_dispenser")) > secs(4.0));
+        assert!(
+            s6.view(h6)
+                .item_mute(bota_testkit::item("item_ward_dispenser"))
+                > secs(4.0)
+        );
     }
     let _ = (home, ally);
 }
@@ -985,19 +1060,19 @@ fn shared_cooldowns_ground_half_rate_inventory_only_items_and_spirit_bear() {
 
     // 2. Magic Stick and Magic Wand share one cooldown!
     s.hero(hero)
-        .item(super::item("item_magic_stick"))
-        .item(super::item("item_magic_wand"));
+        .item(bota_testkit::item("item_magic_stick"))
+        .item(bota_testkit::item("item_magic_wand"));
     s.hero(foe)
         .cast_on(AbilityId::DRAGON_SLAVE, ARENA_WEST)
         .until_cast();
     // Both Wand (or Stick) gained a charge; use whichever has a charge -> both enter cooldown!
     let wand_slot = s
         .view(hero)
-        .slot_of(super::item("item_magic_wand"))
+        .slot_of(bota_testkit::item("item_magic_wand"))
         .unwrap();
     let stick_slot = s
         .view(hero)
-        .slot_of(super::item("item_magic_stick"))
+        .slot_of(bota_testkit::item("item_magic_stick"))
         .unwrap();
     s.hero(hero).use_slot_on(wand_slot, Target::None);
     assert!(s.view(hero).item_in(wand_slot).unwrap().cooldown_left > 0);
@@ -1011,16 +1086,16 @@ fn shared_cooldowns_ground_half_rate_inventory_only_items_and_spirit_bear() {
     let (mut s2, [h2, _]) = TestServer::arena_duel(HeroId::SVEN, HeroId::PUDGE);
     s2.hero(h2)
         .level(15)
-        .item(super::item("item_refresher"))
-        .item(super::item("item_refresher_shard"))
+        .item(bota_testkit::item("item_refresher"))
+        .item(bota_testkit::item("item_refresher_shard"))
         .item(ItemId::BLINK_DAGGER)
         .refresh();
     // Drop Refresher Shard BEFORE using Orb -> Orb still puts dropped Shard on 180s shared CD!
     s2.hero(h2).drop_item(
-        super::item("item_refresher_shard"),
+        bota_testkit::item("item_refresher_shard"),
         ARENA_WEST + Vec2::from_ints(50, 0),
     );
-    let shard_loot = s2.wait_for_loot(h2, super::item("item_refresher_shard"), secs(1.0));
+    let shard_loot = s2.wait_for_loot(h2, bota_testkit::item("item_refresher_shard"), secs(1.0));
     s2.hero(h2)
         .use_item_on(ItemId::BLINK_DAGGER, ARENA_WEST + Vec2::from_ints(-200, 0))
         .until_cast();
@@ -1029,28 +1104,32 @@ fn shared_cooldowns_ground_half_rate_inventory_only_items_and_spirit_bear() {
         .drop_item(ItemId::BLINK_DAGGER, h2_pos + Vec2::from_ints(0, 40));
     let blink_loot = s2.wait_for_loot(h2, ItemId::BLINK_DAGGER, secs(1.0));
     s2.hero(h2)
-        .use_item(super::item("item_refresher"))
+        .use_item(bota_testkit::item("item_refresher"))
         .until_cast();
-    let orb_cd0 = s2.view(h2).item_cooldown(super::item("item_refresher"));
+    let orb_cd0 = s2
+        .view(h2)
+        .item_cooldown(bota_testkit::item("item_refresher"));
     assert!(orb_cd0 > secs(175.0));
     // Drop Orb on ground too; advance 4s -> Blink cools by ~2s (0.5x), Orb stays paused at ~180s!
     s2.hero(h2).drop_item(
-        super::item("item_refresher"),
+        bota_testkit::item("item_refresher"),
         h2_pos + Vec2::from_ints(-40, 0),
     );
-    let orb_loot = s2.wait_for_loot(h2, super::item("item_refresher"), secs(1.0));
+    let orb_loot = s2.wait_for_loot(h2, bota_testkit::item("item_refresher"), secs(1.0));
     s2.advance(secs(4.0));
     s2.hero(h2).take(blink_loot);
     s2.wait_for_item(h2, ItemId::BLINK_DAGGER, secs(2.0));
     s2.hero(h2).take(orb_loot);
-    s2.wait_for_item(h2, super::item("item_refresher"), secs(2.0));
+    s2.wait_for_item(h2, bota_testkit::item("item_refresher"), secs(2.0));
     s2.hero(h2).take(shard_loot);
-    s2.wait_for_item(h2, super::item("item_refresher_shard"), secs(2.0));
+    s2.wait_for_item(h2, bota_testkit::item("item_refresher_shard"), secs(2.0));
     let blink_cd = s2.view(h2).item_cooldown(ItemId::BLINK_DAGGER);
-    let orb_cd1 = s2.view(h2).item_cooldown(super::item("item_refresher"));
+    let orb_cd1 = s2
+        .view(h2)
+        .item_cooldown(bota_testkit::item("item_refresher"));
     let shard_cd = s2
         .view(h2)
-        .item_cooldown(super::item("item_refresher_shard"));
+        .item_cooldown(bota_testkit::item("item_refresher_shard"));
     assert!(
         blink_cd < secs(13.5) && blink_cd > secs(11.0),
         "Blink on ground cooled at 0.5x rate, got {blink_cd:?}"
@@ -1100,9 +1179,9 @@ fn slot_charges_midas_locket_wraps_backpack_half_rate_and_ability_charge_pools()
             SeatSpec::radiant(HeroId::SVEN)
                 .at(ARENA_WEST)
                 .level(15)
-                .item(super::item("item_hand_of_midas"))
-                .item(super::item("item_hand_of_midas"))
-                .item(super::item("item_refresher")),
+                .item(bota_testkit::item("item_hand_of_midas"))
+                .item(bota_testkit::item("item_hand_of_midas"))
+                .item(bota_testkit::item("item_refresher")),
             SeatSpec::dire(HeroId::PUDGE).at(ARENA_EAST),
         ])
         .build();
@@ -1122,7 +1201,7 @@ fn slot_charges_midas_locket_wraps_backpack_half_rate_and_ability_charge_pools()
     });
     // Refresher Orb does NOT refill Hand of Midas!
     s.hero(hero)
-        .use_item(super::item("item_refresher"))
+        .use_item(bota_testkit::item("item_refresher"))
         .until_cast();
     assert_eq!(
         s.view(hero).item_in(ItemSlot(0)).unwrap().charges,
@@ -1153,16 +1232,18 @@ fn slot_charges_midas_locket_wraps_backpack_half_rate_and_ability_charge_pools()
     // 2. Holy Locket & Consecrated Wraps backpack swap preserves recharge!
     let (mut s2, [h2, f2]) = TestServer::arena_duel(HeroId::SVEN, HeroId::PUDGE);
     s2.hero(h2)
-        .item(super::item("item_holy_locket"))
+        .item(bota_testkit::item("item_holy_locket"))
         .item("item_consecrated_wraps");
     // Spend 1 Wraps charge via enemy hero spell/attack, let Locket tick halfway to its 10s auto-charge.
     s2.advance(secs(5.0));
     s2.hero(h2)
-        .backpack(super::item("item_holy_locket"), 0)
-        .unbackpack(super::item("item_holy_locket"), 0);
+        .backpack(bota_testkit::item("item_holy_locket"), 0)
+        .unbackpack(bota_testkit::item("item_holy_locket"), 0);
     s2.advance(secs(5.5));
     assert!(
-        s2.view(h2).item_charges(super::item("item_holy_locket")) >= 1,
+        s2.view(h2)
+            .item_charges(bota_testkit::item("item_holy_locket"))
+            >= 1,
         "Holy Locket recharge preserved across backpack swap"
     );
     let _ = f2;
@@ -1219,7 +1300,7 @@ fn slot_charges_midas_locket_wraps_backpack_half_rate_and_ability_charge_pools()
                 .at(ARENA_WEST)
                 .level(6)
                 .learn(AbilityId::POUNCE, 1)
-                .item(super::item("item_ultimate_scepter")),
+                .item(bota_testkit::item("item_ultimate_scepter")),
             SeatSpec::dire(HeroId::PUDGE).at(ARENA_EAST),
         ])
         .build();
@@ -1232,10 +1313,14 @@ fn slot_charges_midas_locket_wraps_backpack_half_rate_and_ability_charge_pools()
         .charges;
     assert_eq!(pounce_with, 2);
     s4.hero(slark).drop_item(
-        super::item("item_ultimate_scepter"),
+        bota_testkit::item("item_ultimate_scepter"),
         ARENA_WEST + Vec2::from_ints(50, 0),
     );
-    s4.wait_for_item_gone(slark, super::item("item_ultimate_scepter"), secs(1.0));
+    s4.wait_for_item_gone(
+        slark,
+        bota_testkit::item("item_ultimate_scepter"),
+        secs(1.0),
+    );
     let pounce_without = s4
         .view(slark)
         .abilities

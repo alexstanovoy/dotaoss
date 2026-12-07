@@ -16,8 +16,6 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
 
-use super::{duel, fountain_duel, team_arena};
-
 // =============================================================================
 // 1. Mango, Stick & Consumable Regen
 // =============================================================================
@@ -115,7 +113,7 @@ fn mango_use_mana_regen_stacking_inactive_slots_and_stick_all_charges() {
     // Position foe at 750u (within 1200u Stick radius, outside Lina's 670u attack range) and hold.
     s.hero(foe).at(ARENA_WEST + Vec2::from_ints(750, 0)).hold();
     s.hero(hero)
-        .item(super::item("item_magic_stick"))
+        .item(bota_testkit::item("item_magic_stick"))
         .set_pools(50, 50);
     s.wtf(true);
     s.hero(foe)
@@ -132,21 +130,24 @@ fn mango_use_mana_regen_stacking_inactive_slots_and_stick_all_charges() {
         .until_cast();
     s.hero(foe).hold();
     assert_eq!(
-        s.view(hero).item_charges(super::item("item_magic_stick")),
+        s.view(hero)
+            .item_charges(bota_testkit::item("item_magic_stick")),
         2
     );
     s.hero(hero).set_pools(50, 50);
     let hp_pre = s.view(hero).hp;
     let mp_pre = s.view(hero).mana;
     s.hero(hero)
-        .use_item(super::item("item_magic_stick"))
+        .use_item(bota_testkit::item("item_magic_stick"))
         .until_cast();
     assert!(
-        s.view(hero).has_item(super::item("item_magic_stick")),
+        s.view(hero)
+            .has_item(bota_testkit::item("item_magic_stick")),
         "Stick stays in bag"
     );
     assert_eq!(
-        s.view(hero).item_charges(super::item("item_magic_stick")),
+        s.view(hero)
+            .item_charges(bota_testkit::item("item_magic_stick")),
         0
     );
     assert!(
@@ -169,7 +170,12 @@ fn mango_use_mana_regen_stacking_inactive_slots_and_stick_all_charges() {
 
 #[test]
 fn ally_use_wards_shared_tango_salve_half_clarity_full_mango_and_aether_lens() {
-    let (mut s, [hero, foe, ally]) = team_arena(HeroId::SVEN, HeroId::PUDGE, HeroId::LINA);
+    let (mut s, [hero, foe, ally]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::SVEN),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::LINA).offset(0, 120),
+    ])
+    .build();
     let ally_pos = s.view(ally).pos;
 
     // 1. Ward Dispenser cast on ally gives active ward kind without waiting for cooldown;
@@ -177,27 +183,31 @@ fn ally_use_wards_shared_tango_salve_half_clarity_full_mango_and_aether_lens() {
     s.hero(hero)
         .item(ItemId::OBSERVER_WARD)
         .item(ItemId::SENTRY_WARD);
-    assert!(s.view(hero).has_item(super::item("item_ward_dispenser")));
+    assert!(
+        s.view(hero)
+            .has_item(bota_testkit::item("item_ward_dispenser"))
+    );
     // Active kind defaults to Observer -> giving transfers 1 Observer Ward!
     s.hero(hero)
-        .use_item_on(super::item("item_ward_dispenser"), ally);
+        .use_item_on(bota_testkit::item("item_ward_dispenser"), ally);
     s.wait_for_item(ally, ItemId::OBSERVER_WARD, secs(2.0));
     // Switch dispenser to Sentry (after giving another Observer) -> transfers Sentry!
     s.hero(hero).item(ItemId::OBSERVER_WARD);
-    s.hero(hero).switch_ward(super::item("item_ward_dispenser"));
     s.hero(hero)
-        .use_item_on(super::item("item_ward_dispenser"), ally);
-    s.wait_for_item(ally, super::item("item_ward_dispenser"), secs(2.0));
+        .switch_ward(bota_testkit::item("item_ward_dispenser"));
+    s.hero(hero)
+        .use_item_on(bota_testkit::item("item_ward_dispenser"), ally);
+    s.wait_for_item(ally, bota_testkit::item("item_ward_dispenser"), secs(2.0));
     // Ward cast on enemy hero is refused.
     s.hero(hero)
         .try_use_item_on(ItemId::OBSERVER_WARD, foe)
         .expect_any_rejected();
     // Full ally bag (9 non-stackable items) leaves ward at ally's feet!
     s.hero(ally).drop_item(
-        super::item("item_ward_dispenser"),
+        bota_testkit::item("item_ward_dispenser"),
         ally_pos + Vec2::from_ints(0, 60),
     );
-    s.wait_for_loot(ally, super::item("item_ward_dispenser"), secs(1.0));
+    s.wait_for_loot(ally, bota_testkit::item("item_ward_dispenser"), secs(1.0));
     for _ in 0..9 {
         s.hero(ally).item(ItemId::IRON_BRANCH);
     }
@@ -214,9 +224,15 @@ fn ally_use_wards_shared_tango_salve_half_clarity_full_mango_and_aether_lens() {
     let _ = dropped_ward;
 
     // 2. Shared Tango: expires in 40s (including on ground), does NOT stack with another shared Tango!
-    let (mut s2, [h2, _f2, a2]) = team_arena(HeroId::SVEN, HeroId::PUDGE, HeroId::LINA);
-    s2.hero(h2).item(super::item("item_tango"));
-    s2.hero(h2).use_item_on(super::item("item_tango"), a2);
+    let (mut s2, [h2, _f2, a2]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::SVEN),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::LINA).offset(0, 120),
+    ])
+    .build();
+    s2.hero(h2).item(bota_testkit::item("item_tango"));
+    s2.hero(h2)
+        .use_item_on(bota_testkit::item("item_tango"), a2);
     s2.wait_for_item(a2, ItemId::TANGO_SHARED, secs(2.0));
     let exp = s2
         .view(a2)
@@ -226,7 +242,8 @@ fn ally_use_wards_shared_tango_salve_half_clarity_full_mango_and_aether_lens() {
         .unwrap();
     assert!(exp > 0);
     // Second shared Tango does NOT merge into first -> opens second slot!
-    s2.hero(h2).use_item_on(super::item("item_tango"), a2);
+    s2.hero(h2)
+        .use_item_on(bota_testkit::item("item_tango"), a2);
     s2.wait_until(secs(2.0), "ally receives second shared Tango", |srv| {
         srv.view(a2).count_item(ItemId::TANGO_SHARED) == 2
     });
@@ -248,8 +265,8 @@ fn ally_use_wards_shared_tango_salve_half_clarity_full_mango_and_aether_lens() {
     s2.hero(h2)
         .item(ItemId::HEALING_SALVE)
         .item(ItemId::HEALING_SALVE)
-        .item(super::item("item_clarity"))
-        .item(super::item("item_clarity"))
+        .item(bota_testkit::item("item_clarity"))
+        .item(bota_testkit::item("item_clarity"))
         .set_pools(40, 40);
     s2.hero(a2).set_pools(40, 40);
     let h_hreg0 = s2.view(h2).hp_regen;
@@ -263,10 +280,10 @@ fn ally_use_wards_shared_tango_salve_half_clarity_full_mango_and_aether_lens() {
         .use_item_on(ItemId::HEALING_SALVE, a2)
         .until_cast();
     s2.hero(h2)
-        .use_item_on(super::item("item_clarity"), h2)
+        .use_item_on(bota_testkit::item("item_clarity"), h2)
         .until_cast();
     s2.hero(h2)
-        .use_item_on(super::item("item_clarity"), a2)
+        .use_item_on(bota_testkit::item("item_clarity"), a2)
         .until_cast();
     let self_salve = (s2.view(h2).hp_regen - h_hreg0).to_f32();
     let ally_salve = (s2.view(a2).hp_regen - a_hreg0).to_f32();
@@ -304,11 +321,16 @@ fn ally_use_wards_shared_tango_salve_half_clarity_full_mango_and_aether_lens() {
     assert!(s2.view(a2).mana >= a2_mp0 + 95);
 
     // Aether Lens cast range check on Salve at 400u:
-    let (mut s3, [h3, _f3, a3]) = team_arena(HeroId::SVEN, HeroId::PUDGE, HeroId::LINA);
+    let (mut s3, [h3, _f3, a3]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::SVEN),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::LINA).offset(0, 120),
+    ])
+    .build();
     s3.hero(h3)
         .at(ARENA_WEST)
         .item(ItemId::HEALING_SALVE)
-        .item(super::item("item_aether_lens"));
+        .item(bota_testkit::item("item_aether_lens"));
     s3.hero(a3)
         .at(ARENA_WEST + Vec2::from_ints(400, 0))
         .set_pools(40, 100);
@@ -347,9 +369,12 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
 
     // 1. Bought for 675g with 3 charges.
     let g0 = s.player(hero).gold();
-    s.hero(hero).buy(super::item("item_bottle"));
+    s.hero(hero).buy(bota_testkit::item("item_bottle"));
     assert!((673..=677).contains(&(g0 - s.player(hero).gold())));
-    assert_eq!(s.view(hero).item_charges(super::item("item_bottle")), 3);
+    assert_eq!(
+        s.view(hero).item_charges(bota_testkit::item("item_bottle")),
+        3
+    );
 
     // 2. Drink mends 110 HP & 60 mana over 2.7s, costs 1 charge, 0.5s CD, second drink refreshes!
     s.hero(hero).at(ARENA_WEST);
@@ -360,10 +385,15 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
     let base_hreg = s.view(hero).hp_regen;
     let base_mreg = s.view(hero).mana_regen;
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
-    assert_eq!(s.view(hero).item_charges(super::item("item_bottle")), 2);
-    let cd = s.view(hero).item_cooldown(super::item("item_bottle"));
+    assert_eq!(
+        s.view(hero).item_charges(bota_testkit::item("item_bottle")),
+        2
+    );
+    let cd = s
+        .view(hero)
+        .item_cooldown(bota_testkit::item("item_bottle"));
     assert!(
         cd >= ms(400) && cd <= ms(600),
         "0.5s CD between drinks: {cd:?}"
@@ -384,7 +414,7 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
     // 3. Enemy hero damage breaks drink, neutral creep does NOT!
     s.hero(hero).set_pools(40, 20);
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
     let kobold = s.spawn_demo_neutral_at(
         foe,
@@ -409,66 +439,85 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
     // 4. Ally within 350u can be fed Bottle; farther ally causes walk-in; empty bottle stays in bag!
     s.hero(ally).set_pools(40, 20);
     s.hero(hero)
-        .use_item_on(super::item("item_bottle"), ally)
+        .use_item_on(bota_testkit::item("item_bottle"), ally)
         .until_cast();
     assert!(s.view(ally).has_effect(EffectId::BOTTLE_REGENERATION));
     assert!(
-        s.view(hero).has_item(super::item("item_bottle")),
+        s.view(hero).has_item(bota_testkit::item("item_bottle")),
         "empty Bottle stays in bag"
     );
-    assert_eq!(s.view(hero).item_charges(super::item("item_bottle")), 0);
+    assert_eq!(
+        s.view(hero).item_charges(bota_testkit::item("item_bottle")),
+        0
+    );
 
     // 5. Courier does NOT fill a Bottle it carries; hero refills in fountain AND during fountain linger!
     let hero_pos = s.view(hero).pos;
     s.unit(cour).at(hero_pos + Vec2::from_ints(-60, 0));
-    s.hero(hero).put_item(super::item("item_bottle"), cour);
+    s.hero(hero)
+        .put_item(bota_testkit::item("item_bottle"), cour);
     s.wait_until(secs(3.0), "courier holds empty Bottle", |srv| {
-        srv.unit_view(cour).has_item(super::item("item_bottle"))
+        srv.unit_view(cour)
+            .has_item(bota_testkit::item("item_bottle"))
     });
     s.unit(cour).at(home);
     s.advance(secs(2.0));
     assert_eq!(
-        s.unit_view(cour).item_charges(super::item("item_bottle")),
+        s.unit_view(cour)
+            .item_charges(bota_testkit::item("item_bottle")),
         0,
         "courier never refills Bottle at fountain"
     );
     s.hero(hero).at(home);
-    s.unit(cour).put_item(super::item("item_bottle"), hero);
-    s.wait_for_item(hero, super::item("item_bottle"), secs(2.0));
+    s.unit(cour)
+        .put_item(bota_testkit::item("item_bottle"), hero);
+    s.wait_for_item(hero, bota_testkit::item("item_bottle"), secs(2.0));
     s.wait_until(secs(3.0), "hero refills Bottle in fountain", |srv| {
-        srv.view(hero).item_charges(super::item("item_bottle")) == 3
+        srv.view(hero)
+            .item_charges(bota_testkit::item("item_bottle"))
+            == 3
     });
     // Fountain linger refills a charge away from shop!
     s.hero(hero).at(ARENA_WEST);
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
-    assert_eq!(s.view(hero).item_charges(super::item("item_bottle")), 2);
+    assert_eq!(
+        s.view(hero).item_charges(bota_testkit::item("item_bottle")),
+        2
+    );
     s.wait_until(
         secs(2.5),
         "fountain linger refills Bottle away from shop",
-        |srv| srv.view(hero).item_charges(super::item("item_bottle")) == 3,
+        |srv| {
+            srv.view(hero)
+                .item_charges(bota_testkit::item("item_bottle"))
+                == 3
+        },
     );
 }
 
 #[test]
 fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_redaction() {
-    let (mut s, [hero, foe]) = duel(HeroId::SVEN, HeroId::PUDGE);
-    s.hero(hero).item(super::item("item_bottle"));
+    let (mut s, [hero, foe]) = TestServer::arena_duel(HeroId::SVEN, HeroId::PUDGE);
+    s.hero(hero).item(bota_testkit::item("item_bottle"));
 
     // 1. Storing a rune shows kind to enemy, hides timer from enemy; empty Bottle still releases rune!
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
     s.advance(ms(600));
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
     s.advance(ms(600));
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
-    assert_eq!(s.view(hero).item_charges(super::item("item_bottle")), 0);
+    assert_eq!(
+        s.view(hero).item_charges(bota_testkit::item("item_bottle")),
+        0
+    );
 
     let rune = s.spawn_rune_visible(hero, RuneKind::AmplifyDamage, ARENA_WEST);
     let rpos = rune.pos;
@@ -477,12 +526,12 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
         .take(rune.id);
     s.wait_until(secs(3.0), "Bottle stores DD rune", |srv| {
         srv.view(hero)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .is_some_and(|v| v.rune.is_some())
     });
     let own_rune = s
         .view(hero)
-        .try_item(super::item("item_bottle"))
+        .try_item(bota_testkit::item("item_bottle"))
         .unwrap()
         .rune
         .unwrap();
@@ -492,7 +541,7 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
         .view_of(foe)
         .seat_hero(hero)
         .unwrap()
-        .try_item(super::item("item_bottle"))
+        .try_item(bota_testkit::item("item_bottle"))
         .unwrap()
         .rune
         .unwrap();
@@ -500,7 +549,10 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
     assert_eq!(foe_rune.ticks_left, None, "enemy does not see rune timer");
 
     // Bottle holding a rune cannot be dropped or backpacked (stays in hand)!
-    let bslot = s.view(hero).slot_of(super::item("item_bottle")).unwrap();
+    let bslot = s
+        .view(hero)
+        .slot_of(bota_testkit::item("item_bottle"))
+        .unwrap();
     s.hero(hero)
         .try_order(Order::Put {
             slot: bslot,
@@ -522,7 +574,7 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
     s.wait_for_effect(hero, EffectId::RUNE_HASTE, secs(3.0));
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .unwrap()
             .rune
             .unwrap()
@@ -532,55 +584,64 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
     );
 
     // Using empty Bottle releases stored DD rune and refills Bottle to 3!
-    s.wait_for_item_ready(hero, super::item("item_bottle"), secs(2.0));
+    s.wait_for_item_ready(hero, bota_testkit::item("item_bottle"), secs(2.0));
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
     assert!(s.view(hero).has_effect(EffectId::RUNE_AMPLIFY_DAMAGE));
     assert!(
         s.view(hero)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .unwrap()
             .rune
             .is_none()
     );
-    assert_eq!(s.view(hero).item_charges(super::item("item_bottle")), 3);
+    assert_eq!(
+        s.view(hero).item_charges(bota_testkit::item("item_bottle")),
+        3
+    );
 
     // 2. Water rune refills 2 charges (capped at 3) and restores HP/mana!
     s.advance(ms(600));
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
     s.advance(ms(600));
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
     s.advance(ms(600));
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
-    assert_eq!(s.view(hero).item_charges(super::item("item_bottle")), 0);
+    assert_eq!(
+        s.view(hero).item_charges(bota_testkit::item("item_bottle")),
+        0
+    );
     let wrune = s.spawn_rune_visible(hero, RuneKind::Water, rpos);
     s.hero(hero)
         .at(wrune.pos + Vec2::from_ints(-50, 0))
         .take(wrune.id);
     s.wait_until(secs(3.0), "Water rune stored or fills 2 charges", |srv| {
         srv.view(hero)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .is_some_and(|v| v.rune.is_some() || v.charges == Some(2))
     });
     if s.view(hero)
-        .try_item(super::item("item_bottle"))
+        .try_item(bota_testkit::item("item_bottle"))
         .unwrap()
         .rune
         .is_some()
     {
-        s.wait_for_item_ready(hero, super::item("item_bottle"), secs(2.0));
+        s.wait_for_item_ready(hero, bota_testkit::item("item_bottle"), secs(2.0));
         s.hero(hero)
-            .use_item(super::item("item_bottle"))
+            .use_item(bota_testkit::item("item_bottle"))
             .until_cast();
     }
-    assert_eq!(s.view(hero).item_charges(super::item("item_bottle")), 2);
+    assert_eq!(
+        s.view(hero).item_charges(bota_testkit::item("item_bottle")),
+        2
+    );
 
     // 3. Stored rune auto-activates after 90s; backpacked or muted Bottle stores NOTHING!
     let arune = s.spawn_rune_visible(hero, RuneKind::Arcane, rpos);
@@ -589,13 +650,13 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
         .take(arune.id);
     s.wait_until(secs(3.0), "Arcane rune stored", |srv| {
         srv.view(hero)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .is_some_and(|v| v.rune.is_some())
     });
     s.advance(secs(91.0));
     assert!(
         s.view(hero)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .unwrap()
             .rune
             .is_none(),
@@ -604,7 +665,7 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
     assert!(s.view(hero).cast_rates.is_some(), "Arcane Rune active");
 
     // Backpacked Bottle does not store rune (activates immediately instead).
-    s.hero(hero).backpack(super::item("item_bottle"), 0);
+    s.hero(hero).backpack(bota_testkit::item("item_bottle"), 0);
     let srune = s.spawn_rune_visible(hero, RuneKind::Shield, rpos);
     s.hero(hero)
         .at(srune.pos + Vec2::from_ints(-50, 0))
@@ -612,7 +673,7 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
     s.wait_for_effect(hero, EffectId::RUNE_SHIELD, secs(3.0));
     assert!(
         s.view(hero)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .unwrap()
             .rune
             .is_none()
@@ -620,8 +681,9 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
 
     // Muted Bottle does not store rune either!
     s.advance(secs(5.2));
-    s.hero(hero).unbackpack(super::item("item_bottle"), 0);
-    assert!(s.view(hero).item_mute(super::item("item_bottle")) > secs(4.0));
+    s.hero(hero)
+        .unbackpack(bota_testkit::item("item_bottle"), 0);
+    assert!(s.view(hero).item_mute(bota_testkit::item("item_bottle")) > secs(4.0));
     let hrune2 = s.spawn_rune_visible(hero, RuneKind::Haste, rpos);
     s.hero(hero)
         .at(hrune2.pos + Vec2::from_ints(-50, 0))
@@ -629,27 +691,27 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
     s.wait_for_effect(hero, EffectId::RUNE_HASTE, secs(3.0));
     assert!(
         s.view(hero)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .unwrap()
             .rune
             .is_none()
     );
 
     // 4. Stored Bounty rune pays spawn-time value; dying hero loses stored rune when 90s elapses!
-    s.wait_for_item_unmuted(hero, super::item("item_bottle"), secs(6.5));
+    s.wait_for_item_unmuted(hero, bota_testkit::item("item_bottle"), secs(6.5));
     let brune = s.spawn_rune_visible(hero, RuneKind::Bounty, rpos);
     s.hero(hero)
         .at(brune.pos + Vec2::from_ints(-50, 0))
         .take(brune.id);
     s.wait_until(secs(3.0), "Bounty rune stored", |srv| {
         srv.view(hero)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .is_some_and(|v| v.rune.is_some())
     });
     let rel0 = s.player(hero).reliable_gold();
-    s.wait_for_item_ready(hero, super::item("item_bottle"), secs(2.0));
+    s.wait_for_item_ready(hero, bota_testkit::item("item_bottle"), secs(2.0));
     s.hero(hero)
-        .use_item(super::item("item_bottle"))
+        .use_item(bota_testkit::item("item_bottle"))
         .until_cast();
     assert!(
         s.player(hero).reliable_gold() > rel0,
@@ -663,7 +725,7 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
         .seats([
             SeatSpec::radiant(HeroId::SVEN)
                 .at(ARENA_WEST)
-                .item(super::item("item_bottle")),
+                .item(bota_testkit::item("item_bottle")),
             SeatSpec::dire(HeroId::PUDGE).at(ARENA_EAST),
         ])
         .build();
@@ -671,7 +733,7 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
     s2.hero(h2).at(r2.pos + Vec2::from_ints(-50, 0)).take(r2.id);
     s2.wait_until(secs(3.0), "h2 stores DD", |srv| {
         srv.view(h2)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .is_some_and(|v| v.rune.is_some())
     });
     s2.hero(f2).destroy(h2);
@@ -681,7 +743,7 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
     s2.wait_for_respawn(h2, secs(1.0));
     assert!(
         s2.view(h2)
-            .try_item(super::item("item_bottle"))
+            .try_item(bota_testkit::item("item_bottle"))
             .unwrap()
             .rune
             .is_none(),
@@ -696,7 +758,7 @@ fn bottle_stored_runes_water_bounty_90s_auto_backpack_muted_death_and_enemy_reda
 #[test]
 fn town_portal_start_channel_interrupts_queue_events_outpost_and_free_death_scroll() {
     // 1. Every hero starts with 1 free scroll ready 10s past the horn; free scroll unsellable & spent first!
-    let (mut s, [hero, foe]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, foe]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 1);
     assert!(s.view(hero).item_cooldown(ItemId::TOWN_PORTAL_SCROLL) > secs(9.0));
     s.start_game();
@@ -725,7 +787,7 @@ fn town_portal_start_channel_interrupts_queue_events_outpost_and_free_death_scro
         .expect_any_rejected(); // already beside fountain!
     s.hero(hero)
         .at(ARENA_WEST)
-        .item(super::item("item_phase_boots"))
+        .item(bota_testkit::item("item_phase_boots"))
         .item(ItemId::BLINK_DAGGER);
     // Enemy tower refused!
     let dire_tower = s
@@ -758,7 +820,8 @@ fn town_portal_start_channel_interrupts_queue_events_outpost_and_free_death_scro
     // Damage does NOT break channel; Phase Boots does NOT break channel!
     s.hero(foe).at(ARENA_WEST + Vec2::from_ints(150, 0));
     s.hero(foe).damage_on(hero, 50, DamageKind::Magical);
-    s.hero(hero).use_item(super::item("item_phase_boots"));
+    s.hero(hero)
+        .use_item(bota_testkit::item("item_phase_boots"));
     assert!(
         !s.view_of(hero).teleports.is_empty(),
         "damage & Phase Boots leave TP channeling"
@@ -911,7 +974,7 @@ fn town_portal_start_channel_interrupts_queue_events_outpost_and_free_death_scro
     let _ = cent;
 
     // 5. Outpost caps TP landing reach at 250u; Wisdom Shrine rejects TP!
-    let (mut s4, [h4, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s4, [h4, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s4.start_game();
     s4.advance(secs(10.5));
     let outpost_pos = s4
@@ -945,17 +1008,17 @@ fn town_portal_start_channel_interrupts_queue_events_outpost_and_free_death_scro
 
 #[test]
 fn blood_grenade_projectile_burst_slow_dot_non_lethal_stock_and_boots_lace_stacking() {
-    let (mut s, [hero, _foe]) = duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, _foe]) = TestServer::arena_duel(HeroId::SVEN, HeroId::PUDGE);
     // 1. Boots & Wind Lace stack with each other, NOT with a second copy of either!
     let ms0 = s.view(hero).move_speed;
-    s.hero(hero).item(super::item("item_boots"));
+    s.hero(hero).item(bota_testkit::item("item_boots"));
     let ms_b1 = s.view(hero).move_speed;
-    s.hero(hero).item(super::item("item_boots"));
+    s.hero(hero).item(bota_testkit::item("item_boots"));
     assert_eq!(s.view(hero).move_speed, ms_b1, "second Boots adds no MS");
-    s.hero(hero).item(super::item("item_wind_lace"));
+    s.hero(hero).item(bota_testkit::item("item_wind_lace"));
     let ms_bl = s.view(hero).move_speed;
     assert!(ms_bl > ms_b1, "Wind Lace stacks with Boots");
-    s.hero(hero).item(super::item("item_wind_lace"));
+    s.hero(hero).item(bota_testkit::item("item_wind_lace"));
     assert_eq!(
         s.view(hero).move_speed,
         ms_bl,
@@ -1033,7 +1096,12 @@ fn blood_grenade_projectile_burst_slow_dot_non_lethal_stock_and_boots_lace_stack
 
 #[test]
 fn trees_tango_quelling_drink_breaks_treads_phase_blink_and_moon_shard() {
-    let (mut s, [hero, foe, ally]) = team_arena(HeroId::SVEN, HeroId::PUDGE, HeroId::LINA);
+    let (mut s, [hero, foe, ally]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::SVEN),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::LINA).offset(0, 120),
+    ])
+    .build();
 
     // 1. Iron Branch plants a tree; Tango eats planted tree from up to 450u for 32s (224 HP = 2x normal 112 HP),
     //    and enemy hero damage does NOT break Tango (unlike Salve/Clarity/Blink)!
@@ -1041,10 +1109,10 @@ fn trees_tango_quelling_drink_breaks_treads_phase_blink_and_moon_shard() {
     s.plant_tree(hero, tree_spot);
     s.hero(hero)
         .at(ARENA_WEST)
-        .item(super::item("item_tango"))
+        .item(bota_testkit::item("item_tango"))
         .set_pools(30, 100);
     s.hero(hero)
-        .use_item_on(super::item("item_tango"), tree_spot)
+        .use_item_on(bota_testkit::item("item_tango"), tree_spot)
         .until_cast();
     assert!(
         s.view(hero).pos.within(ARENA_WEST, Fixed::from_int(25)),
@@ -1080,9 +1148,9 @@ fn trees_tango_quelling_drink_breaks_treads_phase_blink_and_moon_shard() {
     // 2. Quelling Blade fells tree within 350u and adds +8 melee damage vs creep, +0 vs hero!
     let tree2 = ARENA_WEST + Vec2::from_ints(0, 200);
     s.plant_tree(hero, tree2);
-    s.hero(hero).item(super::item("item_quelling_blade"));
+    s.hero(hero).item(bota_testkit::item("item_quelling_blade"));
     s.hero(hero)
-        .use_item_on(super::item("item_quelling_blade"), tree2)
+        .use_item_on(bota_testkit::item("item_quelling_blade"), tree2)
         .until_cast();
     assert!(
         s.view_of(hero)
@@ -1106,10 +1174,10 @@ fn trees_tango_quelling_drink_breaks_treads_phase_blink_and_moon_shard() {
         .total();
     let hero_pos = s.view(hero).pos;
     s.hero(hero).drop_item(
-        super::item("item_quelling_blade"),
+        bota_testkit::item("item_quelling_blade"),
         hero_pos + Vec2::from_ints(0, 40),
     );
-    s.wait_for_loot(hero, super::item("item_quelling_blade"), secs(1.0));
+    s.wait_for_loot(hero, bota_testkit::item("item_quelling_blade"), secs(1.0));
     let mk_c2 = s.checkpoint();
     s.hero(hero).attack(kobold).until_hit();
     let dmg_no_qb = s
@@ -1132,22 +1200,23 @@ fn trees_tango_quelling_drink_breaks_treads_phase_blink_and_moon_shard() {
                 .at(ARENA_WEST)
                 .level(6)
                 .learn(AbilityId::DIVIDED_WE_STAND, 1)
-                .item(super::item("item_power_treads")),
+                .item(bota_testkit::item("item_power_treads")),
             SeatSpec::dire(HeroId::PUDGE).at(ARENA_EAST),
         ])
         .build();
     let hp_str = s2.view(meepo).max_hp;
     assert_eq!(
         s2.view(meepo)
-            .try_item(super::item("item_power_treads"))
+            .try_item(bota_testkit::item("item_power_treads"))
             .unwrap()
             .mode,
         Some(Attribute::Strength)
     );
-    s2.hero(meepo).use_item(super::item("item_power_treads")); // Str -> Int
+    s2.hero(meepo)
+        .use_item(bota_testkit::item("item_power_treads")); // Str -> Int
     assert_eq!(
         s2.view(meepo)
-            .try_item(super::item("item_power_treads"))
+            .try_item(bota_testkit::item("item_power_treads"))
             .unwrap()
             .mode,
         Some(Attribute::Intelligence)
@@ -1160,7 +1229,8 @@ fn trees_tango_quelling_drink_breaks_treads_phase_blink_and_moon_shard() {
     s2.hero(meepo).set_pools(50, 50);
     let hp_mid0 = s2.view(meepo).hp;
     for _ in 0..3 {
-        s2.hero(meepo).use_item(super::item("item_power_treads"));
+        s2.hero(meepo)
+            .use_item(bota_testkit::item("item_power_treads"));
     }
     assert!(
         s2.view(meepo).hp <= hp_mid0 + 3,
@@ -1170,16 +1240,17 @@ fn trees_tango_quelling_drink_breaks_treads_phase_blink_and_moon_shard() {
     let clone = s2.require_unit(meepo, |u| {
         u.hero == Some(HeroId::MEEPO) && u.id != s2.view(meepo).id
     });
-    s2.unit(clone).use_item(super::item("item_power_treads"));
+    s2.unit(clone)
+        .use_item(bota_testkit::item("item_power_treads"));
     let clone_mode = s2
         .unit_view(clone)
-        .try_item(super::item("item_power_treads"))
+        .try_item(bota_testkit::item("item_power_treads"))
         .unwrap()
         .mode;
     s2.advance(ms(200));
     assert_eq!(
         s2.unit_view(clone)
-            .try_item(super::item("item_power_treads"))
+            .try_item(bota_testkit::item("item_power_treads"))
             .unwrap()
             .mode,
         clone_mode,
@@ -1187,16 +1258,16 @@ fn trees_tango_quelling_drink_breaks_treads_phase_blink_and_moon_shard() {
     );
 
     // 4. Moon Shard consumption is immediate on self and on a distant ally!
-    s.hero(hero).item(super::item("item_moon_shard"));
+    s.hero(hero).item(bota_testkit::item("item_moon_shard"));
     s.hero(ally).at(ARENA_WEST + Vec2::from_ints(0, 2000));
     s.hero(hero)
-        .use_item_on(super::item("item_moon_shard"), ally)
+        .use_item_on(bota_testkit::item("item_moon_shard"), ally)
         .until_cast();
     assert!(s.player(ally).upgrades.unwrap().moon_shard);
-    assert!(!s.view(hero).has_item(super::item("item_moon_shard")));
-    s.hero(hero).item(super::item("item_moon_shard"));
+    assert!(!s.view(hero).has_item(bota_testkit::item("item_moon_shard")));
+    s.hero(hero).item(bota_testkit::item("item_moon_shard"));
     s.hero(hero)
-        .use_item_on(super::item("item_moon_shard"), hero)
+        .use_item_on(bota_testkit::item("item_moon_shard"), hero)
         .until_cast();
     assert!(s.player(hero).upgrades.unwrap().moon_shard);
 }
@@ -1204,35 +1275,37 @@ fn trees_tango_quelling_drink_breaks_treads_phase_blink_and_moon_shard() {
 #[test]
 fn items_cross_regressions_aeon_init_cd_tranquils_20_mage_slayer_eblade_orchid_linkens_lotus() {
     // 1. Aeon Disk starts its 6s initial cooldown once upon assembly (secret-shop Vitality+Energy Booster)!
-    let (mut s, [hero, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     let home = s.fountain_stand_pos(Team::Radiant);
     let sec = s.secret_shop_pos(Team::Radiant);
     s.hero(hero)
         .set_gold(10_000)
         .at(sec)
-        .buy(super::item("item_vitality_booster"))
-        .buy(super::item("item_energy_booster"))
+        .buy(bota_testkit::item("item_vitality_booster"))
+        .buy(bota_testkit::item("item_energy_booster"))
         .at(home)
-        .buy(super::item("item_aeon_disk"));
-    let init_cd = s.view(hero).item_cooldown(super::item("item_aeon_disk"));
+        .buy(bota_testkit::item("item_aeon_disk"));
+    let init_cd = s
+        .view(hero)
+        .item_cooldown(bota_testkit::item("item_aeon_disk"));
     assert!(
         init_cd >= secs(5.5) && init_cd <= secs(6.1),
         "freshly assembled Aeon Disk starts with 6s initial cooldown, got {init_cd:?}"
     );
 
     // 2. Tranquil Boots ignore attacks below break threshold 20 (Dota 7.42a)!
-    let (mut s2, [h2, f2]) = duel(HeroId::SVEN, HeroId::CRYSTAL_MAIDEN);
+    let (mut s2, [h2, f2]) = TestServer::arena_duel(HeroId::SVEN, HeroId::CRYSTAL_MAIDEN);
     s2.hero(h2)
-        .item(super::item("item_tranquil_boots"))
-        .item(super::item("item_shivas_guard"))
-        .item(super::item("item_shivas_guard"))
-        .item(super::item("item_platemail"));
+        .item(bota_testkit::item("item_tranquil_boots"))
+        .item(bota_testkit::item("item_shivas_guard"))
+        .item(bota_testkit::item("item_shivas_guard"))
+        .item(bota_testkit::item("item_platemail"));
     // CM base attack reduced by massive armor deals <20 damage -> Tranquils must NOT break!
     s2.hero(f2).attack(h2).until_hit();
     assert_eq!(
         s2.view(h2)
-            .item_cooldown(super::item("item_tranquil_boots")),
+            .item_cooldown(bota_testkit::item("item_tranquil_boots")),
         secs(0.0),
         "Tranquil Boots ignore attacks dealing <20 damage"
     );
@@ -1244,23 +1317,23 @@ fn items_cross_regressions_aeon_init_cd_tranquils_20_mage_slayer_eblade_orchid_l
             SeatSpec::radiant(HeroId::LINA)
                 .at(ARENA_WEST)
                 .level(15)
-                .item(super::item("item_ethereal_blade"))
-                .item(super::item("item_orchid")),
+                .item(bota_testkit::item("item_ethereal_blade"))
+                .item(bota_testkit::item("item_orchid")),
             SeatSpec::dire(HeroId::PUDGE)
                 .at(ARENA_WEST + Vec2::from_ints(120, 0))
                 .level(15)
-                .item(super::item("item_mage_slayer")),
+                .item(bota_testkit::item("item_mage_slayer")),
         ])
         .build();
     let m1 = s3.checkpoint();
     s3.hero(caster)
-        .use_item_on(super::item("item_ethereal_blade"), victim)
+        .use_item_on(bota_testkit::item("item_ethereal_blade"), victim)
         .until_hit();
     let eb_clean = s3
         .events_for(caster)
         .since(m1)
         .damaged(victim)
-        .by(Inflictor::Item(super::item("item_ethereal_blade")))
+        .by(Inflictor::Item(bota_testkit::item("item_ethereal_blade")))
         .total();
     // Apply Mage Slayer debuff to caster, refresh & cast Ethereal Blade again -> weaker!
     s3.hero(caster).refresh();
@@ -1269,13 +1342,13 @@ fn items_cross_regressions_aeon_init_cd_tranquils_20_mage_slayer_eblade_orchid_l
     s3.hero(victim).attack(caster).until_hit();
     let m2 = s3.checkpoint();
     s3.hero(caster)
-        .use_item_on(super::item("item_ethereal_blade"), victim)
+        .use_item_on(bota_testkit::item("item_ethereal_blade"), victim)
         .until_hit();
     let eb_cut = s3
         .events_for(caster)
         .since(m2)
         .damaged(victim)
-        .by(Inflictor::Item(super::item("item_ethereal_blade")))
+        .by(Inflictor::Item(bota_testkit::item("item_ethereal_blade")))
         .total();
     assert!(
         eb_cut < eb_clean,

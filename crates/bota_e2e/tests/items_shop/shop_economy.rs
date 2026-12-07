@@ -17,8 +17,6 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, ms, secs};
 
-use super::fountain_duel;
-
 /// Spawns and picks up a Bounty Rune so `seat` gains real reliable gold over the wire.
 fn earn_reliable_gold_via_bounty(s: &mut TestServer, seat: SeatHandle) -> i32 {
     let saved = s.view(seat).pos;
@@ -58,7 +56,7 @@ fn fill_stash_buying(s: &mut TestServer, seat: SeatHandle, item: ItemId) {
 
 #[test]
 fn buying_mango_spends_unreliable_first_stacks_to_cap_and_overflows_bag_and_stash() {
-    let (mut s, [hero, _foe]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, _foe]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     // Earn real reliable gold via Bounty Rune, then set total gold so unreliable < 65.
     let earned_rel = earn_reliable_gold_via_bounty(&mut s, hero);
@@ -240,11 +238,13 @@ fn purchase_merge_preserves_touched_mute_cooldown_and_skips_foreign_or_marked_st
 #[test]
 fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_redaction() {
     // 1. Pregame 30s full-refund window (pregame_ticks = 90s; full price until 30s elapsed).
-    let (mut s, [hero, foe]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
-    s.hero(hero).set_gold(5000).buy(super::item("item_boots"));
+    let (mut s, [hero, foe]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    s.hero(hero)
+        .set_gold(5000)
+        .buy(bota_testkit::item("item_boots"));
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_boots"))
+            .try_item(bota_testkit::item("item_boots"))
             .unwrap()
             .sell_price,
         Some(500)
@@ -252,7 +252,7 @@ fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_reda
     s.advance(secs(29.0));
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_boots"))
+            .try_item(bota_testkit::item("item_boots"))
             .unwrap()
             .sell_price,
         Some(500),
@@ -261,7 +261,7 @@ fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_reda
     s.advance(secs(2.0));
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_boots"))
+            .try_item(bota_testkit::item("item_boots"))
             .unwrap()
             .sell_price,
         Some(250),
@@ -272,7 +272,7 @@ fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_reda
         s.view_of(foe)
             .seat_hero(hero)
             .unwrap()
-            .try_item(super::item("item_boots"))
+            .try_item(bota_testkit::item("item_boots"))
             .unwrap()
             .sell_price,
         None
@@ -281,7 +281,7 @@ fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_reda
     // 2. Post-horn 10s inclusive window, odd price floor-halved, untouched vs touched, Tango & Mango charges.
     s.start_game();
     s.hero(hero)
-        .sell(super::item("item_boots"))
+        .sell(bota_testkit::item("item_boots"))
         .set_gold(10_000);
     // Free starting TP scroll tells no price.
     assert_eq!(
@@ -294,7 +294,7 @@ fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_reda
         .buy(ItemId::IRON_BRANCH)
         .buy(ItemId::MANGO)
         .buy(ItemId::MANGO)
-        .buy(super::item("item_tango"));
+        .buy(bota_testkit::item("item_tango"));
     assert_eq!(
         s.view(hero)
             .try_item(ItemId::IRON_BRANCH)
@@ -309,7 +309,7 @@ fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_reda
     );
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_tango"))
+            .try_item(bota_testkit::item("item_tango"))
             .unwrap()
             .sell_price,
         Some(90),
@@ -341,7 +341,7 @@ fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_reda
     );
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_tango"))
+            .try_item(bota_testkit::item("item_tango"))
             .unwrap()
             .sell_price,
         Some(45)
@@ -350,7 +350,7 @@ fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_reda
     for item in [
         ItemId::IRON_BRANCH,
         ItemId::MANGO,
-        super::item("item_tango"),
+        bota_testkit::item("item_tango"),
     ] {
         let told = s.view(hero).try_item(item).unwrap().sell_price.unwrap();
         let g0 = s.player(hero).gold();
@@ -364,10 +364,10 @@ fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_reda
     }
 
     // 3. Touched item sells at half immediately; unsellable Aegis tells None; Gem full refund <=10s then None.
-    s.hero(hero).item(super::item("item_aegis"));
+    s.hero(hero).item(bota_testkit::item("item_aegis"));
     assert_eq!(
         s.view(hero)
-            .try_item(super::item("item_aegis"))
+            .try_item(bota_testkit::item("item_aegis"))
             .unwrap()
             .sell_price,
         None
@@ -415,11 +415,13 @@ fn sell_price_windows_pregame_posthorn_odd_half_touched_tango_gem_and_enemy_reda
         .expect_rejected(RejectReason::Unsellable);
 
     // 4. Stash & TP slot & dead hero kit all project sell_price.
-    s.hero(hero).at(ARENA_WEST).buy(super::item("item_boots"));
+    s.hero(hero)
+        .at(ARENA_WEST)
+        .buy(bota_testkit::item("item_boots"));
     assert_eq!(s.player(hero).stash_slot(0).unwrap().sell_price, Some(500));
     // Stash sells from away!
     let g0 = s.player(hero).gold();
-    s.hero(hero).sell(super::item("item_boots"));
+    s.hero(hero).sell(bota_testkit::item("item_boots"));
     assert!(s.player(hero).gold() - g0 >= 500);
     assert!(s.player(hero).stash_item_ids().is_empty());
 }
@@ -441,22 +443,28 @@ fn away_sale_marks_unmarks_settles_at_shop_and_courier_collects_and_pays_owner()
     // Give hero Boots & Aegis (unsellable) & Mango (2 charges, consume 1).
     s.hero(hero)
         .at(home)
-        .buy(super::item("item_boots"))
+        .buy(bota_testkit::item("item_boots"))
         .buy(ItemId::MANGO)
         .buy(ItemId::MANGO)
-        .item(super::item("item_aegis"));
+        .item(bota_testkit::item("item_aegis"));
     s.hero(hero).set_pools(100, 10);
     s.hero(hero).use_item(ItemId::MANGO).until_cast();
     s.hero(hero).at(ARENA_WEST);
 
     // Unsellable item away cannot be marked.
-    let aegis_slot = s.view(hero).slot_of(super::item("item_aegis")).unwrap();
+    let aegis_slot = s
+        .view(hero)
+        .slot_of(bota_testkit::item("item_aegis"))
+        .unwrap();
     s.hero(hero)
         .try_order(Order::Sell { slot: aegis_slot })
         .expect_rejected(RejectReason::Unsellable);
 
     // Away sale marks Boots, second sell unmarks it.
-    let boots_slot = s.view(hero).slot_of(super::item("item_boots")).unwrap();
+    let boots_slot = s
+        .view(hero)
+        .slot_of(bota_testkit::item("item_boots"))
+        .unwrap();
     s.hero(hero).sell_slot(boots_slot);
     assert_eq!(
         s.view(hero).item_in(boots_slot).unwrap().selling,
@@ -472,7 +480,7 @@ fn away_sale_marks_unmarks_settles_at_shop_and_courier_collects_and_pays_owner()
     s.hero(hero).sell_slot(boots_slot);
     let unrel0 = s.player(hero).unreliable_gold().unwrap();
     s.hero(hero).at(home);
-    s.wait_for_item_gone(hero, super::item("item_boots"), secs(1.0));
+    s.wait_for_item_gone(hero, bota_testkit::item("item_boots"), secs(1.0));
     assert!(s.player(hero).unreliable_gold().unwrap() >= unrel0 + 250);
 
     // Now test courier collecting marked Mango (1 remaining touched charge = 32g) and settling once!
@@ -548,7 +556,7 @@ fn away_sale_marks_unmarks_settles_at_shop_and_courier_collects_and_pays_owner()
 
 #[test]
 fn gem_marked_fresh_arriving_stale_stays_unsold_and_cannot_enter_backpack() {
-    let (mut s, [hero, _foe]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, _foe]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     let home = s.fountain_stand_pos(Team::Radiant);
     s.hero(hero).set_gold(20_000).buy(ItemId::GEM_OF_TRUE_SIGHT);
@@ -566,7 +574,7 @@ fn gem_marked_fresh_arriving_stale_stays_unsold_and_cannot_enter_backpack() {
     );
 
     // Gem and Rapier cannot purchase or assemble into backpack when 6 main slots are full!
-    let (mut s2, [h2, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s2, [h2, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s2.start_game();
     s2.hero(h2).set_gold(30_000);
     for _ in 0..6 {
@@ -590,17 +598,17 @@ fn gem_marked_fresh_arriving_stale_stays_unsold_and_cannot_enter_backpack() {
     s2.hero(h2).sell(ItemId::GEM_OF_TRUE_SIGHT);
     let sec = s2.secret_shop_pos(Team::Radiant);
     s2.hero(h2).at(sec);
-    s2.hero(h2).buy(super::item("item_relic"));
+    s2.hero(h2).buy(bota_testkit::item("item_relic"));
     assert!(
         s2.view(h2)
             .backpack_item_ids()
-            .contains(&super::item("item_relic"))
+            .contains(&bota_testkit::item("item_relic"))
     );
-    s2.hero(h2).buy(super::item("item_demon_edge"));
+    s2.hero(h2).buy(bota_testkit::item("item_demon_edge"));
     assert!(
         !s2.view(h2)
             .backpack_item_ids()
-            .contains(&super::item("item_rapier")),
+            .contains(&bota_testkit::item("item_rapier")),
         "Rapier must not assemble into backpack"
     );
 }
@@ -622,82 +630,96 @@ fn composite_buy_rules_multiple_copies_and_bloodslinger_charge_preservation() {
         .build();
     s.start_game();
     // 1. Composite buy pays only missing cost and assembles owned parts (Power Treads = Boots 500 + Gloves 450 + Belt 450 = 1400).
-    s.hero(hero).buy(super::item("item_boots"));
+    s.hero(hero).buy(bota_testkit::item("item_boots"));
     let g0 = s.player(hero).gold();
-    s.hero(hero).buy(super::item("item_power_treads"));
+    s.hero(hero).buy(bota_testkit::item("item_power_treads"));
     let spent = g0 - s.player(hero).gold();
     assert!(
         (898..=902).contains(&spent),
         "buying Treads with Boots owned pays missing 900g, paid {spent}"
     );
-    assert!(s.view(hero).has_item(super::item("item_power_treads")));
-    assert!(!s.view(hero).has_item(super::item("item_boots")));
+    assert!(
+        s.view(hero)
+            .has_item(bota_testkit::item("item_power_treads"))
+    );
+    assert!(!s.view(hero).has_item(bota_testkit::item("item_boots")));
 
     // 2. Buying a second simple item and a second built composite buys parts fresh again.
     s.hero(hero)
-        .buy(super::item("item_boots"))
-        .buy(super::item("item_boots"));
-    assert_eq!(s.view(hero).count_item(super::item("item_boots")), 2);
+        .buy(bota_testkit::item("item_boots"))
+        .buy(bota_testkit::item("item_boots"));
+    assert_eq!(s.view(hero).count_item(bota_testkit::item("item_boots")), 2);
     s.hero(hero)
-        .sell(super::item("item_boots"))
-        .sell(super::item("item_boots"));
+        .sell(bota_testkit::item("item_boots"))
+        .sell(bota_testkit::item("item_boots"));
     let g1 = s.player(hero).gold();
-    s.hero(hero).buy(super::item("item_power_treads"));
+    s.hero(hero).buy(bota_testkit::item("item_power_treads"));
     assert!((1398..=1402).contains(&(g1 - s.player(hero).gold())));
-    assert_eq!(s.view(hero).count_item(super::item("item_power_treads")), 2);
+    assert_eq!(
+        s.view(hero)
+            .count_item(bota_testkit::item("item_power_treads")),
+        2
+    );
     s.hero(hero)
-        .sell(super::item("item_power_treads"))
-        .sell(super::item("item_power_treads"));
+        .sell(bota_testkit::item("item_power_treads"))
+        .sell(bota_testkit::item("item_power_treads"));
 
     // 3. Spare parts waiting in stash away from hero: buying another copy still requires gold for missing parts.
-    s.hero(hero).at(ARENA_WEST).buy(super::item("item_gloves")); // in stash
+    s.hero(hero)
+        .at(ARENA_WEST)
+        .buy(bota_testkit::item("item_gloves")); // in stash
     s.hero(hero).set_gold(900); // enough for Boots (500) + Belt (450)? No, needs 950!
     s.hero(hero)
         .try_order(Order::Buy {
-            item: super::item("item_power_treads"),
+            item: bota_testkit::item("item_power_treads"),
         })
         .expect_rejected(RejectReason::NotEnoughGold);
     s.hero(hero).set_gold(10_000);
-    s.hero(hero).buy(super::item("item_power_treads")); // completes in stash using Gloves!
+    s.hero(hero).buy(bota_testkit::item("item_power_treads")); // completes in stash using Gloves!
     assert!(
         s.player(hero)
             .stash_item_ids()
-            .contains(&super::item("item_power_treads"))
+            .contains(&bota_testkit::item("item_power_treads"))
     );
-    s.hero(hero).sell(super::item("item_power_treads"));
+    s.hero(hero).sell(bota_testkit::item("item_power_treads"));
 
     // 4. Composite buy does NOT credit foreign-owned or sell-marked parts.
     let home = s.fountain_stand_pos(Team::Radiant);
     s.hero(hero).at(home);
     s.hero(ally)
-        .buy(super::item("item_boots"))
-        .put_item(super::item("item_boots"), hero);
-    s.wait_for_item(hero, super::item("item_boots"), secs(3.0));
+        .buy(bota_testkit::item("item_boots"))
+        .put_item(bota_testkit::item("item_boots"), hero);
+    s.wait_for_item(hero, bota_testkit::item("item_boots"), secs(3.0));
     let g_for = s.player(hero).gold();
-    s.hero(hero).buy(super::item("item_power_treads"));
+    s.hero(hero).buy(bota_testkit::item("item_power_treads"));
     assert!(
         (1398..=1402).contains(&(g_for - s.player(hero).gold())),
         "foreign Boots not credited"
     );
     assert!(
-        s.view(hero).has_item(super::item("item_boots")),
+        s.view(hero).has_item(bota_testkit::item("item_boots")),
         "foreign Boots not consumed"
     );
-    s.hero(hero).sell(super::item("item_power_treads"));
-    s.hero(hero).put_item(super::item("item_boots"), ally);
-    s.wait_for_item_gone(hero, super::item("item_boots"), secs(3.0));
+    s.hero(hero).sell(bota_testkit::item("item_power_treads"));
+    s.hero(hero)
+        .put_item(bota_testkit::item("item_boots"), ally);
+    s.wait_for_item_gone(hero, bota_testkit::item("item_boots"), secs(3.0));
 
     // Sell-marked Boots away does NOT count toward composite buy either.
-    s.hero(hero).buy(super::item("item_boots")).at(ARENA_WEST);
-    s.hero(hero).sell(super::item("item_boots")); // marked!
+    s.hero(hero)
+        .buy(bota_testkit::item("item_boots"))
+        .at(ARENA_WEST);
+    s.hero(hero).sell(bota_testkit::item("item_boots")); // marked!
     let g_mk = s.player(hero).gold();
-    s.hero(hero).buy(super::item("item_power_treads"));
+    s.hero(hero).buy(bota_testkit::item("item_power_treads"));
     assert!(
         (1398..=1402).contains(&(g_mk - s.player(hero).gold())),
         "sell-marked Boots not credited"
     );
-    s.hero(hero).sell(super::item("item_power_treads")).at(home);
-    s.wait_for_item_gone(hero, super::item("item_boots"), secs(1.0));
+    s.hero(hero)
+        .sell(bota_testkit::item("item_power_treads"))
+        .at(home);
+    s.wait_for_item_gone(hero, bota_testkit::item("item_boots"), secs(1.0));
 
     // 5. Composite buy requires room for every missing part before assembly.
     let cour = s.courier_unit(hero);
@@ -707,7 +729,7 @@ fn composite_buy_rules_multiple_copies_and_bloodslinger_charge_preservation() {
     // Hero & stash both full -> cannot buy Power Treads even with plenty of gold.
     s.hero(hero)
         .try_order(Order::Buy {
-            item: super::item("item_power_treads"),
+            item: bota_testkit::item("item_power_treads"),
         })
         .expect_rejected(RejectReason::InventoryFull);
     // Clear 1 slot -> still needs 3 parts (Boots+Gloves+Belt) before assembly if no part owned -> rejected!
@@ -720,12 +742,12 @@ fn composite_buy_rules_multiple_copies_and_bloodslinger_charge_preservation() {
         .sell_slot(ItemSlot(bota_proto::HERO_ITEM_SLOTS as u8)); // 1 free stash slot
     s.hero(hero)
         .try_order(Order::Buy {
-            item: super::item("item_power_treads"),
+            item: bota_testkit::item("item_power_treads"),
         })
         .expect_rejected(RejectReason::InventoryFull);
 
     // 6. Bloodslinger assembly preserves extra Blood Grenade charge!
-    let (mut s3, [h3, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s3, [h3, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s3.start_game();
     s3.hero(h3)
         .set_gold(5000)
@@ -758,7 +780,7 @@ fn ground_drop_transfer_pickup_reaches_mute_preservation_errand_cancel_and_fog()
         .build();
     s.start_game();
     s.hero(hero)
-        .item(super::item("item_boots"))
+        .item(bota_testkit::item("item_boots"))
         .item(ItemId::IRON_BRANCH);
 
     // 1. Ground drop within 100u drops immediately where aimed without walking; past 100u walks in first.
@@ -829,15 +851,16 @@ fn ground_drop_transfer_pickup_reaches_mute_preservation_errand_cancel_and_fog()
     s.hero(hero).at(ARENA_WEST);
     let hero_pos = s.view(hero).pos;
     // Ally stands 250u away (within 300u transfer reach).
-    s.hero(hero).put_item(super::item("item_boots"), ally);
-    s.wait_for_item(ally, super::item("item_boots"), secs(1.0));
+    s.hero(hero)
+        .put_item(bota_testkit::item("item_boots"), ally);
+    s.wait_for_item(ally, bota_testkit::item("item_boots"), secs(1.0));
     assert_eq!(
         s.view(hero).pos,
         hero_pos,
         "transfer within 300u does not walk"
     );
     assert_eq!(
-        s.view(ally).slot_of(super::item("item_boots")),
+        s.view(ally).slot_of(bota_testkit::item("item_boots")),
         Some(ItemSlot(0))
     );
 
@@ -846,32 +869,33 @@ fn ground_drop_transfer_pickup_reaches_mute_preservation_errand_cancel_and_fog()
         s.hero(ally).item(ItemId::IRON_BRANCH);
     }
     assert_eq!(s.view(ally).items.iter().flatten().count(), 9);
-    s.hero(hero).item(super::item("item_gloves"));
-    s.hero(hero).put_item(super::item("item_gloves"), ally);
+    s.hero(hero).item(bota_testkit::item("item_gloves"));
+    s.hero(hero)
+        .put_item(bota_testkit::item("item_gloves"), ally);
     s.advance(ms(500));
     assert!(
-        s.view(hero).has_item(super::item("item_gloves")),
+        s.view(hero).has_item(bota_testkit::item("item_gloves")),
         "full ally bag receives nothing"
     );
 
     // 3. Backpack mute projects exact 6s duration, is redacted from enemy view, and persists across ground!
     s.hero(foe).at(ARENA_WEST + Vec2::from_ints(120, 0));
     s.hero(hero)
-        .backpack(super::item("item_gloves"), 0)
-        .unbackpack(super::item("item_gloves"), 0); // first visit -> 5s grace, no mute
+        .backpack(bota_testkit::item("item_gloves"), 0)
+        .unbackpack(bota_testkit::item("item_gloves"), 0); // first visit -> 5s grace, no mute
     assert_eq!(
-        s.view(hero).item_mute(super::item("item_gloves")),
+        s.view(hero).item_mute(bota_testkit::item("item_gloves")),
         secs(0.0)
     );
     s.hero(hero)
-        .backpack(super::item("item_gloves"), 0)
-        .unbackpack(super::item("item_gloves"), 0); // second visit -> 6s mute!
-    assert!(s.view(hero).item_mute(super::item("item_gloves")) > secs(5.5));
+        .backpack(bota_testkit::item("item_gloves"), 0)
+        .unbackpack(bota_testkit::item("item_gloves"), 0); // second visit -> 6s mute!
+    assert!(s.view(hero).item_mute(bota_testkit::item("item_gloves")) > secs(5.5));
     assert_eq!(
         s.view_of(foe)
             .seat_hero(hero)
             .unwrap()
-            .try_item(super::item("item_gloves"))
+            .try_item(bota_testkit::item("item_gloves"))
             .unwrap()
             .mute_left,
         0,
@@ -879,36 +903,39 @@ fn ground_drop_transfer_pickup_reaches_mute_preservation_errand_cancel_and_fog()
     );
     // Drop muted item and pick it back up -> stays muted!
     s.hero(hero).drop_item(
-        super::item("item_gloves"),
+        bota_testkit::item("item_gloves"),
         ARENA_WEST + Vec2::from_ints(40, 0),
     );
-    let gl_loot = s.wait_for_loot(hero, super::item("item_gloves"), secs(1.0));
+    let gl_loot = s.wait_for_loot(hero, bota_testkit::item("item_gloves"), secs(1.0));
     s.hero(hero).take(gl_loot);
-    s.wait_for_item(hero, super::item("item_gloves"), secs(1.0));
+    s.wait_for_item(hero, bota_testkit::item("item_gloves"), secs(1.0));
     assert!(
-        s.view(hero).item_mute(super::item("item_gloves")) > secs(4.0),
+        s.view(hero).item_mute(bota_testkit::item("item_gloves")) > secs(4.0),
         "muted item stays muted across ground drop/pickup"
     );
-    s.wait_for_item_unmuted(hero, super::item("item_gloves"), secs(6.5));
+    s.wait_for_item_unmuted(hero, bota_testkit::item("item_gloves"), secs(6.5));
     assert_eq!(
-        s.view(hero).item_mute(super::item("item_gloves")),
+        s.view(hero).item_mute(bota_testkit::item("item_gloves")),
         secs(0.0)
     );
 }
 
 #[test]
 fn stash_to_bag_and_backpack_swaps_and_catalogue_buy_smoke() {
-    let (mut s, [hero, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     let home = s.fountain_stand_pos(Team::Radiant);
     s.hero(hero)
         .at(ARENA_WEST)
         .set_gold(50_000)
-        .buy(super::item("item_boots"))
-        .buy(super::item("item_gloves"));
+        .buy(bota_testkit::item("item_boots"))
+        .buy(bota_testkit::item("item_gloves"));
     assert_eq!(
         s.player(hero).stash_item_ids(),
-        vec![super::item("item_boots"), super::item("item_gloves")]
+        vec![
+            bota_testkit::item("item_boots"),
+            bota_testkit::item("item_gloves")
+        ]
     );
     s.hero(hero).at(home);
     // Swap stash[0] -> bag[0] and stash[1] -> backpack[0] (slot 6).
@@ -918,11 +945,11 @@ fn stash_to_bag_and_backpack_swaps_and_catalogue_buy_smoke() {
         .move_item(st0, ItemSlot(0))
         .move_item(st1, ItemSlot(6));
     assert_eq!(
-        s.view(hero).slot_of(super::item("item_boots")),
+        s.view(hero).slot_of(bota_testkit::item("item_boots")),
         Some(ItemSlot(0))
     );
     assert_eq!(
-        s.view(hero).slot_of(super::item("item_gloves")),
+        s.view(hero).slot_of(bota_testkit::item("item_gloves")),
         Some(ItemSlot(6))
     );
 
@@ -956,7 +983,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     s.unit(cour).at(ARENA_WEST);
     s.hero(hero)
         .at(home)
-        .buy(super::item("item_boots"))
+        .buy(bota_testkit::item("item_boots"))
         .buy(ItemId::MANGO);
     // Fill stash completely before death so we prove full stash doesn't block dead hero's bag!
     fill_stash_buying(&mut s, hero, ItemId::IRON_BRANCH);
@@ -965,7 +992,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     s.wait_for_death(hero, secs(1.0));
 
     // 1. Dead purchase enters projected kit directly (even with full stash) and combines carried Boots -> Power Treads!
-    s.hero(hero).buy(super::item("item_power_treads"));
+    s.hero(hero).buy(bota_testkit::item("item_power_treads"));
     let has_treads = s
         .player(hero)
         .kit
@@ -974,7 +1001,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
         .items
         .iter()
         .flatten()
-        .any(|v| v.id == super::item("item_power_treads"));
+        .any(|v| v.id == bota_testkit::item("item_power_treads"));
     assert!(
         has_treads,
         "dead purchase enters kit and assembles carried Boots"
@@ -982,7 +1009,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     // 2. Secret shop is NOT accessible from dead kit.
     s.hero(hero)
         .try_order(Order::Buy {
-            item: super::item("item_demon_edge"),
+            item: bota_testkit::item("item_demon_edge"),
         })
         .expect_rejected(RejectReason::NotAtShop);
     // 3. Merging dead purchase into pre-death Mango stack does NOT make old stack sellable!
@@ -1010,7 +1037,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     s.hero(hero)
         .try_order(Order::Sell { slot: mango_slot })
         .expect_rejected(RejectReason::HeroDead);
-    s.hero(hero).buy(super::item("item_gloves"));
+    s.hero(hero).buy(bota_testkit::item("item_gloves"));
     let gloves_slot = s
         .player(hero)
         .kit
@@ -1020,7 +1047,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
         .iter()
         .enumerate()
         .find_map(|(i, v)| {
-            v.filter(|st| st.id == super::item("item_gloves"))
+            v.filter(|st| st.id == bota_testkit::item("item_gloves"))
                 .map(|_| ItemSlot(i as u8))
         })
         .expect("post-death Gloves");
@@ -1058,11 +1085,11 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
         .iter()
         .any(Option::is_none)
     {
-        s.hero(hero).buy(super::item("item_quarterstaff"));
+        s.hero(hero).buy(bota_testkit::item("item_quarterstaff"));
     }
     s.hero(hero)
         .try_order(Order::Buy {
-            item: super::item("item_quarterstaff"),
+            item: bota_testkit::item("item_quarterstaff"),
         })
         .expect_rejected(RejectReason::InventoryFull);
 
@@ -1076,10 +1103,11 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     assert_eq!(s.view(hero).item_in(ItemSlot(0)).unwrap().id, st0_before);
     assert_eq!(s.player(hero).stash_slot(0).unwrap().id, bag0_before);
     assert!(
-        s.view(hero).has_item(super::item("item_power_treads"))
+        s.view(hero)
+            .has_item(bota_testkit::item("item_power_treads"))
             || s.player(hero)
                 .stash_item_ids()
-                .contains(&super::item("item_power_treads")),
+                .contains(&bota_testkit::item("item_power_treads")),
         "Power Treads survived respawn (in bag or swapped stash slot)"
     );
     // Pre-death item (Mango) lost its full-refund window when hero died -> half price!
@@ -1107,13 +1135,15 @@ fn dead_seat_courier_sell_guards_second_death_and_respawn_stash_retrieve() {
     // Buy Boots in stash, plus Gloves on hero (swapped into stash later), plus Belt on courier before death.
     s.hero(hero)
         .at(home)
-        .buy(super::item("item_gloves"))
+        .buy(bota_testkit::item("item_gloves"))
         .buy(ItemId::BELT);
     s.hero(hero).put_item(ItemId::BELT, cour);
     s.wait_until(secs(2.0), "courier holds Belt", |srv| {
         srv.unit_view(cour).has_item(ItemId::BELT)
     });
-    s.hero(hero).at(ARENA_WEST).buy(super::item("item_boots")); // Boots in stash
+    s.hero(hero)
+        .at(ARENA_WEST)
+        .buy(bota_testkit::item("item_boots")); // Boots in stash
 
     // Hero dies!
     s.hero(foe).destroy(hero);
@@ -1135,7 +1165,7 @@ fn dead_seat_courier_sell_guards_second_death_and_respawn_stash_retrieve() {
         .iter()
         .enumerate()
         .find_map(|(i, v)| {
-            v.filter(|st| st.id == super::item("item_gloves"))
+            v.filter(|st| st.id == bota_testkit::item("item_gloves"))
                 .map(|_| ItemSlot(i as u8))
         })
         .unwrap();
@@ -1198,16 +1228,20 @@ fn dead_seat_courier_sell_guards_second_death_and_respawn_stash_retrieve() {
     for _ in 0..9 {
         s2.hero(h2).buy(ItemId::IRON_BRANCH);
     }
-    s2.hero(h2).buy(super::item("item_robe")); // overflows into stash!
+    s2.hero(h2).buy(bota_testkit::item("item_robe")); // overflows into stash!
     s2.courier_cast(h2, AbilityId::TAKE_STASH);
     s2.wait_until(secs(2.0), "c2 takes post-death Robe from stash", |srv| {
-        srv.unit_view(c2).has_item(super::item("item_robe"))
+        srv.unit_view(c2).has_item(bota_testkit::item("item_robe"))
     });
     let g_pre = s2.player(h2).gold();
-    let c2_robe = s2.unit_view(c2).slot_of(super::item("item_robe")).unwrap();
+    let c2_robe = s2
+        .unit_view(c2)
+        .slot_of(bota_testkit::item("item_robe"))
+        .unwrap();
     s2.unit(c2).sell_slot(c2_robe);
     assert!(
-        !s2.unit_view(c2).has_item(super::item("item_robe")) && s2.player(h2).gold() - g_pre >= 450,
+        !s2.unit_view(c2).has_item(bota_testkit::item("item_robe"))
+            && s2.player(h2).gold() - g_pre >= 450,
         "dead seat sells post-fall courier cargo"
     );
     // Once hero stands again, courier can take/sell pre-fall Belt; and a second death protects newly bought cargo!
@@ -1246,7 +1280,7 @@ fn dead_seat_courier_sell_guards_second_death_and_respawn_stash_retrieve() {
 
 #[test]
 fn enemy_base_shop_buys_sells_settles_assembles_reaches_stash_and_rejects_free_tp() {
-    let (mut s, [rad, dire]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [rad, dire]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     let rad_f = s.fountain_stand_pos(Team::Radiant);
     let dire_f = s.fountain_stand_pos(Team::Dire);
@@ -1255,8 +1289,10 @@ fn enemy_base_shop_buys_sells_settles_assembles_reaches_stash_and_rejects_free_t
     s.hero(dire).invulnerable(true).set_gold(20_000);
 
     // Put Boots in Radiant's stash while away; check stash access stops at secret shop, then mark Gloves!
-    s.hero(rad).at(rad_f).buy(super::item("item_gloves"));
-    s.hero(rad).at(ARENA_WEST).buy(super::item("item_boots")); // in stash
+    s.hero(rad).at(rad_f).buy(bota_testkit::item("item_gloves"));
+    s.hero(rad)
+        .at(ARENA_WEST)
+        .buy(bota_testkit::item("item_boots")); // in stash
     // Stash access stops outside both base shops and at secret shop.
     let sec = s.secret_shop_pos(Team::Radiant);
     s.hero(rad).at(sec);
@@ -1269,17 +1305,19 @@ fn enemy_base_shop_buys_sells_settles_assembles_reaches_stash_and_rejects_free_t
         .expect_rejected(RejectReason::NotAtShop);
 
     // Mark Gloves away from all shops, then visit Dire base shop -> settles immediately!
-    s.hero(rad).at(ARENA_WEST).sell(super::item("item_gloves")); // marked!
+    s.hero(rad)
+        .at(ARENA_WEST)
+        .sell(bota_testkit::item("item_gloves")); // marked!
     assert_eq!(
         s.view(rad)
-            .try_item(super::item("item_gloves"))
+            .try_item(bota_testkit::item("item_gloves"))
             .unwrap()
             .selling,
         Some(true)
     );
     let g0 = s.player(rad).gold();
     s.hero(rad).at(dire_f);
-    s.wait_for_item_gone(rad, super::item("item_gloves"), secs(1.0));
+    s.wait_for_item_gone(rad, bota_testkit::item("item_gloves"), secs(1.0));
     assert!(s.player(rad).gold() - g0 >= 225);
 
     // Buy into inventory directly at enemy base shop; sell pays immediately (not marking)!
@@ -1292,10 +1330,13 @@ fn enemy_base_shop_buys_sells_settles_assembles_reaches_stash_and_rejects_free_t
 
     // Enemy base shop reaches visitor's own stash & assembles across inventory + stash!
     s.hero(rad)
-        .buy(super::item("item_gloves"))
+        .buy(bota_testkit::item("item_gloves"))
         .buy(ItemId::BELT);
     // Stash still has Boots -> Power Treads assembles across inventory + stash!
-    assert!(s.view(rad).has_item(super::item("item_power_treads")));
+    assert!(
+        s.view(rad)
+            .has_item(bota_testkit::item("item_power_treads"))
+    );
     assert!(s.player(rad).stash_item_ids().is_empty());
 
     // Cannot sell free starting TP scroll at enemy base shop!
@@ -1306,13 +1347,13 @@ fn enemy_base_shop_buys_sells_settles_assembles_reaches_stash_and_rejects_free_t
         .expect_rejected(RejectReason::Unsellable);
 
     // Symmetry: Dire buys into inventory at Radiant base shop.
-    s.hero(dire).at(rad_f).buy(super::item("item_boots"));
-    assert!(s.view(dire).has_item(super::item("item_boots")));
+    s.hero(dire).at(rad_f).buy(bota_testkit::item("item_boots"));
+    assert!(s.view(dire).has_item(bota_testkit::item("item_boots")));
 }
 
 #[test]
 fn secret_shop_hero_courier_overflow_and_demo_universal_shop() {
-    let (mut s, [hero, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     let sec = s.secret_shop_pos(Team::Radiant);
     let cour = s.courier_unit(hero);
@@ -1321,43 +1362,46 @@ fn secret_shop_hero_courier_overflow_and_demo_universal_shop() {
     // Refused at base.
     s.hero(hero)
         .try_order(Order::Buy {
-            item: super::item("item_demon_edge"),
+            item: bota_testkit::item("item_demon_edge"),
         })
         .expect_rejected(RejectReason::NotAtShop);
     // Accepted when hero stands at secret shop.
-    s.hero(hero).at(sec).buy(super::item("item_demon_edge"));
-    assert!(s.view(hero).has_item(super::item("item_demon_edge")));
+    s.hero(hero)
+        .at(sec)
+        .buy(bota_testkit::item("item_demon_edge"));
+    assert!(s.view(hero).has_item(bota_testkit::item("item_demon_edge")));
 
     // Courier at secret shop receives secret purchases (hero back at base); refuses when courier bag full!
     let rad_home = s.fountain_stand_pos(Team::Radiant);
     s.hero(hero).at(rad_home);
     s.unit(cour).at(sec);
-    s.hero(hero).buy(super::item("item_energy_booster"));
+    s.hero(hero).buy(bota_testkit::item("item_energy_booster"));
     assert!(
         s.unit_view(cour)
-            .has_item(super::item("item_energy_booster"))
+            .has_item(bota_testkit::item("item_energy_booster"))
     );
     for _ in 0..8 {
-        s.hero(hero).buy(super::item("item_point_booster"));
+        s.hero(hero).buy(bota_testkit::item("item_point_booster"));
     }
     assert_eq!(s.unit_view(cour).items.iter().flatten().count(), 9);
     s.hero(hero)
         .try_order(Order::Buy {
-            item: super::item("item_point_booster"),
+            item: bota_testkit::item("item_point_booster"),
         })
         .expect_rejected(RejectReason::InventoryFull);
 
     // Full hero at secret shop uses courier with room at same secret shop!
-    let (mut s2, [h2, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s2, [h2, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s2.start_game();
     let sec2 = s2.secret_shop_pos(Team::Radiant);
     let c2 = s2.courier_unit(h2);
     fill_hero_bag_buying(&mut s2, h2, ItemId::IRON_BRANCH);
     s2.hero(h2).at(sec2);
     s2.unit(c2).at(sec2);
-    s2.hero(h2).buy(super::item("item_demon_edge"));
+    s2.hero(h2).buy(bota_testkit::item("item_demon_edge"));
     assert!(
-        s2.unit_view(c2).has_item(super::item("item_demon_edge")),
+        s2.unit_view(c2)
+            .has_item(bota_testkit::item("item_demon_edge")),
         "full hero at secret shop routes secret purchase to courier at same shop"
     );
 
@@ -1368,8 +1412,11 @@ fn secret_shop_hero_courier_overflow_and_demo_universal_shop() {
         .no_creeps()
         .seats([SeatSpec::radiant(HeroId::SVEN).gold(20_000)])
         .build();
-    demo.hero(dh).buy(super::item("item_demon_edge"));
-    assert!(demo.view(dh).has_item(super::item("item_demon_edge")));
+    demo.hero(dh).buy(bota_testkit::item("item_demon_edge"));
+    assert!(
+        demo.view(dh)
+            .has_item(bota_testkit::item("item_demon_edge"))
+    );
 }
 
 // =============================================================================
@@ -1380,21 +1427,21 @@ fn secret_shop_hero_courier_overflow_and_demo_universal_shop() {
 fn purchase_rules_client_fits_catalogue_full_bag_exceptions_geometry_and_empty_split() {
     // 1. Client `sold_items` matches wire `statics.shop()` and server-accepted items when hero at
     //    base + courier at secret shop (excluding Ward Dispenser, including Demon Edge).
-    let (mut s, [hero, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [hero, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     s.set_game_time(20 * 60); // opens Raindrops (3:00), Shard (15:00), full stock shelves
     s.hero(hero).set_gold(1_000_000);
     let listed: BTreeSet<u16> = sold_items(bota_core::Catalogue::FULL)
         .map(|i| i.0)
         .collect();
-    assert!(listed.contains(&super::item("item_demon_edge").0));
-    assert!(!listed.contains(&super::item("item_ward_dispenser").0));
+    assert!(listed.contains(&bota_testkit::item("item_demon_edge").0));
+    assert!(!listed.contains(&bota_testkit::item("item_ward_dispenser").0));
     assert!(
         s.server_admission(
             hero,
             None,
             Order::Buy {
-                item: super::item("item_demon_edge")
+                item: bota_testkit::item("item_demon_edge")
             },
             false
         )
@@ -1437,14 +1484,14 @@ fn purchase_rules_client_fits_catalogue_full_bag_exceptions_geometry_and_empty_s
         StateCfg {
             name: "full bag free stash",
             home: true,
-            bag: Some(super::item("item_quelling_blade")),
+            bag: Some(bota_testkit::item("item_quelling_blade")),
             stash: None,
         },
         StateCfg {
             name: "full bag full stash",
             home: true,
-            bag: Some(super::item("item_quelling_blade")),
-            stash: Some(super::item("item_quelling_blade")),
+            bag: Some(bota_testkit::item("item_quelling_blade")),
+            stash: Some(bota_testkit::item("item_quelling_blade")),
         },
         StateCfg {
             name: "away free stash",
@@ -1456,7 +1503,7 @@ fn purchase_rules_client_fits_catalogue_full_bag_exceptions_geometry_and_empty_s
             name: "away full stash",
             home: false,
             bag: None,
-            stash: Some(super::item("item_quelling_blade")),
+            stash: Some(bota_testkit::item("item_quelling_blade")),
         },
         StateCfg {
             name: "salves everywhere",
@@ -1472,7 +1519,7 @@ fn purchase_rules_client_fits_catalogue_full_bag_exceptions_geometry_and_empty_s
         },
     ];
     for st in states {
-        let (mut srv, [h, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+        let (mut srv, [h, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
         srv.start_game();
         srv.set_game_time(20 * 60);
         let c = srv.courier_unit(h);
@@ -1481,7 +1528,7 @@ fn purchase_rules_client_fits_catalogue_full_bag_exceptions_geometry_and_empty_s
             if b == ItemId::HEALING_SALVE {
                 srv.hero(h).item(b);
                 for _ in 0..8 {
-                    srv.hero(h).item(super::item("item_quelling_blade"));
+                    srv.hero(h).item(bota_testkit::item("item_quelling_blade"));
                 }
             } else {
                 for _ in 0..9 {
@@ -1495,7 +1542,7 @@ fn purchase_rules_client_fits_catalogue_full_bag_exceptions_geometry_and_empty_s
             if st_item == ItemId::HEALING_SALVE {
                 srv.hero(h).buy(st_item);
                 for _ in 0..5 {
-                    srv.hero(h).buy(super::item("item_quelling_blade"));
+                    srv.hero(h).buy(bota_testkit::item("item_quelling_blade"));
                 }
             } else {
                 for _ in 0..6 {
@@ -1545,7 +1592,7 @@ fn purchase_rules_client_fits_catalogue_full_bag_exceptions_geometry_and_empty_s
                     h,
                     None,
                     Order::Buy {
-                        item: super::item("item_boots")
+                        item: bota_testkit::item("item_boots")
                     },
                     false
                 )
@@ -1569,7 +1616,7 @@ fn purchase_rules_client_fits_catalogue_full_bag_exceptions_geometry_and_empty_s
                     h,
                     None,
                     Order::Buy {
-                        item: super::item("item_clarity")
+                        item: bota_testkit::item("item_clarity")
                     },
                     false
                 )
@@ -1637,19 +1684,19 @@ fn purchase_rules_client_fits_catalogue_full_bag_exceptions_geometry_and_empty_s
     }
 
     // 4. Empty split recipe (Boots in bag + Gloves & Belt in stash while away) -> NothingToBuy & no event!
-    let (mut s3, [h3, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s3, [h3, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s3.start_game();
     s3.hero(h3)
         .set_gold(10_000)
-        .buy(super::item("item_boots"))
+        .buy(bota_testkit::item("item_boots"))
         .at(ARENA_WEST)
-        .buy(super::item("item_gloves"))
+        .buy(bota_testkit::item("item_gloves"))
         .buy(ItemId::BELT);
     let g0 = s3.player(h3).gold();
     let mark = s3.checkpoint();
     s3.hero(h3)
         .try_order(Order::Buy {
-            item: super::item("item_power_treads"),
+            item: bota_testkit::item("item_power_treads"),
         })
         .expect_rejected(RejectReason::NothingToBuy);
     assert_eq!(s3.player(h3).gold(), g0);
@@ -1662,24 +1709,24 @@ fn purchase_rules_client_fits_catalogue_full_bag_exceptions_geometry_and_empty_s
 
 #[test]
 fn stacking_catalogue_exact_set_and_tactical_phase_queue() {
-    let (mut s, [_hero, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut s, [_hero, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
     s.set_game_time(20 * 60);
     // Test stackable vs non-stackable representative items across the catalogue:
     let stackable = [
-        super::item("item_tango"),
+        bota_testkit::item("item_tango"),
         ItemId::HEALING_SALVE,
-        super::item("item_clarity"),
+        bota_testkit::item("item_clarity"),
         ItemId::MANGO,
         ItemId::BLOOD_GRENADE,
         ItemId::OBSERVER_WARD,
         ItemId::SENTRY_WARD,
-        super::item("item_smoke_of_deceit"),
+        bota_testkit::item("item_smoke_of_deceit"),
         ItemId::DUST_OF_APPEARANCE,
         ItemId::TOWN_PORTAL_SCROLL,
     ];
     for item in stackable {
-        let (mut srv, [h, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+        let (mut srv, [h, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
         srv.start_game();
         srv.set_game_time(20 * 60);
         srv.hero(h).set_gold(10_000).buy(item).buy(item);
@@ -1691,12 +1738,12 @@ fn stacking_catalogue_exact_set_and_tactical_phase_queue() {
     }
     let non_stackable = [
         ItemId::IRON_BRANCH,
-        super::item("item_faerie_fire"),
-        super::item("item_boots"),
+        bota_testkit::item("item_faerie_fire"),
+        bota_testkit::item("item_boots"),
         ItemId::INFUSED_RAINDROP,
     ];
     for item in non_stackable {
-        let (mut srv, [h, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+        let (mut srv, [h, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
         srv.start_game();
         srv.set_game_time(20 * 60);
         srv.hero(h).set_gold(10_000).buy(item);
@@ -1711,10 +1758,10 @@ fn stacking_catalogue_exact_set_and_tactical_phase_queue() {
         );
     }
     // Tactical-phase multi-item buy queue (in one frame at pregame) fills bag cleanly in order.
-    let (mut sp, [hp, _]) = fountain_duel(HeroId::SVEN, HeroId::PUDGE);
+    let (mut sp, [hp, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     sp.hero(hp).set_gold(600);
     let queue = [
-        super::item("item_tango"),
+        bota_testkit::item("item_tango"),
         ItemId::IRON_BRANCH,
         ItemId::IRON_BRANCH,
         ItemId::QUEL_OR_CIRCLET(),
@@ -1735,7 +1782,7 @@ fn stacking_catalogue_exact_set_and_tactical_phase_queue() {
 trait QuelHelper {
     #[allow(non_snake_case)]
     fn QUEL_OR_CIRCLET() -> ItemId {
-        super::item("item_circlet")
+        bota_testkit::item("item_circlet")
     }
 }
 impl QuelHelper for ItemId {}
@@ -1746,12 +1793,12 @@ impl QuelHelper for ItemId {}
 
 #[test]
 fn same_tick_ordered_inventory_transactions_and_eject_from_stash() {
-    let (mut s, [hero, foe]) = fountain_duel(HeroId::SVEN, HeroId::LINA);
+    let (mut s, [hero, foe]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::LINA);
     s.start_game();
     s.hero(hero)
         .set_gold(5000)
-        .buy(super::item("item_boots"))
-        .buy(super::item("item_gloves"));
+        .buy(bota_testkit::item("item_boots"))
+        .buy(bota_testkit::item("item_gloves"));
     // 1. Two dependent swaps in one frame: slot 0 -> slot 2, then slot 2 -> slot 4.
     s.step_issued(
         hero,
@@ -1775,7 +1822,7 @@ fn same_tick_ordered_inventory_transactions_and_eject_from_stash() {
         ],
     );
     assert_eq!(
-        s.view(hero).slot_of(super::item("item_boots")),
+        s.view(hero).slot_of(bota_testkit::item("item_boots")),
         Some(ItemSlot(4))
     );
 
@@ -1836,7 +1883,7 @@ fn same_tick_ordered_inventory_transactions_and_eject_from_stash() {
         IssuedOrder {
             unit: None,
             order: Order::Buy {
-                item: super::item("item_boots"),
+                item: bota_testkit::item("item_boots"),
             },
             queue: false,
         },
@@ -1846,19 +1893,19 @@ fn same_tick_ordered_inventory_transactions_and_eject_from_stash() {
         IssuedOrder {
             unit: None,
             order: Order::Buy {
-                item: super::item("item_boots"),
+                item: bota_testkit::item("item_boots"),
             },
             queue: false,
         },
     );
     let rej3 = s.step_orders_raw(&[&[b1, b2], &[]]);
     assert_eq!(rej3[0], vec![RejectReason::NotEnoughGold]);
-    assert_eq!(s.view(hero).count_item(super::item("item_boots")), 1);
+    assert_eq!(s.view(hero).count_item(bota_testkit::item("item_boots")), 1);
 
     // 5. Buying Mango then using it in the same frame checks updated bag.
     s.hero(hero)
-        .sell(super::item("item_boots"))
-        .sell(super::item("item_gloves"));
+        .sell(bota_testkit::item("item_boots"))
+        .sell(bota_testkit::item("item_gloves"));
     s.hero(hero).set_gold(500).set_pools(100, 10);
     let mp_before = s.view(hero).mana;
     s.step_issued(
@@ -1901,7 +1948,7 @@ fn same_tick_ordered_inventory_transactions_and_eject_from_stash() {
             IssuedOrder {
                 unit: None,
                 order: Order::Buy {
-                    item: super::item("item_staff_of_wizardry"),
+                    item: bota_testkit::item("item_staff_of_wizardry"),
                 },
                 queue: false,
             },
@@ -1951,7 +1998,11 @@ fn same_tick_ordered_inventory_transactions_and_eject_from_stash() {
             },
         ],
     );
-    s.wait_for_loot(hero, super::item("item_staff_of_wizardry"), secs(1.0));
+    s.wait_for_loot(
+        hero,
+        bota_testkit::item("item_staff_of_wizardry"),
+        secs(1.0),
+    );
 
     // 8. Learning an ability then casting it in the same tick succeeds.
     s.hero(hero).level(2).refresh();
@@ -1985,18 +2036,20 @@ fn same_tick_ordered_inventory_transactions_and_eject_from_stash() {
     });
 
     // 9. EjectFromStash drops item at home fountain while hero stands away!
-    s.hero(hero).at(ARENA_WEST).buy(super::item("item_boots"));
+    s.hero(hero)
+        .at(ARENA_WEST)
+        .buy(bota_testkit::item("item_boots"));
     assert!(
         s.player(hero)
             .stash_item_ids()
-            .contains(&super::item("item_boots"))
+            .contains(&bota_testkit::item("item_boots"))
     );
     let st0 = ItemSlot(bota_proto::HERO_ITEM_SLOTS as u8);
     s.hero(hero).eject_from_stash(st0);
     assert!(s.player(hero).stash_item_ids().is_empty());
     let loot = s
         .view_of(hero)
-        .loot_of(super::item("item_boots"))
+        .loot_of(bota_testkit::item("item_boots"))
         .expect("ejected at home");
     assert!(
         loot.pos.within(home, Fixed::from_int(350)),
@@ -2055,8 +2108,8 @@ fn flagbearer_player_kill_pays_bonus_to_nearby_allies_and_creep_kill_hides_gold(
     let (mut s, [killer, dire, ally], flag_id, dire_flag_id, flag_pos) = setup_flagbearer();
     s.hero(killer)
         .at(flag_pos + Vec2::from_ints(-100, 0))
-        .item(super::item("item_rapier"))
-        .item(super::item("item_rapier"));
+        .item(bota_testkit::item("item_rapier"))
+        .item(bota_testkit::item("item_rapier"));
     s.hero(ally).at(flag_pos + Vec2::from_ints(-800, 0)).hold();
     let mark = s.checkpoint();
     let g_killer0 = s.player(killer).gold();

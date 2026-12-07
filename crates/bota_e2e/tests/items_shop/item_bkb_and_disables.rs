@@ -14,14 +14,13 @@ use bota_proto::{
 };
 use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
 
-use super::{item, spaced_duel, team_arena};
-
+use bota_testkit::item;
 // =============================================================================
 // 1. Stout Shield, Orb of Corrosion, Satanic, Refresher, BKB, Blade Mail
 // =============================================================================
 
 #[test]
-fn wave_a_stout_corrosion_satanic_refresher_bkb_and_blade_mail() {
+fn stout_corrosion_satanic_refresher_bkb_and_blade_mail() {
     // 1. Stout Shield: melee blocks 20 vs ranged blocks 8 (50% chance) on enemy attacks!
     let (mut s_sh, [sven, lion, foe]) = TestServer::builder()
         .arena_defaults()
@@ -63,7 +62,7 @@ fn wave_a_stout_corrosion_satanic_refresher_bkb_and_blade_mail() {
     );
 
     // 2. Orb of Corrosion: -2 armor, -8% melee slow, -18% heal reduction on attack!
-    let (mut s, [hero, foe]) = spaced_duel(HeroId::SVEN, HeroId::PUDGE, 120);
+    let (mut s, [hero, foe]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::PUDGE, 120);
     s.hero(hero).item("item_orb_of_corrosion");
     let (arm0, ms0) = (s.view(foe).armor, s.view(foe).move_speed);
     s.hero(hero).attack(foe).until_hit();
@@ -90,7 +89,7 @@ fn wave_a_stout_corrosion_satanic_refresher_bkb_and_blade_mail() {
     );
 
     // 3. Satanic active: basic-dispels Root + grants +145% Unholy Rage lifesteal (total 170%)!
-    let (mut s2, [h2, f2]) = spaced_duel(HeroId::SVEN, HeroId::PUDGE, 120);
+    let (mut s2, [h2, f2]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::PUDGE, 120);
     s2.hero(h2).item("item_satanic").item("item_rapier");
     s2.hero(f2).control(h2, ControlKind::Root, secs(5.0));
     assert!(s2.view(h2).has_status(StatusFlags::ROOTED));
@@ -148,7 +147,7 @@ fn wave_a_stout_corrosion_satanic_refresher_bkb_and_blade_mail() {
     assert!(s3.view(h3).item_cooldown("item_refresher") >= secs(179.0));
 
     // 5. BKB: basic-dispels Root, grants Debuff Immunity + 60% multiplicative MR, decays 9s -> 8s -> 7s!
-    let (mut s4, [h4, f4]) = spaced_duel(HeroId::SVEN, HeroId::PUDGE, 300);
+    let (mut s4, [h4, f4]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::PUDGE, 300);
     s4.hero(h4).level(15).item("item_black_king_bar");
     let mr0 = s4.view(h4).magic_resist;
     s4.hero(f4).control(h4, ControlKind::Root, secs(5.0));
@@ -225,7 +224,7 @@ fn wave_a_stout_corrosion_satanic_refresher_bkb_and_blade_mail() {
 // =============================================================================
 
 #[test]
-fn wave_a_bloodstone_ristuls_veil_mom_crimson_pavise_solar_halberd_and_skypiercer() {
+fn bloodstone_ristuls_veil_mom_crimson_pavise_solar_halberd_and_skypiercer() {
     // 1. Bloodstone (+8% enemy spell amp taken aura, 20% -> 70% active spell lifesteal)
     //    & Ristul's Devotion (20% lifesteal + 18% spell lifesteal, supersedes Vladmir's)
     //    & Veil of Discord (+8% enemy spell amp taken)!
@@ -332,7 +331,7 @@ fn wave_a_bloodstone_ristuls_veil_mom_crimson_pavise_solar_halberd_and_skypierce
     );
 
     // 2. Mask of Madness: silences self, +100 AS, -7 armor!
-    let (mut sm, [sven_m, _]) = spaced_duel(HeroId::SVEN, HeroId::PUDGE, 400);
+    let (mut sm, [sven_m, _]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::PUDGE, 400);
     sm.hero(sven_m).item("item_mask_of_madness");
     let (as_m0, arm_m0) = (sm.view(sven_m).attack_speed, sm.view(sven_m).armor);
     sm.hero(sven_m)
@@ -343,7 +342,12 @@ fn wave_a_bloodstone_ristuls_veil_mom_crimson_pavise_solar_halberd_and_skypierce
     assert_eq!(arm_m0 - sm.view(sven_m).armor, Fixed::from_int(7));
 
     // 3. Crimson Guard (heroes only — NOT creeps! — + lockout), Pavise (250 phys barrier), Solar Crest (+60 ally / +30 self AS)!
-    let (mut sc, [hero_c, foe_c, ally_c]) = team_arena(HeroId::SVEN, HeroId::PUDGE, HeroId::LION);
+    let (mut sc, [hero_c, foe_c, ally_c]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::SVEN),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::LION).offset(0, 120),
+    ])
+    .build();
     sc.create_creeps(hero_c, false, ARENA_WEST + Vec2::from_ints(0, 180));
     let creep_id = sc
         .view_of(hero_c)
@@ -475,9 +479,9 @@ fn wave_a_bloodstone_ristuls_veil_mom_crimson_pavise_solar_halberd_and_skypierce
 // =============================================================================
 
 #[test]
-fn wave_a_disables_orchid_bloodthorn_eblade_nullifier_soul_ring_moon_shard_and_succubus() {
+fn disables_orchid_bloodthorn_eblade_nullifier_soul_ring_moon_shard_and_succubus() {
     // 1. Rod of Atos (1900 tracking projectile roots) & Gleipnir (340 + 60 = 400 AoE roots at 370u).
-    let (mut s, [lion, foe]) = spaced_duel(HeroId::LION, HeroId::PUDGE, 500);
+    let (mut s, [lion, foe]) = TestServer::arena_duel_at(HeroId::LION, HeroId::PUDGE, 500);
     s.hero(lion)
         .level(15)
         .item("item_rod_of_atos")
@@ -546,7 +550,7 @@ fn wave_a_disables_orchid_bloodthorn_eblade_nullifier_soul_ring_moon_shard_and_s
     );
 
     // 3. Abyssal Blade: Overwhelm pierces BKB, stuns, and deals 0 damage (7.42a)!
-    let (mut s3, [sven3, foe3]) = spaced_duel(HeroId::SVEN, HeroId::PUDGE, 120);
+    let (mut s3, [sven3, foe3]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::PUDGE, 120);
     s3.hero(sven3).level(15).item("item_abyssal_blade");
     s3.hero(foe3)
         .level(15)
@@ -569,7 +573,7 @@ fn wave_a_disables_orchid_bloodthorn_eblade_nullifier_soul_ring_moon_shard_and_s
     );
 
     // 4. Orchid (30% exact end burst after MR) & Bloodthorn (60% end burst + True Strike vs Butterfly + 50 magic rider)!
-    let (mut s4, [lion4, foe4]) = spaced_duel(HeroId::LION, HeroId::PUDGE, 350);
+    let (mut s4, [lion4, foe4]) = TestServer::arena_duel_at(HeroId::LION, HeroId::PUDGE, 350);
     s4.hero(lion4).level(15).item("item_orchid");
     s4.hero(lion4).use_item_on("item_orchid", foe4).until_cast();
     assert!(s4.view(foe4).has_status(StatusFlags::SILENCED));
@@ -589,7 +593,7 @@ fn wave_a_disables_orchid_bloodthorn_eblade_nullifier_soul_ring_moon_shard_and_s
         "Orchid end burst is exact 30% after MR (88)"
     );
 
-    let (mut s4b, [sven4b, foe4b]) = spaced_duel(HeroId::SVEN, HeroId::PUDGE, 120);
+    let (mut s4b, [sven4b, foe4b]) = TestServer::arena_duel_at(HeroId::SVEN, HeroId::PUDGE, 120);
     s4b.hero(sven4b).item("item_bloodthorn");
     s4b.hero(foe4b).item("item_butterfly");
     s4b.hero(sven4b)
@@ -637,7 +641,12 @@ fn wave_a_disables_orchid_bloodthorn_eblade_nullifier_soul_ring_moon_shard_and_s
     assert_eq!(bt_burst, 1, "Bloodthorn expiry burst lands once at 60%");
 
     // 5. Ethereal Blade (enemy ethereal+nuke vs ally safe) & Nullifier (continuous dispel of Ghost Form)!
-    let (mut s5, [lion5, foe5, ally5]) = team_arena(HeroId::LION, HeroId::PUDGE, HeroId::SVEN);
+    let (mut s5, [lion5, foe5, ally5]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::LION),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::SVEN).offset(0, 120),
+    ])
+    .build();
     s5.hero(lion5)
         .level(15)
         .item("item_ethereal_blade")
@@ -686,7 +695,12 @@ fn wave_a_disables_orchid_bloodthorn_eblade_nullifier_soul_ring_moon_shard_and_s
     );
 
     // 6. Soul Ring (non-lethal HP cost, +170 temp mana removed on 10s expiry) & Moon Shard (consume self/ally, no double consume)!
-    let (mut s6, [sven6, _f6, ally6]) = team_arena(HeroId::SVEN, HeroId::PUDGE, HeroId::LION);
+    let (mut s6, [sven6, _f6, ally6]) = TestServer::arena([
+        bota_testkit::Seat::rad(HeroId::SVEN),
+        bota_testkit::Seat::dire(HeroId::PUDGE).at(bota_testkit::ARENA_EAST),
+        bota_testkit::Seat::rad(HeroId::LION).offset(0, 120),
+    ])
+    .build();
     s6.hero(sven6).item("item_soul_ring").set_pools(5, 30);
     let mp6_0 = s6.view(sven6).mana;
     s6.hero(sven6).use_item("item_soul_ring").until_cast();
