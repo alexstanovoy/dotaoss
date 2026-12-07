@@ -25,7 +25,7 @@ use crate::{
 
 /// Abilities that make their caster invisible, by hand: the catalogue has no such property for
 /// abilities, as it has for items ([`bota_core::UseSpec::Invisibility`]).
-const INVISIBILITY_ABILITIES: [bota_proto::AbilityId; 15] = {
+const INVISIBILITY_ABILITIES: [bota_proto::AbilityId; 16] = {
     use bota_proto::AbilityId as A;
     [
         A::BLUR,
@@ -43,6 +43,7 @@ const INVISIBILITY_ABILITIES: [bota_proto::AbilityId; 15] = {
         A::CLOAK_AND_DAGGER,
         A::NATURES_GUISE,
         A::LYCAN_WOLF_INVISIBILITY,
+        A::SHADOW_DANCE,
     ]
 };
 
@@ -624,7 +625,16 @@ fn sheet_read(
         "GetStashValue" => stash_value(&state, id).map(f64::from),
         "GetAttackProjectileSpeed" => {
             if state.askable(id) {
-                base_definition(&state, id).map(|def| f64::from(def.projectile_speed.unwrap_or(0)))
+                base_definition(&state, id).map(|def| {
+                    let speed = def.projectile_speed.unwrap_or_else(|| {
+                        if state.workshop_layout && state.hero(id).is_some() {
+                            900
+                        } else {
+                            0
+                        }
+                    });
+                    f64::from(speed)
+                })
             } else {
                 Some(-1.0)
             }
@@ -783,6 +793,15 @@ fn extrapolated(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
             known.velocity,
             delay,
         )?,
+        None if state.workshop_layout => {
+            if let Some((_, pos)) = state.dead_ally_pos(id) {
+                context.vectors.location(vm, pos)?
+            } else if let Some((pos, _)) = state.ally_courier_last_seen(id) {
+                context.vectors.location(vm, pos)?
+            } else {
+                Value::Nil
+            }
+        }
         None => Value::Nil,
     };
     vm.results(&[value])

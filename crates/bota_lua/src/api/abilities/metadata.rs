@@ -90,6 +90,16 @@ fn read_extra(
     vm.results(&[value])
 }
 
+fn raw_script_value(key: &str, level: u8, name: &str) -> Option<i32> {
+    let idx = usize::from(level.saturating_sub(1));
+    bota_core::ability_data(key)?
+        .values
+        .iter()
+        .find(|v| v.name == name)
+        .and_then(|v| v.levels.get(idx).or(v.levels.last()))
+        .map(|dec| dec.0)
+}
+
 fn channel(state: &State, identity: Identity) -> Value {
     let time = if let Some(id) = identity.ability_id() {
         let level = match identity {
@@ -99,6 +109,29 @@ fn channel(state: &State, identity: Identity) -> Value {
                 .and_then(|a| a.level)
                 .unwrap_or(0),
         };
+        if state.workshop_layout {
+            if level == 0 {
+                return Value::Number(0.0);
+            }
+            if let Some(def) = bota_core::ability_def(id) {
+                match def.key {
+                    "drow_ranger_multishot"
+                    | "lich_sinister_gaze"
+                    | "naga_siren_reel_in"
+                    | "shadow_shaman_shackles"
+                    | "tinker_keen_teleport" => return Value::Number(0.0),
+                    "pugna_life_drain" => {
+                        let raw = raw_script_value(def.key, level, "AbilityDuration").unwrap_or(0);
+                        return Value::Number(millis_f64(raw));
+                    }
+                    "oracle_fortunes_end" | "primal_beast_pulverize" => {
+                        let raw = raw_script_value(def.key, level, "channel_time").unwrap_or(0);
+                        return Value::Number(millis_f64(raw));
+                    }
+                    _ => {}
+                }
+            }
+        }
         bota_core::ability_channel_time(id, level)
     } else if let Some(id) = identity.item_id() {
         bota_core::item_channel_time(id)
@@ -261,22 +294,36 @@ fn read_metadata(
     } else {
         clamped_level
     };
+    let unlearned_workshop =
+        state.workshop_layout && raw_level == 0 && identity.item_id().is_none();
     let behavior_bits = behavior(
         identity,
         targeting.as_ref(),
         scripted,
         active,
+        raw_level,
         state.workshop_layout,
     );
     let value = match name {
-        "GetSpecialValueFloat" => Value::Number(millis_f64(super::special(
-            identity,
-            metadata_level,
-            string(vm, args, 1)?,
-            &super::owner_context(&state, identity.owner()),
-        ))),
+        "GetSpecialValueFloat" => {
+            if unlearned_workshop {
+                let _ = string(vm, args, 1)?;
+                Value::Number(0.0)
+            } else {
+                Value::Number(millis_f64(super::special(
+                    identity,
+                    metadata_level,
+                    string(vm, args, 1)?,
+                    &super::owner_context(&state, identity.owner()),
+                )))
+            }
+        }
         "GetDamageType" => Value::Number(damage_type(identity)),
-        "GetToggleState" => Value::Boolean(active.is_some_and(|ability| ability.on)),
+        "GetToggleState" => Value::Boolean(if identity.item_id().is_some() {
+            item_toggle_state(&state, identity)
+        } else {
+            active.is_some_and(|ability| ability.on)
+        }),
         "IsToggle" => Value::Boolean(behavior_bits & 512 != 0),
         "GetAutoCastState" => Value::Boolean(active.is_some_and(|ability| {
             ability.on && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast())
@@ -307,13 +354,25 @@ fn read_metadata(
         }),
         "IsHidden" => Value::Boolean(view.hidden),
         "IsChanneling" => Value::Boolean(is_channeling(&state, identity)),
-        "GetCastPoint" => Value::Number(cast_point(identity, metadata_level)),
+        "GetCastPoint" => Value::Number(if unlearned_workshop {
+            0.0
+        } else {
+            cast_point(identity, metadata_level)
+        }),
         // Dota 7.42a: GetBehavior() matches the script flags (including static HIDDEN on grants
         // and Attribute Bonus) plus live Scepter/Shard passive-to-active flips, never mutating
         // bit 0 dynamically from IsHidden().
         "GetBehavior" => Value::Number(f64::from(behavior_bits)),
-        "GetAOERadius" => Value::Number(f64::from(aoe_radius(&state, identity, clamped_level))),
-        "GetCooldown" => Value::Number(cooldown_seconds(identity, clamped_level)),
+        "GetAOERadius" => Value::Number(if unlearned_workshop {
+            0.0
+        } else {
+            f64::from(aoe_radius(&state, identity, clamped_level))
+        }),
+        "GetCooldown" => Value::Number(if unlearned_workshop {
+            0.0
+        } else {
+            cooldown_seconds(identity, clamped_level)
+        }),
         "GetDuration" => Value::Number(duration_seconds(identity, clamped_level)),
         "GetHeroLevelRequiredToUpgrade" => Value::Number(f64::from(required_hero_level(
             &state, snapshot, identity, raw_level, scripted,
@@ -321,30 +380,90 @@ fn read_metadata(
         "GetTargetTeam" => Value::Number(f64::from(target_team(
             targeting.as_ref().and_then(|def| def.target_team),
         ))),
-        "GetTargetType" => Value::Number(f64::from(target_type(
-            targeting
-                .as_ref()
-                .map_or(UnitTargets::NONE, |def| def.target_types),
-        ))),
-        "GetTargetFlags" => Value::Number(f64::from(target_flags(
-            targeting
-                .as_ref()
-                .map_or(TargetFlags::NONE, |def| def.target_flags),
-        ))),
-        "IsActivated" => Value::Boolean(is_activated(&state, identity, active)),
+        "GetTargetType" => Value::Number(f64::from(
+            if state.workshop_layout
+                && raw_level == 0
+                && identity.ability_id() == Some(bota_proto::AbilityId::FORCE_OF_NATURE)
+            {
+                64
+            } else {
+                target_type(
+                    targeting
+                        .as_ref()
+                        .map_or(UnitTargets::NONE, |def| def.target_types),
+                )
+            },
+        )),
+        "GetTargetFlags" => Value::Number(f64::from(
+            if state.workshop_layout
+                && identity
+                    .ability_id()
+                    .and_then(bota_core::ability_def)
+                    .is_some_and(|def| {
+                        matches!(def.key, "earth_spirit_boulder_smash" | "kez_grappling_claw")
+                    })
+            {
+                0
+            } else {
+                target_flags(
+                    targeting
+                        .as_ref()
+                        .map_or(TargetFlags::NONE, |def| def.target_flags),
+                )
+            },
+        )),
+        "IsActivated" => Value::Boolean(is_activated(&state, identity, active, raw_level)),
         "IsItem" => Value::Boolean(identity.item_id().is_some()),
         _ => unreachable!(),
     };
     vm.results(&[value])
 }
 
+fn item_toggle_state(state: &State, identity: Identity) -> bool {
+    let Identity::Item { unit, slot, id } = identity else {
+        return false;
+    };
+    let Some(def) = bota_core::item_def(id) else {
+        return false;
+    };
+    let working =
+        usize::from(slot.0) < bota_core::rules::INVENTORY_SLOTS || slot == ItemSlot::NEUTRAL;
+    if !working {
+        return false;
+    }
+    let Some(item) = state.item(unit, slot).filter(|item| item.id == id) else {
+        return false;
+    };
+    if item.mute_left > 0 {
+        return false;
+    }
+    match def.effect {
+        bota_core::UseSpec::UnholyToggle => state.unit(unit).is_some_and(|u| {
+            u.effects.iter().any(|e| {
+                e.id == bota_proto::EffectId::UNHOLY_STRENGTH
+                    && e.inflictor
+                        .is_none_or(|inf| inf == bota_proto::Inflictor::Item(id))
+            })
+        }),
+        bota_core::UseSpec::RapierToggle => item.level >= 2,
+        _ => false,
+    }
+}
+
 fn is_channeling(state: &State, identity: Identity) -> bool {
-    identity.ability_id().is_some_and(|id| {
-        state.unit(identity.owner()).is_some_and(|unit| {
-            unit.statuses.bits & bota_proto::StatusFlags::CHANNELLING != 0
-                && unit.channel.is_some_and(|channel| channel.ability == id)
-        })
-    })
+    let Some(unit) = state.unit(identity.owner()) else {
+        return false;
+    };
+    if unit.statuses.bits & bota_proto::StatusFlags::CHANNELLING == 0 {
+        return false;
+    }
+    if let Some(id) = identity.ability_id() {
+        unit.channel.is_some_and(|channel| channel.ability == id)
+    } else if let Identity::Item { slot, .. } = identity {
+        unit.active_item == Some(slot)
+    } else {
+        false
+    }
 }
 
 fn damage_type(identity: Identity) -> f64 {
@@ -366,13 +485,23 @@ fn damage_type(identity: Identity) -> f64 {
 fn cast_point(identity: Identity, level: u8) -> f64 {
     let milliseconds = if let Some(id) = identity.ability_id() {
         bota_core::ability_def(id).map_or(0, |def| {
+            let idx = usize::from(level.saturating_sub(1));
             bota_core::ability_data(def.key)
                 .and_then(|data| {
                     data.cast_point
-                        .get(usize::from(level.saturating_sub(1)))
+                        .get(idx)
                         .or(data.cast_point.last())
+                        .map(|time| time.0)
+                        .filter(|&ms| ms > 0)
+                        .or_else(|| {
+                            data.values
+                                .iter()
+                                .find(|v| v.name == "AbilityCastPoint")
+                                .and_then(|v| v.levels.get(idx).or(v.levels.last()))
+                                .and_then(|dec| u32::try_from(dec.0).ok())
+                        })
                 })
-                .map_or(def.point, |time| time.0)
+                .unwrap_or(def.point)
         })
     } else if let Some(id) = identity.item_id() {
         bota_core::item_def(id).map_or(0, |def| def.point)
@@ -398,10 +527,11 @@ fn behavior(
     def: Option<&bota_core::AbilityDef>,
     scripted: Option<&bota_core::AbilityData>,
     active: Option<&bota_proto::AbilityView>,
+    raw_level: u8,
     workshop: bool,
 ) -> u32 {
     if workshop {
-        return workshop_behavior(identity, def, scripted, active);
+        return workshop_behavior(identity, def, scripted, active, raw_level);
     }
     if let Some(def) = def {
         let point_anchor = def.behavior.has(Behavior::VECTOR_TARGETING) && !def.unit_targeted();
@@ -416,7 +546,7 @@ fn behavior(
 fn item_behavior(id: ItemId) -> u32 {
     bota_core::item_def(id).map_or(0, |def| {
         let aim = def.aim.map_or(Behavior::PASSIVE, Behavior::from_aim);
-        256 | workshop_bits(def.behavior.and(aim))
+        workshop_bits(def.behavior.and(aim))
     })
 }
 
@@ -428,6 +558,7 @@ fn workshop_behavior(
     def: Option<&bota_core::AbilityDef>,
     scripted: Option<&bota_core::AbilityData>,
     active: Option<&bota_proto::AbilityView>,
+    raw_level: u8,
 ) -> u32 {
     use bota_proto::AbilityId;
     match identity {
@@ -451,13 +582,30 @@ fn workshop_behavior(
         Behavior::PASSIVE
     };
     if let Some(id) = identity.ability_id() {
-        flags = match id {
-            AbilityId::MIDNIGHT_FEAST | AbilityId::FORCE_OF_NATURE => Behavior::UNIT_TARGET,
-            AbilityId::STROKE_OF_FATE | AbilityId::CALL_DOWN => {
-                flags.and(Behavior::VECTOR_TARGETING)
+        let key = bota_core::ability_def(id).map_or("", |d| d.key);
+        flags = match key {
+            "night_stalker_midnight_feast" => Behavior::UNIT_TARGET,
+            "furion_force_of_nature" => {
+                if raw_level > 0 {
+                    Behavior::POINT.and(Behavior::AOE)
+                } else {
+                    Behavior::UNIT_TARGET
+                }
             }
-            AbilityId::LIFE_DRAIN => flags.and(Behavior::DONT_CANCEL_CHANNEL),
-            AbilityId::TRICKS_OF_THE_TRADE => flags.and(Behavior::ROOT_DISABLES),
+            "grimstroke_dark_artistry"
+            | "gyrocopter_call_down"
+            | "bane_nightmare"
+            | "puck_illusory_orb" => flags.and(Behavior::VECTOR_TARGETING),
+            "pugna_life_drain" => flags.and(Behavior::DONT_CANCEL_CHANNEL),
+            "riki_tricks_of_the_trade" => flags.and(Behavior::ROOT_DISABLES),
+            "storm_spirit_static_remnant" => Behavior::POINT,
+            "troll_warlord_battle_trance" => Behavior::NO_TARGET.and(Behavior::IMMEDIATE),
+            "tinker_keen_teleport" if raw_level == 0 => {
+                flags.and(Behavior::NO_TARGET).and(Behavior::UNIT_TARGET)
+            }
+            "dragon_knight_dragon_tail" | "warlock_shadow_word" if raw_level > 0 => {
+                flags.and(Behavior::AOE)
+            }
             _ => flags,
         };
         if flags.has(Behavior::PASSIVE)
@@ -529,6 +677,7 @@ fn is_activated(
     state: &State,
     identity: Identity,
     active: Option<&bota_proto::AbilityView>,
+    raw_level: u8,
 ) -> bool {
     use bota_proto::{AbilityId, EffectId};
     let Some(id) = identity.ability_id() else {
@@ -539,6 +688,9 @@ fn is_activated(
             .unit(identity.owner())
             .is_some_and(|unit| unit.effects.iter().any(|e| e.id == effect))
     };
+    if bota_core::ability_def(id).is_some_and(|def| def.key == "visage_stone_form_self_cast") {
+        return raw_level == 0 || active.is_some_and(|ability| ability.enabled == Some(true));
+    }
     match id {
         AbilityId::ARMAGEDDON | AbilityId::ZEALOT | AbilityId::ETHEREAL_JAUNT => {
             active.is_some_and(|ability| ability.enabled == Some(true))
@@ -678,7 +830,8 @@ fn target_team(team: Option<TargetTeam>) -> u32 {
     match team {
         Some(TargetTeam::Friendly) => 1,
         Some(TargetTeam::Enemy) => 2,
-        Some(TargetTeam::Both | TargetTeam::Custom) => 3,
+        Some(TargetTeam::Both) => 3,
+        Some(TargetTeam::Custom) => 4,
         None => 0,
     }
 }
@@ -692,6 +845,8 @@ fn target_type(flags: UnitTargets) -> u32 {
             (UnitTargets::COURIER, 16),
             (UnitTargets::OTHER, 32),
             (UnitTargets::TREE, 64),
+            (UnitTargets::CUSTOM, 128),
+            (UnitTargets::SELF, 256),
         ],
         |flag| flags.has(flag),
     )
@@ -739,7 +894,7 @@ mod tests {
         let anchors = Behavior::POINT.and(Behavior::VECTOR_TARGETING);
         let expected = workshop_bits(anchors);
         assert_eq!(
-            behavior(identity, Some(def), None, None, false) & expected,
+            behavior(identity, Some(def), None, None, 1, false) & expected,
             expected
         );
     }

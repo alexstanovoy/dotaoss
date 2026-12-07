@@ -54,6 +54,10 @@ fn matches(category: i32, unit: &UnitView, side: Team) -> bool {
 fn unit_list(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let category = bounded_integer(vm, args, 0, 0, 14)?;
     let mut state = context.state.borrow_mut();
+    if state.workshop_layout && state.snapshot.is_none() {
+        vm.charge_fuel(16)?;
+        return push_unit_handles(vm, &mut state, std::iter::empty());
+    }
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + 2 * snapshot.units.len() as u64)?;
     let ids: Vec<_> = snapshot

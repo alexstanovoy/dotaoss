@@ -18,6 +18,7 @@ pub(crate) use projection::Projection;
 enum Buyer {
     Hero,
     Courier,
+    DeadCourier,
 }
 
 /// What a purchase returns to the script: the value of the matching `PURCHASE_ITEM_*` global (defined in `constants.rs`; `tests/shop.rs` compares every result with its global).
@@ -69,6 +70,8 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
             && known.unit.owner == Some(slot)
     }) {
         Buyer::Courier
+    } else if state.workshop_layout && state.is_own_dead_courier(slot, unit) {
+        Buyer::DeadCourier
     } else {
         return Err(vm.error("action requires the active bot"));
     };
@@ -112,7 +115,7 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         Ok(plan) => {
             let order = match buyer {
                 Buyer::Courier => IssuedOrder::courier(unit, Order::Buy { item }),
-                Buyer::Hero => IssuedOrder::hero(Order::Buy { item }),
+                Buyer::Hero | Buyer::DeadCourier => IssuedOrder::hero(Order::Buy { item }),
             };
             state.order(vm, order)?;
             state

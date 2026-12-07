@@ -30,10 +30,12 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, cycle: bool) -> Result<us
     let Some(known) = state.visible_unit(id) else {
         return vm.results(&[Value::Number(-1.0)]);
     };
-    let Some(profile) =
-        unit_names::key(&state, id).and_then(|key| state.activity_profiles.get(&key).copied())
-    else {
-        return vm.results(&[Value::Number(-1.0)]);
+    let profile = match unit_names::key(&state, id)
+        .and_then(|key| state.activity_profiles.get(&key).copied())
+    {
+        Some(profile) => profile,
+        None if state.workshop_layout && !cycle => bota_client_core::ActivityProfile::default(),
+        None => return vm.results(&[Value::Number(-1.0)]),
     };
     let Some(observation) = known.activity.sample(profile) else {
         return vm.results(&[Value::Number(-1.0)]);
@@ -41,12 +43,16 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, cycle: bool) -> Result<us
     let value = if cycle {
         observation.cycle.map_or(-1.0, fixed_f64)
     } else {
-        f64::from(reference_id(vm, observation.activity)?)
+        f64::from(reference_id(
+            vm,
+            observation.activity,
+            state.workshop_layout,
+        )?)
     };
     vm.results(&[Value::Number(value)])
 }
 
-fn reference_id(vm: &mut Vm, activity: Activity) -> Result<i32, LuaError> {
+fn reference_id(vm: &mut Vm, activity: Activity, workshop: bool) -> Result<i32, LuaError> {
     let mut slot = |slot: Option<bota_proto::AbilitySlot>, base: i32| {
         let slot = slot.map_or(0, |slot| slot.0);
         if slot >= 6 {
@@ -61,11 +67,13 @@ fn reference_id(vm: &mut Vm, activity: Activity) -> Result<i32, LuaError> {
         Activity::Run => Ok(1502),
         Activity::Attack { alternate } => Ok(if alternate { 1504 } else { 1503 }),
         Activity::Cast { slot: s, .. } => slot(s, 1510),
+        Activity::Channel { slot: None, .. } if workshop => Ok(1500),
         Activity::Channel { slot: s, .. } => slot(s, 1520),
         Activity::Flail => Ok(1508),
         Activity::Stunned => Ok(1509),
         Activity::Die => Ok(1506),
         Activity::Spawn => Ok(1534),
+        Activity::Teleport if workshop => Ok(1500),
         Activity::Teleport => Err(vm.error("teleport activity has no reference mapping")),
     }
 }

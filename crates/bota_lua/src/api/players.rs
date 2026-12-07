@@ -100,7 +100,9 @@ impl SelectionLobby {
     }
 
     fn player(&self, id: i32) -> Option<SelectionPlayer> {
-        self.players.get(id as usize).copied().flatten()
+        usize::try_from(id)
+            .ok()
+            .and_then(|index| self.players.get(index).copied().flatten())
     }
 
     pub(super) fn slot_for_engine_id(&self, id: i32) -> Option<SlotId> {
@@ -454,9 +456,16 @@ fn is_team_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
 }
 
 fn selection_control(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let id = bounded_integer(vm, args, 0, 0, 9)?;
-    vm.charge_fuel(384)?;
     let state = context.state.borrow();
+    let id = if state.workshop_layout {
+        bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?
+    } else {
+        bounded_integer(vm, args, 0, 0, 9)?
+    };
+    vm.charge_fuel(384)?;
+    if !(0..10).contains(&id) {
+        return vm.results(&[Value::Boolean(false)]);
+    }
     let eligible = if state.selecting {
         if let Some(lobby) = state
             .selection_lobby

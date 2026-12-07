@@ -243,7 +243,7 @@ fn aoe(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError>
             bota_core::kind_def(other.kind).creep
         };
         if !known.visible
-            || other.id == own
+            || (!state.workshop_layout && other.id == own)
             || other.hp <= 0
             || (other.team != unit.team) != enemies
             || !kind

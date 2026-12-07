@@ -48,6 +48,10 @@ fn get_tower(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
     };
     let tower = integer(vm, args, 1)?;
     let mut state = context.state.borrow_mut();
+    if state.workshop_layout && state.snapshot.is_none() {
+        vm.charge_fuel(super::CALL_FUEL)?;
+        return vm.results(&[Value::Nil]);
+    }
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(1 + snapshot.units.len() as u64 / 8)?;
     let towers = if team == Team::Radiant {
@@ -98,6 +102,10 @@ fn building(
         None
     };
     let mut state = context.state.borrow_mut();
+    if state.workshop_layout && state.snapshot.is_none() {
+        vm.charge_fuel(super::CALL_FUEL)?;
+        return vm.results(&[Value::Nil]);
+    }
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(
         8 + snapshot.units.len() as u64

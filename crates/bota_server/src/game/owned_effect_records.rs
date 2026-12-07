@@ -54,6 +54,7 @@ pub(in crate::game) enum OwnedPublication<'a> {
     BloodRite(&'a BloodRite),
     RainOfDestiny(&'a RainOfDestinyZone),
     Macropyre(&'a MacropyreZone),
+    Shrapnel(&'a ShrapnelZone),
 }
 
 macro_rules! record_publication {
@@ -77,6 +78,9 @@ macro_rules! record_publication {
     };
     (macropyre, $record:expr) => {
         OwnedPublication::Macropyre($record)
+    };
+    (shrapnel, $record:expr) => {
+        OwnedPublication::Shrapnel($record)
     };
 }
 
@@ -221,7 +225,7 @@ macro_rules! owned_record_pools {
 
 owned_record_pools! {
     2, shrouds: DepthShroudCloud, MAX_DEPTH_SHROUDS, owner, team, private;
-    3, shrapnel_zones: ShrapnelZone, MAX_SHRAPNEL_ZONES, owner, team, private;
+    3, shrapnel_zones: ShrapnelZone, MAX_SHRAPNEL_ZONES, owner, team, shrapnel;
     4, nethertoxin_shots: NethertoxinShot, MAX_NETHERTOXIN_SHOTS, pool.owner, pool.team, private;
     5, nethertoxin_pools: NethertoxinPool, MAX_NETHERTOXIN_POOLS, owner, team, nethertoxin;
     6, plasma_rings: PlasmaFieldRing, MAX_PLASMA_RINGS, owner, team, private;
@@ -259,7 +263,8 @@ impl OwnedEffectRecords {
             .chain(self.nethertoxin_pools.iter().map(OwnedRecord::publication))
             .chain(self.blood_rites.iter().map(OwnedRecord::publication))
             .chain(self.rain_zones.iter().map(OwnedRecord::publication))
-            .chain(self.macropyres.iter().map(OwnedRecord::publication));
+            .chain(self.macropyres.iter().map(OwnedRecord::publication))
+            .chain(self.shrapnel_zones.iter().map(OwnedRecord::publication));
         for publication in published {
             match publication {
                 OwnedPublication::Zone(zone) => publish_zone(world, viewer, zone, views),
@@ -326,12 +331,48 @@ impl OwnedEffectRecords {
                 OwnedPublication::Macropyre(zone) if zone.remaining_ticks > 0 => {
                     publish_macropyre(world, viewer, zone, views);
                 }
+                OwnedPublication::Shrapnel(zone) if zone.expires_at > world.tick => push_ground(
+                    world,
+                    viewer,
+                    views,
+                    GroundZoneView {
+                        id: 0,
+                        ability: AbilityId::SHRAPNEL,
+                        team: zone.team,
+                        center: zone.center,
+                        radius: zone.radius,
+                        remaining_ticks: zone.expires_at - world.tick,
+                        formation_ticks: zone.active_at.saturating_sub(world.tick),
+                    },
+                ),
                 OwnedPublication::Nethertoxin(_)
                 | OwnedPublication::BloodRite(_)
                 | OwnedPublication::RainOfDestiny(_)
                 | OwnedPublication::Macropyre(_)
+                | OwnedPublication::Shrapnel(_)
                 | OwnedPublication::Private => {}
             }
+        }
+        for storm in world
+            .disruptor
+            .storms
+            .iter()
+            .filter(|storm| storm.remaining_ticks > 0)
+        {
+            push_ground(
+                world,
+                viewer,
+                views,
+                GroundZoneView {
+                    id: 0,
+                    ability: AbilityId::STATIC_STORM,
+                    team: storm.team,
+                    center: storm.center,
+                    radius: storm.radius,
+                    remaining_ticks: storm.remaining_ticks,
+                    formation_ticks: 0,
+                },
+            );
         }
     }
 }

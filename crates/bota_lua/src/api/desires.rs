@@ -39,13 +39,22 @@ fn lane_desire(
     args: Args,
     pushing: bool,
 ) -> Result<usize, LuaError> {
+    let state = context.state.borrow();
     if !matches!(vm.arg(args, 0), Value::Number(_)) {
         return Err(vm.arg_error(args, 0, "integer within bounds expected"));
     }
-    let engine = bounded_integer(vm, args, 0, 1, 3)?;
-    let lane = Lane::from_engine(engine).ok_or_else(|| vm.error("unknown engine lane"))?;
+    let engine = if state.workshop_layout {
+        bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?
+    } else {
+        bounded_integer(vm, args, 0, 1, 3)?
+    };
     vm.charge_fuel(2)?;
-    let state = context.state.borrow();
+    let Some(lane) = Lane::from_engine(engine) else {
+        if state.workshop_layout {
+            return vm.results(&[Value::Number(0.0)]);
+        }
+        return Err(vm.error("unknown engine lane"));
+    };
     let desires = if pushing {
         state.team_desires.push.or(state.team_desires.baseline_push)
     } else {
@@ -66,10 +75,15 @@ fn roshan_desire(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, Lu
 
 fn farm_lane_desire(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
-    let engine = bounded_integer(vm, args, 0, 0, 4)?;
+    let state = context.state.borrow();
+    let engine = if state.workshop_layout {
+        bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?
+    } else {
+        bounded_integer(vm, args, 0, 0, 4)?
+    };
     let value = Lane::from_engine(engine)
         .and_then(|lane| {
-            let desires = context.state.borrow().team_desires;
+            let desires = state.team_desires;
             desires
                 .farm
                 .or(desires.baseline_farm)

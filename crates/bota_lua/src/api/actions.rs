@@ -361,9 +361,23 @@ fn ability_action_target(
 
 fn swap(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let from = bounded_integer(vm, args, 1, 0, i32::from(ItemSlot::TOWN_PORTAL.0))?;
-    let to = bounded_integer(vm, args, 2, 0, i32::from(ItemSlot::TOWN_PORTAL.0))?;
+    let workshop = context.state.borrow().workshop_layout;
+    let max_slot = i32::from(ItemSlot::TOWN_PORTAL.0);
+    let (from, to) = if workshop {
+        (
+            bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?,
+            bounded_integer(vm, args, 2, i32::MIN, i32::MAX)?,
+        )
+    } else {
+        (
+            bounded_integer(vm, args, 1, 0, max_slot)?,
+            bounded_integer(vm, args, 2, 0, max_slot)?,
+        )
+    };
     vm.charge_fuel(8)?;
+    if workshop && (!(0..=max_slot).contains(&from) || !(0..=max_slot).contains(&to)) {
+        return Ok(0);
+    }
     context.issue_hero(
         vm,
         id,
@@ -430,6 +444,7 @@ fn action_type_number(kind: BotActionType) -> f64 {
         BotActionType::Attack => 4.0,
         BotActionType::AttackMove => 5.0,
         BotActionType::UseAbility => 6.0,
+        BotActionType::PickUpRune => 7.0,
         BotActionType::PickUpItem => 8.0,
         BotActionType::DropItem => 9.0,
         BotActionType::Delay => 11.0,

@@ -44,11 +44,14 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 
 fn is_cm_banned_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
+    let state = context.state.borrow();
+    if state.workshop_layout && !matches!(vm.arg(args, 0), Value::String(_)) {
+        return vm.results(&[Value::Boolean(false)]);
+    }
     let name = string(vm, args, 0)?;
     let hero = std::str::from_utf8(name)
         .ok()
         .and_then(bota_core::hero_by_key);
-    let state = context.state.borrow();
     let banned = hero.is_some_and(|hero| {
         state
             .selection_lobby
@@ -61,7 +64,17 @@ fn is_cm_banned_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
 
 fn is_cm_picked_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
-    let team_num = bounded_integer(vm, args, 0, 2, 3)?;
+    let state = context.state.borrow();
+    let team_num = if state.workshop_layout {
+        bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?
+    } else {
+        bounded_integer(vm, args, 0, 2, 3)?
+    };
+    if state.workshop_layout
+        && (!(2..=3).contains(&team_num) || !matches!(vm.arg(args, 1), Value::String(_)))
+    {
+        return vm.results(&[Value::Boolean(false)]);
+    }
     let name = string(vm, args, 1)?;
     let hero = std::str::from_utf8(name)
         .ok()
@@ -71,7 +84,6 @@ fn is_cm_picked_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
     } else {
         Team::Dire
     };
-    let state = context.state.borrow();
     let picked = hero.is_some_and(|hero| {
         state
             .selection_lobby
@@ -98,8 +110,16 @@ fn get_cm_captain(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, L
 
 fn set_cm_captain(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
-    let id = bounded_integer(vm, args, 0, 0, 9)?;
     let mut state = context.state.borrow_mut();
+    let id = if state.workshop_layout {
+        let id = bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?;
+        if !(0..10).contains(&id) {
+            return Ok(0);
+        }
+        id
+    } else {
+        bounded_integer(vm, args, 0, 0, 9)?
+    };
     if !state.selecting || state.cm_actions.len() >= MAX_CM_ACTIONS_PER_FRAME {
         return Ok(0);
     }
@@ -189,6 +209,10 @@ fn is_in_cm_pick_phase(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usi
 
 fn cm_ban_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL + 2 * bota_core::HERO_COUNT as u64)?;
+    let mut state = context.state.borrow_mut();
+    if state.workshop_layout && !matches!(vm.arg(args, 0), Value::String(_)) {
+        return Ok(0);
+    }
     let name = string(vm, args, 0)?;
     let Some(hero) = std::str::from_utf8(name)
         .ok()
@@ -196,7 +220,6 @@ fn cm_ban_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, L
     else {
         return Ok(0);
     };
-    let mut state = context.state.borrow_mut();
     if !state.selecting || state.cm_actions.len() >= MAX_CM_ACTIONS_PER_FRAME {
         return Ok(0);
     }
@@ -229,6 +252,10 @@ fn cm_ban_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, L
 
 fn cm_pick_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL + 2 * bota_core::HERO_COUNT as u64)?;
+    let mut state = context.state.borrow_mut();
+    if state.workshop_layout && !matches!(vm.arg(args, 0), Value::String(_)) {
+        return Ok(0);
+    }
     let name = string(vm, args, 0)?;
     let Some(hero) = std::str::from_utf8(name)
         .ok()
@@ -236,7 +263,6 @@ fn cm_pick_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
     else {
         return Ok(0);
     };
-    let mut state = context.state.borrow_mut();
     if !state.selecting || state.cm_actions.len() >= MAX_CM_ACTIONS_PER_FRAME {
         return Ok(0);
     }

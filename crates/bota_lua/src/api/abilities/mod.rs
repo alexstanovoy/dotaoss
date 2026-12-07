@@ -774,7 +774,13 @@ fn read_ability(
         "IsNull" => Value::Boolean(view.is_none()),
         "GetName" => vm.new_string(view.as_ref().map_or("", |view| view.key).as_bytes())?,
         "GetLevel" => Value::Number(view.as_ref().map_or(0.0, |view| f64::from(view.level))),
-        "GetCastRange" => Value::Number(view.as_ref().map_or(0.0, |view| f64::from(view.range))),
+        "GetCastRange" => Value::Number(view.as_ref().map_or(0.0, |view| {
+            f64::from(if state.workshop_layout && identity.item_id().is_none() {
+                workshop_cast_range(&state, identity, view)
+            } else {
+                view.range
+            })
+        })),
         "IsFullyCastable" => Value::Boolean(match view {
             Some(view) => view
                 .castable
@@ -846,13 +852,17 @@ fn read_statistic(
         }
     }
     let level = view(state, identity).map_or(0, |view| view.level);
-    let value = key.map_or_else(
-        || ability_damage(identity, level),
-        |key| {
-            let context = owner_context(state, identity.owner());
-            special(identity, level, string_bytes(vm, key), &context) / 1000
-        },
-    );
+    let value = if state.workshop_layout && level == 0 && identity.item_id().is_none() {
+        0
+    } else {
+        key.map_or_else(
+            || ability_damage(identity, level),
+            |key| {
+                let context = owner_context(state, identity.owner());
+                special(identity, level, string_bytes(vm, key), &context) / 1000
+            },
+        )
+    };
     vm.results(&[Value::Number(f64::from(value))])
 }
 
@@ -892,9 +902,22 @@ fn read_observed(
             identity
                 .ability_id()
                 .and_then(bota_core::ability_def)
-                .is_some_and(|definition| definition.ultimate),
+                .is_some_and(|definition| {
+                    if state.workshop_layout {
+                        bota_core::ability_data(definition.key)
+                            .map_or(definition.ultimate, |row| row.ultimate)
+                    } else {
+                        definition.ultimate
+                    }
+                }),
         ),
-        "GetManaCost" => Value::Number(f64::from(view.mana_cost)),
+        "GetManaCost" => Value::Number(
+            if state.workshop_layout && view.level == 0 && identity.item_id().is_none() {
+                0.0
+            } else {
+                f64::from(view.mana_cost)
+            },
+        ),
         "GetCurrentCharges" => Value::Number(f64::from(view.charges)),
         "GetChargeRestoreTimeRemaining" => Value::Number(seconds(view.charge_restore_left)),
         _ => {
@@ -1374,6 +1397,114 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
         state.order(vm, bota_client_core::IssuedOrder::hero(order))?;
     }
     Ok(0)
+}
+
+/// Dota 7.42a Workshop `GetCastRange()`: reads the ability's script `AbilityCastRange` (plus
+/// dynamic cast-range bonuses from items/talents) and handles Dota C++ attack-range and
+/// special-value overrides, returning `0` for unlearned abilities without attack-range floors.
+fn workshop_cast_range(state: &State, identity: Identity, view: &View) -> i32 {
+    let Some(id) = identity.ability_id() else {
+        return 0;
+    };
+    let Some(def) = bota_core::ability_def(id) else {
+        return 0;
+    };
+    let context = owner_context(state, identity.owner());
+    let attack_range = state
+        .unit(identity.owner())
+        .map(|u| u.attack_range.to_int())
+        .or_else(|| {
+            state
+                .hero(identity.owner())
+                .and_then(bota_core::hero_def)
+                .map(|hero| hero.unit.attack_range)
+        })
+        .unwrap_or(0);
+    let sp = |key: &[u8]| special(identity, view.level, key, &context) / 1000;
+    match def.key {
+        "ancient_apparition_chilling_touch" | "omniknight_hammer_of_purity" => {
+            return attack_range
+                + if view.level > 0 {
+                    sp(b"attack_range_bonus")
+                } else {
+                    0
+                };
+        }
+        "slark_saltwater_shiv" => {
+            return attack_range
+                + if view.level > 0 {
+                    sp(b"melee_range_buffer")
+                } else {
+                    0
+                };
+        }
+        "earth_spirit_boulder_smash" => {
+            let base = special(identity, view.level.max(1), b"rock_distance", &context) / 1000;
+            return base
+                + if view.level > 0 {
+                    sp(b"remnant_smash_radius_tooltip")
+                } else {
+                    0
+                };
+        }
+        _ => {}
+    }
+    if view.level == 0 {
+        return 0;
+    }
+    match def.key {
+        "antimage_blink"
+        | "queenofpain_blink"
+        | "morphling_waveform"
+        | "invoker_tornado"
+        | "monkey_king_primal_spring"
+        | "storm_spirit_static_remnant" => return 0,
+        "abyssal_underlord_atrophy_aura"
+        | "beastmaster_inner_beast"
+        | "mars_gods_rebuke"
+        | "visage_gravekeepers_cloak" => return sp(b"radius"),
+        "necrolyte_heartstopper_aura" => return sp(b"aura_radius"),
+        "monkey_king_wukongs_command" => {
+            return bota_core::ability_data(def.key)
+                .and_then(|d| d.values.iter().find(|v| v.name == "cast_range"))
+                .and_then(|v| {
+                    let idx = usize::from(view.level.saturating_sub(1));
+                    v.levels.get(idx).or(v.levels.last())
+                })
+                .map_or(0, |dec| dec.0 / 1000);
+        }
+        "phantom_lancer_phantom_edge" => return sp(b"max_distance"),
+        "terrorblade_metamorphosis" => return sp(b"metamorph_aura_tooltip"),
+        "nevermore_necromastery" => return attack_range + sp(b"attack_range_bonus"),
+        _ => {}
+    }
+    let Some(data) = bota_core::ability_data(def.key) else {
+        return view.range;
+    };
+    let idx = usize::from(view.level.saturating_sub(1));
+    let script_base = data
+        .cast_range
+        .get(idx)
+        .or(data.cast_range.last())
+        .copied()
+        .filter(|&range| range > 0)
+        .unwrap_or_else(|| {
+            data.values
+                .iter()
+                .find(|v| v.name == "AbilityCastRange")
+                .and_then(|v| v.levels.get(idx).or(v.levels.last()))
+                .map_or(0, |dec| dec.0 / 1000)
+        });
+    if script_base <= 0 {
+        return 0;
+    }
+    let server_base = bota_core::ability_cast_range(id, view.level);
+    let bonus = if server_base > 0 {
+        view.range.saturating_sub(server_base)
+    } else {
+        0
+    };
+    script_base.saturating_add(bonus)
 }
 
 fn ability_damage(identity: Identity, level: u8) -> i32 {

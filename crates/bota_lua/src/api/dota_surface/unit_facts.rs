@@ -416,28 +416,133 @@ fn has_blink(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
     has_kind(context, vm, args, |key| key.contains("blink"))
 }
 
-/// Stun duration value keys across Dota 7.42a hero abilities in priority order.
-const STUN_DURATION_KEYS: &[&str] = &[
-    "stun_duration",
-    "bolt_stun_duration",
-    "blast_stun_duration",
-    "light_strike_array_stun_duration",
-    "hero_stun_duration",
-    "impact_stun_duration",
-    "land_stun_duration",
-    "smash_stun_duration",
-    "initial_stun_duration",
-    "decoy_stun_duration",
-    "explosion_stun_duration",
-    "magic_missile_stun",
-    "wheel_stun",
-    "ministun_duration",
-    "ministun",
-    "mana_void_ministun",
-    "stun_max",
-    "max_stun",
-    "arrow_max_stun",
-];
+/// How a single learned ability contributes to Dota 7.42a's `GetStunDuration` / `GetSlowDuration`.
+#[derive(Clone, Copy)]
+enum DisableSpec {
+    Key(&'static str),
+    Sum(&'static str, &'static str),
+    Mid(&'static str, &'static str),
+    Const(f64),
+}
+
+fn disable_spec(kind: Disable, key: &str) -> Option<DisableSpec> {
+    use DisableSpec as S;
+    match kind {
+        Disable::Stun => Some(match key {
+            "alchemist_unstable_concoction" => S::Key("max_stun"),
+            "ancient_apparition_cold_feet" => S::Key("stun_duration"),
+            "axe_berserkers_call" => S::Key("duration"),
+            "bane_fiends_grip" => S::Key("AbilityChannelTime"),
+            "batrider_flaming_lasso" => S::Key("duration"),
+            "beastmaster_primal_roar" => S::Key("duration"),
+            "chaos_knight_chaos_bolt" => S::Key("stun_max"),
+            "crystal_maiden_frostbite" => S::Key("duration"),
+            "doom_bringer_infernal_blade" => S::Key("ministun_duration"),
+            "dragon_knight_dragon_tail" => S::Key("stun_duration"),
+            "earthshaker_fissure" => S::Key("stun_duration"),
+            "elder_titan_echo_stomp" => S::Sum("initial_stun_duration", "sleep_duration"),
+            "faceless_void_chronosphere" => S::Key("duration"),
+            "gyrocopter_homing_missile" => S::Key("stun_duration"),
+            "kunkka_torrent" => S::Key("stun_duration"),
+            "legion_commander_duel" => S::Key("duration"),
+            "leshrac_split_earth" => S::Key("duration"),
+            "lion_impale" => S::Key("duration"),
+            "luna_lucent_beam" => S::Key("stun_duration"),
+            "magnataur_reverse_polarity" => S::Key("hero_stun_duration"),
+            "medusa_stone_gaze" => S::Key("stone_duration"),
+            "meepo_earthbind" => S::Key("duration"),
+            "mirana_arrow" => S::Mid("arrow_min_stun", "arrow_max_stun"),
+            "morphling_adaptive_strike_agi" => S::Key("stun_min"),
+            "naga_siren_song_of_the_siren" => S::Key("duration"),
+            "nyx_assassin_impale" => S::Key("duration"),
+            "obsidian_destroyer_astral_imprisonment" => S::Key("prison_duration"),
+            "ogre_magi_fireblast" => S::Key("stun_duration"),
+            "oracle_fortunes_end" => S::Key("maximum_purge_duration"),
+            "puck_dream_coil" => S::Key("coil_stun_duration"),
+            "pudge_dismember" => S::Key("AbilityChannelTime"),
+            "rattletrap_hookshot" => S::Key("duration"),
+            "rubick_telekinesis" => S::Key("lift_duration"),
+            "sandking_burrowstrike" => S::Key("burrow_duration"),
+            "shadow_demon_disruption" => S::Key("disruption_duration"),
+            "shadow_shaman_shackles" => S::Key("channel_time"),
+            "skeleton_king_hellfire_blast" => S::Key("blast_stun_duration"),
+            "sven_storm_bolt" => S::Key("bolt_stun_duration"),
+            "tiny_avalanche" => S::Key("total_duration"),
+            "tusk_snowball" => S::Key("stun_duration"),
+            "vengefulspirit_magic_missile" => S::Key("magic_missile_stun"),
+            "visage_stone_form_self_cast" | "visage_summon_familiars_stone_form" => {
+                S::Key("stun_duration")
+            }
+            "warlock_rain_of_chaos" => S::Key("stun_duration"),
+            "windrunner_shackleshot" => S::Key("stun_duration"),
+            "winter_wyvern_winters_curse" => S::Key("duration"),
+            _ => return None,
+        }),
+        Disable::Slow => Some(match key {
+            "abyssal_underlord_pit_of_malice" => S::Key("ensnare_duration"),
+            "axe_battle_hunger" => S::Key("duration"),
+            "batrider_sticky_napalm" => S::Key("duration"),
+            "brewmaster_cinder_brew" => S::Key("duration"),
+            "bristleback_viscous_nasal_goo" => S::Key("goo_duration"),
+            "crystal_maiden_crystal_nova" => S::Key("duration"),
+            "dazzle_poison_touch" => S::Key("duration"),
+            "disruptor_kinetic_field" => S::Key("duration"),
+            "drow_ranger_frost_arrows" => S::Key("AbilityDuration"),
+            "elder_titan_earth_splitter" => S::Key("slow_duration"),
+            "ember_spirit_searing_chains" => S::Key("duration"),
+            "faceless_void_time_dilation" => S::Key("duration"),
+            "furion_sprout" => S::Key("duration"),
+            "huskar_life_break" => S::Key("AbilityDuration"),
+            "jakiro_dual_breath" => S::Key("AbilityDuration"),
+            "leshrac_lightning_storm" => S::Key("slow_duration"),
+            "lich_frost_nova" => S::Key("AbilityDuration"),
+            "life_stealer_open_wounds" => S::Key("duration"),
+            "lion_voodoo" => S::Key("duration"),
+            "magnataur_skewer" => S::Key("slow_duration"),
+            "medusa_stone_gaze" => S::Key("duration"),
+            "naga_siren_ensnare" => S::Key("duration"),
+            "night_stalker_void" => S::Key("duration_day"),
+            "ogre_magi_ignite" => S::Key("duration"),
+            "phantom_assassin_stifling_dagger" => S::Key("duration"),
+            "phoenix_icarus_dive" => S::Key("burn_duration"),
+            "primal_beast_uproar" => S::Key("slow_duration"),
+            "pugna_decrepify" => S::Key("AbilityDuration"),
+            "riki_smoke_screen" => S::Const(1.0),
+            "shadow_demon_demonic_purge" => S::Key("AbilityDuration"),
+            "shredder_chakram" => S::Const(5.0),
+            "silencer_curse_of_the_silent" => S::Key("duration"),
+            "slark_pounce" => S::Key("leash_duration"),
+            "sniper_shrapnel" => S::Key("duration"),
+            "storm_spirit_electric_vortex" => S::Key("AbilityDuration"),
+            "terrorblade_reflection" => S::Key("illusion_duration"),
+            "tidehunter_gush" => S::Key("AbilityDuration"),
+            "treant_overgrowth" => S::Key("duration"),
+            "troll_warlord_whirling_axes_ranged" => S::Key("axe_slow_duration"),
+            "undying_tombstone" => S::Key("duration"),
+            "ursa_earthshock" => S::Key("AbilityDuration"),
+            "venomancer_venomous_gale" => S::Key("duration"),
+            "viper_poison_attack" => S::Key("duration"),
+            "visage_grave_chill" => S::Key("chill_duration"),
+            "warlock_upheaval" => S::Key("duration"),
+            "winter_wyvern_arctic_burn" => S::Key("duration"),
+            _ => return None,
+        }),
+    }
+}
+
+fn eval_disable(id: bota_proto::AbilityId, level: u8, spec: DisableSpec) -> f64 {
+    let val = |key: &str| {
+        bota_client_core::ability_value(id, level, key)
+            .filter(|duration| duration.0 > 0)
+            .map_or(0.0, |duration| f64::from(duration.0) / 1000.0)
+    };
+    match spec {
+        DisableSpec::Key(key) => val(key),
+        DisableSpec::Sum(a, b) => val(a) + val(b),
+        DisableSpec::Mid(a, b) => (val(a) + val(b)) * 0.5,
+        DisableSpec::Const(seconds) => seconds,
+    }
+}
 
 fn is_silence_key(key: &str) -> bool {
     key.contains("silence")
@@ -509,27 +614,19 @@ fn disable_duration(
     vm.charge_fuel(
         16 + (snapshot.units.len() + snapshot.players.len()) as u64 + 32 * ABILITY_SLOTS,
     )?;
-    let keys: &[&str] = match kind {
-        Disable::Stun => STUN_DURATION_KEYS,
-        Disable::Slow => &["slow_duration"],
-    };
     let value = match state.known_unit(id).filter(|_| state.askable(id)) {
         Some(known) if known.unit.kind == UnitKind::Hero => {
             let unit = &known.unit;
-            let total: f64 = unit
-                .abilities
+            unit.abilities
                 .iter()
                 .filter(|view| !available || ready_ability(unit, view))
                 .filter_map(|view| {
                     let level = view.level.filter(|&level| level > 0)?;
-                    keys.iter().find_map(|&key| {
-                        bota_client_core::ability_value(view.id, level, key)
-                            .filter(|duration| duration.0 > 0)
-                    })
+                    let key = bota_core::ability_def(view.id)?.key;
+                    let spec = disable_spec(kind, key)?;
+                    Some(eval_disable(view.id, level, spec))
                 })
-                .map(|duration| f64::from(duration.0) / 1000.0)
-                .sum();
-            total
+                .fold(0.0_f64, f64::max)
         }
         Some(_) => -1.0,
         None => 0.0,

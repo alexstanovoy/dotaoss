@@ -8,13 +8,19 @@ use crate::BindingError;
 #[derive(Clone, Copy)]
 enum RandomKind {
     Int,
+    Float,
     Vector,
     Percentage,
 }
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_tagged_globals(lua, context, &[("Min", true), ("Max", false)], extrema)?;
-    register_named_globals(lua, context, &["Clamp", "RemapValClamped"], utility)?;
+    register_named_globals(
+        lua,
+        context,
+        &["Clamp", "RemapValClamped", "Script_RemapVal"],
+        utility,
+    )?;
     install_random(lua, context)
 }
 
@@ -29,6 +35,8 @@ fn install_random(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingErro
         context,
         &[
             ("RandomInt", (RandomKind::Int, random)),
+            ("Script_RandomFloat", (RandomKind::Float, random)),
+            ("RandomFloatWrapper", (RandomKind::Float, random)),
             ("RandomVector", (RandomKind::Vector, random)),
             ("RollPercentage", (RandomKind::Percentage, random)),
         ],
@@ -64,6 +72,12 @@ fn random_value(
                 .vectors
                 .value(vm, [length * cosine, length * sine, height])?;
             vm.results(&[vector])
+        }
+        RandomKind::Float => {
+            let low = engine_number(vm, args, 0)?;
+            let high = engine_number(vm, args, 1)?;
+            let value = low + draw(vm, random, &[])? * (high - low);
+            vm.results(&[Value::Number(value)])
         }
         RandomKind::Int => {
             let low = engine_integer(vm, args, 0)?;
@@ -154,9 +168,24 @@ fn utility(
     } else {
         let c = engine_number(vm, args, 3)?;
         let d = engine_number(vm, args, 4)?;
-        remap_clamped(x, a, b, c, d)
+        if name == "Script_RemapVal" {
+            remap_unclamped(x, a, b, c, d)
+        } else {
+            remap_clamped(x, a, b, c, d)
+        }
     };
     vm.results(&[Value::Number(value)])
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "linear remapping over engine floats"
+)]
+fn remap_unclamped(x: f64, a: f64, b: f64, c: f64, d: f64) -> f64 {
+    if a == b {
+        return if x >= b { d } else { c };
+    }
+    c + (d - c) * ((x - a) / (b - a))
 }
 
 /// Dota's `Clamp`: a NaN value passes through unchanged, and the bounds are compared in order, so reversed

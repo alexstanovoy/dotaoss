@@ -1,4 +1,4 @@
-//! Immutable engine vectors and checked conversion to protocol coordinates.
+//! Engine vectors and checked conversion to protocol coordinates.
 
 #![allow(
     clippy::float_arithmetic,
@@ -133,14 +133,18 @@ fn field(
     Ok(())
 }
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 #[cfg(test)]
 pub(crate) fn install(lua: &mut Lua) -> Result<Vectors, BindingError> {
-    install_measured(lua, None)
+    install_measured(lua, None, None)
 }
 
 pub(crate) fn install_measured(
     lua: &mut Lua,
     statistics: Option<&SharedStatistics>,
+    mutable: Option<Arc<AtomicBool>>,
 ) -> Result<Vectors, BindingError> {
     let metatable = lua.vm().new_table()?;
     lua.pin(Value::Table(metatable))?;
@@ -161,6 +165,7 @@ pub(crate) fn install_measured(
     )?;
     lua.set_global("Vector", constructor)?;
     install_index(lua, statistics, metatable, methods)?;
+    install_newindex(lua, statistics, metatable, mutable)?;
     install_binary_arithmetic(lua, statistics, metatable, vectors)?;
     install_unary_methods(lua, statistics, metatable, vectors)?;
     install_vector_methods(lua, statistics, methods, vectors)?;
@@ -193,6 +198,41 @@ fn install_index(
     })
 }
 
+fn install_newindex(
+    lua: &mut Lua,
+    statistics: Option<&SharedStatistics>,
+    metatable: TableId,
+    mutable: Option<Arc<AtomicBool>>,
+) -> Result<(), BindingError> {
+    field(lua, statistics, metatable, "__newindex", move |vm, args| {
+        if mutable
+            .as_ref()
+            .is_none_or(|flag| !flag.load(Ordering::Relaxed))
+        {
+            return Err(vm.error("vectors are immutable"));
+        }
+        let index = match vm.arg(args, 1) {
+            Value::Number(1.0) => Some(0),
+            Value::Number(2.0) => Some(1),
+            Value::Number(3.0) => Some(2),
+            key => match vm.bytes(key) {
+                Some(b"x") => Some(0),
+                Some(b"y") => Some(1),
+                Some(b"z") => Some(2),
+                _ => None,
+            },
+        };
+        if let Some(index) = index {
+            let component = float(vm, args, 2)?;
+            let Some(vector) = vm.userdata_mut::<Vector>(vm.arg(args, 0)) else {
+                return Err(vm.error("Vector expected"));
+            };
+            vector.0[index] = component;
+        }
+        Ok(0)
+    })
+}
+
 fn install_binary_arithmetic(
     lua: &mut Lua,
     statistics: Option<&SharedStatistics>,
@@ -210,11 +250,7 @@ fn install_binary_arithmetic(
             let (a, b) = match operation {
                 0 | 1 => (read(vm, left)?, read(vm, right)?),
                 2 => (unpack(vm, left)?, unpack(vm, right)?),
-                _ => {
-                    let left = read(vm, left)?;
-                    let right = float(vm, args, 1)?;
-                    (left, [right; 3])
-                }
+                _ => (read(vm, left)?, unpack(vm, right)?),
             };
             let value = std::array::from_fn(|i| match operation {
                 0 => a[i] + b[i],
@@ -239,6 +275,11 @@ fn install_unary_methods(
         let a = read(vm, vm.arg(args, 0))?;
         let value = vectors.value(vm, a.map(|n| -n))?;
         vm.results(&[value])
+    })?;
+    field(lua, statistics, metatable, "__len", |vm, args| {
+        use crate::math::hypot;
+        let a = read(vm, vm.arg(args, 0))?;
+        vm.results(&[Value::Number(hypot(hypot(a[0], a[1]), a[2]))])
     })?;
     field(lua, statistics, metatable, "__eq", |vm, args| {
         let a = read(vm, vm.arg(args, 0))?;

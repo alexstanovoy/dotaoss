@@ -42,6 +42,21 @@ impl Prepared {
                 sources.get("game/botsinit").expect("runtime"),
             )?;
         }
+        if sources.prepare
+            && !sources.sources.contains_key("game/dkjson")
+            && let Err(error) = prepare(
+                lua,
+                chunks,
+                "game/dkjson",
+                sources.get("game/dkjson").expect("runtime"),
+            )
+            && !matches!(
+                error,
+                BindingError::Lua(Error::Limit(luagee::Limit::ModuleSize))
+            )
+        {
+            return Err(error);
+        }
         let loader = lua.function(
             "prepared_module",
             Arc::new(move |vm, args| dispatch(vm, args, chunks)),

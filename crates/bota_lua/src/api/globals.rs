@@ -133,7 +133,7 @@ fn read_global(
     name: &'static str,
 ) -> Result<usize, LuaError> {
     if name == "GetItemCost" {
-        return item_cost(vm, args);
+        return item_cost(context, vm, args);
     }
     let mut state = context.state.borrow_mut();
     let value = match name {
@@ -160,9 +160,16 @@ fn read_global(
             Value::Number(dota_time(tick, horn))
         }
         "GetSelectedHeroName" => {
-            let player = bounded_integer(vm, args, 0, 0, 9)?;
+            let player = if state.workshop_layout {
+                bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?
+            } else {
+                bounded_integer(vm, args, 0, 0, 9)?
+            };
             vm.charge_fuel(384)?;
-            let hero = super::players::selected_hero(&state, player);
+            let hero = (0..10)
+                .contains(&player)
+                .then(|| super::players::selected_hero(&state, player))
+                .flatten();
             vm.new_string(
                 hero.and_then(bota_core::hero_def)
                     .map_or("", |hero| hero.key)
@@ -170,8 +177,17 @@ fn read_global(
             )?
         }
         "SelectHero" => {
-            let player = bounded_integer(vm, args, 0, 0, 9)?;
+            let player = if state.workshop_layout {
+                bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?
+            } else {
+                bounded_integer(vm, args, 0, 0, 9)?
+            };
             vm.charge_fuel(384 + 2 * bota_core::HERO_COUNT as u64)?;
+            if state.workshop_layout
+                && (!(0..10).contains(&player) || !matches!(vm.arg(args, 1), Value::String(_)))
+            {
+                return Ok(0);
+            }
             let name = string(vm, args, 1)?;
             let hero = std::str::from_utf8(name)
                 .ok()
@@ -210,7 +226,11 @@ fn team_member(vm: &mut Vm, args: Args, state: &mut State) -> Result<Value, LuaE
     state.handle(vm, id)
 }
 
-fn item_cost(vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+fn item_cost(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    if context.state.borrow().workshop_layout && !matches!(vm.arg(args, 0), Value::String(_)) {
+        vm.charge_fuel(super::CALL_FUEL)?;
+        return vm.results(&[Value::Number(0.0)]);
+    }
     let key = string_id(vm, args, 0)?;
     vm.charge_fuel(crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
     let cost = crate::catalogue_keys::item_by_key(string_bytes(vm, key))

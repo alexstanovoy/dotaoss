@@ -198,7 +198,11 @@ impl Sources {
         self.sources
             .get(name)
             .map(Vec::as_slice)
-            .or_else(|| (name == "game/botsinit").then_some(include_bytes!("runtime/botsinit.lua")))
+            .or_else(|| match name {
+                "game/botsinit" => Some(include_bytes!("runtime/botsinit.lua").as_slice()),
+                "game/dkjson" => Some(include_bytes!("runtime/dkjson.lua").as_slice()),
+                _ => None,
+            })
     }
 }
 

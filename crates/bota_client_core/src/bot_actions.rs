@@ -20,6 +20,7 @@ pub enum BotActionType {
     Attack,
     AttackMove,
     UseAbility,
+    PickUpRune,
     PickUpItem,
     DropItem,
     Delay,
@@ -99,6 +100,8 @@ pub struct RunningBotAction {
 struct Waiting {
     action: BotAction,
     mode: BotActionMode,
+    /// Already transmitted to the server with `queue: true`; track queue/current state without re-sending.
+    server_queued: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BotActionQueueFull;
@@ -196,11 +199,19 @@ impl BotActions {
         match mode {
             BotActionMode::Replace => {
                 self.clear(false);
-                self.waiting[0] = Some(Waiting { action, mode });
+                self.waiting[0] = Some(Waiting {
+                    action,
+                    mode,
+                    server_queued: false,
+                });
                 self.len = 1;
             }
             BotActionMode::Queue => {
-                self.waiting[self.len] = Some(Waiting { action, mode });
+                self.waiting[self.len] = Some(Waiting {
+                    action,
+                    mode,
+                    server_queued: false,
+                });
                 self.len += 1;
             }
             BotActionMode::Push => {
@@ -213,9 +224,27 @@ impl BotActions {
         }
         Ok(true)
     }
+    /// Record an order already emitted to the server's queue (e.g. `ActionQueue_PickUpRune`)
+    /// so `NumQueuedActions()` / `GetQueuedActionType()` observe it without re-transmitting.
+    pub fn record_server_queued(&mut self, action: BotAction) -> Result<(), BotActionQueueFull> {
+        if self.len >= BOT_ACTION_CAPACITY {
+            return Err(BotActionQueueFull);
+        }
+        self.waiting[self.len] = Some(Waiting {
+            action,
+            mode: BotActionMode::Queue,
+            server_queued: true,
+        });
+        self.len += 1;
+        Ok(())
+    }
     fn push_front(&mut self, action: BotAction, mode: BotActionMode) {
         self.waiting.copy_within(0..self.len, 1);
-        self.waiting[0] = Some(Waiting { action, mode });
+        self.waiting[0] = Some(Waiting {
+            action,
+            mode,
+            server_queued: false,
+        });
         self.len += 1;
     }
     /// O(capacity). Clearing never manufactures a stop unless explicitly requested.
@@ -313,6 +342,9 @@ pub trait BotActionView {
     fn visible_loot(&self, _id: EntityId) -> bool {
         false
     }
+    fn visible_rune(&self, _id: EntityId) -> bool {
+        false
+    }
 }
 impl BotActionView for crate::ClientSession {
     fn visible_loot(&self, id: EntityId) -> bool {
@@ -320,6 +352,13 @@ impl BotActionView for crate::ClientSession {
             view.loot
                 .iter()
                 .any(|loot| loot.id == id && loot.seen_by.is_none_or(|seen| seen.by(self.team())))
+        })
+    }
+    fn visible_rune(&self, id: EntityId) -> bool {
+        self.current().is_some_and(|view| {
+            view.runes
+                .iter()
+                .any(|rune| rune.id == id && rune.seen_by.is_none_or(|seen| seen.by(self.team())))
         })
     }
     fn item_use_refusal(&self, id: EntityId) -> Option<crate::ItemUseRefusal> {
@@ -433,7 +472,7 @@ impl BotActions {
         for _ in 0..BOT_ACTION_CAPACITY {
             let next = self.waiting[0]?;
             let order = self.start(view.tick());
-            if next.action.kind == BotActionType::Delay {
+            if next.action.kind == BotActionType::Delay || next.server_queued {
                 return None;
             }
             let order = order.expect("non-delay waiting action starts");
@@ -496,8 +535,14 @@ impl BotActions {
                 ..
             } => view.visible_unit(target).is_none_or(|unit| unit.hp <= 0),
             Order::Take {
-                target: Target::Unit(loot),
-            } => !view.visible_loot(loot),
+                target: Target::Unit(target),
+            } => {
+                if action.kind == BotActionType::PickUpRune {
+                    !view.visible_rune(target)
+                } else {
+                    !view.visible_loot(target)
+                }
+            }
             _ => false,
         }
     }
@@ -616,6 +661,15 @@ impl BotActions {
                 // A never-started spell may be walking into range; an absent cast phase
                 // alone does not prove an ending.
                 !action_cast_active(unit, Some(effect))
+            }
+            BotActionType::PickUpRune => {
+                let Order::Take {
+                    target: Target::Unit(rune),
+                } = current.action.order
+                else {
+                    return true;
+                };
+                !view.visible_rune(rune)
             }
             BotActionType::PickUpItem => {
                 let Order::Take {

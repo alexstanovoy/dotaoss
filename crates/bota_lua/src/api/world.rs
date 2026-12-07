@@ -69,24 +69,36 @@ pub(super) fn install_workshop_extensions(
     )
 }
 
+fn selection_map(state: &State) -> Option<&'static bota_core::MapDef> {
+    (state.workshop_layout && state.snapshot.is_none()).then(|| {
+        let id = state
+            .selection_lobby
+            .as_ref()
+            .map_or(bota_core::DOTA_ID, |lobby| lobby.map);
+        bota_core::map_of(id)
+    })
+}
+
 fn shop_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
     let team = bounded_integer(vm, args, 0, 2, 3)?;
     let shop = bounded_integer(vm, args, 1, 0, 5)?;
     let state = context.state.borrow();
-    let snapshot = state.snapshot(vm)?;
+    let map = match selection_map(&state) {
+        Some(map) => map,
+        None => state.snapshot(vm)?.map,
+    };
     let position = match shop {
-        0 => Some(snapshot.map.fountains[usize::from(team == 3)]),
+        0 => Some(map.fountains[usize::from(team == 3)]),
         // Live Dota 7.42a: SHOP_SECRET (2) is the East/Dire secret shop (+4886, -1208) and
         // SHOP_SECRET2 (5) is the West/Radiant secret shop (-5080, +1948), while map_data stores
         // Radiant-side at index 0 and Dire-side at index 1.
-        2 => snapshot
-            .map
+        2 => map
             .secret_shops
             .get(1)
-            .or_else(|| snapshot.map.secret_shops.first())
+            .or_else(|| map.secret_shops.first())
             .map(|shop| shop.pos),
-        5 => snapshot.map.secret_shops.first().map(|shop| shop.pos),
+        5 => map.secret_shops.first().map(|shop| shop.pos),
         _ => None,
     };
     let value = if let Some(position) = position {
@@ -122,8 +134,11 @@ fn game_state(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, L
     vm.results(&[Value::Number(f64::from(value))])
 }
 
-fn side_item(_context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+fn side_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
+    if context.state.borrow().workshop_layout && !matches!(vm.arg(args, 0), Value::String(_)) {
+        return vm.results(&[Value::Boolean(false)]);
+    }
     let _key = string(vm, args, 0)?;
     vm.results(&[Value::Boolean(false)])
 }
@@ -131,10 +146,17 @@ fn side_item(_context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lu
 fn secret_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let length = vm.bytes(vm.arg(args, 0)).map_or(0, <[u8]>::len);
     vm.charge_fuel(super::CALL_FUEL + length as u64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
-    let item = crate::catalogue_keys::item_by_key(string(vm, args, 0)?);
     let state = context.state.borrow();
-    let snapshot = state.snapshot(vm)?;
-    let value = !snapshot.rules().universal_shop
+    if state.workshop_layout && !matches!(vm.arg(args, 0), Value::String(_)) {
+        return vm.results(&[Value::Boolean(false)]);
+    }
+    let item = crate::catalogue_keys::item_by_key(string(vm, args, 0)?);
+    let universal_shop = if state.workshop_layout && state.snapshot.is_none() {
+        false
+    } else {
+        state.snapshot(vm)?.rules().universal_shop
+    };
+    let value = !universal_shop
         && item
             .and_then(bota_core::item_def)
             .is_some_and(|item| item.secret_shop);
@@ -148,8 +170,12 @@ fn secret_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, L
 fn bounds(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(32)?;
     let state = context.state.borrow();
-    let statics = &state.snapshot(vm)?.statics;
-    let extent = bota_client_core::map_maximum_raw(statics.metadata().terrain_cells);
+    let terrain_cells = if state.workshop_layout && state.snapshot.is_none() {
+        bota_core::rules::GRID_CELLS as u32
+    } else {
+        state.snapshot(vm)?.statics.metadata().terrain_cells
+    };
+    let extent = bota_client_core::map_maximum_raw(terrain_cells);
     let maximum = extent as f64 / 65536.0 - 9216.0;
     let table = vm.new_table()?;
     for (index, value) in [-9216.0, -9216.0, maximum, maximum].into_iter().enumerate() {
@@ -464,9 +490,12 @@ fn components(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lu
 fn stock(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let length = vm.bytes(vm.arg(args, 0)).map_or(0, <[u8]>::len);
     vm.charge_fuel(8 + length as u64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
+    let state = context.state.borrow();
+    if state.workshop_layout && !matches!(vm.arg(args, 0), Value::String(_)) {
+        return vm.results(&[Value::Number(0.0)]);
+    }
     let key = string(vm, args, 0)?;
     let item = crate::catalogue_keys::item_by_key(key);
-    let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(snapshot.stock.len() as u64)?;
     let count =
@@ -629,9 +658,12 @@ fn dropped_items(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, Lu
 
 fn neutral_spawners(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     let state = context.state.borrow();
-    let snapshot = state.snapshot(vm)?;
-    let camps = snapshot.map.camps;
-    let fountains = snapshot.map.fountains;
+    let map = match selection_map(&state) {
+        Some(map) => map,
+        None => state.snapshot(vm)?.map,
+    };
+    let camps = map.camps;
+    let fountains = map.fountains;
     drop(state);
     vm.charge_fuel(16 + 8 * camps.len() as u64)?;
     let table = vm.new_table()?;

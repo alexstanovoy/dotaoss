@@ -72,8 +72,8 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         lua,
         context,
         &[
-            ("ActionPush_PickUpRune", false),
-            ("ActionQueue_PickUpRune", true),
+            ("ActionPush_PickUpRune", BotActionMode::Push),
+            ("ActionQueue_PickUpRune", BotActionMode::Queue),
         ],
         pick_up_rune,
     )?;

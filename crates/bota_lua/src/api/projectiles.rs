@@ -86,6 +86,10 @@ fn incoming(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         return vm.results(&[Value::Table(table)]);
     }
     if state.visible_unit(id).is_none() {
+        if state.workshop_layout && state.is_dead_ally(id) {
+            let table = vm.new_table()?;
+            return vm.results(&[Value::Table(table)]);
+        }
         return vm.results(&[Value::Nil]);
     }
     // Copy only filtered records after charging the bounded scan. No remembered missiles.

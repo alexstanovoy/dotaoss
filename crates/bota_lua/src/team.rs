@@ -15,7 +15,7 @@ mod chat;
 mod local;
 pub use local::LocalSeatTick;
 
-const MAX_SCRIPTS: usize = 128;
+const MAX_SCRIPTS: usize = 192;
 const MAX_DIAGNOSTICS: usize = 64;
 // Keep bounded diagnostics, including with a hostile received minion roster.
 const MAX_CALLBACK_FAILURES: usize = 64;
@@ -575,6 +575,9 @@ impl LuaTeam {
         let mut state = self.state.borrow_mut();
         state.activity_profiles = modules.activity_profiles.clone();
         state.workshop_layout = modules.prepare;
+        state
+            .mutable_vectors
+            .store(modules.prepare, Ordering::Relaxed);
         self.modules = Some(modules);
         self.module_root = Some(root);
         Ok(())
@@ -1019,7 +1022,7 @@ impl LuaTeam {
     pub fn load_pack(&mut self) -> Result<(), BindingError> {
         self.prepare_selection()?;
         let seats = self.state.borrow().seats.clone();
-        self.add_pack_file(seats[0].slot, ScriptKind::TeamDesires, "team_desires")?;
+        self.add_pack_file_lenient(seats[0].slot, ScriptKind::TeamDesires, "team_desires")?;
         for seat in seats {
             let hero = bota_core::hero_def(seat.hero)
                 .expect("registered hero")
@@ -1031,8 +1034,8 @@ impl LuaTeam {
                 ("ability_item_usage", ScriptKind::AbilityItemUsage),
                 ("item_purchase", ScriptKind::ItemPurchase),
             ] {
-                if !self.add_pack_file(seat.slot, kind, &format!("{prefix}_{hero}"))? {
-                    self.add_pack_file(seat.slot, kind, &format!("{prefix}_generic"))?;
+                if !self.add_pack_file_lenient(seat.slot, kind, &format!("{prefix}_{hero}"))? {
+                    self.add_pack_file_lenient(seat.slot, kind, &format!("{prefix}_generic"))?;
                 }
             }
             if self
@@ -1063,12 +1066,25 @@ impl LuaTeam {
             if self.script_index(Some(slot), kind).is_some() {
                 continue;
             }
-            if !self.add_pack_file(slot, kind, &format!("mode_{mode}_{hero}"))? {
-                self.add_pack_file(slot, kind, &format!("mode_{mode}_generic"))?;
+            if !self.add_pack_file_lenient(slot, kind, &format!("mode_{mode}_{hero}"))? {
+                self.add_pack_file_lenient(slot, kind, &format!("mode_{mode}_generic"))?;
             }
         }
         self.schedules[seat].modes_loaded = true;
         Ok(())
+    }
+
+    fn add_pack_file_lenient(
+        &mut self,
+        slot: SlotId,
+        kind: ScriptKind,
+        stem: &str,
+    ) -> Result<bool, BindingError> {
+        let workshop = self.state.borrow().workshop_layout;
+        match self.add_pack_file(slot, kind, stem) {
+            Err(BindingError::Lua(Error::Syntax { .. })) if workshop => Ok(false),
+            other => other,
+        }
     }
 
     fn add_pack_file(
@@ -1387,8 +1403,8 @@ impl LuaTeam {
         let Some(&value) = values.first().filter(|&&value| value != Value::Nil) else {
             return Ok(None);
         };
-        self.with_budget(|vm| decode_lane_desires(vm, value))
-            .map(Some)
+        let workshop = self.state.borrow().workshop_layout;
+        self.with_budget(|vm| decode_lane_desires(vm, value, workshop))
     }
 
     fn run_seat(&mut self, seat: usize, slot: SlotId, tick: u32) -> Result<(), Error> {
@@ -1480,6 +1496,9 @@ impl LuaTeam {
             let mut desire = 0.0;
             for mode in 1..=BOT_MODES.len() as u8 {
                 let index = self.script_index(Some(slot), ScriptKind::Mode(mode));
+                if index.is_none() && mode == 24 {
+                    continue;
+                }
                 let values = if let Some(index) = index {
                     match self.call_hook(index, "GetDesire", &[]) {
                         Ok(values) => values,
@@ -1814,8 +1833,12 @@ fn install_team_globals(
     state: api::Shared,
     statistics: Option<&crate::statistics::SharedStatistics>,
 ) -> Result<(), BindingError> {
-    let vectors = vector::install_measured(lua, statistics)?;
+    let mutable = state.borrow().mutable_vectors.clone();
+    let vectors = vector::install_measured(lua, statistics, Some(mutable))?;
     for (index, name) in BOT_MODES.iter().enumerate() {
+        if *name == "watcher" {
+            continue;
+        }
         lua.set_global(
             &format!("BOT_MODE_{}", name.to_ascii_uppercase()),
             Value::Number((index + 1) as f64),
@@ -1842,6 +1865,12 @@ fn use_dotas_lua_library(lua: &mut Lua) -> Result<(), BindingError> {
         let function = lua.vm().raw_get_field(table, current_name.as_bytes())?;
         lua.vm()
             .raw_set_field(table, old_name.as_bytes(), function)?;
+    }
+    if let Value::Table(package) = lua.global("package")?
+        && lua.vm().raw_get_field(package, b"path")? == Value::Nil
+    {
+        let path = lua.string(b"./?.lua")?;
+        lua.vm().raw_set_field(package, b"path", path)?;
     }
     Ok(())
 }
@@ -1950,32 +1979,43 @@ fn runtime_error(message: &str) -> Error {
     }
 }
 
-fn decode_lane_desires(vm: &mut Vm, value: Value) -> Result<crate::state::LaneDesires, LuaError> {
+fn decode_lane_desires(
+    vm: &mut Vm,
+    value: Value,
+    workshop: bool,
+) -> Result<Option<crate::state::LaneDesires>, LuaError> {
     vm.charge_fuel(1)?;
     let Value::Table(table) = value else {
+        if workshop {
+            return Ok(None);
+        }
         return Err(vm.error(
             "team lane desires must be a table of three finite numbers between zero and one",
         ));
     };
     let mut values = [0.0; 3];
     for (index, output) in values.iter_mut().enumerate() {
-        let Value::Number(number) = vm.raw_get(table, Value::Number((index + 1) as f64))? else {
-            return Err(vm.error(
-                "team lane desires must be a table of three finite numbers between zero and one",
-            ));
+        let raw = vm.raw_get(table, Value::Number((index + 1) as f64))?;
+        let number = match raw {
+            Value::Number(number) if number.is_finite() && (0.0..=1.0).contains(&number) => number,
+            Value::Number(number) if workshop && number.is_finite() => number.clamp(0.0, 1.0),
+            _ if workshop => return Ok(None),
+            _ => {
+                return Err(vm.error(
+                    "team lane desires must be a table of three finite numbers between zero and one",
+                ));
+            }
         };
-        if !number.is_finite() || !(0.0..=1.0).contains(&number) {
-            return Err(vm.error(
-                "team lane desires must be a table of three finite numbers between zero and one",
-            ));
-        }
         *output = if number == 0.0 { 0.0 } else { number };
+    }
+    if workshop {
+        return Ok(Some(crate::state::LaneDesires::from_engine_order(values)));
     }
     let mut key = Value::Nil;
     for count in 0..=3 {
         match vm.raw_next(table, key)? {
             None if count == 3 => {
-                return Ok(crate::state::LaneDesires::from_engine_order(values));
+                return Ok(Some(crate::state::LaneDesires::from_engine_order(values)));
             }
             Some((next_key, _)) if count < 3 => key = next_key,
             _ => {
@@ -2009,6 +2049,7 @@ pub(crate) const fn engine_mode(mode: u8) -> u8 {
         21 => 7,
         22 => 26,
         23 => 15,
+        24 => 28,
         _ => mode,
     }
 }
@@ -2037,6 +2078,7 @@ pub(crate) const BOT_MODES: &[&str] = &[
     "rune",
     "outpost",
     "assemble_with_humans",
+    "watcher",
 ];
 
 #[cfg(test)]

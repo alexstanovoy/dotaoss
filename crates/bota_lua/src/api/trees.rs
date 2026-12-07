@@ -22,6 +22,10 @@ fn nearby(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
     if state.tracked(id) && !state.askable(id) {
         return vm.results(&[Value::Nil]);
     }
+    if state.workshop_layout && state.is_dead_ally(id) {
+        let table = vm.new_table()?;
+        return vm.results(&[Value::Table(table)]);
+    }
     let Some(position) = state.or_stale_unit(vm, state.position(id).map(Some), None)? else {
         let table = vm.new_table()?;
         return vm.results(&[Value::Table(table)]);

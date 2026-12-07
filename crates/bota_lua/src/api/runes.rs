@@ -5,7 +5,10 @@ use super::{
     *,
 };
 use crate::state::Snapshot;
-use bota_client_core::IssuedOrder;
+use bota_client_core::{
+    IssuedOrder,
+    bot_actions::{BotAction, BotActionMode, BotActionType},
+};
 use bota_proto::{Order, RuneKind, Target, Vec2};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
@@ -64,11 +67,39 @@ fn read(
     args: Args,
     name: &'static str,
 ) -> Result<usize, LuaError> {
-    let index = bounded_integer(vm, args, 0, -1, 5)? as usize;
-    vm.charge_fuel(super::CALL_FUEL)?;
     let state = context.state.borrow();
+    let raw_index = if state.workshop_layout {
+        bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?
+    } else {
+        bounded_integer(vm, args, 0, -1, 5)?
+    };
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let index = usize::try_from(raw_index).ok();
+    if state.workshop_layout && state.snapshot.is_none() {
+        let map = bota_core::map_of(
+            state
+                .selection_lobby
+                .as_ref()
+                .map_or(bota_core::DOTA_ID, |lobby| lobby.map),
+        );
+        let location = index
+            .and_then(|i| map.rune_spots.get(i))
+            .map(|spot| spot.at);
+        let value = match name {
+            "GetRuneSpawnLocation" => match location {
+                Some(at) => context.vectors.location(vm, at)?,
+                None => context.vectors.value(vm, [0.0; 3])?,
+            },
+            "GetRuneStatus" => Value::Number(0.0),
+            "GetRuneType" | "GetRuneTimeSinceSeen" => Value::Number(-1.0),
+            _ => unreachable!(),
+        };
+        return vm.results(&[value]);
+    }
     let snapshot = state.snapshot(vm)?;
-    let location = snapshot.map.rune_spots.get(index).map(|spot| spot.at);
+    let location = index
+        .and_then(|i| snapshot.map.rune_spots.get(i))
+        .map(|spot| spot.at);
     let value = match name {
         "GetRuneSpawnLocation" => {
             if let Some(at) = location {
@@ -78,25 +109,29 @@ fn read(
             }
         }
         "GetRuneTimeSinceSeen" => Value::Number(
-            state
-                .rune_seen
-                .get(index)
+            index
+                .and_then(|i| state.rune_seen.get(i))
                 .copied()
                 .flatten()
                 .map_or(-1.0, |tick| seconds(snapshot.tick.saturating_sub(tick))),
         ),
         "GetRuneType" | "GetRuneStatus" => {
             vm.charge_fuel(snapshot.runes.len() as u64)?;
-            let rune = snapshot
-                .runes
-                .iter()
-                .find(|rune| Some(rune.pos) == location);
+            let rune = location.and_then(|at| snapshot.runes.iter().find(|rune| rune.pos == at));
             if name == "GetRuneType" {
                 Value::Number(rune.map_or(-1.0, |rune| rune_type(rune.kind)))
             } else if rune.is_some() {
                 Value::Number(1.0)
+            } else if state.workshop_layout && location.is_none() && raw_index != -1 {
+                Value::Number(0.0)
             } else {
-                Value::Number(status_of_empty(vm, &state, snapshot, index, location)?)
+                Value::Number(status_of_empty(
+                    vm,
+                    &state,
+                    snapshot,
+                    index.unwrap_or(usize::MAX),
+                    location,
+                )?)
             }
         }
         _ => unreachable!(),
@@ -105,45 +140,66 @@ fn read(
 }
 
 fn pick_up(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    pick_up_rune(context, vm, args, false)
+    pick_up_rune(context, vm, args, BotActionMode::Replace)
 }
 
 /// `Action_PickUpRune` and its Push and Queue forms: walk to the rune at a spot and take it; nothing when the spot
-/// holds no rune. `queue` appends to the unit's orders instead of replacing them.
+/// holds no rune. Routes through [`BotActions`](bota_client_core::bot_actions::BotActions) so `NumQueuedActions()`
+/// and `GetQueuedActionType()` observe queued rune pickups.
 pub(super) fn pick_up_rune(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
-    queue: bool,
+    mode: BotActionMode,
 ) -> Result<usize, LuaError> {
     let unit = context.receiver(vm, args)?;
-    let index = bounded_integer(vm, args, 1, -1, 5)? as usize;
+    let workshop = context.state.borrow().workshop_layout;
+    let raw_index = if workshop {
+        bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?
+    } else {
+        bounded_integer(vm, args, 1, -1, 5)?
+    };
     let target = {
         let state = context.state.borrow();
         let snapshot = state.snapshot(vm)?;
         vm.charge_fuel(super::CALL_FUEL + snapshot.runes.len() as u64)?;
-        snapshot.map.rune_spots.get(index).and_then(|spot| {
-            snapshot
-                .runes
-                .iter()
-                .find(|rune| rune.pos == spot.at)
-                .map(|rune| rune.id)
-        })
+        usize::try_from(raw_index)
+            .ok()
+            .and_then(|i| snapshot.map.rune_spots.get(i))
+            .and_then(|spot| {
+                snapshot
+                    .runes
+                    .iter()
+                    .find(|rune| rune.pos == spot.at)
+                    .map(|rune| rune.id)
+            })
     };
     if let Some(target) = target {
         vm.charge_fuel(2)?;
         let mut state = context.state.borrow_mut();
         state.require_own(vm, unit)?;
-        state.order(
-            vm,
-            IssuedOrder {
-                unit: None,
-                order: Order::Take {
-                    target: Target::Unit(target),
+        let order = Order::Take {
+            target: Target::Unit(target),
+        };
+        let action = BotAction {
+            kind: BotActionType::PickUpRune,
+            order,
+            once: false,
+            effect: None,
+        };
+        if mode == BotActionMode::Queue {
+            state.order(
+                vm,
+                IssuedOrder {
+                    unit: None,
+                    order,
+                    queue: true,
                 },
-                queue,
-            },
-        )?;
+            )?;
+            state.record_server_queued_action(vm, unit, action)?;
+        } else {
+            state.request_action(vm, unit, action, mode)?;
+        }
     }
     Ok(0)
 }

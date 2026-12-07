@@ -101,7 +101,12 @@ fn chat(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
         body: Body::Text(text.to_owned()),
     };
     let mut state = context.state.borrow_mut();
-    if state.own_id() != Some(id) {
+    let allowed = state.own_id() == Some(id)
+        || (workshop
+            && state
+                .player(id)
+                .is_some_and(|player| player.team == state.team));
+    if !allowed {
         return Err(vm.error("chat requires the active bot"));
     }
     let tick = state.snapshot(vm)?.tick;

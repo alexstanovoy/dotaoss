@@ -34,6 +34,7 @@ pub const SCRIPT_LIMITS: Limits = Limits::DEFAULT
     .with_fuel_per_call(100_000_000)
     .with_fuel_per_tick(600_000_000)
     .with_function_upvalues(SCRIPT_UPVALUES)
+    .with_module_size(4 << 20)
     .with_math_mode(MathMode::Deterministic);
 const _: () = assert!(matches!(SCRIPT_LIMITS.math_mode, MathMode::Deterministic));
 pub use modules::ModuleBank;

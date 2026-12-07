@@ -71,12 +71,16 @@ fn read(
     name: &'static str,
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
+    let state = context.state.borrow();
     let chosen = if name == "GetAttributeValue" {
-        Some(bounded_integer(vm, args, 1, 0, 2)?)
+        Some(if state.workshop_layout {
+            bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?
+        } else {
+            bounded_integer(vm, args, 1, 0, 2)?
+        })
     } else {
         None
     };
-    let state = context.state.borrow();
     vm.charge_fuel(
         16 + state
             .snapshot
@@ -118,16 +122,13 @@ fn read(
             unit.primary
                 .map_or(if state.hero(id).is_some() { 3 } else { -1 }, attribute),
         ),
-        "GetAttributeValue" => f64::from(
-            unit.attributes
-                .of(match chosen {
-                    Some(0) => Attribute::Strength,
-                    Some(1) => Attribute::Agility,
-                    Some(2) => Attribute::Intelligence,
-                    _ => return Err(vm.error("attribute index is outside its bounds")),
-                })
-                .to_int(),
-        ),
+        "GetAttributeValue" => match chosen {
+            Some(0) => f64::from(unit.attributes.of(Attribute::Strength).to_int()),
+            Some(1) => f64::from(unit.attributes.of(Attribute::Agility).to_int()),
+            Some(2) => f64::from(unit.attributes.of(Attribute::Intelligence).to_int()),
+            _ if state.workshop_layout => -1.0,
+            _ => return Err(vm.error("attribute index is outside its bounds")),
+        },
         _ => return Err(vm.error("unknown unit statistic")),
     };
     vm.results(&[Value::Number(value)])

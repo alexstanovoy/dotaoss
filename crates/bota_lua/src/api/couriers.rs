@@ -98,7 +98,16 @@ fn courier_state(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
-    let value = own_courier_state(&state, snapshot, id).unwrap_or(COURIER_STATE_DEAD);
+    let value = own_courier_state(&state, snapshot, id).unwrap_or_else(|| {
+        if state.workshop_layout
+            && (state.player(id).is_some()
+                || state.unit(id).is_some_and(|u| u.kind != UnitKind::Courier))
+        {
+            COURIER_STATE_INIT
+        } else {
+            COURIER_STATE_DEAD
+        }
+    });
     vm.results(&[Value::Number(value)])
 }
 

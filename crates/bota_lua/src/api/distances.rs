@@ -82,13 +82,16 @@ fn facing_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     let id = context.receiver(vm, args)?;
     let target = vector::plane(vm, vm.arg(args, 1))?;
     let degrees = vector::number(vm, args, 2)?;
-    if !(0.0..=180.0).contains(&degrees) {
+    let state = context.state.borrow();
+    if !state.workshop_layout && !(0.0..=180.0).contains(&degrees) {
         return Err(vm.arg_error(args, 2, "angle must be in 0..180 degrees"));
     }
-    let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
     vm.charge_fuel(16 + unit_lookup)?;
+    if degrees < 0.0 {
+        return vm.results(&[Value::Boolean(false)]);
+    }
     let Some(known) = state.visible_unit(id).filter(|known| known.unit.hp > 0) else {
         return vm.results(&[Value::Boolean(false)]);
     };

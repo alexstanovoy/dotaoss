@@ -25,6 +25,25 @@ pub(super) fn install(lua: &mut Lua) -> Result<(), BindingError> {
             vm.results(&[value])
         }),
     )?;
+    let newindex = lua.function(
+        "QAngle.__newindex",
+        Arc::new(|vm: &mut Vm, args: Args| {
+            let index = match vm.bytes(vm.arg(args, 1)) {
+                Some(b"x") => Some(0),
+                Some(b"y") => Some(1),
+                Some(b"z") => Some(2),
+                _ => None,
+            };
+            if let Some(index) = index {
+                let component = crate::vector::float(vm, args, 2)?;
+                let Some(angle) = vm.userdata_mut::<QAngle>(vm.arg(args, 0)) else {
+                    return Err(vm.error("QAngle expected"));
+                };
+                angle.0[index] = component;
+            }
+            Ok(0)
+        }),
+    )?;
     let text = lua.function(
         "QAngle.__tostring",
         Arc::new(|vm: &mut Vm, args: Args| {
@@ -47,6 +66,7 @@ pub(super) fn install(lua: &mut Lua) -> Result<(), BindingError> {
         }),
     )?;
     lua.vm().raw_set_field(metatable, b"__index", index)?;
+    lua.vm().raw_set_field(metatable, b"__newindex", newindex)?;
     lua.vm().raw_set_field(metatable, b"__tostring", text)?;
     lua.vm()
         .raw_set_field(metatable, b"__metatable", Value::Boolean(false))?;

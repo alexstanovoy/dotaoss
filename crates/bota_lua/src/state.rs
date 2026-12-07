@@ -683,6 +683,7 @@ pub(crate) struct State {
     pub planted_tree_ids: std::collections::BTreeMap<u32, bota_proto::Vec2>,
     pub next_planted_tree_id: u32,
     pub workshop_layout: bool,
+    pub mutable_vectors: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub rune_seen: [Option<u32>; 6],
     pub rune_visible: [Option<bool>; 6],
 
@@ -731,6 +732,7 @@ impl State {
             planted_tree_ids: Default::default(),
             next_planted_tree_id: 0,
             workshop_layout: false,
+            mutable_vectors: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             rune_seen: [None; 6],
             rune_visible: [None; 6],
             seats: seats.to_vec(),
@@ -930,6 +932,20 @@ impl State {
             .filter(|player| player.team == self.team)
             .find_map(|player| player.courier.filter(|&(courier, _, _)| courier == id))
             .map(|(_, pos, bound)| (pos, bound))
+    }
+
+    pub fn is_own_dead_courier(&self, slot: SlotId, id: EntityId) -> bool {
+        self.snapshot.as_ref().is_some_and(|snapshot| {
+            snapshot.players.iter().any(|player| {
+                player.team == self.team
+                    && player.slot == slot
+                    && player.courier.is_some_and(|(courier, _, _)| courier == id)
+            })
+        }) || self.known_unit(id).is_some_and(|known| {
+            known.unit.kind == bota_proto::UnitKind::Courier
+                && known.unit.team == self.team
+                && known.unit.owner == Some(slot)
+        })
     }
 
     /// Counts a call the reference rejects with a logged error, or one the seat cannot answer.
@@ -1232,6 +1248,9 @@ impl bota_client_core::bot_actions::BotActionView for Snapshot {
     fn visible_loot(&self, id: EntityId) -> bool {
         self.loot.iter().any(|loot| loot.id == id)
     }
+    fn visible_rune(&self, id: EntityId) -> bool {
+        self.runes.iter().any(|rune| rune.id == id)
+    }
 }
 impl State {
     pub(crate) fn controller_body(&self, id: EntityId) -> Option<usize> {
@@ -1346,6 +1365,20 @@ impl State {
         }
     }
 
+    pub(crate) fn record_server_queued_action(
+        &mut self,
+        vm: &mut Vm,
+        id: EntityId,
+        action: bota_client_core::bot_actions::BotAction,
+    ) -> Result<(), LuaError> {
+        let body = self.controller_body_or_err(vm, id)?;
+        let index = self.bot_index();
+        let controller = &mut self.bots[index].actions[body];
+        controller.bind(Some(id));
+        controller
+            .record_server_queued(action)
+            .map_err(|_| vm.error("bot action queue limit exceeded"))
+    }
     pub(crate) fn request_action(
         &mut self,
         vm: &mut Vm,
