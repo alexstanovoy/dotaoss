@@ -1929,3 +1929,11 @@ fn clockwerk_eaten_chainmail_preserves_net_worth() {
         "consuming Chainmail preserves its {chainmail_cost}g cost in Net Worth"
     );
 }
+
+#[test]
+fn all_pick_timer_and_fallback_hero_base_hp() {
+    use bota_core::rules;
+    // ECON-16 & COMB-27: All Pick 75s timer & fallback hero base HP 200.
+    assert_eq!(rules::PICK_SECS, 75);
+    assert_eq!((rules::HERO_HP, bota_core::HERO.max_hp), (200, 200));
+}

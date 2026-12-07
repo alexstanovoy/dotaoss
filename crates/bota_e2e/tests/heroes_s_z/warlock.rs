@@ -381,3 +381,62 @@ fn eldritch_summoning_innate_spawns_exploding_imps_and_respects_break() {
         "Break suppresses Eldritch Summoning"
     );
 }
+
+#[test]
+fn warlock_golem_slow_resistance_mitigates_crystal_nova() {
+    use bota_core::ability_def;
+    use bota_proto::{AbilityId, Fixed, HeroId, SlotId, UnitKind, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // PATH-05: Warlock Golem (60% Slow Resistance) under Crystal Nova 50% slow keeps 80% MS (288, not 180).
+    let (mut srv5, [wl, cm]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::WARLOCK)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item(item("item_mystic_staff")),
+            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN)
+                .at(ARENA_WEST + Vec2::from_ints(900, 0))
+                .level(7)
+                .learn(AbilityId::CRYSTAL_NOVA, 4),
+        ])
+        .build();
+    let rain_id = srv5
+        .view(wl)
+        .abilities
+        .iter()
+        .find_map(|a| {
+            ability_def(a.id)
+                .filter(|d| d.key == "warlock_rain_of_chaos")
+                .map(|_| a.id)
+        })
+        .unwrap();
+    srv5.hero(wl).refresh();
+    srv5.hero(wl)
+        .cast_on(rain_id, ARENA_WEST + Vec2::from_ints(200, 0));
+    srv5.wait_until(secs(2.0), "Warlock Golem spawns", |s| {
+        s.find_unit(wl, |u| {
+            u.owner == Some(SlotId(0)) && u.kind != UnitKind::Hero && u.kind != UnitKind::Courier
+        })
+        .is_some()
+    });
+    let golem = srv5
+        .find_unit(wl, |u| {
+            u.owner == Some(SlotId(0)) && u.kind != UnitKind::Hero && u.kind != UnitKind::Courier
+        })
+        .unwrap();
+    let g_pos = srv5.unit_view(golem).pos;
+    assert_eq!(srv5.unit_view(golem).move_speed, Fixed::from_int(360));
+    srv5.hero(cm).refresh();
+    srv5.hero(cm).cast_on(AbilityId::CRYSTAL_NOVA, g_pos);
+    srv5.wait_until(secs(1.5), "Crystal Nova slows Golem", |s| {
+        s.unit_view(golem).move_speed < Fixed::from_int(360)
+    });
+    let slowed_ms = srv5.unit_view(golem).move_speed;
+    // 50% slow * (1 - 60% SR) = 20% effective slow -> 360 * 0.80 = 288 (unresisted would be 180).
+    assert!(
+        slowed_ms >= Fixed::from_int(280) && slowed_ms <= Fixed::from_int(296),
+        "PATH-05: Warlock Golem (60% SR) under 50% Crystal Nova must retain ~288 MS, got {slowed_ms:?}"
+    );
+}

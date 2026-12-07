@@ -1116,3 +1116,511 @@ fn visible_enemy_privacy_sub_swaps_upgraded_range_aggro_swing_illusion_freeze_an
         );
     }
 }
+
+fn find_flat_isolated_tree(
+    srv: &bota_testkit::TestServer,
+    seat: bota_testkit::SeatHandle,
+    clear_radius: i32,
+) -> (usize, bota_proto::Vec2) {
+    let statics = srv.session(seat).statics();
+    let terrain = statics.terrain();
+    let cells = bota_core::rules::GRID_CELLS;
+    let walkable = |p: bota_proto::Vec2| {
+        statics
+            .cell_of(p)
+            .is_some_and(|(cx, cy)| bota_core::cell_is_walkable(terrain[cy * cells + cx]))
+    };
+    let tier = |p: bota_proto::Vec2| statics.ground_tier(p);
+    let trees = statics.trees();
+    trees
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|&(_, p)| {
+            let front = p + bota_proto::Vec2::from_ints(-180, 0);
+            let behind = p + bota_proto::Vec2::from_ints(260, 0);
+            walkable(front)
+                && walkable(behind)
+                && walkable(p + bota_proto::Vec2::from_ints(0, 96))
+                && walkable(p + bota_proto::Vec2::from_ints(0, -96))
+                && walkable(p + bota_proto::Vec2::from_ints(96, 0))
+                && tier(front) == tier(behind)
+                && trees.iter().all(|&other| {
+                    other == p || !other.within(p, bota_proto::Fixed::from_int(clear_radius))
+                })
+        })
+        .expect("flat isolated standing tree on Dota map")
+}
+
+#[test]
+fn tree_cut_refreshes_fow_same_tick_and_ward_blocks_respawn() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{HeroId, ItemId, Order, Target, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // PATH-16 & PATH-17: Tree cut refreshes FoW on same tick; Observer Ward blocks tree respawn past 180s.
+    let (mut srv16, [axe16, sven16]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .day()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .item(item("item_quelling_blade"))
+                .item(ItemId::OBSERVER_WARD),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    let (tree_idx, tree_pos) = find_flat_isolated_tree(&srv16, axe16, 320);
+    let front16 = tree_pos + Vec2::from_ints(-180, 0);
+    let behind16 = tree_pos + Vec2::from_ints(260, 0);
+    srv16.hero(axe16).at(front16).face_toward(tree_pos);
+    srv16.hero(sven16).at(behind16);
+    srv16.advance(ms(100));
+    assert!(
+        !srv16.can_see_seat(axe16, sven16),
+        "PATH-16 precondition: tree blocks Radiant sight to Dire Sven behind it"
+    );
+    let qb = srv16
+        .view(axe16)
+        .slot_of(item("item_quelling_blade"))
+        .unwrap();
+    srv16.hero(axe16).order(Order::Use {
+        slot: qb,
+        target: Target::Pos(tree_pos),
+    });
+    let mut same_tick_seen = None;
+    for _ in 0..8 {
+        if srv16
+            .view_of(axe16)
+            .as_view()
+            .felled_trees
+            .contains(&(tree_idx as u32))
+        {
+            same_tick_seen = Some(srv16.can_see_seat(axe16, sven16));
+            break;
+        }
+        srv16.advance(ms(33));
+    }
+    assert_eq!(
+        same_tick_seen,
+        Some(true),
+        "PATH-16: felling a tree must refresh FoW on the exact same tick"
+    );
+    // PATH-17: Plant Observer Ward directly on felled stump, move Axe away, advance 182s -> still felled!
+    srv16
+        .hero(axe16)
+        .use_item_on(ItemId::OBSERVER_WARD, tree_pos);
+    srv16.advance(ms(100));
+    srv16.hero(axe16).at(ARENA_WEST);
+    srv16.hero(sven16).at(ARENA_EAST);
+    srv16.advance(secs(182.0));
+    srv16.hero(axe16).at(front16);
+    srv16.advance(ms(100));
+    assert!(
+        srv16
+            .view_of(axe16)
+            .as_view()
+            .felled_trees
+            .contains(&(tree_idx as u32)),
+        "PATH-17: uncolliding Observer Ward on stump must block tree respawn"
+    );
+}
+
+#[test]
+fn near_sight_does_not_pierce_wall_floor_fow_blockers() {
+    use bota_core::{CellGrid, SightBlock};
+    use bota_proto::Vec2;
+    // VIS-04: Near-sight does not pierce WALL_FLOOR FoW blocker cells.
+    let mut walls = CellGrid::open();
+    for cy in 98..=102 {
+        walls.close_cell(100, cy);
+    }
+    let sight = SightBlock::of_terrain(&|_| 1, &walls);
+    assert!(!sight.clear(
+        Vec2::from_ints(99 * 64 + 32, 100 * 64 + 32),
+        1,
+        Vec2::from_ints(101 * 64 + 32, 100 * 64 + 32),
+    ));
+}
+
+#[test]
+fn corpse_vision_shrinks_when_day_transitions_to_night() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{DamageKind, HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms, secs};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // VIS-06: Post-death 2s hero corpse vision shrinks when Day transitions to Night.
+    let (mut srv6, [axe6, sven6, lina6]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .day()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(Vec2::from_ints(1800, 2300)),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(15_000, 15_000)),
+            SeatSpec::dire(HeroId::LINA).at(Vec2::from_ints(15_000, 15_000)),
+        ])
+        .build();
+    // Use open flat mid river diagonal (1200u apart: 850, -850 -> ~1202u) far from Radiant towers.
+    let death_pos = RIVER + Vec2::from_ints(-200, 200);
+    let check_pt = death_pos + Vec2::from_ints(850, -850);
+    srv6.hero(axe6).at(death_pos);
+    srv6.hero(lina6).at(check_pt);
+    srv6.advance(ms(100));
+    assert!(srv6.can_see_seat(axe6, lina6));
+    let axe_for_sven = srv6
+        .find_unit(sven6, |u| {
+            u.kind == UnitKind::Hero && u.team == Team::Radiant
+        })
+        .unwrap_or_else(|| {
+            srv6.hero(sven6).at(death_pos + Vec2::from_ints(-120, 0));
+            srv6.advance(ms(67));
+            srv6.find_unit(sven6, |u| {
+                u.kind == UnitKind::Hero && u.team == Team::Radiant
+            })
+            .unwrap()
+        });
+    srv6.deal_damage_unit(sven6, axe_for_sven, 3000, DamageKind::Pure);
+    srv6.hero(sven6).at(Vec2::from_ints(15_000, 15_000));
+    srv6.wait_for_death(axe6, secs(1.0));
+    assert!(
+        srv6.can_see_seat(axe6, lina6),
+        "VIS-06 precondition: 2s corpse vision sees 1200u during Day"
+    );
+    srv6.time_of_day(true);
+    srv6.advance(ms(200));
+    assert!(
+        !srv6.can_see_seat(axe6, lina6),
+        "VIS-06: post-death vision must shrink to 800u when Day transitions to Night"
+    );
+}
+
+#[test]
+fn unit_targeted_dagon_from_fog_exposes_caster() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{HeroId, ItemId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, ms};
+    // VIS-07: Unit-targeted Dagon 5 from Fog of War exposes caster to enemy.
+    let (mut srv7, [axe7, sven7]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .night()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(860, 100))
+                .item(item("item_dagon_5"))
+                .item(item("item_aether_lens"))
+                .item(ItemId::OBSERVER_WARD),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(860, 0)),
+        ])
+        .build();
+    srv7.hero(axe7).use_item_on(
+        ItemId::OBSERVER_WARD,
+        ARENA_WEST + Vec2::from_ints(860, 100),
+    );
+    srv7.hero(axe7).at(ARENA_WEST);
+    srv7.advance(ms(150));
+    assert!(!srv7.can_see_seat(sven7, axe7));
+    srv7.hero(axe7).use_item_on(item("item_dagon_5"), sven7);
+    srv7.advance(ms(120));
+    assert!(
+        srv7.can_see_seat(sven7, axe7),
+        "VIS-07: unit-targeted Dagon from Fog must expose caster"
+    );
+}
+
+#[test]
+fn attacking_from_fog_exposes_attacker_on_launch_tick() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{AbilityId, HeroId, ItemId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, ms};
+    // VIS-08: Sniper attacking from Fog exposes attacker on the exact launch tick.
+    let (mut srv8, [sniper8, sven8]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .night()
+        .seats([
+            SeatSpec::radiant(HeroId::SNIPER)
+                .at(ARENA_WEST + Vec2::from_ints(860, 100))
+                .level(10)
+                .learn(AbilityId::TAKE_AIM, 4)
+                .item(item("item_dragon_lance"))
+                .item(ItemId::OBSERVER_WARD),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(860, 0)),
+        ])
+        .build();
+    srv8.hero(sniper8).use_item_on(
+        ItemId::OBSERVER_WARD,
+        ARENA_WEST + Vec2::from_ints(860, 100),
+    );
+    srv8.hero(sniper8).at(ARENA_WEST);
+    srv8.advance(ms(150));
+    assert!(!srv8.can_see_seat(sven8, sniper8));
+    srv8.hero(sniper8).attack(sven8);
+    let mut seen_on_launch = None;
+    for _ in 0..30 {
+        srv8.advance(ms(33));
+        if !srv8.view_of(sniper8).as_view().projectiles.is_empty() {
+            seen_on_launch = Some(srv8.can_see_seat(sven8, sniper8));
+            break;
+        }
+    }
+    assert_eq!(
+        seen_on_launch,
+        Some(true),
+        "VIS-08: attacking from fog must expose attacker on the exact launch tick"
+    );
+}
+
+#[test]
+fn true_sight_aura_lingers_half_second_after_exiting_sentry() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{AbilityId, HeroId, ItemId, UnitKind, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // VIS-09: True Sight aura lingers 0.5s after invisible Riki exits Sentry radius.
+    let (mut srv9, [axe9, riki9]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .day()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(ItemId::SENTRY_WARD),
+            SeatSpec::dire(HeroId::RIKI)
+                .at(ARENA_WEST + Vec2::from_ints(500, 0))
+                .level(6)
+                .learn(AbilityId::CLOAK_AND_DAGGER, 1),
+        ])
+        .build();
+    let exit_spot = ARENA_WEST + Vec2::from_ints(1200, 0);
+    srv9.hero(axe9).use_item_on(ItemId::SENTRY_WARD, ARENA_WEST);
+    srv9.wait_until(secs(1.0), "Sentry Ward planted", |s| {
+        s.find_unit(axe9, |u| u.kind == UnitKind::WardSentry)
+            .is_some()
+    });
+    srv9.hero(axe9).at(exit_spot).item(ItemId::OBSERVER_WARD);
+    srv9.hero(axe9)
+        .use_item_on(ItemId::OBSERVER_WARD, exit_spot);
+    srv9.wait_until(secs(1.0), "Observer Ward planted", |s| {
+        s.find_unit(axe9, |u| u.kind == UnitKind::Ward).is_some()
+    });
+    srv9.hero(axe9).at(ARENA_WEST);
+    srv9.advance(secs(5.0));
+    assert!(srv9.can_see_seat(axe9, riki9));
+    srv9.hero(riki9).at(exit_spot);
+    srv9.advance(ms(167));
+    assert!(
+        srv9.can_see_seat(axe9, riki9),
+        "VIS-09: invisible Riki stays revealed during 0.5s True Sight linger"
+    );
+    srv9.advance(ms(500));
+    assert!(
+        !srv9.can_see_seat(axe9, riki9),
+        "VIS-09: invisible Riki hides once 0.5s True Sight linger expires"
+    );
+}
+
+#[test]
+fn tower_true_sight_radius_and_smoke_cooldown_rules() {
+    use bota_core::{item_def, rules};
+    use bota_testkit::item;
+    // VIS-10 & VIS-19: Tower True Sight radius 860 & Smoke of Deceit 1.0s CD.
+    assert_eq!(rules::TOWER_TRUE_SIGHT, 860);
+    assert_eq!(
+        item_def(item("item_smoke_of_deceit")).unwrap().cooldown,
+        rules::TICKS_PER_SECOND
+    );
+}
+
+#[test]
+fn gem_active_scan_reveals_units_without_lighting_terrain_fow() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{HeroId, ItemId, Team, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, item, ms, secs};
+    // VIS-11: Gem active scan reveals hidden units in fog WITHOUT lighting terrain FoW (planted tree stays fogged).
+    let (mut srv11, [axe11, sven11]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .night()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).item(item("item_gem")),
+            SeatSpec::dire(HeroId::SVEN)
+                .item(ItemId::IRON_BRANCH)
+                .item(ItemId::OBSERVER_WARD),
+        ])
+        .build();
+    let (_, tree11) = find_flat_isolated_tree(&srv11, axe11, 200);
+    let front11 = tree11 + Vec2::from_ints(-110, 0);
+    let scan_pt = tree11 + Vec2::from_ints(150, 0);
+    srv11.hero(sven11).at(scan_pt + Vec2::from_ints(80, 0));
+    srv11.hero(sven11).use_item_on(ItemId::IRON_BRANCH, scan_pt);
+    srv11.wait_until(secs(1.0), "Dire Iron Branch planted", |s| {
+        !s.view_of(sven11).as_view().planted_trees.is_empty()
+    });
+    srv11
+        .hero(sven11)
+        .use_item_on(ItemId::OBSERVER_WARD, scan_pt + Vec2::from_ints(0, 110));
+    srv11.wait_until(secs(1.0), "Dire Observer Ward planted", |s| {
+        s.find_unit(sven11, |u| u.kind == UnitKind::Ward && u.team == Team::Dire)
+            .is_some()
+    });
+    srv11.hero(sven11).at(Vec2::from_ints(15_000, 15_000));
+    srv11.hero(axe11).at(front11).face_toward(scan_pt);
+    srv11.advance(ms(150));
+    assert!(srv11.view_of(axe11).as_view().planted_trees.is_empty());
+    assert!(
+        srv11
+            .find_unit(axe11, |u| u.kind == UnitKind::Ward && u.team == Team::Dire)
+            .is_none()
+    );
+    srv11.hero(axe11).use_item_on(item("item_gem"), scan_pt);
+    srv11.advance(ms(200));
+    assert!(
+        srv11
+            .find_unit(axe11, |u| u.kind == UnitKind::Ward && u.team == Team::Dire)
+            .is_some(),
+        "VIS-11: Gem active scan reveals hidden enemy ward"
+    );
+    assert!(
+        srv11.view_of(axe11).as_view().planted_trees.is_empty(),
+        "VIS-11: Gem active scan must NOT light terrain FoW (planted tree stays fogged)"
+    );
+}
+
+#[test]
+fn passive_gem_with_gleipnir_aoe_reveals_invisible_at_945u() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{AbilityId, HeroId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // VIS-12: Passive Gem (900u) + Gleipnir (+60 AoE) reveals invisible Riki at 945u during Daytime.
+    let (mut srv12, [axe12, riki12]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .day()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_gem"))
+                .item(item("item_gungir")),
+            SeatSpec::dire(HeroId::RIKI)
+                .at(ARENA_WEST + Vec2::from_ints(945, 0))
+                .level(6)
+                .learn(AbilityId::CLOAK_AND_DAGGER, 1),
+        ])
+        .build();
+    srv12.advance(secs(5.0));
+    assert!(
+        srv12.can_see_seat(axe12, riki12),
+        "VIS-12: passive Gem with Gleipnir bonus_aoe must reveal invisible Riki at 945u"
+    );
+}
+
+#[test]
+fn shadow_blade_fade_not_phased_and_split_shot_toggle_preserves_invis() {
+    use bota_proto::{AbilityId, HeroId, StatusFlags};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // VIS-13: Shadow Blade does not grant phased during fade; Split Shot toggle preserves invisibility.
+    let (mut srv13, [medusa13, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEDUSA)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::SPLIT_SHOT, 4)
+                .item(item("item_invis_sword")),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv13.hero(medusa13).use_item(item("item_invis_sword"));
+    srv13.advance(ms(33));
+    assert!(
+        srv13.view(medusa13).statuses.bits & StatusFlags::PHASED == 0,
+        "VIS-13: Shadow Blade must not phase during fade time"
+    );
+    srv13.wait_until(secs(1.0), "Medusa becomes invisible", |s| {
+        s.view(medusa13).statuses.bits & StatusFlags::INVISIBLE != 0
+    });
+    srv13.hero(medusa13).cast(AbilityId::SPLIT_SHOT);
+    srv13.advance(ms(100));
+    assert!(
+        srv13.view(medusa13).statuses.bits & StatusFlags::INVISIBLE != 0,
+        "VIS-13: toggling Split Shot (IGNORE_INVISIBLE) preserves invisibility"
+    );
+}
+
+#[test]
+fn dust_lingering_ground_zone_reveals_spawned_neutral_creeps() {
+    use bota_core::{CampKind, DOTA_ID, map_of};
+    use bota_proto::{EffectId, Fixed, HeroId, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, item, ms};
+    // VIS-14: Dust of Appearance lingering ground zone reveals neutral creeps spawned inside it.
+    let (mut srv14, [axe14, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).item(item("item_dust")),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    let camp14 = map_of(DOTA_ID)
+        .camps
+        .iter()
+        .find(|c| c.kind == CampKind::Small && !c.flooded)
+        .unwrap();
+    srv14.hero(axe14).at(camp14.pos + Vec2::from_ints(550, 0));
+    srv14.hero(axe14).use_item(item("item_dust"));
+    srv14.advance(ms(100));
+    // Spawn neutrals inside the active 1050u Dust lingering zone (Axe is outside camp box at 550u).
+    srv14.spawn_neutrals();
+    srv14.advance(ms(500));
+    let dusted_neutral = srv14.find_unit(axe14, |u| {
+        u.kind == UnitKind::CreepNeutral
+            && u.pos.within(camp14.pos, Fixed::from_int(500))
+            && u.effects
+                .iter()
+                .any(|e| e.id == EffectId::DUST_OF_APPEARANCE)
+    });
+    assert!(
+        dusted_neutral.is_some(),
+        "VIS-14: neutral creep inside active Dust lingering zone receives DUST_OF_APPEARANCE"
+    );
+}
+
+#[test]
+fn enemy_ground_zone_visible_when_edge_overlaps_vision() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{AbilityId, HeroId, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, secs};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // VIS-20: Enemy ground zone (Warlock Upheaval) visible when 650u edge overlaps vision even with fogged center.
+    let (mut srv20, [axe20, wl20]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .night()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(RIVER),
+            SeatSpec::dire(HeroId::WARLOCK)
+                .at(RIVER + Vec2::from_ints(950, -950))
+                .level(7)
+                .learn(AbilityId::UPHEAVAL, 4),
+        ])
+        .build();
+    let zone_center = RIVER + Vec2::from_ints(707, -707);
+    srv20.hero(wl20).refresh();
+    srv20.hero(wl20).cast_on(AbilityId::UPHEAVAL, zone_center);
+    srv20.wait_until(
+        secs(1.5),
+        "Radiant sees enemy Upheaval edge overlapping vision",
+        |s| {
+            !s.view_of(wl20).as_view().ground_zones.is_empty()
+                && !s.view_of(axe20).as_view().ground_zones.is_empty()
+        },
+    );
+}

@@ -483,3 +483,70 @@ fn lycan_dominated_creep_marks_in_range_and_uses_existing_marks_outside_it() {
         "new Pack Hunter marks attach during debuff immunity"
     );
 }
+
+#[test]
+fn lycan_shapeshift_does_not_crit_structures() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{AbilityId, EventKind, HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, item, secs};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // COMB-15: Lycan Shapeshift does NOT crit structures.
+    let (mut srv15, [lycan15, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .immortal_structures(true)
+        .seats([
+            SeatSpec::radiant(HeroId::LYCAN)
+                .level(18)
+                .learn(AbilityId::SHAPESHIFT, 3)
+                .item(item("item_moon_shard"))
+                .item(item("item_moon_shard")),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    let t1 = srv15
+        .find_units(lycan15, |u| {
+            u.kind == UnitKind::Tower && u.team == Team::Dire
+        })
+        .into_iter()
+        .min_by_key(|&t| srv15.unit_view(t).pos.distance_squared(RIVER))
+        .unwrap();
+    let t1_id = srv15.unit_view(t1).id;
+    let t1_pos = srv15.unit_view(t1).pos;
+    srv15.hero(lycan15).at(t1_pos + Vec2::from_ints(-180, 0));
+    srv15.clear_events();
+    srv15.hero(lycan15).attack(t1);
+    srv15.advance(secs(2.5));
+    let max_normal = srv15
+        .events_for(lycan15)
+        .raw()
+        .iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged { target, amount, .. } if target == t1_id => Some(amount),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(max_normal > 10);
+    srv15.hero(lycan15).refresh();
+    srv15.hero(lycan15).cast(AbilityId::SHAPESHIFT);
+    srv15.advance(secs(1.5));
+    srv15.clear_events();
+    srv15.hero(lycan15).attack(t1);
+    srv15.advance(secs(6.0));
+    let max_ss = srv15
+        .events_for(lycan15)
+        .raw()
+        .iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged { target, amount, .. } if target == t1_id => Some(amount),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_ss * 10 <= max_normal * 14,
+        "COMB-15: Lycan Shapeshift must not crit structures (normal={max_normal}, ss={max_ss})"
+    );
+}

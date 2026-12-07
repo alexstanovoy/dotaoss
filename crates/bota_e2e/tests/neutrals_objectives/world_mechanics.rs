@@ -1260,3 +1260,62 @@ fn setup_cheats_reject_out_of_range_values_and_disabled_matches() {
     assert_eq!(hero.statuses, initial_statuses);
     let _ = (ms(1), SeatHandle::team);
 }
+
+#[test]
+fn fountain_invulnerable_persists_across_buy_learn_swap_and_glyph() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{HeroId, ItemId, Order, StatusFlags};
+    use bota_testkit::{SeatSpec, TestServer, secs};
+    // OBJ-11: Post-respawn FountainInvulnerable persists across Buy, Learn, Swap, and Glyph.
+    let (mut srv11, [axe11, sven11]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).gold(2000),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    // Advance past the initial 270s Glyph lock (90s pregame + 180s post-horn) so Glyph is ready.
+    srv11.advance(secs(271.0));
+    srv11.hero(sven11).destroy(axe11);
+    srv11.wait_for_death(axe11, secs(1.0));
+    srv11.hero(axe11).respawn();
+    srv11.wait_for_respawn(axe11, secs(1.0));
+    assert!(srv11.view(axe11).statuses.bits & StatusFlags::INVULNERABLE != 0);
+    srv11.hero(axe11).buy(ItemId::IRON_BRANCH);
+    srv11.hero(axe11).order(Order::Learn {
+        slot: bota_proto::AbilitySlot(0),
+    });
+    let br = srv11.view(axe11).slot_of(ItemId::IRON_BRANCH).unwrap();
+    srv11.hero(axe11).order(Order::Swap {
+        from: br,
+        to: bota_proto::ItemSlot(4),
+    });
+    srv11.hero(axe11).order(Order::Glyph);
+    assert!(
+        srv11.view(axe11).statuses.bits & StatusFlags::INVULNERABLE != 0,
+        "OBJ-11: Buy/Learn/Swap/Glyph must not strip FountainInvulnerable"
+    );
+}
+
+#[test]
+fn dire_fountain_rejuvenation_aura_reaches_1340u() {
+    use bota_proto::{EffectId, HeroId, Team, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms};
+    // OBJ-12: Dire fountain Rejuvenation Aura reaches ~1340u (1400u radius).
+    let (mut srv12, [_, sven12]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let df = srv12.unit_view(srv12.fountain(sven12, Team::Dire)).pos;
+    srv12.hero(sven12).at(df + Vec2::from_ints(-947, -947));
+    srv12.advance(ms(400));
+    assert!(
+        srv12.view(sven12).has_effect(EffectId::FOUNTAIN),
+        "OBJ-12: Dire hero at ~1340u from Dire fountain must receive Rejuvenation Aura"
+    );
+}

@@ -2187,3 +2187,286 @@ fn flagbearer_player_kill_pays_bonus_to_nearby_allies_and_creep_kill_hides_gold(
         }
     ));
 }
+
+#[test]
+fn home_shop_trigger_polygon_stock_refund_pregame_grace_and_stock_timer() {
+    use bota_core::{DOTA_HOME_SHOPS, DOTA_ID, item_by_key};
+    use bota_proto::{HeroId, ItemId, Order, Team, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, item, ms, secs};
+    // SHOP-01: Home-shop access uses trigger_shop polygon (`DOTA_HOME_SHOPS`), not 1000u circle.
+    let front_in_trigger = Vec2::from_ints(3000, 2800);
+    assert!(DOTA_HOME_SHOPS.iter().any(|z| z.contains(front_in_trigger)));
+    let (mut srv, [axe, sven]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(front_in_trigger)
+                .gold(5000),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    srv.hero(axe).buy(ItemId::IRON_BRANCH);
+    assert!(
+        srv.view(axe).slot_of(ItemId::IRON_BRANCH).is_some(),
+        "SHOP-01: purchase inside trigger_shop polygon goes directly into bag"
+    );
+
+    // SHOP-02: Selling a limited-stock item returns stock to team shop stock.
+    let obs = ItemId::OBSERVER_WARD;
+    let before = srv
+        .view_of(axe)
+        .stock_of(Team::Radiant, obs)
+        .map_or(0, |s| s.left);
+    assert_eq!(before, 2);
+    srv.hero(axe).buy(obs);
+    assert_eq!(
+        srv.view_of(axe)
+            .stock_of(Team::Radiant, obs)
+            .map_or(0, |s| s.left),
+        before - 1
+    );
+    let obs_slot = srv.view(axe).slot_of(obs).unwrap();
+    srv.hero(axe).order(Order::Sell { slot: obs_slot });
+    assert_eq!(
+        srv.view_of(axe)
+            .stock_of(Team::Radiant, obs)
+            .map_or(0, |s| s.left),
+        before
+    );
+
+    // SHOP-11: Item bought during pregame keeps 100% full refund past 10s (up to 30s grace).
+    let gold_before = srv.player(axe).gold.unwrap();
+    srv.hero(axe).buy(ItemId::BOOTS);
+    assert_eq!(gold_before - srv.player(axe).gold.unwrap(), 500);
+    let boots_slot = srv.view(axe).slot_of(ItemId::BOOTS).unwrap();
+    srv.advance(secs(12.0));
+    let before_sell = srv.player(axe).gold.unwrap();
+    srv.hero(axe).order(Order::Sell { slot: boots_slot });
+    assert_eq!(srv.player(axe).gold.unwrap() - before_sell, 500);
+
+    // SHOP-14: Limited item initial stock timer (Infused Raindrop at 3:00) follows SetGameTime.
+    srv.start_game();
+    srv.set_game_time(190);
+    srv.advance(ms(100));
+    assert!(
+        srv.view_of(axe)
+            .stock_of(Team::Radiant, item("item_infused_raindrop"))
+            .map_or(0, |s| s.left)
+            >= 1
+    );
+
+    // SHOP-22: Removed recipe `item_recipe_revenants_brooch` is absent from 7.42a catalogue.
+    assert!(item_by_key("item_recipe_revenants_brooch").is_none());
+    let _ = sven;
+}
+
+#[test]
+fn dead_bought_tp_scroll_is_sellable_while_dead() {
+    use bota_proto::{HeroId, ItemId, ItemSlot, Order};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, secs};
+    // SHOP-09: Dead-bought TP scroll (mixed free + paid stack) is sellable while dead.
+    let (mut srv9, [axe9, sven9]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST).gold(2000),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv9.hero(sven9).destroy(axe9);
+    srv9.wait_for_death(axe9, secs(1.0));
+    assert!(srv9.player(axe9).respawn_left > 0);
+    srv9.hero(axe9).buy(ItemId::TOWN_PORTAL_SCROLL);
+    srv9.hero(axe9)
+        .try_order(Order::Sell {
+            slot: ItemSlot::TOWN_PORTAL,
+        })
+        .expect_accepted();
+}
+
+#[test]
+fn mark_for_sell_survives_death_and_auto_sells_on_respawn() {
+    use bota_proto::{HeroId, ItemId, Order};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // SHOP-12: Mark for Sell survives hero death and auto-sells on respawn in fountain.
+    let (mut srv12, [axe12, sven12]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(ItemId::IRON_BRANCH),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let br_slot = srv12.view(axe12).slot_of(ItemId::IRON_BRANCH).unwrap();
+    srv12.hero(axe12).order(Order::Sell { slot: br_slot });
+    assert_eq!(
+        srv12.view(axe12).items[usize::from(br_slot.0)].and_then(|i| i.selling),
+        Some(true)
+    );
+    srv12.hero(sven12).destroy(axe12);
+    srv12.wait_for_death(axe12, secs(1.0));
+    srv12.hero(axe12).respawn();
+    srv12.advance(ms(150));
+    assert!(srv12.view(axe12).slot_of(ItemId::IRON_BRANCH).is_none());
+}
+
+#[test]
+fn item_shareability_and_ally_cannot_attack_dropped_item() {
+    use bota_proto::{HeroId, ItemId, Order, Target, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // SHOP-07 & SHOP-18: Shareability (Greater Horn usable by ally, Clarity not) & ally cannot attack dropped item.
+    let (mut srv7, [axe7, sven7, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_horn_of_battle_greater"))
+                .item(item("item_clarity"))
+                .item(ItemId::BOOTS),
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(90, 0)),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
+        ])
+        .build();
+    let sven7_id = srv7.entity_of(axe7, sven7).unwrap();
+    let horn_s = srv7
+        .view(axe7)
+        .slot_of(item("item_horn_of_battle_greater"))
+        .unwrap();
+    srv7.hero(axe7).order(Order::Put {
+        slot: horn_s,
+        target: Target::Unit(sven7_id),
+    });
+    srv7.wait_until(secs(1.0), "Sven receives Greater Horn", |s| {
+        s.view(sven7)
+            .slot_of(item("item_horn_of_battle_greater"))
+            .is_some()
+    });
+    let sven_horn = srv7
+        .view(sven7)
+        .slot_of(item("item_horn_of_battle_greater"))
+        .unwrap();
+    srv7.hero(sven7)
+        .try_order(Order::Use {
+            slot: sven_horn,
+            target: Target::None,
+        })
+        .expect_accepted();
+    let clar_s = srv7.view(axe7).slot_of(item("item_clarity")).unwrap();
+    srv7.hero(axe7).order(Order::Put {
+        slot: clar_s,
+        target: Target::Unit(sven7_id),
+    });
+    srv7.wait_until(secs(1.0), "Sven receives Clarity", |s| {
+        s.view(sven7).slot_of(item("item_clarity")).is_some()
+    });
+    let sven_clar = srv7.view(sven7).slot_of(item("item_clarity")).unwrap();
+    let sven_self = srv7.view(sven7).id;
+    srv7.hero(sven7)
+        .try_order(Order::Use {
+            slot: sven_clar,
+            target: Target::Unit(sven_self),
+        })
+        .expect_any_rejected();
+    let boots_s = srv7.view(axe7).slot_of(ItemId::BOOTS).unwrap();
+    srv7.hero(axe7).order(Order::Put {
+        slot: boots_s,
+        target: Target::Pos(ARENA_WEST + Vec2::from_ints(40, 0)),
+    });
+    srv7.wait_until(secs(1.0), "Boots on ground", |s| {
+        !s.view_of(sven7).as_view().loot.is_empty()
+    });
+    let loot_id = srv7.view_of(sven7).as_view().loot[0].id;
+    srv7.hero(sven7)
+        .try_order(Order::Attack {
+            target: Target::Unit(loot_id),
+        })
+        .expect_any_rejected();
+    assert!(!srv7.view_of(axe7).as_view().loot.is_empty());
+}
+
+#[test]
+fn partially_used_infused_raindrop_sells_for_proportional_gold() {
+    use bota_core::{DOTA_ID, map_of};
+    use bota_proto::{AbilityId, HeroId, Order, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // SHOP-10: Partially used Infused Raindrop (1/6 charges) sells for proportional 18g.
+    let (mut srv10, [axe10, lina10]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .level(15)
+                .gold(2000)
+                .item(item("item_infused_raindrop")),
+            SeatSpec::dire(HeroId::LINA)
+                .at(ARENA_EAST)
+                .level(7)
+                .learn(AbilityId::DRAGON_SLAVE, 4),
+        ])
+        .build();
+    let home10 = map_of(DOTA_ID).fountains[0] + Vec2::from_ints(500, 500);
+    // Consume 5 of 6 charges via real magical spell damage >=75 spaced past Raindrop's 7s CD.
+    for _ in 0..5 {
+        srv10.hero(lina10).refresh();
+        srv10.hero(lina10).cast_on(AbilityId::DRAGON_SLAVE, axe10);
+        srv10.advance(secs(8.0));
+    }
+    let rd_slot = srv10
+        .view(axe10)
+        .slot_of(item("item_infused_raindrop"))
+        .unwrap();
+    assert_eq!(
+        srv10.view(axe10).items[usize::from(rd_slot.0)]
+            .unwrap()
+            .charges,
+        Some(1)
+    );
+    srv10.hero(axe10).at(home10);
+    let g_before = srv10.player(axe10).gold.unwrap();
+    srv10.hero(axe10).order(Order::Sell { slot: rd_slot });
+    assert_eq!(srv10.player(axe10).gold.unwrap() - g_before, 18);
+}
+
+#[test]
+fn dropped_cheese_exits_net_worth_and_hexed_hero_cannot_drop_items() {
+    use bota_proto::{AbilityId, EffectId, HeroId, ItemId, Order, Target, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // SHOP-16 & SHOP-21: Hexed hero cannot drop item; dropped Cheese contributes 0 to owner NW.
+    let (mut srv16, [axe16, lion16]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(ItemId::IRON_BRANCH)
+                .item(item("item_cheese")),
+            SeatSpec::dire(HeroId::LION)
+                .at(ARENA_WEST + Vec2::from_ints(200, 0))
+                .level(7)
+                .learn(AbilityId::HEX, 4),
+        ])
+        .build();
+    let nw_carrying = srv16.player(axe16).current_net_worth.unwrap();
+    let ch_slot = srv16.view(axe16).slot_of(item("item_cheese")).unwrap();
+    srv16.hero(axe16).order(Order::Put {
+        slot: ch_slot,
+        target: Target::Pos(ARENA_WEST + Vec2::from_ints(40, 0)),
+    });
+    srv16.wait_until(secs(1.0), "Cheese dropped", |s| {
+        !s.view_of(axe16).as_view().loot.is_empty()
+    });
+    assert!(srv16.player(axe16).current_net_worth.unwrap() <= nw_carrying - 500);
+
+    srv16.hero(lion16).cast_on(AbilityId::HEX, axe16);
+    srv16.wait_for_effect(axe16, EffectId::LION_VOODOO, secs(1.0));
+    let br_s = srv16.view(axe16).slot_of(ItemId::IRON_BRANCH).unwrap();
+    let _ = srv16.hero(axe16).try_order(Order::Put {
+        slot: br_s,
+        target: Target::Pos(ARENA_WEST + Vec2::from_ints(-40, 0)),
+    });
+    srv16.advance(ms(200));
+    assert!(srv16.view(axe16).slot_of(ItemId::IRON_BRANCH).is_some());
+}

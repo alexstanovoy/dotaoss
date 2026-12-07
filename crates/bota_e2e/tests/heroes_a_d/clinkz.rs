@@ -523,3 +523,47 @@ fn death_pact_under_ice_blast_only_increases_max_hp() {
         "Ice Blast prevents Death Pact HP gain"
     );
 }
+
+#[test]
+fn clinkz_level_1_death_pact_rejected_on_ancient_black_dragon() {
+    use bota_core::{DOTA_ID, NeutralKind};
+    use bota_proto::{AbilityId, HeroId, Order, Target, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms};
+    // CREEP-04: Level-1 Clinkz Death Pact rejected on real Ancient Black Dragon (level 6).
+    let (mut srv4, [clinkz, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::CLINKZ).learn(AbilityId::DEATH_PACT, 1),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    let (_, dragon_pos) = srv4.spawn_camp_neutral(clinkz, NeutralKind::BlackDragon);
+    srv4.hero(clinkz).at(dragon_pos + Vec2::from_ints(200, 0));
+    srv4.advance(ms(100));
+    let dragon = srv4
+        .find_unit(clinkz, |u| {
+            u.neutral_creep == Some(NeutralKind::BlackDragon.id())
+        })
+        .unwrap();
+    let pact_slot = srv4
+        .view(clinkz)
+        .abilities
+        .iter()
+        .position(|a| a.id == AbilityId::DEATH_PACT)
+        .map(|i| bota_proto::AbilitySlot(i as u8))
+        .unwrap();
+    let dragon_id = srv4.unit_view(dragon).id;
+    assert!(
+        !srv4
+            .hero(clinkz)
+            .try_order(Order::Cast {
+                slot: pact_slot,
+                target: Target::Unit(dragon_id),
+            })
+            .is_accepted(),
+        "CREEP-04: lvl 1 Clinkz Death Pact rejected on level-6 Black Dragon"
+    );
+}

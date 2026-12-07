@@ -2084,3 +2084,154 @@ fn illusion_rune_replaces_its_family_and_snapshots_the_heros_current_pools() {
         );
     }
 }
+
+#[test]
+fn amplify_damage_rune_amplifies_physical_quill_spray() {
+    use bota_core::{DOTA_ID, map_of};
+    use bota_proto::{
+        AbilityId, EffectId, EventKind, Fixed, HeroId, ItemId, Order, RuneKind, Target, Team,
+        UnitKind, Vec2,
+    };
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // COMB-21: Amplify Damage Rune (+15% Spell Amp) amplifies Bristleback physical Quill Spray.
+    let (mut srv21, [bb, sven21]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::BRISTLEBACK)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::QUILL_SPRAY, 4),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(ARENA_EAST)
+                .item(ItemId::HEART),
+        ])
+        .build();
+    srv21.start_game();
+    let sven21_in_bb = srv21
+        .find_unit(bb, |u| u.kind == UnitKind::Hero && u.team == Team::Dire)
+        .unwrap();
+    let sven21_id = srv21.unit_view(sven21_in_bb).id;
+    srv21.clear_events();
+    srv21.hero(bb).cast(AbilityId::QUILL_SPRAY);
+    srv21.advance(ms(300));
+    let base_quill = srv21
+        .events_for(bb)
+        .raw()
+        .iter()
+        .find_map(|e| match e.kind {
+            EventKind::Damaged { target, amount, .. } if target == sven21_id => Some(amount),
+            _ => None,
+        })
+        .unwrap();
+    // Wait for Quill stacks to wear off, pick up Amplify Damage Rune, cast fresh Quill Spray.
+    srv21.advance(secs(16.0));
+    let rspot = map_of(DOTA_ID)
+        .rune_spots
+        .iter()
+        .find(|r| r.kind == bota_core::RuneSpotKind::River)
+        .unwrap()
+        .at;
+    srv21.hero(bb).at(rspot + Vec2::from_ints(-80, 0));
+    srv21.hero(sven21).at(rspot + Vec2::from_ints(120, 0));
+    srv21.spawn_rune(RuneKind::AmplifyDamage, rspot);
+    srv21.advance(ms(100));
+    let rid = srv21
+        .view_of(bb)
+        .as_view()
+        .runes
+        .iter()
+        .find(|r| r.kind == RuneKind::AmplifyDamage && r.pos.within(rspot, Fixed::from_int(150)))
+        .unwrap()
+        .id;
+    srv21.hero(bb).order(Order::Take {
+        target: Target::Unit(rid),
+    });
+    srv21.wait_until(secs(3.0), "BB picks up Amplify Damage Rune", |s| {
+        s.view(bb).has_effect(EffectId::RUNE_AMPLIFY_DAMAGE)
+    });
+    srv21.hero(bb).refresh();
+    srv21.clear_events();
+    srv21.hero(bb).cast(AbilityId::QUILL_SPRAY);
+    srv21.advance(ms(300));
+    let amp_quill = srv21
+        .events_for(bb)
+        .raw()
+        .iter()
+        .find_map(|e| match e.kind {
+            EventKind::Damaged { target, amount, .. } if target == sven21_id => Some(amount),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        amp_quill > base_quill,
+        "COMB-21: Amplify Damage Rune amplifies physical Quill Spray ({base_quill} -> {amp_quill})"
+    );
+}
+
+#[test]
+fn regeneration_rune_damped_by_enemy_summon_damage() {
+    use bota_core::{DOTA_ID, map_of};
+    use bota_proto::{
+        AbilityId, DamageKind, Fixed, HeroId, Order, RuneKind, Target, Team, UnitKind, Vec2,
+    };
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // OBJ-17: Regeneration Rune is damped by enemy player-controlled summon (Lycan Wolf) damage.
+    let (mut srv17, [axe17, lycan17]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST).level(10),
+            SeatSpec::dire(HeroId::LYCAN)
+                .at(ARENA_EAST + Vec2::from_ints(400, 0))
+                .level(7)
+                .max_abilities(),
+        ])
+        .build();
+    srv17.start_game();
+    let rune_spot = map_of(DOTA_ID)
+        .rune_spots
+        .iter()
+        .find(|r| r.kind == bota_core::RuneSpotKind::River)
+        .unwrap()
+        .at;
+    srv17.hero(axe17).at(rune_spot + Vec2::from_ints(-120, 0));
+    srv17.hero(lycan17).at(rune_spot + Vec2::from_ints(350, 0));
+    srv17.hero(lycan17).cast(AbilityId::SUMMON_WOLVES);
+    srv17.wait_until(secs(1.5), "Dire Lycan Wolf spawns", |s| {
+        s.find_unit(lycan17, |u| {
+            u.kind == UnitKind::Summon && u.team == Team::Dire
+        })
+        .is_some()
+    });
+    let wolf17 = srv17
+        .find_unit(lycan17, |u| {
+            u.kind == UnitKind::Summon && u.team == Team::Dire
+        })
+        .unwrap();
+    srv17.hero(lycan17).damage_on(axe17, 600, DamageKind::Pure);
+    srv17.spawn_rune(RuneKind::Regeneration, rune_spot);
+    srv17.advance(ms(100));
+    let rune_id = srv17
+        .view_of(axe17)
+        .as_view()
+        .runes
+        .iter()
+        .find(|r| r.kind == RuneKind::Regeneration && r.pos.within(rune_spot, Fixed::from_int(150)))
+        .unwrap()
+        .id;
+    srv17.hero(axe17).order(Order::Take {
+        target: Target::Unit(rune_id),
+    });
+    srv17.wait_until(secs(3.0), "Axe picks up Regeneration Rune", |s| {
+        s.view(axe17).hp_regen > Fixed::from_int(40)
+    });
+    let regen_before = srv17.view(axe17).hp_regen;
+    let axe_for_lycan = srv17
+        .find_unit(lycan17, |u| {
+            u.kind == UnitKind::Hero && u.team == Team::Radiant
+        })
+        .unwrap();
+    srv17.unit(wolf17).attack(axe_for_lycan);
+    srv17.wait_until(secs(3.0), "Wolf hit damps Regeneration Rune", |s| {
+        s.view(axe17).hp_regen < regen_before / Fixed::from_int(2)
+    });
+}

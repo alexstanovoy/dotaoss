@@ -1052,3 +1052,119 @@ fn item_visibility_fog_redaction_invisible_events_replay_parity_and_invis_disjoi
         "Corrosive Haze retains Radiant vision on neutral creep from afar"
     );
 }
+
+#[test]
+fn holy_locket_heal_amp_does_not_amplify_physical_lifesteal() {
+    use bota_proto::{DamageKind, HeroId, ItemId, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // COMB-05: Holy Locket Outgoing Heal Amp does NOT amplify physical lifesteal.
+    let run_lifesteal = |with_locket: bool| -> i32 {
+        let mut axe_spec = SeatSpec::radiant(HeroId::AXE)
+            .at(ARENA_WEST)
+            .level(15)
+            .item(item("item_lifesteal"))
+            .item(item("item_rapier"));
+        if with_locket {
+            axe_spec = axe_spec.item(item("item_holy_locket"));
+        }
+        let (mut s, [axe, sven]) = TestServer::builder()
+            .arena_defaults()
+            .seats([
+                axe_spec,
+                SeatSpec::dire(HeroId::SVEN)
+                    .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                    .item(ItemId::HEART),
+            ])
+            .build();
+        let axe_for_sven = s
+            .find_unit(sven, |u| {
+                u.kind == UnitKind::Hero && u.team == Team::Radiant
+            })
+            .unwrap();
+        s.deal_damage_unit(sven, axe_for_sven, 1000, DamageKind::Pure);
+        s.hero(sven).stop();
+        let hp_before = s.view(axe).hp;
+        let sven_hp0 = s.view(sven).hp;
+        s.hero(axe).attack(sven);
+        s.wait_until(secs(2.0), "Axe lands physical hit on Sven", |srv| {
+            srv.view(sven).hp < sven_hp0
+        });
+        s.view(axe).hp - hp_before
+    };
+    let heal_plain = run_lifesteal(false);
+    let heal_locket = run_lifesteal(true);
+    assert!(
+        heal_plain >= 20,
+        "COMB-05 precondition: Morbid Mask heals ({heal_plain})"
+    );
+    assert!(
+        (heal_locket - heal_plain).abs() <= 4,
+        "COMB-05: Holy Locket must not boost physical lifesteal (plain={heal_plain}, locket={heal_locket})"
+    );
+}
+
+#[test]
+fn linkens_sphere_does_not_block_targeted_neutral_items() {
+    use bota_proto::HeroId;
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms};
+    // COMB-18: Linken's Sphere does NOT block targeted neutral items (`item_crippling_crossbow`).
+    let (mut srv18, [axe18, sven18]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_crippling_crossbow")),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(ARENA_EAST)
+                .item(item("item_sphere")),
+        ])
+        .build();
+    let sph = srv18.view(sven18).slot_of(item("item_sphere")).unwrap();
+    srv18
+        .hero(axe18)
+        .use_item_on(item("item_crippling_crossbow"), sven18);
+    srv18.advance(ms(500));
+    assert_eq!(
+        srv18.view(sven18).items[usize::from(sph.0)]
+            .unwrap()
+            .cooldown_left,
+        0,
+        "COMB-18: Linken's Sphere ignores targeted neutral item"
+    );
+}
+
+#[test]
+fn soul_ring_overflow_mana_survives_max_mana_drop() {
+    use bota_proto::{HeroId, ItemSlot, Order};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms};
+    let (mut srv24, [axe24, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_soul_ring"))
+                .item(item("item_energy_booster")),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv24.hero(axe24).refresh();
+    let max_m0 = srv24.view(axe24).max_mana;
+    let eb_slot = srv24
+        .view(axe24)
+        .slot_of(item("item_energy_booster"))
+        .unwrap();
+    srv24.hero(axe24).use_item(item("item_soul_ring"));
+    srv24.advance(ms(67));
+    assert_eq!(srv24.view(axe24).mana, max_m0 + 170);
+    srv24.hero(axe24).order(Order::Swap {
+        from: eb_slot,
+        to: ItemSlot(6),
+    });
+    srv24.advance(ms(67));
+    assert_eq!(srv24.view(axe24).max_mana, max_m0 - 250);
+    assert_eq!(
+        srv24.view(axe24).mana,
+        srv24.view(axe24).max_mana + 170,
+        "COMB-24: Soul Ring +170 overflow mana survives max_mana drop"
+    );
+}

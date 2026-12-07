@@ -459,3 +459,56 @@ fn astral_step_charges_dash_slow_pop_crit_no_cleave_purge_unseen_and_reset() {
     assert_eq!(sf.view(vsf).pos, start_pos);
     assert_eq!(sf.view(vsf).ability(AbilityId::ASTRAL_STEP).charges, 2);
 }
+
+#[test]
+fn void_spirit_shard_aether_remnant_true_sight_covers_gaze_segment() {
+    use bota_core::{DOTA_ID, move_towards};
+    use bota_proto::{AbilityId, AbilitySlot, Fixed, HeroId, Order, Target, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms, secs};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // VIS-05: Void Spirit Shard Aether Remnant True Sight covers gaze segment (620u from origin).
+    let (mut srv5, [vs, riki5]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::VOID_SPIRIT)
+                .at(RIVER)
+                .level(7)
+                .learn(AbilityId::AETHER_REMNANT, 4)
+                .shard(),
+            SeatSpec::dire(HeroId::RIKI)
+                .at(RIVER + Vec2::from_ints(565, -565))
+                .level(6)
+                .learn(AbilityId::CLOAK_AND_DAGGER, 1),
+        ])
+        .build();
+    srv5.advance(secs(5.0));
+    let riki_pos = srv5.view(riki5).pos;
+    let rem_start = move_towards(riki_pos, RIVER, Fixed::from_int(620));
+    srv5.hero(vs)
+        .at(move_towards(rem_start, RIVER, Fixed::from_int(200)));
+    srv5.advance(ms(100));
+    assert!(!srv5.can_see_seat(vs, riki5));
+    let rem_slot = srv5
+        .view(vs)
+        .abilities
+        .iter()
+        .position(|a| a.id == AbilityId::AETHER_REMNANT)
+        .map(|i| AbilitySlot(i as u8))
+        .unwrap();
+    srv5.hero(vs).order(Order::Cast {
+        slot: rem_slot,
+        target: Target::Vector {
+            start: rem_start,
+            end: riki_pos,
+        },
+    });
+    srv5.advance(ms(700));
+    srv5.hero(vs).at(Vec2::from_ints(3000, 3000));
+    srv5.advance(ms(500));
+    assert!(
+        srv5.can_see_seat(vs, riki5),
+        "VIS-05: Aether Remnant Shard True Sight reveals invisible Riki near gaze segment end"
+    );
+}

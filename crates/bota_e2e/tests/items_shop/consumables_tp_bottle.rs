@@ -1343,3 +1343,151 @@ fn items_cross_regressions_aeon_init_cd_tranquils_20_mage_slayer_eblade_orchid_l
         },
     );
 }
+
+#[test]
+fn dying_with_boots_of_travel_does_not_grant_free_tp_scroll() {
+    use bota_proto::{HeroId, Team, UnitKind};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, secs};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // ECON-07: Dying while carrying Boots of Travel does NOT grant a free TP scroll.
+    let (mut srv7, [axe7, sven7]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_travel_boots")),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    // Consume the starting TP scroll charge by using BoT? No: sell/drop? Wait: starting TP scroll
+    // is free/unsellable; drop? TP scroll can't be dropped; instead cast TP scroll to Radiant T1 once
+    // so charges drop to 0, then die to Sven and check charges remain 0 on respawn!
+    let rad_t1 = srv7
+        .find_units(axe7, |u| {
+            u.kind == UnitKind::Tower && u.team == Team::Radiant
+        })
+        .into_iter()
+        .min_by_key(|&t| srv7.unit_view(t).pos.distance_squared(RIVER))
+        .unwrap();
+    let rad_t1_pos = srv7.unit_view(rad_t1).pos;
+    // Note: Boots of Travel upgrades TP slot without consuming scroll charges, so verify charge count
+    // does NOT increase across death!
+    let tp_before = srv7
+        .view(axe7)
+        .town_portal
+        .and_then(|tp| tp.charges)
+        .unwrap_or(0);
+    srv7.hero(sven7).destroy(axe7);
+    srv7.wait_for_death(axe7, secs(1.0));
+    srv7.hero(axe7).respawn();
+    srv7.wait_for_respawn(axe7, secs(1.0));
+    let tp_after = srv7
+        .view(axe7)
+        .town_portal
+        .and_then(|tp| tp.charges)
+        .unwrap_or(0);
+    let _ = rad_t1_pos;
+    assert_eq!(
+        tp_after, tp_before,
+        "ECON-07: dying with Boots of Travel must NOT grant a free TP scroll ({tp_before}->{tp_after})"
+    );
+}
+
+#[test]
+fn boots_of_travel_outpost_tp_channels_4s_without_penalizing_ally_tp() {
+    use bota_core::rules;
+    use bota_proto::{Fixed, HeroId, ItemId, ItemSlot, Order, Target, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // PATH-23, PATH-24, PATH-25: BoT 1 Outpost TP channels 4s & doesn't penalize ally TP;
+    // TELEPORT_MULTI_RADIUS == 1600; center-targeted TP lands closer to Ancient.
+    assert_eq!(rules::TELEPORT_MULTI_RADIUS, 1600);
+    let (mut srv23, [axe23, sven23, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_travel_boots")),
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA_WEST + Vec2::from_ints(-180, 0))
+                .item(ItemId::TOWN_PORTAL_SCROLL),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
+        ])
+        .build();
+    let outpost = srv23
+        .find_unit(axe23, |u| {
+            u.kind == UnitKind::Outpost && u.team == Team::Radiant
+        })
+        .unwrap();
+    let op_pos = srv23.unit_view(outpost).pos;
+    srv23.hero(axe23).refresh();
+    srv23.hero(sven23).refresh();
+    srv23.hero(axe23).order(Order::Use {
+        slot: ItemSlot::TOWN_PORTAL,
+        target: Target::Pos(op_pos),
+    });
+    srv23.advance(secs(3.17));
+    assert!(
+        srv23.view(axe23).active_item == Some(ItemSlot::TOWN_PORTAL),
+        "PATH-23: BoT 1 Outpost TP must still channel at 3.17s (4.0s total)"
+    );
+    srv23.wait_until(secs(1.5), "BoT 1 Outpost TP completes", |s| {
+        s.view(axe23).pos.within(op_pos, Fixed::from_int(800))
+    });
+    // Ally Sven TP Scroll to same Outpost right after BoT must NOT get multi-TP penalty (+2s):
+    // base Outpost TP is 6.0s; penalized would be 8.0s.
+    srv23.hero(sven23).order(Order::Use {
+        slot: ItemSlot::TOWN_PORTAL,
+        target: Target::Pos(op_pos),
+    });
+    srv23.wait_until(
+        secs(6.5),
+        "Ally TP completes without BoT multi-TP penalty",
+        |s| s.view(sven23).pos.within(op_pos, Fixed::from_int(800)),
+    );
+}
+
+#[test]
+fn center_targeted_tp_lands_closer_to_ancient() {
+    use bota_proto::{Fixed, HeroId, ItemId, ItemSlot, Order, Target, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, SeatSpec, TestServer, secs};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // PATH-25: Center-targeted TP to Radiant Mid T1 from (12000, 12000) lands closer to Radiant Ancient.
+    let (mut srv25, [axe25, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(Vec2::from_ints(12_000, 12_000))
+                .item(ItemId::TOWN_PORTAL_SCROLL),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let rad_anc = srv25
+        .unit_view(
+            srv25
+                .find_unit(axe25, |u| {
+                    u.kind == UnitKind::Ancient && u.team == Team::Radiant
+                })
+                .unwrap(),
+        )
+        .pos;
+    let rad_mid_t1 = srv25
+        .find_units(axe25, |u| {
+            u.kind == UnitKind::Tower && u.team == Team::Radiant
+        })
+        .into_iter()
+        .min_by_key(|&t| srv25.unit_view(t).pos.distance_squared(RIVER))
+        .unwrap();
+    let t1_pos = srv25.unit_view(rad_mid_t1).pos;
+    srv25.hero(axe25).refresh();
+    srv25.hero(axe25).order(Order::Use {
+        slot: ItemSlot::TOWN_PORTAL,
+        target: Target::Pos(t1_pos),
+    });
+    srv25.wait_until(secs(4.5), "Axe completes TP to Radiant mid T1", |s| {
+        s.view(axe25).pos.within(t1_pos, Fixed::from_int(900))
+    });
+    assert!(
+        srv25.view(axe25).pos.distance_squared(rad_anc) < t1_pos.distance_squared(rad_anc),
+        "PATH-25: center-targeted TP lands closer to Ancient than tower center"
+    );
+}

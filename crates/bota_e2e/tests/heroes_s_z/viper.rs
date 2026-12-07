@@ -469,3 +469,46 @@ fn manual_poison_attack_matches_attack_windup_and_cadence() {
         "manual Poison Attack windup must match normal attack ({orb_dt:?} vs {attack_dt:?})"
     );
 }
+
+#[test]
+fn viper_corrosive_skin_does_not_reflect_back_into_blade_mail() {
+    use bota_proto::{AbilityId, EffectId, HeroId, ItemId};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // COMB-12: Viper Corrosive Skin (reflected=true) does NOT reflect back into Sven's Blade Mail.
+    let (mut srv12, [viper12, sven12]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VIPER)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::CORROSIVE_SKIN, 4)
+                .item(ItemId::HEART),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(ARENA_EAST)
+                .level(7)
+                .learn(AbilityId::STORM_BOLT, 1)
+                .item(item("item_blade_mail")),
+        ])
+        .build();
+    srv12.hero(sven12).refresh();
+    srv12.hero(sven12).use_item(item("item_blade_mail"));
+    srv12.advance(ms(67));
+    srv12.hero(sven12).cast_on(AbilityId::STORM_BOLT, viper12);
+    srv12.wait_until(secs(1.5), "Corrosive Skin procs on Sven", |s| {
+        s.view(sven12)
+            .has_effect(EffectId::VIPER_CORROSIVE_SKIN_SLOW)
+    });
+    srv12.hero(sven12).stop();
+    srv12.hero(viper12).stop();
+    let v_hp0 = srv12.view(viper12).hp;
+    let s_hp0 = srv12.view(sven12).hp;
+    srv12.advance(secs(2.0));
+    assert!(
+        s_hp0 - srv12.view(sven12).hp > 10,
+        "COMB-12 precondition: Corrosive Skin damaged Sven"
+    );
+    assert!(
+        srv12.view(viper12).hp >= v_hp0,
+        "COMB-12: reflected Corrosive Skin must not bounce back via Blade Mail"
+    );
+}

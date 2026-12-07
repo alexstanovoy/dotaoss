@@ -355,3 +355,33 @@ fn unstable_concoction_respects_break_and_lotus_reflection_for_corrosive_weaponr
     });
     assert!(!s2.view(alch2).has_effect(EffectId::CORROSIVE_WEAPONRY));
 }
+
+#[test]
+fn alchemist_gifted_scepter_adds_4200_ally_net_worth() {
+    use bota_proto::{HeroId, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms};
+    // ECON-09: Alchemist gifting Aghanim's Scepter increases ally Net Worth by 4200g (not 5800g).
+    let (mut srv9, [alch, axe9, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ALCHEMIST)
+                .at(ARENA_WEST)
+                .item(item("item_ultimate_scepter")),
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(120, 0)),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv9.start_game();
+    let nw0 = srv9.player(axe9).current_net_worth.unwrap();
+    let g0 = srv9.player(axe9).gold.unwrap();
+    srv9.hero(alch)
+        .use_item_on(item("item_ultimate_scepter"), axe9);
+    srv9.advance(ms(200));
+    let nw_delta = srv9.player(axe9).current_net_worth.unwrap() - nw0;
+    let g_delta = srv9.player(axe9).gold.unwrap() - g0;
+    assert_eq!(
+        nw_delta - g_delta,
+        4200,
+        "ECON-09: Alchemist gifted Scepter adds exactly 4200 NW"
+    );
+}

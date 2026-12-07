@@ -995,3 +995,79 @@ fn kez_grappling_claw_tree_flight_arbitration_banish_and_supernova_handoff() {
     // Ensure RuneKind import is exercised if needed (or remove unused).
     let _ = RuneKind::Illusion;
 }
+
+#[test]
+fn lotus_reflected_finger_triggers_caster_linkens_sphere() {
+    use bota_proto::{AbilityId, HeroId};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // COMB-09: Lotus-reflected Finger of Death triggers original caster Lion's Linken's Sphere.
+    let (mut srv9, [lion, sven9]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LION)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::FINGER_OF_DEATH, 1)
+                .item(item("item_sphere")),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(ARENA_EAST)
+                .item(item("item_lotus_orb")),
+        ])
+        .build();
+    srv9.hero(lion).refresh();
+    srv9.hero(sven9).refresh();
+    srv9.hero(sven9).use_item_on(item("item_lotus_orb"), sven9);
+    srv9.advance(ms(100));
+    let lion_hp0 = srv9.view(lion).hp;
+    srv9.hero(lion).cast_on(AbilityId::FINGER_OF_DEATH, sven9);
+    srv9.advance(secs(1.0));
+    assert!(
+        srv9.view(lion).hp >= lion_hp0,
+        "COMB-09: Lotus-reflected Finger blocked by Lion's Linken's Sphere"
+    );
+}
+
+#[test]
+fn banish_ignores_status_resistance_and_keeps_full_duration() {
+    use bota_proto::{AbilityId, EffectId, Fixed, HeroId};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // COMB-14: Astral Imprisonment (Banish) ignores 70% SR Bulldoze and keeps full 4.0s duration.
+    let (mut srv14, [od, sb]) = TestServer::builder()
+        .arena_defaults()
+        .facing_each_other()
+        .seats([
+            SeatSpec::radiant(HeroId::OBSIDIAN_DESTROYER)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::ASTRAL_IMPRISONMENT, 4),
+            SeatSpec::dire(HeroId::SPIRIT_BREAKER)
+                .at(ARENA_EAST)
+                .level(7)
+                .learn(AbilityId::BULLDOZE, 4),
+        ])
+        .build();
+    srv14.hero(od).refresh();
+    srv14.hero(sb).refresh();
+    srv14.hero(sb).cast(AbilityId::BULLDOZE);
+    srv14.advance(ms(100));
+    assert_eq!(srv14.view(sb).status_resist, Fixed::from_ratio(70, 100));
+    srv14.hero(od).cast_on(AbilityId::ASTRAL_IMPRISONMENT, sb);
+    srv14.wait_until(secs(1.0), "SB banished by Astral", |s| {
+        s.view(sb)
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::ASTRAL_IMPRISONMENT_PRISON)
+    });
+    let astral_left = srv14
+        .view(sb)
+        .effects
+        .iter()
+        .find(|e| e.id == EffectId::ASTRAL_IMPRISONMENT_PRISON)
+        .and_then(|e| e.ticks_left)
+        .unwrap();
+    // Full 4.0s = 120t (with 70% SR bug it would shrink to ~36t).
+    assert!(
+        astral_left >= 110,
+        "COMB-14: Banish must ignore 70% SR (got {astral_left}t left)"
+    );
+}

@@ -898,3 +898,46 @@ fn prognosticate_matches_spawned_power_runes_and_reveals_roshan_timer_to_team() 
     assert_eq!(s.view_of(foe).lairs[0].predicted_respawn_at, None);
     assert_eq!(s.full_view().lairs[0].predicted_respawn_at, rad_pred);
 }
+
+#[test]
+fn oracle_fortunes_end_rejects_direct_targeting_of_invulnerable_unit() {
+    use bota_proto::{AbilityId, HeroId, Order, StatusFlags, Target, Team, UnitKind};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // COMB-20: Oracle Fortune's End rejects direct targeting of invulnerable Cycloned enemy.
+    let (mut srv20, [oracle, sven20]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ORACLE)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::FORTUNES_END, 4)
+                .item(item("item_cyclone")),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv20.hero(oracle).use_item_on(item("item_cyclone"), sven20);
+    srv20.wait_until(secs(1.0), "Sven cycloned", |s| {
+        s.view(sven20).statuses.bits & StatusFlags::INVULNERABLE != 0
+    });
+    let fe_slot = srv20
+        .view(oracle)
+        .abilities
+        .iter()
+        .position(|a| a.id == AbilityId::FORTUNES_END)
+        .map(|i| bota_proto::AbilitySlot(i as u8))
+        .unwrap();
+    let sven20_in_oracle_view = srv20
+        .find_unit(oracle, |u| u.kind == UnitKind::Hero && u.team == Team::Dire)
+        .unwrap();
+    let sven20_id = srv20.unit_view(sven20_in_oracle_view).id;
+    assert!(
+        !srv20
+            .hero(oracle)
+            .try_order(Order::Cast {
+                slot: fe_slot,
+                target: Target::Unit(sven20_id),
+            })
+            .is_accepted(),
+        "COMB-20: Oracle Fortune's End rejects direct targeting of invulnerable unit"
+    );
+}

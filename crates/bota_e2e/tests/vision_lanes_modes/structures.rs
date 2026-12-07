@@ -1172,3 +1172,56 @@ fn backdoor_protection_tiers_damage_reduction_heal_rate_and_creep_linger() {
         shows_bd(srv, dire, rax)
     });
 }
+
+#[test]
+fn t4_tower_armor_scales_with_standing_allied_barracks() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{Fixed, HeroId, Team, UnitKind};
+    use bota_testkit::{SeatSpec, TestServer, ms};
+    // OBJ-01: T4 towers gain +4 bonus armor per standing allied barracks (21 + 6*4 = 45; drops to 41 when 1 falls).
+    let (mut srv, [axe, sven]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .immortal_structures(false)
+        .seats([SeatSpec::radiant(HeroId::AXE), SeatSpec::dire(HeroId::SVEN)])
+        .build();
+    let rad_barracks = srv.find_units(axe, |u| {
+        u.kind == UnitKind::Barracks && u.team == Team::Radiant
+    });
+    assert_eq!(
+        rad_barracks.len(),
+        6,
+        "OBJ-01: all 6 Radiant barracks stand"
+    );
+    let rad_anc_pos = srv
+        .find_unit(axe, |u| {
+            u.kind == UnitKind::Ancient && u.team == Team::Radiant
+        })
+        .map(|u| srv.unit_view(u).pos)
+        .unwrap();
+    let t4 = srv
+        .find_units(axe, |u| {
+            u.kind == UnitKind::Tower && u.team == Team::Radiant
+        })
+        .into_iter()
+        .min_by_key(|&t| srv.unit_view(t).pos.distance_squared(rad_anc_pos))
+        .unwrap();
+    assert_eq!(
+        srv.unit_view(t4).armor,
+        Fixed::from_int(45),
+        "OBJ-01: T4 tower with 6 allied barracks has 45 armor (21 + 6*4)"
+    );
+    let rax_for_sven = srv
+        .find_unit(sven, |u| {
+            u.kind == UnitKind::Barracks && u.team == Team::Radiant
+        })
+        .unwrap();
+    srv.hero(sven).destroy(rax_for_sven);
+    srv.advance(ms(100));
+    assert_eq!(
+        srv.unit_view(t4).armor,
+        Fixed::from_int(41),
+        "OBJ-01: destroying 1 allied barracks drops T4 armor by 4 (45 -> 41)"
+    );
+}

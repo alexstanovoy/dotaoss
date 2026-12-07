@@ -1261,3 +1261,57 @@ fn kill_credit_zero_damage_neutral_finish_streak_sf_souls_pudge_flesh_heap_and_e
         "every event and receipt survives frame roundtrip"
     );
 }
+
+#[test]
+fn neutral_creep_death_splits_xp_across_both_teams() {
+    use bota_core::{DOTA_ID, NeutralKind};
+    use bota_proto::{HeroId, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms};
+    // ECON-01: Neutral creep death splits XP equally across BOTH teams within 1500u.
+    let (mut srv1, [axe1, sven1]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .with_spectator()
+        .seats([SeatSpec::radiant(HeroId::AXE), SeatSpec::dire(HeroId::SVEN)])
+        .build();
+    let (_, khan_pos) = srv1.spawn_camp_neutral(axe1, NeutralKind::CentaurKhan);
+    srv1.hero(axe1).at(khan_pos + Vec2::from_ints(-200, 0));
+    srv1.hero(sven1).at(khan_pos + Vec2::from_ints(200, 0));
+    srv1.advance(ms(100));
+    let khan = srv1
+        .find_unit(axe1, |u| {
+            u.neutral_creep == Some(NeutralKind::CentaurKhan.id())
+        })
+        .unwrap();
+    let sven_xp0 = srv1.player(sven1).xp;
+    srv1.hero(axe1).destroy(khan);
+    srv1.advance(ms(100));
+    assert_eq!(
+        srv1.player(sven1).xp - sven_xp0,
+        45,
+        "ECON-01: Dire Sven within 1500u receives half XP (45/90) of Radiant-killed CentaurKhan"
+    );
+}
+
+#[test]
+fn enemy_fountain_kill_awards_enemy_team_kill_gold() {
+    use bota_proto::{HeroId, Team, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, secs};
+    // ECON-04: Hero killed by enemy Fountain credits enemy team kill gold.
+    let (mut srv4, [axe4, sven4]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let df_pos = srv4.unit_view(srv4.fountain(sven4, Team::Dire)).pos;
+    let sven_g0 = srv4.player(sven4).gold.unwrap();
+    srv4.hero(axe4).at(df_pos + Vec2::from_ints(-450, -450));
+    srv4.wait_for_death(axe4, secs(10.0));
+    assert!(
+        srv4.player(sven4).gold.unwrap() - sven_g0 >= 50,
+        "ECON-04: enemy Fountain kill must award enemy team kill gold"
+    );
+}

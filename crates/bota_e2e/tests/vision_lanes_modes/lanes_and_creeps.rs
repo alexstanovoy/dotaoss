@@ -976,3 +976,115 @@ fn creep_and_siege_target_priority_tiers_and_courier_ranking() {
         );
     }
 }
+
+#[test]
+fn lane_creep_levels_mana_early_speed_corners_and_attack_point_rules() {
+    use bota_core::{DOTA_ID, map_of, rules};
+    use bota_proto::Fixed;
+    // CREEP-03: Lane creep levels (3/3/5/4) and Ranged creep 500 mana + 0.75/s regen.
+    assert_eq!(bota_core::MELEE_CREEP.base_level, 3);
+    assert_eq!(bota_core::FLAGBEARER_CREEP.base_level, 3);
+    assert_eq!(bota_core::RANGED_CREEP.base_level, 5);
+    assert_eq!(bota_core::SIEGE_CREEP.base_level, 4);
+    assert_eq!(bota_core::RANGED_CREEP.max_mana, 500);
+    assert_eq!(
+        bota_core::RANGED_CREEP.mana_regen,
+        Fixed::from_ratio(3, 4 * rules::TICKS_PER_SECOND as i32)
+    );
+
+    // CREEP-12, CREEP-13, CREEP-17: Early creep speed last wave 15, multi-corner lanes, 467ms melee AP.
+    assert_eq!(rules::EARLY_CREEP_SPEED_LAST_WAVE, 15);
+    let dota = map_of(DOTA_ID);
+    assert!(dota.lane_corners[1].len() > 1 && dota.lane_corners[2].len() > 1);
+    assert_eq!(rules::MELEE_CREEP_ATTACK_POINT, 467);
+}
+
+#[test]
+fn wave_1_mid_melee_creep_ignores_hero_aggro_call() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms, secs};
+    // CREEP-05: Wave-1 Radiant mid melee creep ignores Dire hero aggro call even near Radiant mid T1.
+    let (mut srv5, [axe5, sven5]) = TestServer::builder()
+        .map(DOTA_ID)
+        .all_vision(true)
+        .seats([SeatSpec::radiant(HeroId::AXE), SeatSpec::dire(HeroId::SVEN)])
+        .build();
+    srv5.start_game();
+    srv5.wait_until(secs(2.0), "Wave-1 Radiant mid creeps spawn", |s| {
+        s.find_unit(axe5, |u| {
+            u.kind == UnitKind::CreepMelee && u.team == Team::Radiant
+        })
+        .is_some()
+    });
+    // Pick the Radiant mid melee creep closest to river/mid lane center (8192, 8192).
+    let mid = Vec2::from_ints(8192, 8192);
+    let wave1 = srv5
+        .find_units(axe5, |u| {
+            u.kind == UnitKind::CreepMelee && u.team == Team::Radiant
+        })
+        .into_iter()
+        .min_by_key(|&c| srv5.unit_view(c).pos.distance_squared(mid))
+        .unwrap();
+    let c_pos = srv5.unit_view(wave1).pos;
+    srv5.hero(sven5).at(c_pos + Vec2::from_ints(180, 0));
+    srv5.hero(axe5).at(c_pos + Vec2::from_ints(320, 0));
+    srv5.advance(ms(100));
+    srv5.hero(sven5).attack(axe5);
+    srv5.advance(ms(250));
+    let w1_id = srv5.unit_view(wave1).id;
+    let sven_id = srv5.view(sven5).id;
+    let aggro_on_sven = srv5
+        .view_of(axe5)
+        .as_view()
+        .aggro
+        .iter()
+        .any(|a| a.unit == w1_id && a.target == Some(sven_id));
+    assert!(
+        !aggro_on_sven,
+        "CREEP-05: Wave-1 lane creep must ignore hero aggro call"
+    );
+}
+
+#[test]
+fn flagbearer_mr_aura_scales_with_game_clock() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{Fixed, HeroId, Team, UnitKind};
+    use bota_testkit::{SeatSpec, TestServer, ms, secs};
+    // CREEP-11: Flagbearer MR aura scales dynamically with current game clock.
+    let (mut srv11, [axe11, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .all_vision(true)
+        .seats([SeatSpec::radiant(HeroId::AXE), SeatSpec::dire(HeroId::SVEN)])
+        .build();
+    srv11.start_game();
+    srv11.set_game_time(119);
+    srv11.wait_until(secs(3.0), "Radiant Flagbearer spawns", |s| {
+        s.find_unit(axe11, |u| {
+            u.kind == UnitKind::CreepFlagbearer && u.team == Team::Radiant
+        })
+        .is_some()
+    });
+    let flag = srv11
+        .find_unit(axe11, |u| {
+            u.kind == UnitKind::CreepFlagbearer && u.team == Team::Radiant
+        })
+        .unwrap();
+    let flag_pos = srv11.unit_view(flag).pos;
+    let ally_creep = srv11
+        .find_unit(axe11, |u| {
+            u.kind == UnitKind::CreepMelee
+                && u.team == Team::Radiant
+                && u.pos.within(flag_pos, Fixed::from_int(700))
+        })
+        .unwrap();
+    let mr_early = srv11.unit_view(ally_creep).magic_resist;
+    srv11.set_game_time(119 + 30 * 60);
+    srv11.advance(ms(200));
+    assert!(srv11.try_unit_view(flag).is_some());
+    let mr_late = srv11.unit_view(ally_creep).magic_resist;
+    assert!(
+        mr_late > mr_early,
+        "CREEP-11: Flagbearer MR aura must scale with game clock ({mr_early:?} -> {mr_late:?})"
+    );
+}

@@ -586,3 +586,32 @@ fn assassinate_lands_its_attack_at_each_ranks_item_potency() {
         );
     }
 }
+
+#[test]
+fn sniper_shrapnel_illuminates_point_1500u_away_at_night() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{AbilityId, HeroId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, secs};
+    // VIS-03: Sniper Shrapnel illuminates point 1500u away at Night.
+    let (mut srv3, [sniper, sven3]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .night()
+        .seats([
+            SeatSpec::radiant(HeroId::SNIPER)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::SHRAPNEL, 4),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(1500, 0)),
+        ])
+        .build();
+    assert!(!srv3.can_see_seat(sniper, sven3));
+    srv3.hero(sniper)
+        .cast_on(AbilityId::SHRAPNEL, ARENA_WEST + Vec2::from_ints(1500, 0));
+    srv3.wait_until(
+        secs(2.0),
+        "Shrapnel illuminates Dire Sven 1500u away",
+        |s| s.can_see_seat(sniper, sven3),
+    );
+}

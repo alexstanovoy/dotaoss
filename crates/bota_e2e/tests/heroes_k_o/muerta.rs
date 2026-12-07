@@ -464,3 +464,58 @@ fn supernatural_death_loss_rounds_down_and_aegis_keeps_all_stacks() {
         Some(1)
     );
 }
+
+#[test]
+fn muerta_physical_lifesteal_ignores_dead_shot_and_pierce_the_veil_converts_satanic() {
+    use bota_proto::{AbilityId, DamageKind, EffectId, HeroId, ItemId, Team, UnitKind};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // COMB-16: Physical lifesteal ignores magical Dead Shot; Pierce the Veil converts Satanic to spell lifesteal.
+    let (mut srv16, [muerta, sven16]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MUERTA)
+                .at(ARENA_WEST)
+                .level(18)
+                .learn(AbilityId::DEAD_SHOT, 4)
+                .learn(AbilityId::PIERCE_THE_VEIL, 3)
+                .item(item("item_satanic"))
+                .item(item("item_rapier")),
+            SeatSpec::dire(HeroId::SVEN)
+                .at(ARENA_EAST)
+                .item(ItemId::HEART)
+                .item(ItemId::HEART),
+        ])
+        .build();
+    let muerta_for_sven = srv16
+        .find_unit(sven16, |u| {
+            u.kind == UnitKind::Hero && u.team == Team::Radiant
+        })
+        .unwrap();
+    srv16.deal_damage_unit(sven16, muerta_for_sven, 1200, DamageKind::Pure);
+    srv16.hero(sven16).stop();
+    srv16.hero(muerta).stop();
+    let m_hp0 = srv16.view(muerta).hp;
+    let s_hp0 = srv16.view(sven16).hp;
+    srv16.hero(muerta).cast_on(AbilityId::DEAD_SHOT, sven16);
+    srv16.wait_until(secs(2.0), "Dead Shot hits Sven", |s| {
+        s.view(sven16).hp < s_hp0
+    });
+    assert!(
+        srv16.view(muerta).hp - m_hp0 <= 15,
+        "COMB-16: Satanic physical lifesteal must not heal from magical Dead Shot"
+    );
+    srv16.hero(muerta).cast(AbilityId::PIERCE_THE_VEIL);
+    srv16.wait_until(secs(1.0), "Muerta enters Pierce the Veil", |s| {
+        s.view(muerta).has_effect(EffectId::PIERCE_THE_VEIL)
+    });
+    let m_hp1 = srv16.view(muerta).hp;
+    let s_hp1 = srv16.view(sven16).hp;
+    srv16.hero(muerta).attack(sven16);
+    srv16.wait_until(secs(2.0), "Pierce the Veil magical attack hits Sven", |s| {
+        s.view(sven16).hp < s_hp1
+    });
+    assert!(
+        srv16.view(muerta).hp - m_hp1 >= 50,
+        "COMB-16: Pierce the Veil converts Satanic physical lifesteal to spell lifesteal"
+    );
+}

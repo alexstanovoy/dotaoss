@@ -571,3 +571,28 @@ fn undying_abilities_work_on_non_undying_body_in_ability_draft() {
         .until_cast_within(secs(1.5));
     assert!(s.view(foe).has_effect(EffectId::UNDYING_BITE));
 }
+
+#[test]
+fn undying_ceaseless_dirge_auto_respawn_blocks_buyback() {
+    use bota_proto::{DamageKind, HeroId, Order, Team, UnitKind};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, secs};
+    // ECON-08: Undying Ceaseless Dirge 2.0s auto-respawn blocks Order::Buyback.
+    let (mut srv8, [undying, sven8]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::UNDYING).at(ARENA_WEST).gold(5000),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let und_for_sven = srv8
+        .find_unit(sven8, |u| {
+            u.kind == UnitKind::Hero && u.team == Team::Radiant
+        })
+        .unwrap();
+    srv8.deal_damage_unit(sven8, und_for_sven, 3000, DamageKind::Pure);
+    srv8.wait_for_death(undying, secs(1.0));
+    assert!(
+        !srv8.hero(undying).try_order(Order::Buyback).is_accepted(),
+        "ECON-08: Ceaseless Dirge auto-respawn blocks buyback"
+    );
+}

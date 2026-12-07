@@ -397,3 +397,35 @@ fn duel_ignores_caster_status_resistance() {
     );
     assert_eq!(lc_left, foe_left);
 }
+
+#[test]
+fn force_staff_blocked_on_legion_commander_during_duel() {
+    use bota_proto::{AbilityId, EffectId, HeroId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // PATH-18: Force Staff blocked on Legion Commander during Duel.
+    let (mut srv18, [lc, cm18, sven18]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LEGION_COMMANDER)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::DUEL, 1),
+            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN)
+                .at(ARENA_WEST + Vec2::from_ints(-150, 0))
+                .item(item("item_force_staff")),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(120, 0)),
+        ])
+        .build();
+    srv18.hero(lc).cast_on(AbilityId::DUEL, sven18);
+    srv18.wait_until(secs(1.0), "LC enters Duel", |s| {
+        s.view(lc).has_effect(EffectId::DUEL)
+    });
+    let lc_pos0 = srv18.view(lc).pos;
+    srv18.hero(cm18).use_item_on(item("item_force_staff"), lc);
+    srv18.advance(secs(0.7));
+    assert_eq!(
+        srv18.view(lc).pos,
+        lc_pos0,
+        "PATH-18: Force Staff must not push Legion Commander out of Duel"
+    );
+}

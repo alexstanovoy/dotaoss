@@ -1309,3 +1309,77 @@ fn spawn_modifiers_seed_selected_teams_kinds_waves_camps_structures_and_survive_
         "neutral spawn modifier doubles Kobold max HP (got {kobold_hp})"
     );
 }
+
+#[test]
+fn negative_magic_resistance_is_not_clamped_at_minus_100_pct() {
+    use bota_proto::{AbilityId, Fixed, HeroId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, secs};
+    // COMB-11: Negative Magic Resistance is NOT clamped at -100%
+    // (Elder Titan Astral Spirit Natural Order + Pugna Decrepify + Skywrath Ancient Seal + AA Ice Vortex).
+    let (mut srv11, [et, pugna, sky, aa, sven11]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::ELDER_TITAN)
+                .at(ARENA_WEST + Vec2::from_ints(150, 0))
+                .level(7)
+                .learn(AbilityId::ANCESTRAL_SPIRIT, 1)
+                .learn(AbilityId::NATURAL_ORDER, 4),
+            SeatSpec::radiant(HeroId::PUGNA)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::DECREPIFY, 4),
+            SeatSpec::radiant(HeroId::SKYWRATH_MAGE)
+                .at(ARENA_WEST + Vec2::from_ints(-150, 0))
+                .level(7)
+                .learn(AbilityId::ANCIENT_SEAL, 4),
+            SeatSpec::radiant(HeroId::ANCIENT_APPARITION)
+                .at(ARENA_WEST + Vec2::from_ints(0, 150))
+                .level(7)
+                .learn(AbilityId::ICE_VORTEX, 4),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(220, 0)),
+        ])
+        .build();
+    srv11.hero(et).refresh();
+    srv11.hero(pugna).refresh();
+    srv11.hero(sky).refresh();
+    srv11.hero(aa).refresh();
+    let sven11_pos = srv11.view(sven11).pos;
+    srv11
+        .hero(et)
+        .cast_on(AbilityId::ANCESTRAL_SPIRIT, sven11_pos);
+    srv11.hero(pugna).cast_on(AbilityId::DECREPIFY, sven11);
+    srv11.hero(sky).cast_on(AbilityId::ANCIENT_SEAL, sven11);
+    srv11.hero(aa).cast_on(AbilityId::ICE_VORTEX, sven11_pos);
+    srv11.wait_until(secs(2.0), "Sven MR drops below -100%", |s| {
+        s.view(sven11).magic_resist < Fixed::from_int(-1)
+    });
+}
+
+#[test]
+fn minimum_attack_speed_floors_at_base_minus_80() {
+    use bota_core::hero_def;
+    use bota_proto::{AbilityId, HeroId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // COMB-25: Minimum Attack Speed = max(10, BaseAS + max(IAS, -80)) -> Lifestealer (BaseAS=120) floors at 40.
+    assert_eq!(
+        hero_def(HeroId::LIFE_STEALER).unwrap().unit.attack_speed,
+        120
+    );
+    let (mut srv25, [ls, ench]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::LIFE_STEALER).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::ENCHANTRESS)
+                .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                .level(18)
+                .learn(AbilityId::UNTOUCHABLE, 3)
+                .item(item("item_shivas_guard")),
+        ])
+        .build();
+    srv25.hero(ls).attack(ench);
+    srv25.wait_until(
+        secs(1.5),
+        "Untouchable + Shiva slows Lifestealer to AS floor 40",
+        |s| s.view(ls).attack_speed == 40,
+    );
+}

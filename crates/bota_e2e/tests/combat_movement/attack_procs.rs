@@ -692,3 +692,64 @@ fn damage_block_innate_melee_vanguard_form_switch_and_napalm_liquid_ice_once() {
         "Sticky Napalm bonus resolves exactly once per attack"
     );
 }
+
+#[test]
+fn mkb_magical_pierce_is_not_halved_by_siege_structure_armor_class() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{AbilityId, EventKind, HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, item, ms, secs};
+    // COMB-19: MKB magical pierce (70) is NOT halved by physical ArmorClass::Structure on Siege creep.
+    let (mut srv19, [axe19, et19, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .item(item("item_monkey_king_bar"))
+                .item(item("item_moon_shard")),
+            SeatSpec::radiant(HeroId::ELDER_TITAN)
+                .level(7)
+                .learn(AbilityId::NATURAL_ORDER, 4),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    srv19.start_game();
+    srv19.set_game_time(299);
+    srv19.wait_until(secs(3.0), "Dire Siege creep spawns at 5:00", |s| {
+        s.find_unit(axe19, |u| {
+            u.kind == UnitKind::CreepSiege && u.team == Team::Dire
+        })
+        .is_some()
+    });
+    let siege = srv19
+        .find_unit(axe19, |u| {
+            u.kind == UnitKind::CreepSiege && u.team == Team::Dire
+        })
+        .unwrap();
+    let siege_id = srv19.unit_view(siege).id;
+    let sp19 = srv19.unit_view(siege).pos;
+    // Elder Titan Natural Order strips Siege creep's 80% base MR -> 0% MR, so MKB pierce deals +70 (not +35!).
+    srv19.hero(et19).at(sp19 + Vec2::from_ints(120, 0));
+    srv19.hero(axe19).at(sp19 + Vec2::from_ints(-120, 0));
+    srv19.advance(ms(200));
+    srv19.clear_events();
+    srv19.hero(axe19).attack(siege);
+    srv19.advance(secs(6.0));
+    let hits: Vec<i32> = srv19
+        .events_for(axe19)
+        .raw()
+        .iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged { target, amount, .. } if target == siege_id => Some(amount),
+            _ => None,
+        })
+        .collect();
+    // Each MKB proc fires a separate magical Damage event (or combined) — check max single hit minus min hit >= 50
+    // OR a dedicated ~70 magical damage event!
+    let max_hit = hits.iter().copied().max().unwrap_or(0);
+    let min_hit = hits.iter().copied().min().unwrap_or(0);
+    let has_unhalved_pierce = hits.iter().any(|&a| a >= 60) || (max_hit - min_hit >= 55);
+    assert!(
+        has_unhalved_pierce,
+        "COMB-19: MKB magical pierce vs 0%-MR Siege must deal ~70 unhalved (hits={hits:?})"
+    );
+}

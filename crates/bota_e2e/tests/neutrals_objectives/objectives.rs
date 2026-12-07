@@ -1332,3 +1332,227 @@ fn a_glyph_fortifies_the_buildings_and_leaves_a_held_outpost_bare() {
         "Shrine is not fortified by Glyph"
     );
 }
+
+#[test]
+fn objective_rules_roshan_decay_lotus_schedule_fountain_and_silenced_channels() {
+    use bota_core::{DOTA_ID, ability_def, rules, rules_for};
+    use bota_proto::{AbilityId, LotusTier, RulePreset};
+    // OBJ-03: Roshan respawn decay floors [300s, 180s] -> (5)=[300,420], (7)=[300,300].
+    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(5), [300, 420]);
+    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(7), [300, 300]);
+
+    // OBJ-05: Lotus Pool upgrade follows 4-tier 7.42a neutral schedule (Healing through 49:00,
+    // jumping directly to Greater at 50:00 — verified in live Dota 7.42a build 6997).
+    let sched = rules::Schedule::of(rules_for(DOTA_ID, RulePreset::Default).pregame_ticks);
+    assert_eq!(
+        bota_core::grown_at(sched.at_minute(36), sched),
+        LotusTier::Healing
+    );
+    assert_eq!(
+        bota_core::grown_at(sched.at_minute(49), sched),
+        LotusTier::Healing
+    );
+    assert_eq!(
+        bota_core::grown_at(sched.at_minute(50), sched),
+        LotusTier::Greater
+    );
+
+    // OBJ-15: Fountain attack damage is 290 with 20 spread.
+    assert_eq!(
+        (
+            bota_core::FOUNTAIN.damage,
+            bota_core::FOUNTAIN.damage_spread
+        ),
+        (290, 20)
+    );
+
+    // OBJ-16: LAMP_USE and TWIN_GATE_WARP declare cast_while_silenced = true.
+    assert!(
+        ability_def(AbilityId::LAMP_USE)
+            .unwrap()
+            .cast_while_silenced()
+    );
+    assert!(
+        ability_def(AbilityId::TWIN_GATE_WARP)
+            .unwrap()
+            .cast_while_silenced()
+    );
+}
+
+#[test]
+fn contested_shrine_regresses_at_2x_and_shares_countdown() {
+    use bota_proto::{EffectId, HeroId, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // OBJ-04: Contested Shrine regresses at 2x and unowned countdown continues when other team stands alone.
+    let (mut srv4, [axe4, sven4]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv4.start_game();
+    srv4.set_game_time(418);
+    let shrine = srv4
+        .find_unit(axe4, |u| u.kind == UnitKind::Shrine)
+        .unwrap();
+    let shrine_pos = srv4.unit_view(shrine).pos;
+    // Stand in vision of the Shrine (outside its 300u gather radius) so SHRINE_READY is not fog-redacted.
+    srv4.hero(axe4).at(shrine_pos + Vec2::from_ints(500, 0));
+    srv4.wait_until(secs(4.0), "Shrine becomes ready at 7:00", |s| {
+        s.unit_view(shrine).has_effect(EffectId::SHRINE_READY)
+    });
+    srv4.hero(axe4).at(shrine_pos + Vec2::from_ints(50, 0));
+    srv4.advance(secs(2.0));
+    let after_rad = srv4.unit_view(shrine).gathering.unwrap().progress;
+    assert!(
+        after_rad >= 55,
+        "OBJ-04: Radiant charged Shrine ({after_rad})"
+    );
+
+    srv4.hero(sven4).at(shrine_pos + Vec2::from_ints(-50, 0));
+    srv4.advance(ms(333));
+    let after_contested = srv4.unit_view(shrine).gathering.map_or(0, |g| g.progress);
+    let contested_drop = after_rad.saturating_sub(after_contested);
+    srv4.hero(axe4).at(ARENA_WEST);
+    srv4.advance(ms(333));
+    let after_dire_alone = srv4.unit_view(shrine).gathering.map_or(0, |g| g.progress);
+    assert!(
+        contested_drop >= 18 && after_dire_alone > after_contested,
+        "OBJ-04: 2x contested regression (drop={contested_drop}) & Dire continues shared countdown ({after_contested}->{after_dire_alone})"
+    );
+}
+
+#[test]
+fn spirit_bear_and_summons_channel_map_objectives() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{AbilityId, HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, secs};
+    // 1. Spirit Bear channels Outpost CAPTURE on Dire Outpost (unlock Outposts by destroying Dire Mid T1+T2).
+    let (mut srv9, [ld9, lycan9, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .immortal_structures(false)
+        .seats([
+            SeatSpec::radiant(HeroId::LONE_DRUID)
+                .at(ARENA_WEST)
+                .level(7)
+                .max_abilities(),
+            SeatSpec::radiant(HeroId::LYCAN)
+                .at(ARENA_WEST + Vec2::from_ints(-180, 0))
+                .level(7)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv9.start_game();
+    // Destroy Dire T1 & T2 towers closest to mid river so Dire Outposts unlock for capture.
+    let mid9 = Vec2::from_ints(8192, 8192);
+    let mut dire_towers: Vec<_> =
+        srv9.find_units(ld9, |u| u.kind == UnitKind::Tower && u.team == Team::Dire);
+    dire_towers.sort_by_key(|&t| srv9.unit_view(t).pos.distance_squared(mid9));
+    for t in dire_towers.into_iter().take(2) {
+        srv9.hero(ld9).destroy(t);
+    }
+    srv9.hero(ld9).cast(AbilityId::SPIRIT_BEAR);
+    srv9.hero(lycan9).cast(AbilityId::SUMMON_WOLVES);
+    srv9.wait_until(secs(2.0), "Spirit Bear & Wolf spawn", |s| {
+        s.find_unit(ld9, |u| u.kind == UnitKind::CreepHero)
+            .is_some()
+            && s.find_unit(lycan9, |u| u.kind == UnitKind::Summon)
+                .is_some()
+    });
+    let bear = srv9
+        .find_unit(ld9, |u| u.kind == UnitKind::CreepHero)
+        .unwrap();
+    let wolf = srv9
+        .find_unit(lycan9, |u| u.kind == UnitKind::Summon)
+        .unwrap();
+    // 1. Spirit Bear channels Outpost CAPTURE on Dire Outpost.
+    let dire_op = srv9
+        .find_unit(ld9, |u| u.kind == UnitKind::Outpost && u.team == Team::Dire)
+        .unwrap();
+    let dire_op_pos = srv9.unit_view(dire_op).pos;
+    srv9.unit(bear).at(dire_op_pos + Vec2::from_ints(-120, 0));
+    srv9.unit(bear).attack(dire_op);
+    srv9.wait_until(secs(1.5), "Spirit Bear channels Outpost capture", |s| {
+        s.unit_view(bear)
+            .channel
+            .is_some_and(|c| c.ability == AbilityId::CAPTURE)
+    });
+    // 2. Spirit Bear channels Watcher LAMP_USE.
+    let watcher9 = srv9
+        .find_unit(ld9, |u| u.kind == UnitKind::Watcher)
+        .unwrap();
+    let w9_pos = srv9.unit_view(watcher9).pos;
+    srv9.unit(bear).at(w9_pos + Vec2::from_ints(-90, 0));
+    srv9.unit(bear).attack(watcher9);
+    srv9.wait_until(secs(1.5), "Spirit Bear channels Watcher lamp", |s| {
+        s.unit_view(bear)
+            .channel
+            .is_some_and(|c| c.ability == AbilityId::LAMP_USE)
+    });
+    // 3. Both Spirit Bear and Lycan Wolf channel Twin Gate TWIN_GATE_WARP.
+    let gate9_ld = srv9
+        .find_unit(ld9, |u| u.kind == UnitKind::TwinGate)
+        .unwrap();
+    let gate9_pos = srv9.unit_view(gate9_ld).pos;
+    let gate9_ly = srv9
+        .find_unit(lycan9, |u| {
+            u.kind == UnitKind::TwinGate && u.pos == gate9_pos
+        })
+        .unwrap();
+    srv9.unit(bear).at(gate9_pos + Vec2::from_ints(0, -140));
+    srv9.unit(wolf).at(gate9_pos + Vec2::from_ints(140, 0));
+    srv9.unit(bear).attack(gate9_ld);
+    srv9.unit(wolf).attack(gate9_ly);
+    srv9.wait_until(
+        secs(1.5),
+        "Spirit Bear & Lycan Wolf channel Twin Gate",
+        |s| {
+            s.unit_view(bear)
+                .channel
+                .is_some_and(|c| c.ability == AbilityId::TWIN_GATE_WARP)
+                && s.unit_view(wolf)
+                    .channel
+                    .is_some_and(|c| c.ability == AbilityId::TWIN_GATE_WARP)
+        },
+    );
+}
+
+#[test]
+fn watcher_state_change_cancels_competing_enemy_channel() {
+    use bota_proto::{HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // OBJ-13: Watcher state change cancels competing enemy channel.
+    let (mut srv13, [axe13, sven13]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv13.start_game();
+    let w_rad = srv13
+        .find_unit(axe13, |u| u.kind == UnitKind::Watcher)
+        .unwrap();
+    let w_pos = srv13.unit_view(w_rad).pos;
+    let w_dire = srv13
+        .find_unit(sven13, |u| u.kind == UnitKind::Watcher && u.pos == w_pos)
+        .unwrap();
+    srv13.hero(axe13).at(w_pos + Vec2::from_ints(-90, 0));
+    srv13.hero(sven13).at(w_pos + Vec2::from_ints(90, 0));
+    srv13.hero(axe13).attack(w_rad);
+    srv13.advance(ms(350));
+    srv13.hero(sven13).attack(w_dire);
+    srv13.wait_until(secs(2.0), "Radiant lights Watcher first", |s| {
+        s.unit_view(w_rad).lit_for == Some(Team::Radiant)
+    });
+    srv13.advance(secs(1.0));
+    assert_eq!(
+        srv13.unit_view(w_rad).lit_for,
+        Some(Team::Radiant),
+        "OBJ-13: Dire's competing channel must cancel when Radiant lights the Watcher"
+    );
+}

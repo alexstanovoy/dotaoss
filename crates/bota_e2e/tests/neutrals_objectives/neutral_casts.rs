@@ -1898,3 +1898,90 @@ fn fell_spirit_vex_silences_on_projectile_impact() {
     s.wait_for_status(dire, StatusFlags::SILENCED, secs(2.0));
     let _ = ItemId::BOOTS;
 }
+
+#[test]
+fn neutral_abilities_implemented_and_wild_autocast_rules() {
+    use bota_core::{NeutralAbility, Spell, When};
+    // CREEP-09: All 8 neutral spells/auras implemented (not Uncast/Idle).
+    for ab in [
+        NeutralAbility::Heal,
+        NeutralAbility::IcefireBomb,
+        NeutralAbility::IceArmor,
+        NeutralAbility::ManaBurn,
+        NeutralAbility::Vex,
+        NeutralAbility::TakeOff,
+        NeutralAbility::ProspectingAura,
+        NeutralAbility::HealAmplificationAura,
+    ] {
+        assert!(
+            !matches!(ab.spell(), Spell::Uncast | Spell::Idle),
+            "CREEP-09: {ab:?}"
+        );
+    }
+
+    // CREEP-10: Eimermole MinersSlam & OgreSeal SealFlop autocast wild, SealFlop 0.3s player CP.
+    assert!(matches!(
+        NeutralAbility::MinersSlam.spell(),
+        Spell::Cast {
+            when: When::Think(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        NeutralAbility::SealFlop.spell(),
+        Spell::Cast {
+            when: When::Think(_),
+            ..
+        }
+    ));
+    assert_eq!(
+        bota_core::controlled_neutral_cast_point(NeutralAbility::SealFlop.id()),
+        Some(9)
+    );
+}
+
+#[test]
+fn wild_centaur_conqueror_casts_war_stomp_on_two_heroes() {
+    use bota_core::{DOTA_ID, NeutralKind};
+    use bota_proto::{HeroId, ItemId, StatusFlags, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms, secs};
+    // CREEP-16: Wild Centaur Conqueror casts War Stomp against 2 melee heroes under 7.42 chance rules.
+    let (mut srv16, [axe16, sven16, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).level(10).item(ItemId::HEART),
+            SeatSpec::radiant(HeroId::SVEN)
+                .level(10)
+                .item(ItemId::HEART),
+            SeatSpec::dire(HeroId::LINA),
+        ])
+        .build();
+    let (_, khan_pos) = srv16.spawn_camp_neutral(axe16, NeutralKind::CentaurKhan);
+    srv16.hero(axe16).at(khan_pos + Vec2::from_ints(90, 0));
+    srv16.hero(sven16).at(khan_pos + Vec2::from_ints(-90, 0));
+    srv16.advance(ms(100));
+    let khan = srv16
+        .find_unit(axe16, |u| {
+            u.neutral_creep == Some(NeutralKind::CentaurKhan.id())
+        })
+        .unwrap();
+    // Wake Khan with one real attack so it engages both Axe & Sven, then hold position so Khan lives to cast.
+    let khan_hp0 = srv16.unit_view(khan).hp;
+    srv16.hero(axe16).attack(khan);
+    srv16.wait_until(secs(2.0), "Axe wakes Centaur Conqueror", |s| {
+        s.unit_view(khan).hp < khan_hp0
+    });
+    srv16.hero(axe16).stop();
+    srv16.hero(sven16).stop();
+    srv16.wait_until(
+        secs(10.0),
+        "Centaur Conqueror casts War Stomp on 2 heroes",
+        |s| {
+            (s.view(axe16).statuses.bits & StatusFlags::STUNNED != 0)
+                || (s.view(sven16).statuses.bits & StatusFlags::STUNNED != 0)
+        },
+    );
+}

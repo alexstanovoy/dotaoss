@@ -813,3 +813,292 @@ fn spell_immunity_tracking_bkb_dormant_debuff_courier_splash_and_physical_concoc
         "non-piercing Concoction stun must not stun through BKB Avatar"
     );
 }
+
+#[test]
+fn illusion_attack_on_non_backdoor_tower_takes_structure_penalty() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, secs};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // COMB-01: Illusions deal 40% damage (-60% structure penalty) to Tier 1 tower outside backdoor.
+    let (mut srv1, [axe1, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .immortal_structures(false)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .level(15)
+                .item(item("item_manta")),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    let dire_t1 = srv1
+        .find_units(axe1, |u| u.kind == UnitKind::Tower && u.team == Team::Dire)
+        .into_iter()
+        .min_by_key(|&t| srv1.unit_view(t).pos.distance_squared(RIVER))
+        .unwrap();
+    let t1_pos = srv1.unit_view(dire_t1).pos;
+    srv1.hero(axe1).at(t1_pos + Vec2::from_ints(-180, 0));
+    let hp0 = srv1.unit_view(dire_t1).hp;
+    srv1.hero(axe1).attack(dire_t1);
+    srv1.wait_until(secs(2.0), "Real Axe hits Dire T1 once", |s| {
+        s.unit_view(dire_t1).hp < hp0
+    });
+    let hero_dealt = hp0 - srv1.unit_view(dire_t1).hp;
+    srv1.hero(axe1).stop();
+    srv1.hero(axe1).use_item(item("item_manta"));
+    srv1.wait_until(secs(1.0), "Manta illusions spawn", |s| {
+        s.find_unit(axe1, |u| {
+            u.kind == UnitKind::Hero && u.team == Team::Radiant && u.id != s.view(axe1).id
+        })
+        .is_some()
+    });
+    let illu = srv1
+        .find_unit(axe1, |u| {
+            u.kind == UnitKind::Hero && u.team == Team::Radiant && u.id != srv1.view(axe1).id
+        })
+        .unwrap();
+    // Move real Axe and second illusion away so ONLY `illu` attacks Dire T1.
+    srv1.hero(axe1).at(ARENA_WEST);
+    for other in srv1.find_units(axe1, |u| {
+        u.kind == UnitKind::Hero
+            && u.team == Team::Radiant
+            && u.id != srv1.view(axe1).id
+            && u.id != srv1.unit_view(illu).id
+    }) {
+        srv1.unit(other).move_to(ARENA_WEST);
+    }
+    let hp1 = srv1.unit_view(dire_t1).hp;
+    srv1.unit(illu).attack(dire_t1);
+    srv1.wait_until(secs(2.0), "Manta illusion hits Dire T1 once", |s| {
+        s.unit_view(dire_t1).hp < hp1
+    });
+    let illu_dealt = hp1 - srv1.unit_view(dire_t1).hp;
+    // Melee Manta illusion deals 33% outgoing * 40% vs structures = ~13.2% of hero_dealt.
+    // Without the -60% structure penalty it would be ~33% of hero_dealt!
+    assert!(
+        illu_dealt > 0 && illu_dealt * 5 <= hero_dealt,
+        "COMB-01: illusion attack on non-backdoor T1 must take -60% structure penalty (hero={hero_dealt}, illu={illu_dealt})"
+    );
+}
+
+#[test]
+fn illusions_keep_vengeance_aura_percent_base_damage_and_800_400_vision() {
+    use bota_proto::{AbilityId, Fixed, HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // COMB-06 & COMB-07: Illusions benefit from Vengeance Aura (% base dmg) & have 800/400 vision.
+    let (mut srv6, [axe6, vs6, _]) = TestServer::builder()
+        .arena_defaults()
+        .day()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .level(10)
+                .item(item("item_manta")),
+            SeatSpec::radiant(HeroId::VENGEFUL_SPIRIT)
+                .at(Vec2::from_ints(2500, 2500))
+                .level(7)
+                .learn(AbilityId::VENGEANCE_AURA, 4),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv6.hero(axe6).use_item(item("item_manta"));
+    srv6.wait_until(secs(1.0), "Manta illusion spawns", |s| {
+        s.find_unit(axe6, |u| {
+            u.kind == UnitKind::Hero
+                && u.hero == Some(HeroId::AXE)
+                && u.team == Team::Radiant
+                && u.id != s.view(axe6).id
+        })
+        .is_some()
+    });
+    let illu6 = srv6
+        .find_unit(axe6, |u| {
+            u.kind == UnitKind::Hero
+                && u.hero == Some(HeroId::AXE)
+                && u.team == Team::Radiant
+                && u.id != srv6.view(axe6).id
+        })
+        .unwrap();
+    let dmg_no_aura = srv6.unit_view(illu6).attack_damage;
+    assert_eq!(
+        srv6.unit_view(illu6).vision_radius,
+        Some(Fixed::from_int(800))
+    );
+    srv6.time_of_day(true);
+    srv6.advance(ms(150));
+    assert_eq!(
+        srv6.unit_view(illu6).vision_radius,
+        Some(Fixed::from_int(400))
+    );
+    let illu6_pos = srv6.unit_view(illu6).pos;
+    srv6.hero(vs6).at(illu6_pos + Vec2::from_ints(100, 0));
+    srv6.advance(ms(200));
+    assert!(
+        srv6.unit_view(illu6).attack_damage > dmg_no_aura,
+        "COMB-06: illusion keeps Vengeance Aura % base damage"
+    );
+}
+
+#[test]
+fn manual_orb_walk_does_not_aggro_enemy_lane_creeps() {
+    use bota_proto::{AbilityId, Fixed, HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // COMB-10: Manual orb-walk (Viper Poison Attack via Order::Cast) does NOT aggro enemy lane creep.
+    let (mut srv10, [viper, sven10]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::VIPER)
+                .at(ARENA_WEST)
+                .level(3)
+                .learn(AbilityId::POISON_ATTACK, 2),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv10.start_game();
+    srv10.set_game_time(360);
+    let rad_t1 = srv10
+        .find_units(viper, |u| {
+            u.kind == UnitKind::Tower && u.team == Team::Radiant
+        })
+        .into_iter()
+        .min_by_key(|&t| srv10.unit_view(t).pos.distance_squared(RIVER))
+        .unwrap();
+    let spot10 = srv10.unit_view(rad_t1).pos + Vec2::from_ints(750, 750);
+    srv10.hero(viper).at(spot10);
+    srv10.hero(sven10).at(spot10 + Vec2::from_ints(450, 0));
+    srv10.create_creeps(viper, true, spot10 + Vec2::from_ints(200, 120));
+    srv10.create_creeps(viper, false, spot10 + Vec2::from_ints(200, 200));
+    srv10.advance(ms(400));
+    let dire_creeps = srv10.find_units(viper, |u| {
+        u.kind == UnitKind::CreepMelee
+            && u.team == Team::Dire
+            && u.pos.within(spot10, Fixed::from_int(450))
+    });
+    assert!(!dire_creeps.is_empty());
+    let viper_id = srv10.view(viper).id;
+    srv10.hero(viper).cast_on(AbilityId::POISON_ATTACK, sven10);
+    for _ in 0..20 {
+        srv10.advance(ms(33));
+        let aggroed = dire_creeps.iter().any(|&c| {
+            let cid = srv10.unit_view(c).id;
+            srv10
+                .view_of(viper)
+                .as_view()
+                .aggro
+                .iter()
+                .any(|a| a.unit == cid && a.target == Some(viper_id))
+        });
+        assert!(
+            !aggroed,
+            "COMB-10: manual Poison Attack must not aggro enemy lane creeps"
+        );
+    }
+}
+
+#[test]
+fn illusion_copies_hp_percent_not_raw_hp() {
+    use bota_proto::{DamageKind, HeroId, Team, UnitKind};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // COMB-23 & COMB-24: Illusion copies HP% with 4 Vitality Boosters; Soul Ring +170 overflow survives max_mana drop.
+    let (mut srv23, [axe23, sven23]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_manta"))
+                .item(item("item_vitality_booster"))
+                .item(item("item_vitality_booster"))
+                .item(item("item_vitality_booster"))
+                .item(item("item_vitality_booster")),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let axe23_max = srv23.view(axe23).max_hp;
+    let axe23_for_sven = srv23
+        .find_unit(sven23, |u| {
+            u.kind == UnitKind::Hero && u.team == Team::Radiant
+        })
+        .unwrap();
+    srv23.deal_damage_unit(sven23, axe23_for_sven, axe23_max / 2, DamageKind::Pure);
+    srv23.hero(axe23).use_item(item("item_manta"));
+    srv23.wait_until(secs(1.0), "Manta illusion spawns", |s| {
+        s.find_unit(axe23, |u| {
+            u.kind == UnitKind::Hero && u.team == Team::Radiant && u.id != s.view(axe23).id
+        })
+        .is_some()
+    });
+    let illu23 = srv23
+        .find_unit(axe23, |u| {
+            u.kind == UnitKind::Hero && u.team == Team::Radiant && u.id != srv23.view(axe23).id
+        })
+        .unwrap();
+    let iv = srv23.unit_view(illu23);
+    let pct = iv.hp * 100 / iv.max_hp.max(1);
+    assert!(
+        (48..=52).contains(&pct),
+        "COMB-23: illusion copies ~50% HP not raw HP (got {}/{}, {pct}%)",
+        iv.hp,
+        iv.max_hp
+    );
+}
+
+#[test]
+fn attacking_allied_observer_ward_does_not_deaggro_tower() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{HeroId, ItemId, Order, Target, Team, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // COMB-28: A-clicking allied Observer Ward does NOT de-aggro Dire T1 off Axe.
+    let (mut srv28, [axe28, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .item(ItemId::OBSERVER_WARD)
+                .item(ItemId::HEART),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    let dt1 = srv28
+        .find_units(axe28, |u| u.kind == UnitKind::Tower && u.team == Team::Dire)
+        .into_iter()
+        .min_by_key(|&t| srv28.unit_view(t).pos.distance_squared(RIVER))
+        .unwrap();
+    let dt1_id = srv28.unit_view(dt1).id;
+    let dt1_pos = srv28.unit_view(dt1).pos;
+    srv28.hero(axe28).at(dt1_pos + Vec2::from_ints(-220, 0));
+    srv28.create_creeps(axe28, false, dt1_pos + Vec2::from_ints(-450, 0));
+    srv28
+        .hero(axe28)
+        .use_item_on(ItemId::OBSERVER_WARD, dt1_pos + Vec2::from_ints(-260, 120));
+    srv28.advance(ms(400));
+    let axe28_id = srv28.view(axe28).id;
+    let t1_target = |s: &TestServer| {
+        s.view_of(axe28)
+            .as_view()
+            .aggro
+            .iter()
+            .find(|a| a.unit == dt1_id)
+            .and_then(|a| a.target)
+    };
+    assert_eq!(t1_target(&srv28), Some(axe28_id));
+    let ward28 = srv28
+        .find_unit(axe28, |u| {
+            u.kind == UnitKind::Ward && u.team == Team::Radiant
+        })
+        .unwrap();
+    let ward28_id = srv28.unit_view(ward28).id;
+    let _ = srv28.hero(axe28).try_order(Order::Attack {
+        target: Target::Unit(ward28_id),
+    });
+    srv28.advance(ms(200));
+    assert_eq!(
+        t1_target(&srv28),
+        Some(axe28_id),
+        "COMB-28: A-clicking allied Observer Ward must not de-aggro tower"
+    );
+}

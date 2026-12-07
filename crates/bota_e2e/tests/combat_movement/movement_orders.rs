@@ -893,3 +893,559 @@ fn inventory_stack_merging_backpack_6s_mute_grace_and_stash_roundtrip() {
     s.hero(hero).move_item(stash0, ItemSlot(0));
     assert_eq!(s.view(hero).items[0].unwrap().id, mango);
 }
+
+fn find_flat_isolated_tree(
+    srv: &bota_testkit::TestServer,
+    seat: bota_testkit::SeatHandle,
+    clear_radius: i32,
+) -> (usize, bota_proto::Vec2) {
+    let statics = srv.session(seat).statics();
+    let terrain = statics.terrain();
+    let cells = bota_core::rules::GRID_CELLS;
+    let walkable = |p: bota_proto::Vec2| {
+        statics
+            .cell_of(p)
+            .is_some_and(|(cx, cy)| bota_core::cell_is_walkable(terrain[cy * cells + cx]))
+    };
+    let tier = |p: bota_proto::Vec2| statics.ground_tier(p);
+    let trees = statics.trees();
+    trees
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|&(_, p)| {
+            let front = p + bota_proto::Vec2::from_ints(-180, 0);
+            let behind = p + bota_proto::Vec2::from_ints(260, 0);
+            walkable(front)
+                && walkable(behind)
+                && walkable(p + bota_proto::Vec2::from_ints(0, 96))
+                && walkable(p + bota_proto::Vec2::from_ints(0, -96))
+                && walkable(p + bota_proto::Vec2::from_ints(96, 0))
+                && tier(front) == tier(behind)
+                && trees.iter().all(|&other| {
+                    other == p || !other.within(p, bota_proto::Fixed::from_int(clear_radius))
+                })
+        })
+        .expect("flat isolated standing tree on Dota map")
+}
+
+#[test]
+fn wandering_waters_downstream_grants_move_speed_bonus() {
+    use bota_core::{cell_is_walkable, cell_is_water, rules};
+    use bota_proto::{Fixed, HeroId, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms};
+    // PATH-01: Wandering Waters downstream MS bonus (+>=50 above base MS).
+    let (mut srv1, [axe1, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let base_ms = srv1.view(axe1).move_speed;
+    let statics1 = srv1.session(axe1).statics().clone();
+    let terrain1 = statics1.terrain();
+    let cells = rules::GRID_CELLS;
+    let mut stream_pos = None;
+    'outer: for cy in 0..cells {
+        for cx in 0..cells {
+            let p = Vec2::from_ints(cx as i32 * 64 + 32, cy as i32 * 64 + 32);
+            let in_side_stream = (p.x.to_int() < 3500 && p.y.to_int() > 11_000)
+                || (p.x.to_int() > 14_500 && p.y.to_int() < 6500);
+            let cell = terrain1[cy * cells + cx];
+            if in_side_stream && cell_is_walkable(cell) && cell_is_water(cell) {
+                stream_pos = Some(p);
+                break 'outer;
+            }
+        }
+    }
+    let spot = stream_pos.expect("PATH-01: walkable side-lane water cell");
+    srv1.hero(axe1).at(spot);
+    let mut max_ms = base_ms;
+    for (dx, dy) in [
+        (400, 0),
+        (300, 300),
+        (0, 400),
+        (-300, 300),
+        (-400, 0),
+        (-300, -300),
+        (0, -400),
+        (300, -300),
+    ] {
+        srv1.hero(axe1).face_toward(spot + Vec2::from_ints(dx, dy));
+        srv1.advance(ms(100));
+        max_ms = max_ms.max(srv1.view(axe1).move_speed);
+    }
+    assert!(
+        max_ms >= base_ms + Fixed::from_int(50),
+        "PATH-01: downstream Wandering Waters must grant >=50 MS bonus (base={base_ms:?}, max={max_ms:?})"
+    );
+}
+
+#[test]
+fn hero_turn_rate_angular_acceleration_curve() {
+    use bota_proto::{HeroId, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms};
+    // PATH-06: Hero turn-rate angular acceleration curve (first step 2696 < steady step 3932).
+    let (mut srv6, [axe6, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let start6 = srv6.view(axe6).pos;
+    srv6.hero(axe6)
+        .face_toward(start6 + Vec2::from_ints(500, 0));
+    srv6.advance(ms(100));
+    let f_rest = srv6.view(axe6).facing.brads;
+    srv6.hero(axe6).move_to(start6 + Vec2::from_ints(-600, 0));
+    let f0 = srv6.view(axe6).facing.brads;
+    srv6.advance(ms(33));
+    let f1 = srv6.view(axe6).facing.brads;
+    srv6.advance(ms(33));
+    let f2 = srv6.view(axe6).facing.brads;
+    let ang_diff = |a: u16, b: u16| a.wrapping_sub(b).min(b.wrapping_sub(a));
+    let (d0, d1, d2) = (ang_diff(f0, f_rest), ang_diff(f1, f0), ang_diff(f2, f1));
+    assert_eq!(
+        (d0, d1, d2),
+        (2696, 3932, 3932),
+        "PATH-06: turn accel curve"
+    );
+}
+
+#[test]
+fn flying_unit_under_shodo_sai_parry_keeps_locked_facing() {
+    use bota_proto::{AbilityId, HeroId, StatusFlags, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // PATH-08: Flying unit (Scepter Rubick stealing Firefly + Kez Shodo Sai) keeps locked facing while moving opposite.
+    let (mut srv8, [rubick, bat, kez]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::RUBICK)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .scepter(),
+            SeatSpec::dire(HeroId::BATRIDER)
+                .at(ARENA_EAST)
+                .level(7)
+                .learn(AbilityId::FIREFLY, 4),
+            SeatSpec::dire(HeroId::KEZ)
+                .at(ARENA_EAST + Vec2::from_ints(150, 0))
+                .level(7)
+                .max_abilities(),
+        ])
+        .build();
+    srv8.hero(rubick).refresh();
+    srv8.hero(bat).refresh();
+    srv8.hero(kez).refresh();
+    srv8.hero(bat).cast(AbilityId::FIREFLY);
+    srv8.advance(ms(150));
+    srv8.hero(rubick).cast_on(AbilityId::SPELL_STEAL, bat);
+    srv8.wait_until(secs(2.0), "Rubick steals Firefly", |s| {
+        s.view(rubick)
+            .abilities
+            .iter()
+            .any(|a| a.id == AbilityId::FIREFLY)
+    });
+    srv8.hero(kez).cast(AbilityId::SWITCH_DISCIPLINE);
+    srv8.advance(ms(100));
+    let kez_pos = srv8.view(kez).pos;
+    srv8.hero(kez)
+        .cast_on(AbilityId::SHODO_SAI, kez_pos + Vec2::from_ints(300, 0));
+    srv8.advance(ms(150));
+    srv8.hero(rubick).refresh();
+    srv8.hero(rubick).cast_on(AbilityId::SPELL_STEAL, kez);
+    srv8.wait_until(
+        secs(2.0),
+        "Rubick steals Shodo Sai alongside Firefly",
+        |s| {
+            s.view(rubick)
+                .abilities
+                .iter()
+                .any(|a| a.id == AbilityId::SHODO_SAI)
+                && s.view(rubick)
+                    .abilities
+                    .iter()
+                    .any(|a| a.id == AbilityId::FIREFLY)
+        },
+    );
+    srv8.hero(rubick).cast(AbilityId::FIREFLY);
+    srv8.wait_until(secs(1.0), "Rubick is flying", |s| {
+        s.view(rubick).statuses.bits & StatusFlags::FLYING_MOVEMENT != 0
+    });
+    let rp = srv8.view(rubick).pos;
+    srv8.hero(rubick)
+        .cast_on(AbilityId::SHODO_SAI, rp + Vec2::from_ints(300, 0));
+    srv8.advance(ms(100));
+    let locked_facing = srv8.view(rubick).facing;
+    srv8.hero(rubick).move_to(rp + Vec2::from_ints(-400, 0));
+    srv8.advance(ms(200));
+    assert_eq!(
+        srv8.view(rubick).facing,
+        locked_facing,
+        "PATH-08: flying hero under Shodo Sai parry must keep locked facing"
+    );
+}
+
+#[test]
+fn patrol_oscillates_and_engages_enemies_along_path() {
+    use bota_proto::{Fixed, HeroId, Order, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, secs};
+    // PATH-10: Patrol oscillates between origin and waypoint and engages enemies along path.
+    let (mut srv10, [axe10, sven10]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(15_000, 15_000)),
+        ])
+        .build();
+    let start10 = srv10.view(axe10).pos;
+    let wp10 = start10 + Vec2::from_ints(300, 0);
+    srv10.hero(axe10).order(Order::Patrol { to: wp10 });
+    srv10.wait_until(secs(4.0), "patrol reaches waypoint", |s| {
+        s.view(axe10).pos.within(wp10, Fixed::from_int(40))
+    });
+    srv10.wait_until(secs(4.0), "patrol loops back to origin", |s| {
+        s.view(axe10).pos.within(start10, Fixed::from_int(40))
+    });
+    srv10.hero(sven10).at(start10 + Vec2::from_ints(150, 0));
+    let hp0 = srv10.view(sven10).hp;
+    srv10.wait_until(secs(2.5), "patrolling Axe engages enemy Sven", |s| {
+        s.view(sven10).hp < hp0
+    });
+}
+
+#[test]
+fn side_graze_slides_past_unit_and_follow_stops_around_100u() {
+    use bota_proto::{Fixed, HeroId, Order, Target, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // PATH-11 & PATH-12: Side-graze (~75 deg) does not freeze walker; Follow stops around ~100u.
+    let (mut srv11, [axe11, sven11, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(RIVER),
+            SeatSpec::radiant(HeroId::SVEN).at(RIVER + Vec2::from_ints(14, 53)),
+            SeatSpec::dire(HeroId::LINA).at(Vec2::from_ints(15_000, 15_000)),
+        ])
+        .build();
+    srv11
+        .hero(axe11)
+        .face_toward(RIVER + Vec2::from_ints(500, 0));
+    srv11.advance(ms(100));
+    let x0 = srv11.view(axe11).pos.x;
+    srv11.hero(axe11).move_to(RIVER + Vec2::from_ints(500, 0));
+    srv11.advance(ms(67));
+    assert!(
+        srv11.view(axe11).pos.x > x0 + Fixed::from_int(5),
+        "PATH-11: walker must slide past ~75 deg side-graze without freezing"
+    );
+    srv11.hero(axe11).at(ARENA_WEST);
+    srv11.hero(sven11).at(ARENA_WEST + Vec2::from_ints(400, 0));
+    let sven11_id = srv11.view(sven11).id;
+    srv11.hero(axe11).order(Order::Move {
+        target: Target::Unit(sven11_id),
+    });
+    srv11.advance(secs(3.0));
+    let follow_dx = (srv11.view(sven11).pos.x - srv11.view(axe11).pos.x)
+        .to_int()
+        .abs();
+    assert!(
+        follow_dx >= 85,
+        "PATH-12: Follow stops near ~100u, got {follow_dx}u"
+    );
+}
+
+#[test]
+fn wild_neutral_forced_movement_crosses_defenders_gate() {
+    use bota_core::{CampKind, DOTA_ID, ability_def, map_of, move_towards, point_ahead};
+    use bota_proto::{AbilityId, Angle, EffectId, Fixed, HeroId, ItemId, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // PATH-13: Wild neutral forced movement passes freely through Defender's Gate.
+    let (mut srv13, [tiny13, lich13, _]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .day()
+        .wtf(true)
+        .seats([
+            SeatSpec::radiant(HeroId::TINY)
+                .at(ARENA_WEST)
+                .level(7)
+                .max_abilities()
+                .item(item("item_force_staff")),
+            SeatSpec::radiant(HeroId::LICH)
+                .at(ARENA_WEST + Vec2::from_ints(-180, 0))
+                .level(7)
+                .learn(AbilityId::SINISTER_GAZE, 4)
+                .item(ItemId::HEART),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(15_000, 15_000)),
+        ])
+        .build();
+    let dota = map_of(DOTA_ID);
+    let (&gate, camp13) = dota
+        .base_blockers
+        .iter()
+        .filter(|g| g.team == Team::Radiant)
+        .flat_map(|g| {
+            dota.camps
+                .iter()
+                .filter(|c| c.kind == CampKind::Medium || c.kind == CampKind::Large)
+                .map(move |c| (g, c))
+        })
+        .min_by_key(|(g, c)| c.pos.distance_squared(g.at))
+        .unwrap();
+    srv13.spawn_neutrals();
+    let neutral_spec_id = srv13
+        .spectator()
+        .current()
+        .unwrap()
+        .units
+        .iter()
+        .filter(|u| {
+            u.kind == UnitKind::CreepNeutral
+                && u.pos.within(camp13.pos, Fixed::from_int(500))
+                && u.hp >= 600
+        })
+        .max_by_key(|u| u.hp)
+        .unwrap()
+        .id;
+    // Relay the wild neutral to the outside (`start13`) of the Radiant Defender's Gate via Tiny
+    // Toss onto ally Lich, then push it inside (`dest13`) across the gate with Force Staff.
+    let cross_dir = Angle {
+        brads: gate.facing.brads.wrapping_add(16_384),
+    };
+    let opp_dir = Angle {
+        brads: cross_dir.brads.wrapping_add(32_768),
+    };
+    let side_a = point_ahead(gate.at, cross_dir, Fixed::from_int(100));
+    let side_b = point_ahead(gate.at, opp_dir, Fixed::from_int(100));
+    // Start on the side closer to the neutral's camp so Toss brings it right outside the gate.
+    let (start13, dest13, push_dir) =
+        if camp13.pos.distance_squared(side_a) < camp13.pos.distance_squared(side_b) {
+            (side_a, side_b, opp_dir)
+        } else {
+            (side_b, side_a, cross_dir)
+        };
+    let toss_id = srv13
+        .view(tiny13)
+        .abilities
+        .iter()
+        .find_map(|a| {
+            ability_def(a.id)
+                .filter(|d| d.key == "tiny_toss")
+                .map(|_| a.id)
+        })
+        .unwrap();
+    for _ in 0..8 {
+        let cur = srv13
+            .spectator()
+            .current()
+            .unwrap()
+            .unit(neutral_spec_id)
+            .unwrap()
+            .pos;
+        if cur.within(start13, Fixed::from_int(140)) {
+            break;
+        }
+        let hop = if cur.within(start13, Fixed::from_int(1200)) {
+            start13
+        } else {
+            move_towards(cur, start13, Fixed::from_int(1150))
+        };
+        srv13.hero(lich13).at(hop);
+        srv13.hero(tiny13).at(cur + Vec2::from_ints(40, 0));
+        srv13.hero(tiny13).refresh();
+        srv13.advance(ms(67));
+        srv13.hero(tiny13).cast_on(toss_id, lich13);
+        srv13.advance(secs(1.4));
+    }
+    // Stand Lich across the gate on the `dest13` side and briefly cast Sinister Gaze so the
+    // neutral turns to face directly across the gate before Force Staff pushes it through.
+    srv13
+        .hero(lich13)
+        .at(point_ahead(gate.at, push_dir, Fixed::from_int(320)));
+    srv13
+        .hero(tiny13)
+        .at(point_ahead(gate.at, push_dir, Fixed::from_int(380)));
+    srv13.advance(ms(100));
+    let neutral13_lich = srv13
+        .find_unit(lich13, |u| {
+            u.kind == UnitKind::CreepNeutral && u.pos.within(gate.at, Fixed::from_int(400))
+        })
+        .unwrap();
+    let neutral13 = srv13
+        .find_unit(tiny13, |u| {
+            u.kind == UnitKind::CreepNeutral && u.pos.within(gate.at, Fixed::from_int(400))
+        })
+        .unwrap();
+    srv13
+        .hero(lich13)
+        .cast_on(AbilityId::SINISTER_GAZE, neutral13_lich);
+    srv13.wait_until(secs(1.0), "Sinister Gaze turns wild neutral", |s| {
+        s.unit_view(neutral13)
+            .has_effect(EffectId::LICH_SINISTER_GAZE)
+    });
+    srv13.advance(ms(100));
+    srv13.hero(lich13).stop();
+    let before13 = srv13.unit_view(neutral13).pos;
+    assert!(
+        before13.distance_squared(start13) < before13.distance_squared(dest13),
+        "PATH-13 precondition: neutral must start on the `start13` side of Defender's Gate (before={before13:?}, start={start13:?}, dest={dest13:?})"
+    );
+    srv13
+        .hero(tiny13)
+        .use_item_on(item("item_force_staff"), neutral13);
+    srv13.advance(secs(0.9));
+    let end13 = srv13.unit_view(neutral13).pos;
+    assert!(
+        end13.distance_squared(dest13) < end13.distance_squared(start13),
+        "PATH-13: Force Staff must push wild neutral across Defender's Gate (before={before13:?}, end={end13:?}, start={start13:?}, dest={dest13:?})"
+    );
+}
+
+#[test]
+fn iron_branch_tree_footprint_and_overlap_push() {
+    use bota_proto::{Fixed, HeroId, ItemId, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // PATH-14 & PATH-15: Iron Branch 64x64 footprint (hero stands at y+68) & 80u overlap push.
+    let (mut srv14, [axe14, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(ItemId::IRON_BRANCH)
+                .item(ItemId::IRON_BRANCH),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let tree_spot = Vec2::from_ints(8032, 5024);
+    srv14.hero(axe14).at(tree_spot + Vec2::from_ints(-120, 68));
+    srv14
+        .hero(axe14)
+        .use_item_on(ItemId::IRON_BRANCH, tree_spot);
+    srv14.advance(ms(120));
+    assert!(!srv14.view_of(axe14).as_view().planted_trees.is_empty());
+    let goal14 = tree_spot + Vec2::from_ints(0, 68);
+    srv14.hero(axe14).move_to(goal14);
+    srv14.wait_until(
+        secs(2.0),
+        "PATH-14: hero stands 68u from planted Iron Branch (64x64 cell)",
+        |s| s.view(axe14).pos.within(goal14, Fixed::from_int(10)),
+    );
+    srv14.hero(axe14).at(Vec2::from_ints(7600, 5000));
+    srv14.hero(axe14).refresh();
+    let before15 = srv14.view(axe14).pos;
+    srv14
+        .hero(axe14)
+        .use_item_on(ItemId::IRON_BRANCH, before15 + Vec2::from_ints(20, 0))
+        .until_cast();
+    assert_ne!(
+        srv14.view(axe14).pos,
+        before15,
+        "PATH-15: planting Iron Branch within 80u immediately pushes overlapping hero"
+    );
+}
+
+#[test]
+fn force_staff_crosses_earthshaker_fissure_wall() {
+    use bota_proto::{AbilityId, HeroId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // PATH-19: Force Staff crosses Earthshaker Fissure wall.
+    let (mut srv19, [axe19, es19]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_force_staff")),
+            SeatSpec::dire(HeroId::EARTHSHAKER)
+                .at(ARENA_WEST + Vec2::from_ints(290, -450))
+                .level(7)
+                .learn(AbilityId::FISSURE, 4),
+        ])
+        .build();
+    srv19
+        .hero(es19)
+        .cast_on(AbilityId::FISSURE, ARENA_WEST + Vec2::from_ints(290, 450));
+    srv19.advance(secs(1.0));
+    srv19
+        .hero(axe19)
+        .face_toward(ARENA_WEST + Vec2::from_ints(600, 0));
+    srv19.advance(ms(100));
+    srv19
+        .hero(axe19)
+        .use_item_on(item("item_force_staff"), axe19);
+    srv19.advance(secs(0.9));
+    assert!(
+        srv19.view(axe19).pos.x.to_int() >= ARENA_WEST.x.to_int() + 450,
+        "PATH-19: Force Staff crosses Earthshaker Fissure wall"
+    );
+}
+
+#[test]
+fn force_staff_and_scepter_enchant_totem_leap_run_concurrently() {
+    use bota_proto::{AbilityId, Fixed, HeroId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // PATH-20: Horizontal Force Staff & vertical Scepter Enchant Totem leap run concurrently.
+    let (mut srv20, [es20, cm20, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::EARTHSHAKER)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::ENCHANT_TOTEM, 4)
+                .scepter(),
+            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN)
+                .at(ARENA_WEST + Vec2::from_ints(-180, 0))
+                .item(item("item_force_staff")),
+            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(15_000, 15_000)),
+        ])
+        .build();
+    srv20.hero(es20).refresh();
+    srv20
+        .hero(es20)
+        .face_toward(ARENA_WEST + Vec2::from_ints(600, 0));
+    srv20.hero(cm20).face_toward(ARENA_WEST);
+    srv20.hero(es20).cast_on(
+        AbilityId::ENCHANT_TOTEM,
+        ARENA_WEST + Vec2::from_ints(50, 0),
+    );
+    srv20.wait_until(secs(1.0), "Earthshaker airborne from Scepter Totem", |s| {
+        s.view(es20).forced.is_some_and(|f| f.height > Fixed::ZERO)
+    });
+    srv20.hero(cm20).use_item_on(item("item_force_staff"), es20);
+    srv20.advance(ms(267));
+    let z_during = srv20.view(es20).forced.map_or(Fixed::ZERO, |f| f.height);
+    let east_moved = (srv20.view(es20).pos.x - ARENA_WEST.x).to_int();
+    assert!(
+        z_during > Fixed::ZERO && east_moved > 150,
+        "PATH-20: concurrent Force Staff + Scepter Totem arc (z={z_during:?}, east={east_moved})"
+    );
+}
+
+#[test]
+fn blink_dagger_finds_clear_space_radially_around_blocked_tree() {
+    use bota_proto::{Fixed, HeroId, ItemId, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms};
+    // PATH-21: Blink Dagger targeting isolated tree with ally blocking backward ray lands radially <=120u.
+    let (mut srv21, [axe21, sven21, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(ItemId::BLINK_DAGGER),
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
+        ])
+        .build();
+    let (_, tree21) = find_flat_isolated_tree(&srv21, axe21, 250);
+    srv21.hero(axe21).at(tree21 + Vec2::from_ints(-600, 0));
+    srv21.hero(sven21).at(tree21 + Vec2::from_ints(-96, 0));
+    srv21.hero(axe21).use_item_on(ItemId::BLINK_DAGGER, tree21);
+    srv21.advance(ms(100));
+    assert!(
+        srv21.view(axe21).pos.within(tree21, Fixed::from_int(120)),
+        "PATH-21: Blink Dagger radially finds clear space <=120u from blocked tree"
+    );
+}

@@ -1227,3 +1227,288 @@ fn camp_blocker_matrix_distinguishes_blocking_wards_from_non_blocking_hero_marke
     }
     let _ = SeatHandle::team;
 }
+
+#[test]
+fn stacked_neutral_camp_splits_bounty_and_xp_with_stacker() {
+    use bota_core::{CampKind, DOTA_ID, NeutralKind, map_of};
+    use bota_proto::{EventKind, Fixed, HeroId, UnitKind, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // CREEP-01: Stacked neutral camp applies -20% gold/XP to killer and pays stacker 30% gold / 25% XP.
+    let (mut srv1, [axe1, sven1, lina1]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .day()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(-180, 0)),
+            SeatSpec::dire(HeroId::LINA).at(Vec2::from_ints(15_000, 15_000)),
+        ])
+        .build();
+    let _ = lina1;
+    srv1.start_game();
+    let camp = map_of(DOTA_ID)
+        .camps
+        .iter()
+        .filter(|c| c.kind == CampKind::Medium && !c.flooded)
+        .min_by_key(|c| c.pos.distance_squared(ARENA_WEST))
+        .unwrap();
+    let camp_pos = camp.pos;
+    srv1.spawn_neutrals();
+    let pull_dir = bota_core::move_towards(camp_pos, ARENA_WEST, Fixed::from_int(1400));
+    srv1.hero(sven1).at(bota_core::move_towards(
+        camp_pos,
+        ARENA_WEST,
+        Fixed::from_int(220),
+    ));
+    srv1.advance(ms(100));
+    let initial = srv1.find_units(sven1, |u| {
+        u.kind == UnitKind::CreepNeutral && u.pos.within(camp_pos, Fixed::from_int(500))
+    });
+    assert!(!initial.is_empty());
+    let initial_ids: Vec<_> = initial.iter().map(|&u| srv1.unit_view(u).id).collect();
+    let initial_spec_ids: Vec<_> = srv1
+        .spectator()
+        .current()
+        .unwrap()
+        .units
+        .iter()
+        .filter(|u| {
+            u.kind == UnitKind::CreepNeutral && u.pos.within(camp_pos, Fixed::from_int(500))
+        })
+        .map(|u| u.id)
+        .collect();
+    // Pull initial creeps outside the camp spawn box with Sven toward open ground.
+    srv1.hero(sven1).attack(initial[0]);
+    srv1.advance(ms(250));
+    srv1.hero(sven1).move_to(pull_dir);
+    srv1.wait_until(secs(6.0), "pulled creeps leave camp spawn box", |s| {
+        let view = s.spectator().current().unwrap();
+        initial_spec_ids.iter().all(|&id| {
+            view.unit(id)
+                .is_none_or(|u| !camp.spawn_box.contains(u.pos))
+        })
+    });
+    srv1.spawn_neutrals();
+    srv1.hero(sven1).at(Vec2::from_ints(2200, 2200));
+    srv1.hero(axe1).at(camp_pos + Vec2::from_ints(120, 0));
+    srv1.advance(ms(100));
+    let stacked = srv1.find_units(axe1, |u| {
+        u.kind == UnitKind::CreepNeutral
+            && u.pos.within(camp_pos, Fixed::from_int(500))
+            && !initial_ids.contains(&u.id)
+    });
+    assert!(!stacked.is_empty(), "CREEP-01: stacked pack spawned");
+    let target = stacked[0];
+    let target_id = srv1.unit_view(target).id;
+    let neutral_def = NeutralKind::of(srv1.unit_view(target).neutral_creep.unwrap())
+        .unwrap()
+        .def();
+    let sven_g0 = srv1.player(sven1).gold.unwrap();
+    let sven_xp0 = srv1.player(sven1).xp;
+    let axe_xp0 = srv1.player(axe1).xp;
+    srv1.clear_events();
+    srv1.hero(axe1).destroy(target);
+    srv1.advance(ms(100));
+    let paid = srv1
+        .events_for(axe1)
+        .raw()
+        .iter()
+        .find_map(|ev| match ev.kind {
+            EventKind::Died { unit, bounty, .. } if unit == target_id => bounty,
+            _ => None,
+        })
+        .expect("CREEP-01: stacked creep paid Axe");
+    assert!(
+        (neutral_def.bounty_gold.min * 80 / 100..=neutral_def.bounty_gold.max * 80 / 100)
+            .contains(&paid),
+        "CREEP-01: stacked kill paid 80% gold ({paid})"
+    );
+    let expected_xp = neutral_def.bounty_xp * 80 / 100;
+    let axe_xp_gain = srv1.player(axe1).xp - axe_xp0;
+    let sven_xp_gain = srv1.player(sven1).xp - sven_xp0;
+    assert!(
+        (expected_xp..=expected_xp + 1).contains(&axe_xp_gain),
+        "CREEP-01: stacked kill paid ~80% XP ({axe_xp_gain}, base={})",
+        neutral_def.bounty_xp
+    );
+    assert!(
+        (axe_xp_gain * 25 / 100..=axe_xp_gain * 25 / 100 + 1).contains(&sven_xp_gain),
+        "CREEP-01: stacker paid ~25% XP ({sven_xp_gain}, killer_xp={axe_xp_gain})"
+    );
+    // Sven's gold gain is 30% of `paid` plus at most 1-2g passive income over 100ms.
+    let sven_g_delta = srv1.player(sven1).gold.unwrap() - sven_g0;
+    let expected_stack_g = paid * 30 / 100;
+    assert!(
+        sven_g_delta >= expected_stack_g && sven_g_delta <= expected_stack_g + 2,
+        "CREEP-01: stacker gold gain {sven_g_delta} expected ~{expected_stack_g}"
+    );
+}
+
+#[test]
+fn unstacked_flooded_camp_evolves_at_15_minutes() {
+    use bota_core::{DOTA_ID, map_of};
+    use bota_proto::{Fixed, HeroId, UnitKind, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // CREEP-07: Unstacked flooded camp evolves at 15:00 game clock.
+    let (mut srv7, [axe7, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([SeatSpec::radiant(HeroId::AXE), SeatSpec::dire(HeroId::SVEN)])
+        .build();
+    srv7.start_game();
+    let flooded = map_of(DOTA_ID).camps.iter().find(|c| c.flooded).unwrap();
+    srv7.set_game_time(14 * 60 + 58);
+    srv7.spawn_neutrals();
+    srv7.hero(axe7).at(flooded.pos + Vec2::from_ints(450, 0));
+    srv7.advance(ms(100));
+    let before_kinds: Vec<_> = srv7
+        .view_of(axe7)
+        .units()
+        .filter(|u| {
+            u.kind == UnitKind::CreepNeutral && u.pos.within(flooded.pos, Fixed::from_int(500))
+        })
+        .filter_map(|u| u.neutral_creep)
+        .collect();
+    assert!(!before_kinds.is_empty());
+    // Move Axe well clear of the camp spawn box while stepping across 15:00 so evolution isn't blocked.
+    srv7.hero(axe7).at(ARENA_WEST);
+    srv7.advance(secs(3.0));
+    srv7.hero(axe7).at(flooded.pos + Vec2::from_ints(450, 0));
+    srv7.advance(ms(100));
+    let after_kinds: Vec<_> = srv7
+        .view_of(axe7)
+        .units()
+        .filter(|u| {
+            u.kind == UnitKind::CreepNeutral && u.pos.within(flooded.pos, Fixed::from_int(500))
+        })
+        .filter_map(|u| u.neutral_creep)
+        .collect();
+    assert_ne!(
+        after_kinds, before_kinds,
+        "CREEP-07: unstacked flooded camp must evolve at 15:00 game clock"
+    );
+}
+
+#[test]
+fn smoked_attacker_causes_whole_neutral_camp_to_flee() {
+    use bota_core::{CampKind, DOTA_ID, map_of};
+    use bota_proto::{AbilityId, EffectId, Fixed, HeroId, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, item, ms, secs};
+    // CREEP-08: Smoked Riki hitting one neutral causes whole camp within 500u to flee together.
+    let (mut srv8, [riki, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::RIKI)
+                .level(6)
+                .learn(AbilityId::CLOAK_AND_DAGGER, 1)
+                .item(item("item_smoke_of_deceit"))
+                .item(item("item_dagon")),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    srv8.start_game();
+    let small = map_of(DOTA_ID)
+        .camps
+        .iter()
+        .find(|c| c.kind == CampKind::Small && !c.flooded)
+        .unwrap();
+    srv8.spawn_neutrals();
+    srv8.hero(riki).at(small.pos + Vec2::from_ints(450, 0));
+    srv8.advance(ms(100));
+    let creeps8 = srv8.find_units(riki, |u| {
+        u.kind == UnitKind::CreepNeutral && u.pos.within(small.pos, Fixed::from_int(500))
+    });
+    assert!(creeps8.len() >= 2);
+    let pos0: Vec<_> = creeps8.iter().map(|&c| srv8.unit_view(c).pos).collect();
+    srv8.hero(riki).use_item(item("item_smoke_of_deceit"));
+    srv8.advance(ms(100));
+    assert!(srv8.view(riki).has_effect(EffectId::RUNE_DISGUISE));
+    srv8.hero(riki).use_item_on(item("item_dagon"), creeps8[0]);
+    srv8.advance(secs(1.0));
+    // All surviving camp creeps must have moved away from their initial spots (fleeing together).
+    let moved = creeps8
+        .iter()
+        .zip(pos0.iter())
+        .filter(|&(&c, &p0)| srv8.try_unit_view(c).is_some_and(|v| v.pos != p0))
+        .count();
+    assert!(
+        moved >= 2,
+        "CREEP-08: whole neutral camp must flee when one creep is hit by Smoked attacker (moved={moved})"
+    );
+}
+
+#[test]
+fn lane_creeps_attack_non_pullable_camp_neutrals_in_range() {
+    use bota_core::{DOTA_ID, map_of};
+    use bota_proto::{Fixed, HeroId, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms, secs};
+    // CREEP-14: Lane creeps attack neutrals from non-pullable camps when in acquisition range.
+    let (mut srv14, [axe14, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([SeatSpec::radiant(HeroId::AXE), SeatSpec::dire(HeroId::SVEN)])
+        .build();
+    srv14.start_game();
+    let non_pull = map_of(DOTA_ID).camps.iter().find(|c| !c.pullable).unwrap();
+    srv14.spawn_neutrals();
+    srv14.hero(axe14).at(non_pull.pos + Vec2::from_ints(300, 0));
+    srv14.advance(ms(100));
+    let neutral14 = srv14
+        .find_unit(axe14, |u| {
+            u.kind == UnitKind::CreepNeutral && u.pos.within(non_pull.pos, Fixed::from_int(500))
+        })
+        .unwrap();
+    let n_pos = srv14.unit_view(neutral14).pos;
+    let n_hp0 = srv14.unit_view(neutral14).hp;
+    srv14.create_creeps(axe14, false, n_pos + Vec2::from_ints(120, 0));
+    srv14.wait_until(
+        secs(3.0),
+        "Radiant lane creep attacks non-pullable neutral",
+        |s| s.try_unit_view(neutral14).is_none_or(|v| v.hp < n_hp0),
+    );
+}
+
+#[test]
+fn grounded_invulnerable_hero_blocks_neutral_spawn_box() {
+    use bota_core::{CampKind, DOTA_ID, map_of};
+    use bota_proto::{AbilityId, Fixed, HeroId, StatusFlags, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms, secs};
+    // CREEP-15: Grounded invulnerable hero (under enemy Naga Siren Song) blocks neutral camp spawn box.
+    let (mut srv15, [axe15, naga15]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE),
+            SeatSpec::dire(HeroId::NAGA_SIREN)
+                .level(6)
+                .learn(AbilityId::SONG_OF_THE_SIREN, 1),
+        ])
+        .build();
+    let camp15 = map_of(DOTA_ID)
+        .camps
+        .iter()
+        .find(|c| c.kind == CampKind::Small && !c.flooded)
+        .unwrap();
+    srv15.hero(axe15).at(camp15.pos);
+    srv15.hero(naga15).at(camp15.pos + Vec2::from_ints(600, 0));
+    srv15.hero(naga15).cast(AbilityId::SONG_OF_THE_SIREN);
+    srv15.wait_until(
+        secs(1.5),
+        "Axe becomes grounded & invulnerable under Song",
+        |s| s.view(axe15).statuses.bits & StatusFlags::INVULNERABLE != 0,
+    );
+    srv15.spawn_neutrals();
+    srv15.advance(ms(150));
+    let spawned = srv15.find_units(axe15, |u| {
+        u.kind == UnitKind::CreepNeutral && u.pos.within(camp15.pos, Fixed::from_int(500))
+    });
+    assert!(
+        spawned.is_empty(),
+        "CREEP-15: grounded invulnerable hero inside spawn box must block neutral spawn"
+    );
+}

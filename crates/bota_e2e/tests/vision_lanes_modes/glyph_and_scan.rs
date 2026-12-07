@@ -820,3 +820,50 @@ fn scan_privacy_spectator_visibility_replay_determinism_and_zero_leak_to_scanned
         "Dire replay POV must match unscanned match on miss"
     );
 }
+
+#[test]
+fn scan_detects_spirit_bear_and_spirit_bear_breaks_smoke() {
+    use bota_proto::{AbilityId, EffectId, EventKind, HeroId, Order, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+    // VIS-17 & VIS-18: Scan detects lone enemy Spirit Bear; Spirit Bear within 500u breaks Smoke.
+    let (mut srv17, [axe17, ld17]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_smoke_of_deceit")),
+            SeatSpec::dire(HeroId::LONE_DRUID)
+                .at(ARENA_EAST)
+                .level(7)
+                .max_abilities(),
+        ])
+        .build();
+    srv17.start_game();
+    srv17.hero(axe17).refresh();
+    srv17.hero(ld17).cast(AbilityId::SPIRIT_BEAR);
+    srv17.wait_until(secs(2.0), "Dire Spirit Bear spawns", |s| {
+        s.find_unit(ld17, |u| u.kind == UnitKind::CreepHero)
+            .is_some()
+    });
+    let bear17 = srv17
+        .find_unit(ld17, |u| u.kind == UnitKind::CreepHero)
+        .unwrap();
+    srv17.hero(ld17).at(Vec2::from_ints(15_000, 15_000));
+    srv17.unit(bear17).at(RIVER);
+    srv17.clear_events();
+    srv17.hero(axe17).order(Order::Scan { at: RIVER });
+    srv17.wait_until(secs(1.5), "Scan detects Dire Spirit Bear", |s| {
+        s.events_for(axe17).raw().iter().any(
+            |e| matches!(&e.kind, EventKind::Scan { radars, .. } if radars.iter().any(|r| r.found)),
+        )
+    });
+    srv17.unit(bear17).at(Vec2::from_ints(15_000, 15_000));
+    srv17.hero(axe17).use_item(item("item_smoke_of_deceit"));
+    srv17.advance(ms(100));
+    assert!(srv17.view(axe17).has_effect(EffectId::RUNE_DISGUISE));
+    srv17.unit(bear17).at(ARENA_WEST + Vec2::from_ints(500, 0));
+    srv17.wait_until(secs(1.0), "Spirit Bear breaks Axe Smoke", |s| {
+        !s.view(axe17).has_effect(EffectId::RUNE_DISGUISE)
+    });
+}

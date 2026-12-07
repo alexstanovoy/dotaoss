@@ -733,3 +733,52 @@ fn sleight_allows_mid_sleight_searing_chains_items_and_flame_guard() {
     );
     let _ = RejectReason::OnCooldown;
 }
+
+#[test]
+fn ember_flame_guard_barrier_absorbs_after_magic_resistance() {
+    use bota_proto::{AbilityId, BarrierKind, HeroId};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // COMB-03: Ember Flame Guard barrier absorbs AFTER Magic Resistance.
+    let (mut srv3, [ember, lina3]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::EMBER_SPIRIT)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::FLAME_GUARD, 4)
+                .item(item("item_pipe")),
+            SeatSpec::dire(HeroId::LINA)
+                .at(ARENA_EAST)
+                .level(7)
+                .learn(AbilityId::DRAGON_SLAVE, 3),
+        ])
+        .build();
+    srv3.hero(ember).refresh();
+    srv3.hero(lina3).refresh();
+    srv3.hero(ember).cast(AbilityId::FLAME_GUARD);
+    srv3.wait_until(secs(1.0), "Flame Guard barrier active", |s| {
+        s.view(ember)
+            .barriers
+            .iter()
+            .any(|b| b.kind == BarrierKind::Magical && b.remaining == 300)
+    });
+    let barrier_of = |s: &TestServer| {
+        s.view(ember)
+            .barriers
+            .iter()
+            .find(|b| b.kind == BarrierKind::Magical)
+            .map_or(0, |b| b.remaining)
+    };
+    let b0 = barrier_of(&srv3);
+    srv3.hero(lina3).cast_on(AbilityId::DRAGON_SLAVE, ember);
+    srv3.wait_until(secs(1.5), "Dragon Slave hits Flame Guard", |s| {
+        barrier_of(s) < b0
+    });
+    let spent = b0 - barrier_of(&srv3);
+    // Dragon Slave lvl 3 = 235 raw magic. With Pipe (~50% MR), post-MR is ~117 -> 70% absorbed = ~82.
+    // Pre-MR bug would spend 235 * 70% = ~165!
+    assert!(
+        spent <= 115,
+        "COMB-03: Flame Guard must absorb after MR (spent {spent} from 235 raw magic)"
+    );
+}

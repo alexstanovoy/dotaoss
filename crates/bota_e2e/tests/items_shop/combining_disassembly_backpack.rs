@@ -1292,3 +1292,180 @@ fn slot_charges_midas_locket_wraps_backpack_half_rate_and_ability_charge_pools()
     );
     assert!(cleanse_cd > 0);
 }
+
+#[test]
+fn buying_completing_recipe_with_15_full_slots_auto_combines() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{HeroId, ItemId};
+    use bota_testkit::{SeatSpec, TestServer, item};
+    // SHOP-03: Buying completing Bracer recipe with all 15/15 slots full auto-combines.
+    let (mut srv3, [axe3, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .gold(5000)
+                .item(item("item_gauntlets"))
+                .item(ItemId::CIRCLET),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    for _ in 0..13 {
+        srv3.hero(axe3).item(ItemId::IRON_BRANCH);
+    }
+    assert!(srv3.view(axe3).items.iter().all(Option::is_some));
+    assert!(
+        srv3.player(axe3)
+            .stash
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(Option::is_some)
+    );
+    srv3.hero(axe3).buy(item("item_recipe_bracer"));
+    assert!(srv3.view(axe3).slot_of(ItemId::BRACER).is_some());
+}
+
+#[test]
+fn midas_charge_restore_ticks_at_half_rate_in_stash() {
+    use bota_core::{DOTA_ID, map_of};
+    use bota_proto::{Fixed, HeroId, ItemSlot, Order, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, item, ms, secs};
+    // SHOP-06 (part 2): Hand of Midas charge restore ticks at 0.5x in stash (not frozen 0.0x, not 1.0x).
+    let (mut srv_m, [axe_m, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).item(item("item_hand_of_midas")),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    srv_m.start_game();
+    srv_m.set_game_time(65);
+    srv_m.spawn_neutrals();
+    let camp_pos = map_of(DOTA_ID).camps[0].pos;
+    let home = srv_m.view(axe_m).pos;
+    srv_m.hero(axe_m).at(camp_pos + Vec2::from_ints(200, 0));
+    srv_m.advance(ms(100));
+    let creep = srv_m
+        .find_unit(axe_m, |u| {
+            u.kind == UnitKind::CreepNeutral && u.pos.within(camp_pos, Fixed::from_int(600))
+        })
+        .unwrap();
+    srv_m
+        .hero(axe_m)
+        .use_item_on(item("item_hand_of_midas"), creep);
+    srv_m.wait_until(secs(1.0), "Midas consumes a charge", |s| {
+        s.view(axe_m)
+            .items
+            .iter()
+            .flatten()
+            .any(|i| i.id == item("item_hand_of_midas") && i.charges == Some(1))
+    });
+    srv_m.hero(axe_m).at(home);
+    let midas_slot = srv_m
+        .view(axe_m)
+        .slot_of(item("item_hand_of_midas"))
+        .unwrap();
+    srv_m.hero(axe_m).order(Order::Swap {
+        from: midas_slot,
+        to: ItemSlot(9),
+    });
+    assert_eq!(
+        srv_m.player(axe_m).stash.as_ref().unwrap()[0]
+            .unwrap()
+            .charges,
+        Some(1)
+    );
+    // Midas restore time is 110s at 1.0x -> 220s at 0.5x in stash.
+    srv_m.advance(secs(130.0));
+    assert_eq!(
+        srv_m.player(axe_m).stash.as_ref().unwrap()[0]
+            .unwrap()
+            .charges,
+        Some(1),
+        "must not recharge at 1.0x in stash"
+    );
+    srv_m.advance(secs(100.0));
+    assert_eq!(
+        srv_m.player(axe_m).stash.as_ref().unwrap()[0]
+            .unwrap()
+            .charges,
+        Some(2),
+        "must recharge at 0.5x in stash rather than freezing"
+    );
+}
+
+#[test]
+fn disassembling_backpack_muted_item_clears_component_mute() {
+    use bota_proto::{HeroId, ItemSlot, Order};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, secs};
+    // SHOP-08: Disassembling backpack-muted Vanguard produces 0-mute components.
+    let (mut srv8, [axe8, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_vanguard")),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    let vg = srv8.view(axe8).slot_of(item("item_vanguard")).unwrap();
+    srv8.hero(axe8).order(Order::Swap {
+        from: vg,
+        to: ItemSlot(6),
+    });
+    srv8.advance(secs(6.0));
+    srv8.hero(axe8).order(Order::Swap {
+        from: ItemSlot(6),
+        to: vg,
+    });
+    assert!(srv8.view(axe8).items[usize::from(vg.0)].unwrap().mute_left > 100);
+    srv8.hero(axe8).order(Order::Disassemble { slot: vg });
+    assert_eq!(
+        srv8.view(axe8)
+            .items
+            .iter()
+            .flatten()
+            .map(|i| i.mute_left)
+            .max()
+            .unwrap_or(0),
+        0
+    );
+}
+
+#[test]
+fn combine_locked_observer_ward_does_not_auto_merge_into_dispenser() {
+    use bota_core::DOTA_ID;
+    use bota_proto::{HeroId, ItemId, Order};
+    use bota_testkit::{SeatSpec, TestServer, item};
+    // SHOP-15: Combine-locked Observer Ward does not auto-merge into Ward Dispenser.
+    let (mut srv15, [axe15, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .gold(500)
+                .item(ItemId::OBSERVER_WARD),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    let o_slot = srv15.view(axe15).slot_of(ItemId::OBSERVER_WARD).unwrap();
+    srv15
+        .hero(axe15)
+        .try_order(Order::SetCombineLock {
+            slot: o_slot,
+            locked: true,
+        })
+        .expect_accepted();
+    srv15.hero(axe15).buy(ItemId::SENTRY_WARD);
+    assert!(
+        srv15
+            .view(axe15)
+            .slot_of(item("item_ward_dispenser"))
+            .is_none()
+    );
+}

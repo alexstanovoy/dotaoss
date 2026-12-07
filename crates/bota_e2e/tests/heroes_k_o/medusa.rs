@@ -514,3 +514,45 @@ fn a_lotus_orb_sends_a_mystic_snake_back_while_the_original_bounces_on() {
         "reflected snake hits Medusa"
     );
 }
+
+#[test]
+fn medusa_stone_gaze_slows_facing_enemy_turn_rate() {
+    use bota_proto::{AbilityId, Fixed, HeroId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    let ang_diff = |a: u16, b: u16| a.wrapping_sub(b).min(b.wrapping_sub(a));
+    // PATH-07: Medusa Stone Gaze slows facing enemy's turn rate (turns strictly less per step).
+    let (mut srv7, [medusa, sven7]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::MEDUSA)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::STONE_GAZE, 1),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(250, 0)),
+        ])
+        .build();
+    // Baseline turn speed: face West, issue East move, measure angle delta after 2 steps.
+    let sp = srv7.view(sven7).pos;
+    srv7.hero(sven7).face_toward(ARENA_WEST);
+    srv7.advance(ms(100));
+    let base_f0 = srv7.view(sven7).facing.brads;
+    srv7.hero(sven7).move_to(sp + Vec2::from_ints(600, 0));
+    srv7.advance(ms(33));
+    let base_turn_delta = ang_diff(srv7.view(sven7).facing.brads, base_f0);
+    // Reset Sven facing directly toward Medusa, cast Stone Gaze, wait until slowed, measure turn again.
+    srv7.hero(sven7).at(sp).face_toward(ARENA_WEST);
+    srv7.advance(ms(100));
+    srv7.hero(medusa).refresh();
+    srv7.hero(medusa).cast(AbilityId::STONE_GAZE);
+    srv7.wait_until(secs(1.5), "Sven slowed by Stone Gaze", |s| {
+        s.view(sven7).move_speed < Fixed::from_int(230)
+    });
+    let gaze_f0 = srv7.view(sven7).facing.brads;
+    srv7.hero(sven7).move_to(sp + Vec2::from_ints(600, 0));
+    srv7.advance(ms(33));
+    let gaze_turn_delta = ang_diff(srv7.view(sven7).facing.brads, gaze_f0);
+    assert!(
+        gaze_turn_delta < base_turn_delta,
+        "PATH-07: Stone Gaze must slow turn rate (base={base_turn_delta}, gaze={gaze_turn_delta})"
+    );
+}

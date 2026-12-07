@@ -941,3 +941,84 @@ fn roshans_banner_protection_glyph_independence_obstacle_backpack_use_and_fragil
         })
         .expect_rejected(RejectReason::HeroDead);
 }
+
+#[test]
+fn deward_gold_credit_includes_ward_bound_at_1055u() {
+    use bota_core::{DOTA_ID, cell_is_walkable, rules};
+    use bota_proto::{Fixed, HeroId, ItemId, Team, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms, secs};
+    // VIS-16: Deward gold credit includes +8u ward bound (Observer at 1055u from CM Sentry).
+    let (mut srv16, [cm16, axe16, sven16]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .with_fog()
+        .seats([
+            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN).item(ItemId::SENTRY_WARD),
+            SeatSpec::radiant(HeroId::AXE),
+            SeatSpec::dire(HeroId::SVEN).item(ItemId::OBSERVER_WARD),
+        ])
+        .build();
+    // Pick a guaranteed walkable flat pair exactly 1055u apart on the Dota map (no trees/cliffs).
+    let (sentry16, obs_pos) = {
+        let st = srv16.session(cm16).statics();
+        let ter = st.terrain();
+        let n = rules::GRID_CELLS;
+        let ok = |p: Vec2| {
+            st.cell_of(p)
+                .is_some_and(|(cx, cy)| cell_is_walkable(ter[cy * n + cx]))
+                && st
+                    .trees()
+                    .iter()
+                    .all(|&t| !t.within(p, Fixed::from_int(140)))
+        };
+        let mut pair = None;
+        'scan: for y in (4000..12000).step_by(200) {
+            for x in (4000..11000).step_by(200) {
+                let a = Vec2::from_ints(x, y);
+                let b = a + Vec2::from_ints(1055, 0);
+                if ok(a)
+                    && ok(b)
+                    && ok(b + Vec2::from_ints(80, 0))
+                    && ok(b + Vec2::from_ints(-80, 0))
+                    && st.ground_tier(a) == st.ground_tier(b)
+                {
+                    pair = Some((a, b));
+                    break 'scan;
+                }
+            }
+        }
+        pair.expect("flat walkable pair 1055u apart")
+    };
+    srv16.hero(cm16).at(sentry16);
+    srv16.hero(axe16).at(obs_pos + Vec2::from_ints(80, 0));
+    srv16.hero(sven16).at(obs_pos + Vec2::from_ints(-80, 0));
+    srv16.hero(cm16).use_item_on(ItemId::SENTRY_WARD, sentry16);
+    srv16.wait_until(secs(1.0), "CM plants Sentry Ward", |s| {
+        s.find_unit(cm16, |u| {
+            u.kind == UnitKind::WardSentry && u.team == Team::Radiant
+        })
+        .is_some()
+    });
+    srv16
+        .hero(sven16)
+        .use_item_on(ItemId::OBSERVER_WARD, obs_pos);
+    srv16.wait_until(secs(1.0), "Sven plants Observer Ward", |s| {
+        s.find_unit(sven16, |u| u.kind == UnitKind::Ward && u.team == Team::Dire)
+            .is_some()
+    });
+    srv16.hero(cm16).at(Vec2::from_ints(3000, 3000));
+    srv16.hero(sven16).at(Vec2::from_ints(15_000, 15_000));
+    srv16.advance(ms(150));
+    let obs16 = srv16
+        .find_unit(axe16, |u| u.kind == UnitKind::Ward && u.team == Team::Dire)
+        .expect("VIS-16 precondition: Observer Ward at 1055u revealed by Sentry (1050+8)");
+    let cm_g0 = srv16.player(cm16).gold.unwrap();
+    srv16.hero(axe16).attack(obs16);
+    srv16.wait_until(secs(4.0), "Axe destroys Dire Observer Ward", |s| {
+        s.try_unit_view(obs16).is_none()
+    });
+    assert!(
+        srv16.player(cm16).gold.unwrap() - cm_g0 >= 100,
+        "VIS-16: Sentry owner CM receives >=100g Observer deward bounty at 1055u"
+    );
+}

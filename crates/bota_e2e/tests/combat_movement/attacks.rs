@@ -599,3 +599,41 @@ fn mkb_javelin_pierce_prd_evasion_bypass_buildings_rune_illusion_and_no_kaya_spe
     }
     assert_dota_prd_runs(&ill_procs, 32, "Illusion Rune MKB 32% pierce");
 }
+
+#[test]
+fn disarm_interrupts_in_progress_attack_windup() {
+    use bota_proto::{HeroId, Vec2};
+    use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // COMB-13: Disarm (Heaven's Halberd) interrupts in-progress attack windup.
+    let (mut srv13, [sven13, axe13]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
+            SeatSpec::dire(HeroId::AXE)
+                .at(ARENA_WEST + Vec2::from_ints(120, 0))
+                .item(item("item_heavens_halberd")),
+        ])
+        .build();
+    srv13
+        .hero(sven13)
+        .face_toward(ARENA_WEST + Vec2::from_ints(500, 0));
+    srv13.advance(ms(100));
+    let sven13_id = srv13.view(sven13).id;
+    srv13.hero(sven13).attack(axe13);
+    srv13.wait_until(secs(1.0), "Sven enters attack windup", |s| {
+        s.view_of(sven13)
+            .as_view()
+            .aggro
+            .iter()
+            .any(|a| a.unit == sven13_id && a.swing.is_some())
+    });
+    let axe_hp0 = srv13.view(axe13).hp;
+    srv13
+        .hero(axe13)
+        .use_item_on(item("item_heavens_halberd"), sven13);
+    srv13.advance(ms(700));
+    assert!(
+        srv13.view(axe13).hp >= axe_hp0,
+        "COMB-13: Disarm during windup cancels in-progress attack"
+    );
+}

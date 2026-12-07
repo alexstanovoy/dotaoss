@@ -366,3 +366,26 @@ fn phoenix_scepter_shard_talents_passenger_refresh_and_reset() {
         .try_cast_on(Ab::SUPERNOVA, ally)
         .expect_any_rejected();
 }
+
+#[test]
+fn phoenix_supernova_forces_temporary_daytime_during_night() {
+    use bota_proto::{AbilityId, HeroId};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, secs};
+    // VIS-02: Phoenix Supernova forces temporary Daytime during Night.
+    let (mut srv2, [phx, _]) = TestServer::builder()
+        .arena_defaults()
+        .night()
+        .seats([
+            SeatSpec::radiant(HeroId::PHOENIX)
+                .at(ARENA_WEST)
+                .level(6)
+                .learn(AbilityId::SUPERNOVA, 1),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    assert!(srv2.is_night());
+    srv2.hero(phx).cast(AbilityId::SUPERNOVA);
+    srv2.wait_until(secs(1.0), "Supernova forces temporary Day", |s| {
+        !s.is_night()
+    });
+}

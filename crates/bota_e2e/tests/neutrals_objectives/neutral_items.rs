@@ -2033,3 +2033,91 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
     );
     let _ = neutral_craft_cost(4, 0);
 }
+
+#[test]
+fn neutral_offers_pregenerated_in_pregame_and_contested_clear_drops_madstone() {
+    use bota_core::{DOTA_ID, map_of};
+    use bota_proto::{Fixed, HeroId, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, ms};
+    // SHOP-13: Neutral crafting offers pre-generated at match start (during pregame).
+    let (mut srv, [axe, sven]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .neutral_items(true)
+        .seats([SeatSpec::radiant(HeroId::AXE), SeatSpec::dire(HeroId::SVEN)])
+        .build();
+    assert_eq!(
+        srv.session(axe)
+            .my_neutral_crafting()
+            .and_then(|nc| nc.offer_tier),
+        Some(1),
+        "SHOP-13: neutral crafting offers must be pre-generated in pregame"
+    );
+
+    // SHOP-04: Clearing neutral camp with enemy within 800u drops physical Madstone bundle.
+    srv.start_game();
+    srv.set_game_time(65);
+    srv.spawn_neutrals();
+    let camp0 = map_of(DOTA_ID).camps[0].pos;
+    srv.hero(axe).at(camp0 + Vec2::from_ints(300, 0));
+    srv.hero(sven).at(camp0 + Vec2::from_ints(-350, 0));
+    srv.advance(ms(100));
+    let camp0_creeps = srv.find_units(axe, |u| {
+        u.kind == UnitKind::CreepNeutral && u.pos.within(camp0, Fixed::from_int(600))
+    });
+    assert!(!camp0_creeps.is_empty());
+    let mad_before = srv.session(axe).my_madstone().unwrap_or(0);
+    for c in camp0_creeps {
+        srv.hero(axe).destroy(c);
+    }
+    srv.advance(ms(100));
+    assert!(!srv.view_of(axe).as_view().loot.is_empty());
+    assert_eq!(srv.session(axe).my_madstone().unwrap_or(0), mad_before);
+}
+
+#[test]
+fn midas_transmute_on_last_neutral_awards_both_madstone_bundles() {
+    use bota_core::{CampKind, DOTA_ID, map_of};
+    use bota_proto::{Fixed, HeroId, UnitKind, Vec2};
+    use bota_testkit::{SeatSpec, TestServer, item, ms, secs};
+    // SHOP-05: Midas Transmute on last creep of neutral camp awards BOTH Transmute + camp-clear Madstone (>=4).
+    let (mut srv5, [axe5, sven5]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .neutral_items(true)
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).item(item("item_hand_of_midas")),
+            SeatSpec::dire(HeroId::SVEN),
+        ])
+        .build();
+    srv5.start_game();
+    srv5.set_game_time(65);
+    srv5.spawn_neutrals();
+    let small_pos = map_of(DOTA_ID)
+        .camps
+        .iter()
+        .find(|c| c.kind == CampKind::Small && !c.flooded)
+        .unwrap()
+        .pos;
+    srv5.hero(axe5)
+        .at(small_pos + Vec2::from_ints(450, 0))
+        .refresh();
+    srv5.hero(sven5).at(Vec2::from_ints(15_528, 15_304));
+    srv5.advance(ms(100));
+    let creeps5 = srv5.find_units(axe5, |u| {
+        u.kind == UnitKind::CreepNeutral && u.pos.within(small_pos, Fixed::from_int(600))
+    });
+    assert!(creeps5.len() >= 2);
+    for &c in &creeps5[..creeps5.len() - 1] {
+        srv5.hero(axe5).destroy(c);
+    }
+    let mad5_before = srv5.session(axe5).my_madstone().unwrap_or(0);
+    let last = *creeps5.last().unwrap();
+    srv5.hero(axe5)
+        .use_item_on(item("item_hand_of_midas"), last);
+    srv5.wait_until(secs(2.0), "Midas awards both Madstone bundles", |s| {
+        s.session(axe5).my_madstone().unwrap_or(0) >= mad5_before + 4
+    });
+}

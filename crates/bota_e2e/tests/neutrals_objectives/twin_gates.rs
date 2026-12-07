@@ -1017,3 +1017,45 @@ fn twin_gate_preserves_incoming_projectiles_across_warp() {
         "Twin Gate warp must not disjoint incoming tracking projectiles"
     );
 }
+
+#[test]
+fn twin_gate_channel_cancels_when_displaced_beyond_500u() {
+    use bota_proto::{Fixed, HeroId, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // OBJ-08: Twin Gate channel cancels when Force Staff displaces unit > 500u from gate.
+    let (mut srv8, [axe8, cm8, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
+            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN)
+                .at(ARENA_WEST + Vec2::from_ints(-180, 0))
+                .item(item("item_force_staff")),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv8.start_game();
+    let gate = srv8
+        .find_unit(axe8, |u| u.kind == UnitKind::TwinGate)
+        .unwrap();
+    let gate_pos = srv8.unit_view(gate).pos;
+    srv8.hero(axe8).at(gate_pos + Vec2::from_ints(0, -160));
+    srv8.hero(cm8).at(gate_pos + Vec2::from_ints(0, -260));
+    srv8.hero(axe8)
+        .face_toward(gate_pos + Vec2::from_ints(0, -600));
+    srv8.hero(axe8).attack(gate);
+    srv8.wait_until(secs(1.0), "Axe channels Twin Gate", |s| {
+        s.view(axe8).channel.is_some()
+    });
+    // Force Staff pushes Axe south (away from gate) > 500u stop_distance.
+    srv8.hero(axe8)
+        .face_toward(gate_pos + Vec2::from_ints(0, -1000));
+    srv8.hero(cm8).use_item_on(item("item_force_staff"), axe8);
+    srv8.wait_until(secs(1.5), "Axe pushed > 500u from Twin Gate", |s| {
+        !s.view(axe8).pos.within(gate_pos, Fixed::from_int(500))
+    });
+    srv8.advance(ms(100));
+    assert!(
+        srv8.view(axe8).channel.is_none(),
+        "OBJ-08: Twin Gate channel must cancel once displaced > 500u"
+    );
+}

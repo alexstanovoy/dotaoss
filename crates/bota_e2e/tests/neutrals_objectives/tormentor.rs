@@ -1435,3 +1435,132 @@ fn tormentor_shield_cap_minute_575_saturates_without_fixed_overflow() {
     let cap = tormentor_shield_cap_fixed(schedule.horn + 1_035_648, schedule);
     assert!(cap > Fixed::from_int(32_000));
 }
+
+#[test]
+fn greater_horn_spawns_super_creeps_and_shares_30s_team_cooldown() {
+    use bota_proto::{HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, item, ms, secs};
+    // OBJ-02: Greater Horn spawns Super melee creeps (700 max HP) and shares 30s team cooldown.
+    let (mut srv2, [axe2, sven2, _]) = TestServer::builder()
+        .arena_defaults()
+        .seats([
+            SeatSpec::radiant(HeroId::AXE)
+                .at(ARENA_WEST)
+                .item(item("item_horn_of_battle_greater")),
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA_WEST + Vec2::from_ints(-180, 0))
+                .item(item("item_horn_of_battle_greater")),
+            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
+        ])
+        .build();
+    srv2.start_game();
+    srv2.advance(ms(100));
+    let before_ids: Vec<_> = srv2
+        .find_units(axe2, |u| {
+            u.kind == UnitKind::CreepMelee && u.team == Team::Radiant
+        })
+        .into_iter()
+        .map(|u| srv2.unit_view(u).id)
+        .collect();
+    srv2.hero(axe2)
+        .use_item(item("item_horn_of_battle_greater"));
+    srv2.advance(ms(100));
+    let new_max_hp = srv2
+        .view_of(axe2)
+        .units()
+        .filter(|u| {
+            u.kind == UnitKind::CreepMelee && u.team == Team::Radiant && !before_ids.contains(&u.id)
+        })
+        .map(|u| u.max_hp)
+        .max()
+        .unwrap_or(0);
+    assert_eq!(
+        new_max_hp, 700,
+        "OBJ-02: Greater Horn spawns 700-HP Super melee creeps"
+    );
+    let ally_horn_slot = srv2
+        .view(sven2)
+        .slot_of(item("item_horn_of_battle_greater"))
+        .unwrap();
+    assert!(
+        srv2.view(sven2).items[usize::from(ally_horn_slot.0)]
+            .unwrap()
+            .cooldown_left
+            > 0,
+        "OBJ-02: ally Greater Horn enters shared 30s team cooldown"
+    );
+    srv2.advance(secs(28.5));
+    assert!(
+        srv2.view(sven2).items[usize::from(ally_horn_slot.0)]
+            .unwrap()
+            .cooldown_left
+            > 0
+    );
+    srv2.advance(secs(2.0));
+    assert_eq!(
+        srv2.view(sven2).items[usize::from(ally_horn_slot.0)]
+            .unwrap()
+            .cooldown_left,
+        0
+    );
+}
+
+#[test]
+fn tormentor_alleviation_aura_affects_allied_summons() {
+    use bota_proto::{AbilityId, EffectId, HeroId, Team, UnitKind, Vec2};
+    use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, secs};
+    // OBJ-07: Tormentor Alleviation aura heals allied creeps/summons, not only heroes.
+    let (mut srv7, [lycan7, _]) = TestServer::builder()
+        .arena_defaults()
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::LYCAN)
+                .at(ARENA_WEST)
+                .level(7)
+                .max_abilities(),
+            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    srv7.start_game();
+    srv7.set_game_time(898);
+    srv7.wait_until(secs(4.0), "Tormentor spawns at 15:00", |s| {
+        s.find_spectator_unit(lycan7, |u| u.kind == UnitKind::Tormentor)
+            .is_some()
+    });
+    let torm_pos = srv7
+        .spectator()
+        .current()
+        .unwrap()
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Tormentor)
+        .unwrap()
+        .pos;
+    srv7.hero(lycan7).at(torm_pos + Vec2::from_ints(-180, 0));
+    srv7.advance(ms(100));
+    let torm = srv7
+        .find_unit(lycan7, |u| u.kind == UnitKind::Tormentor)
+        .unwrap();
+    srv7.hero(lycan7).cast(AbilityId::SUMMON_WOLVES);
+    srv7.wait_until(secs(1.5), "Lycan Wolf spawns near Tormentor", |s| {
+        s.find_unit(lycan7, |u| {
+            u.kind == UnitKind::Summon && u.team == Team::Radiant
+        })
+        .is_some()
+    });
+    let wolf7 = srv7
+        .find_unit(lycan7, |u| {
+            u.kind == UnitKind::Summon && u.team == Team::Radiant
+        })
+        .unwrap();
+    srv7.hero(lycan7).destroy(torm);
+    srv7.wait_until(secs(2.0), "Hero receives Alleviation aura", |s| {
+        s.view(lycan7)
+            .has_effect(EffectId::MINIBOSS_ALLEVIATION_ACTIVE)
+    });
+    assert!(
+        srv7.unit_view(wolf7)
+            .has_effect(EffectId::MINIBOSS_ALLEVIATION_ACTIVE),
+        "OBJ-07: allied summon inside Tormentor Alleviation zone must also receive MINIBOSS_ALLEVIATION_ACTIVE"
+    );
+}
