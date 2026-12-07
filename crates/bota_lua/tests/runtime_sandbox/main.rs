@@ -41,6 +41,7 @@ mod pack_callback_contract;
 mod r6_abilities;
 mod r6_actions_shop;
 mod r7_audit;
+mod r8_audit;
 mod scheduling;
 mod stage3_workshop;
 mod workshop_audit_regressions;
