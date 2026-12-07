@@ -189,6 +189,7 @@ impl Hit {
                 damage_amp_bp,
             )
         }
+        .with_flags(DamageFlags::NO_SPELL_AMPLIFICATION)
     }
 
     pub const fn structure_class_pct(self) -> Option<i32> {

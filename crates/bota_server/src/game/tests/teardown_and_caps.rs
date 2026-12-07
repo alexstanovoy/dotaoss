@@ -6,7 +6,7 @@ use bota_proto::{
     Vec2,
 };
 
-use super::hero_harness::{HeroTestFixture, give_item, grant_shard};
+use super::support::{HeroTestFixture, give_item, grant_shard};
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
     AbilityChargeSlot, GyrocopterState, MAX_CALL_DOWNS, MAX_DEPTH_SHROUDS, MAX_DUST_ZONES,
@@ -1263,7 +1263,7 @@ fn despawn_clears_concoction_and_releases_infest_passengers() {
     let mut fx = HeroTestFixture::new(HeroId::ALCHEMIST, 700);
     assert!(fx.world.cast_unstable_concoction(fx.hero, 0));
     let parasite = fx.spawn_seated(2, Team::Radiant, HeroId::LIFE_STEALER, (120, 0));
-    let host = super::hero_harness::spawn_creep(
+    let host = super::support::spawn_creep(
         &mut fx.world,
         Team::Radiant,
         fx.mid + Vec2::from_ints(170, 0),

@@ -8,7 +8,7 @@ use bota_proto::{
     Target, Team, Vec2,
 };
 
-use super::hero_harness::{
+use super::support::{
     HeroTestFixture, give_item, give_spell_block, push_attack_hit, spawn_creep, stats_of,
 };
 use crate::engine::{Fnv, StateHash};
@@ -1468,7 +1468,7 @@ fn enchantress_enchant_rejects_ancient_creeps_and_refreshes_vision_on_capture() 
 fn kez_grappling_claw_pulls_to_tree_and_shard_katana_lifesteals_only_on_impale() {
     let mut fx = HeroTestFixture::new(HeroId::KEZ, 250);
     fx.set_level_and_skills(fx.hero, 7, [1, 4, 4, 1]);
-    super::hero_harness::grant_shard(&mut fx.world, fx.hero);
+    super::support::grant_shard(&mut fx.world, fx.hero);
     let tree_pos = fx.mid + Vec2::from_ints(0, 350);
     fx.world.trees.plant(tree_pos, fx.world.tick + 600);
     fx.world.lay_passability();

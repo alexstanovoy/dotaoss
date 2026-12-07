@@ -285,6 +285,13 @@ pub const POLICY: Policy = Policy {
         ("phoenix_supernova.cast_range_tooltip_scepter", TOOLTIP),
         ("puck_dream_coil.stun_duration", UNMODELLED),
         ("pudge_dismember.order_lock_duration", UNMODELLED),
+        (
+            "snapfire_scatterblast.shard_bonus_point_blank_dmg_pct",
+            UNMODELLED,
+        ),
+        ("snapfire_scatterblast.shard_knockback_distance", UNMODELLED),
+        ("snapfire_scatterblast.shard_knockback_duration", UNMODELLED),
+        ("snapfire_scatterblast.shard_stun_duration", UNMODELLED),
         ("undying_tombstone.tombstone_bunker_cd", UNMODELLED),
         ("undying_tombstone.tombstone_stun_penalty", UNMODELLED),
         ("winter_wyvern_eldwurms_edda.tooltip_seconds", TOOLTIP),

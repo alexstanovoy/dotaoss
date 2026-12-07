@@ -197,17 +197,6 @@ impl World {
         self.pangolier.rollups.iter().any(|r| r.caster == u)
     }
 
-    #[cfg(test)]
-    pub(crate) fn has_fortune_favors_the_bold_debuff(&self, u: Entity) -> bool {
-        let immune = self.is_debuff_immune(u);
-        self.modifiers.get(u).is_some_and(|m| {
-            m.active().any(|h| {
-                h.kind.effect_id() == Ef::FORTUNE_FAVORS_THE_BOLD
-                    && !crate::game::modifier_suppressed_by_immunity(h, immune)
-            })
-        })
-    }
-
     /// Q — Swashbuckle: dashes to target point and fires 4 rapid line slashes applying instant attacks.
     pub(crate) fn cast_swashbuckle(
         &mut self,

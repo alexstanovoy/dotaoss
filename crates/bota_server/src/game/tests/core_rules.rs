@@ -277,3 +277,112 @@ fn patch_742a_wraith_king_and_omniknight_gain_one_and_a_half_agility() {
         );
     }
 }
+
+#[test]
+fn backdoor_protection_reduces_non_attack_illusion_damage_and_ignores_hp_removal() {
+    use bota_core::{DOTA_ID, ModifierKind, rules};
+    use bota_proto::{DamageKind, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, UnitKind};
+
+    let mut cfg = super::support::config_on(DOTA_ID);
+    cfg.cheats = true;
+    cfg.picks = vec![
+        bota_proto::Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::AXE,
+        },
+        bota_proto::Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::SVEN,
+        },
+    ];
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.all_vision = true;
+    let axe = world.seats[0].unit.expect("axe");
+    world.transform.get_mut(axe).unwrap().pos = Vec2::from_ints(8000, 5000);
+    super::support::give_item(&mut world, axe, SlotId(0), ItemId::MANTA);
+    super::support::seat_order(
+        &mut world,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::None,
+        },
+    );
+    super::support::run(&mut world, 10);
+    let illu = world
+        .entities
+        .iter()
+        .find(|&e| {
+            world.illusion.get(e).is_some()
+                && world.team.get(e) == Some(&Team::Radiant)
+                && world.alive(e)
+        })
+        .expect("Radiant Manta illusion exists");
+
+    let t2 = world
+        .entities
+        .iter()
+        .find(|&e| {
+            world.kind.get(e) == Some(&UnitKind::Tower)
+                && world.team.get(e) == Some(&Team::Dire)
+                && world.tier.get(e) == Some(&crate::game::Tier(2))
+        })
+        .expect("Dire T2 tower");
+    let t2_lane = world.lane.get(t2).copied();
+    let t1 = world
+        .entities
+        .iter()
+        .find(|&e| {
+            world.kind.get(e) == Some(&UnitKind::Tower)
+                && world.team.get(e) == Some(&Team::Dire)
+                && world.tier.get(e) == Some(&crate::game::Tier(1))
+                && world.lane.get(e).copied() == t2_lane
+        })
+        .expect("matching Dire T1");
+    let mut ev = Vec::new();
+    world.bury(vec![(t1, None)], &mut ev);
+    super::support::run(&mut world, 3);
+    assert!(
+        world.modifiers.get(t2).is_some_and(|m| m
+            .0
+            .iter()
+            .any(|x| x.kind == ModifierKind::BackdoorProtection)),
+        "Dire T2 has active Backdoor Protection"
+    );
+
+    // 1. HP Removal damage must not add to backdoor owed healing.
+    let mut removal_hit = crate::game::Hit::spell(
+        Some(axe),
+        None,
+        t2,
+        200,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    );
+    removal_hit.removal = true;
+    world.hits.push_back(removal_hit);
+    world.step();
+    assert_eq!(
+        world.backdoor.get(t2).map_or(Fixed::ZERO, |b| b.owed),
+        Fixed::ZERO,
+        "HP Removal damage must not add to backdoor owed healing"
+    );
+
+    // 2. Non-attack illusion Pure damage is reduced by 75% (25% dealt: ~50 from 200).
+    let hp_before = world.health.get(t2).unwrap().hp.to_int();
+    world.hits.push_back(crate::game::Hit::spell(
+        Some(illu),
+        None,
+        t2,
+        200,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    world.step();
+    let dealt = hp_before - world.health.get(t2).unwrap().hp.to_int();
+    assert!(
+        (1..=55).contains(&dealt),
+        "Backdoor Protection must cut non-attack illusion Pure damage by 75%, got {dealt}"
+    );
+}

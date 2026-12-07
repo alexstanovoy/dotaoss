@@ -2,7 +2,7 @@
 
 use bota_core::{MELEE_CREEP, UnitDef, attack_gain, beats};
 
-use crate::game::{ActionState, Entity, World};
+use crate::game::{Entity, World};
 use bota_proto::{Team, Vec2};
 
 use super::support::{ANVIL, swing_at};
@@ -105,23 +105,4 @@ fn a_fast_cycle_lands_two_strikes_in_one_tick() {
         before = now;
     }
     assert_eq!(best, 2, "at 1.55 strikes a tick some tick carries two");
-}
-
-#[test]
-fn a_swing_that_lands_holds_the_body_for_the_backswing_and_no_longer() {
-    let (mut world, from, _on) = duel(&HERO_PACE, 100);
-    let mut rooted = Vec::new();
-    for step in 1..=80 {
-        world.step();
-        let held = matches!(
-            world.action.get(from).map(|a| a.state),
-            Some(ActionState::Attack { .. })
-        );
-        if held {
-            rooted.push(step);
-        }
-    }
-    // Windup from step 1 to the hit on 10, backswing to 21, next windup from 64.
-    let expected: Vec<u32> = (1..=21).chain(64..=80).collect();
-    assert_eq!(rooted, expected);
 }

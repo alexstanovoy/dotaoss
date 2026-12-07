@@ -2,7 +2,7 @@ use bota_core::{fountain_landing_aim, rules};
 use bota_proto::{Fixed, HeroId, ItemId, SlotId, Target, Team, Vec2};
 
 use crate::game::tests::support::fresh_stack;
-use crate::game::{BAG_SLOTS, Entity, Inventory, ItemStack, Seat, World};
+use crate::game::{BAG_SLOTS, Entity, ItemStack, Seat, World};
 
 pub(super) const MANGO: ItemId = ItemId::MANGO;
 pub(super) const OWNER: SlotId = SlotId(0);
@@ -86,11 +86,4 @@ pub(super) fn reject_buy(world: &mut World, hero: Entity) {
     assert_eq!(world.seats[0].gold, gold);
     assert_eq!(world.hash(), hash);
     assert!(events.is_empty());
-}
-
-pub(super) fn charges_in(bag: &Inventory) -> u32 {
-    bag.held()
-        .filter(|stack| stack.id == MANGO)
-        .map(|stack| u32::from(stack.charges))
-        .sum()
 }

@@ -1,0 +1,575 @@
+//! Protocol-only causal E2E tests for Undying (`npc_dota_hero_undying`).
+
+use bota_core::{QUARTERS_A_PIP, exact_attack_speed};
+use bota_proto::{
+    AbilityId, ControlKind, DamageKind, DraftedKit, EffectId, Fixed, HeroId, Inflictor, ItemId,
+    SlotId, TalentSlot, Team, UnitKind, Vec2,
+};
+use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, secs};
+
+#[test]
+fn undying_spawn_stats_and_ceaseless_dirge_respawn_ignores_break_cdr_and_refresh() {
+    let (mut s, [u, foe]) = TestServer::arena_duel_facing(HeroId::UNDYING, HeroId::PUDGE, 400);
+    {
+        let st = s.view(u);
+        assert_eq!(st.attributes.strength, Fixed::from_int(22));
+        assert_eq!(st.attributes.agility, Fixed::from_int(13));
+        assert_eq!(st.attributes.intelligence, Fixed::from_int(27));
+        assert_eq!(st.ability_level(AbilityId::CEASELESS_DIRGE), Some(1));
+    }
+
+    // L15 Undying with Octarine Core + Refresher Orb: Ceaseless Dirge triggers through Break,
+    // sets 2.0s respawn and full 480s cooldown (ignoring CDR), and cannot be refreshed.
+    s.hero(u)
+        .level(15)
+        .item(ItemId::OCTARINE_CORE)
+        .item("item_refresher");
+    s.apply_silver_edge_break(u);
+    assert!(s.view(u).is_broken());
+
+    s.deal_damage(foe, u, 50_000, DamageKind::Pure);
+    s.wait_for_death(u, secs(1.0));
+
+    let respawn_left = s.player(u).respawn_remaining();
+    assert!(
+        respawn_left >= secs(1.85) && respawn_left <= secs(2.05),
+        "Ceaseless Dirge respawn delay must be 2.0s, got {respawn_left:?}"
+    );
+
+    s.wait_for_respawn(u, secs(2.2));
+    assert!(s.view(u).has_effect(EffectId::CEASELESS_DIRGE_BUFF));
+    let cd_after = s
+        .view(u)
+        .ability_cooldown_remaining(AbilityId::CEASELESS_DIRGE);
+    assert!(
+        cd_after >= secs(476.0) && cd_after <= secs(480.0),
+        "Octarine Core must not reduce Ceaseless Dirge 480s cooldown, got {cd_after:?}"
+    );
+
+    // Refresher Orb must not refresh Ceaseless Dirge.
+    s.hero(u)
+        .use_item("item_refresher")
+        .until_cast_within(secs(1.0));
+    let cd_after_refresh = s
+        .view(u)
+        .ability_cooldown_remaining(AbilityId::CEASELESS_DIRGE);
+    assert!(
+        cd_after_refresh >= secs(475.0),
+        "Refresher Orb must not reset Ceaseless Dirge cooldown, got {cd_after_refresh:?}"
+    );
+
+    // Buff expires after 2.0s.
+    s.wait_for_effect_end(u, EffectId::CEASELESS_DIRGE_BUFF, secs(2.5));
+
+    // Dying again while Ceaseless Dirge is on cooldown uses normal L15 respawn and grants no buff.
+    s.deal_damage(foe, u, 50_000, DamageKind::Pure);
+    s.wait_for_death(u, secs(1.0));
+    assert!(
+        s.player(u).respawn_remaining() > secs(10.0),
+        "second death on CD must take normal L15 respawn"
+    );
+    s.wait_for_respawn(u, secs(65.0));
+    assert!(!s.view(u).has_effect(EffectId::CEASELESS_DIRGE_BUFF));
+}
+
+#[test]
+fn decay_str_steal_creep_double_damage_scepter_str_floor_and_independent_clocks() {
+    let (mut s, [u, foe]) = TestServer::arena_duel_facing(HeroId::UNDYING, HeroId::PUDGE, 300);
+    s.hero(u).level(7).learn(AbilityId::DECAY, 4);
+    s.disarm_all(&[u, foe], secs(120.0));
+    let foe_pos = s.view(foe).pos;
+    let creep = s.spawn_demo_melee_creep(u, Team::Dire, foe_pos);
+
+    let u_str0 = s.view(u).attributes.strength;
+    let foe_str0 = s.view(foe).attributes.strength;
+    let mark = s.checkpoint();
+
+    s.hero(u)
+        .cast_on(AbilityId::DECAY, foe_pos)
+        .until_cast_within(secs(1.5));
+
+    assert!(s.view(foe).has_effect(EffectId::DECAY_DEBUFF));
+    assert!(s.view(u).has_effect(EffectId::DECAY_BUFF));
+    assert_eq!(s.view(u).attributes.strength, u_str0 + Fixed::from_int(4));
+    assert_eq!(
+        s.view(foe).attributes.strength,
+        foe_str0 - Fixed::from_int(4)
+    );
+    let hero_dmg = s
+        .events_for(u)
+        .since(mark)
+        .damaged(foe)
+        .by_ability(AbilityId::DECAY)
+        .total();
+    let creep_dmg = s
+        .events_for(u)
+        .since(mark)
+        .damaged_unit(creep.id())
+        .by_ability(AbilityId::DECAY)
+        .total();
+    assert!(
+        creep_dmg > hero_dmg,
+        "Decay deals 2x base damage to creeps ({creep_dmg} vs {hero_dmg})"
+    );
+
+    // Scepter steals 8 STR per hero hit (total 4 + 8 = 12).
+    s.hero(u).scepter().refresh_hero(true, true);
+    s.hero(u)
+        .cast_on(AbilityId::DECAY, foe_pos)
+        .until_cast_within(secs(1.5));
+    assert_eq!(s.view(u).attributes.strength, u_str0 + Fixed::from_int(12));
+    assert_eq!(
+        s.view(foe).attributes.strength,
+        foe_str0 - Fixed::from_int(12)
+    );
+
+    // Repeated Scepter Decays clamp victim STR at 1.0 (max_hp = 220) while Undying gets full 44 STR.
+    for _ in 0..4 {
+        s.hero(foe).refresh_hero(false, true);
+        s.hero(u).refresh_hero(true, true);
+        s.hero(u)
+            .cast_on(AbilityId::DECAY, foe_pos)
+            .until_cast_within(secs(1.5));
+    }
+    assert_eq!(s.view(foe).attributes.strength, Fixed::ONE);
+    assert_eq!(s.view(foe).max_hp, 220);
+    assert_eq!(s.view(u).attributes.strength, u_str0 + Fixed::from_int(44));
+
+    // Each Decay steal expires on its own 35s clock.
+    let (mut s2, [u2, foe2]) = TestServer::arena_duel_facing(HeroId::UNDYING, HeroId::PUDGE, 300);
+    s2.hero(u2).level(7).learn(AbilityId::DECAY, 4);
+    for seat in [u2, foe2] {
+        s2.hero(seat)
+            .control(seat, ControlKind::Disarm, secs(65.0))
+            .control(seat, ControlKind::Root, secs(65.0));
+    }
+    let u2_str0 = s2.view(u2).attributes.strength;
+    let foe2_str0 = s2.view(foe2).attributes.strength;
+    let foe2_pos = s2.view(foe2).pos;
+
+    s2.hero(u2)
+        .cast_on(AbilityId::DECAY, foe2_pos)
+        .until_cast_within(secs(1.5));
+    s2.advance(secs(20.0));
+    s2.hero(u2)
+        .cast_on(AbilityId::DECAY, foe2_pos)
+        .until_cast_within(secs(1.5));
+
+    assert_eq!(
+        s2.view(u2).attributes.strength,
+        u2_str0 + Fixed::from_int(8)
+    );
+    assert_eq!(
+        s2.view(foe2).attributes.strength,
+        foe2_str0 - Fixed::from_int(8)
+    );
+    assert_eq!(s2.view(u2).effect_stacks(EffectId::DECAY_BUFF), Some(8));
+    assert_eq!(s2.view(foe2).effect_stacks(EffectId::DECAY_DEBUFF), Some(8));
+    assert!(s2.view(u2).effect_remaining(EffectId::DECAY_BUFF).unwrap() > secs(30.0));
+
+    s2.advance(secs(16.0));
+    assert_eq!(
+        s2.view(u2).attributes.strength,
+        u2_str0 + Fixed::from_int(4),
+        "first Decay expires at 35s"
+    );
+    assert_eq!(
+        s2.view(foe2).attributes.strength,
+        foe2_str0 - Fixed::from_int(4)
+    );
+    assert_eq!(s2.view(u2).effect_stacks(EffectId::DECAY_BUFF), Some(4));
+    assert_eq!(s2.view(foe2).effect_stacks(EffectId::DECAY_DEBUFF), Some(4));
+
+    s2.advance(secs(20.0));
+    assert_eq!(s2.view(u2).attributes.strength, u2_str0);
+    assert_eq!(s2.view(foe2).attributes.strength, foe2_str0);
+    assert!(!s2.view(u2).has_effect(EffectId::DECAY_BUFF));
+    assert!(!s2.view(foe2).has_effect(EffectId::DECAY_DEBUFF));
+}
+
+#[test]
+fn soul_rip_enemy_nuke_bkb_ally_heal_and_tombstone_pip_heal() {
+    let (mut s, [u, foe, ally]) = TestServer::builder()
+        .arena_defaults()
+        .facing_each_other()
+        .seats([
+            SeatSpec::radiant(HeroId::UNDYING)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::SOUL_RIP, 4)
+                .learn(AbilityId::TOMBSTONE, 4),
+            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
+            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(-120, 0)),
+        ])
+        .build();
+    s.disarm_all(&[u, foe, ally], secs(60.0));
+    s.hero(foe).hold();
+
+    // Spawn all 4 Dire creeps FIRST (so none is briefly Radiant next to a 10-HP Dire creep), then damage all 4.
+    let mut creeps = Vec::new();
+    for i in 0..4 {
+        let c = s.spawn_demo_melee_creep(
+            u,
+            Team::Dire,
+            ARENA_WEST + Vec2::from_ints(120 + i * 20, 120),
+        );
+        creeps.push(c);
+    }
+    for &c in &creeps {
+        s.deal_damage_unit(u, c, 540, DamageKind::Pure);
+    }
+
+    // Cast Soul Rip on enemy hero: deals 4 * 50 = 200 Magical damage, spares low-HP creeps at 1 HP.
+    let mark = s.checkpoint();
+    s.hero(u)
+        .cast_on(AbilityId::SOUL_RIP, foe)
+        .until_cast_within(secs(1.5));
+    let dmg = s
+        .events_for(u)
+        .since(mark)
+        .damaged(foe)
+        .by_ability(AbilityId::SOUL_RIP)
+        .total();
+    assert!(
+        dmg > 100,
+        "Soul Rip should deal > 100 post-MR damage, got {dmg}"
+    );
+    for &c in &creeps {
+        assert_eq!(s.unit_view(c).hp, 1, "Soul Rip HP removal is non-lethal");
+    }
+
+    // 7.42 BKB: Soul Rip still deals Magical damage through BKB.
+    s.activate_bkb(foe);
+    s.hero(u).refresh_hero(true, true);
+    let mark_bkb = s.checkpoint();
+    s.hero(u)
+        .cast_on(AbilityId::SOUL_RIP, foe)
+        .until_cast_within(secs(1.5));
+    let bkb_dmg = s
+        .events_for(u)
+        .since(mark_bkb)
+        .damaged(foe)
+        .by_ability(AbilityId::SOUL_RIP)
+        .total();
+    assert!(bkb_dmg > 0, "Soul Rip deals Magical damage through BKB");
+
+    // Heal wounded allied hero (counts 4 creeps + 1 enemy hero = 5 * 50 = 250 HP).
+    s.hero(ally).set_pools(20, 100);
+    s.hero(u).refresh_hero(true, true);
+    let ally_hp0 = s.view(ally).hp;
+    s.hero(u)
+        .cast_on(AbilityId::SOUL_RIP, ally)
+        .until_cast_within(secs(1.5));
+    assert!(
+        s.view(ally).hp >= ally_hp0 + 250,
+        "Soul Rip heals ally by 5 * 50 = 250"
+    );
+
+    // Heal damaged allied Tombstone by 4 pips (16 pip quarters) in an isolated arena without stray creeps.
+    let (mut st, [ut, foet]) = TestServer::arena_duel_facing(HeroId::UNDYING, HeroId::PUDGE, 300);
+    st.hero(ut)
+        .level(7)
+        .learn(AbilityId::SOUL_RIP, 4)
+        .learn(AbilityId::TOMBSTONE, 4);
+    st.disarm_all(&[ut], secs(60.0));
+    let tomb_pos = ARENA_WEST + Vec2::from_ints(50, -50);
+    st.hero(ut)
+        .cast_on(AbilityId::TOMBSTONE, tomb_pos)
+        .until_cast_within(secs(1.5));
+    let tomb = st.controlled_unit(ut, |v| {
+        v.kind == UnitKind::WardCombat
+            && v.summoned_by == Some(Inflictor::Ability(AbilityId::TOMBSTONE))
+    });
+    // Damage Tombstone down by 3 pips using foe attacks (leaves it alive to be healed).
+    st.hero(foet).at(tomb_pos + Vec2::from_ints(90, 0));
+    let start_tomb_hp = st.unit_view(tomb).hp;
+    for _ in 0..3 {
+        st.hero(foet).attack(tomb).until_hit_within(secs(2.5));
+        st.hero(foet).stop();
+    }
+    st.hero(foet).control(foet, ControlKind::Disarm, secs(30.0));
+    let damaged_tomb_hp = st.unit_view(tomb).hp;
+    assert!(damaged_tomb_hp < start_tomb_hp);
+
+    st.hero(ut).refresh_hero(true, true);
+    st.hero(ut)
+        .cast_on(AbilityId::SOUL_RIP, tomb)
+        .until_cast_within(secs(1.5));
+    assert_eq!(
+        st.unit_view(tomb).hp,
+        (damaged_tomb_hp + 4 * QUARTERS_A_PIP).min(start_tomb_hp),
+        "Soul Rip heals Tombstone by up to 4 pips"
+    );
+}
+
+#[test]
+fn tombstone_deathlust_zombies_shard_no_bunker_and_l25_death_talent() {
+    let (mut s, [u, foe, ally]) = TestServer::builder()
+        .arena_defaults()
+        .facing_each_other()
+        .seats([
+            SeatSpec::radiant(HeroId::UNDYING)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(AbilityId::TOMBSTONE, 4)
+                .shard(),
+            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(250, 0)),
+            SeatSpec::radiant(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(120, 0)),
+        ])
+        .build();
+
+    // Disarm all heroes so nobody kills Tombstone/zombies during the spawn & Deathlust checks.
+    s.disarm_all(&[foe], secs(60.0));
+    s.disarm_all(&[u, ally], secs(60.0));
+
+    // 7.42: Tombstone Shard ally-bunker removed -> unit-targeting an ally is rejected.
+    s.hero(u)
+        .try_cast_on(AbilityId::TOMBSTONE, ally)
+        .expect_any_rejected();
+    assert!(bota_core::effect_def(EffectId(399)).is_none());
+
+    s.hero(u)
+        .cast_on(AbilityId::TOMBSTONE, ARENA_WEST + Vec2::from_ints(120, 0))
+        .until_cast_within(secs(1.5));
+    assert!(!s.view(ally).is_out_of_game());
+
+    s.wait_until(secs(2.0), "Tombstone spawns first Zombie", |srv| {
+        srv.view_of(u).units.iter().any(|v| {
+            v.team == Team::Radiant
+                && v.kind != UnitKind::WardCombat
+                && v.summoned_by == Some(Inflictor::Ability(AbilityId::UNDYING_BITE))
+        })
+    });
+    let zombie_id = s
+        .view_of(u)
+        .units
+        .iter()
+        .find(|v| {
+            v.team == Team::Radiant
+                && v.kind != UnitKind::WardCombat
+                && v.summoned_by == Some(Inflictor::Ability(AbilityId::UNDYING_BITE))
+        })
+        .expect("spawned tombstone zombie")
+        .id;
+
+    // After 2.8s at L4, Tombstone spawns a second Zombie wave (while foe is not BKB'd).
+    s.wait_until(secs(3.2), "second tombstone zombie wave", |srv| {
+        srv.view_of(u)
+            .units
+            .iter()
+            .filter(|v| {
+                v.team == Team::Radiant
+                    && v.kind != UnitKind::WardCombat
+                    && v.summoned_by == Some(Inflictor::Ability(AbilityId::UNDYING_BITE))
+            })
+            .count()
+            >= 2
+    });
+
+    // Put foe under BKB and below 40% HP: existing Zombies gain Deathlust frenzy (+180 AS) and slow pierces BKB.
+    s.activate_bkb(foe);
+    s.hero(foe).set_pools(15, 100);
+    let foe_ms_bkb = s.view(foe).move_speed;
+    s.wait_until(
+        secs(3.0),
+        "Zombie triggers Deathlust frenzy on low-HP BKB target",
+        |srv| {
+            srv.view_of(u)
+                .unit(zombie_id)
+                .is_some_and(|z| z.has_effect(EffectId::TOMBSTONE_ZOMBIE_DEATHLUST))
+        },
+    );
+    assert!(s.view(foe).has_effect(EffectId::TOMBSTONE_ZOMBIE_DEATHLUST));
+    assert!(
+        s.view(foe).move_speed < foe_ms_bkb,
+        "Deathlust slow must pierce BKB"
+    );
+    let zombie_view = s.view_of(u).unit(zombie_id).expect("zombie alive");
+    assert!(zombie_view.has_effect(EffectId::TOMBSTONE_ZOMBIE_DEATHLUST));
+    assert_eq!(
+        exact_attack_speed(zombie_view.as_view()),
+        Fixed::from_int(180)
+    );
+
+    // L25 Left Talent (slot 6: Tombstone on Death) spawns a Tombstone when Undying dies.
+    s.hero(u).level(25).talent(TalentSlot(6));
+    let tombs_before = s
+        .controlled_units(u, |v| {
+            v.kind == UnitKind::WardCombat
+                && v.summoned_by == Some(Inflictor::Ability(AbilityId::TOMBSTONE))
+        })
+        .len();
+    s.deal_damage(foe, u, 50_000, DamageKind::Pure);
+    s.wait_for_death(u, secs(1.0));
+    let tombs_after = s
+        .controlled_units(u, |v| {
+            v.kind == UnitKind::WardCombat
+                && v.summoned_by == Some(Inflictor::Ability(AbilityId::TOMBSTONE))
+        })
+        .len();
+    assert_eq!(tombs_after, tombs_before + 1);
+}
+
+#[test]
+fn undying_bite_unlocks_with_shard_strong_dispels_and_blocked_by_linkens() {
+    let (mut s, [u, foe]) = TestServer::builder()
+        .arena_defaults()
+        .at_game_time(15 * 60)
+        .facing_each_other()
+        .seats([
+            SeatSpec::radiant(HeroId::UNDYING)
+                .at(ARENA_WEST)
+                .level(7)
+                .gold(2000),
+            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
+        ])
+        .build();
+
+    let bite_def = bota_core::ability_def(AbilityId::UNDYING_BITE).unwrap();
+    assert!(bite_def.granted_by_shard && !bite_def.hidden);
+    assert!(!s.view(u).ability_bar().contains(&AbilityId::UNDYING_BITE));
+
+    // Purchase Aghanim's Shard via real shop order at fountain, then return to arena.
+    let fountain =
+        bota_core::fountain_landing_aim(bota_core::map_of(bota_core::DOTA_ID), Team::Radiant);
+    s.hero(u)
+        .at(fountain)
+        .buy("item_aghanims_shard")
+        .at(ARENA_WEST)
+        .face_toward(foe);
+    assert_eq!(s.view(u).ability_level(AbilityId::UNDYING_BITE), Some(1));
+    assert!(s.view(u).ability_bar().contains(&AbilityId::UNDYING_BITE));
+
+    s.disarm_all(&[u, foe], secs(30.0));
+    let pos0 = s.view(u).pos;
+    let hp0 = s.view(foe).hp;
+    let dmg0 = s.view(foe).attack_damage_min;
+    let ms0 = s.view(foe).move_speed;
+
+    s.hero(u)
+        .cast_on(AbilityId::UNDYING_BITE, foe)
+        .until_cast_within(secs(1.5));
+    s.wait_for_effect(foe, EffectId::UNDYING_BITE, secs(1.0));
+    assert!(s.view(u).pos.x > pos0.x);
+    assert!(s.view(foe).hp < hp0);
+    assert!(s.view(foe).move_speed < ms0);
+    assert!(s.view(foe).attack_damage_min < dmg0);
+
+    // Strong dispel removes Undying Bite.
+    s.strong_dispel_debuffs(foe);
+    assert!(!s.view(foe).has_effect(EffectId::UNDYING_BITE));
+
+    // Linken's Sphere blocks Undying Bite at cast time.
+    s.hero(foe).item(ItemId::LINKENS_SPHERE);
+    s.hero(u).at(ARENA_WEST).refresh_hero(true, true);
+    let mark = s.checkpoint();
+    s.hero(u)
+        .cast_on(AbilityId::UNDYING_BITE, foe)
+        .until_cast_within(secs(1.5));
+    s.advance(secs(0.3));
+    assert_eq!(
+        s.events_for(u)
+            .since(mark)
+            .damaged(foe)
+            .by_ability(AbilityId::UNDYING_BITE)
+            .total(),
+        0,
+        "Linken's Sphere must block Undying Bite"
+    );
+    assert!(!s.view(foe).has_effect(EffectId::UNDYING_BITE));
+}
+
+#[test]
+fn flesh_golem_strength_plague_zombie_basic_dispel_and_l25_talent() {
+    let (mut s, [u, foe]) = TestServer::arena_duel_facing(HeroId::UNDYING, HeroId::PUDGE, 130);
+    s.hero(u).level(18).learn(AbilityId::FLESH_GOLEM, 3);
+    s.disarm_all(&[foe], secs(30.0));
+    let str0 = s.view(u).attributes.strength;
+    let ms0 = s.view(u).move_speed;
+
+    s.hero(u)
+        .cast(AbilityId::FLESH_GOLEM)
+        .until_cast_within(secs(1.0));
+    assert!(s.view(u).has_effect(EffectId::FLESH_GOLEM));
+    assert_eq!(
+        s.view(u).attributes.strength,
+        str0 * Fixed::from_ratio(160, 100)
+    );
+    assert_eq!(s.view(u).move_speed, ms0 + Fixed::from_int(25));
+
+    // L25 Right Talent (slot 7: +50% Flesh Golem STR -> +110% total -> 2.1x STR).
+    s.hero(u).level(25);
+    let str_base_25 = s.view(u).attributes.strength * Fixed::from_ratio(100, 160);
+    s.hero(u).talent(TalentSlot(7));
+    assert!(s.view(u).attributes.strength > str_base_25 * Fixed::from_int(2));
+
+    // Attacking in Flesh Golem applies FLESH_GOLEM_PLAGUE (40% slow + 30% damage amp) and spawns Zombie.
+    let foe_ms0 = s.view(foe).move_speed;
+    s.hero(u).attack(foe).until_hit_within(secs(2.0));
+    s.hero(u).stop();
+    assert!(s.view(foe).has_effect(EffectId::FLESH_GOLEM_PLAGUE));
+    assert_eq!(s.view(foe).move_speed, foe_ms0.mul_ratio(60, 100));
+    // Verify 30% damage amplification: 100 Pure becomes 130.
+    let mark = s.checkpoint();
+    s.hero(u).damage_on(foe, 100, DamageKind::Pure);
+    assert_eq!(s.events_for(u).since(mark).damaged(foe).total(), 130);
+    assert!(
+        !s.controlled_units(u, |v| {
+            v.kind != UnitKind::Ward
+                && v.summoned_by == Some(Inflictor::Ability(AbilityId::TOMBSTONE))
+        })
+        .is_empty()
+            || !s
+                .controlled_units(u, |v| v.kind == UnitKind::Summon)
+                .is_empty(),
+        "Flesh Golem attack must spawn a Tombstone Zombie"
+    );
+
+    // Basic dispel removes Flesh Golem Plague.
+    s.basic_dispel_debuffs(foe);
+    assert!(!s.view(foe).has_effect(EffectId::FLESH_GOLEM_PLAGUE));
+}
+
+#[test]
+fn undying_abilities_work_on_non_undying_body_in_ability_draft() {
+    let (mut s, [u, foe]) = TestServer::builder()
+        .arena_defaults()
+        .facing_each_other()
+        .ability_draft(vec![
+            DraftedKit::from_picks(
+                SlotId(0),
+                [AbilityId::DECAY, AbilityId::SOUL_RIP, AbilityId::TOMBSTONE],
+                AbilityId::FLESH_GOLEM,
+            ),
+            DraftedKit::from_picks(
+                SlotId(1),
+                [AbilityId::MEAT_HOOK, AbilityId::ROT, AbilityId::FLESH_HEAP],
+                AbilityId::DISMEMBER,
+            ),
+        ])
+        .seats([
+            SeatSpec::radiant(HeroId::SVEN)
+                .at(ARENA_WEST)
+                .level(18)
+                .learn(AbilityId::DECAY, 4)
+                .learn(AbilityId::SOUL_RIP, 4)
+                .learn(AbilityId::TOMBSTONE, 4)
+                .learn(AbilityId::FLESH_GOLEM, 3)
+                .shard(),
+            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
+        ])
+        .build();
+
+    assert_eq!(s.view(u).ability_level(AbilityId::UNDYING_BITE), Some(1));
+    let str0 = s.view(u).attributes.strength;
+    let foe_pos = s.view(foe).pos;
+    s.hero(u)
+        .cast_on(AbilityId::DECAY, foe_pos)
+        .until_cast_within(secs(1.5));
+    assert_eq!(s.view(u).attributes.strength, str0 + Fixed::from_int(4));
+
+    s.hero(u)
+        .cast_on(AbilityId::UNDYING_BITE, foe)
+        .until_cast_within(secs(1.5));
+    assert!(s.view(foe).has_effect(EffectId::UNDYING_BITE));
+}

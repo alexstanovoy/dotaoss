@@ -16,10 +16,6 @@ pub(crate) enum StatOverlay {
     Stance {
         sai: bool,
     },
-    /// Kez's Falcon Rush: its slow resistance, in basis points, and its phase.
-    FalconRush {
-        resist_bp: i32,
-    },
     /// Kez's Raven's Veil: its loss of vision.
     Blind,
     /// Morphling's Ebb and Flow, its shares in hundredths: Agility as attack range and
@@ -59,13 +55,6 @@ pub(super) fn settle_stat_overlays(overlays: &[(Entity, StatOverlay)], stats: &m
                 now.vision = bota_proto::Fixed::ZERO;
             }
             StatOverlay::Stance { sai } => super::discipline_stats(now, sai),
-            StatOverlay::FalconRush { resist_bp } => {
-                now.slow_resist_bp = bota_core::resist_both(
-                    now.slow_resist_bp.clamp(0, rules::NOMINAL_BP),
-                    resist_bp,
-                );
-                now.phased = true;
-            }
             StatOverlay::Blind => super::ravens_veil_blind_stats(now),
             StatOverlay::EbbAndFlow {
                 range,

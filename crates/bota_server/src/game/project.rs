@@ -2475,7 +2475,7 @@ impl World {
 
     /// Dota's own bar hides what an upgrade grants until the upgrade is acquired, and what the
     /// script reveals later than the spawn until then. None leaves the ordinary rules to decide.
-    fn native_upgrade_slot_shown(
+    pub(super) fn native_upgrade_slot_shown(
         &self,
         entity: Entity,
         held: &crate::game::AbilityState,
@@ -2646,7 +2646,8 @@ impl World {
         entity: Entity,
         ability: &crate::game::AbilityState,
     ) -> AbilityView {
-        let on = self.ability_on(entity, ability.id);
+        let on = self.ability_on(entity, ability.id)
+            || (ability.auto_cast && bota_core::is_public_ability_toggle(ability.id));
         let mut view = ability_view(
             ability,
             on,

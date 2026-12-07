@@ -913,6 +913,21 @@ impl OrderContext<'_> {
         {
             return Some(ready);
         }
+        if def.id == bota_proto::AbilityId::ENCHANT && allied {
+            return Some(
+                if mark.owner.is_some()
+                    && mark.owner == body.owner
+                    && mark
+                        .effects
+                        .iter()
+                        .any(|effect| effect.id == EffectId::ENCHANT_DOMINATE)
+                {
+                    ready
+                } else {
+                    Verdict::Illegal(RejectReason::WrongTargetKind)
+                },
+            );
+        }
         if def.id == bota_proto::AbilityId::DEATH_PACT {
             if allied {
                 return Some(

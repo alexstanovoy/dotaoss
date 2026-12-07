@@ -281,7 +281,7 @@ impl World {
         true
     }
 
-    pub(super) fn enchant_target_eligible(&self, caster: Entity, on: Entity, level: usize) -> bool {
+    pub(crate) fn enchant_target_eligible(&self, caster: Entity, on: Entity, level: usize) -> bool {
         if self.team.get(on) == self.team.get(caster) {
             return self
                 .enchantress
@@ -837,18 +837,6 @@ impl World {
                 })
             })
             .collect()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn rabblerouser_amp_bp(&self, attacker: Entity, target: Entity) -> i32 {
-        rabblerouser_damage_amp(
-            &self.rabblerousers(),
-            attacker,
-            target,
-            &self.kind,
-            &self.team,
-            &self.owner,
-        )
     }
 
     /// Advances Enchantress's active state each tick.

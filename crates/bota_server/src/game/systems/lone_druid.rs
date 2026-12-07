@@ -1181,10 +1181,10 @@ impl World {
             let tick = self.tick;
             bag.neutral = equipped.map(|mut slot| {
                 let copy = |item: ItemStack, existing: Option<ItemStack>| {
-                    if let Some(held) = existing
+                    if let Some(mut held) = existing
                         && held.id == item.id
-                        && held.level == item.level
                     {
+                        held.level = item.level;
                         return held;
                     }
                     let mut fresh = ItemStack::granted(item.id, item.owner, tick, item.charges);

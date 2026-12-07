@@ -8,7 +8,7 @@
 
 use bota_proto::{AbilityId, Fixed, HeroId, Order, Target, Vec2};
 
-use super::hero_harness::{HeroTestFixture, stats_of};
+use super::support::{HeroTestFixture, stats_of};
 use crate::game::dirty_stats::watch_view_stats;
 use crate::game::wire_id;
 
@@ -190,7 +190,7 @@ fn the_view_shows_zeus_fountain_regeneration_of_the_levels_the_cheat_gave_him_in
         (33_350, 22_210),
         "level 1 in the fountain",
     );
-    super::hero_harness::order_for(
+    super::support::order_for(
         &mut world,
         0,
         Order::Cheat {

@@ -162,6 +162,16 @@ impl World {
             || self.can_frostbite_own_clone(caster, ability, on)
             || self.can_target_own_ice_spire(caster, ability, on)
             || self.can_target_nether_ward(caster, ability, on)
+            || (own
+                && ability == AbilityId::ENCHANT
+                && self.enchant_target_eligible(
+                    caster,
+                    on,
+                    usize::from(
+                        self.carried_level(caster, AbilityId::ENCHANT)
+                            .saturating_sub(1),
+                    ),
+                ))
             || (own && ability == AbilityId::DOOM && on == caster && self.has_scepter(caster))
             || (own
                 && on != caster

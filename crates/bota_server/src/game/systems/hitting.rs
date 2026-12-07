@@ -3137,36 +3137,30 @@ fn lay(
             .active()
             .find_map(|held| match held.kind {
                 ModifierKind::LaidMagicResist { item: had, potency } if had == mr_item => {
-                    Some(potency)
+                    Some((potency, held.source))
                 }
                 _ => None,
             });
         let effectiveness =
             laid.building_effectiveness(struck.kind.is_some_and(|kind| kind_def(kind).structure));
-        let potency = ItemPotency::from_bp(
+        let incoming = ItemPotency::from_bp(
             effectiveness.scale(i32::from(blow.laid.potency.basis_points())) as u16,
         );
-        if accepts_item_application(worn, potency) {
-            let kind = ModifierKind::LaidMagicResist {
-                item: mr_item,
-                potency,
-            };
-            let ticks = resisted_with_amp(
-                Some(struck.stat),
-                kind,
-                laid.magic_resist_cut_ticks,
-                attacker_amp,
-            );
-            modifiers.put_raw(
-                blow.target,
-                Modifier::new(
-                    kind,
-                    blow.source,
-                    Some(Inflictor::Item(mr_item)),
-                    Some(ticks),
-                ),
-            );
-        }
+        let (potency, source) = merge_item_potency(worn, incoming, blow.source);
+        let kind = ModifierKind::LaidMagicResist {
+            item: mr_item,
+            potency,
+        };
+        let ticks = resisted_with_amp(
+            Some(struck.stat),
+            kind,
+            laid.magic_resist_cut_ticks,
+            attacker_amp,
+        );
+        modifiers.put_raw(
+            blow.target,
+            Modifier::new(kind, source, Some(Inflictor::Item(mr_item)), Some(ticks)),
+        );
     }
     for item in blow.laid.items() {
         let Some(laid) = bota_core::item_def(item).and_then(|def| def.on_attack) else {
@@ -3184,23 +3178,24 @@ fn lay(
                     item: had,
                     since,
                     potency,
-                } if had == item => Some((since, potency)),
+                } if had == item => Some((since, potency, held.source)),
                 _ => None,
             });
-        let potency = blow.laid.potency;
-        if !accepts_item_application(worn.map(|(_, potency)| potency), potency) {
-            continue;
-        }
+        let (potency, source) = merge_item_potency(
+            worn.map(|(_, potency, src)| (potency, src)),
+            blow.laid.potency,
+            blow.source,
+        );
         let kind = ModifierKind::Laid {
             item,
-            since: worn.map_or(tick, |(since, _)| since),
+            since: worn.map_or(tick, |(since, _, _)| since),
             potency,
         };
         modifiers.put_raw(
             blow.target,
             Modifier::new(
                 kind,
-                blow.source,
+                source,
                 Some(Inflictor::Item(item)),
                 // One that beats holds the tick of its last beat too, so that beat lands before it
                 // lifts: three beats in three seconds (Liquipedia, Orb of Venom: "resulting in 3
@@ -3215,10 +3210,18 @@ fn lay(
     armor_cut(modifiers) - previous_cut
 }
 
-/// The 7.42 note gives priority to the highest potency. Until the item-specific
-/// replacement is verified, a weaker application is discarded and a tie refreshes.
-fn accepts_item_application(worn: Option<ItemPotency>, incoming: ItemPotency) -> bool {
-    worn.is_none_or(|potency| incoming >= potency)
+/// Dota 7.42a (build 6997): a weaker-potency on-attack hit preserves the stronger active potency
+/// (and its source) while still refreshing the modifier duration; an equal or stronger hit adopts
+/// the incoming potency and source and refreshes the duration.
+fn merge_item_potency(
+    worn: Option<(ItemPotency, Option<Entity>)>,
+    incoming: ItemPotency,
+    incoming_source: Option<Entity>,
+) -> (ItemPotency, Option<Entity>) {
+    match worn {
+        Some((held, held_source)) if incoming < held => (held, held_source),
+        _ => (incoming, incoming_source),
+    }
 }
 
 /// What a blow lands on, for what an attack lays.

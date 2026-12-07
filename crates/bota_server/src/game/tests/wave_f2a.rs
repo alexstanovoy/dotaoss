@@ -12,7 +12,7 @@ use bota_proto::{
     ModifierSpec, Order, SlotId, Target, Team, Vec2,
 };
 
-use super::hero_harness::{cast_for, give_item, order_for, spawn_seated, stats_of};
+use super::support::{cast_for, give_item, order_for, spawn_seated, stats_of};
 use crate::game::{
     AppliedModifier, AppliedModifiers, AppliedOrigin, AreaQuery, Dispel, DispelPower, Entity, Hit,
     Modifier, Pierce, UnitOrder, World, wire_id,
@@ -438,7 +438,7 @@ fn lotus_orb_reflects_block_timing_impact_at_impact_not_cast() {
     let events: Vec<_> = (0..40).flat_map(|_| world.step()).collect();
     // Storm Bolt rank one deals 80 Magical against Sven's 27% resistance.
     assert_eq!(
-        super::hero_harness::damage_from(
+        super::support::damage_from(
             &events,
             foe,
             sven,
@@ -734,7 +734,7 @@ fn lotus_impact_reflection_bypasses_fog_and_cast_range() {
     let events: Vec<_> = (0..150).flat_map(|_| world.step()).collect();
     // Storm Bolt rank one deals 80 Magical against Sven's 27% resistance.
     assert_eq!(
-        super::hero_harness::damage_from(
+        super::support::damage_from(
             &events,
             foe,
             sven,
@@ -846,7 +846,7 @@ fn sonic_wave_knockback_and_damage_scale_cleanly_under_status_resist() {
 fn dormant_shadow_strike_under_bkb_does_not_allow_deny_or_qop_as_bonus() {
     let (mut world, qop, victim) = arena_heroes(HeroId::QUEEN_OF_PAIN, HeroId::AXE, 300);
     // Grant QoP the Shadow Strike attack speed talent.
-    super::hero_harness::grant_talent(&mut world, qop, bota_core::Talent::ShadowStrikeAttackSpeed);
+    super::support::grant_talent(&mut world, qop, bota_core::Talent::ShadowStrikeAttackSpeed);
     // Put victim below 25% HP so Shadow Strike would make victim deniable.
     if let Some(h) = world.health.get_mut(victim) {
         h.hp = bota_proto::Fixed::from_int(50);

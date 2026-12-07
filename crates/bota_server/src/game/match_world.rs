@@ -1315,7 +1315,8 @@ impl World {
             .filter(|def| {
                 (!def.hidden
                     || explicit
-                    || ability.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL)
+                    || ability.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL
+                    || self.native_upgrade_slot_shown(unit, &ability, true) == Some(true))
                     && self.ability_slot_available(unit, ability)
             })
             .ok_or(RejectReason::EmptySlot)?;
@@ -1658,7 +1659,18 @@ impl World {
         if self.can_swallow_ally(unit, ability.id, mark)
             || self.can_frostbite_own_clone(unit, ability.id, mark)
             || self.can_target_own_ice_spire(unit, ability.id, mark)
+            || self.can_target_nether_ward(unit, ability.id, mark)
             || (ability.id == bota_proto::AbilityId::DEATH_PACT && self.is_skeleton_archer(mark))
+            || (ability.id == bota_proto::AbilityId::ENCHANT
+                && self.team.get(mark) == self.team.get(unit)
+                && self.enchant_target_eligible(
+                    unit,
+                    mark,
+                    usize::from(ability.level.saturating_sub(1)),
+                ))
+            || (self.drafted_kits.enabled
+                && ability.id == bota_proto::AbilityId::POOF
+                && self.ad_poof_target(unit, mark))
         {
             return Ok(());
         }

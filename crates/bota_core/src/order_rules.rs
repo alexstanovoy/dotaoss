@@ -906,7 +906,7 @@ pub fn ability_visible(
         AbilityId::UNSTABLE_CONCOCTION => !has_effect(EffectId::UNSTABLE_CONCOCTION_BREW),
         AbilityId::FREEZING_FIELD => !(has_scepter && has_effect(EffectId::FREEZING_FIELD)),
         AbilityId::ARMAGEDDON => !has_effect(EffectId::ARMAGEDDON_CHARGE),
-        AbilityId::FOCUSFIRE_CANCEL => false,
+        AbilityId::EMPTY | AbilityId::FOCUSFIRE_CANCEL => false,
         _ => crate::ability_def(id).is_none_or(|def| {
             !(def.innate
                 && def.bar == crate::BarRule::Ordinary

@@ -43,7 +43,8 @@ pub const STORM_BOLT_VISION_RADIUS: i32 = SVEN_STORM_BOLT.value("vision_radius")
 pub const STORM_BOLT_AOE: [i32; 4] = SVEN_STORM_BOLT.value("bolt_aoe").ints();
 /// Base magical damage of Storm Hammer, by level.
 pub const STORM_BOLT_DAMAGE: [i32; 4] = SVEN_STORM_BOLT.value("AbilityDamage").ints();
-/// Bonus magical damage dealt by alt-cast Aghanim's Scepter Storm Hammer.
+/// Bonus magical damage dealt when Sven travels with Aghanim's Scepter Storm Hammer
+/// (default Scepter cast; disabled when alt-cast is toggled on).
 pub const STORM_BOLT_SCEPTER_BONUS_DAMAGE: i32 =
     SVEN_STORM_BOLT.value("scepter_bonus_damage").first().int();
 /// Base stun duration of Storm Hammer, by level, in ticks.

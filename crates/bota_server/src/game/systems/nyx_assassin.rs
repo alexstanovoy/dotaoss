@@ -552,6 +552,23 @@ impl World {
                 });
             }
         }
+        // Strip Scarab Metabolism if a non-Nyx carrier (e.g. Morphling) lost the copied innate.
+        let stale: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                self.carried_level(e, Ab::SCARAB_METABOLISM) == 0
+                    && self.modifiers.get(e).is_some_and(|m| {
+                        m.active()
+                            .any(|h| h.kind.effect_id() == Ef::NYX_SCARAB_METABOLISM)
+                    })
+            })
+            .collect();
+        for unit in stale {
+            self.remove_stat_modifiers_where(unit, RemovalReason::Consumed, |h| {
+                h.kind.effect_id() == Ef::NYX_SCARAB_METABOLISM
+            });
+        }
     }
 
     pub(crate) fn tick_nyx_assassin(&mut self) {

@@ -999,6 +999,68 @@ impl<'a> ActorCmd<'a> {
         self.send_order(order, PendingKind::UseItem(id))
     }
 
+    /// Uses the item in explicit `slot` on `target` (for tests distinguishing two copies of the
+    /// same item or explicit TP/backpack slots).
+    #[track_caller]
+    pub fn use_slot_on(self, slot: ItemSlot, target: impl IntoTarget) -> Self {
+        let resolved = target.resolve_target(self.server, self.seat.index());
+        self.order(Order::Use {
+            slot,
+            target: resolved,
+        })
+    }
+
+    /// Moves/swaps `item` into backpack index `bp_idx` (`0..3`).
+    #[track_caller]
+    pub fn backpack(self, item: impl IntoItem, bp_idx: u8) -> Self {
+        assert!(bp_idx < 3, "backpack index must be 0..3, got {bp_idx}");
+        let dst = ItemSlot(u8::try_from(bota_proto::INVENTORY_SLOTS).unwrap() + bp_idx);
+        self.move_item_to(item, dst)
+    }
+
+    /// Moves/swaps `item` into main inventory index `bag_idx` (`0..6`).
+    #[track_caller]
+    pub fn unbackpack(self, item: impl IntoItem, bag_idx: u8) -> Self {
+        assert!(bag_idx < 6, "inventory index must be 0..6, got {bag_idx}");
+        self.move_item_to(item, ItemSlot(bag_idx))
+    }
+
+    /// Learns each `(ability, ranks)` pair in order.
+    #[track_caller]
+    pub fn skills(mut self, list: &[(AbilityId, u8)]) -> Self {
+        for &(ability, ranks) in list {
+            self = self.learn(ability, ranks);
+        }
+        self
+    }
+
+    /// Grants each item in `list` via `Cheat::Item`.
+    #[track_caller]
+    pub fn items(mut self, list: &[ItemId]) -> Self {
+        for &item in list {
+            self = self.item(item);
+        }
+        self
+    }
+
+    /// Disarms this actor for `duration`.
+    #[track_caller]
+    pub fn disarm_self(self, duration: Duration) -> Self {
+        self.control(Target::None, ControlKind::Disarm, duration)
+    }
+
+    /// Roots this actor for `duration`.
+    #[track_caller]
+    pub fn root_self(self, duration: Duration) -> Self {
+        self.control(Target::None, ControlKind::Root, duration)
+    }
+
+    /// Stuns this actor for `duration`.
+    #[track_caller]
+    pub fn stun_self(self, duration: Duration) -> Self {
+        self.stun(Target::None, duration)
+    }
+
     /// Activates the equipped neutral artifact with no target.
     #[track_caller]
     pub fn use_neutral(self) -> OrderReceipt<'a> {

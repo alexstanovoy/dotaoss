@@ -412,13 +412,7 @@ impl World {
             level,
             grant_id: self.rubick.next_grant_id(),
             expires_at: self.tick + duration,
-            cast_point_ms: ability_def(ability).map_or(0, |def| {
-                if def.point == 0 || def.behavior.has(bota_core::Behavior::NORMAL_WHEN_STOLEN) {
-                    u16::try_from(def.point).unwrap_or(u16::MAX)
-                } else {
-                    u16::try_from(def.point.min(150)).unwrap_or(150)
-                }
-            }),
+            cast_point_ms: SlotProvenance::stolen_cast_point_ms(ability),
             donor_orbs,
         };
         self.remember_stolen_cooldowns(thief);

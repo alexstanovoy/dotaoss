@@ -801,7 +801,8 @@ fn default_pierces_immunity(
         | ModifierKind::StatMod { .. }
         | ModifierKind::Periodic { .. }
         | ModifierKind::Stacks { .. }
-        | ModifierKind::Counter { .. } => inflictor_pierces_immunity(inflictor),
+        | ModifierKind::Counter { .. }
+        | ModifierKind::Track { .. } => inflictor_pierces_immunity(inflictor),
         _ => false,
     }
 }

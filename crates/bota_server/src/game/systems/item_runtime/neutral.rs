@@ -2206,16 +2206,6 @@ impl World {
         self.on_spell_cast_neutral_to(caster, mana_spent, target);
     }
 
-    #[cfg(test)]
-    pub(crate) fn on_spell_cast_neutral(
-        &mut self,
-        caster: Entity,
-        mana_spent: i32,
-        target: Target,
-    ) {
-        self.on_spell_cast_neutral_to(caster, mana_spent, self.unit_aimed_at(target));
-    }
-
     /// Runs cast-triggered artifacts when the ability fires, using its computed mana cost and
     /// what it was aimed at.
     fn on_spell_cast_neutral_to(

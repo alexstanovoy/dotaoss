@@ -450,6 +450,7 @@ impl<'a> AbilityRanks<'a> {
 struct Derivation<'a, 'data> {
     cx: &'a mut StatsCx<'data>,
     now: Stats,
+    base_move_speed: Fixed,
     bat: BatPlan,
     working: WorkingModifiers<'a>,
     modifiers: Option<&'data Modifiers>,
@@ -610,6 +611,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }) {
             now.move_speed = speed;
         }
+        let base_move_speed = now.move_speed;
         let illusion = modifiers
             .is_some_and(|row| row.active().any(|held| held.kind == ModifierKind::Illusion));
         let pace_scale_bp = cx
@@ -661,6 +663,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         Self {
             cx,
             now,
+            base_move_speed,
             bat,
             working,
             modifiers,
@@ -1890,7 +1893,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         self.now.move_speed += self.sums.boots_speed;
         if let Some(hex_ms) = self.sums.hex_base_speed {
-            self.now.move_speed = Fixed::from_int(hex_ms);
+            self.now.move_speed =
+                (self.now.move_speed - self.base_move_speed) + Fixed::from_int(hex_ms);
         }
         self.intermediate.scarab_multiplier = scarab_multiplier;
         // Alchemist's Corrosive Weaponry: stacking slow & BASE attack damage reduction.

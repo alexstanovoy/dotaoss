@@ -3,11 +3,11 @@
 //! Every audit agrees with [`World::shows`], and none of it moves the fingerprint.
 
 use bota_core::{
-    LAMP_CHANNEL_TICKS, ModFlags, ModifierKind, OBJECTIVES_OPEN_AFTER_HORN, OBSERVER_WARD,
-    SENTRY_WARD, StatDelta, map_of, rules,
+    CellGrid, LAMP_CHANNEL_TICKS, MAPS, MELEE_CREEP, ModFlags, ModifierKind,
+    OBJECTIVES_OPEN_AFTER_HORN, OBSERVER_WARD, SENTRY_WARD, StatDelta, map_of, rules,
 };
 use bota_proto::{
-    EffectId, Inflictor, ItemId, MapId, Order, Pick, SlotId, Target, Team, UnitKind, Vec2,
+    EffectId, HeroId, Inflictor, ItemId, MapId, Order, Pick, SlotId, Target, Team, UnitKind, Vec2,
 };
 
 use crate::game::{
@@ -146,7 +146,7 @@ fn an_observer_outside_the_roshan_pit_does_not_see_into_it() {
     for unit in world.entities.iter().collect::<Vec<_>>() {
         world.despawn(unit);
     }
-    let (outside, inside, _) = super::vision::pit_boundary_pair(&world, zone, true);
+    let (outside, inside, _) = pit_boundary_pair(&world, zone, true);
     let radiant = seat_hero(&mut world, 0, Team::Radiant, inside);
     let outer = observer(&mut world, None, Team::Dire, outside);
     world.settle();
@@ -531,7 +531,7 @@ fn audit_when(
 
 #[test]
 fn a_tree_felled_by_a_quelling_blade_after_the_pass_is_audited_as_the_pass_saw_it() {
-    let (mut world, _, middle) = super::vision::a_hero_below_the_row();
+    let (mut world, _, middle) = a_hero_below_the_row();
     let behind = seat_hero(&mut world, 1, Team::Dire, middle + Vec2::from_ints(0, 320));
     put_on(&mut world, behind, ModifierKind::Stunned, 3000);
     world.settle();
@@ -646,7 +646,7 @@ fn a_watcher_put_out_on_the_tick_keeps_its_lighters_credit_for_that_ticks_pass()
 
 #[test]
 fn an_observer_planted_by_a_tempest_double_keeps_its_seat_after_the_double_expires() {
-    use super::hero_harness::HeroTestFixture;
+    use super::support::HeroTestFixture;
     let mut fx = HeroTestFixture::new(bota_proto::HeroId::ARC_WARDEN, 1500);
     fx.world.all_vision = false;
     fx.set_level_and_skills(fx.hero, 25, [1, 1, 1, 1, 1]);
@@ -682,4 +682,336 @@ fn an_observer_planted_by_a_tempest_double_keeps_its_seat_after_the_double_expir
         after.marginal_sources,
         vec![ward_source(ward, Some(SlotId(0)))]
     );
+}
+
+/// A row of nine trees two cells apart on open low ground far off the demo
+/// lane, the spacing most of the Dota forest stands at.
+const TREE_ROW: [(i16, i16); 9] = {
+    let mut row = [(0, 0); 9];
+    let mut i = 0;
+    while i < row.len() {
+        row[i] = (2048 + 128 * i as i16, 2048);
+        i += 1;
+    }
+    row
+};
+
+/// The demo map's ground with nothing but [`TREE_ROW`] for a forest.
+fn row_terrain() -> &'static crate::game::MapTerrain {
+    static ROW: std::sync::OnceLock<crate::game::MapTerrain> = std::sync::OnceLock::new();
+    ROW.get_or_init(|| crate::game::MapTerrain {
+        trees: TREE_ROW.into(),
+        ..crate::game::demo_terrain().clone()
+    })
+}
+
+/// A world on the demo map and [`row_terrain`] with a Radiant hero a quelling blade in hand
+/// south of the row's middle tree, and that tree.
+fn a_hero_below_the_row() -> (World, Entity, Vec2) {
+    let mut world = World::on_terrain(&MAPS[1], row_terrain());
+    let middle = Vec2::from_ints(2560, 2048);
+    let hero = seated_hero(
+        &mut world,
+        middle + Vec2::from_ints(0, -320),
+        HeroId::SHADOW_FIEND,
+    );
+    hand_item(&mut world, hero, ItemId::QUELLING_BLADE, 0);
+    world.settle();
+    (world, hero, middle)
+}
+
+/// A walkable cell crossed by a sloping installed pit edge: its center is on the
+/// requested side and a nearby viewer is on the other, without a terrain-height change.
+fn pit_boundary_pair(
+    world: &World,
+    zone: &bota_core::PitZone,
+    target_inside: bool,
+) -> (Vec2, Vec2, (usize, usize)) {
+    let corners: Vec<_> = zone
+        .corners
+        .iter()
+        .filter_map(|p| CellGrid::cell_of(*p))
+        .collect();
+    let low_x = corners
+        .iter()
+        .map(|p| p.0)
+        .min()
+        .expect("pit")
+        .saturating_sub(1);
+    let high_x = (corners.iter().map(|p| p.0).max().expect("pit") + 1).min(rules::GRID_CELLS - 1);
+    let low_y = corners
+        .iter()
+        .map(|p| p.1)
+        .min()
+        .expect("pit")
+        .saturating_sub(1);
+    let high_y = (corners.iter().map(|p| p.1).max().expect("pit") + 1).min(rules::GRID_CELLS - 1);
+    let half = rules::GRID_CELL_SIZE / 2 - 1;
+    for y in low_y..=high_y {
+        for x in low_x..=high_x {
+            let at = CellGrid::cell_center((x, y));
+            if zone.contains(at) != target_inside || !world.clearance.stands_clear(at) {
+                continue;
+            }
+            for (dx, dy) in [(-half, -half), (-half, half), (half, -half), (half, half)] {
+                let from = at + Vec2::from_ints(dx, dy);
+                if zone.contains(from) != target_inside && world.clearance.stands_clear(from) {
+                    return (from, at, (x, y));
+                }
+            }
+        }
+    }
+    panic!("installed pit has no walkable same-cell boundary pair for inside={target_inside}");
+}
+
+/// A Dire post that never walks.
+const POST: bota_core::UnitDef = bota_core::UnitDef {
+    move_speed: 0,
+    ..MELEE_CREEP
+};
+
+#[test]
+fn warm_vision_matches_fresh_sight_when_a_viewer_moves_uphill_or_gains_flying_vision() {
+    let mut world = World::new();
+    world.sight_scratch.verify_fresh_trace();
+    let (low, _, high) = nearby_elevations(&world.ground);
+    let target = world.spawn_unit(&POST, Team::Dire, high);
+    let viewer = world.spawn_unit(&POST, Team::Radiant, low);
+    world.settle();
+    assert!(!world.sees_now(Team::Radiant, target));
+
+    world.moved(viewer, low, high);
+    world.refresh_sight();
+    assert!(world.sees_now(Team::Radiant, target));
+    let hits = world.sight_scratch.cached_line_hits();
+    world.refresh_sight();
+    assert!(world.sees_now(Team::Radiant, target));
+    assert!(world.sight_scratch.cached_line_hits() > hits);
+
+    world.moved(viewer, high, low);
+    world.refresh_sight();
+    assert!(!world.sees_now(Team::Radiant, target));
+    world.stats.get_mut(viewer).unwrap().flying_vision = true;
+    world.refresh_sight();
+    assert!(world.sees_now(Team::Radiant, target));
+    world.stats.get_mut(viewer).unwrap().flying_vision = false;
+    world.refresh_sight();
+    assert!(!world.sees_now(Team::Radiant, target));
+}
+
+#[test]
+fn the_client_pictures_the_servers_sight_cell_for_cell() {
+    use bota_client_core::{AckPolicy, ClientSession, MatchStatic, SessionOptions, SightGround};
+    let map = map_of(MapId(0));
+    let mut world = World::on_map(map);
+    let camp = Vec2::from_ints(10280, 11796);
+    for (index, at) in crate::game::tree_positions(map, crate::game::terrain_of(map))
+        .into_iter()
+        .enumerate()
+    {
+        if at.within(camp, rules::units(500)) {
+            world
+                .trees
+                .fell(crate::game::Tree::Rooted(index), world.tick);
+        }
+    }
+    let tower = Vec2::from_ints(11712, 11328);
+    world
+        .trees
+        .plant(tower + Vec2::from_ints(-400, 0), world.tick + 100);
+    world.lay_sight_block();
+    let home = Vec2::from_ints(1500, 1500);
+    seated_hero(&mut world, home, HeroId::SHADOW_FIEND);
+    world.settle();
+    let config = super::support::config_on(MapId(0));
+    let mut session = ClientSession::spectator(
+        MatchStatic::new(&config.info()).expect("a match"),
+        SessionOptions {
+            ack: AckPolicy::Never,
+            ..SessionOptions::default()
+        },
+    );
+    session
+        .ingest_snapshot(world.view(Team::Dire), &mut ())
+        .expect("a snapshot");
+    let view = session.current().expect("a snapshot came");
+    let ground = SightGround::lay(session.statics(), Some(view)).expect("the sight grid");
+    assert!(ground.fits(view));
+    let n = rules::GRID_CELLS;
+    let mut lit = vec![false; n * n];
+    ground.lit(view, Team::Dire, &mut lit);
+    let reach = rules::TOWER_DAY_VISION / rules::GRID_CELL_SIZE + 1;
+    let (tx, ty) = CellGrid::cell_of(tower).expect("on the map");
+    let mut differ = Vec::new();
+    let mut seen = 0;
+    for cy in ty - reach as usize..=ty + reach as usize {
+        for cx in tx - reach as usize..=tx + reach as usize {
+            let server = world.can_see_point(Team::Dire, CellGrid::cell_center((cx, cy)));
+            seen += usize::from(server);
+            if server != lit[cy * n + cx] {
+                differ.push((cx, cy, server));
+            }
+        }
+    }
+    assert!(seen > 1000, "the tower sees a wide field");
+    assert!(differ.is_empty(), "the client differs at {differ:?}");
+}
+
+#[test]
+fn a_dire_grant_lights_only_dires_cells_as_the_server_sees_them() {
+    use bota_client_core::{MatchStatic, SightGround};
+    use bota_core::{WATCHER, WATCHER_DAY_VISION, WATCHER_NIGHT_VISION};
+
+    let mut world = World::on_map(map_of(MapId(0)));
+    let buildings: Vec<_> = world.entities.iter().collect();
+    for building in buildings {
+        world.despawn(building);
+    }
+    let at = bota_core::DOTA_WATCHERS[4];
+    let watcher = world.spawn_unit(&WATCHER, Team::Neutral, at);
+    world.put_modifier(
+        watcher,
+        Modifier::new(
+            ModifierKind::VisionGrant {
+                side: Team::Dire,
+                day: WATCHER_DAY_VISION,
+                night: WATCHER_NIGHT_VISION,
+            },
+            None,
+            None,
+            None,
+        ),
+    );
+    world.settle();
+    let config = super::support::config_on(MapId(0));
+    let statics = MatchStatic::new(&config.info()).expect("the match");
+    for side in [Team::Dire, Team::Radiant] {
+        let view = world.view(side);
+        let ground = SightGround::lay(&statics, Some(&view)).expect("the sight grid");
+        let n = rules::GRID_CELLS;
+        let mut lit = vec![false; n * n];
+        ground.lit(&view, side, &mut lit);
+        for (index, &client) in lit.iter().enumerate() {
+            let point = CellGrid::cell_center((index % n, index / n));
+            assert_eq!(
+                client,
+                world.can_see_point(side, point),
+                "{side:?} at {point:?}"
+            );
+            assert_eq!(
+                client,
+                ground.sees(&view, side, point),
+                "point and grid agree"
+            );
+        }
+        assert!(
+            lit.iter().any(|lit| *lit),
+            "each side's base fields provide permanent sight"
+        );
+        assert_eq!(
+            ground.sees(&view, side, at),
+            side == Team::Dire,
+            "the neutral watcher's grant still belongs only to Dire"
+        );
+        for field in world
+            .active_base_blockers()
+            .iter()
+            .filter(|field| field.team == side)
+        {
+            assert!(
+                ground.sees(&view, side, field.at),
+                "the owning side sees its permanent field"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_kind_of_unit_sees_within_the_farthest_sight_there_is() {
+    use bota_core::{FIXED_UNIT_DEFS, HEROES, ITEMS, MAX_VISION, NEUTRALS, UnitDef, UseSpec};
+    let wards = ITEMS
+        .iter()
+        .flat_map(|item| match item.effect {
+            UseSpec::Ward { units, .. } => units,
+            _ => &[],
+        })
+        .map(|ward| ward.unit());
+    let every: Vec<&'static UnitDef> = FIXED_UNIT_DEFS
+        .into_iter()
+        .chain(HEROES.iter().map(|hero| hero.unit))
+        .chain(NEUTRALS.iter().map(|neutral| &neutral.def))
+        .chain(wards)
+        .collect();
+    for def in &every {
+        assert!(def.day_vision.max(def.night_vision) <= MAX_VISION);
+    }
+    let (mut world, _) = match_hero();
+    let spot = an_empty_spot(&world);
+    for def in &every {
+        world.spawn_unit(def, Team::Radiant, spot);
+    }
+    world.settle();
+    let first = world.time_of_day().night;
+    let turned = (0..rules::TICKS_PER_SECOND * 60 * 20).find(|_| {
+        world.step();
+        world.time_of_day().night != first
+    });
+    assert!(turned.is_some(), "the day turns");
+    world.settle();
+}
+
+#[test]
+fn pit_client_fog_matches_server_point_and_grid_sight_across_each_boundary_in_both_directions() {
+    use bota_client_core::{AckPolicy, ClientSession, MatchStatic, SessionOptions, SightGround};
+    let map = map_of(MapId(0));
+    let cfg = super::support::config_on(MapId(0));
+    let statics = MatchStatic::new(&cfg.info()).expect("real full-map metadata");
+    for zone in map.boss_zones {
+        for target_inside in [false, true] {
+            let mut world = World::on_map(map);
+            let others: Vec<_> = world.entities.iter().collect();
+            for unit in others {
+                world.despawn(unit);
+            }
+            let (from, at, cell) = pit_boundary_pair(&world, zone, target_inside);
+            assert_eq!(CellGrid::cell_of(from), Some(cell));
+            assert_eq!(world.ground.tier(from), world.ground.tier(at));
+            let hero = seated_hero(&mut world, from, HeroId::SHADOW_FIEND);
+            world.settle();
+            assert!(!world.can_see_point(Team::Radiant, at));
+            assert!(world.can_see_point(Team::Radiant, from));
+            let mut session = ClientSession::spectator(
+                std::sync::Arc::clone(&statics),
+                SessionOptions {
+                    ack: AckPolicy::Never,
+                    ..SessionOptions::default()
+                },
+            );
+            session
+                .ingest_snapshot(world.view(Team::Radiant), &mut ())
+                .expect("server snapshot");
+            let view = session.current().expect("snapshot");
+            let ground = SightGround::lay(session.statics(), Some(view)).expect("client sight");
+            assert!(
+                !ground.sees(view, Team::Radiant, at),
+                "client point query must respect the pit edge"
+            );
+            let mut lit = vec![false; rules::GRID_CELLS * rules::GRID_CELLS];
+            ground.lit(view, Team::Radiant, &mut lit);
+            assert!(
+                !lit[cell.1 * rules::GRID_CELLS + cell.0],
+                "the rendered fog cell stays dark"
+            );
+            world.transform.get_mut(hero).expect("hero").pos = at;
+            world.step();
+            assert!(world.can_see_point(Team::Radiant, at));
+            session
+                .ingest_snapshot(world.view(Team::Radiant), &mut ())
+                .expect("next snapshot");
+            let view = session.current().expect("snapshot");
+            assert!(ground.sees(view, Team::Radiant, at));
+            ground.lit(view, Team::Radiant, &mut lit);
+            assert!(lit[cell.1 * rules::GRID_CELLS + cell.0]);
+        }
+    }
 }

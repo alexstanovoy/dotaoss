@@ -786,3 +786,16 @@ fn dota_tree_statics_preserve_every_imported_source_identity_without_lane_or_bas
         "build6997 active ent_dota_tree entity count"
     );
 }
+
+#[test]
+fn demo_map_preserves_authored_trees_within_500u_of_fountain() {
+    let demo_map = map_of(bota_core::DEMO_ID);
+    let demo_terrain = crate::game::demo_terrain();
+    let placed = tree_positions(demo_map, demo_terrain);
+    assert_eq!(
+        placed.len(),
+        demo_terrain.trees.len(),
+        "demo map must preserve all {} authored trees",
+        demo_terrain.trees.len(),
+    );
+}

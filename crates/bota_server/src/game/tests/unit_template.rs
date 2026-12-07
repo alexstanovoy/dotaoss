@@ -3,7 +3,7 @@
 use bota_core::{MELEE_CREEP, SENTRY_WARD};
 use bota_proto::{AbilitySlot, HeroId, Target, Team, UnitTemplateId, UnitView, Vec2};
 
-use super::hero_harness::{HeroTestFixture, full_mana};
+use super::support::{HeroTestFixture, full_mana};
 use super::support::{replay_view, replayed_view, shown};
 use crate::game::{Entity, IllusionLifetime, IllusionSpec, World, wire_id};
 

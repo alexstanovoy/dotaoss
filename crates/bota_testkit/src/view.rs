@@ -5,15 +5,18 @@ use std::time::Duration;
 
 use bota_core::{NeutralKind, rules};
 use bota_proto::{
-    AbilityId, AbilityView, DamageKind, EffectId, EffectView, EntityId, EventKind, HeroId,
-    Inflictor, ItemId, ItemView, PlayerView, RuneKind, RuneView, SlotId, StatusFlags, Talents,
-    UnitView, WorldView,
+    AbilityId, AbilitySlot, AbilityView, BarrierKind, DamageKind, EffectId, EffectView, EntityId,
+    EventKind, Fixed, HeroId, Inflictor, ItemId, ItemSlot, ItemView, LootView, PlayerView,
+    RuneKind, RuneView, SlotId, StatusFlags, StockView, Talents, Team, UnitKind, UnitView, Vec2,
+    WorldView,
 };
 
 use crate::actor::SeatHandle;
 use crate::diag::format_duration;
 use crate::server::TestServer;
-use crate::{Checkpoint, EventSeq, IntoItem, IntoTalent, ticks_to_duration};
+use crate::{Checkpoint, EventSeq, IntoItem, IntoTalent, dist, ticks_to_duration};
+
+const DEFAULT_TICK_RATE: u16 = rules::TICKS_PER_SECOND as u16;
 
 /// One wire event recorded with its monotonic causal sequence number and simulation timestamp.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -247,6 +250,325 @@ impl<'a> UnitSnap<'a> {
         self.try_item(id)
             .unwrap_or_else(|| panic!("unit {:?} lacks item {id:?}", self.raw.id))
     }
+
+    /// Total configured duration of the first matching `effect`.
+    #[must_use]
+    pub fn effect_duration(&self, effect: EffectId) -> Option<Duration> {
+        self.effect(effect)
+            .and_then(|e| e.ticks_total)
+            .map(|t| ticks_to_duration(t, DEFAULT_TICK_RATE))
+    }
+
+    /// Remaining duration of the first matching `effect`.
+    #[must_use]
+    pub fn effect_remaining(&self, effect: EffectId) -> Option<Duration> {
+        self.effect(effect)
+            .and_then(|e| e.ticks_left)
+            .map(|t| ticks_to_duration(t, DEFAULT_TICK_RATE))
+    }
+
+    /// First timed effect's remaining [`Duration`] that is at least `min`.
+    #[must_use]
+    pub fn effect_remaining_at_least(&self, min: Duration) -> Option<Duration> {
+        self.raw
+            .effects
+            .iter()
+            .filter_map(|e| {
+                e.ticks_left
+                    .map(|t| ticks_to_duration(t, DEFAULT_TICK_RATE))
+            })
+            .find(|&d| d >= min)
+    }
+
+    /// Number of active modifier instances carrying `effect`.
+    #[must_use]
+    pub fn effect_count(&self, effect: EffectId) -> usize {
+        self.raw.effects.iter().filter(|e| e.id == effect).count()
+    }
+
+    /// Remaining durations of every active modifier instance carrying `effect`.
+    #[must_use]
+    pub fn effect_remainings(&self, effect: EffectId) -> Vec<Duration> {
+        self.raw
+            .effects
+            .iter()
+            .filter(|e| e.id == effect)
+            .filter_map(|e| {
+                e.ticks_left
+                    .map(|t| ticks_to_duration(t, DEFAULT_TICK_RATE))
+            })
+            .collect()
+    }
+
+    /// Sum of stacks across all active modifier instances carrying `effect` (unstacked counts as 1).
+    #[must_use]
+    pub fn effect_stack_count(&self, effect: EffectId) -> u32 {
+        self.raw
+            .effects
+            .iter()
+            .filter(|e| e.id == effect)
+            .map(|e| e.stacks.unwrap_or(1))
+            .sum()
+    }
+
+    /// Remaining cooldown on `ability` (zero when ready or absent).
+    #[must_use]
+    pub fn ability_cooldown_remaining(&self, ability: AbilityId) -> Duration {
+        let ticks = self.try_ability(ability).map_or(0, |a| a.cooldown_left);
+        ticks_to_duration(ticks, DEFAULT_TICK_RATE)
+    }
+
+    /// Remaining cooldown on `item` across inventory, backpack, town portal, and neutral slots.
+    #[track_caller]
+    #[must_use]
+    pub fn item_cooldown(&self, item: impl IntoItem) -> Duration {
+        let id = item.resolve_item();
+        let ticks = self
+            .try_item(id)
+            .map(|i| i.cooldown_left)
+            .or_else(|| {
+                self.raw
+                    .neutral
+                    .filter(|n| n.artifact == id)
+                    .map(|n| n.cooldown_left)
+            })
+            .unwrap_or(0);
+        ticks_to_duration(ticks, DEFAULT_TICK_RATE)
+    }
+
+    /// Remaining cooldown on the equipped neutral artifact (zero when none or ready).
+    #[must_use]
+    pub fn neutral_cooldown_remaining(&self) -> Duration {
+        ticks_to_duration(
+            self.raw.neutral.map_or(0, |n| n.cooldown_left),
+            DEFAULT_TICK_RATE,
+        )
+    }
+
+    /// Remaining backpack mute duration on `item`.
+    #[must_use]
+    pub fn item_mute(&self, item: impl IntoItem) -> Duration {
+        let ticks = self.try_item(item).map_or(0, |v| v.mute_left);
+        ticks_to_duration(ticks, DEFAULT_TICK_RATE)
+    }
+
+    /// Remaining charge-restore duration on `ability` (zero when not recharging or absent).
+    #[must_use]
+    pub fn ability_charge_restore_remaining(&self, ability: AbilityId) -> Duration {
+        let ticks = self
+            .try_ability(ability)
+            .map_or(0, |a| a.charge_restore_left);
+        ticks_to_duration(ticks, DEFAULT_TICK_RATE)
+    }
+
+    /// Current available charges on `ability` (0 if absent).
+    #[must_use]
+    pub fn ability_charges(&self, ability: AbilityId) -> u8 {
+        self.try_ability(ability).map_or(0, |a| a.charges)
+    }
+
+    /// Current charges on `item` (`0` if absent or chargeless).
+    #[must_use]
+    pub fn item_charges(&self, item: impl IntoItem) -> u8 {
+        self.try_item(item).and_then(|v| v.charges).unwrap_or(0)
+    }
+
+    /// HUD [`AbilitySlot`] holding `ability`, if present.
+    #[must_use]
+    pub fn try_ability_slot(&self, ability: AbilityId) -> Option<AbilitySlot> {
+        self.raw
+            .abilities
+            .iter()
+            .position(|a| a.id == ability)
+            .map(|idx| AbilitySlot(u8::try_from(idx).expect("ability slot fits u8")))
+    }
+
+    /// HUD [`AbilitySlot`] holding `ability` (panics if absent).
+    #[track_caller]
+    #[must_use]
+    pub fn ability_slot(&self, ability: AbilityId) -> AbilitySlot {
+        self.try_ability_slot(ability)
+            .unwrap_or_else(|| panic!("unit {:?} lacks ability {ability:?}", self.raw.id))
+    }
+
+    /// First [`ItemSlot`] (inventory `0..6`, backpack `6..9`, TP slot, or neutral slot) holding `item`.
+    #[track_caller]
+    #[must_use]
+    pub fn slot_of(&self, item: impl IntoItem) -> Option<ItemSlot> {
+        let want = item.resolve_item();
+        if let Some(pos) = self
+            .raw
+            .items
+            .iter()
+            .position(|slot| slot.is_some_and(|v| v.id == want))
+        {
+            return Some(ItemSlot(u8::try_from(pos).expect("item slot fits u8")));
+        }
+        if self.raw.town_portal.is_some_and(|tp| tp.id == want) {
+            return Some(ItemSlot::TOWN_PORTAL);
+        }
+        if self.raw.neutral.is_some_and(|n| n.artifact == want) {
+            return Some(ItemSlot::NEUTRAL);
+        }
+        None
+    }
+
+    /// [`ItemSlot`] holding `item` (panics if absent).
+    #[track_caller]
+    #[must_use]
+    pub fn item_slot(&self, item: impl IntoItem) -> ItemSlot {
+        let id = item.resolve_item();
+        self.slot_of(id)
+            .unwrap_or_else(|| panic!("unit {:?} lacks item {id:?}", self.raw.id))
+    }
+
+    /// Wire [`ItemView`] at `slot` (inventory/backpack `0..9` or TP slot).
+    #[must_use]
+    pub fn item_in(&self, slot: ItemSlot) -> Option<&'a ItemView> {
+        if slot == ItemSlot::TOWN_PORTAL {
+            return self.raw.town_portal.as_ref();
+        }
+        self.raw
+            .items
+            .get(usize::from(slot.0))
+            .and_then(Option::as_ref)
+    }
+
+    /// All item IDs currently in the 6 main inventory slots (`0..6`).
+    #[must_use]
+    pub fn bag_item_ids(&self) -> Vec<ItemId> {
+        self.raw
+            .items
+            .iter()
+            .take(bota_proto::INVENTORY_SLOTS)
+            .flatten()
+            .map(|v| v.id)
+            .collect()
+    }
+
+    /// All item IDs currently in the 3 backpack slots (`6..9`).
+    #[must_use]
+    pub fn backpack_item_ids(&self) -> Vec<ItemId> {
+        self.raw
+            .items
+            .iter()
+            .skip(bota_proto::INVENTORY_SLOTS)
+            .take(bota_proto::BACKPACK_SLOTS)
+            .flatten()
+            .map(|v| v.id)
+            .collect()
+    }
+
+    /// Total count of stacks of `item` across bag + backpack + TP slot.
+    #[must_use]
+    pub fn count_item(&self, item: impl IntoItem) -> usize {
+        let want = item.resolve_item();
+        self.raw
+            .items
+            .iter()
+            .flatten()
+            .filter(|v| v.id == want)
+            .count()
+            + usize::from(self.raw.town_portal.is_some_and(|tp| tp.id == want))
+    }
+
+    /// Current mana cost of `ability`, if visible on this view.
+    #[must_use]
+    pub fn try_ability_mana_cost(&self, ability: AbilityId) -> Option<i32> {
+        self.try_ability(ability).and_then(|a| a.mana_cost)
+    }
+
+    /// Current mana cost of `ability` (panics if hidden or absent).
+    #[track_caller]
+    #[must_use]
+    pub fn ability_mana_cost(&self, ability: AbilityId) -> i32 {
+        self.try_ability_mana_cost(ability)
+            .unwrap_or_else(|| panic!("mana cost of {ability:?} missing on unit {:?}", self.raw.id))
+    }
+
+    /// Current cast range of `ability`, if visible on this view.
+    #[must_use]
+    pub fn try_ability_range(&self, ability: AbilityId) -> Option<i32> {
+        self.try_ability(ability).and_then(|a| a.range)
+    }
+
+    /// Current cast range of `ability` (panics if hidden or absent).
+    #[track_caller]
+    #[must_use]
+    pub fn ability_range(&self, ability: AbilityId) -> i32 {
+        self.try_ability_range(ability).unwrap_or_else(|| {
+            panic!(
+                "cast range of {ability:?} missing on unit {:?}",
+                self.raw.id
+            )
+        })
+    }
+
+    /// Whether toggle/autocast `ability` is currently switched on.
+    #[must_use]
+    pub fn ability_on(&self, ability: AbilityId) -> bool {
+        self.try_ability(ability).is_some_and(|a| a.on)
+    }
+
+    /// Remaining damage absorption across active barriers tagged with `effect`.
+    #[must_use]
+    pub fn barrier_remaining(&self, effect: EffectId) -> u32 {
+        self.raw
+            .barriers
+            .iter()
+            .filter(|b| b.effect == Some(effect))
+            .map(|b| b.remaining)
+            .sum()
+    }
+
+    /// Remaining damage absorption across active barriers of `kind`.
+    #[must_use]
+    pub fn barrier_of_kind(&self, kind: BarrierKind) -> u32 {
+        self.raw
+            .barriers
+            .iter()
+            .filter(|b| b.kind == kind)
+            .map(|b| b.remaining)
+            .sum()
+    }
+
+    /// Remaining damage absorption across all active barriers.
+    #[must_use]
+    pub fn barrier_total(&self) -> u32 {
+        self.raw.barriers.iter().map(|b| b.remaining).sum()
+    }
+
+    /// Magic resistance in basis points (`10_000` = 100%), rounded to the nearest bp.
+    #[must_use]
+    pub fn magic_resist_bp(&self) -> i32 {
+        let one = i64::from(Fixed::ONE.raw);
+        let half = one / 2;
+        let scaled = i64::from(self.raw.magic_resist.raw) * 10_000;
+        let rounded = if scaled >= 0 {
+            scaled + half
+        } else {
+            scaled - half
+        };
+        (rounded / one) as i32
+    }
+
+    /// Euclidean distance from this unit's position to `other` in game units.
+    #[must_use]
+    pub fn dist_to(&self, other: Vec2) -> f64 {
+        dist(self.raw.pos, other)
+    }
+
+    /// Current movement speed as `f64`.
+    #[must_use]
+    pub fn move_speed_f64(&self) -> f64 {
+        f64::from(self.raw.move_speed.to_f32())
+    }
+
+    /// Whether this unit is currently undergoing forced movement.
+    #[must_use]
+    pub fn is_forced_moving(&self) -> bool {
+        self.raw.forced.is_some()
+    }
 }
 
 impl Deref for UnitSnap<'_> {
@@ -398,6 +720,91 @@ impl<'a> PlayerSnap<'a> {
             .death_time
             .map(|t| ticks_to_duration(t, self.tick_rate))
     }
+
+    /// Reliable gold pool (panics if hidden).
+    #[track_caller]
+    #[must_use]
+    pub fn reliable_gold(&self) -> i32 {
+        self.raw.reliable_gold.expect("player reliable_gold hidden")
+    }
+
+    /// All item IDs currently sitting in the seat's 6 stash slots.
+    #[must_use]
+    pub fn stash_item_ids(&self) -> Vec<ItemId> {
+        self.raw
+            .stash
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .flatten()
+            .map(|v| v.id)
+            .collect()
+    }
+
+    /// Wire [`ItemView`] at stash index `0..6`.
+    #[must_use]
+    pub fn stash_slot(&self, idx: usize) -> Option<&'a ItemView> {
+        self.raw
+            .stash
+            .as_deref()
+            .and_then(|s| s.get(idx))
+            .and_then(Option::as_ref)
+    }
+
+    /// Wire [`ItemSlot`] for the first stash entry holding `item`.
+    #[must_use]
+    pub fn stash_slot_of(&self, item: impl IntoItem) -> Option<ItemSlot> {
+        let want = item.resolve_item();
+        let pos = self
+            .raw
+            .stash
+            .as_deref()?
+            .iter()
+            .position(|slot| slot.is_some_and(|v| v.id == want))?;
+        let raw_idx = bota_proto::HERO_ITEM_SLOTS + pos;
+        Some(ItemSlot(u8::try_from(raw_idx).expect("stash slot fits u8")))
+    }
+
+    /// Remaining backpack grace duration for backpack index `0..3`.
+    #[must_use]
+    pub fn backpack_grace_left(&self, bp_idx: usize) -> Duration {
+        let ticks = self
+            .raw
+            .backpack
+            .and_then(|bp| bp.grace_left.get(bp_idx).copied())
+            .map_or(0, u32::from);
+        ticks_to_duration(ticks, self.tick_rate)
+    }
+
+    /// Remaining respawn duration of this seat's dead courier (`Duration::ZERO` when standing).
+    #[must_use]
+    pub fn courier_respawn(&self) -> Duration {
+        let ticks = self.raw.courier_respawn_left.unwrap_or(0);
+        ticks_to_duration(ticks, self.tick_rate)
+    }
+
+    /// Item IDs carried by a dead courier (`courier_bag`).
+    #[must_use]
+    pub fn dead_courier_item_ids(&self) -> Vec<ItemId> {
+        self.raw
+            .courier_bag
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .flatten()
+            .map(|v| v.id)
+            .collect()
+    }
+
+    /// Whether `slot` is marked sellable in the dead hero's [`bota_proto::Kit::sellable_slots`].
+    #[must_use]
+    pub fn dead_slot_sellable(&self, slot: ItemSlot) -> bool {
+        let bit = 1u32.checked_shl(u32::from(slot.0)).unwrap_or(0);
+        self.raw
+            .kit
+            .as_ref()
+            .is_some_and(|kit| kit.sellable_slots & bit != 0)
+    }
 }
 
 impl Deref for PlayerSnap<'_> {
@@ -516,6 +923,29 @@ impl<'a> TeamView<'a> {
     #[must_use]
     pub fn rune_of_kind(&self, kind: RuneKind) -> Option<&'a RuneView> {
         self.raw.runes.iter().find(|r| r.kind == kind)
+    }
+
+    /// Shop stock row for `team` and `item`.
+    #[must_use]
+    pub fn stock_of(&self, team: Team, item: impl IntoItem) -> Option<&'a StockView> {
+        let want = item.resolve_item();
+        self.raw
+            .stock
+            .iter()
+            .find(|s| s.team == team && s.item == want)
+    }
+
+    /// First ground loot entity matching `item`.
+    #[must_use]
+    pub fn loot_of(&self, item: impl IntoItem) -> Option<&'a LootView> {
+        let want = item.resolve_item();
+        self.raw.loot.iter().find(|l| l.item == want)
+    }
+
+    /// First visible building/unit of `team` and `kind`.
+    #[must_use]
+    pub fn building_of(&self, team: Team, kind: UnitKind) -> Option<UnitSnap<'a>> {
+        self.units().find(|u| u.team == team && u.kind == kind)
     }
 }
 
@@ -854,6 +1284,19 @@ impl<'a> DamageQuery<'a> {
         self.inflictor = Some(inflictor);
         self.require_auto_attack = false;
         self
+    }
+
+    /// Filters damage events inflicted by `ability`.
+    #[must_use]
+    pub const fn by_ability(self, ability: AbilityId) -> Self {
+        self.by(Inflictor::Ability(ability))
+    }
+
+    /// Filters damage events inflicted by `item`.
+    #[track_caller]
+    #[must_use]
+    pub fn by_item(self, item: impl IntoItem) -> Self {
+        self.by(Inflictor::Item(item.resolve_item()))
     }
 
     #[must_use]

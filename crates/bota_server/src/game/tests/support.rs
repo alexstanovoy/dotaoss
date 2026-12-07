@@ -1,21 +1,20 @@
 //! Fixtures and helpers the game tests share.
 
 use bota_core::{
-    CellGrid, ITEMS, MELEE_CREEP, MapDef, ModifierKind, NeutralKind, Odds, RANGED_CREEP, UnitDef,
-    facing_towards, isqrt64, kind_def, map_of, rules,
+    ITEMS, MELEE_CREEP, MapDef, ModifierKind, NeutralAbility, Odds, Talent, facing_towards,
+    isqrt64, kind_def, map_of, rules,
 };
 
 use crate::game::project::ProjectScratch;
 use crate::game::{
-    ActionPhase, ActionState, CampHome, Command, Def, Entity, Errand, Event, Ground, Health,
-    HitEffect, ItemStack, Lane, LaneAi, Level, MatchConfig, Modifier, Modifiers, NeutralAi, Orders,
-    Projectile, Seat, Stats, TERRAIN_CELLS, Transform, UnitOrder, World, plan_radius,
-    tree_positions, wire_id,
+    AbilityState, ActionPhase, ActionState, Command, Def, Entity, Event, Ground, Health, Hit,
+    ItemStack, Lane, LaneAi, Level, MatchConfig, Modifier, Modifiers, Seat, Stats, TERRAIN_CELLS,
+    UnitOrder, World, plan_radius, wire_id,
 };
 use bota_proto::{
-    AbilitySlot, Angle, Attributes, DamageKind, EventKind, Fixed, HeroId, ItemId, MapId, Order,
-    Pick, RejectReason, ReplayRecord, ServerMsg, SlotId, Target, Team, TickMode, UnitKind,
-    UnitView, Vec2, WorldView,
+    AbilityId, AbilitySlot, Attributes, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor,
+    ItemId, ItemSlot, MapId, Order, Pick, RejectReason, ReplayRecord, ServerMsg, SlotId,
+    TalentSlot, Target, Team, TickMode, UnitKind, UnitView, Vec2, WorldView,
 };
 
 pub(crate) fn stats() -> Stats {
@@ -145,15 +144,6 @@ pub(crate) fn plain_creep(world: &mut World) -> Entity {
     creep
 }
 
-/// The health a hero of the plain kind holds so many levels past the first,
-/// counting what its strength is worth.
-pub(crate) fn body_at(levels: i32) -> Fixed {
-    let strength = rules::HERO_ATTRIBUTES.strength
-        + rules::HERO_ATTRIBUTES_PER_LEVEL.strength * Fixed::from_int(levels);
-    Fixed::from_int(rules::HERO_HP + levels * rules::HERO_HP_PER_LEVEL)
-        + Fixed::from_int(rules::HP_PER_STRENGTH) * strength
-}
-
 /// Buildings a map stands up: its towers, its barracks, both fountains, and
 /// whatever Ancients it has.
 pub(crate) fn map_buildings(map: &MapDef) -> usize {
@@ -221,37 +211,6 @@ pub(crate) fn run(world: &mut World, ticks: u32) {
 pub(crate) fn match_hero() -> (World, Entity) {
     let world = World::for_match(&config(), config().rng());
     let hero = world.seats[0].unit.expect("stood up");
-    (world, hero)
-}
-
-/// A match on the big map, its hero with gold standing on open ground that no home shop's volume
-/// reaches: out of its stash's reach. On the hero demo map there is no such ground (one home shop
-/// covers all of it), so a test of what lies beyond the stash plays on the big map.
-pub(crate) fn a_hero_beyond_the_stash(gold: i32) -> (World, Entity) {
-    let config = config_on(MapId(0));
-    let mut world = World::for_match(&config, config.rng());
-    let hero = world.seats[0].unit.expect("stood up");
-    world.seats[0].gold = gold;
-    world.settle();
-    let bound = world.hull.get(hero).expect("a hull").bound;
-    let [radiant, dire] = world.map.fountains;
-    let middle = Vec2::from_ints(
-        (radiant.x.to_int() + dire.x.to_int()) / 2,
-        (radiant.y.to_int() + dire.y.to_int()) / 2,
-    );
-    let at = (0..32)
-        .map(|step| middle + Vec2::from_ints(64 * step, -64 * step))
-        .find(|at| world.clearance.stands_clear(*at))
-        .expect("open ground about the middle of the map");
-    assert!(
-        !world
-            .map
-            .home_shops
-            .iter()
-            .any(|zone| bota_core::shop_zone_touches(zone.corners, at, bound))
-    );
-    world.transform.get_mut(hero).expect("standing").pos = at;
-    world.step();
     (world, hero)
 }
 
@@ -324,17 +283,6 @@ pub(crate) fn paid(events: &[Event]) -> Option<i32> {
     })
 }
 
-/// A hero that has learned one ability to its first level, with mana to spend.
-pub(crate) fn caster(world: &mut World, at: Vec2, slot: usize) -> Entity {
-    let hero = hero_at(world, at);
-    // Levelled enough that the slot under test is one it may learn.
-    world.level.insert(hero, Level(rules::HERO_MAX_LEVEL));
-    world.settle();
-    world.fill_pools(hero);
-    assert!(world.learn(hero, slot), "the slot is learned");
-    hero
-}
-
 /// A unit as a side's view shows it, or the full view for `None`.
 pub(crate) fn shown(world: &World, side: Option<Team>, unit: Entity) -> UnitView {
     let view = side.map_or_else(|| world.view_full(), |team| world.view(team));
@@ -376,135 +324,6 @@ pub(crate) fn swinging(world: &World, entity: Entity) -> Option<Entity> {
     }
 }
 
-/// Whether an entity is recovering from a swing that landed.
-pub(crate) fn recovering(world: &World, entity: Entity) -> bool {
-    matches!(
-        world.action.get(entity).map(|action| action.state),
-        Some(ActionState::Attack {
-            phase: ActionPhase::After { .. },
-            ..
-        })
-    )
-}
-
-/// Ticks a span of milliseconds takes, rounded up.
-pub(crate) fn ticks_of(ms: u32) -> u32 {
-    (ms * rules::TICKS_PER_SECOND).div_ceil(1000)
-}
-
-/// A Radiant melee creep and a Dire one `gap` east of it, settled and
-/// nothing else.
-pub(crate) fn duel(gap: i32) -> (World, Entity, Entity) {
-    let mut world = World::new();
-    let at = Vec2::from_ints(5000, 5000);
-    let attacker = world.spawn_unit(&MELEE_CREEP, Team::Radiant, at);
-    let mark = world.spawn_unit(&MELEE_CREEP, Team::Dire, Vec2::from_ints(5000 + gap, 5000));
-    world.settle();
-    (world, attacker, mark)
-}
-
-/// A seated hero one tick after being ordered to attack a Dire creep
-/// `apart` east of it.
-pub(crate) fn hero_ordered_at_an_enemy(apart: i32) -> (World, Entity, Entity) {
-    let mut world = World::new();
-    let hero = seated_hero(
-        &mut world,
-        Vec2::from_ints(5000, 5000),
-        HeroId::SHADOW_FIEND,
-    );
-    let mark = world.spawn_unit(
-        &MELEE_CREEP,
-        Team::Dire,
-        Vec2::from_ints(5000 + apart, 5000),
-    );
-    world.settle();
-    // The hero already faces what it is ordered at: the order's tick starts the swing.
-    super::hero_harness::face_toward(&mut world, hero, Vec2::from_ints(5000 + apart, 5000));
-    attack_click(&mut world, mark);
-    (world, hero, mark)
-}
-
-/// The same seat and enemy, one tick after a move order at the enemy.
-pub(crate) fn hero_following_an_enemy(apart: i32) -> (World, Entity, Entity) {
-    let (mut world, hero, mark) = hero_ordered_at_an_enemy(apart);
-    seat_order(
-        &mut world,
-        Order::Move {
-            target: Target::Unit(wire_id(mark)),
-        },
-    );
-    (world, hero, mark)
-}
-
-/// A seated hero holding `order`, and a Dire creep 400 east of it.
-pub(crate) fn hero_past_an_enemy(order: UnitOrder) -> (World, Entity, Entity) {
-    let mut world = World::new();
-    let hero = seated_hero(
-        &mut world,
-        Vec2::from_ints(5000, 5000),
-        HeroId::SHADOW_FIEND,
-    );
-    let enemy = world.spawn_unit(&MELEE_CREEP, Team::Dire, Vec2::from_ints(5400, 5000));
-    world.settle();
-    world.orders.insert(
-        hero,
-        Orders {
-            current: order,
-            cooldown: 0,
-            release_cooldown: 0,
-            demoted: None,
-            pending: None,
-            pending_tolerance: None,
-            pending_gap: None,
-            turning_to: None,
-            immediate: None,
-        },
-    );
-    (world, hero, enemy)
-}
-
-/// A hero of a side and one of its own creeps beside it.
-pub(crate) fn hero_and_own_creep() -> (World, Entity, Entity) {
-    let mut world = World::new();
-    let hero = seated_hero(
-        &mut world,
-        Vec2::from_ints(5000, 5000),
-        HeroId::SHADOW_FIEND,
-    );
-    let own = world.spawn_unit(&MELEE_CREEP, Team::Radiant, Vec2::from_ints(5100, 5000));
-    world.settle();
-    world.fill_pools(hero);
-    world.fill_pools(own);
-    (world, hero, own)
-}
-
-/// A standing Radiant hero, a Dire lane creep `apart` east of it, a Radiant
-/// creep beside that creep, and a standing Dire hero to aim orders at; one
-/// tick has run.
-pub(crate) fn a_lane_with_a_hero(apart: i32) -> (World, Entity, Entity, Entity, Entity) {
-    let mut world = World::new();
-    let hero = seated_hero(&mut world, Vec2::from_ints(5000, 5000), HeroId::PUDGE);
-    // Standing, so it takes nothing on of its own.
-    world.set_order(hero, UnitOrder::Stand);
-    let theirs = thinking_creep_of(&mut world, Team::Dire, Vec2::from_ints(5000 + apart, 5000));
-    let ours = world.spawn_unit(
-        &MELEE_CREEP,
-        Team::Radiant,
-        Vec2::from_ints(5000 + apart + 60, 5000),
-    );
-    // Only an order at an enemy hero calls creeps on.
-    let foe = world.spawn_hero(
-        Team::Dire,
-        Vec2::from_ints(5000 + apart + 200, 5000),
-        SlotId(1),
-        HeroId::SHADOW_FIEND,
-    );
-    world.set_order(foe, UnitOrder::Stand);
-    world.settle();
-    world.step();
-    (world, hero, theirs, ours, foe)
-}
-
 /// A creep of a side with a mind of its own.
 pub(crate) fn thinking_creep_of(world: &mut World, team: Team, at: Vec2) -> Entity {
     let creep = world.spawn_unit(&MELEE_CREEP, team, at);
@@ -535,7 +354,7 @@ pub(crate) fn seat_order(world: &mut World, order: Order) -> Vec<Event> {
 
 /// Seat 0 casts one of its hero's slots, and the world advances one tick.
 pub(crate) fn cast(world: &mut World, slot: u8, target: Target) -> Vec<Event> {
-    let slot = super::hero_harness::button_of_book_slot(world, 0, slot);
+    let slot = button_of_book_slot(world, 0, slot);
     seat_order(world, Order::Cast { slot, target })
 }
 
@@ -545,25 +364,6 @@ pub(crate) fn attack_click(world: &mut World, on: Entity) {
     seat_order(world, Order::Attack { target });
 }
 
-/// How far apart two entities stand along x, in whole units.
-pub(crate) fn gap_along_lane(world: &World, one: Entity, other: Entity) -> i32 {
-    let at = |entity| {
-        world
-            .transform
-            .get(entity)
-            .expect("standing")
-            .pos
-            .x
-            .to_int()
-    };
-    (at(one) - at(other)).abs()
-}
-
-pub(crate) const FOUNTAIN_EFFECT: ModifierKind = ModifierKind::Fountain {
-    hp_pct: rules::FOUNTAIN_HEAL_HP_PCT,
-    mana_pct: rules::FOUNTAIN_HEAL_MANA_PCT,
-};
-
 /// Whether a unit carries an effect of one kind right now, whatever there is
 /// of it.
 pub(crate) fn carries(world: &World, entity: Entity, kind: ModifierKind) -> bool {
@@ -571,15 +371,6 @@ pub(crate) fn carries(world: &World, entity: Entity, kind: ModifierKind) -> bool
         .modifiers
         .get(entity)
         .is_some_and(|on_it| on_it.active().any(|held| held.kind.same_kind(kind)))
-}
-
-/// A match world with its one hero beside its fountain and boots in the
-/// first stash slot.
-pub(crate) fn a_hero_at_the_shop() -> (World, Entity, ItemId) {
-    let (mut world, hero) = match_hero();
-    let boots = ItemId::BOOTS;
-    world.seats[0].stash.slots[0] = Some(fresh_stack(ItemId::BOOTS, 0));
-    (world, hero, boots)
 }
 
 /// A spot with nothing standing within 800 units, and hero-sized room from
@@ -610,47 +401,6 @@ pub(crate) fn an_empty_spot(world: &World) -> Vec2 {
     panic!("the map has room somewhere")
 }
 
-/// A match hero moved to [`an_empty_spot`] with the scroll it started with
-/// ready to read, one tick on.
-pub(crate) fn a_hero_with_a_scroll() -> (World, Entity) {
-    let (mut world, hero) = match_hero();
-    world.transform.get_mut(hero).expect("hero").pos = an_empty_spot(&world);
-    world.seats[0].item_clocks.clear();
-    world.step();
-    (world, hero)
-}
-
-/// 300 east of the first Radiant tower, or 300 west when east is not
-/// walkable.
-pub(crate) fn beside_own_tower(world: &World) -> Vec2 {
-    let tower = world
-        .entities
-        .iter()
-        .find(|entity| {
-            world.kind.get(*entity) == Some(&UnitKind::Tower)
-                && world.team.get(*entity) == Some(&Team::Radiant)
-        })
-        .expect("its side has towers");
-    let at = world.transform.get(tower).expect("standing").pos;
-    let beside = at + Vec2::from_ints(300, 0);
-    if world.clearance.walkable(beside) {
-        beside
-    } else {
-        at + Vec2::from_ints(-300, 0)
-    }
-}
-
-/// A match hero moved to [`an_empty_spot`] with one charge of `item` in its
-/// first slot, one tick on.
-pub(crate) fn a_hero_with_a_ward(item: ItemId) -> (World, Entity, Vec2) {
-    let (mut world, hero) = match_hero();
-    let spot = an_empty_spot(&world);
-    world.transform.get_mut(hero).expect("hero").pos = spot;
-    hand_item(&mut world, hero, item, 1);
-    world.step();
-    (world, hero, spot)
-}
-
 /// The one ward standing on the map.
 pub(crate) fn the_ward(world: &World) -> Entity {
     world
@@ -658,67 +408,6 @@ pub(crate) fn the_ward(world: &World) -> Entity {
         .iter()
         .find(|entity| world.kind.get(*entity) == Some(&UnitKind::Ward))
         .expect("a ward stands")
-}
-
-/// A hero on the big map standing beside the forest, with one item in hand.
-pub(crate) fn a_hero_by_the_trees(item: ItemId, charges: u8) -> (World, Entity, Vec2) {
-    let map = map_of(MapId(0));
-    let mut world = World::on_map(map);
-    let tree = tree_positions(map, crate::game::terrain_of(map))
-        .into_iter()
-        .find(|at| {
-            world.clearance.stands_clear(*at + Vec2::from_ints(120, 0))
-                && world.clearance.stands_clear(*at + Vec2::from_ints(240, 0))
-        })
-        .expect("some tree has open ground beside it");
-    let stand = tree + Vec2::from_ints(120, 0);
-    let hero = seated_hero(&mut world, stand, HeroId::SHADOW_FIEND);
-    hand_item(&mut world, hero, item, charges);
-    world.settle();
-    world.step();
-    (world, hero, tree)
-}
-
-/// Whether the cell a spot falls in still stops a sight line along the
-/// ground there.
-pub(crate) fn sight_stopped_at(world: &World, at: Vec2) -> bool {
-    CellGrid::cell_of(at).is_some_and(|cell| world.sight_block.stops(cell, world.ground.tier(at)))
-}
-
-/// How long a tango eaten off the tree at a spot mends for.
-pub(crate) fn tango_ticks(world: &mut World, hero: Entity, at: Vec2) -> u32 {
-    world.modifiers.insert(hero, Modifiers(Vec::new()));
-    if let Some(bag) = world.inventory.get_mut(hero) {
-        bag.slots[1] = Some(fresh_stack(ItemId::TANGO, 1));
-    }
-    assert!(world.use_item(hero, 1, Target::Pos(at), &mut Vec::new()));
-    world
-        .modifiers
-        .get(hero)
-        .expect("it mends")
-        .active()
-        .find(|held| matches!(held.kind, ModifierKind::Mending { .. }))
-        .expect("of health")
-        .ticks_left
-        .expect("for a while")
-}
-
-/// What one swing of an entity takes off another, run to the blow itself.
-pub(crate) fn one_swing_takes(world: &mut World, from: Entity, on: Entity) -> i32 {
-    world.set_target(from, on);
-    if let Some(action) = world.action.get_mut(from) {
-        action.state = ActionState::Ready;
-        action.attack_cooldown = 0;
-    }
-    let before = world.health.get(on).expect("standing").hp;
-    for _ in 0..120 {
-        world.step();
-        let now = world.health.get(on).expect("standing").hp;
-        if now < before {
-            return (before - now).to_int();
-        }
-    }
-    panic!("the swing never landed")
 }
 
 /// Puts an effect from `source` on a unit for `ticks` ticks.
@@ -737,37 +426,6 @@ pub(crate) fn put_on(world: &mut World, entity: Entity, kind: ModifierKind, tick
     world.put_modifier(entity, Modifier::new(kind, None, None, Some(ticks)));
 }
 
-/// Banishes a unit out of the world for `ticks` ticks, as an enemy's Astral
-/// Imprisonment holds it.
-pub(crate) fn banish(world: &mut World, entity: Entity, ticks: u32) {
-    let prison = ModifierKind::StatMod {
-        effect: bota_proto::EffectId::ASTRAL_IMPRISONMENT_PRISON,
-        stackable: false,
-        delta: bota_core::StatDelta::ZERO,
-        flags: bota_core::ModFlags::OUT_OF_WORLD.and(bota_core::ModFlags::STUNNED),
-    };
-    put_on(world, entity, prison, ticks);
-    world.ensure_stats(entity);
-    assert!(world.is_out_of_world(entity), "banished");
-}
-
-/// Lifts a unit into a Cyclone for `ticks` ticks: invulnerable, yet in the world.
-pub(crate) fn cyclone(world: &mut World, entity: Entity, ticks: u32) {
-    let lift = ModifierKind::Cyclone {
-        effect: bota_proto::EffectId::CYCLONE,
-        drop_damage: 0,
-        movable_speed: 0,
-        damage_amp_bp: 10_000,
-    };
-    put_on(world, entity, lift, ticks);
-    world.ensure_stats(entity);
-    assert!(world.is_cycloned(entity), "lifted");
-    assert!(
-        !world.is_out_of_world(entity),
-        "a Cyclone keeps it in the world"
-    );
-}
-
 /// Pudge with his hook learned and a Dire creep `apart` east of him, one
 /// tick on.
 pub(crate) fn pudge_and_a_mark(apart: i32) -> (World, Entity, Entity) {
@@ -780,46 +438,10 @@ pub(crate) fn pudge_and_a_mark(apart: i32) -> (World, Entity, Entity) {
     );
     set_level(&mut world, pudge, 0, 1);
     // Pudge already faces the mark, so that a hook leaves after its own cast point.
-    super::hero_harness::face_toward(&mut world, pudge, Vec2::from_ints(5000 + apart, 5000));
+    face_toward(&mut world, pudge, Vec2::from_ints(5000 + apart, 5000));
     world.settle();
     world.step();
     (world, pudge, mark)
-}
-
-pub(crate) fn hook_flying(world: &World) -> bool {
-    world.entities.iter().any(|e| world.hook.get(e).is_some())
-}
-
-/// A one-seat match with cheats on, its hero `hero` moved to open ground away from everything by
-/// Dota's `-teleport`, a tick on.
-pub(crate) fn cheat_match(hero: HeroId) -> (World, Entity) {
-    let mut cfg = config();
-    cfg.cheats = true;
-    cfg.picks[0].hero = hero;
-    let mut world = World::for_match(&cfg, cfg.rng());
-    world.settle();
-    let unit = world.seats[0].unit.expect("stood up");
-    let at = an_empty_spot(&world);
-    cheat(&mut world, bota_proto::Cheat::Teleport { at });
-    world.step();
-    (world, unit)
-}
-
-/// Seat 0 gives a cheat, validated as any order, and the world advances one tick.
-pub(crate) fn cheat(world: &mut World, cheat: bota_proto::Cheat) -> Vec<Event> {
-    advance_validated(world, None, Order::Cheat { cheat })
-}
-
-/// The hero Dota's `-createhero` stood up on the other side of a one-seat match.
-pub(crate) fn created_enemy(world: &World) -> Entity {
-    world
-        .entities
-        .iter()
-        .find(|&entity| {
-            world.kind.get(entity) == Some(&UnitKind::Hero)
-                && world.team.get(entity) == Some(&Team::Dire)
-        })
-        .expect("a created enemy hero")
 }
 
 /// Lays one item in a hero's first slot.
@@ -841,83 +463,6 @@ pub(crate) fn fresh_stack(item: ItemId, charges: u8) -> ItemStack {
     }
 }
 
-/// A camp of two kobolds at a spot, asleep and at home.
-pub(crate) fn a_camp_at(world: &mut World, at: Vec2) -> Vec<Entity> {
-    let mut beasts = Vec::new();
-    for step in 0..2 {
-        let beast = world.spawn_unit(
-            NeutralKind::Kobold.def(),
-            Team::Neutral,
-            at + Vec2::from_ints(60 * step, 0),
-        );
-        world.camp_home.insert(
-            beast,
-            CampHome {
-                camp: Some(1),
-                home: at,
-                stacked: false,
-                stacked_by: None,
-            },
-        );
-        world.neutral_ai.insert(
-            beast,
-            NeutralAi {
-                leash_left: rules::NEUTRAL_AGGRO_WINDOW,
-                reaggro_block: 0,
-                going_home: false,
-                roused_by: None,
-                fleeing: None,
-                awake: false,
-            },
-        );
-        beasts.push(beast);
-    }
-    beasts
-}
-
-pub(crate) fn the_courier(world: &World) -> Entity {
-    world.seats[0].courier.expect("a seat has a courier")
-}
-
-/// Seat 0's courier, stood beside its hero, for a test of what passes between them at hand: the
-/// map's courier spawn need not lie beside the hero's start.
-pub(crate) fn the_courier_beside_its_hero(world: &mut World) -> Entity {
-    let courier = the_courier(world);
-    let hero = world.seats[0].unit.expect("a hero");
-    let at = world.pos(hero).expect("standing") + Vec2::from_ints(100, 0);
-    world.transform.get_mut(courier).expect("standing").pos = at;
-    courier
-}
-
-/// Takes seat 0 to a level, its courier with it, settled; answers the
-/// courier, which from the flying level on is a flyer in the walker's place.
-pub(crate) fn raise_owner(world: &mut World, level: u8) -> Entity {
-    let needed = rules::XP_THRESHOLDS[usize::from(level) - 1] - world.seats[0].xp;
-    world.grant_xp(0, needed, &mut Vec::new());
-    assert_eq!(world.seats[0].level, level);
-    world.settle();
-    the_courier(world)
-}
-
-pub(crate) fn courier_on_delivery() -> (World, Entity, Entity) {
-    let (mut world, hero) = a_hero_with_gold(0);
-    let courier = the_courier(&world);
-    world.transform.get_mut(hero).expect("standing").pos = rules::DEMO_LANE_CORNERS[0];
-    hand_item(&mut world, courier, ItemId::BOOTS, 0);
-    advance_validated(
-        &mut world,
-        Some(courier),
-        Order::Cast {
-            slot: AbilitySlot(3),
-            target: Target::None,
-        },
-    );
-    world.advance_trusted(&[]);
-    assert_eq!(world.errand.get(courier), Some(&Errand::ToOwner));
-    assert!(slot_of(&world, courier, 0).is_some());
-    (world, hero, courier)
-}
-
 /// A match hero of the plain kind beside its fountain, its seat holding
 /// `gold`, one tick on.
 pub(crate) fn a_hero_with_gold(gold: i32) -> (World, Entity) {
@@ -929,17 +474,6 @@ pub(crate) fn a_hero_with_gold(gold: i32) -> (World, Entity) {
     (world, hero)
 }
 
-/// Fills every shelf of every side's shop to its most, one that opens later too: for a test of
-/// what the shop takes or where it puts it, not of its stock.
-pub(crate) fn every_shelf_full(world: &mut World) {
-    for held in world.shop_stock.iter_mut() {
-        held.left = bota_core::item_def(held.item)
-            .and_then(|def| def.stock)
-            .map_or(held.left, |rule| rule.max);
-        held.restock_left = 0;
-    }
-}
-
 pub(crate) fn slot_of(world: &World, hero: Entity, at: usize) -> Option<ItemStack> {
     world.inventory.get(hero).and_then(|bag| bag.slots[at])
 }
@@ -948,85 +482,12 @@ pub(crate) fn price_of(item: ItemId) -> i32 {
     ITEMS[usize::from(item.0)].cost
 }
 
-pub(crate) fn reject_purchase_without_mutation(
-    world: &mut World,
-    hero: Entity,
-    item: ItemId,
-    reason: RejectReason,
-) {
-    let bag = world.inventory.get(hero).expect("bag").clone();
-    let stash = world.seats[0].stash.clone();
-    let gold = world.seats[0].gold;
-    let order = Order::Buy { item };
-    for unit in [None, Some(wire_id(the_courier(world)))] {
-        assert_eq!(world.validate_order(SlotId(0), unit, &order), Err(reason));
-    }
-    let mut events = Vec::new();
-    assert!(!world.buy(SlotId(0), item, &mut events));
-    assert_eq!(world.inventory.get(hero), Some(&bag));
-    assert_eq!(world.seats[0].stash, stash);
-    assert_eq!(world.seats[0].gold, gold);
-    assert!(events.is_empty());
-}
-
-pub(crate) fn on_the_ground(world: &World) -> Vec<Entity> {
-    world
-        .entities
-        .iter()
-        .filter(|e| world.loot.get(*e).is_some())
-        .collect()
-}
-
-/// A plain stack of one item for a seat, already touched.
-pub(crate) fn a_stack_of(item: ItemId, owner: u8) -> ItemStack {
-    ItemStack {
-        life: 0,
-        ..ItemStack::granted(item, SlotId(owner), 0, 0)
-    }
-}
-
-/// A world with a wall of closed ground between two spots, so the way from
-/// one to the other has to be found rather than walked straight.
-pub(crate) fn a_world_with_a_wall(from: Vec2, to: Vec2) -> World {
-    let mut world = World::for_match(&config(), config().rng());
-    world.settle();
-    let middle = Vec2 {
-        x: Fixed {
-            raw: (from.x.raw / 2).saturating_add(to.x.raw / 2),
-        },
-        y: Fixed {
-            raw: (from.y.raw / 2).saturating_add(to.y.raw / 2),
-        },
-    };
-    stand_a_wall(&mut world, middle, rules::units(600));
-    assert!(
-        !world.clearance.capsule_clear(from, to, Fixed::ZERO),
-        "the wall stands in the way"
-    );
-    world
-}
-
 /// Stands a circle of closed ground on a world, beside everything else
 /// standing on it.
 pub(crate) fn stand_a_wall(world: &mut World, at: Vec2, radius: Fixed) {
     let mut circles = world.clearance.circles().to_vec();
     circles.push((at, radius));
     world.clearance.set_circles(circles);
-}
-
-/// Shadow Fiend at (5000, 5000), facing east, with his whole kit at level
-/// one and a Dire creep `apart` east of him, one tick on.
-/// What a burn of `burn` takes of a creep of no magic resistance standing in a level-one
-/// presence, which since 7.42 lets 4% more magic through ("Now also reduces enemy Magic
-/// Resistance by 4/6/8/10%"): the mark of [`fiend_and_a_mark`].
-pub(crate) fn in_presence_exact(burn: i32) -> Fixed {
-    bota_core::Damage::whole(burn)
-        .percent(100 + bota_core::rules::PRESENCE_MAGIC_PCT[0])
-        .health()
-}
-
-pub(crate) fn in_presence(burn: i32) -> i32 {
-    bota_core::Damage::fixed(in_presence_exact(burn)).ceil()
 }
 
 pub(crate) fn fiend_and_a_mark(apart: i32) -> (World, Entity, Entity) {
@@ -1204,232 +665,6 @@ pub(crate) fn nearby_elevations(ground: &Ground) -> (Vec2, Vec2, Vec2) {
     panic!("the Dota terrain needs a walkable elevation boundary");
 }
 
-pub(crate) const UPHILL_TEST_ATTACKER: UnitDef = UnitDef {
-    max_hp: 8_000,
-    damage: 1,
-    attack_time: 33,
-    attack_point: 33,
-    attack_backswing: 0,
-    projectile_speed: Some(6_000),
-    move_speed: 0,
-    ..RANGED_CREEP
-};
-
-pub(crate) const UPHILL_TEST_FLYING_ATTACKER: UnitDef = UnitDef {
-    flies: true,
-    ..UPHILL_TEST_ATTACKER
-};
-
-pub(crate) const UPHILL_TEST_TARGET: UnitDef = UnitDef {
-    max_hp: 8_000,
-    damage: 0,
-    move_speed: 0,
-    armor: 0,
-    ..MELEE_CREEP
-};
-
-pub(crate) const UPHILL_TEST_BUILDING: UnitDef = UnitDef {
-    kind: UnitKind::Tower,
-    move_speed: 0,
-    ..UPHILL_TEST_TARGET
-};
-
-/// A Radiant spotter that keeps the target of a ranged run in sight.
-const UPHILL_TEST_OBSERVER: UnitDef = UnitDef {
-    max_hp: 8_000,
-    damage: 0,
-    move_speed: 0,
-    day_vision: 2_000,
-    night_vision: 2_000,
-    ..MELEE_CREEP
-};
-
-/// A Radiant attacker set on a Dire target, with a spotter standing on the
-/// target, settled and facing it.
-fn ranged_duel(
-    source: Vec2,
-    target: Vec2,
-    attacker_def: &'static UnitDef,
-    target_def: &'static UnitDef,
-) -> (World, Entity, Entity) {
-    let mut world = World::new();
-    let attacker = world.spawn_unit(attacker_def, Team::Radiant, source);
-    let mark = world.spawn_unit(target_def, Team::Dire, target);
-    world.spawn_unit(&UPHILL_TEST_OBSERVER, Team::Radiant, target);
-    world.settle();
-    world.set_target(attacker, mark);
-    if let Some(at) = world.transform.get_mut(attacker) {
-        at.facing = facing_towards(source, target);
-    }
-    (world, attacker, mark)
-}
-
-pub(crate) fn ranged_damage_after_ticks(
-    source: Vec2,
-    target: Vec2,
-    attacker_def: &'static UnitDef,
-    target_def: &'static UnitDef,
-) -> i32 {
-    let (mut world, _, mark) = ranged_duel(source, target, attacker_def, target_def);
-    let before = world.health.get(mark).expect("target health").hp;
-    run(&mut world, 512);
-    let after = world.health.get(mark).expect("target survives").hp;
-    (before - after).to_int()
-}
-
-/// Blows an attacker landed and missed on a target over the same run as
-/// [`ranged_damage_after_ticks`], counted from what the ticks told of.
-pub(crate) fn ranged_swings_after_ticks(
-    source: Vec2,
-    target: Vec2,
-    attacker_def: &'static UnitDef,
-    target_def: &'static UnitDef,
-) -> (usize, usize) {
-    let (mut world, attacker, mark) = ranged_duel(source, target, attacker_def, target_def);
-    let (mut landed, mut missed) = (0, 0);
-    for _ in 0..512 {
-        for event in world.step() {
-            match event.kind() {
-                EventKind::Damaged { source, target, .. }
-                    if source == Some(wire_id(attacker)) && target == wire_id(mark) =>
-                {
-                    landed += 1;
-                }
-                EventKind::Missed { source, target }
-                    if source == Some(wire_id(attacker)) && target == wire_id(mark) =>
-                {
-                    missed += 1;
-                }
-                _ => {}
-            }
-        }
-    }
-    (landed, missed)
-}
-
-pub(crate) fn manual_projectile_damage(
-    source_pos: Vec2,
-    target_pos: Vec2,
-    launch_tier: u8,
-    pierces: bool,
-) -> i32 {
-    const SHOTS: usize = 512;
-    let mut world = World::new();
-    let source = world.spawn_unit(&UPHILL_TEST_TARGET, Team::Radiant, source_pos);
-    let target = world.spawn_unit(&UPHILL_TEST_TARGET, Team::Dire, target_pos);
-    world.settle();
-    world.hull.remove(source);
-    let before = world.health.get(target).expect("target health").hp;
-    for _ in 0..SHOTS {
-        let missile = world.spawn();
-        world.transform.insert(
-            missile,
-            Transform {
-                pos: target_pos,
-                facing: Angle::default(),
-            },
-        );
-        world.set_team(missile, Team::Radiant);
-        world.projectile.insert(
-            missile,
-            Projectile {
-                proc: None,
-                speed: Fixed::ONE,
-                source: Some(source),
-                inflictor: None,
-                model: None,
-                target,
-                damage: 1,
-                kind: DamageKind::Physical,
-                damage_amp_bp: rules::NOMINAL_BP,
-                launch_tier,
-                can_miss_uphill: true,
-                pierces,
-                pierced: Vec::new(),
-                pierce_amp_bp: rules::NOMINAL_BP,
-                effect: HitEffect::None,
-                striker: Some(bota_core::Striker::Other),
-                laid: crate::game::Laid::NONE,
-                riders: crate::game::Riders::NONE,
-                category: crate::game::Category::Plain,
-                no_lifesteal: false,
-                chaos_strike: false,
-                vendetta: None,
-                tidebringer: None,
-                crit_item: None,
-            },
-        );
-    }
-
-    world.step();
-
-    let after = world.health.get(target).expect("target survives").hp;
-    (before - after).to_int()
-}
-
-/// Steps a world until a mover stands within fifty units of a spot, and
-/// how many ticks that took. None when it never got there in time.
-pub(crate) fn ticks_until_near(
-    world: &mut World,
-    mover: Entity,
-    goal: Vec2,
-    within: u32,
-) -> Option<u32> {
-    for t in 0..within {
-        world.step();
-        let at = world.transform.get(mover).expect("standing").pos;
-        if at.within(goal, rules::units(50)) {
-            return Some(t + 1);
-        }
-    }
-    None
-}
-
-/// The spot a progress along a polyline lands on, shifted sideways.
-pub(crate) fn along_lane(route: &[Vec2], progress: i64, aside: i64) -> Vec2 {
-    let mut left = progress;
-    for (i, seg) in route.windows(2).enumerate() {
-        let (a, b) = (seg[0], seg[1]);
-        let len = isqrt64(a.distance_squared(b)) >> 16;
-        if len >= left || i + 2 == route.len() {
-            let dx = i64::from(b.x.to_int() - a.x.to_int());
-            let dy = i64::from(b.y.to_int() - a.y.to_int());
-            let len = len.max(1);
-            let x = i64::from(a.x.to_int()) + dx * left / len - dy * aside / len;
-            let y = i64::from(a.y.to_int()) + dy * left / len + dx * aside / len;
-            return Vec2::from_ints(x as i32, y as i32);
-        }
-        left -= len;
-    }
-    route[route.len() - 1]
-}
-
-/// Steps the world through seat 0's respawn wait and hands back its new body.
-pub(crate) fn back_on_its_feet(world: &mut World) -> Entity {
-    let wait = world.seats[0].respawn_left;
-    run(world, wait);
-    world.seats[0].unit.expect("it came back")
-}
-
-/// Seat 0 presses the stop key, and the world advances one tick.
-pub(crate) fn stop_click(world: &mut World) {
-    let target = Target::None;
-    seat_order(world, Order::Move { target });
-}
-
-/// Sets a unit's health to so many hundredths of its most.
-pub(crate) fn wear_down(world: &mut World, unit: Entity, hundredths: i32) {
-    let max = world.stats.get(unit).expect("settled").max_hp;
-    world.health.insert(
-        unit,
-        Health {
-            hp: Fixed {
-                raw: max.raw * hundredths / 100,
-            },
-        },
-    );
-}
-
 /// A realtime match on a map with nobody seated.
 pub(crate) fn a_match_with_nobody_in_it(match_id: u64, map: MapId) -> World {
     let config = MatchConfig {
@@ -1455,34 +690,6 @@ pub(crate) fn a_match_with_nobody_in_it(match_id: u64, map: MapId) -> World {
     World::for_match(&config, config.rng())
 }
 
-/// The demo map stepped to the tick its first waves come out.
-pub(crate) fn the_demo_lane_at_its_first_wave() -> World {
-    let mut world = World::on_map(map_of(MapId(1)));
-    while world.tick < world.schedule().first_wave() {
-        world.step();
-    }
-    world
-}
-
-/// Every Radiant lane creep standing.
-pub(crate) fn radiant_marchers(world: &World) -> Vec<Entity> {
-    world
-        .entities
-        .iter()
-        .filter(|e| world.march.get(*e).is_some() && world.team.get(*e) == Some(&Team::Radiant))
-        .collect()
-}
-
-/// Casts one of the fiend's slots and runs the world through its cast point:
-/// every event on the way, the tick it goes off included.
-pub(crate) fn cast_through(world: &mut World, slot: u8, point_ms: u32) -> Vec<Event> {
-    let mut events = cast(world, slot, Target::None);
-    for _ in 0..ticks_of(point_ms) {
-        events.extend(world.step());
-    }
-    events
-}
-
 /// Magic damage told of on one unit.
 pub(crate) fn burns_on(events: &[Event], unit: Entity) -> Vec<i32> {
     events
@@ -1497,56 +704,6 @@ pub(crate) fn burns_on(events: &[Event], unit: Entity) -> Vec<i32> {
             _ => None,
         })
         .collect()
-}
-
-pub(crate) fn souls(world: &World, hero: Entity) -> u32 {
-    world.souls_of(hero)
-}
-
-/// Ticks a unit that stands for a while has left, from its timed life.
-pub(crate) fn life_left(world: &World, unit: Entity) -> Option<u32> {
-    world
-        .modifiers
-        .get(unit)?
-        .active()
-        .find(|held| held.kind == ModifierKind::TimedLife)?
-        .ticks_left
-}
-
-/// The Town Portal Scroll's entry.
-pub const fn scroll_def() -> &'static bota_core::ItemDef {
-    &bota_core::ITEMS[ItemId::TOWN_PORTAL_SCROLL.0 as usize]
-}
-
-/// Where the Town Portal Scroll carries.
-pub const fn scroll() -> bota_core::Scroll {
-    scroll_def().scroll().expect("a scroll")
-}
-
-/// What a Blood Grenade does.
-pub const fn grenade() -> bota_core::Grenade {
-    bota_core::ITEMS[ItemId::BLOOD_GRENADE.0 as usize]
-        .grenade()
-        .expect("a grenade")
-}
-
-/// Ticks an Iron Branch's tree stands.
-pub const fn planted_tree_ticks() -> u32 {
-    match bota_core::ITEMS[ItemId::IRON_BRANCH.0 as usize].effect {
-        bota_core::UseSpec::PlantTree { ticks } => ticks,
-        _ => panic!("the branch plants a tree"),
-    }
-}
-
-/// A non-queued, seq-0 [`Command`] for `slot` naming `unit`.
-pub(crate) fn cmd(slot: u8, unit: Option<Entity>, order: Order) -> Command {
-    Command {
-        slot: SlotId(slot),
-        unit: unit.map(wire_id),
-        order,
-        queue: false,
-        seq: 0,
-    }
 }
 
 /// Shadow Fiend picks for `teams`, numbered `SlotId(0..teams.len())`.
@@ -1662,52 +819,481 @@ impl<const N: usize> LocalDriver<N> {
     }
 }
 
-/// What a melee hero's innate block would take off the next attack, read without advancing
-/// the unit's sequence.
-pub(crate) fn next_innate_block(world: &World, unit: Entity) -> i32 {
-    use crate::game::{Purpose, wire_id};
-
-    let block = rules::MELEE_HERO_DAMAGE_BLOCK;
-    let mut stream = world
-        .prd
-        .get(unit)
-        .and_then(|bank| bank.innate_block.clone())
-        .unwrap_or_else(|| world.rng.for_unit(Purpose::ItemProc, wire_id(unit), 129));
-    if stream.below(bota_core::Odds::WHOLE) < block.chance.get() {
-        block.amount
-    } else {
-        0
-    }
+/// Minimal internal white-box arena fixture for `bota_server --lib` unit tests.
+pub(crate) struct HeroTestFixture {
+    pub world: World,
+    pub hero: Entity,
+    pub foe: Entity,
+    pub mid: Vec2,
 }
 
-pub(crate) fn clear_item_cooldown(world: &mut World, unit: Entity, slot: usize) {
-    if let Some(stack) = world
-        .inventory
-        .get_mut(unit)
-        .and_then(|bag| bag.slots.get_mut(slot))
-        .and_then(Option::as_mut)
-    {
-        stack.cooldown = 0;
+impl HeroTestFixture {
+    pub fn draft(hero_id: HeroId, basics: [AbilityId; 3], ultimate: AbilityId) -> Self {
+        use bota_proto::{AbilityId as Ab, DraftedKit};
+        let config = super::ability_draft::ad_match_config(
+            vec![
+                Pick {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    hero: hero_id,
+                },
+                Pick {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    hero: HeroId::LION,
+                },
+            ],
+            true,
+        );
+        let kits = [
+            DraftedKit::from_picks(SlotId(0), basics, ultimate),
+            DraftedKit::from_picks(
+                SlotId(1),
+                [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
+                Ab::FINGER_OF_DEATH,
+            ),
+        ];
+        let mut world = World::new_ability_draft(&config, &kits).expect("draft match");
+        let hero = world.seats[0].unit.expect("drafting hero");
+        let foe = world.seats[1].unit.expect("opponent");
+        let mid = Vec2::from_ints(9000, 9000);
+        world.transform.get_mut(hero).expect("hero transform").pos = mid;
+        world.transform.get_mut(foe).expect("foe transform").pos = mid + Vec2::from_ints(900, 0);
+        world.set_order(hero, UnitOrder::Stand);
+        world.set_order(foe, UnitOrder::Stand);
+        world.all_vision = true;
+        face_each_other(&mut world, hero, foe);
+        world.refresh_stats();
+        world.refresh_sight();
+        Self {
+            world,
+            hero,
+            foe,
+            mid,
+        }
     }
-    if let Some(seat) = world.seats.iter_mut().find(|s| s.unit == Some(unit)) {
-        seat.item_clocks.clear();
-    }
-    world.body_item_clocks.remove(unit);
-}
 
-pub(crate) fn put_fatal_bond(world: &mut World, source: Entity, target: Entity) {
-    world.put_modifier(
-        target,
-        crate::game::Modifier::new(
-            bota_core::ModifierKind::FatalBonds {
-                group_id: 1,
-                share_pct: 50,
+    pub fn draft_slot(&self, id: AbilityId) -> u8 {
+        self.world
+            .view(Team::Radiant)
+            .unit(wire_id(self.hero))
+            .expect("own unit")
+            .abilities
+            .iter()
+            .position(|ability| ability.id == id)
+            .expect("visible ability") as u8
+    }
+
+    pub fn draft_order(&mut self, order: Order) {
+        self.world.advance_checked(&[Command {
+            slot: SlotId(0),
+            unit: None,
+            order,
+            queue: false,
+            seq: 0,
+        }]);
+        assert!(
+            self.world.refused.is_empty(),
+            "{order:?}: {:?}",
+            self.world.refused
+        );
+    }
+
+    pub fn drafted(basics: [AbilityId; 3], ultimate: AbilityId) -> Self {
+        Self::draft(HeroId::AXE, basics, ultimate)
+    }
+
+    pub fn projected_slot(&self, id: AbilityId) -> AbilitySlot {
+        projected_slot(&self.world, self.hero, id)
+    }
+
+    #[track_caller]
+    pub fn cast_hero_projected(&mut self, id: AbilityId, target: Target) {
+        let slot = self.projected_slot(id);
+        self.draft_order(Order::Cast { slot, target });
+    }
+
+    pub fn new(hero_id: HeroId, enemy_offset: i32) -> Self {
+        let mut world = World::new();
+        world.all_vision = true;
+        let mid = Vec2::from_ints(9000, 9000);
+        let hero = spawn_seated(&mut world, 0, Team::Radiant, hero_id, mid);
+        let foe = spawn_seated(
+            &mut world,
+            1,
+            Team::Dire,
+            HeroId::PUDGE,
+            mid + Vec2::from_ints(enemy_offset, 0),
+        );
+        face_each_other(&mut world, hero, foe);
+        world.refresh_stats();
+        world.refresh_sight();
+        Self {
+            world,
+            hero,
+            foe,
+            mid,
+        }
+    }
+
+    pub fn spawn_seated(
+        &mut self,
+        slot: u8,
+        team: Team,
+        hero: HeroId,
+        offset: (i32, i32),
+    ) -> Entity {
+        let unit = spawn_seated(
+            &mut self.world,
+            slot,
+            team,
+            hero,
+            self.mid + Vec2::from_ints(offset.0, offset.1),
+        );
+        self.world.refresh_stats();
+        unit
+    }
+
+    pub fn set_level_and_skills(
+        &mut self,
+        entity: Entity,
+        hero_level: u8,
+        skills: impl AsRef<[u8]>,
+    ) {
+        set_level_and_skills(&mut self.world, entity, hero_level, skills.as_ref());
+    }
+
+    pub fn order(&mut self, slot: u8, order: Order) {
+        order_for(&mut self.world, slot, order);
+    }
+
+    pub fn cast(&mut self, slot: u8, ability: u8, target: Target) {
+        cast_for(&mut self.world, slot, ability, target);
+    }
+
+    pub fn use_item(&mut self, player_slot: u8, item_slot: u8, target: Target) {
+        let user = self
+            .world
+            .seats
+            .get(usize::from(player_slot))
+            .and_then(|seat| seat.unit);
+        let spot = match target {
+            Target::Pos(spot) => Some(spot),
+            Target::Unit(id) => self.world.of_wire(id).and_then(|unit| self.world.pos(unit)),
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
+        };
+        if let (Some(user), Some(spot)) = (user, spot)
+            && self.world.pos(user).is_some_and(|at| at != spot)
+        {
+            face_toward(&mut self.world, user, spot);
+        }
+        self.order(
+            player_slot,
+            Order::Use {
+                slot: ItemSlot(item_slot),
+                target,
             },
-            Some(source),
-            Some(bota_proto::Inflictor::Ability(
-                bota_proto::AbilityId::FATAL_BONDS,
-            )),
-            Some(100),
-        ),
+        );
+    }
+
+    pub fn use_item_on(&mut self, player_slot: u8, item_slot: u8, target: Entity) {
+        self.use_item(player_slot, item_slot, Target::Unit(wire_id(target)));
+    }
+
+    pub fn step(&mut self, ticks: u32) {
+        step_ticks(&mut self.world, ticks);
+    }
+
+    pub fn hp(&self, entity: Entity) -> Fixed {
+        self.world.health.get(entity).expect("hp").hp
+    }
+
+    pub fn pos(&self, entity: Entity) -> Vec2 {
+        self.world.pos(entity).expect("pos")
+    }
+
+    pub fn has_modifier(&self, entity: Entity, pred: impl Fn(&Modifier) -> bool) -> bool {
+        self.world
+            .modifiers
+            .get(entity)
+            .is_some_and(|m| m.active().any(pred))
+    }
+
+    pub fn has_effect(&self, entity: Entity, effect: EffectId) -> bool {
+        self.world
+            .modifiers
+            .get(entity)
+            .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
+    }
+}
+
+pub(crate) fn projected_slot(world: &World, unit: Entity, id: AbilityId) -> AbilitySlot {
+    let view = world.view_full();
+    let unit = view
+        .units
+        .iter()
+        .find(|view| view.id == wire_id(unit))
+        .unwrap();
+    let index = unit
+        .abilities
+        .iter()
+        .position(|ability| ability.id == id)
+        .unwrap_or_else(|| panic!("ability {id:?} missing from projection"));
+    AbilitySlot(index as u8)
+}
+
+pub(crate) fn face_toward(world: &mut World, unit: Entity, toward: Vec2) {
+    let at = world.pos(unit).expect("the unit stands");
+    world
+        .transform
+        .get_mut(unit)
+        .expect("the unit stands")
+        .facing = facing_towards(at, toward);
+}
+
+fn face_each_other(world: &mut World, one: Entity, other: Entity) {
+    let (one_at, other_at) = (
+        world.pos(one).expect("one stands"),
+        world.pos(other).expect("the other stands"),
     );
+    face_toward(world, one, other_at);
+    face_toward(world, other, one_at);
+}
+
+pub(crate) fn spawn_seated(
+    world: &mut World,
+    slot: u8,
+    team: Team,
+    hero: HeroId,
+    at: Vec2,
+) -> Entity {
+    let unit = world.spawn_hero(team, at, SlotId(slot), hero);
+    let mut seat = Seat::new(SlotId(slot), team, hero, 0, rules::STASH_SLOTS);
+    seat.unit = Some(unit);
+    world.seats.push(seat);
+    unit
+}
+
+pub(crate) fn order_for(world: &mut World, slot: u8, order: Order) {
+    world.advance_trusted(&[Command {
+        slot: SlotId(slot),
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+    assert!(
+        world.refused.is_empty(),
+        "order {order:?} refused: {:?}",
+        world.refused
+    );
+}
+
+fn button_of_book_slot(world: &World, seat: u8, book_slot: u8) -> AbilitySlot {
+    let order = Order::Cast {
+        slot: AbilitySlot(book_slot),
+        target: Target::None,
+    };
+    let unit = world
+        .seats
+        .iter()
+        .find(|held| held.slot == SlotId(seat))
+        .and_then(|held| held.unit);
+    match unit.and_then(|unit| world.map_ability_order(unit, order, false)) {
+        Some(Order::Cast { slot, .. }) => slot,
+        _ => AbilitySlot(book_slot),
+    }
+}
+
+pub(crate) fn cast_for(world: &mut World, slot: u8, ability: u8, target: Target) {
+    let caster = world
+        .seats
+        .get(usize::from(slot))
+        .and_then(|seat| seat.unit);
+    let spot = match target {
+        Target::Pos(spot) => Some(spot),
+        Target::Unit(id) => world.of_wire(id).and_then(|unit| world.pos(unit)),
+        Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
+    };
+    if let (Some(caster), Some(spot)) = (caster, spot)
+        && world.pos(caster).is_some_and(|at| at != spot)
+    {
+        face_toward(world, caster, spot);
+    }
+    order_for(
+        world,
+        slot,
+        Order::Cast {
+            slot: button_of_book_slot(world, slot, ability),
+            target,
+        },
+    );
+}
+
+pub(crate) fn stats_of(world: &World, entity: Entity) -> Stats {
+    *world.stats.get(entity).expect("stats")
+}
+
+pub(crate) fn give_item(world: &mut World, unit: Entity, owner: SlotId, item: ItemId) {
+    let stack = ItemStack::bought(item, owner, world.tick).expect("valid item");
+    let bag = world.inventory.get_mut(unit).expect("inventory");
+    let slot = bag
+        .slots
+        .iter_mut()
+        .take(rules::INVENTORY_SLOTS)
+        .find(|s| s.is_none())
+        .expect("bag space");
+    *slot = Some(stack);
+    world.refresh_stats();
+}
+
+pub(crate) fn set_level_and_skills(
+    world: &mut World,
+    hero: Entity,
+    hero_level: u8,
+    skills: impl AsRef<[u8]>,
+) {
+    world.level.insert(hero, Level(hero_level));
+    if let Some(seat) = world.seats.iter_mut().find(|s| s.unit == Some(hero)) {
+        seat.level = hero_level;
+    }
+    if let Some(book) = world.abilities.get_mut(hero) {
+        for (i, &lvl) in skills.as_ref().iter().enumerate() {
+            if let Some(slot) = book.slots.get_mut(i)
+                && bota_core::ability_def(slot.id)
+                    .is_none_or(|def| !def.granted_by_scepter && !def.granted_by_shard)
+            {
+                slot.level = lvl;
+            }
+        }
+    }
+    world.refresh_stats();
+    if let Some(stats) = world.stats.get(hero).copied() {
+        if let Some(hp) = world.health.get_mut(hero) {
+            hp.hp = stats.max_hp;
+        }
+        if let Some(mp) = world.mana.get_mut(hero) {
+            mp.mana = stats.max_mana;
+        }
+    }
+}
+
+pub(crate) fn grant_talent(world: &mut World, hero: Entity, talent: Talent) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    let tree = book.tree.expect("talent tree");
+    let idx = tree
+        .iter()
+        .position(|&t| t == talent)
+        .expect("talent in hero tree");
+    book.talents = book.talents.with(TalentSlot(idx as u8));
+    world.refresh_stats();
+}
+
+pub(crate) fn grant_scepter(world: &mut World, hero: Entity) {
+    world.grant_upgrade_on(hero, bota_core::HeroUpgrade::Scepter);
+    world.refresh_stats();
+}
+
+pub(crate) fn grant_shard(world: &mut World, hero: Entity) {
+    world.grant_upgrade_on(hero, bota_core::HeroUpgrade::Shard);
+    world.refresh_stats();
+}
+
+pub(crate) fn give_spell_block(world: &mut World, unit: Entity) {
+    if let Some(book) = world.abilities.get_mut(unit) {
+        book.slots.push(AbilityState {
+            id: NeutralAbility::SpellBlock.id(),
+            level: 1,
+            cooldown: 0,
+            auto_cast: false,
+        });
+    }
+}
+
+pub(crate) fn step_ticks(world: &mut World, ticks: u32) {
+    for _ in 0..ticks {
+        world.advance_trusted(&[]);
+    }
+}
+
+pub(crate) fn spawn_creep(world: &mut World, team: Team, pos: Vec2) -> Entity {
+    let creep = world.spawn_unit(&MELEE_CREEP, team, pos);
+    world.refresh_stats();
+    creep
+}
+
+pub(crate) fn push_attack_hit(world: &mut World, attacker: Entity, target: Entity, amount: i32) {
+    let mut hit = Hit::spell(
+        Some(attacker),
+        None,
+        target,
+        amount,
+        DamageKind::Physical,
+        rules::NOMINAL_BP,
+    );
+    hit.attack = true;
+    hit.spell = false;
+    world.hits.push_back(hit);
+    world.step();
+}
+
+pub(crate) fn damage_from(
+    events: &[Event],
+    source: Entity,
+    target: Entity,
+    inflictor: Option<Inflictor>,
+) -> Option<i32> {
+    events.iter().find_map(|event| match event {
+        Event::Fact {
+            kind:
+                EventKind::Damaged {
+                    source: from,
+                    target: on,
+                    inflictor: with,
+                    amount,
+                    ..
+                },
+            ..
+        } if *from == Some(wire_id(source)) && *on == wire_id(target) && *with == inflictor => {
+            Some(*amount)
+        }
+        _ => None,
+    })
+}
+
+pub(crate) fn full_mana(world: &mut World, entity: Entity) {
+    let max = world.stats.get(entity).expect("stats").max_mana;
+    if let Some(mp) = world.mana.get_mut(entity) {
+        mp.mana = max;
+    }
+}
+
+pub(crate) fn give_item_key(world: &mut World, hero: Entity, slot: usize, key: &str) -> ItemId {
+    let item = bota_core::item_by_key(key).unwrap_or_else(|| panic!("missing item {key}"));
+    let owner = world
+        .seats
+        .iter()
+        .find(|s| s.unit == Some(hero))
+        .map_or(SlotId(0), |s| s.slot);
+    let stack = ItemStack::bought(item, owner, world.tick)
+        .unwrap_or_else(|| ItemStack::granted(item, owner, world.tick, 0));
+    world.inventory.get_mut(hero).expect("bag").slots[slot] = Some(stack);
+    world.refresh_stats();
+    item
+}
+
+pub(crate) fn give_item_slot(world: &mut World, hero: Entity, item: ItemId) -> usize {
+    let slot_id = world.owner.get(hero).copied().unwrap_or(SlotId(0));
+    let def = bota_core::item_def(item).expect("item registered");
+    let stack = ItemStack::granted(item, slot_id, world.tick, def.charges);
+    let bag = world.inventory.get_mut(hero).expect("hero has inventory");
+    let at = bag
+        .slots
+        .iter()
+        .take(rules::INVENTORY_SLOTS)
+        .position(|s| s.is_none())
+        .expect("free inventory slot");
+    bag.slots[at] = Some(stack);
+    world.settle();
+    at
 }

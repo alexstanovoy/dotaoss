@@ -52,21 +52,34 @@ pub enum SlotProvenance {
 }
 
 impl SlotProvenance {
-    /// A stolen grant's source for an entry holding a companion action of its spell `spell`;
-    /// any other source as it is.
-    pub(crate) fn as_companion_of(self, spell: AbilityId) -> Self {
+    /// Cast point in milliseconds a stolen spell or stolen companion uses under Spell Steal:
+    /// instant (`0`) stays instant, `NORMAL_WHEN_STOLEN` keeps its native cast point, and any
+    /// other stolen spell is capped at `150ms`.
+    pub(crate) fn stolen_cast_point_ms(ability: AbilityId) -> u16 {
+        ability_def(ability).map_or(0, |def| {
+            if def.point == 0 || def.behavior.has(bota_core::Behavior::NORMAL_WHEN_STOLEN) {
+                u16::try_from(def.point).unwrap_or(u16::MAX)
+            } else {
+                u16::try_from(def.point.min(150)).unwrap_or(150)
+            }
+        })
+    }
+
+    /// A stolen grant's source for an entry holding `companion` of its spell `spell`;
+    /// any other source as it is. The companion computes its own stolen cast point so an
+    /// instant sub-ability (e.g. Ethereal Jaunt) does not inherit its parent spell's windup.
+    pub(crate) fn as_companion_of(self, spell: AbilityId, companion: AbilityId) -> Self {
         match self {
             Self::Stolen {
                 grant_id,
                 expires_at,
-                cast_point_ms,
                 scepter_second,
                 donor_orbs,
                 ..
             } => Self::Stolen {
                 grant_id,
                 expires_at,
-                cast_point_ms,
+                cast_point_ms: Self::stolen_cast_point_ms(companion),
                 scepter_second,
                 companion_of: Some(spell),
                 donor_orbs,
@@ -439,7 +452,7 @@ impl AbilityBook {
                     auto_cast: false,
                 })
             };
-            self.push_entry(child, source.as_companion_of(spell.id))?;
+            self.push_entry(child, source.as_companion_of(spell.id, companion))?;
         }
         Some(first..self.slots.len())
     }

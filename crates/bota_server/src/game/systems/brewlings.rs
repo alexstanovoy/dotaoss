@@ -249,6 +249,12 @@ impl World {
         true
     }
 
+    /// Storm Brewling's Wind Walk grants invisibility itself, so completing the cast must not
+    /// trigger the generic post-cast reveal in `systems/actions.rs`.
+    pub(crate) fn preserves_invisibility_brewling(id: AbilityId) -> bool {
+        id == AbilityId::WIND_WALK
+    }
+
     /// Storm: fades into invisibility; the attack that breaks it strikes harder.
     pub(crate) fn cast_wind_walk(&mut self, caster: Entity, level: usize) -> bool {
         let kind = ModifierKind::ItemInvis {

@@ -62,6 +62,9 @@ pub(super) struct Swing {
     pub(super) physical_amp_bp: i32,
     /// Magical amplification, in basis points.
     pub(super) magical_amp_bp: i32,
+    /// Outgoing magical amplification for attack pierces (MKB/Javelin), excluding spell amplification
+    /// per Dota 7.42a (build 6997).
+    pub(super) pierce_amp_bp: i32,
     /// What its blow does besides its damage.
     pub(super) effect: HitEffect,
     pub(super) vendetta: Option<VendettaStrike>,
@@ -1872,6 +1875,7 @@ impl World {
                 ability_def(id)
                     .and_then(|def| bota_core::ability_data(def.key))
                     .is_some_and(|d| d.behavior.has(Behavior::IGNORE_INVISIBLE))
+                    || Self::preserves_invisibility_brewling(id)
                     || matches!(
                         id,
                         AbilityId::JUXTAPOSE
@@ -2504,9 +2508,10 @@ impl World {
                 || setup.meld_effect.is_some(),
             pierced: self.roll_pierces(attacker, on, stats, potency),
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
-            // The magic riding with a swing (a pierce's) takes spell amplification as a spell's.
-            // Pierce stocks a separate base value for illusions.
+            // Magical primary attacks (e.g. Muerta Pierce the Veil) take spell amplification;
+            // MKB/Javelin pierce bonus magic damage excludes spell amplification in Dota 7.42a (build 6997).
             magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
+            pierce_amp_bp: stats.unamplified_spell_damage_amp_bp(DamageKind::Magical),
             effect: damage_effect,
             laid,
             riders,
@@ -2685,6 +2690,7 @@ impl World {
                     pierced: Vec::new(),
                     physical_amp_bp: swing.physical_amp_bp,
                     magical_amp_bp: swing.magical_amp_bp,
+                    pierce_amp_bp: swing.pierce_amp_bp,
                     effect: HitEffect::None,
                     laid,
                     proc: None,
@@ -2917,7 +2923,7 @@ impl World {
                 },
             )
         });
-        self.strike_home_pierces(attacker, on, swing.pierced, swing.magical_amp_bp);
+        self.strike_home_pierces(attacker, on, swing.pierced, swing.pierce_amp_bp);
     }
 
     fn strike_home_pierces(
@@ -3012,7 +3018,7 @@ impl World {
                 can_miss_uphill,
                 pierces: !swing.pierced.is_empty() || swing.accurate,
                 pierced: swing.pierced,
-                pierce_amp_bp: swing.magical_amp_bp,
+                pierce_amp_bp: swing.pierce_amp_bp,
                 effect: swing.effect,
                 striker: Some(swing.striker),
                 laid: swing.laid,

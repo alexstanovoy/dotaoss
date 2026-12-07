@@ -347,14 +347,21 @@ impl World {
             if self.alive(on) {
                 self.push_hit(modifier.source, on, amount, kind, modifier.inflictor);
             }
-        } else if self.above_last_point(on) {
-            self.push_sparing(
-                modifier.source,
-                on,
-                amount,
-                DamageKind::Magical,
-                modifier.inflictor,
-                true,
+        } else if self.alive(on) {
+            // Dota 7.42a (build 6997): Orb of Venom Poison Attack is lethal HP Removal —
+            // it does not cancel Healing Salve, grant spell lifesteal, or take spell amplification,
+            // and kills a hero at 1 HP with killer attribution.
+            let damage_amp_bp = self.outgoing_damage_amp_bp(modifier.source, DamageKind::Magical);
+            self.hits.push_back(
+                crate::game::Hit::spell(
+                    modifier.source,
+                    modifier.inflictor,
+                    on,
+                    amount,
+                    DamageKind::Magical,
+                    damage_amp_bp,
+                )
+                .with_removal(true),
             );
         }
     }

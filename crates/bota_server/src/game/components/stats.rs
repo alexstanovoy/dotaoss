@@ -298,15 +298,20 @@ impl Stats {
 
     /// An illusion's explicit spell damage is independent of its attack share.
     pub fn spell_damage_amp_bp(&self, kind: DamageKind) -> i32 {
-        let base = match self.illusion_spell_amp_bp {
+        self.with_spell_amp(self.unamplified_spell_damage_amp_bp(kind))
+    }
+
+    /// Outgoing amplification for non-spell-amplified effects (e.g., MKB/Javelin pierce)
+    /// that keep an illusion's explicit flat damage instead of its attack-damage share.
+    pub fn unamplified_spell_damage_amp_bp(&self, kind: DamageKind) -> i32 {
+        match self.illusion_spell_amp_bp {
             Some([physical, magical, pure]) => match kind {
                 DamageKind::Physical => physical,
                 DamageKind::Magical => magical,
                 DamageKind::Pure => pure,
             },
             None => self.damage_amp_bp(kind),
-        };
-        self.with_spell_amp(base)
+        }
     }
 
     /// Magic riding an attack keeps its attack share and adds spell amplification once.

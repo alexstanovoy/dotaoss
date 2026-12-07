@@ -11,7 +11,7 @@ use crate::game::{
     OwnedMover, OwnedMoverKind, OwnedZone, TeardownReason, World,
 };
 
-use super::{hero_harness::HeroTestFixture, support::hand_item};
+use super::support::{HeroTestFixture, hand_item};
 
 const POLICY: TeardownPolicy = TeardownPolicy::UNTIL_DESPAWN;
 

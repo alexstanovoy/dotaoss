@@ -1,7 +1,7 @@
 use bota_core::rules;
 
 use crate::game::tests::support;
-pub(super) use crate::game::tests::support::{advance_validated, burns_on, shown};
+pub(super) use crate::game::tests::support::burns_on;
 use crate::game::{Entity, Seat, Stats, UnitOrder, World, wire_id};
 use bota_proto::{Angle, EffectId, EffectView, Fixed, HeroId, SlotId, Team, Vec2};
 
@@ -13,8 +13,6 @@ pub(super) fn fixture() -> (World, Entity, Entity) {
     let mut world = World::new();
     let caster = hero(&mut world, Team::Radiant, ORIGIN, SlotId(0));
     let target = hero(&mut world, Team::Dire, TARGET, SlotId(1));
-    // Sight worked out once from where they stand, as the views read it,
-    // and both shown to every side.
     world.settle();
     reveal(&mut world, caster);
     reveal(&mut world, target);
@@ -29,7 +27,7 @@ pub(super) fn hero(world: &mut World, side: Team, pos: Vec2, slot: SlotId) -> En
     entity
 }
 
-pub(super) fn prepare(world: &mut World, entity: Entity, pos: Vec2) {
+fn prepare(world: &mut World, entity: Entity, pos: Vec2) {
     world.def.remove(entity);
     world.action.remove(entity);
     world.hull.remove(entity);

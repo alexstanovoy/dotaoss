@@ -150,14 +150,6 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(holders);
-        let rushers = self.snapshot_carrier(Carrier::Effect(Ef::FALCON_RUSH), false);
-        for &kez in rushers.iter().filter(|unit| within(unit)) {
-            let level = usize::from(self.carried_level(kez, Ab::FALCON_RUSH).max(1) - 1);
-            let resist = self.lv_int(kez, &d::KEZ_FALCON_RUSH_V.slow_resist, level);
-            let resist_bp = (resist * rules::NOMINAL_BP / 100).clamp(0, rules::NOMINAL_BP);
-            overlays.push((kez, StatOverlay::FalconRush { resist_bp }));
-        }
-        self.recycle_entity_snapshot(rushers);
         let blinded = self.snapshot_carrier(Carrier::Effect(Ef::RAVENS_VEIL_BLIND), false);
         for &unit in blinded.iter().filter(|unit| within(unit)) {
             overlays.push((unit, StatOverlay::Blind));
@@ -695,9 +687,18 @@ impl World {
                 .unwrap_or(0),
             ..StatDelta::ZERO
         };
-        let rush = ModifierKind::stat_mod(Ef::FALCON_RUSH, delta, ModFlags::NONE);
+        let rush = ModifierKind::stat_mod(Ef::FALCON_RUSH, delta, ModFlags::PHASED);
         let duration = self.lv_ticks(caster, &data.duration, level);
-        self.apply_ability_mod(caster, rush, Some(caster), Ab::FALCON_RUSH, Some(duration));
+        let resist = self.lv_int(caster, &data.slow_resist, level);
+        let resist_bp = (resist * rules::NOMINAL_BP / 100).clamp(0, rules::NOMINAL_BP);
+        let mut input = crate::game::ModifierWithExtra::from(crate::game::Modifier::new(
+            rush,
+            Some(caster),
+            Some(Inflictor::Ability(Ab::FALCON_RUSH)),
+            Some(duration.max(1)),
+        ));
+        input.extra.slow_resist_bp = i16::try_from(resist_bp).unwrap_or(0);
+        self.put_modifier(caster, input);
         self.ensure_stats(caster);
         true
     }

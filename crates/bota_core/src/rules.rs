@@ -864,8 +864,8 @@ pub const WARD_TRUE_SIGHT_BOUND: i32 = 8;
 pub const SENTRY_PLACEMENT_VISION_RADIUS: i32 = 150;
 /// Duration of Sentry Ward placement ground vision: 12 seconds.
 pub const SENTRY_PLACEMENT_VISION_TICKS: u32 = 12 * TICKS_PER_SECOND;
-/// Duration of lingering ground vision at a dead hero's position: 3 seconds.
-pub const HERO_DEATH_VISION_TICKS: u32 = 3 * TICKS_PER_SECOND;
+/// Duration of lingering ground vision at a dead hero's position: 2 seconds (live Dota 7.42a build 6997).
+pub const HERO_DEATH_VISION_TICKS: u32 = 2 * TICKS_PER_SECOND;
 /// Milliseconds between tower attack starts at [`BASE_ATTACK_SPEED`].
 pub const TOWER_ATTACK_TIME: u32 = 900;
 /// Milliseconds from tower attack start to the projectile leaving, at

@@ -227,3 +227,18 @@ fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
         "an order of now walks it"
     );
 }
+
+#[test]
+fn neutral_items_enabled_by_default_in_standard_dota_match() {
+    let mut lobby =
+        crate::local::LocalLobby::new(bota_core::DOTA_ID, bota_proto::RulePreset::Default, 1, true)
+            .expect("local lobby");
+    for s in 0..10u8 {
+        assert!(lobby.pick_and_ready(bota_proto::SlotId(s), bota_proto::HeroId::AXE));
+    }
+    let (local, _) = lobby.start().expect("standard dota match starts");
+    assert!(
+        local.world().neutral_crafting.enabled,
+        "standard Dota 7.42a match must enable neutral item crafting (Madstone) by default"
+    );
+}

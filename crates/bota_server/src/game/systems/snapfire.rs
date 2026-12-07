@@ -185,20 +185,12 @@ impl World {
         let base_dmg = self.lv_int(caster, &SCATTERBLAST_V.damage, level);
         let pb_range = rules::units(self.lv_int(caster, &SCATTERBLAST_V.point_blank_range, level));
         let pb_dmg_pct = self.lv_int(caster, &SCATTERBLAST_V.point_blank_dmg_bonus_pct, level);
-        let shard_pb_pct = self.lv_int(
-            caster,
-            &SCATTERBLAST_V.shard_bonus_point_blank_dmg_pct,
-            level,
-        );
-        let shard_kb_dist = self.lv_int(caster, &SCATTERBLAST_V.shard_knockback_distance, level);
-        let shard_kb_ticks = self.lv_ticks(caster, &SCATTERBLAST_V.shard_knockback_duration, level);
-        let shard_stun_ticks = self.lv_ticks(caster, &SCATTERBLAST_V.shard_stun_duration, level);
         let talent_kb_ticks = self.lv_ticks(caster, &SCATTERBLAST_V.knockback_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for v in victims {
             let point_blank = self.pos(v).is_some_and(|p| p.within(from, pb_range));
             let dmg = if point_blank {
-                base_dmg * (100 + pb_dmg_pct + shard_pb_pct) / 100
+                base_dmg * (100 + pb_dmg_pct) / 100
             } else {
                 base_dmg
             };
@@ -207,27 +199,9 @@ impl World {
 
             if self.alive(v) && !self.is_debuff_immune(v) {
                 self.slow_with_scatterblast(caster, v, level, point_blank);
-                if point_blank && shard_stun_ticks > 0 {
-                    self.apply_ability_mod(
-                        v,
-                        Mk::Stunned,
-                        Some(caster),
-                        Ab::SCATTERBLAST,
-                        Some(shard_stun_ticks),
-                    );
-                }
                 self.ensure_stats(v);
 
-                if point_blank && shard_kb_dist > 0 && shard_kb_ticks > 0 {
-                    self.push_unit_away(
-                        caster,
-                        v,
-                        Ab::SCATTERBLAST,
-                        from,
-                        shard_kb_dist,
-                        shard_kb_ticks,
-                    );
-                } else if point_blank && talent_kb_ticks > 0 {
+                if point_blank && talent_kb_ticks > 0 {
                     self.push_to_boundary(
                         caster,
                         v,

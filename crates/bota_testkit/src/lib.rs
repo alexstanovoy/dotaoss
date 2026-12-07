@@ -9,12 +9,15 @@
 
 mod actor;
 mod builder;
+mod combat;
 mod diag;
-pub mod ext;
 mod neutral;
 mod replay;
 mod server;
+mod shop;
+mod ui;
 mod view;
+mod world;
 
 use core::fmt;
 use std::time::Duration;
@@ -27,14 +30,21 @@ pub use builder::{
     DynSeatedBuilder, EconomyEvent, ModifierDuration, ScenarioBuilder, SeatDelay, SeatSpec,
     SeatedBuilder, SpawnCategory, SpawnModifier, SpawnSelector, SpawnTarget,
 };
+pub use combat::{
+    AttackOutcome, arena_east, arena_offset, assert_dota_prd_runs, assert_duration_approx,
+    assert_fixed_near, dist, dist_units, east, facing_gap_deg, offset,
+};
 pub use diag::status_names;
 pub use neutral::{master_key_for_neutral, master_key_for_neutrals, neutral_tier_of};
 pub use replay::without_handles;
 pub use server::TestServer;
+pub use shop::item;
+pub use ui::CapturingLiveLink;
 pub use view::{
     CastQuery, DamageQuery, DeathQuery, DeliveredEvent, EventLog, HeroSnap, ItemUseQuery,
     PlayerSnap, TeamView, UnitSnap,
 };
+pub use world::{GlyphState, ScanRadar, ScanState, neutral_duel};
 
 /// Open, flat, tower-free Radiant side of the standard test arena on `DOTA_ID`.
 pub const ARENA_WEST: Vec2 = Vec2::from_ints(8000, 5000);

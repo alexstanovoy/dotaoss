@@ -370,30 +370,6 @@ impl World {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn luminosity_crit_check(
-        &self,
-        attacker: Entity,
-        on: Entity,
-        existing_crit_pct: i32,
-    ) -> (bool, i32) {
-        let mut boost = super::strike::Boost {
-            crit_pct: existing_crit_pct,
-            critical: existing_crit_pct > 100,
-            crit_item: None,
-            phantom: None,
-            chain: None,
-            split: None,
-            accurate: false,
-            proc: None,
-            chaos_strike: false,
-            marksmanship_bonus: 0,
-            ignore_base_armor: false,
-        };
-        self.apply_luminosity_crit(attacker, on, &mut boost);
-        (boost.critical, boost.crit_pct)
-    }
-
     fn luminosity_stacks(&self, unit: Entity) -> u16 {
         self.modifiers
             .get(unit)

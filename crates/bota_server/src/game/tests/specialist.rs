@@ -12,7 +12,7 @@ use crate::game::{
     Route, SlotProvenance, SpecialistState, SubstitutionGroup, UnitOrder, World, wire_id,
 };
 
-use super::hero_harness::{HeroTestFixture, give_item_key};
+use super::support::{HeroTestFixture, give_item_key};
 
 fn spell(id: Ab, cooldown: u32) -> AbilityState {
     AbilityState {
@@ -1397,7 +1397,7 @@ fn a_meepo_clone() -> (HeroTestFixture, Entity) {
 fn a_spirit_bear() -> (HeroTestFixture, Entity) {
     let mut fx = HeroTestFixture::new(HeroId::LONE_DRUID, 6000);
     fx.set_level_and_skills(fx.hero, 1, [0, 0, 0, 1, 0]);
-    super::hero_harness::full_mana(&mut fx.world, fx.hero);
+    super::support::full_mana(&mut fx.world, fx.hero);
     assert!(
         fx.world
             .begin_ability(fx.hero, AbilitySlot(3), Target::None)

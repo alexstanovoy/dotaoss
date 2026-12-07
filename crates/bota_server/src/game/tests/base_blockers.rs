@@ -799,7 +799,7 @@ fn blink_crosses_base_fields_but_cannot_land_inside_an_enemy_field() {
                         },
                     },
                 );
-                super::hero_harness::face_toward(&mut world, unit, target);
+                super::support::face_toward(&mut world, unit, target);
                 issue(
                     &mut world,
                     seat,

@@ -77,11 +77,6 @@ name = "local_match"
 required-features = ["server"]
 
 [[test]]
-name = "gameplay_items"
-path = "tests/gameplay_items/main.rs"
-required-features = ["server"]
-
-[[test]]
 name = "match_lifecycle"
 path = "tests/match_lifecycle/main.rs"
 required-features = ["server"]
@@ -89,11 +84,6 @@ required-features = ["server"]
 [[test]]
 name = "network_transport"
 path = "tests/network_transport/main.rs"
-required-features = ["server"]
-
-[[test]]
-name = "world_mechanics"
-path = "tests/world_mechanics/main.rs"
 required-features = ["server"]
 
 [[bench]]

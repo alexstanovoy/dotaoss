@@ -52,7 +52,7 @@ class Routing(unittest.TestCase):
 
     def test_a_change_to_a_game_test_runs_no_whole_match(self):
         self.assertEqual(
-            groups_of(f"{SERVER}/game/systems/tests/pierce.rs"),
+            groups_of(f"{SERVER}/game/systems/tests/actions.rs"),
             {"game_combat", "game_determinism", "import_items"},
         )
 
@@ -110,7 +110,10 @@ class Routing(unittest.TestCase):
             self.assertFalse(test_groups.plan(ROUTER, [path])[2], path)
 
     def test_a_server_change_lints_the_server_and_the_crates_that_run_real_matches(self):
-        self.assertEqual(test_groups.plan(ROUTER, [f"{SERVER}/net/conn.rs"])[1], {"bota_server", "bota_lua", "bota_gym"})
+        self.assertEqual(
+            test_groups.plan(ROUTER, [f"{SERVER}/net/conn.rs"])[1],
+            {"bota_server", "bota_lua", "bota_gym", "bota_testkit", "bota_e2e"},
+        )
 
     def test_the_test_certificate_runs_every_group_that_reads_it(self):
         self.assertTrue({"server_net", "server_launch", "server_transport"} <= groups_of("crates/bota_server/tests/tls/cert.pem"))
@@ -138,7 +141,10 @@ class Selection(unittest.TestCase):
         written = lambda name: str(test_groups.test_file(listed, "lib", name).relative_to(test_groups.ROOT))  # noqa: E731
         self.assertEqual(written("game::tests::runes::a_rune_spawns"), f"{SERVER}/game/tests/runes.rs")
         self.assertEqual(written("game::world::fingerprint::every_part_moves_it"), f"{SERVER}/game/world.rs")
-        self.assertEqual(written("game::systems::tests::raze::damage::x"), f"{SERVER}/game/systems/tests/raze/damage.rs")
+        self.assertEqual(
+            written("game::tests::base_blockers::channels::x"),
+            f"{SERVER}/game/tests/base_blockers/channels.rs",
+        )
 
     def test_the_scope_of_a_stamp_follows_the_base_and_the_selection(self):
         one = test_groups.scope_of("a" * 40, ["core"], ["bota_core"], True)
@@ -1016,6 +1022,21 @@ class FastIterationTest(unittest.TestCase):
 
         def fake_list_build(crates, build, include_doc=True):
             calls.append((build, include_doc))
+            if build.crate == "bota_e2e":
+                targets = (
+                    "test:heroes_a_d",
+                    "test:heroes_d_k",
+                    "test:heroes_k_o",
+                    "test:heroes_o_s",
+                    "test:heroes_s_z",
+                    "test:vision_lanes_modes",
+                )
+                return test_groups.Listed(
+                    tests={t: ["ability_draft::sample" if t == "test:vision_lanes_modes" else "sample"] for t in targets},
+                    roots={t: test_groups.ROOT / "crates/bota_e2e/src/lib.rs" for t in targets},
+                    executables={t: Path(f"/fake/target/deps/{t.split(':')[1]}-deadbeef") for t in targets},
+                    sources=set(),
+                )
             return test_groups.Listed(
                 tests={"lib": ["game::tests::kit_gates::sample", "game::tests::world::sample"]},
                 roots={"lib": test_groups.ROOT / "crates/bota_server/src/lib.rs"},
@@ -1038,7 +1059,7 @@ class FastIterationTest(unittest.TestCase):
         overridden = test_groups.with_profile(chosen, "test-fast")
         by_name = {g.name: g for g in overridden}
         self.assertEqual([s.build.profile for s in by_name["proto"].selectors], ["test-fast", "release"])
-        self.assertEqual([s.build.profile for s in by_name["game_heroes"].selectors], ["test-fast"])
+        self.assertEqual({s.build.profile for s in by_name["game_heroes"].selectors}, {"test-fast"})
         self.assertEqual([s.build.profile for s in by_name["tooling"].selectors], [test_groups.UNITTEST])
         self.assertEqual(
             by_name["radovid"].selectors[0].before,

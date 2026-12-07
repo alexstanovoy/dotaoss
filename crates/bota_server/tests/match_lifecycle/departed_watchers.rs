@@ -164,3 +164,161 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
         leaked.first().copied().unwrap_or(0)
     );
 }
+
+#[test]
+fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() {
+    use std::io::{self, Read, Write};
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    use std::thread;
+    use std::time::Duration;
+
+    use bota_client_core::{IssuedOrder, Link, Redial, Transport, greet, play};
+    use bota_proto::{
+        Cheat, ClientMsg, FrameReader, HeroId, Order, Role, ServerMsg, Target, Team, UnitKind,
+        encode_frame_to_vec,
+    };
+    use bota_server::game_loop::{MatchEnd, ServerOpts, run_with};
+    use bota_server::outside::{LimitClock, ManualClock, Outside, StopRequest};
+    use bota_server::spectators::Spectators;
+
+    const IO_TIMEOUT: Duration = crate::common::IO_GUARD;
+    const LINGER: Duration = Duration::from_secs(60);
+
+    struct TcpPeer {
+        stream: TcpStream,
+        frames: FrameReader,
+    }
+
+    impl Transport for TcpPeer {
+        fn send(&mut self, message: &ClientMsg) -> io::Result<()> {
+            self.stream
+                .write_all(&encode_frame_to_vec(message).map_err(io::Error::other)?)
+        }
+
+        fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
+            let mut buffer = [0; 8192];
+            loop {
+                if let Some(message) = self.frames.next_message().map_err(io::Error::other)? {
+                    return Ok(Some(message));
+                }
+                let read = self.stream.read(&mut buffer)?;
+                if read == 0 {
+                    return Ok(None);
+                }
+                self.frames.push(&buffer[..read]);
+            }
+        }
+    }
+
+    fn receive_match_over(peer: &mut impl Transport) -> Team {
+        for _ in 0..64 {
+            match peer.recv().expect("read the match stream") {
+                Some(ServerMsg::MatchOver { winner, .. }) => return winner,
+                Some(_) => {}
+                None => panic!("the server closed before MatchOver"),
+            }
+        }
+        panic!("the server did not send MatchOver within 64 messages");
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let address = listener.local_addr().expect("loopback address");
+    let clock = ManualClock::new();
+    let outside = Outside::on_clock(None, StopRequest::NEVER, LimitClock::Manual(clock.clone()))
+        .lingering(LINGER);
+    let options = ServerOpts {
+        players: 1,
+        cheats: true,
+        spectators: Spectators::Open,
+        ..crate::common::server_opts()
+    };
+    let server = thread::spawn(move || run_with(listener, options, outside));
+    let mut staying = Link::connect(&address.to_string(), IO_TIMEOUT)
+        .expect("watcher connects")
+        .with_redial(Redial::OFF);
+    greet(&mut staying, Role::Spectator, "staying", None).expect("watcher admitted");
+    let stream = TcpStream::connect_timeout(&address, IO_TIMEOUT).expect("second watcher connects");
+    stream
+        .set_read_timeout(Some(IO_TIMEOUT))
+        .expect("bound socket read");
+    stream
+        .set_write_timeout(Some(IO_TIMEOUT))
+        .expect("bound socket write");
+    let mut departing = TcpPeer {
+        stream,
+        frames: FrameReader::new(),
+    };
+    greet(&mut departing, Role::Spectator, "departing", None).expect("second watcher admitted");
+
+    let (mut player, seated) = Link::join_with_redial(
+        &address.to_string(),
+        "player",
+        HeroId::SVEN,
+        None,
+        IO_TIMEOUT,
+        Redial::OFF,
+    )
+    .expect("player joins the Solo Mid match");
+    let mut decision = 0;
+    let outcome = play(&mut player, seated, &mut (), |session| {
+        decision += 1;
+        let cheat = match decision {
+            1 => Cheat::AllVision { on: true },
+            2 => Cheat::StartGame,
+            _ => {
+                let tower = session
+                    .current()
+                    .and_then(|view| {
+                        view.units
+                            .iter()
+                            .find(|unit| unit.kind == UnitKind::Tower && unit.team == Team::Dire)
+                    })
+                    .expect("enemy Solo Mid tower in view");
+                Cheat::Destroy {
+                    target: Target::Unit(tower.id),
+                }
+            }
+        };
+        vec![IssuedOrder::hero(Order::Cheat { cheat })]
+    })
+    .expect("play to the result");
+    assert_eq!(outcome.winner, Team::Radiant);
+    assert_eq!(receive_match_over(&mut staying), Team::Radiant);
+    assert_eq!(receive_match_over(&mut departing), Team::Radiant);
+
+    departing
+        .stream
+        .shutdown(Shutdown::Write)
+        .expect("watcher disconnects");
+    let departing_closed = (0..16).any(|_| match departing.recv() {
+        Ok(None) => true,
+        Err(error) if error.kind() == io::ErrorKind::ConnectionReset => true,
+        Ok(Some(ServerMsg::Ping)) => false,
+        other => {
+            panic!("expected the server to close the departing watcher's socket: {other:?}")
+        }
+    });
+    assert!(
+        departing_closed,
+        "the server closes the departing watcher's socket"
+    );
+    clock.set(LINGER);
+    let after_match = std::iter::from_fn(|| staying.recv().expect("read through clean close"))
+        .take(16)
+        .collect::<Vec<_>>();
+    let end = server
+        .join()
+        .expect("server thread joins")
+        .expect("server completes");
+    assert!(matches!(
+        end,
+        MatchEnd::Over {
+            winner: Team::Radiant,
+            ..
+        }
+    ));
+    assert!(
+        after_match.is_empty(),
+        "expected MatchOver to be the last match message during linger. Got {after_match:?} after it"
+    );
+}

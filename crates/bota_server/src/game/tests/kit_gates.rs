@@ -1,7 +1,7 @@
 use bota_core::{ModifierKind, rules};
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Target};
 
-use super::hero_harness::{HeroTestFixture, grant_shard, grant_talent};
+use super::support::{HeroTestFixture, grant_shard, grant_talent};
 use crate::game::kit_ticks::{with_kit_gate_batch, with_kit_gate_checks};
 use crate::game::{
     AstralManaSteal, DarkPortraitRecord, DevourPayout, Modifier, RemovalReason, UnitOrder, wire_id,

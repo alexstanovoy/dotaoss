@@ -1,11 +1,9 @@
 //! Fixtures the systems unit tests share.
 
-use std::fmt::Debug;
+use bota_core::{MELEE_CREEP, UnitDef};
+use bota_proto::{Fixed, ModifierSpec};
 
-use bota_core::{MELEE_CREEP, Odds, UnitDef};
-use bota_proto::{Fixed, ItemId, ModifierSpec, SlotId};
-
-use crate::game::{Def, Entity, Event, ItemStack, World};
+use crate::game::{Def, Entity, World};
 
 /// What takes a strike and never falls: no armor, no mending, no swing back.
 pub(super) const ANVIL: UnitDef = UnitDef {
@@ -26,61 +24,6 @@ pub(super) fn swing_at(world: &mut World, entity: Entity, speed: i32) {
         ..*plain
     }));
     world.def.insert(entity, Def(quick));
-}
-
-/// Puts a freshly bought item in one of a hero's slots; one no shop sells (7.42's obsolete
-/// Javelin) is handed out as the item cheat hands it out, so its rules stay tested.
-pub(super) fn hold(world: &mut World, hero: Entity, slot: usize, item: ItemId) {
-    let stack = ItemStack::bought(item, SlotId(0), 0).unwrap_or_else(|| {
-        let def = bota_core::item_def(item).expect("a catalogued item");
-        ItemStack::granted(item, SlotId(0), 0, def.charges)
-    });
-    world.inventory.get_mut(hero).expect("has a bag").slots[slot] = Some(stack);
-}
-
-/// Steps (at most 800 times) until `seen` holds `wanted` entries of what
-/// `told` reads off each step.
-pub(super) fn step_until<T>(
-    world: &mut World,
-    seen: &mut Vec<T>,
-    wanted: usize,
-    told: impl Fn(&[Event]) -> Vec<T>,
-) {
-    for _ in 0..800 {
-        if seen.len() >= wanted {
-            return;
-        }
-        seen.extend(told(&world.step()));
-    }
-}
-
-/// Asserts that outcomes rolled at `odds` follow Dota's pseudo-random
-/// distribution: never a longer run without a hit than its step allows,
-/// and over them all a rate within five points of the chance.
-pub(super) fn assert_dota_runs<T: Debug>(
-    seen: &[T],
-    odds: Odds,
-    hit: impl Fn(&T) -> bool,
-    case: &str,
-) {
-    assert!(seen.len() >= 100, "{case}: a hundred outcomes or more");
-    let step = odds.prd_step();
-    let longest = ((1u64 << 32).div_ceil(step) - 1) as usize;
-    let mut run = 0;
-    for (nth, outcome) in seen.iter().enumerate() {
-        run = if hit(outcome) { 0 } else { run + 1 };
-        assert!(
-            run <= longest,
-            "{case}: {run} misses running at {nth}, {longest} at most"
-        );
-    }
-    let hits = seen.iter().filter(|outcome| hit(outcome)).count() as u64;
-    let rate = hits * u64::from(Odds::WHOLE) / seen.len() as u64;
-    assert!(
-        rate.abs_diff(u64::from(odds.get())) <= u64::from(Odds::WHOLE) / 20,
-        "{case}: {hits} of {} at {odds:?}",
-        seen.len()
-    );
 }
 
 pub(super) fn spec(change: impl FnOnce(&mut ModifierSpec)) -> ModifierSpec {

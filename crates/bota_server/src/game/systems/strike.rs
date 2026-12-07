@@ -678,6 +678,7 @@ impl World {
             pierced,
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
             magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
+            pierce_amp_bp: stats.unamplified_spell_damage_amp_bp(DamageKind::Magical),
             effect,
             laid,
             riders,
@@ -1139,18 +1140,6 @@ impl World {
     ) -> Boost {
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
         self.boost_with_potency(attacker, on, stats, false, potency, Some(forced_crit))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn boost_of_attack(
-        &mut self,
-        attacker: Entity,
-        on: Entity,
-        stats: &Stats,
-        is_dagger: bool,
-    ) -> Boost {
-        let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
-        self.boost_with_potency(attacker, on, stats, is_dagger, potency, Some(0))
     }
 
     fn boost_with_potency(

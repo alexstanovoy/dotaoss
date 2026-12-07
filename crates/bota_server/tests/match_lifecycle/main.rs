@@ -3,10 +3,13 @@ mod common;
 #[path = "../proxy/mod.rs"]
 mod proxy;
 
+mod catalogue;
+mod cheats;
 mod client;
 mod departed_orders;
 mod departed_watchers;
 mod nxm;
+mod pause;
 mod permanent_leave;
 mod pick_leave;
 mod practice_map;

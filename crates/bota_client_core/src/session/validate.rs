@@ -839,6 +839,15 @@ fn projectiles(view: &WorldView) -> Result<(), SessionError> {
 
 /// How a unit's attack missile looks, as the server throws it.
 fn thrown_by(unit: &bota_proto::UnitView) -> Option<ProjectileModel> {
+    if unit.summoned_by
+        == Some(bota_proto::Inflictor::Ability(
+            bota_proto::AbilityId::SUMMON_THUNDERHIDE,
+        ))
+    {
+        return Some(ProjectileModel::Neutral(
+            bota_core::NeutralKind::BigThunderLizard.id(),
+        ));
+    }
     bota_core::projectile_model(unit.kind, unit.hero, unit.neutral_creep)
 }
 

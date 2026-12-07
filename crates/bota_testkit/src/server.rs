@@ -7,9 +7,9 @@ use bota_client_core::order_legality::Verdict;
 use bota_client_core::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
 use bota_core::NeutralKind;
 use bota_proto::{
-    AbilityId, Cheat, CreepSide, DemoUnit, DraftedKit, EffectId, EntityId, HeroId, Order,
-    OutgoingOrder, PlayerView, RejectReason, ReplayRecord, RuneKind, ServerMsg, SlotId, Team,
-    UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, Cheat, CreepSide, DemoUnit, DraftedKit, EffectId, EntityId, EventKind, Heard,
+    HeroId, Inflictor, Line, MatchStats, Order, OutgoingOrder, PlayerView, RejectReason,
+    ReplayRecord, RuneKind, ServerMsg, SlotId, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 use bota_server::game::{MatchConfig, OrderDelay};
 use bota_server::local::LocalMatch;
@@ -1211,7 +1211,10 @@ impl TestServer {
         self.order_raw(seat, unit, Order::Cheat { cheat }, false);
     }
 
-    fn ingest_streams(&mut self, streams: Vec<Vec<ServerMsg>>) -> Vec<Vec<RejectReason>> {
+    pub(crate) fn ingest_streams(
+        &mut self,
+        streams: Vec<Vec<ServerMsg>>,
+    ) -> Vec<Vec<RejectReason>> {
         let mut rejected = vec![Vec::new(); self.seat_count()];
         let record_history = self.match_start.is_some();
         let rate = self.tick_rate();
@@ -1289,5 +1292,242 @@ impl TestServer {
             }
         }
         rejected
+    }
+
+    /// Converts a wire tick count (`cooldown_left`, `ticks_total`, `ticks_left`) into a
+    /// [`Duration`] using this match's negotiated tick rate.
+    #[must_use]
+    pub fn ticks_to_dur(&self, ticks: u32) -> Duration {
+        ticks_to_duration(ticks, self.tick_rate())
+    }
+
+    /// Clones the opening `ServerMsg::MatchStart` (requires `.with_replay_parity()`).
+    #[track_caller]
+    #[must_use]
+    pub fn match_start_msg(&self) -> ServerMsg {
+        self.match_start.clone().expect(
+            "bota_testkit: match_start_msg requires `.with_replay_parity()` on ScenarioBuilder",
+        )
+    }
+
+    /// Returns the wire `MatchOver` `(winner, stats)` from the recorded tape (requires
+    /// `.with_replay_parity()`).
+    #[must_use]
+    pub fn match_over(&self) -> Option<(Team, &MatchStats)> {
+        self.recorded_tape.iter().rev().find_map(|rec| match rec {
+            ReplayRecord::Msg(ServerMsg::MatchOver { winner, stats }) => Some((*winner, stats)),
+            _ => None,
+        })
+    }
+
+    /// Whether any seat session has received a terminal match-end message (`MatchOver`/`MatchAborted`).
+    #[must_use]
+    pub fn is_match_over(&self) -> bool {
+        self.sessions.iter().any(|s| s.ended().is_some())
+    }
+
+    /// Advances simulation time up to `timeout` until the match ends and returns `(winner, stats)`
+    /// (requires `.with_replay_parity()`).
+    #[track_caller]
+    pub fn wait_for_match_over(&mut self, timeout: Duration) -> (Team, MatchStats) {
+        self.wait_until(timeout, "match ends with MatchOver", Self::is_match_over);
+        let (winner, stats) = self.match_over().expect(
+            "bota_testkit: wait_for_match_over requires `.with_replay_parity()` on ScenarioBuilder",
+        );
+        (winner, stats.clone())
+    }
+
+    /// Read-only access to the raw recorded wire [`ReplayRecord`] tape (requires
+    /// `.with_replay_parity()`).
+    #[must_use]
+    pub fn recorded_tape(&self) -> &[ReplayRecord] {
+        &self.recorded_tape
+    }
+
+    /// Sends one team/all chat or ping [`Line`] from `seat` through the real wire stream and
+    /// returns every [`Heard`] line delivered to `seat` on that step.
+    #[track_caller]
+    pub fn send_line(&mut self, seat: SeatHandle, line: Line) -> Vec<Heard> {
+        let seat_count = self.seat_count();
+        let empty_orders: Vec<&[OutgoingOrder]> = vec![&[]; seat_count];
+        let single = [line];
+        let mut lines: Vec<&[Line]> = vec![&[]; seat_count];
+        lines[seat.index()] = &single;
+        let step = self
+            .local
+            .step_with_lines(&empty_orders, &lines)
+            .expect("bota_testkit: step_with_lines failed");
+        let heard_out: Vec<Heard> = step.streams[seat.index()]
+            .iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::Heard(heard) => Some(heard.clone()),
+                _ => None,
+            })
+            .collect();
+        let _ = self.ingest_streams(step.streams);
+        heard_out
+    }
+
+    /// Sums `EventKind::Healed` HP on `target` observed by `viewer` since `mark`.
+    #[must_use]
+    pub fn healed_on(&self, viewer: SeatHandle, target: SeatHandle, mark: Checkpoint) -> i32 {
+        let ids = self.known_entities_of_seat(viewer.index(), target);
+        self.events_for(viewer)
+            .since(mark)
+            .all()
+            .filter_map(|ev| match ev.kind {
+                EventKind::Healed {
+                    target: t, amount, ..
+                } if ids.contains(&t) => Some(amount),
+                _ => None,
+            })
+            .sum()
+    }
+
+    /// Sums `EventKind::Healed` HP from `inflictor` on `target` observed by `viewer` since `mark`.
+    #[must_use]
+    pub fn healed_on_by(
+        &self,
+        viewer: SeatHandle,
+        target: SeatHandle,
+        inflictor: Inflictor,
+        mark: Checkpoint,
+    ) -> i32 {
+        let ids = self.known_entities_of_seat(viewer.index(), target);
+        self.events_for(viewer)
+            .since(mark)
+            .all()
+            .filter_map(|ev| match ev.kind {
+                EventKind::Healed {
+                    target: t,
+                    amount,
+                    inflictor: Some(inf),
+                    ..
+                } if ids.contains(&t) && inf == inflictor => Some(amount),
+                _ => None,
+            })
+            .sum()
+    }
+
+    /// Total damage dealt by `ability` to `victim` observed by `viewer` since `mark`.
+    #[must_use]
+    pub fn ability_damage_since(
+        &self,
+        viewer: SeatHandle,
+        mark: Checkpoint,
+        ability: AbilityId,
+        victim: SeatHandle,
+    ) -> i32 {
+        self.events_for(viewer)
+            .since(mark)
+            .damaged(victim)
+            .by_ability(ability)
+            .total()
+    }
+
+    /// Total auto-attack damage dealt to `victim` observed by `viewer` since `mark`.
+    #[must_use]
+    pub fn attack_damage_since(
+        &self,
+        viewer: SeatHandle,
+        mark: Checkpoint,
+        victim: SeatHandle,
+    ) -> i32 {
+        self.events_for(viewer)
+            .since(mark)
+            .damaged(victim)
+            .by_attack()
+            .total()
+    }
+
+    /// Waits for `seat` to gain any effect inflicted by `inflictor`.
+    #[track_caller]
+    pub fn wait_for_effect_from(
+        &mut self,
+        seat: SeatHandle,
+        inflictor: Inflictor,
+        timeout: Duration,
+    ) {
+        self.wait_until(
+            timeout,
+            &format!("seat {:?} gains effect from {inflictor:?}", seat.hero()),
+            |s| {
+                s.try_view(seat)
+                    .is_some_and(|u| u.has_effect_from(inflictor))
+            },
+        );
+    }
+
+    /// Waits until `unit` gains `effect`.
+    #[track_caller]
+    pub fn wait_for_unit_effect(&mut self, unit: UnitHandle, effect: EffectId, timeout: Duration) {
+        self.wait_until(
+            timeout,
+            &format!("unit {:?} gains {effect:?}", unit.id()),
+            |s| s.try_unit_view(unit).is_some_and(|u| u.has_effect(effect)),
+        );
+    }
+
+    /// Waits until `unit` loses `effect` (or disappears).
+    #[track_caller]
+    pub fn wait_for_unit_effect_end(
+        &mut self,
+        unit: UnitHandle,
+        effect: EffectId,
+        timeout: Duration,
+    ) {
+        self.wait_until(
+            timeout,
+            &format!("unit {:?} loses {effect:?}", unit.id()),
+            |s| s.try_unit_view(unit).is_none_or(|u| !u.has_effect(effect)),
+        );
+    }
+
+    /// Waits until `unit` dies or disappears from its controller's view.
+    #[track_caller]
+    pub fn wait_for_unit_gone(&mut self, unit: UnitHandle, timeout: Duration) {
+        self.wait_until(timeout, &format!("unit {:?} disappears", unit.id()), |s| {
+            s.try_unit_view(unit).is_none()
+        });
+    }
+
+    /// Waits until `seat` stops channeling.
+    #[track_caller]
+    pub fn wait_for_channel_end(&mut self, seat: SeatHandle, timeout: Duration) {
+        self.wait_until(
+            timeout,
+            &format!("seat {:?} finishes channeling", seat.hero()),
+            |s| s.try_view(seat).is_none_or(|u| !u.is_channeling()),
+        );
+    }
+
+    /// Waits until all projectiles visible to `viewer` have resolved.
+    #[track_caller]
+    pub fn wait_for_no_projectiles(&mut self, viewer: SeatHandle, timeout: Duration) {
+        self.wait_until(timeout, "all visible projectiles resolve", |s| {
+            s.view_of(viewer).projectiles.is_empty()
+        });
+    }
+
+    /// Advances `duration` while asserting `pred` remains true on every simulated step.
+    #[track_caller]
+    pub fn assert_stays(
+        &mut self,
+        duration: Duration,
+        desc: &str,
+        mut pred: impl FnMut(&TestServer) -> bool,
+    ) {
+        assert!(
+            pred(self),
+            "bota_testkit: assert_stays failed immediately: {desc}"
+        );
+        let ticks = self.duration_to_ticks_min1(duration);
+        for _ in 0..ticks {
+            self.step_ticks(1);
+            assert!(
+                pred(self),
+                "bota_testkit: assert_stays failed during window: {desc}"
+            );
+        }
     }
 }
