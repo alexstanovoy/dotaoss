@@ -9,8 +9,8 @@ use bota_core::{
     Strike, TalentTree, Throe, at_level, rules,
 };
 use bota_proto::{
-    AbilityId, DamageKind, EffectId, HeroUpgrades, PlayerView, TalentView, Talents, UnitKind,
-    UnitView, WorldView,
+    AbilityId, DamageKind, EffectId, HeroId, HeroUpgrades, PlayerView, TalentView, Talents,
+    UnitKind, UnitView, WorldView,
 };
 
 /// Hero context for evaluating ability bonuses (hero level, Aghanim's Scepter/Shard, talents,
@@ -23,6 +23,10 @@ pub struct AbilityEvalContext<'a> {
     pub scepter_option: u8,
     pub shard_option: u8,
     pub aoe_bonus: i32,
+    /// Innate flat AoE bonus in milli-units (e.g. Leshrac Defilement `0.6 * int`, Rubick Curiosity `2 * level`).
+    pub aoe_bonus_milli: i32,
+    /// Innate multiplicative AoE bonus in per-mille (e.g. Primal Beast Colossal `5 * (max_hp / 100)`).
+    pub aoe_pct_permille: i32,
     pub talent_tree: Option<&'static TalentTree>,
     pub talent_keys: Option<&'static [&'static str; 8]>,
     pub learned_talents: Talents,
@@ -33,6 +37,23 @@ impl AbilityEvalContext<'_> {
     /// Builds an evaluation context from public observations on `actor`.
     pub fn from_unit(actor: &UnitView) -> Self {
         let aoe_bonus = crate::lasthit::carried_of(actor).aoe_bonus;
+        let (aoe_bonus_milli, aoe_pct_permille) = match actor.hero {
+            Some(HeroId::LESHRAC) => {
+                // Leshrac Defilement: +0.6 AoE per intelligence point (600 milli-units per int).
+                let milli =
+                    (i64::from(actor.attributes.intelligence.raw.max(0)) * 600 + 32_768) / 65_536;
+                (i32::try_from(milli).unwrap_or(0), 0)
+            }
+            Some(HeroId::RUBICK) => {
+                // Rubick Curiosity: +2 AoE per hero level.
+                (i32::from(actor.level).saturating_mul(2_000), 0)
+            }
+            Some(HeroId::PRIMAL_BEAST) => {
+                // Primal Beast Colossal: +0.5% AoE per 100 max HP (5 per-mille per stack).
+                (0, (actor.max_hp / 100).max(0).saturating_mul(5))
+            }
+            _ => (0, 0),
+        };
         let talent_tree = actor
             .hero
             .and_then(bota_core::hero_def)
@@ -45,6 +66,8 @@ impl AbilityEvalContext<'_> {
             scepter_option: 0,
             shard_option: 0,
             aoe_bonus,
+            aoe_bonus_milli,
+            aoe_pct_permille,
             talent_tree,
             talent_keys,
             learned_talents: Talents::default(),
@@ -164,10 +187,19 @@ pub fn eval_ability_value(val: &AbilityValue, rank: usize, ctx: &AbilityEvalCont
             }
         }
     }
-    if val.aoe && out.0 > 0 && ctx.aoe_bonus != 0 {
-        out = Dec(bota_core::widened(out.int(), ctx.aoe_bonus)
-            .saturating_mul(1000)
-            .saturating_add(out.0 % 1000));
+    if val.aoe && out.0 > 0 {
+        if ctx.aoe_bonus != 0 {
+            out = Dec(bota_core::widened(out.0 / 1000, ctx.aoe_bonus)
+                .saturating_mul(1000)
+                .saturating_add(out.0 % 1000));
+        }
+        if ctx.aoe_bonus_milli != 0 {
+            out = Dec(out.0.saturating_add(ctx.aoe_bonus_milli));
+        }
+        if ctx.aoe_pct_permille != 0 {
+            let scaled = i64::from(out.0) * (1000 + i64::from(ctx.aoe_pct_permille)) / 1000;
+            out = Dec(i32::try_from(scaled).unwrap_or(i32::MAX));
+        }
     }
     out
 }
@@ -667,12 +699,17 @@ pub fn ability_exact_value_with(
             return Some(eval_ability_value(val, rank, ctx));
         }
         let kv_prop = match key {
-            "AbilityManaCost" => data
-                .mana
-                .get(rank)
-                .or(data.mana.last())
-                .copied()
-                .map(integer),
+            "AbilityManaCost" | "AbilityManacost" => data
+                .find("AbilityManacost")
+                .or_else(|| data.find("AbilityManaCost"))
+                .map(|val| eval_ability_value(val, rank, ctx))
+                .or_else(|| {
+                    data.mana
+                        .get(rank)
+                        .or(data.mana.last())
+                        .copied()
+                        .map(integer)
+                }),
             "AbilityCooldown" => data
                 .cooldown
                 .get(rank)
@@ -1292,6 +1329,26 @@ pub fn ability_area_radius(id: AbilityId, level: u8, ctx: &AbilityEvalContext<'_
     };
     let rank = usize::from(level.saturating_sub(1));
 
+    let eval_int = |val: &AbilityValue| -> i32 {
+        if val.aoe && ctx.aoe_pct_permille != 0 {
+            let base = eval_ability_value(
+                val,
+                rank,
+                &AbilityEvalContext {
+                    aoe_pct_permille: 0,
+                    ..*ctx
+                },
+            );
+            if base.0 <= 0 {
+                return 0;
+            }
+            let mult = 1.0_f32 + (ctx.aoe_pct_permille as f32) / 1000.0_f32;
+            ((base.0 as f32 / 1000.0_f32) * mult) as i32
+        } else {
+            eval_ability_value(val, rank, ctx).0 / 1000
+        }
+    };
+
     // Tier 1: primary `aoe`-flagged radius/area values (e.g. `radius`, `bolt_aoe`, `rot_radius`,
     // `area_of_effect`, `shadowraze_radius`, `presence_radius`, `requiem_radius`,
     // `flesh_heap_range`, `aftershock_range`, `echo_slam_damage_range`, `speed_aoe`,
@@ -1304,7 +1361,7 @@ pub fn ability_area_radius(id: AbilityId, level: u8, ctx: &AbilityEvalContext<'_
         .iter()
         .filter(|v| v.aoe && is_primary_aoe_value(v.name))
     {
-        let evaluated = eval_ability_value(val, rank, ctx).int();
+        let evaluated = eval_int(val);
         if evaluated > best_primary {
             best_primary = evaluated;
         } else if evaluated == 0 && !val.bonuses.is_empty() {
@@ -1329,7 +1386,7 @@ pub fn ability_area_radius(id: AbilityId, level: u8, ctx: &AbilityEvalContext<'_
             && !v.name.starts_with("spread_")
             && !v.name.starts_with("soul_collection_")
     }) {
-        let evaluated = eval_ability_value(val, rank, ctx).int();
+        let evaluated = eval_int(val);
         if evaluated > 0 {
             return evaluated;
         }
@@ -1343,7 +1400,7 @@ pub fn ability_area_radius(id: AbilityId, level: u8, ctx: &AbilityEvalContext<'_
         .iter()
         .filter(|v| v.aoe && v.name.contains("cleave") && v.name.ends_with("_distance"))
     {
-        let evaluated = eval_ability_value(val, rank, ctx).int();
+        let evaluated = eval_int(val);
         if evaluated > best_cleave {
             best_cleave = evaluated;
         }

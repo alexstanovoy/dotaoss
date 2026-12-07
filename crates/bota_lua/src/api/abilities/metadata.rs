@@ -808,6 +808,191 @@ fn required_hero_level(
     }
 }
 
+fn wyrms_wrath_bonus_aoe(
+    state: &State,
+    owner: bota_proto::EntityId,
+    context: &AbilityEvalContext<'_>,
+) -> i32 {
+    let Some((id, level)) = state.ability_book(owner).and_then(|book| {
+        book.iter().find_map(|ab| {
+            bota_core::ability_def(ab.id)
+                .filter(|def| def.key == "dragon_knight_wyrms_wrath")
+                .and_then(|_| ab.level.filter(|&lvl| lvl > 0).map(|lvl| (ab.id, lvl)))
+        })
+    }) else {
+        return 0;
+    };
+    bota_client_core::ability_exact_value_with(id, level, "bonus_aoe", context)
+        .map_or(0, |dec| dec.0 / 1000)
+}
+
+fn workshop_aoe_zero(key: &str) -> bool {
+    // Dota 7.42a C++ ability classes that do not override GetAOERadius() (127-hero sweep).
+    matches!(
+        key,
+        "abaddon_aphotic_shield"
+            | "abyssal_underlord_atrophy_aura"
+            | "alchemist_unstable_concoction"
+            | "ancient_apparition_ice_blast"
+            | "arc_warden_flux"
+            | "axe_culling_blade"
+            | "bane_nightmare"
+            | "batrider_firefly"
+            | "beastmaster_inner_beast"
+            | "beastmaster_primal_roar"
+            | "beastmaster_summon_raptor"
+            | "beastmaster_wild_axes"
+            | "bounty_hunter_shuriken_toss"
+            | "bounty_hunter_track"
+            | "broodmother_insatiable_hunger"
+            | "centaur_return"
+            | "centaur_stampede"
+            | "chaos_knight_armageddon"
+            | "chen_divine_favor"
+            | "clinkz_strafe"
+            | "dark_seer_ion_shell"
+            | "dark_seer_wall_of_replica"
+            | "dawnbreaker_fire_wreath"
+            | "dazzle_poison_touch"
+            | "dazzle_shadow_wave"
+            | "death_prophet_carrion_swarm"
+            | "death_prophet_witchcraft"
+            | "disruptor_thunder_strike"
+            | "doom_bringer_lvl_pain"
+            | "doom_bringer_scorched_earth"
+            | "dragon_knight_breathe_fire"
+            | "drow_ranger_wave_of_silence"
+            | "earth_spirit_boulder_smash"
+            | "earth_spirit_geomagnetic_grip"
+            | "earth_spirit_magnetize"
+            | "earthshaker_fissure"
+            | "elder_titan_ancestral_spirit"
+            | "elder_titan_earth_splitter"
+            | "elder_titan_echo_stomp"
+            | "ember_spirit_activate_fire_remnant"
+            | "ember_spirit_fire_remnant"
+            | "ember_spirit_flame_guard"
+            | "ember_spirit_immolation"
+            | "furion_sprout"
+            | "grimstroke_ink_creature"
+            | "grimstroke_spirit_walk"
+            | "hoodwink_acorn_shot"
+            | "hoodwink_sharpshooter"
+            | "huskar_inner_fire"
+            | "invoker_chaos_meteor"
+            | "invoker_deafening_blast"
+            | "invoker_ice_wall"
+            | "invoker_tornado"
+            | "jakiro_dual_breath"
+            | "jakiro_ice_path"
+            | "jakiro_macropyre"
+            | "juggernaut_omni_slash"
+            | "keeper_of_the_light_illuminate"
+            | "kez_ravens_veil"
+            | "kunkka_ghostship"
+            | "kunkka_tidebringer"
+            | "leshrac_lightning_storm"
+            | "lich_chain_frost"
+            | "lich_frost_shield"
+            | "life_stealer_infest"
+            | "life_stealer_open_wounds"
+            | "lina_dragon_slave"
+            | "lion_impale"
+            | "luna_lunar_blessing"
+            | "luna_lunar_orbit"
+            | "luna_moon_glaive"
+            | "magnataur_empower"
+            | "magnataur_reverse_polarity"
+            | "magnataur_shockwave"
+            | "marci_grapple"
+            | "marci_unleash"
+            | "mars_bulwark"
+            | "mars_gods_rebuke"
+            | "medusa_mystic_snake"
+            | "medusa_stone_gaze"
+            | "meepo_geomancy"
+            | "monkey_king_boundless_strike"
+            | "monkey_king_mischief"
+            | "muerta_dead_shot"
+            | "naga_siren_song_of_the_siren"
+            | "nevermore_dark_lord"
+            | "nevermore_requiem"
+            | "nevermore_shadowraze1"
+            | "nevermore_shadowraze2"
+            | "nevermore_shadowraze3"
+            | "nyx_assassin_impale"
+            | "ogre_magi_bloodlust"
+            | "ogre_magi_ignite"
+            | "oracle_false_promise"
+            | "oracle_fortunes_end"
+            | "pangolier_gyroshell"
+            | "pangolier_swashbuckle"
+            | "phoenix_fire_spirits"
+            | "phoenix_sun_ray"
+            | "phoenix_supernova"
+            | "primal_beast_uproar"
+            | "pugna_nether_ward"
+            | "queenofpain_sonic_wave"
+            | "rattletrap_hookshot"
+            | "razor_storm_surge"
+            | "ringmaster_summon_unicycle"
+            | "ringmaster_the_box"
+            | "ringmaster_whoopee_cushion"
+            | "rubick_curiosity"
+            | "rubick_fade_bolt"
+            | "rubick_telekinesis"
+            | "sandking_burrowstrike"
+            | "sandking_caustic_finale"
+            | "shadow_demon_shadow_poison"
+            | "shadow_shaman_ether_shock"
+            | "shredder_timber_chain"
+            | "skywrath_mage_arcane_bolt"
+            | "skywrath_mage_concussive_shot"
+            | "slardar_amplify_damage"
+            | "slark_essence_shift"
+            | "snapfire_firesnap_cookie"
+            | "snapfire_scatterblast"
+            | "spectre_spectral_dagger"
+            | "spirit_breaker_charge_of_darkness"
+            | "storm_spirit_ball_lightning"
+            | "storm_spirit_overload"
+            | "sven_great_cleave"
+            | "techies_reactive_tazer"
+            | "terrorblade_metamorphosis"
+            | "tiny_tree_grab"
+            | "treant_leech_seed"
+            | "treant_natures_grasp"
+            | "troll_warlord_battle_trance"
+            | "troll_warlord_whirling_axes_ranged"
+            | "tusk_ice_shards"
+            | "tusk_snowball"
+            | "tusk_tag_team"
+            | "undying_soul_rip"
+            | "undying_tombstone"
+            | "vengefulspirit_command_aura"
+            | "vengefulspirit_wave_of_terror"
+            | "venomancer_noxious_plague"
+            | "venomancer_venomous_gale"
+            | "visage_grave_chill"
+            | "visage_gravekeepers_cloak"
+            | "visage_soul_assumption"
+            | "visage_summon_familiars"
+            | "void_spirit_dissimilate"
+            | "warlock_eldritch_summoning"
+            | "warlock_fatal_bonds"
+            | "weaver_the_swarm"
+            | "windrunner_powershot"
+            | "winter_wyvern_arctic_burn"
+            | "wisp_spirits"
+            | "wisp_tether"
+            | "witch_doctor_paralyzing_cask"
+            | "zuus_arc_lightning"
+            | "zuus_heavenly_jump"
+            | "zuus_lightning_bolt"
+            | "zuus_thundergods_wrath"
+    )
+}
+
 fn workshop_aoe_radius(state: &State, identity: Identity, raw_level: u8) -> i32 {
     if identity.item_id().is_some() {
         return aoe_radius(state, identity, raw_level.max(1));
@@ -820,12 +1005,6 @@ fn workshop_aoe_radius(state: &State, identity: Identity, raw_level: u8) -> i32 
     };
     let context = super::owner_context(state, identity.owner());
     let sp = |key: &[u8], lvl: u8| super::special_exact(identity, lvl, key, &context) / 1000;
-    if def.key == "bristleback_hairball" {
-        return sp(b"radius", raw_level.max(1));
-    }
-    if raw_level == 0 {
-        return 0;
-    }
     let attack_range = state
         .unit(identity.owner())
         .map(|u| u.attack_range.to_int())
@@ -837,114 +1016,76 @@ fn workshop_aoe_radius(state: &State, identity: Identity, raw_level: u8) -> i32 
         })
         .unwrap_or(0);
     match def.key {
-        "axe_one_man_army" | "phantom_assassin_blur" | "shredder_chakram" => {
-            return sp(b"radius", raw_level);
+        "bristleback_hairball" => return sp(b"radius", raw_level.max(1)),
+        "visage_summon_familiars_stone_form" => return sp(b"stun_radius", raw_level.max(1)),
+        "muerta_gunslinger" => {
+            let bonus = if raw_level > 0 {
+                sp(b"target_search_bonus_range", raw_level)
+            } else {
+                0
+            };
+            return attack_range + bonus;
         }
-        "crystal_maiden_freezing_field" => return sp(b"explosion_max_dist", raw_level),
-        "faceless_void_distortion_field" => return sp(b"friendly_hero_distance", raw_level),
-        "magnataur_skewer" => return sp(b"range", raw_level),
-        "mirana_leap" => return sp(b"leap_distance", raw_level),
-        "techies_land_mines" => return sp(b"placement_radius", raw_level),
-        "void_spirit_astral_step" => return sp(b"max_travel_distance", raw_level),
-        "muerta_gunslinger" => return attack_range + sp(b"target_search_bonus_range", raw_level),
-        "tidehunter_anchor_smash" => return attack_range + sp(b"additional_range", raw_level),
-        "drow_ranger_multishot" => {
-            let mult = sp(b"arrow_range_multiplier", raw_level).max(1);
-            return attack_range * mult
-                + sp(b"arrow_range_base", raw_level)
-                + sp(b"arrow_width", raw_level);
+        "tidehunter_anchor_smash" => {
+            let bonus = if raw_level > 0 {
+                sp(b"additional_range", raw_level)
+            } else {
+                0
+            };
+            return attack_range + bonus;
         }
-        "sandking_epicenter" => {
-            return sp(b"epicenter_radius_base", raw_level)
-                + sp(b"epicenter_pulses", raw_level)
-                    * sp(b"epicenter_radius_increment", raw_level);
-        }
-        // Dota 7.42a C++ ability classes that do not override GetAOERadius() (127-hero sweep).
-        "abyssal_underlord_atrophy_aura"
-        | "ancient_apparition_ice_blast"
-        | "axe_culling_blade"
-        | "bane_nightmare"
-        | "batrider_firefly"
-        | "beastmaster_summon_raptor"
-        | "beastmaster_inner_beast"
-        | "beastmaster_primal_roar"
-        | "bounty_hunter_track"
-        | "centaur_return"
-        | "centaur_stampede"
-        | "chaos_knight_armageddon"
-        | "chen_divine_favor"
-        | "dark_seer_wall_of_replica"
-        | "dazzle_shadow_wave"
-        | "death_prophet_witchcraft"
-        | "doom_bringer_lvl_pain"
-        | "earth_spirit_geomagnetic_grip"
-        | "earth_spirit_magnetize"
-        | "elder_titan_earth_splitter"
-        | "ember_spirit_flame_guard"
-        | "ember_spirit_activate_fire_remnant"
-        | "ember_spirit_immolation"
-        | "ember_spirit_fire_remnant"
-        | "grimstroke_spirit_walk"
-        | "hoodwink_sharpshooter"
-        | "invoker_tornado"
-        | "invoker_chaos_meteor"
-        | "invoker_ice_wall"
-        | "invoker_deafening_blast"
-        | "jakiro_macropyre"
-        | "juggernaut_omni_slash"
-        | "kez_ravens_veil"
-        | "kunkka_ghostship"
-        | "leshrac_lightning_storm"
-        | "lich_chain_frost"
-        | "life_stealer_infest"
-        | "luna_moon_glaive"
-        | "luna_lunar_blessing"
-        | "magnataur_reverse_polarity"
-        | "marci_unleash"
-        | "mars_bulwark"
-        | "medusa_stone_gaze"
-        | "meepo_geomancy"
-        | "monkey_king_mischief"
-        | "naga_siren_song_of_the_siren"
-        | "nevermore_dark_lord"
-        | "nevermore_requiem"
-        | "nevermore_shadowraze1"
-        | "nevermore_shadowraze2"
-        | "nevermore_shadowraze3"
-        | "ogre_magi_bloodlust"
-        | "oracle_false_promise"
-        | "pangolier_gyroshell"
-        | "phoenix_sun_ray"
-        | "phoenix_supernova"
-        | "primal_beast_uproar"
-        | "pugna_nether_ward"
-        | "queenofpain_sonic_wave"
-        | "rattletrap_hookshot"
-        | "razor_storm_surge"
-        | "ringmaster_whoopee_cushion"
-        | "ringmaster_summon_unicycle"
-        | "rubick_curiosity"
-        | "sandking_caustic_finale"
-        | "shadow_demon_shadow_poison"
-        | "slardar_amplify_damage"
-        | "slark_essence_shift"
-        | "storm_spirit_overload"
-        | "storm_spirit_ball_lightning"
-        | "terrorblade_metamorphosis"
-        | "tiny_tree_grab"
-        | "troll_warlord_battle_trance"
-        | "tusk_tag_team"
-        | "undying_tombstone"
-        | "vengefulspirit_command_aura"
-        | "venomancer_noxious_plague"
-        | "visage_gravekeepers_cloak"
-        | "visage_summon_familiars"
-        | "warlock_eldritch_summoning"
-        | "zuus_heavenly_jump"
-        | "zuus_thundergods_wrath" => return 0,
         _ => {}
     }
-    bota_client_core::ability_area_radius(id, raw_level, &context)
+    if raw_level == 0 || workshop_aoe_zero(def.key) {
+        return 0;
+    }
+    match def.key {
+        "axe_one_man_army"
+        | "gyrocopter_rocket_barrage"
+        | "phantom_assassin_blur"
+        | "rattletrap_battery_assault"
+        | "shredder_chakram"
+        | "techies_sticky_bomb"
+        | "void_spirit_aether_remnant" => sp(b"radius", raw_level),
+        "crystal_maiden_freezing_field" => sp(b"explosion_max_dist", raw_level),
+        "dawnbreaker_celestial_hammer" | "magnataur_skewer" => sp(b"range", raw_level),
+        "dragon_knight_dragon_tail" => {
+            sp(b"aoe", raw_level) + wyrms_wrath_bonus_aoe(state, identity.owner(), &context)
+        }
+        "drow_ranger_multishot" => {
+            let mult = sp(b"arrow_range_multiplier", raw_level).max(1);
+            attack_range * mult + sp(b"arrow_range_base", raw_level) + sp(b"arrow_width", raw_level)
+        }
+        "earthshaker_enchant_totem" => bota_client_core::ability_exact_value_with(
+            bota_proto::AbilityId::AFTERSHOCK,
+            1,
+            "aftershock_range",
+            &context,
+        )
+        .map_or(350, |dec| dec.0 / 1000),
+        "faceless_void_distortion_field" => sp(b"friendly_hero_distance", raw_level),
+        "grimstroke_dark_artistry" => sp(b"start_radius", raw_level),
+        "kez_echo_slash" => sp(b"katana_distance", raw_level) + sp(b"katana_radius", raw_level),
+        "marci_companion_run" => sp(b"max_jump_distance", raw_level),
+        "mars_spear" => sp(b"spear_range", raw_level),
+        "mirana_leap" => sp(b"leap_distance", raw_level),
+        "muerta_the_calling" => {
+            sp(b"dead_zone_distance", raw_level) + 2 * sp(b"hit_radius", raw_level)
+        }
+        "night_stalker_void" => bota_core::ability_cast_range(id, raw_level),
+        "phantom_lancer_doppelwalk" => sp(b"target_aoe", raw_level),
+        "phoenix_icarus_dive" => sp(b"dash_length", raw_level),
+        "primal_beast_onslaught" | "puck_illusory_orb" => sp(b"max_distance", raw_level),
+        "sandking_epicenter" => {
+            sp(b"epicenter_radius_base", raw_level)
+                + sp(b"epicenter_pulses", raw_level) * sp(b"epicenter_radius_increment", raw_level)
+        }
+        "slark_pounce" => sp(b"pounce_distance", raw_level),
+        "storm_spirit_static_remnant" => sp(b"static_remnant_radius", raw_level),
+        "techies_land_mines" => sp(b"placement_radius", raw_level),
+        "void_spirit_astral_step" => sp(b"max_travel_distance", raw_level),
+        _ => bota_client_core::ability_area_radius(id, raw_level, &context),
+    }
 }
 
 fn workshop_cooldown_seconds(state: &State, identity: Identity, raw_level: u8) -> f64 {

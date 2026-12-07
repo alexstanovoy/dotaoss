@@ -345,7 +345,11 @@ fn unit_read(
             || unit.map_or(4.0, |unit| team_number(unit.team)),
             |player| team_number(player.team),
         )),
-        "CanBeSeen" => Value::Boolean(state.visible_unit(id).is_some()),
+        "CanBeSeen" => Value::Boolean(
+            state.visible_unit(id).is_some()
+                || state.is_dead_ally(id)
+                || state.ally_courier_last_seen(id).is_some(),
+        ),
         "GetUnitName" => {
             vm.charge_fuel(32)?;
             let key = unit_names::key(&state, id).unwrap_or_default();

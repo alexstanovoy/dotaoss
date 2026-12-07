@@ -539,9 +539,17 @@ fn ability_view(
             && (bota_core::learn_group(entry.id) == id
                 || bota_core::replacement_action(id) == Some(entry.id))
     });
+    let base_mana = bota_core::ability_mana_cost(id, level.max(1));
+    let mana_cost = if base_mana > 0 {
+        base_mana
+    } else {
+        let context = owner_context(state, owner);
+        bota_client_core::ability_exact_value_with(id, level.max(1), "AbilityManaCost", &context)
+            .map_or(0, |dec| dec.0 / 1000)
+    };
     Some(View {
         range: bota_core::ability_cast_range(id, level),
-        mana_cost: bota_core::ability_mana_cost(id, level.max(1)),
+        mana_cost,
         castable: observed.then_some(false),
         learnable,
         cooldown_left: observed.then_some(0),
@@ -915,13 +923,11 @@ fn read_observed(
                     }
                 }),
         ),
-        "GetManaCost" => Value::Number(
-            if state.workshop_layout && view.level == 0 && identity.item_id().is_none() {
-                0.0
-            } else {
-                f64::from(view.mana_cost)
-            },
-        ),
+        "GetManaCost" => Value::Number(f64::from(if state.workshop_layout {
+            workshop_mana_cost(state, identity, &view)
+        } else {
+            view.mana_cost
+        })),
         "GetCurrentCharges" => Value::Number(f64::from(view.charges)),
         "GetChargeRestoreTimeRemaining" => Value::Number(seconds(view.charge_restore_left)),
         _ => {
@@ -1543,6 +1549,32 @@ fn ability_damage(state: &State, identity: Identity, level: u8) -> i32 {
 /// What a seat may know of the bonuses an ability held by `owner` reads: the owner unit's level
 /// and carried Scepter, its own side's Scepter in effect and consumed Shard, and the learned
 /// talents the view tells of every side.
+fn workshop_mana_cost(state: &State, identity: Identity, view: &View) -> i32 {
+    if view.level == 0 && identity.item_id().is_none() {
+        return 0;
+    }
+    if let Some(id) = identity.ability_id()
+        && let Some(def) = bota_core::ability_def(id)
+    {
+        match def.key {
+            // Dota 7.42a (r10_probe): Hoof Stomp's C++ GetManaCost() answers 0 at all ranks
+            // while GetSpecialValueInt("AbilityManaCost") remains 100..130.
+            "centaur_hoof_stomp" => return 0,
+            // Dota 7.42a (r10_probe): Arcane Orb costs floor(current_mana * mana_cost_percentage / 100).
+            "obsidian_destroyer_arcane_orb" => {
+                let context = owner_context(state, identity.owner());
+                let pct_milli =
+                    special_exact(identity, view.level, b"mana_cost_percentage", &context);
+                let cur_mana = state.unit(identity.owner()).map_or(0, |u| u.mana.max(0));
+                return i32::try_from(i64::from(cur_mana) * i64::from(pct_milli) / 100_000)
+                    .unwrap_or(0);
+            }
+            _ => {}
+        }
+    }
+    view.mana_cost
+}
+
 pub(super) fn owner_context(state: &State, owner: EntityId) -> AbilityEvalContext<'static> {
     let mut context = state
         .unit(owner)
