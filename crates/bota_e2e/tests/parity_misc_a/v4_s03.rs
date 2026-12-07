@@ -285,17 +285,18 @@ fn s03_13_lone_druid_spirit_bear_demolish_disabled_by_break() {
             SeatSpec::dire(HeroId::AXE),
         ])
         .build();
-    let (tower, tower_pos) = s.find_tower(ld, Team::Dire, true);
+    let tower = s.tower(ld, Team::Dire, 1, 1);
+    let tower_pos = s.unit_view(tower).pos;
     s.hero(ld).at(east(tower_pos, -200));
     s.hero(axe).at(east(tower_pos, -320));
     s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
     s.wait_until(secs(1.0), "Spirit Bear spawns", |s| {
-        s.try_controlled_unit(ld, |u| {
+        s.find_unit(ld, |u| {
             u.owner == Some(SlotId(ld.index() as u8)) && u.kind == UnitKind::CreepHero
         })
         .is_some()
     });
-    let bear = s.controlled_unit(ld, |u| {
+    let bear = s.require_unit(ld, |u| {
         u.owner == Some(SlotId(ld.index() as u8)) && u.kind == UnitKind::CreepHero
     });
 
@@ -324,7 +325,7 @@ fn s03_15_lone_druid_spirit_bear_can_learn_own_talents() {
         .level(10)
         .cast(AbilityId::SPIRIT_BEAR)
         .until_cast();
-    let bear = s.controlled_unit(ld, |u| {
+    let bear = s.require_unit(ld, |u| {
         u.owner == Some(SlotId(ld.index() as u8)) && u.kind == UnitKind::CreepHero
     });
     let mr0 = s.unit_view(bear).magic_resist;
@@ -480,7 +481,8 @@ fn s03_26_crimson_guard_active_does_not_apply_ranged_hero_penalty_to_towers() {
         .immortal_structures(false)
         .seats([SeatSpec::radiant(HeroId::AXE), SeatSpec::dire(HeroId::SVEN)])
         .build();
-    let (tower, tower_pos) = s.find_tower(axe, Team::Radiant, true);
+    let tower = s.tower(axe, Team::Radiant, 1, 1);
+    let tower_pos = s.unit_view(tower).pos;
     s.hero(axe)
         .at(east(tower_pos, 120))
         .control(axe, ControlKind::Disarm, secs(10.0))

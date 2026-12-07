@@ -5,9 +5,7 @@ use bota_proto::{
     AbilityId, CreepTier, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, Order, Target,
     Team, UnitKind,
 };
-use bota_testkit::{
-    ARENA_WEST, SeatSpec, TestServer, dist_units, east, master_key_for_neutral, ms, secs,
-};
+use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, dist_units, east, ms, secs};
 
 #[test]
 fn dark_seer_shard_surge_trail_overlapping_zones_do_not_stack_dps() {
@@ -793,19 +791,9 @@ fn meteor_hammer_impact_destroys_trees_in_400_radius() {
 #[test]
 fn stonefeather_satchel_scales_greater_bash_knockback_distance() {
     let measure = |rocks_mode: bool| -> i64 {
-        let key = master_key_for_neutral(
-            1,
-            HeroId::AXE,
-            7,
-            1,
-            "item_stonefeather_satchel",
-            None,
-            false,
-        );
         let (mut s, [sb, axe]) = TestServer::builder()
             .arena_defaults()
             .seed(7)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::SPIRIT_BREAKER)
                     .at(ARENA_WEST)
@@ -815,7 +803,7 @@ fn stonefeather_satchel_scales_greater_bash_knockback_distance() {
             ])
             .build();
         s.hero(axe)
-            .craft_neutral_item(1, "item_stonefeather_satchel", None, false);
+            .equip_neutral(1, "item_stonefeather_satchel", None, false);
         if rocks_mode {
             s.hero(axe).use_neutral();
             s.advance(ms(70));

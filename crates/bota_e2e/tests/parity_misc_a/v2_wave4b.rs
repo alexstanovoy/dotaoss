@@ -5,9 +5,7 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor,
     ItemId, ItemSlot, ModifierSpec, Order, SlotId, StatusFlags, Target, UnitKind, Vec2,
 };
-use bota_testkit::{
-    ScenarioBuilder, SeatSpec, arena_east, assert_duration_approx, master_key_for_neutral, ms, secs,
-};
+use bota_testkit::{ScenarioBuilder, SeatSpec, arena_east, assert_duration_approx, ms, secs};
 
 const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
 
@@ -23,11 +21,9 @@ fn effect_by_key(key: &str) -> Ef {
 fn w4b_conjurers_catalyst_eldwurms_edda_foragers_kit_and_magnus_shockwave() {
     // 1. Conjurer's Catalyst does not pool spell damage across different enemies (<150 each).
     let catalyst = item_by_key("item_conjurers_catalyst").expect("catalyst");
-    let cat_key = master_key_for_neutral(0, HeroId::ZEUS, 7, 4, catalyst, None, false);
     let (mut s, [zeus, axe, sven]) = ScenarioBuilder::new()
         .arena_defaults()
         .neutral_items(true)
-        .master_key(cat_key)
         .seats([
             SeatSpec::radiant(HeroId::ZEUS)
                 .at(ARENA)
@@ -36,7 +32,7 @@ fn w4b_conjurers_catalyst_eldwurms_edda_foragers_kit_and_magnus_shockwave() {
             SeatSpec::dire(HeroId::SVEN).at(arena_east(400)),
         ])
         .build();
-    s.hero(zeus).craft_neutral_item(4, catalyst, None, false);
+    s.hero(zeus).equip_neutral(4, catalyst, None, false);
     let m = s.checkpoint();
     s.hero(zeus).cast_on(Ab::LIGHTNING_BOLT, axe).until_cast();
     s.advance(ms(600));
@@ -72,11 +68,9 @@ fn w4b_conjurers_catalyst_eldwurms_edda_foragers_kit_and_magnus_shockwave() {
     );
 
     // 2. Conjurer's Catalyst uses 20 base creep-tier damage when a lane creep overheats.
-    let cat_lina = master_key_for_neutral(0, HeroId::LINA, 7, 4, catalyst, None, false);
     let (mut sc, [lina, axec]) = ScenarioBuilder::new()
         .arena_defaults()
         .neutral_items(true)
-        .master_key(cat_lina)
         .seats([
             SeatSpec::radiant(HeroId::LINA)
                 .at(ARENA)
@@ -84,7 +78,7 @@ fn w4b_conjurers_catalyst_eldwurms_edda_foragers_kit_and_magnus_shockwave() {
             SeatSpec::dire(HeroId::AXE).at(arena_east(200)),
         ])
         .build();
-    sc.hero(lina).craft_neutral_item(4, catalyst, None, false);
+    sc.hero(lina).equip_neutral(4, catalyst, None, false);
     let creeps = sc.spawn_wave_creeps_at(lina, true, ARENA + Vec2::from_ints(250, 110));
     let melee = creeps
         .into_iter()
@@ -137,13 +131,11 @@ fn w4b_conjurers_catalyst_eldwurms_edda_foragers_kit_and_magnus_shockwave() {
 
     // 4. Forager's Kit grants neither gold nor cooldown without a nearby tree.
     let kit = item_by_key("item_foragers_kit").expect("foragers_kit");
-    let kit_key = master_key_for_neutral(0, HeroId::LINA, 7, 1, kit, None, false);
     let (mut sf, [linaf, _axef]) = ScenarioBuilder::new()
         .arena_defaults()
         .all_vision(true)
         .neutral_items(true)
         .with_replay_parity()
-        .master_key(kit_key)
         .seats([
             SeatSpec::radiant(HeroId::LINA).at(ARENA),
             SeatSpec::dire(HeroId::AXE).at(arena_east(1200)),
@@ -162,7 +154,7 @@ fn w4b_conjurers_catalyst_eldwurms_edda_foragers_kit_and_magnus_shockwave() {
     sf.hero(linaf)
         .at(open)
         .stop()
-        .craft_neutral_item(1, kit, None, false);
+        .equip_neutral(1, kit, None, false);
     let gold0 = sf.player(linaf).gold.unwrap();
     let out_kit = sf.issue(
         linaf,
@@ -317,7 +309,6 @@ fn w4b_morphling_scepter_sf_requiem_nyx_scarab_and_primal_rock_throw() {
 fn w4b_red_ledger_ringmaster_rubick_shadow_shaman_silencer_and_snapfire() {
     // 1 & 2. Red Ledger lists 2 enemies (50g each) and auto-renews when exhausted.
     let ledger_id = item_by_key("item_red_ledger").expect("red_ledger");
-    let lkey = master_key_for_neutral(0, HeroId::LINA, 7, 1, ledger_id, None, false);
     let run_ledger = |enemies: &[HeroId], use_ledger: bool| {
         let mut specs = vec![
             SeatSpec::radiant(HeroId::LINA)
@@ -333,16 +324,14 @@ fn w4b_red_ledger_ringmaster_rubick_shadow_shaman_silencer_and_snapfire() {
             .arena_defaults()
             .all_vision(true)
             .neutral_items(true)
-            .master_key(lkey)
             .seats_vec(specs)
             .build();
         let lina = seats[0];
+        s.start_game();
         if use_ledger {
-            s.hero(lina).craft_neutral_item(1, ledger_id, None, false);
+            s.hero(lina).equip_neutral(1, ledger_id, None, false);
             s.hero(lina).use_neutral().until_cast();
         } else {
-            // Match the post-horn passive gold phase started by craft_neutral_item.
-            s.start_game();
             s.advance(ms(200));
         }
         (s, seats)
@@ -775,7 +764,7 @@ fn w4b_undying_bite_venge_venomancer_visage_windrunner_wd_ww_wisp_and_zeus() {
         s.advance(ms(700));
         s.hero(visage).cast(Ab::SILENT_AS_THE_GRAVE).until_cast();
         s.wait_for_status(visage, StatusFlags::INVISIBLE, secs(1.5));
-        let fam = s.controlled_unit(visage, |u| {
+        let fam = s.require_unit(visage, |u| {
             u.owner == Some(SlotId(0))
                 && u.effects.iter().any(|e| e.id == Ef::SILENT_AS_THE_GRAVE)
                 && u.kind != UnitKind::Hero

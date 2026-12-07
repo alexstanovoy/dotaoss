@@ -323,7 +323,7 @@ fn scepter_nimbus_shard_lightning_hands_and_thundergods_wrath() {
         .cast_on(AbilityId::NIMBUS, foe_pos)
         .until_cast_within(secs(1.0));
     s.advance(secs(0.3));
-    let nimbus = s.controlled_unit(z, |u| {
+    let nimbus = s.require_unit(z, |u| {
         u.kind == UnitKind::WardCombat && u.effects.iter().any(|e| e.id == EffectId::ZEUS_CLOUD)
     });
     assert_eq!(

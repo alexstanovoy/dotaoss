@@ -22,7 +22,7 @@ fn spawn_one_spiderling(s: &mut TestServer, brood: SeatHandle, near: Vec2) -> Un
     );
     s.unit(creep).damage(510, DamageKind::Pure).hold();
     let before: Vec<_> = s
-        .controlled_units(brood, |u| {
+        .find_units(brood, |u| {
             u.summoned_by == Some(Inflictor::Ability(Ab::SPAWN_SPIDERLINGS))
         })
         .into_iter()
@@ -33,13 +33,13 @@ fn spawn_one_spiderling(s: &mut TestServer, brood: SeatHandle, near: Vec2) -> Un
         .cast_on(Ab::SPAWN_SPIDERLINGS, creep)
         .until_cast();
     s.wait_until(secs(2.0), "Spiderling spawns from creep kill", |s| {
-        !s.controlled_units(brood, |u| {
+        !s.find_units(brood, |u| {
             u.summoned_by == Some(Inflictor::Ability(Ab::SPAWN_SPIDERLINGS))
                 && !before.contains(&u.id)
         })
         .is_empty()
     });
-    let spawned = s.controlled_units(brood, |u| {
+    let spawned = s.find_units(brood, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::SPAWN_SPIDERLINGS)) && !before.contains(&u.id)
     });
     for extra in &spawned[1..] {
@@ -167,7 +167,7 @@ fn broodmother_spin_web_charges_eviction_free_pathing_and_fixed_move_speed() {
             .cast_on(Ab::SPIN_WEB, east(start, i * 100))
             .until_cast();
     }
-    let webs = s.controlled_units(brood, |u| {
+    let webs = s.find_units(brood, |u| {
         u.abilities.iter().any(|a| a.id == Ab::DESTROY_SPIN_WEB)
     });
     assert_eq!(webs.len(), 3, "L1 Spin Web caps at 3 webs");
@@ -187,7 +187,7 @@ fn broodmother_spin_web_charges_eviction_free_pathing_and_fixed_move_speed() {
     s.unit(webs[0]).cast(Ab::DESTROY_SPIN_WEB).until_cast();
     s.advance(ms(100));
     assert!(s.try_unit_view(webs[0]).is_none());
-    let webs_after = s.controlled_units(brood, |u| {
+    let webs_after = s.find_units(brood, |u| {
         u.abilities.iter().any(|a| a.id == Ab::DESTROY_SPIN_WEB)
     });
     assert_eq!(webs_after.len(), 2);
@@ -198,7 +198,7 @@ fn broodmother_spin_web_charges_eviction_free_pathing_and_fixed_move_speed() {
         .refresh_hero(true, true)
         .cast_on(Ab::SPIN_WEB, remote)
         .until_cast();
-    let webs_final = s.controlled_units(brood, |u| {
+    let webs_final = s.find_units(brood, |u| {
         u.abilities.iter().any(|a| a.id == Ab::DESTROY_SPIN_WEB)
     });
     assert_eq!(webs_final.len(), 3);
@@ -420,7 +420,7 @@ fn broodmother_spawn_spiderlings_nuke_summons_spiderites_cap_lotus_bkb_and_reset
         .cast_on(Ab::SPAWN_SPIDERLINGS, victim)
         .until_cast();
     s.wait_for_death(victim, secs(1.5));
-    let spiders = s.controlled_units(brood, |u| {
+    let spiders = s.find_units(brood, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::SPAWN_SPIDERLINGS)) && u.hp > 0
     });
     assert_eq!(
@@ -434,7 +434,7 @@ fn broodmother_spawn_spiderlings_nuke_summons_spiderites_cap_lotus_bkb_and_reset
     s.set_hp(victim2, 1);
     s.unit(spiders[0]).attack(victim2);
     s.wait_for_death(victim2, secs(2.0));
-    let after = s.controlled_units(brood, |u| {
+    let after = s.find_units(brood, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::SPAWN_SPIDERLINGS)) && u.hp > 0
     });
     assert_eq!(after.len(), 7);
@@ -593,10 +593,10 @@ fn spinners_snare_catches_meepo_clones_and_tempest_double() {
         .cast_on(Ab::TEMPEST_DOUBLE, offset(ARENA_WEST, 2700, 2500))
         .until_cast();
 
-    let clone = s.controlled_units(meepo, |u| {
+    let clone = s.find_units(meepo, |u| {
         u.hero == Some(HeroId::MEEPO) && u.id != s.view(meepo).id
     })[0];
-    let double = s.controlled_units(arc, |u| {
+    let double = s.find_units(arc, |u| {
         u.hero == Some(HeroId::ARC_WARDEN) && u.id != s.view(arc).id
     })[0];
 

@@ -1364,7 +1364,7 @@ fn secret_shop_hero_courier_overflow_and_demo_universal_shop() {
     // Demo universal shop sells secret components at base!
     let (mut demo, [dh]) = TestServer::builder()
         .map(bota_core::DEMO_ID)
-        .game_mode(RulePreset::HeroDemo)
+        .preset(RulePreset::HeroDemo)
         .no_creeps()
         .seats([SeatSpec::radiant(HeroId::SVEN).gold(20_000)])
         .build();

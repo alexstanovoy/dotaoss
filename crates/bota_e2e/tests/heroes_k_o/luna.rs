@@ -198,7 +198,7 @@ fn moon_glaives_bounces_multi_bounce_illusions_break_and_l10_talent() {
     s.hero(luna).item(ItemId::MANTA);
     s.hero(luna).use_item(ItemId::MANTA).until_completed();
     s.advance(secs(0.4));
-    let ills = s.controlled_units(luna, |u| u.is_illusion && u.hero == Some(HeroId::LUNA));
+    let ills = s.find_units(luna, |u| u.is_illusion && u.hero == Some(HeroId::LUNA));
     assert!(!ills.is_empty(), "Manta must create Luna illusions");
     let ill = ills[0];
     for &u in &ills {
@@ -222,6 +222,8 @@ fn moon_glaives_bounces_multi_bounce_illusions_break_and_l10_talent() {
     }
 
     // Break disables Moon Glaives.
+    s.hero(luna).disarm_self(secs(0.8));
+    s.wait_for_status_end(luna, StatusFlags::DISARMED, secs(1.2));
     s.apply_silver_edge_break(luna);
     s.hero(luna).hold();
     let mark = s.checkpoint();

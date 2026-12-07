@@ -608,7 +608,7 @@ fn turning_rates_no_snap_io_no_turn_kez_parry_and_ward_turn_behavior() {
     s.hero(veno)
         .cast_on(AbilityId::PLAGUE_WARD, v_pos + Vec2::from_ints(100, 0))
         .until_cast();
-    let ward = s.controlled_unit(veno, |u| {
+    let ward = s.require_unit(veno, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::PLAGUE_WARD))
     });
     s.unit(ward).attack(foe).until_hit();

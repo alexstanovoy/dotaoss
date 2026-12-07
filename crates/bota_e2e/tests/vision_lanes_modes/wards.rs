@@ -406,7 +406,7 @@ fn ward_pip_health_two_hero_hits_eight_creep_hits_full_hp_ally_deny_and_no_lifes
         kind: UnitKind::CreepMelee,
         tier: CreepTier::Normal,
     });
-    let creep = s.controlled_unit(rad, |u| u.kind == UnitKind::CreepMelee);
+    let creep = s.require_unit(rad, |u| u.kind == UnitKind::CreepMelee);
     if s.unit_view(creep).team != Team::Radiant {
         s.unit(creep).demo_swap_team();
     }
@@ -796,9 +796,9 @@ fn roshans_banner_protection_glyph_independence_obstacle_backpack_use_and_fragil
     let r_id = s.view_of(rad).rune_of_kind(RuneKind::Illusion).unwrap().id;
     s.hero(rad).take(Target::Unit(r_id));
     s.wait_until(secs(2.0), "illusion spawns", |srv| {
-        !srv.controlled_units(rad, |u| u.is_illusion).is_empty()
+        !srv.find_units(rad, |u| u.is_illusion).is_empty()
     });
-    let illu = s.controlled_units(rad, |u| u.is_illusion)[0];
+    let illu = s.find_units(rad, |u| u.is_illusion)[0];
     s.unit(illu)
         .try_order(use_bp)
         .expect_rejected(RejectReason::NotCastable);
@@ -817,10 +817,9 @@ fn roshans_banner_protection_glyph_independence_obstacle_backpack_use_and_fragil
     );
     s.hero(rad).order(use_bp);
     s.wait_until(secs(1.0), "Banner planted from backpack", |srv| {
-        srv.try_controlled_unit(rad, |u| u.kind == UnitKind::Banner)
-            .is_some()
+        srv.find_unit(rad, |u| u.kind == UnitKind::Banner).is_some()
     });
-    let banner = s.controlled_unit(rad, |u| u.kind == UnitKind::Banner);
+    let banner = s.require_unit(rad, |u| u.kind == UnitKind::Banner);
     assert_eq!(s.unit_view(banner).pos, plant_at);
 
     // 3. Banner fortifies ONLY allied lane creeps within 600u (L1), NOT enemy creeps, NOT heroes,
@@ -872,7 +871,7 @@ fn roshans_banner_protection_glyph_independence_obstacle_backpack_use_and_fragil
         .item(ItemId::ROSHANS_BANNER)
         .use_item_on(ItemId::ROSHANS_BANNER, ARENA_WEST + Vec2::from_ints(150, 0))
         .until_cast();
-    let b1 = s.controlled_unit(rad, |u| u.kind == UnitKind::Banner);
+    let b1 = s.require_unit(rad, |u| u.kind == UnitKind::Banner);
     s.hero(rad)
         .move_to(ARENA_WEST + Vec2::from_ints(400, 0))
         .until_arrived();
@@ -906,7 +905,7 @@ fn roshans_banner_protection_glyph_independence_obstacle_backpack_use_and_fragil
         .item(ItemId::ROSHANS_BANNER)
         .use_item_on(ItemId::ROSHANS_BANNER, ARENA_WEST + Vec2::from_ints(150, 0))
         .until_cast();
-    let b2 = s.controlled_unit(rad, |u| u.kind == UnitKind::Banner);
+    let b2 = s.require_unit(rad, |u| u.kind == UnitKind::Banner);
     let b2_dire_id = s.try_unit_view_for(dire, b2).expect("Dire sees b2").id;
     let ranged = s.spawn_created_hero(
         dire,

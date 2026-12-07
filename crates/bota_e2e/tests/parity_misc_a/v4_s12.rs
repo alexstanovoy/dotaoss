@@ -802,6 +802,7 @@ fn shadow_shaman_scepter_shackles_on_ally_does_not_stun_or_damage_ally() {
         ])
         .build();
     s.hold_and_disarm_all(&[ss, axe, sven], secs(15.0));
+    s.advance(secs(2.5));
 
     let hp_before = s.view(axe).hp;
     s.hero(ss).cast_on(AbilityId::SHACKLES, axe).until_cast();

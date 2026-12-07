@@ -12,9 +12,7 @@ use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, HeroId, ItemId, ModifierSpec, Order, RuneKind,
     StatusFlags, Target, Team, UnitKind, Vec2,
 };
-use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, master_key_for_neutral, ms, neutral_tier_of, secs,
-};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, neutral_tier_of, secs};
 
 use super::{item, spaced_duel, team_arena};
 
@@ -603,19 +601,9 @@ fn wave_c_invisibility_dust_gem_deward_and_smoke_of_deceit() {
         (Some(item("item_enhancement_evolved")), false),
         (None, true),
     ] {
-        let key = master_key_for_neutral(
-            0,
-            HeroId::SVEN,
-            401,
-            tier_mb,
-            "item_mind_breaker",
-            ench,
-            with_curio,
-        );
         let (mut sse, [hs, fs]) = TestServer::builder()
             .arena_defaults()
             .seed(401)
-            .master_key(key)
             .neutral_items(true)
             .seats([
                 SeatSpec::radiant(HeroId::SVEN)
@@ -628,7 +616,7 @@ fn wave_c_invisibility_dust_gem_deward_and_smoke_of_deceit() {
             ])
             .build();
         sse.hero(hs)
-            .craft_neutral_item(tier_mb, "item_mind_breaker", ench, with_curio);
+            .equip_neutral(tier_mb, "item_mind_breaker", ench, with_curio);
         sse.hero(hs).use_item("item_silver_edge").until_cast();
         sse.wait_for_status(hs, StatusFlags::INVISIBLE, secs(0.6));
         let m_se = sse.checkpoint();

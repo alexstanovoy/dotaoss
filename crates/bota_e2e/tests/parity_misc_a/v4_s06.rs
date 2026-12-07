@@ -8,8 +8,7 @@ use bota_proto::{
     StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, ScenarioBuilder, SeatSpec, TestServer, arena_east, arena_offset,
-    master_key_for_neutral, ms, secs,
+    ARENA_WEST, ScenarioBuilder, SeatSpec, TestServer, arena_east, arena_offset, ms, secs,
 };
 
 const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
@@ -675,10 +674,9 @@ fn axe_culling_blade_kill_on_spirit_bear_resets_cooldown_and_grants_buff() {
         .at(arena_east(200));
     s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
     s.wait_until(secs(1.5), "Spirit Bear spawned", |s| {
-        s.try_controlled_unit(ld, |u| u.kind == UnitKind::CreepHero)
-            .is_some()
+        s.find_unit(ld, |u| u.kind == UnitKind::CreepHero).is_some()
     });
-    let bear_ld = s.controlled_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    let bear_ld = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
     s.unit(bear_ld)
         .at(arena_east(120))
         .root_self(secs(10.0))
@@ -740,24 +738,10 @@ fn underlord_atrophy_aura_grants_hero_damage_when_spirit_bear_dies() {
 fn enhancement_tough_knockback_resist_is_not_double_applied_on_gust() {
     let tough = item_by_key("item_enhancement_tough").expect("item_enhancement_tough");
     let measure = |with_tough: bool| -> f64 {
-        let key = if with_tough {
-            master_key_for_neutral(
-                1,
-                HeroId::AXE,
-                0,
-                3,
-                "item_serrated_shiv",
-                Some(tough),
-                false,
-            )
-        } else {
-            [7u8; 32]
-        };
         let (mut s, [drow, axe]) = ScenarioBuilder::new()
             .arena_defaults()
             .neutral_items(with_tough)
             .seed(0)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::DROW_RANGER)
                     .at(ARENA_WEST)
@@ -767,7 +751,7 @@ fn enhancement_tough_knockback_resist_is_not_double_applied_on_gust() {
             .build();
         if with_tough {
             s.hero(axe)
-                .craft_neutral_item(3, "item_serrated_shiv", Some(tough), false);
+                .equip_neutral(3, "item_serrated_shiv", Some(tough), false);
             assert_eq!(
                 s.view(axe).neutral.unwrap().enchantment.unwrap().item,
                 tough

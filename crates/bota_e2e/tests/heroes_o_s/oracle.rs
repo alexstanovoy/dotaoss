@@ -887,7 +887,7 @@ fn prognosticate_matches_spawned_power_runes_and_reveals_roshan_timer_to_team() 
         .expect("Roshan standing")
         .pos;
     s.hero(oracle).at(roshan_pos + Vec2::from_ints(-150, 0));
-    let roshan = s.controlled_unit(oracle, |u| u.kind == UnitKind::Roshan);
+    let roshan = s.require_unit(oracle, |u| u.kind == UnitKind::Roshan);
     s.hero(oracle).destroy(roshan);
     s.advance(ms(100));
     let rad_pred = s.view_of(oracle).lairs[0].predicted_respawn_at;

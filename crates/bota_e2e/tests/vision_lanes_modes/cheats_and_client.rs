@@ -284,7 +284,7 @@ fn cheat_gold_levels_refresh_item_wtf_creeps_neutrals_start_game_night_vision_in
             s.can_see_seat(hero, dire_seat),
             "AllVision reveals fogged enemy hero"
         );
-        let bot = s.controlled_unit(hero, |u| u.hero == Some(HeroId::PUDGE));
+        let bot = s.require_unit(hero, |u| u.hero == Some(HeroId::PUDGE));
         assert_eq!(s.unit_view(bot).team, Team::Dire);
         assert!(s.unit_view(bot).pos.within(far, rules::units(400)));
         s.level_bots(4);
@@ -1055,7 +1055,7 @@ fn client_session_determinism_skipped_ticks_ledger_tp_events_attack_launch_and_h
         .use_item(ItemId::MANTA)
         .until_cast();
     s.wait_until(secs(1.0), "Manta illusions spawn", |srv| {
-        !srv.controlled_units(rad, |u| u.is_illusion).is_empty()
+        !srv.find_units(rad, |u| u.is_illusion).is_empty()
     });
     let mut bad = s.view_of(rad).as_view().clone();
     bad.units

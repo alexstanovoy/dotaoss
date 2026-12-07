@@ -1447,7 +1447,7 @@ fn fountain_respawn_invulnerability_order_rules_linger_and_autoattack_suppressio
                 kind: UnitKind::CreepMelee,
                 tier: bota_proto::CreepTier::Normal,
             });
-        let creep = server.controlled_unit(d, |u| u.kind == UnitKind::CreepMelee);
+        let creep = server.require_unit(d, |u| u.kind == UnitKind::CreepMelee);
         while server.unit_view(creep).team != Team::Dire {
             server.unit(creep).demo_swap_team();
         }

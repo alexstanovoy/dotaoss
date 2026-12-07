@@ -438,7 +438,8 @@ fn retaliate_answers_an_attack_when_it_hits_and_not_one_disjointed_in_flight() {
 #[test]
 fn retaliate_deals_half_its_damage_to_a_tower() {
     let (mut s, [cw, _]) = TestServer::arena_duel_at(HeroId::CENTAUR, HeroId::PUDGE, 2000);
-    let (tower, tpos) = s.find_tower(cw, Team::Dire, true);
+    let tower = s.tower(cw, Team::Dire, 1, 1);
+    let tpos = s.unit_view(tower).pos;
     s.hero(cw)
         .level(20)
         .learn(Ab::RETALIATE, 4)

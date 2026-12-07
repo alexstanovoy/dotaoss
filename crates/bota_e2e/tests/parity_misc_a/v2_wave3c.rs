@@ -5,10 +5,7 @@ use bota_proto::{
     AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, ModifierSpec,
     RuneKind, StatusFlags, TalentSlot, Target, Team,
 };
-use bota_testkit::{
-    ARENA_WEST, SeatHandle, SeatSpec, TestServer, east, master_key_for_neutral,
-    master_key_for_neutrals, ms, offset, secs,
-};
+use bota_testkit::{ARENA_WEST, SeatHandle, SeatSpec, TestServer, east, ms, offset, secs};
 
 // ============================================================================
 // Shard 01 (9 tests)
@@ -399,11 +396,9 @@ fn doom_lvl_pain_still_detonates_after_doom_dies() {
 
 #[test]
 fn crippling_crossbow_slow_fades_before_the_debuff_expires() {
-    let key = master_key_for_neutral(0, HeroId::AXE, 7, 2, "item_crippling_crossbow", None, false);
     let (mut s, [axe, sven]) = TestServer::builder()
         .arena_defaults()
         .seed(7)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
             SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 200)),
@@ -411,7 +406,7 @@ fn crippling_crossbow_slow_fades_before_the_debuff_expires() {
         .build();
     let crossbow = item_by_key("item_crippling_crossbow").expect("crossbow");
     s.hero(axe)
-        .craft_neutral_item(2, "item_crippling_crossbow", None, false);
+        .equip_neutral(2, "item_crippling_crossbow", None, false);
     let has_hobble = |s: &TestServer| {
         s.view(sven)
             .effects
@@ -512,11 +507,9 @@ fn mystical_reduces_diffusal_blade_mana_burn() {
     let mystical = item_by_key("item_enhancement_mystical").expect("mystical");
     let measure_burn = |artifact: &str, ench: Option<ItemId>| -> i32 {
         // Dazzle (Universal) can roll both Mystical and Alert enchantments at Tier 3.
-        let key = master_key_for_neutral(1, HeroId::DAZZLE, 7, 3, artifact, ench, false);
         let (mut s, [sven, dazzle]) = TestServer::builder()
             .arena_defaults()
             .seed(7)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::SVEN)
                     .at(ARENA_WEST)
@@ -529,7 +522,7 @@ fn mystical_reduces_diffusal_blade_mana_burn() {
         s.hero(sven).hold();
         s.hero(dazzle)
             .hold()
-            .craft_neutral_item(3, artifact, ench, false)
+            .equip_neutral(3, artifact, ench, false)
             .refresh();
         let before = s.view(dazzle).mana;
         assert_eq!(before, s.view(dazzle).max_mana);
@@ -786,19 +779,9 @@ fn phase_boots_increase_melee_turn_rate_while_active() {
 #[test]
 fn dormant_curio_partisans_brand_preserves_fractional_spell_amplification() {
     let vital = item_by_key("item_enhancement_vital").expect("vital");
-    let key = master_key_for_neutral(
-        0,
-        HeroId::BANE,
-        7,
-        2,
-        "item_partisans_brand",
-        Some(vital),
-        true,
-    );
     let (mut s, [bane, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(7)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::BANE)
                 .at(ARENA_WEST)
@@ -809,7 +792,7 @@ fn dormant_curio_partisans_brand_preserves_fractional_spell_amplification() {
         ])
         .build();
     s.hero(bane)
-        .craft_neutral_item(2, "item_partisans_brand", Some(vital), true);
+        .equip_neutral(2, "item_partisans_brand", Some(vital), true);
     let mark = s.checkpoint();
     s.hero(bane).cast_on(AbilityId::BRAIN_SAP, axe).until_hit();
     let dmg = s
@@ -1539,18 +1522,9 @@ fn fatal_bonds_casts_before_and_after_refresher_keep_separate_link_groups() {
 
 #[test]
 fn vile_phial_four_hits_from_two_allies_trigger_poison_on_the_shared_target() {
-    let key = master_key_for_neutrals(
-        &[(0, HeroId::SVEN), (1, HeroId::LUNA)],
-        7,
-        3,
-        "item_vile_phial",
-        None,
-        false,
-    );
     let (mut s, [sven, luna, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(7)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
             SeatSpec::radiant(HeroId::LUNA).at(offset(ARENA_WEST, 20, 100)),
@@ -1561,9 +1535,9 @@ fn vile_phial_four_hits_from_two_allies_trigger_poison_on_the_shared_target() {
         ])
         .build();
     s.hero(sven)
-        .craft_neutral_item(3, "item_vile_phial", None, false);
+        .equip_neutral(3, "item_vile_phial", None, false);
     s.hero(luna)
-        .craft_neutral_item(3, "item_vile_phial", None, false);
+        .equip_neutral(3, "item_vile_phial", None, false);
     let phial = item_by_key("item_vile_phial").expect("vile phial");
     let mark = s.checkpoint();
     for attacker in [sven, luna, sven, luna] {
@@ -1581,11 +1555,9 @@ fn vile_phial_four_hits_from_two_allies_trigger_poison_on_the_shared_target() {
 
 #[test]
 fn vile_phial_first_attack_projects_the_timed_counter_to_the_victim() {
-    let key = master_key_for_neutral(0, HeroId::SVEN, 7, 3, "item_vile_phial", None, false);
     let (mut s, [sven, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(7)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
             SeatSpec::dire(HeroId::AXE).at(east(ARENA_WEST, 130)),
@@ -1594,7 +1566,7 @@ fn vile_phial_first_attack_projects_the_timed_counter_to_the_victim() {
     s.hero(sven).hold();
     s.hero(axe).hold();
     s.hero(sven)
-        .craft_neutral_item(3, "item_vile_phial", None, false);
+        .equip_neutral(3, "item_vile_phial", None, false);
     s.hero(sven).attack(axe).until_hit();
     s.hero(sven).stop();
     let phial = item_by_key("item_vile_phial").expect("vile phial");
@@ -1616,11 +1588,9 @@ fn vile_phial_first_attack_projects_the_timed_counter_to_the_victim() {
 #[test]
 fn vile_phial_with_dormant_curio_reduces_cheese_healing_by_forty_five_point_five_percent() {
     let quick = item_by_key("item_enhancement_quickened").expect("quickened");
-    let key = master_key_for_neutral(0, HeroId::SVEN, 7, 3, "item_vile_phial", Some(quick), true);
     let (mut s, [sven, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(7)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
             SeatSpec::dire(HeroId::AXE)
@@ -1632,7 +1602,7 @@ fn vile_phial_with_dormant_curio_reduces_cheese_healing_by_forty_five_point_five
         ])
         .build();
     s.hero(sven)
-        .craft_neutral_item(3, "item_vile_phial", Some(quick), true);
+        .equip_neutral(3, "item_vile_phial", Some(quick), true);
     let phial = item_by_key("item_vile_phial").expect("vile phial");
     for _ in 0..4 {
         s.hero(sven).attack(axe).until_hit();

@@ -403,7 +403,7 @@ fn raze_scales_with_souls_ignores_towers_and_wards_and_hits_into_fog() {
     s.hero(foe)
         .use_item_on(ItemId::OBSERVER_WARD, ward_spot)
         .until_cast();
-    let ward = s.controlled_unit(foe, |u| u.team == Team::Dire && u.kind == UnitKind::Ward);
+    let ward = s.require_unit(foe, |u| u.team == Team::Dire && u.kind == UnitKind::Ward);
     let ward_hp0 = s.unit_view(ward).hp;
     let creep = s.spawn_demo_melee_creep(sf, Team::Dire, tower.pos + Vec2::from_ints(-100, 0));
     s.unit(creep).root_self(secs(20.0)).disarm_self(secs(20.0));

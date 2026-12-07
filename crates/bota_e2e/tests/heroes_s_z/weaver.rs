@@ -101,7 +101,7 @@ fn the_swarm_latches_beetle_reduces_armor_physical_dot_spell_amp_and_destroy() {
     );
 
     // Only one beetle latches onto the lone host, with 5 pips HP; destroying it removes the debuff.
-    let beetles = s.controlled_units(w, |u| {
+    let beetles = s.find_units(w, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::THE_SWARM))
     });
     assert_eq!(beetles.len(), 1, "only one beetle latches per host");

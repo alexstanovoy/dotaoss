@@ -5,9 +5,7 @@ use bota_proto::{
     AbilityId, EffectId, Fixed, HeroId, Inflictor, ItemId, SlotId, StatusFlags, TalentSlot, Team,
     UnitKind, Vec2,
 };
-use bota_testkit::{
-    ARENA_WEST, SeatSpec, TestServer, dist_units, east, master_key_for_neutral, ms, offset, secs,
-};
+use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, dist_units, east, ms, offset, secs};
 
 #[test]
 fn watcher_fog_hides_lamp_modifiers_from_live_team_view() {
@@ -21,7 +19,7 @@ fn watcher_fog_hides_lamp_modifiers_from_live_team_view() {
             SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(15_000, 15_000)),
         ])
         .build();
-    let watcher = s.controlled_unit(rad, |u| u.kind == UnitKind::Watcher && u.pos == watcher_pos);
+    let watcher = s.require_unit(rad, |u| u.kind == UnitKind::Watcher && u.pos == watcher_pos);
     s.hero(rad).attack(watcher);
     s.wait_until(secs(3.0), "Radiant lights Watcher", |s| {
         s.unit_view(watcher).lit_for == Some(Team::Radiant)
@@ -58,7 +56,7 @@ fn dead_in_the_water_anchor_uses_742_quarter_pip_damage_for_illusions() {
     s.hero(tide)
         .cast_on(AbilityId::DEAD_IN_THE_WATER, axe_target);
     s.wait_until(secs(1.0), "Anchor spawns", |s| {
-        s.try_controlled_unit(axe, |u| {
+        s.find_unit(axe, |u| {
             u.team == Team::Radiant
                 && u.hit_health.is_some()
                 && u.kind != UnitKind::Hero
@@ -66,7 +64,7 @@ fn dead_in_the_water_anchor_uses_742_quarter_pip_damage_for_illusions() {
         })
         .is_some()
     });
-    let anchor = s.controlled_unit(axe, |u| {
+    let anchor = s.require_unit(axe, |u| {
         u.team == Team::Radiant
             && u.hit_health.is_some()
             && u.kind != UnitKind::Hero
@@ -100,14 +98,14 @@ fn zeus_nimbus_uses_742_quarter_pip_damage_for_illusions() {
     let at = east(s.view(axe).pos, 200);
     s.hero(zeus).cast_on(AbilityId::NIMBUS, at);
     s.wait_until(secs(1.0), "Nimbus cloud spawns", |s| {
-        s.try_controlled_unit(axe, |u| {
+        s.find_unit(axe, |u| {
             u.team == Team::Radiant
                 && u.hit_health.is_some()
                 && u.effects.iter().any(|e| e.id == EffectId::ZEUS_CLOUD)
         })
         .is_some()
     });
-    let cloud = s.controlled_unit(axe, |u| {
+    let cloud = s.require_unit(axe, |u| {
         u.team == Team::Radiant
             && u.hit_health.is_some()
             && u.effects.iter().any(|e| e.id == EffectId::ZEUS_CLOUD)
@@ -124,19 +122,9 @@ fn zeus_nimbus_uses_742_quarter_pip_damage_for_illusions() {
 
 #[test]
 fn helm_of_the_hivemind_does_not_count_tempest_double() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::ARC_WARDEN,
-        7,
-        4,
-        "item_helm_of_the_hivemind",
-        None,
-        false,
-    );
     let (mut s, [aw, _axe]) = TestServer::builder()
         .arena_defaults()
         .seed(7)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::ARC_WARDEN)
                 .at(ARENA_WEST)
@@ -147,7 +135,7 @@ fn helm_of_the_hivemind_does_not_count_tempest_double() {
         .build();
     let helm = item_by_key("item_helm_of_the_hivemind").expect("Hivemind");
     s.hero(aw)
-        .craft_neutral_item(4, "item_helm_of_the_hivemind", None, false);
+        .equip_neutral(4, "item_helm_of_the_hivemind", None, false);
     let before = s.view(aw).max_hp;
     let aw_id = s.view(aw).id;
     s.hero(aw)
@@ -439,7 +427,8 @@ fn juggernaut_omnislash_does_not_target_enemy_towers() {
             SeatSpec::dire(HeroId::AXE),
         ])
         .build();
-    let (tower, tower_pos) = s.find_tower(axe, Team::Dire, false);
+    let tower = s.tower(axe, Team::Dire, 1, 1);
+    let tower_pos = s.unit_view(tower).pos;
     let tower_hp0 = s.unit_view(tower).hp;
     s.hero(axe).at(east(tower_pos, -140)).set_pools(1, 100);
     s.hero(jugg).at(east(tower_pos, -240));
@@ -515,7 +504,7 @@ fn shadow_demon_disruption_can_target_spirit_bear() {
         TestServer::arena_duel_at(HeroId::SHADOW_DEMON, HeroId::LONE_DRUID, 250);
     s.hero(sd).learn(AbilityId::DISRUPTION, 1);
     s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
-    let bear = s.controlled_unit(sd, |u| {
+    let bear = s.require_unit(sd, |u| {
         u.team == Team::Dire && u.kind == UnitKind::CreepHero
     });
     s.hero(sd)

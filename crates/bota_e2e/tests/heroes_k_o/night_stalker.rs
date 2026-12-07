@@ -335,6 +335,8 @@ fn midnight_feast_devours_creep_heals_on_attack_and_respects_break() {
     );
 
     // Break suppresses passive attack heal.
+    s.hero(ns).disarm_self(secs(1.2));
+    s.wait_for_status_end(ns, StatusFlags::DISARMED, secs(1.5));
     s.apply_silver_edge_break(ns);
     let hp_broken = s.view(ns).hp;
     let m1 = s.checkpoint();

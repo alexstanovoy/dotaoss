@@ -14,9 +14,10 @@ use bota_proto::{
 use crate::actor::SeatHandle;
 use crate::diag::format_duration;
 use crate::server::TestServer;
-use crate::{Checkpoint, EventSeq, IntoItem, IntoTalent, dist, ticks_to_duration};
-
-const DEFAULT_TICK_RATE: u16 = rules::TICKS_PER_SECOND as u16;
+use crate::{
+    ActorRef, Checkpoint, EventSeq, IntoActor, IntoInflictor, IntoItem, IntoTalent, dist,
+    ticks_to_duration,
+};
 
 /// One wire event recorded with its monotonic causal sequence number and simulation timestamp.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,18 +27,44 @@ pub struct DeliveredEvent {
     pub kind: EventKind,
 }
 
-/// Borrowed fluent wrapper over any visible [`UnitView`].
-///
-/// Implements [`Deref<Target = UnitView>`] so all wire fields (`pos`, `hp`, `mana`, `armor`,
-/// `attributes`, `effects`, `queue`, `cast`, `channel`, `neutral`, etc.) are accessed directly.
+/// Borrowed fluent wrapper over any visible [`UnitView`], carrying the match's `tick_rate`.
 #[derive(Clone, Copy)]
 pub struct UnitSnap<'a> {
     raw: &'a UnitView,
+    tick_rate: u16,
+}
+
+macro_rules! status_preds {
+    ($( $fn_name:ident => $flag:ident ),* $(,)?) => {
+        $(
+            #[must_use]
+            pub const fn $fn_name(&self) -> bool { self.has_status(StatusFlags::$flag) }
+        )*
+    };
+}
+
+macro_rules! try_and_expect {
+    ($( $try_vis:vis $try_fn:ident / $req_fn:ident ( $self:ident, $arg:ident : $ty:ty ) -> $ret:ty : $label:literal => $body:expr ),* $(,)?) => {
+        $(
+            #[must_use]
+            $try_vis fn $try_fn(&$self, $arg: $ty) -> Option<$ret> { $body }
+
+            #[track_caller]
+            #[must_use]
+            pub fn $req_fn(&self, $arg: $ty) -> $ret {
+                self.$try_fn($arg).unwrap_or_else(|| panic!(concat!($label, " {:?} missing on {:?}"), $arg, self.raw.id))
+            }
+        )*
+    };
+}
+
+fn collect_item_ids(slots: &[Option<ItemView>]) -> Vec<ItemId> {
+    slots.iter().flatten().map(|v| v.id).collect()
 }
 
 impl<'a> UnitSnap<'a> {
-    pub(crate) const fn new(raw: &'a UnitView) -> Self {
-        Self { raw }
+    pub(crate) const fn new(raw: &'a UnitView, tick_rate: u16) -> Self {
+        Self { raw, tick_rate }
     }
 
     #[must_use]
@@ -50,126 +77,51 @@ impl<'a> UnitSnap<'a> {
         self.raw.statuses.bits & flag_bit != 0
     }
 
-    #[must_use]
-    pub const fn is_stunned(&self) -> bool {
-        self.has_status(StatusFlags::STUNNED)
+    status_preds!(
+        is_stunned => STUNNED,
+        is_taunted => TAUNTED,
+        is_silenced => SILENCED,
+        is_rooted => ROOTED,
+        is_disarmed => DISARMED,
+        is_muted => MUTED,
+        is_hexed => HEXED,
+        is_broken => BROKEN,
+        is_invisible => INVISIBLE,
+        is_invulnerable => INVULNERABLE,
+        is_ethereal => ETHEREAL,
+        is_debuff_immune => DEBUFF_IMMUNE,
+        is_channeling => CHANNELLING,
+        is_casting => CASTING,
+        is_feared => FEARED,
+        is_leashed => LEASHED,
+        is_phased => PHASED,
+        is_out_of_game => OUT_OF_GAME,
+        is_untargetable => UNTARGETABLE,
+    );
+
+    fn dur(&self, ticks: u32) -> Duration {
+        ticks_to_duration(ticks, self.tick_rate)
     }
 
-    #[must_use]
-    pub const fn is_taunted(&self) -> bool {
-        self.has_status(StatusFlags::TAUNTED)
+    fn effects_of(&self, effect: EffectId) -> impl Iterator<Item = &EffectView> {
+        self.raw.effects.iter().filter(move |e| e.id == effect)
     }
-
-    #[must_use]
-    pub const fn is_silenced(&self) -> bool {
-        self.has_status(StatusFlags::SILENCED)
-    }
-
-    #[must_use]
-    pub const fn is_rooted(&self) -> bool {
-        self.has_status(StatusFlags::ROOTED)
-    }
-
-    #[must_use]
-    pub const fn is_disarmed(&self) -> bool {
-        self.has_status(StatusFlags::DISARMED)
-    }
-
-    #[must_use]
-    pub const fn is_muted(&self) -> bool {
-        self.has_status(StatusFlags::MUTED)
-    }
-
-    #[must_use]
-    pub const fn is_hexed(&self) -> bool {
-        self.has_status(StatusFlags::HEXED)
-    }
-
-    #[must_use]
-    pub const fn is_broken(&self) -> bool {
-        self.has_status(StatusFlags::BROKEN)
-    }
-
-    #[must_use]
-    pub const fn is_invisible(&self) -> bool {
-        self.has_status(StatusFlags::INVISIBLE)
-    }
-
-    #[must_use]
-    pub const fn is_invulnerable(&self) -> bool {
-        self.has_status(StatusFlags::INVULNERABLE)
-    }
-
-    #[must_use]
-    pub const fn is_ethereal(&self) -> bool {
-        self.has_status(StatusFlags::ETHEREAL)
-    }
-
-    #[must_use]
-    pub const fn is_debuff_immune(&self) -> bool {
-        self.has_status(StatusFlags::DEBUFF_IMMUNE)
-    }
-
-    #[must_use]
-    pub const fn is_magic_immune(&self) -> bool {
-        self.has_status(StatusFlags::MAGIC_IMMUNE)
-    }
-
-    #[must_use]
-    pub const fn is_channeling(&self) -> bool {
-        self.has_status(StatusFlags::CHANNELLING)
-    }
-
-    #[must_use]
-    pub const fn is_casting(&self) -> bool {
-        self.has_status(StatusFlags::CASTING)
-    }
-
-    #[must_use]
-    pub const fn is_feared(&self) -> bool {
-        self.has_status(StatusFlags::FEARED)
-    }
-
-    #[must_use]
-    pub const fn is_leashed(&self) -> bool {
-        self.has_status(StatusFlags::LEASHED)
-    }
-
-    #[must_use]
-    pub const fn is_phased(&self) -> bool {
-        self.has_status(StatusFlags::PHASED)
-    }
-
-    #[must_use]
-    pub const fn is_out_of_game(&self) -> bool {
-        self.has_status(StatusFlags::OUT_OF_GAME)
-    }
-
-    #[must_use]
-    pub const fn is_untargetable(&self) -> bool {
-        self.has_status(StatusFlags::UNTARGETABLE)
-    }
-
     #[must_use]
     pub fn has_effect(&self, effect: EffectId) -> bool {
-        self.raw.effects.iter().any(|e| e.id == effect)
+        self.effects_of(effect).next().is_some()
     }
-
     #[must_use]
     pub fn effect(&self, effect: EffectId) -> Option<EffectView> {
-        self.raw.effects.iter().find(|e| e.id == effect).copied()
+        self.effects_of(effect).next().copied()
     }
-
     #[must_use]
     pub fn effect_stacks(&self, effect: EffectId) -> Option<u32> {
         self.effect(effect).and_then(|e| e.stacks)
     }
-
     #[must_use]
     pub fn has_effect_from(&self, inflictor: Inflictor) -> bool {
         self.effect_from(inflictor).is_some()
     }
-
     #[must_use]
     pub fn effect_from(&self, inflictor: Inflictor) -> Option<EffectView> {
         self.raw
@@ -178,38 +130,95 @@ impl<'a> UnitSnap<'a> {
             .find(|e| e.inflictor == Some(inflictor))
             .copied()
     }
-
     #[must_use]
-    pub fn try_ability(&self, ability: AbilityId) -> Option<&'a AbilityView> {
-        self.raw.abilities.iter().find(|row| row.id == ability)
+    pub fn effect_duration(&self, effect: EffectId) -> Option<Duration> {
+        self.effect(effect)?.ticks_total.map(|t| self.dur(t))
+    }
+    #[must_use]
+    pub fn effect_remaining(&self, effect: EffectId) -> Option<Duration> {
+        self.effect(effect)?.ticks_left.map(|t| self.dur(t))
+    }
+    #[must_use]
+    pub fn effect_remaining_at_least(&self, min: Duration) -> Option<Duration> {
+        self.raw
+            .effects
+            .iter()
+            .filter_map(|e| e.ticks_left.map(|t| self.dur(t)))
+            .find(|&d| d >= min)
+    }
+    #[must_use]
+    pub fn effect_count(&self, effect: EffectId) -> usize {
+        self.effects_of(effect).count()
+    }
+    #[must_use]
+    pub fn effect_remainings(&self, effect: EffectId) -> Vec<Duration> {
+        self.effects_of(effect)
+            .filter_map(|e| e.ticks_left.map(|t| self.dur(t)))
+            .collect()
+    }
+    #[must_use]
+    pub fn effect_stack_count(&self, effect: EffectId) -> u32 {
+        self.effects_of(effect).map(|e| e.stacks.unwrap_or(1)).sum()
+    }
+    #[must_use]
+    pub fn cast_remaining(&self) -> Option<Duration> {
+        self.raw.cast.map(|c| self.dur(c.goes_off_in))
+    }
+    #[must_use]
+    pub fn channel_elapsed(&self) -> Option<Duration> {
+        self.raw.channel.map(|c| self.dur(c.elapsed))
     }
 
-    #[track_caller]
-    #[must_use]
-    pub fn ability(&self, ability: AbilityId) -> &'a AbilityView {
-        self.try_ability(ability)
-            .unwrap_or_else(|| panic!("unit {:?} lacks ability {ability:?}", self.raw.id))
-    }
+    try_and_expect!(
+        pub try_ability / ability(self, ab: AbilityId) -> &'a AbilityView : "ability"
+            => self.raw.abilities.iter().find(|r| r.id == ab),
+        pub try_ability_slot / ability_slot(self, ab: AbilityId) -> AbilitySlot : "ability"
+            => self.raw.abilities.iter().position(|r| r.id == ab).map(|i| AbilitySlot(i as u8)),
+        pub try_ability_mana_cost / ability_mana_cost(self, ab: AbilityId) -> i32 : "mana cost of"
+            => self.try_ability(ab).and_then(|a| a.mana_cost),
+        pub(crate) try_ability_range / ability_range(self, ab: AbilityId) -> i32 : "cast range of"
+            => self.try_ability(ab).and_then(|a| a.range),
+    );
 
     #[must_use]
     pub fn ability_level(&self, ability: AbilityId) -> Option<u8> {
         self.try_ability(ability).and_then(|ab| ab.level)
     }
-
     #[must_use]
     pub fn ability_ready(&self, ability: AbilityId) -> bool {
         self.try_ability(ability)
             .is_some_and(|ab| ab.cooldown_left == 0)
     }
-
     #[must_use]
     pub fn ability_bar(&self) -> Vec<AbilityId> {
         self.raw.abilities.iter().map(|row| row.id).collect()
     }
+    #[must_use]
+    pub fn ability_cooldown_remaining(&self, ability: AbilityId) -> Duration {
+        self.dur(self.try_ability(ability).map_or(0, |a| a.cooldown_left))
+    }
+    #[must_use]
+    pub fn ability_charge_restore_remaining(&self, ability: AbilityId) -> Duration {
+        self.dur(
+            self.try_ability(ability)
+                .map_or(0, |a| a.charge_restore_left),
+        )
+    }
+    #[must_use]
+    pub fn ability_charges(&self, ability: AbilityId) -> u8 {
+        self.try_ability(ability).map_or(0, |a| a.charges)
+    }
+    #[must_use]
+    pub fn ability_on(&self, ability: AbilityId) -> bool {
+        self.try_ability(ability).is_some_and(|a| a.on)
+    }
 
-    /// Searches inventory, backpack, and the dedicated town portal slot for `item`.
-    /// (Neutral artifacts live on `self.neutral` as `NeutralEquipmentView`; [`Self::has_item`]
-    /// checks inventory, backpack, town portal, AND neutral slots.)
+    fn neutral_cd(&self, id: ItemId) -> Option<u32> {
+        self.raw
+            .neutral
+            .filter(|n| n.artifact == id)
+            .map(|n| n.cooldown_left)
+    }
     #[must_use]
     pub fn try_item(&self, item: impl IntoItem) -> Option<&'a ItemView> {
         let id = item.resolve_item();
@@ -217,32 +226,22 @@ impl<'a> UnitSnap<'a> {
             .items
             .iter()
             .flatten()
-            .find(|held| held.id == id)
+            .find(|h| h.id == id)
             .or_else(|| self.raw.town_portal.as_ref().filter(|tp| tp.id == id))
     }
-
-    /// Returns true if `item` is held in inventory, backpack, town portal, or neutral artifact slot.
     #[must_use]
     pub fn has_item(&self, item: impl IntoItem) -> bool {
         let id = item.resolve_item();
-        self.try_item(id).is_some()
-            || self
-                .raw
-                .neutral
-                .is_some_and(|neutral| neutral.artifact == id)
+        self.try_item(id).is_some() || self.neutral_cd(id).is_some()
     }
-
     #[must_use]
     pub fn item_ready(&self, item: impl IntoItem) -> bool {
         let id = item.resolve_item();
-        if let Some(held) = self.try_item(id) {
-            return held.cooldown_left == 0 && held.mute_left == 0;
-        }
-        self.raw
-            .neutral
-            .is_some_and(|n| n.artifact == id && n.cooldown_left == 0)
+        self.try_item(id).map_or_else(
+            || self.neutral_cd(id) == Some(0),
+            |h| h.cooldown_left == 0 && h.mute_left == 0,
+        )
     }
-
     #[track_caller]
     #[must_use]
     pub fn item(&self, item: impl IntoItem) -> &'a ItemView {
@@ -250,75 +249,6 @@ impl<'a> UnitSnap<'a> {
         self.try_item(id)
             .unwrap_or_else(|| panic!("unit {:?} lacks item {id:?}", self.raw.id))
     }
-
-    /// Total configured duration of the first matching `effect`.
-    #[must_use]
-    pub fn effect_duration(&self, effect: EffectId) -> Option<Duration> {
-        self.effect(effect)
-            .and_then(|e| e.ticks_total)
-            .map(|t| ticks_to_duration(t, DEFAULT_TICK_RATE))
-    }
-
-    /// Remaining duration of the first matching `effect`.
-    #[must_use]
-    pub fn effect_remaining(&self, effect: EffectId) -> Option<Duration> {
-        self.effect(effect)
-            .and_then(|e| e.ticks_left)
-            .map(|t| ticks_to_duration(t, DEFAULT_TICK_RATE))
-    }
-
-    /// First timed effect's remaining [`Duration`] that is at least `min`.
-    #[must_use]
-    pub fn effect_remaining_at_least(&self, min: Duration) -> Option<Duration> {
-        self.raw
-            .effects
-            .iter()
-            .filter_map(|e| {
-                e.ticks_left
-                    .map(|t| ticks_to_duration(t, DEFAULT_TICK_RATE))
-            })
-            .find(|&d| d >= min)
-    }
-
-    /// Number of active modifier instances carrying `effect`.
-    #[must_use]
-    pub fn effect_count(&self, effect: EffectId) -> usize {
-        self.raw.effects.iter().filter(|e| e.id == effect).count()
-    }
-
-    /// Remaining durations of every active modifier instance carrying `effect`.
-    #[must_use]
-    pub fn effect_remainings(&self, effect: EffectId) -> Vec<Duration> {
-        self.raw
-            .effects
-            .iter()
-            .filter(|e| e.id == effect)
-            .filter_map(|e| {
-                e.ticks_left
-                    .map(|t| ticks_to_duration(t, DEFAULT_TICK_RATE))
-            })
-            .collect()
-    }
-
-    /// Sum of stacks across all active modifier instances carrying `effect` (unstacked counts as 1).
-    #[must_use]
-    pub fn effect_stack_count(&self, effect: EffectId) -> u32 {
-        self.raw
-            .effects
-            .iter()
-            .filter(|e| e.id == effect)
-            .map(|e| e.stacks.unwrap_or(1))
-            .sum()
-    }
-
-    /// Remaining cooldown on `ability` (zero when ready or absent).
-    #[must_use]
-    pub fn ability_cooldown_remaining(&self, ability: AbilityId) -> Duration {
-        let ticks = self.try_ability(ability).map_or(0, |a| a.cooldown_left);
-        ticks_to_duration(ticks, DEFAULT_TICK_RATE)
-    }
-
-    /// Remaining cooldown on `item` across inventory, backpack, town portal, and neutral slots.
     #[track_caller]
     #[must_use]
     pub fn item_cooldown(&self, item: impl IntoItem) -> Duration {
@@ -326,94 +256,39 @@ impl<'a> UnitSnap<'a> {
         let ticks = self
             .try_item(id)
             .map(|i| i.cooldown_left)
-            .or_else(|| {
-                self.raw
-                    .neutral
-                    .filter(|n| n.artifact == id)
-                    .map(|n| n.cooldown_left)
-            })
+            .or_else(|| self.neutral_cd(id))
             .unwrap_or(0);
-        ticks_to_duration(ticks, DEFAULT_TICK_RATE)
+        self.dur(ticks)
     }
-
-    /// Remaining cooldown on the equipped neutral artifact (zero when none or ready).
     #[must_use]
     pub fn neutral_cooldown_remaining(&self) -> Duration {
-        ticks_to_duration(
-            self.raw.neutral.map_or(0, |n| n.cooldown_left),
-            DEFAULT_TICK_RATE,
-        )
+        self.dur(self.raw.neutral.map_or(0, |n| n.cooldown_left))
     }
-
-    /// Remaining backpack mute duration on `item`.
     #[must_use]
     pub fn item_mute(&self, item: impl IntoItem) -> Duration {
-        let ticks = self.try_item(item).map_or(0, |v| v.mute_left);
-        ticks_to_duration(ticks, DEFAULT_TICK_RATE)
+        self.dur(self.try_item(item).map_or(0, |v| v.mute_left))
     }
-
-    /// Remaining charge-restore duration on `ability` (zero when not recharging or absent).
-    #[must_use]
-    pub fn ability_charge_restore_remaining(&self, ability: AbilityId) -> Duration {
-        let ticks = self
-            .try_ability(ability)
-            .map_or(0, |a| a.charge_restore_left);
-        ticks_to_duration(ticks, DEFAULT_TICK_RATE)
-    }
-
-    /// Current available charges on `ability` (0 if absent).
-    #[must_use]
-    pub fn ability_charges(&self, ability: AbilityId) -> u8 {
-        self.try_ability(ability).map_or(0, |a| a.charges)
-    }
-
-    /// Current charges on `item` (`0` if absent or chargeless).
     #[must_use]
     pub fn item_charges(&self, item: impl IntoItem) -> u8 {
         self.try_item(item).and_then(|v| v.charges).unwrap_or(0)
     }
-
-    /// HUD [`AbilitySlot`] holding `ability`, if present.
-    #[must_use]
-    pub fn try_ability_slot(&self, ability: AbilityId) -> Option<AbilitySlot> {
-        self.raw
-            .abilities
-            .iter()
-            .position(|a| a.id == ability)
-            .map(|idx| AbilitySlot(u8::try_from(idx).expect("ability slot fits u8")))
-    }
-
-    /// HUD [`AbilitySlot`] holding `ability` (panics if absent).
-    #[track_caller]
-    #[must_use]
-    pub fn ability_slot(&self, ability: AbilityId) -> AbilitySlot {
-        self.try_ability_slot(ability)
-            .unwrap_or_else(|| panic!("unit {:?} lacks ability {ability:?}", self.raw.id))
-    }
-
-    /// First [`ItemSlot`] (inventory `0..6`, backpack `6..9`, TP slot, or neutral slot) holding `item`.
     #[track_caller]
     #[must_use]
     pub fn slot_of(&self, item: impl IntoItem) -> Option<ItemSlot> {
         let want = item.resolve_item();
-        if let Some(pos) = self
-            .raw
+        self.raw
             .items
             .iter()
-            .position(|slot| slot.is_some_and(|v| v.id == want))
-        {
-            return Some(ItemSlot(u8::try_from(pos).expect("item slot fits u8")));
-        }
-        if self.raw.town_portal.is_some_and(|tp| tp.id == want) {
-            return Some(ItemSlot::TOWN_PORTAL);
-        }
-        if self.raw.neutral.is_some_and(|n| n.artifact == want) {
-            return Some(ItemSlot::NEUTRAL);
-        }
-        None
+            .position(|s| s.is_some_and(|v| v.id == want))
+            .map(|p| ItemSlot(p as u8))
+            .or_else(|| {
+                self.raw
+                    .town_portal
+                    .is_some_and(|tp| tp.id == want)
+                    .then_some(ItemSlot::TOWN_PORTAL)
+            })
+            .or_else(|| self.neutral_cd(want).map(|_| ItemSlot::NEUTRAL))
     }
-
-    /// [`ItemSlot`] holding `item` (panics if absent).
     #[track_caller]
     #[must_use]
     pub fn item_slot(&self, item: impl IntoItem) -> ItemSlot {
@@ -421,150 +296,72 @@ impl<'a> UnitSnap<'a> {
         self.slot_of(id)
             .unwrap_or_else(|| panic!("unit {:?} lacks item {id:?}", self.raw.id))
     }
-
-    /// Wire [`ItemView`] at `slot` (inventory/backpack `0..9` or TP slot).
     #[must_use]
     pub fn item_in(&self, slot: ItemSlot) -> Option<&'a ItemView> {
         if slot == ItemSlot::TOWN_PORTAL {
-            return self.raw.town_portal.as_ref();
+            self.raw.town_portal.as_ref()
+        } else {
+            self.raw
+                .items
+                .get(usize::from(slot.0))
+                .and_then(Option::as_ref)
         }
-        self.raw
-            .items
-            .get(usize::from(slot.0))
-            .and_then(Option::as_ref)
     }
-
-    /// All item IDs currently in the 6 main inventory slots (`0..6`).
     #[must_use]
     pub fn bag_item_ids(&self) -> Vec<ItemId> {
-        self.raw
-            .items
-            .iter()
-            .take(bota_proto::INVENTORY_SLOTS)
-            .flatten()
-            .map(|v| v.id)
-            .collect()
+        collect_item_ids(&self.raw.items[..bota_proto::INVENTORY_SLOTS.min(self.raw.items.len())])
     }
-
-    /// All item IDs currently in the 3 backpack slots (`6..9`).
     #[must_use]
     pub fn backpack_item_ids(&self) -> Vec<ItemId> {
-        self.raw
-            .items
-            .iter()
-            .skip(bota_proto::INVENTORY_SLOTS)
-            .take(bota_proto::BACKPACK_SLOTS)
-            .flatten()
-            .map(|v| v.id)
-            .collect()
+        let start = bota_proto::INVENTORY_SLOTS.min(self.raw.items.len());
+        let end = (start + bota_proto::BACKPACK_SLOTS).min(self.raw.items.len());
+        collect_item_ids(&self.raw.items[start..end])
     }
-
-    /// Total count of stacks of `item` across bag + backpack + TP slot.
     #[must_use]
     pub fn count_item(&self, item: impl IntoItem) -> usize {
-        let want = item.resolve_item();
+        let w = item.resolve_item();
         self.raw
             .items
             .iter()
             .flatten()
-            .filter(|v| v.id == want)
+            .filter(|v| v.id == w)
             .count()
-            + usize::from(self.raw.town_portal.is_some_and(|tp| tp.id == want))
+            + usize::from(self.raw.town_portal.is_some_and(|tp| tp.id == w))
     }
-
-    /// Current mana cost of `ability`, if visible on this view.
-    #[must_use]
-    pub fn try_ability_mana_cost(&self, ability: AbilityId) -> Option<i32> {
-        self.try_ability(ability).and_then(|a| a.mana_cost)
+    fn sum_barriers(&self, pred: impl Fn(&bota_proto::BarrierView) -> bool) -> u32 {
+        self.raw
+            .barriers
+            .iter()
+            .filter(|b| pred(b))
+            .map(|b| b.remaining)
+            .sum()
     }
-
-    /// Current mana cost of `ability` (panics if hidden or absent).
-    #[track_caller]
-    #[must_use]
-    pub fn ability_mana_cost(&self, ability: AbilityId) -> i32 {
-        self.try_ability_mana_cost(ability)
-            .unwrap_or_else(|| panic!("mana cost of {ability:?} missing on unit {:?}", self.raw.id))
-    }
-
-    /// Current cast range of `ability`, if visible on this view.
-    #[must_use]
-    pub fn try_ability_range(&self, ability: AbilityId) -> Option<i32> {
-        self.try_ability(ability).and_then(|a| a.range)
-    }
-
-    /// Current cast range of `ability` (panics if hidden or absent).
-    #[track_caller]
-    #[must_use]
-    pub fn ability_range(&self, ability: AbilityId) -> i32 {
-        self.try_ability_range(ability).unwrap_or_else(|| {
-            panic!(
-                "cast range of {ability:?} missing on unit {:?}",
-                self.raw.id
-            )
-        })
-    }
-
-    /// Whether toggle/autocast `ability` is currently switched on.
-    #[must_use]
-    pub fn ability_on(&self, ability: AbilityId) -> bool {
-        self.try_ability(ability).is_some_and(|a| a.on)
-    }
-
-    /// Remaining damage absorption across active barriers tagged with `effect`.
     #[must_use]
     pub fn barrier_remaining(&self, effect: EffectId) -> u32 {
-        self.raw
-            .barriers
-            .iter()
-            .filter(|b| b.effect == Some(effect))
-            .map(|b| b.remaining)
-            .sum()
+        self.sum_barriers(|b| b.effect == Some(effect))
     }
-
-    /// Remaining damage absorption across active barriers of `kind`.
     #[must_use]
     pub fn barrier_of_kind(&self, kind: BarrierKind) -> u32 {
-        self.raw
-            .barriers
-            .iter()
-            .filter(|b| b.kind == kind)
-            .map(|b| b.remaining)
-            .sum()
+        self.sum_barriers(|b| b.kind == kind)
     }
-
-    /// Remaining damage absorption across all active barriers.
     #[must_use]
     pub fn barrier_total(&self) -> u32 {
-        self.raw.barriers.iter().map(|b| b.remaining).sum()
+        self.sum_barriers(|_| true)
     }
-
-    /// Magic resistance in basis points (`10_000` = 100%), rounded to the nearest bp.
     #[must_use]
     pub fn magic_resist_bp(&self) -> i32 {
         let one = i64::from(Fixed::ONE.raw);
-        let half = one / 2;
         let scaled = i64::from(self.raw.magic_resist.raw) * 10_000;
-        let rounded = if scaled >= 0 {
-            scaled + half
-        } else {
-            scaled - half
-        };
-        (rounded / one) as i32
+        ((scaled + if scaled >= 0 { one / 2 } else { -(one / 2) }) / one) as i32
     }
-
-    /// Euclidean distance from this unit's position to `other` in game units.
     #[must_use]
     pub fn dist_to(&self, other: Vec2) -> f64 {
         dist(self.raw.pos, other)
     }
-
-    /// Current movement speed as `f64`.
     #[must_use]
     pub fn move_speed_f64(&self) -> f64 {
         f64::from(self.raw.move_speed.to_f32())
     }
-
-    /// Whether this unit is currently undergoing forced movement.
     #[must_use]
     pub fn is_forced_moving(&self) -> bool {
         self.raw.forced.is_some()
@@ -573,7 +370,6 @@ impl<'a> UnitSnap<'a> {
 
 impl Deref for UnitSnap<'_> {
     type Target = UnitView;
-
     fn deref(&self) -> &Self::Target {
         self.raw
     }
@@ -588,64 +384,46 @@ pub struct HeroSnap<'a> {
 }
 
 impl<'a> HeroSnap<'a> {
-    pub(crate) const fn new(raw: &'a UnitView, world: &'a WorldView, seat: SeatHandle) -> Self {
+    pub(crate) const fn new(
+        raw: &'a UnitView,
+        world: &'a WorldView,
+        seat: SeatHandle,
+        tick_rate: u16,
+    ) -> Self {
         Self {
-            unit: UnitSnap::new(raw),
+            unit: UnitSnap::new(raw, tick_rate),
             world,
             seat,
         }
     }
 
-    /// Every allied illusion of `hero` (`u.is_illusion == true`, excluding real clones/doubles).
     pub fn allied_illusions_of(&self, hero: HeroId) -> impl Iterator<Item = UnitSnap<'a>> {
-        let (own_id, own_team) = (self.unit.id, self.seat.team);
+        let (id, team, rate) = (self.unit.id, self.seat.team, self.unit.tick_rate);
         self.world
             .units
             .iter()
-            .filter(move |u| {
-                u.id != own_id && u.team == own_team && u.is_illusion && u.hero == Some(hero)
-            })
-            .map(UnitSnap::new)
+            .filter(move |u| u.id != id && u.team == team && u.is_illusion && u.hero == Some(hero))
+            .map(move |u| UnitSnap::new(u, rate))
     }
 
-    /// Every allied summon whose `summoned_by == Some(inflictor)`.
     pub fn allied_summons_by(&self, inflictor: Inflictor) -> impl Iterator<Item = UnitSnap<'a>> {
-        let (own_id, own_team) = (self.unit.id, self.seat.team);
+        let (id, team, rate) = (self.unit.id, self.seat.team, self.unit.tick_rate);
         self.world
             .units
             .iter()
-            .filter(move |u| {
-                u.id != own_id && u.team == own_team && u.summoned_by == Some(inflictor)
-            })
-            .map(UnitSnap::new)
-    }
-
-    /// Every allied unit (excluding this hero) matching `pred`.
-    pub fn allied_units_matching(
-        &self,
-        pred: impl Fn(&UnitView) -> bool + 'a,
-    ) -> impl Iterator<Item = UnitSnap<'a>> {
-        let (own_id, own_team) = (self.unit.id, self.seat.team);
-        self.world
-            .units
-            .iter()
-            .filter(move |u| u.id != own_id && u.team == own_team && pred(u))
-            .map(UnitSnap::new)
+            .filter(move |u| u.id != id && u.team == team && u.summoned_by == Some(inflictor))
+            .map(move |u| UnitSnap::new(u, rate))
     }
 }
 
 impl<'a> Deref for HeroSnap<'a> {
     type Target = UnitSnap<'a>;
-
     fn deref(&self) -> &Self::Target {
         &self.unit
     }
 }
 
 /// Borrowed fluent wrapper over a seat's [`PlayerView`].
-///
-/// Implements [`Deref<Target = PlayerView>`] for direct access to `level`, `xp`, `kills`,
-/// `deaths`, `respawn_left`, `stash`, `kit`, `buyback`, `upgrades`, etc.
 #[derive(Clone, Copy)]
 pub struct PlayerSnap<'a> {
     raw: &'a PlayerView,
@@ -661,45 +439,42 @@ impl<'a> PlayerSnap<'a> {
             tick_rate,
         }
     }
-
     #[must_use]
     pub const fn as_view(self) -> &'a PlayerView {
         self.raw
     }
-
     #[track_caller]
     #[must_use]
     pub fn gold(&self) -> i32 {
         self.raw.gold.expect("player gold hidden")
     }
-
+    #[track_caller]
+    #[must_use]
+    pub fn reliable_gold(&self) -> i32 {
+        self.raw.reliable_gold.expect("player reliable_gold hidden")
+    }
     #[must_use]
     pub fn has_scepter_blessing(&self) -> bool {
         self.raw.upgrades.is_some_and(|u| u.scepter_blessing)
     }
-
     #[must_use]
     pub fn has_shard(&self) -> bool {
         self.raw.upgrades.is_some_and(|u| u.shard)
     }
-
     #[must_use]
     pub fn is_reincarnating(&self) -> bool {
         self.raw.kit.as_ref().is_some_and(|k| k.reincarnating)
     }
-
     #[must_use]
     pub fn buyback_cost(&self) -> Option<i32> {
         self.raw.buyback.map(|b| b.cost)
     }
-
     #[must_use]
     pub fn is_buyback_ready(&self) -> bool {
         self.raw
             .buyback
             .is_some_and(|b| b.ready_at <= self.current_tick)
     }
-
     #[must_use]
     pub fn buyback_cooldown_remaining(&self) -> Duration {
         let left = self
@@ -708,50 +483,24 @@ impl<'a> PlayerSnap<'a> {
             .map_or(0, |b| b.ready_at.saturating_sub(self.current_tick));
         ticks_to_duration(left, self.tick_rate)
     }
-
     #[must_use]
     pub fn respawn_remaining(&self) -> Duration {
         ticks_to_duration(self.raw.respawn_left, self.tick_rate)
     }
-
     #[must_use]
     pub fn death_time(&self) -> Option<Duration> {
         self.raw
             .death_time
             .map(|t| ticks_to_duration(t, self.tick_rate))
     }
-
-    /// Reliable gold pool (panics if hidden).
-    #[track_caller]
-    #[must_use]
-    pub fn reliable_gold(&self) -> i32 {
-        self.raw.reliable_gold.expect("player reliable_gold hidden")
-    }
-
-    /// All item IDs currently sitting in the seat's 6 stash slots.
     #[must_use]
     pub fn stash_item_ids(&self) -> Vec<ItemId> {
-        self.raw
-            .stash
-            .as_deref()
-            .unwrap_or(&[])
-            .iter()
-            .flatten()
-            .map(|v| v.id)
-            .collect()
+        collect_item_ids(self.raw.stash.as_deref().unwrap_or(&[]))
     }
-
-    /// Wire [`ItemView`] at stash index `0..6`.
     #[must_use]
     pub fn stash_slot(&self, idx: usize) -> Option<&'a ItemView> {
-        self.raw
-            .stash
-            .as_deref()
-            .and_then(|s| s.get(idx))
-            .and_then(Option::as_ref)
+        self.raw.stash.as_deref()?.get(idx)?.as_ref()
     }
-
-    /// Wire [`ItemSlot`] for the first stash entry holding `item`.
     #[must_use]
     pub fn stash_slot_of(&self, item: impl IntoItem) -> Option<ItemSlot> {
         let want = item.resolve_item();
@@ -760,12 +509,9 @@ impl<'a> PlayerSnap<'a> {
             .stash
             .as_deref()?
             .iter()
-            .position(|slot| slot.is_some_and(|v| v.id == want))?;
-        let raw_idx = bota_proto::HERO_ITEM_SLOTS + pos;
-        Some(ItemSlot(u8::try_from(raw_idx).expect("stash slot fits u8")))
+            .position(|s| s.is_some_and(|v| v.id == want))?;
+        Some(ItemSlot((bota_proto::HERO_ITEM_SLOTS + pos) as u8))
     }
-
-    /// Remaining backpack grace duration for backpack index `0..3`.
     #[must_use]
     pub fn backpack_grace_left(&self, bp_idx: usize) -> Duration {
         let ticks = self
@@ -775,28 +521,14 @@ impl<'a> PlayerSnap<'a> {
             .map_or(0, u32::from);
         ticks_to_duration(ticks, self.tick_rate)
     }
-
-    /// Remaining respawn duration of this seat's dead courier (`Duration::ZERO` when standing).
     #[must_use]
     pub fn courier_respawn(&self) -> Duration {
-        let ticks = self.raw.courier_respawn_left.unwrap_or(0);
-        ticks_to_duration(ticks, self.tick_rate)
+        ticks_to_duration(self.raw.courier_respawn_left.unwrap_or(0), self.tick_rate)
     }
-
-    /// Item IDs carried by a dead courier (`courier_bag`).
     #[must_use]
     pub fn dead_courier_item_ids(&self) -> Vec<ItemId> {
-        self.raw
-            .courier_bag
-            .as_deref()
-            .unwrap_or(&[])
-            .iter()
-            .flatten()
-            .map(|v| v.id)
-            .collect()
+        collect_item_ids(self.raw.courier_bag.as_deref().unwrap_or(&[]))
     }
-
-    /// Whether `slot` is marked sellable in the dead hero's [`bota_proto::Kit::sellable_slots`].
     #[must_use]
     pub fn dead_slot_sellable(&self, slot: ItemSlot) -> bool {
         let bit = 1u32.checked_shl(u32::from(slot.0)).unwrap_or(0);
@@ -809,16 +541,12 @@ impl<'a> PlayerSnap<'a> {
 
 impl Deref for PlayerSnap<'_> {
     type Target = PlayerView;
-
     fn deref(&self) -> &Self::Target {
         self.raw
     }
 }
 
 /// Fog-filtered team perspective wrapper for live and replayed snapshots.
-///
-/// Implements [`Deref<Target = WorldView>`] for direct access to `projectiles`, `ground_zones`,
-/// `planted_trees`, `felled_trees`, `aggro`, `stock`, `glyphs`, `runes`, `pools`, `lairs`, etc.
 #[derive(Clone, Copy)]
 pub struct TeamView<'a> {
     raw: &'a WorldView,
@@ -833,67 +561,47 @@ impl<'a> TeamView<'a> {
             tick_rate: rules::TICKS_PER_SECOND as u16,
         }
     }
-
     pub(crate) const fn with_rate(raw: &'a WorldView, tick_rate: u16) -> Self {
         Self { raw, tick_rate }
     }
-
     #[must_use]
     pub const fn as_view(self) -> &'a WorldView {
         self.raw
     }
-
     pub fn units(&self) -> impl Iterator<Item = UnitSnap<'a>> {
-        self.raw.units.iter().map(UnitSnap::new)
+        let rate = self.tick_rate;
+        self.raw.units.iter().map(move |u| UnitSnap::new(u, rate))
     }
-
     #[must_use]
     pub fn unit(&self, id: EntityId) -> Option<UnitSnap<'a>> {
-        self.raw.unit(id).map(UnitSnap::new)
+        self.raw.unit(id).map(|u| UnitSnap::new(u, self.tick_rate))
     }
-
-    /// Finds the first visible non-illusion hero matching `hero`.
     #[must_use]
     pub fn hero(&self, hero: HeroId) -> Option<UnitSnap<'a>> {
-        self.raw
-            .units
-            .iter()
+        self.units()
             .find(|u| u.hero == Some(hero) && !u.is_illusion)
-            .map(UnitSnap::new)
     }
-
-    /// Finds the primary standing hero unit of `seat` in this view, if visible.
     #[must_use]
     pub fn seat_hero(&self, seat: SeatHandle) -> Option<UnitSnap<'a>> {
-        let id = self.raw.player(SlotId(seat.seat))?.unit?;
-        self.unit(id)
+        self.unit(self.raw.player(SlotId(seat.seat))?.unit?)
     }
-
     #[must_use]
     pub fn player(&self, slot: SlotId) -> Option<PlayerSnap<'a>> {
         self.raw
             .player(slot)
             .map(|p| PlayerSnap::new(p, self.raw.tick, self.tick_rate))
     }
-
     #[must_use]
     pub fn seat_player(&self, seat: SeatHandle) -> Option<PlayerSnap<'a>> {
         self.player(SlotId(seat.seat))
     }
-
     pub fn units_of_hero(&self, hero: HeroId) -> impl Iterator<Item = UnitSnap<'a>> {
-        self.raw
-            .units
-            .iter()
-            .filter(move |u| u.hero == Some(hero))
-            .map(UnitSnap::new)
+        self.units().filter(move |u| u.hero == Some(hero))
     }
-
     #[must_use]
     pub fn hero_ability_bar(&self, hero: HeroId) -> Option<Vec<AbilityId>> {
         self.hero(hero).map(|u| u.ability_bar())
     }
-
     #[must_use]
     pub fn talents_of(&self, seat: SeatHandle) -> Option<Talents> {
         self.raw
@@ -902,7 +610,6 @@ impl<'a> TeamView<'a> {
             .find(|t| t.slot == SlotId(seat.seat))
             .map(|t| t.learned)
     }
-
     #[track_caller]
     #[must_use]
     pub fn has_talent(&self, seat: SeatHandle, talent: impl IntoTalent) -> bool {
@@ -910,67 +617,216 @@ impl<'a> TeamView<'a> {
         self.talents_of(seat)
             .is_some_and(|learned| learned.has(slot))
     }
-
     pub fn neutral_creeps(&self, kind: NeutralKind) -> impl Iterator<Item = UnitSnap<'a>> {
-        let target_id = kind.id();
-        self.raw
-            .units
-            .iter()
-            .filter(move |u| u.neutral_creep == Some(target_id))
-            .map(UnitSnap::new)
+        let id = kind.id();
+        self.units().filter(move |u| u.neutral_creep == Some(id))
     }
-
     #[must_use]
     pub fn rune_of_kind(&self, kind: RuneKind) -> Option<&'a RuneView> {
         self.raw.runes.iter().find(|r| r.kind == kind)
     }
-
-    /// Shop stock row for `team` and `item`.
     #[must_use]
     pub fn stock_of(&self, team: Team, item: impl IntoItem) -> Option<&'a StockView> {
-        let want = item.resolve_item();
+        let w = item.resolve_item();
         self.raw
             .stock
             .iter()
-            .find(|s| s.team == team && s.item == want)
+            .find(|s| s.team == team && s.item == w)
     }
-
-    /// First ground loot entity matching `item`.
     #[must_use]
     pub fn loot_of(&self, item: impl IntoItem) -> Option<&'a LootView> {
-        let want = item.resolve_item();
-        self.raw.loot.iter().find(|l| l.item == want)
+        let w = item.resolve_item();
+        self.raw.loot.iter().find(|l| l.item == w)
     }
-
-    /// First visible building/unit of `team` and `kind`.
     #[must_use]
     pub fn building_of(&self, team: Team, kind: UnitKind) -> Option<UnitSnap<'a>> {
         self.units().find(|u| u.team == team && u.kind == kind)
+    }
+    #[must_use]
+    pub fn ground_zone_remaining(&self, ability: AbilityId) -> Option<Duration> {
+        self.raw
+            .ground_zones
+            .iter()
+            .find(|z| z.ability == ability)
+            .map(|z| ticks_to_duration(z.remaining_ticks, self.tick_rate))
     }
 }
 
 impl Deref for TeamView<'_> {
     type Target = WorldView;
-
     fn deref(&self) -> &Self::Target {
         self.raw
     }
 }
 
-/// Filter over wire entity sets (all handles observed for a seat, or a single explicit handle).
-#[derive(Clone, Copy)]
+// --- Entity Filters, Causal Ordering & Generic EventQuery Engine ---
+
+#[derive(Clone, Copy, Default)]
 enum EntityFilter<'a> {
+    #[default]
     Any,
     One(EntityId),
     Set(&'a [EntityId]),
 }
 
-impl EntityFilter<'_> {
+impl<'a> EntityFilter<'a> {
     fn matches(self, id: EntityId) -> bool {
         match self {
             Self::Any => true,
             Self::One(want) => id == want,
             Self::Set(ids) => ids.contains(&id),
+        }
+    }
+
+    fn matches_opt(self, id: Option<EntityId>) -> bool {
+        match self {
+            Self::Any => true,
+            f => id.is_some_and(|x| f.matches(x)),
+        }
+    }
+
+    #[track_caller]
+    fn seat(server: &'a TestServer, viewer: SeatHandle, seat: SeatHandle) -> Self {
+        let ids = server.known_entities_of_seat(viewer.index(), seat);
+        assert!(
+            !ids.is_empty(),
+            "bota_testkit: seat {} has never observed seat {} ({:?}) in wire views \
+             (query events_for(victim) or enable vision)",
+            viewer.seat,
+            seat.seat,
+            seat.hero
+        );
+        Self::Set(ids)
+    }
+
+    #[track_caller]
+    fn actor(server: &'a TestServer, viewer: SeatHandle, actor: impl IntoActor) -> Self {
+        match actor.into_actor() {
+            ActorRef::Seat(s) => Self::seat(server, viewer, s),
+            ActorRef::Unit(u) => Self::One(
+                server
+                    .try_resolve_unit_entity(viewer.index(), u)
+                    .unwrap_or(u.id()),
+            ),
+        }
+    }
+}
+
+/// Composable causal event matcher for [`EventLog::assert_order`].
+#[derive(Clone, Copy)]
+pub enum CausalEvent {
+    Cast(SeatHandle, AbilityId),
+    ItemUsed(SeatHandle, ItemId),
+    AttackLaunched(SeatHandle),
+    Damaged {
+        victim: ActorRef,
+        inflictor: Option<Inflictor>,
+    },
+    DamagedAny(ActorRef),
+    Healed {
+        target: ActorRef,
+        inflictor: Option<Inflictor>,
+    },
+    Missed(SeatHandle),
+    Died(ActorRef),
+    Matching(&'static str, fn(&EventKind) -> bool),
+}
+
+impl CausalEvent {
+    #[must_use]
+    pub const fn cast(seat: SeatHandle, ab: AbilityId) -> Self {
+        Self::Cast(seat, ab)
+    }
+    #[track_caller]
+    #[must_use]
+    pub fn item_used(seat: SeatHandle, it: impl IntoItem) -> Self {
+        Self::ItemUsed(seat, it.resolve_item())
+    }
+    #[must_use]
+    pub const fn attack_launched(seat: SeatHandle) -> Self {
+        Self::AttackLaunched(seat)
+    }
+    #[must_use]
+    pub fn damaged(v: impl IntoActor, inf: impl IntoInflictor) -> Self {
+        Self::Damaged {
+            victim: v.into_actor(),
+            inflictor: Some(inf.resolve_inflictor()),
+        }
+    }
+    #[must_use]
+    pub fn damaged_by_attack(v: impl IntoActor) -> Self {
+        Self::Damaged {
+            victim: v.into_actor(),
+            inflictor: None,
+        }
+    }
+    #[must_use]
+    pub fn damaged_any(v: impl IntoActor) -> Self {
+        Self::DamagedAny(v.into_actor())
+    }
+    #[must_use]
+    pub fn healed(t: impl IntoActor, inf: Option<Inflictor>) -> Self {
+        Self::Healed {
+            target: t.into_actor(),
+            inflictor: inf,
+        }
+    }
+    #[must_use]
+    pub const fn missed(seat: SeatHandle) -> Self {
+        Self::Missed(seat)
+    }
+    #[must_use]
+    pub fn died(actor: impl IntoActor) -> Self {
+        Self::Died(actor.into_actor())
+    }
+    #[must_use]
+    pub const fn matching(desc: &'static str, pred: fn(&EventKind) -> bool) -> Self {
+        Self::Matching(desc, pred)
+    }
+
+    fn describe(&self) -> String {
+        match *self {
+            Self::Cast(s, ab) => format!("Cast(seat={}, {ab:?})", s.seat),
+            Self::ItemUsed(s, it) => format!("ItemUsed(seat={}, {it:?})", s.seat),
+            Self::AttackLaunched(s) => format!("AttackLaunched(seat={})", s.seat),
+            Self::Damaged { victim, inflictor } => format!("Damaged({victim:?}, {inflictor:?})"),
+            Self::DamagedAny(v) => format!("DamagedAny({v:?})"),
+            Self::Healed { target, inflictor } => format!("Healed({target:?}, {inflictor:?})"),
+            Self::Missed(s) => format!("Missed(seat={})", s.seat),
+            Self::Died(a) => format!("Died({a:?})"),
+            Self::Matching(desc, _) => desc.to_string(),
+        }
+    }
+
+    fn matches(&self, srv: &TestServer, v: SeatHandle, ev: &EventKind) -> bool {
+        let sf = |s| EntityFilter::seat(srv, v, s);
+        let af = |a| EntityFilter::actor(srv, v, a);
+        match *self {
+            Self::Cast(s, ab) => {
+                matches!(ev, EventKind::AbilityCast { caster, ability, .. } if sf(s).matches(*caster) && *ability == ab)
+            }
+            Self::ItemUsed(s, it) => {
+                matches!(ev, EventKind::ItemUsed { caster, item, .. } if sf(s).matches_opt(*caster) && *item == it)
+            }
+            Self::AttackLaunched(s) => {
+                matches!(ev, EventKind::AttackLaunched { attacker, .. } if sf(s).matches(*attacker))
+            }
+            Self::Damaged { victim, inflictor } => {
+                matches!(ev, EventKind::Damaged { target, inflictor: g, .. } if af(victim).matches(*target) && *g == inflictor)
+            }
+            Self::DamagedAny(victim) => {
+                matches!(ev, EventKind::Damaged { target, .. } if af(victim).matches(*target))
+            }
+            Self::Healed { target, inflictor } => {
+                matches!(ev, EventKind::Healed { target: t, inflictor: g, .. } if af(target).matches(*t) && inflictor.is_none_or(|w| *g == Some(w)))
+            }
+            Self::Missed(s) => {
+                matches!(ev, EventKind::Missed { source, .. } if sf(s).matches_opt(*source))
+            }
+            Self::Died(actor) => {
+                matches!(ev, EventKind::Died { unit, .. } if af(actor).matches(*unit))
+            }
+            Self::Matching(_, pred) => pred(ev),
         }
     }
 }
@@ -983,6 +839,15 @@ pub struct EventLog<'a> {
     since_seq: EventSeq,
 }
 
+macro_rules! log_queries {
+    ($( $fn_name:ident -> $alias:ident ( $filter:ident ) ),* $(,)?) => {
+        $(
+            #[must_use]
+            pub fn $fn_name(&self) -> $alias<'a> { self.query($filter::default()) }
+        )*
+    };
+}
+
 impl<'a> EventLog<'a> {
     pub(crate) const fn new(server: &'a TestServer, seat: SeatHandle) -> Self {
         Self {
@@ -991,121 +856,120 @@ impl<'a> EventLog<'a> {
             since_seq: EventSeq(0),
         }
     }
-
-    /// Narrows this log and all derived queries to events delivered at or after `mark`.
     #[must_use]
     pub fn since(mut self, mark: Checkpoint) -> Self {
         self.since_seq = self.since_seq.max(mark.seq);
         self
     }
-
-    /// Slice of delivered events within this log's causal window.
     #[must_use]
     pub fn raw(&self) -> &'a [DeliveredEvent] {
         let log = &self.server.events[self.seat.index()];
-        let start = log.partition_point(|ev| ev.seq < self.since_seq);
-        &log[start..]
+        &log[log.partition_point(|ev| ev.seq < self.since_seq)..]
     }
-
-    /// Iterator over delivered events within this log's causal window.
     pub fn all(&self) -> impl Iterator<Item = &'a DeliveredEvent> {
         self.raw().iter()
     }
-
     #[must_use]
     pub fn len(&self) -> usize {
         self.raw().len()
     }
-
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.raw().is_empty()
     }
-
     #[must_use]
     pub fn find(&self, pred: impl Fn(&EventKind) -> bool) -> Option<&'a DeliveredEvent> {
         self.raw().iter().find(|ev| pred(&ev.kind))
     }
 
-    #[must_use]
-    pub fn find_last(&self, pred: impl Fn(&EventKind) -> bool) -> Option<&'a DeliveredEvent> {
-        self.raw().iter().rev().find(|ev| pred(&ev.kind))
+    #[track_caller]
+    pub fn assert_order(&self, steps: &[CausalEvent]) {
+        let raw = self.raw();
+        let (mut cursor, mut matched) = (0usize, Vec::with_capacity(steps.len()));
+        for (i, step) in steps.iter().enumerate() {
+            let Some((off, ev)) = raw[cursor..]
+                .iter()
+                .enumerate()
+                .find(|(_, ev)| step.matches(self.server, self.seat, &ev.kind))
+            else {
+                panic!(
+                    "bota_testkit: assert_order failed at step {i} ({}); matched: [{}]\n{}",
+                    step.describe(),
+                    matched.join(" -> "),
+                    self.server.format_causal_trace(self.seat, self.since_seq)
+                );
+            };
+            matched.push(format!(
+                "{}@[{} t={}]",
+                step.describe(),
+                ev.seq,
+                format_duration(ev.time)
+            ));
+            cursor += off + 1;
+        }
     }
 
-    /// Asserts that an event matching `first_pred` occurred strictly before (`first.seq < second.seq`)
-    /// an event matching `second_pred`.
+    fn check_event_pair(
+        &self,
+        strict: bool,
+        (d1, p1): (&str, impl Fn(&EventKind) -> bool),
+        (d2, p2): (&str, impl Fn(&EventKind) -> bool),
+    ) -> (&'a DeliveredEvent, &'a DeliveredEvent) {
+        let (op, rel) = if strict {
+            ("assert_happens_before", "to happen strictly before")
+        } else {
+            ("assert_not_after", "not after")
+        };
+        let trace = || self.server.format_causal_trace(self.seat, self.since_seq);
+        let e1 = self
+            .find(p1)
+            .unwrap_or_else(|| panic!("bota_testkit: {op} missing '{d1}'\n{}", trace()));
+        let e2 = self
+            .find(p2)
+            .unwrap_or_else(|| panic!("bota_testkit: {op} missing '{d2}'\n{}", trace()));
+        assert!(
+            if strict {
+                e1.seq < e2.seq
+            } else {
+                e1.seq <= e2.seq
+            },
+            "bota_testkit: expected '{d1}' ({} t={}) {rel} '{d2}' ({} t={})\n{}",
+            e1.seq,
+            format_duration(e1.time),
+            e2.seq,
+            format_duration(e2.time),
+            trace()
+        );
+        (e1, e2)
+    }
+
     #[track_caller]
     pub fn assert_happens_before(
         &self,
-        first_desc: &str,
-        first_pred: impl Fn(&EventKind) -> bool,
-        second_desc: &str,
-        second_pred: impl Fn(&EventKind) -> bool,
+        d1: &str,
+        p1: impl Fn(&EventKind) -> bool,
+        d2: &str,
+        p2: impl Fn(&EventKind) -> bool,
     ) {
-        let first = self.find(first_pred).unwrap_or_else(|| {
-            panic!(
-                "bota_testkit: assert_happens_before failed — missing first event '{first_desc}'\n{}",
-                self.server.format_causal_trace(self.seat, self.since_seq)
-            )
-        });
-        let second = self.find(second_pred).unwrap_or_else(|| {
-            panic!(
-                "bota_testkit: assert_happens_before failed — missing second event '{second_desc}'\n{}",
-                self.server.format_causal_trace(self.seat, self.since_seq)
-            )
-        });
-        assert!(
-            first.seq < second.seq,
-            "bota_testkit: expected '{first_desc}' ({} at t={}) to happen strictly before \
-             '{second_desc}' ({} at t={})\n{}",
-            first.seq,
-            format_duration(first.time),
-            second.seq,
-            format_duration(second.time),
-            self.server.format_causal_trace(self.seat, self.since_seq)
-        );
+        self.check_event_pair(true, (d1, p1), (d2, p2));
     }
 
-    /// Asserts that an event matching `first_pred` did not occur after (`first.seq <= second.seq`)
-    /// an event matching `second_pred`.
     #[track_caller]
     pub fn assert_not_after(
         &self,
-        first_desc: &str,
-        first_pred: impl Fn(&EventKind) -> bool,
-        second_desc: &str,
-        second_pred: impl Fn(&EventKind) -> bool,
+        d1: &str,
+        p1: impl Fn(&EventKind) -> bool,
+        d2: &str,
+        p2: impl Fn(&EventKind) -> bool,
     ) {
-        let first = self.find(first_pred).unwrap_or_else(|| {
-            panic!(
-                "bota_testkit: assert_not_after failed — missing first event '{first_desc}'\n{}",
-                self.server.format_causal_trace(self.seat, self.since_seq)
-            )
-        });
-        let second = self.find(second_pred).unwrap_or_else(|| {
-            panic!(
-                "bota_testkit: assert_not_after failed — missing second event '{second_desc}'\n{}",
-                self.server.format_causal_trace(self.seat, self.since_seq)
-            )
-        });
-        assert!(
-            first.seq <= second.seq,
-            "bota_testkit: expected '{first_desc}' ({} at t={}) not to occur after \
-             '{second_desc}' ({} at t={})\n{}",
-            first.seq,
-            format_duration(first.time),
-            second.seq,
-            format_duration(second.time),
-            self.server.format_causal_trace(self.seat, self.since_seq)
-        );
+        self.check_event_pair(false, (d1, p1), (d2, p2));
     }
 
-    /// Asserts that no event in this causal window matches `pred`.
     #[track_caller]
     pub fn assert_never(&self, desc: &str, pred: impl Fn(&EventKind) -> bool) {
         if let Some(ev) = self.find(pred) {
             panic!(
-                "bota_testkit: expected event '{desc}' never to occur, but observed [{} t={}] {:?}\n{}",
+                "bota_testkit: expected '{desc}' never to occur, saw [{} t={}] {:?}\n{}",
                 ev.seq,
                 format_duration(ev.time),
                 ev.kind,
@@ -1114,827 +978,301 @@ impl<'a> EventLog<'a> {
         }
     }
 
-    /// Measures the elapsed simulation [`Duration`] between the first event matching `first_pred`
-    /// and the first event matching `second_pred` (asserting `first.seq <= second.seq`).
     #[track_caller]
     #[must_use]
     pub fn elapsed_between(
         &self,
-        first_desc: &str,
-        first_pred: impl Fn(&EventKind) -> bool,
-        second_desc: &str,
-        second_pred: impl Fn(&EventKind) -> bool,
+        d1: &str,
+        p1: impl Fn(&EventKind) -> bool,
+        d2: &str,
+        p2: impl Fn(&EventKind) -> bool,
     ) -> Duration {
-        let first = self.find(first_pred).unwrap_or_else(|| {
-            panic!(
-                "bota_testkit: elapsed_between failed — missing first event '{first_desc}'\n{}",
-                self.server.format_causal_trace(self.seat, self.since_seq)
-            )
-        });
-        let second = self.find(second_pred).unwrap_or_else(|| {
-            panic!(
-                "bota_testkit: elapsed_between failed — missing second event '{second_desc}'\n{}",
-                self.server.format_causal_trace(self.seat, self.since_seq)
-            )
-        });
-        assert!(
-            first.seq <= second.seq,
-            "bota_testkit: elapsed_between expected '{first_desc}' ({} at t={}) before \
-             '{second_desc}' ({} at t={})\n{}",
-            first.seq,
-            format_duration(first.time),
-            second.seq,
-            format_duration(second.time),
-            self.server.format_causal_trace(self.seat, self.since_seq)
-        );
-        second.time.saturating_sub(first.time)
+        let (e1, e2) = self.check_event_pair(false, (d1, p1), (d2, p2));
+        e2.time.saturating_sub(e1.time)
     }
 
-    #[track_caller]
-    fn seat_entities(&self, target: SeatHandle) -> &'a [EntityId] {
-        let ids = self
-            .server
-            .known_entities_of_seat(self.seat.index(), target);
-        assert!(
-            !ids.is_empty(),
-            "bota_testkit: seat {} has never observed seat {} ({:?}) in wire views \
-             (query events_for(victim) or enable vision)",
-            self.seat.seat,
-            target.seat,
-            target.hero
-        );
-        ids
-    }
-
-    /// Queries `EventKind::Damaged` events targeting `victim` across every wire entity ID observed
-    /// for `victim` (surviving hero death and illusion handle remaps). Panics if this viewer has
-    /// never observed `victim`.
-    #[track_caller]
-    #[must_use]
-    pub fn damaged(&self, victim: SeatHandle) -> DamageQuery<'a> {
-        DamageQuery {
+    fn query<F>(&self, filter: F) -> EventQuery<'a, F> {
+        EventQuery {
             events: self.raw(),
             server: self.server,
             viewer: self.seat,
-            target: EntityFilter::Set(self.seat_entities(victim)),
-            source: EntityFilter::Any,
-            inflictor: None,
-            require_auto_attack: false,
-            positive_only: false,
-            kind: None,
-            removal: None,
             since_seq: self.since_seq,
+            filter,
         }
+    }
+
+    #[track_caller]
+    #[must_use]
+    pub fn damaged(&self, victim: impl IntoActor) -> DamageQuery<'a> {
+        self.query(DamageFilter {
+            target: EntityFilter::actor(self.server, self.seat, victim),
+            ..DamageFilter::default()
+        })
     }
 
     #[must_use]
     pub fn damaged_unit(&self, target: EntityId) -> DamageQuery<'a> {
-        DamageQuery {
-            events: self.raw(),
-            server: self.server,
-            viewer: self.seat,
+        self.query(DamageFilter {
             target: EntityFilter::One(target),
-            source: EntityFilter::Any,
-            inflictor: None,
-            require_auto_attack: false,
-            positive_only: false,
-            kind: None,
-            removal: None,
-            since_seq: self.since_seq,
-        }
+            ..DamageFilter::default()
+        })
     }
 
-    #[must_use]
-    pub fn damaged_any(&self) -> DamageQuery<'a> {
-        DamageQuery {
-            events: self.raw(),
-            server: self.server,
-            viewer: self.seat,
-            target: EntityFilter::Any,
-            source: EntityFilter::Any,
-            inflictor: None,
-            require_auto_attack: false,
-            positive_only: false,
-            kind: None,
-            removal: None,
-            since_seq: self.since_seq,
-        }
-    }
-
-    /// Queries `EventKind::AbilityCast` events delivered to this seat.
-    #[must_use]
-    pub fn casts(&self) -> CastQuery<'a> {
-        CastQuery {
-            events: self.raw(),
-            server: self.server,
-            viewer: self.seat,
-            caster: EntityFilter::Any,
-            ability: None,
-            since_seq: self.since_seq,
-        }
-    }
-
-    /// Queries `EventKind::ItemUsed` events delivered to this seat.
-    #[must_use]
-    pub fn item_uses(&self) -> ItemUseQuery<'a> {
-        ItemUseQuery {
-            events: self.raw(),
-            server: self.server,
-            viewer: self.seat,
-            caster: EntityFilter::Any,
-            item: None,
-            since_seq: self.since_seq,
-        }
-    }
-
-    /// Queries `EventKind::Died` events delivered to this seat.
-    #[must_use]
-    pub fn deaths(&self) -> DeathQuery<'a> {
-        DeathQuery {
-            events: self.raw(),
-            server: self.server,
-            viewer: self.seat,
-            unit: EntityFilter::Any,
-            killer: EntityFilter::Any,
-            denied: None,
-            since_seq: self.since_seq,
-        }
-    }
+    log_queries!(
+        damaged_any -> DamageQuery(DamageFilter),
+        casts -> CastQuery(CastFilter),
+        item_uses -> ItemUseQuery(ItemUseFilter),
+        deaths -> DeathQuery(DeathFilter),
+        heals -> HealQuery(HealFilter),
+        misses -> MissedQuery(MissedFilter),
+        attack_launched -> AttackLaunchQuery(AttackLaunchFilter),
+        item_procs -> ItemProcQuery(ItemProcFilter),
+    );
 }
 
-/// Filtered query over `EventKind::Damaged` events delivered to a seat.
+pub trait EventFilter: Copy {
+    const LABEL: &'static str;
+    fn matches(&self, ev: &DeliveredEvent) -> bool;
+}
+
 #[derive(Clone, Copy)]
-pub struct DamageQuery<'a> {
+pub struct EventQuery<'a, F> {
     events: &'a [DeliveredEvent],
     server: &'a TestServer,
     viewer: SeatHandle,
-    target: EntityFilter<'a>,
-    source: EntityFilter<'a>,
-    inflictor: Option<Inflictor>,
-    require_auto_attack: bool,
-    positive_only: bool,
-    kind: Option<DamageKind>,
-    removal: Option<bool>,
     since_seq: EventSeq,
+    filter: F,
 }
 
-impl<'a> DamageQuery<'a> {
+impl<'a, F: EventFilter> EventQuery<'a, F> {
     #[must_use]
-    pub const fn by(mut self, inflictor: Inflictor) -> Self {
-        self.inflictor = Some(inflictor);
-        self.require_auto_attack = false;
+    pub fn since(mut self, mark: Checkpoint) -> Self {
+        self.since_seq = self.since_seq.max(mark.seq);
         self
     }
-
-    /// Filters damage events inflicted by `ability`.
+    pub fn iter(&self) -> impl Iterator<Item = &'a DeliveredEvent> + '_ {
+        self.events
+            .iter()
+            .filter(|ev| ev.seq >= self.since_seq && self.filter.matches(ev))
+    }
     #[must_use]
-    pub const fn by_ability(self, ability: AbilityId) -> Self {
-        self.by(Inflictor::Ability(ability))
+    pub fn any(&self) -> bool {
+        self.iter().next().is_some()
+    }
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.iter().count()
+    }
+    #[must_use]
+    pub fn times(&self) -> Vec<Duration> {
+        self.iter().map(|ev| ev.time).collect()
+    }
+    #[must_use]
+    pub fn first_seq(&self) -> Option<EventSeq> {
+        self.iter().next().map(|ev| ev.seq)
+    }
+    #[must_use]
+    pub fn first_time(&self) -> Option<Duration> {
+        self.iter().next().map(|ev| ev.time)
     }
 
-    /// Filters damage events inflicted by `item`.
+    #[track_caller]
+    pub fn assert_any(&self) {
+        assert!(
+            self.any(),
+            "bota_testkit: expected at least one matching {} event\n{}",
+            F::LABEL,
+            self.server.format_causal_trace(self.viewer, self.since_seq)
+        );
+    }
+
+    #[track_caller]
+    pub fn assert_none(&self) {
+        if let Some(ev) = self.iter().next() {
+            panic!(
+                "bota_testkit: expected no matching {} events, but found [{} t={}] {:?}\n{}",
+                F::LABEL,
+                ev.seq,
+                format_duration(ev.time),
+                ev.kind,
+                self.server.format_causal_trace(self.viewer, self.since_seq)
+            );
+        }
+    }
+}
+
+macro_rules! define_event_query {
+    (
+        $query:ident / $filter:ident ( $label:literal ) {
+            $( $field:ident : $fty:ty ),* $(,)?
+        }
+        matches($self:ident, $ev:ident) => $pat:pat if $cond:expr;
+        seat: [ $( $sm:ident => $sf:ident ),* $(,)? ];
+        actor: [ $( $am:ident => $af:ident ),* $(,)? ];
+        one: [ $( $om:ident => $of:ident ),* $(,)? ];
+        opt: [ $( $pm:ident ( $pt:ty ) => $pf:ident ),* $(,)? ];
+    ) => {
+        pub type $query<'a> = EventQuery<'a, $filter<'a>>;
+        #[derive(Clone, Copy, Default)]
+        pub struct $filter<'a> { $( $field: $fty ),* }
+        impl EventFilter for $filter<'_> {
+            const LABEL: &'static str = $label;
+            fn matches(&$self, $ev: &DeliveredEvent) -> bool { matches!($ev.kind, $pat if $cond) }
+        }
+        impl<'a> $query<'a> {
+            $( #[track_caller] #[must_use] pub fn $sm(mut self, seat: SeatHandle) -> Self { self.filter.$sf = EntityFilter::seat(self.server, self.viewer, seat); self } )*
+            $( #[track_caller] #[must_use] pub fn $am(mut self, actor: impl IntoActor) -> Self { self.filter.$af = EntityFilter::actor(self.server, self.viewer, actor); self } )*
+            $( #[must_use] pub const fn $om(mut self, id: EntityId) -> Self { self.filter.$of = EntityFilter::One(id); self } )*
+            $( #[must_use] pub const fn $pm(mut self, val: $pt) -> Self { self.filter.$pf = Some(val); self } )*
+        }
+    };
+}
+
+define_event_query!(
+    DamageQuery / DamageFilter("Damaged") {
+        target: EntityFilter<'a>,
+        source: EntityFilter<'a>,
+        inflictor: Option<Inflictor>,
+        auto_attack: bool,
+        positive: bool,
+        critical: bool,
+        kind: Option<DamageKind>,
+        removal: Option<bool>,
+    }
+    matches(self, ev) => EventKind::Damaged { source, target, amount, kind, inflictor, removal, critical, .. }
+        if self.target.matches(target) && self.source.matches_opt(source)
+            && (!self.auto_attack || inflictor.is_none())
+            && self.inflictor.is_none_or(|w| inflictor == Some(w))
+            && (!self.positive || amount > 0) && (!self.critical || critical)
+            && self.kind.is_none_or(|w| kind == w) && self.removal.is_none_or(|w| removal == w);
+    seat: [by_source_seat => source]; actor: []; one: [by_source => source]; opt: [kind(DamageKind) => kind, removal(bool) => removal];
+);
+impl<'a> DamageQuery<'a> {
+    #[must_use]
+    pub fn by(mut self, inflictor: impl IntoInflictor) -> Self {
+        self.filter.inflictor = Some(inflictor.resolve_inflictor());
+        self.filter.auto_attack = false;
+        self
+    }
+    #[must_use]
+    pub const fn by_ability(mut self, ab: AbilityId) -> Self {
+        self.filter.inflictor = Some(Inflictor::Ability(ab));
+        self.filter.auto_attack = false;
+        self
+    }
     #[track_caller]
     #[must_use]
     pub fn by_item(self, item: impl IntoItem) -> Self {
         self.by(Inflictor::Item(item.resolve_item()))
     }
-
     #[must_use]
     pub const fn by_attack(mut self) -> Self {
-        self.inflictor = None;
-        self.require_auto_attack = true;
+        self.filter.inflictor = None;
+        self.filter.auto_attack = true;
         self
     }
-
-    #[must_use]
-    pub const fn by_source(mut self, source: EntityId) -> Self {
-        self.source = EntityFilter::One(source);
-        self
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn by_source_seat(mut self, source: SeatHandle) -> Self {
-        let ids = self
-            .server
-            .known_entities_of_seat(self.viewer.index(), source);
-        assert!(
-            !ids.is_empty(),
-            "bota_testkit: seat {} has never observed source seat {}",
-            self.viewer.seat,
-            source.seat
-        );
-        self.source = EntityFilter::Set(ids);
-        self
-    }
-
     #[must_use]
     pub const fn positive(mut self) -> Self {
-        self.positive_only = true;
+        self.filter.positive = true;
         self
     }
-
     #[must_use]
-    pub const fn kind(mut self, kind: DamageKind) -> Self {
-        self.kind = Some(kind);
+    pub const fn critical(mut self) -> Self {
+        self.filter.critical = true;
         self
     }
-
-    #[must_use]
-    pub const fn removal(mut self, is_removal: bool) -> Self {
-        self.removal = Some(is_removal);
-        self
-    }
-
-    #[must_use]
-    pub fn since(mut self, mark: Checkpoint) -> Self {
-        self.since_seq = self.since_seq.max(mark.seq);
-        self
-    }
-
-    fn matches(&self, ev: &DeliveredEvent) -> Option<i32> {
-        if ev.seq < self.since_seq {
-            return None;
-        }
-        match ev.kind {
-            EventKind::Damaged {
-                source,
-                target,
-                amount,
-                kind,
-                inflictor,
-                removal,
-                ..
-            } => {
-                if !self.target.matches(target) {
-                    return None;
-                }
-                match self.source {
-                    EntityFilter::Any => {}
-                    filter => {
-                        let src = source?;
-                        if !filter.matches(src) {
-                            return None;
-                        }
-                    }
-                }
-                if self.require_auto_attack && inflictor.is_some() {
-                    return None;
-                }
-                if let Some(want) = self.inflictor
-                    && inflictor != Some(want)
-                {
-                    return None;
-                }
-                if self.positive_only && amount <= 0 {
-                    return None;
-                }
-                if let Some(want_kind) = self.kind
-                    && kind != want_kind
-                {
-                    return None;
-                }
-                if let Some(want_removal) = self.removal
-                    && removal != want_removal
-                {
-                    return None;
-                }
-                Some(amount)
-            }
-            _ => None,
-        }
-    }
-
-    #[must_use]
-    pub fn any(&self) -> bool {
-        self.events.iter().any(|ev| self.matches(ev).is_some())
-    }
-
-    #[must_use]
-    pub fn count(&self) -> usize {
-        self.events
-            .iter()
-            .filter(|ev| self.matches(ev).is_some())
-            .count()
-    }
-
-    #[must_use]
-    pub fn total(&self) -> i32 {
-        self.events.iter().filter_map(|ev| self.matches(ev)).sum()
-    }
-
     #[must_use]
     pub fn amounts(&self) -> Vec<i32> {
-        self.events
-            .iter()
-            .filter_map(|ev| self.matches(ev))
+        self.iter()
+            .filter_map(|e| match e.kind {
+                EventKind::Damaged { amount, .. } => Some(amount),
+                _ => None,
+            })
             .collect()
     }
-
     #[must_use]
-    pub fn times(&self) -> Vec<Duration> {
-        self.events
-            .iter()
-            .filter_map(|ev| self.matches(ev).map(|_| ev.time))
-            .collect()
-    }
-
-    #[must_use]
-    pub fn first_seq(&self) -> Option<EventSeq> {
-        self.events
-            .iter()
-            .find(|ev| self.matches(ev).is_some())
-            .map(|ev| ev.seq)
-    }
-
-    #[must_use]
-    pub fn last_seq(&self) -> Option<EventSeq> {
-        self.events
-            .iter()
-            .rev()
-            .find(|ev| self.matches(ev).is_some())
-            .map(|ev| ev.seq)
-    }
-
-    #[must_use]
-    pub fn first_time(&self) -> Option<Duration> {
-        self.events
-            .iter()
-            .find(|ev| self.matches(ev).is_some())
-            .map(|ev| ev.time)
-    }
-
-    #[must_use]
-    pub fn last_time(&self) -> Option<Duration> {
-        self.events
-            .iter()
-            .rev()
-            .find(|ev| self.matches(ev).is_some())
-            .map(|ev| ev.time)
-    }
-
-    #[track_caller]
-    pub fn assert_any(&self) {
-        assert!(
-            self.any(),
-            "bota_testkit: expected at least one matching Damaged event (inflictor={:?}, kind={:?}, positive={})\n{}",
-            self.inflictor,
-            self.kind,
-            self.positive_only,
-            self.server.format_causal_trace(self.viewer, self.since_seq)
-        );
-    }
-
-    #[track_caller]
-    pub fn assert_none(&self) {
-        if let Some(ev) = self.events.iter().find(|ev| self.matches(ev).is_some()) {
-            panic!(
-                "bota_testkit: expected no matching Damaged events, but found [{} t={}] {:?}\n{}",
-                ev.seq,
-                format_duration(ev.time),
-                ev.kind,
-                self.server.format_causal_trace(self.viewer, self.since_seq)
-            );
-        }
+    pub fn total(&self) -> i32 {
+        self.amounts().into_iter().sum()
     }
 }
 
-/// Filtered query over `EventKind::AbilityCast` events delivered to a seat.
-#[derive(Clone, Copy)]
-pub struct CastQuery<'a> {
-    events: &'a [DeliveredEvent],
-    server: &'a TestServer,
-    viewer: SeatHandle,
-    caster: EntityFilter<'a>,
-    ability: Option<AbilityId>,
-    since_seq: EventSeq,
-}
-
-impl<'a> CastQuery<'a> {
-    #[track_caller]
-    #[must_use]
-    pub fn by_seat(mut self, seat: SeatHandle) -> Self {
-        let ids = self
-            .server
-            .known_entities_of_seat(self.viewer.index(), seat);
-        assert!(
-            !ids.is_empty(),
-            "bota_testkit: seat {} has never observed seat {}",
-            self.viewer.seat,
-            seat.seat
-        );
-        self.caster = EntityFilter::Set(ids);
-        self
-    }
-
-    #[must_use]
-    pub const fn by_unit(mut self, unit: EntityId) -> Self {
-        self.caster = EntityFilter::One(unit);
-        self
-    }
-
-    #[must_use]
-    pub const fn ability(mut self, ability: AbilityId) -> Self {
-        self.ability = Some(ability);
-        self
-    }
-
-    #[must_use]
-    pub fn since(mut self, mark: Checkpoint) -> Self {
-        self.since_seq = self.since_seq.max(mark.seq);
-        self
-    }
-
-    fn matches(&self, ev: &DeliveredEvent) -> bool {
-        if ev.seq < self.since_seq {
-            return false;
-        }
-        matches!(
-            ev.kind,
-            EventKind::AbilityCast { caster, ability, .. }
-                if self.caster.matches(caster)
-                    && self.ability.is_none_or(|want| want == ability)
-        )
-    }
-
-    #[must_use]
-    pub fn any(&self) -> bool {
-        self.events.iter().any(|ev| self.matches(ev))
-    }
-
-    #[must_use]
-    pub fn count(&self) -> usize {
-        self.events.iter().filter(|ev| self.matches(ev)).count()
-    }
-
-    #[must_use]
-    pub fn times(&self) -> Vec<Duration> {
-        self.events
-            .iter()
-            .filter_map(|ev| self.matches(ev).then_some(ev.time))
-            .collect()
-    }
-
-    #[must_use]
-    pub fn first_seq(&self) -> Option<EventSeq> {
-        self.events
-            .iter()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.seq)
-    }
-
-    #[must_use]
-    pub fn last_seq(&self) -> Option<EventSeq> {
-        self.events
-            .iter()
-            .rev()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.seq)
-    }
-
-    #[must_use]
-    pub fn first_time(&self) -> Option<Duration> {
-        self.events
-            .iter()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.time)
-    }
-
-    #[must_use]
-    pub fn last_time(&self) -> Option<Duration> {
-        self.events
-            .iter()
-            .rev()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.time)
-    }
-
-    #[track_caller]
-    pub fn assert_any(&self) {
-        assert!(
-            self.any(),
-            "bota_testkit: expected at least one matching AbilityCast event (ability={:?})\n{}",
-            self.ability,
-            self.server.format_causal_trace(self.viewer, self.since_seq)
-        );
-    }
-
-    #[track_caller]
-    pub fn assert_none(&self) {
-        if let Some(ev) = self.events.iter().find(|ev| self.matches(ev)) {
-            panic!(
-                "bota_testkit: expected no matching AbilityCast events, but found [{} t={}] {:?}\n{}",
-                ev.seq,
-                format_duration(ev.time),
-                ev.kind,
-                self.server.format_causal_trace(self.viewer, self.since_seq)
-            );
-        }
-    }
-}
-
-/// Filtered query over `EventKind::ItemUsed` events delivered to a seat.
-#[derive(Clone, Copy)]
-pub struct ItemUseQuery<'a> {
-    events: &'a [DeliveredEvent],
-    server: &'a TestServer,
-    viewer: SeatHandle,
-    caster: EntityFilter<'a>,
-    item: Option<ItemId>,
-    since_seq: EventSeq,
-}
-
+define_event_query!(
+    CastQuery / CastFilter("AbilityCast") { caster: EntityFilter<'a>, ability: Option<AbilityId> }
+    matches(self, ev) => EventKind::AbilityCast { caster, ability, .. } if self.caster.matches(caster) && self.ability.is_none_or(|w| w == ability);
+    seat: [by_seat => caster]; actor: []; one: []; opt: [ability(AbilityId) => ability];
+);
+define_event_query!(
+    ItemUseQuery / ItemUseFilter("ItemUsed") { caster: EntityFilter<'a>, item: Option<ItemId> }
+    matches(self, ev) => EventKind::ItemUsed { caster, item, .. } if self.caster.matches_opt(caster) && self.item.is_none_or(|w| w == item);
+    seat: [by_seat => caster]; actor: []; one: []; opt: [];
+);
 impl<'a> ItemUseQuery<'a> {
     #[track_caller]
     #[must_use]
-    pub fn by_seat(mut self, seat: SeatHandle) -> Self {
-        let ids = self
-            .server
-            .known_entities_of_seat(self.viewer.index(), seat);
-        assert!(
-            !ids.is_empty(),
-            "bota_testkit: seat {} has never observed seat {}",
-            self.viewer.seat,
-            seat.seat
-        );
-        self.caster = EntityFilter::Set(ids);
+    pub fn item(mut self, item: impl IntoItem) -> Self {
+        self.filter.item = Some(item.resolve_item());
         self
     }
-
+}
+define_event_query!(
+    DeathQuery / DeathFilter("Died") { unit: EntityFilter<'a>, killer: EntityFilter<'a>, denied: Option<bool> }
+    matches(self, ev) => EventKind::Died { unit, killer, denied, .. } if self.unit.matches(unit) && self.killer.matches_opt(killer) && self.denied.is_none_or(|w| denied == w);
+    seat: [of_seat => unit, by_killer_seat => killer]; actor: []; one: [of_unit => unit]; opt: [denied(bool) => denied];
+);
+define_event_query!(
+    HealQuery / HealFilter("Healed") { target: EntityFilter<'a>, source: EntityFilter<'a>, inflictor: Option<Inflictor> }
+    matches(self, ev) => EventKind::Healed { source, target, inflictor, .. } if self.target.matches(target) && self.source.matches_opt(source) && self.inflictor.is_none_or(|w| inflictor == Some(w));
+    seat: []; actor: [on => target, by_source => source]; one: []; opt: [];
+);
+impl<'a> HealQuery<'a> {
     #[must_use]
-    pub const fn by_unit(mut self, unit: EntityId) -> Self {
-        self.caster = EntityFilter::One(unit);
+    pub fn by(mut self, inf: impl IntoInflictor) -> Self {
+        self.filter.inflictor = Some(inf.resolve_inflictor());
         self
     }
-
+    #[must_use]
+    pub fn amounts(&self) -> Vec<i32> {
+        self.iter()
+            .filter_map(|e| match e.kind {
+                EventKind::Healed { amount, .. } => Some(amount),
+                _ => None,
+            })
+            .collect()
+    }
+    #[must_use]
+    pub fn total(&self) -> i32 {
+        self.amounts().into_iter().sum()
+    }
+    #[must_use]
+    pub fn total_mana(&self) -> i32 {
+        self.iter()
+            .filter_map(|e| match e.kind {
+                EventKind::Healed { mana, .. } => Some(mana),
+                _ => None,
+            })
+            .sum()
+    }
+}
+define_event_query!(
+    MissedQuery / MissedFilter("Missed") { source: EntityFilter<'a>, target: EntityFilter<'a> }
+    matches(self, ev) => EventKind::Missed { source, target } if self.source.matches_opt(source) && self.target.matches(target);
+    seat: []; actor: [by => source, on => target]; one: []; opt: [];
+);
+define_event_query!(
+    AttackLaunchQuery / AttackLaunchFilter("AttackLaunched") { attacker: EntityFilter<'a>, target: EntityFilter<'a> }
+    matches(self, ev) => EventKind::AttackLaunched { attacker, target } if self.attacker.matches(attacker) && self.target.matches_opt(target);
+    seat: []; actor: [by => attacker, on => target]; one: []; opt: [];
+);
+define_event_query!(
+    ItemProcQuery / ItemProcFilter("ItemProc") { item: Option<ItemId>, carrier: EntityFilter<'a>, target: EntityFilter<'a> }
+    matches(self, ev) => EventKind::ItemProc { item, carrier, target } if self.item.is_none_or(|w| w == item) && self.carrier.matches_opt(carrier) && self.target.matches_opt(target);
+    seat: []; actor: [carrier => carrier, target => target]; one: []; opt: [];
+);
+impl<'a> ItemProcQuery<'a> {
     #[track_caller]
     #[must_use]
     pub fn item(mut self, item: impl IntoItem) -> Self {
-        self.item = Some(item.resolve_item());
+        self.filter.item = Some(item.resolve_item());
         self
-    }
-
-    #[must_use]
-    pub fn since(mut self, mark: Checkpoint) -> Self {
-        self.since_seq = self.since_seq.max(mark.seq);
-        self
-    }
-
-    fn matches(&self, ev: &DeliveredEvent) -> bool {
-        if ev.seq < self.since_seq {
-            return false;
-        }
-        let EventKind::ItemUsed { caster, item, .. } = ev.kind else {
-            return false;
-        };
-        if let Some(want) = self.item
-            && item != want
-        {
-            return false;
-        }
-        match self.caster {
-            EntityFilter::Any => true,
-            filter => caster.is_some_and(|id| filter.matches(id)),
-        }
-    }
-
-    #[must_use]
-    pub fn any(&self) -> bool {
-        self.events.iter().any(|ev| self.matches(ev))
-    }
-
-    #[must_use]
-    pub fn count(&self) -> usize {
-        self.events.iter().filter(|ev| self.matches(ev)).count()
-    }
-
-    #[must_use]
-    pub fn times(&self) -> Vec<Duration> {
-        self.events
-            .iter()
-            .filter_map(|ev| self.matches(ev).then_some(ev.time))
-            .collect()
-    }
-
-    #[must_use]
-    pub fn first_seq(&self) -> Option<EventSeq> {
-        self.events
-            .iter()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.seq)
-    }
-
-    #[must_use]
-    pub fn last_seq(&self) -> Option<EventSeq> {
-        self.events
-            .iter()
-            .rev()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.seq)
-    }
-
-    #[must_use]
-    pub fn first_time(&self) -> Option<Duration> {
-        self.events
-            .iter()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.time)
-    }
-
-    #[must_use]
-    pub fn last_time(&self) -> Option<Duration> {
-        self.events
-            .iter()
-            .rev()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.time)
-    }
-
-    #[track_caller]
-    pub fn assert_any(&self) {
-        assert!(
-            self.any(),
-            "bota_testkit: expected at least one matching ItemUsed event (item={:?})\n{}",
-            self.item,
-            self.server.format_causal_trace(self.viewer, self.since_seq)
-        );
-    }
-
-    #[track_caller]
-    pub fn assert_none(&self) {
-        if let Some(ev) = self.events.iter().find(|ev| self.matches(ev)) {
-            panic!(
-                "bota_testkit: expected no matching ItemUsed events, but found [{} t={}] {:?}\n{}",
-                ev.seq,
-                format_duration(ev.time),
-                ev.kind,
-                self.server.format_causal_trace(self.viewer, self.since_seq)
-            );
-        }
-    }
-}
-
-/// Filtered query over `EventKind::Died` events delivered to a seat.
-#[derive(Clone, Copy)]
-pub struct DeathQuery<'a> {
-    events: &'a [DeliveredEvent],
-    server: &'a TestServer,
-    viewer: SeatHandle,
-    unit: EntityFilter<'a>,
-    killer: EntityFilter<'a>,
-    denied: Option<bool>,
-    since_seq: EventSeq,
-}
-
-impl<'a> DeathQuery<'a> {
-    #[track_caller]
-    #[must_use]
-    pub fn of_seat(mut self, seat: SeatHandle) -> Self {
-        let ids = self
-            .server
-            .known_entities_of_seat(self.viewer.index(), seat);
-        assert!(
-            !ids.is_empty(),
-            "bota_testkit: seat {} has never observed seat {}",
-            self.viewer.seat,
-            seat.seat
-        );
-        self.unit = EntityFilter::Set(ids);
-        self
-    }
-
-    #[must_use]
-    pub const fn of_unit(mut self, unit: EntityId) -> Self {
-        self.unit = EntityFilter::One(unit);
-        self
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn by_killer_seat(mut self, seat: SeatHandle) -> Self {
-        let ids = self
-            .server
-            .known_entities_of_seat(self.viewer.index(), seat);
-        assert!(
-            !ids.is_empty(),
-            "bota_testkit: seat {} has never observed killer seat {}",
-            self.viewer.seat,
-            seat.seat
-        );
-        self.killer = EntityFilter::Set(ids);
-        self
-    }
-
-    #[must_use]
-    pub const fn denied(mut self, is_denied: bool) -> Self {
-        self.denied = Some(is_denied);
-        self
-    }
-
-    #[must_use]
-    pub fn since(mut self, mark: Checkpoint) -> Self {
-        self.since_seq = self.since_seq.max(mark.seq);
-        self
-    }
-
-    fn matches(&self, ev: &DeliveredEvent) -> bool {
-        if ev.seq < self.since_seq {
-            return false;
-        }
-        let EventKind::Died {
-            unit,
-            killer,
-            denied,
-            ..
-        } = ev.kind
-        else {
-            return false;
-        };
-        if !self.unit.matches(unit) {
-            return false;
-        }
-        if let Some(want_denied) = self.denied
-            && denied != want_denied
-        {
-            return false;
-        }
-        match self.killer {
-            EntityFilter::Any => true,
-            filter => killer.is_some_and(|id| filter.matches(id)),
-        }
-    }
-
-    #[must_use]
-    pub fn any(&self) -> bool {
-        self.events.iter().any(|ev| self.matches(ev))
-    }
-
-    #[must_use]
-    pub fn count(&self) -> usize {
-        self.events.iter().filter(|ev| self.matches(ev)).count()
-    }
-
-    #[must_use]
-    pub fn times(&self) -> Vec<Duration> {
-        self.events
-            .iter()
-            .filter_map(|ev| self.matches(ev).then_some(ev.time))
-            .collect()
-    }
-
-    #[must_use]
-    pub fn first_seq(&self) -> Option<EventSeq> {
-        self.events
-            .iter()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.seq)
-    }
-
-    #[must_use]
-    pub fn last_seq(&self) -> Option<EventSeq> {
-        self.events
-            .iter()
-            .rev()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.seq)
-    }
-
-    #[must_use]
-    pub fn first_time(&self) -> Option<Duration> {
-        self.events
-            .iter()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.time)
-    }
-
-    #[must_use]
-    pub fn last_time(&self) -> Option<Duration> {
-        self.events
-            .iter()
-            .rev()
-            .find(|ev| self.matches(ev))
-            .map(|ev| ev.time)
-    }
-
-    #[track_caller]
-    pub fn assert_any(&self) {
-        assert!(
-            self.any(),
-            "bota_testkit: expected at least one matching Died event\n{}",
-            self.server.format_causal_trace(self.viewer, self.since_seq)
-        );
-    }
-
-    #[track_caller]
-    pub fn assert_none(&self) {
-        if let Some(ev) = self.events.iter().find(|ev| self.matches(ev)) {
-            panic!(
-                "bota_testkit: expected no matching Died events, but found [{} t={}] {:?}\n{}",
-                ev.seq,
-                format_duration(ev.time),
-                ev.kind,
-                self.server.format_causal_trace(self.viewer, self.since_seq)
-            );
-        }
     }
 }

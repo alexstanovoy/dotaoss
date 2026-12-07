@@ -6,8 +6,7 @@ use bota_proto::{
     ItemSlot, Order, SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, ScenarioBuilder, SeatSpec, TestServer, arena_east, arena_offset,
-    master_key_for_neutral, ms, secs,
+    ARENA_WEST, ScenarioBuilder, SeatSpec, TestServer, arena_east, arena_offset, ms, secs,
 };
 
 fn effect_by_key(key: &str) -> EffectId {
@@ -896,12 +895,10 @@ fn razor_storm_surge_prioritizes_a_second_hero_over_nearer_creeps() {
 #[test]
 fn polliwog_charm_grants_water_movespeed_inside_slardar_puddle() {
     let brawny = bota_core::item_by_key("item_enhancement_brawny");
-    let key = master_key_for_neutral(1, HeroId::AXE, 0, 1, "item_polliwog_charm", brawny, false);
     let (mut s, [slardar, axe, lina]) = ScenarioBuilder::new()
         .arena_defaults()
         .seed(0)
         .neutral_items(true)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SLARDAR).at(ARENA_WEST),
             SeatSpec::radiant(HeroId::AXE).at(arena_east(80)),
@@ -914,7 +911,7 @@ fn polliwog_charm_grants_water_movespeed_inside_slardar_puddle() {
         .at(ARENA_WEST)
         .stop();
     s.hero(axe)
-        .craft_neutral_item(1, "item_polliwog_charm", brawny, false)
+        .equip_neutral(1, "item_polliwog_charm", brawny, false)
         .at(arena_east(80))
         .stop();
     let axe_self = s.view(axe).id;
@@ -960,7 +957,7 @@ fn frogmen_riverborn_aura_activates_inside_slardar_puddle() {
         .use_item_on("item_helm_of_the_overlord", frog_id)
         .until_cast();
     s.advance(ms(150));
-    let dom_frog = s.controlled_unit(slardar, |u| {
+    let dom_frog = s.require_unit(slardar, |u| {
         u.team == Team::Radiant && u.neutral_creep == Some(NeutralKind::AncientFrog.id())
     });
     // Teleport Slardar and the dominated frog to dry land at ARENA_WEST and let water aura linger expire.
@@ -981,12 +978,10 @@ fn frogmen_riverborn_aura_activates_inside_slardar_puddle() {
 
 #[test]
 fn psychic_headband_breaks_slark_pounce_leash() {
-    let key = master_key_for_neutral(0, HeroId::LINA, 0, 2, "item_psychic_headband", None, false);
     let (mut s, [lina, axe, slark]) = ScenarioBuilder::new()
         .arena_defaults()
         .seed(0)
         .neutral_items(true)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::LINA).at(arena_offset(-200, 0)),
             SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
@@ -994,7 +989,7 @@ fn psychic_headband_breaks_slark_pounce_leash() {
         ])
         .build();
     s.hero(lina)
-        .craft_neutral_item(2, "item_psychic_headband", None, false)
+        .equip_neutral(2, "item_psychic_headband", None, false)
         .at(arena_offset(-200, 0))
         .stop();
     s.hero(axe).at(ARENA_WEST).disarm_self(secs(10.0)).stop();
@@ -1016,13 +1011,11 @@ fn psychic_headband_breaks_slark_pounce_leash() {
 
 #[test]
 fn rattlecage_does_not_fire_at_invisible_enemies() {
-    let key = master_key_for_neutral(0, HeroId::AXE, 0, 3, "item_rattlecage", None, false);
     let (mut s, [axe, lina, pudge]) = ScenarioBuilder::new()
         .arena_defaults()
         .all_vision(false)
         .seed(0)
         .neutral_items(true)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
             SeatSpec::dire(HeroId::LINA).at(arena_east(1200)),
@@ -1030,7 +1023,7 @@ fn rattlecage_does_not_fire_at_invisible_enemies() {
         ])
         .build();
     s.hero(axe)
-        .craft_neutral_item(3, "item_rattlecage", None, false)
+        .equip_neutral(3, "item_rattlecage", None, false)
         .at(ARENA_WEST)
         .root_self(secs(10.0))
         .disarm_self(secs(10.0));

@@ -127,7 +127,7 @@ fn venomous_gale_damage_slow_decay_dot_bkb_talent_cast_range_and_shard_wards() {
     s.hero(v).shard().refresh_hero(true, true);
     s.activate_bkb(foe);
     let wards_before = s
-        .controlled_units(v, |u| {
+        .find_units(v, |u| {
             u.kind == UnitKind::WardCombat
                 && u.summoned_by == Some(Inflictor::Ability(AbilityId::PLAGUE_WARD))
         })
@@ -137,7 +137,7 @@ fn venomous_gale_damage_slow_decay_dot_bkb_talent_cast_range_and_shard_wards() {
         .cast_on(AbilityId::VENOMOUS_GALE, far_pos)
         .until_cast_within(secs(1.5));
     s.wait_until(secs(2.0), "Shard Gale spawns 2 Plague Wards", |srv| {
-        srv.controlled_units(v, |u| {
+        srv.find_units(v, |u| {
             u.kind == UnitKind::WardCombat
                 && u.summoned_by == Some(Inflictor::Ability(AbilityId::PLAGUE_WARD))
         })
@@ -280,7 +280,7 @@ fn plague_ward_summon_talents_cap_and_poison_sting_innate() {
         "L20L must cut Plague Ward CD to 3s, got {cd:?}"
     );
 
-    let ward = s.controlled_unit(v, |u| {
+    let ward = s.require_unit(v, |u| {
         u.kind == UnitKind::WardCombat
             && u.summoned_by == Some(Inflictor::Ability(AbilityId::PLAGUE_WARD))
     });
@@ -304,7 +304,7 @@ fn plague_ward_summon_talents_cap_and_poison_sting_innate() {
             .until_cast_within(secs(1.0));
     }
     let ward_count = s
-        .controlled_units(v, |u| {
+        .find_units(v, |u| {
             u.kind == UnitKind::WardCombat
                 && u.summoned_by == Some(Inflictor::Ability(AbilityId::PLAGUE_WARD))
         })

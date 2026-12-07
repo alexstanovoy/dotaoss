@@ -1167,7 +1167,7 @@ fn trees_tango_quelling_drink_breaks_treads_phase_blink_and_moon_shard() {
         "cycling Treads round the wheel mends nothing"
     );
     // Meepo clone keeps the Treads mode it switches to!
-    let clone = s2.controlled_unit(meepo, |u| {
+    let clone = s2.require_unit(meepo, |u| {
         u.hero == Some(HeroId::MEEPO) && u.id != s2.view(meepo).id
     });
     s2.unit(clone).use_item(super::item("item_power_treads"));
@@ -1320,7 +1320,7 @@ fn items_cross_regressions_aeon_init_cd_tranquils_20_mage_slayer_eblade_orchid_l
         .build();
     s5.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
     s5.wait_until(secs(2.0), "Storm Brewling spawns", |srv| {
-        srv.try_controlled_unit(brew, |u| {
+        srv.find_unit(brew, |u| {
             u.abilities.iter().any(|a| a.id == AbilityId::STORM_CYCLONE)
         })
         .is_some()

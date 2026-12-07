@@ -306,7 +306,7 @@ fn glyphed_tier2_plus_towers_multishot_six_targets_tier1_shoots_one_and_creep_ta
                 kind: bota_proto::UnitKind::CreepMelee,
                 tier: bota_proto::CreepTier::Normal,
             });
-        let creep = s.controlled_unit(diver, |u| u.kind == bota_proto::UnitKind::CreepMelee);
+        let creep = s.require_unit(diver, |u| u.kind == bota_proto::UnitKind::CreepMelee);
         if s.unit_view(creep).team != Team::Radiant {
             s.unit(creep).demo_swap_team();
         }
@@ -565,7 +565,7 @@ fn scan_detection_matrix_hull_boundary_roshan_pit_and_nine_looks_over_eight_seco
         .use_item(ItemId::MANTA)
         .until_cast();
     s.wait_until(secs(0.5), "Manta illusions spawn at dire_base", |srv| {
-        !srv.controlled_units(dire, |u| u.is_illusion).is_empty()
+        !srv.find_units(dire, |u| u.is_illusion).is_empty()
     });
     s.hero(dire).at(radiant_base());
     assert!(

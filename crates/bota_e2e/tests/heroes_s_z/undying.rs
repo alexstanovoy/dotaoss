@@ -276,7 +276,7 @@ fn soul_rip_enemy_nuke_bkb_ally_heal_and_tombstone_pip_heal() {
     st.hero(ut)
         .cast_on(AbilityId::TOMBSTONE, tomb_pos)
         .until_cast_within(secs(1.5));
-    let tomb = st.controlled_unit(ut, |v| {
+    let tomb = st.require_unit(ut, |v| {
         v.kind == UnitKind::WardCombat
             && v.summoned_by == Some(Inflictor::Ability(AbilityId::TOMBSTONE))
     });
@@ -394,7 +394,7 @@ fn tombstone_deathlust_zombies_shard_no_bunker_and_l25_death_talent() {
     // L25 Left Talent (slot 6: Tombstone on Death) spawns a Tombstone when Undying dies.
     s.hero(u).level(25).talent(TalentSlot(6));
     let tombs_before = s
-        .controlled_units(u, |v| {
+        .find_units(u, |v| {
             v.kind == UnitKind::WardCombat
                 && v.summoned_by == Some(Inflictor::Ability(AbilityId::TOMBSTONE))
         })
@@ -402,7 +402,7 @@ fn tombstone_deathlust_zombies_shard_no_bunker_and_l25_death_talent() {
     s.deal_damage(foe, u, 50_000, DamageKind::Pure);
     s.wait_for_death(u, secs(1.0));
     let tombs_after = s
-        .controlled_units(u, |v| {
+        .find_units(u, |v| {
             v.kind == UnitKind::WardCombat
                 && v.summoned_by == Some(Inflictor::Ability(AbilityId::TOMBSTONE))
         })
@@ -514,14 +514,12 @@ fn flesh_golem_strength_plague_zombie_basic_dispel_and_l25_talent() {
     s.hero(u).damage_on(foe, 100, DamageKind::Pure);
     assert_eq!(s.events_for(u).since(mark).damaged(foe).total(), 130);
     assert!(
-        !s.controlled_units(u, |v| {
+        !s.find_units(u, |v| {
             v.kind != UnitKind::Ward
                 && v.summoned_by == Some(Inflictor::Ability(AbilityId::TOMBSTONE))
         })
         .is_empty()
-            || !s
-                .controlled_units(u, |v| v.kind == UnitKind::Summon)
-                .is_empty(),
+            || !s.find_units(u, |v| v.kind == UnitKind::Summon).is_empty(),
         "Flesh Golem attack must spawn a Tombstone Zombie"
     );
 

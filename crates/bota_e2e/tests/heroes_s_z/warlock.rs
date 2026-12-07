@@ -150,7 +150,7 @@ fn upheaval_channel_ramping_slow_bkb_magical_dot_shard_imps_and_reset_teardown()
         .cast_on(AbilityId::UPHEAVAL, zone_center)
         .until_cast_within(secs(1.5));
     s.wait_until(secs(3.0), "Shard Upheaval spawns Minor Imp", |srv| {
-        !srv.controlled_units(w, |u| {
+        !srv.find_units(w, |u| {
             u.summoned_by == Some(Inflictor::Ability(AbilityId::ELDRITCH_SUMMONING))
         })
         .is_empty()
@@ -164,7 +164,7 @@ fn upheaval_channel_ramping_slow_bkb_magical_dot_shard_imps_and_reset_teardown()
             .total()
             > 0
     );
-    let imp = s.controlled_unit(w, |u| {
+    let imp = s.require_unit(w, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::ELDRITCH_SUMMONING))
     });
     assert!(
@@ -190,7 +190,7 @@ fn upheaval_channel_ramping_slow_bkb_magical_dot_shard_imps_and_reset_teardown()
     s.hero(w).reset_hero();
     assert_eq!(s.ground_zone_count(w, AbilityId::UPHEAVAL), 0);
     assert!(
-        s.controlled_units(w, |u| {
+        s.find_units(w, |u| {
             u.summoned_by == Some(Inflictor::Ability(AbilityId::ELDRITCH_SUMMONING))
         })
         .is_empty()
@@ -214,7 +214,7 @@ fn chaotic_offering_bkb_stun_golem_immolation_splash_break_scepter_cap_last_hit_
     );
     s.wait_for_effect(foe, EffectId::STUNNED, secs(1.0));
 
-    let golem = s.controlled_unit(w, |u| {
+    let golem = s.require_unit(w, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING))
     });
     assert!(
@@ -251,7 +251,7 @@ fn chaotic_offering_bkb_stun_golem_immolation_splash_break_scepter_cap_last_hit_
     );
 
     // Golem last hit credits Warlock gold and CS.
-    s.deal_damage_unit(w, creep, 480, DamageKind::Pure);
+    s.set_unit_hp(creep, 30);
     let gold0 = s.player(w).gold();
     let cs0 = s.player(w).creep_score.map_or(0, |c| c.last_hits);
     s.unit(golem).attack(creep);
@@ -269,7 +269,7 @@ fn chaotic_offering_bkb_stun_golem_immolation_splash_break_scepter_cap_last_hit_
     }
     s.advance(secs(0.6));
     let golem_count = s
-        .controlled_units(w, |u| {
+        .find_units(w, |u| {
             u.summoned_by == Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING))
         })
         .len();
@@ -280,7 +280,7 @@ fn chaotic_offering_bkb_stun_golem_immolation_splash_break_scepter_cap_last_hit_
     s.deal_damage(w, w, 50_000, DamageKind::Pure);
     s.wait_for_death(w, secs(1.0));
     let post_death_golems = s
-        .controlled_units(w, |u| {
+        .find_units(w, |u| {
             u.summoned_by == Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING))
         })
         .len();
@@ -306,7 +306,7 @@ fn eldritch_summoning_innate_spawns_exploding_imps_and_respects_break() {
     s.deal_damage_unit(w, creep, 5000, DamageKind::Pure);
     s.wait_for_unit_gone(creep, secs(1.0));
 
-    let imp = s.controlled_unit(w, |u| {
+    let imp = s.require_unit(w, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::ELDRITCH_SUMMONING))
     });
 
@@ -333,7 +333,7 @@ fn eldritch_summoning_innate_spawns_exploding_imps_and_respects_break() {
         .until_cast_within(secs(1.5));
     s.deal_damage_unit(w, creep_exp, 5000, DamageKind::Pure);
     s.wait_for_unit_gone(creep_exp, secs(1.0));
-    let timed_imp = s.controlled_unit(w, |u| {
+    let timed_imp = s.require_unit(w, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::ELDRITCH_SUMMONING))
     });
     // Hold timed_imp in place right next to foe and bystander until its 15s TimedLife expires.
@@ -374,7 +374,7 @@ fn eldritch_summoning_innate_spawns_exploding_imps_and_respects_break() {
     s.deal_damage_unit(w, creep2, 5000, DamageKind::Pure);
     s.wait_for_unit_gone(creep2, secs(1.0));
     assert!(
-        s.controlled_units(w, |u| {
+        s.find_units(w, |u| {
             u.summoned_by == Some(Inflictor::Ability(AbilityId::ELDRITCH_SUMMONING))
         })
         .is_empty(),

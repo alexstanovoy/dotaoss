@@ -18,7 +18,7 @@ fn visage_l1_stats_and_grave_chill_steals_speed_and_linkens() {
     s.hero(v)
         .cast(AbilityId::SUMMON_FAMILIARS)
         .until_cast_within(secs(1.0));
-    let fams = s.controlled_units(v, |u| {
+    let fams = s.find_units(v, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_FAMILIARS))
     });
     assert_eq!(fams.len(), 2);
@@ -226,7 +226,7 @@ fn gravekeepers_cloak_layers_aura_break_and_recovery_talent() {
     s.hero(v)
         .cast(AbilityId::SUMMON_FAMILIARS)
         .until_cast_within(secs(1.0));
-    let fam = s.controlled_units(v, |u| {
+    let fam = s.find_units(v, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_FAMILIARS))
     })[0];
     assert!(s.view(v).has_effect(EffectId::GRAVEKEEPERS_CLOAK));
@@ -290,7 +290,7 @@ fn summon_familiars_recast_stone_form_independent_cd_recall_last_hit_and_talents
         cd_summon >= secs(99.0) && cd_summon <= secs(100.1),
         "L3 Summon Familiars CD is 100s, got {cd_summon:?}"
     );
-    let fams1 = s.controlled_units(v, |u| {
+    let fams1 = s.find_units(v, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_FAMILIARS))
     });
     assert_eq!(fams1.len(), 3);
@@ -304,7 +304,7 @@ fn summon_familiars_recast_stone_form_independent_cd_recall_last_hit_and_talents
     s.hero(v)
         .cast(AbilityId::SUMMON_FAMILIARS)
         .until_cast_within(secs(1.0));
-    let fams2 = s.controlled_units(v, |u| {
+    let fams2 = s.find_units(v, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_FAMILIARS))
     });
     assert_eq!(fams2.len(), 3);
@@ -411,7 +411,7 @@ fn stone_form_shard_cloak_cast_silent_as_the_grave_and_reset_teardown() {
     s.hero(v)
         .cast(AbilityId::SUMMON_FAMILIARS)
         .until_cast_within(secs(1.0));
-    let fams = s.controlled_units(v, |u| {
+    let fams = s.find_units(v, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_FAMILIARS))
     });
     for &fam in &fams {
@@ -496,7 +496,7 @@ fn stone_form_shard_cloak_cast_silent_as_the_grave_and_reset_teardown() {
     // ResetHero despawns all Familiars cleanly.
     s.hero(v).reset_hero();
     assert!(
-        s.controlled_units(v, |u| {
+        s.find_units(v, |u| {
             u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_FAMILIARS))
         })
         .is_empty()

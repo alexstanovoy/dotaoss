@@ -5,8 +5,8 @@ use bota_proto::{
     ItemId, ItemSlot, Order, SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, IntoItem, SeatHandle, SeatSpec, TestServer, UnitHandle, assert_duration_approx,
-    master_key_for_neutral, ms, secs,
+    ARENA_WEST, IntoItem, SeatHandle, SeatSpec, TestServer, UnitHandle, assert_duration_approx, ms,
+    secs,
 };
 
 fn druid_duel(dx: i32) -> (TestServer, SeatHandle, SeatHandle) {
@@ -19,7 +19,7 @@ fn druid_duel(dx: i32) -> (TestServer, SeatHandle, SeatHandle) {
 
 fn summon_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
     s.hero(druid).cast(AbilityId::SPIRIT_BEAR).until_cast();
-    let bear = s.controlled_unit(druid, |u| u.kind == UnitKind::CreepHero);
+    let bear = s.require_unit(druid, |u| u.kind == UnitKind::CreepHero);
     s.unit(bear).hold();
     bear
 }
@@ -1695,11 +1695,9 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
     let ench_a = ItemId(176);
     let ench_b = ItemId(177);
     let seed = 1u64;
-    let key = master_key_for_neutral(0, HeroId::LONE_DRUID, seed, 2, cup, Some(ench_b), false);
     let (mut s, [druid, foe]) = TestServer::builder()
         .arena_defaults()
         .seed(seed)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::LONE_DRUID).at(ARENA_WEST),
             SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(600, 0)),
@@ -1708,8 +1706,7 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
     s.hold_and_disarm_all(&[druid, foe], secs(120.0));
 
     // 1. Craft Tier 1 Kobold Cup + ench_a on Druid, then summon Bear: Bear immediately gets copy at full HP.
-    s.hero(druid)
-        .craft_neutral_item(1, cup, Some(ench_a), false);
+    s.hero(druid).equip_neutral(1, cup, Some(ench_a), false);
     let druid_ench1 = s.view(druid).neutral.expect("druid neutral").enchantment;
     let bear = summon_bear(&mut s, druid);
     let bn = s.unit_view(bear).neutral.expect("bear copied neutral");
@@ -1725,7 +1722,7 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
 
     // 3. Upgrade Druid at Tier 2 keeping Kobold Cup with ench_b -> preserves bear's artifact CD.
     s.set_game_time(15 * 60 + 5);
-    s.hero(druid).madstone(1000).swap_neutral(cup, Some(ench_b));
+    s.hero(druid).equip_neutral(2, cup, Some(ench_b), false);
     let bn2 = s.unit_view(bear).neutral.expect("bear neutral after swap");
     assert_eq!(bn2.artifact, cup);
     assert_eq!(bn2.enchantment.map(|e| e.item), Some(ench_b));

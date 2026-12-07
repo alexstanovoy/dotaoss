@@ -230,13 +230,13 @@ fn persuasion_takes_non_creep_hero_summons_and_refuses_creep_heroes() {
         .until_cast();
     s.advance(secs(0.6));
 
-    let boar = s.controlled_units(bm, |u| {
+    let boar = s.find_units(bm, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::SUMMON_RAZORBACK))
     })[0];
-    let hide = s.controlled_units(bm, |u| {
+    let hide = s.find_units(bm, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::SUMMON_THUNDERHIDE))
     })[0];
-    let golem = s.controlled_units(warlock, |u| {
+    let golem = s.find_units(warlock, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::CHAOTIC_OFFERING))
     })[0];
 
@@ -548,7 +548,7 @@ fn c2_zealot_lifecycle(s: &mut TestServer, chen: SeatHandle) {
     s.hero(chen).level(6).learn(Ab::HOLY_PERSUASION, 1).hold();
     // Starter Zealot is a melee lane creep; refused while alive.
     s.hero(chen).cast(Ab::ZEALOT).until_cast();
-    let starter = s.controlled_units(chen, |u| u.effects.iter().any(|e| e.id == Ef::ANOINT));
+    let starter = s.find_units(chen, |u| u.effects.iter().any(|e| e.id == Ef::ANOINT));
     assert_eq!(starter.len(), 1);
     assert_eq!(s.unit_view(starter[0]).kind, UnitKind::CreepMelee);
     s.hero(chen)
@@ -592,7 +592,7 @@ fn c2_zealot_lifecycle(s: &mut TestServer, chen: SeatHandle) {
         s.try_unit_view(k2).is_none(),
         "raising Zealot evicts excess convert to respect cap"
     );
-    let raised = s.controlled_units(chen, |u| u.effects.iter().any(|e| e.id == Ef::ANOINT));
+    let raised = s.find_units(chen, |u| u.effects.iter().any(|e| e.id == Ef::ANOINT));
     assert_eq!(raised.len(), 1);
     assert_ne!(raised[0].id(), k.id());
     assert_eq!(
@@ -627,7 +627,7 @@ fn a_wave_creep_anointed_and_fallen_rises_with_its_kind_and_tier() {
     });
 
     s.hero(chen).cast(Ab::ZEALOT).until_cast();
-    let raised = s.controlled_units(chen, |u| u.effects.iter().any(|e| e.id == Ef::ANOINT))[0];
+    let raised = s.find_units(chen, |u| u.effects.iter().any(|e| e.id == Ef::ANOINT))[0];
     assert_ne!(raised.id(), creep.id());
     assert_eq!(s.unit_view(raised).kind, UnitKind::CreepMelee);
     assert_eq!(s.unit_view(raised).creep_tier, Some(CreepTier::Super));

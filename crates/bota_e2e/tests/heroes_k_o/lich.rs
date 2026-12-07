@@ -386,7 +386,7 @@ fn shard_ice_spire_and_chain_frost_bounces_unlimited_and_on_death_talents() {
     s.hero(lich)
         .cast_on(AbilityId::ICE_SPIRE, spire_pos)
         .until_cast();
-    let spire = s.controlled_unit(lich, |u| {
+    let spire = s.require_unit(lich, |u| {
         u.effects.iter().any(|e| e.id == EffectId::LICH_ICE_SPIRE)
     });
     s.wait_for_effect(foe, EffectId::LICH_ICE_SPIRE_DEBUFF, secs(1.0));

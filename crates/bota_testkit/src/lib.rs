@@ -23,28 +23,27 @@ use core::fmt;
 use std::time::Duration;
 
 use bota_core::{Talent, hero_def, hero_talent_keys};
-use bota_proto::{EntityId, HeroId, ItemId, TalentSlot, Target, Vec2};
+use bota_proto::{AbilityId, EntityId, HeroId, Inflictor, ItemId, TalentSlot, Target, Vec2};
 
-pub use actor::{ActorCmd, OrderReceipt, SeatHandle, TryOrder, UnitHandle};
+pub use actor::{ActionResult, ActorCmd, OrderReceipt, SeatHandle, TryOrder, UnitHandle};
 pub use builder::{
-    DynSeatedBuilder, EconomyEvent, ModifierDuration, ScenarioBuilder, SeatDelay, SeatSpec,
+    DynSeatedBuilder, EconomyEvent, ModifierDuration, ScenarioBuilder, Seat, SeatDelay, SeatSpec,
     SeatedBuilder, SpawnCategory, SpawnModifier, SpawnSelector, SpawnTarget,
 };
 pub use combat::{
     AttackOutcome, arena_east, arena_offset, assert_dota_prd_runs, assert_duration_approx,
     assert_fixed_near, dist, dist_units, east, facing_gap_deg, offset,
 };
-pub use diag::status_names;
-pub use neutral::{master_key_for_neutral, master_key_for_neutrals, neutral_tier_of};
+pub use neutral::{neutral_duel, neutral_tier_of};
 pub use replay::without_handles;
 pub use server::TestServer;
-pub use shop::item;
 pub use ui::CapturingLiveLink;
 pub use view::{
-    CastQuery, DamageQuery, DeathQuery, DeliveredEvent, EventLog, HeroSnap, ItemUseQuery,
-    PlayerSnap, TeamView, UnitSnap,
+    AttackLaunchQuery, CastQuery, CausalEvent, DamageQuery, DeathQuery, DeliveredEvent,
+    EventFilter, EventLog, EventQuery, HealQuery, HeroSnap, ItemProcQuery, ItemUseQuery,
+    MissedQuery, PlayerSnap, TeamView, UnitSnap,
 };
-pub use world::{GlyphState, ScanRadar, ScanState, neutral_duel};
+pub use world::{GlyphState, ScanRadar, ScanState};
 
 /// Open, flat, tower-free Radiant side of the standard test arena on `DOTA_ID`.
 pub const ARENA_WEST: Vec2 = Vec2::from_ints(8000, 5000);
@@ -52,6 +51,14 @@ pub const ARENA_WEST: Vec2 = Vec2::from_ints(8000, 5000);
 pub const ARENA_EAST: Vec2 = Vec2::from_ints(8250, 5000);
 /// Default upper bound for bounded causal wait helpers.
 pub const DEFAULT_WAIT: Duration = Duration::from_secs(10);
+
+/// Resolves a catalogued Dota item key (`"item_..."`) into its wire [`ItemId`].
+#[track_caller]
+#[must_use]
+pub fn item(key: &str) -> ItemId {
+    bota_core::item_by_key(key)
+        .unwrap_or_else(|| panic!("bota_testkit: unknown catalogued item key '{key}'"))
+}
 
 /// Converts seconds (`f64`, finite and non-negative) into a [`Duration`].
 #[track_caller]
@@ -79,8 +86,7 @@ pub(crate) fn ticks_to_duration(ticks: u32, tick_rate: u16) -> Duration {
 }
 
 /// Converts a [`Duration`] to simulation ticks at `tick_rate` Hz, rounding up to guarantee at
-/// least `duration` elapses while preserving exact round-trips from [`ticks_to_duration`] and
-/// fractional literals such as `secs(2.0 / 3.0)`.
+/// least `duration` elapses while preserving exact round-trips from [`ticks_to_duration`].
 pub(crate) fn duration_to_ticks_ceil(duration: Duration, tick_rate: u16) -> u32 {
     if duration.is_zero() {
         return 0;
@@ -129,16 +135,60 @@ pub struct Checkpoint {
 }
 
 impl Checkpoint {
-    /// Causal event sequence boundary at the moment this checkpoint was captured.
-    #[must_use]
-    pub const fn seq(self) -> EventSeq {
-        self.seq
-    }
-
     /// Elapsed simulation time when this checkpoint was captured.
     #[must_use]
     pub const fn time(self) -> Duration {
         self.time
+    }
+}
+
+/// Unified protocol reference to either a seat's primary hero or a specific non-hero unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActorRef {
+    Seat(SeatHandle),
+    Unit(UnitHandle),
+}
+
+impl ActorRef {
+    pub(crate) const fn controller(self) -> SeatHandle {
+        match self {
+            Self::Seat(s) => s,
+            Self::Unit(u) => u.controller(),
+        }
+    }
+}
+
+/// Trait unifying [`SeatHandle`] and [`UnitHandle`] across views, staging cheats, waits, and
+/// expectations.
+pub trait IntoActor: IntoTarget + Copy {
+    fn into_actor(self) -> ActorRef;
+}
+
+impl IntoActor for ActorRef {
+    fn into_actor(self) -> ActorRef {
+        self
+    }
+}
+
+impl IntoActor for SeatHandle {
+    fn into_actor(self) -> ActorRef {
+        ActorRef::Seat(self)
+    }
+}
+
+impl IntoActor for UnitHandle {
+    fn into_actor(self) -> ActorRef {
+        ActorRef::Unit(self)
+    }
+}
+
+impl IntoTarget for ActorRef {
+    #[track_caller]
+    fn resolve_target(self, server: &TestServer, acting_seat: usize) -> Target {
+        match self {
+            Self::Seat(s) => s.resolve_target(server, acting_seat),
+            Self::Unit(u) => u.resolve_target(server, acting_seat),
+        }
     }
 }
 
@@ -153,11 +203,46 @@ impl IntoItem for ItemId {
     }
 }
 
+impl IntoItem for &ItemId {
+    fn resolve_item(self) -> ItemId {
+        *self
+    }
+}
+
 impl IntoItem for &str {
     #[track_caller]
     fn resolve_item(self) -> ItemId {
-        bota_core::item_by_key(self)
-            .unwrap_or_else(|| panic!("bota_testkit: unknown catalogued item key '{self}'"))
+        item(self)
+    }
+}
+
+impl IntoItem for &&str {
+    #[track_caller]
+    fn resolve_item(self) -> ItemId {
+        item(self)
+    }
+}
+
+/// Converts an [`Inflictor`], [`AbilityId`], or [`ItemId`] into an [`Inflictor`].
+pub trait IntoInflictor: Copy {
+    fn resolve_inflictor(self) -> Inflictor;
+}
+
+impl IntoInflictor for Inflictor {
+    fn resolve_inflictor(self) -> Inflictor {
+        self
+    }
+}
+
+impl IntoInflictor for AbilityId {
+    fn resolve_inflictor(self) -> Inflictor {
+        Inflictor::Ability(self)
+    }
+}
+
+impl IntoInflictor for ItemId {
+    fn resolve_inflictor(self) -> Inflictor {
+        Inflictor::Item(self)
     }
 }
 
@@ -173,37 +258,27 @@ impl IntoTalent for TalentSlot {
     }
 }
 
+fn find_talent_slot(hero: HeroId, key: &str, typed: Option<Talent>) -> Option<TalentSlot> {
+    let idx = typed
+        .and_then(|t| hero_def(hero)?.talents?.iter().position(|&e| e == t))
+        .or_else(|| hero_talent_keys(hero)?.iter().position(|&k| k == key))
+        .or_else(|| hero_def(hero)?.talents?.iter().position(|e| e.key() == key))?;
+    Some(TalentSlot(u8::try_from(idx).expect("talent slot fits u8")))
+}
+
 impl IntoTalent for Talent {
     #[track_caller]
     fn resolve_talent(self, hero: HeroId) -> TalentSlot {
-        if let Some(tree) = hero_def(hero).and_then(|def| def.talents)
-            && let Some(pos) = tree.iter().position(|&entry| entry == self)
-        {
-            return TalentSlot(u8::try_from(pos).expect("talent slot fits u8"));
-        }
-        if let Some(keys) = hero_talent_keys(hero)
-            && let Some(pos) = keys.iter().position(|&key| key == self.key())
-        {
-            return TalentSlot(u8::try_from(pos).expect("talent slot fits u8"));
-        }
-        panic!("bota_testkit: hero {hero:?} does not have talent {self:?}");
+        find_talent_slot(hero, self.key(), Some(self))
+            .unwrap_or_else(|| panic!("bota_testkit: hero {hero:?} does not have talent {self:?}"))
     }
 }
 
 impl IntoTalent for &str {
     #[track_caller]
     fn resolve_talent(self, hero: HeroId) -> TalentSlot {
-        if let Some(keys) = hero_talent_keys(hero)
-            && let Some(pos) = keys.iter().position(|&key| key == self)
-        {
-            return TalentSlot(u8::try_from(pos).expect("talent slot fits u8"));
-        }
-        if let Some(tree) = hero_def(hero).and_then(|def| def.talents)
-            && let Some(pos) = tree.iter().position(|entry| entry.key() == self)
-        {
-            return TalentSlot(u8::try_from(pos).expect("talent slot fits u8"));
-        }
-        panic!("bota_testkit: hero {hero:?} does not have talent key '{self}'");
+        find_talent_slot(hero, self, None)
+            .unwrap_or_else(|| panic!("bota_testkit: hero {hero:?} lacks talent key '{self}'"))
     }
 }
 

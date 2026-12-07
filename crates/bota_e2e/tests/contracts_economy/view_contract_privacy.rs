@@ -13,9 +13,7 @@ use bota_proto::{
     RulePreset, ServerMsg, SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind, UpgradeKind,
     Vec2, WorldView, encode_frame_to_vec,
 };
-use bota_testkit::{
-    SeatHandle, SeatSpec, TestServer, master_key_for_neutrals, ms, neutral_tier_of, secs,
-};
+use bota_testkit::{SeatHandle, SeatSpec, TestServer, ms, neutral_tier_of, secs};
 
 const MID: Vec2 = Vec2::from_ints(7500, 7500);
 
@@ -1523,7 +1521,7 @@ fn hidden_bodies_banishes_rides_flights_splits_and_neutral_meteor_match_replay()
     for ab in [Ab::HURL_BOULDER, Ab::DISPEL_MAGIC, Ab::CINDER_DASH] {
         assert!(
             a_bm.srv
-                .try_controlled_unit(bm, |u| u.has_world_body()
+                .find_unit(bm, |u| u.has_world_body()
                     && u.abilities.iter().any(|s| s.id == ab))
                 .is_some(),
             "missing brewling with {ab:?}"
@@ -1629,21 +1627,13 @@ fn hidden_bodies_banishes_rides_flights_splits_and_neutral_meteor_match_replay()
     // 10) Neutral Tier 5 Fallen Sky hides caster for 1s (30t MANTA_PHASE) & lands at aim.
     let fallen_sky = item_id("item_fallen_sky");
     let fs_tier = neutral_tier_of(fallen_sky).expect("Fallen Sky tier");
-    let fs_key = master_key_for_neutrals(
-        &[(0, HeroId::AXE), (1, HeroId::AXE)],
-        7,
-        fs_tier,
-        fallen_sky,
-        None,
-        false,
-    );
-    let mut a_fs = HiddenArena::with_opponent(HeroId::AXE, None, HeroId::AXE, true, Some(fs_key));
+    let mut a_fs = HiddenArena::with_opponent(HeroId::AXE, None, HeroId::AXE, true, None);
     let axe_fs = a_fs.seats[0];
     a_fs.srv.hero(axe_fs).stop();
     a_fs.srv.hero(a_fs.foe).stop();
     a_fs.srv
         .hero(axe_fs)
-        .craft_neutral_item(fs_tier, fallen_sky, None, false);
+        .equip_neutral(fs_tier, fallen_sky, None, false);
     let fs_aim = a_fs.srv.view(axe_fs).pos + Vec2::from_ints(0, 250);
     a_fs.srv.hero(axe_fs).order(Order::Use {
         slot: ItemSlot::NEUTRAL,

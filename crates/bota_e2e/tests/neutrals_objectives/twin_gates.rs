@@ -566,12 +566,11 @@ fn an_illusion_ordered_to_a_gate_is_refused_and_never_warps() {
         .id;
     s.hero(rad).take(rad_rune);
     s.wait_until(secs(2.0), "Illusion rune spawns illusions", |s| {
-        s.controlled_units(rad, |u| u.kind == UnitKind::Hero && u.id != s.view(rad).id)
+        s.find_units(rad, |u| u.kind == UnitKind::Hero && u.id != s.view(rad).id)
             .len()
             >= 2
     });
-    let illusion =
-        s.controlled_units(rad, |u| u.kind == UnitKind::Hero && u.id != s.view(rad).id)[0];
+    let illusion = s.find_units(rad, |u| u.kind == UnitKind::Hero && u.id != s.view(rad).id)[0];
     s.unit(illusion).at(before_gate(1));
     let se_id = gate_id(&s, rad, 1);
     s.unit(illusion)
@@ -852,12 +851,11 @@ fn an_illusion_in_sight_tells_the_other_side_nothing_of_its_heros_warp() {
         .use_item(ItemId::MANTA)
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.0), "Manta illusions spawn", |s| {
-        s.controlled_units(rad, |u| u.kind == UnitKind::Hero && u.id != s.view(rad).id)
+        s.find_units(rad, |u| u.kind == UnitKind::Hero && u.id != s.view(rad).id)
             .len()
             >= 2
     });
-    let illusion =
-        s.controlled_units(rad, |u| u.kind == UnitKind::Hero && u.id != s.view(rad).id)[0];
+    let illusion = s.find_units(rad, |u| u.kind == UnitKind::Hero && u.id != s.view(rad).id)[0];
     // Teleport one illusion beside Dire at Dire's fountain; keep real hero warping in fog.
     let beside_dire = s.view(dire).pos + Vec2::from_ints(-200, 0);
     s.unit(illusion).at(beside_dire);
@@ -897,14 +895,14 @@ fn manta_and_mirror_image_illusions_cannot_channel_twin_gate() {
         .use_item(ItemId::MANTA)
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.0), "Manta illusions appear", |s| {
-        !s.controlled_units(sf, |u| {
+        !s.find_units(sf, |u| {
             u.kind == UnitKind::Hero
                 && u.id != s.view(sf).id
                 && u.owner == Some(bota_proto::SlotId(0))
         })
         .is_empty()
     });
-    let manta_ill = s.controlled_units(sf, |u| {
+    let manta_ill = s.find_units(sf, |u| {
         u.kind == UnitKind::Hero && u.id != s.view(sf).id && u.owner == Some(bota_proto::SlotId(0))
     })[0];
     s.unit(manta_ill).at(before_gate(1));
@@ -918,14 +916,14 @@ fn manta_and_mirror_image_illusions_cannot_channel_twin_gate() {
         .cast(AbilityId::MIRROR_IMAGE)
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.5), "Mirror Image illusions appear", |s| {
-        !s.controlled_units(naga, |u| {
+        !s.find_units(naga, |u| {
             u.kind == UnitKind::Hero
                 && u.id != s.view(naga).id
                 && u.owner == Some(bota_proto::SlotId(1))
         })
         .is_empty()
     });
-    let mirror_ill = s.controlled_units(naga, |u| {
+    let mirror_ill = s.find_units(naga, |u| {
         u.kind == UnitKind::Hero
             && u.id != s.view(naga).id
             && u.owner == Some(bota_proto::SlotId(1))

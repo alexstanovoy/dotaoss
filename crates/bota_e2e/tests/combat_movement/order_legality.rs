@@ -630,7 +630,7 @@ fn order_legality_specialists_illusions_clones_brewmaster_kez_and_all_heroes_lea
         ])
         .build();
 
-    let clone = s.controlled_unit(meepo, |u| {
+    let clone = s.require_unit(meepo, |u| {
         u.hero == Some(HeroId::MEEPO) && u.id != s.view(meepo).id
     });
     for ord in [
@@ -655,7 +655,7 @@ fn order_legality_specialists_illusions_clones_brewmaster_kez_and_all_heroes_lea
             ARENA_WEST + Vec2::from_ints(120, 200),
         )
         .until_cast();
-    let double = s.controlled_unit(arc, |u| {
+    let double = s.require_unit(arc, |u| {
         u.hero == Some(HeroId::ARC_WARDEN) && u.id != s.view(arc).id
     });
     for (ord, reason) in [
@@ -713,7 +713,7 @@ fn order_legality_specialists_illusions_clones_brewmaster_kez_and_all_heroes_lea
     s.hero(brew)
         .try_move_to(ARENA_WEST)
         .expect_rejected(RejectReason::HeroDead);
-    let brewling = s.controlled_unit(brew, |u| {
+    let brewling = s.require_unit(brew, |u| {
         u.owner == Some(SlotId(brew.index() as u8))
             && u.kind != UnitKind::Courier
             && u.hero.is_none()

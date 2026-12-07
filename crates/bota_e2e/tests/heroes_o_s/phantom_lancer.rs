@@ -44,7 +44,7 @@ fn illusory_armaments_snapshots_attack_damage_for_three_or_five_seconds() {
         s.hero(foe).control(foe, ControlKind::Disarm, secs(15.0));
 
         s.hero(pl).cast_on(Ab::SPIRIT_LANCE, foe).until_hit();
-        let ill = s.controlled_unit(pl, |u| {
+        let ill = s.require_unit(pl, |u| {
             u.is_illusion && u.hero == Some(HeroId::PHANTOM_LANCER)
         });
         let boosted_dmg = s.unit_view(ill).attack_damage;
@@ -266,7 +266,7 @@ fn doppelganger_dispels_banishes_spawns_two_illusions_extends_ungathered_and_cle
     // L25R (-3s CD: 10s -> 7s) + spawn 1 Spirit Lance illusion and move it far (ungathered, 1800u away).
     s.hero(pl).talent("special_bonus_unique_phantom_lancer_4");
     s.hero(pl).cast_on(Ab::SPIRIT_LANCE, foe).until_hit();
-    let far_ill = s.controlled_unit(pl, |u| {
+    let far_ill = s.require_unit(pl, |u| {
         u.is_illusion && u.hero == Some(HeroId::PHANTOM_LANCER)
     });
     let far_pos = ARENA_WEST + Vec2::from_ints(1800, 0);
@@ -331,7 +331,7 @@ fn doppelganger_dispels_banishes_spawns_two_illusions_extends_ungathered_and_cle
     );
 
     // Verify the two Doppelganger illusions are distinct (1 bright 100% taken + 1 fragile 600% taken).
-    let doppel_ills: Vec<_> = s.controlled_units(pl, |u| {
+    let doppel_ills: Vec<_> = s.find_units(pl, |u| {
         u.is_illusion && u.hero == Some(HeroId::PHANTOM_LANCER) && u.id != far_ill.id()
     });
     assert_eq!(doppel_ills.len(), 2);

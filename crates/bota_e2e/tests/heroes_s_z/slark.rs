@@ -200,14 +200,19 @@ fn slark_pounce_latch_radius_includes_target_bound_radius() {
         s.wait_until(secs(1.0), "foe invisible", |srv| {
             srv.view(foe).is_invisible()
         });
+        s.hero(foe).at(ARENA_WEST + Vec2::from_ints(1500, 0)).hold();
         s.hero(hero)
+            .at(ARENA_WEST)
+            .stop()
             .face_toward(ARENA_WEST + Vec2::from_ints(300, 0));
         let rad = (f64::from(s.view(hero).facing.brads) * std::f64::consts::TAU) / 65_536.0;
         let (cos, sin) = (rad.cos(), rad.sin());
         let dx = (300.0 * cos - f64::from(offset_y) * sin).round() as i32;
         let dy = (300.0 * sin + f64::from(offset_y) * cos).round() as i32;
-        s.hero(foe).at(ARENA_WEST + Vec2::from_ints(dx, dy));
+        s.hero(foe).at(ARENA_WEST + Vec2::from_ints(dx, dy)).hold();
         s.hero(foe).control(foe, ControlKind::Root, secs(3.0));
+        s.hero(hero)
+            .face_toward(ARENA_WEST + Vec2::from_ints(300, 0));
 
         let foe_start = s.view(foe).pos;
         s.hero(hero).cast(AbilityId::POUNCE).until_cast();

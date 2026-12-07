@@ -561,7 +561,8 @@ fn linkens_absorbs_the_return_grip_without_ending_the_original_channel() {
 #[test]
 fn tower_attack_wakes_the_victim_without_transferring_nightmare() {
     let (mut s, [bane, foe]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::PUDGE, 350);
-    let (tower, tower_pos) = s.find_tower(bane, Team::Radiant, true);
+    let tower = s.tower(bane, Team::Radiant, 1, 1);
+    let tower_pos = s.unit_view(tower).pos;
     s.hero(bane)
         .level(7)
         .learn(Ab::NIGHTMARE, 4)

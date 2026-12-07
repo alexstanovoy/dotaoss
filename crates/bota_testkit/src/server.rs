@@ -7,23 +7,21 @@ use bota_client_core::order_legality::Verdict;
 use bota_client_core::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
 use bota_core::NeutralKind;
 use bota_proto::{
-    AbilityId, Cheat, CreepSide, DemoUnit, DraftedKit, EffectId, EntityId, EventKind, Heard,
-    HeroId, Inflictor, Line, MatchStats, Order, OutgoingOrder, PlayerView, RejectReason,
-    ReplayRecord, RuneKind, ServerMsg, SlotId, Team, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, Cheat, CreepSide, DraftedKit, EffectId, EntityId, EventKind, Fixed, Heard, HeroId,
+    Inflictor, Line, MatchStats, Order, OutgoingOrder, PlayerView, RejectReason, ReplayRecord,
+    RuneKind, ServerMsg, SlotId, StatusFlags, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 use bota_server::game::{MatchConfig, OrderDelay};
 use bota_server::local::LocalMatch;
 
 use crate::actor::{ActorCmd, SeatHandle, UnitHandle};
-use crate::diag::format_duration;
+use crate::diag::{format_duration, format_unit_summary, status_names};
 use crate::view::{DeliveredEvent, EventLog, HeroSnap, PlayerSnap, TeamView, UnitSnap};
 use crate::{
-    Checkpoint, EventSeq, duration_to_ticks_ceil, duration_to_ticks_min1, secs, ticks_to_duration,
+    ActorRef, Checkpoint, DEFAULT_WAIT, EventSeq, IntoActor, IntoInflictor, dist_units,
+    duration_to_ticks_ceil, duration_to_ticks_min1, ticks_to_duration,
 };
 
-/// Deterministic black-box test server combining [`LocalMatch`], per-seat [`ClientSession`]
-/// validation, optional full-map spectator validation, causal event & rejection logs,
-/// wire order-legality parity, and optional replay recording.
 pub struct TestServer {
     pub(crate) local: LocalMatch,
     pub(crate) sessions: Vec<ClientSession>,
@@ -32,11 +30,44 @@ pub struct TestServer {
     pub(crate) events: Vec<Vec<DeliveredEvent>>,
     pub(crate) next_event_seq: usize,
     pub(crate) rejections: Vec<Vec<(Duration, RejectReason)>>,
-    /// Per `(viewer_seat, target_seat)` historical protocol entity IDs observed during the match.
     pub(crate) known_seat_entities: Vec<Vec<Vec<EntityId>>>,
-    pub(crate) match_start: Option<ServerMsg>,
+    pub(crate) recorded: bool,
+    pub(crate) match_start: ServerMsg,
+    pub(crate) match_over: Option<(Team, MatchStats)>,
     pub(crate) history: Vec<Vec<WorldView>>,
     pub(crate) recorded_tape: Vec<ReplayRecord>,
+}
+
+macro_rules! world_cheats {
+    ($( $name:ident ( $( $arg:ident : $ty:ty ),* ) => $expr:expr ),* $(,)?) => {
+        $( #[track_caller] pub fn $name(&mut self, $( $arg : $ty ),*) { self.world_cheat($expr); } )*
+    };
+}
+
+macro_rules! wait_pairs {
+    ($( $short:ident / $with_t:ident ( $( $arg:ident : $ty:ty ),* ) => |$s:ident| $desc:expr => $pred:expr ),* $(,)?) => {
+        $(
+            #[track_caller]
+            pub fn $short(&mut self, $( $arg : $ty ),*) { self.$with_t($( $arg ),*, DEFAULT_WAIT); }
+            #[track_caller]
+            pub fn $with_t(&mut self, $( $arg : $ty ),*, timeout: Duration) {
+                let desc = $desc;
+                self.wait_until(timeout, &desc, |$s| $pred);
+            }
+        )*
+    };
+}
+
+macro_rules! wait_fns {
+    ($( $name:ident ( $( $arg:ident : $ty:ty ),* ) => |$s:ident| $desc:expr => $pred:expr ),* $(,)?) => {
+        $(
+            #[track_caller]
+            pub fn $name(&mut self, $( $arg : $ty ),*, timeout: Duration) {
+                let desc = $desc;
+                self.wait_until(timeout, &desc, |$s| $pred);
+            }
+        )*
+    };
 }
 
 impl TestServer {
@@ -56,25 +87,22 @@ impl TestServer {
             .picks
             .iter()
             .enumerate()
-            .map(|(i, pick)| SeatHandle {
-                seat: u8::try_from(i).expect("seat index fits u8"),
-                team: pick.team,
-                hero: pick.hero,
+            .map(|(i, p)| SeatHandle {
+                seat: i as u8,
+                team: p.team,
+                hero: p.hero,
             })
             .collect();
         let sessions = cfg
             .picks
             .iter()
-            .map(|pick| {
-                ClientSession::seat(statics.clone(), pick.slot, Some(pick.hero), opts)
-                    .expect("seat client session")
+            .map(|p| {
+                ClientSession::seat(statics.clone(), p.slot, Some(p.hero), opts)
+                    .expect("seat session")
             })
             .collect();
         let spectator = with_spectator.then(|| ClientSession::spectator(statics, opts));
-
-        // Record tape whenever replay parity OR spectator session needs full-map wire records.
-        let capture_records = recorded || with_spectator;
-        let (local, opening) = match (ability_draft, capture_records) {
+        let (local, opening) = match (ability_draft, recorded || with_spectator) {
             (Some(kits), true) => LocalMatch::new_ability_draft_recorded(cfg, kits, delays),
             (Some(kits), false) => LocalMatch::new_ability_draft(cfg, kits, delays),
             (None, true) => LocalMatch::new_recorded(cfg, delays),
@@ -82,13 +110,11 @@ impl TestServer {
         }
         .expect("bota_testkit: LocalMatch failed to start");
 
-        let match_start = recorded.then(|| {
-            opening[0]
-                .iter()
-                .find(|msg| matches!(msg, ServerMsg::MatchStart { .. }))
-                .expect("opening stream starts with MatchStart")
-                .clone()
-        });
+        let match_start = opening[0]
+            .iter()
+            .find(|m| matches!(m, ServerMsg::MatchStart { .. }))
+            .expect("opening stream starts with MatchStart")
+            .clone();
         let n = seats.len();
         let mut server = Self {
             local,
@@ -99,7 +125,9 @@ impl TestServer {
             next_event_seq: 0,
             rejections: vec![Vec::new(); n],
             known_seat_entities: vec![vec![Vec::new(); n]; n],
+            recorded,
             match_start,
+            match_over: None,
             history: vec![Vec::new(); n],
             recorded_tape: Vec::new(),
         };
@@ -107,19 +135,15 @@ impl TestServer {
         (server, seats)
     }
 
-    #[must_use]
-    pub fn seat_count(&self) -> usize {
+    pub(crate) fn seat_count(&self) -> usize {
         self.seats.len()
     }
 
-    /// Elapsed simulation [`Duration`] since match start.
     #[must_use]
     pub fn game_time(&self) -> Duration {
         ticks_to_duration(self.current_tick(), self.tick_rate())
     }
 
-    /// Signed Dota match clock in whole seconds relative to the pregame horn (`< 0` before horn,
-    /// `0` at horn, `> 0` after horn).
     #[must_use]
     pub fn clock_secs(&self) -> i32 {
         let game_tick = i64::from(self.raw_view(0).game_tick());
@@ -128,41 +152,35 @@ impl TestServer {
         i32::try_from((game_tick - horn).div_euclid(rate)).expect("clock seconds fit i32")
     }
 
-    /// Read-only access to a seat's [`ClientSession`].
     #[must_use]
     pub fn session(&self, seat: SeatHandle) -> &ClientSession {
         &self.sessions[seat.index()]
     }
 
-    /// Read-only access to the full-map spectator [`ClientSession`] (requires `.with_spectator()`).
     #[track_caller]
     #[must_use]
     pub fn spectator(&self) -> &ClientSession {
-        self.spectator.as_ref().expect(
-            "bota_testkit: spectator session requires `.with_spectator()` on ScenarioBuilder",
-        )
+        self.spectator
+            .as_ref()
+            .expect("bota_testkit: spectator session requires `.with_spectator()`")
     }
 
-    /// Full fogless [`TeamView`] from the validated spectator session (requires `.with_spectator()`).
     #[track_caller]
     #[must_use]
     pub fn full_view(&self) -> TeamView<'_> {
         TeamView::with_rate(
             self.spectator()
                 .current()
-                .expect("bota_testkit: spectator session has no snapshot"),
+                .expect("bota_testkit: spectator has no snapshot"),
             self.tick_rate(),
         )
     }
 
-    /// Read-only slice of every live [`WorldView`] recorded for `seat` (requires `.with_replay_parity()`).
     #[must_use]
     pub fn history(&self, seat: SeatHandle) -> &[WorldView] {
         &self.history[seat.index()]
     }
 
-    /// Captures the current causal timeline position (monotonic event sequence, simulation time,
-    /// and replay history boundary).
     #[must_use]
     pub fn checkpoint(&self) -> Checkpoint {
         Checkpoint {
@@ -173,14 +191,17 @@ impl TestServer {
         }
     }
 
-    /// Clears stored per-seat event logs while preserving the monotonic [`EventSeq`] counter.
-    pub fn clear_events(&mut self) {
-        for log in &mut self.events {
-            log.clear();
-        }
+    #[track_caller]
+    pub fn measure(&mut self, viewer: SeatHandle, f: impl FnOnce(&mut Self)) -> EventLog<'_> {
+        let mark = self.checkpoint();
+        f(self);
+        self.events_for(viewer).since(mark)
     }
 
-    /// Resumes `seat`'s real [`ClientSession`] (as on reconnect) and returns the re-issued orders.
+    pub fn clear_events(&mut self) {
+        self.events.iter_mut().for_each(Vec::clear);
+    }
+
     #[track_caller]
     pub fn resume_seat(&mut self, seat: SeatHandle) -> Vec<OutgoingOrder> {
         self.sessions[seat.index()]
@@ -188,7 +209,6 @@ impl TestServer {
             .expect("bota_testkit: ClientSession::resume failed")
     }
 
-    /// Allocates and tracks one wire [`OutgoingOrder`] through `seat`'s real [`ClientSession`].
     #[track_caller]
     pub fn issue(&mut self, seat: SeatHandle, order: IssuedOrder) -> OutgoingOrder {
         self.sessions[seat.index()]
@@ -196,38 +216,49 @@ impl TestServer {
             .expect("bota_testkit: ClientSession::issue failed")
     }
 
-    /// Advances simulation time by `duration`, asserting zero deferred rejections.
-    ///
-    /// Use for genuine timed mechanics (cooldowns, DoTs, aura lingers, timers); prefer causal
-    /// waits (`until_cast`, `until_hit`, `wait_for_effect`, `wait_until`, etc.) for synchronization.
     #[track_caller]
     pub fn advance(&mut self, duration: Duration) {
         let ticks = self.duration_to_ticks_ceil(duration);
         self.step_ticks(ticks);
     }
 
-    /// Advances one simulation step with explicit per-seat orders, asserting zero rejections.
     #[track_caller]
-    pub fn step_orders(&mut self, orders: &[&[OutgoingOrder]]) {
-        let before_seq = self.current_seq();
-        let before_time = self.game_time();
-        let rejected = self.step_orders_raw(orders);
+    pub(crate) fn fail_diag(
+        &self,
+        reason: &str,
+        focus_seat: Option<usize>,
+        focus_unit: Option<EntityId>,
+        seq: EventSeq,
+        time: Duration,
+    ) -> ! {
+        panic!(
+            "{}",
+            self.format_diagnostic(reason, focus_seat, focus_unit, seq, time)
+        );
+    }
+
+    #[track_caller]
+    fn assert_no_rejections(&self, rejected: &[Vec<RejectReason>], seq: EventSeq, time: Duration) {
         for (seat, reasons) in rejected.iter().enumerate() {
-            assert!(
-                reasons.is_empty(),
-                "{}",
-                self.format_diagnostic(
+            if !reasons.is_empty() {
+                self.fail_diag(
                     &format!("unexpected order rejection for seat {seat}: {reasons:?}"),
                     Some(seat),
                     None,
-                    before_seq,
-                    before_time,
-                )
-            );
+                    seq,
+                    time,
+                );
+            }
         }
     }
 
-    /// Advances one simulation step with explicit per-seat orders and returns per-seat rejections.
+    #[track_caller]
+    pub(crate) fn step_orders(&mut self, orders: &[&[OutgoingOrder]]) {
+        let (seq, time) = (self.current_seq(), self.game_time());
+        let rejected = self.step_orders_raw(orders);
+        self.assert_no_rejections(&rejected, seq, time);
+    }
+
     #[track_caller]
     pub fn step_orders_raw(&mut self, orders: &[&[OutgoingOrder]]) -> Vec<Vec<RejectReason>> {
         let streams = self
@@ -237,42 +268,19 @@ impl TestServer {
         self.ingest_streams(streams)
     }
 
-    /// Issues a batch of [`IssuedOrder`]s for `seat` in a single frame and asserts all are accepted.
     #[track_caller]
     pub fn step_issued(&mut self, seat: SeatHandle, orders: &[IssuedOrder]) {
-        let idx = seat.index();
-        let outgoing: Vec<OutgoingOrder> = orders
-            .iter()
-            .map(|&order| self.issue(seat, order))
-            .collect();
-        let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
-        batches[idx] = &outgoing;
-        self.step_orders(&batches);
+        let pairs: Vec<_> = orders.iter().map(|&o| (seat, o)).collect();
+        self.step_seat_orders(&pairs);
     }
 
-    /// Issues `(seat, order)` pairs through each seat's real [`ClientSession`] simultaneously in
-    /// one simulation frame, preserving order within each seat, and asserts zero rejections.
     #[track_caller]
     pub fn step_seat_orders(&mut self, orders: &[(SeatHandle, IssuedOrder)]) {
-        let before_seq = self.current_seq();
-        let before_time = self.game_time();
+        let (seq, time) = (self.current_seq(), self.game_time());
         let rejected = self.step_seat_orders_raw(orders);
-        for (seat, reasons) in rejected.iter().enumerate() {
-            assert!(
-                reasons.is_empty(),
-                "{}",
-                self.format_diagnostic(
-                    &format!("unexpected order rejection for seat {seat}: {reasons:?}"),
-                    Some(seat),
-                    None,
-                    before_seq,
-                    before_time,
-                )
-            );
-        }
+        self.assert_no_rejections(&rejected, seq, time);
     }
 
-    /// Like [`Self::step_seat_orders`], returning per-seat rejections instead of panicking.
     #[track_caller]
     pub fn step_seat_orders_raw(
         &mut self,
@@ -280,16 +288,14 @@ impl TestServer {
     ) -> Vec<Vec<RejectReason>> {
         let mut per_seat: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seat_count()];
         for &(seat, order) in orders {
-            let outgoing = self.issue(seat, order);
-            per_seat[seat.index()].push(outgoing);
+            per_seat[seat.index()].push(self.issue(seat, order));
         }
         let slices: Vec<&[OutgoingOrder]> = per_seat.iter().map(Vec::as_slice).collect();
         self.step_orders_raw(&slices)
     }
 
-    // --- Causal Waits ---
+    // --- Causal Waits & Combinators ---
 
-    /// Advances simulation time up to `timeout` until `pred(self)` holds; returns whether it held.
     pub fn wait_until_opt(
         &mut self,
         timeout: Duration,
@@ -307,112 +313,228 @@ impl TestServer {
         false
     }
 
-    /// Advances simulation time up to `timeout` until `pred(self)` holds; panics with a rich
-    /// diagnostic dump on timeout.
     #[track_caller]
     pub fn wait_until(
         &mut self,
         timeout: Duration,
-        description: &str,
+        desc: &str,
         pred: impl Fn(&TestServer) -> bool,
     ) {
-        let start_seq = self.current_seq();
-        let start_time = self.game_time();
+        let (seq, time) = (self.current_seq(), self.game_time());
         if !self.wait_until_opt(timeout, pred) {
-            panic!(
-                "{}",
-                self.format_diagnostic(
-                    &format!(
-                        "timed out after {} waiting for: {description}",
-                        format_duration(timeout)
-                    ),
-                    None,
-                    None,
-                    start_seq,
-                    start_time,
-                )
+            self.fail_diag(
+                &format!(
+                    "timed out after {} waiting for: {desc}",
+                    format_duration(timeout)
+                ),
+                None,
+                None,
+                seq,
+                time,
             );
         }
     }
 
-    /// Waits up to `timeout` for `seat`'s hero to hold `effect`.
     #[track_caller]
-    pub fn wait_for_effect(&mut self, seat: SeatHandle, effect: EffectId, timeout: Duration) {
-        self.wait_until(
-            timeout,
-            &format!(
-                "seat {} ({:?}) gains effect {effect:?}",
-                seat.seat, seat.hero
-            ),
-            |s| s.try_view(seat).is_some_and(|u| u.has_effect(effect)),
-        );
+    pub fn observe_until(
+        &mut self,
+        desc: &str,
+        observe: impl Fn(&Self) -> bool,
+        stop: impl Fn(&Self) -> bool,
+    ) -> bool {
+        self.observe_until_within(DEFAULT_WAIT, desc, observe, stop)
     }
 
-    /// Waits up to `timeout` for `seat`'s hero to no longer hold `effect`.
     #[track_caller]
-    pub fn wait_for_effect_end(&mut self, seat: SeatHandle, effect: EffectId, timeout: Duration) {
-        self.wait_until(
-            timeout,
+    pub fn observe_until_within(
+        &mut self,
+        timeout: Duration,
+        desc: &str,
+        observe: impl Fn(&Self) -> bool,
+        stop: impl Fn(&Self) -> bool,
+    ) -> bool {
+        let (seq, time) = (self.current_seq(), self.game_time());
+        let max_steps = self.duration_to_ticks_ceil(timeout);
+        let mut seen = false;
+        for step in 0..=max_steps {
+            seen |= observe(self);
+            if stop(self) {
+                return seen;
+            }
+            if step < max_steps {
+                self.step_ticks(1);
+            }
+        }
+        self.fail_diag(
             &format!(
-                "seat {} ({:?}) loses effect {effect:?}",
-                seat.seat, seat.hero
+                "observe_until timed out after {} waiting for: {desc} (observed={seen})",
+                format_duration(timeout)
             ),
-            |s| s.try_view(seat).is_none_or(|u| !u.has_effect(effect)),
-        );
+            None,
+            None,
+            seq,
+            time,
+        )
     }
 
-    /// Waits up to `timeout` for `seat`'s hero to have status flag `flag` set.
+    wait_pairs!(
+        wait_effect / wait_for_effect (a: impl IntoActor, eff: EffectId) => |s| format!("{:?} gains {eff:?}", a.into_actor())
+            => s.try_actor_view(a).is_some_and(|u| u.has_effect(eff)),
+        wait_effect_end / wait_for_effect_end (a: impl IntoActor, eff: EffectId) => |s| format!("{:?} loses {eff:?}", a.into_actor())
+            => s.try_actor_view(a).is_none_or(|u| !u.has_effect(eff)),
+        wait_status / wait_for_status (a: impl IntoActor, flag: u32) => |s| format!("{:?} gains {:?}", a.into_actor(), status_names(StatusFlags { bits: flag }))
+            => s.try_actor_view(a).is_some_and(|u| u.has_status(flag)),
+        wait_status_end / wait_for_status_end (a: impl IntoActor, flag: u32) => |s| format!("{:?} loses {:?}", a.into_actor(), status_names(StatusFlags { bits: flag }))
+            => s.try_actor_view(a).is_none_or(|u| !u.has_status(flag)),
+        wait_respawn / wait_for_respawn (seat: SeatHandle) => |s| format!("seat {} ({:?}) respawns", seat.seat, seat.hero)
+            => s.is_alive(seat),
+        wait_gone / wait_gone_within (a: impl IntoActor) => |s| format!("{:?} disappears", a.into_actor())
+            => s.try_actor_view(a).is_none(),
+        wait_stacks / wait_stacks_within (a: impl IntoActor, eff: EffectId, min: u32) => |s| format!("{:?} >= {min} stacks of {eff:?}", a.into_actor())
+            => s.try_actor_view(a).is_some_and(|u| u.effect_stack_count(eff) >= min),
+        wait_ready / wait_ready_within (a: impl IntoActor, ab: AbilityId) => |s| format!("{:?} {ab:?} ready", a.into_actor())
+            => s.try_actor_view(a).is_some_and(|u| u.ability_ready(ab)),
+        wait_charges / wait_charges_within (a: impl IntoActor, ab: AbilityId, min: u8) => |s| format!("{:?} {ab:?} >= {min} charges", a.into_actor())
+            => s.try_actor_view(a).is_some_and(|u| u.ability_charges(ab) >= min),
+        wait_ground_zone_formed / wait_ground_zone_formed_within (v: SeatHandle, ab: AbilityId) => |s| format!("ground zone {ab:?} formed")
+            => s.view_of(v).ground_zones.iter().any(|z| z.ability == ab && z.formation_ticks == 0),
+        wait_forced_move / wait_forced_move_within (a: impl IntoActor) => |s| format!("{:?} starts forced move", a.into_actor())
+            => s.try_actor_view(a).is_some_and(|u| u.is_forced_moving()),
+        wait_forced_move_end / wait_forced_move_end_within (a: impl IntoActor) => |s| format!("{:?} ends forced move", a.into_actor())
+            => s.try_actor_view(a).is_none_or(|u| !u.is_forced_moving()),
+        wait_within / wait_within_timeout (a: impl IntoActor, pos: Vec2, r: i32) => |s| format!("{:?} within {r}u of {pos:?}", a.into_actor())
+            => s.try_actor_view(a).is_some_and(|u| u.pos.within(pos, Fixed::from_int(r))),
+    );
+
+    wait_fns!(
+        wait_for_game_clock(target_secs: i32) => |s| format!("game clock reaches {target_secs}s") => s.clock_secs() >= target_secs,
+        wait_for_effect_from(seat: SeatHandle, inf: Inflictor) => |s| format!("seat {:?} effect from {inf:?}", seat.hero())
+            => s.try_view(seat).is_some_and(|u| u.has_effect_from(inf)),
+        wait_for_channel_end(seat: SeatHandle) => |s| format!("seat {:?} stops channeling", seat.hero())
+            => s.try_view(seat).is_none_or(|u| !u.is_channeling()),
+        wait_for_no_projectiles(viewer: SeatHandle) => |s| "all visible projectiles resolve".to_string()
+            => s.view_of(viewer).projectiles.is_empty(),
+    );
+
     #[track_caller]
-    pub fn wait_for_status(&mut self, seat: SeatHandle, flag: u32, timeout: Duration) {
-        self.wait_until(
-            timeout,
-            &format!(
-                "seat {} ({:?}) gains status 0x{flag:x}",
-                seat.seat, seat.hero
-            ),
-            |s| s.try_view(seat).is_some_and(|u| u.has_status(flag)),
-        );
+    pub fn wait_for_unit_effect(&mut self, unit: UnitHandle, effect: EffectId, timeout: Duration) {
+        self.wait_for_effect(unit, effect, timeout);
+    }
+    #[track_caller]
+    pub fn wait_for_unit_effect_end(
+        &mut self,
+        unit: UnitHandle,
+        effect: EffectId,
+        timeout: Duration,
+    ) {
+        self.wait_for_effect_end(unit, effect, timeout);
+    }
+    #[track_caller]
+    pub fn wait_for_unit_gone(&mut self, unit: UnitHandle, timeout: Duration) {
+        self.wait_gone_within(unit, timeout);
     }
 
-    /// Waits up to `timeout` for `seat`'s hero to no longer have status flag `flag` set.
     #[track_caller]
-    pub fn wait_for_status_end(&mut self, seat: SeatHandle, flag: u32, timeout: Duration) {
-        self.wait_until(
-            timeout,
-            &format!(
-                "seat {} ({:?}) loses status 0x{flag:x}",
-                seat.seat, seat.hero
-            ),
-            |s| s.try_view(seat).is_none_or(|u| !u.has_status(flag)),
-        );
+    pub fn wait_death(&mut self, actor: impl IntoActor) {
+        self.wait_for_death(actor, DEFAULT_WAIT);
     }
-
-    /// Waits up to `timeout` for `seat`'s hero to die.
     #[track_caller]
-    pub fn wait_for_death(&mut self, seat: SeatHandle, timeout: Duration) {
-        let mark = self.checkpoint();
-        self.wait_until(
-            timeout,
-            &format!("seat {} ({:?}) dies", seat.seat, seat.hero),
-            |s| {
+    pub fn wait_for_death(&mut self, actor: impl IntoActor, timeout: Duration) {
+        let (a, mark) = (actor.into_actor(), self.checkpoint());
+        self.wait_until(timeout, &format!("{a:?} dies"), |s| match a {
+            ActorRef::Seat(seat) => {
                 !s.is_alive(seat)
                     || (!s.known_entities_of_seat(seat.index(), seat).is_empty()
                         && s.events_for(seat).since(mark).deaths().of_seat(seat).any())
-            },
-        );
+            }
+            ActorRef::Unit(u) => {
+                s.try_unit_view(u).is_none_or(|v| v.hp <= 0)
+                    || s.events_for(u.controller())
+                        .since(mark)
+                        .deaths()
+                        .of_unit(u.id())
+                        .any()
+            }
+        });
     }
 
-    /// Waits up to `timeout` for `seat`'s hero to stand alive on the map.
     #[track_caller]
-    pub fn wait_for_respawn(&mut self, seat: SeatHandle, timeout: Duration) {
+    pub fn wait_spawn(
+        &mut self,
+        viewer: SeatHandle,
+        desc: &str,
+        pred: impl Fn(&UnitView) -> bool,
+    ) -> UnitHandle {
+        self.wait_spawn_within(viewer, DEFAULT_WAIT, desc, pred)
+    }
+    #[track_caller]
+    pub fn wait_spawn_within(
+        &mut self,
+        viewer: SeatHandle,
+        timeout: Duration,
+        desc: &str,
+        pred: impl Fn(&UnitView) -> bool,
+    ) -> UnitHandle {
+        self.wait_until(timeout, desc, |s| s.find_unit(viewer, &pred).is_some());
+        self.find_unit(viewer, pred).expect("spawned unit visible")
+    }
+
+    #[track_caller]
+    pub fn wait_summons(
+        &mut self,
+        owner: SeatHandle,
+        inflictor: impl IntoInflictor,
+        min_count: usize,
+    ) -> Vec<UnitHandle> {
+        self.wait_summons_within(owner, inflictor, min_count, DEFAULT_WAIT)
+    }
+    #[track_caller]
+    pub fn wait_summons_within(
+        &mut self,
+        owner: SeatHandle,
+        inflictor: impl IntoInflictor,
+        min_count: usize,
+        timeout: Duration,
+    ) -> Vec<UnitHandle> {
+        let (inf, slot) = (inflictor.resolve_inflictor(), self.player(owner).slot);
+        let pred = |u: &UnitView| u.owner == Some(slot) && u.summoned_by == Some(inf) && u.hp > 0;
         self.wait_until(
             timeout,
-            &format!("seat {} ({:?}) respawns", seat.seat, seat.hero),
-            |s| s.is_alive(seat),
+            &format!("seat {} >= {min_count} summons from {inf:?}", owner.seat),
+            |s| s.find_units(owner, pred).len() >= min_count,
         );
+        self.find_units(owner, pred)
     }
 
-    /// Waits up to `timeout` for `viewer` to observe any new damage event on `victim`.
+    #[track_caller]
+    pub fn wait_event(
+        &mut self,
+        viewer: SeatHandle,
+        mark: Checkpoint,
+        desc: &str,
+        pred: impl Fn(&EventKind) -> bool,
+    ) -> DeliveredEvent {
+        self.wait_event_within(viewer, mark, DEFAULT_WAIT, desc, pred)
+    }
+    #[track_caller]
+    pub fn wait_event_within(
+        &mut self,
+        viewer: SeatHandle,
+        mark: Checkpoint,
+        timeout: Duration,
+        desc: &str,
+        pred: impl Fn(&EventKind) -> bool,
+    ) -> DeliveredEvent {
+        self.wait_until(timeout, desc, |s| {
+            s.events_for(viewer).since(mark).find(&pred).is_some()
+        });
+        self.events_for(viewer)
+            .since(mark)
+            .find(pred)
+            .expect("matched event")
+            .clone()
+    }
+
     #[track_caller]
     pub fn wait_for_damage_on(
         &mut self,
@@ -424,8 +546,8 @@ impl TestServer {
         self.wait_until(
             timeout,
             &format!(
-                "seat {} observes damage on seat {} ({:?})",
-                viewer.seat, victim.seat, victim.hero
+                "seat {} observes damage on seat {}",
+                viewer.seat, victim.seat
             ),
             |s| {
                 !s.known_entities_of_seat(viewer.index(), victim).is_empty()
@@ -434,143 +556,199 @@ impl TestServer {
         );
     }
 
-    /// Waits up to `timeout` for the signed Dota match clock (`clock_secs()`) to reach `target_secs`.
     #[track_caller]
-    pub fn wait_for_game_clock(&mut self, target_secs: i32, timeout: Duration) {
-        self.wait_until(
-            timeout,
-            &format!("game clock reaches {target_secs}s"),
-            |s| s.clock_secs() >= target_secs,
+    pub fn assert_stays(
+        &mut self,
+        duration: Duration,
+        desc: &str,
+        mut pred: impl FnMut(&TestServer) -> bool,
+    ) {
+        assert!(
+            pred(self),
+            "bota_testkit: assert_stays failed immediately: {desc}"
+        );
+        for _ in 0..self.duration_to_ticks_min1(duration) {
+            self.step_ticks(1);
+            assert!(
+                pred(self),
+                "bota_testkit: assert_stays failed during window: {desc}"
+            );
+        }
+    }
+
+    // --- Diagnostic State Expectations ---
+
+    #[track_caller]
+    fn expect_unit(&self, actor: impl IntoActor, ok: bool, msg: &str) {
+        if !ok {
+            let u = self.actor_view(actor);
+            panic!(
+                "bota_testkit: {:?} {msg}\n{}",
+                actor.into_actor(),
+                format_unit_summary(u.as_view())
+            );
+        }
+    }
+    #[track_caller]
+    fn expect_status_is(&self, actor: impl IntoActor, flag: u32, want: bool) {
+        let u = self.actor_view(actor);
+        let ok = u.has_status(flag) == want;
+        let verb = if want { "expected" } else { "expected NO" };
+        self.expect_unit(
+            actor,
+            ok,
+            &format!(
+                "{verb} status {:?}, actual={:?}",
+                status_names(StatusFlags { bits: flag }),
+                status_names(u.statuses)
+            ),
+        );
+    }
+    #[track_caller]
+    fn expect_effect_is(&self, actor: impl IntoActor, eff: EffectId, want: bool) {
+        let ok = self.actor_view(actor).has_effect(eff) == want;
+        let verb = if want { "expected" } else { "expected NO" };
+        self.expect_unit(actor, ok, &format!("{verb} effect {eff:?}"));
+    }
+    #[track_caller]
+    pub fn expect_effect(&self, actor: impl IntoActor, eff: EffectId) {
+        self.expect_effect_is(actor, eff, true);
+    }
+    #[track_caller]
+    pub fn expect_no_effect(&self, actor: impl IntoActor, eff: EffectId) {
+        self.expect_effect_is(actor, eff, false);
+    }
+    #[track_caller]
+    pub fn expect_status(&self, actor: impl IntoActor, flag: u32) {
+        self.expect_status_is(actor, flag, true);
+    }
+    #[track_caller]
+    pub fn expect_no_status(&self, actor: impl IntoActor, flag: u32) {
+        self.expect_status_is(actor, flag, false);
+    }
+    #[track_caller]
+    pub fn expect_damaged_by(
+        &self,
+        viewer: SeatHandle,
+        mark: Checkpoint,
+        victim: impl IntoActor,
+        inf: impl IntoInflictor,
+    ) {
+        self.events_for(viewer)
+            .since(mark)
+            .damaged(victim)
+            .by(inf)
+            .positive()
+            .assert_any();
+    }
+    #[track_caller]
+    pub fn expect_no_damage(&self, viewer: SeatHandle, mark: Checkpoint, victim: impl IntoActor) {
+        self.events_for(viewer)
+            .since(mark)
+            .damaged(victim)
+            .positive()
+            .assert_none();
+    }
+    #[track_caller]
+    pub fn expect_cooldown(&self, actor: impl IntoActor, ability: AbilityId) {
+        let ok = self.actor_view(actor).ability_cooldown_remaining(ability) > Duration::ZERO;
+        self.expect_unit(
+            actor,
+            ok,
+            &format!("expected ability {ability:?} on cooldown"),
+        );
+    }
+    #[track_caller]
+    pub fn expect_near(&self, actor: impl IntoActor, pos: Vec2, radius: i32) {
+        let u = self.actor_view(actor);
+        assert!(
+            u.pos.within(pos, Fixed::from_int(radius)),
+            "bota_testkit: expected {:?} within {radius}u of {pos:?}, actual={:?} (dist={}u)",
+            actor.into_actor(),
+            u.pos,
+            dist_units(u.pos, pos)
         );
     }
 
     // --- Match-Global Cheats ---
 
-    /// Sends a match-global [`Cheat`] via seat 0.
     #[track_caller]
     pub fn world_cheat(&mut self, cheat: Cheat) {
         self.cheat_raw(0, None, cheat);
     }
-
-    /// Advances game clock past pregame horn (`Cheat::StartGame`).
-    #[track_caller]
-    pub fn start_game(&mut self) {
-        self.world_cheat(Cheat::StartGame);
-    }
-
-    /// Advances game clock to `seconds` post-horn (`Cheat::SetGameTime`).
-    #[track_caller]
-    pub fn set_game_time(&mut self, seconds: u32) {
-        self.world_cheat(Cheat::SetGameTime { seconds });
-    }
-
-    /// Switches global day/night state (`Cheat::TimeOfDay`).
-    #[track_caller]
-    pub fn time_of_day(&mut self, night: bool) {
-        self.world_cheat(Cheat::TimeOfDay { night });
-    }
-
-    /// Toggles shared Radiant+Dire vision (`Cheat::AllVision`).
-    #[track_caller]
-    pub fn all_vision(&mut self, on: bool) {
-        self.world_cheat(Cheat::AllVision { on });
-    }
-
-    /// Triggers jungle neutral camp spawning (`Cheat::SpawnNeutrals`).
-    #[track_caller]
-    pub fn spawn_neutrals(&mut self) {
-        self.world_cheat(Cheat::SpawnNeutrals);
-    }
-
-    /// Spawns a wave on every lane for both sides (`Cheat::SpawnCreeps`).
-    #[track_caller]
-    pub fn spawn_creeps(&mut self) {
-        self.world_cheat(Cheat::SpawnCreeps);
-    }
-
-    /// Spawns a wave of creeps relative to `seat`'s team (`enemy = false` for allied, `true` for
-    /// opposing) at `at`.
     #[track_caller]
     pub fn create_creeps(&mut self, seat: SeatHandle, enemy: bool, at: Vec2) {
         self.cheat_raw(seat.index(), None, Cheat::CreateCreeps { enemy, at });
     }
-
-    /// Kills creeps on `which` side (`Cheat::KillCreeps`).
-    #[track_caller]
-    pub fn kill_creeps(&mut self, which: CreepSide) {
-        self.world_cheat(Cheat::KillCreeps { which });
-    }
-
-    /// Spawns a rune of `kind` at `at` (`Cheat::SpawnRune`).
-    #[track_caller]
-    pub fn spawn_rune(&mut self, kind: RuneKind, at: Vec2) {
-        self.world_cheat(Cheat::SpawnRune { kind, at });
-    }
-
-    /// Toggles global WTF mode (`Cheat::Wtf`).
-    #[track_caller]
-    pub fn wtf(&mut self, on: bool) {
-        self.world_cheat(Cheat::Wtf { on });
-    }
-
-    /// Levels all cheat-created bot heroes by `count` (`Cheat::LevelBots`).
-    #[track_caller]
-    pub fn level_bots(&mut self, count: u8) {
-        self.world_cheat(Cheat::LevelBots { count });
-    }
-
-    /// Toggles Hero Demo mid tier-one towers (`Cheat::DemoTowers`).
-    #[track_caller]
-    pub fn demo_towers(&mut self, on: bool) {
-        self.world_cheat(Cheat::DemoTowers { on });
-    }
-
-    /// Toggles Hero Demo creep waves (`Cheat::DemoCreeps`).
-    #[track_caller]
-    pub fn demo_creeps(&mut self, on: bool) {
-        self.world_cheat(Cheat::DemoCreeps { on });
-    }
+    world_cheats!(
+        start_game() => Cheat::StartGame,
+        set_game_time(seconds: u32) => Cheat::SetGameTime { seconds },
+        time_of_day(night: bool) => Cheat::TimeOfDay { night },
+        all_vision(on: bool) => Cheat::AllVision { on },
+        spawn_neutrals() => Cheat::SpawnNeutrals,
+        spawn_creeps() => Cheat::SpawnCreeps,
+        kill_creeps(which: CreepSide) => Cheat::KillCreeps { which },
+        spawn_rune(kind: RuneKind, at: Vec2) => Cheat::SpawnRune { kind, at },
+        wtf(on: bool) => Cheat::Wtf { on },
+        level_bots(count: u8) => Cheat::LevelBots { count },
+        demo_towers(on: bool) => Cheat::DemoTowers { on },
+        demo_creeps(on: bool) => Cheat::DemoCreeps { on },
+    );
 
     // --- Actor & View Accessors ---
 
     pub fn hero(&mut self, seat: SeatHandle) -> ActorCmd<'_> {
         ActorCmd::for_seat(self, seat)
     }
-
     pub fn unit(&mut self, unit: UnitHandle) -> ActorCmd<'_> {
         ActorCmd::for_unit(self, unit)
     }
-
+    pub fn actor(&mut self, actor: impl IntoActor) -> ActorCmd<'_> {
+        match actor.into_actor() {
+            ActorRef::Seat(s) => self.hero(s),
+            ActorRef::Unit(u) => self.unit(u),
+        }
+    }
+    #[must_use]
+    pub fn try_actor_view(&self, actor: impl IntoActor) -> Option<UnitSnap<'_>> {
+        match actor.into_actor() {
+            ActorRef::Seat(s) => Some(*self.try_view(s)?),
+            ActorRef::Unit(u) => self.try_unit_view(u),
+        }
+    }
+    #[track_caller]
+    #[must_use]
+    pub fn actor_view(&self, actor: impl IntoActor) -> UnitSnap<'_> {
+        match actor.into_actor() {
+            ActorRef::Seat(s) => *self.view(s),
+            ActorRef::Unit(u) => self.unit_view(u),
+        }
+    }
     #[must_use]
     pub fn try_view(&self, seat: SeatHandle) -> Option<HeroSnap<'_>> {
-        let world = self.raw_view(seat.index());
-        let unit = self.own_hero_view(seat.index())?;
-        Some(HeroSnap::new(unit, world, seat))
+        Some(HeroSnap::new(
+            self.own_hero_view(seat.index())?,
+            self.raw_view(seat.index()),
+            seat,
+            self.tick_rate(),
+        ))
     }
-
     #[must_use]
     pub fn is_alive(&self, seat: SeatHandle) -> bool {
         self.own_hero_view(seat.index()).is_some()
     }
-
-    /// Returns `target`'s protocol [`EntityId`] inside `viewer`'s current [`WorldView`], if visible.
     #[must_use]
     pub fn entity_of(&self, viewer: SeatHandle, target: SeatHandle) -> Option<EntityId> {
         self.try_resolve_seat_entity(viewer.index(), target)
     }
-
-    /// Returns a [`UnitHandle`] for `seat`'s live courier, if standing and visible.
     #[must_use]
     pub fn courier(&self, seat: SeatHandle) -> Option<UnitHandle> {
-        let id = self.sessions[seat.index()].own_courier()?.id;
-        Some(UnitHandle {
-            controller: seat,
-            id,
-            spectator_view: false,
-        })
+        Some(UnitHandle::new(
+            seat,
+            self.sessions[seat.index()].own_courier()?.id,
+            false,
+        ))
     }
-
-    /// Wraps a visible protocol [`EntityId`] from `controller`'s current view into a [`UnitHandle`].
     #[track_caller]
     #[must_use]
     pub fn unit_handle(&self, controller: SeatHandle, id: EntityId) -> UnitHandle {
@@ -580,71 +758,46 @@ impl TestServer {
             controller.seat,
             format_duration(self.game_time())
         );
-        UnitHandle {
-            controller,
-            id,
-            spectator_view: false,
-        }
+        UnitHandle::new(controller, id, false)
     }
-
-    /// Finds the first unit matching `pred` in `controller`'s current view.
     #[must_use]
-    pub fn try_controlled_unit(
+    pub fn find_unit(
         &self,
-        controller: SeatHandle,
+        viewer: SeatHandle,
         pred: impl Fn(&UnitView) -> bool,
     ) -> Option<UnitHandle> {
         let id = self
-            .raw_view(controller.index())
+            .raw_view(viewer.index())
             .units
             .iter()
-            .find(|u| pred(u))
-            .map(|u| u.id)?;
-        Some(UnitHandle {
-            controller,
-            id,
-            spectator_view: false,
-        })
+            .find(|u| pred(u))?
+            .id;
+        Some(UnitHandle::new(viewer, id, false))
     }
-
-    /// Finds a unit matching `pred` in `controller`'s current view, panicking with diagnostics if absent.
     #[track_caller]
     #[must_use]
-    pub fn controlled_unit(
-        &self,
-        controller: SeatHandle,
-        pred: impl Fn(&UnitView) -> bool,
-    ) -> UnitHandle {
-        self.try_controlled_unit(controller, pred)
-            .unwrap_or_else(|| {
-                panic!(
-                    "bota_testkit: no unit matched predicate for seat {} at t={}",
-                    controller.seat,
-                    format_duration(self.game_time())
-                )
-            })
+    pub fn require_unit(&self, viewer: SeatHandle, pred: impl Fn(&UnitView) -> bool) -> UnitHandle {
+        self.find_unit(viewer, pred).unwrap_or_else(|| {
+            panic!(
+                "bota_testkit: no unit matched predicate for seat {} at t={}",
+                viewer.seat,
+                format_duration(self.game_time())
+            )
+        })
     }
-
-    /// Finds every unit matching `pred` in `controller`'s current view.
     #[must_use]
-    pub fn controlled_units(
+    pub fn find_units(
         &self,
-        controller: SeatHandle,
+        viewer: SeatHandle,
         pred: impl Fn(&UnitView) -> bool,
     ) -> Vec<UnitHandle> {
-        self.raw_view(controller.index())
+        self.raw_view(viewer.index())
             .units
             .iter()
             .filter(|u| pred(u))
-            .map(|u| UnitHandle {
-                controller,
-                id: u.id,
-                spectator_view: false,
-            })
+            .map(|u| UnitHandle::new(viewer, u.id, false))
             .collect()
     }
-
-    /// Finds the controlled unit owned by `controller` that carries `ability`.
     #[track_caller]
     #[must_use]
     pub fn controlled_with_ability(
@@ -653,11 +806,10 @@ impl TestServer {
         ability: AbilityId,
     ) -> UnitHandle {
         let owner = SlotId(controller.seat);
-        self.controlled_unit(controller, |u| {
-            u.owner == Some(owner) && u.abilities.iter().any(|row| row.id == ability)
+        self.require_unit(controller, |u| {
+            u.owner == Some(owner) && u.abilities.iter().any(|r| r.id == ability)
         })
     }
-
     #[track_caller]
     #[must_use]
     pub fn view(&self, seat: SeatHandle) -> HeroSnap<'_> {
@@ -670,49 +822,46 @@ impl TestServer {
             )
         })
     }
-
     #[must_use]
     pub fn try_unit_view(&self, unit: UnitHandle) -> Option<UnitSnap<'_>> {
         self.try_unit_view_for(unit.controller, unit)
     }
-
     #[must_use]
     pub fn try_unit_view_for(&self, viewer: SeatHandle, unit: UnitHandle) -> Option<UnitSnap<'_>> {
         let idx = viewer.index();
         let id = self.try_resolve_unit_entity(idx, unit)?;
-        self.raw_view(idx).unit(id).map(UnitSnap::new)
+        self.raw_view(idx)
+            .unit(id)
+            .map(|u| UnitSnap::new(u, self.tick_rate()))
     }
-
     #[track_caller]
     #[must_use]
     pub fn unit_view(&self, unit: UnitHandle) -> UnitSnap<'_> {
-        let viewer = unit.controller.index();
-        let id = self.resolve_unit_entity(viewer, unit);
+        let (viewer, id) = (
+            unit.controller.index(),
+            self.resolve_unit_entity(unit.controller.index(), unit),
+        );
         let view = self.raw_view(viewer).unit(id).unwrap_or_else(|| {
             panic!(
                 "bota_testkit: unit {id:?} not visible to seat {viewer} at t={}",
                 format_duration(self.game_time())
             )
         });
-        UnitSnap::new(view)
+        UnitSnap::new(view, self.tick_rate())
     }
-
     #[must_use]
     pub fn view_of(&self, seat: SeatHandle) -> TeamView<'_> {
         TeamView::with_rate(self.raw_view(seat.index()), self.tick_rate())
     }
-
     #[track_caller]
     #[must_use]
     pub fn player(&self, seat: SeatHandle) -> PlayerSnap<'_> {
-        let view = self.raw_view(seat.index());
         PlayerSnap::new(
             self.own_player_view(seat.index()).expect("own PlayerView"),
-            view.tick,
+            self.raw_view(seat.index()).tick,
             self.tick_rate(),
         )
     }
-
     #[must_use]
     pub fn events_for(&self, seat: SeatHandle) -> EventLog<'_> {
         EventLog::new(self, seat)
@@ -720,14 +869,6 @@ impl TestServer {
 
     // --- Neutral, Created-Hero & Tree Staging ---
 
-    /// Spawns real `Team::Neutral` jungle camps via `Cheat::SpawnNeutrals` (retrying up to 8 draws
-    /// with `Cheat::KillCreeps { which: CreepSide::Neutral }` if needed) and locates a neutral
-    /// creep of `kind` strictly through protocol `WorldView`s (`controller`'s view under
-    /// `all_vision` or the spectator view under `.with_spectator()`).
-    ///
-    /// Returns `(UnitHandle, pos)`. When fog of war is active (`.with_spectator()` without
-    /// `all_vision`), move a hero near `pos` before issuing orders targeting the neutral so it
-    /// enters team vision.
     #[track_caller]
     pub fn spawn_camp_neutral(
         &mut self,
@@ -735,101 +876,33 @@ impl TestServer {
         kind: NeutralKind,
     ) -> (UnitHandle, Vec2) {
         let target_id = kind.id();
-        let idx = controller.index();
         for _ in 0..8 {
             self.spawn_neutrals();
-            if let Some(u) = self
-                .raw_view(idx)
-                .units
-                .iter()
-                .find(|u| u.neutral_creep == Some(target_id))
-            {
-                return (
-                    UnitHandle {
-                        controller,
-                        id: u.id,
-                        spectator_view: false,
-                    },
-                    u.pos,
-                );
+            if let Some(h) = self.find_unit(controller, |u| u.neutral_creep == Some(target_id)) {
+                return (h, self.unit_view(h).pos);
             }
-            if let Some(spec) = &self.spectator
-                && let Some(view) = spec.current()
-                && let Some(u) = view
-                    .units
-                    .iter()
-                    .find(|u| u.neutral_creep == Some(target_id))
+            if let Some(h) = self
+                .spectator
+                .is_some()
+                .then(|| self.full_unit(controller, |u| u.neutral_creep == Some(target_id)))
+                .flatten()
             {
-                return (
-                    UnitHandle {
-                        controller,
-                        id: u.id,
-                        spectator_view: true,
-                    },
-                    u.pos,
-                );
+                let pos = self
+                    .spectator()
+                    .current()
+                    .and_then(|v| v.unit(h.id()))
+                    .expect("spectator unit")
+                    .pos;
+                return (h, pos);
             }
             self.kill_creeps(CreepSide::Neutral);
         }
         panic!(
-            "bota_testkit: no visible neutral camp spawned {kind:?} within 8 draws at t={} \
-             (enable `.all_vision(true)` or `.with_spectator()`)",
+            "bota_testkit: no visible neutral camp spawned {kind:?} within 8 draws at t={}",
             format_duration(self.game_time())
         );
     }
 
-    /// Spawns a neutral creep of `kind` via `Cheat::DemoSpawnUnit` and teleports it to `at`.
-    ///
-    /// **Important (`Team::Demo` semantics):** `Cheat::DemoSpawnUnit` spawns the unit on
-    /// [`Team::Demo`] (hostile to Radiant and Dire), marks it shared-controllable in cheat
-    /// matches, and strips neutral camp leash AI. Use [`Self::spawn_camp_neutral`] when real
-    /// `Team::Neutral` camp semantics are under test.
-    #[track_caller]
-    pub fn spawn_demo_neutral_at(
-        &mut self,
-        controller: SeatHandle,
-        kind: NeutralKind,
-        at: Vec2,
-    ) -> UnitHandle {
-        let id = kind.id();
-        let idx = controller.index();
-        let before: Vec<EntityId> = self
-            .raw_view(idx)
-            .units
-            .iter()
-            .filter(|u| u.neutral_creep == Some(id))
-            .map(|u| u.id)
-            .collect();
-        self.cheat_raw(
-            idx,
-            None,
-            Cheat::DemoSpawnUnit {
-                unit: DemoUnit::Neutral { id },
-            },
-        );
-        let spawned = self
-            .raw_view(idx)
-            .units
-            .iter()
-            .find(|u| u.neutral_creep == Some(id) && !before.contains(&u.id))
-            .unwrap_or_else(|| {
-                panic!(
-                    "bota_testkit: spawned demo neutral {kind:?} not visible to seat {idx} at t={}",
-                    format_duration(self.game_time())
-                )
-            })
-            .id;
-        let unit = UnitHandle {
-            controller,
-            id: spawned,
-            spectator_view: false,
-        };
-        self.unit(unit).at(at);
-        unit
-    }
-
-    /// Creates a cheat-controlled hero via [`Cheat::CreateHero`] and returns its [`UnitHandle`]
-    /// from `controller`'s protocol view.
     #[track_caller]
     pub fn spawn_created_hero(
         &mut self,
@@ -847,46 +920,19 @@ impl TestServer {
             .map(|u| u.id)
             .collect();
         self.cheat_raw(idx, None, Cheat::CreateHero { hero, enemy, at });
-        let spawned = self
-            .raw_view(idx)
-            .units
-            .iter()
-            .find(|u| u.hero == Some(hero) && !before.contains(&u.id))
-            .unwrap_or_else(|| {
-                panic!(
-                    "bota_testkit: created hero {hero:?} not visible to seat {idx} at t={}",
-                    format_duration(self.game_time())
-                )
-            })
-            .id;
-        UnitHandle {
-            controller,
-            id: spawned,
-            spectator_view: false,
-        }
+        self.find_unit(controller, |u| {
+            u.hero == Some(hero) && !before.contains(&u.id)
+        })
+        .unwrap_or_else(|| panic!("bota_testkit: created hero {hero:?} not visible to seat {idx}"))
     }
 
-    /// Plants an Iron Branch tree at `at` strictly through wire orders (teleports `seat` nearby,
-    /// plants with `ItemId::IRON_BRANCH`, waits for the tree to appear, and restores `seat`'s pos).
     #[track_caller]
     pub fn plant_tree(&mut self, seat: SeatHandle, at: Vec2) {
-        let saved = self.view(seat).pos;
-        let before = self.view_of(seat).planted_trees.len();
-        self.hero(seat)
-            .at(at + Vec2::from_ints(-85, 0))
-            .item(bota_proto::ItemId::IRON_BRANCH)
-            .use_item_on(bota_proto::ItemId::IRON_BRANCH, at);
-        self.wait_until(secs(1.0), "Iron Branch plants tree", |s| {
-            s.view_of(seat).planted_trees.len() > before
-        });
-        self.hero(seat).at(saved);
+        self.cheat_raw(seat.index(), None, Cheat::PlantTree { at });
     }
 
     // --- Wire Order-Legality Parity ---
 
-    /// Authoritative wire admission check for `seat`'s order named in `seat`'s protocol handles,
-    /// executed through a cloned [`ClientSession::issue`] + [`LocalMatch::step`] probe and
-    /// inspecting [`ServerMsg::OrderRejected`] (zero simulation state mutation).
     #[track_caller]
     pub fn server_admission(
         &self,
@@ -896,20 +942,20 @@ impl TestServer {
         queue: bool,
     ) -> Result<(), RejectReason> {
         let idx = seat.index();
-        let mut probe_session = self.sessions[idx].clone();
-        let outgoing = probe_session
+        let outgoing = self.sessions[idx]
+            .clone()
             .issue(IssuedOrder { unit, order, queue })
             .expect("bota_testkit: ClientSession::issue failed during parity probe");
-        let seq = outgoing.seq;
-        let single = [outgoing];
+        let (seq, single) = (outgoing.seq, [outgoing]);
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         batches[idx] = &single;
-        let mut probe_local = self.local.clone();
-        let streams = probe_local
+        let streams = self
+            .local
+            .clone()
             .step(&batches)
-            .expect("bota_testkit: LocalMatch::step failed during parity probe");
-        match streams[idx].iter().find_map(|msg| match *msg {
-            ServerMsg::OrderRejected { seq: got, reason } if got == seq => Some(reason),
+            .expect("bota_testkit: LocalMatch::step failed");
+        match streams[idx].iter().find_map(|m| match *m {
+            ServerMsg::OrderRejected { seq: g, reason } if g == seq => Some(reason),
             _ => None,
         }) {
             Some(reason) => Err(reason),
@@ -917,8 +963,6 @@ impl TestServer {
         }
     }
 
-    /// Evaluates client [`ClientSession::order_context`] (including neutral crafting state) against
-    /// real wire admission. Returns `(Ok(verdict) | Err(contradiction), wire_result)`.
     #[track_caller]
     pub fn order_parity(
         &self,
@@ -928,26 +972,22 @@ impl TestServer {
         queue: bool,
     ) -> (Result<Verdict, String>, Result<(), RejectReason>) {
         let idx = seat.index();
-        let ctx = self.sessions[idx]
+        let verdict = self.sessions[idx]
             .order_context()
-            .expect("bota_testkit: seat ClientSession has no OrderContext");
-        let verdict = ctx.check(unit, order, queue);
+            .expect("OrderContext")
+            .check(unit, order, queue);
         let admitted = self.server_admission(seat, unit, order, queue);
-        let contradiction = match verdict {
+        let bad = match verdict {
             Verdict::Legal if admitted.is_err() => Some("Verdict::Legal but wire rejected"),
             Verdict::Illegal(_) if admitted.is_ok() => Some("Verdict::Illegal but wire accepted"),
             _ => None,
         };
-        let checked = contradiction.map_or(Ok(verdict), |said| {
-            Err(format!(
-                "seat {idx} unit {unit:?} order {order:?} queue={queue}: client {verdict:?}, {said}: {admitted:?}"
-            ))
+        let checked = bad.map_or(Ok(verdict), |said| {
+            Err(format!("seat {idx} unit {unit:?} order {order:?} queue={queue}: client {verdict:?}, {said}: {admitted:?}"))
         });
         (checked, admitted)
     }
 
-    /// Asserts client [`ClientSession::order_context`] does not contradict wire admission
-    /// (`queue = false`) and returns [`Verdict`].
     #[track_caller]
     pub fn assert_order_parity(
         &self,
@@ -958,8 +998,6 @@ impl TestServer {
         self.assert_order_parity_queued(seat, unit, order, false)
     }
 
-    /// Asserts client [`ClientSession::order_context`] does not contradict wire admission
-    /// (with explicit `queue` flag) and returns [`Verdict`].
     #[track_caller]
     pub fn assert_order_parity_queued(
         &self,
@@ -970,11 +1008,9 @@ impl TestServer {
     ) -> Verdict {
         self.order_parity(seat, unit, order, queue)
             .0
-            .unwrap_or_else(|contradiction| panic!("{contradiction}"))
+            .unwrap_or_else(|c| panic!("{c}"))
     }
 
-    /// Asserts exact parity between client [`ClientSession::order_context`] and wire admission:
-    /// never `Unknown`, and `Illegal(reason)` matches the exact wire [`RejectReason`].
     #[track_caller]
     pub fn assert_exact_parity(
         &self,
@@ -984,7 +1020,7 @@ impl TestServer {
         queue: bool,
     ) -> Verdict {
         let (checked, admitted) = self.order_parity(seat, unit, order, queue);
-        let verdict = checked.unwrap_or_else(|contradiction| panic!("{contradiction}"));
+        let verdict = checked.unwrap_or_else(|c| panic!("{c}"));
         assert_eq!(
             verdict,
             Verdict::from(admitted),
@@ -994,29 +1030,24 @@ impl TestServer {
         verdict
     }
 
-    // --- crate-internal plumbing (never exposed in public API) ---
+    // --- crate-internal plumbing ---
 
     pub(crate) fn tick_rate(&self) -> u16 {
         self.sessions[0].statics().metadata().tick_rate.max(1)
     }
-
     pub(crate) fn current_tick(&self) -> u32 {
         self.raw_view(0).tick
     }
-
     pub(crate) fn current_seq(&self) -> EventSeq {
         EventSeq(self.next_event_seq)
     }
-
-    pub(crate) fn duration_to_ticks_ceil(&self, duration: Duration) -> u32 {
-        duration_to_ticks_ceil(duration, self.tick_rate())
+    pub(crate) fn duration_to_ticks_ceil(&self, d: Duration) -> u32 {
+        duration_to_ticks_ceil(d, self.tick_rate())
     }
-
     #[track_caller]
-    pub(crate) fn duration_to_ticks_min1(&self, duration: Duration) -> u32 {
-        duration_to_ticks_min1(duration, self.tick_rate())
+    pub(crate) fn duration_to_ticks_min1(&self, d: Duration) -> u32 {
+        duration_to_ticks_min1(d, self.tick_rate())
     }
-
     #[track_caller]
     pub(crate) fn step_ticks(&mut self, ticks: u32) {
         let empty: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
@@ -1024,33 +1055,18 @@ impl TestServer {
             self.step_orders(&empty);
         }
     }
-
-    pub(crate) fn team_of_seat(&self, seat: usize) -> Team {
-        self.seats[seat].team
-    }
-
-    pub(crate) fn hero_id_of_seat(&self, seat: usize) -> HeroId {
-        self.seats[seat].hero
-    }
-
     pub(crate) fn first_seat_on(&self, team: Team) -> Option<usize> {
         self.seats.iter().position(|s| s.team == team)
     }
-
     pub(crate) fn raw_view(&self, seat: usize) -> &WorldView {
-        self.sessions[seat]
-            .current()
-            .expect("bota_testkit: seat session has no snapshot")
+        self.sessions[seat].current().expect("seat snapshot")
     }
-
     pub(crate) fn own_player_view(&self, seat: usize) -> Option<&PlayerView> {
         self.sessions[seat].own_player()
     }
-
     pub(crate) fn own_hero_view(&self, seat: usize) -> Option<&UnitView> {
         self.sessions[seat].own_hero()
     }
-
     pub(crate) fn known_entities_of_seat(&self, viewer: usize, target: SeatHandle) -> &[EntityId] {
         &self.known_seat_entities[viewer][target.index()]
     }
@@ -1061,18 +1077,17 @@ impl TestServer {
         target: SeatHandle,
     ) -> Option<EntityId> {
         let view = self.raw_view(viewer);
-        let id = view.player(SlotId(target.seat))?.unit?;
-        view.unit(id).map(|u| u.id)
+        view.unit(view.player(SlotId(target.seat))?.unit?)
+            .map(|u| u.id)
     }
 
     #[track_caller]
     pub(crate) fn resolve_seat_entity(&self, viewer: usize, target: SeatHandle) -> EntityId {
         self.try_resolve_seat_entity(viewer, target)
             .unwrap_or_else(|| {
-                let alive = self.is_alive(target);
-                let msg = if alive {
+                let msg = if self.is_alive(target) {
                     format!(
-                        "seat {viewer} cannot see seat {} ({:?}) in fog of war or disguise",
+                        "seat {viewer} cannot see seat {} ({:?}) in fog or disguise",
                         target.seat, target.hero
                     )
                 } else {
@@ -1081,15 +1096,12 @@ impl TestServer {
                         target.seat, target.hero
                     )
                 };
-                panic!(
-                    "{}",
-                    self.format_diagnostic(
-                        &msg,
-                        Some(viewer),
-                        None,
-                        self.current_seq(),
-                        self.game_time(),
-                    )
+                self.fail_diag(
+                    &msg,
+                    Some(viewer),
+                    None,
+                    self.current_seq(),
+                    self.game_time(),
                 )
             })
     }
@@ -1107,42 +1119,34 @@ impl TestServer {
         } else {
             self.raw_view(unit.controller.index()).unit(unit.id)?
         };
-        let viewer_view = self.raw_view(viewer);
+        let vv = self.raw_view(viewer);
         if src.kind == UnitKind::Hero
             && !src.is_illusion
-            && let Some(owner) = src.owner
-            && let Some(id) = viewer_view.player(owner).and_then(|p| p.unit)
-            && viewer_view.unit(id).is_some_and(|u| u.pos == src.pos)
+            && let Some(id) = src.owner.and_then(|o| vv.player(o)?.unit)
+            && vv.unit(id).is_some_and(|u| u.pos == src.pos)
         {
             return Some(id);
         }
-        // Strict match across protocol-visible unit identity fields first, then relaxed fallback.
-        viewer_view
-            .units
+        let strict = |u: &UnitView| {
+            (
+                u.pos,
+                u.kind,
+                u.team,
+                u.neutral_creep,
+                u.hero,
+                u.is_illusion,
+                u.max_hp,
+                u.hp,
+                u.facing,
+                u.level,
+                u.summoned_by,
+            )
+        };
+        let loose = |u: &UnitView| (u.pos, u.kind, u.team, u.neutral_creep, u.max_hp, u.hp);
+        vv.units
             .iter()
-            .find(|u| {
-                u.pos == src.pos
-                    && u.kind == src.kind
-                    && u.team == src.team
-                    && u.neutral_creep == src.neutral_creep
-                    && u.hero == src.hero
-                    && u.is_illusion == src.is_illusion
-                    && u.max_hp == src.max_hp
-                    && u.hp == src.hp
-                    && u.facing == src.facing
-                    && u.level == src.level
-                    && u.summoned_by == src.summoned_by
-            })
-            .or_else(|| {
-                viewer_view.units.iter().find(|u| {
-                    u.pos == src.pos
-                        && u.kind == src.kind
-                        && u.team == src.team
-                        && u.neutral_creep == src.neutral_creep
-                        && u.max_hp == src.max_hp
-                        && u.hp == src.hp
-                })
-            })
+            .find(|u| strict(u) == strict(src))
+            .or_else(|| vv.units.iter().find(|u| loose(u) == loose(src)))
             .map(|u| u.id)
     }
 
@@ -1150,18 +1154,15 @@ impl TestServer {
     pub(crate) fn resolve_unit_entity(&self, viewer: usize, unit: UnitHandle) -> EntityId {
         self.try_resolve_unit_entity(viewer, unit)
             .unwrap_or_else(|| {
-                panic!(
-                    "{}",
-                    self.format_diagnostic(
-                        &format!(
-                            "seat {viewer} cannot see unit {:?} (controller seat {}) in fog of war",
-                            unit.id, unit.controller.seat
-                        ),
-                        Some(viewer),
-                        None,
-                        self.current_seq(),
-                        self.game_time(),
-                    )
+                self.fail_diag(
+                    &format!(
+                        "seat {viewer} cannot see unit {:?} (controller seat {}) in fog",
+                        unit.id, unit.controller.seat
+                    ),
+                    Some(viewer),
+                    None,
+                    self.current_seq(),
+                    self.game_time(),
                 )
             })
     }
@@ -1190,20 +1191,17 @@ impl TestServer {
         order: Order,
         queue: bool,
     ) {
-        let before_seq = self.current_seq();
-        let before_time = self.game_time();
+        let (seq, time) = (self.current_seq(), self.game_time());
         let rejected = self.issue_raw(seat, unit, order, queue);
-        assert!(
-            rejected.is_empty(),
-            "{}",
-            self.format_diagnostic(
+        if !rejected.is_empty() {
+            self.fail_diag(
                 &format!("order {order:?} (queue={queue}) for seat {seat} rejected: {rejected:?}"),
                 Some(seat),
                 unit,
-                before_seq,
-                before_time,
-            )
-        );
+                seq,
+                time,
+            );
+        }
     }
 
     #[track_caller]
@@ -1216,8 +1214,7 @@ impl TestServer {
         streams: Vec<Vec<ServerMsg>>,
     ) -> Vec<Vec<RejectReason>> {
         let mut rejected = vec![Vec::new(); self.seat_count()];
-        let record_history = self.match_start.is_some();
-        let rate = self.tick_rate();
+        let (record_history, rate) = (self.recorded, self.tick_rate());
         for (seat, stream) in streams.into_iter().enumerate() {
             for msg in stream {
                 if matches!(msg, ServerMsg::MatchStart { .. }) {
@@ -1225,7 +1222,7 @@ impl TestServer {
                 }
                 match &msg {
                     ServerMsg::Snapshot { view } if record_history => {
-                        self.history[seat].push(view.clone());
+                        self.history[seat].push(view.clone())
                     }
                     ServerMsg::Events { tick, events } => {
                         let time = ticks_to_duration(*tick, rate);
@@ -1246,6 +1243,9 @@ impl TestServer {
                         self.rejections[seat].push((time, *reason));
                         rejected[seat].push(*reason);
                     }
+                    ServerMsg::MatchOver { winner, stats } if self.match_over.is_none() => {
+                        self.match_over = Some((*winner, stats.clone()));
+                    }
                     _ => {}
                 }
                 self.sessions[seat]
@@ -1257,13 +1257,11 @@ impl TestServer {
         }
         if record_history || self.spectator.is_some() {
             let records = self.local.take_records();
-            if let Some(spectator) = &mut self.spectator {
-                for record in &records {
-                    if let ReplayRecord::Msg(msg) = record {
-                        spectator.ingest(msg.clone(), &mut ()).unwrap_or_else(|e| {
-                            panic!(
-                                "bota_testkit: spectator ClientSession rejected recorded msg: {e}"
-                            )
+            if let Some(spec) = &mut self.spectator {
+                for r in &records {
+                    if let ReplayRecord::Msg(msg) = r {
+                        spec.ingest(msg.clone(), &mut ()).unwrap_or_else(|e| {
+                            panic!("bota_testkit: spectator rejected msg: {e}")
                         });
                     }
                 }
@@ -1272,20 +1270,14 @@ impl TestServer {
                 self.recorded_tape.extend(records);
             }
         }
-        // Record every seat protocol entity ID observed in each viewer's WorldView so EventLog
-        // queries survive hero deaths and handle remaps strictly from protocol state.
-        let seat_count = self.seats.len();
-        for viewer in 0..seat_count {
+        let n = self.seats.len();
+        for viewer in 0..n {
             let view = self.raw_view(viewer);
-            let observed: Vec<(usize, EntityId)> = (0..seat_count)
-                .filter_map(|target_idx| {
-                    let slot = SlotId(self.seats[target_idx].seat);
-                    let id = view.player(slot)?.unit?;
-                    Some((target_idx, id))
-                })
+            let obs: Vec<_> = (0..n)
+                .filter_map(|t| Some((t, view.player(SlotId(self.seats[t].seat))?.unit?)))
                 .collect();
-            for (target_idx, id) in observed {
-                let known = &mut self.known_seat_entities[viewer][target_idx];
+            for (t, id) in obs {
+                let known = &mut self.known_seat_entities[viewer][t];
                 if !known.contains(&id) {
                     known.push(id);
                 }
@@ -1294,97 +1286,61 @@ impl TestServer {
         rejected
     }
 
-    /// Converts a wire tick count (`cooldown_left`, `ticks_total`, `ticks_left`) into a
-    /// [`Duration`] using this match's negotiated tick rate.
     #[must_use]
     pub fn ticks_to_dur(&self, ticks: u32) -> Duration {
         ticks_to_duration(ticks, self.tick_rate())
     }
-
-    /// Clones the opening `ServerMsg::MatchStart` (requires `.with_replay_parity()`).
-    #[track_caller]
     #[must_use]
     pub fn match_start_msg(&self) -> ServerMsg {
-        self.match_start.clone().expect(
-            "bota_testkit: match_start_msg requires `.with_replay_parity()` on ScenarioBuilder",
-        )
+        self.match_start.clone()
     }
-
-    /// Returns the wire `MatchOver` `(winner, stats)` from the recorded tape (requires
-    /// `.with_replay_parity()`).
-    #[must_use]
-    pub fn match_over(&self) -> Option<(Team, &MatchStats)> {
-        self.recorded_tape.iter().rev().find_map(|rec| match rec {
-            ReplayRecord::Msg(ServerMsg::MatchOver { winner, stats }) => Some((*winner, stats)),
-            _ => None,
-        })
-    }
-
-    /// Whether any seat session has received a terminal match-end message (`MatchOver`/`MatchAborted`).
     #[must_use]
     pub fn is_match_over(&self) -> bool {
         self.sessions.iter().any(|s| s.ended().is_some())
     }
 
-    /// Advances simulation time up to `timeout` until the match ends and returns `(winner, stats)`
-    /// (requires `.with_replay_parity()`).
     #[track_caller]
     pub fn wait_for_match_over(&mut self, timeout: Duration) -> (Team, MatchStats) {
         self.wait_until(timeout, "match ends with MatchOver", Self::is_match_over);
-        let (winner, stats) = self.match_over().expect(
-            "bota_testkit: wait_for_match_over requires `.with_replay_parity()` on ScenarioBuilder",
-        );
-        (winner, stats.clone())
+        self.match_over
+            .clone()
+            .expect("bota_testkit: match ended without MatchOver stats")
     }
 
-    /// Read-only access to the raw recorded wire [`ReplayRecord`] tape (requires
-    /// `.with_replay_parity()`).
     #[must_use]
     pub fn recorded_tape(&self) -> &[ReplayRecord] {
         &self.recorded_tape
     }
 
-    /// Sends one team/all chat or ping [`Line`] from `seat` through the real wire stream and
-    /// returns every [`Heard`] line delivered to `seat` on that step.
     #[track_caller]
     pub fn send_line(&mut self, seat: SeatHandle, line: Line) -> Vec<Heard> {
-        let seat_count = self.seat_count();
-        let empty_orders: Vec<&[OutgoingOrder]> = vec![&[]; seat_count];
+        let empty: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         let single = [line];
-        let mut lines: Vec<&[Line]> = vec![&[]; seat_count];
+        let mut lines: Vec<&[Line]> = vec![&[]; self.seat_count()];
         lines[seat.index()] = &single;
         let step = self
             .local
-            .step_with_lines(&empty_orders, &lines)
-            .expect("bota_testkit: step_with_lines failed");
-        let heard_out: Vec<Heard> = step.streams[seat.index()]
+            .step_with_lines(&empty, &lines)
+            .expect("step_with_lines failed");
+        let heard = step.streams[seat.index()]
             .iter()
-            .filter_map(|msg| match msg {
-                ServerMsg::Heard(heard) => Some(heard.clone()),
+            .filter_map(|m| match m {
+                ServerMsg::Heard(h) => Some(h.clone()),
                 _ => None,
             })
             .collect();
         let _ = self.ingest_streams(step.streams);
-        heard_out
+        heard
     }
 
-    /// Sums `EventKind::Healed` HP on `target` observed by `viewer` since `mark`.
     #[must_use]
     pub fn healed_on(&self, viewer: SeatHandle, target: SeatHandle, mark: Checkpoint) -> i32 {
-        let ids = self.known_entities_of_seat(viewer.index(), target);
         self.events_for(viewer)
             .since(mark)
-            .all()
-            .filter_map(|ev| match ev.kind {
-                EventKind::Healed {
-                    target: t, amount, ..
-                } if ids.contains(&t) => Some(amount),
-                _ => None,
-            })
-            .sum()
+            .heals()
+            .on(target)
+            .total()
     }
-
-    /// Sums `EventKind::Healed` HP from `inflictor` on `target` observed by `viewer` since `mark`.
     #[must_use]
     pub fn healed_on_by(
         &self,
@@ -1393,23 +1349,13 @@ impl TestServer {
         inflictor: Inflictor,
         mark: Checkpoint,
     ) -> i32 {
-        let ids = self.known_entities_of_seat(viewer.index(), target);
         self.events_for(viewer)
             .since(mark)
-            .all()
-            .filter_map(|ev| match ev.kind {
-                EventKind::Healed {
-                    target: t,
-                    amount,
-                    inflictor: Some(inf),
-                    ..
-                } if ids.contains(&t) && inf == inflictor => Some(amount),
-                _ => None,
-            })
-            .sum()
+            .heals()
+            .on(target)
+            .by(inflictor)
+            .total()
     }
-
-    /// Total damage dealt by `ability` to `victim` observed by `viewer` since `mark`.
     #[must_use]
     pub fn ability_damage_since(
         &self,
@@ -1424,8 +1370,6 @@ impl TestServer {
             .by_ability(ability)
             .total()
     }
-
-    /// Total auto-attack damage dealt to `victim` observed by `viewer` since `mark`.
     #[must_use]
     pub fn attack_damage_since(
         &self,
@@ -1438,96 +1382,5 @@ impl TestServer {
             .damaged(victim)
             .by_attack()
             .total()
-    }
-
-    /// Waits for `seat` to gain any effect inflicted by `inflictor`.
-    #[track_caller]
-    pub fn wait_for_effect_from(
-        &mut self,
-        seat: SeatHandle,
-        inflictor: Inflictor,
-        timeout: Duration,
-    ) {
-        self.wait_until(
-            timeout,
-            &format!("seat {:?} gains effect from {inflictor:?}", seat.hero()),
-            |s| {
-                s.try_view(seat)
-                    .is_some_and(|u| u.has_effect_from(inflictor))
-            },
-        );
-    }
-
-    /// Waits until `unit` gains `effect`.
-    #[track_caller]
-    pub fn wait_for_unit_effect(&mut self, unit: UnitHandle, effect: EffectId, timeout: Duration) {
-        self.wait_until(
-            timeout,
-            &format!("unit {:?} gains {effect:?}", unit.id()),
-            |s| s.try_unit_view(unit).is_some_and(|u| u.has_effect(effect)),
-        );
-    }
-
-    /// Waits until `unit` loses `effect` (or disappears).
-    #[track_caller]
-    pub fn wait_for_unit_effect_end(
-        &mut self,
-        unit: UnitHandle,
-        effect: EffectId,
-        timeout: Duration,
-    ) {
-        self.wait_until(
-            timeout,
-            &format!("unit {:?} loses {effect:?}", unit.id()),
-            |s| s.try_unit_view(unit).is_none_or(|u| !u.has_effect(effect)),
-        );
-    }
-
-    /// Waits until `unit` dies or disappears from its controller's view.
-    #[track_caller]
-    pub fn wait_for_unit_gone(&mut self, unit: UnitHandle, timeout: Duration) {
-        self.wait_until(timeout, &format!("unit {:?} disappears", unit.id()), |s| {
-            s.try_unit_view(unit).is_none()
-        });
-    }
-
-    /// Waits until `seat` stops channeling.
-    #[track_caller]
-    pub fn wait_for_channel_end(&mut self, seat: SeatHandle, timeout: Duration) {
-        self.wait_until(
-            timeout,
-            &format!("seat {:?} finishes channeling", seat.hero()),
-            |s| s.try_view(seat).is_none_or(|u| !u.is_channeling()),
-        );
-    }
-
-    /// Waits until all projectiles visible to `viewer` have resolved.
-    #[track_caller]
-    pub fn wait_for_no_projectiles(&mut self, viewer: SeatHandle, timeout: Duration) {
-        self.wait_until(timeout, "all visible projectiles resolve", |s| {
-            s.view_of(viewer).projectiles.is_empty()
-        });
-    }
-
-    /// Advances `duration` while asserting `pred` remains true on every simulated step.
-    #[track_caller]
-    pub fn assert_stays(
-        &mut self,
-        duration: Duration,
-        desc: &str,
-        mut pred: impl FnMut(&TestServer) -> bool,
-    ) {
-        assert!(
-            pred(self),
-            "bota_testkit: assert_stays failed immediately: {desc}"
-        );
-        let ticks = self.duration_to_ticks_min1(duration);
-        for _ in 0..ticks {
-            self.step_ticks(1);
-            assert!(
-                pred(self),
-                "bota_testkit: assert_stays failed during window: {desc}"
-            );
-        }
     }
 }

@@ -170,7 +170,7 @@ fn impetus_doubles_only_against_illusions() {
         .disarm_self(secs(10.0));
     s.hero(foe).at(arena_east(1200));
     // Resolve the illusion's wire handle from Enchantress's view (illusions obfuscate IDs across teams).
-    let seen_illu = s.controlled_unit(ench, |u| {
+    let seen_illu = s.require_unit(ench, |u| {
         u.team == Team::Dire
             && u.kind == UnitKind::Hero
             && u.pos.within(arena_east(500), Fixed::from_int(60))
@@ -846,7 +846,7 @@ fn enchant_slows_enemy_creep_heroes_and_refreshes_allied_enchanted_creep() {
         .disarm_self(secs(20.0))
         .cast(AbilityId::SPIRIT_BEAR)
         .until_cast();
-    let bear = s.controlled_unit(ench, |u| {
+    let bear = s.require_unit(ench, |u| {
         u.team == Team::Dire && u.kind == UnitKind::CreepHero
     });
     s.hero(ld)
@@ -889,7 +889,7 @@ fn dominate_and_persuade_reject_creep_heroes_and_enforce_full_hotd_overlord_cont
         .until_cast();
     s.hero(foe).at(arena_east(1200));
 
-    let bear = s.controlled_unit(ench, |u| {
+    let bear = s.require_unit(ench, |u| {
         u.team == Team::Dire && u.kind == UnitKind::CreepHero
     });
     let siege = s.spawn_demo_lane_creep(

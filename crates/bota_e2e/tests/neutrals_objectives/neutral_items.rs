@@ -10,10 +10,7 @@ use bota_proto::{
     Order, RejectReason, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::neutral_duel;
-use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, item, master_key_for_neutral,
-    master_key_for_neutrals, ms, secs,
-};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, item, ms, secs};
 
 /// Clears all neutral creeps inside a camp at `camp_pos` using `hero`'s real attacks (with a
 /// Divine Rapier so the camp clears cleanly with `hero` credited as killer).
@@ -274,20 +271,10 @@ fn deterministic_per_seed_and_per_player_offers_respect_primary_attribute() {
 
 #[test]
 fn craft_equips_neutral_slot_applies_and_replaces_stats_and_enforces_slot_restrictions() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        1,
-        "item_chipped_vest",
-        Some(item("item_enhancement_brawny")),
-        false,
-    );
     let (mut s, [rad, _dire]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::dire(HeroId::SHADOW_FIEND).at(ARENA_EAST),
@@ -295,7 +282,7 @@ fn craft_equips_neutral_slot_applies_and_replaces_stats_and_enforces_slot_restri
         .build();
     s.start_game();
     let hp_before = s.view(rad).max_hp;
-    s.hero(rad).craft_neutral_item(
+    s.hero(rad).equip_neutral(
         1,
         "item_chipped_vest",
         Some(item("item_enhancement_brawny")),
@@ -1027,22 +1014,12 @@ fn client_core_neutral_slot_apis_follow_server_lifecycle() {
 fn enemy_neutral_slot_state_hides_cooldown_and_fog_craft() {
     // Fog of war enabled (all_vision=false): Radiant crafts in fog -> Dire does not learn of it
     // until Radiant steps into Dire vision, and Dire still sees cooldown_left == 0!
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        1,
-        "item_kobold_cup",
-        None,
-        false,
-    );
     let (mut s, [rad, dire]) = TestServer::builder()
         .map(DOTA_ID)
         .no_creeps()
         .all_vision(false)
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::dire(HeroId::SHADOW_FIEND).at(Vec2::from_ints(12000, 12000)),
@@ -1050,8 +1027,7 @@ fn enemy_neutral_slot_state_hides_cooldown_and_fog_craft() {
         .build();
     s.start_game();
     assert!(s.entity_of(dire, rad).is_none(), "Radiant starts in fog");
-    s.hero(rad)
-        .craft_neutral_item(1, "item_kobold_cup", None, false);
+    s.hero(rad).equip_neutral(1, "item_kobold_cup", None, false);
     s.hero(rad).use_neutral().until_cast_within(secs(2.0));
     assert!(s.entity_of(dire, rad).is_none(), "still hidden in fog");
 
@@ -1077,27 +1053,17 @@ fn foraged_consumable_is_ready_during_the_harvest_cooldown() {
     // a ready 1-charge consumable in inventory while Forager's Kit goes on cooldown!
     let mut tested = false;
     for seed in 1..=16_u64 {
-        let key = master_key_for_neutral(
-            0,
-            HeroId::SHADOW_FIEND,
-            seed,
-            1,
-            "item_foragers_kit",
-            None,
-            false,
-        );
         let (mut s, [rad, _dire]) = TestServer::builder()
             .arena_defaults()
             .neutral_items(true)
             .seed(seed)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
                 SeatSpec::dire(HeroId::SHADOW_FIEND).at(ARENA_EAST),
             ])
             .build();
         s.hero(rad)
-            .craft_neutral_item(1, "item_foragers_kit", None, false)
+            .equip_neutral(1, "item_foragers_kit", None, false)
             .item("item_branches");
         let tree_at = s.view(rad).pos + Vec2::from_ints(50, 0);
         s.hero(rad)
@@ -1668,27 +1634,17 @@ fn refresher_orb_and_shard_reset_abilities_but_keep_item_and_neutral_cooldowns()
 fn giants_ring_paths_over_obstacles_with_ground_vision() {
     // Giant's Ring grants unobstructed movement (walks straight through trees planted around the
     // hero) WITHOUT flying vision (cannot see over trees onto Dire standing behind them).
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        4,
-        "item_giants_ring",
-        None,
-        false,
-    );
     let (mut s, [rad, _dire]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::dire(HeroId::SHADOW_FIEND).at(ARENA_EAST + Vec2::from_ints(1200, 0)),
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(4, "item_giants_ring", None, false)
+        .equip_neutral(4, "item_giants_ring", None, false)
         .item("item_branches");
     let tree_at = s.view(rad).pos + Vec2::from_ints(70, 0);
     s.hero(rad)
@@ -1703,12 +1659,10 @@ fn giants_ring_paths_over_obstacles_with_ground_vision() {
 
 #[test]
 fn meepo_clone_death_shatters_main_meepos_divine_regalia() {
-    let key = master_key_for_neutral(0, HeroId::MEEPO, 1, 4, "item_divine_regalia", None, false);
     let (mut s, [meepo, dire]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::MEEPO)
                 .at(ARENA_WEST)
@@ -1718,19 +1672,25 @@ fn meepo_clone_death_shatters_main_meepos_divine_regalia() {
         ])
         .build();
     s.hero(meepo)
-        .craft_neutral_item(4, "item_divine_regalia", None, false);
+        .equip_neutral(4, "item_divine_regalia", None, false);
     s.hero(meepo).stop();
     s.hero(dire).stop();
     // Measure physical hit damage with intact Divine Regalia.
+    let main_meepo = s.view(meepo).id;
     let mark1 = s.checkpoint();
     s.hero(meepo).attack(dire);
     s.wait_until(secs(3.0), "main Meepo attacks with intact Regalia", |s| {
-        s.events_for(meepo).since(mark1).damaged(dire).any()
+        s.events_for(meepo)
+            .since(mark1)
+            .damaged(dire)
+            .by_source(main_meepo)
+            .any()
     });
     let hit_intact = s
         .events_for(meepo)
         .since(mark1)
         .damaged(dire)
+        .by_source(main_meepo)
         .kind(DamageKind::Physical)
         .amounts()[0];
     s.hero(meepo).stop();
@@ -2010,14 +1970,6 @@ fn greedy_keeps_paying_80_gpm_past_750_gold_until_replaced() {
 #[test]
 fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
     // Serrated Shiv (Tier 3) deals fixed 200 physical damage to Roshan (not 10% current HP).
-    let key = master_key_for_neutrals(
-        &[(0, HeroId::SHADOW_FIEND)],
-        1,
-        3,
-        "item_serrated_shiv",
-        Some(item("item_enhancement_brawny")),
-        false,
-    );
     let (mut s, [rad, _dire]) = TestServer::builder()
         .map(DOTA_ID)
         .no_creeps()
@@ -2026,7 +1978,6 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
         .immortal_heroes(true)
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND)
                 .at(ARENA_WEST)
@@ -2035,7 +1986,7 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
             SeatSpec::dire(HeroId::SHADOW_FIEND).at(ARENA_EAST + Vec2::from_ints(1200, 0)),
         ])
         .build();
-    s.hero(rad).craft_neutral_item(
+    s.hero(rad).equip_neutral(
         3,
         "item_serrated_shiv",
         Some(item("item_enhancement_brawny")),

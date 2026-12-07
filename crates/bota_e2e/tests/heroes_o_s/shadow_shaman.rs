@@ -410,7 +410,7 @@ fn fowl_play_innate_prevents_lethal_spawns_two_chickens_respects_break_and_reset
     );
 
     // Break disables Fowl Play -> lethal kills outright!
-    s.hero(ss).at(HOME).set_pools(50, 100);
+    s.hero(ss).at(HOME).set_pools(25, 100);
     s.hero(foe).refresh_hero(true, true);
     s.apply_pure_break(ss);
     s.hero(foe).cast_on(Ab::FINGER_OF_DEATH, ss).until_cast();

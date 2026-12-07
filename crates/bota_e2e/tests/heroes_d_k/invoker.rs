@@ -535,7 +535,7 @@ fn sun_strike_global_split_aoe_widening_and_forge_spirit_replace_melt_and_alacri
     // Disarm only the 2nd spirit so exactly 1 attack from spirit 0 lands (-1.4 armor).
     let spirits_handles: Vec<_> = spirits2
         .iter()
-        .map(|&id| sf.controlled_unit(inv_f, |u| u.id == id))
+        .map(|&id| sf.require_unit(inv_f, |u| u.id == id))
         .collect();
     sf.unit(spirits_handles[1]).disarm_self(secs(10.0));
     let spirit_h = spirits_handles[0];

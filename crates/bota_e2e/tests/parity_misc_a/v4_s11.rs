@@ -14,9 +14,7 @@ use bota_proto::{
     AbilityId, ActivityFlags, ControlKind, DamageKind, EffectId, EntityId, EventKind, HeroId,
     Inflictor, StatusFlags, TalentSlot, Team, Vec2,
 };
-use bota_testkit::{
-    ARENA_WEST, SeatSpec, TestServer, assert_duration_approx, master_key_for_neutral, ms, secs,
-};
+use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, assert_duration_approx, ms, secs};
 
 /// S11-01: Bramble Maze provides True Sight over rooted invisible enemies.
 #[test]
@@ -667,11 +665,9 @@ fn witch_doctor_maledict_spread_talent_is_disjointable() {
 fn harmonizer_spell_lifesteal_scales_per_ability_on_cooldown() {
     let harmonizer = item_by_key("item_harmonizer").expect("item_harmonizer");
     let seed = 1u64;
-    let key = master_key_for_neutral(0, HeroId::LICH, seed, 3, harmonizer, None, false);
     let (mut s, [lich, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(seed)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::LICH)
                 .at(ARENA_WEST)
@@ -684,7 +680,7 @@ fn harmonizer_spell_lifesteal_scales_per_ability_on_cooldown() {
         ])
         .build();
     s.hold_and_disarm_all(&[lich, axe], secs(30.0));
-    s.hero(lich).craft_neutral_item(3, harmonizer, None, false);
+    s.hero(lich).equip_neutral(3, harmonizer, None, false);
     s.hero(lich).set_pools(40, 100);
 
     // 0 abilities on CD -> 0% spell lifesteal.
@@ -727,11 +723,9 @@ fn harmonizer_spell_lifesteal_scales_per_ability_on_cooldown() {
 fn harmonizer_mana_cost_reduction_ignores_zero_cooldown_abilities() {
     let harmonizer = item_by_key("item_harmonizer").expect("item_harmonizer");
     let seed = 1u64;
-    let key = master_key_for_neutral(0, HeroId::WITCH_DOCTOR, seed, 3, harmonizer, None, false);
     let (mut s, [wd, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(seed)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::WITCH_DOCTOR)
                 .at(ARENA_WEST)
@@ -741,7 +735,7 @@ fn harmonizer_mana_cost_reduction_ignores_zero_cooldown_abilities() {
         ])
         .build();
     s.hold_and_disarm_all(&[wd, axe], secs(20.0));
-    s.hero(wd).craft_neutral_item(3, harmonizer, None, false);
+    s.hero(wd).equip_neutral(3, harmonizer, None, false);
 
     let cost_before = s.view(wd).ability_mana_cost(AbilityId::PARALYZING_CASK);
     s.hero(wd).learn(AbilityId::VOODOO_RESTORATION, 1);

@@ -291,7 +291,7 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_hex_and_r
         "L12 hero has multi-second respawn timer"
     );
 
-    let ill = s.controlled_unit(vs, |u| {
+    let ill = s.require_unit(vs, |u| {
         u.is_illusion && u.effects.iter().any(|e| e.id == EffectId::VENGEANCE_HYBRID)
     });
     // Strong Illusion survives past 3.5s (no premature despawn).
@@ -411,7 +411,7 @@ fn drafted_vengeance_illusion_from_clone_death_belongs_to_main_and_sets_respawn(
         .build();
 
     let main_id = s.view(vs).id;
-    let clone = s.controlled_unit(vs, |u| {
+    let clone = s.require_unit(vs, |u| {
         u.id != main_id && u.hero == Some(HeroId::VENGEFUL_SPIRIT) && !u.is_illusion
     });
     let death_spot = ARENA_WEST + Vec2::from_ints(-1500, 0);
@@ -419,7 +419,7 @@ fn drafted_vengeance_illusion_from_clone_death_belongs_to_main_and_sets_respawn(
     s.kill_unit_attributed(killer, clone);
     s.wait_for_death(vs, secs(1.0));
 
-    let ill = s.controlled_unit(vs, |u| {
+    let ill = s.require_unit(vs, |u| {
         u.is_illusion && u.effects.iter().any(|e| e.id == EffectId::VENGEANCE_HYBRID)
     });
     assert_eq!(s.unit_view(ill).pos, death_spot);

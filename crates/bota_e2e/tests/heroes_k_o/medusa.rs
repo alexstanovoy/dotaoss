@@ -95,6 +95,7 @@ fn medusa_split_shot_toggle_secondary_arrows_scepter_talent_and_break() {
     let c2 = s.spawn_demo_melee_creep(medusa, Team::Dire, ARENA_WEST + Vec2::from_ints(300, -150));
     s.hero(medusa).cast(AbilityId::SPLIT_SHOT).until_cast();
     assert!(s.view(medusa).has_effect(EffectId::MEDUSA_SPLIT_SHOT));
+    s.wait_for_no_projectiles(medusa, secs(1.5));
 
     let c1_hp = s.unit_view(c1).hp;
     let c2_hp = s.unit_view(c2).hp;
@@ -420,7 +421,7 @@ fn medusa_stone_gaze_petrified_illusion_is_buried_cleanly() {
 
     s.hero(foe).use_item(ItemId::MANTA).until_completed();
     s.advance(secs(0.3));
-    let ills = s.controlled_units(foe, |u| u.is_illusion && u.hero == Some(HeroId::PUDGE));
+    let ills = s.find_units(foe, |u| u.is_illusion && u.hero == Some(HeroId::PUDGE));
     assert!(!ills.is_empty());
     for &ill in &ills {
         s.unit(ill).face_toward(medusa).hold();

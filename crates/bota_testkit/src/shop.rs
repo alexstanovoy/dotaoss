@@ -4,17 +4,9 @@
 
 use std::time::Duration;
 
-use bota_proto::{AbilityId, Cheat, EntityId, Fixed, ItemId, ModifierSpec, Team, Vec2};
+use bota_proto::{AbilityId, Cheat, EntityId, Fixed, Team, Vec2};
 
 use crate::{IntoItem, OrderReceipt, SeatHandle, TestServer, UnitHandle};
-
-/// Resolves a catalogued Dota item key (`"item_..."`) into its wire [`ItemId`].
-#[track_caller]
-#[must_use]
-pub fn item(key: &str) -> ItemId {
-    bota_core::item_by_key(key)
-        .unwrap_or_else(|| panic!("bota_testkit: unknown catalogued item key '{key}'"))
-}
 
 impl TestServer {
     /// Fountain coordinate for `team` from wire match statics.
@@ -27,19 +19,16 @@ impl TestServer {
     #[must_use]
     pub fn fountain_stand_pos(&self, team: Team) -> Vec2 {
         let f = self.fountain_pos(team);
-        if team == Team::Radiant {
-            f + Vec2::from_ints(350, 350)
-        } else {
-            f + Vec2::from_ints(-350, -350)
-        }
+        let d = if team == Team::Radiant { 350 } else { -350 };
+        f + Vec2::from_ints(d, d)
     }
 
     /// Centroid coordinate inside `team`'s nearest secret shop zone from wire match statics.
     #[must_use]
     pub fn secret_shop_pos(&self, team: Team) -> Vec2 {
-        let statics = self.sessions[0].statics();
         let fountain = self.fountain_pos(team);
-        let zone = statics
+        let zone = self.sessions[0]
+            .statics()
             .secret_shops()
             .iter()
             .min_by_key(|z| zone_centroid(&z.corners).distance_squared(fountain))
@@ -72,29 +61,37 @@ impl TestServer {
         self.unit(cour).cast(ability)
     }
 
-    /// Waits up to `timeout` for `seat`'s hero to carry `item`.
+    #[track_caller]
+    fn wait_item_state(
+        &mut self,
+        seat: SeatHandle,
+        item: impl IntoItem,
+        timeout: Duration,
+        verb: &str,
+        pred: impl Fn(Option<crate::HeroSnap<'_>>, bota_proto::ItemId) -> bool,
+    ) {
+        let want = item.resolve_item();
+        self.wait_until(
+            timeout,
+            &format!("seat {} {verb} {want:?}", seat.index()),
+            |s| pred(s.try_view(seat), want),
+        );
+    }
+
     #[track_caller]
     pub fn wait_for_item(&mut self, seat: SeatHandle, item: impl IntoItem, timeout: Duration) {
-        let want = item.resolve_item();
-        self.wait_until(
-            timeout,
-            &format!("seat {} gains item {want:?}", seat.index()),
-            |s| s.try_view(seat).is_some_and(|u| u.has_item(want)),
-        );
+        self.wait_item_state(seat, item, timeout, "gains item", |v, id| {
+            v.is_some_and(|u| u.has_item(id))
+        });
     }
 
-    /// Waits up to `timeout` for `seat`'s hero to no longer carry `item`.
     #[track_caller]
     pub fn wait_for_item_gone(&mut self, seat: SeatHandle, item: impl IntoItem, timeout: Duration) {
-        let want = item.resolve_item();
-        self.wait_until(
-            timeout,
-            &format!("seat {} loses item {want:?}", seat.index()),
-            |s| s.try_view(seat).is_none_or(|u| !u.has_item(want)),
-        );
+        self.wait_item_state(seat, item, timeout, "loses item", |v, id| {
+            v.is_none_or(|u| !u.has_item(id))
+        });
     }
 
-    /// Waits up to `timeout` for `item` on `seat` to have zero cooldown and zero mute.
     #[track_caller]
     pub fn wait_for_item_ready(
         &mut self,
@@ -102,15 +99,11 @@ impl TestServer {
         item: impl IntoItem,
         timeout: Duration,
     ) {
-        let want = item.resolve_item();
-        self.wait_until(
-            timeout,
-            &format!("seat {} item {want:?} becomes ready", seat.index()),
-            |s| s.try_view(seat).is_some_and(|u| u.item_ready(want)),
-        );
+        self.wait_item_state(seat, item, timeout, "item ready", |v, id| {
+            v.is_some_and(|u| u.item_ready(id))
+        });
     }
 
-    /// Waits up to `timeout` for `item` on `seat` to finish its backpack mute.
     #[track_caller]
     pub fn wait_for_item_unmuted(
         &mut self,
@@ -118,15 +111,9 @@ impl TestServer {
         item: impl IntoItem,
         timeout: Duration,
     ) {
-        let want = item.resolve_item();
-        self.wait_until(
-            timeout,
-            &format!("seat {} item {want:?} unmutes", seat.index()),
-            |s| {
-                s.try_view(seat)
-                    .is_some_and(|u| u.try_item(want).is_some_and(|v| v.mute_left == 0))
-            },
-        );
+        self.wait_item_state(seat, item, timeout, "item unmuted", |v, id| {
+            v.is_some_and(|u| u.try_item(id).is_some_and(|i| i.mute_left == 0))
+        });
     }
 
     /// Waits up to `timeout` for `seat`'s courier to respawn and appear on the map.
@@ -160,34 +147,25 @@ impl TestServer {
     /// Sets `seat`'s unreliable gold to exact `amount` via [`Cheat::Gold`], preserving reliable gold.
     #[track_caller]
     pub fn set_unreliable_gold(&mut self, seat: SeatHandle, amount: i32) {
-        let cur_total = self.player(seat).gold();
-        let cur_rel = self.player(seat).reliable_gold.unwrap_or(0);
-        let cur_unrel = cur_total.saturating_sub(cur_rel);
+        let cur_unrel = self
+            .player(seat)
+            .gold()
+            .saturating_sub(self.player(seat).reliable_gold.unwrap_or(0));
         let delta = amount.saturating_sub(cur_unrel);
         if delta != 0 {
             self.hero(seat).cheat(Cheat::Gold { amount: delta });
         }
     }
 
-    /// Grants at least `min_reliable` reliable gold to `seat` strictly via post-horn passive
-    /// income (accelerated via [`ModifierSpec::gold_income`] while waiting, then cleared).
+    /// Ensures `seat` holds at least `min_reliable` reliable gold immediately via
+    /// [`Cheat::ReliableGold`], preserving unreliable gold and elapsed clock.
     #[track_caller]
     pub fn grant_reliable_gold(&mut self, seat: SeatHandle, min_reliable: i32) {
-        if self.player(seat).reliable_gold.unwrap_or(0) >= min_reliable {
-            return;
+        let cur = self.player(seat).reliable_gold.unwrap_or(0);
+        let delta = min_reliable.saturating_sub(cur);
+        if delta > 0 {
+            self.hero(seat).cheat(Cheat::ReliableGold { amount: delta });
         }
-        self.start_game();
-        let boost = ModifierSpec {
-            gold_income: ModifierSpec::MAX_SCALE,
-            ..ModifierSpec::NOMINAL
-        };
-        let missing = (min_reliable - self.player(seat).reliable_gold.unwrap_or(0)).max(0);
-        let budget = Duration::from_millis(u64::try_from(missing).unwrap_or(0) * 800 + 30_000);
-        self.hero(seat).apply_modifier(seat, boost, budget);
-        self.wait_until(budget, "seat accrues passive reliable gold", |s| {
-            s.player(seat).reliable_gold.unwrap_or(0) >= min_reliable
-        });
-        self.hero(seat).clear_modifiers(seat);
     }
 }
 

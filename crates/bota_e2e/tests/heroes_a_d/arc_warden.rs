@@ -33,7 +33,7 @@ fn arc_duel(flux: u8, field: u8, wraith: u8, double: u8) -> (TestServer, SeatHan
 fn summon_double(s: &mut TestServer, arc: SeatHandle) -> UnitHandle {
     let main_id = s.view(arc).id;
     let before: Vec<_> = s
-        .controlled_units(arc, |u| {
+        .find_units(arc, |u| {
             u.hero == Some(HeroId::ARC_WARDEN) && u.id != main_id
         })
         .into_iter()
@@ -44,12 +44,12 @@ fn summon_double(s: &mut TestServer, arc: SeatHandle) -> UnitHandle {
         .cast_on(Ab::TEMPEST_DOUBLE, east(__v1, 300))
         .until_cast();
     s.wait_until(secs(1.5), "Tempest Double spawns", |s| {
-        !s.controlled_units(arc, |u| {
+        !s.find_units(arc, |u| {
             u.hero == Some(HeroId::ARC_WARDEN) && u.id != main_id && !before.contains(&u.id)
         })
         .is_empty()
     });
-    let body = s.controlled_units(arc, |u| {
+    let body = s.find_units(arc, |u| {
         u.hero == Some(HeroId::ARC_WARDEN) && u.id != main_id && !before.contains(&u.id)
     })[0];
     s.unit(body).hold();
@@ -302,7 +302,8 @@ fn magnetic_field_evasion_true_strike_attack_speed_towers_and_fog_runes() {
     assert_eq!(s.view(arc).attack_speed, arc_as0);
 
     // Magnetic Field does NOT give attack speed or evasion to an allied tower.
-    let (tower, tpos) = s.find_tower(arc, Team::Radiant, true);
+    let tower = s.tower(arc, Team::Radiant, 1, 1);
+    let tpos = s.unit_view(tower).pos;
     let tower_as0 = s.unit_view(tower).attack_speed;
     s.hero(arc)
         .at(east(tpos, -100))
@@ -540,7 +541,7 @@ fn tempest_double_cloning_hp_mp_abilities_duration_recast_and_reset() {
         .ability(Ab::TEMPEST_DOUBLE)
         .assert_none();
     assert_eq!(
-        s.controlled_units(arc, |u| u.hero == Some(HeroId::ARC_WARDEN))
+        s.find_units(arc, |u| u.hero == Some(HeroId::ARC_WARDEN))
             .len(),
         2
     );
@@ -1112,7 +1113,7 @@ fn tempest_double_restrictions_spell_steal_edda_scepter_gift_ability_draft_and_h
         .cast_on(Ab::TEMPEST_DOUBLE, offset(ARENA_WEST, 300, 300))
         .until_cast();
     let axe_id = sad.view(axe).id;
-    let axe_dbl = sad.controlled_units(axe, |u| u.hero == Some(HeroId::AXE) && u.id != axe_id)[0];
+    let axe_dbl = sad.find_units(axe, |u| u.hero == Some(HeroId::AXE) && u.id != axe_id)[0];
     assert_eq!(sad.unit_view(axe_dbl).hero, Some(HeroId::AXE));
 
     let (mut sg, [alch_g, _]) = TestServer::builder()
@@ -1151,12 +1152,12 @@ fn tempest_double_restrictions_spell_steal_edda_scepter_gift_ability_draft_and_h
         .cast_on(Ab::TEMPEST_DOUBLE, east(ARENA_WEST, 300))
         .until_cast();
     sg.wait_until(secs(1.5), "Alchemist Tempest Double spawns", |s| {
-        !s.controlled_units(alch_g, |u| {
+        !s.find_units(alch_g, |u| {
             u.hero == Some(HeroId::ALCHEMIST) && u.id != main_alch_id
         })
         .is_empty()
     });
-    let dg = sg.controlled_units(alch_g, |u| {
+    let dg = sg.find_units(alch_g, |u| {
         u.hero == Some(HeroId::ALCHEMIST) && u.id != main_alch_id
     })[0];
     sg.unit(dg).hold();

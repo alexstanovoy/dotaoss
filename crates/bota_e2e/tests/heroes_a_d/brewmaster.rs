@@ -12,18 +12,18 @@ use bota_testkit::{
 fn split(s: &mut TestServer, brew: SeatHandle) -> [UnitHandle; 3] {
     s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
     s.wait_until(secs(1.5), "three Brewlings spawn", |s| {
-        !s.controlled_units(brew, |u| {
+        !s.find_units(brew, |u| {
             u.abilities.iter().any(|a| a.id == Ab::HURL_BOULDER)
         })
         .is_empty()
     });
-    let earth = s.controlled_units(brew, |u| {
+    let earth = s.find_units(brew, |u| {
         u.abilities.iter().any(|a| a.id == Ab::HURL_BOULDER)
     });
-    let storm = s.controlled_units(brew, |u| {
+    let storm = s.find_units(brew, |u| {
         u.abilities.iter().any(|a| a.id == Ab::DISPEL_MAGIC)
     });
-    let fire = s.controlled_units(brew, |u| {
+    let fire = s.find_units(brew, |u| {
         u.abilities.iter().any(|a| a.id == Ab::CINDER_DASH)
     });
     assert_eq!((earth.len(), storm.len(), fire.len()), (1, 1, 1));
@@ -752,7 +752,8 @@ fn the_cinder_brew_barrel_strikes_enemies_on_its_path_and_douses_the_spill() {
     let mark = s.checkpoint();
     s.hero(brew)
         .cast_on(Ab::CINDER_BREW, east(from, 900))
-        .until_cast();
+        .until_cast()
+        .hold();
     s.wait_until(secs(1.0), "barrel hits on_path", |s| {
         s.events_for(brew)
             .since(mark)

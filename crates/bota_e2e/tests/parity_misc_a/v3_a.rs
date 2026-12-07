@@ -22,7 +22,7 @@ use bota_replay::{
 };
 use bota_testkit::{
     ScenarioBuilder, SeatHandle, SeatSpec, TestServer, UnitHandle, arena_east,
-    assert_duration_approx, master_key_for_neutral, ms, secs,
+    assert_duration_approx, ms, secs,
 };
 
 const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
@@ -350,7 +350,7 @@ fn s01_cold_blooded_range_radigull_egg_starforge_burn_and_rocket_barrage_rng_iso
             .units()
             .any(|u| u.team == Team::Dire && u.has_effect(Ef::ILLUSION))
     });
-    let ill = sr.controlled_unit(tb, |u| {
+    let ill = sr.require_unit(tb, |u| {
         u.team == Team::Dire && u.effects.iter().any(|e| e.id == Ef::ILLUSION)
     });
     sr.unit(radigull)
@@ -611,11 +611,9 @@ fn s01_onslaught_ally_knockback_fixed_radius_and_marci_balmhook_rebound() {
 
     // 3. Balmhook procs on Marci's vector Rebound anchor (positive control: Bodyguard).
     let balmhook = item_by_key("item_balmhook").expect("item_balmhook");
-    let key = master_key_for_neutral(0, HeroId::MARCI, 7, 3, balmhook, None, false);
     let (mut sm, [marci, ally, _foe]) = ScenarioBuilder::new()
         .arena_defaults()
         .neutral_items(true)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::MARCI)
                 .at(ARENA)
@@ -625,7 +623,7 @@ fn s01_onslaught_ally_knockback_fixed_radius_and_marci_balmhook_rebound() {
             SeatSpec::dire(HeroId::SVEN).at(arena_east(1200)),
         ])
         .build();
-    sm.hero(marci).craft_neutral_item(3, balmhook, None, false);
+    sm.hero(marci).equip_neutral(3, balmhook, None, false);
     assert_eq!(sm.view(marci).neutral.expect("neutral").artifact, balmhook);
     let ally_id = sm.seen_hero(marci, ally).id;
     let end = sm.view(ally).pos + Vec2::from_ints(300, 0);
@@ -820,17 +818,15 @@ fn s02_galvanized_break_hivemind_bear_wildkin_tornado_and_plague_ward_hero_prior
 
     // 2. Helm of the Hivemind counts Spirit Bear wearing its copy (92% -> 84% max HP).
     let helm = item_by_key("item_helm_of_the_hivemind").expect("hivemind");
-    let key = master_key_for_neutral(0, HeroId::LONE_DRUID, 7, 4, helm, None, false);
     let (mut sh, [ld, _axe]) = ScenarioBuilder::new()
         .arena_defaults()
         .neutral_items(true)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::LONE_DRUID).at(ARENA),
             SeatSpec::dire(HeroId::AXE).at(arena_east(400)),
         ])
         .build();
-    sh.hero(ld).craft_neutral_item(4, helm, None, false);
+    sh.hero(ld).equip_neutral(4, helm, None, false);
     let hp_one = sh.view(ld).max_hp;
     sh.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
     sh.wait_until(secs(1.5), "Spirit Bear spawns with copied Helm", |s| {
@@ -869,7 +865,7 @@ fn s02_galvanized_break_hivemind_bear_wildkin_tornado_and_plague_ward_hero_prior
                 .units()
                 .any(|u| u.neutral_creep == Some(NeutralKind::WildkinTornado.id()))
         });
-        let tornado = sw.controlled_unit(axe, |u| {
+        let tornado = sw.require_unit(axe, |u| {
             u.neutral_creep == Some(NeutralKind::WildkinTornado.id())
         });
         (sw, wildkin, tornado)
@@ -1361,7 +1357,7 @@ fn s04_lich_ice_spire_frost_shield_chain_frost_frost_blast_and_bounty() {
                 .units()
                 .any(|u| u.has_effect(Ef::LICH_ICE_SPIRE))
         });
-        let spire = s.controlled_unit(lich, |u| {
+        let spire = s.require_unit(lich, |u| {
             u.effects.iter().any(|e| e.id == Ef::LICH_ICE_SPIRE)
         });
         (s, lich, drow, spire)
@@ -1577,7 +1573,7 @@ fn s04_astral_spirit_chen_persuasion_muerta_gunslinger_and_fogged_death_replays(
         sm.hero(muerta).cast(Ab::GUNSLINGER).until_cast();
         assert!(sm.view(muerta).ability_on(Ab::GUNSLINGER));
 
-        let tower = sm.find_tower(axem, Team::Dire, false).0;
+        let tower = sm.tower(axem, Team::Dire, 1, 1);
         let tpos = sm.unit_view(tower).pos;
         sm.hero(muerta)
             .at(tpos + Vec2::from_ints(-300, -260))
@@ -1676,7 +1672,7 @@ fn s04_astral_spirit_chen_persuasion_muerta_gunslinger_and_fogged_death_replays(
             .seats([SeatSpec::radiant(HeroId::LICH), SeatSpec::dire(HeroId::AXE)])
             .build();
         sr.start_game();
-        let courier = sr.controlled_unit(lich, |u| {
+        let courier = sr.require_unit(lich, |u| {
             u.kind == UnitKind::Courier && u.owner == Some(SlotId(0))
         });
         sr.unit(courier)
@@ -1904,7 +1900,7 @@ fn s05_bloodthorn_wolves_skywrath_scion_harmonizer_metadata_aa_and_froglet() {
             .units()
             .any(|u| u.has_effect(Ef::LYCAN_WOLF))
     });
-    let wolf = s.controlled_unit(lycan, |u| u.effects.iter().any(|e| e.id == Ef::LYCAN_WOLF));
+    let wolf = s.require_unit(lycan, |u| u.effects.iter().any(|e| e.id == Ef::LYCAN_WOLF));
     s.hero(lycan).apply_modifier(
         wolf,
         ModifierSpec {
@@ -1993,11 +1989,9 @@ fn s05_bloodthorn_wolves_skywrath_scion_harmonizer_metadata_aa_and_froglet() {
 
     // 3. Harmonizer mana discount shrinks when Lunar Orbit goes on cooldown.
     let harmonizer = item_by_key("item_harmonizer").expect("harmonizer");
-    let key = master_key_for_neutral(0, HeroId::LUNA, 7, 3, harmonizer, None, false);
     let (mut sh, [lh, _axeh]) = ScenarioBuilder::new()
         .arena_defaults()
         .neutral_items(true)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::LUNA)
                 .at(ARENA)
@@ -2008,7 +2002,7 @@ fn s05_bloodthorn_wolves_skywrath_scion_harmonizer_metadata_aa_and_froglet() {
         ])
         .build();
     sh.start_game();
-    sh.hero(lh).craft_neutral_item(3, harmonizer, None, false);
+    sh.hero(lh).equip_neutral(3, harmonizer, None, false);
     let before = sh.view(lh).try_ability_mana_cost(Ab::LUCENT_BEAM).unwrap();
     sh.hero(lh).cast(Ab::LUNAR_ORBIT).until_cast();
     assert!(sh.view(lh).ability_cooldown_remaining(Ab::LUNAR_ORBIT) > ms(0));
@@ -2159,7 +2153,7 @@ fn s05_bloodthorn_wolves_skywrath_scion_harmonizer_metadata_aa_and_froglet() {
             .units()
             .any(|u| u.team == Team::Radiant && u.kind == UnitKind::Ward)
     });
-    let ward = sf.controlled_unit(cm, |u| u.team == Team::Radiant && u.kind == UnitKind::Ward);
+    let ward = sf.require_unit(cm, |u| u.team == Team::Radiant && u.kind == UnitKind::Ward);
     let bubble = NeutralAbility::WaterBubbleSmall.entry().def.id;
     sf.unit(frog)
         .try_cast_on(bubble, ward)
@@ -2290,7 +2284,7 @@ fn s06_bane_enfeeble_lethal_brain_sap_replay_and_sd_disruption_menace() {
             .count()
             == 2
     });
-    let ills = sd.controlled_units(demon, |u| {
+    let ills = sd.find_units(demon, |u| {
         u.hero == Some(HeroId::SHADOW_DEMON) && u.id != caster_id
     });
     sd.hero(demon)
@@ -2333,7 +2327,7 @@ fn s06_lone_druid_scepter_bear_storage_and_entangle_truesight_and_creeps() {
         s.wait_until(secs(1.0), "Spirit Bear summoned", |s| {
             s.view_of(ld).units().any(|u| u.kind == UnitKind::CreepHero)
         });
-        let bear = s.controlled_unit(ld, |u| u.kind == UnitKind::CreepHero);
+        let bear = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
         s.hero(ld).put_item("item_ultimate_scepter", bear);
         (s, ld, bane, bear)
     };
@@ -2543,7 +2537,7 @@ fn s07_tusk_snowball_drinking_buddies_tag_team_wildkin_brick_shuriken_and_crush_
                 .units()
                 .any(|u| u.has_effect(Ef::LYCAN_WOLF))
         });
-        let wolf = s.controlled_unit(lycan, |u| u.effects.iter().any(|e| e.id == Ef::LYCAN_WOLF));
+        let wolf = s.require_unit(lycan, |u| u.effects.iter().any(|e| e.id == Ef::LYCAN_WOLF));
         s.hero(tusk)
             .cast(Ab::TAG_TEAM)
             .until_effect(axe, Ef::TUSK_TAG_TEAM);
@@ -2609,11 +2603,9 @@ fn s07_tusk_snowball_drinking_buddies_tag_team_wildkin_brick_shuriken_and_crush_
     // 4. Brick drains Marci's shared Bodyguard barrier (180) before dealing 150 physical damage.
     {
         let brick = item_by_key("item_brick").expect("brick");
-        let key = master_key_for_neutral(0, HeroId::AXE, 7, 2, brick, None, false);
         let (mut sb, [axe, marci, sven]) = ScenarioBuilder::new()
             .arena_defaults()
             .neutral_items(true)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::AXE).at(ARENA),
                 SeatSpec::dire(HeroId::MARCI)
@@ -2623,7 +2615,7 @@ fn s07_tusk_snowball_drinking_buddies_tag_team_wildkin_brick_shuriken_and_crush_
                 SeatSpec::dire(HeroId::SVEN).at(arena_east(250)),
             ])
             .build();
-        sb.hero(axe).craft_neutral_item(2, brick, None, false);
+        sb.hero(axe).equip_neutral(2, brick, None, false);
         sb.hero(marci)
             .cast_on(Ab::MARCI_BODYGUARD, sven)
             .until_effect(sven, Ef::MARCI_BODYGUARD_BARRIER);

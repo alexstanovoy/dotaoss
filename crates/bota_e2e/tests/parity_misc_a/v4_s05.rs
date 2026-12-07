@@ -6,8 +6,7 @@ use bota_proto::{
     ModifierSpec, Order, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, ScenarioBuilder, SeatSpec, TestServer, arena_east, arena_offset,
-    master_key_for_neutral, ms, secs,
+    ARENA_WEST, ScenarioBuilder, SeatSpec, TestServer, arena_east, arena_offset, ms, secs,
 };
 
 #[test]
@@ -102,7 +101,7 @@ fn s05_04_scepter_primal_split_brewlings_receive_brewed_up_bonus() {
     ]);
     s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
     s.wait_until(secs(2.0), "Earth Brewling spawns", |s| {
-        s.try_controlled_unit(brew, |u| {
+        s.find_unit(brew, |u| {
             u.abilities.iter().any(|a| a.id == AbilityId::HURL_BOULDER)
         })
         .is_some()
@@ -120,7 +119,7 @@ fn s05_05_scepter_primal_split_cancel_starts_with_three_second_cooldown() {
         .skills(&[(AbilityId::PRIMAL_SPLIT, 3)]);
     s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
     s.wait_until(secs(2.0), "Scepter Brewling spawns", |s| {
-        s.try_controlled_unit(brew, |u| {
+        s.find_unit(brew, |u| {
             u.abilities
                 .iter()
                 .any(|a| a.id == AbilityId::PRIMAL_SPLIT_CANCEL)
@@ -160,7 +159,7 @@ fn s05_06_fire_brewling_crit_inherits_brewmaster_level_25_stance_talent() {
 
     s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
     s.wait_until(secs(2.0), "Fire Brewling spawns", |s| {
-        s.try_controlled_unit(brew, |u| {
+        s.find_unit(brew, |u| {
             u.abilities
                 .iter()
                 .any(|a| a.id == AbilityId::PERMANENT_IMMOLATION)
@@ -168,7 +167,7 @@ fn s05_06_fire_brewling_crit_inherits_brewmaster_level_25_stance_talent() {
         .is_some()
     });
     let fire = s.controlled_with_ability(brew, AbilityId::PERMANENT_IMMOLATION);
-    let others = s.controlled_units(brew, |u| u.id != fire.id() && u.kind == UnitKind::CreepHero);
+    let others = s.find_units(brew, |u| u.id != fire.id() && u.kind == UnitKind::CreepHero);
     for b in others {
         s.unit(b).move_to(arena_offset(-1200, 0));
     }
@@ -226,7 +225,7 @@ fn s05_07_storm_brewling_dispel_magic_dispels_invulnerable_cyclone_target() {
         .at(arena_east(250));
     s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
     s.wait_until(secs(2.0), "Storm Brewling spawns", |s| {
-        s.try_controlled_unit(brew, |u| {
+        s.find_unit(brew, |u| {
             u.abilities.iter().any(|a| a.id == AbilityId::STORM_CYCLONE)
         })
         .is_some()
@@ -659,27 +658,17 @@ fn s05_18_static_remnant_and_ball_lightning_grant_unobstructed_vision() {
 #[test]
 fn s05_20_crippling_crossbow_heal_reduction_scales_with_dormant_curio() {
     let measure_heal = |with_curio: bool| -> i32 {
-        let key = master_key_for_neutral(
-            0,
-            HeroId::AXE,
-            0,
-            2,
-            "item_crippling_crossbow",
-            None,
-            with_curio,
-        );
         let (mut s, [r, d]) = ScenarioBuilder::new()
             .arena_defaults()
             .neutral_items(true)
             .seed(0)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
                 SeatSpec::dire(HeroId::AXE).at(arena_east(300)),
             ])
             .build();
         s.hero(r)
-            .craft_neutral_item(2, "item_crippling_crossbow", None, with_curio);
+            .equip_neutral(2, "item_crippling_crossbow", None, with_curio);
         s.hero(r).at(ARENA_WEST);
         s.hero(d)
             .at(arena_east(300))
@@ -711,19 +700,17 @@ fn s05_20_crippling_crossbow_heal_reduction_scales_with_dormant_curio() {
 
 #[test]
 fn s05_21_jidi_pollen_bag_radius_ignores_aoe_bonuses() {
-    let key = master_key_for_neutral(0, HeroId::AXE, 0, 2, "item_jidi_pollen_bag", None, false);
     let (mut s, [r, d]) = ScenarioBuilder::new()
         .arena_defaults()
         .neutral_items(true)
         .seed(0)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
             SeatSpec::dire(HeroId::AXE).at(arena_east(945)),
         ])
         .build();
     s.hero(r)
-        .craft_neutral_item(2, "item_jidi_pollen_bag", None, false)
+        .equip_neutral(2, "item_jidi_pollen_bag", None, false)
         .item("item_gungir")
         .at(ARENA_WEST);
     s.hero(d)

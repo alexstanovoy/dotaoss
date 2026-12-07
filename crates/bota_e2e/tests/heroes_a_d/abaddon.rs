@@ -255,7 +255,10 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
 
     // Self-cost cannot self-kill in 7.42 (spares at 1 HP).
     s.hero(ab).refresh();
-    s.hero(foe).refresh();
+    s.hero(foe)
+        .refresh()
+        .control(foe, bota_proto::ControlKind::Disarm, secs(5.0))
+        .hold();
     s.set_hp(ab, 50);
     let m4 = s.checkpoint();
     s.hero(ab).cast_on(AbilityId::MIST_COIL, foe);

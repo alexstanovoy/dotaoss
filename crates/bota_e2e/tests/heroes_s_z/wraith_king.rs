@@ -74,7 +74,7 @@ fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_talents_and_linkens(
     s.hero(wk)
         .cast(AbilityId::BONE_GUARD)
         .until_cast_within(secs(1.0));
-    let skels = s.controlled_units(wk, |u| {
+    let skels = s.find_units(wk, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::BONE_GUARD))
     });
     assert_eq!(skels.len(), 2);
@@ -175,7 +175,7 @@ fn bone_guard_charges_break_skeleton_reincarnation_invis_and_l20_min_spawn() {
         s.view(wk).effect_stacks(EffectId::BONE_GUARD).unwrap_or(0),
         0
     );
-    let skels = s.controlled_units(wk, |u| {
+    let skels = s.find_units(wk, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::BONE_GUARD))
     });
     assert_eq!(skels.len(), 3);
@@ -197,7 +197,7 @@ fn bone_guard_charges_break_skeleton_reincarnation_invis_and_l20_min_spawn() {
 
     // At 0 charges without L20L, cast spawns 0 new skeletons; with L20L (slot 4), casting at 0 charges spawns 5 skeletons.
     let before_zero = s
-        .controlled_units(wk, |u| {
+        .find_units(wk, |u| {
             u.summoned_by == Some(Inflictor::Ability(AbilityId::BONE_GUARD))
         })
         .len();
@@ -205,7 +205,7 @@ fn bone_guard_charges_break_skeleton_reincarnation_invis_and_l20_min_spawn() {
     let _ = s.hero(wk).try_cast(AbilityId::BONE_GUARD);
     s.advance(secs(0.3));
     assert_eq!(
-        s.controlled_units(wk, |u| {
+        s.find_units(wk, |u| {
             u.summoned_by == Some(Inflictor::Ability(AbilityId::BONE_GUARD))
         })
         .len(),
@@ -216,7 +216,7 @@ fn bone_guard_charges_break_skeleton_reincarnation_invis_and_l20_min_spawn() {
         .cast(AbilityId::BONE_GUARD)
         .until_cast_within(secs(1.0));
     assert_eq!(
-        s.controlled_units(wk, |u| {
+        s.find_units(wk, |u| {
             u.summoned_by == Some(Inflictor::Ability(AbilityId::BONE_GUARD))
         })
         .len(),
@@ -421,7 +421,7 @@ fn reincarnation_passive_self_cast_slow_skeletons_aegis_priority_scepter_and_l25
     assert_eq!(s.player(wk).deaths, 0, "Reincarnation is not a death");
     assert!(s.view(foe).has_effect(EffectId::REINCARNATE_SLOW));
     assert_eq!(
-        s.controlled_units(wk, |u| {
+        s.find_units(wk, |u| {
             u.summoned_by == Some(Inflictor::Ability(AbilityId::BONE_GUARD))
         })
         .len(),

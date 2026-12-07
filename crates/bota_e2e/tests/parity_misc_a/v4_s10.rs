@@ -17,8 +17,7 @@ use bota_proto::{
 };
 use bota_replay::project::TeamProjector;
 use bota_testkit::{
-    ARENA_WEST, SeatHandle, SeatSpec, TestServer, UnitHandle, assert_duration_approx,
-    master_key_for_neutral, ms, secs,
+    ARENA_WEST, SeatHandle, SeatSpec, TestServer, UnitHandle, assert_duration_approx, ms, secs,
 };
 
 fn dominate_neutral(s: &mut TestServer, seat: SeatHandle, kind: NeutralKind) -> UnitHandle {
@@ -48,11 +47,9 @@ fn dominate_neutral(s: &mut TestServer, seat: SeatHandle, kind: NeutralKind) -> 
 fn mana_draught_does_not_overwrite_active_clarity_buff() {
     let md = item_by_key("item_mana_draught").expect("item_mana_draught");
     let seed = 1u64;
-    let key = master_key_for_neutral(0, HeroId::LINA, seed, 2, md, None, false);
     let (mut s, [lina, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(seed)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::LINA)
                 .at(ARENA_WEST)
@@ -61,7 +58,7 @@ fn mana_draught_does_not_overwrite_active_clarity_buff() {
         ])
         .build();
     s.hold_and_disarm_all(&[lina, axe], secs(30.0));
-    s.hero(lina).craft_neutral_item(2, md, None, false);
+    s.hero(lina).equip_neutral(2, md, None, false);
     s.hero(lina).set_pools(100, 10);
 
     s.hero(lina).use_item_on("item_clarity", lina).until_cast();
@@ -224,11 +221,9 @@ fn undying_bite_lands_attack_triggering_flesh_golem_and_desolator() {
 fn defiant_shell_counterattack_misses_windrun_evasion() {
     let shell = item_by_key("item_defiant_shell").expect("item_defiant_shell");
     let seed = 1u64;
-    let key = master_key_for_neutral(1, HeroId::AXE, seed, 2, shell, None, false);
     let (mut s, [wr, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(seed)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::WINDRUNNER)
                 .at(ARENA_WEST)
@@ -238,7 +233,7 @@ fn defiant_shell_counterattack_misses_windrun_evasion() {
         .build();
     s.hold_and_disarm_all(&[axe], secs(30.0));
     s.hero(wr).hold();
-    s.hero(axe).craft_neutral_item(2, shell, None, false);
+    s.hero(axe).equip_neutral(2, shell, None, false);
 
     s.hero(wr).cast(AbilityId::WINDRUN).until_cast();
     s.wait_for_effect(wr, EffectId::WINDRUN, secs(0.5));
@@ -1294,18 +1289,16 @@ fn windranger_l25_powershot_execute_threshold_reduces_per_unit_pierced() {
 fn mana_draught_rejects_allied_lane_creep_target() {
     let md = item_by_key("item_mana_draught").expect("item_mana_draught");
     let seed = 1u64;
-    let key = master_key_for_neutral(0, HeroId::LINA, seed, 2, md, None, false);
     let (mut s, [lina, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(seed)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::LINA).at(ARENA_WEST),
             SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
         ])
         .build();
     s.hold_and_disarm_all(&[lina, axe], secs(20.0));
-    s.hero(lina).craft_neutral_item(2, md, None, false);
+    s.hero(lina).equip_neutral(2, md, None, false);
 
     let creep = s.spawn_wave_creep_at(lina, false, ARENA_WEST + Vec2::from_ints(150, 0));
     let effects_before: Vec<EffectId> = s.unit_view(creep).effects.iter().map(|e| e.id).collect();

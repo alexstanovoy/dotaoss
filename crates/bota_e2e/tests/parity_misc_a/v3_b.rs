@@ -12,9 +12,7 @@ use bota_proto::{
     Inflictor, ItemId, ModifierSpec, Order, RejectReason, ReplayRecord, RuneKind, ServerMsg,
     SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2, WorldView,
 };
-use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, master_key_for_neutral, ms, secs,
-};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, ms, secs};
 
 // ============================================================================
 // parity_v3_s08 (11 tests)
@@ -260,7 +258,7 @@ fn reverse_polarity_recast_adds_a_second_all_attributes_talent_stack() {
 
 fn kill_ranged_creep_with_meepo(s: &mut TestServer, meepo: SeatHandle, use_clone: bool) -> i32 {
     let main_id = s.view(meepo).id;
-    let clone = s.controlled_unit(meepo, |u| {
+    let clone = s.require_unit(meepo, |u| {
         u.kind == UnitKind::Hero && u.owner == Some(SlotId(meepo.index() as u8)) && u.id != main_id
     });
     let (at, other_at) = if use_clone {
@@ -269,7 +267,7 @@ fn kill_ranged_creep_with_meepo(s: &mut TestServer, meepo: SeatHandle, use_clone
         (s.view(meepo).pos, s.unit_view(clone).pos)
     };
     s.create_creeps(meepo, true, at);
-    let creep = s.controlled_unit(meepo, |u| {
+    let creep = s.require_unit(meepo, |u| {
         u.kind == UnitKind::CreepRanged
             && u.team == Team::Dire
             && u.hp > 0
@@ -329,7 +327,7 @@ fn meepo_clone_cannot_reuse_disperser_while_the_main_item_is_cooling_down() {
         .build();
     s.advance(ms(68));
     let main_id = s.view(meepo).id;
-    let clone = s.controlled_unit(meepo, |u| {
+    let clone = s.require_unit(meepo, |u| {
         u.kind == UnitKind::Hero && u.owner == Some(SlotId(meepo.index() as u8)) && u.id != main_id
     });
     s.hero(meepo)
@@ -367,7 +365,7 @@ fn meepo_clone_does_not_copy_bottle_from_the_main_hero() {
         .build();
     s.advance(ms(68));
     let main_id = s.view(meepo).id;
-    let clone = s.controlled_unit(meepo, |u| {
+    let clone = s.require_unit(meepo, |u| {
         u.kind == UnitKind::Hero && u.owner == Some(SlotId(meepo.index() as u8)) && u.id != main_id
     });
     assert!(!s.unit_view(clone).has_item(ItemId::BOTTLE));
@@ -395,12 +393,10 @@ fn meepo_with_one_clone_burns_half_of_dispersers_mana_per_attack() {
 fn attack_speed_with_enchantment(key: &str) -> Fixed {
     let ench = item_by_key(key).expect("enchantment");
     let art = item_by_key("item_imp_claw").expect("tier 2 artifact");
-    let mk = master_key_for_neutral(0, HeroId::MEEPO, 7, 2, art, Some(ench), false);
     let (mut s, [meepo, _foe]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(7)
-        .master_key(mk)
         .seats([
             SeatSpec::radiant(HeroId::MEEPO)
                 .at(ARENA_WEST)
@@ -408,7 +404,7 @@ fn attack_speed_with_enchantment(key: &str) -> Fixed {
             SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
         ])
         .build();
-    s.hero(meepo).craft_neutral_item(2, art, Some(ench), false);
+    s.hero(meepo).equip_neutral(2, art, Some(ench), false);
     let h = s.view(meepo);
     assert_eq!(
         h.neutral.and_then(|n| n.enchantment).map(|e| e.item),
@@ -509,10 +505,10 @@ fn death_prophet_manta_illusion_summons_a_witchcraft_ghost_on_attack() {
         .use_item("item_manta")
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.0), "Manta illusion exists", |srv| {
-        srv.try_controlled_unit(dp, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION))
+        srv.find_unit(dp, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION))
             .is_some()
     });
-    let illusion = s.controlled_unit(dp, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION));
+    let illusion = s.require_unit(dp, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION));
     s.hero(dp).stop();
     let mark = s.checkpoint();
     s.unit(illusion).attack(axe);
@@ -557,7 +553,7 @@ fn scepter_spirit_siphon_reduces_lane_creep_attack_speed() {
         .build();
     s.create_creeps(dp, true, ARENA_EAST);
     let dp_pos = s.view(dp).pos;
-    let creep = s.controlled_unit(dp, |u| {
+    let creep = s.require_unit(dp, |u| {
         u.team == Team::Dire
             && u.kind == UnitKind::CreepMelee
             && u.pos.within(dp_pos, rules::units(400))
@@ -583,7 +579,7 @@ fn armageddon_winds_up_in_place_before_chaos_knight_charges() {
         .build();
     s.hero(ck).cast(AbilityId::PHANTASM);
     s.wait_until(secs(1.0), "Phantasm illusion", |srv| {
-        srv.try_controlled_unit(ck, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION))
+        srv.find_unit(ck, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION))
             .is_some()
     });
     let origin = s.view(ck).pos;
@@ -745,7 +741,7 @@ fn midnight_feast_heals_for_less_when_night_stalker_attacks_a_creep() {
     s.create_creeps(ns, true, ARENA_WEST + Vec2::from_ints(130, 0));
     let ns_pos = s.view(ns).pos;
     let creep = s
-        .controlled_units(ns, |u| {
+        .find_units(ns, |u| {
             u.team == Team::Dire && u.kind == UnitKind::CreepMelee
         })
         .into_iter()
@@ -824,12 +820,12 @@ fn dominated_harpy_scout_is_disarmed_while_take_off_is_active() {
         .use_item_on("item_helm_of_the_dominator", scout)
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.0), "Harpy dominated", |srv| {
-        srv.try_controlled_unit(axe, |u| {
+        srv.find_unit(axe, |u| {
             u.neutral_creep == Some(NeutralKind::HarpyScout.id()) && u.team == Team::Radiant
         })
         .is_some()
     });
-    let dom = s.controlled_unit(axe, |u| {
+    let dom = s.require_unit(axe, |u| {
         u.neutral_creep == Some(NeutralKind::HarpyScout.id()) && u.team == Team::Radiant
     });
     s.unit(dom).cast(NeutralAbility::TakeOff.id());
@@ -1043,12 +1039,12 @@ fn killing_a_warlock_imp_with_laguna_blade_does_not_detonate_it() {
     let center = s.view(wl).pos;
     s.hero(wl).cast_on(AbilityId::UPHEAVAL, center);
     s.wait_until(secs(4.0), "Minor Imp spawns", |srv| {
-        srv.try_controlled_unit(wl, |u| {
+        srv.find_unit(wl, |u| {
             u.team == Team::Radiant && u.kind == UnitKind::Summon
         })
         .is_some()
     });
-    let imp = s.controlled_unit(wl, |u| {
+    let imp = s.require_unit(wl, |u| {
         u.team == Team::Radiant && u.kind == UnitKind::Summon
     });
     s.hero(wl).stun(imp, secs(3.0)).stop();
@@ -1393,19 +1389,17 @@ fn deploy_turrets_destroys_a_tree_at_the_drop_impact() {
 #[test]
 fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
     let kit = item_by_key("item_foragers_kit").expect("Forager's Kit");
-    let mk = master_key_for_neutral(0, HeroId::LINA, 7, 1, kit, None, false);
     let (mut s, [lina, _axe]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(7)
-        .master_key(mk)
         .seats([
             SeatSpec::radiant(HeroId::LINA).at(ARENA_WEST),
             SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
         ])
         .build();
     s.plant_tree(lina, ARENA_WEST + Vec2::from_ints(85, 0));
-    s.hero(lina).craft_neutral_item(1, kit, None, false);
+    s.hero(lina).equip_neutral(1, kit, None, false);
     assert_eq!(s.view(lina).neutral.map(|n| n.artifact), Some(kit));
     let has_food = |srv: &TestServer| {
         srv.view(lina).items.iter().flatten().any(|item| {
@@ -1429,19 +1423,17 @@ fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
     if !has_food(&s) {
         let mut found_food = false;
         for seed in 0u64..12 {
-            let mk2 = master_key_for_neutral(0, HeroId::LINA, seed, 1, kit, None, false);
             let (mut s2, [l2, _]) = TestServer::builder()
                 .arena_defaults()
                 .neutral_items(true)
                 .seed(seed)
-                .master_key(mk2)
                 .seats([
                     SeatSpec::radiant(HeroId::LINA).at(ARENA_WEST),
                     SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
                 ])
                 .build();
             s2.plant_tree(l2, ARENA_WEST + Vec2::from_ints(85, 0));
-            s2.hero(l2).craft_neutral_item(1, kit, None, false);
+            s2.hero(l2).equip_neutral(1, kit, None, false);
             s2.advance(secs(2.5));
             if s2.view(l2).items.iter().flatten().any(|item| {
                 bota_core::item_def(item.id).is_some_and(|d| {
@@ -1520,12 +1512,12 @@ fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
         .use_item_on("item_helm_of_the_dominator", ogre)
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.2), "Ogre dominated", |srv| {
-        srv.try_controlled_unit(axe, |u| {
+        srv.find_unit(axe, |u| {
             u.neutral_creep == Some(NeutralKind::OgreMagi.id()) && u.team == Team::Radiant
         })
         .is_some()
     });
-    let dom = s.controlled_unit(axe, |u| {
+    let dom = s.require_unit(axe, |u| {
         u.neutral_creep == Some(NeutralKind::OgreMagi.id()) && u.team == Team::Radiant
     });
     let spell = Some(Inflictor::Ability(NeutralAbility::IceArmor.id()));
@@ -1733,12 +1725,12 @@ fn dark_seer_wall_replica_burns_twenty_four_mana_with_copied_diffusal() {
         )
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.0), "Wall replica spawned", |srv| {
-        srv.try_controlled_unit(ds, |u| {
+        srv.find_unit(ds, |u| {
             u.team == Team::Radiant && u.hero == Some(HeroId::AXE)
         })
         .is_some()
     });
-    let replica = s.controlled_unit(ds, |u| {
+    let replica = s.require_unit(ds, |u| {
         u.team == Team::Radiant && u.hero == Some(HeroId::AXE)
     });
     assert!(s.unit_view(replica).has_item("item_diffusal_blade"));
@@ -1840,10 +1832,10 @@ fn opposing_team_replay_hides_the_actor_of_a_public_capture_or_shrine() {
         ])
         .build();
     s.start_game();
-    let t2 = s.controlled_unit(axe, |u| u.kind == UnitKind::Tower && u.pos == t2_pos);
+    let t2 = s.require_unit(axe, |u| u.kind == UnitKind::Tower && u.pos == t2_pos);
     s.hero(axe).destroy(t2);
     s.disarm_all(&[axe, sven], secs(15.0));
-    let outpost = s.controlled_unit(sven, |u| {
+    let outpost = s.require_unit(sven, |u| {
         u.kind == UnitKind::Outpost && u.pos == outpost_pos
     });
     let m_out = s.checkpoint();
@@ -1984,12 +1976,12 @@ fn controlled_ghost_damage_locks_monkey_kings_tree_dance() {
         .use_item_on("item_helm_of_the_dominator", ghost)
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.0), "Ghost converted", |srv| {
-        srv.try_controlled_unit(axe, |u| {
+        srv.find_unit(axe, |u| {
             u.neutral_creep == Some(NeutralKind::Ghost.id()) && u.team == Team::Radiant
         })
         .is_some()
     });
-    let dom = s.controlled_unit(axe, |u| {
+    let dom = s.require_unit(axe, |u| {
         u.neutral_creep == Some(NeutralKind::Ghost.id()) && u.team == Team::Radiant
     });
     let gpos = s.unit_view(dom).pos;
@@ -2123,7 +2115,7 @@ fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
         )
         .until_cast_within(secs(1.0));
     s.advance(secs(0.5));
-    let originals = s.controlled_units(enigma, |u| {
+    let originals = s.find_units(enigma, |u| {
         u.team == Team::Radiant
             && u.kind == UnitKind::Summon
             && u.effects
@@ -2151,7 +2143,7 @@ fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
     s.unit(parent).attack(sven);
     let orig_ids: Vec<_> = originals.iter().map(|u| u.id()).collect();
     s.wait_until(secs(5.0), "parent Eidolon splits", |srv| {
-        srv.try_controlled_unit(enigma, |u| {
+        srv.find_unit(enigma, |u| {
             u.team == Team::Radiant
                 && u.kind == UnitKind::Summon
                 && !orig_ids.contains(&u.id)
@@ -2161,7 +2153,7 @@ fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
         })
         .is_some()
     });
-    let child = s.controlled_unit(enigma, |u| {
+    let child = s.require_unit(enigma, |u| {
         u.team == Team::Radiant
             && u.kind == UnitKind::Summon
             && !orig_ids.contains(&u.id)
@@ -2219,19 +2211,17 @@ fn abaddon_rank_one_curse_grants_twenty_two_and_a_half_attack_speed() {
 #[test]
 fn jidi_pollen_bag_first_damage_pulse_lands_on_the_activation_tick() {
     let bag = item_by_key("item_jidi_pollen_bag").expect("Jidi Pollen Bag");
-    let mk = master_key_for_neutral(0, HeroId::KUNKKA, 11, 2, bag, None, false);
     let (mut s, [kunkka, lich]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(11)
-        .master_key(mk)
         .seats([
             SeatSpec::radiant(HeroId::KUNKKA).at(ARENA_WEST),
             SeatSpec::dire(HeroId::LICH).at(ARENA_WEST + Vec2::from_ints(240, 0)),
         ])
         .build();
     s.disarm_all(&[kunkka, lich], secs(10.0));
-    s.hero(kunkka).craft_neutral_item(2, bag, None, false);
+    s.hero(kunkka).equip_neutral(2, bag, None, false);
     let mark = s.checkpoint();
     s.hero(kunkka).use_neutral().until_damage_on(lich);
     let act_t = s

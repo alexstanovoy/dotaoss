@@ -440,7 +440,8 @@ fn exorcism_tower_damage_and_per_spirit_return_heal() {
         .control(dp, ControlKind::Disarm, secs(50.0));
     s.hero(foe).at(east(ARENA_WEST, 5000)).stop();
 
-    let (tower, tower_pos) = s.find_tower(dp, Team::Dire, true);
+    let tower = s.tower(dp, Team::Dire, 1, 1);
+    let tower_pos = s.unit_view(tower).pos;
     let dp_spot = east(tower_pos, -300);
     s.hero(dp).at(dp_spot).stop();
 

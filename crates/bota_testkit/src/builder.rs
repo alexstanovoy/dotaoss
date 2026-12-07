@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use bota_core::{Catalogue, DOTA_ID, rules, rules_for};
 use bota_proto::{
-    AbilityId, Cheat, DraftedKit, HeroId, ItemId, MapId, MatchRules, ModifierSpec, Pick,
-    RulePreset, SlotId, TalentSlot, Team, TickMode, UnitKind, Vec2,
+    AbilityId, Cheat, ControlKind, DraftedKit, HeroId, ItemId, MapId, MatchRules, ModifierSpec,
+    Pick, RulePreset, SlotId, TalentSlot, Team, TickMode, UnitKind, Vec2,
 };
 use bota_server::game::{
     EconomyEvent as ServerEconomyEvent, MatchConfig, ModifierDuration as ServerModifierDuration,
@@ -15,40 +15,35 @@ use bota_server::game::{
 };
 
 use crate::actor::SeatHandle;
+use crate::combat::{arena_east, arena_offset};
 use crate::server::TestServer;
 use crate::{
     ARENA_EAST, ARENA_WEST, IntoItem, IntoTalent, duration_to_ticks_ceil, duration_to_ticks_min1,
+    secs,
 };
+
+/// Concise alias for [`SeatSpec`] used in [`TestServer::arena`].
+pub type Seat = SeatSpec;
 
 /// Per-seat order delivery latency configured in [`Duration`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SeatDelay {
-    /// Minimum delay every order waits.
     pub base: Duration,
-    /// Maximum random jitter added on top of `base` (zero disables jitter).
     pub jitter: Duration,
 }
 
 impl SeatDelay {
-    /// Zero order delay.
     pub const NONE: Self = Self {
         base: Duration::ZERO,
         jitter: Duration::ZERO,
     };
 
-    /// Fixed delay with no jitter.
     #[must_use]
     pub const fn fixed(base: Duration) -> Self {
         Self {
             base,
             jitter: Duration::ZERO,
         }
-    }
-
-    /// Fixed delay plus uniform random jitter up to `jitter`.
-    #[must_use]
-    pub const fn with_jitter(base: Duration, jitter: Duration) -> Self {
-        Self { base, jitter }
     }
 
     fn to_server(self, tick_rate: u16) -> ServerOrderDelay {
@@ -59,7 +54,6 @@ impl SeatDelay {
     }
 }
 
-/// Group of unit kinds selected by a [`SpawnModifier`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpawnCategory {
     Hero,
@@ -68,34 +62,12 @@ pub enum SpawnCategory {
     Structure,
 }
 
-impl SpawnCategory {
-    const fn to_server(self) -> ServerSpawnCategory {
-        match self {
-            Self::Hero => ServerSpawnCategory::Hero,
-            Self::LaneCreep => ServerSpawnCategory::LaneCreep,
-            Self::NeutralCreep => ServerSpawnCategory::NeutralCreep,
-            Self::Structure => ServerSpawnCategory::Structure,
-        }
-    }
-}
-
-/// Exact kind or category targeted by a [`SpawnSelector`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpawnTarget {
     Kind(UnitKind),
     Category(SpawnCategory),
 }
 
-impl SpawnTarget {
-    const fn to_server(self) -> ServerSpawnTarget {
-        match self {
-            Self::Kind(kind) => ServerSpawnTarget::Kind(kind),
-            Self::Category(cat) => ServerSpawnTarget::Category(cat.to_server()),
-        }
-    }
-}
-
-/// Which spawned units receive a [`SpawnModifier`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SpawnSelector {
     pub team: Option<Team>,
@@ -107,7 +79,6 @@ impl SpawnSelector {
     pub fn all() -> Self {
         Self::default()
     }
-
     #[must_use]
     pub fn team(team: Team) -> Self {
         Self {
@@ -115,7 +86,6 @@ impl SpawnSelector {
             targets: Vec::new(),
         }
     }
-
     #[must_use]
     pub fn category(category: SpawnCategory) -> Self {
         Self {
@@ -123,7 +93,6 @@ impl SpawnSelector {
             targets: vec![SpawnTarget::Category(category)],
         }
     }
-
     #[must_use]
     pub fn kind(kind: UnitKind) -> Self {
         Self {
@@ -131,16 +100,9 @@ impl SpawnSelector {
             targets: vec![SpawnTarget::Kind(kind)],
         }
     }
-
     #[must_use]
     pub fn with_team(mut self, team: Team) -> Self {
         self.team = Some(team);
-        self
-    }
-
-    #[must_use]
-    pub fn with_target(mut self, target: SpawnTarget) -> Self {
-        self.targets.push(target);
         self
     }
 
@@ -150,35 +112,26 @@ impl SpawnSelector {
             targets: self
                 .targets
                 .iter()
-                .copied()
-                .map(SpawnTarget::to_server)
+                .map(|&t| match t {
+                    SpawnTarget::Kind(k) => ServerSpawnTarget::Kind(k),
+                    SpawnTarget::Category(c) => ServerSpawnTarget::Category(match c {
+                        SpawnCategory::Hero => ServerSpawnCategory::Hero,
+                        SpawnCategory::LaneCreep => ServerSpawnCategory::LaneCreep,
+                        SpawnCategory::NeutralCreep => ServerSpawnCategory::NeutralCreep,
+                        SpawnCategory::Structure => ServerSpawnCategory::Structure,
+                    }),
+                })
                 .collect(),
         }
     }
 }
 
-/// Lifetime of a [`SpawnModifier`] on each spawned unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModifierDuration {
-    /// Lasts until the unit dies; reapplied on respawn.
     MatchLong,
-    /// Lasts for a bounded simulation [`Duration`].
     For(Duration),
 }
 
-impl ModifierDuration {
-    #[track_caller]
-    fn to_server(self, tick_rate: u16) -> ServerModifierDuration {
-        match self {
-            Self::MatchLong => ServerModifierDuration::MatchLong,
-            Self::For(duration) => {
-                ServerModifierDuration::Ticks(duration_to_ticks_min1(duration, tick_rate))
-            }
-        }
-    }
-}
-
-/// Trusted match-setup modifier applied to units as they spawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpawnModifier {
     pub select: SpawnSelector,
@@ -195,7 +148,6 @@ impl SpawnModifier {
             duration: ModifierDuration::MatchLong,
         }
     }
-
     #[must_use]
     pub fn timed(select: SpawnSelector, spec: ModifierSpec, duration: Duration) -> Self {
         Self {
@@ -204,18 +156,22 @@ impl SpawnModifier {
             duration: ModifierDuration::For(duration),
         }
     }
-
     #[track_caller]
     fn to_server(&self, tick_rate: u16) -> ServerSpawnModifier {
+        let duration = match self.duration {
+            ModifierDuration::MatchLong => ServerModifierDuration::MatchLong,
+            ModifierDuration::For(d) => {
+                ServerModifierDuration::Ticks(duration_to_ticks_min1(d, tick_rate))
+            }
+        };
         ServerSpawnModifier {
             select: self.select.to_server(),
             spec: self.spec,
-            duration: self.duration.to_server(tick_rate),
+            duration,
         }
     }
 }
 
-/// Scheduled match-setup gold and item grant for a seat at elapsed simulation time `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EconomyEvent {
     pub slot: SlotId,
@@ -234,7 +190,6 @@ impl EconomyEvent {
             items: Vec::new(),
         }
     }
-
     #[must_use]
     pub fn items(slot: SlotId, at: Duration, items: Vec<ItemId>) -> Self {
         Self {
@@ -244,7 +199,6 @@ impl EconomyEvent {
             items,
         }
     }
-
     fn to_server(&self, tick_rate: u16) -> ServerEconomyEvent {
         ServerEconomyEvent {
             slot: self.slot,
@@ -267,6 +221,11 @@ enum SetupOp {
     Scepter,
     Gold(i32),
     Facing(Vec2),
+    Pools(u8, u8),
+    Vitals(Option<i32>, Option<i32>),
+    Neutral(u8, ItemId, Option<ItemId>, bool),
+    Disarmed,
+    Held,
 }
 
 /// Declarative specification of one seated player in a [`TestServer`] scenario.
@@ -278,17 +237,31 @@ pub struct SeatSpec {
     setup: Vec<SetupOp>,
 }
 
+macro_rules! seat_ops {
+    ($( $name:ident ( $( $arg:ident : $ty:ty ),* ) => $expr:expr ),* $(,)?) => {
+        $(
+            #[must_use]
+            pub fn $name(mut self, $( $arg : $ty ),*) -> Self {
+                self.setup.push($expr);
+                self
+            }
+        )*
+    };
+}
+
 impl SeatSpec {
+    #[must_use]
+    pub fn rad(hero: HeroId) -> Self {
+        Self::new(Team::Radiant, hero)
+    }
     #[must_use]
     pub fn radiant(hero: HeroId) -> Self {
         Self::new(Team::Radiant, hero)
     }
-
     #[must_use]
     pub fn dire(hero: HeroId) -> Self {
         Self::new(Team::Dire, hero)
     }
-
     #[must_use]
     pub fn new(team: Team, hero: HeroId) -> Self {
         Self {
@@ -298,39 +271,49 @@ impl SeatSpec {
             setup: Vec::new(),
         }
     }
-
     #[must_use]
     pub fn at(mut self, pos: Vec2) -> Self {
         self.pos = Some(pos);
         self
     }
-
-    /// Target hero level (e.g. `15` adds 14 levels from level 1).
     #[must_use]
-    pub fn level(mut self, level: u8) -> Self {
-        self.setup.push(SetupOp::LevelTo(level));
-        self
+    pub fn east(self, dx: i32) -> Self {
+        self.at(arena_east(dx))
+    }
+    #[must_use]
+    pub fn offset(self, dx: i32, dy: i32) -> Self {
+        self.at(arena_offset(dx, dy))
+    }
+
+    seat_ops!(
+        level(level: u8) => SetupOp::LevelTo(level),
+        learn(ability: AbilityId, ranks: u8) => SetupOp::Learn(ability, ranks),
+        max_abilities() => SetupOp::MaxAbilities,
+        refresh() => SetupOp::Refresh,
+        shard() => SetupOp::Shard,
+        scepter() => SetupOp::Scepter,
+        gold(amount: i32) => SetupOp::Gold(amount),
+        facing(toward: Vec2) => SetupOp::Facing(toward),
+        pools(hp_pct: u8, mp_pct: u8) => SetupOp::Pools(hp_pct, mp_pct),
+        vitals(hp: i32, mana: i32) => SetupOp::Vitals(Some(hp), Some(mana)),
+        hp(hp: i32) => SetupOp::Vitals(Some(hp), None),
+        mana(mana: i32) => SetupOp::Vitals(None, Some(mana)),
+        disarmed() => SetupOp::Disarmed,
+        held() => SetupOp::Held,
+    );
+
+    #[must_use]
+    pub fn passive(self) -> Self {
+        self.disarmed().held()
     }
 
     #[must_use]
-    pub fn learn(mut self, ability: AbilityId, ranks: u8) -> Self {
-        self.setup.push(SetupOp::Learn(ability, ranks));
+    pub fn skills(mut self, pairs: &[(AbilityId, u8)]) -> Self {
+        self.setup
+            .extend(pairs.iter().map(|&(ab, r)| SetupOp::Learn(ab, r)));
         self
     }
 
-    #[must_use]
-    pub fn max_abilities(mut self) -> Self {
-        self.setup.push(SetupOp::MaxAbilities);
-        self
-    }
-
-    #[must_use]
-    pub fn refresh(mut self) -> Self {
-        self.setup.push(SetupOp::Refresh);
-        self
-    }
-
-    /// Learns a talent specified as [`TalentSlot`], [`bota_core::Talent`], or Dota talent key.
     #[track_caller]
     #[must_use]
     pub fn talent(mut self, talent: impl IntoTalent) -> Self {
@@ -346,29 +329,45 @@ impl SeatSpec {
         self
     }
 
+    #[track_caller]
     #[must_use]
-    pub fn shard(mut self) -> Self {
-        self.setup.push(SetupOp::Shard);
+    pub fn items<I: IntoItem>(mut self, items: impl IntoIterator<Item = I>) -> Self {
+        self.setup
+            .extend(items.into_iter().map(|i| SetupOp::Item(i.resolve_item())));
         self
     }
 
+    #[track_caller]
     #[must_use]
-    pub fn scepter(mut self) -> Self {
-        self.setup.push(SetupOp::Scepter);
-        self
+    pub fn neutral(self, tier: u8, artifact: impl IntoItem, enchantment: Option<ItemId>) -> Self {
+        self.push_neutral(tier, artifact, enchantment, false)
     }
 
-    /// Sets this seat's unspent gold to `amount` during scenario staging.
+    #[track_caller]
     #[must_use]
-    pub fn gold(mut self, amount: i32) -> Self {
-        self.setup.push(SetupOp::Gold(amount));
-        self
+    pub fn neutral_curio(
+        self,
+        tier: u8,
+        artifact: impl IntoItem,
+        enchantment: Option<ItemId>,
+    ) -> Self {
+        self.push_neutral(tier, artifact, enchantment, true)
     }
 
-    /// Turns this hero to face `toward` (preserving its staged position) during setup.
-    #[must_use]
-    pub fn facing(mut self, toward: Vec2) -> Self {
-        self.setup.push(SetupOp::Facing(toward));
+    #[track_caller]
+    fn push_neutral(
+        mut self,
+        tier: u8,
+        artifact: impl IntoItem,
+        enchantment: Option<ItemId>,
+        curio: bool,
+    ) -> Self {
+        self.setup.push(SetupOp::Neutral(
+            tier,
+            artifact.resolve_item(),
+            enchantment,
+            curio,
+        ));
         self
     }
 }
@@ -376,10 +375,6 @@ impl SeatSpec {
 type RuleEdit = Box<dyn FnOnce(&mut MatchRules)>;
 
 /// Fluent builder for a deterministic black-box [`TestServer`].
-///
-/// Defaults match real Dota rules (real fog of war, creeps enabled, mortal heroes) unless
-/// opted out via explicit methods like [`Self::no_creeps`], [`Self::all_vision`], or
-/// [`Self::arena_defaults`].
 pub struct ScenarioBuilder {
     map: MapId,
     preset: RulePreset,
@@ -396,7 +391,6 @@ pub struct ScenarioBuilder {
     recorded: bool,
     spectator: bool,
     clear_fountain_linger: bool,
-    delays: Option<Vec<SeatDelay>>,
     seat_delays: Vec<(usize, SeatDelay)>,
     spawn_modifiers: Vec<SpawnModifier>,
     starting_gold_lost: Vec<(SlotId, i32)>,
@@ -408,12 +402,43 @@ pub struct ScenarioBuilder {
     at_game_time: Option<u32>,
     time_of_day: Option<bool>,
     facing_each_other: bool,
+    passive_all: bool,
 }
 
 impl Default for ScenarioBuilder {
     fn default() -> Self {
         Self::new()
     }
+}
+
+macro_rules! builder_setters {
+    (
+        val: [ $( $vf:ident : $vt:ty ),* $(,)? ],
+        opt: [ $( $om:ident => $of:ident : $ot:ty ),* $(,)? ],
+        flag: [ $( $fm:ident => $ff:ident = $fv:expr ),* $(,)? ],
+    ) => {
+        $(
+            #[must_use]
+            pub fn $vf(mut self, val: $vt) -> Self {
+                self.$vf = val;
+                self
+            }
+        )*
+        $(
+            #[must_use]
+            pub fn $om(mut self, val: $ot) -> Self {
+                self.$of = Some(val);
+                self
+            }
+        )*
+        $(
+            #[must_use]
+            pub fn $fm(mut self) -> Self {
+                self.$ff = $fv;
+                self
+            }
+        )*
+    };
 }
 
 impl ScenarioBuilder {
@@ -435,7 +460,6 @@ impl ScenarioBuilder {
             recorded: false,
             spectator: false,
             clear_fountain_linger: true,
-            delays: None,
             seat_delays: Vec::new(),
             spawn_modifiers: Vec::new(),
             starting_gold_lost: Vec::new(),
@@ -447,25 +471,45 @@ impl ScenarioBuilder {
             at_game_time: None,
             time_of_day: None,
             facing_each_other: false,
+            passive_all: false,
         }
     }
 
-    #[must_use]
-    pub fn map(mut self, map: MapId) -> Self {
-        self.map = map;
-        self
-    }
-
-    #[must_use]
-    pub fn preset(mut self, preset: RulePreset) -> Self {
-        self.preset = preset;
-        self
-    }
-
-    #[must_use]
-    pub fn game_mode(self, preset: RulePreset) -> Self {
-        self.preset(preset)
-    }
+    builder_setters!(
+        val: [
+            map: MapId,
+            preset: RulePreset,
+            seed: u64,
+            cheats: bool,
+            neutral_items: bool,
+            immortal_heroes: bool,
+            immortal_structures: bool,
+            spawn_modifiers: Vec<SpawnModifier>,
+            starting_gold_lost: Vec<(SlotId, i32)>,
+            economy_events: Vec<EconomyEvent>,
+            catalogue: Catalogue,
+        ],
+        opt: [
+            master_key => master_key: [u8; 32],
+            all_vision => all_vision: bool,
+            wtf => wtf: bool,
+            ability_draft => ability_draft: Vec<DraftedKit>,
+            death_limit => death_limit_override: u16,
+            fixed_respawn => fixed_respawn_override: Duration,
+            at_game_time => at_game_time: u32,
+        ],
+        flag: [
+            no_creeps => disable_creeps = true,
+            with_fog => all_vision = Some(false),
+            with_replay_parity => recorded = true,
+            with_spectator => spectator = true,
+            keep_fountain_linger => clear_fountain_linger = false,
+            night => time_of_day = Some(true),
+            day => time_of_day = Some(false),
+            facing_each_other => facing_each_other = true,
+            passive => passive_all = true,
+        ],
+    );
 
     #[must_use]
     pub fn rule(mut self, edit: impl FnOnce(&mut MatchRules) + 'static) -> Self {
@@ -474,184 +518,11 @@ impl ScenarioBuilder {
     }
 
     #[must_use]
-    pub fn seed(mut self, seed: u64) -> Self {
-        self.seed = seed;
-        self
-    }
-
-    #[must_use]
-    pub fn master_key(mut self, key: [u8; 32]) -> Self {
-        self.master_key = Some(key);
-        self
-    }
-
-    #[must_use]
-    pub fn cheats(mut self, on: bool) -> Self {
-        self.cheats = on;
-        self
-    }
-
-    #[must_use]
-    pub fn no_creeps(mut self) -> Self {
-        self.disable_creeps = true;
-        self
-    }
-
-    #[must_use]
-    pub fn all_vision(mut self, on: bool) -> Self {
-        self.all_vision = Some(on);
-        self
-    }
-
-    #[must_use]
-    pub fn with_fog(self) -> Self {
-        self.all_vision(false)
-    }
-
-    /// Enables or disables global WTF mode (zero cooldown / zero mana cost) after match start.
-    #[must_use]
-    pub fn wtf(mut self, on: bool) -> Self {
-        self.wtf = Some(on);
-        self
-    }
-
-    #[must_use]
-    pub fn neutral_items(mut self, on: bool) -> Self {
-        self.neutral_items = on;
-        self
-    }
-
-    #[must_use]
-    pub fn immortal_heroes(mut self, on: bool) -> Self {
-        self.immortal_heroes = on;
-        self
-    }
-
-    #[must_use]
-    pub fn immortal_structures(mut self, on: bool) -> Self {
-        self.immortal_structures = on;
-        self
-    }
-
-    #[must_use]
-    pub fn with_replay_parity(mut self) -> Self {
-        self.recorded = true;
-        self
-    }
-
-    /// Validates a fogless full-map [`bota_client_core::ClientSession::spectator`] on every step.
-    #[must_use]
-    pub fn with_spectator(mut self) -> Self {
-        self.spectator = true;
-        self
-    }
-
-    #[must_use]
-    pub fn keep_fountain_linger(mut self) -> Self {
-        self.clear_fountain_linger = false;
-        self
-    }
-
-    /// Sets per-seat order delays matching the seat roster length.
-    #[must_use]
-    pub fn delays(mut self, delays: Vec<SeatDelay>) -> Self {
-        self.delays = Some(delays);
-        self
-    }
-
-    /// Configures fixed order latency for one seat by zero-based seat index.
-    #[must_use]
     pub fn order_delay(mut self, seat_idx: usize, delay: Duration) -> Self {
         self.seat_delays.push((seat_idx, SeatDelay::fixed(delay)));
         self
     }
 
-    /// Configures order latency plus uniform random jitter for one seat by zero-based seat index.
-    #[must_use]
-    pub fn order_delay_with_jitter(
-        mut self,
-        seat_idx: usize,
-        base: Duration,
-        jitter: Duration,
-    ) -> Self {
-        self.seat_delays
-            .push((seat_idx, SeatDelay::with_jitter(base, jitter)));
-        self
-    }
-
-    #[must_use]
-    pub fn spawn_modifiers(mut self, modifiers: Vec<SpawnModifier>) -> Self {
-        self.spawn_modifiers = modifiers;
-        self
-    }
-
-    #[must_use]
-    pub fn starting_gold_lost(mut self, lost: Vec<(SlotId, i32)>) -> Self {
-        self.starting_gold_lost = lost;
-        self
-    }
-
-    #[must_use]
-    pub fn economy_events(mut self, events: Vec<EconomyEvent>) -> Self {
-        self.economy_events = events;
-        self
-    }
-
-    #[must_use]
-    pub fn catalogue(mut self, catalogue: Catalogue) -> Self {
-        self.catalogue = catalogue;
-        self
-    }
-
-    #[must_use]
-    pub fn ability_draft(mut self, kits: Vec<DraftedKit>) -> Self {
-        self.ability_draft = Some(kits);
-        self
-    }
-
-    #[must_use]
-    pub fn death_limit(mut self, limit: u16) -> Self {
-        self.death_limit_override = Some(limit);
-        self
-    }
-
-    /// Overrides hero respawn duration to a fixed [`Duration`].
-    #[must_use]
-    pub fn fixed_respawn(mut self, duration: Duration) -> Self {
-        self.fixed_respawn_override = Some(duration);
-        self
-    }
-
-    /// Advances the post-horn Dota game clock to `secs` seconds during setup.
-    #[must_use]
-    pub fn at_game_time(mut self, secs: u32) -> Self {
-        self.at_game_time = Some(secs);
-        self
-    }
-
-    /// Sets the global time-of-day cycle to night during setup.
-    #[must_use]
-    pub fn night(mut self) -> Self {
-        self.time_of_day = Some(true);
-        self
-    }
-
-    /// Sets the global time-of-day cycle to day during setup.
-    #[must_use]
-    pub fn day(mut self) -> Self {
-        self.time_of_day = Some(false);
-        self
-    }
-
-    /// Turns staged heroes to face their opposing counterpart (or nearest opposing hero) after placement.
-    #[must_use]
-    pub fn facing_each_other(mut self) -> Self {
-        self.facing_each_other = true;
-        self
-    }
-
-    /// Explicit opt-in arena defaults: `no_creeps`, `all_vision(true)`, `neutral_items(true)`,
-    /// mortal heroes, immortal structures.
     #[must_use]
     pub fn arena_defaults(mut self) -> Self {
         self.disable_creeps = true;
@@ -662,7 +533,6 @@ impl ScenarioBuilder {
         self
     }
 
-    /// Locks in a fixed-size seat roster so [`SeatedBuilder::build`] returns `(TestServer, [SeatHandle; N])`.
     #[must_use]
     pub fn seats<const N: usize>(self, seats: [SeatSpec; N]) -> SeatedBuilder<N> {
         SeatedBuilder {
@@ -671,7 +541,6 @@ impl ScenarioBuilder {
         }
     }
 
-    /// Locks in a dynamic seat roster so [`DynSeatedBuilder::build`] returns `(TestServer, Vec<SeatHandle>)`.
     #[must_use]
     pub fn seats_vec(self, seats: Vec<SeatSpec>) -> DynSeatedBuilder {
         DynSeatedBuilder {
@@ -687,35 +556,26 @@ impl ScenarioBuilder {
             "bota_testkit: scenario requires at least one seat"
         );
         if !self.cheats {
-            let mut offenders = Vec::new();
-            if self.disable_creeps {
-                offenders.push("no_creeps");
-            }
-            if self.all_vision.is_some() {
-                offenders.push("all_vision/with_fog");
-            }
-            if self.wtf.is_some() {
-                offenders.push("wtf");
-            }
-            if self.at_game_time.is_some() {
-                offenders.push("at_game_time");
-            }
-            if self.time_of_day.is_some() {
-                offenders.push("day/night");
-            }
-            if self.facing_each_other {
-                offenders.push("facing_each_other");
-            }
-            if seats.iter().any(|s| s.pos.is_some()) {
-                offenders.push("SeatSpec::at");
-            }
-            if seats.iter().any(|s| !s.setup.is_empty()) {
-                offenders.push("SeatSpec setup ops (level/learn/item/gold/facing/...)");
-            }
+            let offenders: Vec<&str> = [
+                (self.disable_creeps, "no_creeps"),
+                (self.all_vision.is_some(), "all_vision/with_fog"),
+                (self.wtf.is_some(), "wtf"),
+                (self.at_game_time.is_some(), "at_game_time"),
+                (self.time_of_day.is_some(), "day/night"),
+                (self.facing_each_other, "facing_each_other"),
+                (self.passive_all, "passive"),
+                (seats.iter().any(|s| s.pos.is_some()), "SeatSpec::at"),
+                (
+                    seats.iter().any(|s| !s.setup.is_empty()),
+                    "SeatSpec setup ops",
+                ),
+            ]
+            .into_iter()
+            .filter_map(|(flag, name)| flag.then_some(name))
+            .collect();
             assert!(
                 offenders.is_empty(),
-                "bota_testkit: cheat-dependent builder options {:?} cannot be combined with `.cheats(false)`",
-                offenders
+                "bota_testkit: cheat-dependent builder options {offenders:?} cannot be combined with `.cheats(false)`"
             );
         }
 
@@ -740,20 +600,7 @@ impl ScenarioBuilder {
             }
             key
         });
-
-        let mut delays: Vec<ServerOrderDelay> = match self.delays {
-            Some(list) => {
-                assert_eq!(
-                    list.len(),
-                    seats.len(),
-                    "bota_testkit: SeatDelay count ({}) must match seat count ({})",
-                    list.len(),
-                    seats.len()
-                );
-                list.into_iter().map(|d| d.to_server(tick_rate)).collect()
-            }
-            None => vec![ServerOrderDelay::NONE; seats.len()],
-        };
+        let mut delays = vec![ServerOrderDelay::NONE; seats.len()];
         for (seat_idx, delay) in self.seat_delays {
             assert!(
                 seat_idx < seats.len(),
@@ -763,20 +610,10 @@ impl ScenarioBuilder {
             delays[seat_idx] = delay.to_server(tick_rate);
         }
 
-        let spawn_modifiers = self
-            .spawn_modifiers
+        let any_placed = seats.iter().any(|spec| spec.pos.is_some());
+        let any_neutral = seats
             .iter()
-            .map(|m| m.to_server(tick_rate))
-            .collect();
-        let economy_events = self
-            .economy_events
-            .iter()
-            .map(|ev| ev.to_server(tick_rate))
-            .collect();
-        let fixed_respawn_override = self
-            .fixed_respawn_override
-            .map(|dur| duration_to_ticks_min1(dur, tick_rate));
-
+            .any(|s| s.setup.iter().any(|op| matches!(op, SetupOp::Neutral(..))));
         let cfg = MatchConfig {
             match_id: self.seed,
             master_key,
@@ -786,17 +623,27 @@ impl ScenarioBuilder {
             mode: TickMode::Lockstep,
             ack_timeout_ticks: 150,
             cheats: self.cheats,
-            skip_fountain_linger: false,
-            spawn_modifiers,
+            spawn_modifiers: self
+                .spawn_modifiers
+                .iter()
+                .map(|m| m.to_server(tick_rate))
+                .collect(),
             immortal_structures: self.immortal_structures,
             immortal_heroes: self.immortal_heroes,
             starting_gold_lost: self.starting_gold_lost,
             rules: match_rules,
             catalogue: self.catalogue,
-            economy_events,
-            neutral_items: self.neutral_items,
+            economy_events: self
+                .economy_events
+                .iter()
+                .map(|ev| ev.to_server(tick_rate))
+                .collect(),
+            neutral_items: self.neutral_items || any_neutral,
             death_limit_override: self.death_limit_override,
-            fixed_respawn_override,
+            fixed_respawn_override: self
+                .fixed_respawn_override
+                .map(|d| duration_to_ticks_min1(d, tick_rate)),
+            skip_fountain_linger: self.cheats && any_placed && self.clear_fountain_linger,
         };
         let (mut server, handles) = TestServer::start_internal(
             &cfg,
@@ -807,23 +654,12 @@ impl ScenarioBuilder {
         );
 
         if self.cheats {
-            let delay_budget = |seat_idx: usize| -> u32 {
-                delays[seat_idx]
-                    .base
-                    .saturating_add(delays[seat_idx].jitter)
-            };
-            let max_delay_all = delays
-                .iter()
-                .map(|d| d.base.saturating_add(d.jitter))
-                .max()
-                .unwrap_or(0);
-            let flush_seat = |srv: &mut TestServer, seat_idx: usize| {
-                let d = delay_budget(seat_idx);
+            let flush = |srv: &mut TestServer, idx: usize| {
+                let d = delays[idx].base.saturating_add(delays[idx].jitter);
                 if d > 0 {
                     srv.step_ticks(d);
                 }
             };
-
             if self.disable_creeps {
                 server.world_cheat(Cheat::CreepSpawning { on: false });
             }
@@ -833,55 +669,36 @@ impl ScenarioBuilder {
             if let Some(wtf) = self.wtf {
                 server.wtf(wtf);
             }
-            flush_seat(&mut server, 0);
+            flush(&mut server, 0);
 
-            let any_placed = seats.iter().any(|spec| spec.pos.is_some());
             for (i, spec) in seats.iter().enumerate() {
                 if let Some(pos) = spec.pos {
                     server.hero(handles[i]).at(pos);
-                    flush_seat(&mut server, i);
+                    flush(&mut server, i);
                 }
-            }
-            if any_placed && self.clear_fountain_linger {
-                let linger_ticks = rules::FOUNTAIN_HEAL_LINGER_TICKS + 2;
-                server.step_ticks(linger_ticks);
             }
             for (i, spec) in seats.iter().enumerate() {
                 let h = handles[i];
                 for op in &spec.setup {
-                    match *op {
-                        SetupOp::LevelTo(lvl) => {
-                            server.hero(h).level(lvl);
-                        }
-                        SetupOp::Learn(ab, ranks) => {
-                            server.hero(h).learn(ab, ranks);
-                        }
-                        SetupOp::MaxAbilities => {
-                            server.hero(h).max_abilities();
-                        }
-                        SetupOp::Refresh => {
-                            server.hero(h).refresh();
-                        }
-                        SetupOp::Talent(slot) => {
-                            server.hero(h).talent(slot);
-                        }
-                        SetupOp::Item(id) => {
-                            server.hero(h).item(id);
-                        }
-                        SetupOp::Shard => {
-                            server.hero(h).shard();
-                        }
-                        SetupOp::Scepter => {
-                            server.hero(h).scepter();
-                        }
-                        SetupOp::Gold(amount) => {
-                            server.hero(h).set_gold(amount);
-                        }
-                        SetupOp::Facing(toward) => {
-                            server.hero(h).face_toward(toward);
-                        }
-                    }
-                    flush_seat(&mut server, i);
+                    let cmd = server.hero(h);
+                    let _ = match *op {
+                        SetupOp::LevelTo(lvl) => cmd.level(lvl),
+                        SetupOp::Learn(ab, r) => cmd.learn(ab, r),
+                        SetupOp::MaxAbilities => cmd.max_abilities(),
+                        SetupOp::Refresh => cmd.refresh(),
+                        SetupOp::Talent(slot) => cmd.talent(slot),
+                        SetupOp::Item(id) => cmd.item(id),
+                        SetupOp::Shard => cmd.shard(),
+                        SetupOp::Scepter => cmd.scepter(),
+                        SetupOp::Gold(amt) => cmd.set_gold(amt),
+                        SetupOp::Facing(t) => cmd.face_toward(t),
+                        SetupOp::Pools(hp, mp) => cmd.set_pools(hp, mp),
+                        SetupOp::Vitals(hp, mp) => cmd.set_vitals(hp, mp),
+                        SetupOp::Neutral(t, a, e, c) => cmd.equip_neutral(t, a, e, c),
+                        SetupOp::Disarmed => cmd.control(h, ControlKind::Disarm, secs(600.0)),
+                        SetupOp::Held => cmd.hold(),
+                    };
+                    flush(&mut server, i);
                 }
             }
             if self.facing_each_other && handles.len() >= 2 {
@@ -891,34 +708,43 @@ impl ScenarioBuilder {
                     .filter_map(|h| server.try_view(h).map(|v| (h, v.pos)))
                     .collect();
                 for &(h, pos) in &positions {
-                    let target = positions
-                        .iter()
-                        .copied()
-                        .filter(|&(other, _)| other != h && other.team != h.team)
-                        .min_by_key(|&(_, other_pos)| pos.distance_squared(other_pos))
-                        .or_else(|| {
-                            positions
-                                .iter()
-                                .copied()
-                                .filter(|&(other, _)| other != h)
-                                .min_by_key(|&(_, other_pos)| pos.distance_squared(other_pos))
-                        });
-                    if let Some((_, toward)) = target {
+                    let closest = |enemy_only: bool| {
+                        positions
+                            .iter()
+                            .copied()
+                            .filter(|&(o, _)| o != h && (!enemy_only || o.team != h.team))
+                            .min_by_key(|&(_, p)| pos.distance_squared(p))
+                    };
+                    if let Some((_, toward)) = closest(true).or_else(|| closest(false)) {
                         server.hero(h).face_toward(toward);
-                        flush_seat(&mut server, h.index());
+                        flush(&mut server, h.index());
                     }
+                }
+            }
+            if self.passive_all {
+                for &h in &handles {
+                    server
+                        .hero(h)
+                        .control(h, ControlKind::Disarm, secs(600.0))
+                        .hold();
+                    flush(&mut server, h.index());
                 }
             }
             if let Some(secs) = self.at_game_time {
                 server.set_game_time(secs);
-                flush_seat(&mut server, 0);
+                flush(&mut server, 0);
             }
             if let Some(night) = self.time_of_day {
                 server.time_of_day(night);
-                flush_seat(&mut server, 0);
+                flush(&mut server, 0);
             }
-            if max_delay_all > 0 {
-                server.step_ticks(max_delay_all);
+            let max_delay = delays
+                .iter()
+                .map(|d| d.base.saturating_add(d.jitter))
+                .max()
+                .unwrap_or(0);
+            if max_delay > 0 {
+                server.step_ticks(max_delay);
             }
             server.clear_events();
         }
@@ -932,7 +758,49 @@ pub struct SeatedBuilder<const N: usize> {
     seats: [SeatSpec; N],
 }
 
+macro_rules! forward_seated {
+    ($( $name:ident ( $( $arg:ident : $ty:ty ),* ) ),* $(,)?) => {
+        $(
+            #[must_use]
+            pub fn $name(mut self, $( $arg : $ty ),*) -> Self {
+                self.builder = self.builder.$name($( $arg ),*);
+                self
+            }
+        )*
+    };
+}
+
 impl<const N: usize> SeatedBuilder<N> {
+    forward_seated!(
+        map(map: MapId),
+        preset(preset: RulePreset),
+        seed(seed: u64),
+        master_key(key: [u8; 32]),
+        all_vision(on: bool),
+        with_fog(),
+        wtf(on: bool),
+        neutral_items(on: bool),
+        immortal_heroes(on: bool),
+        immortal_structures(on: bool),
+        with_replay_parity(),
+        with_spectator(),
+        keep_fountain_linger(),
+        order_delay(seat_idx: usize, delay: Duration),
+        death_limit(limit: u16),
+        fixed_respawn(duration: Duration),
+        at_game_time(secs: u32),
+        night(),
+        day(),
+        facing_each_other(),
+        passive(),
+    );
+
+    #[must_use]
+    pub fn rule(mut self, edit: impl FnOnce(&mut MatchRules) + 'static) -> Self {
+        self.builder = self.builder.rule(edit);
+        self
+    }
+
     #[track_caller]
     #[must_use]
     pub fn build(self) -> (TestServer, [SeatHandle; N]) {
@@ -957,23 +825,39 @@ impl DynSeatedBuilder {
 }
 
 impl TestServer {
-    /// Entry point for declarative scenario construction.
     #[must_use]
     pub fn builder() -> ScenarioBuilder {
         ScenarioBuilder::new()
     }
 
-    /// Standard 1v1 arena duel on `DOTA_ID`: Radiant at [`ARENA_WEST`], Dire at [`ARENA_EAST`],
-    /// creeps disabled, `all_vision(true)`, `neutral_items(true)`, fountain linger cleared.
+    /// Compact declarative arena scenario with `arena_defaults()` already enabled.
+    #[must_use]
+    pub fn arena<const N: usize>(mut seats: [SeatSpec; N]) -> SeatedBuilder<N> {
+        for (i, seat) in seats.iter_mut().enumerate() {
+            if seat.pos.is_none() {
+                seat.pos = Some(if i == 0 {
+                    ARENA_WEST
+                } else {
+                    arena_east(250 * i as i32)
+                });
+            }
+        }
+        Self::builder().arena_defaults().seats(seats)
+    }
+
     #[track_caller]
     #[must_use]
     pub fn arena_duel(radiant: HeroId, dire: HeroId) -> (Self, [SeatHandle; 2]) {
+        Self::arena([Seat::rad(radiant), Seat::dire(dire).at(ARENA_EAST)]).build()
+    }
+
+    #[track_caller]
+    #[must_use]
+    pub fn fountain_duel(radiant: HeroId, dire: HeroId) -> (Self, [SeatHandle; 2]) {
         Self::builder()
             .arena_defaults()
-            .seats([
-                SeatSpec::radiant(radiant).at(ARENA_WEST),
-                SeatSpec::dire(dire).at(ARENA_EAST),
-            ])
+            .keep_fountain_linger()
+            .seats([Seat::rad(radiant), Seat::dire(dire)])
             .build()
     }
 }

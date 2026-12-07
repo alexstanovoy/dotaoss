@@ -41,7 +41,7 @@ const STATUS_TABLE: &[(u32, &str)] = &[
 
 /// Decodes a [`StatusFlags`] bitset into human-readable flag names.
 #[must_use]
-pub fn status_names(flags: StatusFlags) -> Vec<&'static str> {
+pub(crate) fn status_names(flags: StatusFlags) -> Vec<&'static str> {
     STATUS_TABLE
         .iter()
         .filter_map(|&(bit, name)| (flags.bits & bit != 0).then_some(name))
@@ -50,6 +50,12 @@ pub fn status_names(flags: StatusFlags) -> Vec<&'static str> {
 
 pub(crate) fn format_duration(d: Duration) -> String {
     format!("{}.{:03}s", d.as_secs(), d.subsec_millis())
+}
+
+pub(crate) fn format_unit_summary(unit: &UnitView) -> String {
+    let mut out = String::new();
+    write_unit_summary(&mut out, "unit", unit);
+    out
 }
 
 fn write_unit_summary(out: &mut String, label: &str, unit: &UnitView) {
@@ -92,17 +98,18 @@ impl TestServer {
         since_time: Duration,
     ) -> String {
         let mut out = String::new();
-        let now = format_duration(self.game_time());
-        let clock = self.clock_secs();
         let _ = writeln!(
             out,
-            "bota_testkit failure at t={now} (clock={clock}s): {reason}"
+            "bota_testkit failure at t={} (clock={}s): {reason}",
+            format_duration(self.game_time()),
+            self.clock_secs(),
         );
         for seat in 0..self.seat_count() {
-            let team = self.team_of_seat(seat);
-            let hero = self.hero_id_of_seat(seat);
             let marker = if focus_seat == Some(seat) { "*" } else { " " };
-            let label = format!("{marker}seat[{seat}] {team:?} {hero:?}");
+            let label = format!(
+                "{marker}seat[{seat}] {:?} {:?}",
+                self.seats[seat].team, self.seats[seat].hero,
+            );
             if let Some(unit) = self.own_hero_view(seat) {
                 write_unit_summary(&mut out, &label, unit);
             } else {
@@ -118,14 +125,18 @@ impl TestServer {
         {
             write_unit_summary(&mut out, &format!("*unit({unit_id:?})"), unit);
         }
-        let mut rejected_lines = Vec::new();
-        for (seat, seat_rejections) in self.rejections.iter().enumerate() {
-            for &(time, r) in seat_rejections {
-                if time >= since_time {
-                    rejected_lines.push(format!("t={} seat={seat}: {r:?}", format_duration(time)));
-                }
-            }
-        }
+        let rejected_lines: Vec<String> = self
+            .rejections
+            .iter()
+            .enumerate()
+            .flat_map(|(seat, list)| {
+                list.iter()
+                    .filter(move |&&(time, _)| time >= since_time)
+                    .map(move |&(time, r)| {
+                        format!("t={} seat={seat}: {r:?}", format_duration(time))
+                    })
+            })
+            .collect();
         if !rejected_lines.is_empty() {
             let _ = writeln!(out, "  rejections since t={}:", format_duration(since_time));
             for line in rejected_lines.iter().rev().take(8).rev() {
@@ -161,8 +172,7 @@ impl TestServer {
     pub(crate) fn format_causal_trace(&self, seat: SeatHandle, since: EventSeq) -> String {
         let mut out = String::new();
         let events = &self.events[seat.index()];
-        let start = events.partition_point(|ev| ev.seq < since);
-        let slice = &events[start..];
+        let slice = &events[events.partition_point(|ev| ev.seq < since)..];
         let _ = writeln!(
             out,
             "causal event trace for seat {} ({:?}, {} events since {since}):",

@@ -100,7 +100,7 @@ fn lycan_summon_wolves_replacement_hightail_invisibility_and_talents() {
     s.hold_and_disarm_all(&[lycan, foe], secs(60.0));
 
     s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
-    let wolves = s.controlled_units(lycan, |u| {
+    let wolves = s.find_units(lycan, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_WOLVES))
     });
     assert_eq!(wolves.len(), 2, "base Summon Wolves spawns 2 wolves");
@@ -140,7 +140,7 @@ fn lycan_summon_wolves_replacement_hightail_invisibility_and_talents() {
         .refresh_hero(true, true);
     s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
 
-    let wolves2 = s.controlled_units(lycan, |u| {
+    let wolves2 = s.find_units(lycan, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_WOLVES))
     });
     assert_eq!(wolves2.len(), 3, "Shard spawns 3 wolves and replaces old");
@@ -228,7 +228,7 @@ fn lycan_feral_impulse_aura_on_lycan_and_wolves_and_break() {
 
     s.hero(lycan).learn(AbilityId::FERAL_IMPULSE, 1);
     s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
-    let wolf = s.controlled_unit(lycan, |u| {
+    let wolf = s.require_unit(lycan, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_WOLVES))
     });
     s.wait_for_effect(lycan, EffectId::FERAL_IMPULSE, secs(0.5));
@@ -263,7 +263,7 @@ fn lycan_shapeshift_speed_unslowable_hp_night_vision_crit_and_talents() {
     s.hold_all(&[lycan]);
 
     s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
-    let wolf = s.controlled_unit(lycan, |u| {
+    let wolf = s.require_unit(lycan, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_WOLVES))
     });
     s.unit(wolf).hold();

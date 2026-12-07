@@ -544,7 +544,7 @@ fn drafted_galvanized_loses_main_heros_temporary_charge_when_clone_dies() {
         ])
         .build();
     s.disarm_all(&[main, foe], secs(20.0));
-    let clone = s.controlled_unit(main, |u| {
+    let clone = s.require_unit(main, |u| {
         !u.is_illusion && u.hero == Some(HeroId::STORM_SPIRIT)
     });
 

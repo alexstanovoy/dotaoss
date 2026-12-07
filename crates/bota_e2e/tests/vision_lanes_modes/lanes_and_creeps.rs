@@ -94,7 +94,7 @@ fn first_waves_march_out_meet_at_river_flagbearer_at_wave5_and_walk_over_fallen_
         s.kill_creeps(CreepSide::All);
         s.set_game_time(119);
         s.wait_until(secs(3.0), "wave 5 flagbearers spawn at 2:00", |srv| {
-            srv.controlled_units(rad, |u| u.kind == UnitKind::CreepFlagbearer)
+            srv.find_units(rad, |u| u.kind == UnitKind::CreepFlagbearer)
                 .len()
                 == 2
         });

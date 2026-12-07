@@ -11,8 +11,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, assert_duration_approx,
-    master_key_for_neutral, ms, secs,
+    ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, assert_duration_approx, ms, secs,
 };
 
 fn invoke_spell(s: &mut TestServer, invoker: SeatHandle, orbs: [AbilityId; 3]) {
@@ -761,11 +760,9 @@ fn lone_druid_savage_roar_fears_enemies_near_the_distant_bear() {
 fn spirit_bear_receives_a_copy_of_lone_druids_neutral_artifact() {
     let gauntlets = item_by_key("item_gunpowder_gauntlets").expect("gunpowder_gauntlets");
     let seed = 1u64;
-    let key = master_key_for_neutral(0, HeroId::LONE_DRUID, seed, 2, gauntlets, None, false);
     let (mut s, [ld, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(seed)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::LONE_DRUID)
                 .at(ARENA_WEST)
@@ -775,7 +772,7 @@ fn spirit_bear_receives_a_copy_of_lone_druids_neutral_artifact() {
         ])
         .build();
     s.hold_and_disarm_all(&[ld, axe], secs(20.0));
-    s.hero(ld).craft_neutral_item(2, gauntlets, None, false);
+    s.hero(ld).equip_neutral(2, gauntlets, None, false);
     assert_eq!(s.view(ld).neutral.map(|n| n.artifact), Some(gauntlets));
 
     s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();

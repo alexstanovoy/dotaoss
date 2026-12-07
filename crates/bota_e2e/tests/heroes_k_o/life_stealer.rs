@@ -422,7 +422,7 @@ fn infest_automatically_controls_a_neutral_creep_and_restores_it_on_reset() {
     let (_host_spec, pos) = s.spawn_camp_neutral(ls, NeutralKind::Kobold);
     s.hero(ls).hold().at(pos + Vec2::from_ints(120, 0));
     s.hero(foe).hold().at(pos + Vec2::from_ints(500, 0));
-    let host_ls = s.controlled_unit(ls, |u| {
+    let host_ls = s.require_unit(ls, |u| {
         u.neutral_creep == Some(NeutralKind::Kobold.id()) && u.pos.within(pos, Fixed::from_int(80))
     });
     verify_controlled_infest_host(&mut s, ls, host_ls, foe, 15, 680);
@@ -550,10 +550,10 @@ fn infest_takes_an_already_owned_allied_creep_then_restores_its_player() {
     s.hero(ls).hold().at(pos + Vec2::from_ints(120, 0));
     s.hero(chen).hold().at(pos + Vec2::from_ints(180, 0));
     s.hero(foe).hold().at(pos + Vec2::from_ints(600, 0));
-    let host_ls = s.controlled_unit(ls, |u| {
+    let host_ls = s.require_unit(ls, |u| {
         u.neutral_creep == Some(NeutralKind::Kobold.id()) && u.pos.within(pos, Fixed::from_int(80))
     });
-    let host_chen = s.controlled_unit(chen, |u| {
+    let host_chen = s.require_unit(chen, |u| {
         u.neutral_creep == Some(NeutralKind::Kobold.id()) && u.pos.within(pos, Fixed::from_int(80))
     });
 
@@ -684,7 +684,7 @@ fn spirit_bear_uses_hero_eligibility_and_never_transfers_its_owner() {
             ])
             .build();
         s.hero(druid).cast(AbilityId::SPIRIT_BEAR).until_cast();
-        let bear_ld = s.controlled_unit(druid, |u| u.kind == UnitKind::CreepHero);
+        let bear_ld = s.require_unit(druid, |u| u.kind == UnitKind::CreepHero);
         s.unit(bear_ld)
             .hold()
             .at(ARENA_WEST + Vec2::from_ints(100, 0));
@@ -792,11 +792,11 @@ fn helm_dominated_hosts_follow_hero_eligibility_and_keep_the_dominators_control(
         let (_host_spec, pos) = s.spawn_camp_neutral(ls, NeutralKind::Kobold);
         s.hero(ls).hold().at(pos + Vec2::from_ints(120, 0));
         s.hero(dom).hold().at(pos + Vec2::from_ints(180, 0));
-        let host_ls = s.controlled_unit(ls, |u| {
+        let host_ls = s.require_unit(ls, |u| {
             u.neutral_creep == Some(NeutralKind::Kobold.id())
                 && u.pos.within(pos, Fixed::from_int(80))
         });
-        let host_dom = s.controlled_unit(dom, |u| {
+        let host_dom = s.require_unit(dom, |u| {
             u.neutral_creep == Some(NeutralKind::Kobold.id())
                 && u.pos.within(pos, Fixed::from_int(80))
         });
@@ -972,7 +972,7 @@ fn feast_uses_the_allied_creep_deny_threshold_and_excludes_roshan() {
     let dx = if rosh_pos.x.to_int() < 8000 { 80 } else { -80 };
     let dy = if rosh_pos.y.to_int() < 8000 { 80 } else { -80 };
     s.hero(ls).hold().at(rosh_pos + Vec2::from_ints(dx, dy));
-    let roshan = s.controlled_unit(ls, |u| u.kind == UnitKind::Roshan);
+    let roshan = s.require_unit(ls, |u| u.kind == UnitKind::Roshan);
     s.hero(ls).set_pools(40, 100);
     let hp_before = s.view(ls).hp;
     let rm = s.checkpoint();

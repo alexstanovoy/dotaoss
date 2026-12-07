@@ -10,13 +10,13 @@ use bota_client_core::IssuedOrder;
 use bota_client_core::order_legality::Verdict;
 use bota_core::{NeutralKind, Talent, item_by_key};
 use bota_proto::{
-    AbilityId, AbilitySlot, Cheat, ControlKind, DamageKind, EffectId, EntityId, EventKind, Fixed,
-    GroundZoneView, HeroId, Inflictor, ItemId, ModifierSpec, Order, RejectReason, SlotId,
-    StatusFlags, TalentSlot, Target, Team, Vec2,
+    AbilityId, AbilitySlot, Cheat, ControlKind, CreepTier, DamageKind, DemoUnit, EffectId,
+    EntityId, EventKind, Fixed, GroundZoneView, HeroId, Inflictor, ItemId, ModifierSpec, Order,
+    RejectReason, RuneKind, SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, EconomyEvent, SeatSpec, SpawnCategory, SpawnModifier, SpawnSelector,
-    TestServer, master_key_for_neutral, master_key_for_neutrals, ms, neutral_tier_of, secs,
+    ARENA_EAST, ARENA_WEST, CausalEvent, EconomyEvent, Seat, SeatSpec, SpawnCategory,
+    SpawnModifier, SpawnSelector, TestServer, ms, neutral_duel, neutral_tier_of, secs,
     without_handles,
 };
 
@@ -64,6 +64,8 @@ fn static_contract_guard_forbids_server_internals_and_raw_tick_public_api() {
         "handle_of",
         "wire_id",
         "bota_server::game::Entity",
+        "MatchRng",
+        "DEFAULT_TICK_RATE",
         "pub fn step(",
         "pub fn tick(",
         "pub fn local(",
@@ -186,7 +188,7 @@ fn causal_move_panics_loudly_when_stalled_away_from_destination() {
     let (mut s, [sven, _axe]) = TestServer::arena_duel(HeroId::SVEN, HeroId::AXE);
     s.hero(sven)
         .move_to(ARENA_EAST)
-        .until_completed_within(secs(3.0));
+        .until_arrived_within(secs(3.0));
 }
 
 #[test]
@@ -315,7 +317,7 @@ fn causal_attack_until_launched_and_until_hit_and_happens_before_ordering() {
     );
     assert!(!log.damaged(axe).by_attack().times().is_empty());
     assert!(log.damaged(axe).by_attack().first_seq().is_some());
-    assert!(log.damaged(axe).by_attack().last_seq().is_some());
+    assert!(log.damaged(axe).by_attack().iter().last().is_some());
     log.deaths().assert_none();
 }
 
@@ -587,12 +589,18 @@ fn replay_parity_and_spectator_and_simultaneous_seat_orders_and_wire_legality() 
     assert!(s.game_time() > before_time);
 
     // Shift-queued refusal preserves standing move on real ClientSession resume.
-    s.hero(axe)
-        .try_order_queued(Order::Cast {
-            slot: AbilitySlot(1),
-            target: Target::Unit(lina_id),
-        })
-        .expect_rejected(RejectReason::NotLearned);
+    let queued_rej = s.step_seat_orders_raw(&[(
+        axe,
+        IssuedOrder {
+            unit: None,
+            order: Order::Cast {
+                slot: AbilitySlot(1),
+                target: Target::Unit(lina_id),
+            },
+            queue: true,
+        },
+    )]);
+    assert!(queued_rej[axe.index()].contains(&RejectReason::NotLearned));
     let resumed: Vec<Order> = s.resume_seat(axe).into_iter().map(|o| o.order).collect();
     assert_eq!(
         resumed,
@@ -645,29 +653,17 @@ fn builder_rejects_game_time_when_cheats_disabled() {
 }
 
 #[test]
-fn neutral_crafting_and_dedicated_tp_and_neutral_slots_work_over_wire() {
+fn neutral_equip_and_dedicated_tp_and_neutral_slots_work_over_wire() {
     let curio = item_by_key("item_dormant_curio").expect("item_dormant_curio");
     let target = item_by_key("item_psychic_headband").expect("item_psychic_headband");
     let tier = neutral_tier_of(target).expect("tier >= 2 artifact");
     assert!(tier >= 2, "test needs a tier >= 2 artifact");
 
-    let key = master_key_for_neutrals(
-        &[(0, HeroId::AXE), (1, HeroId::LINA)],
-        7,
-        tier,
-        target,
-        None,
-        false,
-    );
-    let (mut s, [axe, lina]) = TestServer::builder()
-        .seed(7)
-        .master_key(key)
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::LINA).at(ARENA_EAST),
-        ])
-        .build();
+    let (mut s, [axe, lina]) = TestServer::arena([
+        Seat::rad(HeroId::AXE),
+        Seat::dire(HeroId::LINA).at(ARENA_EAST),
+    ])
+    .build();
 
     assert!(s.view(axe).try_item(ItemId::TOWN_PORTAL_SCROLL).is_some());
     assert!(s.view(axe).has_item(ItemId::TOWN_PORTAL_SCROLL));
@@ -675,20 +671,13 @@ fn neutral_crafting_and_dedicated_tp_and_neutral_slots_work_over_wire() {
         .hero(axe)
         .try_use_item_on(ItemId::TOWN_PORTAL_SCROLL, ARENA_WEST);
 
-    s.hero(axe).craft_neutral_item(tier, target, None, false);
-    s.hero(lina).craft_neutral_item(tier, target, None, false);
+    s.hero(axe).equip_neutral(tier, target, None, false);
+    s.hero(lina).equip_neutral(tier, target, None, false);
     assert!(s.view(axe).has_item(target));
     assert!(s.view(lina).has_item(target));
     assert_ne!(s.view(axe).neutral.expect("axe neutral").artifact, curio);
 
-    let key_curio = master_key_for_neutral(0, HeroId::AXE, 7, tier, target, None, true);
-    let (mut s2, [axe2]) = TestServer::builder()
-        .seed(7)
-        .master_key(key_curio)
-        .arena_defaults()
-        .seats([SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST)])
-        .build();
-    s2.hero(axe2).craft_neutral_item(tier, target, None, true);
+    let (s2, [axe2, _]) = neutral_duel(HeroId::AXE, HeroId::LINA, tier, target, None, true);
     assert!(s2.view(axe2).has_item(target));
 }
 
@@ -718,7 +707,7 @@ fn view_distinguishes_clones_from_illusions_and_cross_team_unit_handles_work() {
     assert!(!primary.is_illusion);
 
     // Cross-team targeting of a protocol-only UnitHandle (Radiant summon targeted by Dire Axe).
-    let illusion = s.controlled_unit(meepo, |u| u.is_illusion && u.hero == Some(HeroId::MEEPO));
+    let illusion = s.require_unit(meepo, |u| u.is_illusion && u.hero == Some(HeroId::MEEPO));
     let hp_before = s.unit_view(illusion).hp;
     s.hero(axe).attack(illusion).until_hit();
     assert!(
@@ -756,15 +745,26 @@ fn spawn_camp_neutral_locates_creeps_strictly_through_world_view() {
 }
 
 #[test]
-#[should_panic(expected = "face_toward")]
-fn face_toward_panics_when_unit_cannot_turn() {
+fn face_toward_is_instant_via_set_facing_and_rejects_zero_delta() {
     let (mut s, [axe, lina]) = TestServer::arena_duel(HeroId::AXE, HeroId::LINA);
     let west_spot = ARENA_WEST + Vec2::from_ints(-400, 0);
     let east_spot = ARENA_WEST + Vec2::from_ints(400, 0);
     s.hero(axe).face_toward(west_spot);
+    let west_facing = s.view(axe).facing;
+    // SetFacing is an instant staging cheat: works even while stunned!
     s.hero(axe)
         .control(Target::None, ControlKind::Stun, secs(3.0));
     s.hero(axe).face_toward(east_spot);
+    assert_ne!(s.view(axe).facing, west_facing);
+    let cur_pos = s.view(axe).pos;
+    s.hero(axe)
+        .try_order(Order::Cheat {
+            cheat: Cheat::SetFacing {
+                target: Target::None,
+                toward: cur_pos,
+            },
+        })
+        .expect_rejected(RejectReason::BadCheat);
     let _ = lina;
 }
 
@@ -804,7 +804,7 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
     s.wait_for_status(axe, StatusFlags::STUNNED, secs(0.5));
     s.wait_for_status_end(axe, StatusFlags::STUNNED, secs(1.0));
     s.hero(sven).spell_immune(secs(0.4));
-    assert!(s.view(sven).is_debuff_immune() || s.view(sven).is_magic_immune());
+    assert!(s.view(sven).is_debuff_immune());
     s.hero(sven).apply_modifier(
         Target::None,
         ModifierSpec {
@@ -823,11 +823,11 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
     s.hero(sven).refresh_hero(true, true);
     assert_eq!(s.view(sven).hp, s.view(sven).max_hp);
 
-    // Item orders: buy (to stash when away from shop), toggle_combine_lock, sell, move_item, drop_item.
+    // Item orders: buy (to stash when away from shop), set_combine_lock, sell, move_item, drop_item.
     s.hero(sven).item("item_ogre_axe");
-    s.hero(sven).toggle_combine_lock("item_ogre_axe");
+    s.hero(sven).set_combine_lock("item_ogre_axe", true);
     assert_eq!(s.view(sven).item("item_ogre_axe").locked, Some(true));
-    s.hero(sven).toggle_combine_lock("item_ogre_axe");
+    s.hero(sven).set_combine_lock("item_ogre_axe", false);
     assert_eq!(s.view(sven).item("item_ogre_axe").locked, Some(false));
     s.hero(sven)
         .move_item(bota_proto::ItemSlot(0), bota_proto::ItemSlot(1));
@@ -874,4 +874,170 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
     assert!(!s.is_alive(axe));
     s.wait_for_respawn(axe, secs(2.0));
     assert!(s.is_alive(axe));
+}
+
+#[test]
+fn v2_arena_dsl_fountain_duel_and_decoupled_ui_app() {
+    let (s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(6)
+            .skills(&[(AbilityId::STORM_BOLT, 2), (AbilityId::WARCRY, 1)])
+            .items(["item_boots", "item_branches"])
+            .vitals(420, 210),
+        Seat::dire(HeroId::AXE).east(350).passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    assert_eq!(s.view(sven).hp, 420);
+    assert_eq!(s.view(sven).mana, 210);
+    assert!(s.view(sven).has_item("item_boots"));
+    assert!(s.view(sven).has_item("item_branches"));
+    s.expect_no_effect(sven, EffectId::FOUNTAIN);
+    s.expect_status(axe, StatusFlags::DISARMED);
+    assert!(s.can_see(sven, axe));
+
+    // ui_app() and match_start_msg() work without `.with_replay_parity()`.
+    let _app = s.ui_app(sven);
+    let _start = s.match_start_msg();
+
+    // TestServer::fountain_duel keeps heroes in their home fountains with fountain aura active.
+    let (mut sf, [rad, _dire]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::AXE);
+    sf.advance(ms(100));
+    sf.expect_effect(rad, EffectId::FOUNTAIN);
+}
+
+#[test]
+fn v2_action_result_measure_observe_until_and_causal_event_order() {
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(6)
+            .skills(&[(AbilityId::DRAGON_SLAVE, 2)]),
+        Seat::dire(HeroId::AXE).east(350).passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    // OrderReceipt::until_hit_on returns ActionResult with scoped events & elapsed duration.
+    let res = s.hero(lina).attack(axe).until_hit_on(axe);
+    assert!(res.damage_on(axe) > 0);
+    assert!(!res.amounts_on(axe).is_empty());
+    assert!(res.elapsed > Duration::ZERO);
+    res.events().assert_order(&[
+        CausalEvent::attack_launched(lina),
+        CausalEvent::damaged_by_attack(axe),
+    ]);
+    assert!(res.events().attack_launched().by(lina).on(axe).any());
+
+    // s.measure captures a scoped EventLog cleanly.
+    let log = s.measure(lina, |s| {
+        s.hero(lina)
+            .cast_on(AbilityId::DRAGON_SLAVE, axe)
+            .until_hit();
+    });
+    log.assert_order(&[
+        CausalEvent::cast(lina, AbilityId::DRAGON_SLAVE),
+        CausalEvent::damaged(axe, AbilityId::DRAGON_SLAVE),
+    ]);
+    s.expect_cooldown(lina, AbilityId::DRAGON_SLAVE);
+
+    // s.observe_until samples a transient condition until a causal stop condition holds.
+    let mut_mark = s.checkpoint();
+    s.hero(lina).refresh_hero(true, true);
+    s.hero(lina).cast_on(AbilityId::DRAGON_SLAVE, axe);
+    let saw_cast = s.observe_until(
+        "Dragon Slave damages Axe",
+        |s| {
+            s.events_for(lina)
+                .since(mut_mark)
+                .casts()
+                .by_seat(lina)
+                .any()
+        },
+        |s| {
+            s.events_for(lina)
+                .since(mut_mark)
+                .damaged(axe)
+                .by_ability(AbilityId::DRAGON_SLAVE)
+                .any()
+        },
+    );
+    assert!(saw_cast);
+    s.expect_damaged_by(lina, mut_mark, axe, AbilityId::DRAGON_SLAVE);
+}
+
+#[test]
+fn v2_staging_cheats_controls_waits_and_expectations() {
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(6)
+            .skills(&[(AbilityId::STORM_BOLT, 1)]),
+        Seat::dire(HeroId::AXE).east(300).passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    // Exact vitals, attributed hit, reliable gold, rune grant, spawn_unit.
+    s.set_hp(axe, 500);
+    s.set_mana(sven, 180);
+    assert_eq!(s.view(axe).hp, 500);
+    assert_eq!(s.view(sven).mana, 180);
+
+    let m = s.checkpoint();
+    s.hit(sven, axe, 120, DamageKind::Pure);
+    assert_eq!(s.view(axe).hp, 380);
+    assert_eq!(
+        s.events_for(sven)
+            .since(m)
+            .damaged(axe)
+            .by_source_seat(sven)
+            .total(),
+        120
+    );
+
+    s.grant_reliable_gold(sven, 750);
+    assert!(s.player(sven).reliable_gold() >= 750);
+
+    let creep = s.spawn_unit(
+        sven,
+        Team::Dire,
+        DemoUnit::LaneCreep {
+            kind: UnitKind::CreepMelee,
+            tier: CreepTier::Normal,
+        },
+        ARENA_WEST + Vec2::from_ints(0, 220),
+    );
+    s.expect_near(creep, ARENA_WEST + Vec2::from_ints(0, 220), 60);
+    s.kill_credited(sven, creep);
+    s.wait_gone(creep);
+
+    // New ControlKind variants: Break, Mute, Hex, Ethereal + Dispel.
+    s.hero(axe).break_passives(secs(2.0));
+    s.expect_status(axe, StatusFlags::BROKEN);
+    s.dispel(axe, true, false);
+    s.expect_no_status(axe, StatusFlags::BROKEN);
+
+    s.hero(axe).mute(secs(1.0));
+    s.expect_status(axe, StatusFlags::MUTED);
+    s.hero(axe).hex(secs(1.0));
+    s.expect_status(axe, StatusFlags::HEXED);
+    s.hero(axe).ethereal(secs(1.0));
+    s.expect_status(axe, StatusFlags::ETHEREAL);
+    s.dispel(axe, true, false);
+    s.expect_no_status(axe, StatusFlags::MUTED);
+    s.expect_no_status(axe, StatusFlags::HEXED);
+    s.expect_status(axe, StatusFlags::ETHEREAL);
+    s.dispel(axe, false, true);
+    s.expect_no_status(axe, StatusFlags::ETHEREAL);
+
+    // Causal rune grant restores hero position.
+    let before_pos = s.view(sven).pos;
+    s.grant_rune(sven, RuneKind::Haste);
+    s.expect_effect(sven, EffectId::RUNE_HASTE);
+    s.expect_near(sven, before_pos, 40);
+
+    // expect_no_damage sanity.
+    let quiet = s.checkpoint();
+    s.advance(ms(100));
+    s.expect_no_damage(sven, quiet, axe);
 }

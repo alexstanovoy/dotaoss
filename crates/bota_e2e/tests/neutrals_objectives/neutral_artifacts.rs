@@ -11,10 +11,7 @@ use bota_proto::{
     ItemSlot, Order, RejectReason, RuneKind, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::neutral_duel;
-use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, item, master_key_for_neutral, ms,
-    secs,
-};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, item, ms, secs};
 
 fn value(key: &str, name: &str) -> i32 {
     item_def(item(key)).expect("item def").value_int(name)
@@ -93,9 +90,6 @@ fn artifact01_possessed_mask_heals_its_flat_amount_on_each_landed_attack() {
 
 #[test]
 fn artifact01_possessed_mask_stops_healing_when_recrafted_away() {
-    let key = master_key_for_neutral(0, HeroId::SHADOW_FIEND, 1, 2, "item_brick", None, false);
-    // Use a separate seed/key to start with Possessed Mask at T1 and recraft away at T2!
-    let _ = key;
     let (mut s, [rad, dire]) = neutral_duel(
         HeroId::SHADOW_FIEND,
         HeroId::SHADOW_FIEND,
@@ -155,15 +149,6 @@ fn artifact01_possessed_mask_stops_healing_when_recrafted_away() {
 
 #[test]
 fn artifact01_possessed_mask_does_not_heal_against_tower_ward_or_fortified_target() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        1,
-        "item_possessed_mask",
-        None,
-        false,
-    );
     let (mut s, [rad, dire]) = TestServer::builder()
         .map(DOTA_ID)
         .no_creeps()
@@ -171,7 +156,6 @@ fn artifact01_possessed_mask_does_not_heal_against_tower_ward_or_fortified_targe
         .neutral_items(true)
         .rule(|r| r.pregame_ticks = 0)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::dire(HeroId::SHADOW_FIEND)
@@ -181,7 +165,7 @@ fn artifact01_possessed_mask_does_not_heal_against_tower_ward_or_fortified_targe
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(1, "item_possessed_mask", None, false)
+        .equip_neutral(1, "item_possessed_mask", None, false)
         .item("item_gem")
         .set_pools(50, 100)
         .stop();
@@ -542,20 +526,10 @@ fn neutral_artifacts_illusions_do_not_inherit_mask_heal_dice_rolls_or_vest_retur
 
 #[test]
 fn artifact03_kobold_cup_hastens_allies_within_its_radius_for_its_duration() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        1,
-        "item_kobold_cup",
-        None,
-        false,
-    );
     let (mut s, [rad, near_ally, far_ally, _dire]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST + Vec2::from_ints(250, 0)),
@@ -564,7 +538,7 @@ fn artifact03_kobold_cup_hastens_allies_within_its_radius_for_its_duration() {
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(1, "item_kobold_cup", None, false)
+        .equip_neutral(1, "item_kobold_cup", None, false)
         .stop();
     for h in [near_ally, far_ally] {
         s.hero(h).stop();
@@ -670,20 +644,10 @@ fn artifact03_kobold_cup_is_gone_with_a_recraft() {
 
 #[test]
 fn artifact04_polliwog_charm_heals_the_ally_it_is_aimed_at_over_its_duration() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        1,
-        "item_polliwog_charm",
-        None,
-        false,
-    );
     let (mut s, [rad, ally, _dire]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST + Vec2::from_ints(200, 0)),
@@ -691,7 +655,7 @@ fn artifact04_polliwog_charm_heals_the_ally_it_is_aimed_at_over_its_duration() {
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(1, "item_polliwog_charm", None, false)
+        .equip_neutral(1, "item_polliwog_charm", None, false)
         .stop();
     s.hero(ally).set_pools(25, 100).stop();
     let hp0 = s.view(ally).hp;
@@ -748,20 +712,10 @@ fn artifact04_polliwog_charm_spends_nothing_on_a_foe() {
 
 #[test]
 fn artifact04_polliwog_charm_walks_into_range_when_target_is_past_cast_range() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        1,
-        "item_polliwog_charm",
-        None,
-        false,
-    );
     let (mut s, [rad, ally, _dire]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST + Vec2::from_ints(1350, 0)),
@@ -769,7 +723,7 @@ fn artifact04_polliwog_charm_walks_into_range_when_target_is_past_cast_range() {
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(1, "item_polliwog_charm", None, false)
+        .equip_neutral(1, "item_polliwog_charm", None, false)
         .stop();
     s.hero(ally).set_pools(25, 100).stop();
     let p0 = s.view(rad).pos;
@@ -784,15 +738,6 @@ fn artifact04_polliwog_charm_walks_into_range_when_target_is_past_cast_range() {
 
 #[test]
 fn artifact04_polliwog_charm_rejects_tower_ward_and_enemy_and_does_not_mend_them() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        1,
-        "item_polliwog_charm",
-        None,
-        false,
-    );
     let (mut s, [rad, dire]) = TestServer::builder()
         .map(DOTA_ID)
         .no_creeps()
@@ -800,7 +745,6 @@ fn artifact04_polliwog_charm_rejects_tower_ward_and_enemy_and_does_not_mend_them
         .neutral_items(true)
         .rule(|r| r.pregame_ticks = 0)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND)
                 .at(ARENA_WEST)
@@ -809,7 +753,7 @@ fn artifact04_polliwog_charm_rejects_tower_ward_and_enemy_and_does_not_mend_them
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(1, "item_polliwog_charm", None, false)
+        .equip_neutral(1, "item_polliwog_charm", None, false)
         .stop();
     s.hero(rad)
         .use_item_on("item_ward_observer", ARENA_WEST + Vec2::from_ints(150, 0))
@@ -873,20 +817,10 @@ fn artifact07_ash_legion_shield_walls_the_units_a_player_controls_within_its_rad
 
 #[test]
 fn artifact07_ash_legion_shield_slows_only_its_user() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        1,
-        "item_ash_legion_shield",
-        None,
-        false,
-    );
     let (mut s, [rad, ally, _dire]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST + Vec2::from_ints(200, 0)),
@@ -894,7 +828,7 @@ fn artifact07_ash_legion_shield_slows_only_its_user() {
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(1, "item_ash_legion_shield", None, false)
+        .equip_neutral(1, "item_ash_legion_shield", None, false)
         .stop();
     s.hero(ally).stop();
     let user_ms0 = s.view(rad).move_speed;
@@ -1419,28 +1353,18 @@ fn brick_drains_magical_then_physical_then_all_damage_barriers() {
 
 #[test]
 fn jidi_pollen_bag_leaves_its_victim_one_hit_point() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        2,
-        "item_jidi_pollen_bag",
-        None,
-        false,
-    );
     let (mut s, [rad, dire]) = TestServer::builder()
         .arena_defaults()
         .immortal_heroes(false)
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::dire(HeroId::SHADOW_FIEND).at(ARENA_WEST + Vec2::from_ints(500, 0)),
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(2, "item_jidi_pollen_bag", None, false)
+        .equip_neutral(2, "item_jidi_pollen_bag", None, false)
         .control(rad, bota_proto::ControlKind::Disarm, secs(10.0))
         .stop();
     s.hero(dire)
@@ -1468,12 +1392,10 @@ fn jidi_pollen_bag_leaves_its_victim_one_hit_point() {
 #[test]
 fn balmhook_mends_the_friendly_unit_a_spell_targets_at_its_curio_rate() {
     let heal_with_curio = |curio: bool| -> i32 {
-        let key = master_key_for_neutral(0, HeroId::OMNIKNIGHT, 1, 3, "item_balmhook", None, curio);
         let (mut s, [omni, ally, _dire]) = TestServer::builder()
             .arena_defaults()
             .neutral_items(true)
             .seed(1)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::OMNIKNIGHT)
                     .at(ARENA_WEST)
@@ -1484,7 +1406,7 @@ fn balmhook_mends_the_friendly_unit_a_spell_targets_at_its_curio_rate() {
             ])
             .build();
         s.hero(omni)
-            .craft_neutral_item(3, "item_balmhook", None, curio)
+            .equip_neutral(3, "item_balmhook", None, curio)
             .stop();
         s.hero(ally).set_pools(10, 100).stop();
         s.hero(omni)
@@ -1644,28 +1566,18 @@ fn curio_scales_helm_of_the_hiveminds_carried_cast_range() {
 
 #[test]
 fn prophets_pendulum_lethal_delayed_debt_kills_carrier() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        3,
-        "item_prophets_pendulum",
-        None,
-        false,
-    );
     let (mut s, [rad, dire]) = TestServer::builder()
         .arena_defaults()
         .immortal_heroes(false)
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::dire(HeroId::SHADOW_FIEND).at(ARENA_WEST + Vec2::from_ints(1200, 0)),
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(3, "item_prophets_pendulum", None, false)
+        .equip_neutral(3, "item_prophets_pendulum", None, false)
         .stop();
     s.hero(dire).stop();
     // Deal a big Pure hit whose upfront portion leaves hero alive, then delayed debt kills hero!
@@ -1686,21 +1598,11 @@ fn prophets_pendulum_lethal_delayed_debt_kills_carrier() {
 
 #[test]
 fn prophets_pendulum_repayment_ignores_incoming_amp_and_attacker_combo_breaker() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        3,
-        "item_prophets_pendulum",
-        None,
-        false,
-    );
     let (mut s, [rad, dire]) = TestServer::builder()
         .arena_defaults()
         .immortal_heroes(true)
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND)
                 .at(ARENA_WEST)
@@ -1709,7 +1611,7 @@ fn prophets_pendulum_repayment_ignores_incoming_amp_and_attacker_combo_breaker()
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(3, "item_prophets_pendulum", None, false)
+        .equip_neutral(3, "item_prophets_pendulum", None, false)
         .stop();
     s.hero(dire).stop();
     // Hit Radiant so Pendulum queues delayed repayment ticks, then verify repayment continues cleanly.
@@ -1828,21 +1730,11 @@ fn flicker_blinks_in_place_within_three_seconds_of_player_damage() {
 #[test]
 fn gunpowder_gauntlets_splash_carries_part_of_the_attack_it_rides() {
     let splash_dmg = |with_rapier: bool| -> Vec<(DamageKind, i32)> {
-        let key = master_key_for_neutral(
-            0,
-            HeroId::SHADOW_FIEND,
-            1,
-            2,
-            "item_gunpowder_gauntlets",
-            None,
-            false,
-        );
         let (mut s, [rad, d1, d2]) = TestServer::builder()
             .arena_defaults()
             .immortal_heroes(true)
             .neutral_items(true)
             .seed(1)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
                 SeatSpec::dire(HeroId::SHADOW_FIEND).at(ARENA_WEST + Vec2::from_ints(300, 0)),
@@ -1850,7 +1742,7 @@ fn gunpowder_gauntlets_splash_carries_part_of_the_attack_it_rides() {
             ])
             .build();
         s.hero(rad)
-            .craft_neutral_item(2, "item_gunpowder_gauntlets", None, false)
+            .equip_neutral(2, "item_gunpowder_gauntlets", None, false)
             .stop();
         if with_rapier {
             s.hero(rad).item("item_rapier");
@@ -1884,20 +1776,10 @@ fn gunpowder_gauntlets_splash_carries_part_of_the_attack_it_rides() {
 #[test]
 fn mana_draught_restores_a_share_of_the_casters_mana_not_the_recipients() {
     let gain_on_ally = |caster_boosters: usize| -> i32 {
-        let key = master_key_for_neutral(
-            0,
-            HeroId::SHADOW_FIEND,
-            1,
-            2,
-            "item_mana_draught",
-            None,
-            false,
-        );
         let (mut s, [rad, ally, _dire]) = TestServer::builder()
             .arena_defaults()
             .neutral_items(true)
             .seed(1)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
                 SeatSpec::radiant(HeroId::SVEN)
@@ -1909,7 +1791,7 @@ fn mana_draught_restores_a_share_of_the_casters_mana_not_the_recipients() {
             ])
             .build();
         s.hero(rad)
-            .craft_neutral_item(2, "item_mana_draught", None, false)
+            .equip_neutral(2, "item_mana_draught", None, false)
             .stop();
         for _ in 0..caster_boosters {
             s.hero(rad).item("item_energy_booster");
@@ -2000,20 +1882,10 @@ fn seeds_of_serenity_heal_by_the_casters_regeneration_when_cast() {
     // Give caster Heart of Tarrasque -> cast Seeds of Serenity at ally -> drop Heart -> ally
     // still receives far more healing than casting Seeds without Heart (regen snapshotted at cast!).
     let ally_gain = |with_heart_at_cast: bool| -> i32 {
-        let key = master_key_for_neutral(
-            0,
-            HeroId::SHADOW_FIEND,
-            1,
-            1,
-            "item_seeds_of_serenity",
-            None,
-            false,
-        );
         let (mut s, [rad, ally, _dire]) = TestServer::builder()
             .arena_defaults()
             .neutral_items(true)
             .seed(1)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
                 SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST + Vec2::from_ints(300, 0)),
@@ -2021,7 +1893,7 @@ fn seeds_of_serenity_heal_by_the_casters_regeneration_when_cast() {
             ])
             .build();
         s.hero(rad)
-            .craft_neutral_item(1, "item_seeds_of_serenity", None, false)
+            .equip_neutral(1, "item_seeds_of_serenity", None, false)
             .stop();
         if with_heart_at_cast {
             s.hero(rad).item("item_heart").item("item_heart");
@@ -2255,21 +2127,11 @@ fn stormcrafter_stays_quiet_while_its_carrier_is_out_of_the_world() {
     // Compare Stormcrafter zaps (6.0s cooldown) on nearby Dire while carrier stands normally vs
     // while banished out-of-world by Outworld Destroyer's Astral Imprisonment (4.0s duration)!
     let zaps = |banish: bool| -> usize {
-        let key = master_key_for_neutral(
-            0,
-            HeroId::OBSIDIAN_DESTROYER,
-            1,
-            3,
-            "item_stormcrafter",
-            None,
-            false,
-        );
         let (mut s, [od, dire]) = TestServer::builder()
             .arena_defaults()
             .immortal_heroes(true)
             .neutral_items(true)
             .seed(1)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::OBSIDIAN_DESTROYER)
                     .at(ARENA_WEST)
@@ -2279,7 +2141,7 @@ fn stormcrafter_stays_quiet_while_its_carrier_is_out_of_the_world() {
             ])
             .build();
         s.hero(od)
-            .craft_neutral_item(3, "item_stormcrafter", None, false)
+            .equip_neutral(3, "item_stormcrafter", None, false)
             .stop();
         s.hero(dire).stop();
         // Wait for one initial zap so the 6.0s cooldown starts cleanly, advance 4.5s, then test
@@ -2310,20 +2172,10 @@ fn stormcrafter_stays_quiet_while_its_carrier_is_out_of_the_world() {
 
 #[test]
 fn psychic_headband_pushes_an_ally_it_is_aimed_at() {
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        1,
-        2,
-        "item_psychic_headband",
-        None,
-        false,
-    );
     let (mut s, [rad, ally, _dire]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
             SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST + Vec2::from_ints(200, 0)),
@@ -2331,7 +2183,7 @@ fn psychic_headband_pushes_an_ally_it_is_aimed_at() {
         ])
         .build();
     s.hero(rad)
-        .craft_neutral_item(2, "item_psychic_headband", None, false)
+        .equip_neutral(2, "item_psychic_headband", None, false)
         .stop();
     s.hero(ally).stop();
     let p0 = s.view(ally).pos;
@@ -2351,24 +2203,10 @@ fn stonefeather_feathers_lengthen_and_rocks_shorten_a_forced_move() {
     // Compare Force Staff push distance on Radiant with no satchel vs Stonefeather Satchel
     // Feathers (default) vs Stones (toggled)!
     let push_dist = |satchel_mode: Option<bool>| -> i64 {
-        let key = master_key_for_neutral(
-            0,
-            HeroId::SHADOW_FIEND,
-            1,
-            1,
-            if satchel_mode.is_some() {
-                "item_stonefeather_satchel"
-            } else {
-                "item_chipped_vest"
-            },
-            None,
-            false,
-        );
         let (mut s, [rad, dire]) = TestServer::builder()
             .arena_defaults()
             .neutral_items(true)
             .seed(1)
-            .master_key(key)
             .seats([
                 SeatSpec::radiant(HeroId::SHADOW_FIEND).at(ARENA_WEST),
                 SeatSpec::dire(HeroId::SHADOW_FIEND)
@@ -2377,7 +2215,7 @@ fn stonefeather_feathers_lengthen_and_rocks_shorten_a_forced_move() {
             ])
             .build();
         s.hero(rad)
-            .craft_neutral_item(
+            .equip_neutral(
                 1,
                 if satchel_mode.is_some() {
                     "item_stonefeather_satchel"

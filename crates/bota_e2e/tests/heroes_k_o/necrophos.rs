@@ -280,7 +280,10 @@ fn heartstopper_aura_decays_hp_removal_pierces_bkb_ignores_ancients_breakable_an
     s.advance(secs(1.5));
     let loss_no_scep = hp_no_scep - s.view(foe).hp;
 
-    s.hero(necro).scepter().item("item_heart");
+    s.hero(necro)
+        .scepter()
+        .item("item_heart")
+        .set_pools(50, 100);
     s.hero(foe).refresh_hero(false, true);
     let hp_scep = s.view(foe).hp;
     s.advance(secs(1.5));

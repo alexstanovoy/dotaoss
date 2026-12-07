@@ -20,95 +20,78 @@ const NAMELESS: EntityId = EntityId {
     generation: 0,
 };
 
-fn sort_canonical<T: Debug>(items: &mut [T]) {
+fn zero_and_sort<T: Debug>(items: &mut [T], mut zero: impl FnMut(&mut T)) {
+    for item in items.iter_mut() {
+        zero(item);
+    }
     items.sort_by_cached_key(|item| format!("{item:?}"));
 }
 
 /// Normalizes an entire [`WorldView`] by zeroing per-team opaque [`EntityId`] handles across
-/// every collection (`units`, `players`, `projectiles`, `loot`, `aggro`, `teleports`, `runes`,
-/// `pools`, `tethers`) and canonically sorting handle-ordered collections.
-///
-/// Every non-handle field of `WorldView` and `PlayerView` (gold, XP, stash, kit, buyback,
-/// upgrades, ground zones, felled/planted trees, stock, talents, glyphs, clock, lairs, cheats,
-/// pause, relocate warnings, time-of-day overrides, etc.) is preserved verbatim for structural
-/// equality comparison.
+/// every collection and canonically sorting handle-ordered collections.
 #[must_use]
 pub fn without_handles(view: &WorldView) -> WorldView {
-    let mut normalized = view.clone();
-    for unit in &mut normalized.units {
-        unit.id = NAMELESS;
-        unit.control_host = unit.control_host.map(|_| NAMELESS);
-        for effect in &mut unit.effects {
-            effect.caster = effect.caster.map(|_| NAMELESS);
+    let mut norm = view.clone();
+    zero_and_sort(&mut norm.units, |u| {
+        u.id = NAMELESS;
+        u.control_host = u.control_host.map(|_| NAMELESS);
+        for e in &mut u.effects {
+            e.caster = e.caster.map(|_| NAMELESS);
         }
-        for order in &mut unit.queue {
-            order.visit_ids(&mut |id| *id = NAMELESS);
+        for o in &mut u.queue {
+            o.visit_ids(&mut |id| *id = NAMELESS);
         }
+    });
+    for p in &mut norm.players {
+        p.unit = p.unit.map(|_| NAMELESS);
     }
-    sort_canonical(&mut normalized.units);
-
-    for player in &mut normalized.players {
-        player.unit = player.unit.map(|_| NAMELESS);
-    }
-
-    for projectile in &mut normalized.projectiles {
-        projectile.id = NAMELESS;
-        projectile.source = projectile.source.map(|_| NAMELESS);
-        projectile.target = projectile.target.map(|_| NAMELESS);
-    }
-    sort_canonical(&mut normalized.projectiles);
-
-    for item in &mut normalized.loot {
-        item.id = NAMELESS;
-    }
-    sort_canonical(&mut normalized.loot);
-
-    for entry in &mut normalized.aggro {
-        entry.unit = NAMELESS;
-        entry.target = entry.target.map(|_| NAMELESS);
-        if let Some(swing) = &mut entry.swing {
-            swing.target = NAMELESS;
+    zero_and_sort(&mut norm.projectiles, |pr| {
+        (pr.id, pr.source, pr.target) = (
+            NAMELESS,
+            pr.source.map(|_| NAMELESS),
+            pr.target.map(|_| NAMELESS),
+        );
+    });
+    zero_and_sort(&mut norm.loot, |l| l.id = NAMELESS);
+    zero_and_sort(&mut norm.aggro, |a| {
+        a.unit = NAMELESS;
+        a.target = a.target.map(|_| NAMELESS);
+        if let Some(s) = &mut a.swing {
+            s.target = NAMELESS;
         }
-    }
-    sort_canonical(&mut normalized.aggro);
-
-    for tp in &mut normalized.teleports {
+    });
+    for tp in &mut norm.teleports {
         tp.building = NAMELESS;
     }
-
-    for rune in &mut normalized.runes {
-        rune.id = NAMELESS;
-    }
-    sort_canonical(&mut normalized.runes);
-
-    for pool in &mut normalized.pools {
-        pool.id = NAMELESS;
-    }
-    sort_canonical(&mut normalized.pools);
-
-    for tether in &mut normalized.tethers {
-        tether.id = NAMELESS;
-        tether.source = tether.source.map(|_| NAMELESS);
-        if let Some(head) = &mut tether.head {
-            head.caught = head.caught.map(|_| NAMELESS);
+    zero_and_sort(&mut norm.runes, |r| r.id = NAMELESS);
+    zero_and_sort(&mut norm.pools, |p| p.id = NAMELESS);
+    zero_and_sort(&mut norm.tethers, |t| {
+        t.id = NAMELESS;
+        t.source = t.source.map(|_| NAMELESS);
+        if let Some(h) = &mut t.head {
+            h.caught = h.caught.map(|_| NAMELESS);
         }
-    }
-    sort_canonical(&mut normalized.tethers);
-
-    normalized
+    });
+    norm
 }
 
 impl TestServer {
+    #[track_caller]
+    fn require_recorded(&self, op: &str) {
+        assert!(
+            self.recorded,
+            "bota_testkit: {op} requires `.with_replay_parity()` on ScenarioBuilder"
+        );
+    }
+
     /// Flushes recorded replay tape and packs `MatchStart` + all records into compressed `.brp`
     /// replay bytes via [`ReplayWriter::buffered`].
     #[track_caller]
     pub fn replay_bytes(&mut self) -> Vec<u8> {
-        let match_start = self.match_start.clone().expect(
-            "bota_testkit: replay export requires `.with_replay_parity()` on ScenarioBuilder",
-        );
+        self.require_recorded("replay export");
         self.recorded_tape.extend(self.local.take_records());
         let mut writer = ReplayWriter::buffered(None, false).expect("open buffered replay");
-        writer.record(&ReplayRecord::Msg(match_start));
+        writer.record(&ReplayRecord::Msg(self.match_start.clone()));
         for record in &self.recorded_tape {
             writer.record(record);
         }
@@ -155,18 +138,14 @@ impl TestServer {
         out
     }
 
-    /// Round-trips all recorded [`ReplayRecord`]s through wire framing once and projects them
-    /// simultaneously for every team in `teams`, keyed by internal tick for exact matching.
     #[track_caller]
     fn project_replay_views_by_tick(
         &mut self,
         teams: &[Team],
     ) -> Vec<(Team, BTreeMap<u32, WorldView>)> {
-        let match_start = self.match_start.clone().expect(
-            "bota_testkit: replay parity requires `.with_replay_parity()` on ScenarioBuilder",
-        );
+        self.require_recorded("replay parity");
         self.recorded_tape.extend(self.local.take_records());
-        let start_rec = ReplayRecord::Msg(match_start);
+        let start_rec = ReplayRecord::Msg(self.match_start.clone());
         let mut projectors: Vec<(Team, TeamProjector, BTreeMap<u32, WorldView>)> = teams
             .iter()
             .map(|&team| {
@@ -195,18 +174,15 @@ impl TestServer {
             .collect()
     }
 
-    /// Round-trips all recorded [`ReplayRecord`]s through wire framing (`encode_frame_to_vec`
-    /// -> `FrameReader`) and projects them for `team` via [`TeamProjector`], keyed by elapsed
-    /// simulation [`Duration`].
+    /// Round-trips all recorded [`ReplayRecord`]s through wire framing and projects them for
+    /// `team` via [`TeamProjector`], keyed by elapsed simulation [`Duration`].
     #[track_caller]
     pub fn project_replay_views(&mut self, team: Team) -> BTreeMap<Duration, WorldView> {
         let rate = self.tick_rate();
-        let by_tick = self
-            .project_replay_views_by_tick(&[team])
+        self.project_replay_views_by_tick(&[team])
             .pop()
             .expect("single team projection")
-            .1;
-        by_tick
+            .1
             .into_iter()
             .map(|(t, view)| (ticks_to_duration(t, rate), view))
             .collect()
@@ -312,7 +288,7 @@ impl TestServer {
     }
 
     /// Asserts full handle-normalized live-vs-replay parity since `mark` for every team present
-    /// in the match (Radiant and/or Dire), encoding and decoding the recorded tape once.
+    /// in the match, encoding and decoding the recorded tape once.
     #[track_caller]
     pub fn assert_all_replay_parity_since(&mut self, mark: Checkpoint) {
         let teams: Vec<Team> = [Team::Radiant, Team::Dire]

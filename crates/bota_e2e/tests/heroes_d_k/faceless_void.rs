@@ -867,8 +867,8 @@ fn chronosphere_freezes_owned_courier_and_ward_without_hastening_them() {
     s.hero(fv)
         .use_item_on(ItemId::OBSERVER_WARD, arena_offset(0, 100))
         .until_cast();
-    let ward = s.controlled_unit(fv, |u| u.team == Team::Radiant && u.kind == UnitKind::Ward);
-    let courier = s.controlled_unit(fv, |u| {
+    let ward = s.require_unit(fv, |u| u.team == Team::Radiant && u.kind == UnitKind::Ward);
+    let courier = s.require_unit(fv, |u| {
         u.team == Team::Radiant && u.kind == UnitKind::Courier
     });
     s.unit(courier).at(arena_east(100)).stop();

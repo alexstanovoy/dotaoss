@@ -18,9 +18,7 @@ use bota_proto::{
     decode_payload, encode_frame_to_vec,
 };
 use bota_replay::project::TeamProjector;
-use bota_testkit::{
-    ARENA_WEST, SeatSpec, TestServer, assert_duration_approx, master_key_for_neutral, ms, secs,
-};
+use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, assert_duration_approx, ms, secs};
 
 const FAR_FOG: Vec2 = Vec2::from_ints(2000, 14000);
 
@@ -758,11 +756,9 @@ fn s09_21_shivas_guard_arctic_blast_vision_follows_caster() {
 fn s09_22_witchbane_dormant_curio_preserves_5_2_percent_max_mana_damage() {
     let witchbane = item_by_key("item_heavy_blade").expect("item_heavy_blade");
     let seed = 1u64;
-    let key = master_key_for_neutral(0, HeroId::AXE, seed, 4, witchbane, None, true);
     let (mut s, [axe, lion]) = TestServer::builder()
         .arena_defaults()
         .seed(seed)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
             SeatSpec::dire(HeroId::LION)
@@ -777,7 +773,7 @@ fn s09_22_witchbane_dormant_curio_preserves_5_2_percent_max_mana_damage() {
         .build();
     s.hold_and_disarm_all(&[lion], secs(30.0));
     s.hero(axe).hold();
-    s.hero(axe).craft_neutral_item(4, witchbane, None, true);
+    s.hero(axe).equip_neutral(4, witchbane, None, true);
     s.advance(ms(100));
 
     let max_mana = s.view(lion).max_mana;
@@ -896,19 +892,9 @@ fn s09_26_shadowraze_shard_with_debuff_amp_does_not_panic_server() {
     let artifact = item_by_key("item_heavy_blade").expect("item_heavy_blade");
     let timeless = item_by_key("item_enhancement_timeless").expect("item_enhancement_timeless");
     let seed = 1u64;
-    let key = master_key_for_neutral(
-        0,
-        HeroId::SHADOW_FIEND,
-        seed,
-        4,
-        artifact,
-        Some(timeless),
-        false,
-    );
     let (mut s, [sf, axe]) = TestServer::builder()
         .arena_defaults()
         .seed(seed)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::SHADOW_FIEND)
                 .at(ARENA_WEST)
@@ -919,8 +905,7 @@ fn s09_26_shadowraze_shard_with_debuff_amp_does_not_panic_server() {
         ])
         .build();
     s.hold_and_disarm_all(&[sf, axe], secs(30.0));
-    s.hero(sf)
-        .craft_neutral_item(4, artifact, Some(timeless), false);
+    s.hero(sf).equip_neutral(4, artifact, Some(timeless), false);
     s.hero(sf).at(ARENA_WEST).face_toward(axe).hold();
 
     s.hero(sf).cast(AbilityId::RAZE_NEAR).until_cast();

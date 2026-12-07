@@ -429,6 +429,7 @@ fn relocate_global_return_fountain_warning_leash_banish_creep_and_duel() {
     sl.hero(iol)
         .cast_on(AbilityId::WISP_RELOCATE, dst)
         .until_cast_within(secs(1.0));
+    sl.advance(secs(0.5));
     sl.hero(slark)
         .face_toward(iol)
         .cast(AbilityId::POUNCE)
@@ -577,7 +578,7 @@ fn wisp_reset_hero_crowded_draft_and_mutual_tether_tempest_double() {
         )
         .until_cast_within(secs(1.0));
     let main_id = mt.view(iom).id;
-    let double = mt.controlled_unit(iom, |u| {
+    let double = mt.require_unit(iom, |u| {
         u.id != main_id && u.hero == Some(HeroId::WISP) && !u.is_illusion
     });
     mt.unit(double).stop();

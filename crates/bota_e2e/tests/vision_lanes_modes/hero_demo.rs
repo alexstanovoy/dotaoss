@@ -376,9 +376,9 @@ fn hero_demo_created_hero_shared_control_abilities_unlearn_removal_cleanup_and_p
         .use_item(ItemId::MANTA)
         .until_cast();
     s.wait_until(secs(0.5), "Manta illusions spawn", |srv| {
-        !srv.controlled_units(p1, |u| u.is_illusion).is_empty()
+        !srv.find_units(p1, |u| u.is_illusion).is_empty()
     });
-    let illu = s.controlled_units(p1, |u| u.is_illusion)[0];
+    let illu = s.find_units(p1, |u| u.is_illusion)[0];
     let p1_lvl0 = s.player(p1).level;
     s.unit(illu)
         .try_order(Order::Cheat {
@@ -513,7 +513,7 @@ fn hero_demo_panel_towers_swap_dummy_change_hero_creeps_runes_neutrals_and_meepo
         kind: UnitKind::CreepMelee,
         tier: CreepTier::Normal,
     });
-    let shared_creep = s.controlled_unit(hero, |u| u.kind == UnitKind::CreepMelee);
+    let shared_creep = s.require_unit(hero, |u| u.kind == UnitKind::CreepMelee);
     s.demo_creeps(true);
     assert!(s.lane_creeps(hero, Team::Radiant).len() >= 4);
     s.demo_creeps(false);
@@ -527,7 +527,7 @@ fn hero_demo_panel_towers_swap_dummy_change_hero_creeps_runes_neutrals_and_meepo
     s.hero(hero).demo_spawn_unit(DemoUnit::Neutral {
         id: NeutralKind::CentaurKhan.id(),
     });
-    let centaur = s.controlled_unit(hero, |u| {
+    let centaur = s.require_unit(hero, |u| {
         u.neutral_creep == Some(NeutralKind::CentaurKhan.id())
     });
     assert!(!s.unit_view(centaur).abilities.is_empty());
@@ -563,11 +563,11 @@ fn hero_demo_panel_towers_swap_dummy_change_hero_creeps_runes_neutrals_and_meepo
     let meepo = s.spawn_created_hero(hero, HeroId::MEEPO, false, rules::DEMO_LANE_CORNERS[1]);
     s.unit(meepo).level(6).learn(AbilityId::DIVIDED_WE_STAND, 1);
     s.wait_until(secs(1.0), "Meepo clone spawns", |srv| {
-        srv.controlled_units(hero, |u| u.hero == Some(HeroId::MEEPO))
+        srv.find_units(hero, |u| u.hero == Some(HeroId::MEEPO))
             .len()
             >= 2
     });
-    for clone in s.controlled_units(hero, |u| u.hero == Some(HeroId::MEEPO)) {
+    for clone in s.find_units(hero, |u| u.hero == Some(HeroId::MEEPO)) {
         assert!(
             s.server_admission(
                 hero,

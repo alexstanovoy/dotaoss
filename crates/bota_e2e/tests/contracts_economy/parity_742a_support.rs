@@ -11,9 +11,7 @@ use bota_proto::{
     AbilityId, AbilitySlot, Cheat, EffectId, EntityId, EventKind, Fixed, HeroId, ItemId, ItemSlot,
     Order, RejectReason, RulePreset, RuneSet, StatusFlags, Target, Team, UnitView, Vec2, WorldView,
 };
-use bota_testkit::{
-    Checkpoint, SeatHandle, SeatSpec, TestServer, master_key_for_neutral, ms, secs,
-};
+use bota_testkit::{Checkpoint, SeatHandle, SeatSpec, TestServer, ms, secs};
 
 /// Open, flat, tower-free Radiant/Dire arena on the Dota map (far from fountains & towers).
 pub const ARENA_A: Vec2 = Vec2::from_ints(8000, 5000);
@@ -206,16 +204,6 @@ impl ParityWire {
         enchantment_key: Option<&str>,
         all_vision: bool,
     ) -> Self {
-        let ench = enchantment_key.map(item);
-        let key = master_key_for_neutral(
-            seat as u8,
-            picks[seat].1,
-            7,
-            target_tier,
-            item(artifact_key),
-            ench,
-            false,
-        );
         let pos = Self::arena_positions(picks);
         let specs: Vec<SeatSpec> = picks
             .iter()
@@ -226,7 +214,6 @@ impl ParityWire {
             .map(DOTA_ID)
             .preset(RulePreset::Default)
             .seed(7)
-            .master_key(key)
             .no_creeps()
             .neutral_items(true)
             .immortal_heroes(false)
@@ -240,31 +227,17 @@ impl ParityWire {
         w
     }
 
-    /// Builds a Group B (`SoloMid`) match with a `master_key` that guarantees `seat` can craft
-    /// `(tier, artifact_key, enchantment_key)` when `craft_neutral` is called (either immediately
-    /// or after measuring a baseline).
     pub fn with_immortal_for_neutral(
         picks: &[(Team, HeroId)],
         immortal_heroes: bool,
-        seat: usize,
-        tier: u8,
-        artifact_key: &str,
-        enchantment_key: Option<&str>,
+        _seat: usize,
+        _tier: u8,
+        _artifact_key: &str,
+        _enchantment_key: Option<&str>,
     ) -> Self {
-        let key = master_key_for_neutral(
-            seat as u8,
-            picks[seat].1,
-            7,
-            tier,
-            item(artifact_key),
-            enchantment_key.map(item),
-            false,
-        );
-        Self::with_immortal_key(picks, immortal_heroes, 7, key)
+        Self::with_immortal(picks, immortal_heroes)
     }
 
-    /// Builds a Group C (`SoloMid`, no initial teleport) match and crafts `(tier, artifact_key)`
-    /// strictly over wire `Order::CraftNeutral`.
     pub fn with_neutral_artifact_seeded(
         picks: &[(Team, HeroId)],
         seat: usize,
@@ -272,16 +245,7 @@ impl ParityWire {
         artifact_key: &str,
         all_vision: bool,
     ) -> Self {
-        let key = master_key_for_neutral(
-            seat as u8,
-            picks[seat].1,
-            7,
-            tier,
-            item(artifact_key),
-            None,
-            false,
-        );
-        let mut w = Self::seeded_key(picks, true, all_vision, 7, key);
+        let mut w = Self::seeded(picks, true, all_vision, 7);
         w.craft_neutral(seat, tier, artifact_key, None);
         w.clear_facts();
         w
@@ -296,7 +260,7 @@ impl ParityWire {
         enchantment_key: Option<&str>,
     ) {
         self.step_mark = self.srv.checkpoint();
-        self.srv.hero(self.seats[seat]).craft_neutral_item(
+        self.srv.hero(self.seats[seat]).equip_neutral(
             tier,
             item(artifact_key),
             enchantment_key.map(item),

@@ -54,7 +54,7 @@ fn puck_spawn_stats_and_puckish_disjoint_heals_hp_and_mana() {
     );
 
     // Disjointing a tower attack projectile does NOT trigger Puckish heal.
-    let tower = s.find_tower(puck, Team::Dire, false).0;
+    let tower = s.tower(puck, Team::Dire, 1, 1);
     let t_pos = s.unit_view(tower).pos;
     s.hero(puck)
         .at(t_pos + Vec2::from_ints(-450, 0))

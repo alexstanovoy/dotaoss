@@ -314,7 +314,7 @@ fn techies_shard_mad_barrel_focused_detonate_and_reset_cleanup() {
             .try_ability(AbilityId::FOCUSED_DETONATE)
             .is_some()
     });
-    let barrel = s.controlled_unit(hero, |u| {
+    let barrel = s.require_unit(hero, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::MUTUALLY_ASSURED_DESTRUCTION))
     });
 
@@ -490,7 +490,7 @@ fn techies_drafted_body_can_plant_and_detonate_through_projected_slots() {
             .try_ability(AbilityId::FOCUSED_DETONATE)
             .is_some()
     });
-    let barrel = s.controlled_unit(hero, |u| {
+    let barrel = s.require_unit(hero, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::MUTUALLY_ASSURED_DESTRUCTION))
     });
 
@@ -706,7 +706,7 @@ fn reactive_tazer_can_target_allied_spirit_bear_creep_hero() {
         ])
         .build();
     s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
-    let bear = s.controlled_unit(ld, |u| {
+    let bear = s.require_unit(ld, |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::SPIRIT_BEAR))
     });
     s.hero(hero)

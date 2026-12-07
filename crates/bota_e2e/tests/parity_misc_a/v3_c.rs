@@ -92,14 +92,14 @@ fn through_the_realm_cannot_pull_dazzles_rooted_body() {
         .cast_on(AbilityId::NOTHL_PROJECTION, Vec2::from_ints(8400, 5000))
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.0), "Nothl body exists", |srv| {
-        srv.try_controlled_unit(dazzle, |u| {
+        srv.find_unit(dazzle, |u| {
             u.effects
                 .iter()
                 .any(|e| e.id == EffectId::NOTHL_PROJECTION_BODY)
         })
         .is_some()
     });
-    let body = s.controlled_unit(dazzle, |u| {
+    let body = s.require_unit(dazzle, |u| {
         u.effects
             .iter()
             .any(|e| e.id == EffectId::NOTHL_PROJECTION_BODY)
@@ -405,7 +405,7 @@ fn destroying_a_tombstone_gives_no_experience() {
     s.hero(und)
         .cast_on(AbilityId::TOMBSTONE, ARENA_WEST + Vec2::from_ints(500, 0))
         .until_cast_within(secs(1.0));
-    let stone = s.controlled_unit(und, |u| {
+    let stone = s.require_unit(und, |u| {
         u.owner == Some(SlotId(0)) && u.kind == UnitKind::WardCombat
     });
     let xp_before = s.player(sven).xp;
@@ -588,7 +588,7 @@ fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
         .cast(AbilityId::PRIMAL_SPLIT)
         .until_cast_within(secs(1.5));
     s.wait_until(secs(1.5), "Fire Brewling spawned", |srv| {
-        srv.try_controlled_unit(brew, |u| {
+        srv.find_unit(brew, |u| {
             u.owner == Some(SlotId(0)) && u.abilities.iter().any(|a| a.id == AbilityId::CINDER_DASH)
         })
         .is_some()
@@ -706,7 +706,7 @@ fn fire_brewling_attack_speed(brawler: u8) -> i32 {
         .cast(AbilityId::PRIMAL_SPLIT)
         .until_cast_within(secs(1.5));
     s.wait_until(secs(1.5), "Fire Brewling", |srv| {
-        srv.try_controlled_unit(brew, |u| {
+        srv.find_unit(brew, |u| {
             u.owner == Some(SlotId(0)) && u.abilities.iter().any(|a| a.id == AbilityId::CINDER_DASH)
         })
         .is_some()
@@ -741,7 +741,7 @@ fn earth_element_resists_eighty_percent_of_thunder_clap_slow() {
         .cast(AbilityId::PRIMAL_SPLIT)
         .until_cast_within(secs(1.5));
     s.wait_until(secs(1.5), "Earth Brewling", |srv| {
-        srv.try_controlled_unit(b1, |u| {
+        srv.find_unit(b1, |u| {
             u.owner == Some(SlotId(0))
                 && u.abilities.iter().any(|a| a.id == AbilityId::EARTH_ELEMENT)
         })
@@ -925,7 +925,7 @@ fn demon_zeal_reaches_a_conjure_image_made_after_the_cast() {
         .until_cast_within(secs(1.0));
     s.advance(secs(0.5));
     let main_id = s.view(tb).id;
-    let img = s.controlled_unit(tb, |u| {
+    let img = s.require_unit(tb, |u| {
         u.id != main_id
             && u.hero == Some(HeroId::TERRORBLADE)
             && u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
@@ -1209,7 +1209,7 @@ fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
     s.hero(ld)
         .cast(AbilityId::SPIRIT_BEAR)
         .until_cast_within(secs(1.0));
-    let bear = s.controlled_unit(ld, |u| {
+    let bear = s.require_unit(ld, |u| {
         u.abilities
             .iter()
             .any(|a| a.id == AbilityId::SPIRIT_BEAR_RETURN)

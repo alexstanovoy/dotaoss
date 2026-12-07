@@ -452,7 +452,7 @@ fn a_drafted_meepo_clone_carries_its_own_natural_order() {
         .build();
     s.hero(foe).disarm_self(secs(10.0));
 
-    let clone = s.controlled_unit(axe, |u| {
+    let clone = s.require_unit(axe, |u| {
         u.team == Team::Radiant && u.id != s.view(axe).id && u.kind == UnitKind::Hero
     });
     assert_eq!(

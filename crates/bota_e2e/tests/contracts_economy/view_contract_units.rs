@@ -12,9 +12,7 @@ use bota_proto::{
     Inflictor, ItemId, MapRuleSource, ModifierSpec, ObjectiveKind, ObjectiveSet, Order, RulePreset,
     RuneKind, StatusFlags, Target, Team, UnitActionPhase, UnitKind, UnitView, Vec2,
 };
-use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, master_key_for_neutral, ms, neutral_tier_of, secs,
-};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, neutral_tier_of, secs};
 
 fn effect_inflictor(unit: &UnitView, id: EffectId) -> Option<Inflictor> {
     unit.effects.iter().find(|e| e.id == id)?.inflictor
@@ -602,21 +600,17 @@ fn barriers_typed_consumption_pipe_safety_bubble_privacy_and_replay_parity() {
     // 2) Safety Bubble neutral artifact is an own-side-only barrier (hidden from enemy live & replay).
     let bubble = item_by_key("item_safety_bubble").expect("item_safety_bubble");
     let tier = neutral_tier_of(bubble).expect("Safety Bubble tier");
-    let key = master_key_for_neutral(1, HeroId::AXE, 7, tier, bubble, None, false);
     let (mut srv_sb, [own_sb, foe_sb]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(7)
-        .master_key(key)
         .with_replay_parity()
         .seats([
             SeatSpec::radiant(HeroId::PUDGE).at(ARENA_WEST),
             SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(120, 0)),
         ])
         .build();
-    srv_sb
-        .hero(foe_sb)
-        .craft_neutral_item(tier, bubble, None, false);
+    srv_sb.hero(foe_sb).equip_neutral(tier, bubble, None, false);
     let mark_sb = srv_sb.checkpoint();
     srv_sb.wait_until(secs(6.0), "Safety Bubble charges full", |s| {
         s.view(foe_sb)

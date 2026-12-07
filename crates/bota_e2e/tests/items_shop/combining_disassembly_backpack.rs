@@ -1066,7 +1066,7 @@ fn shared_cooldowns_ground_half_rate_inventory_only_items_and_spirit_bear() {
 
     // 4. Spirit Bear active inventory ticks cooldowns & recharges at full 1.0x rate!
     s.hero(hero).cast(AbilityId::SPIRIT_BEAR).until_completed();
-    let bear = s.controlled_unit(hero, |u| {
+    let bear = s.require_unit(hero, |u| {
         u.summoned_by == Some(bota_proto::Inflictor::Ability(AbilityId::SPIRIT_BEAR))
     });
     let bear_pos = s.unit_view(bear).pos;

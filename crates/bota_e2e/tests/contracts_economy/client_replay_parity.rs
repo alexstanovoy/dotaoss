@@ -17,9 +17,7 @@ use bota_proto::{
     Order, PlayerId, RejectReason, ServerMsg, SlotId, Target, Team, TickMode, UnitKind, Vec2,
 };
 use bota_replay::project::project_view_for_team;
-use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, master_key_for_neutral, ms, neutral_tier_of, secs,
-};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, neutral_tier_of, secs};
 
 struct ScriptedTransport {
     inbound: VecDeque<ServerMsg>,
@@ -620,16 +618,13 @@ fn bot_actions_tracks_queued_ability_without_false_completion_and_tracks_neutral
     // 2) S09-44: BotAction::ordinary + BotActions tracking real crafted ItemSlot::NEUTRAL activation.
     let artifact = item_by_key("item_metamorphic_mandible").expect("item_metamorphic_mandible");
     let tier = neutral_tier_of(artifact).expect("neutral tier for metamorphic mandible");
-    let key = master_key_for_neutral(0, HeroId::AXE, 7, tier, artifact, None, false);
     let (mut srv2, [axe]) = TestServer::builder()
         .no_creeps()
         .neutral_items(true)
         .seed(7)
-        .master_key(key)
         .seats([SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST)])
         .build();
-    srv2.hero(axe)
-        .craft_neutral_item(tier, artifact, None, false);
+    srv2.hero(axe).equip_neutral(tier, artifact, None, false);
 
     let axe_id = srv2.view(axe).id;
     let order = Order::Use {

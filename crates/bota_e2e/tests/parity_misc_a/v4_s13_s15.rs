@@ -15,7 +15,7 @@ use bota_proto::{
     WorldView,
 };
 use bota_replay::project::TeamProjector;
-use bota_testkit::{ScenarioBuilder, SeatSpec, arena_east, master_key_for_neutral, ms, secs};
+use bota_testkit::{ScenarioBuilder, SeatSpec, arena_east, ms, secs};
 
 const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
 const MID_OPEN: Vec2 = Vec2::from_ints(9000, 9000);
@@ -239,7 +239,7 @@ fn s13_05_mars_spear_of_mars_impales_spirit_bear() {
         ])
         .build();
     s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
-    let bear = s.controlled_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    let bear = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
     let bear_pos = s.unit_view(bear).pos;
     s.hero(ld).at(ARENA + Vec2::from_ints(0, 800)).stop();
     let dir = Vec2::from_ints(
@@ -370,7 +370,7 @@ fn s13_08_hoodwink_sharpshooter_stops_on_spirit_bear_for_full_damage() {
         ])
         .build();
     s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
-    let bear = s.controlled_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    let bear = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
     let bpos = s.unit_view(bear).pos;
     let dx = bpos.x.to_int() - ARENA.x.to_int();
     let dy = bpos.y.to_int() - ARENA.y.to_int();
@@ -1350,7 +1350,7 @@ fn s14_09_night_stalker_midnight_feast_cannot_target_creep_hero_spirit_bear() {
         .build();
     s.time_of_day(true);
     s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
-    let bear_dire = s.controlled_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    let bear_dire = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
     let bear_for_ns = s
         .view_of(ns)
         .units()
@@ -1920,7 +1920,7 @@ fn s15_05_and_06_enigma_eidolon_l4_stats_and_splits_while_enigma_dead() {
         .cast_on(Ab::DEMONIC_CONVERSION, arena_east(120))
         .until_cast();
     s.advance(ms(100));
-    let eidolons = s.controlled_units(enigma, |u| {
+    let eidolons = s.find_units(enigma, |u| {
         u.team == Team::Radiant && u.kind == UnitKind::Summon
     });
     assert_eq!(eidolons.len(), 3);
@@ -2107,7 +2107,7 @@ fn s15_12_and_13_terrorblade_dark_unity_break_and_spirit_bear_reflection_sunder(
         ])
         .build();
     s.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();
-    let ill = s.controlled_unit(tb, |u| u.is_illusion);
+    let ill = s.require_unit(tb, |u| u.is_illusion);
     s.wait_for_unit_effect(ill, Ef::DARK_UNITY, secs(1.0));
     s.hero(pa).cast(Ab::FAN_OF_KNIVES).until_cast();
     s.wait_for_status(tb, StatusFlags::BROKEN, secs(1.0));
@@ -2209,13 +2209,11 @@ fn s15_14_treant_eyes_in_the_forest_awards_50_gold_bounty_when_destroyed() {
 fn s15_15_vile_phial_toxic_tincture_scales_heal_reduction_by_illusion_potency() {
     // Pick a non-negative-damage Tier 3 enchantment (avoid Greedy's -70 bonus_damage at L1).
     let ench = Some(bota_proto::ItemId(176));
-    let key = master_key_for_neutral(0, HeroId::TERRORBLADE, 7, 3, "item_vile_phial", ench, false);
     let (mut s, [tb, axe]) = ScenarioBuilder::new()
         .arena_defaults()
         .all_vision(true)
         .neutral_items(true)
         .seed(7)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::TERRORBLADE)
                 .at(arena_east(-1500))
@@ -2228,11 +2226,10 @@ fn s15_15_vile_phial_toxic_tincture_scales_heal_reduction_by_illusion_potency() 
         ])
         .build();
     s.hero(axe).control(axe, ControlKind::Disarm, secs(15.0));
-    s.hero(tb)
-        .craft_neutral_item(3, "item_vile_phial", ench, false);
+    s.hero(tb).equip_neutral(3, "item_vile_phial", ench, false);
     s.hero(tb).at(ARENA).stop();
     s.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();
-    let ill = s.controlled_unit(tb, |u| u.is_illusion);
+    let ill = s.require_unit(tb, |u| u.is_illusion);
     assert_eq!(
         s.unit_view(ill).neutral.map(|n| n.artifact),
         item_by_key("item_vile_phial"),
@@ -2318,20 +2315,18 @@ fn s15_16_forest_troll_high_priest_heal_amp_aura_outgoing_only_not_hp_regen() {
 
 #[test]
 fn s15_17_stormcrafter_bottled_lightning_emits_stormcrafter_item_proc() {
-    let key = master_key_for_neutral(0, HeroId::AXE, 7, 3, "item_stormcrafter", None, false);
     let (mut s, [axe, _sven]) = ScenarioBuilder::new()
         .arena_defaults()
         .all_vision(true)
         .neutral_items(true)
         .seed(7)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::AXE).at(ARENA),
             SeatSpec::dire(HeroId::SVEN).at(arena_east(300)),
         ])
         .build();
     s.hero(axe)
-        .craft_neutral_item(3, "item_stormcrafter", None, false);
+        .equip_neutral(3, "item_stormcrafter", None, false);
     let m0 = s.checkpoint();
     s.wait_until(secs(7.0), "Stormcrafter emits ItemProc", |s| {
         s.events_for(axe)

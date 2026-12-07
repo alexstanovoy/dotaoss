@@ -18,7 +18,8 @@ fn underlord_spawn_stats_and_raid_boss_innate() {
     assert_eq!(v.attack_range, Fixed::from_int(200));
 
     // Real TP Scroll completion triggers Raid Boss (+10% MS -> 319 and Physical Barrier).
-    let (_tower, tower_pos) = s.find_tower(ul, Team::Radiant, true);
+    let tower = s.tower(ul, Team::Radiant, 1, 1);
+    let tower_pos = s.unit_view(tower).pos;
     s.hero(ul)
         .refresh_hero(true, false)
         .use_item_on(ItemId::TOWN_PORTAL_SCROLL, tower_pos);
@@ -199,7 +200,7 @@ fn dark_portal_requires_interaction_and_pits_only_the_far_end() {
     assert!(s.view(ul).channel.is_none());
 
     // Find near portal endpoint in world view; interact -> channels -> stop cancels -> re-interact warps.
-    let near_portal = s.controlled_unit(ul, |u| {
+    let near_portal = s.require_unit(ul, |u| {
         u.team == Team::Radiant && u.kind == UnitKind::TwinGate && dist_units(u.pos, start) < 400
     });
     s.hero(ul).order(Order::Move {
@@ -232,7 +233,7 @@ fn dark_portal_fountain_shortcut_and_death_remove_both_endpoints() {
         .cast(Ab::DARK_PORTAL)
         .until_cast();
     let fountain = s.map_fountains()[0];
-    let portals = s.controlled_units(ul, |u| {
+    let portals = s.find_units(ul, |u| {
         u.team == Team::Radiant && u.kind == UnitKind::TwinGate
     });
     assert_eq!(portals.len(), 2);
@@ -247,7 +248,7 @@ fn dark_portal_fountain_shortcut_and_death_remove_both_endpoints() {
     // Fiend's Gate portals stay open when Underlord dies.
     s.hero(ul).suicide();
     assert_eq!(
-        s.controlled_units(ul, |u| u.team == Team::Radiant
+        s.find_units(ul, |u| u.team == Team::Radiant
             && u.kind == UnitKind::TwinGate)
             .len(),
         2
@@ -274,7 +275,7 @@ fn underlord_reset_hero_clears_zones_portals_and_sourced_modifiers() {
     s.advance(ms(70));
     assert!(s.view_of(ul).ground_zones.is_empty());
     assert!(
-        s.controlled_units(ul, |u| u.team == Team::Radiant
+        s.find_units(ul, |u| u.team == Team::Radiant
             && u.kind == UnitKind::TwinGate)
             .is_empty()
     );

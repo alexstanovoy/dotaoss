@@ -5,9 +5,7 @@ use bota_proto::{
     AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, ModifierSpec,
     ReplayRecord, ServerMsg, StatusFlags, Team, UnitKind, Vec2,
 };
-use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, master_key_for_neutral, ms, secs,
-};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, ms, secs};
 
 // ============================================================================
 // shard_01 (4 tests)
@@ -132,13 +130,13 @@ fn arc_warden_tempest_double_cannot_proc_skull_basher() {
         .cast_on(AbilityId::TEMPEST_DOUBLE, Vec2::from_ints(8100, 5000));
     let arc_id = s.view(arc).id;
     s.wait_until(secs(1.5), "Tempest Double spawned", |srv| {
-        srv.try_controlled_unit(arc, |u| {
+        srv.find_unit(arc, |u| {
             u.hero == Some(HeroId::ARC_WARDEN) && u.id != arc_id
         })
         .is_some()
     });
     s.hero(arc).stop();
-    let clone = s.controlled_unit(arc, |u| {
+    let clone = s.require_unit(arc, |u| {
         u.hero == Some(HeroId::ARC_WARDEN) && u.id != arc_id
     });
     s.unit(clone).apply_modifier(
@@ -357,12 +355,10 @@ fn bloodslinger_records_its_health_cost_as_self_hp_removal() {
 #[test]
 fn chipped_vest_returns_muertas_magical_attack_as_magical_damage() {
     let vest = item_by_key("item_chipped_vest").unwrap();
-    let mk = master_key_for_neutral(1, HeroId::AXE, 7, 1, vest, None, false);
     let (mut s, [muerta, axe]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(7)
-        .master_key(mk)
         .seats([
             SeatSpec::radiant(HeroId::MUERTA)
                 .at(ARENA_WEST)
@@ -371,7 +367,7 @@ fn chipped_vest_returns_muertas_magical_attack_as_magical_damage() {
             SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(200, 0)),
         ])
         .build();
-    s.hero(axe).craft_neutral_item(1, vest, None, false);
+    s.hero(axe).equip_neutral(1, vest, None, false);
     s.hero(muerta)
         .cast(AbilityId::PIERCE_THE_VEIL)
         .until_effect(muerta, EffectId::PIERCE_THE_VEIL);
@@ -420,11 +416,11 @@ fn devastator_tower_attack() -> (
             SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
         ])
         .build();
-    let tower_dire_h = s.controlled_unit(axe, |u| {
+    let tower_dire_h = s.require_unit(axe, |u| {
         u.kind == UnitKind::Tower && u.team == Team::Dire && u.pos == tower_pos
     });
     let initial_mr = s.unit_view(tower_dire_h).magic_resist;
-    let tower_rad = s.controlled_unit(drow, |u| u.kind == UnitKind::Tower && u.pos == tower_pos);
+    let tower_rad = s.require_unit(drow, |u| u.kind == UnitKind::Tower && u.pos == tower_pos);
     let mark = s.checkpoint();
     s.hero(drow).attack(tower_rad);
     s.wait_until(secs(3.0), "normal attack hit tower", |srv| {
@@ -716,12 +712,12 @@ fn grimstroke_dark_portrait_uses_half_potency_for_the_cloned_diffusal_blade() {
         .cast_on(AbilityId::DARK_PORTRAIT, axe)
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.5), "Dark Portrait illusion", |srv| {
-        srv.try_controlled_unit(grim, |u| {
+        srv.find_unit(grim, |u| {
             u.team == Team::Radiant && u.hero == Some(HeroId::AXE)
         })
         .is_some()
     });
-    let illu = s.controlled_unit(grim, |u| {
+    let illu = s.require_unit(grim, |u| {
         u.team == Team::Radiant && u.hero == Some(HeroId::AXE)
     });
     let before = s.view(sven).mana;
@@ -752,12 +748,12 @@ fn furion_treant_includes_hero_bonus_in_the_same_physical_attack() {
         .cast_on(AbilityId::FORCE_OF_NATURE, tree)
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.0), "Treant summoned", |srv| {
-        srv.try_controlled_unit(np, |u| {
+        srv.find_unit(np, |u| {
             u.team == Team::Radiant && u.kind == UnitKind::Summon
         })
         .is_some()
     });
-    let treant = s.controlled_unit(np, |u| {
+    let treant = s.require_unit(np, |u| {
         u.team == Team::Radiant && u.kind == UnitKind::Summon
     });
     let mark = s.checkpoint();
@@ -843,7 +839,7 @@ fn kunkka_admirals_rum_triggers_when_a_tower_hit_crosses_the_threshold() {
             SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
         ])
         .build();
-    let tower = s.controlled_unit(kunkka, |u| {
+    let tower = s.require_unit(kunkka, |u| {
         u.kind == UnitKind::Tower && u.team == Team::Dire && u.pos == tower_pos
     });
     s.hero(kunkka).set_pools(66, 100);
@@ -1008,12 +1004,10 @@ fn hydras_breath_split_projectile_applies_miasma_to_the_secondary_target() {
 #[test]
 fn infused_raindrop_does_not_spend_charges_on_jidi_pollen_bag_hp_removal() {
     let bag = item_by_key("item_jidi_pollen_bag").unwrap();
-    let mk = master_key_for_neutral(0, HeroId::AXE, 7, 2, bag, None, false);
     let (mut s, [axe, sven]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(7)
-        .master_key(mk)
         .seats([
             SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
             SeatSpec::dire(HeroId::UNDYING)
@@ -1032,7 +1026,7 @@ fn infused_raindrop_does_not_spend_charges_on_jidi_pollen_bag_hp_removal() {
         .cast(AbilityId::FLESH_GOLEM)
         .until_effect(sven, EffectId::FLESH_GOLEM);
     s.hero(sven).set_pools(100, 100);
-    s.hero(axe).craft_neutral_item(2, bag, None, false);
+    s.hero(axe).equip_neutral(2, bag, None, false);
     let charges_before = s.view(sven).item("item_infused_raindrop").charges;
     let mark = s.checkpoint();
     s.hero(axe).use_neutral();
@@ -1054,18 +1048,16 @@ fn infused_raindrop_does_not_spend_charges_on_jidi_pollen_bag_hp_removal() {
 fn imp_claw_critical_multiplier_includes_dormant_curio_potency() {
     let crit_dmg = |curio: bool| -> i32 {
         let claw = item_by_key("item_imp_claw").unwrap();
-        let mk = master_key_for_neutral(0, HeroId::AXE, 7, 2, claw, None, curio);
         let (mut s, [axe, sven]) = TestServer::builder()
             .arena_defaults()
             .neutral_items(true)
             .seed(7)
-            .master_key(mk)
             .seats([
                 SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
                 SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(110, 0)),
             ])
             .build();
-        s.hero(axe).craft_neutral_item(2, claw, None, curio);
+        s.hero(axe).equip_neutral(2, claw, None, curio);
         let mark = s.checkpoint();
         s.hero(axe).attack(sven).until_hit_within(secs(2.0));
         let sven_id = s.view(sven).id;
@@ -1493,12 +1485,10 @@ fn skywrath_shield_of_the_scion_does_not_trigger_from_dagon() {
 #[test]
 fn serrated_shiv_procs_with_true_strike_through_tinker_laser_blind() {
     let shiv = item_by_key("item_serrated_shiv").unwrap();
-    let mk = master_key_for_neutral(0, HeroId::AXE, 7, 3, shiv, None, false);
     let (mut s, [axe, tinker]) = TestServer::builder()
         .arena_defaults()
         .neutral_items(true)
         .seed(7)
-        .master_key(mk)
         .seats([
             SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
             SeatSpec::dire(HeroId::TINKER)
@@ -1508,7 +1498,7 @@ fn serrated_shiv_procs_with_true_strike_through_tinker_laser_blind() {
                 .refresh(),
         ])
         .build();
-    s.hero(axe).craft_neutral_item(3, shiv, None, false);
+    s.hero(axe).equip_neutral(3, shiv, None, false);
     s.hero(axe).apply_modifier(
         axe,
         ModifierSpec {

@@ -11,7 +11,7 @@ use bota_testkit::{
 
 fn find_crystal_clone(s: &TestServer, cm: SeatHandle) -> Option<UnitHandle> {
     let cm_id = s.view(cm).id;
-    s.controlled_units(cm, |u| u.id != cm_id && u.max_hp == 150 && u.hp > 0)
+    s.find_units(cm, |u| u.id != cm_id && u.max_hp == 150 && u.hp > 0)
         .into_iter()
         .next()
 }
@@ -173,12 +173,16 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
         "without L15R talent, CM walks closer from 650u"
     );
     s.wait_for_effect_end(foe, Ef::FROSTBITE, secs(3.5));
+    s.hero(foe).at(east(ARENA_WEST, 1500)).hold();
     s.hero(cm)
+        .stop()
         .at(ARENA_WEST)
+        .hold()
         .talent(Talent::FrostbiteCastRange)
         .talent(Talent::FrostbiteDuration)
         .refresh_hero(true, true)
         .hold();
+    s.hero(foe).at(east(ARENA_WEST, 650)).hold();
     s.hero(cm).cast_on(Ab::FROSTBITE, foe).until_cast();
     assert_eq!(
         s.view(cm).pos,
@@ -429,8 +433,22 @@ fn crystal_clone_slide_during_channel_shatter_expiry_and_item_refusals() {
         "Crystal Clone preserves Freezing Field channel"
     );
     assert!((dist_units(s.view(cm).pos, start) - 275).abs() <= 15);
+    s.hero(cm).stop();
 
-    let clone = find_crystal_clone(&s, cm).expect("150 HP Crystal Clone statue");
+    // Ensure a fresh 150 HP statue (Freezing Field's random explosions can shatter CM's own clone).
+    let clone = match find_crystal_clone(&s, cm) {
+        Some(c) => c,
+        None => {
+            s.wait_for_effect_end(foe, Ef::FROSTBITE, secs(3.5));
+            s.hero(cm)
+                .at(ARENA_WEST)
+                .hold()
+                .refresh_hero(true, true)
+                .cast_on(Ab::CRYSTAL_CLONE, offset(ARENA_WEST, 0, 500))
+                .until_cast();
+            find_crystal_clone(&s, cm).expect("150 HP Crystal Clone statue")
+        }
+    };
     assert_eq!(s.unit_view(clone).max_hp, 150);
 
     // Statue rejects Midas, Dominator, and Overlord!

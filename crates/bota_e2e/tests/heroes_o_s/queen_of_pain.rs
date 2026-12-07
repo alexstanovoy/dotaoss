@@ -5,8 +5,7 @@ use bota_proto::{
     ItemId, RuneKind, StatusFlags, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, IntoItem, ScenarioBuilder, SeatSpec, assert_duration_approx,
-    master_key_for_neutral, ms, secs,
+    ARENA_WEST, IntoItem, ScenarioBuilder, SeatSpec, assert_duration_approx, ms, secs,
 };
 
 const FOE_150: Vec2 = Vec2::from_ints(8150, 5000);
@@ -443,12 +442,10 @@ fn sonic_wave_pure_pierces_bkb_knockback_debuff_amp_and_succubus_proximity_lifes
     // 3. Debuff amp (+15% via real Tier-4 Timeless neutral enchantment) extends Sonic Wave ticks 13 -> 15.
     let timeless = "item_enhancement_timeless".resolve_item();
     let art = ItemId(219);
-    let key = master_key_for_neutral(0, HeroId::QUEEN_OF_PAIN, 1, 4, art, Some(timeless), false);
     let (mut s3, [q3, f3]) = ScenarioBuilder::new()
         .arena_defaults()
         .neutral_items(true)
         .seed(1)
-        .master_key(key)
         .seats([
             SeatSpec::radiant(HeroId::QUEEN_OF_PAIN)
                 .at(ARENA_WEST)
@@ -458,8 +455,7 @@ fn sonic_wave_pure_pierces_bkb_knockback_debuff_amp_and_succubus_proximity_lifes
         ])
         .build();
     s3.hero(f3).control(f3, ControlKind::Disarm, secs(20.0));
-    s3.hero(q3)
-        .craft_neutral_item(4, art, Some(timeless), false);
+    s3.hero(q3).equip_neutral(4, art, Some(timeless), false);
     s3.hero(q3).at(ARENA_WEST);
     s3.hero(f3).at(FOE_300);
     let m3 = s3.checkpoint();

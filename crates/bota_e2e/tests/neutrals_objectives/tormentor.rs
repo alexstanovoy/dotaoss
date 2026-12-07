@@ -816,12 +816,12 @@ fn reflect_excludes_invulnerable_doubles_illusions_and_ignores_blade_mail() {
         .use_item("item_manta")
         .until_cast_within(secs(1.0));
     s.wait_until(secs(1.0), "Manta illusions spawn", |s| {
-        !s.controlled_units(sven, |u| {
+        !s.find_units(sven, |u| {
             u.is_illusion && u.owner == Some(bota_proto::SlotId(0))
         })
         .is_empty()
     });
-    let ill = s.controlled_units(sven, |u| {
+    let ill = s.find_units(sven, |u| {
         u.is_illusion && u.owner == Some(bota_proto::SlotId(0))
     })[0];
     s.unit(ill)

@@ -907,10 +907,9 @@ fn wisp_spirits_detonate_on_illusions_and_ignore_creep_heroes() {
         .at(arena_east(500));
     s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
     s.wait_until(secs(1.5), "Spirit Bear spawns", |s| {
-        s.try_controlled_unit(ld, |u| u.kind == UnitKind::CreepHero)
-            .is_some()
+        s.find_unit(ld, |u| u.kind == UnitKind::CreepHero).is_some()
     });
-    let bear = s.controlled_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    let bear = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
     s.hero(ld).at(arena_east(3000));
     s.unit(bear)
         .at(arena_east(425))

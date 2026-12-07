@@ -472,7 +472,7 @@ fn player_controlled_shard_golems_can_cast_hurl_boulder_in_quick_succession() {
         secs(1.0),
         "Mud Golem splits into two owned Shard Golems",
         |s| {
-            s.controlled_units(lycan, |u| {
+            s.find_units(lycan, |u| {
                 u.neutral_creep == Some(NeutralKind::MudGolemSplit.id())
                     && u.owner == Some(SlotId(0))
             })
@@ -480,7 +480,7 @@ fn player_controlled_shard_golems_can_cast_hurl_boulder_in_quick_succession() {
                 == 2
         },
     );
-    let shards = s.controlled_units(lycan, |u| {
+    let shards = s.find_units(lycan, |u| {
         u.neutral_creep == Some(NeutralKind::MudGolemSplit.id()) && u.owner == Some(SlotId(0))
     });
     let boulder = NeutralAbility::HurlBoulder.id();

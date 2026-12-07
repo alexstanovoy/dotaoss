@@ -514,8 +514,8 @@ fn kotl_will_o_wisp_scepter_pulses_pull_mid_pulse_non_interrupt_per_source_and_r
     );
 
     // Destroy 1st beacon -> 2nd beacon's hypnosis remains active!
-    let w1 = s2.controlled_unit(k2, |u| u.id == wisps[0]);
-    let w2 = s2.controlled_unit(k2, |u| u.id == wisps[1]);
+    let w1 = s2.require_unit(k2, |u| u.id == wisps[0]);
+    let w2 = s2.require_unit(k2, |u| u.id == wisps[1]);
     s2.hero(k2).destroy(w1);
     s2.advance(ms(50));
     assert!(

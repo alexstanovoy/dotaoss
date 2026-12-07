@@ -12,9 +12,7 @@ use bota_proto::{
     AbilityId, ControlKind, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, ItemSlot,
     Order, RejectReason, RuneKind, StatusFlags, Target, Team, UnitKind, Vec2,
 };
-use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, master_key_for_neutral, ms, neutral_tier_of, secs,
-};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, neutral_tier_of, secs};
 
 use super::{fountain_duel, item, spaced_duel, team_arena};
 
@@ -632,7 +630,7 @@ fn wave_e_divine_rapier_borrowed_items_and_toggle_active_states() {
     // Spirit Bear frees enemy Rapier!
     let (mut sld, [druid, dire_r]) = spaced_duel(HeroId::LONE_DRUID, HeroId::PUDGE, 120);
     sld.hero(druid).cast(AbilityId::SPIRIT_BEAR).until_cast();
-    let bear = sld.controlled_unit(druid, |u| u.kind == UnitKind::CreepHero);
+    let bear = sld.require_unit(druid, |u| u.kind == UnitKind::CreepHero);
     sld.hero(dire_r).item("item_rapier");
     sld.hero(druid).destroy(dire_r);
     sld.wait_for_death(dire_r, secs(1.0));
@@ -748,19 +746,9 @@ fn wave_e_divine_rapier_borrowed_items_and_toggle_active_states() {
 
     // 3. Stonefeather Satchel neutral toggle works cleanly over the wire (6s CD)!
     let tier_st = neutral_tier_of("item_stonefeather_satchel").unwrap();
-    let key_st = master_key_for_neutral(
-        0,
-        HeroId::SVEN,
-        501,
-        tier_st,
-        "item_stonefeather_satchel",
-        None,
-        false,
-    );
     let (mut sst, [hst, _]) = TestServer::builder()
         .arena_defaults()
         .seed(501)
-        .master_key(key_st)
         .neutral_items(true)
         .seats([
             SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
@@ -768,7 +756,7 @@ fn wave_e_divine_rapier_borrowed_items_and_toggle_active_states() {
         ])
         .build();
     sst.hero(hst)
-        .craft_neutral_item(tier_st, "item_stonefeather_satchel", None, false);
+        .equip_neutral(tier_st, "item_stonefeather_satchel", None, false);
     let before = sst.view(hst).neutral.unwrap().active;
     sst.hero(hst).use_slot_on(ItemSlot::NEUTRAL, Target::None);
     assert_eq!(

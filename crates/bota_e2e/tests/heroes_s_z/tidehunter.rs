@@ -191,6 +191,8 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
     );
 
     // Break disables Kraken Shell block.
+    s.hero(hero)
+        .drop_item(ItemId::VANGUARD, ARENA_WEST + Vec2::from_ints(-300, 0));
     s.apply_silver_edge_break(hero);
     let m_brk = s.checkpoint();
     s.hero(foe).attack(hero).until_hit();

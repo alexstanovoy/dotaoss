@@ -275,7 +275,9 @@ fn jingu_mastery_four_hits_charges_lifesteal_break_and_talents() {
         !s.view(foe).has_effect(EffectId::JINGU_MASTERY_COUNTER),
         "Break must disable Jingu counter stacking"
     );
+    s.hero(foe).at(ARENA_WEST + Vec2::from_ints(1000, 0)).hold();
     s.wait_for_status_end(mk, StatusFlags::BROKEN, secs(6.0));
+    s.hero(foe).at(foe_spot).hold();
 
     // L20R (undispellable) + L25R (3 required hits).
     s.hero(mk).talent(TalentSlot(5)).talent(TalentSlot(7));

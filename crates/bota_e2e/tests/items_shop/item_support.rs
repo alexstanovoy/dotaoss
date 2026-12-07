@@ -12,10 +12,7 @@ use bota_proto::{
     ItemSlot, ModifierSpec, Order, RejectReason, RuneKind, RuneSet, SlotId, StatusFlags, Target,
     Team, UnitKind, Vec2,
 };
-use bota_testkit::{
-    ARENA_WEST, SeatSpec, TestServer, master_key_for_neutral, master_key_for_neutrals, ms,
-    neutral_tier_of, secs,
-};
+use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, ms, neutral_tier_of, secs};
 
 use super::item;
 
@@ -1001,19 +998,9 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
 
     // 2. Partisan's Brand: +7% spell damage ONLY on player-controlled targets (not lane creeps)!
     let tier_pb = neutral_tier_of("item_partisans_brand").unwrap();
-    let key_pb = master_key_for_neutral(
-        0,
-        HeroId::TINKER,
-        211,
-        tier_pb,
-        "item_partisans_brand",
-        None,
-        false,
-    );
     let (mut sp, [tinker, foe]) = TestServer::builder()
         .arena_defaults()
         .seed(211)
-        .master_key(key_pb)
         .neutral_items(true)
         .seats([
             SeatSpec::radiant(HeroId::TINKER)
@@ -1029,7 +1016,7 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
     sp.hero(tinker).cast_on(AbilityId::LASER, foe).until_hit();
     let plain_hero = sp.events_for(tinker).since(m_plain).damaged(foe).total();
     sp.hero(tinker)
-        .craft_neutral_item(tier_pb, "item_partisans_brand", None, false);
+        .equip_neutral(tier_pb, "item_partisans_brand", None, false);
     sp.hero(tinker).refresh_hero(true, true);
     let m_brand = sp.checkpoint();
     sp.hero(tinker).cast_on(AbilityId::LASER, foe).until_hit();
@@ -1064,19 +1051,9 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
     // 3. Dandelion Amulet (300 -> 390 block) & Ceremonial Robe (-10% -> -13% MR) grow with Dormant Curio!
     let tier_da = neutral_tier_of("item_dandelion_amulet").unwrap();
     for with_curio in [false, true] {
-        let key_da = master_key_for_neutral(
-            0,
-            HeroId::SVEN,
-            301,
-            tier_da,
-            "item_dandelion_amulet",
-            None,
-            with_curio,
-        );
         let (mut sd, [rad, dire]) = TestServer::builder()
             .arena_defaults()
             .seed(301)
-            .master_key(key_da)
             .neutral_items(true)
             .seats([
                 SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST),
@@ -1088,7 +1065,7 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
             ])
             .build();
         sd.hero(rad)
-            .craft_neutral_item(tier_da, "item_dandelion_amulet", None, with_curio);
+            .equip_neutral(tier_da, "item_dandelion_amulet", None, with_curio);
         let hp_pre = sd.view(rad).hp;
         // Real enemy magic nuke: Dagon 1 (400) + Kaya (+10% amp) = 440 magic -> ~323 after Sven's ~26.5% MR
         // (> 300 plain Dandelion Amulet block, < 390 Dormant Curio +30% block!).
@@ -1103,19 +1080,9 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
     let tier_cr = neutral_tier_of("item_ceremonial_robe").unwrap();
     let mut lowered = [Fixed::ZERO; 2];
     for (idx, with_curio) in [false, true].into_iter().enumerate() {
-        let key_cr = master_key_for_neutral(
-            0,
-            HeroId::SVEN,
-            302,
-            tier_cr,
-            "item_ceremonial_robe",
-            None,
-            with_curio,
-        );
         let (mut sc, [rad, dire]) = TestServer::builder()
             .arena_defaults()
             .seed(302)
-            .master_key(key_cr)
             .neutral_items(true)
             .seats([
                 SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST).level(15),
@@ -1126,7 +1093,7 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
             .build();
         let mr_before = sc.view(dire).magic_resist;
         sc.hero(rad)
-            .craft_neutral_item(tier_cr, "item_ceremonial_robe", None, with_curio);
+            .equip_neutral(tier_cr, "item_ceremonial_robe", None, with_curio);
         sc.advance(ms(150));
         lowered[idx] = mr_before - sc.view(dire).magic_resist;
     }
@@ -1137,19 +1104,9 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
 
     // 4. Tumbler's Toy (item_pogo_stick): enemy hero blow disables it for 3s; lane creep blow does NOT!
     let tier_tt = neutral_tier_of("item_pogo_stick").unwrap();
-    let key_tt = master_key_for_neutral(
-        0,
-        HeroId::SVEN,
-        303,
-        tier_tt,
-        "item_pogo_stick",
-        None,
-        false,
-    );
     let (mut st, [rad_t, dire_t]) = TestServer::builder()
         .arena_defaults()
         .seed(303)
-        .master_key(key_tt)
         .neutral_items(true)
         .seats([
             SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST).level(15),
@@ -1159,7 +1116,7 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
         ])
         .build();
     st.hero(rad_t)
-        .craft_neutral_item(tier_tt, "item_pogo_stick", None, false);
+        .equip_neutral(tier_tt, "item_pogo_stick", None, false);
     st.hero(dire_t).attack(rad_t).until_hit();
     st.hero(dire_t)
         .at(ARENA_WEST + Vec2::from_ints(500, 0))
@@ -1183,18 +1140,9 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
 
     // 5. Helm of the Hivemind grows (+120 + 80*N cast range, -8%*N max HP) across BOTH teams!
     let tier_hh = neutral_tier_of("item_helm_of_the_hivemind").unwrap();
-    let key_hh = master_key_for_neutrals(
-        &[(0, HeroId::SVEN), (1, HeroId::PUDGE)],
-        304,
-        tier_hh,
-        "item_helm_of_the_hivemind",
-        None,
-        false,
-    );
     let (mut sh, [rh, dh]) = TestServer::builder()
         .arena_defaults()
         .seed(304)
-        .master_key(key_hh)
         .neutral_items(true)
         .seats([
             SeatSpec::radiant(HeroId::SVEN)
@@ -1208,14 +1156,14 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
         .build();
     let hp_base = sh.view(rh).max_hp;
     sh.hero(rh)
-        .craft_neutral_item(tier_hh, "item_helm_of_the_hivemind", None, false);
+        .equip_neutral(tier_hh, "item_helm_of_the_hivemind", None, false);
     let hp_one = sh.view(rh).max_hp;
     assert!(
         hp_one < hp_base,
         "1 assimilated hero cuts max HP by 8% ({hp_base} -> {hp_one})"
     );
     sh.hero(dh)
-        .craft_neutral_item(tier_hh, "item_helm_of_the_hivemind", None, false);
+        .equip_neutral(tier_hh, "item_helm_of_the_hivemind", None, false);
     let hp_two = sh.view(rh).max_hp;
     assert!(
         hp_two < hp_one,
@@ -1224,19 +1172,9 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
 
     // 6. Spellslinger recovers ZERO mana when Blood Magic pays Surge's cost in HP!
     let tier_ss = neutral_tier_of("item_spellslinger").unwrap();
-    let key_ss = master_key_for_neutral(
-        0,
-        HeroId::DARK_SEER,
-        305,
-        tier_ss,
-        "item_spellslinger",
-        None,
-        false,
-    );
     let (mut sbm, [ds, _f]) = TestServer::builder()
         .arena_defaults()
         .seed(305)
-        .master_key(key_ss)
         .neutral_items(true)
         .ability_draft(vec![
             DraftedKit {
@@ -1257,7 +1195,7 @@ fn support_great_lotus_bottle_hull_reach_and_neutral_artifacts_runtime() {
         ])
         .build();
     sbm.hero(ds)
-        .craft_neutral_item(tier_ss, "item_spellslinger", None, false);
+        .equip_neutral(tier_ss, "item_spellslinger", None, false);
     let hp_bm0 = sbm.view(ds).hp;
     let mp_bm0 = sbm.view(ds).mana;
     sbm.hero(ds).cast_on(AbilityId::SURGE, ds).until_cast();

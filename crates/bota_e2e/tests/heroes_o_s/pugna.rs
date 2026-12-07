@@ -87,7 +87,7 @@ fn nether_blast_delay_bkb_structures_talents_and_edda_fifth_rank() {
         .assert_any();
 
     // Structure damage (65% of 320 = 208) on real Dire tower, and Oblivion Savant spell amp on tower kill.
-    let tower = s.find_tower(pugna, Team::Dire, false).0;
+    let tower = s.tower(pugna, Team::Dire, 1, 1);
     let t_pos = s.unit_view(tower).pos;
     s.hero(pugna).at(t_pos + Vec2::from_ints(-250, 0)).refresh();
     let t_hp0 = s.unit_view(tower).hp;
@@ -460,7 +460,7 @@ fn life_drain_oblivion_savant_shard_refract_ally_transfer_strong_illusion_and_re
         .build();
     s2.hero(ck).cast(Ab::PHANTASM).until_cast();
     s2.advance(secs(0.7));
-    let ill = s2.controlled_unit(ck, |u| u.is_illusion);
+    let ill = s2.require_unit(ck, |u| u.is_illusion);
     s2.unit(ill).stop();
     s2.hero(ck).stop();
     s2.hero(pugna2).set_pools(50, 100);

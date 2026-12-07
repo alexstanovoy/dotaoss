@@ -10,7 +10,7 @@ use bota_testkit::{
 };
 
 fn find_thunderhide(s: &TestServer, bm: bota_testkit::SeatHandle) -> UnitHandle {
-    let hides = s.controlled_units(bm, |u| {
+    let hides = s.find_units(bm, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::SUMMON_THUNDERHIDE)) && u.hp > 0
     });
     assert_eq!(hides.len(), 1, "expected exactly 1 summoned Thunderhide");
@@ -142,7 +142,7 @@ fn beastmaster_summon_razorback_boar_poison_and_cap() {
             .cast(Ab::SUMMON_RAZORBACK)
             .until_cast();
     }
-    let boars = s.controlled_units(bm, |u| {
+    let boars = s.find_units(bm, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::SUMMON_RAZORBACK)) && u.hp > 0
     });
     assert_eq!(boars.len(), 2, "Razorback count capped at 2");
@@ -168,7 +168,7 @@ fn beastmaster_summon_raptor_dives_roots_and_cap() {
     // First Raptor spawns immediately and second spawns 1.0s later (total 2 Raptors).
     s.hero(bm).cast(Ab::SUMMON_RAPTOR).until_cast();
     s.wait_until(secs(2.0), "Summon Raptor spawns 2 Raptors", |s| {
-        s.controlled_units(bm, |u| {
+        s.find_units(bm, |u| {
             u.summoned_by == Some(Inflictor::Ability(Ab::SUMMON_RAPTOR)) && u.hp > 0
         })
         .len()
@@ -190,7 +190,7 @@ fn beastmaster_summon_raptor_dives_roots_and_cap() {
             .until_cast();
     }
     s.advance(secs(1.5));
-    let total_raptors = s.controlled_units(bm, |u| {
+    let total_raptors = s.find_units(bm, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::SUMMON_RAPTOR)) && u.hp > 0
     });
     assert_eq!(total_raptors.len(), 4, "Raptors capped at 4 per owner");
@@ -587,10 +587,10 @@ fn beastmaster_damage_talent_respects_break_illusions_and_nonattackers() {
         !s.illusions_of(bm).is_empty()
     });
 
-    let boar = s.controlled_units(bm, |u| {
+    let boar = s.find_units(bm, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::SUMMON_RAZORBACK))
     })[0];
-    let raptor = s.controlled_units(bm, |u| {
+    let raptor = s.find_units(bm, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::SUMMON_RAPTOR))
     })[0];
     let illu = s.illusions_of(bm)[0];
@@ -653,12 +653,12 @@ fn losing_summon_thunderhide_retires_its_existing_ancient() {
     assert!(s.try_unit_view(hide).is_none());
     assert!(!s.view(bm).has_effect(Ef::THUNDERHIDE_DRUM));
     assert!(
-        !s.controlled_units(bm, |u| u.summoned_by
+        !s.find_units(bm, |u| u.summoned_by
             == Some(Inflictor::Ability(Ab::SUMMON_RAZORBACK)))
             .is_empty()
     );
     assert!(
-        !s.controlled_units(bm, |u| u.summoned_by
+        !s.find_units(bm, |u| u.summoned_by
             == Some(Inflictor::Ability(Ab::SUMMON_RAPTOR)))
             .is_empty()
     );
@@ -667,12 +667,12 @@ fn losing_summon_thunderhide_retires_its_existing_ancient() {
     s.hero(bm).suicide();
     s.wait_for_death(bm, secs(1.0));
     assert!(
-        !s.controlled_units(bm, |u| u.summoned_by
+        !s.find_units(bm, |u| u.summoned_by
             == Some(Inflictor::Ability(Ab::SUMMON_RAZORBACK)))
             .is_empty()
     );
     assert!(
-        !s.controlled_units(bm, |u| u.summoned_by
+        !s.find_units(bm, |u| u.summoned_by
             == Some(Inflictor::Ability(Ab::SUMMON_RAPTOR)))
             .is_empty()
     );

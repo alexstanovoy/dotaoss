@@ -752,7 +752,7 @@ fn tower_aggro_500u_trigger_deaggro_cooldown_out_of_reach_and_same_tick_race() {
             kind: UnitKind::CreepSiege,
             tier: bota_proto::CreepTier::Normal,
         });
-        let siege = s.controlled_unit(rad, |u| u.kind == UnitKind::CreepSiege);
+        let siege = s.require_unit(rad, |u| u.kind == UnitKind::CreepSiege);
         // Swap siege to Radiant if it spawned on Demo team.
         if s.unit_view(siege).team != Team::Radiant {
             s.unit(siege).demo_swap_team();
@@ -922,19 +922,19 @@ fn tower_aggro_priority_follows_live_742a_tiers() {
         kind: UnitKind::CreepMelee,
         tier: bota_proto::CreepTier::Normal,
     });
-    let ally_creep = s.controlled_unit(rad, |u| u.kind == UnitKind::CreepMelee);
+    let ally_creep = s.require_unit(rad, |u| u.kind == UnitKind::CreepMelee);
     if s.unit_view(ally_creep).team != Team::Radiant {
         s.unit(ally_creep).demo_swap_team();
     }
     s.hero(dire).at(ARENA_EAST);
     let spawn_dire_creep = |srv: &mut TestServer, kind: UnitKind| {
-        let before: Vec<_> = srv.controlled_units(dire, |u| u.kind == kind);
+        let before: Vec<_> = srv.find_units(dire, |u| u.kind == kind);
         srv.hero(dire).demo_spawn_unit(DemoUnit::LaneCreep {
             kind,
             tier: bota_proto::CreepTier::Normal,
         });
         let u = srv
-            .controlled_units(dire, |u| u.kind == kind)
+            .find_units(dire, |u| u.kind == kind)
             .into_iter()
             .find(|h| !before.contains(h))
             .expect("spawned creep");
@@ -1070,13 +1070,13 @@ fn backdoor_protection_tiers_damage_reduction_heal_rate_and_creep_linger() {
     s.hero(dire).at(rpos + Vec2::from_ints(220, 0));
     s.hero(dire).use_item(ItemId::MANTA).until_cast();
     s.wait_until(secs(0.5), "Manta illusions spawn", |srv| {
-        srv.controlled_units(dire, |u| u.is_illusion && u.hero == Some(HeroId::SVEN))
+        srv.find_units(dire, |u| u.is_illusion && u.hero == Some(HeroId::SVEN))
             .len()
             >= 2
     });
-    let illu = s.controlled_units(dire, |u| u.is_illusion && u.hero == Some(HeroId::SVEN))[0];
+    let illu = s.find_units(dire, |u| u.is_illusion && u.hero == Some(HeroId::SVEN))[0];
     s.unit(illu).at(rpos + Vec2::from_ints(220, 40)).stop();
-    let other_illu = s.controlled_units(dire, |u| u.is_illusion && u.hero == Some(HeroId::SVEN))[1];
+    let other_illu = s.find_units(dire, |u| u.is_illusion && u.hero == Some(HeroId::SVEN))[1];
     s.hero(rad).destroy(other_illu);
 
     let hit_rax = |srv: &mut TestServer, is_hero: bool| -> i32 {

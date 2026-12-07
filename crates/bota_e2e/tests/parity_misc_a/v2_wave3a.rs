@@ -482,12 +482,12 @@ fn frog_spike_damage_arrives_after_the_activation_tick() {
             .use_item_on("item_helm_of_the_dominator", frog)
             .until_cast_within(secs(1.0));
         s.wait_until(secs(1.0), "frog dominated by Dire", |srv| {
-            srv.try_controlled_unit(pudge, |u| {
+            srv.find_unit(pudge, |u| {
                 u.neutral_creep == Some(kind.id()) && u.team == Team::Dire
             })
             .is_some()
         });
-        let dom_frog = s.controlled_unit(pudge, |u| {
+        let dom_frog = s.require_unit(pudge, |u| {
             u.neutral_creep == Some(kind.id()) && u.team == Team::Dire
         });
         s.unit(dom_frog).at(frog_pos);
@@ -631,7 +631,7 @@ fn death_ward_can_be_ordered_to_attack_a_specific_enemy_hero() {
         .damaged(axe)
         .by_ability(AbilityId::DEATH_WARD)
         .assert_any();
-    let ward = s.controlled_unit(wd, |u| u.team == Team::Radiant && !before.contains(&u.id));
+    let ward = s.require_unit(wd, |u| u.team == Team::Radiant && !before.contains(&u.id));
     let m2 = s.checkpoint();
     s.unit(ward).attack(sven);
     s.advance(secs(1.4));

@@ -1010,7 +1010,7 @@ fn forced_motion_5v5_and_all_airborne_knockback_lift_producers_validate_in_sessi
     let (mut s_b1, [brew1, axe_b1]) = prep_forced_duel(HeroId::BREWMASTER);
     s_b1.hero(brew1).cast(AbilityId::PRIMAL_SPLIT);
     s_b1.wait_until(secs(2.0), "Fire brewling spawns", |s| {
-        s.try_controlled_unit(brew1, |u| {
+        s.find_unit(brew1, |u| {
             u.abilities.iter().any(|a| a.id == AbilityId::CINDER_DASH)
         })
         .is_some()
@@ -1024,7 +1024,7 @@ fn forced_motion_5v5_and_all_airborne_knockback_lift_producers_validate_in_sessi
     let (mut s_b2, [brew2, axe_b2]) = prep_forced_duel(HeroId::BREWMASTER);
     s_b2.hero(brew2).cast(AbilityId::PRIMAL_SPLIT);
     s_b2.wait_until(secs(2.0), "Storm brewling spawns", |s| {
-        s.try_controlled_unit(brew2, |u| {
+        s.find_unit(brew2, |u| {
             u.abilities.iter().any(|a| a.id == AbilityId::STORM_CYCLONE)
         })
         .is_some()
