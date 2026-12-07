@@ -211,7 +211,8 @@ impl TestServer {
             .unwrap_or_default();
         self.hero(controller)
             .cheat(Cheat::SpawnUnit { unit, team, at });
-        self.find_unit(controller, |u| !before.contains(&u.id))
+        let handle = self
+            .find_unit(controller, |u| !before.contains(&u.id))
             .or_else(|| {
                 self.spectator
                     .is_some()
@@ -220,7 +221,14 @@ impl TestServer {
             })
             .unwrap_or_else(|| {
                 panic!("bota_testkit: spawned {unit:?} on {team:?} at {at:?} not visible")
-            })
+            });
+        if !self.is_recording_suppressed()
+            && let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.record_spawn_unit(self.current_tick(), handle.id(), team, unit, at);
+        }
+        handle
     }
 
     #[track_caller]
@@ -536,10 +544,18 @@ impl TestServer {
     #[track_caller]
     pub(crate) fn ensure_ready_item(&mut self, seat: SeatHandle, item: impl IntoItem) {
         let id = item.resolve_item();
-        if !self.view(seat).has_item(id) {
+        let has = {
+            let _g = self.suppress_recording();
+            self.view(seat).has_item(id)
+        };
+        if !has {
             self.hero(seat).item(id);
         }
-        if !self.view(seat).item_ready(id) {
+        let ready = {
+            let _g = self.suppress_recording();
+            self.view(seat).item_ready(id)
+        };
+        if !ready {
             self.hero(seat).refresh_hero(true, true);
         }
     }

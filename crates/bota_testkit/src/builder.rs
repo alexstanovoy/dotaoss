@@ -370,6 +370,31 @@ impl SeatSpec {
         ));
         self
     }
+
+    pub(crate) const fn team_value(&self) -> Team {
+        self.team
+    }
+    pub(crate) const fn hero_value(&self) -> HeroId {
+        self.hero
+    }
+    pub(crate) const fn pos_value(&self) -> Option<Vec2> {
+        self.pos
+    }
+    pub(crate) fn is_held(&self) -> bool {
+        self.setup.iter().any(|op| matches!(op, SetupOp::Held))
+    }
+    pub(crate) fn is_disarmed(&self) -> bool {
+        self.setup.iter().any(|op| matches!(op, SetupOp::Disarmed))
+    }
+    pub(crate) fn talent_slots(&self) -> Vec<TalentSlot> {
+        self.setup
+            .iter()
+            .filter_map(|op| match *op {
+                SetupOp::Talent(slot) => Some(slot),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 type RuleEdit = Box<dyn FnOnce(&mut MatchRules)>;
@@ -579,6 +604,13 @@ impl ScenarioBuilder {
             );
         }
 
+        let has_rule_edits = !self.rule_edits.is_empty();
+        let has_delays = !self.seat_delays.is_empty();
+        let has_economy_or_spawn_mods = !self.economy_events.is_empty()
+            || !self.starting_gold_lost.is_empty()
+            || !self.spawn_modifiers.is_empty();
+        let has_ability_draft = self.ability_draft.is_some();
+
         let tick_rate = u16::try_from(rules::TICKS_PER_SECOND).expect("tick rate fits u16");
         let mut match_rules = rules_for(self.map, self.preset);
         for edit in self.rule_edits {
@@ -652,6 +684,26 @@ impl ScenarioBuilder {
             self.recorded,
             self.spectator,
         );
+
+        let pending_recorder = crate::vscript::export_dir().map(|dir| {
+            crate::vscript::recorder::ScenarioRecorder::new(
+                dir.to_path_buf(),
+                self.seed,
+                self.map,
+                self.preset,
+                has_rule_edits,
+                self.recorded,
+                self.spectator,
+                self.all_vision,
+                self.disable_creeps,
+                self.wtf,
+                self.time_of_day,
+                has_ability_draft,
+                has_delays,
+                has_economy_or_spawn_mods,
+                seats,
+            )
+        });
 
         if self.cheats {
             let flush = |srv: &mut TestServer, idx: usize| {
@@ -747,6 +799,39 @@ impl ScenarioBuilder {
                 server.step_ticks(max_delay);
             }
             server.clear_events();
+        }
+        if let Some(mut rec) = pending_recorder {
+            let views: Vec<Option<&bota_proto::UnitView>> =
+                (0..seats.len()).map(|i| server.own_hero_view(i)).collect();
+            let has_shard: Vec<bool> = (0..seats.len())
+                .map(|i| {
+                    server
+                        .own_player_view(i)
+                        .and_then(|p| p.upgrades)
+                        .is_some_and(|u| u.shard)
+                })
+                .collect();
+            let has_scepter: Vec<bool> = (0..seats.len())
+                .map(|i| {
+                    server
+                        .own_player_view(i)
+                        .and_then(|p| p.upgrades)
+                        .is_some_and(|u| u.scepter_blessing)
+                })
+                .collect();
+            let attr_bonus: Vec<u8> = (0..seats.len())
+                .map(|i| server.own_attribute_bonus(i))
+                .collect();
+            rec.finalize_setup(
+                server.current_tick(),
+                seats,
+                &views,
+                &has_shard,
+                &has_scepter,
+                &attr_bonus,
+                self.passive_all,
+            );
+            server.attach_vscript_recorder(rec);
         }
         (server, handles)
     }

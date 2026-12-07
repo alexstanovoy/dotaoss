@@ -1,5 +1,6 @@
 //! Wire-truthful fluent view and causal event query wrappers (zero edits to `bota_proto`).
 
+use std::cell::{Cell, RefCell};
 use std::ops::Deref;
 use std::time::Duration;
 
@@ -14,6 +15,8 @@ use bota_proto::{
 use crate::actor::SeatHandle;
 use crate::diag::format_duration;
 use crate::server::TestServer;
+use crate::vscript::catalog::damage_kind_to_ir;
+use crate::vscript::recorder::{ActorRecId, ScenarioRecorder};
 use crate::{
     ActorRef, Checkpoint, EventSeq, IntoActor, IntoInflictor, IntoItem, IntoTalent, dist,
     ticks_to_duration,
@@ -27,18 +30,33 @@ pub struct DeliveredEvent {
     pub kind: EventKind,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct UnitRecCtx<'a> {
+    pub(crate) recorder: &'a RefCell<ScenarioRecorder>,
+    pub(crate) suppress: &'a Cell<u32>,
+    pub(crate) actor: ActorRecId,
+    pub(crate) tick: u32,
+}
+
+impl UnitRecCtx<'_> {
+    fn active(&self) -> bool {
+        self.suppress.get() == 0
+    }
+}
+
 /// Borrowed fluent wrapper over any visible [`UnitView`], carrying the match's `tick_rate`.
 #[derive(Clone, Copy)]
 pub struct UnitSnap<'a> {
     raw: &'a UnitView,
     tick_rate: u16,
+    rec: Option<UnitRecCtx<'a>>,
 }
 
 macro_rules! status_preds {
     ($( $fn_name:ident => $flag:ident ),* $(,)?) => {
         $(
             #[must_use]
-            pub const fn $fn_name(&self) -> bool { self.has_status(StatusFlags::$flag) }
+            pub fn $fn_name(&self) -> bool { self.has_status(StatusFlags::$flag) }
         )*
     };
 }
@@ -64,7 +82,23 @@ fn collect_item_ids(slots: &[Option<ItemView>]) -> Vec<ItemId> {
 
 impl<'a> UnitSnap<'a> {
     pub(crate) const fn new(raw: &'a UnitView, tick_rate: u16) -> Self {
-        Self { raw, tick_rate }
+        Self {
+            raw,
+            tick_rate,
+            rec: None,
+        }
+    }
+
+    pub(crate) const fn with_rec(
+        raw: &'a UnitView,
+        tick_rate: u16,
+        rec: Option<UnitRecCtx<'a>>,
+    ) -> Self {
+        Self {
+            raw,
+            tick_rate,
+            rec,
+        }
     }
 
     #[must_use]
@@ -73,8 +107,15 @@ impl<'a> UnitSnap<'a> {
     }
 
     #[must_use]
-    pub const fn has_status(&self, flag_bit: u32) -> bool {
-        self.raw.statuses.bits & flag_bit != 0
+    pub fn has_status(&self, flag_bit: u32) -> bool {
+        let actual = self.raw.statuses.bits & flag_bit != 0;
+        if let Some(ctx) = self.rec
+            && ctx.active()
+            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+        {
+            rec.record_status_read(ctx.tick, ctx.actor, flag_bit, actual);
+        }
+        actual
     }
 
     status_preds!(
@@ -182,10 +223,25 @@ impl<'a> UnitSnap<'a> {
 
     #[must_use]
     pub fn ability_level(&self, ability: AbilityId) -> Option<u8> {
-        self.try_ability(ability).and_then(|ab| ab.level)
+        let lvl = self.try_ability(ability).and_then(|ab| ab.level);
+        if let Some(ctx) = self.rec
+            && ctx.active()
+            && let Some(l) = lvl
+            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+        {
+            rec.record_ability_level_read(ctx.tick, ctx.actor, ability, l);
+        }
+        lvl
     }
     #[must_use]
     pub fn ability_ready(&self, ability: AbilityId) -> bool {
+        let cd = self.try_ability(ability).map_or(0, |a| a.cooldown_left);
+        if let Some(ctx) = self.rec
+            && ctx.active()
+            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+        {
+            rec.record_ability_cd_read(ctx.tick, ctx.actor, ability, self.dur(cd).as_secs_f64());
+        }
         self.try_ability(ability)
             .is_some_and(|ab| ab.cooldown_left == 0)
     }
@@ -195,7 +251,14 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn ability_cooldown_remaining(&self, ability: AbilityId) -> Duration {
-        self.dur(self.try_ability(ability).map_or(0, |a| a.cooldown_left))
+        let d = self.dur(self.try_ability(ability).map_or(0, |a| a.cooldown_left));
+        if let Some(ctx) = self.rec
+            && ctx.active()
+            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+        {
+            rec.record_ability_cd_read(ctx.tick, ctx.actor, ability, d.as_secs_f64());
+        }
+        d
     }
     #[must_use]
     pub fn ability_charge_restore_remaining(&self, ability: AbilityId) -> Duration {
@@ -206,7 +269,14 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn ability_charges(&self, ability: AbilityId) -> u8 {
-        self.try_ability(ability).map_or(0, |a| a.charges)
+        let charges = self.try_ability(ability).map_or(0, |a| a.charges);
+        if let Some(ctx) = self.rec
+            && ctx.active()
+            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+        {
+            rec.record_ability_charges_read(ctx.tick, ctx.actor, ability, charges);
+        }
+        charges
     }
     #[must_use]
     pub fn ability_on(&self, ability: AbilityId) -> bool {
@@ -232,15 +302,34 @@ impl<'a> UnitSnap<'a> {
     #[must_use]
     pub fn has_item(&self, item: impl IntoItem) -> bool {
         let id = item.resolve_item();
-        self.try_item(id).is_some() || self.neutral_cd(id).is_some()
+        let has = self.try_item(id).is_some() || self.neutral_cd(id).is_some();
+        if let Some(ctx) = self.rec
+            && ctx.active()
+            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+        {
+            rec.record_has_item_read(ctx.tick, ctx.actor, id, has);
+        }
+        has
     }
     #[must_use]
     pub fn item_ready(&self, item: impl IntoItem) -> bool {
         let id = item.resolve_item();
-        self.try_item(id).map_or_else(
+        let ready = self.try_item(id).map_or_else(
             || self.neutral_cd(id) == Some(0),
             |h| h.cooldown_left == 0 && h.mute_left == 0,
-        )
+        );
+        if let Some(ctx) = self.rec
+            && ctx.active()
+            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+        {
+            let ticks = self
+                .try_item(id)
+                .map(|i| i.cooldown_left)
+                .or_else(|| self.neutral_cd(id))
+                .unwrap_or(0);
+            rec.record_item_cd_read(ctx.tick, ctx.actor, id, self.dur(ticks).as_secs_f64());
+        }
+        ready
     }
     #[track_caller]
     #[must_use]
@@ -258,7 +347,14 @@ impl<'a> UnitSnap<'a> {
             .map(|i| i.cooldown_left)
             .or_else(|| self.neutral_cd(id))
             .unwrap_or(0);
-        self.dur(ticks)
+        let d = self.dur(ticks);
+        if let Some(ctx) = self.rec
+            && ctx.active()
+            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+        {
+            rec.record_item_cd_read(ctx.tick, ctx.actor, id, d.as_secs_f64());
+        }
+        d
     }
     #[must_use]
     pub fn neutral_cooldown_remaining(&self) -> Duration {
@@ -270,7 +366,15 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn item_charges(&self, item: impl IntoItem) -> u8 {
-        self.try_item(item).and_then(|v| v.charges).unwrap_or(0)
+        let id = item.resolve_item();
+        let charges = self.try_item(id).and_then(|v| v.charges).unwrap_or(0);
+        if let Some(ctx) = self.rec
+            && ctx.active()
+            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+        {
+            rec.record_item_charges_read(ctx.tick, ctx.actor, id, charges);
+        }
+        charges
     }
     #[track_caller]
     #[must_use]
@@ -389,9 +493,10 @@ impl<'a> HeroSnap<'a> {
         world: &'a WorldView,
         seat: SeatHandle,
         tick_rate: u16,
+        rec: Option<UnitRecCtx<'a>>,
     ) -> Self {
         Self {
-            unit: UnitSnap::new(raw, tick_rate),
+            unit: UnitSnap::with_rec(raw, tick_rate, rec),
             world,
             seat,
         }
@@ -837,6 +942,7 @@ pub struct EventLog<'a> {
     server: &'a TestServer,
     seat: SeatHandle,
     since_seq: EventSeq,
+    since_tick: Option<u32>,
 }
 
 macro_rules! log_queries {
@@ -854,11 +960,15 @@ impl<'a> EventLog<'a> {
             server,
             seat,
             since_seq: EventSeq(0),
+            since_tick: None,
         }
     }
     #[must_use]
     pub fn since(mut self, mark: Checkpoint) -> Self {
-        self.since_seq = self.since_seq.max(mark.seq);
+        if mark.seq >= self.since_seq {
+            self.since_seq = mark.seq;
+            self.since_tick = Some(mark.tick);
+        }
         self
     }
     #[must_use]
@@ -997,6 +1107,7 @@ impl<'a> EventLog<'a> {
             server: self.server,
             viewer: self.seat,
             since_seq: self.since_seq,
+            since_tick: self.since_tick,
             filter,
         }
     }
@@ -1004,10 +1115,15 @@ impl<'a> EventLog<'a> {
     #[track_caller]
     #[must_use]
     pub fn damaged(&self, victim: impl IntoActor) -> DamageQuery<'a> {
-        self.query(DamageFilter {
+        let mut q = self.query(DamageFilter {
             target: EntityFilter::actor(self.server, self.seat, victim),
             ..DamageFilter::default()
-        })
+        });
+        q.filter.recorded_target = match victim.into_actor() {
+            ActorRef::Seat(s) => Some(ActorRecId::Seat(s.seat)),
+            ActorRef::Unit(u) => self.server.unit_rec_id(u.id()),
+        };
+        q
     }
 
     #[must_use]
@@ -1041,13 +1157,17 @@ pub struct EventQuery<'a, F> {
     server: &'a TestServer,
     viewer: SeatHandle,
     since_seq: EventSeq,
+    since_tick: Option<u32>,
     filter: F,
 }
 
 impl<'a, F: EventFilter> EventQuery<'a, F> {
     #[must_use]
     pub fn since(mut self, mark: Checkpoint) -> Self {
-        self.since_seq = self.since_seq.max(mark.seq);
+        if mark.seq >= self.since_seq {
+            self.since_seq = mark.seq;
+            self.since_tick = Some(mark.tick);
+        }
         self
     }
     pub fn iter(&self) -> impl Iterator<Item = &'a DeliveredEvent> + '_ {
@@ -1138,6 +1258,7 @@ define_event_query!(
         critical: bool,
         kind: Option<DamageKind>,
         removal: Option<bool>,
+        recorded_target: Option<ActorRecId>,
     }
     matches(self, ev) => EventKind::Damaged { source, target, amount, kind, inflictor, removal, critical, .. }
         if self.target.matches(target) && self.source.matches_opt(source)
@@ -1192,7 +1313,37 @@ impl<'a> DamageQuery<'a> {
     }
     #[must_use]
     pub fn total(&self) -> i32 {
-        self.amounts().into_iter().sum()
+        let total: i32 = self.amounts().into_iter().sum();
+        if !self.server.is_recording_suppressed()
+            && let Some(rec_cell) = self.server.recorder.as_ref()
+            && let Some(actor_id) = self.filter.recorded_target
+            && let Ok(mut rec) = rec_cell.try_borrow_mut()
+            && let Some(actor) = rec.actor_name(actor_id)
+        {
+            let dk = self.filter.kind.map(damage_kind_to_ir);
+            let infl = if self.filter.auto_attack {
+                Some("__attack__".to_string())
+            } else {
+                self.filter.inflictor.and_then(|inf| match inf {
+                    Inflictor::Ability(ab) => {
+                        crate::vscript::catalog::ability_key(ab).map(str::to_string)
+                    }
+                    Inflictor::Item(it) => {
+                        crate::vscript::catalog::item_key(it).map(str::to_string)
+                    }
+                    _ => None,
+                })
+            };
+            rec.record_damage_total_read(
+                self.server.current_tick(),
+                self.since_tick,
+                actor,
+                dk,
+                infl,
+                total,
+            );
+        }
+        total
     }
 }
 

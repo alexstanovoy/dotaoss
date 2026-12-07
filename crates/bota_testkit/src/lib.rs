@@ -19,6 +19,7 @@ mod server;
 mod shop;
 mod ui;
 mod view;
+pub mod vscript;
 mod world;
 
 use core::fmt;

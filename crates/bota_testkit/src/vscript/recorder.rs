@@ -1,0 +1,1175 @@
+//! Zero-overhead opt-in scenario recorder (`BOTA_EXPORT_VSCRIPT=<dir>`) for `bota_testkit`.
+//!
+//! When `BOTA_EXPORT_VSCRIPT` is unset, [`TestServer`] holds `None` for its recorder and incurs
+//! zero allocations and zero behavioral changes. When set, every `bota_e2e` test automatically
+//! exports `<test_name>.scenario.json` + `<test_name>.lua` (or `<test_name>.unsupported.json`
+//! for non-VScript tests) on [`TestServer`] drop.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use bota_core::{DOTA_ID, rules};
+use bota_proto::{
+    AbilityId, AbilitySlot, Cheat, EntityId, ItemId, ItemSlot, MapId, Order, RulePreset, Target,
+    Team, UnitView, Vec2,
+};
+
+use super::catalog::{
+    ability_key, angle_to_deg, control_kind_to_ir, damage_kind_to_ir, demo_unit_to_ir, hero_key,
+    item_key, status_flag_from_bit, talent_key, team_to_ir,
+};
+use super::compiler::{VscriptOptions, compile_to_vscript};
+use super::ir::{
+    AssertionIr, AssertionKind, CheatOpIr, CheckpointIr, DamageKindIr, HeroSetupIr,
+    LearnedAbilityIr, NeutralItemIr, OrderIr, Pos2, ScenarioIr, StepIr, UnitSetupIr,
+    UnsupportedReason,
+};
+use crate::{ARENA_WEST, SeatHandle, SeatSpec, neutral_tier_of};
+
+static EXPORT_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+thread_local! {
+    static TEST_SERVER_SEQ: RefCell<BTreeMap<String, usize>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// Returns the configured export directory if `BOTA_EXPORT_VSCRIPT` is set and non-empty.
+#[must_use]
+pub fn export_dir() -> Option<&'static Path> {
+    EXPORT_DIR
+        .get_or_init(|| {
+            let raw = std::env::var_os("BOTA_EXPORT_VSCRIPT")?;
+            if raw.is_empty() {
+                return None;
+            }
+            Some(PathBuf::from(raw))
+        })
+        .as_deref()
+}
+
+/// Compact `Copy` handle identifying a recorded actor inside `UnitSnap` / `PlayerSnap`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ActorRecId {
+    Seat(u8),
+    Unit(u16),
+}
+
+/// RAII guard suppressing observation recording during internal wait/staging loops.
+pub(crate) struct SuppressGuard<'a> {
+    depth: &'a Cell<u32>,
+}
+
+impl<'a> SuppressGuard<'a> {
+    pub(crate) const fn new(depth: &'a Cell<u32>) -> Self {
+        Self { depth }
+    }
+}
+
+impl Drop for SuppressGuard<'_> {
+    fn drop(&mut self) {
+        self.depth.set(self.depth.get().saturating_sub(1));
+    }
+}
+
+/// Per-`TestServer` recorder active only when `BOTA_EXPORT_VSCRIPT` is set.
+pub(crate) struct ScenarioRecorder {
+    export_dir: PathBuf,
+    scenario: ScenarioIr,
+    base_tick: u32,
+    last_tick: u32,
+    seat_actors: Vec<String>,
+    unit_actors: Vec<(EntityId, String)>,
+    next_unit_idx: u16,
+    next_assert_idx: u32,
+    next_cp_idx: u32,
+    seen_views: BTreeSet<(u32, String)>,
+    seen_asserts: BTreeSet<(u32, String, String)>,
+    damage_marks: BTreeMap<u32, String>,
+    disabled: bool,
+    pub(crate) suppress_depth: Cell<u32>,
+}
+
+impl ScenarioRecorder {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal snapshot constructor mirroring ScenarioBuilder fields"
+    )]
+    pub(crate) fn new(
+        export_dir: PathBuf,
+        seed: u64,
+        map: MapId,
+        preset: RulePreset,
+        has_rule_edits: bool,
+        recorded: bool,
+        spectator: bool,
+        all_vision: Option<bool>,
+        disable_creeps: bool,
+        wtf: Option<bool>,
+        night: Option<bool>,
+        has_ability_draft: bool,
+        has_delays: bool,
+        has_economy_or_spawn_mods: bool,
+        seats: &[SeatSpec],
+    ) -> Self {
+        let test_name = current_test_name();
+        let mut scenario = ScenarioIr::new(test_name.clone());
+        scenario.source = Some(format!("bota_e2e::{test_name}"));
+        scenario.setup.seed = seed;
+        scenario.setup.all_vision = all_vision.unwrap_or(true);
+        scenario.setup.disable_creeps = disable_creeps;
+        scenario.setup.wtf = wtf.unwrap_or(false);
+        scenario.setup.night = night;
+
+        if recorded {
+            scenario.unsupported = Some(UnsupportedReason::ReplayParity);
+        } else if spectator || all_vision == Some(false) {
+            scenario.unsupported = Some(UnsupportedReason::FogOfWarOrSpectator);
+        } else if has_ability_draft {
+            scenario.unsupported = Some(UnsupportedReason::AbilityDraft);
+        } else if has_rule_edits || preset != RulePreset::Default {
+            scenario.unsupported = Some(UnsupportedReason::CustomMatchRules);
+        } else if map != DOTA_ID {
+            scenario.unsupported = Some(UnsupportedReason::CustomMap(format!("{map:?}")));
+        } else if has_delays {
+            scenario.unsupported = Some(UnsupportedReason::OrderDelay);
+        } else if has_economy_or_spawn_mods {
+            scenario.unsupported = Some(UnsupportedReason::EconomySchedule);
+        }
+
+        let mut seat_actors = Vec::with_capacity(seats.len());
+        for (i, spec) in seats.iter().enumerate() {
+            let side = match spec.team_value() {
+                Team::Radiant => "rad",
+                Team::Dire => "dire",
+                _ => "unit",
+            };
+            let id = format!("{side}_{i}");
+            seat_actors.push(id);
+        }
+
+        Self {
+            export_dir,
+            scenario,
+            base_tick: 0,
+            last_tick: 0,
+            seat_actors,
+            unit_actors: Vec::new(),
+            next_unit_idx: 0,
+            next_assert_idx: 0,
+            next_cp_idx: 0,
+            seen_views: BTreeSet::new(),
+            seen_asserts: BTreeSet::new(),
+            damage_marks: BTreeMap::new(),
+            disabled: false,
+            suppress_depth: Cell::new(0),
+        }
+    }
+
+    pub(crate) fn disable(&mut self) {
+        self.disabled = true;
+    }
+
+    pub(crate) fn is_suppressed(&self) -> bool {
+        self.disabled || self.suppress_depth.get() > 0
+    }
+
+    pub(crate) fn mark_unsupported(&mut self, reason: UnsupportedReason) {
+        if self.scenario.unsupported.is_none() {
+            self.scenario.unsupported = Some(reason);
+        }
+    }
+
+    /// Snapshots all seated heroes' final initial state right after `ScenarioBuilder::build_seats`
+    /// finishes staging, so setup ops live cleanly in `SetupIr` and the timeline starts at tick 0.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal setup finalizer receiving seat snapshots"
+    )]
+    pub(crate) fn finalize_setup(
+        &mut self,
+        current_tick: u32,
+        seats: &[SeatSpec],
+        views: &[Option<&UnitView>],
+        has_shard: &[bool],
+        has_scepter: &[bool],
+        attr_bonus: &[u8],
+        passive_all: bool,
+    ) {
+        self.base_tick = current_tick;
+        self.last_tick = current_tick;
+        self.scenario.setup.heroes.clear();
+
+        if let Some(first_pos) = views
+            .iter()
+            .flatten()
+            .next()
+            .map(|v| Pos2::from_vec2(v.pos))
+        {
+            self.scenario.setup.anchor = first_pos;
+        } else {
+            self.scenario.setup.anchor = Pos2::from_vec2(ARENA_WEST);
+        }
+
+        for (i, spec) in seats.iter().enumerate() {
+            let id = self.seat_actors[i].clone();
+            let Some(hkey) = hero_key(spec.hero_value()) else {
+                self.mark_unsupported(UnsupportedReason::Other(format!(
+                    "unknown hero {:?}",
+                    spec.hero_value()
+                )));
+                continue;
+            };
+            let view = views.get(i).and_then(|v| *v);
+            let pos = view
+                .map(|v| Pos2::from_vec2(v.pos))
+                .or_else(|| spec.pos_value().map(Pos2::from_vec2))
+                .unwrap_or(self.scenario.setup.anchor);
+            let mut h = HeroSetupIr::new(id, team_to_ir(spec.team_value()), hkey, pos);
+            h.shard = has_shard.get(i).copied().unwrap_or(false);
+            h.scepter = has_scepter.get(i).copied().unwrap_or(false);
+            h.attribute_bonus = attr_bonus.get(i).copied().unwrap_or(0);
+            h.held = spec.is_held() || passive_all;
+            h.disarmed = spec.is_disarmed() || passive_all;
+            h.talents = spec
+                .talent_slots()
+                .into_iter()
+                .filter_map(|slot| talent_key(spec.hero_value(), slot).map(str::to_string))
+                .collect();
+
+            if let Some(v) = view {
+                h.level = v.level.max(1);
+                h.facing_deg = Some(angle_to_deg(v.facing));
+                if v.hp < v.max_hp {
+                    h.hp = Some(v.hp);
+                }
+                if v.mana < v.max_mana {
+                    h.mana = Some(v.mana);
+                }
+                for ab in &v.abilities {
+                    if let Some(lvl) = ab.level
+                        && lvl > 0
+                        && let Some(ak) = ability_key(ab.id)
+                    {
+                        h.abilities.push(LearnedAbilityIr {
+                            ability_key: ak.to_string(),
+                            level: lvl,
+                        });
+                    }
+                }
+                for slot in &v.items {
+                    if let Some(it) = slot
+                        && let Some(ik) = item_key(it.id)
+                    {
+                        h.items.push(ik.to_string());
+                    }
+                }
+                if let Some(n) = v.neutral
+                    && let Some(ak) = item_key(n.artifact)
+                {
+                    h.neutral_item = Some(NeutralItemIr {
+                        tier: neutral_tier_of(n.artifact).unwrap_or(1),
+                        artifact_key: ak.to_string(),
+                        enchantment_key: n
+                            .enchantment
+                            .and_then(|e| item_key(e.item))
+                            .map(str::to_string),
+                    });
+                }
+            }
+            self.scenario.setup.heroes.push(h);
+        }
+    }
+
+    pub(crate) fn seat_name(&self, seat: usize) -> Option<&str> {
+        self.seat_actors.get(seat).map(String::as_str)
+    }
+
+    pub(crate) fn actor_name(&self, id: ActorRecId) -> Option<String> {
+        match id {
+            ActorRecId::Seat(s) => self.seat_actors.get(usize::from(s)).cloned(),
+            ActorRecId::Unit(idx) => Some(format!("unit_{idx}")),
+        }
+    }
+
+    pub(crate) fn register_unit(&mut self, entity: EntityId) -> String {
+        if let Some((_, existing)) = self.unit_actors.iter().find(|(e, _)| *e == entity) {
+            return existing.clone();
+        }
+        let id = format!("unit_{}", self.next_unit_idx);
+        self.next_unit_idx = self.next_unit_idx.saturating_add(1);
+        self.unit_actors.push((entity, id.clone()));
+        id
+    }
+
+    pub(crate) fn unit_rec_id(&self, entity: EntityId) -> Option<ActorRecId> {
+        let (_, name) = self.unit_actors.iter().find(|(e, _)| *e == entity)?;
+        let idx = name.strip_prefix("unit_")?.parse::<u16>().ok()?;
+        Some(ActorRecId::Unit(idx))
+    }
+
+    fn sync_ticks(&mut self, current_tick: u32) {
+        let delta = current_tick.saturating_sub(self.last_tick);
+        if delta > 0 {
+            if let Some(StepIr::AdvanceTicks { ticks }) = self.scenario.steps.last_mut() {
+                *ticks = ticks.saturating_add(delta);
+            } else {
+                self.scenario
+                    .steps
+                    .push(StepIr::AdvanceTicks { ticks: delta });
+            }
+            self.last_tick = current_tick;
+        }
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal order hook receiving pre/post tick and actor resolution state"
+    )]
+    pub(crate) fn record_order(
+        &mut self,
+        tick_before: u32,
+        tick_after: u32,
+        actor_name: &str,
+        actor_view: Option<&UnitView>,
+        order: Order,
+        resolve_entity: &dyn Fn(EntityId) -> Option<String>,
+        seat_hero: bota_proto::HeroId,
+        was_try: bool,
+        rejected: bool,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        self.sync_ticks(tick_before);
+        match order {
+            Order::Cheat { cheat } => {
+                self.record_cheat_inner(actor_name, actor_view, cheat, resolve_entity);
+                self.last_tick = tick_after;
+            }
+            other => {
+                if let Some(ir_order) = lower_order(actor_view, other, resolve_entity, seat_hero) {
+                    self.scenario.steps.push(StepIr::Order {
+                        actor: actor_name.to_string(),
+                        order: ir_order,
+                        expect_rejected: was_try.then_some(rejected),
+                    });
+                    // Preserve the 1-tick execution step so immediate post-order reads wait for
+                    // ExecuteOrderFromTable to dispatch in Dota 7.42a.
+                    self.sync_ticks(tick_after);
+                } else {
+                    self.mark_unsupported(UnsupportedReason::Other(format!(
+                        "unsupported order {other:?}"
+                    )));
+                    self.last_tick = tick_after;
+                }
+            }
+        }
+    }
+
+    fn record_cheat_inner(
+        &mut self,
+        actor_name: &str,
+        actor_view: Option<&UnitView>,
+        cheat: Cheat,
+        resolve_entity: &dyn Fn(EntityId) -> Option<String>,
+    ) {
+        let rate = f64::from(rules::TICKS_PER_SECOND);
+        let resolve_target_actor = |target: Target| -> Option<String> {
+            match target {
+                Target::None => Some(actor_name.to_string()),
+                Target::Unit(id) => resolve_entity(id),
+                _ => None,
+            }
+        };
+        let op = match cheat {
+            Cheat::SetVitals { target, hp, mana } => {
+                let Some(t) = resolve_target_actor(target) else {
+                    self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(
+                        "SetVitals target".into(),
+                    ));
+                    return;
+                };
+                CheatOpIr::SetVitals { actor: t, hp, mana }
+            }
+            Cheat::SetPools { health, mana } => CheatOpIr::SetPools {
+                actor: actor_name.to_string(),
+                hp_pct: health,
+                mana_pct: mana,
+            },
+            Cheat::SetFacing { target, toward } => {
+                let Some(t) = resolve_target_actor(target) else {
+                    return;
+                };
+                CheatOpIr::SetFacing {
+                    actor: t,
+                    toward: Pos2::from_vec2(toward),
+                }
+            }
+            Cheat::Teleport { at } => CheatOpIr::Teleport {
+                actor: actor_name.to_string(),
+                pos: Pos2::from_vec2(at),
+            },
+            Cheat::Dispel {
+                target,
+                strong,
+                buffs,
+            } => {
+                let Some(t) = resolve_target_actor(target) else {
+                    return;
+                };
+                CheatOpIr::Dispel {
+                    actor: t,
+                    strong,
+                    buffs,
+                }
+            }
+            Cheat::Hit {
+                target,
+                amount,
+                kind,
+                attributed,
+            } => {
+                let Some(t) = resolve_target_actor(target) else {
+                    return;
+                };
+                CheatOpIr::Hit {
+                    attacker: Some(actor_name.to_string()),
+                    target: t,
+                    amount,
+                    kind: damage_kind_to_ir(kind),
+                    attributed,
+                }
+            }
+            Cheat::Damage {
+                target,
+                amount,
+                kind,
+            } => {
+                let Some(t) = resolve_target_actor(target) else {
+                    return;
+                };
+                CheatOpIr::Hit {
+                    attacker: None,
+                    target: t,
+                    amount: u32::from(amount),
+                    kind: damage_kind_to_ir(kind),
+                    attributed: false,
+                }
+            }
+            Cheat::Refresh => CheatOpIr::ResetCooldowns {
+                actor: actor_name.to_string(),
+                restore_vitals: true,
+            },
+            Cheat::RefreshHero { health, .. } => CheatOpIr::ResetCooldowns {
+                actor: actor_name.to_string(),
+                restore_vitals: health,
+            },
+            Cheat::Control {
+                target,
+                control,
+                ticks,
+            } => {
+                let Some(t) = resolve_target_actor(target) else {
+                    return;
+                };
+                CheatOpIr::ApplyControl {
+                    caster: Some(actor_name.to_string()),
+                    target: t,
+                    control: control_kind_to_ir(control),
+                    duration_secs: ticks_to_secs(ticks, rate),
+                }
+            }
+            Cheat::Stun { target, ticks } => {
+                let Some(t) = resolve_target_actor(target) else {
+                    return;
+                };
+                CheatOpIr::ApplyControl {
+                    caster: Some(actor_name.to_string()),
+                    target: t,
+                    control: super::ir::ControlKindIr::Stun,
+                    duration_secs: ticks_to_secs(ticks, rate),
+                }
+            }
+            Cheat::SpellImmunity { target, ticks } => {
+                let Some(t) = resolve_target_actor(target) else {
+                    return;
+                };
+                CheatOpIr::ApplySpellImmunity {
+                    caster: Some(actor_name.to_string()),
+                    target: t,
+                    duration_secs: ticks_to_secs(ticks, rate),
+                }
+            }
+            Cheat::Item { item } => {
+                let Some(ik) = item_key(item) else {
+                    return;
+                };
+                CheatOpIr::GrantItem {
+                    actor: actor_name.to_string(),
+                    item_key: ik.to_string(),
+                }
+            }
+            Cheat::ToggleUpgrade { scepter } => CheatOpIr::GrantUpgrade {
+                actor: actor_name.to_string(),
+                scepter,
+            },
+            Cheat::Levels { count } => CheatOpIr::LevelUp {
+                actor: actor_name.to_string(),
+                levels: count,
+            },
+            Cheat::LearnAbility { slot } => {
+                let Some(ak) = actor_view
+                    .and_then(|v| v.abilities.get(usize::from(slot)))
+                    .and_then(|ab| ability_key(ab.id))
+                else {
+                    return;
+                };
+                CheatOpIr::LearnAbilityCheat {
+                    actor: actor_name.to_string(),
+                    ability_key: ak.to_string(),
+                }
+            }
+            Cheat::MaxAbilities => CheatOpIr::MaxAbilities {
+                actor: actor_name.to_string(),
+            },
+            Cheat::Suicide => CheatOpIr::Suicide {
+                actor: actor_name.to_string(),
+            },
+            Cheat::Respawn => CheatOpIr::Respawn {
+                actor: actor_name.to_string(),
+            },
+            Cheat::Invulnerable { on } => CheatOpIr::Invulnerable {
+                actor: actor_name.to_string(),
+                on,
+            },
+            Cheat::Destroy { target } => {
+                let Some(t) = resolve_target_actor(target) else {
+                    return;
+                };
+                CheatOpIr::DestroyUnit { actor: t }
+            }
+            Cheat::PlantTree { at } => CheatOpIr::PlantTree {
+                pos: Pos2::from_vec2(at),
+                duration_secs: 20.0,
+            },
+            Cheat::TimeOfDay { night } => CheatOpIr::TimeOfDay { night },
+            Cheat::Gold { .. }
+            | Cheat::ReliableGold { .. }
+            | Cheat::CreepSpawning { .. }
+            | Cheat::AllVision { .. }
+            | Cheat::StartGame => return,
+            Cheat::SpawnUnit { .. } => return, // Recorded via record_spawn_unit with assigned handle
+            other => {
+                self.mark_unsupported(UnsupportedReason::DemoOnlyCheat(format!("{other:?}")));
+                return;
+            }
+        };
+        self.scenario.steps.push(StepIr::Cheat { op });
+    }
+
+    pub(crate) fn record_spawn_unit(
+        &mut self,
+        current_tick: u32,
+        entity: EntityId,
+        team: Team,
+        demo: bota_proto::DemoUnit,
+        at: Vec2,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(unit_kind) = demo_unit_to_ir(demo) else {
+            self.mark_unsupported(UnsupportedReason::DemoOnlyCheat(format!("{demo:?}")));
+            return;
+        };
+        self.sync_ticks(current_tick);
+        let id = self.register_unit(entity);
+        let spec = UnitSetupIr {
+            id,
+            team: team_to_ir(team),
+            unit: unit_kind,
+            pos: Pos2::from_vec2(at),
+            hp: None,
+            mana: None,
+        };
+        if self.scenario.steps.is_empty() && current_tick == self.base_tick {
+            self.scenario.setup.units.push(spec);
+        } else {
+            self.scenario.steps.push(StepIr::Cheat {
+                op: CheatOpIr::SpawnUnit { unit: spec },
+            });
+        }
+    }
+
+    pub(crate) fn record_damage_mark(&mut self, current_tick: u32) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        if self.damage_marks.contains_key(&current_tick) {
+            return;
+        }
+        self.sync_ticks(current_tick);
+        let label = format!("dmg_w{}", self.damage_marks.len());
+        self.damage_marks.insert(current_tick, label.clone());
+        self.scenario.steps.push(StepIr::Cheat {
+            op: CheatOpIr::MarkDamageWindow { label },
+        });
+    }
+
+    fn ensure_checkpoint(&mut self, current_tick: u32) -> &mut CheckpointIr {
+        self.sync_ticks(current_tick);
+        if !matches!(self.scenario.steps.last(), Some(StepIr::Checkpoint(_))) {
+            let label = format!("cp_{}", self.next_cp_idx);
+            self.next_cp_idx = self.next_cp_idx.saturating_add(1);
+            let mut capture_actors = self.seat_actors.clone();
+            for (_, u) in &self.unit_actors {
+                capture_actors.push(u.clone());
+            }
+            self.scenario.steps.push(StepIr::Checkpoint(CheckpointIr {
+                label,
+                capture_actors,
+                assertions: Vec::new(),
+            }));
+        }
+        match self.scenario.steps.last_mut() {
+            Some(StepIr::Checkpoint(cp)) => cp,
+            _ => unreachable!(),
+        }
+    }
+
+    fn push_assertion(
+        &mut self,
+        current_tick: u32,
+        actor: String,
+        dedup_tag: String,
+        kind: AssertionKind,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        if !self
+            .seen_asserts
+            .insert((current_tick, actor.clone(), dedup_tag))
+        {
+            return;
+        }
+        let id = format!("a_{}", self.next_assert_idx);
+        self.next_assert_idx = self.next_assert_idx.saturating_add(1);
+        let cp = self.ensure_checkpoint(current_tick);
+        cp.assertions.push(AssertionIr { id, actor, kind });
+    }
+
+    /// Records core observable properties when a test inspects a unit snapshot.
+    pub(crate) fn record_unit_view_read(
+        &mut self,
+        current_tick: u32,
+        actor_id: ActorRecId,
+        view: &UnitView,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(actor) = self.actor_name(actor_id) else {
+            return;
+        };
+        if !self.seen_views.insert((current_tick, actor.clone())) {
+            return;
+        }
+        let hp_tol = (view.max_hp / 50).clamp(15, 60);
+        let mp_tol = (view.max_mana / 40).clamp(15, 50);
+        self.push_assertion(
+            current_tick,
+            actor.clone(),
+            "alive".into(),
+            AssertionKind::Alive { expected: true },
+        );
+        self.push_assertion(
+            current_tick,
+            actor.clone(),
+            "hp".into(),
+            AssertionKind::HpNear {
+                expected: view.hp,
+                tol: hp_tol,
+            },
+        );
+        if view.max_mana > 0 {
+            self.push_assertion(
+                current_tick,
+                actor.clone(),
+                "mana".into(),
+                AssertionKind::ManaNear {
+                    expected: view.mana,
+                    tol: mp_tol,
+                },
+            );
+        }
+        let pos = Pos2::from_vec2(view.pos);
+        self.push_assertion(
+            current_tick,
+            actor.clone(),
+            "pos".into(),
+            AssertionKind::PosNear {
+                x: pos.x,
+                y: pos.y,
+                tol: 64.0,
+            },
+        );
+        self.push_assertion(
+            current_tick,
+            actor.clone(),
+            "armor".into(),
+            AssertionKind::ArmorNear {
+                expected: f64::from(view.armor.to_f32()),
+                tol: 0.4,
+            },
+        );
+        self.push_assertion(
+            current_tick,
+            actor,
+            "move_speed".into(),
+            AssertionKind::MoveSpeedNear {
+                expected: f64::from(view.move_speed.to_f32()),
+                tol: 6.0,
+            },
+        );
+    }
+
+    pub(crate) fn record_alive_check(&mut self, current_tick: u32, seat: SeatHandle, alive: bool) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        if let Some(actor) = self.seat_name(seat.index()).map(str::to_string) {
+            self.push_assertion(
+                current_tick,
+                actor,
+                "alive".into(),
+                AssertionKind::Alive { expected: alive },
+            );
+        }
+    }
+
+    pub(crate) fn record_status_read(
+        &mut self,
+        current_tick: u32,
+        actor_id: ActorRecId,
+        flag_bit: u32,
+        actual: bool,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(flag) = status_flag_from_bit(flag_bit) else {
+            return;
+        };
+        let Some(actor) = self.actor_name(actor_id) else {
+            return;
+        };
+        self.push_assertion(
+            current_tick,
+            actor,
+            format!("status:{flag:?}"),
+            AssertionKind::StatusFlag {
+                flag,
+                expected: actual,
+            },
+        );
+    }
+
+    pub(crate) fn record_ability_cd_read(
+        &mut self,
+        current_tick: u32,
+        actor_id: ActorRecId,
+        ability: AbilityId,
+        cd_secs: f64,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(ak) = ability_key(ability) else {
+            return;
+        };
+        let Some(actor) = self.actor_name(actor_id) else {
+            return;
+        };
+        self.push_assertion(
+            current_tick,
+            actor,
+            format!("ab_cd:{ak}"),
+            AssertionKind::AbilityCooldownNear {
+                ability_key: ak.to_string(),
+                expected: cd_secs,
+                tol: 0.5,
+            },
+        );
+    }
+
+    pub(crate) fn record_ability_charges_read(
+        &mut self,
+        current_tick: u32,
+        actor_id: ActorRecId,
+        ability: AbilityId,
+        charges: u8,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(ak) = ability_key(ability) else {
+            return;
+        };
+        let Some(actor) = self.actor_name(actor_id) else {
+            return;
+        };
+        self.push_assertion(
+            current_tick,
+            actor,
+            format!("ab_charges:{ak}"),
+            AssertionKind::AbilityChargesEq {
+                ability_key: ak.to_string(),
+                expected: charges,
+            },
+        );
+    }
+
+    pub(crate) fn record_ability_level_read(
+        &mut self,
+        current_tick: u32,
+        actor_id: ActorRecId,
+        ability: AbilityId,
+        level: u8,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(ak) = ability_key(ability) else {
+            return;
+        };
+        let Some(actor) = self.actor_name(actor_id) else {
+            return;
+        };
+        self.push_assertion(
+            current_tick,
+            actor,
+            format!("ab_lvl:{ak}"),
+            AssertionKind::AbilityLevelEq {
+                ability_key: ak.to_string(),
+                expected: level,
+            },
+        );
+    }
+
+    pub(crate) fn record_item_cd_read(
+        &mut self,
+        current_tick: u32,
+        actor_id: ActorRecId,
+        item: ItemId,
+        cd_secs: f64,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(ik) = item_key(item) else {
+            return;
+        };
+        let Some(actor) = self.actor_name(actor_id) else {
+            return;
+        };
+        self.push_assertion(
+            current_tick,
+            actor,
+            format!("it_cd:{ik}"),
+            AssertionKind::ItemCooldownNear {
+                item_key: ik.to_string(),
+                expected: cd_secs,
+                tol: 0.5,
+            },
+        );
+    }
+
+    pub(crate) fn record_item_charges_read(
+        &mut self,
+        current_tick: u32,
+        actor_id: ActorRecId,
+        item: ItemId,
+        charges: u8,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(ik) = item_key(item) else {
+            return;
+        };
+        let Some(actor) = self.actor_name(actor_id) else {
+            return;
+        };
+        self.push_assertion(
+            current_tick,
+            actor,
+            format!("it_charges:{ik}"),
+            AssertionKind::ItemChargesEq {
+                item_key: ik.to_string(),
+                expected: charges,
+            },
+        );
+    }
+
+    pub(crate) fn record_has_item_read(
+        &mut self,
+        current_tick: u32,
+        actor_id: ActorRecId,
+        item: ItemId,
+        has: bool,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(ik) = item_key(item) else {
+            return;
+        };
+        let Some(actor) = self.actor_name(actor_id) else {
+            return;
+        };
+        self.push_assertion(
+            current_tick,
+            actor,
+            format!("has_item:{ik}"),
+            AssertionKind::HasItem {
+                item_key: ik.to_string(),
+                expected: has,
+            },
+        );
+    }
+
+    pub(crate) fn record_damage_total_read(
+        &mut self,
+        current_tick: u32,
+        mark_tick: Option<u32>,
+        actor: String,
+        damage_kind: Option<DamageKindIr>,
+        inflictor: Option<String>,
+        total: i32,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let window = mark_tick.and_then(|t| self.damage_marks.get(&t).cloned());
+        let margin = if total == 0 {
+            0
+        } else {
+            (total / 10).clamp(8, 60)
+        };
+        self.push_assertion(
+            current_tick,
+            actor,
+            format!("dmg:{window:?}:{damage_kind:?}:{inflictor:?}"),
+            AssertionKind::DamageTakenRange {
+                window,
+                damage_kind,
+                inflictor,
+                min: (total - margin).max(0),
+                max: total + margin,
+            },
+        );
+    }
+
+    pub(crate) fn export_on_drop(&mut self) {
+        if self.disabled || std::thread::panicking() {
+            return;
+        }
+        if self.scenario.unsupported.is_none()
+            && self.scenario.steps.is_empty()
+            && self.scenario.setup.heroes.is_empty()
+        {
+            return;
+        }
+        if fs::create_dir_all(&self.export_dir).is_err() {
+            return;
+        }
+        let stem = sanitize_filename(&self.scenario.name);
+        if self.scenario.unsupported.is_some() {
+            let path = self.export_dir.join(format!("{stem}.unsupported.json"));
+            if let Ok(json) = serde_json::to_string_pretty(&self.scenario) {
+                let _ = fs::write(path, json);
+            }
+            return;
+        }
+
+        // Write ScenarioIr JSON + compiled Dota 7.42a VScript Lua.
+        let json_path = self.export_dir.join(format!("{stem}.scenario.json"));
+        if let Ok(json) = serde_json::to_string_pretty(&self.scenario) {
+            let _ = fs::write(json_path, json);
+        }
+        match compile_to_vscript(&self.scenario, &VscriptOptions::default()) {
+            Ok(lua) => {
+                let lua_path = self.export_dir.join(format!("{stem}.lua"));
+                let _ = fs::write(lua_path, lua);
+            }
+            Err(err) => {
+                self.scenario.unsupported = Some(UnsupportedReason::Other(err.to_string()));
+                let path = self.export_dir.join(format!("{stem}.unsupported.json"));
+                if let Ok(json) = serde_json::to_string_pretty(&self.scenario) {
+                    let _ = fs::write(path, json);
+                }
+            }
+        }
+    }
+}
+
+fn lower_order(
+    actor_view: Option<&UnitView>,
+    order: Order,
+    resolve_entity: &dyn Fn(EntityId) -> Option<String>,
+    seat_hero: bota_proto::HeroId,
+) -> Option<OrderIr> {
+    let ability_at = |slot: AbilitySlot| -> Option<String> {
+        let ab = actor_view?.abilities.get(usize::from(slot.0))?;
+        ability_key(ab.id).map(str::to_string)
+    };
+    let item_at = |slot: ItemSlot| -> Option<String> {
+        let v = actor_view?;
+        let it = if slot == ItemSlot::TOWN_PORTAL {
+            v.town_portal.as_ref()?
+        } else if slot == ItemSlot::NEUTRAL {
+            return item_key(v.neutral?.artifact).map(str::to_string);
+        } else {
+            v.items.get(usize::from(slot.0))?.as_ref()?
+        };
+        item_key(it.id).map(str::to_string)
+    };
+
+    match order {
+        Order::Move { target } => match target {
+            Target::None => Some(OrderIr::Stop),
+            Target::Pos(p) => Some(OrderIr::MoveTo {
+                pos: Pos2::from_vec2(p),
+            }),
+            _ => None,
+        },
+        Order::Attack { target } => match target {
+            Target::None => Some(OrderIr::Hold),
+            Target::Unit(id) => Some(OrderIr::AttackUnit {
+                target: resolve_entity(id)?,
+            }),
+            Target::Pos(p) => Some(OrderIr::AttackMove {
+                pos: Pos2::from_vec2(p),
+            }),
+            _ => None,
+        },
+        Order::Cast { slot, target } => {
+            let ak = ability_at(slot)?;
+            let is_toggle = actor_view
+                .and_then(|v| v.abilities.get(usize::from(slot.0)))
+                .and_then(|ab| bota_core::ability_def(ab.id))
+                .is_some_and(|d| d.behavior.has(bota_core::Behavior::TOGGLE));
+            match target {
+                Target::None if is_toggle => Some(OrderIr::ToggleAbility { ability_key: ak }),
+                Target::None => Some(OrderIr::CastNoTarget { ability_key: ak }),
+                Target::Unit(id) => Some(OrderIr::CastTarget {
+                    ability_key: ak,
+                    target: resolve_entity(id)?,
+                }),
+                Target::Pos(p) => Some(OrderIr::CastPoint {
+                    ability_key: ak,
+                    pos: Pos2::from_vec2(p),
+                }),
+                Target::Vector { start, end } => Some(OrderIr::CastVector {
+                    ability_key: ak,
+                    start: Pos2::from_vec2(start),
+                    end: Pos2::from_vec2(end),
+                }),
+                Target::VectorUnit { unit, end } => Some(OrderIr::CastVectorUnit {
+                    ability_key: ak,
+                    target: resolve_entity(unit)?,
+                    end: Pos2::from_vec2(end),
+                }),
+            }
+        }
+        Order::Use { slot, target } => {
+            let ik = item_at(slot)?;
+            let is_toggle = matches!(
+                ik.as_str(),
+                "item_armlet"
+                    | "item_power_treads"
+                    | "item_radiance"
+                    | "item_ring_of_basilius"
+                    | "item_buckler"
+            );
+            match target {
+                Target::None if is_toggle => Some(OrderIr::ToggleItem { item_key: ik }),
+                Target::None => Some(OrderIr::UseItemNoTarget { item_key: ik }),
+                Target::Unit(id) => Some(OrderIr::UseItemTarget {
+                    item_key: ik,
+                    target: resolve_entity(id)?,
+                }),
+                Target::Pos(p) => Some(OrderIr::UseItemPoint {
+                    item_key: ik,
+                    pos: Pos2::from_vec2(p),
+                }),
+                _ => None,
+            }
+        }
+        Order::Learn { slot } => Some(OrderIr::LearnAbility {
+            ability_key: ability_at(slot)?,
+        }),
+        Order::LearnTalent { talent } => Some(OrderIr::LearnTalent {
+            talent_key: talent_key(seat_hero, talent)?.to_string(),
+        }),
+        Order::Buy { item } => Some(OrderIr::BuyItem {
+            item_key: item_key(item)?.to_string(),
+        }),
+        Order::Sell { slot } => Some(OrderIr::SellItem {
+            item_key: item_at(slot)?,
+        }),
+        Order::Put {
+            slot,
+            target: Target::Pos(p),
+        } => Some(OrderIr::DropItem {
+            item_key: item_at(slot)?,
+            pos: Pos2::from_vec2(p),
+        }),
+        Order::Swap { from, to } => Some(OrderIr::SwapItems {
+            from_slot: from.0,
+            to_slot: to.0,
+        }),
+        _ => None,
+    }
+}
+
+#[allow(clippy::float_arithmetic, reason = "converting tick count to seconds")]
+fn ticks_to_secs(ticks: u32, rate: f64) -> f64 {
+    f64::from(ticks) / rate
+}
+
+fn current_test_name() -> String {
+    let base = std::thread::current()
+        .name()
+        .unwrap_or("unnamed_scenario")
+        .to_string();
+    TEST_SERVER_SEQ.with(|cell| {
+        let mut map = cell.borrow_mut();
+        let entry = map.entry(base.clone()).or_insert(0);
+        *entry += 1;
+        if *entry == 1 {
+            base
+        } else {
+            format!("{base}__{}", *entry)
+        }
+    })
+}
+
+fn sanitize_filename(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() {
+        "scenario".to_string()
+    } else {
+        out
+    }
+}

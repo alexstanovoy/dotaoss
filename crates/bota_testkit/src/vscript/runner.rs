@@ -1,0 +1,986 @@
+//! Executes a [`ScenarioIr`] natively inside `bota_testkit` ([`TestServer`]) in milliseconds,
+//! evaluating all compiled assertions and capturing full [`ActorProps`] vectors at every checkpoint.
+
+use std::collections::BTreeMap;
+
+use bota_proto::{AbilitySlot, Cheat, ItemSlot, Order, Target, Vec2};
+
+use crate::{ActorRef, Checkpoint, ScenarioBuilder, Seat, TestServer, UnitSnap, secs};
+
+use super::catalog::{
+    deg_to_forward_xy, ir_to_control_kind, ir_to_damage_kind, ir_to_demo_unit, ir_to_team,
+    resolve_ability_key, resolve_hero_key, resolve_item_key, status_flag_bit,
+};
+use super::ir::{
+    ActorProps, AssertionIr, AssertionKind, AssertionOutcome, BotaRunResult, CheatOpIr,
+    CheckpointCapture, ModifierSetupIr, OrderIr, Pos2, ScenarioIr, StatusFlagKind, StepIr,
+    UnitSetupIr,
+};
+
+/// Executes `scenario` natively through `bota_testkit` and returns full checkpoint captures and
+/// assertion outcomes.
+pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
+    if let Some(reason) = &scenario.unsupported {
+        return Err(format!("unsupported scenario: {reason:?}"));
+    }
+    if scenario.setup.heroes.is_empty() {
+        return Err("scenario requires at least one hero seat".to_string());
+    }
+
+    let mut seats = Vec::with_capacity(scenario.setup.heroes.len());
+    for h in &scenario.setup.heroes {
+        let hero_id = resolve_hero_key(&h.hero_key)
+            .ok_or_else(|| format!("unknown hero key '{}'", h.hero_key))?;
+        let mut spec = Seat::new(ir_to_team(h.team), hero_id).at(h.pos.to_vec2());
+        if h.level > 1 {
+            spec = spec.level(h.level);
+        }
+        if h.max_abilities {
+            spec = spec.max_abilities();
+        }
+        for tal in &h.talents {
+            spec = spec.talent(tal.as_str());
+        }
+        for it in &h.items {
+            let it_id = resolve_item_key(it).ok_or_else(|| format!("unknown item key '{it}'"))?;
+            spec = spec.item(it_id);
+        }
+        if let Some(n) = &h.neutral_item {
+            let art = resolve_item_key(&n.artifact_key)
+                .ok_or_else(|| format!("unknown neutral artifact '{}'", n.artifact_key))?;
+            let ench = match &n.enchantment_key {
+                Some(k) => Some(
+                    resolve_item_key(k)
+                        .ok_or_else(|| format!("unknown neutral enchantment '{k}'"))?,
+                ),
+                None => None,
+            };
+            spec = spec.neutral(n.tier, art, ench);
+        }
+        if h.shard {
+            spec = spec.shard();
+        }
+        if h.scepter {
+            spec = spec.scepter();
+        }
+        if let Some(g) = h.gold {
+            spec = spec.gold(g);
+        }
+        if let Some(deg) = h.facing_deg {
+            spec = spec.facing(facing_point(h.pos, deg));
+        }
+        if let (Some(hp_pct), Some(mp_pct)) = (h.hp_pct, h.mana_pct) {
+            spec = spec.pools(hp_pct, mp_pct);
+        } else if let Some(hp_pct) = h.hp_pct {
+            spec = spec.pools(hp_pct, 100);
+        } else if let Some(mp_pct) = h.mana_pct {
+            spec = spec.pools(100, mp_pct);
+        }
+        if let Some(hp) = h.hp {
+            spec = spec.hp(hp);
+        }
+        if let Some(mana) = h.mana {
+            spec = spec.mana(mana);
+        }
+        if h.disarmed {
+            spec = spec.disarmed();
+        }
+        if h.held {
+            spec = spec.held();
+        }
+        seats.push(spec);
+    }
+
+    let mut builder = ScenarioBuilder::new()
+        .seed(scenario.setup.seed)
+        .all_vision(scenario.setup.all_vision)
+        .neutral_items(true)
+        .immortal_structures(true);
+    if scenario.setup.disable_creeps {
+        builder = builder.no_creeps();
+    }
+    if scenario.setup.wtf {
+        builder = builder.wtf(true);
+    }
+    if let Some(night) = scenario.setup.night {
+        builder = if night {
+            builder.night()
+        } else {
+            builder.day()
+        };
+    }
+
+    let (mut server, handles) = builder.seats_vec(seats).build();
+    // Prevent recursive recording when run_in_bota is called while BOTA_EXPORT_VSCRIPT is set.
+    server.disable_vscript_recording();
+
+    let viewer = handles[0];
+    let mut actors: BTreeMap<String, ActorRef> = BTreeMap::new();
+    for (h, &seat) in scenario.setup.heroes.iter().zip(&handles) {
+        actors.insert(h.id.clone(), ActorRef::Seat(seat));
+        for ab in &h.abilities {
+            let ab_id = resolve_ability_key(&ab.ability_key)
+                .ok_or_else(|| format!("unknown ability key '{}'", ab.ability_key))?;
+            let present = server
+                .try_view(seat)
+                .and_then(|u| u.try_ability_slot(ab_id))
+                .is_some();
+            if !present {
+                return Err(format!(
+                    "ability '{}' not present on starting bar of '{}'",
+                    ab.ability_key, h.hero_key
+                ));
+            }
+            server.hero(seat).learn(ab_id, ab.level);
+        }
+        if !h.abilities.is_empty() {
+            if let (Some(hp_pct), Some(mp_pct)) = (h.hp_pct, h.mana_pct) {
+                server.hero(seat).set_pools(hp_pct, mp_pct);
+            } else if let Some(hp_pct) = h.hp_pct {
+                server.hero(seat).set_pools(hp_pct, 100);
+            } else if let Some(mp_pct) = h.mana_pct {
+                server.hero(seat).set_pools(100, mp_pct);
+            } else {
+                server.hero(seat).set_pools(100, 100);
+            }
+            if h.hp.is_some() || h.mana.is_some() {
+                server.hero(seat).set_vitals(h.hp, h.mana);
+            }
+        }
+        if let Some(rel_gold) = h.reliable_gold {
+            server.hero(seat).reliable_gold(rel_gold);
+        }
+        for m in &h.modifiers {
+            match *m {
+                ModifierSetupIr::Control {
+                    control,
+                    duration_secs,
+                } => {
+                    server.hero(seat).control(
+                        seat,
+                        ir_to_control_kind(control),
+                        secs(duration_secs.max(0.05)),
+                    );
+                }
+                ModifierSetupIr::SpellImmunity { duration_secs } => {
+                    server
+                        .hero(seat)
+                        .spell_immune(secs(duration_secs.max(0.05)));
+                }
+                ModifierSetupIr::Invulnerable => {
+                    server.hero(seat).invulnerable(true);
+                }
+                ModifierSetupIr::RawModifier { .. } => {}
+            }
+        }
+    }
+
+    for u in &scenario.setup.units {
+        spawn_ir_unit(&mut server, viewer, u, &mut actors)?;
+    }
+    for tree in &scenario.setup.trees {
+        server.plant_tree(viewer, tree.pos.to_vec2());
+    }
+    server.clear_events();
+
+    let start_mark = server.checkpoint();
+    let mut damage_windows: BTreeMap<String, Checkpoint> = BTreeMap::new();
+    let mut checkpoint_hp: BTreeMap<String, BTreeMap<String, i32>> = BTreeMap::new();
+    let mut last_order_rejected: BTreeMap<String, bool> = BTreeMap::new();
+    let mut assertions = Vec::new();
+    let mut captures = Vec::new();
+    let mut virtual_tick = 0u32;
+
+    for step in &scenario.steps {
+        match step {
+            StepIr::AdvanceTicks { ticks } => {
+                server.step_ticks(*ticks);
+                virtual_tick = virtual_tick.saturating_add(*ticks);
+            }
+            StepIr::Order {
+                actor,
+                order,
+                expect_rejected,
+            } => {
+                let a = *actors
+                    .get(actor)
+                    .ok_or_else(|| format!("unknown actor '{actor}'"))?;
+                let rejected = apply_ir_order(&mut server, a, order, &actors)?;
+                last_order_rejected.insert(actor.clone(), rejected);
+                if let Some(expected) = *expect_rejected {
+                    assertions.push(AssertionOutcome {
+                        id: format!("order_rejected_{virtual_tick}"),
+                        checkpoint: "order".to_string(),
+                        actor: actor.clone(),
+                        passed: rejected == expected,
+                        expected: expected.to_string(),
+                        actual: rejected.to_string(),
+                        tick: virtual_tick,
+                    });
+                }
+            }
+            StepIr::Cheat { op } => {
+                apply_ir_cheat(&mut server, viewer, op, &mut actors, &mut damage_windows)?;
+            }
+            StepIr::Checkpoint(cp) => {
+                let mut hp_map = BTreeMap::new();
+                for (name, &aref) in &actors {
+                    let hp = server.try_actor_view(aref).map_or(0, |u| u.hp);
+                    hp_map.insert(name.clone(), hp);
+                }
+                checkpoint_hp.insert(cp.label.clone(), hp_map);
+
+                if !cp.capture_actors.is_empty() {
+                    let mut actor_caps = Vec::with_capacity(cp.capture_actors.len());
+                    for name in &cp.capture_actors {
+                        let aref = *actors
+                            .get(name)
+                            .ok_or_else(|| format!("unknown actor '{name}'"))?;
+                        actor_caps
+                            .push(capture_bota_actor(&server, viewer, start_mark, name, aref));
+                    }
+                    captures.push(CheckpointCapture {
+                        label: cp.label.clone(),
+                        tick: virtual_tick,
+                        actors: actor_caps,
+                    });
+                }
+
+                for a in &cp.assertions {
+                    let outcome = eval_bota_assertion(
+                        &server,
+                        viewer,
+                        start_mark,
+                        &cp.label,
+                        virtual_tick,
+                        a,
+                        &actors,
+                        &checkpoint_hp,
+                        &damage_windows,
+                        &last_order_rejected,
+                    )?;
+                    assertions.push(outcome);
+                }
+            }
+        }
+    }
+
+    let passed = assertions.iter().all(|o| o.passed);
+    Ok(BotaRunResult {
+        scenario: scenario.name.clone(),
+        passed,
+        total_ticks: virtual_tick,
+        assertions,
+        captures,
+    })
+}
+
+#[allow(
+    clippy::float_arithmetic,
+    reason = "converting facing degrees into a target point"
+)]
+fn facing_point(origin: Pos2, deg: f64) -> Vec2 {
+    let (fx, fy) = deg_to_forward_xy(deg);
+    Pos2::new(origin.x + fx * 200.0, origin.y + fy * 200.0).to_vec2()
+}
+
+fn spawn_ir_unit(
+    server: &mut TestServer,
+    viewer: crate::SeatHandle,
+    u: &UnitSetupIr,
+    actors: &mut BTreeMap<String, ActorRef>,
+) -> Result<(), String> {
+    let pos = u.pos.to_vec2();
+    let handle = match ir_to_demo_unit(&u.unit) {
+        Some(demo) => server.spawn_unit(viewer, ir_to_team(u.team), demo, pos),
+        None => server.spawn_demo_dummy_at(viewer, pos),
+    };
+    if let Some(hp) = u.hp {
+        server.set_unit_hp(handle, hp);
+    }
+    if let Some(mana) = u.mana {
+        server.set_mana(handle, mana);
+    }
+    actors.insert(u.id.clone(), ActorRef::Unit(handle));
+    Ok(())
+}
+
+fn try_resolve_actor_target(server: &TestServer, viewer: usize, tgt: ActorRef) -> Option<Target> {
+    let eid = match tgt {
+        ActorRef::Seat(s) => server.try_resolve_seat_entity(viewer, s),
+        ActorRef::Unit(u) => server.try_resolve_unit_entity(viewer, u),
+    }?;
+    Some(Target::Unit(eid))
+}
+
+fn apply_ir_order(
+    server: &mut TestServer,
+    actor: ActorRef,
+    order: &OrderIr,
+    actors: &BTreeMap<String, ActorRef>,
+) -> Result<bool, String> {
+    let resolve_actor = |name: &str| -> Result<ActorRef, String> {
+        actors
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("unknown target actor '{name}'"))
+    };
+    let res = match order {
+        OrderIr::MoveTo { pos } => server.actor(actor).try_move_to(pos.to_vec2()),
+        OrderIr::AttackUnit { target } => {
+            let tgt = resolve_actor(target)?;
+            let Some(target) = try_resolve_actor_target(server, actor.controller().index(), tgt)
+            else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Attack { target })
+        }
+        OrderIr::AttackMove { pos } => server.actor(actor).try_order(Order::Attack {
+            target: Target::Pos(pos.to_vec2()),
+        }),
+        OrderIr::Stop => server.actor(actor).try_order(Order::Move {
+            target: Target::None,
+        }),
+        OrderIr::Hold => server.actor(actor).try_order(Order::Attack {
+            target: Target::None,
+        }),
+        OrderIr::CastNoTarget { ability_key } | OrderIr::ToggleAbility { ability_key } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let Some(slot) = server
+                .try_actor_view(actor)
+                .and_then(|u| u.try_ability_slot(ab))
+            else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Cast {
+                slot,
+                target: Target::None,
+            })
+        }
+        OrderIr::CastTarget {
+            ability_key,
+            target,
+        } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let tgt = resolve_actor(target)?;
+            let Some(slot) = server
+                .try_actor_view(actor)
+                .and_then(|u| u.try_ability_slot(ab))
+            else {
+                return Ok(true);
+            };
+            let Some(target) = try_resolve_actor_target(server, actor.controller().index(), tgt)
+            else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Cast { slot, target })
+        }
+        OrderIr::CastPoint { ability_key, pos } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let Some(slot) = server
+                .try_actor_view(actor)
+                .and_then(|u| u.try_ability_slot(ab))
+            else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Cast {
+                slot,
+                target: Target::Pos(pos.to_vec2()),
+            })
+        }
+        OrderIr::CastVector {
+            ability_key,
+            start,
+            end,
+        } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let Some(slot) = server
+                .try_actor_view(actor)
+                .and_then(|u| u.try_ability_slot(ab))
+            else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Cast {
+                slot,
+                target: Target::Vector {
+                    start: start.to_vec2(),
+                    end: end.to_vec2(),
+                },
+            })
+        }
+        OrderIr::CastVectorUnit {
+            ability_key,
+            target,
+            end,
+        } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let tgt = resolve_actor(target)?;
+            let Some(slot) = server
+                .try_actor_view(actor)
+                .and_then(|u| u.try_ability_slot(ab))
+            else {
+                return Ok(true);
+            };
+            let Some(Target::Unit(unit)) =
+                try_resolve_actor_target(server, actor.controller().index(), tgt)
+            else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Cast {
+                slot,
+                target: Target::VectorUnit {
+                    unit,
+                    end: end.to_vec2(),
+                },
+            })
+        }
+        OrderIr::UseItemNoTarget { item_key } | OrderIr::ToggleItem { item_key } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            let Some(slot) = server.try_actor_view(actor).and_then(|u| u.slot_of(it)) else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Use {
+                slot,
+                target: Target::None,
+            })
+        }
+        OrderIr::UseItemTarget { item_key, target } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            let tgt = resolve_actor(target)?;
+            let Some(slot) = server.try_actor_view(actor).and_then(|u| u.slot_of(it)) else {
+                return Ok(true);
+            };
+            let Some(target) = try_resolve_actor_target(server, actor.controller().index(), tgt)
+            else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Use { slot, target })
+        }
+        OrderIr::UseItemPoint { item_key, pos } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            let Some(slot) = server.try_actor_view(actor).and_then(|u| u.slot_of(it)) else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Use {
+                slot,
+                target: Target::Pos(pos.to_vec2()),
+            })
+        }
+        OrderIr::LearnAbility { ability_key } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let Some(slot) = server
+                .try_actor_view(actor)
+                .and_then(|u| u.try_ability_slot(ab))
+            else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Learn { slot })
+        }
+        OrderIr::LearnTalent { talent_key } => {
+            let hero = server
+                .try_actor_view(actor)
+                .and_then(|u| u.hero)
+                .unwrap_or_else(|| actor.controller().hero());
+            let slot = crate::IntoTalent::resolve_talent(talent_key.as_str(), hero);
+            server
+                .actor(actor)
+                .try_order(Order::LearnTalent { talent: slot })
+        }
+        OrderIr::BuyItem { item_key } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            server.actor(actor).try_order(Order::Buy { item: it })
+        }
+        OrderIr::SellItem { item_key } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            let Some(slot) = server.try_actor_view(actor).and_then(|u| u.slot_of(it)) else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Sell { slot })
+        }
+        OrderIr::DropItem { item_key, pos } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            let Some(slot) = server.try_actor_view(actor).and_then(|u| u.slot_of(it)) else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Put {
+                slot,
+                target: Target::Pos(pos.to_vec2()),
+            })
+        }
+        OrderIr::SwapItems { from_slot, to_slot } => server.actor(actor).try_order(Order::Swap {
+            from: ItemSlot(*from_slot),
+            to: ItemSlot(*to_slot),
+        }),
+    };
+    Ok(!res.is_accepted())
+}
+
+fn apply_ir_cheat(
+    server: &mut TestServer,
+    viewer: crate::SeatHandle,
+    op: &CheatOpIr,
+    actors: &mut BTreeMap<String, ActorRef>,
+    damage_windows: &mut BTreeMap<String, Checkpoint>,
+) -> Result<(), String> {
+    let get = |actors: &BTreeMap<String, ActorRef>, name: &str| -> Result<ActorRef, String> {
+        actors
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("unknown actor '{name}'"))
+    };
+    match op {
+        CheatOpIr::SetVitals { actor, hp, mana } => {
+            let a = get(actors, actor)?;
+            server.actor(a).set_vitals(*hp, *mana);
+        }
+        CheatOpIr::SetPools {
+            actor,
+            hp_pct,
+            mana_pct,
+        } => {
+            let a = get(actors, actor)?;
+            server.actor(a).set_pools(*hp_pct, *mana_pct);
+        }
+        CheatOpIr::SetFacing { actor, toward } => {
+            let a = get(actors, actor)?;
+            server.actor(a).face_toward(toward.to_vec2());
+        }
+        CheatOpIr::Teleport { actor, pos } => {
+            let a = get(actors, actor)?;
+            server.actor(a).at(pos.to_vec2());
+        }
+        CheatOpIr::Dispel {
+            actor,
+            strong,
+            buffs,
+        } => {
+            let a = get(actors, actor)?;
+            server.actor(a).dispel(*strong, *buffs);
+        }
+        CheatOpIr::Hit {
+            attacker,
+            target,
+            amount,
+            kind,
+            attributed,
+        } => {
+            let tgt = get(actors, target)?;
+            let atk = match attacker {
+                Some(name) => get(actors, name)?,
+                None => tgt,
+            };
+            let Some(target_resolved) =
+                try_resolve_actor_target(server, atk.controller().index(), tgt)
+            else {
+                return Ok(());
+            };
+            server.actor(atk).cheat(Cheat::Hit {
+                target: target_resolved,
+                amount: *amount,
+                kind: ir_to_damage_kind(*kind),
+                attributed: *attributed,
+            });
+        }
+        CheatOpIr::ResetCooldowns {
+            actor,
+            restore_vitals,
+        } => {
+            let a = get(actors, actor)?;
+            server.actor(a).refresh_hero(true, *restore_vitals);
+        }
+        CheatOpIr::ApplyControl {
+            caster,
+            target,
+            control,
+            duration_secs,
+        } => {
+            let tgt = get(actors, target)?;
+            let c = match caster {
+                Some(name) => get(actors, name)?,
+                None => tgt,
+            };
+            server.actor(c).control(
+                tgt,
+                ir_to_control_kind(*control),
+                secs(duration_secs.max(0.05)),
+            );
+        }
+        CheatOpIr::ApplySpellImmunity {
+            caster,
+            target,
+            duration_secs,
+        } => {
+            let tgt = get(actors, target)?;
+            let c = match caster {
+                Some(name) => get(actors, name)?,
+                None => tgt,
+            };
+            server
+                .actor(c)
+                .spell_immune_on(tgt, secs(duration_secs.max(0.05)));
+        }
+        CheatOpIr::GrantItem { actor, item_key } => {
+            let a = get(actors, actor)?;
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            server.actor(a).item(it);
+        }
+        CheatOpIr::GrantUpgrade { actor, scepter } => {
+            let a = get(actors, actor)?;
+            if *scepter {
+                server.actor(a).scepter();
+            } else {
+                server.actor(a).shard();
+            }
+        }
+        CheatOpIr::LevelUp { actor, levels } => {
+            let a = get(actors, actor)?;
+            server.actor(a).cheat(Cheat::Levels { count: *levels });
+        }
+        CheatOpIr::LearnAbilityCheat { actor, ability_key } => {
+            let a = get(actors, actor)?;
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            if let Some(AbilitySlot(slot)) = server
+                .try_actor_view(a)
+                .and_then(|u| u.try_ability_slot(ab))
+            {
+                server.actor(a).cheat(Cheat::LearnAbility { slot });
+            }
+        }
+        CheatOpIr::MaxAbilities { actor } => {
+            let a = get(actors, actor)?;
+            server.actor(a).max_abilities();
+        }
+        CheatOpIr::Suicide { actor } => {
+            let a = get(actors, actor)?;
+            server.actor(a).suicide();
+        }
+        CheatOpIr::Respawn { actor } => {
+            let a = get(actors, actor)?;
+            server.actor(a).respawn();
+        }
+        CheatOpIr::Invulnerable { actor, on } => {
+            let a = get(actors, actor)?;
+            server.actor(a).invulnerable(*on);
+        }
+        CheatOpIr::SpawnUnit { unit } => spawn_ir_unit(server, viewer, unit, actors)?,
+        CheatOpIr::PlantTree { pos, .. } => {
+            server.plant_tree(viewer, pos.to_vec2());
+        }
+        CheatOpIr::DestroyUnit { actor } => {
+            let a = get(actors, actor)?;
+            server.hero(viewer).destroy(a);
+        }
+        CheatOpIr::TimeOfDay { night } => {
+            server.time_of_day(*night);
+        }
+        CheatOpIr::MarkDamageWindow { label } => {
+            damage_windows.insert(label.clone(), server.checkpoint());
+        }
+    }
+    Ok(())
+}
+
+fn capture_bota_actor(
+    server: &TestServer,
+    viewer: crate::SeatHandle,
+    start_mark: Checkpoint,
+    name: &str,
+    aref: ActorRef,
+) -> ActorProps {
+    let dmg = server
+        .events_for(viewer)
+        .since(start_mark)
+        .damaged(aref)
+        .total();
+    match server.try_actor_view(aref) {
+        Some(u) => ActorProps {
+            actor: name.to_string(),
+            alive: true,
+            hp: u.hp,
+            max_hp: u.max_hp,
+            mana: f64::from(u.mana),
+            max_mana: f64::from(u.max_mana),
+            pos: Pos2::from_vec2(u.pos),
+            armor: f64::from(u.armor.to_f32()),
+            magic_resist: f64::from(u.magic_resist.to_f32()),
+            move_speed: f64::from(u.move_speed.to_f32()),
+            attack_damage_min: u.attack_damage_min,
+            attack_damage_max: u.attack_damage_max,
+            statuses: active_statuses(u),
+            damage_taken_total: dmg,
+        },
+        None => ActorProps {
+            actor: name.to_string(),
+            alive: false,
+            hp: 0,
+            max_hp: 0,
+            mana: 0.0,
+            max_mana: 0.0,
+            pos: Pos2::new(0.0, 0.0),
+            armor: 0.0,
+            magic_resist: 0.0,
+            move_speed: 0.0,
+            attack_damage_min: 0,
+            attack_damage_max: 0,
+            statuses: Vec::new(),
+            damage_taken_total: dmg,
+        },
+    }
+}
+
+fn active_statuses(u: UnitSnap<'_>) -> Vec<StatusFlagKind> {
+    StatusFlagKind::ALL
+        .into_iter()
+        .filter(|&flag| u.has_status(status_flag_bit(flag)))
+        .collect()
+}
+
+#[allow(
+    clippy::float_arithmetic,
+    clippy::too_many_arguments,
+    reason = "assertion evaluation compares floating tolerances against observed bota state"
+)]
+fn eval_bota_assertion(
+    server: &TestServer,
+    viewer: crate::SeatHandle,
+    start_mark: Checkpoint,
+    cp_label: &str,
+    tick: u32,
+    a: &AssertionIr,
+    actors: &BTreeMap<String, ActorRef>,
+    checkpoint_hp: &BTreeMap<String, BTreeMap<String, i32>>,
+    damage_windows: &BTreeMap<String, Checkpoint>,
+    last_order_rejected: &BTreeMap<String, bool>,
+) -> Result<AssertionOutcome, String> {
+    let aref = *actors
+        .get(&a.actor)
+        .ok_or_else(|| format!("unknown actor '{}'", a.actor))?;
+    let snap = server.try_actor_view(aref);
+    let (passed, expected, actual) = match &a.kind {
+        AssertionKind::HpEq { expected } => {
+            let cur = snap.map_or(0, |u| u.hp);
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::HpNear { expected, tol } => {
+            let cur = snap.map_or(0, |u| u.hp);
+            (
+                (cur - *expected).abs() <= *tol,
+                format!("{expected} +/- {tol}"),
+                cur.to_string(),
+            )
+        }
+        AssertionKind::HpRange { min, max } => {
+            let cur = snap.map_or(0, |u| u.hp);
+            (
+                cur >= *min && cur <= *max,
+                format!("[{min}, {max}]"),
+                cur.to_string(),
+            )
+        }
+        AssertionKind::HpDeltaRange {
+            from_checkpoint,
+            min,
+            max,
+        } => {
+            let base = checkpoint_hp
+                .get(from_checkpoint)
+                .and_then(|m| m.get(&a.actor))
+                .copied()
+                .unwrap_or(0);
+            let delta = snap.map_or(0, |u| u.hp) - base;
+            (
+                delta >= *min && delta <= *max,
+                format!("[{min}, {max}]"),
+                delta.to_string(),
+            )
+        }
+        AssertionKind::ManaEq { expected } => {
+            let cur = snap.map_or(0, |u| u.mana);
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::ManaNear { expected, tol } => {
+            let cur = snap.map_or(0, |u| u.mana);
+            (
+                (cur - *expected).abs() <= *tol,
+                format!("{expected} +/- {tol}"),
+                cur.to_string(),
+            )
+        }
+        AssertionKind::ManaRange { min, max } => {
+            let cur = snap.map_or(0, |u| u.mana);
+            (
+                cur >= *min && cur <= *max,
+                format!("[{min}, {max}]"),
+                cur.to_string(),
+            )
+        }
+        AssertionKind::Alive { expected } => {
+            let cur = snap.is_some();
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::PosNear { x, y, tol } => {
+            let d = snap.map_or(f64::INFINITY, |u| {
+                let p = Pos2::from_vec2(u.pos);
+                (p.x - *x).hypot(p.y - *y)
+            });
+            (d <= *tol, format!("dist <= {tol:.2}"), format!("{d:.2}"))
+        }
+        AssertionKind::StatusFlag { flag, expected } => {
+            let cur = snap.is_some_and(|u| u.has_status(status_flag_bit(*flag)));
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::AbilityCooldownNear {
+            ability_key,
+            expected,
+            tol,
+        } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let cur = snap.map_or(-1.0, |u| {
+                if u.try_ability(ab).is_some() {
+                    u.ability_cooldown_remaining(ab).as_secs_f64()
+                } else {
+                    -1.0
+                }
+            });
+            (
+                (cur - *expected).abs() <= *tol,
+                format!("{expected:.3} +/- {tol:.3}"),
+                format!("{cur:.3}"),
+            )
+        }
+        AssertionKind::AbilityChargesEq {
+            ability_key,
+            expected,
+        } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let cur = snap.map_or(0, |u| {
+                if u.try_ability(ab).is_some() {
+                    u.ability_charges(ab)
+                } else {
+                    0
+                }
+            });
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::AbilityLevelEq {
+            ability_key,
+            expected,
+        } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let cur = snap.and_then(|u| u.ability_level(ab)).unwrap_or(0);
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::ItemCooldownNear {
+            item_key,
+            expected,
+            tol,
+        } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            let cur = snap.map_or(-1.0, |u| u.item_cooldown(it).as_secs_f64());
+            (
+                (cur - *expected).abs() <= *tol,
+                format!("{expected:.3} +/- {tol:.3}"),
+                format!("{cur:.3}"),
+            )
+        }
+        AssertionKind::ItemChargesEq { item_key, expected } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            let cur = snap.map_or(0, |u| u.item_charges(it));
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::HasItem { item_key, expected } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            let cur = snap.is_some_and(|u| u.has_item(it));
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::ArmorNear { expected, tol } => {
+            let cur = snap.map_or(-999.0, |u| f64::from(u.armor.to_f32()));
+            (
+                (cur - *expected).abs() <= *tol,
+                format!("{expected:.3} +/- {tol:.3}"),
+                format!("{cur:.3}"),
+            )
+        }
+        AssertionKind::MoveSpeedNear { expected, tol } => {
+            let cur = snap.map_or(-1.0, |u| f64::from(u.move_speed.to_f32()));
+            (
+                (cur - *expected).abs() <= *tol,
+                format!("{expected:.2} +/- {tol:.2}"),
+                format!("{cur:.2}"),
+            )
+        }
+        AssertionKind::AttackDamageRange { min, max } => {
+            let cur = snap.map_or(-1, |u| u.attack_damage);
+            (
+                cur >= *min && cur <= *max,
+                format!("[{min}, {max}]"),
+                cur.to_string(),
+            )
+        }
+        AssertionKind::DamageTakenRange {
+            window,
+            damage_kind,
+            inflictor,
+            min,
+            max,
+        } => {
+            let mark = window
+                .as_deref()
+                .and_then(|w| damage_windows.get(w).copied())
+                .unwrap_or(start_mark);
+            let mut q = server.events_for(viewer).since(mark).damaged(aref);
+            if let Some(dk) = *damage_kind {
+                q = q.kind(ir_to_damage_kind(dk));
+            }
+            if let Some(ik) = inflictor.as_deref() {
+                if ik == "__attack__" {
+                    q = q.by_attack();
+                } else if let Some(ab) = resolve_ability_key(ik) {
+                    q = q.by_ability(ab);
+                } else if let Some(it) = resolve_item_key(ik) {
+                    q = q.by_item(it);
+                }
+            }
+            let total = q.total();
+            (
+                total >= *min && total <= *max,
+                format!("[{min}, {max}]"),
+                total.to_string(),
+            )
+        }
+        AssertionKind::OrderRejected { expected } => {
+            let cur = last_order_rejected.get(&a.actor).copied().unwrap_or(false);
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+    };
+
+    Ok(AssertionOutcome {
+        id: a.id.clone(),
+        checkpoint: cp_label.to_string(),
+        actor: a.actor.clone(),
+        passed,
+        expected,
+        actual,
+        tick,
+    })
+}

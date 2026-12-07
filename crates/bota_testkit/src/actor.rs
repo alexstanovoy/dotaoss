@@ -762,14 +762,26 @@ impl<'a> OrderReceipt<'a> {
         mut pred: impl FnMut(&mut Self) -> bool,
     ) -> Self {
         let max_steps = self.cmd.server.duration_to_ticks_ceil(timeout);
+        self.cmd
+            .server
+            .suppress_depth
+            .set(self.cmd.server.suppress_depth.get().saturating_add(1));
         for elapsed in 0..=max_steps {
             if pred(&mut self) {
+                self.cmd
+                    .server
+                    .suppress_depth
+                    .set(self.cmd.server.suppress_depth.get().saturating_sub(1));
                 return self;
             }
             if elapsed < max_steps {
                 self.cmd.server.step_ticks(1);
             }
         }
+        self.cmd
+            .server
+            .suppress_depth
+            .set(self.cmd.server.suppress_depth.get().saturating_sub(1));
         self.fail(
             focus_seat,
             focus_unit,

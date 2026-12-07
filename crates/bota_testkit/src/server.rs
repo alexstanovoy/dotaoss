@@ -1,6 +1,7 @@
 //! Core [`TestServer`] driving [`LocalMatch`] + [`ClientSession`]s strictly over the public wire
 //! match/session interface, synchronized causally via events and [`Duration`].
 
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use bota_client_core::order_legality::Verdict;
@@ -9,14 +10,16 @@ use bota_core::NeutralKind;
 use bota_proto::{
     AbilityId, Cheat, CreepSide, DraftedKit, EffectId, EntityId, EventKind, Fixed, Heard, HeroId,
     Inflictor, Line, MatchStats, Order, OutgoingOrder, PlayerView, RejectReason, ReplayRecord,
-    RuneKind, ServerMsg, SlotId, StatusFlags, Team, UnitKind, UnitView, Vec2, WorldView,
+    RuneKind, ServerMsg, SlotId, StatusFlags, Target, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 use bota_server::game::{MatchConfig, OrderDelay};
 use bota_server::local::LocalMatch;
 
 use crate::actor::{ActorCmd, SeatHandle, UnitHandle};
 use crate::diag::{format_duration, format_unit_summary, status_names};
-use crate::view::{DeliveredEvent, EventLog, HeroSnap, PlayerSnap, TeamView, UnitSnap};
+use crate::view::{DeliveredEvent, EventLog, HeroSnap, PlayerSnap, TeamView, UnitRecCtx, UnitSnap};
+use crate::vscript::ir::UnsupportedReason;
+use crate::vscript::recorder::{ActorRecId, ScenarioRecorder, SuppressGuard};
 use crate::{
     ActorRef, Checkpoint, DEFAULT_WAIT, EventSeq, IntoActor, IntoInflictor, dist_units,
     duration_to_ticks_ceil, duration_to_ticks_min1, ticks_to_duration,
@@ -36,6 +39,16 @@ pub struct TestServer {
     pub(crate) match_over: Option<(Team, MatchStats)>,
     pub(crate) history: Vec<Vec<WorldView>>,
     pub(crate) recorded_tape: Vec<ReplayRecord>,
+    pub(crate) recorder: Option<RefCell<ScenarioRecorder>>,
+    pub(crate) suppress_depth: Cell<u32>,
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        if let Some(rec) = self.recorder.take() {
+            rec.into_inner().export_on_drop();
+        }
+    }
 }
 
 macro_rules! world_cheats {
@@ -130,6 +143,8 @@ impl TestServer {
             match_over: None,
             history: vec![Vec::new(); n],
             recorded_tape: Vec::new(),
+            recorder: None,
+            suppress_depth: Cell::new(0),
         };
         let _ = server.ingest_streams(opening);
         (server, seats)
@@ -137,6 +152,52 @@ impl TestServer {
 
     pub(crate) fn seat_count(&self) -> usize {
         self.seats.len()
+    }
+
+    pub(crate) fn attach_vscript_recorder(&mut self, rec: ScenarioRecorder) {
+        self.recorder = Some(RefCell::new(rec));
+    }
+
+    pub(crate) fn disable_vscript_recording(&mut self) {
+        if let Some(rec) = &self.recorder {
+            rec.borrow_mut().disable();
+        }
+        self.recorder = None;
+    }
+
+    pub(crate) fn is_recording_suppressed(&self) -> bool {
+        self.suppress_depth.get() > 0
+    }
+
+    pub(crate) fn suppress_recording(&self) -> SuppressGuard<'_> {
+        self.suppress_depth
+            .set(self.suppress_depth.get().saturating_add(1));
+        SuppressGuard::new(&self.suppress_depth)
+    }
+
+    pub(crate) fn unit_rec_id(&self, entity: EntityId) -> Option<ActorRecId> {
+        self.recorder
+            .as_ref()?
+            .try_borrow()
+            .ok()?
+            .unit_rec_id(entity)
+    }
+
+    fn resolve_actor_name_for_entity(&self, viewer: usize, entity: EntityId) -> Option<String> {
+        for (i, &seat) in self.seats.iter().enumerate() {
+            if self.try_resolve_seat_entity(viewer, seat) == Some(entity) {
+                return self
+                    .recorder
+                    .as_ref()?
+                    .try_borrow()
+                    .ok()?
+                    .seat_name(i)
+                    .map(str::to_string);
+            }
+        }
+        let rec = self.recorder.as_ref()?.try_borrow().ok()?;
+        let rec_id = rec.unit_rec_id(entity)?;
+        rec.actor_name(rec_id)
     }
 
     #[must_use]
@@ -183,10 +244,17 @@ impl TestServer {
 
     #[must_use]
     pub fn checkpoint(&self) -> Checkpoint {
+        let tick = self.current_tick();
+        if !self.is_recording_suppressed()
+            && let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.record_damage_mark(tick);
+        }
         Checkpoint {
             seq: self.current_seq(),
             time: self.game_time(),
-            tick: self.current_tick(),
+            tick,
             history_len: self.history.first().map_or(0, Vec::len),
         }
     }
@@ -301,16 +369,22 @@ impl TestServer {
         timeout: Duration,
         pred: impl Fn(&TestServer) -> bool,
     ) -> bool {
+        self.suppress_depth
+            .set(self.suppress_depth.get().saturating_add(1));
         let max_steps = self.duration_to_ticks_ceil(timeout);
+        let mut matched = false;
         for step in 0..=max_steps {
             if pred(self) {
-                return true;
+                matched = true;
+                break;
             }
             if step < max_steps {
                 self.step_ticks(1);
             }
         }
-        false
+        self.suppress_depth
+            .set(self.suppress_depth.get().saturating_sub(1));
+        matched
     }
 
     #[track_caller]
@@ -353,18 +427,24 @@ impl TestServer {
         observe: impl Fn(&Self) -> bool,
         stop: impl Fn(&Self) -> bool,
     ) -> bool {
+        self.suppress_depth
+            .set(self.suppress_depth.get().saturating_add(1));
         let (seq, time) = (self.current_seq(), self.game_time());
         let max_steps = self.duration_to_ticks_ceil(timeout);
         let mut seen = false;
         for step in 0..=max_steps {
             seen |= observe(self);
             if stop(self) {
+                self.suppress_depth
+                    .set(self.suppress_depth.get().saturating_sub(1));
                 return seen;
             }
             if step < max_steps {
                 self.step_ticks(1);
             }
         }
+        self.suppress_depth
+            .set(self.suppress_depth.get().saturating_sub(1));
         self.fail_diag(
             &format!(
                 "observe_until timed out after {} waiting for: {desc} (observed={seen})",
@@ -726,16 +806,40 @@ impl TestServer {
     }
     #[must_use]
     pub fn try_view(&self, seat: SeatHandle) -> Option<HeroSnap<'_>> {
+        let raw = self.own_hero_view(seat.index())?;
+        let tick = self.current_tick();
+        let actor_id = ActorRecId::Seat(seat.seat);
+        let rec_ctx = self.recorder.as_ref().map(|recorder| {
+            if !self.is_recording_suppressed()
+                && let Ok(mut r) = recorder.try_borrow_mut()
+            {
+                r.record_unit_view_read(tick, actor_id, raw);
+            }
+            UnitRecCtx {
+                recorder,
+                suppress: &self.suppress_depth,
+                actor: actor_id,
+                tick,
+            }
+        });
         Some(HeroSnap::new(
-            self.own_hero_view(seat.index())?,
+            raw,
             self.raw_view(seat.index()),
             seat,
             self.tick_rate(),
+            rec_ctx,
         ))
     }
     #[must_use]
     pub fn is_alive(&self, seat: SeatHandle) -> bool {
-        self.own_hero_view(seat.index()).is_some()
+        let alive = self.own_hero_view(seat.index()).is_some();
+        if !self.is_recording_suppressed()
+            && let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.record_alive_check(self.current_tick(), seat, alive);
+        }
+        alive
     }
     #[must_use]
     pub fn entity_of(&self, viewer: SeatHandle, target: SeatHandle) -> Option<EntityId> {
@@ -830,9 +934,23 @@ impl TestServer {
     pub fn try_unit_view_for(&self, viewer: SeatHandle, unit: UnitHandle) -> Option<UnitSnap<'_>> {
         let idx = viewer.index();
         let id = self.try_resolve_unit_entity(idx, unit)?;
-        self.raw_view(idx)
-            .unit(id)
-            .map(|u| UnitSnap::new(u, self.tick_rate()))
+        let raw = self.raw_view(idx).unit(id)?;
+        let rec_ctx = self.recorder.as_ref().and_then(|recorder| {
+            let actor_id = recorder.try_borrow().ok()?.unit_rec_id(unit.id())?;
+            let tick = self.current_tick();
+            if !self.is_recording_suppressed()
+                && let Ok(mut r) = recorder.try_borrow_mut()
+            {
+                r.record_unit_view_read(tick, actor_id, raw);
+            }
+            Some(UnitRecCtx {
+                recorder,
+                suppress: &self.suppress_depth,
+                actor: actor_id,
+                tick,
+            })
+        });
+        Some(UnitSnap::with_rec(raw, self.tick_rate(), rec_ctx))
     }
     #[track_caller]
     #[must_use]
@@ -847,7 +965,22 @@ impl TestServer {
                 format_duration(self.game_time())
             )
         });
-        UnitSnap::new(view, self.tick_rate())
+        let rec_ctx = self.recorder.as_ref().and_then(|recorder| {
+            let actor_id = recorder.try_borrow().ok()?.unit_rec_id(unit.id())?;
+            let tick = self.current_tick();
+            if !self.is_recording_suppressed()
+                && let Ok(mut r) = recorder.try_borrow_mut()
+            {
+                r.record_unit_view_read(tick, actor_id, view);
+            }
+            Some(UnitRecCtx {
+                recorder,
+                suppress: &self.suppress_depth,
+                actor: actor_id,
+                tick,
+            })
+        });
+        UnitSnap::with_rec(view, self.tick_rate(), rec_ctx)
     }
     #[must_use]
     pub fn view_of(&self, seat: SeatHandle) -> TeamView<'_> {
@@ -875,6 +1008,11 @@ impl TestServer {
         controller: SeatHandle,
         kind: NeutralKind,
     ) -> (UnitHandle, Vec2) {
+        if let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.mark_unsupported(UnsupportedReason::NeutralCampRandomDraw);
+        }
         let target_id = kind.id();
         for _ in 0..8 {
             self.spawn_neutrals();
@@ -1067,6 +1205,17 @@ impl TestServer {
     pub(crate) fn own_hero_view(&self, seat: usize) -> Option<&UnitView> {
         self.sessions[seat].own_hero()
     }
+    pub(crate) fn own_attribute_bonus(&self, seat: usize) -> u8 {
+        self.sessions[seat]
+            .current()
+            .and_then(|v| {
+                v.talents
+                    .iter()
+                    .find(|t| t.slot == SlotId(seat as u8))
+                    .map(|t| t.attribute_bonus)
+            })
+            .unwrap_or(0)
+    }
     pub(crate) fn known_entities_of_seat(&self, viewer: usize, target: SeatHandle) -> &[EntityId] {
         &self.known_seat_entities[viewer][target.index()]
     }
@@ -1174,13 +1323,126 @@ impl TestServer {
         order: Order,
         queue: bool,
     ) -> Vec<RejectReason> {
+        self.issue_raw_impl(seat, unit, order, queue, true)
+    }
+
+    pub(crate) fn issue_raw_impl(
+        &mut self,
+        seat: usize,
+        unit: Option<EntityId>,
+        order: Order,
+        queue: bool,
+        was_try: bool,
+    ) -> Vec<RejectReason> {
+        let tick_before = self.current_tick();
+        let pre_snapshot =
+            (!self.is_recording_suppressed() && self.recorder.is_some()).then(|| {
+                let actor_name: Option<String> = match unit {
+                    Some(id) => self.resolve_actor_name_for_entity(seat, id),
+                    None => self
+                        .recorder
+                        .as_ref()
+                        .and_then(|r| r.try_borrow().ok())
+                        .and_then(|r| r.seat_name(seat).map(str::to_string)),
+                };
+                let actor_view = match unit {
+                    Some(id) => self.raw_view(seat).unit(id).cloned(),
+                    None => self.own_hero_view(seat).cloned(),
+                };
+                let target_entity = match order {
+                    Order::Attack {
+                        target: Target::Unit(id),
+                    }
+                    | Order::Cast {
+                        target: Target::Unit(id),
+                        ..
+                    }
+                    | Order::Cast {
+                        target: Target::VectorUnit { unit: id, .. },
+                        ..
+                    }
+                    | Order::Use {
+                        target: Target::Unit(id),
+                        ..
+                    }
+                    | Order::Cheat {
+                        cheat:
+                            Cheat::SetVitals {
+                                target: Target::Unit(id),
+                                ..
+                            }
+                            | Cheat::SetFacing {
+                                target: Target::Unit(id),
+                                ..
+                            }
+                            | Cheat::Dispel {
+                                target: Target::Unit(id),
+                                ..
+                            }
+                            | Cheat::Hit {
+                                target: Target::Unit(id),
+                                ..
+                            }
+                            | Cheat::Damage {
+                                target: Target::Unit(id),
+                                ..
+                            }
+                            | Cheat::Control {
+                                target: Target::Unit(id),
+                                ..
+                            }
+                            | Cheat::Stun {
+                                target: Target::Unit(id),
+                                ..
+                            }
+                            | Cheat::SpellImmunity {
+                                target: Target::Unit(id),
+                                ..
+                            }
+                            | Cheat::Destroy {
+                                target: Target::Unit(id),
+                            },
+                    } => Some(id),
+                    _ => None,
+                };
+                let resolved_target =
+                    target_entity.and_then(|id| self.resolve_actor_name_for_entity(seat, id));
+                (actor_name, actor_view, target_entity, resolved_target)
+            });
+
         let outgoing = self.sessions[seat]
             .issue(IssuedOrder { unit, order, queue })
             .expect("bota_testkit: ClientSession::issue failed");
         let single = [outgoing];
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         batches[seat] = &single;
-        self.step_orders_raw(&batches).swap_remove(seat)
+        let rejected = self.step_orders_raw(&batches).swap_remove(seat);
+
+        if let Some((Some(actor_name), actor_view, target_entity, resolved_target)) = pre_snapshot
+            && let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            let tick_after = self.current_tick();
+            let seat_hero = self.seats[seat].hero;
+            r.record_order(
+                tick_before,
+                tick_after,
+                &actor_name,
+                actor_view.as_ref(),
+                order,
+                &|eid| {
+                    if target_entity == Some(eid) {
+                        resolved_target.clone()
+                    } else {
+                        None
+                    }
+                },
+                seat_hero,
+                was_try,
+                !rejected.is_empty(),
+            );
+        }
+        rejected
     }
 
     #[track_caller]
@@ -1192,7 +1454,7 @@ impl TestServer {
         queue: bool,
     ) {
         let (seq, time) = (self.current_seq(), self.game_time());
-        let rejected = self.issue_raw(seat, unit, order, queue);
+        let rejected = self.issue_raw_impl(seat, unit, order, queue, false);
         if !rejected.is_empty() {
             self.fail_diag(
                 &format!("order {order:?} (queue={queue}) for seat {seat} rejected: {rejected:?}"),
@@ -1314,6 +1576,11 @@ impl TestServer {
 
     #[track_caller]
     pub fn send_line(&mut self, seat: SeatHandle, line: Line) -> Vec<Heard> {
+        if let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.mark_unsupported(UnsupportedReason::ChatOrLines);
+        }
         let empty: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         let single = [line];
         let mut lines: Vec<&[Line]> = vec![&[]; self.seat_count()];

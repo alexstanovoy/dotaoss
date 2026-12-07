@@ -11,12 +11,20 @@ description = "Shared black-box causal test framework for bota end-to-end, view-
 test = false
 doctest = false
 
+[[bin]]
+name = "bota_vscript_fuzz"
+path = "src/bin/bota_vscript_fuzz.rs"
+test = false
+doctest = false
+
 [dependencies]
 bota_client_core = { workspace = true, features = ["ui", "websocket"] }
 bota_core.workspace = true
 bota_proto.workspace = true
 bota_replay = { workspace = true, features = ["reader", "writer"] }
 bota_server = { workspace = true, features = ["default", "websocket"] }
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 bota_dev_features.workspace = true

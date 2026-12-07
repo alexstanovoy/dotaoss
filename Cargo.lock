@@ -400,6 +400,8 @@ dependencies = [
  "bota_proto",
  "bota_replay",
  "bota_server",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
