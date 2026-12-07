@@ -490,7 +490,8 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
-            0x69e2_6fd0_ae9f_f2bc,
+            // Macropyre publishes its active ground zones in WorldView.ground_zones.
+            0x489c_1474_0e67_fc34,
         ),
         (
             HeroId::BLOODSEEKER,

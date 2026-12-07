@@ -1704,16 +1704,23 @@ impl LuaTeam {
     ) -> Result<(), Error> {
         let mode = next.map_or(0, |active| active.mode);
         if self.schedules[seat].active != next {
+            let previous = self.schedules[seat].active;
             if let Some(ActiveMode {
                 script: Some(index),
                 ..
-            }) = self.schedules[seat].active
+            }) = previous
             {
                 self.call_hook(index, "OnEnd", &[])?;
             }
             self.schedules[seat].active = next;
             {
                 let mut state = self.state.borrow_mut();
+                if previous.is_some_and(|active| engine_mode(active.mode) == 2)
+                    && state.bots[seat].default_target
+                {
+                    state.bots[seat].target = None;
+                    state.bots[seat].default_target = false;
+                }
                 state.bots[seat].mode = mode;
                 state.bots[seat].desire = desire;
             }
@@ -2001,6 +2008,7 @@ pub(crate) const fn engine_mode(mode: u8) -> u8 {
         14..=20 => mode + 2,
         21 => 7,
         22 => 26,
+        23 => 15,
         _ => mode,
     }
 }
@@ -2028,6 +2036,7 @@ pub(crate) const BOT_MODES: &[&str] = &[
     "ward",
     "rune",
     "outpost",
+    "assemble_with_humans",
 ];
 
 #[cfg(test)]

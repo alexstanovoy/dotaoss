@@ -1,7 +1,7 @@
 //! Typed reads over facts a seat was told. Unknown private fields stay unknown.
 use bota_proto::{AbilityView, ItemView, TalentView, Team, UnitKind, UnitView};
 
-/// Unspent ordinary skill points of an observed friendly hero. Talents spend their own points.
+/// Unspent ability points of an observed friendly hero across abilities, talents, and Attribute Bonus.
 /// O(n²) for at most MAX_ABILITY_SLOTS slots: shared rank groups count once.
 pub fn ability_points(unit: &UnitView, talent: Option<&TalentView>, viewer: Team) -> Option<u8> {
     if unit.team != viewer {
@@ -10,12 +10,23 @@ pub fn ability_points(unit: &UnitView, talent: Option<&TalentView>, viewer: Team
     if unit.kind != UnitKind::Hero {
         return Some(0);
     }
-    let attribute = talent?.attribute_bonus;
-    Some(unspent_points(unit.level, &unit.abilities, attribute))
+    let talent = talent?;
+    let learned_talents = talent.learned.bits.count_ones() as u8;
+    Some(unspent_points(
+        unit.level,
+        &unit.abilities,
+        talent.attribute_bonus,
+        learned_talents,
+    ))
 }
 /// O(n²), bounded by the ability-slot limit; the same learn-group registry as the simulation.
-pub fn unspent_points(level: u8, abilities: &[AbilityView], attribute_bonus: u8) -> u8 {
-    let mut spent = u16::from(attribute_bonus);
+pub fn unspent_points(
+    level: u8,
+    abilities: &[AbilityView],
+    attribute_bonus: u8,
+    learned_talents: u8,
+) -> u8 {
+    let mut spent = u16::from(attribute_bonus).saturating_add(u16::from(learned_talents));
     for (at, ability) in abilities
         .iter()
         .take(bota_proto::limits::MAX_ABILITY_SLOTS)
@@ -228,5 +239,13 @@ mod tests {
         let around = [creep(2, Team::Radiant, 100), creep(3, Team::Dire, 200)];
         assert_eq!(found(&radiant, &around, true), [3]);
         assert_eq!(found(&radiant, &around, false), [2]);
+    }
+
+    #[test]
+    fn unspent_points_subtracts_learned_talents_and_clamps_to_zero() {
+        assert_eq!(unspent_points(10, &[], 0, 1), 9);
+        assert_eq!(unspent_points(20, &[], 2, 3), 15);
+        assert_eq!(unspent_points(30, &[], 7, 8), 15);
+        assert_eq!(unspent_points(5, &[], 4, 4), 0);
     }
 }

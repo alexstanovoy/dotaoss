@@ -35,7 +35,7 @@ fn every_reference_constant_is_defined_with_its_exact_value() {
 }
 
 /// The scheduler's private mode indices (1-based, the order its modes are declared in) by public name.
-const PRIVATE_MODE_NAMES: [&str; 22] = [
+const PRIVATE_MODE_NAMES: [&str; 23] = [
     "LANING",
     "ATTACK",
     "ROAM",
@@ -58,6 +58,7 @@ const PRIVATE_MODE_NAMES: [&str; 22] = [
     "WARD",
     "RUNE",
     "OUTPOST",
+    "ASSEMBLE_WITH_HUMANS",
 ];
 
 #[test]

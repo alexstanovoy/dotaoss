@@ -1152,7 +1152,7 @@ fn workshop_sentinels_and_non_autocast_toggle_guard_prevent_spurious_failures() 
                 -- Off-by-one modifier index (TDX loop 0..NumModifiers())
                 local n = bot:NumModifiers()
                 assert(bot:GetModifierName(n) == "")
-                assert(bot:GetModifierRemainingDuration(n) == 0)
+                assert(bot:GetModifierRemainingDuration(n) == -1)
                 -- Non-autocastable 7.42a nevermore_frenzy must NOT queue a ToggleAuto order
                 local frenzy = bot:GetAbilityByName("nevermore_frenzy")
                 assert(frenzy ~= nil)

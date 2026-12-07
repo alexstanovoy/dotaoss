@@ -7,7 +7,7 @@ use luagee::{Args, Lua, LuaError, Value, Vm};
 use super::{
     abilities::{self, Identity},
     context::{ApiContext, register_globals, register_units},
-    globals::{bounded_integer, dota_time, exact_integer, seconds, string},
+    globals::{bounded_integer, exact_integer, seconds, string},
     players,
 };
 use crate::{
@@ -259,6 +259,92 @@ fn passable(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
             && at.within(known.unit.pos, known.unit.collision)
     });
     vm.results(&[Value::Boolean(!blocked_by_structure)])
+}
+
+/// Checks whether `at` is known walkable and clear of trees and structures using only client
+/// snapshot facts (matching `stands_clear_known` on the server).
+fn is_drop_spot_clear(snapshot: &Snapshot, at: bota_proto::Vec2) -> bool {
+    let statics = &snapshot.statics;
+    let Some(cell) = statics.cell_of(at) else {
+        return false;
+    };
+    let walkable_terrain = statics
+        .terrain()
+        .get(cell.1 * statics.metadata().terrain_cells as usize + cell.0)
+        .is_some_and(|&terrain_cell| bota_core::cell_is_walkable(terrain_cell));
+    if !walkable_terrain {
+        return false;
+    }
+    let tree_radius = bota_proto::Fixed::from_int(bota_core::rules::TREE_RADIUS);
+    let originals = statics.trees();
+    let reach = bota_proto::Fixed::from_int(bota_core::rules::GRID_CELL_SIZE * 3);
+    if statics
+        .tree_query(at, reach)
+        .ids(&snapshot.felled_trees)
+        .into_iter()
+        .any(|id| {
+            originals.get(id as usize).is_some_and(|&tree| {
+                at.within(tree, tree_radius)
+                    || bota_core::tree_cells(tree).any(|occupied| occupied == cell)
+            })
+        })
+    {
+        return false;
+    }
+    if snapshot
+        .planted_trees
+        .iter()
+        .any(|&tree| at.within(tree, tree_radius) || statics.cell_of(tree) == Some(cell))
+    {
+        return false;
+    }
+    !snapshot.units.iter().any(|known| {
+        let kind = bota_core::kind_def(known.unit.kind);
+        known.visible
+            && known.unit.hp > 0
+            && kind.structure
+            && !kind.walkable
+            && known.unit.collision > bota_proto::Fixed::ZERO
+            && at.within(known.unit.pos, known.unit.collision)
+    })
+}
+
+/// Resolves a Workshop `Action*_DropItem` target onto clear ground when the requested point lies on
+/// a cliff, tree, or structure, matching Dota 7.42a's nearest-open-ground drop placement.
+pub(crate) fn nearest_open_drop_spot(
+    snapshot: &Snapshot,
+    requested: bota_proto::Vec2,
+    fallback: bota_proto::Vec2,
+) -> bota_proto::Vec2 {
+    let clamped = bota_core::clamp_to_map(requested);
+    if is_drop_spot_clear(snapshot, clamped) {
+        return clamped;
+    }
+    let step = bota_core::rules::GRID_CELL_SIZE;
+    for ring in 1..=8i32 {
+        let mut best: Option<(i64, bota_proto::Vec2)> = None;
+        for dy in -ring..=ring {
+            for dx in -ring..=ring {
+                if dx.abs() != ring && dy.abs() != ring {
+                    continue;
+                }
+                let candidate = bota_core::clamp_to_map(
+                    clamped + bota_proto::Vec2::from_ints(dx * step, dy * step),
+                );
+                if !is_drop_spot_clear(snapshot, candidate) {
+                    continue;
+                }
+                let dist2 = clamped.distance_squared(candidate);
+                if best.is_none_or(|(best_d2, _)| dist2 < best_d2) {
+                    best = Some((dist2, candidate));
+                }
+            }
+        }
+        if let Some((_, spot)) = best {
+            return spot;
+        }
+    }
+    fallback
 }
 
 fn visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
@@ -588,6 +674,6 @@ fn roshan_kill_time(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize,
         .lairs
         .first()
         .and_then(|lair| lair.fell_at)
-        .map_or(-1000.0, |tick| dota_time(tick, snapshot.horn));
+        .map_or(0.0, seconds);
     vm.results(&[Value::Number(kill_time)])
 }

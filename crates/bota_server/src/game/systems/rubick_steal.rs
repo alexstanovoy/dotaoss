@@ -544,6 +544,11 @@ impl World {
                 .any(|zealot| zealot.chen == unit && zealot.unit.is_none_or(|u| !self.alive(u))),
             Ab::TAME_THE_BEASTS_CRACK => self.is_channeling_tame_the_beasts(unit),
             Ab::WISP_TETHER_BREAK => self.is_wisp_tethered(unit),
+            Ab::LAUNCH_SNOWBALL => self
+                .tusk
+                .snowballs
+                .iter()
+                .any(|ball| ball.owner == unit && !ball.launched),
             _ => return None,
         })
     }

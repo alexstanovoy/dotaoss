@@ -115,6 +115,13 @@ fn callback(vm: &mut Vm, shared: &Shared, mode: &str, thinking: bool) -> Result<
         return vm.results(&[Value::Number(0.0)]);
     }
     let Some((snapshot, own)) = hero_context(&state, false) else {
+        if thinking && mode == "attack" {
+            let seat = state.bot_index();
+            if state.bots[seat].default_target {
+                state.bots[seat].target = None;
+                state.bots[seat].default_target = false;
+            }
+        }
         return vm.results(&[Value::Number(0.0)]);
     };
     let pregame = thinking && mode == "laning" && snapshot.game_tick < snapshot.horn;
@@ -122,7 +129,14 @@ fn callback(vm: &mut Vm, shared: &Shared, mode: &str, thinking: bool) -> Result<
     if !thinking {
         return vm.results(&[Value::Number(desire(&state, snapshot, own, mode))]);
     }
+    let attack_target =
+        (mode == "attack").then(|| enemy(snapshot, own, UnitKind::Hero).map(|unit| unit.id));
     if busy(&state, own) {
+        if let Some(target) = attack_target {
+            let seat = state.bot_index();
+            state.bots[seat].target = target;
+            state.bots[seat].default_target = target.is_some();
+        }
         return Ok(0);
     }
     if pregame && let Some(target) = laning::pregame_target(vm, snapshot, own)? {
@@ -143,6 +157,11 @@ fn callback(vm: &mut Vm, shared: &Shared, mode: &str, thinking: bool) -> Result<
                     .any(|known| known.unit.id == shot.target && known.visible && known.unit.hp > 0)
         })
     {
+        if let Some(target) = attack_target {
+            let seat = state.bot_index();
+            state.bots[seat].target = target;
+            state.bots[seat].default_target = target.is_some();
+        }
         return Ok(0);
     }
     let (order, once) = decision(snapshot, own, mode)
@@ -150,6 +169,11 @@ fn callback(vm: &mut Vm, shared: &Shared, mode: &str, thinking: bool) -> Result<
     let source = own.id;
     let tick = snapshot.tick;
     let expires_at = native_once_deadline(tick, own.attack_point);
+    if let Some(target) = attack_target {
+        let seat = state.bot_index();
+        state.bots[seat].target = target;
+        state.bots[seat].default_target = target.is_some();
+    }
     state.order(vm, IssuedOrder::hero(order))?;
     if once
         && let Order::Attack {

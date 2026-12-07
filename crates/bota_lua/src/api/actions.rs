@@ -1,10 +1,7 @@
 //! Unit action orders, persistent controller queues, and inventory/cast action requests.
 
-use bota_client_core::{
-    IssuedOrder,
-    bot_actions::{BotAction, BotActionMode, BotActionType},
-};
-use bota_proto::{EntityId, ItemSlot, Order, Target};
+use bota_client_core::bot_actions::{BotAction, BotActionEffect, BotActionMode, BotActionType};
+use bota_proto::{EntityId, ItemId, ItemSlot, Order, Target};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
@@ -113,13 +110,23 @@ pub(super) fn install_workshop_extensions(
         lua,
         context,
         &[
-            ("Action_PickUpItem", false),
-            ("ActionQueue_PickUpItem", true),
+            ("Action_PickUpItem", BotActionMode::Replace),
+            ("ActionQueue_PickUpItem", BotActionMode::Queue),
         ],
         pickup_item,
     )?;
-    register_tagged_units(lua, context, &[("Action_DropItem", false)], drop_item)?;
-    register_units(lua, context, &[("ActionQueue_Delay", delay)])
+    register_tagged_units(
+        lua,
+        context,
+        &[("Action_DropItem", BotActionMode::Replace)],
+        drop_item,
+    )?;
+    register_tagged_units(
+        lua,
+        context,
+        &[("ActionQueue_Delay", BotActionMode::Queue)],
+        delay,
+    )
 }
 
 fn direct_action(
@@ -281,10 +288,11 @@ fn cast_order(
     let Some(target) = ability_action_target(vm, state, args, name, ability)? else {
         return Ok(None);
     };
-    ability
-        .order_in(state, target)
-        .map(Some)
-        .ok_or_else(|| vm.error("ability has no cast slot"))
+    match ability.order_in(state, target) {
+        Some(order) => Ok(Some(order)),
+        None if state.workshop_layout => Ok(None),
+        None => Err(vm.error("ability has no cast slot")),
+    }
 }
 
 /// What the cast aims at; nothing when Dota would ignore the order, as for a nil unit.
@@ -308,10 +316,15 @@ fn ability_action_target(
         }
         "UseAbilityOnTree" => {
             let tree = exact_integer(vm, args, 2)?;
-            let point = usize::try_from(tree)
+            let Some(point) = usize::try_from(tree)
                 .ok()
                 .and_then(|tree| trees::position(state, tree))
-                .ok_or_else(|| vm.error("unknown tree identity"))?;
+            else {
+                if state.workshop_layout {
+                    return Ok(None);
+                }
+                return Err(vm.error("unknown tree identity"));
+            };
             Target::Pos(point)
         }
         "UseAbilityOnLocation" => {
@@ -417,6 +430,9 @@ fn action_type_number(kind: BotActionType) -> f64 {
         BotActionType::Attack => 4.0,
         BotActionType::AttackMove => 5.0,
         BotActionType::UseAbility => 6.0,
+        BotActionType::PickUpItem => 8.0,
+        BotActionType::DropItem => 9.0,
+        BotActionType::Delay => 11.0,
     }
 }
 
@@ -502,13 +518,13 @@ fn workshop_can_sell_now(state: &State, id: EntityId, slot: ItemSlot) -> bool {
     bota_core::at_any_shop(&shop, unit.pos, unit.bound)
 }
 
-fn owned_item_slot(
+fn owned_item_slot_and_id(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
     hero: EntityId,
     index: usize,
-) -> Result<Option<ItemSlot>, LuaError> {
+) -> Result<Option<(ItemSlot, ItemId)>, LuaError> {
     let state = context.state.borrow();
     vm.charge_fuel(16 + crate::state::HANDLE_FUEL)?;
     let identity = abilities::resolve_owned_handle(
@@ -520,16 +536,26 @@ fn owned_item_slot(
         "item belongs to another unit",
     )?;
     Ok(identity.and_then(|id| match id {
-        Identity::Item { slot, .. } => Some(slot),
+        Identity::Item { slot, id, .. } => Some((slot, id)),
         _ => None,
     }))
+}
+
+fn owned_item_slot(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    hero: EntityId,
+    index: usize,
+) -> Result<Option<ItemSlot>, LuaError> {
+    Ok(owned_item_slot_and_id(context, vm, args, hero, index)?.map(|(slot, _)| slot))
 }
 
 pub(super) fn pickup_item(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
-    queue: bool,
+    mode: BotActionMode,
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let mut state = context.state.borrow_mut();
@@ -543,15 +569,18 @@ pub(super) fn pickup_item(
     if !abilities::valid(&state, identity) {
         return Ok(0);
     }
-    state.order(
+    state.request_action(
         vm,
-        IssuedOrder {
-            unit: None,
+        id,
+        BotAction {
+            kind: BotActionType::PickUpItem,
             order: Order::Take {
                 target: Target::Unit(loot_id),
             },
-            queue,
+            once: false,
+            effect: None,
         },
+        mode,
     )?;
     Ok(0)
 }
@@ -560,39 +589,70 @@ pub(super) fn drop_item(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
-    queue: bool,
+    mode: BotActionMode,
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let slot = owned_item_slot(context, vm, args, id, 1)?;
+    let item = owned_item_slot_and_id(context, vm, args, id, 1)?;
     let Some(pos) = vector::action_position(vm, vm.arg(args, 2))? else {
         return Ok(0);
     };
     let mut state = context.state.borrow_mut();
     state.require_own(vm, id)?;
-    let Some(slot) = slot else {
+    let Some((slot, item_id)) = item else {
         return Ok(0);
     };
-    state.order(
+    let pos = if state.workshop_layout
+        && let Some(snapshot) = state.snapshot.as_ref()
+    {
+        let fallback = state.position(id).unwrap_or(pos);
+        super::world::nearest_open_drop_spot(snapshot, pos, fallback)
+    } else {
+        pos
+    };
+    state.request_action(
         vm,
-        IssuedOrder {
-            unit: None,
+        id,
+        BotAction {
+            kind: BotActionType::DropItem,
             order: Order::Put {
                 slot,
                 target: Target::Pos(pos),
             },
-            queue,
+            once: false,
+            effect: Some(BotActionEffect::Item(item_id)),
         },
+        mode,
     )?;
     Ok(0)
 }
 
-pub(super) fn delay(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let id = context.receiver(vm, args)?;
-    let _ = vector::number(vm, args, 1)?;
-    vm.charge_fuel(super::CALL_FUEL)?;
-    let state = context.state.borrow();
-    if state.controller_body(id).is_none() {
-        return Err(vm.error("action requires the active bot"));
+#[expect(
+    clippy::float_arithmetic,
+    reason = "Lua Action*_Delay seconds convert to integer server ticks"
+)]
+fn delay_ticks(seconds: f64) -> u32 {
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return 0;
     }
+    let raw = (seconds * f64::from(bota_core::rules::TICKS_PER_SECOND))
+        .round()
+        .clamp(1.0, f64::from(u32::MAX / 2));
+    raw as u32
+}
+
+pub(super) fn delay(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    mode: BotActionMode,
+) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let seconds = vector::number(vm, args, 1)?;
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let ticks = delay_ticks(seconds);
+    context
+        .state
+        .borrow_mut()
+        .request_action(vm, id, BotAction::delay(ticks), mode)?;
     Ok(0)
 }

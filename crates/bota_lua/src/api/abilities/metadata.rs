@@ -18,9 +18,6 @@ use crate::{
 /// What Dota 7.42a's `GetMaxLevel()` answers for a talent.
 const TALENT_MAX_LEVEL: u8 = 4;
 
-/// `DOTA_ABILITY_BEHAVIOR_HIDDEN` as Dota numbers the behavior bits.
-const HIDDEN_BIT: u32 = 1;
-
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_named_abilities(
         lua,
@@ -264,6 +261,13 @@ fn read_metadata(
     } else {
         clamped_level
     };
+    let behavior_bits = behavior(
+        identity,
+        targeting.as_ref(),
+        scripted,
+        active,
+        state.workshop_layout,
+    );
     let value = match name {
         "GetSpecialValueFloat" => Value::Number(millis_f64(super::special(
             identity,
@@ -273,7 +277,7 @@ fn read_metadata(
         ))),
         "GetDamageType" => Value::Number(damage_type(identity)),
         "GetToggleState" => Value::Boolean(active.is_some_and(|ability| ability.on)),
-        "IsToggle" => Value::Boolean(behavior(identity, targeting.as_ref(), scripted) & 512 != 0),
+        "IsToggle" => Value::Boolean(behavior_bits & 512 != 0),
         "GetAutoCastState" => Value::Boolean(active.is_some_and(|ability| {
             ability.on && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast())
         })),
@@ -297,27 +301,17 @@ fn read_metadata(
             _ => active.map_or(1, |ability| ability.max_level),
         })),
         "IsPassive" => Value::Boolean(if state.workshop_layout {
-            scripted.map_or_else(
-                || {
-                    active.map_or_else(
-                        || behavior(identity, targeting.as_ref(), scripted) & 2 != 0,
-                        |ability| ability.passive,
-                    )
-                },
-                |row| row.behavior.has(Behavior::PASSIVE),
-            )
+            behavior_bits & 2 != 0
         } else {
-            active.map_or_else(
-                || behavior(identity, targeting.as_ref(), scripted) & 2 != 0,
-                |ability| ability.passive,
-            )
+            active.map_or_else(|| behavior_bits & 2 != 0, |ability| ability.passive)
         }),
         "IsHidden" => Value::Boolean(view.hidden),
         "IsChanneling" => Value::Boolean(is_channeling(&state, identity)),
         "GetCastPoint" => Value::Number(cast_point(identity, metadata_level)),
-        // Dota 7.42a (round-6 probe): GetBehavior() stays static from the script definition and
-        // never mutates bit 0 (HIDDEN) when IsHidden() flips dynamically.
-        "GetBehavior" => Value::Number(f64::from(behavior(identity, targeting.as_ref(), scripted))),
+        // Dota 7.42a: GetBehavior() matches the script flags (including static HIDDEN on grants
+        // and Attribute Bonus) plus live Scepter/Shard passive-to-active flips, never mutating
+        // bit 0 dynamically from IsHidden().
+        "GetBehavior" => Value::Number(f64::from(behavior_bits)),
         "GetAOERadius" => Value::Number(f64::from(aoe_radius(&state, identity, clamped_level))),
         "GetCooldown" => Value::Number(cooldown_seconds(identity, clamped_level)),
         "GetDuration" => Value::Number(duration_seconds(identity, clamped_level)),
@@ -403,28 +397,85 @@ fn behavior(
     identity: Identity,
     def: Option<&bota_core::AbilityDef>,
     scripted: Option<&bota_core::AbilityData>,
+    active: Option<&bota_proto::AbilityView>,
+    workshop: bool,
 ) -> u32 {
-    let bits = if let (Identity::Placeholder { .. }, Some(row)) = (identity, scripted) {
-        workshop_bits(row.behavior)
-    } else if let Some(def) = def {
+    if workshop {
+        return workshop_behavior(identity, def, scripted, active);
+    }
+    if let Some(def) = def {
         let point_anchor = def.behavior.has(Behavior::VECTOR_TARGETING) && !def.unit_targeted();
         workshop_bits(def.behavior.and(Behavior::POINT.when(point_anchor)))
     } else if let Some(id) = identity.item_id() {
-        bota_core::item_def(id).map_or(0, |def| {
-            let aim = def.aim.map_or(Behavior::PASSIVE, Behavior::from_aim);
-            256 | workshop_bits(def.behavior.and(aim))
-        })
+        item_behavior(id)
     } else {
         2
-    };
-    // Dota 7.42a (round-5 run probe14): only the script's own flag hides an ability. The host hides some it merely keeps out of
-    // its book (Morphling's Attribute Shift Strength), and Dota answers those visible.
-    match scripted {
-        Some(row) => {
-            (bits & !HIDDEN_BIT) | (u32::from(row.behavior.has(Behavior::HIDDEN)) * HIDDEN_BIT)
-        }
-        None => bits,
     }
+}
+
+fn item_behavior(id: ItemId) -> u32 {
+    bota_core::item_def(id).map_or(0, |def| {
+        let aim = def.aim.map_or(Behavior::PASSIVE, Behavior::from_aim);
+        256 | workshop_bits(def.behavior.and(aim))
+    })
+}
+
+/// Workshop `GetBehavior()` bitmask matching Dota 7.42a (build 6997): driven from Dota script
+/// `AbilityData.behavior`, preserving `HIDDEN` on `special_bonus_attributes` and Shard/Scepter
+/// grants, plus runtime behavior overrides and live Scepter/Shard passive-to-active flips.
+fn workshop_behavior(
+    identity: Identity,
+    def: Option<&bota_core::AbilityDef>,
+    scripted: Option<&bota_core::AbilityData>,
+    active: Option<&bota_proto::AbilityView>,
+) -> u32 {
+    use bota_proto::AbilityId;
+    match identity {
+        Identity::AttributeBonus { .. } => return 3,
+        Identity::Talent { .. } => return 2,
+        Identity::Item { id, .. } | Identity::GroundItem { item: id, .. } => {
+            return item_behavior(id);
+        }
+        _ => {}
+    }
+    let mut flags = if let Some(row) = scripted {
+        let mut raw = row.behavior;
+        if row.granted_by_scepter || row.granted_by_shard {
+            raw = raw.and(Behavior::HIDDEN);
+        }
+        raw
+    } else if let Some(def) = def {
+        let point_anchor = def.behavior.has(Behavior::VECTOR_TARGETING) && !def.unit_targeted();
+        def.behavior.and(Behavior::POINT.when(point_anchor))
+    } else {
+        Behavior::PASSIVE
+    };
+    if let Some(id) = identity.ability_id() {
+        flags = match id {
+            AbilityId::MIDNIGHT_FEAST | AbilityId::FORCE_OF_NATURE => Behavior::UNIT_TARGET,
+            AbilityId::STROKE_OF_FATE | AbilityId::CALL_DOWN => {
+                flags.and(Behavior::VECTOR_TARGETING)
+            }
+            AbilityId::LIFE_DRAIN => flags.and(Behavior::DONT_CANCEL_CHANNEL),
+            AbilityId::TRICKS_OF_THE_TRADE => flags.and(Behavior::ROOT_DISABLES),
+            _ => flags,
+        };
+        if flags.has(Behavior::PASSIVE)
+            && bota_core::ability_passive(id, bota_proto::HeroUpgrades::default())
+            && active.is_some_and(|ability| !ability.passive)
+        {
+            flags = if id == AbilityId::BRISTLEBACK {
+                Behavior::POINT
+                    .and(Behavior::IMMEDIATE)
+                    .and(Behavior::DONT_CANCEL_MOVEMENT)
+            } else if let Some(def) = def {
+                def.behavior.without(Behavior::PASSIVE)
+            } else {
+                flags.without(Behavior::PASSIVE)
+            };
+        }
+    }
+    workshop_bits(flags)
 }
 
 fn map_bits<F: Copy>(pairs: &[(F, u32)], has: impl Fn(F) -> bool) -> u32 {
@@ -501,7 +552,8 @@ fn is_activated(
             active.is_some_and(|ability| ability.enabled.unwrap_or(true))
         }
         AbilityId::SPIT_CREEP => has_effect(EffectId::SNAPFIRE_GOBBLE_UP_BELLY),
-        AbilityId::LAUNCH_SNOWBALL => has_effect(EffectId::TUSK_SNOWBALL_MOVEMENT),
+        AbilityId::GOBBLE_UP => !has_effect(EffectId::SNAPFIRE_GOBBLE_UP_BELLY),
+        AbilityId::LAUNCH_SNOWBALL => active.is_some_and(|ability| ability.enabled == Some(true)),
         _ => true,
     }
 }
@@ -686,6 +738,9 @@ mod tests {
 
         let anchors = Behavior::POINT.and(Behavior::VECTOR_TARGETING);
         let expected = workshop_bits(anchors);
-        assert_eq!(behavior(identity, Some(def), None) & expected, expected);
+        assert_eq!(
+            behavior(identity, Some(def), None, None, false) & expected,
+            expected
+        );
     }
 }

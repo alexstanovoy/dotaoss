@@ -53,6 +53,7 @@ pub(in crate::game) enum OwnedPublication<'a> {
     Nethertoxin(&'a NethertoxinPool),
     BloodRite(&'a BloodRite),
     RainOfDestiny(&'a RainOfDestinyZone),
+    Macropyre(&'a MacropyreZone),
 }
 
 macro_rules! record_publication {
@@ -73,6 +74,9 @@ macro_rules! record_publication {
     };
     (rain_of_destiny, $record:expr) => {
         OwnedPublication::RainOfDestiny($record)
+    };
+    (macropyre, $record:expr) => {
+        OwnedPublication::Macropyre($record)
     };
 }
 
@@ -225,7 +229,7 @@ owned_record_pools! {
     8, call_downs: CallDownStrike, MAX_CALL_DOWNS, owner, team, private;
     9, blood_rites: BloodRite, MAX_BLOOD_RITES, owner, team, blood_rite;
     10, dual_breath_fires: PendingDualBreathFire, MAX_DUAL_BREATH_FIRES, owner, team, private;
-    11, macropyres: MacropyreZone, MAX_MACROPYRES, owner, team, private;
+    11, macropyres: MacropyreZone, MAX_MACROPYRES, owner, team, macropyre;
     12, split_earths: SplitEarthPulse, MAX_SPLIT_EARTHS, owner, team, private;
     13, pending_meteors: PendingMeteor, MAX_PENDING_METEORS, caster, team, private;
     14, powershot_arrows: PowershotArrow, MAX_POWERSHOT_ARROWS, caster, team, private;
@@ -254,7 +258,8 @@ impl OwnedEffectRecords {
             .chain(self.searing_swoops.iter().map(OwnedRecord::publication))
             .chain(self.nethertoxin_pools.iter().map(OwnedRecord::publication))
             .chain(self.blood_rites.iter().map(OwnedRecord::publication))
-            .chain(self.rain_zones.iter().map(OwnedRecord::publication));
+            .chain(self.rain_zones.iter().map(OwnedRecord::publication))
+            .chain(self.macropyres.iter().map(OwnedRecord::publication));
         for publication in published {
             match publication {
                 OwnedPublication::Zone(zone) => publish_zone(world, viewer, zone, views),
@@ -318,12 +323,61 @@ impl OwnedEffectRecords {
                         formation_ticks: 0,
                     },
                 ),
+                OwnedPublication::Macropyre(zone) if zone.remaining_ticks > 0 => {
+                    publish_macropyre(world, viewer, zone, views);
+                }
                 OwnedPublication::Nethertoxin(_)
                 | OwnedPublication::BloodRite(_)
                 | OwnedPublication::RainOfDestiny(_)
+                | OwnedPublication::Macropyre(_)
                 | OwnedPublication::Private => {}
             }
         }
+    }
+}
+
+fn publish_macropyre(
+    world: &World,
+    viewer: Option<Team>,
+    zone: &MacropyreZone,
+    views: &mut Vec<GroundZoneView>,
+) {
+    let radius = world
+        .widened_of(zone.owner, zone.half_width)
+        .to_int()
+        .max(1);
+    let dx = i64::from(zone.end.x.raw) - i64::from(zone.start.x.raw);
+    let dy = i64::from(zone.end.y.raw) - i64::from(zone.start.y.raw);
+    let dist = (i128::from(dx) * i128::from(dx) + i128::from(dy) * i128::from(dy))
+        .unsigned_abs()
+        .isqrt();
+    let step = u128::from(Fixed::from_int(200).raw as u32);
+    let segments = ((dist / step) as usize + 1).clamp(1, 8);
+    let denom = (segments - 1).max(1) as i64;
+    for index in 0..segments {
+        let num = index as i64;
+        let center = bota_proto::Vec2 {
+            x: Fixed {
+                raw: (i64::from(zone.start.x.raw) + dx * num / denom) as i32,
+            },
+            y: Fixed {
+                raw: (i64::from(zone.start.y.raw) + dy * num / denom) as i32,
+            },
+        };
+        push_ground(
+            world,
+            viewer,
+            views,
+            GroundZoneView {
+                id: 0,
+                ability: AbilityId::MACROPYRE,
+                team: zone.team,
+                center,
+                radius,
+                remaining_ticks: u32::from(zone.remaining_ticks),
+                formation_ticks: 0,
+            },
+        );
     }
 }
 

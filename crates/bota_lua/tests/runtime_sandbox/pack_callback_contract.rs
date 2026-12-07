@@ -168,7 +168,7 @@ fn sixty_four_orders_before_an_error_leave_no_room_for_later_callbacks() {
 fn failed_initializers_retry_after_doubling_waits_and_suppress_their_hook_defaults() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = host();
-    for mode in 1..=22 {
+    for mode in 1..=23 {
         let source = format!(
             "function GetDesire() return {} end function Think() end",
             u8::from(mode == 1)
@@ -201,7 +201,7 @@ fn failed_initializers_retry_after_doubling_waits_and_suppress_their_hook_defaul
         }
         assert_eq!(
             turn.hook_activity.initializations,
-            if frame == 0 { 24 } else { 2 },
+            if frame == 0 { 25 } else { 2 },
             "one attempt per failed source on frame {frame}"
         );
         assert_eq!(

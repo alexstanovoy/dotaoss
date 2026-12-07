@@ -65,7 +65,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     register_tagged_units(
         lua,
         context,
-        &[("ActionPush_PickUpItem", false)],
+        &[("ActionPush_PickUpItem", BotActionMode::Push)],
         pickup_item,
     )?;
     register_tagged_units(
@@ -81,17 +81,24 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         lua,
         context,
         &[
-            ("ActionPush_DropItem", false),
-            ("ActionQueue_DropItem", true),
+            ("ActionPush_DropItem", BotActionMode::Push),
+            ("ActionQueue_DropItem", BotActionMode::Queue),
         ],
         drop_item,
+    )?;
+    register_tagged_units(
+        lua,
+        context,
+        &[
+            ("Action_Delay", BotActionMode::Replace),
+            ("ActionPush_Delay", BotActionMode::Push),
+        ],
+        delay,
     )?;
     register_units(
         lua,
         context,
         &[
-            ("Action_Delay", delay),
-            ("ActionPush_Delay", delay),
             ("Action_UseShrine", use_shrine),
             ("ActionPush_UseShrine", use_shrine),
             ("ActionQueue_UseShrine", use_shrine),

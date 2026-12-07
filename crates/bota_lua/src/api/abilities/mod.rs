@@ -1347,7 +1347,26 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
                     })
             })
         }
-        Some(Identity::Talent { slot, .. }) => Some(Order::LearnTalent { talent: slot }),
+        Some(Identity::Talent { slot, .. }) => {
+            let blocked = state.workshop_layout
+                && state
+                    .snapshot
+                    .as_ref()
+                    .zip(state.player(id))
+                    .and_then(|(snapshot, player)| {
+                        let row = snapshot
+                            .talents
+                            .iter()
+                            .find(|talent| talent.slot == player.slot)?;
+                        Some(
+                            row.learned.has(slot)
+                                || player.level < bota_core::talent_floor(slot, row.learned)
+                                || row.may_learn.is_some_and(|open| !open.has(slot)),
+                        )
+                    })
+                    .unwrap_or(false);
+            (!blocked).then_some(Order::LearnTalent { talent: slot })
+        }
         Some(Identity::AttributeBonus { .. }) => Some(Order::LearnAttributeBonus),
         _ => None,
     };

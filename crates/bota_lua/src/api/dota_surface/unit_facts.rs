@@ -416,10 +416,53 @@ fn has_blink(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
     has_kind(context, vm, args, |key| key.contains("blink"))
 }
 
+/// Stun duration value keys across Dota 7.42a hero abilities in priority order.
+const STUN_DURATION_KEYS: &[&str] = &[
+    "stun_duration",
+    "bolt_stun_duration",
+    "blast_stun_duration",
+    "light_strike_array_stun_duration",
+    "hero_stun_duration",
+    "impact_stun_duration",
+    "land_stun_duration",
+    "smash_stun_duration",
+    "initial_stun_duration",
+    "decoy_stun_duration",
+    "explosion_stun_duration",
+    "magic_missile_stun",
+    "wheel_stun",
+    "ministun_duration",
+    "ministun",
+    "mana_void_ministun",
+    "stun_max",
+    "max_stun",
+    "arrow_max_stun",
+];
+
+fn is_silence_key(key: &str) -> bool {
+    key.contains("silence")
+        || matches!(
+            key,
+            "bloodseeker_blood_bath"
+                | "disruptor_static_storm"
+                | "doom_bringer_doom"
+                | "earth_spirit_geomagnetic_grip"
+                | "grimstroke_ink_creature"
+                | "huskar_inner_fire"
+                | "kez_talon_toss"
+                | "muerta_the_calling"
+                | "night_stalker_crippling_fear"
+                | "puck_waning_rift"
+                | "riki_smoke_screen"
+                | "silencer_last_word"
+                | "skywrath_mage_ancient_seal"
+                | "item_orchid"
+                | "item_bloodthorn"
+        )
+}
+
 fn has_silence(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    has_kind(context, vm, args, |key| {
-        key.contains("silence") || matches!(key, "item_orchid" | "item_bloodthorn")
-    })
+    has_kind(context, vm, args, is_silence_key)
 }
 
 fn has_kind(
@@ -451,8 +494,8 @@ fn slow_duration(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
     disable_duration(context, vm, args, Disable::Slow)
 }
 
-/// The seconds of stun or slow the unit's abilities could land: the sum of what each learned one's own
-/// `stun_duration` / `slow_duration` names. Dota answers `-1` for anything that is not a hero.
+/// The seconds of stun or slow the unit's abilities could land: the sum of each learned ability's
+/// stun or slow duration key. Dota answers `-1` for anything that is not a hero.
 fn disable_duration(
     context: &ApiContext,
     vm: &mut Vm,
@@ -466,9 +509,9 @@ fn disable_duration(
     vm.charge_fuel(
         16 + (snapshot.units.len() + snapshot.players.len()) as u64 + 32 * ABILITY_SLOTS,
     )?;
-    let key = match kind {
-        Disable::Stun => "stun_duration",
-        Disable::Slow => "slow_duration",
+    let keys: &[&str] = match kind {
+        Disable::Stun => STUN_DURATION_KEYS,
+        Disable::Slow => &["slow_duration"],
     };
     let value = match state.known_unit(id).filter(|_| state.askable(id)) {
         Some(known) if known.unit.kind == UnitKind::Hero => {
@@ -479,7 +522,10 @@ fn disable_duration(
                 .filter(|view| !available || ready_ability(unit, view))
                 .filter_map(|view| {
                     let level = view.level.filter(|&level| level > 0)?;
-                    bota_client_core::ability_value(view.id, level, key)
+                    keys.iter().find_map(|&key| {
+                        bota_client_core::ability_value(view.id, level, key)
+                            .filter(|duration| duration.0 > 0)
+                    })
                 })
                 .map(|duration| f64::from(duration.0) / 1000.0)
                 .sum();

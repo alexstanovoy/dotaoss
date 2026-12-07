@@ -187,6 +187,7 @@ pub(crate) struct Snapshot {
     pub runes: Vec<bota_proto::RuneView>,
     pub loot: Vec<bota_proto::LootView>,
     pub lairs: Vec<bota_proto::LairView>,
+    pub ground_zones: Vec<bota_proto::GroundZoneView>,
     pub lane_fronts: std::cell::Cell<[Option<f64>; 12]>,
 }
 
@@ -255,6 +256,7 @@ impl Snapshot {
             runes: visible_runes(session.team(), view),
             loot: visible_loot(session.team(), view),
             lairs: view.lairs.clone(),
+            ground_zones: view.ground_zones.clone(),
             pings: capture_pings(session, &units),
             units,
         })
@@ -488,6 +490,7 @@ fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Opti
         .checked_add(rows::<bota_proto::RuneView>(view.runes.len())?)?
         .checked_add(rows::<bota_proto::LootView>(view.loot.len())?)?
         .checked_add(rows::<bota_proto::LairView>(view.lairs.len())?)?
+        .checked_add(rows::<bota_proto::GroundZoneView>(view.ground_zones.len())?)?
         .checked_add(rows::<bota_proto::ProjectileView>(view.projectiles.len())?)?
         .checked_add(rows::<(EntityId, [f64; 2])>(view.projectiles.len())?)?
         .checked_add(rows::<bota_proto::TeleportView>(view.teleports.len())?)?
@@ -545,6 +548,8 @@ fn attack_facts(session: &ClientSession, view: &bota_proto::WorldView) -> Vec<At
 #[derive(Default)]
 pub(crate) struct BotState {
     pub target: Option<EntityId>,
+    /// Whether `target` was populated by delegated default `BOT_MODE_ATTACK` (cleared on mode exit).
+    pub default_target: bool,
     pub next_purchase: i32,
     pub mode: u8,
     pub desire: f64,
@@ -1223,6 +1228,9 @@ impl bota_client_core::bot_actions::BotActionView for Snapshot {
     }
     fn impacts(&self) -> impl Iterator<Item = bota_client_core::bot_actions::BotActionImpact> {
         self.action_impacts.iter().copied()
+    }
+    fn visible_loot(&self, id: EntityId) -> bool {
+        self.loot.iter().any(|loot| loot.id == id)
     }
 }
 impl State {

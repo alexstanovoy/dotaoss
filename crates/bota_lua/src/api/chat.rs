@@ -196,13 +196,38 @@ fn longest_prefix_without(text: &str, fault: bota_core::TextFault) -> String {
 fn ping(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     vm.charge_fuel(super::CALL_FUEL)?;
-    let x = crate::vector::number(vm, args, 1)?;
-    let y = crate::vector::number(vm, args, 2)?;
-    let spot = crate::vector::world_position(vm, x, y)?;
-    let kind = if boolean(vm, args, 3)? {
-        PingKind::Regular
+    let workshop = context.state.borrow().workshop_layout;
+    let (spot, kind) = if workshop {
+        let x = crate::vector::float(vm, args, 1)?;
+        let y = crate::vector::float(vm, args, 2)?;
+        let kind = if boolean(vm, args, 3)? {
+            PingKind::Regular
+        } else {
+            PingKind::Danger
+        };
+        let Some(spot) = crate::vector::action_coords([x, y]) else {
+            return Ok(0);
+        };
+        let max = bota_proto::Fixed::from_int(bota_core::rules::MAP_SIZE - 1).raw;
+        let spot = bota_proto::Vec2 {
+            x: bota_proto::Fixed {
+                raw: spot.x.raw.clamp(0, max),
+            },
+            y: bota_proto::Fixed {
+                raw: spot.y.raw.clamp(0, max),
+            },
+        };
+        (spot, kind)
     } else {
-        PingKind::Danger
+        let x = crate::vector::number(vm, args, 1)?;
+        let y = crate::vector::number(vm, args, 2)?;
+        let spot = crate::vector::world_position(vm, x, y)?;
+        let kind = if boolean(vm, args, 3)? {
+            PingKind::Regular
+        } else {
+            PingKind::Danger
+        };
+        (spot, kind)
     };
     let ping = Ping {
         kind,

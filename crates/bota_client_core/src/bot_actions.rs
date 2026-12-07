@@ -20,6 +20,9 @@ pub enum BotActionType {
     Attack,
     AttackMove,
     UseAbility,
+    PickUpItem,
+    DropItem,
+    Delay,
 }
 impl BotActionType {
     fn reported(self) -> Self {
@@ -51,6 +54,7 @@ fn action_cast_active(unit: &UnitView, effect: Option<BotActionEffect>) -> bool 
         Some(BotActionEffect::Item(_)) => {
             unit.cast.is_some_and(|cast| cast.ability.is_none()) || reads_item_channel(unit)
         }
+        Some(BotActionEffect::DelayTicks(_)) => false,
         None => unit.cast.is_some() || unit.channel.is_some(),
     }
 }
@@ -225,6 +229,7 @@ impl BotActions {
         })
     }
     /// Start the waiting head once; the caller transmits the returned ordinary order.
+    /// Timed [`BotActionType::Delay`] entries occupy the controller without emitting an order.
     pub fn start(&mut self, tick: u32) -> Option<Order> {
         if self.current.is_some() || self.len == 0 {
             return None;
@@ -239,7 +244,7 @@ impl BotActions {
             cast_observed: false,
             behind_cast: false,
         });
-        Some(action.order)
+        (action.kind != BotActionType::Delay).then_some(action.order)
     }
     /// Completion is fed by observed facts, never inferred from a script-writable table.
     pub fn complete(&mut self) {
@@ -251,6 +256,8 @@ impl BotActions {
 pub enum BotActionEffect {
     Ability(AbilityId),
     Item(ItemId),
+    /// Timed wait in simulation ticks for [`BotActionType::Delay`].
+    DelayTicks(u32),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BotActionImpact {
@@ -303,8 +310,18 @@ pub trait BotActionView {
     fn deaths(&self, _id: EntityId) -> Option<u16> {
         None
     }
+    fn visible_loot(&self, _id: EntityId) -> bool {
+        false
+    }
 }
 impl BotActionView for crate::ClientSession {
+    fn visible_loot(&self, id: EntityId) -> bool {
+        self.current().is_some_and(|view| {
+            view.loot
+                .iter()
+                .any(|loot| loot.id == id && loot.seen_by.is_none_or(|seen| seen.by(self.team())))
+        })
+    }
     fn item_use_refusal(&self, id: EntityId) -> Option<crate::ItemUseRefusal> {
         self.item_use_refusals()
             .into_iter()
@@ -415,7 +432,11 @@ impl BotActions {
         }
         for _ in 0..BOT_ACTION_CAPACITY {
             let next = self.waiting[0]?;
-            let order = self.start(view.tick()).expect("waiting action starts");
+            let order = self.start(view.tick());
+            if next.action.kind == BotActionType::Delay {
+                return None;
+            }
+            let order = order.expect("non-delay waiting action starts");
             if self.invalid_target(view, next.action) {
                 self.complete();
                 continue;
@@ -474,6 +495,9 @@ impl BotActions {
                 target: Target::Unit(target),
                 ..
             } => view.visible_unit(target).is_none_or(|unit| unit.hp <= 0),
+            Order::Take {
+                target: Target::Unit(loot),
+            } => !view.visible_loot(loot),
             _ => false,
         }
     }
@@ -593,12 +617,51 @@ impl BotActions {
                 // alone does not prove an ending.
                 !action_cast_active(unit, Some(effect))
             }
+            BotActionType::PickUpItem => {
+                let Order::Take {
+                    target: Target::Unit(loot),
+                } = current.action.order
+                else {
+                    return true;
+                };
+                !view.visible_loot(loot)
+            }
+            BotActionType::DropItem => {
+                let Order::Put { slot, .. } = current.action.order else {
+                    return true;
+                };
+                match current.action.effect {
+                    Some(BotActionEffect::Item(expected)) => {
+                        unit_item_in_slot(unit, slot).is_none_or(|(id, _)| id != expected)
+                    }
+                    _ => unit_item_in_slot(unit, slot).is_none(),
+                }
+            }
+            BotActionType::Delay => {
+                let ticks = match current.action.effect {
+                    Some(BotActionEffect::DelayTicks(ticks)) => ticks,
+                    _ => 0,
+                };
+                view.tick().saturating_sub(current.started_at) >= ticks
+            }
             BotActionType::Idle => false,
         }
     }
 }
 
 impl BotAction {
+    /// A timed wait in server ticks that holds queued actions without issuing a server order.
+    pub const fn delay(ticks: u32) -> Self {
+        Self {
+            kind: BotActionType::Delay,
+            order: Order::Move {
+                target: Target::None,
+            },
+            once: false,
+            effect: Some(BotActionEffect::DelayTicks(ticks)),
+        }
+    }
+
     /// Classify an ordinary client-issued body order using its received equipment sheet.
     pub fn ordinary(order: Order, unit: &UnitView) -> Option<Self> {
         let (kind, effect) = match order {
@@ -611,6 +674,13 @@ impl BotAction {
             Order::Attack {
                 target: Target::Pos(_),
             } => (BotActionType::AttackMove, None),
+            Order::Take {
+                target: Target::Unit(_),
+            } => (BotActionType::PickUpItem, None),
+            Order::Put { slot, .. } => (
+                BotActionType::DropItem,
+                unit_item_in_slot(unit, slot).map(|(id, _)| BotActionEffect::Item(id)),
+            ),
             Order::Cast { slot, .. } => (
                 BotActionType::UseAbility,
                 unit.abilities
@@ -705,5 +775,150 @@ mod tests {
         }));
         assert_eq!(state.current_type(), BotActionType::Idle);
         assert_eq!(state.queued_len(), 0);
+    }
+}
+
+#[cfg(all(test, feature = "ui"))]
+mod r7_action_tests {
+    use super::*;
+    use crate::ui::tests::a_unit;
+    use bota_proto::{ItemSlot, ItemView, SlotId, Vec2};
+
+    struct StubView {
+        tick: u32,
+        unit: UnitView,
+        loot: Option<EntityId>,
+    }
+    impl BotActionView for StubView {
+        fn tick(&self) -> u32 {
+            self.tick
+        }
+        fn visible_unit(&self, id: EntityId) -> Option<&UnitView> {
+            (self.unit.id == id).then_some(&self.unit)
+        }
+        fn damage_dealt_at(&self, _id: EntityId) -> Option<u32> {
+            None
+        }
+        fn impacts(&self) -> impl Iterator<Item = BotActionImpact> {
+            std::iter::empty()
+        }
+        fn visible_loot(&self, id: EntityId) -> bool {
+            self.loot == Some(id)
+        }
+    }
+
+    fn unit_with_item(item: Option<ItemId>) -> UnitView {
+        let mut unit = a_unit();
+        unit.items = vec![item.map(|id| ItemView {
+            alternate_action: None,
+            id,
+            charges: None,
+            cooldown_left: 0,
+            mute_left: 0,
+            mode: None,
+            mana_cost: 0,
+            range: 0,
+            aim: None,
+            owner: SlotId(0),
+            selling: Some(false),
+            dispenser: None,
+            locked: Some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+            sell_price: None,
+        })];
+        unit
+    }
+
+    #[test]
+    fn delay_holds_queued_order_without_emitting_until_ticks_elapse() {
+        let unit = unit_with_item(None);
+        let hero = unit.id;
+        let move_order = Order::Move {
+            target: Target::Pos(Vec2::from_ints(1000, 1000)),
+        };
+        let mut state = BotActions::default();
+        state.bind(Some(hero));
+        state
+            .request(BotAction::delay(3), BotActionMode::Replace)
+            .unwrap();
+        state
+            .request(
+                BotAction::ordinary(move_order, &unit).unwrap(),
+                BotActionMode::Queue,
+            )
+            .unwrap();
+        let mut view = StubView {
+            tick: 10,
+            unit,
+            loot: None,
+        };
+        assert_eq!(state.start_ready(&view), None);
+        assert_eq!(state.current_type(), BotActionType::Delay);
+        assert_eq!(state.queued_type(0), Some(BotActionType::MoveTo));
+        view.tick = 12;
+        assert_eq!(state.update(&view), None);
+        assert_eq!(state.current_type(), BotActionType::Delay);
+        view.tick = 13;
+        assert_eq!(state.update(&view), Some(move_order));
+        assert_eq!(state.current_type(), BotActionType::MoveTo);
+    }
+
+    #[test]
+    fn drop_and_pickup_actions_track_slot_and_visible_loot_completion() {
+        let carrying = unit_with_item(Some(ItemId::IRON_BRANCH));
+        let hero = carrying.id;
+        let loot = EntityId {
+            idx: 42,
+            generation: 1,
+        };
+        let drop_order = Order::Put {
+            slot: ItemSlot(0),
+            target: Target::Pos(Vec2::from_ints(500, 500)),
+        };
+        let pickup_order = Order::Take {
+            target: Target::Unit(loot),
+        };
+        let mut state = BotActions::default();
+        state.bind(Some(hero));
+        state
+            .request(
+                BotAction::ordinary(drop_order, &carrying).unwrap(),
+                BotActionMode::Replace,
+            )
+            .unwrap();
+        let mut view = StubView {
+            tick: 20,
+            unit: carrying,
+            loot: None,
+        };
+        assert_eq!(state.start_ready(&view), Some(drop_order));
+        assert_eq!(state.current_type(), BotActionType::DropItem);
+        view.tick = 21;
+        assert_eq!(state.update(&view), None);
+        assert_eq!(state.current_type(), BotActionType::DropItem);
+        view.unit = unit_with_item(None);
+        view.loot = Some(loot);
+        view.tick = 22;
+        assert_eq!(state.update(&view), None);
+        assert_eq!(state.current_type(), BotActionType::Idle);
+
+        state
+            .request(
+                BotAction::ordinary(pickup_order, &view.unit).unwrap(),
+                BotActionMode::Replace,
+            )
+            .unwrap();
+        assert_eq!(state.start_ready(&view), Some(pickup_order));
+        assert_eq!(state.current_type(), BotActionType::PickUpItem);
+        view.tick = 23;
+        assert_eq!(state.update(&view), None);
+        assert_eq!(state.current_type(), BotActionType::PickUpItem);
+        view.loot = None;
+        view.tick = 24;
+        assert_eq!(state.update(&view), None);
+        assert_eq!(state.current_type(), BotActionType::Idle);
     }
 }

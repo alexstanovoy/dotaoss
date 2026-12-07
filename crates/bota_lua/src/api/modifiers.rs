@@ -81,11 +81,19 @@ fn read(
         "IsCreep" => Value::Boolean(bota_core::kind_def(unit.kind).creep),
         "IsTower" => Value::Boolean(unit.kind == UnitKind::Tower),
         "GetModifierName" | "GetModifierRemainingDuration" => {
-            let index =
-                bounded_integer(vm, args, 1, 0, bota_proto::MAX_EFFECTS_PER_UNIT as i32 - 1)?;
-            let Some(effect) = unit.effects.get(index as usize) else {
+            let index = if state.workshop_layout {
+                bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?
+            } else {
+                bounded_integer(vm, args, 1, 0, bota_proto::MAX_EFFECTS_PER_UNIT as i32 - 1)?
+            };
+            let effect = usize::try_from(index)
+                .ok()
+                .and_then(|index| unit.effects.get(index));
+            let Some(effect) = effect else {
                 let empty = if name == "GetModifierName" {
                     vm.new_string(b"")?
+                } else if state.workshop_layout {
+                    Value::Number(-1.0)
                 } else {
                     Value::Number(0.0)
                 };
@@ -131,14 +139,17 @@ fn read_dead_ally(
             Value::Boolean(false)
         }
         "GetModifierName" | "GetModifierRemainingDuration" => {
-            let _ = bounded_integer(vm, args, 1, 0, bota_proto::MAX_EFFECTS_PER_UNIT as i32 - 1)?;
-            if dead_ally || !state.workshop_layout {
-                return Err(vm.error("modifier index is not present"));
-            }
-            if name == "GetModifierName" {
-                vm.new_string(b"")?
+            if state.workshop_layout {
+                let _ = bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?;
+                if name == "GetModifierName" {
+                    vm.new_string(b"")?
+                } else {
+                    Value::Number(-1.0)
+                }
             } else {
-                Value::Number(0.0)
+                let _ =
+                    bounded_integer(vm, args, 1, 0, bota_proto::MAX_EFFECTS_PER_UNIT as i32 - 1)?;
+                return Err(vm.error("modifier index is not present"));
             }
         }
         _ => return Err(vm.error("unknown modifier query")),

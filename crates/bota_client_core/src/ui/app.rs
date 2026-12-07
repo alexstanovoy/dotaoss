@@ -850,7 +850,12 @@ impl App {
         let player = self.player(self.my_slot?)?;
         let hero = self.view()?.unit(player.unit?)?;
         let view = self.talents_of(player.slot)?;
-        let unspent = crate::unspent_points(hero.level, &hero.abilities, view.attribute_bonus);
+        let unspent = crate::unspent_points(
+            hero.level,
+            &hero.abilities,
+            view.attribute_bonus,
+            view.learned.bits.count_ones() as u8,
+        );
         crate::attribute_refusal(&view, player.level, unspent)
     }
 

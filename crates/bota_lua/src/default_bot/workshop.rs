@@ -197,17 +197,37 @@ pub(super) fn callback(
         .and_then(|id| state.unit(id))
         .filter(|unit| unit.hp > 0 && unit.max_hp > 0)
     else {
+        if thinking && matches!(mode, WorkshopMode::Attack) {
+            let seat = state.bot_index();
+            if state.bots[seat].default_target {
+                state.bots[seat].target = None;
+                state.bots[seat].default_target = false;
+            }
+        }
         return empty(vm);
     };
     let assigned = assigned_lane(state, snapshot);
     if !thinking {
         return vm.results(&[Value::Number(desire(state, snapshot, own, mode, assigned))]);
     }
-    if super::busy(state, own) {
-        return Ok(0);
-    }
     let (own_id, own_pos, tick) = (own.id, own.pos, snapshot.tick);
-    match think(snapshot, own, mode, assigned) {
+    let attack_target = matches!(mode, WorkshopMode::Attack).then(|| {
+        let reach = own.attack_range.max(Fixed::from_int(750));
+        nearby_enemy_hero(snapshot, own, reach)
+            .map(|hero| hero.id)
+            .or_else(|| combat_target(snapshot, own, reach, true))
+    });
+    let action = if super::busy(state, own) {
+        Action::None
+    } else {
+        think(snapshot, own, mode, assigned)
+    };
+    if let Some(target) = attack_target {
+        let seat = state.bot_index();
+        state.bots[seat].target = target;
+        state.bots[seat].default_target = target.is_some();
+    }
+    match action {
         Action::None => Ok(0),
         Action::Move(at) => {
             let previous = state.bots[state.bot_index()].native_laning;

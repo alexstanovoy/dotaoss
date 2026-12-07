@@ -375,6 +375,7 @@ fn bot_state(
                         .ok_or_else(|| vm.error("unit handle expected"))?,
                 )
             };
+            state.bots[active].default_target = false;
             return Ok(0);
         }
         "SetNextItemPurchaseValue" => {
@@ -748,6 +749,7 @@ fn ability_points(
                 player.level,
                 abilities,
                 talent.attribute_bonus,
+                talent.learned.bits.count_ones() as u8,
             ))
         })
 }
