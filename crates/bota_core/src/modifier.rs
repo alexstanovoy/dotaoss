@@ -14,6 +14,10 @@ pub fn control_effect(control: Control) -> EffectId {
         Control::Root => EffectId::ROOTED,
         Control::Disarm => EffectId::DISARMED,
         Control::Silence => EffectId::SILENCED,
+        Control::Break => EffectId::BROKEN,
+        Control::Mute => EffectId::MUTED,
+        Control::Hex => EffectId::POISON_TOUCH_HEX,
+        Control::Ethereal => EffectId::GHOST_FORM,
     }
 }
 
@@ -1670,7 +1674,14 @@ impl ModifierKind {
     }
 
     pub const fn hexes(self) -> bool {
-        matches!(self, Self::Hexed { .. }) || self.declarative_flags().has(ModFlags::HEXED)
+        matches!(
+            self,
+            Self::Hexed { .. }
+                | Self::Control {
+                    control: Control::Hex,
+                    ..
+                }
+        ) || self.declarative_flags().has(ModFlags::HEXED)
     }
 
     /// Whether this modifier applies Break.
@@ -1679,7 +1690,11 @@ impl ModifierKind {
             ModifierKind::Broken
             | ModifierKind::SilverEdgeBreak
             | ModifierKind::ViperStrike { .. }
-            | ModifierKind::Hexed { breaks: true, .. } => true,
+            | ModifierKind::Hexed { breaks: true, .. }
+            | ModifierKind::Control {
+                control: Control::Break,
+                ..
+            } => true,
             ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
                 flags.has(ModFlags::BROKEN)
             }
@@ -1791,7 +1806,11 @@ impl ModifierKind {
         match self {
             ModifierKind::HookFollowthrough
             | ModifierKind::Hexed { .. }
-            | ModifierKind::Cyclone { .. } => true,
+            | ModifierKind::Cyclone { .. }
+            | ModifierKind::Control {
+                control: Control::Mute | Control::Hex,
+                ..
+            } => true,
             ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
                 flags.has(ModFlags::MUTED) || flags.has(ModFlags::HEXED)
             }
@@ -1861,7 +1880,11 @@ impl ModifierKind {
     /// The control semantics, including the older dedicated modifier kinds.
     pub fn controls(self, kind: Control) -> bool {
         match self {
-            ModifierKind::Control { control, .. } => control == kind,
+            ModifierKind::Control { control, .. } => {
+                control == kind
+                    || (control == Control::Hex
+                        && matches!(kind, Control::Silence | Control::Disarm | Control::Mute))
+            }
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
             | ModifierKind::EarthSpikeStun { .. }
@@ -1901,6 +1924,10 @@ impl ModifierKind {
                     Control::Root => flags.has(ModFlags::ROOTED),
                     Control::Silence => flags.has(ModFlags::SILENCED) || flags.has(ModFlags::HEXED),
                     Control::Disarm => flags.has(ModFlags::DISARMED) || flags.has(ModFlags::HEXED),
+                    Control::Break => flags.has(ModFlags::BROKEN),
+                    Control::Mute => flags.has(ModFlags::MUTED) || flags.has(ModFlags::HEXED),
+                    Control::Hex => flags.has(ModFlags::HEXED),
+                    Control::Ethereal => flags.has(ModFlags::ETHEREAL),
                 }
             }
             _ => false,

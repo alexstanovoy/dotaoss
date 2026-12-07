@@ -40,7 +40,8 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         | Ef::NOTHL_PROJECTION_BODY
         | Ef::WILL_O_WISP
         | Ef::WUKONGS_COMMAND_SOLDIER
-        | Ef::RINGMASTER_ESCAPE_ACT => ModFlags::MUTED,
+        | Ef::RINGMASTER_ESCAPE_ACT
+        | Ef::MUTED => ModFlags::MUTED,
         Ef::DUEL | Ef::RINGMASTER_WHEEL_MESMERIZE => ModFlags::TAUNTED.and(ModFlags::MUTED),
         Ef::BERSERKERS_CALL | Ef::HUSKAR_LIFE_BREAK_TAUNT | Ef::WINTERS_CURSE_TAUNT => {
             ModFlags::TAUNTED

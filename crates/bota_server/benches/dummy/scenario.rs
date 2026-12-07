@@ -236,6 +236,7 @@ pub(crate) fn two_fiends(
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
+        skip_fountain_linger: false,
         catalogue: PINNED_CATALOGUE,
     }
 }

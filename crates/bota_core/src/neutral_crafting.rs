@@ -254,6 +254,55 @@ pub fn is_neutral_item(item: ItemId) -> bool {
     })
 }
 
+/// The 1-based tier (`1..=NEUTRAL_CRAFTING.tiers.len()`) in which neutral artifact `item` first
+/// appears, or `None` if `item` is not a neutral artifact.
+pub fn neutral_artifact_tier(item: ItemId) -> Option<u8> {
+    NEUTRAL_CRAFTING
+        .tiers
+        .iter()
+        .enumerate()
+        .find_map(|(idx, tier)| {
+            tier.artifact_pools
+                .iter()
+                .any(|pool| pool.artifacts.iter().any(|a| a.item == item))
+                .then_some((idx + 1) as u8)
+        })
+}
+
+/// The enchantment level offered for `item` at 1-based `tier`, or `None` if `tier` is out of
+/// range or `item` is not a neutral enchantment offered at that tier.
+pub fn neutral_enchantment_level(tier: u8, item: ItemId) -> Option<u8> {
+    let row = NEUTRAL_CRAFTING
+        .tiers
+        .get(usize::from(tier.checked_sub(1)?))?;
+    let e = &row.enchantments;
+    e.global
+        .iter()
+        .chain(e.strength)
+        .chain(e.agility)
+        .chain(e.intelligence)
+        .chain(e.universal)
+        .find(|entry| entry.item == item)
+        .map(|entry| entry.level)
+}
+
+/// The canonical default enchantment at 1-based `tier` (a passive-stat global enchantment that
+/// avoids distorting debuff durations or spell amplification in neutral staging tests).
+pub fn default_neutral_enchantment(tier: u8) -> Option<NeutralEnchantment> {
+    let globals = NEUTRAL_CRAFTING
+        .tiers
+        .get(usize::from(tier.checked_sub(1)?))?
+        .enchantments
+        .global;
+    // Tier 4's global[0] is Timeless (+15% debuff duration / spell amp); prefer Fleetfooted
+    // (ItemId(224), movement speed) when present so enchantment=None does not skew debuff timers.
+    globals
+        .iter()
+        .find(|e| e.item == ItemId(224))
+        .or_else(|| globals.first())
+        .copied()
+}
+
 /// Whether [`draw_neutral_offer`] tops up remaining artifact slots to `tier.artifact_options` from
 /// unpicked pool entries when no keep-current artifact fills the final slot (Tier 1 sets
 /// `trinket_options = 5` across 4 pools × 1 draw). Off: Valve's 7.42 Artifact Pools rule gives one

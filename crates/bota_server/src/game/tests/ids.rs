@@ -66,6 +66,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             control: bota_core::Control::Stun,
             effect: EffectId(87),
         },
+        ModifierKind::Control {
+            control: bota_core::Control::Mute,
+            effect: EffectId::MUTED,
+        },
         ModifierKind::BonusArmor {
             armor: Fixed::ONE,
             effect: EffectId(82),

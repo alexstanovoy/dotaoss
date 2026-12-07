@@ -88,6 +88,65 @@ fn appended_cheats_keep_their_wire_positions() {
                 health: false,
             },
         ),
+        (
+            47,
+            Cheat::SetVitals {
+                target: Target::None,
+                hp: Some(500),
+                mana: Some(200),
+            },
+        ),
+        (
+            48,
+            Cheat::SetFacing {
+                target: Target::None,
+                toward: Vec2::from_ints(100, 200),
+            },
+        ),
+        (
+            49,
+            Cheat::Dispel {
+                target: Target::None,
+                strong: true,
+                buffs: false,
+            },
+        ),
+        (
+            50,
+            Cheat::EquipNeutral {
+                tier: 1,
+                artifact: ItemId(164),
+                enchantment: Some(ItemId(176)),
+                curio_boost: false,
+            },
+        ),
+        (
+            51,
+            Cheat::Hit {
+                target: Target::None,
+                amount: 10_000,
+                kind: DamageKind::Pure,
+                attributed: true,
+            },
+        ),
+        (
+            52,
+            Cheat::SpawnUnit {
+                unit: DemoUnit::LaneCreep {
+                    kind: UnitKind::CreepMelee,
+                    tier: CreepTier::Normal,
+                },
+                team: Team::Radiant,
+                at: Vec2::from_ints(1000, 2000),
+            },
+        ),
+        (
+            53,
+            Cheat::PlantTree {
+                at: Vec2::from_ints(1000, 2000),
+            },
+        ),
+        (54, Cheat::ReliableGold { amount: 500 }),
     ];
     for (index, cheat) in orders {
         let encoded = postcard::to_allocvec(&cheat).expect("encode cheat");

@@ -384,6 +384,13 @@ impl Seat {
         self.gold += adjustment;
     }
 
+    /// Adjusts reliable gold directly (cheat staging), preserving `0 <= reliable_gold <= gold <= MAX_HELD_GOLD`.
+    pub(crate) fn adjust_reliable_gold(&mut self, amount: i32) {
+        let adjustment = amount.clamp(-self.reliable_gold, self.gold_headroom());
+        self.reliable_gold += adjustment;
+        self.gold += adjustment;
+    }
+
     pub(crate) fn keep_purse(&mut self, previous: &Self) {
         self.gold = previous.gold;
         self.reliable_gold = previous.reliable_gold;

@@ -752,6 +752,7 @@ fn match_config(spec: &MatchSpec) -> MatchConfig {
         neutral_items: false,
         death_limit_override: spec.death_limit_override,
         fixed_respawn_override: spec.fixed_respawn_override,
+        skip_fountain_linger: false,
         starting_gold_lost: Vec::new(),
         rules: spec.rules,
         catalogue: spec.catalogue,

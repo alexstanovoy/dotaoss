@@ -4,29 +4,10 @@ use crate::game::{
     Entity, Event, EventVisibility, Place, Rune, Transform, UnitOrder, Visibility, World,
 };
 use bota_core::{NeutralKind, UnitDef};
-use bota_proto::{Angle, CreepTier, DemoUnit, EventKind, HeroId, RuneKind, Team, UnitKind};
+use bota_proto::{Angle, DemoUnit, EventKind, HeroId, RuneKind, Team, UnitKind, Vec2};
 
 pub(super) fn demo_unit_def(unit: DemoUnit) -> Option<&'static UnitDef> {
-    match unit {
-        DemoUnit::Neutral { id } => NeutralKind::of(id)
-            .filter(|kind| kind.neutral().offered)
-            .map(|kind| kind.def()),
-        DemoUnit::LaneCreep { kind, tier } => {
-            let def = bota_core::lane_creep_def(kind)?;
-            Some(match (kind, tier) {
-                (_, CreepTier::Normal) => def,
-                (UnitKind::CreepMelee, CreepTier::Super) => &bota_core::SUPER_MELEE_CREEP,
-                (UnitKind::CreepMelee, CreepTier::Mega) => &bota_core::MEGA_MELEE_CREEP,
-                (UnitKind::CreepFlagbearer, CreepTier::Super) => &bota_core::SUPER_FLAGBEARER_CREEP,
-                (UnitKind::CreepFlagbearer, CreepTier::Mega) => &bota_core::MEGA_FLAGBEARER_CREEP,
-                (UnitKind::CreepRanged, CreepTier::Super) => &bota_core::SUPER_RANGED_CREEP,
-                (UnitKind::CreepRanged, CreepTier::Mega) => &bota_core::MEGA_RANGED_CREEP,
-                (UnitKind::CreepSiege, CreepTier::Super) => &bota_core::SUPER_SIEGE_CREEP,
-                (UnitKind::CreepSiege, CreepTier::Mega) => &bota_core::MEGA_SIEGE_CREEP,
-                _ => return None,
-            })
-        }
-    }
+    bota_core::demo_unit_def(unit)
 }
 
 impl World {
@@ -191,17 +172,32 @@ impl World {
     }
 
     pub(super) fn demo_spawn_unit(&mut self, giver: usize, unit: DemoUnit) {
+        let Some(at) = self.demo_hero_place(giver).map(|place| place.pos) else {
+            return;
+        };
+        self.spawn_unit_at(unit, Team::Demo, at, true);
+    }
+
+    pub(super) fn spawn_unit_at(
+        &mut self,
+        unit: DemoUnit,
+        team: Team,
+        at: Vec2,
+        avoid_bodies: bool,
+    ) {
         if self.entities.iter().count() >= bota_proto::game_limits::MAX_VIEW_UNITS {
             return;
         }
         let Some(def) = demo_unit_def(unit) else {
             return;
         };
-        let Some(at) = self.demo_hero_place(giver).map(|place| place.pos) else {
-            return;
+        let body = crate::game::LandingBody::of_def(def, team);
+        let landing = if avoid_bodies {
+            self.open_landing_among_bodies(body, at)
+        } else {
+            self.open_landing_as(body, at)
         };
-        let body = crate::game::LandingBody::of_def(def, Team::Demo);
-        let Some(at) = self.open_landing_among_bodies(body, at) else {
+        let Some(at) = landing else {
             return;
         };
         let entity = match unit {
@@ -211,10 +207,10 @@ impl World {
                 None,
                 0,
             ),
-            DemoUnit::LaneCreep { .. } => self.spawn_unit(def, Team::Demo, at),
+            DemoUnit::LaneCreep { .. } => self.spawn_unit(def, team, at),
         };
-        self.team.insert(entity, Team::Demo);
-        if matches!(unit, DemoUnit::LaneCreep { .. }) {
+        self.team.insert(entity, team);
+        if matches!(unit, DemoUnit::LaneCreep { .. }) && team == Team::Demo {
             self.model_team.insert(entity, Team::Radiant);
         }
         self.neutral_ai.remove(entity);

@@ -193,6 +193,24 @@ impl World {
                     && let Some(at) = self.open_landing_for(unit, at)
                 {
                     self.move_unit_to(unit, at);
+                    if self.skip_fountain_linger.0
+                        && self.tick <= 20
+                        && self.kind.get(unit) == Some(&UnitKind::Hero)
+                    {
+                        self.remove_modifiers_where(
+                            unit,
+                            crate::game::RemovalReason::Teardown,
+                            |held| {
+                                matches!(
+                                    held.kind,
+                                    bota_core::ModifierKind::Fountain { .. }
+                                        | bota_core::ModifierKind::FountainInvulnerable
+                                )
+                            },
+                        );
+                        self.disruptor.pos_history.retain(|h| h.unit != unit);
+                        self.settle();
+                    }
                 }
             }
             Cheat::ResetHero => {
@@ -297,6 +315,107 @@ impl World {
                 }
                 self.ensure_neutral_offers();
             }
+            Cheat::SetVitals { target, hp, mana } => {
+                if let Some(mark) = unit.and_then(|u| self.cheat_target(u, target).ok())
+                    && let Some(stats) = self.stats.get(mark).copied()
+                {
+                    if let Some(hp) = hp
+                        && let Some(pool) = self.health.get_mut(mark)
+                    {
+                        let ceil = stats.max_hp.max(bota_proto::Fixed::ONE);
+                        pool.hp = if hp > ceil.to_int() {
+                            ceil
+                        } else {
+                            bota_proto::Fixed::from_int(hp.max(1)).min(ceil)
+                        };
+                    }
+                    if let Some(mana) = mana
+                        && let Some(pool) = self.mana.get_mut(mark)
+                    {
+                        let ceil = stats.max_mana.max(bota_proto::Fixed::ZERO);
+                        pool.mana = if mana > ceil.to_int() {
+                            ceil
+                        } else {
+                            bota_proto::Fixed::from_int(mana.max(0)).min(ceil)
+                        };
+                    }
+                    self.ensure_stats(mark);
+                }
+            }
+            Cheat::SetFacing { target, toward } => {
+                if let Some(mark) = unit.and_then(|u| self.cheat_target(u, target).ok())
+                    && let Some(place) = self.transform.get_mut(mark)
+                    && place.pos != toward
+                {
+                    place.facing = bota_core::facing_towards(place.pos, toward);
+                }
+            }
+            Cheat::Dispel {
+                target,
+                strong,
+                buffs,
+            } => {
+                if let Some(mark) = unit.and_then(|u| self.cheat_target(u, target).ok()) {
+                    let polarity = if buffs {
+                        crate::game::Dispel::Buffs
+                    } else {
+                        crate::game::Dispel::Debuffs
+                    };
+                    let power = if strong {
+                        crate::game::DispelPower::Strong
+                    } else {
+                        crate::game::DispelPower::Basic
+                    };
+                    self.dispel(mark, polarity, power);
+                    self.ensure_stats(mark);
+                }
+            }
+            Cheat::EquipNeutral {
+                tier,
+                artifact,
+                enchantment,
+                curio_boost,
+            } => {
+                if let Some(seat) = hero_seat {
+                    self.cheat_equip_neutral(seat, tier, artifact, enchantment, curio_boost);
+                }
+            }
+            Cheat::Hit {
+                target,
+                amount,
+                kind,
+                attributed,
+            } => {
+                if let Some(attacker) = unit
+                    && let Ok(target) = self.cheat_target(attacker, target)
+                {
+                    let source = attributed.then_some(attacker);
+                    let amount = i32::try_from(amount).expect("bounded hit fits i32");
+                    self.push_hit(source, target, amount, kind, None);
+                }
+            }
+            Cheat::SpawnUnit {
+                unit: demo_unit,
+                team,
+                at,
+            } => {
+                self.spawn_unit_at(demo_unit, team, at, false);
+            }
+            Cheat::PlantTree { at } => {
+                let ticks = match bota_core::item_def(ItemId::IRON_BRANCH).map(|def| def.effect) {
+                    Some(bota_core::UseSpec::PlantTree { ticks }) => ticks,
+                    _ => 20 * rules::TICKS_PER_SECOND,
+                };
+                let until = self.tick.saturating_add(ticks);
+                self.trees.plant_ironwood(at, until);
+                self.lay_forest();
+                self.settle();
+            }
+            Cheat::ReliableGold { amount } => {
+                if let Some(seat) = hero_seat {
+                    self.seats[seat].adjust_reliable_gold(amount);
+                }
+            }
         }
     }
 
@@ -312,6 +431,7 @@ impl World {
                 mark,
                 crate::game::Modifier::new(kind, None, None, Some(ticks)),
             );
+            self.ensure_stats(mark);
         }
     }
 
@@ -549,7 +669,78 @@ impl World {
                     return Err(RejectReason::BadCheat);
                 }
             }
+            Cheat::SetVitals { target, hp, mana } => {
+                let mark = self.cheat_target(living(unit)?, *target)?;
+                living(Some(mark))?;
+                if hp.is_some() && self.health.get(mark).is_none() {
+                    return Err(RejectReason::BadCheat);
+                }
+                if mana.is_some() && self.mana.get(mark).is_none() {
+                    return Err(RejectReason::BadCheat);
+                }
+            }
+            Cheat::SetFacing { target, toward } => {
+                let mark = self.cheat_target(living(unit)?, *target)?;
+                living(Some(mark))?;
+                let pos = self.pos(mark).ok_or(RejectReason::BadCheat)?;
+                if pos == *toward {
+                    return Err(RejectReason::BadCheat);
+                }
+            }
+            Cheat::Dispel { target, .. } => {
+                let mark = self.cheat_target(living(unit)?, *target)?;
+                living(Some(mark))?;
+            }
+            Cheat::EquipNeutral { .. } => {
+                if !self.neutral_crafting.enabled {
+                    return Err(RejectReason::NeutralItemsDisabled);
+                }
+                hero_unit(unit)?;
+                let hero = unit.or(seat.unit).ok_or(RejectReason::HeroDead)?;
+                if !self.inventory.contains(hero) {
+                    return Err(RejectReason::HeroDead);
+                }
+            }
+            Cheat::Hit { target, amount, .. } => {
+                if *amount == 0 || *amount > bota_proto::MAX_CHEAT_HIT_DAMAGE {
+                    return Err(RejectReason::BadCheat);
+                }
+                let mark = self.cheat_target(living(unit)?, *target)?;
+                if !self.alive(mark) {
+                    return Err(RejectReason::BadCheat);
+                }
+            }
+            Cheat::SpawnUnit {
+                unit: demo_unit,
+                team,
+                at,
+            } => {
+                if self.entities.iter().count() >= bota_proto::game_limits::MAX_VIEW_UNITS {
+                    return Err(RejectReason::BadCheat);
+                }
+                let def = super::demo::demo_unit_def(*demo_unit).ok_or(RejectReason::BadCheat)?;
+                let body = LandingBody::of_def(def, *team);
+                self.open_landing_among_bodies(body, *at)
+                    .ok_or(RejectReason::ClosedGround)?;
+            }
+            Cheat::PlantTree { at } => {
+                if self.trees.planted_count() >= bota_proto::limits::MAX_PLANTED_TREES {
+                    return Err(RejectReason::BadCheat);
+                }
+                if self.map.boss_zones.iter().any(|zone| zone.contains(*at)) {
+                    return Err(RejectReason::BadCheat);
+                }
+                if !self.clearance.stands_clear(*at)
+                    || self
+                        .trees
+                        .nearest(*at, rules::units(rules::TREE_RADIUS))
+                        .is_some()
+                {
+                    return Err(RejectReason::ClosedGround);
+                }
+            }
             Cheat::Gold { .. }
+            | Cheat::ReliableGold { .. }
             | Cheat::Levels { .. }
             | Cheat::Experience { .. }
             | Cheat::Respawn

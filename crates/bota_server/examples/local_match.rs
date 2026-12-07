@@ -71,6 +71,7 @@ fn main() {
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
+        skip_fountain_linger: false,
         rules,
         catalogue: bota_core::Catalogue::FULL,
     };

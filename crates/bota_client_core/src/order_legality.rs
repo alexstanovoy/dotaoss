@@ -1343,6 +1343,10 @@ impl OrderContext<'_> {
                     | Cheat::ToggleUpgrade { .. }
                     | Cheat::RefreshHero { .. }
                     | Cheat::Restore { .. }
+                    | Cheat::SetVitals { .. }
+                    | Cheat::SetFacing { .. }
+                    | Cheat::Dispel { .. }
+                    | Cheat::Hit { .. }
             )
         {
             return Verdict::Illegal(RejectReason::HeroDead);
@@ -2185,6 +2189,112 @@ mod tests {
                 false,
             ),
             Verdict::Unknown(UnknownReason::HiddenState)
+        );
+    }
+
+    #[test]
+    fn v10_cheats_reject_unbounded_dead_and_no_cheats_consistently() {
+        let dead_player = PlayerView {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::PUDGE,
+            unit: None,
+            level: 1,
+            xp: 0,
+            gold: Some(600),
+            stash: None,
+            kit: None,
+            kills: 0,
+            deaths: 1,
+            assists: 0,
+            respawn_left: 60,
+            creep_score: None,
+            seen_at: None,
+            backpack: None,
+            bought_back_at: None,
+            buyback: None,
+            upgrades: None,
+            scepter_active: None,
+            current_net_worth: None,
+            courier_bag: None,
+            courier_respawn_left: None,
+            reliable_gold: None,
+            abandoned: false,
+            death_cost: None,
+            death_time: None,
+        };
+        let view = WorldView::default();
+        let ctx_on = OrderContext::new(
+            &view,
+            &dead_player,
+            bota_core::map_of(bota_core::DOTA_ID),
+            bota_core::rules_for(bota_core::DOTA_ID, RulePreset::SoloMid),
+            Catalogue::FULL,
+            true,
+        );
+        // Unbounded cheat fails with BadCheat before body check.
+        assert_eq!(
+            ctx_on.check(
+                None,
+                Order::Cheat {
+                    cheat: Cheat::Hit {
+                        target: Target::None,
+                        amount: 0,
+                        kind: DamageKind::Pure,
+                        attributed: true,
+                    },
+                },
+                false,
+            ),
+            Verdict::Illegal(RejectReason::BadCheat)
+        );
+        // Living-body cheats fail with HeroDead when hero has no body.
+        for cheat in [
+            Cheat::SetVitals {
+                target: Target::None,
+                hp: Some(100),
+                mana: None,
+            },
+            Cheat::SetFacing {
+                target: Target::None,
+                toward: Vec2::from_ints(100, 100),
+            },
+            Cheat::Dispel {
+                target: Target::None,
+                strong: false,
+                buffs: false,
+            },
+            Cheat::Hit {
+                target: Target::None,
+                amount: 100,
+                kind: DamageKind::Pure,
+                attributed: true,
+            },
+        ] {
+            assert_eq!(
+                ctx_on.check(None, Order::Cheat { cheat }, false),
+                Verdict::Illegal(RejectReason::HeroDead),
+                "{cheat:?}"
+            );
+        }
+        // Cheats disabled fails with NoCheats.
+        let ctx_off = OrderContext::new(
+            &view,
+            &dead_player,
+            bota_core::map_of(bota_core::DOTA_ID),
+            bota_core::rules_for(bota_core::DOTA_ID, RulePreset::SoloMid),
+            Catalogue::FULL,
+            false,
+        );
+        assert_eq!(
+            ctx_off.check(
+                None,
+                Order::Cheat {
+                    cheat: Cheat::ReliableGold { amount: 100 },
+                },
+                false,
+            ),
+            Verdict::Illegal(RejectReason::NoCheats)
         );
     }
 }

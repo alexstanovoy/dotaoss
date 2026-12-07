@@ -987,6 +987,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
         neutral_items: true, // Enable neutral items to audit neutral slots too!
         death_limit_override: None,
         fixed_respawn_override: None,
+        skip_fountain_linger: false,
         starting_gold_lost: Vec::new(),
         catalogue: Catalogue::FULL,
         economy_events: Vec::new(),

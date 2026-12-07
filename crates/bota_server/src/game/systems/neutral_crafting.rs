@@ -311,6 +311,71 @@ impl World {
         self.ensure_neutral_offers();
     }
 
+    /// Directly equips a validated neutral artifact + enchantment via [`bota_proto::Cheat::EquipNeutral`].
+    pub(crate) fn cheat_equip_neutral(
+        &mut self,
+        seat_idx: usize,
+        tier: u8,
+        artifact: ItemId,
+        enchantment: Option<ItemId>,
+        curio_boost: bool,
+    ) {
+        if !self.neutral_crafting.enabled {
+            return;
+        }
+        let Some(art_tier) = bota_core::neutral_artifact_tier(artifact).filter(|&t| t <= tier)
+        else {
+            return;
+        };
+        let Some((ench_id, ench_level)) = (match enchantment {
+            Some(id) => bota_core::neutral_enchantment_level(tier, id).map(|lvl| (id, lvl)),
+            None => bota_core::default_neutral_enchantment(tier).map(|e| (e.item, e.level)),
+        }) else {
+            return;
+        };
+        if self.neutral_crafting.seats.len() <= seat_idx {
+            self.neutral_crafting
+                .seats
+                .resize(self.seats.len(), NeutralCraftingSeat::default());
+        }
+        let slot = self.seats[seat_idx].slot;
+        let Some(hero) = self.seats[seat_idx].unit else {
+            return;
+        };
+        let Some(bag) = self.inventory.get_mut(hero) else {
+            return;
+        };
+        if let Some(innate) = bag.neutral.filter(|held| held.tier == 0)
+            && let Some(free) = bag.slots.iter_mut().find(|entry| entry.is_none())
+        {
+            *free = Some(innate.artifact);
+        }
+        self.neutral_items_rt.broken_regalia.retain(|&e| e != hero);
+        let mut art_stack = ItemStack::granted(artifact, slot, self.tick, 0);
+        art_stack.level = tier.saturating_sub(art_tier).saturating_add(1);
+        let mut ench_stack = ItemStack::granted(ench_id, slot, self.tick, 0);
+        ench_stack.level = ench_level;
+        bag.neutral = Some(NeutralSlot {
+            artifact: art_stack,
+            enchantment: ench_stack,
+            tier,
+        });
+        self.neutral_items_rt
+            .curio_boost
+            .retain(|&(owner, _)| owner != slot);
+        if curio_boost && artifact != DORMANT_CURIO {
+            let bonus =
+                bota_core::item_def(DORMANT_CURIO).map_or(30, |d| d.value_int("item_potency"));
+            self.neutral_items_rt.curio_boost.push((slot, bonus));
+        }
+        let nc = &mut self.neutral_crafting.seats[seat_idx];
+        nc.crafted_tier = nc.crafted_tier.max(tier);
+        nc.offer = None;
+        self.invalidate_curio_carriers(slot);
+        self.ensure_stats(hero);
+        self.ensure_neutral_offers();
+    }
+
     /// Admission check for [`bota_proto::Order::CraftNeutral`], and again at execution before
     /// any Madstone is spent: the seat must exist and have a hero with a bag (a dead hero's
     /// body keeps its own), and must not have crafted already on this tick.

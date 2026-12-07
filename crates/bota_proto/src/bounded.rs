@@ -700,8 +700,9 @@ mod tests {
 
     #[test]
     fn w1_wire_version_and_appended_effect_ids_match_contract() {
-        assert_eq!(WIRE_VERSION, 9);
+        assert_eq!(WIRE_VERSION, 10);
         assert_eq!(EffectId::MANA_DRAUGHT, EffectId(1071));
         assert_eq!(EffectId::HARPY_TAKE_OFF, EffectId(1072));
+        assert_eq!(EffectId::MUTED, EffectId(1073));
     }
 }

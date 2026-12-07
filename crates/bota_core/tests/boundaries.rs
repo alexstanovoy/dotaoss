@@ -251,8 +251,134 @@ fn cheat_bounds_match_the_simulation() {
         immune(MAX_MODIFIER_TICKS),
         learn(0),
         learn(31),
+        Cheat::SetVitals {
+            target: Target::None,
+            hp: Some(1),
+            mana: None,
+        },
+        Cheat::SetVitals {
+            target: Target::None,
+            hp: None,
+            mana: Some(0),
+        },
+        Cheat::SetVitals {
+            target: Target::None,
+            hp: Some(bota_proto::MAX_CHEAT_VITALS),
+            mana: Some(bota_proto::MAX_CHEAT_VITALS),
+        },
+        Cheat::Hit {
+            target: Target::None,
+            amount: 1,
+            kind: DamageKind::Pure,
+            attributed: true,
+        },
+        Cheat::Hit {
+            target: Target::None,
+            amount: bota_proto::MAX_CHEAT_HIT_DAMAGE,
+            kind: DamageKind::Magical,
+            attributed: false,
+        },
+        Cheat::EquipNeutral {
+            tier: 1,
+            artifact: ItemId(164),
+            enchantment: None,
+            curio_boost: false,
+        },
+        Cheat::EquipNeutral {
+            tier: 2,
+            artifact: ItemId(164),
+            enchantment: Some(ItemId(176)),
+            curio_boost: true,
+        },
+        Cheat::SpawnUnit {
+            unit: bota_proto::DemoUnit::LaneCreep {
+                kind: bota_proto::UnitKind::CreepMelee,
+                tier: bota_proto::CreepTier::Normal,
+            },
+            team: Team::Radiant,
+            at: Vec2::from_ints(1000, 1000),
+        },
     ] {
         assert_eq!(check(cheat), Ok(()), "{cheat:?}");
+    }
+    for bad in [
+        Cheat::SetVitals {
+            target: Target::None,
+            hp: None,
+            mana: None,
+        },
+        Cheat::SetVitals {
+            target: Target::None,
+            hp: Some(0),
+            mana: None,
+        },
+        Cheat::SetVitals {
+            target: Target::None,
+            hp: Some(bota_proto::MAX_CHEAT_VITALS + 1),
+            mana: None,
+        },
+        Cheat::SetVitals {
+            target: Target::None,
+            hp: None,
+            mana: Some(-1),
+        },
+        Cheat::SetVitals {
+            target: Target::None,
+            hp: None,
+            mana: Some(bota_proto::MAX_CHEAT_VITALS + 1),
+        },
+        Cheat::Hit {
+            target: Target::None,
+            amount: 0,
+            kind: DamageKind::Pure,
+            attributed: false,
+        },
+        Cheat::Hit {
+            target: Target::None,
+            amount: bota_proto::MAX_CHEAT_HIT_DAMAGE + 1,
+            kind: DamageKind::Pure,
+            attributed: true,
+        },
+        Cheat::EquipNeutral {
+            tier: 0,
+            artifact: ItemId(164),
+            enchantment: None,
+            curio_boost: false,
+        },
+        Cheat::EquipNeutral {
+            tier: 5,
+            artifact: ItemId(164),
+            enchantment: None,
+            curio_boost: false,
+        },
+        Cheat::EquipNeutral {
+            tier: 1,
+            artifact: ItemId::BLINK_DAGGER,
+            enchantment: None,
+            curio_boost: false,
+        },
+        Cheat::EquipNeutral {
+            tier: 1,
+            artifact: ItemId(182),
+            enchantment: None,
+            curio_boost: false,
+        },
+        Cheat::EquipNeutral {
+            tier: 1,
+            artifact: ItemId(164),
+            enchantment: Some(ItemId::BLINK_DAGGER),
+            curio_boost: false,
+        },
+        Cheat::SpawnUnit {
+            unit: bota_proto::DemoUnit::LaneCreep {
+                kind: bota_proto::UnitKind::Hero,
+                tier: bota_proto::CreepTier::Normal,
+            },
+            team: Team::Radiant,
+            at: Vec2::from_ints(1000, 1000),
+        },
+    ] {
+        assert_eq!(check(bad), Err(RejectReason::BadCheat), "{bad:?}");
     }
 }
 

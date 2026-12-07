@@ -191,6 +191,7 @@ pub(crate) fn config_with_rules(map: MapId, preset: bota_proto::RulePreset) -> M
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
+        skip_fountain_linger: false,
         catalogue: bota_core::Catalogue::FULL,
     }
 }
@@ -685,6 +686,7 @@ pub(crate) fn a_match_with_nobody_in_it(match_id: u64, map: MapId) -> World {
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
+        skip_fountain_linger: false,
         catalogue: bota_core::Catalogue::FULL,
     };
     World::for_match(&config, config.rng())

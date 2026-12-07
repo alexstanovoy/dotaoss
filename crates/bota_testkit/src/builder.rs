@@ -786,6 +786,7 @@ impl ScenarioBuilder {
             mode: TickMode::Lockstep,
             ack_timeout_ticks: 150,
             cheats: self.cheats,
+            skip_fountain_linger: false,
             spawn_modifiers,
             immortal_structures: self.immortal_structures,
             immortal_heroes: self.immortal_heroes,

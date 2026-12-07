@@ -325,6 +325,11 @@ impl Forest {
         self.plant_kind_owned(at, until, TreeKind::Ordinary, None, true);
     }
 
+    /// Number of currently live planted trees in the forest.
+    pub(crate) fn planted_count(&self) -> usize {
+        self.planted.len()
+    }
+
     pub(crate) fn is_ironwood(&self, tree: Tree) -> bool {
         match tree {
             Tree::Planted(id) => self

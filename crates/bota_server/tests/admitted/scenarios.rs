@@ -280,6 +280,7 @@ impl Script {
             neutral_items: false,
             death_limit_override: None,
             fixed_respawn_override: None,
+            skip_fountain_linger: false,
             catalogue,
         };
         let (game, opening) = LocalMatch::new_recorded(&cfg, &[OrderDelay::NONE, OrderDelay::NONE])

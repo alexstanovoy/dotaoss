@@ -62,6 +62,7 @@ pub(super) fn ad_match_config(picks: Vec<Pick>, cheats: bool) -> MatchConfig {
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
+        skip_fountain_linger: false,
         economy_events: Vec::new(),
         catalogue: bota_core::Catalogue::FULL,
         starting_gold_lost: Vec::new(),

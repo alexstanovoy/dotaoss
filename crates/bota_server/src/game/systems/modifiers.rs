@@ -60,16 +60,13 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
 
 fn is_hard_disable_kind(kind: ModifierKind) -> bool {
     kind.controls(bota_core::Control::Stun)
+        || kind.hexes()
         || bota_core::control::is_taunt_effect(kind.effect_id())
-        || matches!(
-            kind,
-            ModifierKind::Hexed { .. } | ModifierKind::Cyclone { .. } | ModifierKind::Feared
-        )
+        || matches!(kind, ModifierKind::Cyclone { .. } | ModifierKind::Feared)
         || matches!(
             kind,
             ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                if flags.has(bota_core::ModFlags::HEXED)
-                    || flags.has(bota_core::ModFlags::FEARED)
+                if flags.has(bota_core::ModFlags::FEARED)
                     || flags.has(bota_core::ModFlags::OUT_OF_WORLD)
                     || flags.has(bota_core::ModFlags::VISIBLE_OUT_OF_WORLD)
         )

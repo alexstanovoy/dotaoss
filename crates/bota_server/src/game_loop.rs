@@ -2087,6 +2087,7 @@ impl Server {
             neutral_items: self.opts.neutral_items,
             death_limit_override: None,
             fixed_respawn_override: None,
+            skip_fountain_linger: false,
             rules: self.opts.resolved_rules(),
             spawn_modifiers: Vec::new(),
             // Trusted local setup only: a served match, a launcher's or a

@@ -35,6 +35,7 @@ impl World {
         world.shop_stock = crate::game::fresh_stock(cfg.catalogue);
         world.immortal_structures = cfg.immortal_structures;
         world.immortal_heroes = cfg.immortal_heroes;
+        world.skip_fountain_linger = crate::game::SkipFountainLinger(cfg.skip_fountain_linger);
         world.rule_overrides = crate::game::RuleOverrides {
             death_limit: cfg.death_limit_override,
             fixed_respawn: cfg.fixed_respawn_override,

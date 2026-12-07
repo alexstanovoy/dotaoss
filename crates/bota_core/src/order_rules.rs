@@ -770,6 +770,31 @@ pub fn ability_target_kind(
         )
 }
 
+/// Resolves the unit definition for a [`bota_proto::DemoUnit`] if valid and spawnable.
+pub fn demo_unit_def(unit: bota_proto::DemoUnit) -> Option<&'static crate::UnitDef> {
+    use bota_proto::{CreepTier, DemoUnit, UnitKind};
+    match unit {
+        DemoUnit::Neutral { id } => crate::NeutralKind::of(id)
+            .filter(|kind| kind.neutral().offered)
+            .map(crate::NeutralKind::def),
+        DemoUnit::LaneCreep { kind, tier } => {
+            let def = crate::lane_creep_def(kind)?;
+            Some(match (kind, tier) {
+                (_, CreepTier::Normal) => def,
+                (UnitKind::CreepMelee, CreepTier::Super) => &crate::SUPER_MELEE_CREEP,
+                (UnitKind::CreepMelee, CreepTier::Mega) => &crate::MEGA_MELEE_CREEP,
+                (UnitKind::CreepFlagbearer, CreepTier::Super) => &crate::SUPER_FLAGBEARER_CREEP,
+                (UnitKind::CreepFlagbearer, CreepTier::Mega) => &crate::MEGA_FLAGBEARER_CREEP,
+                (UnitKind::CreepRanged, CreepTier::Super) => &crate::SUPER_RANGED_CREEP,
+                (UnitKind::CreepRanged, CreepTier::Mega) => &crate::MEGA_RANGED_CREEP,
+                (UnitKind::CreepSiege, CreepTier::Super) => &crate::SUPER_SIEGE_CREEP,
+                (UnitKind::CreepSiege, CreepTier::Mega) => &crate::MEGA_SIEGE_CREEP,
+                _ => return None,
+            })
+        }
+    }
+}
+
 /// Static cheat constraints, before world-only target, landing and seat-capacity queries.
 pub fn cheat_refusal(
     enabled: bool,
@@ -809,6 +834,25 @@ pub fn cheat_refusal(
         Cheat::Damage { amount, .. } => (1..=1000).contains(&amount),
         // This indexes the server's full 32-entry ability book, including hidden entries.
         Cheat::LearnAbility { slot } => slot < 32,
+        Cheat::SetVitals { hp, mana, .. } => {
+            (hp.is_some() || mana.is_some())
+                && hp.is_none_or(|v| (1..=bota_proto::MAX_CHEAT_VITALS).contains(&v))
+                && mana.is_none_or(|v| (0..=bota_proto::MAX_CHEAT_VITALS).contains(&v))
+        }
+        Cheat::EquipNeutral {
+            tier,
+            artifact,
+            enchantment,
+            ..
+        } => {
+            let tier_ok = tier >= 1 && usize::from(tier) <= crate::NEUTRAL_CRAFTING.tiers.len();
+            let art_ok = crate::neutral_artifact_tier(artifact).is_some_and(|t| t <= tier);
+            let ench_ok =
+                enchantment.is_none_or(|e| crate::neutral_enchantment_level(tier, e).is_some());
+            tier_ok && art_ok && ench_ok
+        }
+        Cheat::Hit { amount, .. } => (1..=bota_proto::MAX_CHEAT_HIT_DAMAGE).contains(&amount),
+        Cheat::SpawnUnit { unit, .. } => demo_unit_def(unit).is_some(),
         Cheat::Gold { .. }
         | Cheat::Levels { .. }
         | Cheat::Refresh
@@ -839,7 +883,11 @@ pub fn cheat_refusal(
         | Cheat::DemoDummy
         | Cheat::DemoCreeps { .. }
         | Cheat::DemoRune { .. }
-        | Cheat::DemoSpawnUnit { .. } => true,
+        | Cheat::DemoSpawnUnit { .. }
+        | Cheat::SetFacing { .. }
+        | Cheat::Dispel { .. }
+        | Cheat::PlantTree { .. }
+        | Cheat::ReliableGold { .. } => true,
     };
     if valid {
         Ok(())

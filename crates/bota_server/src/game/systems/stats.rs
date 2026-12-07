@@ -4092,6 +4092,18 @@ fn fold_modifier(
         ModifierKind::Ethereal { pct } => {
             sums.ethereal_pct = Some(sums.ethereal_pct.map_or(pct, |had| had.max(pct)));
         }
+        ModifierKind::Control {
+            control: bota_core::Control::Hex,
+            ..
+        } => {
+            sums.hex_base_speed = Some(sums.hex_base_speed.map_or(140, |had| had.min(140)));
+        }
+        ModifierKind::Control {
+            control: bota_core::Control::Ethereal,
+            ..
+        } => {
+            sums.ethereal_pct = Some(sums.ethereal_pct.unwrap_or(0));
+        }
         ModifierKind::GhostShroud {
             heal_bonus_pct,
             magic_resist_cut_pct,

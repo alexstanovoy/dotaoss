@@ -171,6 +171,10 @@ pub struct MatchConfig {
     pub death_limit_override: Option<u16>,
     /// Optional fixed hero respawn duration in ticks (`1..=MAX_FIXED_RESPAWN_OVERRIDE`).
     pub fixed_respawn_override: Option<u32>,
+    /// Server-local option: when `true`, teleporting a unit via `Cheat::Teleport` clears any
+    /// lingering fountain aura immediately instead of requiring 90+ linger ticks. Always `false`
+    /// in production and never serialized on the wire.
+    pub skip_fountain_linger: bool,
 }
 
 impl MatchConfig {

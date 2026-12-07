@@ -6,6 +6,10 @@ fn generic_control_appends_after_stun_without_renumbering_either_tag() {
         (ControlKind::Root, 1),
         (ControlKind::Disarm, 2),
         (ControlKind::Silence, 3),
+        (ControlKind::Break, 4),
+        (ControlKind::Mute, 5),
+        (ControlKind::Hex, 6),
+        (ControlKind::Ethereal, 7),
     ] {
         let cheat = Cheat::Control {
             target: Target::None,

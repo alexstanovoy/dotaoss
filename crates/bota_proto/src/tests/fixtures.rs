@@ -754,6 +754,44 @@ fn cheat_orders() -> Vec<Order> {
         Cheat::DemoSpawnUnit {
             unit: DemoUnit::Neutral { id: NeutralId(0) },
         },
+        Cheat::SetVitals {
+            target: Target::Unit(entity(7)),
+            hp: Some(400),
+            mana: Some(150),
+        },
+        Cheat::SetFacing {
+            target: Target::Unit(entity(7)),
+            toward: Vec2::from_ints(1500, 2500),
+        },
+        Cheat::Dispel {
+            target: Target::Unit(entity(7)),
+            strong: true,
+            buffs: false,
+        },
+        Cheat::EquipNeutral {
+            tier: 2,
+            artifact: ItemId(182),
+            enchantment: Some(ItemId(176)),
+            curio_boost: true,
+        },
+        Cheat::Hit {
+            target: Target::Unit(entity(7)),
+            amount: 25_000,
+            kind: DamageKind::Pure,
+            attributed: true,
+        },
+        Cheat::SpawnUnit {
+            unit: DemoUnit::LaneCreep {
+                kind: UnitKind::CreepMelee,
+                tier: CreepTier::Normal,
+            },
+            team: Team::Dire,
+            at: Vec2::from_ints(4000, 4000),
+        },
+        Cheat::PlantTree {
+            at: Vec2::from_ints(4200, 4200),
+        },
+        Cheat::ReliableGold { amount: 1200 },
     ]
     .into_iter()
     .map(|cheat| Order::Cheat { cheat })

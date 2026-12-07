@@ -170,6 +170,10 @@ pub enum ControlKind {
     Root,
     Disarm,
     Silence,
+    Break,
+    Mute,
+    Hex,
+    Ethereal,
 }
 
 /// Whether a map objective (Shrine of Wisdom, Outpost, Watcher, Twin Gate, or Fiend's Gate) is

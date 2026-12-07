@@ -80,6 +80,19 @@ pub(crate) struct DemoSettings {
     pub(crate) towers_disabled: bool,
 }
 
+/// Server-local startup option: when `true`, `Cheat::Teleport` strips lingering fountain aura.
+/// Contributes zero bytes to [`StateHash`](crate::engine::StateHash) when `false`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
+pub struct SkipFountainLinger(pub bool);
+
+impl crate::engine::StateHash for SkipFountainLinger {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        if self.0 {
+            fnv.u8(0xBC);
+        }
+    }
+}
+
 world_tables! {
     /// Everything a match is made of.
     ///
@@ -131,6 +144,9 @@ world_tables! {
         pub immortal_structures: bool = false;
         /// Whether heroes keep at least 1 hp and never die.
         pub immortal_heroes: bool = false;
+        /// Server-local option: strips lingering fountain aura on `Cheat::Teleport`.
+        /// Zero bytes in StateHash when `false`.
+        pub skip_fountain_linger: SkipFountainLinger = SkipFountainLinger(false);
         /// Active Earthshaker Fissure walls blocking movement and pathing.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub fissures: crate::game::Fissures = crate::game::Fissures::default();

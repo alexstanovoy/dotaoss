@@ -106,6 +106,7 @@ pub fn match_config_preset(map_id: MapId, preset: RulePreset, teams: &[Team]) ->
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
+        skip_fountain_linger: false,
         starting_gold_lost: Vec::new(),
         catalogue: Catalogue::FULL,
         economy_events: Vec::new(),

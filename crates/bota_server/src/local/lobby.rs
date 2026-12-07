@@ -113,6 +113,7 @@ impl LocalLobby {
             neutral_items: MatchConfig::default_neutral_items(self.map, self.rules),
             death_limit_override: None,
             fixed_respawn_override: None,
+            skip_fountain_linger: false,
         };
         LocalMatch::new_shared(&config, &[OrderDelay::NONE], false)
     }

@@ -358,6 +358,50 @@ pub enum Cheat {
     DemoRune { kind: RuneKind },
     /// One shared creep on the demo's third team at the player's hero.
     DemoSpawnUnit { unit: DemoUnit },
+    /// A simulator extension: sets a living unit's health (`1..=max_hp`) and/or mana
+    /// (`0..=max_mana`) directly without dealing damage or triggering damage-reactive effects.
+    SetVitals {
+        target: Target,
+        hp: Option<i32>,
+        mana: Option<i32>,
+    },
+    /// A simulator extension: turns a living unit to face `toward` immediately.
+    SetFacing { target: Target, toward: Vec2 },
+    /// A simulator extension: runs a basic or strong dispel on a living unit's debuffs
+    /// (`buffs = false`) or buffs (`buffs = true`) without spawning helper units.
+    Dispel {
+        target: Target,
+        strong: bool,
+        buffs: bool,
+    },
+    /// A simulator extension: equips a validated neutral artifact (and optional enchantment)
+    /// directly in the hero's neutral slot at `tier`, optionally activating Dormant Curio potency.
+    EquipNeutral {
+        tier: u8,
+        artifact: ItemId,
+        enchantment: Option<ItemId>,
+        curio_boost: bool,
+    },
+    /// A simulator extension: applies bounded damage (`1..=MAX_CHEAT_HIT_DAMAGE`) through the
+    /// normal damage pipeline, optionally attributed to the issuing unit for kill credit/assists.
+    Hit {
+        target: Target,
+        amount: u32,
+        kind: crate::DamageKind,
+        attributed: bool,
+    },
+    /// A simulator extension: spawns a validated lane creep or neutral directly on `team` at `at`.
+    SpawnUnit {
+        unit: DemoUnit,
+        team: crate::Team,
+        at: Vec2,
+    },
+    /// A simulator extension: plants a temporary Iron-Branch-style tree at `at` without hero
+    /// displacement or inventory slots.
+    PlantTree { at: Vec2 },
+    /// A simulator extension: adjusts the hero seat's reliable gold directly, clamped within the
+    /// seat's purse bounds.
+    ReliableGold { amount: i32 },
 }
 
 /// Single units offered by Hero Demo's spawning flyout.
@@ -378,6 +422,10 @@ pub const MAX_CHEAT_EXPERIENCE: u32 = 1_000_000;
 pub const MAX_CHEAT_MADSTONE: u16 = 1_000;
 /// The latest game time [`Cheat::SetGameTime`] may jump to, in seconds past the horn (2 hours).
 pub const MAX_CHEAT_GAME_TIME_SECS: u32 = 7_200;
+/// The highest health or mana value accepted by [`Cheat::SetVitals`].
+pub const MAX_CHEAT_VITALS: i32 = 1_000_000;
+/// The highest damage amount accepted by [`Cheat::Hit`].
+pub const MAX_CHEAT_HIT_DAMAGE: u32 = 100_000;
 
 /// Whose creeps a [`Cheat::KillCreeps`] takes away.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -674,8 +722,17 @@ impl Order {
                     | Cheat::SpellImmunity { target, .. }
                     | Cheat::Stun { target, .. }
                     | Cheat::Control { target, .. }
-                    | Cheat::Destroy { target },
+                    | Cheat::Destroy { target }
+                    | Cheat::SetVitals { target, .. }
+                    | Cheat::Dispel { target, .. }
+                    | Cheat::Hit { target, .. },
             } => target,
+            Order::Cheat {
+                cheat: Cheat::SetFacing { target, toward },
+            } => {
+                visit(toward);
+                target
+            }
             Order::MoveDirection { toward: spot }
             | Order::Patrol { to: spot }
             | Order::Scan { at: spot }
@@ -684,7 +741,9 @@ impl Order {
                     Cheat::CreateHero { at: spot, .. }
                     | Cheat::Teleport { at: spot }
                     | Cheat::CreateCreeps { at: spot, .. }
-                    | Cheat::SpawnRune { at: spot, .. },
+                    | Cheat::SpawnRune { at: spot, .. }
+                    | Cheat::SpawnUnit { at: spot, .. }
+                    | Cheat::PlantTree { at: spot },
             } => {
                 visit(spot);
                 return;
@@ -726,7 +785,9 @@ impl Order {
                     | Cheat::DemoChangeHero { .. }
                     | Cheat::DemoCreeps { .. }
                     | Cheat::DemoRune { .. }
-                    | Cheat::DemoSpawnUnit { .. },
+                    | Cheat::DemoSpawnUnit { .. }
+                    | Cheat::EquipNeutral { .. }
+                    | Cheat::ReliableGold { .. },
             }
             | Order::Buy { .. }
             | Order::Sell { .. }
@@ -775,7 +836,11 @@ impl Order {
                     | Cheat::SpellImmunity { target, .. }
                     | Cheat::Stun { target, .. }
                     | Cheat::Control { target, .. }
-                    | Cheat::Destroy { target },
+                    | Cheat::Destroy { target }
+                    | Cheat::SetVitals { target, .. }
+                    | Cheat::SetFacing { target, .. }
+                    | Cheat::Dispel { target, .. }
+                    | Cheat::Hit { target, .. },
             } => target,
             Order::Cheat {
                 cheat:
@@ -818,7 +883,11 @@ impl Order {
                     | Cheat::DemoChangeHero { .. }
                     | Cheat::DemoCreeps { .. }
                     | Cheat::DemoRune { .. }
-                    | Cheat::DemoSpawnUnit { .. },
+                    | Cheat::DemoSpawnUnit { .. }
+                    | Cheat::EquipNeutral { .. }
+                    | Cheat::SpawnUnit { .. }
+                    | Cheat::PlantTree { .. }
+                    | Cheat::ReliableGold { .. },
             }
             | Order::Buy { .. }
             | Order::Sell { .. }
