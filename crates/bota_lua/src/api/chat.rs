@@ -101,6 +101,12 @@ fn chat(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
         body: Body::Text(text.to_owned()),
     };
     let mut state = context.state.borrow_mut();
+    // Live Dota 7.42a: ActionImmediate_Chat called from a team-level hook (UpdateLaneAssignments,
+    // TeamThink, hero_selection) where GetBot() == nil logs a warning and returns cleanly without
+    // raising or crashing.
+    if workshop && state.current_slot.is_none() {
+        return Ok(0);
+    }
     let allowed = state.own_id() == Some(id)
         || (workshop
             && state
@@ -110,7 +116,13 @@ fn chat(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
         return Err(vm.error("chat requires the active bot"));
     }
     let tick = state.snapshot(vm)?.tick;
-    let index = state.bot_index();
+    let Some(index) = state
+        .player(id)
+        .and_then(|player| state.seat_index(player.slot))
+        .or_else(|| state.active_bot_index())
+    else {
+        return Ok(0);
+    };
     if state.bots[index]
         .last_chat
         .is_some_and(|last| tick.saturating_sub(last) < CHAT_INTERVAL_TICKS)

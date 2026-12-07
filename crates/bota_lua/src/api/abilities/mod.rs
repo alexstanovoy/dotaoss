@@ -856,10 +856,14 @@ fn read_statistic(
         0
     } else {
         key.map_or_else(
-            || ability_damage(identity, level),
+            || ability_damage(state, identity, level),
             |key| {
                 let context = owner_context(state, identity.owner());
-                special(identity, level, string_bytes(vm, key), &context) / 1000
+                if state.workshop_layout {
+                    special_exact(identity, level, string_bytes(vm, key), &context) / 1000
+                } else {
+                    special(identity, level, string_bytes(vm, key), &context) / 1000
+                }
             },
         )
     };
@@ -1447,6 +1451,9 @@ fn workshop_cast_range(state: &State, identity: Identity, view: &View) -> i32 {
                     0
                 };
         }
+        "tusk_walrus_punch" | "undying_bite" | "windrunner_focusfire" if view.level == 0 => {
+            return attack_range;
+        }
         _ => {}
     }
     if view.level == 0 {
@@ -1507,7 +1514,23 @@ fn workshop_cast_range(state: &State, identity: Identity, view: &View) -> i32 {
     script_base.saturating_add(bonus)
 }
 
-fn ability_damage(identity: Identity, level: u8) -> i32 {
+fn ability_damage(state: &State, identity: Identity, level: u8) -> i32 {
+    if state.workshop_layout
+        && let Some(id) = identity.ability_id()
+    {
+        if level == 0 {
+            return 0;
+        }
+        let context = owner_context(state, identity.owner());
+        let key = if bota_core::ability_def(id).is_some_and(|def| def.key == "lion_finger_of_death")
+        {
+            "damage"
+        } else {
+            "AbilityDamage"
+        };
+        return bota_client_core::ability_exact_value_with(id, level, key, &context)
+            .map_or(0, |v| v.0 / 1000);
+    }
     if let Some(id) = identity.ability_id() {
         bota_client_core::ability_base_damage(id, level)
     } else if identity.item_id().is_some() {
@@ -1533,6 +1556,34 @@ pub(super) fn owner_context(state: &State, owner: EntityId) -> AbilityEvalContex
         context.talent_keys = bota_core::hero_talent_keys(player.hero);
     }
     context.with_owner(player.owner_upgrades(&snapshot.talents))
+}
+
+/// Exact `AbilityValues` / `Ability*` lookup for Workshop mode (`GetSpecialValueInt`/`Float`),
+/// matching Dota 7.42a without inventing cross-key aliases.
+pub(super) fn special_exact(
+    identity: Identity,
+    level: u8,
+    key: &[u8],
+    context: &AbilityEvalContext<'_>,
+) -> i32 {
+    let Ok(key) = std::str::from_utf8(key) else {
+        return 0;
+    };
+    let value = if let Some(id) = identity.ability_id() {
+        bota_client_core::ability_exact_value_with(id, level, key, context)
+    } else if let Some(id) = identity.item_id() {
+        bota_core::item_def(id)
+            .and_then(|item| item.value(key))
+            .and_then(|values| {
+                values
+                    .get(usize::from(level.saturating_sub(1)))
+                    .or_else(|| values.last())
+            })
+            .copied()
+    } else {
+        None
+    };
+    value.map_or(0, |value| value.0)
 }
 
 /// A named special value at `level`, with what `context` knows of its owner's bonuses.

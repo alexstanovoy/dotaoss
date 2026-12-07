@@ -310,12 +310,14 @@ fn read_metadata(
                 let _ = string(vm, args, 1)?;
                 Value::Number(0.0)
             } else {
-                Value::Number(millis_f64(super::special(
-                    identity,
-                    metadata_level,
-                    string(vm, args, 1)?,
-                    &super::owner_context(&state, identity.owner()),
-                )))
+                let key = string(vm, args, 1)?;
+                let context = super::owner_context(&state, identity.owner());
+                let raw = if state.workshop_layout {
+                    super::special_exact(identity, metadata_level, key, &context)
+                } else {
+                    super::special(identity, metadata_level, key, &context)
+                };
+                Value::Number(millis_f64(raw))
             }
         }
         "GetDamageType" => Value::Number(damage_type(identity)),
@@ -363,17 +365,25 @@ fn read_metadata(
         // and Attribute Bonus) plus live Scepter/Shard passive-to-active flips, never mutating
         // bit 0 dynamically from IsHidden().
         "GetBehavior" => Value::Number(f64::from(behavior_bits)),
-        "GetAOERadius" => Value::Number(if unlearned_workshop {
-            0.0
+        "GetAOERadius" => Value::Number(f64::from(if state.workshop_layout {
+            workshop_aoe_radius(&state, identity, raw_level)
         } else {
-            f64::from(aoe_radius(&state, identity, clamped_level))
-        }),
-        "GetCooldown" => Value::Number(if unlearned_workshop {
-            0.0
+            aoe_radius(&state, identity, clamped_level)
+        })),
+        "GetCooldown" => Value::Number(if state.workshop_layout {
+            workshop_cooldown_seconds(&state, identity, raw_level)
         } else {
             cooldown_seconds(identity, clamped_level)
         }),
-        "GetDuration" => Value::Number(duration_seconds(identity, clamped_level)),
+        "GetDuration" => Value::Number(if state.workshop_layout {
+            if unlearned_workshop {
+                0.0
+            } else {
+                workshop_duration_seconds(&state, identity, clamped_level)
+            }
+        } else {
+            duration_seconds(identity, clamped_level)
+        }),
         "GetHeroLevelRequiredToUpgrade" => Value::Number(f64::from(required_hero_level(
             &state, snapshot, identity, raw_level, scripted,
         ))),
@@ -689,7 +699,21 @@ fn is_activated(
             .is_some_and(|unit| unit.effects.iter().any(|e| e.id == effect))
     };
     if bota_core::ability_def(id).is_some_and(|def| def.key == "visage_stone_form_self_cast") {
-        return raw_level == 0 || active.is_some_and(|ability| ability.enabled == Some(true));
+        if raw_level == 0 {
+            return true;
+        }
+        let owner_slot = state.owner_slot(identity.owner());
+        let has_familiar = owner_slot.is_some_and(|slot| {
+            state.snapshot.as_ref().is_some_and(|snap| {
+                snap.units.iter().any(|known| {
+                    known.unit.owner == Some(slot)
+                        && known.unit.hp > 0
+                        && super::super::unit_names::key(state, known.unit.id)
+                            .is_some_and(|name| name.starts_with("npc_dota_visage_familiar"))
+                })
+            })
+        });
+        return has_familiar && active.is_some_and(|ability| ability.enabled == Some(true));
     }
     match id {
         AbilityId::ARMAGEDDON | AbilityId::ZEALOT | AbilityId::ETHEREAL_JAUNT => {
@@ -782,6 +806,206 @@ fn required_hero_level(
             i32::MAX
         }
     }
+}
+
+fn workshop_aoe_radius(state: &State, identity: Identity, raw_level: u8) -> i32 {
+    if identity.item_id().is_some() {
+        return aoe_radius(state, identity, raw_level.max(1));
+    }
+    let Some(id) = identity.ability_id() else {
+        return 0;
+    };
+    let Some(def) = bota_core::ability_def(id) else {
+        return 0;
+    };
+    let context = super::owner_context(state, identity.owner());
+    let sp = |key: &[u8], lvl: u8| super::special_exact(identity, lvl, key, &context) / 1000;
+    if def.key == "bristleback_hairball" {
+        return sp(b"radius", raw_level.max(1));
+    }
+    if raw_level == 0 {
+        return 0;
+    }
+    let attack_range = state
+        .unit(identity.owner())
+        .map(|u| u.attack_range.to_int())
+        .or_else(|| {
+            state
+                .hero(identity.owner())
+                .and_then(bota_core::hero_def)
+                .map(|hero| hero.unit.attack_range)
+        })
+        .unwrap_or(0);
+    match def.key {
+        "axe_one_man_army" | "phantom_assassin_blur" | "shredder_chakram" => {
+            return sp(b"radius", raw_level);
+        }
+        "crystal_maiden_freezing_field" => return sp(b"explosion_max_dist", raw_level),
+        "faceless_void_distortion_field" => return sp(b"friendly_hero_distance", raw_level),
+        "magnataur_skewer" => return sp(b"range", raw_level),
+        "mirana_leap" => return sp(b"leap_distance", raw_level),
+        "techies_land_mines" => return sp(b"placement_radius", raw_level),
+        "void_spirit_astral_step" => return sp(b"max_travel_distance", raw_level),
+        "muerta_gunslinger" => return attack_range + sp(b"target_search_bonus_range", raw_level),
+        "tidehunter_anchor_smash" => return attack_range + sp(b"additional_range", raw_level),
+        "drow_ranger_multishot" => {
+            let mult = sp(b"arrow_range_multiplier", raw_level).max(1);
+            return attack_range * mult
+                + sp(b"arrow_range_base", raw_level)
+                + sp(b"arrow_width", raw_level);
+        }
+        "sandking_epicenter" => {
+            return sp(b"epicenter_radius_base", raw_level)
+                + sp(b"epicenter_pulses", raw_level)
+                    * sp(b"epicenter_radius_increment", raw_level);
+        }
+        // Dota 7.42a C++ ability classes that do not override GetAOERadius() (127-hero sweep).
+        "abyssal_underlord_atrophy_aura"
+        | "ancient_apparition_ice_blast"
+        | "axe_culling_blade"
+        | "bane_nightmare"
+        | "batrider_firefly"
+        | "beastmaster_summon_raptor"
+        | "beastmaster_inner_beast"
+        | "beastmaster_primal_roar"
+        | "bounty_hunter_track"
+        | "centaur_return"
+        | "centaur_stampede"
+        | "chaos_knight_armageddon"
+        | "chen_divine_favor"
+        | "dark_seer_wall_of_replica"
+        | "dazzle_shadow_wave"
+        | "death_prophet_witchcraft"
+        | "doom_bringer_lvl_pain"
+        | "earth_spirit_geomagnetic_grip"
+        | "earth_spirit_magnetize"
+        | "elder_titan_earth_splitter"
+        | "ember_spirit_flame_guard"
+        | "ember_spirit_activate_fire_remnant"
+        | "ember_spirit_immolation"
+        | "ember_spirit_fire_remnant"
+        | "grimstroke_spirit_walk"
+        | "hoodwink_sharpshooter"
+        | "invoker_tornado"
+        | "invoker_chaos_meteor"
+        | "invoker_ice_wall"
+        | "invoker_deafening_blast"
+        | "jakiro_macropyre"
+        | "juggernaut_omni_slash"
+        | "kez_ravens_veil"
+        | "kunkka_ghostship"
+        | "leshrac_lightning_storm"
+        | "lich_chain_frost"
+        | "life_stealer_infest"
+        | "luna_moon_glaive"
+        | "luna_lunar_blessing"
+        | "magnataur_reverse_polarity"
+        | "marci_unleash"
+        | "mars_bulwark"
+        | "medusa_stone_gaze"
+        | "meepo_geomancy"
+        | "monkey_king_mischief"
+        | "naga_siren_song_of_the_siren"
+        | "nevermore_dark_lord"
+        | "nevermore_requiem"
+        | "nevermore_shadowraze1"
+        | "nevermore_shadowraze2"
+        | "nevermore_shadowraze3"
+        | "ogre_magi_bloodlust"
+        | "oracle_false_promise"
+        | "pangolier_gyroshell"
+        | "phoenix_sun_ray"
+        | "phoenix_supernova"
+        | "primal_beast_uproar"
+        | "pugna_nether_ward"
+        | "queenofpain_sonic_wave"
+        | "rattletrap_hookshot"
+        | "razor_storm_surge"
+        | "ringmaster_whoopee_cushion"
+        | "ringmaster_summon_unicycle"
+        | "rubick_curiosity"
+        | "sandking_caustic_finale"
+        | "shadow_demon_shadow_poison"
+        | "slardar_amplify_damage"
+        | "slark_essence_shift"
+        | "storm_spirit_overload"
+        | "storm_spirit_ball_lightning"
+        | "terrorblade_metamorphosis"
+        | "tiny_tree_grab"
+        | "troll_warlord_battle_trance"
+        | "tusk_tag_team"
+        | "undying_tombstone"
+        | "vengefulspirit_command_aura"
+        | "venomancer_noxious_plague"
+        | "visage_gravekeepers_cloak"
+        | "visage_summon_familiars"
+        | "warlock_eldritch_summoning"
+        | "zuus_heavenly_jump"
+        | "zuus_thundergods_wrath" => return 0,
+        _ => {}
+    }
+    bota_client_core::ability_area_radius(id, raw_level, &context)
+}
+
+fn workshop_cooldown_seconds(state: &State, identity: Identity, raw_level: u8) -> f64 {
+    if identity.item_id().is_some() {
+        return cooldown_seconds(identity, raw_level.max(1));
+    }
+    let Some(id) = identity.ability_id() else {
+        return 0.0;
+    };
+    let Some(def) = bota_core::ability_def(id) else {
+        return 0.0;
+    };
+    if raw_level == 0 {
+        // Bounty Hunter's Shard sub-ability inherits Shadow Walk's learned cooldown in Dota 7.42a.
+        if def.key == "bounty_hunter_wind_walk_ally"
+            && let Some(ww) = state.ability_book(identity.owner()).and_then(|book| {
+                book.iter().find(|ab| {
+                    ab.id == bota_proto::AbilityId::SHADOW_WALK
+                        && ab.level.is_some_and(|lvl| lvl > 0)
+                })
+            })
+        {
+            return seconds(bota_core::ability_cooldown(ww.id, ww.level.unwrap_or(1)));
+        }
+        return 0.0;
+    }
+    let context = super::owner_context(state, identity.owner());
+    let mut base_ms =
+        bota_client_core::ability_exact_value_with(id, raw_level, "AbilityCooldown", &context)
+            .filter(|dec| dec.0 > 0)
+            .map(|dec| dec.0);
+    if def.key == "invoker_invoke" {
+        let orbs: i32 = state
+            .ability_book(identity.owner())
+            .into_iter()
+            .flatten()
+            .filter(|ab| {
+                bota_core::ability_def(ab.id).is_some_and(|d| {
+                    matches!(d.key, "invoker_quas" | "invoker_wex" | "invoker_exort")
+                })
+            })
+            .map(|ab| i32::from(ab.level.unwrap_or(0)))
+            .sum();
+        let ms = base_ms.unwrap_or_else(|| {
+            let ticks = bota_core::ability_cooldown(id, raw_level);
+            i32::try_from(u64::from(ticks) * 1000 / u64::from(bota_core::rules::TICKS_PER_SECOND))
+                .unwrap_or(0)
+        });
+        base_ms = Some(ms.saturating_sub(300 * orbs).max(0));
+    }
+    base_ms.map_or_else(|| cooldown_seconds(identity, raw_level), millis_f64)
+}
+
+fn workshop_duration_seconds(state: &State, identity: Identity, level: u8) -> f64 {
+    let context = super::owner_context(state, identity.owner());
+    if let Some(id) = identity.ability_id() {
+        return bota_client_core::ability_exact_value_with(id, level, "AbilityDuration", &context)
+            .filter(|dec| dec.0 > 0)
+            .map_or(0.0, |dec| millis_f64(dec.0));
+    }
+    duration_seconds(identity, level)
 }
 
 fn aoe_radius(state: &State, identity: Identity, level: u8) -> i32 {

@@ -47,6 +47,36 @@ const INVISIBILITY_ABILITIES: [bota_proto::AbilityId; 16] = {
     ]
 };
 
+/// Dota 7.42a `HasInvisibility` (127-hero sweep + item probes): only these six hero abilities
+/// report `true` in Workshop mode (no items and no other hero invisibility spells).
+const WORKSHOP_INVISIBILITY_ABILITIES: [bota_proto::AbilityId; 6] = {
+    use bota_proto::AbilityId as A;
+    [
+        A::SHADOW_WALK,
+        A::MOONLIGHT_SHADOW,
+        A::SAND_STORM,
+        A::SHADOW_DANCE,
+        A::MELD,
+        A::SHUKUCHI,
+    ]
+};
+
+/// Melee heroes whose Dota 7.42a `npc_heroes.txt` explicitly overrides `ProjectileSpeed` to `0`
+/// instead of inheriting `npc_dota_hero_base`'s `900`.
+const ZERO_PROJECTILE_SPEED_MELEE_HEROES: &[&str] = &[
+    "npc_dota_hero_antimage",
+    "npc_dota_hero_beastmaster",
+    "npc_dota_hero_earthshaker",
+    "npc_dota_hero_juggernaut",
+    "npc_dota_hero_largo",
+    "npc_dota_hero_marci",
+    "npc_dota_hero_pudge",
+    "npc_dota_hero_skeleton_king",
+    "npc_dota_hero_slardar",
+    "npc_dota_hero_slark",
+    "npc_dota_hero_sven",
+];
+
 /// The main inventory: what a unit can use now, unlike its backpack.
 const INVENTORY_SLOTS: usize = 6;
 
@@ -346,6 +376,13 @@ fn bot_state(
                         .or(player.gold)
                         .unwrap_or(0),
                 )
+            } else if state.workshop_layout {
+                // Dota 7.42a: `GetRespawnTime()` returns the hero's full respawn duration for its
+                // current level both while alive and throughout death (never counting down to 0).
+                let idx = usize::from(player.level.max(1) - 1)
+                    .min(bota_core::rules::RESPAWN_SECONDS.len() - 1);
+                let base = f64::from(bota_core::rules::RESPAWN_SECONDS[idx]);
+                base.max(seconds(player.respawn_left))
             } else {
                 seconds(player.respawn_left)
             }
@@ -627,7 +664,10 @@ fn sheet_read(
             if state.askable(id) {
                 base_definition(&state, id).map(|def| {
                     let speed = def.projectile_speed.unwrap_or_else(|| {
-                        if state.workshop_layout && state.hero(id).is_some() {
+                        if state.workshop_layout
+                            && let Some(hero) = state.hero(id).and_then(bota_core::hero_def)
+                            && !ZERO_PROJECTILE_SPEED_MELEE_HEROES.contains(&hero.key)
+                        {
                             900
                         } else {
                             0
@@ -881,26 +921,32 @@ fn compat_predicate(
                     && (unit.kind != UnitKind::Hero || illusion)
             }
             "HasInvisibility" => {
+                let abilities: &[bota_proto::AbilityId] = if state.workshop_layout {
+                    &WORKSHOP_INVISIBILITY_ABILITIES
+                } else {
+                    &INVISIBILITY_ABILITIES
+                };
                 let ability = unit.abilities.iter().any(|ability| {
                     ability.level.is_some_and(|level| level > 0)
-                        && INVISIBILITY_ABILITIES.contains(&ability.id)
+                        && abilities.contains(&ability.id)
                         && (!check_cooldown
                             || (ability.cooldown_left == 0
                                 && ability.mana_cost.is_none_or(|cost| unit.mana >= cost)))
                 });
-                let item = unit
-                    .items
-                    .iter()
-                    .take(INVENTORY_SLOTS)
-                    .flatten()
-                    .any(|item| {
-                        bota_core::item_def(item.id).is_some_and(|def| {
-                            matches!(def.effect, bota_core::UseSpec::Invisibility(_))
-                        }) && (!check_cooldown
-                            || (item.cooldown_left == 0
-                                && item.mute_left == 0
-                                && unit.mana >= item.mana_cost))
-                    });
+                let item = !state.workshop_layout
+                    && unit
+                        .items
+                        .iter()
+                        .take(INVENTORY_SLOTS)
+                        .flatten()
+                        .any(|item| {
+                            bota_core::item_def(item.id).is_some_and(|def| {
+                                matches!(def.effect, bota_core::UseSpec::Invisibility(_))
+                            }) && (!check_cooldown
+                                || (item.cooldown_left == 0
+                                    && item.mute_left == 0
+                                    && unit.mana >= item.mana_cost))
+                        });
                 ability || item
             }
             "IsBuilding" => bota_core::kind_def(unit.kind).structure,

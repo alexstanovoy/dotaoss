@@ -652,6 +652,60 @@ pub fn ability_value_with(
         .or_else(|| hero_value(def.key, key, level, ctx))
 }
 
+/// Exact `AbilityValues` / `Ability*` KV property lookup matching Dota 7.42a's Workshop
+/// `GetSpecialValueInt`/`GetSpecialValueFloat`, without inventing cross-key aliases.
+pub fn ability_exact_value_with(
+    id: AbilityId,
+    level: u8,
+    key: &str,
+    ctx: &AbilityEvalContext<'_>,
+) -> Option<Dec> {
+    let def = bota_core::ability_def(id)?;
+    let rank = usize::from(level.saturating_sub(1));
+    if let Some(data) = bota_core::ability_data(def.key) {
+        if let Some(val) = data.find(key) {
+            return Some(eval_ability_value(val, rank, ctx));
+        }
+        let kv_prop = match key {
+            "AbilityManaCost" => data
+                .mana
+                .get(rank)
+                .or(data.mana.last())
+                .copied()
+                .map(integer),
+            "AbilityCooldown" => data
+                .cooldown
+                .get(rank)
+                .or(data.cooldown.last())
+                .map(|ms| Dec(ms.0.min(i32::MAX as u32) as i32)),
+            "AbilityCastRange" => data
+                .cast_range
+                .get(rank)
+                .or(data.cast_range.last())
+                .copied()
+                .map(integer),
+            "AbilityCastPoint" => data
+                .cast_point
+                .get(rank)
+                .or(data.cast_point.last())
+                .map(|ms| Dec(ms.0.min(i32::MAX as u32) as i32)),
+            "AbilityChannelTime" => data
+                .channel
+                .get(rank)
+                .or(data.channel.last())
+                .map(|ms| Dec(ms.0.min(i32::MAX as u32) as i32)),
+            _ => None,
+        };
+        if kv_prop.is_some() {
+            return kv_prop;
+        }
+        return None;
+    }
+    NeutralAbility::of(id)
+        .and_then(|ability| neutral_value(ability, key, level))
+        .or_else(|| utility_value(id, key))
+}
+
 fn neutral_value(ability: NeutralAbility, key: &str, level: u8) -> Option<Dec> {
     let raw = match ability {
         NeutralAbility::StrengthOfTheImmortal => Some(&crate::roshan_data::ROSHAN_INHERENT_BUFFS),

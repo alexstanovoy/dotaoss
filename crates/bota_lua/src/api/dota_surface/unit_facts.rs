@@ -143,7 +143,9 @@ fn sheet(
             Value::Boolean(body.is_some_and(|unit| unit.statuses.bits & StatusFlags::BROKEN != 0))
         }
         "IsUnableToMiss" | "IsSpeciallyDeniable" | "IsSpeciallyUndeniable" => Value::Boolean(false),
-        "HasMinistunOnAttack" => Value::Boolean(body.is_some_and(has_ministun)),
+        "HasMinistunOnAttack" => {
+            Value::Boolean(!state.workshop_layout && body.is_some_and(has_ministun))
+        }
         "UsingItemBreaksInvisibility" => Value::Boolean(
             body.is_some_and(|unit| unit.statuses.bits & StatusFlags::INVISIBLE != 0),
         ),
@@ -412,8 +414,41 @@ fn ready_ability(unit: &UnitView, view: &AbilityView) -> bool {
     view.cooldown_left == 0 && view.mana_cost.is_none_or(|cost| unit.mana >= cost)
 }
 
+fn can_use_ability_only(unit: &UnitView, available: bool, wanted: impl Fn(&str) -> bool) -> bool {
+    unit.abilities.iter().any(|view| {
+        view.level.is_some_and(|level| level > 0)
+            && bota_core::ability_def(view.id).is_some_and(|definition| wanted(definition.key))
+            && (!available || ready_ability(unit, view))
+    })
+}
+
+fn workshop_blink_key(key: &str) -> bool {
+    matches!(key, "antimage_blink" | "queenofpain_blink")
+}
+
+fn workshop_silence_key(key: &str) -> bool {
+    matches!(
+        key,
+        "death_prophet_silence"
+            | "disruptor_static_storm"
+            | "doom_bringer_doom"
+            | "drow_ranger_wave_of_silence"
+            | "earth_spirit_geomagnetic_grip"
+            | "night_stalker_crippling_fear"
+            | "puck_waning_rift"
+            | "riki_smoke_screen"
+            | "silencer_global_silence"
+    )
+}
+
 fn has_blink(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    has_kind(context, vm, args, |key| key.contains("blink"))
+    has_kind(
+        context,
+        vm,
+        args,
+        |key| key.contains("blink"),
+        workshop_blink_key,
+    )
 }
 
 /// How a single learned ability contributes to Dota 7.42a's `GetStunDuration` / `GetSlowDuration`.
@@ -567,7 +602,7 @@ fn is_silence_key(key: &str) -> bool {
 }
 
 fn has_silence(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    has_kind(context, vm, args, is_silence_key)
+    has_kind(context, vm, args, is_silence_key, workshop_silence_key)
 }
 
 fn has_kind(
@@ -575,6 +610,7 @@ fn has_kind(
     vm: &mut Vm,
     args: Args,
     wanted: impl Fn(&str) -> bool,
+    workshop_wanted: impl Fn(&str) -> bool,
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let available = boolean(vm, args, 1)?;
@@ -587,7 +623,13 @@ fn has_kind(
     let answer = state
         .known_unit(id)
         .filter(|_| state.askable(id))
-        .is_some_and(|known| can_use(&known.unit, available, wanted));
+        .is_some_and(|known| {
+            if state.workshop_layout {
+                can_use_ability_only(&known.unit, available, workshop_wanted)
+            } else {
+                can_use(&known.unit, available, wanted)
+            }
+        });
     vm.results(&[Value::Boolean(answer)])
 }
 
