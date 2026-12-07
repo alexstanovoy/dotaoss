@@ -357,9 +357,10 @@ impl ClientSession {
             ServerMsg::LobbyState {
                 ref slots,
                 ref heroes,
+                ref pick,
                 ..
             } => {
-                validate::lobby(slots, heroes)?;
+                validate::lobby(slots, heroes, pick)?;
                 Ok(Ingested::Passed(Box::new(msg)))
             }
             ServerMsg::SeatIdentity(ref identity) => {

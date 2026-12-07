@@ -124,7 +124,9 @@ impl MatchSpec {
     pub fn training(map: MapId, preset: RulePreset, picks: Vec<Pick>, seed: u64) -> Self {
         let tick_limit = match (map, preset) {
             (DOTA_ID, RulePreset::SoloMid) => Some(SOLO_MID_TRAINING_TICK_CAP),
-            (DOTA_ID, RulePreset::Default) => Some(FULL_MAP_TRAINING_TICK_CAP),
+            (DOTA_ID, RulePreset::Default | RulePreset::CaptainsMode) => {
+                Some(FULL_MAP_TRAINING_TICK_CAP)
+            }
             _ => None,
         };
         Self::with_preset(map, preset, picks, seed, tick_limit)

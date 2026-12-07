@@ -291,9 +291,13 @@ fn withheld(
 }
 
 /// A lobby as a server tells it: a row per seat at most, each slot in bounds
-/// and unique, each name within what a server shows, and a pool of heroes no
-/// longer than the heroes there are.
-pub(crate) fn lobby(slots: &[LobbySlot], heroes: &[HeroId]) -> Result<(), SessionError> {
+/// and unique, each name within what a server shows, a pool of heroes no
+/// longer than the heroes there are, and bounded Captains Mode state when active.
+pub(crate) fn lobby(
+    slots: &[LobbySlot],
+    heroes: &[HeroId],
+    pick: &bota_proto::PickPhase,
+) -> Result<(), SessionError> {
     check_limit("LobbyState.slots", slots.len(), MAX_SEATS)?;
     check_limit("LobbyState.heroes", heroes.len(), bota_core::HEROES.len())?;
     for (index, slot) in slots.iter().enumerate() {
@@ -310,6 +314,39 @@ pub(crate) fn lobby(slots: &[LobbySlot], heroes: &[HeroId]) -> Result<(), Sessio
             slot.name.len(),
             rules::MAX_SHOWN_NAME_BYTES,
         )?;
+    }
+    if let bota_proto::PickPhase::CaptainsMode(cm) = pick {
+        check_limit(
+            "CaptainsModeState.bans",
+            cm.bans.len(),
+            bota_proto::limits::MAX_CM_BANS,
+        )?;
+        check_limit(
+            "CaptainsModeState.radiant_picks",
+            cm.radiant_picks.len(),
+            bota_proto::limits::MAX_CM_TEAM_PICKS,
+        )?;
+        check_limit(
+            "CaptainsModeState.dire_picks",
+            cm.dire_picks.len(),
+            bota_proto::limits::MAX_CM_TEAM_PICKS,
+        )?;
+        if !matches!(cm.first_pick, Team::Radiant | Team::Dire) {
+            return Err(SessionError::Stream(
+                "captains mode first_pick must be Radiant or Dire",
+            ));
+        }
+        if let bota_proto::CaptainsModePhase::Ban { team, .. }
+        | bota_proto::CaptainsModePhase::Pick { team, .. } = cm.phase
+            && !matches!(team, Team::Radiant | Team::Dire)
+        {
+            return Err(SessionError::Stream(
+                "captains mode active team must be Radiant or Dire",
+            ));
+        }
+        for captain in [cm.radiant_captain, cm.dire_captain].into_iter().flatten() {
+            slot_in_bounds(captain)?;
+        }
     }
     Ok(())
 }

@@ -153,7 +153,7 @@ pub enum MetaRecord {
 /// change never shifts released metadata files.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MatchRulesMeta {
-    /// Named preset (`0 = default`, `1 = solo_mid`, `2 = hero_demo`).
+    /// Named preset (`0 = default`, `1 = solo_mid`, `2 = hero_demo`, `3 = captains_mode`).
     pub preset: u8,
     /// Bitmask of lanes spawning creep waves (`LaneSet::bits`).
     pub wave_lanes: u16,

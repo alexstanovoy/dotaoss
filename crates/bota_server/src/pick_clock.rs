@@ -14,6 +14,8 @@ pub enum PickClock {
     Waiting,
     /// Seats pick until `ends`.
     Selecting { ends: Instant },
+    /// Captains Mode draft and hero assignment (driven by `CaptainsModeDraft`).
+    CaptainsMode,
     /// The time ran out at `since`; seats without a hero lose gold until
     /// `ends`, when each is given one.
     Late { since: Instant, ends: Instant },
@@ -41,7 +43,7 @@ impl PickClock {
             PickClock::Selecting { ends }
             | PickClock::Late { ends, .. }
             | PickClock::Tactical { ends } => Some(*ends),
-            PickClock::Waiting => None,
+            PickClock::Waiting | PickClock::CaptainsMode => None,
         }
     }
 
@@ -58,7 +60,10 @@ impl PickClock {
 
     /// Whether picks are final the moment they are made.
     pub fn is_past_selection(&self) -> bool {
-        !matches!(self, PickClock::Waiting | PickClock::Selecting { .. })
+        !matches!(
+            self,
+            PickClock::Waiting | PickClock::Selecting { .. } | PickClock::CaptainsMode
+        )
     }
 
     /// What the wire is told.
@@ -67,7 +72,7 @@ impl PickClock {
             u32::try_from(ends.saturating_duration_since(now).as_millis()).unwrap_or(u32::MAX)
         };
         match self {
-            PickClock::Waiting => PickPhase::Waiting,
+            PickClock::Waiting | PickClock::CaptainsMode => PickPhase::Waiting,
             PickClock::Selecting { ends } => PickPhase::Selecting {
                 left_ms: left(ends),
             },

@@ -112,11 +112,19 @@ impl Lobby {
             } => {
                 self.slots.clone_from(slots);
                 self.same_heroes = *same_heroes;
-                self.pick = *pick;
+                self.pick = pick.clone();
                 self.heroes.clone_from(heroes);
                 self.catalogue = Catalogue::agreeing(*catalogue);
             }
             _ => {}
+        }
+    }
+
+    /// The active Captains Mode draft state, when the lobby is in Captains Mode.
+    pub fn cm_state(&self) -> Option<&bota_proto::CaptainsModeState> {
+        match &self.pick {
+            PickPhase::CaptainsMode(state) => Some(state),
+            _ => None,
         }
     }
 

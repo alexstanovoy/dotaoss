@@ -3,6 +3,7 @@ mod common;
 #[path = "../proxy/mod.rs"]
 mod proxy;
 
+mod captains_mode;
 mod catalogue;
 mod cheats;
 mod client;

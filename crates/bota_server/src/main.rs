@@ -154,8 +154,9 @@ struct Args {
     #[arg(long, default_value = "dota", value_parser = bota_core::parse_map_name)]
     map: bota_proto::MapId,
     /// Named rule preset layered on top of the map: `default` (plain map rules),
-    /// `solo_mid` (1v1 mid-only waves, two deaths or first tower, 30s pregame), or
-    /// `hero_demo` (Roshan, no pregame, 4s fixed respawn where fallen, free universal shop, cheats required).
+    /// `solo_mid` (1v1 mid-only waves, two deaths or first tower, 30s pregame),
+    /// `hero_demo` (Roshan, no pregame, 4s fixed respawn where fallen, free universal shop, cheats required), or
+    /// `captains_mode` (5v5 Dota 7.42a Captains Mode ban/pick draft).
     #[arg(long, default_value = "default", value_parser = bota_proto::RulePreset::parse)]
     rules: bota_proto::RulePreset,
     /// Seed of the match randomness. Drawn from the operating system when absent, and then
@@ -718,7 +719,7 @@ fn server_opts(args: &Args) -> std::io::Result<ServerOpts> {
         pick_time: Duration::from_secs(args.pick_secs),
         pick_penalty_time: Duration::from_secs(bota_core::rules::PICK_PENALTY_SECS),
         tactical_time: Duration::from_secs(args.tactical_secs),
-        same_heroes: args.same_heroes_allowed,
+        same_heroes: args.same_heroes_allowed && args.rules != bota_proto::RulePreset::CaptainsMode,
         chat: ChatOpts {
             seats: seat_chat,
             spectators: args.spectator_chat,
@@ -730,6 +731,7 @@ fn server_opts(args: &Args) -> std::io::Result<ServerOpts> {
 fn player_count(args: &Args, reservations: usize) -> std::io::Result<u8> {
     let players = match (args.players, reservations) {
         (Some(players), 0) => players,
+        (None, 0) if args.rules == bota_proto::RulePreset::CaptainsMode => 10,
         (None, 0) => 2,
         (Some(players), seats) if usize::from(players) != seats => {
             return Err(std::io::Error::other(format!(

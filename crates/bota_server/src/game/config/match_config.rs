@@ -179,9 +179,9 @@ pub struct MatchConfig {
 
 impl MatchConfig {
     /// Whether neutral item crafting and Madstone are enabled by default for `map` and `preset`:
-    /// enabled for standard Dota (`DOTA_ID` + `RulePreset::Default`).
+    /// enabled for standard Dota (`DOTA_ID` + `RulePreset::Default` or `RulePreset::CaptainsMode`).
     pub fn default_neutral_items(map: MapId, preset: bota_proto::RulePreset) -> bool {
-        map == bota_core::DOTA_ID && preset == bota_proto::RulePreset::Default
+        map == bota_core::DOTA_ID && preset.is_standard_dota()
     }
 
     /// The hidden randomness of this match.

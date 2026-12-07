@@ -157,6 +157,7 @@ impl Rejoin {
             ClientMsg::ViewAs { .. } => &mut self.eyes,
             ClientMsg::Compress(_) => &mut self.compress,
             // A line said into a broken connection is lost, as in Dota.
+            // Captains Mode draft actions are phase-sensitive and never replayed blindly on redial.
             ClientMsg::Order { .. }
             | ClientMsg::Ack { .. }
             | ClientMsg::Pong
@@ -164,6 +165,9 @@ impl Rejoin {
             | ClientMsg::LeaveGame
             | ClientMsg::Pause
             | ClientMsg::Unpause
+            | ClientMsg::SetCaptain { .. }
+            | ClientMsg::CmBan { .. }
+            | ClientMsg::CmPick { .. }
             | ClientMsg::Say(_) => {
                 return msg;
             }

@@ -178,9 +178,10 @@ impl Seat {
             ServerMsg::LobbyState {
                 ref slots,
                 ref heroes,
+                ref pick,
                 ..
             } => {
-                crate::session::validate_lobby(slots, heroes)?;
+                crate::session::validate_lobby(slots, heroes, pick)?;
                 self.lobby_seats = slots.iter().map(|seat| (seat.slot, seat.team)).collect();
             }
             ServerMsg::SeatIdentity(ref identity) => {

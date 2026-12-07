@@ -8,11 +8,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
-use bota_core::{Catalogue, WIRE_FINGERPRINT, rules};
+use bota_core::{CaptainsModeConfig, CaptainsModeDraft, Catalogue, WIRE_FINGERPRINT, rules};
 use bota_proto::{
     AbortReason, CataloguePrefix, ClientMsg, Heard, HeroId, MAX_SEATS, MapId, MatchLeave,
-    MatchReport, PlayerId, RejectReason, ReplayRecord, Role, SeatKey, ServerMsg, SlotId, SlotOrder,
-    Team, TickMode, WorldView, encode_frame_to_vec,
+    MatchReport, PickPhase, PlayerId, RejectReason, ReplayRecord, Role, RulePreset, SeatKey,
+    ServerMsg, SlotId, SlotOrder, Team, TickMode, WorldView, encode_frame_to_vec,
 };
 use rand_chacha::rand_core::Rng as _;
 
@@ -204,6 +204,10 @@ const MAX_LOBBY_DRAIN: usize = 4096;
 /// while the first change after an idle span flushes immediately with zero latency.
 pub(crate) const LOBBY_BROADCAST_INTERVAL: Duration = Duration::from_millis(50);
 
+/// How often the server broadcasts updated Captains Mode phase/reserve timers while waiting for
+/// captain or player input.
+const CM_TICK_BROADCAST_INTERVAL: Duration = Duration::from_millis(500);
+
 /// How a match ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MatchEnd {
@@ -261,6 +265,27 @@ pub fn run_with(
         None,
         outside,
         false,
+        None,
+        #[cfg(test)]
+        TestHooks::default(),
+    )
+}
+
+/// [`run_with`] for Captains Mode with an explicit [`CaptainsModeConfig`] (e.g. deterministic side
+/// selection or custom phase timers in tests).
+pub fn run_captains_mode_with_config(
+    listeners: impl Into<Listeners>,
+    opts: ServerOpts,
+    cm_config: CaptainsModeConfig,
+    outside: Outside,
+) -> std::io::Result<MatchEnd> {
+    run_inner(
+        listeners,
+        opts,
+        None,
+        outside,
+        false,
+        Some(cm_config),
         #[cfg(test)]
         TestHooks::default(),
     )
@@ -288,6 +313,7 @@ pub fn run_with_profiles(
         Some(profiles),
         outside,
         false,
+        None,
         #[cfg(test)]
         TestHooks::default(),
     )
@@ -317,6 +343,7 @@ pub fn run_ability_draft(
         profiles,
         outside,
         true,
+        None,
         #[cfg(test)]
         TestHooks::default(),
     )
@@ -396,7 +423,15 @@ pub(crate) fn run_hooked(
     opts: ServerOpts,
     hooks: TestHooks,
 ) -> std::io::Result<MatchEnd> {
-    run_inner(listeners, opts, None, Outside::default(), false, hooks)
+    run_inner(
+        listeners,
+        opts,
+        None,
+        Outside::default(),
+        false,
+        None,
+        hooks,
+    )
 }
 
 fn run_inner(
@@ -405,6 +440,7 @@ fn run_inner(
     profiles: Option<bota_replay::meta::Profiles>,
     outside: Outside,
     ability_draft: bool,
+    cm_config_override: Option<CaptainsModeConfig>,
     #[cfg(test)] hooks: TestHooks,
 ) -> std::io::Result<MatchEnd> {
     check_opts(&opts).map_err(std::io::Error::other)?;
@@ -432,6 +468,7 @@ fn run_inner(
         hooks,
     );
     server.ability_draft = ability_draft;
+    server.cm_config_override = cm_config_override;
     let lobby = server.lobby_phase();
     server.after_lobby(lobby)
 }
@@ -485,6 +522,9 @@ fn configured_server(
         outside,
         delayed,
         pick_clock: PickClock::Waiting,
+        cm_draft: None,
+        cm_last_tick: None,
+        cm_config_override: None,
         left: Vec::new(),
         world_tick: Arc::new(AtomicU32::new(0)),
         ability_draft: false,
@@ -633,6 +673,12 @@ fn check_heroes(opts: &ServerOpts, seats: usize) -> Result<(), String> {
         .heroes
         .as_ref()
         .map_or(bota_core::HEROES.len(), Vec::len);
+    if opts.rules == RulePreset::CaptainsMode && offered < bota_core::CM_DRAFT_STEPS {
+        return Err(format!(
+            "rules 'captains_mode' require at least {} heroes in the pool, got {offered}",
+            bota_core::CM_DRAFT_STEPS
+        ));
+    }
     if !opts.same_heroes && offered < seats {
         return Err(format!(
             "{seats} seats cannot each pick another hero out of {offered}"
@@ -700,6 +746,25 @@ fn check_seats(opts: &ServerOpts) -> Result<usize, String> {
         return Err(format!(
             "a side holds at most {MAX_SIDE_SEATS} seats, as a Dota lobby's team does"
         ));
+    }
+    if opts.rules == RulePreset::CaptainsMode {
+        if opts.map != bota_core::DOTA_ID {
+            return Err("rules 'captains_mode' require map 'dota'".to_owned());
+        }
+        if sides != [MAX_SIDE_SEATS, MAX_SIDE_SEATS] {
+            return Err(format!(
+                "rules 'captains_mode' require {MAX_SIDE_SEATS} Radiant and {MAX_SIDE_SEATS} Dire seats"
+            ));
+        }
+        if opts.dummy_seat {
+            return Err("rules 'captains_mode' do not allow a dummy seat".to_owned());
+        }
+        if opts.seated_start {
+            return Err("rules 'captains_mode' do not allow a seated start".to_owned());
+        }
+        if opts.same_heroes {
+            return Err("rules 'captains_mode' do not allow duplicate heroes".to_owned());
+        }
     }
     Ok(seats)
 }
@@ -865,6 +930,12 @@ struct Server {
     world_tick: Arc<AtomicU32>,
     /// The hero selection clock; runs in the lobby phase only.
     pick_clock: PickClock,
+    /// Active Captains Mode draft state when `opts.rules == RulePreset::CaptainsMode`.
+    cm_draft: Option<CaptainsModeDraft>,
+    /// Last lobby clock instant folded into `cm_draft`.
+    cm_last_tick: Option<Instant>,
+    /// Optional explicit Captains Mode config (used by tests for custom timers/first-pick).
+    cm_config_override: Option<CaptainsModeConfig>,
     /// Whether this match runs in Dota 7.42 Ability Draft mode.
     ability_draft: bool,
     /// Permanent departures, shared by admission, input handling and the final report.
@@ -1039,10 +1110,18 @@ impl Server {
     }
 
     fn lobby_state_for(&self, clock: PickClock) -> ServerMsg {
+        let pick = match clock {
+            PickClock::CaptainsMode => self
+                .cm_draft
+                .as_ref()
+                .and_then(CaptainsModeDraft::state)
+                .map_or(PickPhase::Tactical { left_ms: 0 }, PickPhase::CaptainsMode),
+            _ => clock.phase(self.clock.now()),
+        };
         ServerMsg::LobbyState {
             slots: self.roster.lobby_slots(),
             same_heroes: self.opts.same_heroes,
-            pick: clock.phase(self.clock.now()),
+            pick,
             heroes: self.allowed_heroes(),
             catalogue: self.shared_catalogue().prefix(),
         }
@@ -1659,6 +1738,7 @@ impl Server {
         }
         seat.hold(id, name, role, version);
         seat.force(forced);
+        self.sync_cm_roster();
         Ok(())
     }
 
@@ -1709,12 +1789,14 @@ impl Server {
                 return self.close_lobby();
             }
             self.flush_lobby();
+            let now = self.clock.now();
             let deadline = start_by
                 .into_iter()
                 .chain(abandon_by)
                 .chain(self.pick_clock.due())
+                .chain(self.next_cm_due(now))
                 .chain(self.next_lobby_flush_due())
-                .chain(self.outside_looks_again(self.clock.now()))
+                .chain(self.outside_looks_again(now))
                 .min();
             let Some(event) = self.lobby_event(deadline) else {
                 if let Some(ended) = self.expire_lobby(self.clock.now(), start_by, &mut abandon_by)
@@ -1747,6 +1829,15 @@ impl Server {
             *abandon_by = None;
         }
         if start_by.is_some_and(|by| now >= by) {
+            if let Some(draft) = self.cm_draft.as_mut() {
+                while !draft.is_complete() {
+                    let Some(step) = draft.next_clock_boundary_ms() else {
+                        break;
+                    };
+                    draft.advance(step.max(1));
+                }
+                self.sync_cm_roster();
+            }
             self.draw_missing_picks(self.pick_clock.late_secs(now));
             return Some(self.close_lobby());
         }
@@ -1864,24 +1955,98 @@ impl Server {
         match msg {
             ClientMsg::Hello { .. } | ClientMsg::HelloVersion { .. } => unreachable!(),
             ClientMsg::PickHero { hero } => {
-                // A pick of nobody, of a hero not allowed or after the pick
-                // was locked leaves whatever was picked before.
-                let clock = self.pick_clock;
-                if self.allows(hero)
-                    && self.roster.pick(
-                        id,
-                        hero,
-                        self.opts.same_heroes,
-                        clock.late_secs(self.clock.now()),
-                        clock.is_past_selection(),
-                    )
-                {
-                    self.broadcast_lobby();
+                if self.opts.rules == RulePreset::CaptainsMode {
+                    let now = self.clock.now();
+                    let ticked = self.advance_cm_clock(now);
+                    let assigned =
+                        self.roster
+                            .seat_of(id)
+                            .map(|seat| seat.slot)
+                            .is_some_and(|slot| {
+                                self.cm_draft
+                                    .as_mut()
+                                    .is_some_and(|draft| draft.assign_hero(slot, hero))
+                            });
+                    if assigned {
+                        self.sync_cm_roster();
+                    }
+                    if ticked || assigned {
+                        self.broadcast_lobby();
+                    }
+                } else {
+                    // A pick of nobody, of a hero not allowed or after the pick
+                    // was locked leaves whatever was picked before.
+                    let clock = self.pick_clock;
+                    if self.allows(hero)
+                        && self.roster.pick(
+                            id,
+                            hero,
+                            self.opts.same_heroes,
+                            clock.late_secs(self.clock.now()),
+                            clock.is_past_selection(),
+                        )
+                    {
+                        self.broadcast_lobby();
+                    }
                 }
             }
             ClientMsg::SetReady(ready) => {
-                if self.roster.set_ready(id, ready) {
+                if self.opts.rules != RulePreset::CaptainsMode && self.roster.set_ready(id, ready) {
                     self.broadcast_lobby();
+                }
+            }
+            ClientMsg::SetCaptain { slot } => {
+                if self.opts.rules == RulePreset::CaptainsMode {
+                    let now = self.clock.now();
+                    let ticked = self.advance_cm_clock(now);
+                    let changed =
+                        self.roster
+                            .seat_of(id)
+                            .map(|seat| seat.slot)
+                            .is_some_and(|sender| {
+                                self.cm_draft
+                                    .as_mut()
+                                    .is_some_and(|draft| draft.set_captain(sender, slot))
+                            });
+                    if ticked || changed {
+                        self.broadcast_lobby();
+                    }
+                }
+            }
+            ClientMsg::CmBan { hero } => {
+                if self.opts.rules == RulePreset::CaptainsMode {
+                    let now = self.clock.now();
+                    let ticked = self.advance_cm_clock(now);
+                    let changed =
+                        self.roster
+                            .seat_of(id)
+                            .map(|seat| seat.slot)
+                            .is_some_and(|sender| {
+                                self.cm_draft
+                                    .as_mut()
+                                    .is_some_and(|draft| draft.ban(sender, hero))
+                            });
+                    if ticked || changed {
+                        self.broadcast_lobby();
+                    }
+                }
+            }
+            ClientMsg::CmPick { hero } => {
+                if self.opts.rules == RulePreset::CaptainsMode {
+                    let now = self.clock.now();
+                    let ticked = self.advance_cm_clock(now);
+                    let changed =
+                        self.roster
+                            .seat_of(id)
+                            .map(|seat| seat.slot)
+                            .is_some_and(|sender| {
+                                self.cm_draft
+                                    .as_mut()
+                                    .is_some_and(|draft| draft.pick(sender, hero))
+                            });
+                    if ticked || changed {
+                        self.broadcast_lobby();
+                    }
                 }
             }
             ClientMsg::Say(line) => self.say(id, line, None),
@@ -1967,7 +2132,26 @@ impl Server {
             }
             match self.pick_clock {
                 PickClock::Waiting if self.roster.all_held() => {
-                    self.pick_clock = PickClock::start(now, self.opts.pick_time);
+                    if self.opts.rules == RulePreset::CaptainsMode {
+                        self.start_captains_mode(now);
+                    } else {
+                        self.pick_clock = PickClock::start(now, self.opts.pick_time);
+                    }
+                }
+                PickClock::CaptainsMode => {
+                    if self.advance_cm_clock(now) {
+                        self.broadcast_lobby();
+                    }
+                    if self
+                        .cm_draft
+                        .as_ref()
+                        .is_some_and(CaptainsModeDraft::is_complete)
+                    {
+                        self.sync_cm_roster();
+                        self.begin_tactical(now);
+                    } else {
+                        break false;
+                    }
                 }
                 PickClock::Selecting { .. } | PickClock::Late { .. }
                     if self.roster.all_locked_in() =>
@@ -2004,6 +2188,96 @@ impl Server {
             self.flush_lobby_before_close(before);
         }
         start
+    }
+
+    /// Initializes the Captains Mode draft once all 10 seats are held.
+    fn start_captains_mode(&mut self, now: Instant) {
+        let cm_seed = self.secrets.hero_stream().next_u64();
+        let cfg = self
+            .cm_config_override
+            .unwrap_or_else(|| CaptainsModeConfig::from_seed(cm_seed));
+        let radiant_slots: Vec<SlotId> = self
+            .roster
+            .seats
+            .iter()
+            .filter(|s| s.team == Team::Radiant)
+            .map(|s| s.slot)
+            .collect();
+        let dire_slots: Vec<SlotId> = self
+            .roster
+            .seats
+            .iter()
+            .filter(|s| s.team == Team::Dire)
+            .map(|s| s.slot)
+            .collect();
+        let draft = CaptainsModeDraft::new(
+            cfg,
+            cm_seed,
+            self.allowed_heroes(),
+            &radiant_slots,
+            &dire_slots,
+        )
+        .expect("captains mode options were validated by check_opts");
+        self.cm_draft = Some(draft);
+        self.cm_last_tick = Some(now);
+        self.pick_clock = PickClock::CaptainsMode;
+    }
+
+    /// Advances the active Captains Mode draft clock to `now`. Returns `true` if the lobby
+    /// should broadcast updated CM state (phase transition, auto-action, or periodic timer tick).
+    fn advance_cm_clock(&mut self, now: Instant) -> bool {
+        if self.pick_clock != PickClock::CaptainsMode {
+            return false;
+        }
+        let Some(draft) = self.cm_draft.as_mut() else {
+            return false;
+        };
+        let last = self.cm_last_tick.get_or_insert(now);
+        let elapsed_ms =
+            u32::try_from(now.saturating_duration_since(*last).as_millis()).unwrap_or(u32::MAX);
+        let mut changed = false;
+        if elapsed_ms > 0 {
+            *last += Duration::from_millis(u64::from(elapsed_ms));
+            changed = draft.advance(elapsed_ms);
+        }
+        let complete = draft.is_complete();
+        if changed || complete {
+            self.sync_cm_roster();
+        }
+        changed
+            || self.last_lobby_flush.is_none_or(|flushed| {
+                now.saturating_duration_since(flushed) >= CM_TICK_BROADCAST_INTERVAL
+            })
+    }
+
+    /// Mirrors any hero assignments made by `cm_draft` into the server's lobby roster.
+    fn sync_cm_roster(&mut self) {
+        let Some(draft) = self.cm_draft.as_ref() else {
+            return;
+        };
+        for seat in &mut self.roster.seats {
+            if let Some(hero) = draft.assigned_hero(seat.slot) {
+                seat.hero = Some(hero);
+                seat.pick_locked = true;
+                seat.ready = true;
+            }
+        }
+    }
+
+    /// Next instant at which the Captains Mode clock hits a phase/reserve boundary or periodic
+    /// countdown broadcast.
+    fn next_cm_due(&self, now: Instant) -> Option<Instant> {
+        if self.pick_clock != PickClock::CaptainsMode {
+            return None;
+        }
+        let draft = self.cm_draft.as_ref()?;
+        let last = self.cm_last_tick?;
+        let boundary_ms = draft.next_clock_boundary_ms()?;
+        let boundary_due = last + Duration::from_millis(u64::from(boundary_ms));
+        let tick_due = self
+            .last_lobby_flush
+            .map_or(now, |flushed| flushed + CM_TICK_BROADCAST_INTERVAL);
+        Some(boundary_due.min(tick_due))
     }
 
     /// With a seated start, closes the roster to the players seated once they are all ready; the
@@ -2949,6 +3223,9 @@ impl Server {
             ClientMsg::Catalogue(told) => self.hear_catalogue(id, told, Some(cfg.catalogue)),
             ClientMsg::PickHero { .. }
             | ClientMsg::SetReady(_)
+            | ClientMsg::SetCaptain { .. }
+            | ClientMsg::CmBan { .. }
+            | ClientMsg::CmPick { .. }
             | ClientMsg::Pong
             | ClientMsg::Probe { .. }
             | ClientMsg::Pause

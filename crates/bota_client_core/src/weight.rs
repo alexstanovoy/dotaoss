@@ -57,12 +57,25 @@ fn decoded_weight(message: &ServerMsg) -> usize {
         ServerMsg::Snapshot { view } => snapshot_weight(view),
         ServerMsg::Orders { orders, .. } => orders.len() * size_of::<SlotOrder>(),
         ServerMsg::Scenery { trees, .. } => trees.len() * size_of::<Vec2>(),
-        ServerMsg::LobbyState { slots, heroes, .. } => {
+        ServerMsg::LobbyState {
+            slots,
+            heroes,
+            pick,
+            ..
+        } => {
+            let cm_heap = match pick {
+                bota_proto::PickPhase::CaptainsMode(cm) => {
+                    (cm.bans.len() + cm.radiant_picks.len() + cm.dire_picks.len())
+                        * size_of::<HeroId>()
+                }
+                _ => 0,
+            };
             slots
                 .iter()
                 .map(|slot| size_of::<LobbySlot>() + slot.name.len())
                 .sum::<usize>()
                 + heroes.len() * size_of::<HeroId>()
+                + cm_heap
         }
         ServerMsg::MatchStart { info } => match_info_weight(info),
         ServerMsg::MatchOver { stats, .. } => match_stats_weight(stats),

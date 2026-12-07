@@ -13,6 +13,7 @@ fn map_cli_accepts_each_registered_map_and_rule_preset() {
         ("default", bota_proto::RulePreset::Default),
         ("solo_mid", bota_proto::RulePreset::SoloMid),
         ("hero_demo", bota_proto::RulePreset::HeroDemo),
+        ("captains_mode", bota_proto::RulePreset::CaptainsMode),
     ] {
         let args = Args::try_parse_from(["bota_server", "--rules", name]).expect("rule preset");
         assert_eq!(args.rules, preset);
@@ -54,7 +55,7 @@ fn map_cli_rejects_unknown_and_retired_maps_with_supported_names_in_the_error() 
         assert!(
             error
                 .to_string()
-                .contains("expected 'default', 'solo_mid', or 'hero_demo'"),
+                .contains("expected 'default', 'solo_mid', 'hero_demo', or 'captains_mode'"),
             "{error}"
         );
     }
@@ -280,6 +281,38 @@ fn reservation_versions_are_separate_bounded_fields() {
         crate::reservation(0, &format!("{key}:0:engine:bot:v={excessive}")).unwrap_err(),
         "invalid reserved version"
     );
+}
+
+#[test]
+fn the_captains_mode_preset_requires_5v5_dota_and_defaults_to_ten_unique_seats() {
+    let args = Args::try_parse_from(["bota_server", "--rules", "captains_mode"])
+        .expect("captains mode args");
+    let opts = crate::server_opts(&args).expect("options");
+    assert_eq!(opts.players, 10);
+    assert!(!opts.same_heroes);
+    assert!(opts.neutral_items);
+    assert!(crate::check_opts(&opts).is_ok());
+
+    for bad in [
+        &["--rules", "captains_mode", "--map", "demo"][..],
+        &["--rules", "captains_mode", "--players", "2"][..],
+        &["--rules", "captains_mode", "--dummy-seat"][..],
+        &["--rules", "captains_mode", "--seated-start"][..],
+        &[
+            "--rules",
+            "captains_mode",
+            "--heroes",
+            "0,1,2,3,4,5,6,7,8,9",
+        ][..],
+    ] {
+        let args = Args::try_parse_from(["bota_server"].into_iter().chain(bad.iter().copied()))
+            .expect("parsed");
+        let opts = crate::server_opts(&args).expect("options");
+        assert!(
+            crate::check_opts(&opts).is_err(),
+            "{bad:?} must be refused for captains_mode"
+        );
+    }
 }
 
 #[test]

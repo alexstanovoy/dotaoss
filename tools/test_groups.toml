@@ -1073,6 +1073,7 @@ paths = [
     "crates/bota_server/tests/match_lifecycle/catalogue.rs",
     "crates/bota_server/tests/match_lifecycle/cheats.rs",
     "crates/bota_server/tests/match_lifecycle/pause.rs",
+    "crates/bota_server/tests/match_lifecycle/captains_mode.rs",
     "crates/bota_e2e/tests/testkit_contract.rs",
     "crates/bota_e2e/tests/contracts_economy/client_replay_parity.rs",
     "crates/bota_e2e/tests/contracts_economy/view_contract_privacy.rs",
@@ -1096,6 +1097,7 @@ tests = [
         "catalogue::",
         "cheats::",
         "pause::",
+        "captains_mode::",
     ] },
     { crate = "bota_e2e", target = "test:testkit_contract" },
     { crate = "bota_e2e", target = "test:contracts_economy", filters = [

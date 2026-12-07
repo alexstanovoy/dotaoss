@@ -103,6 +103,12 @@ pub enum Intent {
     PickHero(u16),
     /// Flip readiness in the lobby.
     ToggleReady,
+    /// Claim captain for a seat in Captains Mode.
+    SetCaptain(SlotId),
+    /// Ban a hero as captain in Captains Mode.
+    CmBan(u16),
+    /// Draft-pick a hero as captain in Captains Mode.
+    CmPick(u16),
     /// Run a console line.
     Console(String),
     /// Ask for a cheat (honoured only in a match with cheats on).
@@ -231,6 +237,9 @@ impl App {
                 let ready = self.ready;
                 self.source.send(&ClientMsg::SetReady(ready));
             }
+            Intent::SetCaptain(slot) => self.source.send(&ClientMsg::SetCaptain { slot }),
+            Intent::CmBan(hero) => self.source.send(&ClientMsg::CmBan { hero: HeroId(hero) }),
+            Intent::CmPick(hero) => self.source.send(&ClientMsg::CmPick { hero: HeroId(hero) }),
             Intent::Console(line) => match crate::commands::parse_console(&line) {
                 Ok(order) => self.send_order(order),
                 Err(why) => self.reject = Some((crate::ui::app::Refused::Command(why), 2.5)),
