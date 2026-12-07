@@ -16,7 +16,8 @@ pub(super) const HELP: &str = "bota_arena --radiant-scripts DIR --dire-scripts D
   --radiant-hash-keys A,B       Lua hash keys (default 17,19)
   --dire-hash-keys A,B          Lua hash keys (default 17,19)
   --map dota|demo               Map geometry (default dota)
-  --rules default|solo_mid      Match rule preset (default default)
+  --rules default|solo_mid|captains_mode
+                                Match rule preset (default default)
   --max-ticks N                 Final simulation tick including pregame (default 83700)
   --no-duplicate-heroes        Enforce unique picks across the lobby
   --fuel-per-call N             Callback fuel (default and max 100000000)

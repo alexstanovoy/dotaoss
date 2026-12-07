@@ -38,13 +38,13 @@ pub fn parse_rules(value: &str, allow_hero_demo: bool) -> Result<RulePreset, Str
             format!("invalid --rules {value:?}: {err}")
         } else {
             format!(
-                "unknown --rules {value:?}; supported presets: default, solo_mid (hero_demo requires cheats)"
+                "unknown --rules {value:?}; supported presets: default, solo_mid, captains_mode (hero_demo requires cheats)"
             )
         }
     })?;
     if !allow_hero_demo && preset == RulePreset::HeroDemo {
         return Err(
-            "bota_arena supports --rules default or solo_mid (hero_demo requires cheats)"
+            "bota_arena supports --rules default, solo_mid, or captains_mode (hero_demo requires cheats)"
                 .to_owned(),
         );
     }

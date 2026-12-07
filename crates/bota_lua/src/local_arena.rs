@@ -115,6 +115,7 @@ fn play(options: &Options, modules: [ModuleBank; 2]) -> Result<Summary> {
         options.same_heroes,
     )?;
     let packs = draft::select(&mut lobby, options, modules)?;
+    let cm_summary = draft::CmDraftSummary::from_lobby(&lobby);
     let draft_stats = [packs[0].draft_stats(), packs[1].draft_stats()];
     let (game, mut streams) = lobby.start()?;
     let info = start_info(&mut streams)?;
@@ -122,7 +123,15 @@ fn play(options: &Options, modules: [ModuleBank; 2]) -> Result<Summary> {
     thread::scope(|scope| {
         let mut teams = Teams::new(scope, options, packs, &info.picks, statics)?;
         let game = game.with_tick_limit(Some(options.max_ticks));
-        drive(&mut teams, game, streams, &info, options, draft_stats)
+        drive(
+            &mut teams,
+            game,
+            streams,
+            &info,
+            options,
+            draft_stats,
+            cm_summary,
+        )
     })
 }
 
@@ -151,9 +160,10 @@ fn drive(
     info: &MatchInfo,
     options: &Options,
     draft_stats: [draft::DraftStats; 2],
+    cm_summary: Option<draft::CmDraftSummary>,
 ) -> Result<Summary> {
     let seats_per_side = info.picks.len() / TEAMS.len();
-    let mut metrics = Measurements::new(draft_stats);
+    let mut metrics = Measurements::new(draft_stats, cm_summary);
     loop {
         let tick = game.tick();
         let terminal = game.world().victor().is_some();

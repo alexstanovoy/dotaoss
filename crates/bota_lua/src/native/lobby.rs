@@ -1,15 +1,20 @@
 //! Drives draft callbacks from the server's public lobby and starts gameplay on its final picks.
 use super::worker::{WorkerPermit, draft_frame, prepare_draft, setup, validate_config};
 use super::{HeroSelection, NativeConfig, NativeError, NativeTeam};
-use crate::{BotSeat, LuaTeam, ModuleBank};
+use crate::{BotSeat, CmAction, LuaTeam, ModuleBank};
 use bota_client_core::{Lobby, Net, Seated, Transport};
-use bota_proto::{ClientMsg, HeroId, MapId, MatchInfo, PickPhase, ServerMsg, SlotId};
+use bota_proto::{
+    CaptainsModePhase, CaptainsModeState, ClientMsg, HeroId, MapId, MatchInfo, PickPhase,
+    ServerMsg, SlotId, Team,
+};
 use std::io;
 use std::time::{Duration, Instant};
 
 const FRAME: Duration = Duration::from_millis(67);
 pub(super) const MAX_FRAMES: u32 = crate::api::world::SELECTION_TICKS / 2;
+const MAX_CM_FRAMES: u32 = 20_000;
 const LOBBY_TIMEOUT: Duration = Duration::from_secs(120);
+const CM_LOBBY_TIMEOUT: Duration = Duration::from_secs(1200);
 
 /// Continues a seated connection with the match-start message already read by the draft.
 pub struct LobbyLink {
@@ -129,6 +134,8 @@ struct LiveDraft {
     draft_failures: u32,
     draft_abandoned: bool,
     recorded: Option<Vec<ServerMsg>>,
+    cm_captain_sent: bool,
+    cm_last_phase_sent: Option<CaptainsModePhase>,
 }
 
 impl LiveDraft {
@@ -146,6 +153,8 @@ impl LiveDraft {
             draft_failures: 0,
             draft_abandoned: false,
             recorded: None,
+            cm_captain_sent: false,
+            cm_last_phase_sent: None,
         }
     }
 
@@ -156,8 +165,16 @@ impl LiveDraft {
         map: Option<MapId>,
         rules: Option<bota_proto::RulePreset>,
     ) -> io::Result<MatchInfo> {
-        let timeout = self.began + LOBBY_TIMEOUT;
-        while Instant::now() < timeout {
+        loop {
+            let timeout = self.began
+                + if matches!(self.lobby.pick, PickPhase::CaptainsMode(_)) {
+                    CM_LOBBY_TIMEOUT
+                } else {
+                    LOBBY_TIMEOUT
+                };
+            if Instant::now() >= timeout {
+                break;
+            }
             let wait = self
                 .next_frame
                 .saturating_duration_since(Instant::now())
@@ -197,8 +214,9 @@ impl LiveDraft {
         connections: &mut [(Net, Seated)],
     ) -> io::Result<()> {
         self.lobby.observe(message);
+        let in_cm = matches!(self.lobby.pick, PickPhase::CaptainsMode(_));
         for (link, seated) in connections {
-            if self.confirm_pick(seated.slot)? {
+            if self.confirm_pick(seated.slot)? && !in_cm {
                 link.send(&ClientMsg::SetReady(true))?;
                 self.ready[usize::from(seated.slot.0)] = true;
             }
@@ -247,9 +265,13 @@ impl LiveDraft {
         map: Option<MapId>,
         rules: Option<bota_proto::RulePreset>,
     ) -> io::Result<()> {
-        let phase = self.lobby.pick;
-        if matches!(phase, PickPhase::Tactical { .. })
-            || (phase == PickPhase::Waiting && self.lua.is_some() && self.lobby.slots.len() == 10)
+        if matches!(self.lobby.pick, PickPhase::CaptainsMode(_)) {
+            return self.pick_captains_mode(connections, config, map, rules);
+        }
+        if matches!(self.lobby.pick, PickPhase::Tactical { .. })
+            || (self.lobby.pick == PickPhase::Waiting
+                && self.lua.is_some()
+                && self.lobby.slots.len() == 10)
             || connections.iter().all(|(_, seated)| {
                 self.ready[usize::from(seated.slot.0)]
                     || self
@@ -279,6 +301,234 @@ impl LiveDraft {
                 link.send(&ClientMsg::PickHero { hero })?;
                 self.pending[index] = Some(hero);
             }
+        }
+        Ok(())
+    }
+
+    fn pick_captains_mode(
+        &mut self,
+        connections: &mut [(Net, Seated)],
+        config: &NativeConfig,
+        map: Option<MapId>,
+        rules: Option<bota_proto::RulePreset>,
+    ) -> io::Result<()> {
+        let Some(cm) = self.lobby.cm_state().cloned() else {
+            return Ok(());
+        };
+        let scripted = self
+            .lua
+            .as_ref()
+            .is_some_and(LuaTeam::has_hero_selection_script)
+            && !self.draft_abandoned
+            && self.frames < MAX_CM_FRAMES;
+        if scripted {
+            let effective_map = map.unwrap_or(bota_core::DOTA_ID);
+            let effective_rules = rules.unwrap_or(bota_proto::RulePreset::CaptainsMode);
+            let lua = self.lua.as_mut().expect("checked scripted");
+            lua.refresh_selection_lobby(effective_map, effective_rules, &self.lobby)
+                .map_err(setup)
+                .map_err(io::Error::other)?;
+            let outcome = draft_frame(lua, self.frames * 2, &mut self.draft_failures)
+                .map_err(io::Error::other)?;
+            if outcome.fallback {
+                self.draft_abandoned = true;
+            }
+            if !outcome.init_failed
+                && let Some(recorded) = &mut self.recorded
+            {
+                recorded.push(ServerMsg::LobbyState {
+                    slots: self.lobby.slots.clone(),
+                    heroes: self.lobby.heroes.clone(),
+                    same_heroes: self.lobby.same_heroes,
+                    pick: self.lobby.pick.clone(),
+                    catalogue: self
+                        .lobby
+                        .catalogue
+                        .unwrap_or(bota_core::Catalogue::FULL)
+                        .prefix(),
+                });
+            }
+            self.frames += 1;
+            let actions = lua.take_cm_actions();
+            let proposals = lua.selection_proposals();
+            self.apply_cm_actions(connections, config.team, &cm, &actions)?;
+            if cm.phase == CaptainsModePhase::HeroAssign {
+                self.apply_cm_hero_assign(connections, config.team, &cm, &proposals, false)?;
+            }
+            return Ok(());
+        }
+        self.fallback_captains_mode(connections, config, &cm)
+    }
+
+    fn apply_cm_actions(
+        &mut self,
+        connections: &mut [(Net, Seated)],
+        team: Team,
+        cm: &CaptainsModeState,
+        actions: &[CmAction],
+    ) -> io::Result<()> {
+        for &action in actions {
+            match action {
+                CmAction::SetCaptain { slot }
+                    if cm.phase == CaptainsModePhase::CaptainPick
+                        && cm_captain_for(cm, team).is_none()
+                        && !self.cm_captain_sent =>
+                {
+                    let index = connections
+                        .iter()
+                        .position(|(_, seated)| seated.slot == slot)
+                        .unwrap_or(0);
+                    if let Some((link, _)) = connections.get_mut(index) {
+                        link.send(&ClientMsg::SetCaptain { slot })?;
+                        self.cm_captain_sent = true;
+                    }
+                }
+                CmAction::Ban { hero } => {
+                    if let CaptainsModePhase::Ban { team: active, .. } = cm.phase
+                        && active == team
+                        && self.cm_last_phase_sent != Some(cm.phase)
+                        && let Some(captain) = cm_captain_for(cm, team)
+                        && let Some((link, _)) = connections
+                            .iter_mut()
+                            .find(|(_, seated)| seated.slot == captain)
+                    {
+                        link.send(&ClientMsg::CmBan { hero })?;
+                        self.cm_last_phase_sent = Some(cm.phase);
+                    }
+                }
+                CmAction::Pick { hero } => {
+                    if let CaptainsModePhase::Pick { team: active, .. } = cm.phase
+                        && active == team
+                        && self.cm_last_phase_sent != Some(cm.phase)
+                        && let Some(captain) = cm_captain_for(cm, team)
+                        && let Some((link, _)) = connections
+                            .iter_mut()
+                            .find(|(_, seated)| seated.slot == captain)
+                    {
+                        link.send(&ClientMsg::CmPick { hero })?;
+                        self.cm_last_phase_sent = Some(cm.phase);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_cm_hero_assign(
+        &mut self,
+        connections: &mut [(Net, Seated)],
+        team: Team,
+        cm: &CaptainsModeState,
+        proposals: &[BotSeat],
+        fallback: bool,
+    ) -> io::Result<()> {
+        let pool = cm_team_picks(cm, team);
+        for (link, seated) in connections {
+            let slot = seated.slot;
+            let index = usize::from(slot.0);
+            if self.pending[index].is_some()
+                || self
+                    .lobby
+                    .slots
+                    .iter()
+                    .any(|row| row.slot == slot && row.hero.is_some())
+            {
+                continue;
+            }
+            let proposed = proposals
+                .iter()
+                .find(|seat| {
+                    seat.slot == slot
+                        && pool.contains(&seat.hero)
+                        && !self.taken(slot, seat.hero)
+                        && !self.pending.contains(&Some(seat.hero))
+                })
+                .map(|seat| seat.hero);
+            let hero = proposed.or_else(|| {
+                fallback
+                    .then(|| {
+                        pool.iter()
+                            .copied()
+                            .find(|&h| !self.taken(slot, h) && !self.pending.contains(&Some(h)))
+                    })
+                    .flatten()
+            });
+            if let Some(hero) = hero {
+                link.send(&ClientMsg::PickHero { hero })?;
+                self.pending[index] = Some(hero);
+            }
+        }
+        Ok(())
+    }
+
+    fn fallback_captains_mode(
+        &mut self,
+        connections: &mut [(Net, Seated)],
+        config: &NativeConfig,
+        cm: &CaptainsModeState,
+    ) -> io::Result<()> {
+        let team = config.team;
+        match cm.phase {
+            CaptainsModePhase::Intro => {}
+            CaptainsModePhase::CaptainPick => {
+                if cm_captain_for(cm, team).is_none() && !self.cm_captain_sent {
+                    let all_team_bots = self
+                        .lobby
+                        .slots
+                        .iter()
+                        .filter(|row| row.team == team)
+                        .all(|row| connections.iter().any(|(_, s)| s.slot == row.slot));
+                    if (all_team_bots || cm.phase_left_ms <= 2_000)
+                        && let Some((link, seated)) = connections.first_mut()
+                    {
+                        link.send(&ClientMsg::SetCaptain { slot: seated.slot })?;
+                        self.cm_captain_sent = true;
+                    }
+                }
+            }
+            CaptainsModePhase::Ban { team: active, .. }
+                if active == team && self.cm_last_phase_sent != Some(cm.phase) =>
+            {
+                if let Some(captain) = cm_captain_for(cm, team)
+                    && let Some((link, _)) = connections
+                        .iter_mut()
+                        .find(|(_, seated)| seated.slot == captain)
+                    && let Some(hero) = self
+                        .lobby
+                        .heroes
+                        .iter()
+                        .copied()
+                        .find(|&h| cm_hero_available(cm, h))
+                {
+                    link.send(&ClientMsg::CmBan { hero })?;
+                    self.cm_last_phase_sent = Some(cm.phase);
+                }
+            }
+            CaptainsModePhase::Pick { team: active, .. }
+                if active == team && self.cm_last_phase_sent != Some(cm.phase) =>
+            {
+                if let Some(captain) = cm_captain_for(cm, team)
+                    && let Some((link, _)) = connections
+                        .iter_mut()
+                        .find(|(_, seated)| seated.slot == captain)
+                {
+                    let picked_so_far = cm_team_picks(cm, team).len();
+                    let preferred = config.seats.get(picked_so_far).map(|s| s.hero);
+                    let hero = preferred
+                        .into_iter()
+                        .chain(self.lobby.heroes.iter().copied())
+                        .find(|&h| cm_hero_available(cm, h));
+                    if let Some(hero) = hero {
+                        link.send(&ClientMsg::CmPick { hero })?;
+                        self.cm_last_phase_sent = Some(cm.phase);
+                    }
+                }
+            }
+            CaptainsModePhase::HeroAssign => {
+                self.apply_cm_hero_assign(connections, team, cm, &[], true)?;
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -320,7 +570,7 @@ impl LiveDraft {
                     slots: self.lobby.slots.clone(),
                     heroes: self.lobby.heroes.clone(),
                     same_heroes: self.lobby.same_heroes,
-                    pick: self.lobby.pick,
+                    pick: self.lobby.pick.clone(),
                     catalogue: self
                         .lobby
                         .catalogue
@@ -361,6 +611,26 @@ impl LiveDraft {
                     .flatten()
             })
     }
+}
+
+fn cm_captain_for(cm: &CaptainsModeState, team: Team) -> Option<SlotId> {
+    match team {
+        Team::Radiant => cm.radiant_captain,
+        Team::Dire => cm.dire_captain,
+        _ => None,
+    }
+}
+
+fn cm_team_picks(cm: &CaptainsModeState, team: Team) -> &[HeroId] {
+    match team {
+        Team::Radiant => &cm.radiant_picks,
+        Team::Dire => &cm.dire_picks,
+        _ => &[],
+    }
+}
+
+fn cm_hero_available(cm: &CaptainsModeState, hero: HeroId) -> bool {
+    !cm.bans.contains(&hero) && !cm.radiant_picks.contains(&hero) && !cm.dire_picks.contains(&hero)
 }
 
 #[cfg(test)]

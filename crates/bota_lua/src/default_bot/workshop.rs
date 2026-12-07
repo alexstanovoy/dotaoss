@@ -112,7 +112,7 @@ pub(crate) fn baseline_lane_desires(
     team: Team,
 ) -> Option<(LaneDesires, LaneDesires, LaneDesires)> {
     if snapshot.map.id != bota_core::DOTA_ID
-        || snapshot.rules().preset != bota_proto::RulePreset::Default
+        || !snapshot.rules().preset.is_standard_dota()
         || snapshot.game_tick < snapshot.horn
     {
         return None;

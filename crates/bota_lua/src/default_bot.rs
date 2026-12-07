@@ -46,8 +46,7 @@ pub(crate) fn install(lua: &mut Lua, state: Shared) -> Result<Value, BindingErro
 pub(super) fn workshop_full_map(state: &State) -> bool {
     state.workshop_layout
         && state.snapshot.as_ref().is_some_and(|view| {
-            view.map.id == bota_core::DOTA_ID
-                && view.rules().preset == bota_proto::RulePreset::Default
+            view.map.id == bota_core::DOTA_ID && view.rules().preset.is_standard_dota()
         })
 }
 

@@ -24,6 +24,7 @@ pub(crate) mod abilities;
 mod actions;
 mod activities;
 mod buyback;
+mod captains_mode;
 pub(crate) mod chat;
 mod compat_stubs;
 mod constants;
@@ -126,6 +127,7 @@ pub(crate) fn install(lua: &mut Lua, state: Shared, vectors: Vectors) -> Result<
     damage_history::install(lua, &context)?;
     estimates::install(lua, &context)?;
     projectiles::install(lua, &context)?;
+    captains_mode::install(lua, &context)?;
     compat_stubs::install(lua, &context)?;
     constants::install(lua)?;
     Ok(())

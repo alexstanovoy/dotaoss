@@ -624,3 +624,48 @@ fn attack_target_is_nil_while_the_attacker_walks_to_its_target() {
     let (radiant, _) = conformance_failures(script, 4400);
     assert_eq!(radiant, Value::from(0));
 }
+
+#[test]
+fn captains_mode_arena_runs_full_draft_deterministically_sequential_and_parallel() {
+    let parsed = Options::parse(
+        [
+            "--radiant-scripts",
+            "radiant",
+            "--dire-scripts",
+            "dire",
+            "--rules",
+            "captains_mode",
+        ]
+        .into_iter()
+        .map(Into::into),
+    )
+    .expect("bota_arena accepts --rules captains_mode");
+    assert_eq!(parsed.rules, bota_proto::RulePreset::CaptainsMode);
+
+    let mut options = Options {
+        selection: HeroSelection::Fixed,
+        rules: bota_proto::RulePreset::CaptainsMode,
+        max_ticks: 18,
+        seed: 314,
+        ..Options::default()
+    };
+    let sequential = play(&options, [pack(WALK), pack(WALK)]).expect("sequential CM arena");
+    options.parallel = true;
+    let parallel = play(&options, [pack(WALK), pack(WALK)]).expect("parallel CM arena");
+    assert_eq!(
+        serde_json::to_vec(&sequential.deterministic).unwrap(),
+        serde_json::to_vec(&parallel.deterministic).unwrap()
+    );
+    let cm = &sequential.deterministic["captains_mode"];
+    assert_eq!(cm["bans"].as_array().unwrap().len(), 14);
+    assert_eq!(cm["radiant_picks"].as_array().unwrap().len(), 5);
+    assert_eq!(cm["dire_picks"].as_array().unwrap().len(), 5);
+    assert!(cm["radiant_captain"].as_u64().is_some());
+    assert!(cm["dire_captain"].as_u64().is_some());
+    let picks: Vec<bota_proto::Pick> =
+        serde_json::from_value(sequential.deterministic["picks"].clone()).unwrap();
+    let unique: std::collections::BTreeSet<_> = picks.iter().map(|p| p.hero).collect();
+    assert_eq!(unique.len(), 10);
+    assert_eq!(sequential.deterministic["radiant"]["callback_failures"], 0);
+    assert_eq!(sequential.deterministic["dire"]["callback_failures"], 0);
+}

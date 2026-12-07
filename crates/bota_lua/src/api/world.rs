@@ -454,6 +454,7 @@ fn game_mode(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, Lu
         .ok_or_else(|| vm.error("a current view is required"))?;
     let mode = match (map, preset) {
         (bota_core::DOTA_ID, bota_proto::RulePreset::Default) => 1.0,
+        (bota_core::DOTA_ID, bota_proto::RulePreset::CaptainsMode) => 2.0,
         (_, bota_proto::RulePreset::SoloMid) => 21.0,
         _ => {
             return Err(vm.error("the configured map has no engine game-mode mapping"));
@@ -465,11 +466,22 @@ fn game_mode(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, Lu
 fn hero_pick_state(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
     let state = context.state.borrow();
-    let all_pick = state.selecting
-        && state.selection_lobby.as_ref().is_some_and(|lobby| {
-            lobby.map == bota_core::DOTA_ID && lobby.rules == bota_proto::RulePreset::Default
-        });
-    vm.results(&[Value::Number(f64::from(u8::from(all_pick)))])
+    let pick_state = if state.selecting {
+        match state.selection_lobby.as_ref() {
+            Some(lobby) if lobby.map == bota_core::DOTA_ID => match lobby.rules {
+                bota_proto::RulePreset::Default => 1,
+                bota_proto::RulePreset::CaptainsMode if lobby.cm_active => lobby
+                    .cm
+                    .as_ref()
+                    .map_or(0, |cm| bota_core::cm_heropick_state(cm.phase)),
+                _ => 0,
+            },
+            _ => 0,
+        }
+    } else {
+        0
+    };
+    vm.results(&[Value::Number(f64::from(pick_state))])
 }
 
 fn assigned_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

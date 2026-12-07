@@ -37,6 +37,7 @@ pub const SCRIPT_LIMITS: Limits = Limits::DEFAULT
     .with_math_mode(MathMode::Deterministic);
 const _: () = assert!(matches!(SCRIPT_LIMITS.math_mode, MathMode::Deterministic));
 pub use modules::ModuleBank;
+pub use state::CmAction;
 pub use team::*;
 
 /// A setup or session contract error; script failures are reported per bot in `TeamTurn`.

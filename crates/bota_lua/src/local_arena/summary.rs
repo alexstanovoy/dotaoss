@@ -5,7 +5,7 @@ use serde_json::{Number, Value, json};
 
 use super::{
     TEAMS,
-    draft::{DraftStats, team_name},
+    draft::{CmDraftSummary, DraftStats, team_name},
     host::Reply,
     options::Options,
 };
@@ -37,6 +37,7 @@ pub(super) struct Measurements {
     fuel: Histogram,
     turns: u32,
     turns_without_fuel_exhaustion: u32,
+    cm_summary: Option<CmDraftSummary>,
 }
 
 pub(super) struct Summary {
@@ -46,8 +47,11 @@ pub(super) struct Summary {
 }
 
 impl Measurements {
-    pub fn new(draft: [DraftStats; 2]) -> Self {
-        let mut metrics = Self::default();
+    pub fn new(draft: [DraftStats; 2], cm_summary: Option<CmDraftSummary>) -> Self {
+        let mut metrics = Self {
+            cm_summary,
+            ..Self::default()
+        };
         for (team, stats) in metrics.teams.iter_mut().zip(draft) {
             team.draft_failures = stats.failures;
             team.draft_fuel_exhaustions = stats.fuel_exhaustions;
@@ -130,7 +134,7 @@ impl Measurements {
         let tick = game.tick();
         let ticks_per_minute = u128::from(info.tick_rate) * 60;
         let status = self.terminal_status(world.victor(), &info.rules);
-        let deterministic = json!({
+        let mut deterministic = json!({
             "status": status,
             "final_tick": tick,
             "game_minutes": ratio(u128::from(tick.saturating_sub(info.rules.pregame_ticks)), ticks_per_minute),
@@ -151,6 +155,11 @@ impl Measurements {
             "radiant": self.teams[0],
             "dire": self.teams[1],
         });
+        if let Some(cm) = self.cm_summary
+            && let Some(object) = deterministic.as_object_mut()
+        {
+            object.insert("captains_mode".to_owned(), json!(cm));
+        }
         Summary {
             deterministic,
             tick,

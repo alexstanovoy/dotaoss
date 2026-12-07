@@ -20,6 +20,8 @@ pub(crate) struct SelectionLobby {
     players: [Option<SelectionPlayer>; 10],
     heroes: Vec<HeroId>,
     same_heroes: bool,
+    pub cm: Option<bota_proto::CaptainsModeState>,
+    pub cm_active: bool,
 }
 
 impl SelectionLobby {
@@ -73,17 +75,79 @@ impl SelectionLobby {
         }) {
             return Err(invalid);
         }
+        let (cm, cm_active) = if let Some(cm) = lobby.cm_state() {
+            (Some(cm.clone()), true)
+        } else if rules == bota_proto::RulePreset::CaptainsMode {
+            (
+                state
+                    .selection_lobby
+                    .as_ref()
+                    .and_then(|previous| previous.cm.clone()),
+                false,
+            )
+        } else {
+            (None, false)
+        };
         Ok(Self {
             map,
             rules,
             players,
             heroes: lobby.heroes.clone(),
             same_heroes: lobby.same_heroes,
+            cm,
+            cm_active,
         })
     }
 
     fn player(&self, id: i32) -> Option<SelectionPlayer> {
         self.players.get(id as usize).copied().flatten()
+    }
+
+    pub(super) fn slot_for_engine_id(&self, id: i32) -> Option<SlotId> {
+        self.player(id).map(|row| row.slot)
+    }
+
+    pub(super) fn engine_id_for_slot(&self, slot: SlotId) -> Option<i32> {
+        self.players
+            .iter()
+            .position(|entry| entry.is_some_and(|row| row.slot == slot))
+            .map(|index| index as i32)
+    }
+
+    pub(super) fn team_of_engine_id(id: i32) -> Option<Team> {
+        match id {
+            0..=4 => Some(Team::Radiant),
+            5..=9 => Some(Team::Dire),
+            _ => None,
+        }
+    }
+
+    pub(super) fn cm_captain(&self, team: Team) -> Option<SlotId> {
+        let cm = self.cm.as_ref()?;
+        match team {
+            Team::Radiant => cm.radiant_captain,
+            Team::Dire => cm.dire_captain,
+            _ => None,
+        }
+    }
+
+    pub(super) fn cm_team_picks(&self, team: Team) -> Option<&[HeroId]> {
+        let cm = self.cm.as_ref()?;
+        match team {
+            Team::Radiant => Some(&cm.radiant_picks),
+            Team::Dire => Some(&cm.dire_picks),
+            _ => None,
+        }
+    }
+
+    pub(super) fn cm_hero_available(&self, hero: HeroId) -> bool {
+        let Some(cm) = self.cm.as_ref() else {
+            return false;
+        };
+        self.heroes.contains(&hero)
+            && !cm.bans.contains(&hero)
+            && !cm.radiant_picks.contains(&hero)
+            && !cm.dire_picks.contains(&hero)
     }
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -103,6 +167,17 @@ impl SelectionLobby {
     }
 
     fn available(&self, state: &State, index: usize, hero: HeroId) -> bool {
+        if self.cm_active
+            && let Some(cm) = &self.cm
+        {
+            return cm.phase == bota_proto::CaptainsModePhase::HeroAssign
+                && self
+                    .cm_team_picks(state.team)
+                    .is_some_and(|picks| picks.contains(&hero))
+                && !self.players.iter().flatten().any(|&row| {
+                    row.slot != state.seats[index].slot && self.picked(state, row) == Some(hero)
+                });
+        }
         self.heroes.contains(&hero)
             && (self.same_heroes
                 || !self.players.iter().flatten().any(|&row| {
@@ -382,7 +457,30 @@ fn selection_control(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
     let id = bounded_integer(vm, args, 0, 0, 9)?;
     vm.charge_fuel(384)?;
     let state = context.state.borrow();
-    let eligible = state.selecting && eligible_selection_index(&state, id).is_some();
+    let eligible = if state.selecting {
+        if let Some(lobby) = state
+            .selection_lobby
+            .as_ref()
+            .filter(|lobby| lobby.cm_active)
+            && let Some(cm) = lobby.cm.as_ref()
+        {
+            match cm.phase {
+                bota_proto::CaptainsModePhase::Intro
+                | bota_proto::CaptainsModePhase::CaptainPick => false,
+                bota_proto::CaptainsModePhase::Ban { team, .. }
+                | bota_proto::CaptainsModePhase::Pick { team, .. } => lobby
+                    .player(id)
+                    .is_some_and(|row| lobby.cm_captain(team) == Some(row.slot)),
+                bota_proto::CaptainsModePhase::HeroAssign => {
+                    eligible_selection_index(&state, id).is_some()
+                }
+            }
+        } else {
+            eligible_selection_index(&state, id).is_some()
+        }
+    } else {
+        false
+    };
     vm.results(&[Value::Boolean(eligible)])
 }
 

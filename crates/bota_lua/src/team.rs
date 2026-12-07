@@ -296,6 +296,7 @@ impl LuaTeam {
         )?);
         if reset_picks {
             state.picks.fill(None);
+            state.cm_actions.clear();
         }
         Ok(())
     }
@@ -313,6 +314,38 @@ impl LuaTeam {
             ));
         }
         self.set_lobby(map, rules, lobby, false)
+    }
+
+    /// Refreshes the public lobby roster during multi-frame hero selection (e.g. Captains Mode).
+    pub fn update_selection_lobby(
+        &mut self,
+        map: MapId,
+        rules: bota_proto::RulePreset,
+        lobby: &bota_client_core::Lobby,
+    ) -> Result<(), BindingError> {
+        if self.last_tick.is_some() {
+            return Err(BindingError::Configuration(
+                "the selection lobby cannot be updated after gameplay begins",
+            ));
+        }
+        self.set_lobby(map, rules, lobby, true)
+    }
+
+    /// Drains any Captains Mode actions (`SetCMCaptain`, `CMBanHero`, `CMPickHero`) emitted by the
+    /// latest selection frame.
+    pub fn take_cm_actions(&mut self) -> Vec<crate::CmAction> {
+        std::mem::take(&mut self.state.borrow_mut().cm_actions)
+    }
+
+    /// Returns any Captains Mode actions emitted by the latest selection frame without draining.
+    pub fn cm_actions(&self) -> Vec<crate::CmAction> {
+        self.state.borrow().cm_actions.clone()
+    }
+
+    /// Whether a valid `hero_selection.lua` script is loaded for this team.
+    pub fn has_hero_selection_script(&self) -> bool {
+        self.selection_syntax_error.is_none()
+            && self.script_index(None, ScriptKind::HeroSelection).is_some()
     }
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -725,8 +758,8 @@ impl LuaTeam {
     }
     fn think_snapshot_inner(&mut self, snapshot: Snapshot) -> Result<TeamTurn, BindingError> {
         let tick = snapshot.tick;
-        let assign_lanes = snapshot.map.id == bota_core::DOTA_ID
-            && snapshot.rules().preset == bota_proto::RulePreset::Default;
+        let assign_lanes =
+            snapshot.map.id == bota_core::DOTA_ID && snapshot.rules().preset.is_standard_dota();
         let activity_before = self.hook_activity;
         self.last_tick = Some(tick);
         self.replace_snapshot(snapshot)?;
@@ -884,6 +917,7 @@ impl LuaTeam {
             let mut state = self.state.borrow_mut();
             state.selecting = true;
             state.selection_tick = tick;
+            state.cm_actions.clear();
         }
         let chat = self.take_chat();
         let mut captured = self.deliver_chat(&chat);
@@ -907,8 +941,21 @@ impl LuaTeam {
             .map(|failure| self.failure(0, tick, failure))
             .collect();
         let state = self.state.borrow();
-        let complete = self.hook_activity.scripted == previous_calls
-            || state.picks.iter().all(Option::is_some);
+        let in_cm = state
+            .selection_lobby
+            .as_ref()
+            .is_some_and(|lobby| lobby.cm_active);
+        let complete = if in_cm {
+            self.hook_activity.scripted == previous_calls
+                || (state
+                    .selection_lobby
+                    .as_ref()
+                    .and_then(|lobby| lobby.cm.as_ref())
+                    .is_some_and(|cm| cm.phase == bota_proto::CaptainsModePhase::HeroAssign)
+                    && state.picks.iter().all(Option::is_some))
+        } else {
+            self.hook_activity.scripted == previous_calls || state.picks.iter().all(Option::is_some)
+        };
         let seats = state
             .seats
             .iter()

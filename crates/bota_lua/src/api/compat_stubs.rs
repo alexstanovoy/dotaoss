@@ -1,4 +1,4 @@
-//! Compatibility stubs for Captain's Mode, shrines, teleports, debug draw, and pings.
+//! Compatibility stubs for shrines, teleports, debug draw, and pings.
 
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
@@ -6,38 +6,29 @@ use super::{
     context::{
         ApiContext, register_global, register_globals, register_tagged_globals, register_unit,
     },
-    globals::{bounded_integer, seconds, string},
+    globals::{bounded_integer, seconds},
     players,
 };
 use crate::BindingError;
 
 #[derive(Clone, Copy)]
 enum Stub {
-    Zero,
-    MinusOne,
     Noop,
 }
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_globals(
-        lua,
-        context,
-        &[("IsCMBannedHero", banned), ("GetShrine", shrine)],
-    )
+    register_globals(lua, context, &[("GetShrine", shrine)])
 }
 
 pub(super) fn install_workshop_extensions(
     lua: &mut Lua,
     context: &ApiContext,
 ) -> Result<(), BindingError> {
-    register_global(lua, context, "IsCMPickedHero", cm_picked)?;
     register_global(lua, context, "GetIncomingTeleports", incoming_teleports)?;
     register_tagged_globals(
         lua,
         context,
         &[
-            ("GetCMCaptain", Stub::MinusOne),
-            ("GetCMPhaseTimeRemaining", Stub::Zero),
             ("DebugDrawCircle", Stub::Noop),
             ("DebugDrawLine", Stub::Noop),
             ("DebugDrawText", Stub::Noop),
@@ -47,12 +38,6 @@ pub(super) fn install_workshop_extensions(
     register_unit(lua, context, "GetMostRecentPing", most_recent_ping)
 }
 
-fn banned(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    vm.charge_fuel(super::CALL_FUEL)?;
-    let _ = string(vm, args, 0)?;
-    vm.results(&[Value::Boolean(false)])
-}
-
 fn shrine(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
     let _ = bounded_integer(vm, args, 0, 2, 3)?;
@@ -60,23 +45,8 @@ fn shrine(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.results(&[Value::Nil])
 }
 
-fn cm_picked(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    vm.charge_fuel(super::CALL_FUEL)?;
-    let _ = bounded_integer(vm, args, 0, 2, 3)?;
-    let _ = string(vm, args, 1)?;
-    vm.results(&[Value::Boolean(false)])
-}
-
 fn stub(_: &ApiContext, vm: &mut Vm, _: Args, kind: Stub) -> Result<usize, LuaError> {
     match kind {
-        Stub::Zero => {
-            vm.charge_fuel(super::CALL_FUEL)?;
-            vm.results(&[Value::Number(0.0)])
-        }
-        Stub::MinusOne => {
-            vm.charge_fuel(super::CALL_FUEL)?;
-            vm.results(&[Value::Number(-1.0)])
-        }
         Stub::Noop => {
             vm.charge_fuel(super::CALL_FUEL)?;
             Ok(0)

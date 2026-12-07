@@ -659,6 +659,19 @@ pub(crate) struct TeamDesires {
     pub roshan: f64,
 }
 
+/// A Captains Mode lobby action emitted by `hero_selection.lua` during a selection frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CmAction {
+    /// Claim `slot` as captain for the script's team (`SetCMCaptain`).
+    SetCaptain { slot: SlotId },
+    /// Ban `hero` as the active banning team's captain (`CMBanHero`).
+    Ban { hero: HeroId },
+    /// Draft-pick `hero` as the active picking team's captain (`CMPickHero`).
+    Pick { hero: HeroId },
+}
+
+pub(crate) const MAX_CM_ACTIONS_PER_FRAME: usize = 8;
+
 pub(crate) struct State {
     pub activity_profiles:
         std::sync::Arc<std::collections::BTreeMap<String, bota_client_core::ActivityProfile>>,
@@ -699,6 +712,7 @@ pub(crate) struct State {
     pub selection_finished: bool,
     pub assigned_lanes: [u8; 5],
     pub picks: Vec<Option<HeroId>>,
+    pub cm_actions: Vec<CmAction>,
     pub purchases: Option<super::api::shop::Projection>,
     pub get_bot_called: std::cell::Cell<bool>,
 }
@@ -742,6 +756,7 @@ impl State {
             selection_finished: false,
             assigned_lanes: [0; 5],
             picks: vec![None; seats.len()],
+            cm_actions: Vec::new(),
             purchases: None,
             get_bot_called: std::cell::Cell::new(false),
         }
