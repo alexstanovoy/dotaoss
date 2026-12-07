@@ -2,345 +2,47 @@
 
 use bota_core::NeutralKind;
 use bota_proto::{
-    AbilityId, ControlKind, EffectId, Fixed, HeroId, Inflictor, ItemId, RejectReason, StatusFlags,
-    TalentSlot, Team, UnitKind, Vec2,
+    AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Order,
+    RejectReason, StatusFlags as Sf, TalentSlot, Target, Team, UnitKind, Vec2,
 };
-use bota_testkit::{ARENA_WEST, SeatHandle, SeatSpec, TestServer, UnitHandle, ms, secs};
+use bota_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, ms, secs};
 
-#[test]
-fn rage_basic_dispel_debuff_immunity_80_mr_and_movespeed() {
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(10)
-                .learn(AbilityId::RAGE, 4),
-            SeatSpec::dire(HeroId::LICH)
-                .at(ARENA_WEST + Vec2::from_ints(300, 0))
-                .level(7)
-                .learn(AbilityId::FROST_BLAST, 4),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[ls, foe], secs(15.0));
+use super::{
+    ally, arena_facing, arena_passive, dire, duel_vs_pudge, hit_dmg, passive_vs_pudge, rad,
+};
 
-    // Apply a basic-dispellable slow via Lich Frost Blast.
-    s.hero(foe)
-        .cast_on(AbilityId::FROST_BLAST, ls)
-        .until_effect(ls, EffectId::LICH_FROSTNOVA_SLOW);
-    let ms_slowed = s.view(ls).move_speed;
+fn ls_passive(lvl: u8, skills: &[(Ab, u8)], dx: i32) -> (TestServer, [SeatHandle; 2]) {
+    passive_vs_pudge(HeroId::LIFE_STEALER, lvl, skills, dx)
+}
+
+fn ls_duel(lvl: u8, skills: &[(Ab, u8)], dx: i32) -> (TestServer, [SeatHandle; 2]) {
+    duel_vs_pudge(HeroId::LIFE_STEALER, lvl, skills, dx)
+}
+
+fn leave_allied_hero_with_shard() -> (TestServer, [SeatHandle; 3]) {
+    let (mut s, [ls, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(18)
+            .max_abilities()
+            .shard(),
+        Seat::rad(HeroId::SVEN).east(100),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .build();
+    assert!(s.player(ls).upgrades.is_some_and(|u| u.shard));
 
     s.hero(ls)
-        .cast(AbilityId::RAGE)
-        .until_effect(ls, EffectId::RAGE);
-    let v = s.view(ls);
-    assert!(
-        !v.has_effect(EffectId::LICH_FROSTNOVA_SLOW),
-        "Rage basic-dispels slow"
-    );
-    assert!(v.is_debuff_immune());
-    assert_eq!(
-        v.magic_resist_bp(),
-        8_578,
-        "Rage grants +80% MR over base+INT"
-    );
-    assert!(v.move_speed > ms_slowed + Fixed::from_int(100));
-}
-
-#[test]
-fn open_wounds_decaying_slow_allied_lifesteal_and_scaling_cast_range() {
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(12)
-                .learn(AbilityId::OPEN_WOUNDS, 1)
-                .item(ItemId::DAGON),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(550, 0)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[ls, foe], secs(20.0));
-
-    // L1 Open Wounds has 300 cast range (at 550u Lifestealer must walk closer to cast);
-    // L4 Open Wounds has 600 cast range (casts immediately from 550u without moving).
-    s.hero(ls).hold().at(ARENA_WEST);
-    s.hero(foe).hold().at(ARENA_WEST + Vec2::from_ints(550, 0));
-    let start_pos = s.view(ls).pos;
-    s.hero(ls).cast_on(AbilityId::OPEN_WOUNDS, foe);
-    s.advance(ms(150));
-    assert!(
-        s.view(ls).pos.x > start_pos.x,
-        "L1 Open Wounds (300 range) must walk toward 550u foe"
-    );
-    s.hero(ls)
-        .hold()
-        .at(start_pos)
-        .learn(AbilityId::OPEN_WOUNDS, 3);
-    let l4_start = s.view(ls).pos;
-    s.hero(ls)
-        .cast_on(AbilityId::OPEN_WOUNDS, foe)
-        .until_effect(foe, EffectId::OPEN_WOUNDS);
-    assert!(
-        s.view(ls).pos.within(l4_start, Fixed::from_int(30)),
-        "L4 Open Wounds (600 range) casts at 550u without walking closer ({:?} vs {:?})",
-        s.view(ls).pos,
-        l4_start
-    );
-    assert_eq!(
-        s.view(foe).move_speed.to_int(),
-        140,
-        "starts at -50% off 280"
-    );
-    s.advance(secs(4.0));
-    assert_eq!(
-        s.view(foe).move_speed.to_int(),
-        224,
-        "eases to -20% after 4s"
-    );
-
-    // Lifestealer heals for 50% of spell damage dealt to Open Wounds target.
-    s.hero(ls).set_pools(30, 100);
-    let hp_before = s.view(ls).hp;
-    let mark = s.checkpoint();
-    s.hero(ls).use_item_on(ItemId::DAGON, foe).until_hit();
-    let dealt = s.events_for(ls).since(mark).damaged(foe).total();
-    let healed = s.view(ls).hp - hp_before;
-    assert!(
-        (dealt / 2 - 2..=dealt / 2 + 10).contains(&healed),
-        "Open Wounds heals 50% of {dealt} dealt (healed {healed})"
-    );
-}
-
-#[test]
-fn feast_max_hp_damage_lifesteal_permanent_hp_on_kill_and_break() {
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(10)
-                .learn(AbilityId::FEAST, 4)
-                .item(ItemId::DAGON_5),
-            SeatSpec::dire(HeroId::PUDGE)
-                .at(ARENA_WEST + Vec2::from_ints(140, 0))
-                .level(20),
-        ])
-        .build();
-    s.hero(foe).control(foe, ControlKind::Disarm, secs(30.0));
-    s.hero(ls).set_pools(40, 100);
-
-    // Unbroken attack heals and deals Feast max-HP bonus damage.
-    let hp_before = s.view(ls).hp;
-    let m1 = s.checkpoint();
-    s.hero(ls).attack(foe).until_hit();
-    s.hero(ls).stop();
-    let feast_hit = s.events_for(ls).since(m1).damaged(foe).by_attack().total();
-    assert!(s.view(ls).hp > hp_before + 30, "Feast heals on attack");
-
-    // Break suppresses Feast bonus damage & lifesteal.
-    s.apply_silver_edge_break(ls);
-    s.hero(ls).set_pools(40, 100);
-    let hp_brk = s.view(ls).hp;
-    let m2 = s.checkpoint();
-    s.hero(ls).attack(foe).until_hit();
-    s.hero(ls).stop();
-    let broken_hit = s.events_for(ls).since(m2).damaged(foe).by_attack().total();
-    assert!(
-        broken_hit + 25 < feast_hit,
-        "Break suppresses Feast damage ({broken_hit} vs {feast_hit})"
-    );
-    assert!(
-        s.view(ls).hp <= hp_brk + 15,
-        "Break suppresses Feast lifesteal"
-    );
-    s.wait_for_status_end(ls, StatusFlags::BROKEN, secs(6.0));
-
-    // Killing an enemy creep grants permanent +1 max HP.
-    let max_hp0 = s.view(ls).max_hp;
-    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, ARENA_WEST + Vec2::from_ints(120, 0));
-    s.hero(ls).use_item_on(ItemId::DAGON_5, creep).until_cast();
-    s.wait_for_unit_gone(creep, secs(1.0));
-    assert!(s.view(ls).has_effect(EffectId::FEAST));
-    assert_eq!(s.view(ls).max_hp, max_hp0 + 1);
-}
-
-#[test]
-fn ghoul_frenzy_innate_scales_with_hero_level_and_respects_break() {
-    let (mut s, [ls, _foe]) =
-        TestServer::arena_duel_held(HeroId::LIFE_STEALER, bota_proto::HeroId::PUDGE, 300);
-    assert_eq!(s.view(ls).attack_speed, 139, "L1: 120 + 15 AGI + 4");
-    s.hero(ls).level(15);
-    assert_eq!(s.view(ls).attack_speed, 221, "L15: 120 + 41.6 AGI + 60");
-    s.apply_silver_edge_break(ls);
-    assert_eq!(
-        s.view(ls).attack_speed,
-        161,
-        "Break suppresses Ghoul Frenzy"
-    );
-}
-
-#[test]
-fn infest_and_consume_creep_scepter_enemy_hero_shard_dot_and_teardown() {
-    // 1. Infest regenerates inside, Consume kills creep, bursts 292 Magical, applies Shard Open Wounds + Infest DoT.
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::INFEST, 3)
-                .shard(),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(250, 0)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[ls, foe], secs(20.0));
-    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, ARENA_WEST + Vec2::from_ints(100, 0));
-    s.hero(ls).set_pools(20, 100);
-    let normal_regen = s.view(ls).hp_regen;
-
-    s.hero(ls)
-        .cast_on(AbilityId::INFEST, creep)
-        .until_effect(ls, EffectId::INFEST);
-    let hp_in = s.view(ls).hp;
-    s.advance(secs(1.0));
-    // L3 Infest regenerates an extra 4% max HP/s on top of normal regen.
-    let expected_gain = normal_regen.to_int() + s.view(ls).max_hp * 4 / 100;
-    assert!(
-        (s.view(ls).hp - hp_in - expected_gain).abs() <= 5,
-        "Infest regen inside host: gained {} vs expected {expected_gain}",
-        s.view(ls).hp - hp_in
-    );
-
-    let mark = s.checkpoint();
-    s.hero(ls).cast(AbilityId::CONSUME).until_cast();
-    s.wait_for_unit_gone(creep, secs(1.0));
-    assert!(!s.view(ls).has_effect(EffectId::INFEST));
-    assert_eq!(
-        s.events_for(ls)
-            .since(mark)
-            .damaged(foe)
-            .by(Inflictor::Ability(AbilityId::INFEST))
-            .amounts(),
-        [292]
-    );
-    assert!(s.view(foe).has_effect(EffectId::INFEST_DOT));
-
-    // 2. Scepter Infest on enemy hero: 400 cast range, does NOT disarm enemy (7.42a), attacks from inside, auto-exits at 4s.
-    let (mut s2, [ls2, foe2]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::INFEST, 3)
-                .scepter(),
-            SeatSpec::dire(HeroId::PUDGE)
-                .at(ARENA_WEST + Vec2::from_ints(350, 0))
-                .level(20),
-        ])
-        .build();
-    s2.hold_all(&[ls2, foe2]);
-    s2.hero(ls2).at(ARENA_WEST);
-    s2.hero(foe2).at(ARENA_WEST + Vec2::from_ints(350, 0));
-    let ls2_start = s2.view(ls2).pos;
-    let foe2_hp0 = s2.view(foe2).hp;
-    // Scepter raises Infest cast range to 400 (casts in place on enemy hero at 350u!).
-    s2.hero(ls2)
-        .cast_on(AbilityId::INFEST, foe2)
-        .until_effect(ls2, EffectId::INFEST);
-    assert!(
-        ls2_start.distance_squared(s2.view(foe2).pos) >= 300 * 300,
-        "Scepter Infest cast from >=300u range (vs base 150u)"
-    );
-    s2.advance(secs(1.5));
-    assert!(
-        !s2.view(foe2).is_disarmed(),
-        "7.42a Scepter Infest does NOT disarm enemy hero"
-    );
-    assert!(
-        s2.view(foe2).hp < foe2_hp0,
-        "Scepter Infest attacks from inside"
-    );
-    s2.wait_for_effect_end(ls2, EffectId::INFEST, secs(3.5));
-
-    // 3. ResetHero cleans all Lifestealer state.
-    s2.hero(ls2).reset_hero();
-    assert!(!s2.view(ls2).has_effect(EffectId::INFEST));
-}
-
-#[test]
-fn feast_stacks_survive_respawn_and_clear_on_reset_hero() {
-    let (mut s, [ls, _foe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(6)
-                .learn(AbilityId::FEAST, 1)
-                .item(ItemId::DAGON_5),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(400, 0)),
-        ])
-        .build();
-    let base_hp = s.view(ls).max_hp;
-    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, ARENA_WEST + Vec2::from_ints(150, 0));
-    s.hero(ls).use_item_on(ItemId::DAGON_5, creep).until_cast();
-    s.wait_for_unit_gone(creep, secs(1.0));
-    assert_eq!(s.view(ls).max_hp, base_hp + 1);
-
-    s.hero(ls).suicide();
-    s.hero(ls).respawn();
-    assert!(s.view(ls).has_effect(EffectId::FEAST));
-    assert_eq!(s.view(ls).max_hp, base_hp + 1);
-
-    s.hero(ls).reset_hero();
-    assert!(!s.view(ls).has_effect(EffectId::FEAST));
-}
-
-#[test]
-fn infest_hides_and_disables_the_passenger_and_scales_the_hosts_health_once() {
-    let (mut s, [ls, ally, _foe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::RAGE, 1)
-                .learn(AbilityId::INFEST, 3),
-            SeatSpec::radiant(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(100, 0)),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(900, 0)),
-        ])
-        .build();
-    let old_max = s.view(ally).max_hp;
-    s.hero(ally).set_pools(50, 100);
-    s.hero(ls)
-        .cast_on(AbilityId::INFEST, ally)
-        .until_effect(ls, EffectId::INFEST);
-
-    let new_max = old_max + 1200;
-    assert_eq!(s.view(ally).max_hp, new_max);
-    assert!(
-        (s.view(ally).hp - new_max / 2).abs() <= 15,
-        "Infest scales current HP proportionally with +1200 max HP ({} vs ~{})",
-        s.view(ally).hp,
-        new_max / 2
-    );
-    let v = s.view(ls);
-    assert!(v.is_out_of_game() && v.is_invulnerable() && v.is_phased());
-
-    // Moving host moves passenger with it; Rage cannot be cast while infesting.
-    s.hero(ally).at(ARENA_WEST + Vec2::from_ints(250, 0));
-    assert_eq!(s.view(ls).pos, s.view(ally).pos);
-    s.hero(ls).try_cast(AbilityId::RAGE).expect_any_rejected();
-    assert!(!s.view(ls).has_effect(EffectId::RAGE));
-
-    s.hero(ls).cast(AbilityId::CONSUME).until_cast();
-    assert!(!s.view(ls).is_out_of_game());
+        .cast_on(Ab::INFEST, sven)
+        .until_effect(ls, Ef::INFEST);
+    s.measure(axe, |s| {
+        s.hero(ls).cast(Ab::CONSUME).until_cast();
+        s.wait_effect_end(ls, Ef::INFEST);
+    })
+    .damaged(axe)
+    .by_ability(Ab::INFEST)
+    .assert_any();
+    (s, [ls, sven, axe])
 }
 
 fn verify_controlled_infest_host(
@@ -351,75 +53,263 @@ fn verify_controlled_infest_host(
     bonus_ms_pct: i32,
     expected_max_hp: i32,
 ) {
-    let ls_ms = s.view(ls).move_speed;
-    let expected_speed = ls_ms.mul_ratio(100 + bonus_ms_pct, 100);
-    // Check Lifestealer cannot steer host before Infest.
+    let expected_speed = s.view(ls).move_speed.mul_ratio(100 + bonus_ms_pct, 100);
     let pre_dir = s.unit_view(host).pos + Vec2::from_ints(600, 0);
     s.unit(host)
-        .try_order(bota_proto::Order::MoveDirection { toward: pre_dir })
+        .try_order(Order::MoveDirection { toward: pre_dir })
         .expect_rejected(RejectReason::NotYourUnit);
 
     s.hero(ls)
-        .cast_on(AbilityId::INFEST, host)
-        .until_effect(ls, EffectId::INFEST);
+        .cast_on(Ab::INFEST, host)
+        .until_effect(ls, Ef::INFEST);
     let hv = s.unit_view(host);
-    assert_eq!(hv.team, Team::Radiant);
-    assert!(
-        hv.move_speed >= expected_speed - Fixed::from_int(1),
-        "host MS {:?} must be at least expected {:?} (may include Kobold Foreman aura)",
-        hv.move_speed,
-        expected_speed
-    );
-    assert_eq!(hv.max_hp, expected_max_hp);
+    assert_eq!((hv.team, hv.max_hp), (Team::Radiant, expected_max_hp));
+    assert!(hv.move_speed >= expected_speed - Fixed::from_int(1));
 
     let start = hv.pos;
-    let move_goal = start + Vec2::from_ints(0, 300);
-    s.unit(host).move_to(move_goal);
-    s.wait_until(secs(1.5), "Infest lets Lifestealer steer creep host", |s| {
+    s.unit(host).move_to(start + Vec2::from_ints(0, 300));
+    s.wait_until(secs(1.5), "Infest steers creep host", |s| {
         s.unit_view(host).pos.distance_squared(start) >= 25 * 25
     });
     let foe_id = s.entity_of(ls, foe).unwrap();
     s.unit(host)
-        .try_order(bota_proto::Order::Attack {
-            target: bota_proto::Target::Unit(foe_id),
+        .try_order(Order::Attack {
+            target: Target::Unit(foe_id),
         })
         .expect_accepted();
 }
 
+fn check_hero_eligible_host(
+    s: &mut TestServer,
+    ls: SeatHandle,
+    host_ls: UnitHandle,
+    host_owner: UnitHandle,
+    side: Team,
+    toward: Vec2,
+) {
+    if side == Team::Dire {
+        s.hero(ls).cast_on(Ab::INFEST, host_ls);
+        s.advance(ms(300));
+        s.expect_no_effect(ls, Ef::INFEST);
+        s.hero(ls).scepter();
+    }
+    s.hero(ls)
+        .cast_on(Ab::INFEST, host_ls)
+        .until_effect(ls, Ef::INFEST);
+    let mv = Order::MoveDirection { toward };
+    s.unit(host_ls)
+        .try_order(mv)
+        .expect_rejected(RejectReason::NotYourUnit);
+    s.unit(host_owner).try_order(mv).expect_accepted();
+}
+
+#[test]
+fn rage_basic_dispel_debuff_immunity_80_mr_and_movespeed() {
+    let (mut s, [ls, foe]) = arena_passive([
+        rad(HeroId::LIFE_STEALER, 10, &[(Ab::RAGE, 4)]),
+        dire(HeroId::LICH, 300, 7, &[(Ab::FROST_BLAST, 4)]),
+    ]);
+
+    s.hero(foe)
+        .cast_on(Ab::FROST_BLAST, ls)
+        .until_effect(ls, Ef::LICH_FROSTNOVA_SLOW);
+    let ms_slowed = s.view(ls).move_speed;
+
+    s.hero(ls).cast(Ab::RAGE).until_effect(ls, Ef::RAGE);
+    let v = s.view(ls);
+    assert!(
+        !v.has_effect(Ef::LICH_FROSTNOVA_SLOW)
+            && v.is_debuff_immune()
+            && v.magic_resist_bp() == 8_578
+            && v.move_speed > ms_slowed + Fixed::from_int(100)
+    );
+}
+
+#[test]
+fn open_wounds_decaying_slow_allied_lifesteal_and_scaling_cast_range() {
+    let (mut s, [ls, foe]) = ls_passive(12, &[(Ab::OPEN_WOUNDS, 1)], 550);
+    s.hero(ls).item(ItemId::DAGON);
+
+    let start_pos = s.view(ls).pos;
+    s.hero(ls).cast_on(Ab::OPEN_WOUNDS, foe);
+    s.advance(ms(150));
+    assert!(s.view(ls).pos.x > start_pos.x);
+    s.hero(ls).hold().at(start_pos).learn(Ab::OPEN_WOUNDS, 3);
+    let l4_start = s.view(ls).pos;
+    s.hero(ls)
+        .cast_on(Ab::OPEN_WOUNDS, foe)
+        .until_effect(foe, Ef::OPEN_WOUNDS);
+    s.expect_near(ls, l4_start, 30);
+    assert_eq!(s.view(foe).move_speed.to_int(), 140);
+    s.advance(secs(4.0));
+    assert_eq!(s.view(foe).move_speed.to_int(), 224);
+
+    s.hero(ls).set_pools(30, 100);
+    let hp_before = s.view(ls).hp;
+    let dealt = s
+        .hero(ls)
+        .use_item_on(ItemId::DAGON, foe)
+        .until_hit_on(foe)
+        .damage_on(foe);
+    assert!((dealt / 2 - 2..=dealt / 2 + 10).contains(&(s.view(ls).hp - hp_before)));
+}
+
+#[test]
+fn feast_max_hp_damage_lifesteal_permanent_hp_on_kill_and_break() {
+    let (mut s, [ls, foe]) = arena_facing([
+        rad(HeroId::LIFE_STEALER, 10, &[(Ab::FEAST, 4)]).item(ItemId::DAGON_5),
+        dire(HeroId::PUDGE, 140, 20, &[]).disarmed(),
+    ]);
+    s.hero(ls).set_pools(40, 100);
+
+    let hp_before = s.view(ls).hp;
+    let feast_hit = hit_dmg(&mut s, ls, ls, foe);
+    assert!(s.view(ls).hp > hp_before + 30);
+
+    s.break_passives(ls, secs(4.0));
+    s.hero(ls).set_pools(40, 100);
+    let hp_brk = s.view(ls).hp;
+    let broken_hit = hit_dmg(&mut s, ls, ls, foe);
+    assert!(broken_hit + 25 < feast_hit && s.view(ls).hp <= hp_brk + 15);
+    s.wait_status_end(ls, Sf::BROKEN);
+
+    let max_hp0 = s.view(ls).max_hp;
+    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(120));
+    s.hero(ls).use_item_on(ItemId::DAGON_5, creep).until_cast();
+    s.wait_gone(creep);
+    s.expect_effect(ls, Ef::FEAST);
+    assert_eq!(s.view(ls).max_hp, max_hp0 + 1);
+}
+
+#[test]
+fn ghoul_frenzy_innate_scales_with_hero_level_and_respects_break() {
+    let (mut s, [ls, _]) = TestServer::arena_duel_held(HeroId::LIFE_STEALER, HeroId::PUDGE, 300);
+    assert_eq!(s.view(ls).attack_speed, 139);
+    s.hero(ls).level(15);
+    assert_eq!(s.view(ls).attack_speed, 221);
+    s.break_passives(ls, secs(4.0));
+    assert_eq!(s.view(ls).attack_speed, 161);
+}
+
+#[test]
+fn infest_and_consume_creep_heals_bursts_and_applies_shard_dot() {
+    let (mut s, [ls, foe]) = ls_passive(18, &[(Ab::INFEST, 3)], 250);
+    s.hero(ls).shard();
+    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(100));
+    s.hero(ls).set_pools(20, 100);
+    let normal_regen = s.view(ls).hp_regen;
+
+    s.hero(ls)
+        .cast_on(Ab::INFEST, creep)
+        .until_effect(ls, Ef::INFEST);
+    let hp_in = s.view(ls).hp;
+    s.advance(secs(1.0));
+    let expected_gain = normal_regen.to_int() + s.view(ls).max_hp * 4 / 100;
+    assert!((s.view(ls).hp - hp_in - expected_gain).abs() <= 5);
+
+    assert_eq!(
+        s.measure(ls, |s| {
+            s.hero(ls).cast(Ab::CONSUME).until_cast();
+            s.wait_gone(creep);
+        })
+        .damaged(foe)
+        .by_ability(Ab::INFEST)
+        .amounts(),
+        [292]
+    );
+    s.expect_no_effect(ls, Ef::INFEST);
+    s.expect_effect(foe, Ef::INFEST_DOT);
+}
+
+#[test]
+fn scepter_infest_on_enemy_hero_attacks_from_inside_and_auto_exits() {
+    let (mut s, [ls, foe]) = arena_facing([
+        rad(HeroId::LIFE_STEALER, 18, &[(Ab::INFEST, 3)])
+            .scepter()
+            .held(),
+        dire(HeroId::PUDGE, 350, 20, &[]).held(),
+    ]);
+    let (ls_start, foe_hp0) = (s.view(ls).pos, s.view(foe).hp);
+    s.hero(ls)
+        .cast_on(Ab::INFEST, foe)
+        .until_effect(ls, Ef::INFEST);
+    assert!(ls_start.distance_squared(s.view(foe).pos) >= 300 * 300);
+    s.advance(secs(1.5));
+    s.expect_no_status(foe, Sf::DISARMED);
+    assert!(s.view(foe).hp < foe_hp0);
+    s.wait_effect_end(ls, Ef::INFEST);
+
+    s.hero(ls).reset_hero();
+    s.expect_no_effect(ls, Ef::INFEST);
+}
+
+#[test]
+fn feast_stacks_survive_respawn_and_clear_on_reset_hero() {
+    let (mut s, [ls, _]) = ls_duel(6, &[(Ab::FEAST, 1)], 400);
+    s.hero(ls).item(ItemId::DAGON_5);
+    let base_hp = s.view(ls).max_hp;
+    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(150));
+    s.hero(ls).use_item_on(ItemId::DAGON_5, creep).until_cast();
+    s.wait_gone(creep);
+    assert_eq!(s.view(ls).max_hp, base_hp + 1);
+
+    s.hero(ls).suicide().respawn();
+    s.expect_effect(ls, Ef::FEAST);
+    assert_eq!(s.view(ls).max_hp, base_hp + 1);
+
+    s.hero(ls).reset_hero();
+    s.expect_no_effect(ls, Ef::FEAST);
+}
+
+#[test]
+fn infest_hides_and_disables_the_passenger_and_scales_the_hosts_health_once() {
+    let (mut s, [ls, friend, _]) = TestServer::arena([
+        rad(HeroId::LIFE_STEALER, 18, &[(Ab::RAGE, 1), (Ab::INFEST, 3)]),
+        Seat::rad(HeroId::PUDGE).east(100),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .build();
+    let old_max = s.view(friend).max_hp;
+    s.hero(friend).set_pools(50, 100);
+    s.hero(ls)
+        .cast_on(Ab::INFEST, friend)
+        .until_effect(ls, Ef::INFEST);
+
+    let new_max = old_max + 1200;
+    assert_eq!(s.view(friend).max_hp, new_max);
+    assert!((s.view(friend).hp - new_max / 2).abs() <= 15);
+    let v = s.view(ls);
+    assert!(v.is_out_of_game() && v.is_invulnerable() && v.is_phased());
+
+    s.hero(friend).at(arena_east(250));
+    assert_eq!(s.view(ls).pos, s.view(friend).pos);
+    s.hero(ls).try_cast(Ab::RAGE).expect_any_rejected();
+    s.expect_no_effect(ls, Ef::RAGE);
+
+    s.hero(ls).cast(Ab::CONSUME).until_cast();
+    assert!(!s.view(ls).is_out_of_game());
+}
+
 #[test]
 fn infest_automatically_controls_an_enemy_creep_until_consume() {
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(6)
-                .learn(AbilityId::INFEST, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(650, 0)),
-        ])
-        .build();
-    let host = s.spawn_wave_creep_at(ls, true, ARENA_WEST + Vec2::from_ints(100, 0));
+    let (mut s, [ls, foe]) = ls_duel(6, &[(Ab::INFEST, 1)], 650);
+    let host = s.spawn_wave_creep_at(ls, true, arena_east(100));
     verify_controlled_infest_host(&mut s, ls, host, foe, 15, 950);
 
-    s.hero(ls).cast(AbilityId::CONSUME).until_cast();
-    s.wait_for_unit_gone(host, secs(1.0));
-    assert!(!s.view(ls).has_effect(EffectId::INFEST));
+    s.hero(ls).cast(Ab::CONSUME).until_cast();
+    s.wait_gone(host);
+    s.expect_no_effect(ls, Ef::INFEST);
 }
 
 #[test]
 fn infest_automatically_controls_a_neutral_creep_and_restores_it_on_reset() {
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .with_spectator()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(6)
-                .learn(AbilityId::INFEST, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(650, 0)),
-        ])
-        .build();
-    let (_host_spec, pos) = s.spawn_camp_neutral(ls, NeutralKind::Kobold);
+    let (mut s, [ls, foe]) = TestServer::arena([
+        rad(HeroId::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+        Seat::dire(HeroId::PUDGE).east(650),
+    ])
+    .with_spectator()
+    .build();
+    let (_, pos) = s.spawn_camp_neutral(ls, NeutralKind::Kobold);
     s.hero(ls).hold().at(pos + Vec2::from_ints(120, 0));
     s.hero(foe).hold().at(pos + Vec2::from_ints(500, 0));
     let host_ls = s.require_unit(ls, |u| {
@@ -429,675 +319,421 @@ fn infest_automatically_controls_a_neutral_creep_and_restores_it_on_reset() {
 
     s.hero(ls).reset_hero();
     let restored = s.unit_view(host_ls);
-    assert_eq!(restored.team, Team::Neutral);
-    assert!(restored.move_speed >= Fixed::from_int(290));
-    assert!(restored.try_ability(AbilityId::CONSUME).is_none());
+    assert!(
+        restored.team == Team::Neutral
+            && restored.move_speed >= Fixed::from_int(290)
+            && restored.try_ability(Ab::CONSUME).is_none()
+    );
 }
 
 #[test]
 fn losing_infest_restores_the_living_host_without_consuming_it() {
-    // Rubick steals Infest from Lifestealer, infests an enemy creep, then loses Infest when
-    // Spell Steal expires -> exits cleanly and restores the living host without consuming it.
-    let (mut s, [rubick, ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::RUBICK)
-                .at(ARENA_WEST)
-                .level(6)
-                .learn(AbilityId::SPELL_STEAL, 1),
-            SeatSpec::dire(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST + Vec2::from_ints(500, 0))
-                .level(6)
-                .learn(AbilityId::INFEST, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(650, 0)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[rubick, ls, foe], secs(240.0));
+    let (mut s, [rubick, ls, foe]) = TestServer::arena([
+        rad(HeroId::RUBICK, 6, &[(Ab::SPELL_STEAL, 1)]),
+        dire(HeroId::LIFE_STEALER, 500, 6, &[(Ab::INFEST, 1)]),
+        Seat::dire(HeroId::PUDGE).east(650),
+    ])
+    .passive()
+    .build();
     s.hero(ls)
-        .cast_on(AbilityId::INFEST, foe)
-        .until_effect(ls, EffectId::INFEST);
-    s.hero(ls).cast(AbilityId::CONSUME).until_cast();
-    s.hero(rubick)
-        .cast_on(AbilityId::SPELL_STEAL, ls)
+        .cast_on(Ab::INFEST, foe)
+        .until_effect(ls, Ef::INFEST)
+        .cast(Ab::CONSUME)
         .until_cast();
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, ls).until_cast();
     s.wait_until(secs(2.0), "Rubick steals Infest", |s| {
-        s.view(rubick).ability_level(AbilityId::INFEST) == Some(1)
+        s.view(rubick).ability_level(Ab::INFEST) == Some(1)
     });
 
-    // Wait until ~5s before L1 Spell Steal (180s) expires, then infest host so it stays alive across expiry.
     s.advance(secs(175.0));
-    let host = s.spawn_wave_creep_at(rubick, true, ARENA_WEST + Vec2::from_ints(100, 0));
+    let host = s.spawn_wave_creep_at(rubick, true, arena_east(100));
     s.hero(rubick)
-        .cast_on(AbilityId::INFEST, host)
-        .until_effect(rubick, EffectId::INFEST);
-    assert_eq!(s.unit_view(host).team, Team::Radiant);
-    assert_eq!(s.unit_view(host).max_hp, 950);
-
-    s.wait_until(
-        secs(15.0),
-        "Spell Steal expires and Rubick loses Infest",
-        |s| s.view(rubick).ability_level(AbilityId::INFEST).is_none(),
+        .cast_on(Ab::INFEST, host)
+        .until_effect(rubick, Ef::INFEST);
+    assert_eq!(
+        (s.unit_view(host).team, s.unit_view(host).max_hp),
+        (Team::Radiant, 950)
     );
+
+    s.wait_until(secs(15.0), "Spell Steal expires", |s| {
+        s.view(rubick).ability_level(Ab::INFEST).is_none()
+    });
     assert!(!s.view(rubick).is_out_of_game());
-    let restored = s.unit_view(host);
-    assert_eq!(restored.team, Team::Dire);
-    assert_eq!(restored.max_hp, 550);
-    assert_eq!(restored.move_speed, Fixed::from_int(325));
+    let r = s.unit_view(host);
+    assert_eq!(
+        (r.team, r.max_hp, r.move_speed),
+        (Team::Dire, 550, Fixed::from_int(325))
+    );
 }
 
 #[test]
 fn infested_allied_lane_creep_steers_drains_and_can_cast_consume() {
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(6)
-                .learn(AbilityId::INFEST, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(900, 0)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[foe], secs(20.0));
-    let host = s.spawn_wave_creep_at(ls, false, ARENA_WEST + Vec2::from_ints(100, 0));
+    let (mut s, [ls, foe]) = TestServer::arena([
+        rad(HeroId::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+        Seat::dire(HeroId::PUDGE).east(900).passive(),
+    ])
+    .build();
+    let host = s.spawn_wave_creep_at(ls, false, arena_east(100));
     verify_controlled_infest_host(&mut s, ls, host, foe, 15, 950);
     s.unit(host).hold();
 
-    // Acquiring Boots while inside raises host speed proportionally to Lifestealer's new MS * 1.15.
     let ms_before_boots = s.unit_view(host).move_speed;
     s.hero(ls).item(ItemId::BOOTS);
     s.advance(ms(100));
     let expected_boots = s.view(ls).move_speed.mul_ratio(115, 100);
-    assert!(s.unit_view(host).move_speed > ms_before_boots + Fixed::from_int(45));
-    assert!((s.unit_view(host).move_speed.raw - expected_boots.raw).abs() <= 256);
-
-    // Allied creep drains 1.5% of 950 max HP per second (15 reported damage on 1st beat).
-    let mark = s.checkpoint();
-    s.wait_until(secs(1.5), "allied Infest creep drain beat", |s| {
-        s.events_for(ls).since(mark).damaged_unit(host.id()).any()
-    });
-    assert_eq!(
-        s.events_for(ls)
-            .since(mark)
-            .damaged_unit(host.id())
-            .amounts()[0],
-        15
+    assert!(
+        s.unit_view(host).move_speed > ms_before_boots + Fixed::from_int(45)
+            && (s.unit_view(host).move_speed.raw - expected_boots.raw).abs() <= 256
     );
 
-    // Host itself carries Consume and can cast it directly (Consume kills host on the same tick)!
-    s.unit(host).cast(AbilityId::CONSUME);
-    s.wait_for_unit_gone(host, secs(1.0));
-    assert!(!s.view(ls).has_effect(EffectId::INFEST));
+    let mark = s.checkpoint();
+    s.wait_until(secs(1.5), "allied Infest creep drain beat", |s| {
+        s.events_for(ls).since(mark).damaged(host).any()
+    });
+    assert_eq!(s.events_for(ls).since(mark).damaged(host).amounts()[0], 15);
+
+    s.unit(host).cast(Ab::CONSUME);
+    s.wait_gone(host);
+    s.expect_no_effect(ls, Ef::INFEST);
 }
 
 #[test]
 fn infest_takes_an_already_owned_allied_creep_then_restores_its_player() {
-    let (mut s, [ls, chen, foe]) = TestServer::builder()
-        .arena_defaults()
-        .with_spectator()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(12)
-                .learn(AbilityId::INFEST, 2),
-            SeatSpec::radiant(HeroId::CHEN)
-                .at(ARENA_WEST - Vec2::from_ints(140, 0))
-                .level(7)
-                .learn(AbilityId::HOLY_PERSUASION, 4),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(900, 0)),
-        ])
-        .build();
-    let (_host_spec, pos) = s.spawn_camp_neutral(ls, NeutralKind::Kobold);
+    let (mut s, [ls, chen, foe]) = TestServer::arena([
+        rad(HeroId::LIFE_STEALER, 12, &[(Ab::INFEST, 2)]),
+        ally(HeroId::CHEN, -140, 7, &[(Ab::HOLY_PERSUASION, 4)]),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .with_spectator()
+    .build();
+    let (_, pos) = s.spawn_camp_neutral(ls, NeutralKind::Kobold);
     s.hero(ls).hold().at(pos + Vec2::from_ints(120, 0));
     s.hero(chen).hold().at(pos + Vec2::from_ints(180, 0));
     s.hero(foe).hold().at(pos + Vec2::from_ints(600, 0));
-    let host_ls = s.require_unit(ls, |u| {
+    let is_kobold = |u: &bota_proto::UnitView| {
         u.neutral_creep == Some(NeutralKind::Kobold.id()) && u.pos.within(pos, Fixed::from_int(80))
-    });
-    let host_chen = s.require_unit(chen, |u| {
-        u.neutral_creep == Some(NeutralKind::Kobold.id()) && u.pos.within(pos, Fixed::from_int(80))
-    });
+    };
+    let (host_ls, host_chen) = (
+        s.require_unit(ls, is_kobold),
+        s.require_unit(chen, is_kobold),
+    );
 
-    // Chen converts Kobold via Holy Persuasion.
     s.hero(chen)
-        .cast_on(AbilityId::HOLY_PERSUASION, host_chen)
+        .cast_on(Ab::HOLY_PERSUASION, host_chen)
         .until_cast();
-    let chen_base_hp = s.unit_view(host_chen).max_hp;
-    let chen_base_ms = s.unit_view(host_chen).move_speed;
-    let move_ord = bota_proto::Order::MoveDirection { toward: pos };
+    let (chen_hp, chen_ms) = (
+        s.unit_view(host_chen).max_hp,
+        s.unit_view(host_chen).move_speed,
+    );
+    let move_ord = Order::MoveDirection { toward: pos };
     s.unit(host_chen).try_order(move_ord).expect_accepted();
 
-    // Lifestealer Infests Chen's creep -> takes control (+800 HP, +20% MS); Chen loses control.
-    verify_controlled_infest_host(&mut s, ls, host_ls, foe, 20, chen_base_hp + 800);
+    verify_controlled_infest_host(&mut s, ls, host_ls, foe, 20, chen_hp + 800);
     s.unit(host_chen)
         .try_order(move_ord)
         .expect_rejected(RejectReason::NotYourUnit);
 
-    // ResetHero restores Kobold to Chen with Chen's stats (309 base MS, or 346 under Foreman aura).
     s.hero(ls).reset_hero();
     s.unit(host_chen).try_order(move_ord).expect_accepted();
     let restored_ms = s.unit_view(host_chen).move_speed;
     assert!(
-        restored_ms >= Fixed::from_int(309) && restored_ms <= chen_base_ms,
-        "restored Chen Kobold MS {restored_ms:?} expected in [309, {chen_base_ms:?}]"
+        restored_ms >= Fixed::from_int(309)
+            && restored_ms <= chen_ms
+            && s.unit_view(host_chen).max_hp == chen_hp
     );
-    assert_eq!(s.unit_view(host_chen).max_hp, chen_base_hp);
 }
 
 #[test]
 fn infest_controls_ordinary_summons_but_does_not_take_the_allied_golems_player() {
-    // 1. Ordinary summon (Lycan Wolf) transfers control to Lifestealer.
-    let (mut s, [ls, lycan, foe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(6)
-                .learn(AbilityId::INFEST, 1),
-            SeatSpec::radiant(HeroId::LYCAN)
-                .at(ARENA_WEST + Vec2::from_ints(100, 0))
-                .level(1)
-                .learn(AbilityId::SUMMON_WOLVES, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(900, 0)),
-        ])
-        .build();
-    s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
-    let wolf_id = s
-        .view(lycan)
-        .allied_summons_by(Inflictor::Ability(AbilityId::SUMMON_WOLVES))
-        .next()
-        .expect("wolf summoned")
-        .id;
+    let (mut s, [ls, lycan, foe]) = TestServer::arena([
+        rad(HeroId::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+        Seat::rad(HeroId::LYCAN)
+            .east(100)
+            .learn(Ab::SUMMON_WOLVES, 1),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .build();
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let wolf_id = s.wait_summons(lycan, Ab::SUMMON_WOLVES, 1)[0].id();
     let wolf = s.unit_handle(ls, wolf_id);
     let wolf_hp = s.unit_view(wolf).max_hp;
     verify_controlled_infest_host(&mut s, ls, wolf, foe, 15, wolf_hp + 400);
 
-    // 2. Allied Warlock Golem (creep-hero) keeps Warlock's control and does NOT drain or die on Consume.
-    let (mut g, [ls2, warlock, _foe2]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(6)
-                .learn(AbilityId::INFEST, 1),
-            SeatSpec::radiant(HeroId::WARLOCK)
-                .at(ARENA_WEST - Vec2::from_ints(300, 0))
-                .level(6)
-                .learn(AbilityId::CHAOTIC_OFFERING, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(900, 0)),
-        ])
-        .build();
+    let (mut g, [ls2, warlock, _]) = TestServer::arena([
+        rad(HeroId::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+        ally(HeroId::WARLOCK, -300, 6, &[(Ab::CHAOTIC_OFFERING, 1)]),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .build();
     g.hero(warlock)
-        .cast_on(
-            AbilityId::CHAOTIC_OFFERING,
-            ARENA_WEST + Vec2::from_ints(100, 0),
-        )
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(100))
         .until_cast();
-    g.wait_until(secs(1.5), "allied Warlock golem spawns", |g| {
-        g.view(warlock)
-            .allied_summons_by(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING))
-            .next()
-            .is_some()
-    });
-    let golem_id = g
-        .view(warlock)
-        .allied_summons_by(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING))
-        .next()
-        .expect("golem")
-        .id;
-    let golem_ls = g.unit_handle(ls2, golem_id);
-    let golem_wl = g.unit_handle(warlock, golem_id);
-    g.hero(ls2)
-        .cast_on(AbilityId::INFEST, golem_ls)
-        .until_effect(ls2, EffectId::INFEST);
-    let mv = bota_proto::Order::MoveDirection { toward: ARENA_WEST };
-    g.unit(golem_ls)
-        .try_order(mv)
-        .expect_rejected(RejectReason::NotYourUnit);
-    g.unit(golem_wl).try_order(mv).expect_accepted();
-    assert_eq!(g.unit_view(golem_wl).max_hp, 1900);
-    assert_eq!(g.unit_view(golem_wl).move_speed, Fixed::from_int(368));
-    g.advance(secs(1.0));
+    let golem_wl = g.wait_summons(warlock, Ab::CHAOTIC_OFFERING, 1)[0];
+    let golem_ls = g.unit_handle(ls2, golem_wl.id());
+    check_hero_eligible_host(&mut g, ls2, golem_ls, golem_wl, Team::Radiant, ARENA_WEST);
     assert_eq!(
-        g.unit_view(golem_wl).hp,
-        1900,
-        "creep-hero host does not drain"
+        (
+            g.unit_view(golem_wl).max_hp,
+            g.unit_view(golem_wl).move_speed
+        ),
+        (1900, Fixed::from_int(368))
     );
-    g.hero(ls2).cast(AbilityId::CONSUME).until_cast();
-    assert_eq!(g.unit_view(golem_wl).max_hp, 1500);
-    assert_eq!(g.unit_view(golem_wl).move_speed, Fixed::from_int(320));
+    g.advance(secs(1.0));
+    assert_eq!(g.unit_view(golem_wl).hp, 1900);
+    g.hero(ls2).cast(Ab::CONSUME).until_cast();
+    assert_eq!(
+        (
+            g.unit_view(golem_wl).max_hp,
+            g.unit_view(golem_wl).move_speed
+        ),
+        (1500, Fixed::from_int(320))
+    );
 }
 
 #[test]
 fn spirit_bear_uses_hero_eligibility_and_never_transfers_its_owner() {
     for side in [Team::Radiant, Team::Dire] {
-        let (mut s, [ls, druid, _foe]) = TestServer::builder()
-            .arena_defaults()
-            .seats([
-                SeatSpec::radiant(HeroId::LIFE_STEALER)
-                    .at(ARENA_WEST)
-                    .level(6)
-                    .learn(AbilityId::INFEST, 1),
-                SeatSpec::new(side, HeroId::LONE_DRUID)
-                    .at(ARENA_WEST - Vec2::from_ints(300, 0))
-                    .level(1),
-                SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(1200, 0)),
-            ])
-            .build();
-        s.hero(druid).cast(AbilityId::SPIRIT_BEAR).until_cast();
+        let (mut s, [ls, druid, _]) = TestServer::arena([
+            rad(HeroId::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+            Seat::new(side, HeroId::LONE_DRUID).east(-300),
+            Seat::dire(HeroId::PUDGE).east(1200),
+        ])
+        .build();
+        s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
         let bear_ld = s.require_unit(druid, |u| u.kind == UnitKind::CreepHero);
-        s.unit(bear_ld)
-            .hold()
-            .at(ARENA_WEST + Vec2::from_ints(100, 0));
+        s.unit(bear_ld).hold().at(arena_east(100));
         let bear_ls = s.unit_handle(ls, bear_ld.id());
 
-        if side == Team::Dire {
-            s.hero(ls).cast_on(AbilityId::INFEST, bear_ls);
-            s.advance(ms(300));
-            assert!(
-                !s.view(ls).has_effect(EffectId::INFEST),
-                "enemy Spirit Bear requires Scepter"
-            );
-            s.hero(ls).scepter();
-        }
-        s.hero(ls)
-            .cast_on(AbilityId::INFEST, bear_ls)
-            .until_effect(ls, EffectId::INFEST);
-        let mv = bota_proto::Order::MoveDirection { toward: ARENA_WEST };
-        s.unit(bear_ls)
-            .try_order(mv)
-            .expect_rejected(RejectReason::NotYourUnit);
-        s.unit(bear_ld).try_order(mv).expect_accepted();
+        check_hero_eligible_host(&mut s, ls, bear_ls, bear_ld, side, ARENA_WEST);
         let bv = s.unit_view(bear_ld);
         if side == Team::Radiant {
-            assert_eq!(bv.max_hp, 1900);
-            assert_eq!(bv.move_speed, Fixed::from_ratio(713, 2));
+            assert_eq!(
+                (bv.max_hp, bv.move_speed),
+                (1900, Fixed::from_ratio(713, 2))
+            );
         } else {
-            assert_eq!(bv.max_hp, 1500);
-            assert_eq!(bv.move_speed, Fixed::from_int(310));
+            assert_eq!((bv.max_hp, bv.move_speed), (1500, Fixed::from_int(310)));
         }
-        s.hero(ls).cast(AbilityId::CONSUME).until_cast();
+        s.hero(ls).cast(Ab::CONSUME).until_cast();
         assert!(s.try_unit_view(bear_ld).is_some());
     }
 }
 
 #[test]
 fn scepter_enables_infest_on_an_enemy_warlock_golem_without_control() {
-    let (mut s, [ls, warlock]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(6)
-                .learn(AbilityId::INFEST, 1),
-            SeatSpec::dire(HeroId::WARLOCK)
-                .at(ARENA_WEST - Vec2::from_ints(300, 0))
-                .level(6)
-                .learn(AbilityId::CHAOTIC_OFFERING, 1),
-        ])
-        .build();
+    let (mut s, [ls, warlock]) = TestServer::arena([
+        rad(HeroId::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+        dire(HeroId::WARLOCK, -300, 6, &[(Ab::CHAOTIC_OFFERING, 1)]),
+    ])
+    .build();
     s.hero(warlock)
-        .cast_on(
-            AbilityId::CHAOTIC_OFFERING,
-            ARENA_WEST + Vec2::from_ints(100, 0),
-        )
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(100))
         .until_cast();
-    s.wait_until(secs(1.5), "enemy Warlock golem spawns", |s| {
-        s.view(warlock)
-            .allied_summons_by(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING))
-            .next()
-            .is_some()
-    });
-    let golem_id = s
-        .view(warlock)
-        .allied_summons_by(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING))
-        .next()
-        .expect("enemy golem")
-        .id;
-    s.wait_for_status_end(ls, StatusFlags::STUNNED, secs(2.0));
+    let golem_id = s.wait_summons(warlock, Ab::CHAOTIC_OFFERING, 1)[0].id();
+    s.wait_status_end(ls, Sf::STUNNED);
     let golem_ls = s.unit_handle(ls, golem_id);
-    s.hero(ls).cast_on(AbilityId::INFEST, golem_ls);
+    s.hero(ls).cast_on(Ab::INFEST, golem_ls);
     s.advance(ms(300));
-    assert!(
-        !s.view(ls).has_effect(EffectId::INFEST),
-        "enemy Warlock Golem requires Scepter"
-    );
+    s.expect_no_effect(ls, Ef::INFEST);
 
-    s.hero(ls).scepter();
     s.hero(ls)
-        .cast_on(AbilityId::INFEST, golem_ls)
-        .until_effect(ls, EffectId::INFEST);
+        .scepter()
+        .cast_on(Ab::INFEST, golem_ls)
+        .until_effect(ls, Ef::INFEST);
     let gv = s.unit_view(golem_ls);
-    assert_eq!(gv.team, Team::Dire);
-    assert_eq!(gv.max_hp, 1500);
-    assert_eq!(gv.move_speed, Fixed::from_int(320));
+    assert_eq!(
+        (gv.team, gv.max_hp, gv.move_speed),
+        (Team::Dire, 1500, Fixed::from_int(320))
+    );
 }
 
 #[test]
 fn helm_dominated_hosts_follow_hero_eligibility_and_keep_the_dominators_control() {
     for side in [Team::Radiant, Team::Dire] {
-        let (mut s, [ls, dom, _foe]) = TestServer::builder()
-            .arena_defaults()
-            .with_spectator()
-            .seats([
-                SeatSpec::radiant(HeroId::LIFE_STEALER)
-                    .at(ARENA_WEST)
-                    .level(6)
-                    .learn(AbilityId::INFEST, 1),
-                SeatSpec::new(side, HeroId::WARLOCK)
-                    .at(ARENA_WEST - Vec2::from_ints(150, 0))
-                    .item("item_helm_of_the_dominator"),
-                SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(1500, 0)),
-            ])
-            .build();
-        let (_host_spec, pos) = s.spawn_camp_neutral(ls, NeutralKind::Kobold);
+        let (mut s, [ls, dom, _]) = TestServer::arena([
+            rad(HeroId::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+            Seat::new(side, HeroId::WARLOCK)
+                .east(-150)
+                .item(ItemId::HELM_OF_THE_DOMINATOR),
+            Seat::dire(HeroId::PUDGE).east(1500),
+        ])
+        .with_spectator()
+        .build();
+        let (_, pos) = s.spawn_camp_neutral(ls, NeutralKind::Kobold);
         s.hero(ls).hold().at(pos + Vec2::from_ints(120, 0));
         s.hero(dom).hold().at(pos + Vec2::from_ints(180, 0));
-        let host_ls = s.require_unit(ls, |u| {
+        let is_kobold = |u: &bota_proto::UnitView| {
             u.neutral_creep == Some(NeutralKind::Kobold.id())
                 && u.pos.within(pos, Fixed::from_int(80))
-        });
-        let host_dom = s.require_unit(dom, |u| {
-            u.neutral_creep == Some(NeutralKind::Kobold.id())
-                && u.pos.within(pos, Fixed::from_int(80))
-        });
+        };
+        let (host_ls, host_dom) = (
+            s.require_unit(ls, is_kobold),
+            s.require_unit(dom, is_kobold),
+        );
 
         s.hero(dom)
-            .use_item_on("item_helm_of_the_dominator", host_dom)
+            .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, host_dom)
             .until_completed();
         assert_eq!(s.unit_view(host_dom).team, side);
 
-        if side == Team::Dire {
-            s.hero(ls).cast_on(AbilityId::INFEST, host_ls);
-            s.advance(ms(300));
-            assert!(
-                !s.view(ls).has_effect(EffectId::INFEST),
-                "enemy dominated creep requires Scepter"
-            );
-            s.hero(ls).scepter();
-        }
-        s.hero(ls)
-            .cast_on(AbilityId::INFEST, host_ls)
-            .until_effect(ls, EffectId::INFEST);
-        let mv = bota_proto::Order::MoveDirection { toward: pos };
-        s.unit(host_ls)
-            .try_order(mv)
-            .expect_rejected(RejectReason::NotYourUnit);
-        s.unit(host_dom).try_order(mv).expect_accepted();
+        check_hero_eligible_host(&mut s, ls, host_ls, host_dom, side, pos);
         let hv = s.unit_view(host_dom);
         if side == Team::Radiant {
-            assert_eq!(hv.max_hp, 1400);
-            assert!(
-                hv.move_speed >= Fixed::from_ratio(851, 2),
-                "Infested dominated Kobold MS {:?} must be >= 425.5 (may include Kobold Foreman aura)",
-                hv.move_speed
-            );
+            assert!(hv.max_hp == 1400 && hv.move_speed >= Fixed::from_ratio(851, 2));
         } else {
-            assert_eq!(hv.max_hp, 1000);
-            assert!(
-                hv.move_speed >= Fixed::from_int(370),
-                "Enemy dominated Kobold MS {:?} must be >= 370 (may include Kobold Foreman aura)",
-                hv.move_speed
-            );
+            assert!(hv.max_hp == 1000 && hv.move_speed >= Fixed::from_int(370));
         }
-        s.hero(ls).cast(AbilityId::CONSUME).until_cast();
+        s.hero(ls).cast(Ab::CONSUME).until_cast();
         assert!(s.try_unit_view(host_dom).is_some());
     }
 }
 
 #[test]
 fn scepter_infest_is_absorbed_by_echo_shell() {
-    let (mut s, [ls, reflector]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::INFEST, 3)
-                .scepter()
-                .item(ItemId::LOTUS_ORB),
-            SeatSpec::dire(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST + Vec2::from_ints(150, 0))
-                .level(18)
-                .learn(AbilityId::INFEST, 3)
-                .scepter()
-                .item(ItemId::LOTUS_ORB),
-        ])
-        .build();
-    s.hero(ls)
-        .use_item_on(ItemId::LOTUS_ORB, ls)
-        .until_completed();
-    s.hero(reflector)
-        .use_item_on(ItemId::LOTUS_ORB, reflector)
-        .until_completed();
-
-    s.hero(ls)
-        .cast_on(AbilityId::INFEST, reflector)
-        .until_cast();
+    let (mut s, [ls, reflector]) = arena_facing([
+        rad(HeroId::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).scepter(),
+        dire(HeroId::LIFE_STEALER, 150, 18, &[(Ab::INFEST, 3)]).scepter(),
+    ]);
+    s.activate_lotus(ls);
+    s.activate_lotus(reflector);
+    s.hero(ls).cast_on(Ab::INFEST, reflector).until_cast();
     s.advance(ms(300));
-    assert!(!s.view(ls).has_effect(EffectId::INFEST));
-    assert!(!s.view(reflector).has_effect(EffectId::INFEST));
+    s.expect_no_effect(ls, Ef::INFEST);
+    s.expect_no_effect(reflector, Ef::INFEST);
 }
 
 #[test]
 fn consume_tracks_infest_levels_without_costing_points() {
-    let (mut s, [ls, ally, _foe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(18),
-            SeatSpec::radiant(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(100, 0)),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(600, 0)),
-        ])
-        .build();
-    s.hold_all(&[ls, ally, _foe]);
-    assert_eq!(s.view(ls).ability_level(AbilityId::CONSUME), None);
+    let (mut s, [ls, friend, _]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER).level(18).held(),
+        Seat::rad(HeroId::PUDGE).east(100).held(),
+        Seat::dire(HeroId::PUDGE).east(600).held(),
+    ])
+    .build();
+    assert_eq!(s.view(ls).ability_level(Ab::CONSUME), None);
     for level in 1..=3u8 {
-        s.hero(ls).learn_ability_order(AbilityId::INFEST);
+        s.hero(ls).learn_ability_order(Ab::INFEST);
         s.hero(ls)
-            .cast_on(AbilityId::INFEST, ally)
-            .until_effect(ls, EffectId::INFEST);
-        assert_eq!(s.view(ls).ability_level(AbilityId::CONSUME), Some(level));
+            .cast_on(Ab::INFEST, friend)
+            .until_effect(ls, Ef::INFEST);
         assert_eq!(
-            s.view(ls).ability(AbilityId::CONSUME).learnable,
-            Some(false)
+            (
+                s.view(ls).ability_level(Ab::CONSUME),
+                s.view(ls).ability(Ab::CONSUME).learnable
+            ),
+            (Some(level), Some(false))
         );
-        s.hero(ls).cast(AbilityId::CONSUME).until_cast();
-        s.hero(ls).refresh();
+        s.hero(ls).cast(Ab::CONSUME).until_cast().refresh();
     }
 }
 
 #[test]
 fn feast_uses_the_allied_creep_deny_threshold_and_excludes_roshan() {
-    let (mut s, [ls, _foe]) = TestServer::builder()
-        .arena_defaults()
-        .with_spectator()
-        .at_game_time(1)
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(10)
-                .learn(AbilityId::FEAST, 4),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(1500, 0)),
-        ])
-        .build();
-    let creep = s.spawn_demo_melee_creep(ls, Team::Radiant, ARENA_WEST + Vec2::from_ints(100, 0));
+    let (mut s, [ls, _]) = TestServer::arena([
+        rad(HeroId::LIFE_STEALER, 10, &[(Ab::FEAST, 4)]),
+        Seat::dire(HeroId::PUDGE).east(1500),
+    ])
+    .with_spectator()
+    .at_game_time(1)
+    .build();
+    let creep = s.spawn_demo_melee_creep(ls, Team::Radiant, arena_east(100));
     let creep_max = s.unit_view(creep).max_hp;
-    // Above 50% HP (~60%): attacking allied creep does not damage (follows instead of denying).
-    s.hero(ls).damage_on(
-        creep,
-        (creep_max * 40 / 100) as u16,
-        bota_proto::DamageKind::Pure,
-    );
-    let m0 = s.checkpoint();
-    s.hero(ls).attack(creep);
-    s.advance(secs(1.0));
-    s.events_for(ls)
-        .since(m0)
-        .damaged_unit(creep.id())
-        .assert_none();
 
-    // Below 50% HP (~35%): deny attack lands with NO Feast bonus damage (Feast heals half on deny only).
-    s.hero(ls).damage_on(
-        creep,
-        (creep_max * 25 / 100) as u16,
-        bota_proto::DamageKind::Pure,
-    );
-    let m1 = s.checkpoint();
-    s.hero(ls).attack(creep).until_hit();
-    s.hero(ls).stop();
-    let deny_dmg = s
-        .events_for(ls)
-        .since(m1)
-        .damaged_unit(creep.id())
-        .by_attack()
-        .total();
-    assert!(
-        deny_dmg < s.view(ls).attack_damage_max + 5,
-        "Feast adds no bonus dmg to ally creep"
-    );
+    s.hero(ls)
+        .damage_on(creep, (creep_max * 40 / 100) as u16, DamageKind::Pure);
+    s.measure(ls, |s| {
+        s.hero(ls).attack(creep);
+        s.advance(secs(1.0));
+    })
+    .damaged(creep)
+    .assert_none();
 
-    // Roshan: Feast adds no lifesteal or bonus damage.
+    s.hero(ls)
+        .damage_on(creep, (creep_max * 25 / 100) as u16, DamageKind::Pure);
+    assert!(hit_dmg(&mut s, ls, ls, creep) < s.view(ls).attack_damage_max + 5);
+
     let rosh_pos = s
-        .spectator()
-        .current()
-        .expect("spectator view")
-        .units
-        .iter()
+        .full_view()
+        .units()
         .find(|u| u.kind == UnitKind::Roshan)
         .expect("Roshan on map")
         .pos;
-    // Step 80u toward map center (8000, 8000) so Lifestealer lands inside the open mouth of Roshan's pit.
     let dx = if rosh_pos.x.to_int() < 8000 { 80 } else { -80 };
     let dy = if rosh_pos.y.to_int() < 8000 { 80 } else { -80 };
-    s.hero(ls).hold().at(rosh_pos + Vec2::from_ints(dx, dy));
-    let roshan = s.require_unit(ls, |u| u.kind == UnitKind::Roshan);
-    s.hero(ls).set_pools(40, 100);
+    s.hero(ls)
+        .hold()
+        .at(rosh_pos + Vec2::from_ints(dx, dy))
+        .set_pools(40, 100);
+    let roshan = s.roshan(ls).expect("Roshan visible");
     let hp_before = s.view(ls).hp;
-    let rm = s.checkpoint();
-    s.hero(ls).attack(roshan).until_hit();
-    s.hero(ls).stop();
-    let rosh_dmg = s
-        .events_for(ls)
-        .since(rm)
-        .damaged_unit(roshan.id())
-        .by_attack()
-        .total();
-    assert!(
-        rosh_dmg <= s.view(ls).attack_damage_max,
-        "Feast adds no max-HP damage to Roshan"
-    );
-    assert!(
-        s.view(ls).hp <= hp_before + 15,
-        "Feast does not lifesteal off Roshan"
-    );
+    let rosh_dmg = hit_dmg(&mut s, ls, ls, roshan);
+    assert!(rosh_dmg <= s.view(ls).attack_damage_max && s.view(ls).hp <= hp_before + 15);
 }
 
 #[test]
 fn open_wounds_resumes_after_immunity_and_does_not_heal_reflected_damage() {
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(15)
-                .learn(AbilityId::OPEN_WOUNDS, 4)
-                .talent(TalentSlot(2))
-                .item("item_blade_mail")
-                .item(ItemId::DAGON),
-            SeatSpec::dire(HeroId::PUDGE)
-                .at(ARENA_WEST + Vec2::from_ints(300, 0))
-                .item(ItemId::DAGON),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[ls, foe], secs(20.0));
-    s.hero(foe).spell_immune(secs(2.0));
+    let (mut s, [ls, foe]) = ls_passive(15, &[(Ab::OPEN_WOUNDS, 4)], 300);
     s.hero(ls)
-        .cast_on(AbilityId::OPEN_WOUNDS, foe)
-        .until_effect(foe, EffectId::OPEN_WOUNDS);
+        .talent(TalentSlot(2))
+        .item("item_blade_mail")
+        .item(ItemId::DAGON);
+    s.hero(foe).item(ItemId::DAGON).spell_immune(secs(2.0));
+    s.hero(ls)
+        .cast_on(Ab::OPEN_WOUNDS, foe)
+        .until_effect(foe, Ef::OPEN_WOUNDS);
 
-    // No heal while target is debuff immune.
     s.hero(ls).set_pools(30, 100);
     let hp_bkb = s.view(ls).hp;
     s.hero(ls).use_item_on(ItemId::DAGON, foe).until_hit();
-    assert!(
-        s.view(ls).hp <= hp_bkb + 5,
-        "no Open Wounds heal through debuff immunity"
-    );
+    assert!(s.view(ls).hp <= hp_bkb + 5);
 
-    // Once immunity ends: reflected Blade Mail damage does NOT heal Lifestealer.
-    s.wait_for_status_end(foe, StatusFlags::DEBUFF_IMMUNE, secs(3.0));
-    s.hero(ls).use_item("item_blade_mail").until_completed();
-    s.hero(ls).set_pools(50, 100);
+    s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
+    s.hero(ls)
+        .use_item("item_blade_mail")
+        .until_completed()
+        .set_pools(50, 100);
     let hp_pre_refl = s.view(ls).hp;
-    let rm = s.checkpoint();
-    s.hero(foe).use_item_on(ItemId::DAGON, ls).until_hit();
-    assert!(
-        s.events_for(ls).since(rm).damaged(foe).any(),
-        "Blade Mail reflected to foe"
-    );
-    assert!(
-        s.view(ls).hp < hp_pre_refl,
-        "reflected damage must not heal via Open Wounds"
-    );
+    s.measure(ls, |s| {
+        s.hero(foe).use_item_on(ItemId::DAGON, ls).until_hit();
+    })
+    .damaged(foe)
+    .assert_any();
+    assert!(s.view(ls).hp < hp_pre_refl);
 
-    // Non-reflected spell damage DOES heal 50% once immunity ended.
-    s.hero(ls).refresh();
-    s.hero(ls).set_pools(30, 100);
+    s.hero(ls).refresh().set_pools(30, 100);
     let hp_norm = s.view(ls).hp;
-    let nm = s.checkpoint();
-    s.hero(ls).use_item_on(ItemId::DAGON, foe).until_hit();
-    let dealt = s.events_for(ls).since(nm).damaged(foe).total();
+    let dealt = s
+        .hero(ls)
+        .use_item_on(ItemId::DAGON, foe)
+        .until_hit_on(foe)
+        .damage_on(foe);
     assert!(s.view(ls).hp - hp_norm >= dealt / 2 - 3);
 }
 
 #[test]
 fn infest_shard_burn_ticks_only_after_debuff_immunity_ends() {
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::INFEST, 3)
-                .shard(),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[ls, foe], secs(15.0));
-    let host = s.spawn_demo_neutral_at(
-        ls,
-        NeutralKind::EnragedWildkin,
-        ARENA_WEST + Vec2::from_ints(100, 0),
-    );
+    let (mut s, [ls, foe]) = ls_passive(18, &[(Ab::INFEST, 3)], 300);
+    s.hero(ls).shard();
+    let host = s.spawn_demo_neutral_at(ls, NeutralKind::EnragedWildkin, arena_east(100));
     s.hero(foe).spell_immune(secs(1.5));
 
     s.hero(ls)
-        .cast_on(AbilityId::INFEST, host)
-        .until_effect(ls, EffectId::INFEST);
-    s.hero(ls).cast(AbilityId::CONSUME).until_cast();
-    s.wait_for_unit_gone(host, secs(1.0));
-    assert!(s.view(foe).has_effect(EffectId::INFEST_DOT));
+        .cast_on(Ab::INFEST, host)
+        .until_effect(ls, Ef::INFEST)
+        .cast(Ab::CONSUME)
+        .until_cast();
+    s.wait_gone(host);
+    s.expect_effect(foe, Ef::INFEST_DOT);
 
-    let dot_mark = s.checkpoint();
-    s.advance(secs(1.0));
-    s.events_for(ls)
-        .since(dot_mark)
+    s.measure(ls, |s| s.advance(secs(1.0)))
         .damaged(foe)
-        .by(Inflictor::Ability(AbilityId::INFEST))
+        .by_ability(Ab::INFEST)
         .assert_none();
-
-    s.wait_for_status_end(foe, StatusFlags::DEBUFF_IMMUNE, secs(1.0));
-    let post_bkb = s.checkpoint();
-    s.advance(secs(1.1));
+    s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
     assert!(
-        s.events_for(ls)
-            .since(post_bkb)
+        s.measure(ls, |s| s.advance(secs(1.1)))
             .damaged(foe)
-            .by(Inflictor::Ability(AbilityId::INFEST))
+            .by_ability(Ab::INFEST)
             .total()
             > 50
     );
@@ -1105,70 +741,36 @@ fn infest_shard_burn_ticks_only_after_debuff_immunity_ends() {
 
 #[test]
 fn feast_heals_at_half_strength_when_an_allied_creep_is_denied() {
-    let (mut s, [ls, _foe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(10)
-                .learn(AbilityId::FEAST, 4),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(1000, 0)),
-        ])
-        .build();
-    let creep = s.spawn_demo_melee_creep(ls, Team::Radiant, ARENA_WEST + Vec2::from_ints(100, 0));
+    let (mut s, [ls, _]) = ls_duel(10, &[(Ab::FEAST, 4)], 1000);
+    let creep = s.spawn_demo_melee_creep(ls, Team::Radiant, arena_east(100));
     let creep_max = s.unit_view(creep).max_hp;
     s.hero(ls)
-        .damage_on(creep, (creep_max - 10) as u16, bota_proto::DamageKind::Pure);
-    s.hero(ls).set_pools(40, 100);
+        .damage_on(creep, (creep_max - 10) as u16, DamageKind::Pure)
+        .set_pools(40, 100);
     let hp0 = s.view(ls).hp;
 
     s.hero(ls).attack(creep).until_hit();
-    s.wait_for_unit_gone(creep, secs(2.0));
+    s.wait_gone(creep);
     let expected = creep_max * 325 / 20_000;
-    let gained = s.view(ls).hp - hp0;
-    assert!(
-        (expected..=expected + 5).contains(&gained),
-        "deny Feast heal: gained {gained}, expected ~{expected}"
-    );
+    assert!((expected..=expected + 5).contains(&(s.view(ls).hp - hp0)));
 }
 
 #[test]
 fn open_wounds_starts_at_its_first_slow_step_through_status_resistance() {
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(12)
-                .learn(AbilityId::OPEN_WOUNDS, 4),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(400, 0)),
-        ])
-        .build();
+    let (mut s, [ls, foe]) = ls_duel(12, &[(Ab::OPEN_WOUNDS, 4)], 400);
     s.set_status_resist(foe, 5000, secs(20.0));
     s.hero(ls)
-        .cast_on(AbilityId::OPEN_WOUNDS, foe)
-        .until_effect(foe, EffectId::OPEN_WOUNDS);
-    // Shortened by 50% SR, yet still begins at -50% (140 MS off Pudge's 280).
+        .cast_on(Ab::OPEN_WOUNDS, foe)
+        .until_effect(foe, Ef::OPEN_WOUNDS);
     assert_eq!(s.view(foe).move_speed, Fixed::from_int(140));
 }
 
 #[test]
 fn open_wounds_eases_its_slow_one_listed_step_each_second() {
-    let (mut s, [ls, foe]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(12)
-                .learn(AbilityId::OPEN_WOUNDS, 4),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(400, 0)),
-        ])
-        .build();
+    let (mut s, [ls, foe]) = ls_duel(12, &[(Ab::OPEN_WOUNDS, 4)], 400);
     s.hero(ls)
-        .cast_on(AbilityId::OPEN_WOUNDS, foe)
-        .until_effect(foe, EffectId::OPEN_WOUNDS);
+        .cast_on(Ab::OPEN_WOUNDS, foe)
+        .until_effect(foe, Ef::OPEN_WOUNDS);
 
     let mut speeds = Vec::new();
     for _ in 0..7 {
@@ -1176,347 +778,144 @@ fn open_wounds_eases_its_slow_one_listed_step_each_second() {
         speeds.push(s.view(foe).move_speed.to_int());
         s.advance(ms(900));
     }
-    // Pudge base 280 * (100 - step)% for steps [50, 50, 40, 30, 20, 10, 10].
     assert_eq!(speeds, [140, 140, 168, 196, 224, 252, 252]);
     s.advance(ms(100));
-    assert!(!s.view(foe).has_effect(EffectId::OPEN_WOUNDS));
+    s.expect_no_effect(foe, Ef::OPEN_WOUNDS);
 }
 
 #[test]
 fn feast_adds_its_max_hp_damage_to_an_ordinary_swing() {
     let swing = |ranks: u8| -> i32 {
-        let mut spec = SeatSpec::radiant(HeroId::LIFE_STEALER)
-            .at(ARENA_WEST)
-            .level(10);
+        let mut spec = Seat::rad(HeroId::LIFE_STEALER).level(10);
         if ranks > 0 {
-            spec = spec.learn(AbilityId::FEAST, ranks);
+            spec = spec.learn(Ab::FEAST, ranks);
         }
-        let (mut s, [ls, foe]) = TestServer::builder()
-            .arena_defaults()
-            .seed(11)
-            .facing_each_other()
-            .seats([
-                spec,
-                SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(140, 0)),
-            ])
-            .build();
-        s.hero(foe).control(foe, ControlKind::Disarm, secs(10.0));
-        let mark = s.checkpoint();
-        s.hero(ls).attack(foe).until_hit();
-        s.events_for(ls)
-            .since(mark)
-            .damaged(foe)
-            .by_attack()
-            .total()
+        let (mut s, [ls, foe]) =
+            TestServer::arena([spec, Seat::dire(HeroId::PUDGE).east(140).disarmed()])
+                .seed(11)
+                .facing_each_other()
+                .build();
+        hit_dmg(&mut s, ls, ls, foe)
     };
-    let plain = swing(0);
-    let feasting = swing(4);
-    assert!(
-        feasting > plain + 10,
-        "Feast adds max-HP damage to ordinary swing ({plain} -> {feasting})"
-    );
+    assert!(swing(4) > swing(0) + 10);
 }
 
 #[test]
 fn lifestealer_shard_applies_open_wounds_on_exit_from_an_allied_hero() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatHandle;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-    fn leave_allied_hero_with_shard() -> (TestServer, [SeatHandle; 3]) {
-        let (mut s, [ls, sven, axe]) = TestServer::builder()
-            .arena_defaults()
-            .seats([
-                SeatSpec::radiant(HeroId::LIFE_STEALER)
-                    .at(ARENA_WEST)
-                    .level(18)
-                    .max_abilities()
-                    .shard(),
-                SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(100, 0)),
-                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(250, 0)),
-            ])
-            .build();
-        s.hold_and_disarm_all(&[ls, sven, axe], secs(15.0));
-        assert!(
-            s.player(ls).upgrades.is_some_and(|u| u.shard),
-            "Lifestealer has Shard"
-        );
-
-        s.hero(ls).cast_on(AbilityId::INFEST, sven).until_cast();
-        s.wait_for_effect(ls, EffectId::INFEST, secs(0.8));
-
-        let mark = s.checkpoint();
-        s.hero(ls).cast(AbilityId::CONSUME).until_cast();
-        s.wait_for_effect_end(ls, EffectId::INFEST, secs(0.5));
-        s.events_for(axe)
-            .since(mark)
-            .damaged(axe)
-            .by(Inflictor::Ability(AbilityId::INFEST))
-            .assert_any();
-        (s, [ls, sven, axe])
-    }
-
-    let (s, [_ls, _sven, axe]) = leave_allied_hero_with_shard();
-    assert!(s.view(axe).has_effect(EffectId::OPEN_WOUNDS));
+    let (s, [_, _, axe]) = leave_allied_hero_with_shard();
+    s.expect_effect(axe, Ef::OPEN_WOUNDS);
 }
 
 #[test]
 fn lifestealer_shard_reserves_infest_burn_for_consumed_creeps() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatHandle;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-    fn leave_allied_hero_with_shard() -> (TestServer, [SeatHandle; 3]) {
-        let (mut s, [ls, sven, axe]) = TestServer::builder()
-            .arena_defaults()
-            .seats([
-                SeatSpec::radiant(HeroId::LIFE_STEALER)
-                    .at(ARENA_WEST)
-                    .level(18)
-                    .max_abilities()
-                    .shard(),
-                SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(100, 0)),
-                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(250, 0)),
-            ])
-            .build();
-        s.hold_and_disarm_all(&[ls, sven, axe], secs(15.0));
-        assert!(
-            s.player(ls).upgrades.is_some_and(|u| u.shard),
-            "Lifestealer has Shard"
-        );
-
-        s.hero(ls).cast_on(AbilityId::INFEST, sven).until_cast();
-        s.wait_for_effect(ls, EffectId::INFEST, secs(0.8));
-
-        let mark = s.checkpoint();
-        s.hero(ls).cast(AbilityId::CONSUME).until_cast();
-        s.wait_for_effect_end(ls, EffectId::INFEST, secs(0.5));
-        s.events_for(axe)
-            .since(mark)
-            .damaged(axe)
-            .by(Inflictor::Ability(AbilityId::INFEST))
-            .assert_any();
-        (s, [ls, sven, axe])
-    }
-
-    let (s, [_ls, _sven, axe]) = leave_allied_hero_with_shard();
-    assert!(!s.view(axe).has_effect(EffectId::INFEST_DOT));
+    let (s, [_, _, axe]) = leave_allied_hero_with_shard();
+    s.expect_no_effect(axe, Ef::INFEST_DOT);
 }
 
 #[test]
 fn lifestealer_shard_infest_burn_scales_with_the_consumed_wildkins_health() {
-    use bota_core::NeutralKind;
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
     let burn = |hp_pct: u8| -> i32 {
-        let (mut s, [ls, axe]) = TestServer::builder()
-            .arena_defaults()
-            .seats([
-                SeatSpec::radiant(HeroId::LIFE_STEALER)
-                    .at(ARENA_WEST)
-                    .level(18)
-                    .max_abilities()
-                    .shard(),
-                SeatSpec::dire(HeroId::AXE)
-                    .at(ARENA_WEST + Vec2::from_ints(380, 0))
-                    .level(18),
-            ])
-            .build();
-        s.hold_and_disarm_all(&[ls, axe], secs(15.0));
-
-        let wildkin = s.spawn_demo_neutral_at(
-            ls,
-            NeutralKind::Wildkin,
-            ARENA_WEST + Vec2::from_ints(120, 0),
-        );
-        s.hero(ls).cast_on(AbilityId::INFEST, wildkin).until_cast();
-        s.wait_for_effect(ls, EffectId::INFEST, secs(0.6));
+        let (mut s, [ls, axe]) = TestServer::arena([
+            Seat::rad(HeroId::LIFE_STEALER)
+                .level(18)
+                .max_abilities()
+                .shard(),
+            dire(HeroId::AXE, 380, 18, &[]),
+        ])
+        .passive()
+        .build();
+        let wildkin = s.spawn_demo_neutral_at(ls, NeutralKind::Wildkin, arena_east(120));
+        s.hero(ls)
+            .cast_on(Ab::INFEST, wildkin)
+            .until_effect(ls, Ef::INFEST);
         s.unit(wildkin).set_pools(hp_pct, 100);
-
-        s.hero(ls).cast(AbilityId::CONSUME).until_cast();
-        s.wait_for_unit_gone(wildkin, secs(0.5));
-        s.wait_for_effect(axe, EffectId::INFEST_DOT, secs(0.5));
-
-        let mark = s.checkpoint();
-        s.advance(secs(3.0));
-        s.events_for(axe)
-            .since(mark)
+        s.hero(ls).cast(Ab::CONSUME).until_cast();
+        s.wait_gone(wildkin);
+        s.wait_effect(axe, Ef::INFEST_DOT);
+        s.measure(axe, |s| s.advance(secs(3.0)))
             .damaged(axe)
-            .by(Inflictor::Ability(AbilityId::INFEST))
+            .by_ability(Ab::INFEST)
             .total()
     };
-
-    let full = burn(80);
-    let wounded = burn(25);
-    assert!(
-        full > wounded && wounded > 0,
-        "Gorestorm must burn more from healthier consumed Wildkin (80%: {full}, 25%: {wounded})"
-    );
+    let (full, wounded) = (burn(80), burn(25));
+    assert!(full > wounded && wounded > 0);
 }
 
 #[test]
 fn lifestealer_scepter_infest_cannot_enter_debuff_immune_enemy_hero() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::StatusFlags;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [ls, axe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(18)
-                .max_abilities()
-                .scepter(),
-            SeatSpec::dire(HeroId::AXE)
-                .at(ARENA_WEST + Vec2::from_ints(120, 0))
-                .level(18)
-                .item("item_black_king_bar"),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[ls, axe], secs(15.0));
-
-    s.hero(axe).use_item("item_black_king_bar").until_cast();
-    s.wait_for_status(axe, StatusFlags::MAGIC_IMMUNE, secs(0.5));
-    let _ = s.hero(ls).try_cast_on(AbilityId::INFEST, axe);
+    let (mut s, [ls, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(18)
+            .max_abilities()
+            .scepter(),
+        dire(HeroId::AXE, 120, 18, &[]),
+    ])
+    .passive()
+    .build();
+    s.activate_bkb(axe);
+    let _ = s.hero(ls).try_cast_on(Ab::INFEST, axe);
     s.advance(secs(0.5));
-    assert!(!s.view(ls).has_effect(EffectId::INFEST));
-    assert!(!s.view(axe).has_effect(EffectId::INFEST_EFFECT));
+    s.expect_no_effect(ls, Ef::INFEST);
+    s.expect_no_effect(axe, Ef::INFEST_EFFECT);
 }
 
 #[test]
 fn lifestealer_shard_infest_dot_is_undispellable() {
-    use bota_proto::AbilityId;
-    use bota_proto::ControlKind;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::ms;
-    use bota_testkit::secs;
-
-    let (mut s, [ls, axe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(18)
-                .max_abilities()
-                .shard(),
-            SeatSpec::dire(HeroId::AXE)
-                .at(ARENA_WEST + Vec2::from_ints(180, 0))
-                .level(18)
-                .item("item_lotus_orb"),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[ls, axe], secs(15.0));
-
-    let creep = s.spawn_wave_creep_at(ls, true, ARENA_WEST + Vec2::from_ints(80, 0));
-    s.hero(ls).control(creep, ControlKind::Stun, secs(4.0));
-    s.hero(ls).cast_on(AbilityId::INFEST, creep).until_cast();
-    s.wait_for_effect(ls, EffectId::INFEST, secs(0.5));
-
-    s.hero(ls).cast(AbilityId::CONSUME).until_cast();
-    s.wait_for_effect(axe, EffectId::INFEST_DOT, secs(0.5));
-
-    s.hero(axe).use_item_on("item_lotus_orb", axe).until_cast();
+    let (mut s, [ls, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(18)
+            .max_abilities()
+            .shard(),
+        dire(HeroId::AXE, 180, 18, &[]),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_wave_creep_at(ls, true, arena_east(80));
+    s.hero(ls)
+        .control(creep, ControlKind::Stun, secs(4.0))
+        .cast_on(Ab::INFEST, creep)
+        .until_effect(ls, Ef::INFEST)
+        .cast(Ab::CONSUME)
+        .until_cast();
+    s.wait_effect(axe, Ef::INFEST_DOT);
+    s.activate_lotus(axe);
     s.advance(ms(100));
-    assert!(
-        s.view(axe).has_effect(EffectId::INFEST_DOT),
-        "Shard Infest DoT must be undispellable"
-    );
+    s.expect_effect(axe, Ef::INFEST_DOT);
 }
 
 #[test]
 fn lifestealer_casting_infest_applies_basic_dispel_to_self() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [ls, cm, sven]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LIFE_STEALER)
-                .at(ARENA_WEST)
-                .level(18)
-                .max_abilities(),
-            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN)
-                .at(ARENA_WEST + Vec2::from_ints(300, 0))
-                .level(18)
-                .max_abilities(),
-            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(80, 0)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[ls, cm, sven], secs(15.0));
-
+    let (mut s, [ls, cm, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER).level(18).max_abilities(),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(300)
+            .level(18)
+            .max_abilities(),
+        Seat::rad(HeroId::SVEN).east(80),
+    ])
+    .passive()
+    .build();
     let ls_pos = s.view(ls).pos;
     s.hero(cm)
-        .cast_on(AbilityId::CRYSTAL_NOVA, ls_pos)
-        .until_cast();
-    s.wait_for_effect(ls, EffectId::CRYSTAL_NOVA, secs(0.5));
-
-    s.hero(ls).cast_on(AbilityId::INFEST, sven).until_cast();
-    s.wait_for_effect(ls, EffectId::INFEST, secs(0.5));
-    assert!(!s.view(ls).has_effect(EffectId::CRYSTAL_NOVA));
+        .cast_on(Ab::CRYSTAL_NOVA, ls_pos)
+        .until_effect(ls, Ef::CRYSTAL_NOVA);
+    s.hero(ls)
+        .cast_on(Ab::INFEST, sven)
+        .until_effect(ls, Ef::INFEST);
+    s.expect_no_effect(ls, Ef::CRYSTAL_NOVA);
 }
 
-/// H2-072: Lifestealer Scepter Infest on an enemy hero must NOT disarm the target (live Dota 7.42a confirmed).
 #[test]
 fn lifestealer_scepter_infest_does_not_disarm_enemy_hero() {
-    use bota_proto::AbilityId;
-    use bota_proto::HeroId;
-    use bota_testkit::Seat;
-    use bota_testkit::TestServer;
-
     let (mut s, [ls, sven, axe]) = TestServer::arena([
-        Seat::rad(HeroId::LIFE_STEALER)
-            .level(12)
-            .learn(AbilityId::INFEST, 2)
-            .scepter(),
+        rad(HeroId::LIFE_STEALER, 12, &[(Ab::INFEST, 2)]).scepter(),
         Seat::rad(HeroId::SVEN).east(320),
         Seat::dire(HeroId::AXE).east(200),
     ])
     .immortal_heroes(true)
     .build();
-
-    s.hero(ls).cast_on(AbilityId::INFEST, axe).until_cast();
+    s.hero(ls).cast_on(Ab::INFEST, axe).until_cast();
     let sven_hp0 = s.view(sven).hp;
     s.hero(axe).attack(sven).until_hit_on(sven);
-    assert!(
-        s.view(sven).hp < sven_hp0,
-        "Lifestealer Scepter Infest disarmed enemy Axe so Axe could not attack Sven (H2-072)"
-    );
+    assert!(s.view(sven).hp < sven_hp0);
 }

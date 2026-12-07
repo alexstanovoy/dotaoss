@@ -1,460 +1,404 @@
-//! Lycan (`npc_dota_hero_lycan`) Dota 7.42a end-to-end tests.
+//! Lycan (`npc_dota_hero_lycan`, Dota 7.42a) black-box causal E2E tests.
 
+use bota_core::DOTA_ID;
 use bota_proto::{
-    AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, Team, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, ItemId, TalentSlot,
+    Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, SeatSpec, TestServer, assert_duration_approx, assert_fixed_near, ms, secs,
+    ARENA_WEST, Seat, TestServer, arena_offset, assert_duration_approx, assert_fixed_near, ms, secs,
 };
+
+use crate::{dire, rad};
 
 #[test]
 fn lycan_pack_hunter_order_exact_damage_heal_duration_and_basic_dispel() {
-    let (mut s, [lycan, foe]) =
-        TestServer::arena_duel_held(HeroId::LYCAN, bota_proto::HeroId::PUDGE, 120);
-    s.hold_and_disarm_all(&[foe], secs(60.0));
-    s.hold_all(&[lycan]);
-
-    assert_eq!(s.view(lycan).move_speed, Fixed::from_int(305));
-    assert_eq!(s.view(lycan).attack_damage_min, 52);
+    let (mut s, [lycan, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN).held(),
+        Seat::dire(HeroId::PUDGE).east(120).passive(),
+    ])
+    .build();
+    assert_eq!(
+        (s.view(lycan).move_speed, s.view(lycan).attack_damage_min),
+        (Fixed::from_int(305), 52)
+    );
 
     // Wound Lycan so Pack Hunter healing is observable.
     s.hero(foe).damage_on(lycan, 300, DamageKind::Pure);
-    let lycan_id = s.view(lycan).id;
-    let foe_id = s.entity_of(lycan, foe).unwrap();
-    let pack = Some(Inflictor::Ability(AbilityId::PACK_HUNTER));
-
     for _ in 0..2 {
-        let mark = s.checkpoint();
-        s.hero(lycan).attack(foe).until_hit();
-        s.hero(lycan).hold();
-        let evs = s.events_for(lycan).since(mark).raw();
-        let base_dmg = evs
-            .iter()
-            .find_map(|e| match e.kind {
-                EventKind::Damaged {
-                    target,
-                    amount,
-                    inflictor: None,
-                    kind: DamageKind::Physical,
-                    ..
-                } if target == foe_id => Some(amount),
-                _ => None,
-            })
-            .expect("base attack landed");
-        let pack_dmg = evs
-            .iter()
-            .find_map(|e| match e.kind {
-                EventKind::Damaged {
-                    target,
-                    amount,
-                    inflictor,
-                    kind: DamageKind::Physical,
-                    ..
-                } if target == foe_id && inflictor == pack => Some(amount),
-                _ => None,
-            })
-            .expect("Pack Hunter bonus physical damage landed");
-        assert!(
-            pack_dmg >= 1 && pack_dmg <= bota_core::Damage::whole(base_dmg).percent(5).ceil() + 1,
-            "Pack Hunter deals 5% bonus physical damage (base={base_dmg}, pack={pack_dmg})"
-        );
-        let healed = evs.iter().any(|e| {
-            matches!(
-                e.kind,
-                EventKind::Healed { target, inflictor, amount, .. }
-                    if target == lycan_id && inflictor == pack && amount >= 1
-            )
+        let log = s.measure(lycan, |s| {
+            s.hero(lycan).attack(foe).until_hit().hold();
         });
-        assert!(healed, "Pack Hunter must heal Lycan on marked target hit");
-        assert_eq!(s.view(foe).effect_count(EffectId::PACK_HUNTER_MARKED), 1);
+        let base_dmg = log
+            .damaged(foe)
+            .by_attack()
+            .kind(DamageKind::Physical)
+            .amounts()[0];
+        let pack_dmg = log
+            .damaged(foe)
+            .by_ability(Ab::PACK_HUNTER)
+            .kind(DamageKind::Physical)
+            .amounts()[0];
+        assert!(
+            pack_dmg >= 1 && pack_dmg <= bota_core::Damage::whole(base_dmg).percent(5).ceil() + 1
+        );
+        assert!(log.heals().on(lycan).by(Ab::PACK_HUNTER).total() >= 1);
+        assert_eq!(s.view(foe).effect_count(Ef::PACK_HUNTER_MARKED), 1);
         assert_duration_approx(
-            s.view(foe)
-                .effect_duration(EffectId::PACK_HUNTER_MARKED)
-                .expect("Pack Hunter mark duration"),
+            s.view(foe).effect_duration(Ef::PACK_HUNTER_MARKED).unwrap(),
             secs(6.0),
             ms(100),
             "Pack Hunter mark duration 6.0s",
         );
     }
 
-    // Basic dispel (BKB) clears Pack Hunter mark.
-    s.hero(foe).item("item_black_king_bar");
-    s.hero(foe)
-        .use_item("item_black_king_bar")
-        .until_completed();
-    assert!(!s.view(foe).has_effect(EffectId::PACK_HUNTER_MARKED));
-
-    // Break prevents Lycan from applying new Pack Hunter marks.
-    s.apply_silver_edge_break(lycan);
-    s.hero(lycan).hold();
-    s.hero(lycan).attack(foe).until_hit();
-    s.hero(lycan).hold();
-    assert!(!s.view(foe).has_effect(EffectId::PACK_HUNTER_MARKED));
+    // Basic dispel (BKB) clears Pack Hunter mark; Break prevents applying new marks.
+    s.activate_bkb(foe);
+    s.expect_no_effect(foe, Ef::PACK_HUNTER_MARKED);
+    s.break_passives(lycan, secs(4.0));
+    s.hero(lycan).hold().attack(foe).until_hit().hold();
+    s.expect_no_effect(foe, Ef::PACK_HUNTER_MARKED);
 }
 
 #[test]
 fn lycan_summon_wolves_replacement_hightail_invisibility_and_talents() {
-    let (mut s, [lycan, foe]) =
-        TestServer::arena_duel_held(HeroId::LYCAN, bota_proto::HeroId::PUDGE, 300);
-    s.hero(lycan).level(25).learn(AbilityId::SUMMON_WOLVES, 4);
-    s.hold_and_disarm_all(&[lycan, foe], secs(60.0));
+    let (mut s, [lycan, foe]) = TestServer::arena([
+        rad(HeroId::LYCAN, 25, &[(Ab::SUMMON_WOLVES, 4)]),
+        Seat::dire(HeroId::PUDGE).east(300),
+    ])
+    .passive()
+    .build();
 
-    s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
-    let wolves = s.find_units(lycan, |u| {
-        u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_WOLVES))
-    });
-    assert_eq!(wolves.len(), 2, "base Summon Wolves spawns 2 wolves");
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let wolves = s.wait_summons(lycan, Ab::SUMMON_WOLVES, 2);
+    assert_eq!(wolves.len(), 2);
 
     let w0 = s.unit_view(wolves[0]);
-    assert_eq!(w0.max_hp, 475);
-    assert_eq!(w0.attack_damage_min, 52);
-    assert_eq!(w0.attack_range, Fixed::from_int(90));
-    assert_eq!(w0.magic_resist_bp(), 6000);
-    assert_eq!(w0.ability_level(AbilityId::LYCAN_WOLF_CRIPPLE), Some(1));
-    assert!(
-        w0.has_effect(EffectId::LYCAN_WOLF_INVIS),
-        "L4 wolves start invisible"
+    assert_eq!(
+        (
+            w0.max_hp,
+            w0.attack_damage_min,
+            w0.attack_range,
+            w0.magic_resist_bp()
+        ),
+        (475, 52, Fixed::from_int(90), 6000)
     );
+    assert_eq!(w0.ability_level(Ab::LYCAN_WOLF_CRIPPLE), Some(1));
+    assert!(w0.has_effect(Ef::LYCAN_WOLF_INVIS));
 
     // Attacking breaks wolf invisibility; step wolf out of melee auto-attack range so it fades back in 2.0s.
-    s.unit(wolves[0]).attack(foe).until_hit();
-    s.unit(wolves[0]).at(ARENA_WEST).hold();
-    assert!(
-        !s.unit_view(wolves[0])
-            .has_effect(EffectId::LYCAN_WOLF_INVIS)
-    );
+    s.unit(wolves[0])
+        .attack(foe)
+        .until_hit()
+        .at(ARENA_WEST)
+        .hold();
+    s.expect_no_effect(wolves[0], Ef::LYCAN_WOLF_INVIS);
     s.advance(secs(1.8));
-    assert!(
-        !s.unit_view(wolves[0])
-            .has_effect(EffectId::LYCAN_WOLF_INVIS)
-    );
-    s.wait_for_unit_effect(wolves[0], EffectId::LYCAN_WOLF_INVIS, secs(0.6));
+    s.expect_no_effect(wolves[0], Ef::LYCAN_WOLF_INVIS);
+    s.wait_effect(wolves[0], Ef::LYCAN_WOLF_INVIS);
+
+    // H2-102: L25L wolf BAT talent must NOT reduce Lycan's own attack_time.
+    let lycan_at0 = s.view(lycan).attack_time;
+    s.hero(lycan).talent(TalentSlot(6));
+    assert_eq!(s.view(lycan).attack_time, lycan_at0);
 
     // Shard (+1 wolf) + L10L + L15R + L25L talents, recast replaces previous wolves.
-    let lycan_attack_time_before = s.view(lycan).attack_time;
     s.hero(lycan)
         .shard()
-        .talent(bota_proto::TalentSlot(0))
-        .talent(bota_proto::TalentSlot(3))
-        .talent(bota_proto::TalentSlot(6))
-        .refresh_hero(true, true);
-    s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
-
-    let wolves2 = s.find_units(lycan, |u| {
-        u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_WOLVES))
-    });
-    assert_eq!(wolves2.len(), 3, "Shard spawns 3 wolves and replaces old");
-    assert!(wolves.iter().all(|&w| s.try_unit_view(w).is_none()));
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(3))
+        .refresh_hero(true, true)
+        .cast(Ab::SUMMON_WOLVES)
+        .until_cast();
+    let wolves2 = s.wait_summons(lycan, Ab::SUMMON_WOLVES, 3);
+    assert!(wolves2.len() == 3 && wolves.iter().all(|&w| s.try_unit_view(w).is_none()));
 
     let w2 = s.unit_view(wolves2[0]);
-    assert_eq!(w2.max_hp, 475 + 375);
-    assert_eq!(w2.attack_damage_min, 52 + 14);
-    assert_eq!(w2.attack_time, 675);
     assert_eq!(
-        s.view(lycan).attack_time,
-        lycan_attack_time_before,
-        "L25L wolf BAT talent must not alter Lycan's own attack time"
+        (
+            w2.max_hp,
+            w2.attack_damage_min,
+            w2.attack_time,
+            s.view(lycan).attack_time
+        ),
+        (475 + 375, 52 + 14, 675, lycan_at0)
     );
     assert!(!w2.is_phased());
     let w2_as = w2.attack_speed;
 
     let wolf = wolves2[0];
     s.unit(wolf)
-        .cast(AbilityId::LYCAN_WOLF_HIGHTAIL)
-        .until_cast();
-    s.wait_for_unit_effect(wolf, EffectId::LYCAN_WOLF_HIGHTAIL, secs(0.5));
+        .cast(Ab::LYCAN_WOLF_HIGHTAIL)
+        .until_effect(wolf, Ef::LYCAN_WOLF_HIGHTAIL);
     let ht = s.unit_view(wolf);
     assert!(ht.is_phased());
-    assert_eq!(ht.evasion, Fixed::ONE);
-    assert_eq!(ht.move_speed, Fixed::from_int(550));
-    assert_eq!(ht.attack_speed, w2_as + 20);
+    assert_eq!(
+        (ht.evasion, ht.move_speed, ht.attack_speed),
+        (Fixed::ONE, Fixed::from_int(550), w2_as + 20)
+    );
     assert_duration_approx(
-        ht.effect_duration(EffectId::LYCAN_WOLF_HIGHTAIL)
-            .expect("Hightail duration"),
+        ht.effect_duration(Ef::LYCAN_WOLF_HIGHTAIL).unwrap(),
         secs(6.0),
         ms(100),
-        "Hightail lasts 6s",
+        "Hightail",
     );
-    s.wait_for_unit_effect_end(wolf, EffectId::LYCAN_WOLF_HIGHTAIL, secs(6.5));
+    s.wait_effect_end(wolf, Ef::LYCAN_WOLF_HIGHTAIL);
 }
 
 #[test]
 fn lycan_howl_day_radius_vs_night_global_bkb_dormant_and_talents() {
-    let (mut s, [lycan, foe]) =
-        TestServer::arena_duel_held(HeroId::LYCAN, bota_proto::HeroId::PUDGE, 3000);
-    s.hero(lycan).level(10).learn(AbilityId::HOWL, 1);
-    s.hold_and_disarm_all(&[lycan, foe], secs(60.0));
+    let (mut s, [lycan, foe]) = TestServer::arena([
+        rad(HeroId::LYCAN, 10, &[(Ab::HOWL, 1)]),
+        Seat::dire(HeroId::PUDGE).east(3000),
+    ])
+    .day()
+    .passive()
+    .build();
 
     // Daytime: 2000 radius does not reach 3000u away.
-    s.time_of_day(false);
-    s.hero(lycan).cast(AbilityId::HOWL).until_cast();
-    assert!(!s.view(foe).has_effect(EffectId::HOWL));
+    s.hero(lycan).cast(Ab::HOWL).until_cast();
+    s.expect_no_effect(foe, Ef::HOWL);
 
     // Nighttime: Howl is global (-4 armor at L1).
     s.time_of_day(true);
     let armor_before = s.view(foe).armor;
-    s.hero(lycan).refresh_hero(true, true);
-    s.hero(lycan).cast(AbilityId::HOWL).until_cast();
-    assert!(s.view(foe).has_effect(EffectId::HOWL));
+    s.hero(lycan)
+        .refresh_hero(true, true)
+        .cast(Ab::HOWL)
+        .until_cast();
+    s.expect_effect(foe, Ef::HOWL);
     assert_eq!(armor_before - s.view(foe).armor, Fixed::from_int(4));
 
     // L10R talent (-3 Howl armor -> -7 total).
     s.hero(lycan)
-        .talent(bota_proto::TalentSlot(1))
-        .refresh_hero(true, true);
-    s.hero(lycan).cast(AbilityId::HOWL).until_cast();
+        .talent(TalentSlot(1))
+        .refresh_hero(true, true)
+        .cast(Ab::HOWL)
+        .until_cast();
     assert_eq!(armor_before - s.view(foe).armor, Fixed::from_int(7));
 
     // BKB dispels existing Howl and suppresses new Howl armor reduction dormantly.
-    s.hero(foe).item("item_black_king_bar");
-    s.hero(foe)
-        .use_item("item_black_king_bar")
-        .until_completed();
-    s.hero(lycan).refresh_hero(true, true);
-    s.hero(lycan).cast(AbilityId::HOWL).until_cast();
-    assert!(s.view(foe).has_effect(EffectId::HOWL));
+    s.activate_bkb(foe);
+    s.hero(lycan)
+        .refresh_hero(true, true)
+        .cast(Ab::HOWL)
+        .until_cast();
+    s.expect_effect(foe, Ef::HOWL);
     assert_eq!(s.view(foe).armor, armor_before);
 }
 
 #[test]
 fn lycan_feral_impulse_aura_on_lycan_and_wolves_and_break() {
-    let (mut s, [lycan, foe]) =
-        TestServer::arena_duel_held(HeroId::LYCAN, bota_proto::HeroId::PUDGE, 300);
-    s.hero(lycan).level(10).learn(AbilityId::SUMMON_WOLVES, 1);
-    s.hold_and_disarm_all(&[lycan, foe], secs(30.0));
+    let (mut s, [lycan, _]) = TestServer::arena([
+        rad(HeroId::LYCAN, 10, &[(Ab::SUMMON_WOLVES, 1)]),
+        Seat::dire(HeroId::PUDGE).east(300),
+    ])
+    .passive()
+    .build();
+    let (dmg_before, regen_before) = (s.view(lycan).attack_damage, s.view(lycan).hp_regen);
 
-    let dmg_before = s.view(lycan).attack_damage;
-    let regen_before = s.view(lycan).hp_regen;
-
-    s.hero(lycan).learn(AbilityId::FERAL_IMPULSE, 1);
-    s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
-    let wolf = s.require_unit(lycan, |u| {
-        u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_WOLVES))
-    });
-    s.wait_for_effect(lycan, EffectId::FERAL_IMPULSE, secs(0.5));
-    s.wait_for_unit_effect(wolf, EffectId::FERAL_IMPULSE, secs(0.5));
+    s.hero(lycan)
+        .learn(Ab::FERAL_IMPULSE, 1)
+        .cast(Ab::SUMMON_WOLVES)
+        .until_cast();
+    let wolf = s.wait_summons(lycan, Ab::SUMMON_WOLVES, 1)[0];
+    s.wait_effect(lycan, Ef::FERAL_IMPULSE);
+    s.wait_effect(wolf, Ef::FERAL_IMPULSE);
 
     // Rank 1: +10% base damage and +2.0 HP/s regeneration.
-    let dmg_after = s.view(lycan).attack_damage;
-    let regen_after = s.view(lycan).hp_regen;
-    assert_eq!(dmg_after - dmg_before, dmg_before * 10 / 100);
+    assert_eq!(
+        s.view(lycan).attack_damage - dmg_before,
+        dmg_before * 10 / 100
+    );
     assert_fixed_near(
-        regen_after - regen_before,
+        s.view(lycan).hp_regen - regen_before,
         Fixed::from_int(2),
         Fixed::from_ratio(1, 20),
-        "Feral Impulse L1 adds +2 HP/s regen",
+        "Feral Impulse L1 adds +2 HP/s",
     );
 
-    s.apply_silver_edge_break(lycan);
-    s.wait_for_effect_end(lycan, EffectId::FERAL_IMPULSE, secs(1.0));
+    s.break_passives(lycan, secs(4.0));
+    s.wait_effect_end(lycan, Ef::FERAL_IMPULSE);
 }
 
 #[test]
 fn lycan_shapeshift_speed_unslowable_hp_night_vision_crit_and_talents() {
-    let (mut s, [lycan, foe]) =
-        TestServer::arena_duel_held(HeroId::LYCAN, bota_proto::HeroId::PUDGE, 120);
-    s.time_of_day(true);
-    s.hero(lycan)
-        .level(20)
-        .learn(AbilityId::SUMMON_WOLVES, 1)
-        .learn(AbilityId::SHAPESHIFT, 1);
-    s.hero(foe).level(25);
-    s.hold_and_disarm_all(&[foe], secs(60.0));
-    s.hold_all(&[lycan]);
+    let (mut s, [lycan, foe]) = TestServer::arena([
+        rad(
+            HeroId::LYCAN,
+            20,
+            &[(Ab::SUMMON_WOLVES, 1), (Ab::SHAPESHIFT, 1)],
+        )
+        .held(),
+        dire(HeroId::PUDGE, 120, 25, &[])
+            .item(ItemId::DIFFUSAL_BLADE)
+            .passive(),
+    ])
+    .night()
+    .build();
 
-    s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
-    let wolf = s.require_unit(lycan, |u| {
-        u.summoned_by == Some(Inflictor::Ability(AbilityId::SUMMON_WOLVES))
-    });
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let wolf = s.wait_summons(lycan, Ab::SUMMON_WOLVES, 1)[0];
     s.unit(wolf).hold();
+    let (hp_before, vision_before) = (s.view(lycan).max_hp, s.view(lycan).vision_radius.unwrap());
 
-    let hp_before = s.view(lycan).max_hp;
-    let vision_before = s.view(lycan).vision_radius.unwrap();
-
-    s.hero(lycan).cast(AbilityId::SHAPESHIFT).until_cast();
-    s.hero(lycan).hold();
-    let cd_before = s
-        .view(lycan)
-        .ability_cooldown_remaining(AbilityId::SHAPESHIFT);
+    s.hero(lycan).cast(Ab::SHAPESHIFT).until_cast().hold();
+    let cd_before = s.view(lycan).ability_cooldown_remaining(Ab::SHAPESHIFT);
     // 1.1s transform delay before Shapeshift activates.
-    assert!(!s.view(lycan).has_effect(EffectId::SHAPESHIFT));
+    s.expect_no_effect(lycan, Ef::SHAPESHIFT);
     s.advance(secs(0.9));
-    assert!(!s.view(lycan).has_effect(EffectId::SHAPESHIFT));
-    s.wait_for_effect(lycan, EffectId::SHAPESHIFT, secs(0.6));
-    s.wait_for_unit_effect(wolf, EffectId::SHAPESHIFT_SPEED, secs(0.5));
+    s.expect_no_effect(lycan, Ef::SHAPESHIFT);
+    s.wait_effect(lycan, Ef::SHAPESHIFT);
+    s.wait_effect(wolf, Ef::SHAPESHIFT_SPEED);
 
     // Apply a genuine slow (Diffusal Blade): Shapeshift makes Lycan and his wolves unslowable at 550 MS.
-    s.hero(foe).item(ItemId::DIFFUSAL_BLADE);
     s.hero(foe)
         .use_item_on(ItemId::DIFFUSAL_BLADE, lycan)
         .until_completed();
-    assert_eq!(s.view(lycan).move_speed, Fixed::from_int(550));
-    assert_eq!(s.view(lycan).max_hp - hp_before, 225);
     assert_eq!(
-        s.view(lycan).vision_radius.unwrap() - vision_before,
-        Fixed::from_int(1000)
+        (
+            s.view(lycan).move_speed,
+            s.view(lycan).max_hp - hp_before,
+            s.view(lycan).vision_radius.unwrap() - vision_before,
+            s.unit_view(wolf).move_speed
+        ),
+        (
+            Fixed::from_int(550),
+            225,
+            Fixed::from_int(1000),
+            Fixed::from_int(550)
+        )
     );
-    assert_eq!(s.unit_view(wolf).move_speed, Fixed::from_int(550));
 
     // Attack foe until a Shapeshift critical hit lands.
     let mark = s.checkpoint();
-    let lycan_id = s.view(lycan).id;
     s.hero(lycan).attack(foe);
     s.wait_until(secs(12.0), "Shapeshift produces a critical hit", |s| {
-        s.events_for(lycan).since(mark).raw().iter().any(|e| {
-            matches!(
-                e.kind,
-                EventKind::Damaged {
-                    critical: true,
-                    source: Some(by),
-                    ..
-                } if by == lycan_id
-            )
-        })
+        s.events_for(lycan)
+            .since(mark)
+            .damaged(foe)
+            .by_source_seat(lycan)
+            .critical()
+            .any()
     });
     s.hero(lycan).hold();
 
     // L15L talent (-15s Shapeshift cooldown).
     s.hero(lycan)
-        .talent(bota_proto::TalentSlot(2))
-        .refresh_hero(true, true);
-    s.hero(lycan).cast(AbilityId::SHAPESHIFT).until_cast();
-    let cd_after = s
-        .view(lycan)
-        .ability_cooldown_remaining(AbilityId::SHAPESHIFT);
+        .talent(TalentSlot(2))
+        .refresh_hero(true, true)
+        .cast(Ab::SHAPESHIFT)
+        .until_cast();
     assert_duration_approx(
-        cd_before.saturating_sub(cd_after),
+        cd_before.saturating_sub(s.view(lycan).ability_cooldown_remaining(Ab::SHAPESHIFT)),
         secs(15.0),
         ms(300),
-        "L15L reduces Shapeshift cooldown by 15s",
+        "L15L -15s CD",
     );
 }
 
 #[test]
 fn lycan_wolf_bite_turns_ally_into_a_pack_hunter_and_reset_ends_it() {
-    let (mut s, [lycan, foe, ally]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LYCAN)
-                .at(ARENA_WEST)
-                .level(12)
-                .learn(AbilityId::SHAPESHIFT, 1)
-                .scepter(),
-            SeatSpec::dire(HeroId::PUDGE)
-                .at(ARENA_WEST + Vec2::from_ints(220, 0))
-                .level(20),
-            SeatSpec::radiant(HeroId::SNIPER).at(ARENA_WEST + Vec2::from_ints(120, 0)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[foe], secs(60.0));
-    s.hold_all(&[lycan, ally]);
+    let (mut s, [lycan, foe, ally]) = TestServer::arena([
+        rad(HeroId::LYCAN, 12, &[(Ab::SHAPESHIFT, 1)])
+            .scepter()
+            .held(),
+        dire(HeroId::PUDGE, 220, 20, &[]).passive(),
+        Seat::rad(HeroId::SNIPER).east(120).held(),
+    ])
+    .build();
 
     // Wolf Bite only applies to allied heroes (not enemies, not self).
-    let _ = s.hero(lycan).try_cast_on(AbilityId::WOLF_BITE, foe);
-    s.advance(secs(0.4));
-    assert!(!s.view(foe).has_effect(EffectId::WOLF_BITE));
-    let _ = s.hero(lycan).try_cast_on(AbilityId::WOLF_BITE, lycan);
-    s.advance(secs(0.4));
-    assert!(!s.view(lycan).has_effect(EffectId::WOLF_BITE));
+    for target in [foe, lycan] {
+        let _ = s.hero(lycan).try_cast_on(Ab::WOLF_BITE, target);
+        s.advance(secs(0.4));
+        s.expect_no_effect(target, Ef::WOLF_BITE);
+    }
 
     let ally_hp_before = s.view(ally).max_hp;
     s.hero(lycan)
-        .cast_on(AbilityId::WOLF_BITE, ally)
-        .until_cast();
-    s.wait_for_effect(ally, EffectId::WOLF_BITE, secs(0.5));
+        .cast_on(Ab::WOLF_BITE, ally)
+        .until_effect(ally, Ef::WOLF_BITE);
     let ally_v = s.view(ally);
-    assert_eq!(ally_v.move_speed, Fixed::from_int(550));
-    assert_eq!(ally_v.attack_range, Fixed::from_int(150));
-    assert_eq!(ally_v.max_hp - ally_hp_before, 225);
+    assert_eq!(
+        (
+            ally_v.move_speed,
+            ally_v.attack_range,
+            ally_v.max_hp - ally_hp_before
+        ),
+        (Fixed::from_int(550), Fixed::from_int(150), 225)
+    );
 
     // Wound both Lycan and Sniper; Sniper's melee Wolf Bite attack heals Sniper and marks foe.
-    s.hero(foe).damage_on(lycan, 300, DamageKind::Pure);
-    s.hero(foe).damage_on(ally, 300, DamageKind::Pure);
-    let lycan_id = s.view(lycan).id;
+    s.hero(foe)
+        .damage_on(lycan, 300, DamageKind::Pure)
+        .damage_on(ally, 300, DamageKind::Pure);
     let ally_id = s.entity_of(lycan, ally).unwrap();
-    let pack = Some(Inflictor::Ability(AbilityId::PACK_HUNTER));
-    let mark = s.checkpoint();
-    s.hero(ally).attack(foe).until_hit();
-    s.hero(ally).hold();
-    let evs = s.events_for(lycan).since(mark).raw();
+    let log = s.measure(lycan, |s| {
+        s.hero(ally).attack(foe).until_hit().hold();
+    });
     assert!(
-        !evs.iter()
-            .any(|e| matches!(&e.kind, EventKind::ProjectileLaunched { source, .. } if source.as_deref() == Some(&ally_id))),
-        "Wolf Bite turns Sniper into melee (no attack projectile)"
+        !log.raw().iter().any(|e| matches!(&e.kind, EventKind::ProjectileLaunched { source, .. } if source.as_deref() == Some(&ally_id)))
     );
-    assert!(
-        evs.iter().any(|e| matches!(
-            e.kind,
-            EventKind::Healed { target, inflictor, amount, .. }
-                if target == ally_id && inflictor == pack && amount >= 1
-        )),
-        "Wolf Bite ally heals from Pack Hunter"
-    );
-    assert!(
-        !evs.iter().any(|e| matches!(
-            e.kind,
-            EventKind::Healed { target, inflictor, .. }
-                if target == lycan_id && inflictor == pack
-        )),
-        "Wolf Bite ally attack does not heal Lycan"
-    );
+    assert!(log.heals().on(ally).by(Ab::PACK_HUNTER).total() >= 1);
+    assert_eq!(log.heals().on(lycan).by(Ab::PACK_HUNTER).total(), 0);
     assert_eq!(
         s.view_of(lycan)
             .seat_hero(foe)
             .unwrap()
-            .effect(EffectId::PACK_HUNTER_MARKED)
+            .effect(Ef::PACK_HUNTER_MARKED)
             .and_then(|e| e.caster),
         Some(ally_id)
     );
 
     s.hero(lycan).reset_hero();
-    assert!(!s.view(ally).has_effect(EffectId::WOLF_BITE));
+    s.expect_no_effect(ally, Ef::WOLF_BITE);
 }
 
 #[test]
 fn lycan_dominated_creep_marks_in_range_and_uses_existing_marks_outside_it() {
-    let (mut s, [lycan, foe]) =
-        TestServer::arena_duel_held(HeroId::LYCAN, bota_proto::HeroId::PUDGE, 200);
-    s.hero(lycan)
-        .level(12)
-        .learn(AbilityId::FERAL_IMPULSE, 1)
-        .learn(AbilityId::SHAPESHIFT, 1)
-        .item(ItemId::HELM_OF_THE_DOMINATOR);
-    s.hero(foe).level(20);
-    s.hold_and_disarm_all(&[foe], secs(60.0));
-    s.hold_all(&[lycan]);
+    let (mut s, [lycan, foe]) = TestServer::arena([
+        rad(
+            HeroId::LYCAN,
+            12,
+            &[(Ab::FERAL_IMPULSE, 1), (Ab::SHAPESHIFT, 1)],
+        )
+        .item(ItemId::HELM_OF_THE_DOMINATOR)
+        .held(),
+        dire(HeroId::PUDGE, 200, 20, &[]).passive(),
+    ])
+    .build();
 
-    let creep_at = ARENA_WEST + Vec2::from_ints(160, 120);
-    let creep = s.spawn_demo_melee_creep(lycan, Team::Dire, creep_at);
+    let creep = s.spawn_demo_melee_creep(lycan, Team::Dire, arena_offset(160, 120));
     s.hero(lycan)
         .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, creep)
         .until_completed();
-    s.wait_for_unit_effect(creep, EffectId::FERAL_IMPULSE, secs(0.5));
+    s.wait_effect(creep, Ef::FERAL_IMPULSE);
 
-    s.hero(lycan).cast(AbilityId::SHAPESHIFT).until_cast();
-    s.wait_for_effect(lycan, EffectId::SHAPESHIFT, secs(2.0));
-    s.wait_for_unit_effect(creep, EffectId::SHAPESHIFT_SPEED, secs(0.5));
+    s.hero(lycan)
+        .cast(Ab::SHAPESHIFT)
+        .until_effect(lycan, Ef::SHAPESHIFT);
+    s.wait_effect(creep, Ef::SHAPESHIFT_SPEED);
     s.unit(creep).hold();
 
     // Lycan places the first Pack Hunter mark on foe.
-    s.hero(lycan).attack(foe).until_hit();
-    s.hero(lycan).hold();
-    assert_eq!(s.view(foe).effect_count(EffectId::PACK_HUNTER_MARKED), 1);
+    s.hero(lycan).attack(foe).until_hit().hold();
+    assert_eq!(s.view(foe).effect_count(Ef::PACK_HUNTER_MARKED), 1);
 
     // Move creep & foe beyond 1200u of Lycan: creep cannot add a new mark, but heals from Lycan's mark.
     let lycan_pos = s.view(lycan).pos;
     s.unit(creep)
         .at(lycan_pos + Vec2::from_ints(1220, 0))
         .hold();
-    s.hero(foe).at(lycan_pos + Vec2::from_ints(1300, 0)).hold();
-    s.hero(foe).damage_on(creep, 300, DamageKind::Pure);
+    s.hero(foe)
+        .at(lycan_pos + Vec2::from_ints(1300, 0))
+        .hold()
+        .damage_on(creep, 300, DamageKind::Pure);
     let creep_hp_hurt = s.unit_view(creep).hp;
-    s.unit(creep).attack(foe).until_hit();
-    s.unit(creep).hold();
-    assert_eq!(s.view(foe).effect_count(EffectId::PACK_HUNTER_MARKED), 1);
+    s.unit(creep).attack(foe).until_hit().hold();
     assert!(
-        s.unit_view(creep).hp > creep_hp_hurt,
-        "dominated creep outside 1200u still heals from existing Pack Hunter mark"
+        s.view(foe).effect_count(Ef::PACK_HUNTER_MARKED) == 1
+            && s.unit_view(creep).hp > creep_hp_hurt
     );
 
     // Move creep within 1200u of Lycan: creep adds its own mark (2 total), subsequent hit refreshes (still 2).
@@ -462,265 +406,119 @@ fn lycan_dominated_creep_marks_in_range_and_uses_existing_marks_outside_it() {
         .at(lycan_pos + Vec2::from_ints(1120, 0))
         .hold();
     s.hero(foe).at(lycan_pos + Vec2::from_ints(1200, 0)).hold();
-    s.unit(creep).attack(foe).until_hit();
-    s.unit(creep).hold();
-    assert_eq!(s.view(foe).effect_count(EffectId::PACK_HUNTER_MARKED), 2);
-    s.unit(creep).attack(foe).until_hit();
-    s.unit(creep).hold();
-    assert_eq!(s.view(foe).effect_count(EffectId::PACK_HUNTER_MARKED), 2);
+    for _ in 0..2 {
+        s.unit(creep).attack(foe).until_hit().hold();
+        assert_eq!(s.view(foe).effect_count(Ef::PACK_HUNTER_MARKED), 2);
+    }
 
     // BKB dispels both marks, but new marks still attach during debuff immunity.
-    s.hero(foe).item("item_black_king_bar");
-    s.hero(foe)
-        .use_item("item_black_king_bar")
-        .until_completed();
-    assert_eq!(s.view(foe).effect_count(EffectId::PACK_HUNTER_MARKED), 0);
-    s.unit(creep).attack(foe).until_hit();
-    s.unit(creep).hold();
-    assert_eq!(
-        s.view(foe).effect_count(EffectId::PACK_HUNTER_MARKED),
-        1,
-        "new Pack Hunter marks attach during debuff immunity"
-    );
+    s.activate_bkb(foe);
+    assert_eq!(s.view(foe).effect_count(Ef::PACK_HUNTER_MARKED), 0);
+    s.unit(creep).attack(foe).until_hit().hold();
+    assert_eq!(s.view(foe).effect_count(Ef::PACK_HUNTER_MARKED), 1);
 }
 
 #[test]
 fn lycan_shapeshift_does_not_crit_structures() {
-    use bota_core::DOTA_ID;
-    use bota_proto::{AbilityId, EventKind, HeroId, Team, UnitKind, Vec2};
-    use bota_testkit::{SeatSpec, TestServer, item, secs};
-    const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
-    // COMB-15: Lycan Shapeshift does NOT crit structures.
-    let (mut srv15, [lycan15, _]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .all_vision(true)
-        .immortal_structures(true)
-        .seats([
-            SeatSpec::radiant(HeroId::LYCAN)
-                .level(18)
-                .learn(AbilityId::SHAPESHIFT, 3)
-                .item(item("item_moon_shard"))
-                .item(item("item_moon_shard")),
-            SeatSpec::dire(HeroId::SVEN),
-        ])
-        .build();
-    let t1 = srv15
-        .find_units(lycan15, |u| {
-            u.kind == UnitKind::Tower && u.team == Team::Dire
+    let (mut s, [lycan, _]) = TestServer::arena([
+        rad(HeroId::LYCAN, 18, &[(Ab::SHAPESHIFT, 3)])
+            .items(["item_moon_shard", "item_moon_shard"]),
+        Seat::dire(HeroId::SVEN),
+    ])
+    .map(DOTA_ID)
+    .immortal_structures(true)
+    .build();
+    let t1 = s.nearest_tower(lycan, Team::Dire, Vec2::from_ints(7500, 7500));
+    let t1_pos = s.unit_view(t1).pos;
+    s.hero(lycan).at(t1_pos + Vec2::from_ints(-180, 0));
+
+    let max_hit = |s: &mut TestServer, dur| {
+        s.measure(lycan, |s| {
+            s.hero(lycan).attack(t1);
+            s.advance(dur);
         })
+        .damaged(t1)
+        .amounts()
         .into_iter()
-        .min_by_key(|&t| srv15.unit_view(t).pos.distance_squared(RIVER))
-        .unwrap();
-    let t1_id = srv15.unit_view(t1).id;
-    let t1_pos = srv15.unit_view(t1).pos;
-    srv15.hero(lycan15).at(t1_pos + Vec2::from_ints(-180, 0));
-    srv15.clear_events();
-    srv15.hero(lycan15).attack(t1);
-    srv15.advance(secs(2.5));
-    let max_normal = srv15
-        .events_for(lycan15)
-        .raw()
-        .iter()
-        .filter_map(|e| match e.kind {
-            EventKind::Damaged { target, amount, .. } if target == t1_id => Some(amount),
-            _ => None,
-        })
         .max()
-        .unwrap_or(0);
+        .unwrap_or(0)
+    };
+    let max_normal = max_hit(&mut s, secs(2.5));
     assert!(max_normal > 10);
-    srv15.hero(lycan15).refresh();
-    srv15.hero(lycan15).cast(AbilityId::SHAPESHIFT);
-    srv15.advance(secs(1.5));
-    srv15.clear_events();
-    srv15.hero(lycan15).attack(t1);
-    srv15.advance(secs(6.0));
-    let max_ss = srv15
-        .events_for(lycan15)
-        .raw()
-        .iter()
-        .filter_map(|e| match e.kind {
-            EventKind::Damaged { target, amount, .. } if target == t1_id => Some(amount),
-            _ => None,
-        })
-        .max()
-        .unwrap_or(0);
-    assert!(
-        max_ss * 10 <= max_normal * 14,
-        "COMB-15: Lycan Shapeshift must not crit structures (normal={max_normal}, ss={max_ss})"
-    );
+
+    s.hero(lycan)
+        .refresh()
+        .cast(Ab::SHAPESHIFT)
+        .until_effect(lycan, Ef::SHAPESHIFT);
+    assert!(max_hit(&mut s, secs(6.0)) * 10 <= max_normal * 14);
 }
 
 #[test]
 fn maledict_curses_player_controlled_lycan_wolves() {
-    use bota_proto::AbilityId;
-    use bota_proto::EntityId;
-    use bota_proto::EventKind;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::Team;
-    use bota_proto::UnitKind;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::TestServer;
-    use bota_testkit::arena_east;
-    use bota_testkit::secs;
-    fn has_ability_damage(
-        s: &bota_testkit::TestServer,
-        seat: bota_testkit::SeatHandle,
-        since: bota_testkit::Checkpoint,
-        ability: AbilityId,
-        target_id: EntityId,
-    ) -> bool {
-        s.events_for(seat).since(since).all().any(|e| {
-            matches!(
-                e.kind,
-                EventKind::Damaged {
-                    target,
-                    inflictor: Some(Inflictor::Ability(ab)),
-                    amount,
-                    ..
-                } if target == target_id && ab == ability && amount > 0
-            )
-        })
-    }
-
-    let (mut s, [wd, lycan]) = TestServer::arena_duel_at(HeroId::WITCH_DOCTOR, HeroId::LYCAN, 1200);
-    s.hero(wd)
-        .level(19)
-        .max_abilities()
-        .at(ARENA_WEST)
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
+    let (mut s, [wd, lycan]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR).level(19).max_abilities(),
+        Seat::dire(HeroId::LYCAN)
+            .east(250)
+            .learn(Ab::SUMMON_WOLVES, 1),
+    ])
+    .passive()
+    .build();
+    s.hero(wd).root_self(secs(10.0));
     s.hero(lycan)
-        .skills(&[(AbilityId::SUMMON_WOLVES, 1)])
-        .at(arena_east(250))
         .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
-    s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
-    s.wait_until(secs(1.0), "Lycan wolf spawns", |s| {
-        s.view_of(wd)
-            .units
-            .iter()
-            .any(|u| u.team == Team::Dire && u.kind == UnitKind::Summon)
-    });
-    let (wolf_id, wolf_pos) = s
-        .view_of(wd)
-        .units
-        .iter()
-        .find(|u| u.team == Team::Dire && u.kind == UnitKind::Summon)
-        .map(|u| (u.id, u.pos))
-        .unwrap();
-    let mark = s.checkpoint();
-    s.hero(wd)
-        .cast_on(AbilityId::MALEDICT, wolf_pos)
+        .cast(Ab::SUMMON_WOLVES)
         .until_cast();
-    s.advance(secs(1.1));
-    assert!(s.view_of(wd).unit(wolf_id).is_some_and(|u| u.hp > 0));
-    assert!(has_ability_damage(
-        &s,
-        wd,
-        mark,
-        AbilityId::MALEDICT,
-        wolf_id
-    ));
+    let wolf = s.wait_spawn(wd, "Lycan wolf spawns", |u| {
+        u.team == Team::Dire && u.kind == UnitKind::Summon
+    });
+    let wolf_pos = s.unit_view(wolf).pos;
+    s.measure(wd, |s| {
+        s.hero(wd).cast_on(Ab::MALEDICT, wolf_pos).until_cast();
+        s.advance(secs(1.1));
+    })
+    .damaged(wolf)
+    .by_ability(Ab::MALEDICT)
+    .positive()
+    .assert_any();
+    assert!(s.unit_view(wolf).hp > 0);
 }
 
 #[test]
 fn lycan_wolf_bite_uses_rank_three_shapeshift_cooldown() {
-    use bota_proto::AbilityId;
-    use bota_proto::HeroId;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::assert_duration_approx;
-    use bota_testkit::ms;
-    use bota_testkit::secs;
-
-    let (mut s, [lycan, sven, axe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LYCAN)
-                .at(ARENA_WEST)
-                .level(18)
-                .max_abilities()
-                .scepter(),
-            SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(150, 0)),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(2000, 0)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[lycan, sven, axe], secs(15.0));
-    assert_eq!(s.view(lycan).ability(AbilityId::SHAPESHIFT).level, Some(3));
-
-    s.hero(lycan)
-        .cast_on(AbilityId::WOLF_BITE, sven)
-        .until_cast();
+    let (mut s, [lycan, sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN).level(18).max_abilities().scepter(),
+        Seat::rad(HeroId::SVEN).east(150),
+        Seat::dire(HeroId::AXE).east(2000),
+    ])
+    .passive()
+    .build();
+    assert_eq!(s.view(lycan).ability(Ab::SHAPESHIFT).level, Some(3));
+    s.hero(lycan).cast_on(Ab::WOLF_BITE, sven).until_cast();
     assert_duration_approx(
-        s.view(lycan)
-            .ability_cooldown_remaining(AbilityId::WOLF_BITE),
+        s.view(lycan).ability_cooldown_remaining(Ab::WOLF_BITE),
         secs(85.0),
         ms(100),
-        "rank-3 Wolf Bite cooldown matches 85s Shapeshift",
+        "rank-3 Wolf Bite CD matches 85s Shapeshift",
     );
 }
 
 /// H2-103: Lycan Pack Hunter bonus damage & heal must NOT proc through Debuff Immunity (BKB).
 #[test]
 fn lycan_pack_hunter_does_not_proc_through_debuff_immunity() {
-    use bota_proto::AbilityId;
-    use bota_proto::HeroId;
-    use bota_testkit::Seat;
-    use bota_testkit::TestServer;
-
     let (mut s, [lycan, axe]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN).level(15),
-        Seat::dire(HeroId::AXE)
-            .east(120)
-            .level(15)
-            .item("item_black_king_bar"),
+        dire(HeroId::AXE, 120, 15, &[]).item("item_black_king_bar"),
     ])
     .immortal_heroes(true)
     .build();
 
-    // Apply initial Pack Hunter mark while enemy is not BKB'd.
     s.hero(lycan).attack(axe).until_hit_on(axe);
     s.hero(lycan).stop();
 
-    // Enemy pops BKB, Lycan drops to 40% HP and attacks once.
-    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.activate_bkb(axe);
     s.hero(lycan).set_pools(40, 100);
-
     let log = s.measure(lycan, |s| {
         s.hero(lycan).attack(axe).until_hit_on(axe);
     });
-    assert_eq!(
-        log.heals().by(AbilityId::PACK_HUNTER).total(),
-        0,
-        "Lycan Pack Hunter healed/procced while attacking a Debuff Immune (BKB) target (H2-103)"
-    );
-}
-
-/// H2-102: Lycan's L25 Wolves BAT talent (`special_bonus_unique_lycan_2`) must NOT reduce Lycan's own BAT
-/// (live Dota 7.42a confirmed: Lycan own BAT stays `1.7 -> 1.7`).
-#[test]
-fn lycan_wolves_bat_talent_does_not_reduce_lycan_own_bat() {
-    use bota_proto::HeroId;
-    use bota_proto::TalentSlot;
-    use bota_testkit::Seat;
-    use bota_testkit::TestServer;
-
-    let (mut s, [lycan, _axe]) = TestServer::arena([
-        Seat::rad(HeroId::LYCAN).level(25),
-        Seat::dire(HeroId::AXE).east(250),
-    ])
-    .immortal_heroes(true)
-    .build();
-
-    let at_before = s.view(lycan).attack_time;
-    s.hero(lycan).talent(TalentSlot(6)); // special_bonus_unique_lycan_2
-    assert_eq!(
-        s.view(lycan).attack_time,
-        at_before,
-        "Lycan Wolves BAT talent cut Lycan's own attack_time (H2-102)"
-    );
+    assert_eq!(log.heals().by(Ab::PACK_HUNTER).total(), 0);
 }

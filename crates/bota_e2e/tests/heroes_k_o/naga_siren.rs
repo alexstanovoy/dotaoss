@@ -1,13 +1,19 @@
 //! Naga Siren (`npc_dota_hero_naga_siren`) Dota 7.42a end-to-end tests.
 
 use bota_proto::{
-    AbilityId, ControlKind, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, Order,
-    StatusFlags, TalentSlot, Target, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, Order,
+    StatusFlags as Sf, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, SeatHandle, SeatSpec, TestServer, UnitHandle, assert_duration_approx,
-    assert_fixed_near, ms, secs,
+    Seat, SeatHandle, TestServer, UnitHandle, arena_east, assert_duration_approx,
+    assert_fixed_near, dist_units, ms, secs,
 };
+
+use crate::{arena_facing, arena_passive, dire, hit_dmg, passive_vs_pudge, rad};
+
+fn naga_p(lvl: u8, skills: &[(Ab, u8)], dx: i32) -> (TestServer, [SeatHandle; 2]) {
+    passive_vs_pudge(HeroId::NAGA_SIREN, lvl, skills, dx)
+}
 
 fn naga_illusions(s: &TestServer, seat: SeatHandle) -> Vec<UnitHandle> {
     let main_id = s.view(seat).id;
@@ -21,228 +27,159 @@ fn naga_illusions(s: &TestServer, seat: SeatHandle) -> Vec<UnitHandle> {
     ids.into_iter().map(|id| s.unit_handle(seat, id)).collect()
 }
 
-fn dist_units(a: Vec2, b: Vec2) -> i32 {
-    let dx = i64::from((a.x - b.x).to_int());
-    let dy = i64::from((a.y - b.y).to_int());
-    bota_core::isqrt64(dx * dx + dy * dy) as i32
+fn mirror_image(s: &mut TestServer, naga: SeatHandle) -> Vec<UnitHandle> {
+    s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
+    s.wait_effect_end(naga, Ef::MIRROR_IMAGE_INVULN);
+    naga_illusions(s, naga)
+}
+
+fn single_illusion(s: &mut TestServer, naga: SeatHandle) -> UnitHandle {
+    let ills = mirror_image(s, naga);
+    for &extra in &ills[1..] {
+        s.hero(naga).destroy(extra);
+    }
+    s.wait_effect(ills[0], Ef::NAGA_EELSKIN);
+    ills[0]
+}
+
+fn has_ensnare_net(s: &TestServer, viewer: SeatHandle) -> bool {
+    s.view_of(viewer)
+        .projectiles
+        .iter()
+        .any(|p| p.inflictor == Some(Inflictor::Ability(Ab::ENSNARE)))
+}
+
+fn cast_ensnare_in_flight(s: &mut TestServer, naga: SeatHandle, target: SeatHandle) {
+    s.hero(naga).cast_on(Ab::ENSNARE, target);
+    s.wait_until(secs(0.6), "Ensnare net in flight", |s| {
+        has_ensnare_net(s, naga)
+    });
 }
 
 #[test]
 fn naga_siren_l1_stats_and_eelskin_evasion_and_break() {
-    let (mut s, [naga, foe]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 250);
-    s.hold_and_disarm_all(&[naga, foe], secs(20.0));
-
+    let (mut s, [naga, _]) = naga_p(1, &[], 250);
     let base_evasion = {
         let v = s.view(naga);
-        assert_eq!(v.move_speed, Fixed::from_int(330));
-        assert_eq!(v.attack_range, Fixed::from_int(150));
-        assert_eq!(v.attack_damage_min, 45);
-        assert_eq!(v.attack_damage_max, 47);
-        assert!(
-            v.evasion > Fixed::ZERO,
-            "Eelskin innate grants base evasion"
+        assert_eq!(
+            (v.move_speed, v.attack_range),
+            (Fixed::from_int(330), Fixed::from_int(150))
         );
+        assert_eq!((v.attack_damage_min, v.attack_damage_max), (45, 47));
+        assert!(v.evasion > Fixed::ZERO, "Eelskin grants base evasion");
         v.evasion
     };
 
-    // Mirror Image spawns 3 nearby illusions -> Eelskin grants higher evasion.
-    s.hero(naga).level(15).learn(AbilityId::MIRROR_IMAGE, 1);
-    s.hero(naga).cast(AbilityId::MIRROR_IMAGE).until_cast();
-    s.wait_until(secs(1.2), "3 Mirror Image illusions spawn", |s| {
-        naga_illusions(s, naga).len() == 3
-    });
+    s.hero(naga).level(15).learn(Ab::MIRROR_IMAGE, 1);
+    assert_eq!(mirror_image(&mut s, naga).len(), 3);
     let ev_with_illusions = s.view(naga).evasion;
-    assert!(s.view(naga).has_effect(EffectId::NAGA_EELSKIN));
+    s.expect_effect(naga, Ef::NAGA_EELSKIN);
     assert!(ev_with_illusions > base_evasion);
 
-    // L15L talent (slot 2) increases Eelskin evasion per Naga (+3%).
     s.hero(naga).talent(TalentSlot(2));
     s.advance(secs(0.1));
-    assert!(
-        s.view(naga).evasion > ev_with_illusions,
-        "L15L talent raises Eelskin evasion"
-    );
+    assert!(s.view(naga).evasion > ev_with_illusions);
 
-    // Break suppresses Eelskin; once Break expires it returns.
-    s.apply_silver_edge_break(naga);
+    s.break_passives(naga, secs(4.0));
     s.advance(secs(0.1));
-    assert!(!s.view(naga).has_effect(EffectId::NAGA_EELSKIN));
-    s.wait_for_status_end(naga, StatusFlags::BROKEN, secs(6.0));
-    s.wait_for_effect(naga, EffectId::NAGA_EELSKIN, secs(0.5));
+    s.expect_no_effect(naga, Ef::NAGA_EELSKIN);
+    s.wait_status_end(naga, Sf::BROKEN);
+    s.wait_effect(naga, Ef::NAGA_EELSKIN);
 }
 
 #[test]
 fn naga_siren_mirror_image_dispel_split_cap_and_talents() {
-    let (mut s, [naga, foe]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 300);
-    s.hero(naga).level(25).learn(AbilityId::MIRROR_IMAGE, 1);
-    s.hold_and_disarm_all(&[naga, foe], secs(20.0));
-
-    // Mirror Image applies a basic dispel and brief invulnerability during split, spawning 3 illusions.
-    s.hero(foe).item(ItemId::DIFFUSAL_BLADE);
+    let (mut s, [naga, foe]) = naga_p(25, &[(Ab::MIRROR_IMAGE, 1)], 300);
     s.hero(foe)
+        .item(ItemId::DIFFUSAL_BLADE)
         .use_item_on(ItemId::DIFFUSAL_BLADE, naga)
         .until_completed();
-    assert!(s.view(naga).has_effect(EffectId::DIFFUSAL_BLADE_SLOW));
+    s.expect_effect(naga, Ef::DIFFUSAL_BLADE_SLOW);
 
-    s.hero(naga).cast(AbilityId::MIRROR_IMAGE);
-    s.wait_for_effect(naga, EffectId::MIRROR_IMAGE_INVULN, secs(0.8));
-    assert!(!s.view(naga).has_effect(EffectId::DIFFUSAL_BLADE_SLOW));
-    s.wait_for_effect_end(naga, EffectId::MIRROR_IMAGE_INVULN, secs(1.0));
+    s.hero(naga).cast(Ab::MIRROR_IMAGE);
+    s.wait_effect(naga, Ef::MIRROR_IMAGE_INVULN);
+    s.expect_no_effect(naga, Ef::DIFFUSAL_BLADE_SLOW);
+    s.wait_effect_end(naga, Ef::MIRROR_IMAGE_INVULN);
     let ills1 = naga_illusions(&s, naga);
-    assert_eq!(ills1.len(), 3, "base Mirror Image spawns 3 illusions");
+    assert_eq!(ills1.len(), 3);
 
-    // Measure illusion attack damage at rank 1 (25% outgoing) vs with L15R (+10% -> 35%).
-    s.hero(foe).item("item_heart");
-    let ill1 = ills1[0];
-    let foe_pos = s.view(foe).pos;
-    s.unit(ill1).at(foe_pos - Vec2::from_ints(120, 0)).hold();
-    for &extra in &ills1[1..] {
-        s.unit(extra)
-            .at(ARENA_WEST + Vec2::from_ints(-600, 0))
-            .hold();
-    }
-    let m1 = s.checkpoint();
-    s.unit(ill1).attack(foe);
-    s.wait_until(secs(2.0), "base illusion hits foe", |s| {
-        s.events_for(naga)
-            .since(m1)
-            .damaged(foe)
-            .by_attack()
-            .count()
-            >= 1
-    });
-    s.unit(ill1).hold();
-    let dmg_base = s
-        .events_for(naga)
-        .since(m1)
-        .damaged(foe)
-        .by_attack()
-        .amounts()[0];
+    s.hero(foe).item(ItemId::HEART);
+    let hit_first = |s: &mut TestServer, ills: &[UnitHandle]| {
+        let foe_pos = s.view(foe).pos;
+        s.unit(ills[0]).at(foe_pos - Vec2::from_ints(120, 0)).hold();
+        for &extra in &ills[1..] {
+            s.unit(extra).at(arena_east(-600)).hold();
+        }
+        hit_dmg(s, naga, ills[0], foe)
+    };
+    let dmg_base = hit_first(&mut s, &ills1);
 
     // L15R (+10% outgoing dmg) & L25R (+1 illusion -> 4 illusions).
     s.hero(naga)
         .talent(TalentSlot(3))
         .talent(TalentSlot(7))
         .refresh_hero(true, true);
-    s.hero(naga).cast(AbilityId::MIRROR_IMAGE).until_cast();
-    s.wait_for_effect_end(naga, EffectId::MIRROR_IMAGE_INVULN, secs(1.2));
-    let ills2 = naga_illusions(&s, naga);
-    assert_eq!(ills2.len(), 4, "L25R talent spawns 4 illusions");
-
-    let ill2 = ills2[0];
-    let foe_pos2 = s.view(foe).pos;
-    s.unit(ill2).at(foe_pos2 - Vec2::from_ints(120, 0)).hold();
-    for &extra in &ills2[1..] {
-        s.unit(extra)
-            .at(ARENA_WEST + Vec2::from_ints(-600, 0))
-            .hold();
-    }
-    let m2 = s.checkpoint();
-    s.unit(ill2).attack(foe);
-    s.wait_until(secs(2.0), "talented illusion hits foe", |s| {
-        s.events_for(naga)
-            .since(m2)
-            .damaged(foe)
-            .by_attack()
-            .count()
-            >= 1
-    });
-    let dmg_tal = s
-        .events_for(naga)
-        .since(m2)
-        .damaged(foe)
-        .by_attack()
-        .amounts()[0];
-    assert!(
-        dmg_tal > dmg_base,
-        "L15R +10% outgoing damage increases illusion attack damage ({dmg_base} -> {dmg_tal})"
-    );
+    let ills2 = mirror_image(&mut s, naga);
+    assert_eq!(ills2.len(), 4);
+    assert!(hit_first(&mut s, &ills2) > dmg_base);
 }
 
 #[test]
-fn naga_siren_ensnare_root_bkb_dormant_scepter_pierce_break_and_linkens() {
-    let (mut s, [naga, foe]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 450);
-    s.hero(naga).level(10).learn(AbilityId::ENSNARE, 1);
-    s.hold_and_disarm_all(&[naga, foe], secs(25.0));
+fn naga_siren_ensnare_root_bkb_dormant_scepter_pierce_and_break() {
+    let (mut s, [naga, foe]) = naga_p(10, &[(Ab::ENSNARE, 1)], 450);
 
     // Reel In is linked to Ensnare: cannot be leveled directly, syncs to level 1.
-    assert_eq!(
-        s.view(naga).ability(AbilityId::REEL_IN).learnable,
-        Some(false)
-    );
-    assert_eq!(s.view(naga).ability(AbilityId::REEL_IN).level, Some(1));
+    assert_eq!(s.view(naga).ability(Ab::REEL_IN).learnable, Some(false));
+    assert_eq!(s.view(naga).ability_level(Ab::REEL_IN), Some(1));
 
     // Non-Scepter Ensnare: BKB popped mid-flight keeps debuff dormant (not rooted).
     s.hero(foe).item("item_black_king_bar");
-    s.hero(naga).cast_on(AbilityId::ENSNARE, foe);
-    s.wait_until(secs(0.6), "Ensnare net in flight", |s| {
-        s.view_of(naga)
-            .projectiles
-            .iter()
-            .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ENSNARE)))
-    });
-    s.hero(foe)
-        .use_item("item_black_king_bar")
-        .until_completed();
-    s.wait_for_effect(foe, EffectId::ENSNARE, secs(1.2));
-    assert!(
-        !s.view(foe).is_rooted(),
-        "BKB suppresses non-Scepter Ensnare"
-    );
+    cast_ensnare_in_flight(&mut s, naga, foe);
+    s.activate_bkb(foe);
+    s.wait_effect(foe, Ef::ENSNARE);
+    s.expect_no_status(foe, Sf::ROOTED);
 
-    // Scepter: +50% cast range (500 -> 750), pierces BKB, and applies Break!
+    // Scepter: +50% cast range (500 -> 750), pierces BKB, and applies Break.
     s.hero(naga).scepter().hold().refresh_hero(true, true);
     let naga_pos = s.view(naga).pos;
     s.hero(foe).at(naga_pos + Vec2::from_ints(700, 0)).hold();
-    s.hero(naga).cast_on(AbilityId::ENSNARE, foe).until_cast();
-    assert_eq!(
-        s.view(naga).pos,
-        naga_pos,
-        "Scepter +50% cast range lets Naga cast Ensnare at 700u without walking"
-    );
-    s.wait_for_status(foe, StatusFlags::ROOTED, secs(1.2));
-    assert!(s.view(foe).is_broken(), "Scepter Ensnare applies Break");
+    s.hero(naga).cast_on(Ab::ENSNARE, foe).until_cast();
+    assert_eq!(s.view(naga).pos, naga_pos);
+    s.wait_status(foe, Sf::ROOTED);
+    s.expect_status(foe, Sf::BROKEN);
+}
 
-    // Linken's Sphere blocks Ensnare on impact.
-    let (mut s2, [n2, f2]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 400);
-    s2.hero(n2).level(6).learn(AbilityId::ENSNARE, 1);
-    s2.hero(f2).item(ItemId::LINKENS_SPHERE);
-    s2.hold_and_disarm_all(&[n2, f2], secs(10.0));
-    s2.hero(n2).cast_on(AbilityId::ENSNARE, f2).until_cast();
-    s2.advance(secs(1.0));
-    assert!(!s2.view(f2).has_effect(EffectId::ENSNARE));
+#[test]
+fn naga_siren_ensnare_blocked_by_linkens_sphere() {
+    let (mut s, [naga, foe]) = naga_p(6, &[(Ab::ENSNARE, 1)], 400);
+    s.hero(foe).item(ItemId::LINKENS_SPHERE);
+    s.hero(naga).cast_on(Ab::ENSNARE, foe).until_cast();
+    s.advance(secs(1.0));
+    s.expect_no_effect(foe, Ef::ENSNARE);
 }
 
 #[test]
 fn naga_siren_reel_in_pulls_ensnared_enemy_and_talent_speed() {
     let measure_pull = |talent: bool| {
-        let (mut s, [naga, foe]) =
-            TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 500);
-        s.hero(naga).level(10).learn(AbilityId::ENSNARE, 1);
+        let (mut s, [naga, foe]) = naga_p(10, &[(Ab::ENSNARE, 1)], 500);
         if talent {
-            s.hero(naga).talent(TalentSlot(1)); // L10R: +125 pull_strength
+            s.hero(naga).talent(TalentSlot(1));
         }
-        s.hold_and_disarm_all(&[naga, foe], secs(15.0));
 
         // Cannot channel Reel In when no enemy is ensnared.
-        let _ = s.hero(naga).try_cast(AbilityId::REEL_IN);
+        let _ = s.hero(naga).try_cast(Ab::REEL_IN);
         s.advance(secs(0.15));
         assert!(s.view(naga).channel.is_none());
 
-        s.hero(naga).cast_on(AbilityId::ENSNARE, foe).until_cast();
-        s.wait_for_effect(foe, EffectId::ENSNARE, secs(1.2));
+        s.hero(naga)
+            .cast_on(Ab::ENSNARE, foe)
+            .until_effect(foe, Ef::ENSNARE);
         let x0 = s.view(foe).pos.x;
-        s.hero(naga).cast(AbilityId::REEL_IN).until_cast();
+        s.hero(naga).cast(Ab::REEL_IN).until_cast();
         s.advance(ms(667));
         x0 - s.view(foe).pos.x
     };
-    let pulled_base = measure_pull(false);
-    let pulled_tal = measure_pull(true);
-    // 200 u/s vs 325 u/s over ~0.667s (accounting for 0.1s cast/turn): talent pulls >50% farther!
+    let (pulled_base, pulled_tal) = (measure_pull(false), measure_pull(true));
     assert_fixed_near(
         pulled_base,
         Fixed::from_int(133),
@@ -255,187 +192,126 @@ fn naga_siren_reel_in_pulls_ensnared_enemy_and_talent_speed() {
         Fixed::from_int(25),
         "L10R Reel In pull",
     );
-    assert!(
-        pulled_tal > pulled_base + Fixed::from_int(50),
-        "L10R Reel In pulls significantly farther ({pulled_tal} vs {pulled_base})"
-    );
+    assert!(pulled_tal > pulled_base + Fixed::from_int(50));
 }
 
 #[test]
 fn naga_siren_rip_tide_illusion_hits_proc_once_at_each_origin_with_bkb() {
-    let (mut s, [naga, foe, distant]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::NAGA_SIREN)
-                .at(ARENA_WEST)
-                .level(10)
-                .learn(AbilityId::MIRROR_IMAGE, 1)
-                .learn(AbilityId::RIP_TIDE, 1)
-                .item("item_hyperstone"),
-            SeatSpec::dire(HeroId::PUDGE)
-                .at(ARENA_WEST + Vec2::from_ints(140, 0))
-                .item("item_heart"),
-            SeatSpec::dire(HeroId::PUDGE)
-                .at(ARENA_WEST + Vec2::from_ints(900, 0))
-                .item("item_black_king_bar"),
-        ])
-        .build();
-    s.hero(foe).control(foe, ControlKind::Disarm, secs(20.0));
-    s.hero(distant)
-        .control(distant, ControlKind::Disarm, secs(20.0));
+    let (mut s, [naga, foe, distant]) = arena_facing([
+        rad(
+            HeroId::NAGA_SIREN,
+            10,
+            &[(Ab::MIRROR_IMAGE, 1), (Ab::RIP_TIDE, 1)],
+        )
+        .item("item_hyperstone"),
+        Seat::dire(HeroId::PUDGE).east(140).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .east(900)
+            .item("item_black_king_bar"),
+    ]);
+    s.disarm_all(&[foe, distant], secs(20.0));
 
-    s.hero(naga).cast(AbilityId::MIRROR_IMAGE).until_cast();
-    s.wait_for_effect_end(naga, EffectId::MIRROR_IMAGE_INVULN, secs(1.2));
-    let ills = naga_illusions(&s, naga);
+    let ills = mirror_image(&mut s, naga);
     assert_eq!(ills.len(), 3);
-    // Park illusion 0 beside BKB'd distant Pudge; illusions 1 & 2 stay away so Naga's own hits proc cleanly.
     s.unit(ills[0])
-        .at(ARENA_WEST + Vec2::from_ints(800, 0))
-        .hold();
-    s.unit(ills[0])
-        .control(ills[0], ControlKind::Disarm, secs(20.0));
+        .at(arena_east(800))
+        .hold()
+        .disarm_self(secs(20.0));
     for &extra in &ills[1..] {
-        s.unit(extra)
-            .at(ARENA_WEST + Vec2::from_ints(-600, 0))
-            .hold();
+        s.unit(extra).at(arena_east(-600)).hold();
     }
-    s.hero(distant)
-        .use_item("item_black_king_bar")
-        .until_completed();
+    s.activate_bkb(distant);
     let armor0 = s.view(distant).armor;
 
-    let mark = s.checkpoint();
-    s.hero(naga).attack(foe);
-    s.wait_for_effect(foe, EffectId::RIP_TIDE, secs(8.0));
-    s.hero(naga).hold();
-
-    // Rank 1 Rip Tide 30 Magical through 27% MR -> 22 on foe, and 9 on BKB'd distant via illusion 0!
-    assert!(s.view(distant).has_effect(EffectId::RIP_TIDE));
+    let log = s.measure(naga, |s| {
+        s.hero(naga).attack(foe);
+        s.wait_effect(foe, Ef::RIP_TIDE);
+        s.hero(naga).hold();
+    });
+    // Rank 1 Rip Tide 30 Magical through 27% MR -> 22 on foe, 9 on BKB'd distant via illusion 0.
+    assert_eq!(log.damaged(foe).by_ability(Ab::RIP_TIDE).amounts()[0], 22);
     assert_eq!(
-        s.events_for(naga)
-            .since(mark)
-            .damaged(foe)
-            .by(Inflictor::Ability(AbilityId::RIP_TIDE))
-            .amounts()[0],
-        22
-    );
-    assert_eq!(
-        s.events_for(naga)
-            .since(mark)
-            .damaged(distant)
-            .by(Inflictor::Ability(AbilityId::RIP_TIDE))
-            .amounts()[0],
+        log.damaged(distant).by_ability(Ab::RIP_TIDE).amounts()[0],
         9
     );
-    assert_eq!(
-        s.view(distant).armor,
-        armor0,
-        "BKB suppresses Rip Tide armor reduction"
-    );
-    // Verify armor drops if Rip Tide lands right before BKB ends (short SpellImmunity test):
-    s.wait_for_status_end(distant, StatusFlags::DEBUFF_IMMUNE, secs(10.0));
-    s.wait_for_effect_end(distant, EffectId::RIP_TIDE, secs(6.0));
+    s.expect_effect(distant, Ef::RIP_TIDE);
+    assert_eq!(s.view(distant).armor, armor0);
+
+    // Dormant Rip Tide armor loss activates after short immunity ends.
+    s.wait_status_end(distant, Sf::DEBUFF_IMMUNE);
+    s.wait_effect_end(distant, Ef::RIP_TIDE);
     s.hero(distant).spell_immune(secs(1.0));
     let armor1 = s.view(distant).armor;
     s.hero(naga).attack(foe);
-    s.wait_for_effect(distant, EffectId::RIP_TIDE, secs(8.0));
+    s.wait_effect(distant, Ef::RIP_TIDE);
     s.hero(naga).hold();
     assert_eq!(s.view(distant).armor, armor1);
-    s.wait_for_status_end(distant, StatusFlags::DEBUFF_IMMUNE, secs(2.0));
-    assert!(
-        s.view(distant).armor < armor1,
-        "dormant Rip Tide armor loss activates after immunity ends"
-    );
+    s.wait_status_end(distant, Sf::DEBUFF_IMMUNE);
+    assert!(s.view(distant).armor < armor1);
 }
 
 #[test]
 fn naga_siren_song_of_the_siren_sleep_heal_shard_cancel_and_reset() {
-    let (mut s, [naga, foe]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 400);
-    s.hero(naga)
-        .level(20)
-        .learn(AbilityId::MIRROR_IMAGE, 1)
-        .learn(AbilityId::SONG_OF_THE_SIREN, 1)
-        .shard();
-    s.hold_and_disarm_all(&[naga, foe], secs(25.0));
-
-    // Hurt Naga & spend mana so Song + Shard HP/mana regen are observable.
+    let (mut s, [naga, foe]) = naga_p(
+        20,
+        &[(Ab::MIRROR_IMAGE, 1), (Ab::SONG_OF_THE_SIREN, 1)],
+        400,
+    );
+    s.hero(naga).shard();
     s.hero(foe).damage_on(naga, 800, DamageKind::Pure);
-    s.hero(naga).cast(AbilityId::MIRROR_IMAGE).until_cast();
-    s.wait_for_effect_end(naga, EffectId::MIRROR_IMAGE_INVULN, secs(1.2));
-    s.hero(naga).cast(AbilityId::SONG_OF_THE_SIREN).until_cast();
-    s.wait_for_effect(foe, EffectId::SONG_OF_THE_SIREN, secs(0.5));
-    assert!(s.view(naga).has_effect(EffectId::SONG_OF_THE_SIREN_AURA));
-    assert!(s.view(foe).is_stunned() && s.view(foe).is_invulnerable());
+    mirror_image(&mut s, naga);
+    s.hero(naga)
+        .cast(Ab::SONG_OF_THE_SIREN)
+        .until_effect(foe, Ef::SONG_OF_THE_SIREN);
+    s.expect_effect(naga, Ef::SONG_OF_THE_SIREN_AURA);
+    s.expect_status(foe, Sf::STUNNED);
+    s.expect_status(foe, Sf::INVULNERABLE);
     assert_eq!(
-        s.view(naga)
-            .ability(AbilityId::SONG_OF_THE_SIREN_CANCEL)
-            .learnable,
+        s.view(naga).ability(Ab::SONG_OF_THE_SIREN_CANCEL).learnable,
         Some(false)
     );
 
-    let hp_mid = s.view(naga).hp;
-    let mp_mid = s.view(naga).mana;
+    let (hp_mid, mp_mid) = (s.view(naga).hp, s.view(naga).mana);
     s.advance(secs(1.2));
-    assert!(s.view(foe).is_stunned() && s.view(foe).is_invulnerable());
-    assert!(s.view(naga).hp > hp_mid + 30, "Song heals ally HP");
-    assert!(
-        s.view(naga).mana > mp_mid + 15,
-        "Shard Song restores ally mana"
-    );
+    s.expect_status(foe, Sf::STUNNED);
+    s.expect_status(foe, Sf::INVULNERABLE);
+    assert!(s.view(naga).hp > hp_mid + 30);
+    assert!(s.view(naga).mana > mp_mid + 15);
 
-    // Cancel ends aura immediately and sleep after 0.4s linger.
-    s.hero(naga)
-        .cast(AbilityId::SONG_OF_THE_SIREN_CANCEL)
-        .until_cast();
-    assert!(!s.view(naga).has_effect(EffectId::SONG_OF_THE_SIREN_AURA));
-    s.wait_for_effect_end(foe, EffectId::SONG_OF_THE_SIREN, secs(0.8));
+    s.hero(naga).cast(Ab::SONG_OF_THE_SIREN_CANCEL).until_cast();
+    s.expect_no_effect(naga, Ef::SONG_OF_THE_SIREN_AURA);
+    s.wait_effect_end(foe, Ef::SONG_OF_THE_SIREN);
 
-    // L20R talent (slot 5) reduces Song CD by 25s.
-    let cd_before = s
-        .view(naga)
-        .ability_cooldown_remaining(AbilityId::SONG_OF_THE_SIREN);
-    s.hero(naga).talent(TalentSlot(5)).refresh_hero(true, true);
-    s.hero(naga).cast(AbilityId::SONG_OF_THE_SIREN).until_cast();
-    let cd_after = s
-        .view(naga)
-        .ability_cooldown_remaining(AbilityId::SONG_OF_THE_SIREN_CANCEL);
-    let _ = (cd_before, cd_after);
-    // Cancel and inspect Song's own cooldown (160s -> 135s at L1).
+    // L20R talent (slot 5) reduces L1 Song CD from 160s to 135s.
     s.hero(naga)
-        .cast(AbilityId::SONG_OF_THE_SIREN_CANCEL)
+        .talent(TalentSlot(5))
+        .refresh_hero(true, true)
+        .cast(Ab::SONG_OF_THE_SIREN)
+        .until_cast()
+        .cast(Ab::SONG_OF_THE_SIREN_CANCEL)
         .until_cast();
     assert_duration_approx(
         s.view(naga)
-            .ability_cooldown_remaining(AbilityId::SONG_OF_THE_SIREN),
+            .ability_cooldown_remaining(Ab::SONG_OF_THE_SIREN),
         secs(135.0),
         secs(1.5),
         "L20R reduces L1 Song CD from 160s to 135s",
     );
 
-    // ResetHero cleans up illusions cleanly.
     s.hero(naga).reset_hero();
     assert!(naga_illusions(&s, naga).is_empty());
 }
 
 #[test]
 fn song_of_the_siren_heals_every_third_tick_from_the_one_after_the_cast() {
-    let (mut s, [naga, foe]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 400);
-    s.hero(naga)
-        .level(20)
-        .learn(AbilityId::SONG_OF_THE_SIREN, 3);
-    s.hold_and_disarm_all(&[naga, foe], secs(15.0));
+    let (mut s, [naga, foe]) = naga_p(20, &[(Ab::SONG_OF_THE_SIREN, 3)], 400);
     s.hero(foe).damage_on(naga, 1000, DamageKind::Pure);
     let max_hp = s.view(naga).max_hp;
 
-    s.hero(naga).cast(AbilityId::SONG_OF_THE_SIREN).until_cast();
-    assert!(s.view(naga).has_effect(EffectId::SONG_OF_THE_SIREN_AURA));
+    s.hero(naga).cast(Ab::SONG_OF_THE_SIREN).until_cast();
+    s.expect_effect(naga, Ef::SONG_OF_THE_SIREN_AURA);
     let hp0 = s.view(naga).hp;
-    // Over 1.0s (10 beats at 0.1s cadence), L3 Song heals 5% max HP/s + natural regen.
-    let mut beats = 0;
-    let mut prev = hp0;
+    let (mut beats, mut prev) = (0, hp0);
     for _ in 0..10 {
         s.advance(ms(100));
         let now = s.view(naga).hp;
@@ -444,215 +320,119 @@ fn song_of_the_siren_heals_every_third_tick_from_the_one_after_the_cast() {
         }
         prev = now;
     }
-    assert_eq!(beats, 10, "Song heals on all ten 0.1s beats per second");
-    let expected = max_hp * 35 / 1000;
-    assert!(
-        s.view(naga).hp - hp0 >= expected,
-        "1s of L3 Song heals >= 3.5% max HP ({expected}), healed {}",
-        s.view(naga).hp - hp0
-    );
+    assert_eq!(beats, 10);
+    assert!(s.view(naga).hp - hp0 >= max_hp * 35 / 1000);
 }
 
 #[test]
 fn naga_siren_song_starts_sleep_when_bkb_ends_and_accepts_ensnare_orders() {
-    let (mut s, [naga, foe]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 250);
-    s.hero(naga)
-        .level(12)
-        .learn(AbilityId::ENSNARE, 1)
-        .learn(AbilityId::SONG_OF_THE_SIREN, 1);
-    s.hold_and_disarm_all(&[naga, foe], secs(20.0));
+    let (mut s, [naga, foe]) = naga_p(12, &[(Ab::ENSNARE, 1), (Ab::SONG_OF_THE_SIREN, 1)], 250);
 
-    // Short immunity ends during active Song -> foe falls asleep, and Ensnare is legal on Song-slept foe!
     s.hero(foe).spell_immune(secs(2.0));
-    s.hero(naga).cast(AbilityId::SONG_OF_THE_SIREN).until_cast();
-    assert!(s.view(foe).is_debuff_immune() && !s.view(foe).is_stunned());
+    s.hero(naga).cast(Ab::SONG_OF_THE_SIREN).until_cast();
+    s.expect_status(foe, Sf::DEBUFF_IMMUNE);
+    s.expect_no_status(foe, Sf::STUNNED);
 
-    s.wait_for_status_end(foe, StatusFlags::DEBUFF_IMMUNE, secs(2.5));
-    s.wait_for_status(foe, StatusFlags::STUNNED, secs(0.5));
+    s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
+    s.wait_status(foe, Sf::STUNNED);
 
-    let slot = s.view(naga).ability_slot(AbilityId::ENSNARE);
-    let foe_wire = s.entity_of(naga, foe).expect("foe visible to naga");
     let cast = Order::Cast {
-        slot,
-        target: Target::Unit(foe_wire),
+        slot: s.view(naga).ability_slot(Ab::ENSNARE),
+        target: Target::Unit(s.entity_of(naga, foe).expect("foe visible")),
     };
     let (client_verdict, wire_res) = s.order_parity(naga, None, cast, false);
-    assert_eq!(
-        wire_res,
-        Ok(()),
-        "server accepts Ensnare on Song-slept enemy"
-    );
-    assert!(
-        client_verdict.is_ok(),
-        "client order_legality matches server"
-    );
+    assert_eq!(wire_res, Ok(()));
+    assert!(client_verdict.is_ok());
 
-    s.hero(naga).cast_on(AbilityId::ENSNARE, foe).until_cast();
-    s.wait_for_status(foe, StatusFlags::ROOTED, secs(1.0));
-    s.hero(naga)
-        .cast(AbilityId::SONG_OF_THE_SIREN_CANCEL)
-        .until_cast();
-    s.wait_for_status_end(foe, StatusFlags::STUNNED, secs(0.8));
-    assert!(
-        s.view(foe).is_rooted(),
-        "Ensnare root persists after Song ends"
-    );
+    s.hero(naga).cast_on(Ab::ENSNARE, foe).until_cast();
+    s.wait_status(foe, Sf::ROOTED);
+    s.hero(naga).cast(Ab::SONG_OF_THE_SIREN_CANCEL).until_cast();
+    s.wait_status_end(foe, Sf::STUNNED);
+    s.expect_status(foe, Sf::ROOTED);
 }
 
 #[test]
 fn naga_siren_song_keeps_independent_sources_and_death_releases_the_casters_only() {
-    let (mut s, [naga1, foe, naga2]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::NAGA_SIREN)
-                .at(ARENA_WEST)
-                .level(12)
-                .learn(AbilityId::SONG_OF_THE_SIREN, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(250, 0)),
-            SeatSpec::radiant(HeroId::NAGA_SIREN)
-                .at(ARENA_WEST + Vec2::from_ints(0, 100))
-                .level(12)
-                .learn(AbilityId::SONG_OF_THE_SIREN, 1),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[naga1, foe, naga2], secs(20.0));
+    let (mut s, [naga1, foe, naga2]) = TestServer::arena([
+        rad(HeroId::NAGA_SIREN, 12, &[(Ab::SONG_OF_THE_SIREN, 1)]),
+        Seat::dire(HeroId::PUDGE).east(250),
+        rad(HeroId::NAGA_SIREN, 12, &[(Ab::SONG_OF_THE_SIREN, 1)]).offset(0, 100),
+    ])
+    .passive()
+    .build();
 
-    s.hero(naga1).cast(AbilityId::SONG_OF_THE_SIREN);
-    s.hero(naga2)
-        .cast(AbilityId::SONG_OF_THE_SIREN)
-        .until_cast();
-    s.wait_until(
-        secs(1.0),
-        "both Songs apply independent sleep modifiers",
-        |s| s.view(foe).effect_count(EffectId::SONG_OF_THE_SIREN) == 2,
-    );
-
-    // Killing naga1 releases only naga1's sleep instance after 0.4s linger; naga2 keeps foe asleep.
-    s.hero(naga1).suicide();
-    s.wait_for_death(naga1, secs(1.0));
-    s.wait_until(secs(0.8), "naga1 sleep instance fades", |s| {
-        s.view(foe).effect_count(EffectId::SONG_OF_THE_SIREN) == 1
+    s.hero(naga1).cast(Ab::SONG_OF_THE_SIREN);
+    s.hero(naga2).cast(Ab::SONG_OF_THE_SIREN).until_cast();
+    s.wait_until(secs(1.0), "both Songs apply sleep", |s| {
+        s.view(foe).effect_count(Ef::SONG_OF_THE_SIREN) == 2
     });
-    assert!(s.view(foe).is_stunned());
+
+    s.hero(naga1).suicide();
+    s.wait_death(naga1);
+    s.wait_until(secs(0.8), "naga1 sleep instance fades", |s| {
+        s.view(foe).effect_count(Ef::SONG_OF_THE_SIREN) == 1
+    });
+    s.expect_status(foe, Sf::STUNNED);
 
     s.hero(naga2)
-        .cast(AbilityId::SONG_OF_THE_SIREN_CANCEL)
+        .cast(Ab::SONG_OF_THE_SIREN_CANCEL)
         .until_cast();
-    s.wait_for_effect_end(foe, EffectId::SONG_OF_THE_SIREN, secs(0.8));
-    assert!(!s.view(foe).is_invulnerable());
+    s.wait_effect_end(foe, Ef::SONG_OF_THE_SIREN);
+    s.expect_no_status(foe, Sf::INVULNERABLE);
 }
 
 #[test]
 fn naga_siren_lotus_reflects_ensnare_at_impact_without_blocking_it() {
-    let (mut s, [naga, foe]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 450);
-    s.hero(naga).level(6).learn(AbilityId::ENSNARE, 1);
+    let (mut s, [naga, foe]) = naga_p(6, &[(Ab::ENSNARE, 1)], 450);
     s.hero(foe).item(ItemId::LOTUS_ORB);
-    s.hold_and_disarm_all(&[naga, foe], secs(15.0));
 
-    s.hero(naga).cast_on(AbilityId::ENSNARE, foe);
-    s.wait_until(secs(0.6), "Ensnare net in flight", |s| {
-        s.view_of(naga)
-            .projectiles
-            .iter()
-            .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ENSNARE)))
-    });
-    s.hero(foe)
-        .use_item_on(ItemId::LOTUS_ORB, foe)
-        .until_completed();
-    s.wait_for_status(foe, StatusFlags::ROOTED, secs(1.2));
-    s.wait_for_effect(naga, EffectId::ENSNARE, secs(1.2));
+    cast_ensnare_in_flight(&mut s, naga, foe);
+    s.activate_lotus(foe);
+    s.wait_status(foe, Sf::ROOTED);
+    s.wait_effect(naga, Ef::ENSNARE);
     assert_eq!(
-        s.view(naga)
-            .effect(EffectId::ENSNARE)
-            .and_then(|e| e.caster),
+        s.view(naga).effect(Ef::ENSNARE).and_then(|e| e.caster),
         s.entity_of(naga, foe)
     );
 }
 
 #[test]
 fn naga_siren_counterspell_reflects_ensnare_into_debuff_immunity() {
-    let (mut s, [naga, am]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, HeroId::ANTIMAGE, 430);
-    s.hero(naga)
-        .level(6)
-        .learn(AbilityId::ENSNARE, 1)
-        .item("item_black_king_bar");
-    s.hero(am).level(6).learn(AbilityId::COUNTERSPELL, 1);
-    s.hold_and_disarm_all(&[naga, am], secs(15.0));
+    let (mut s, [naga, am]) = arena_passive([
+        rad(HeroId::NAGA_SIREN, 6, &[(Ab::ENSNARE, 1)]).item("item_black_king_bar"),
+        dire(HeroId::ANTIMAGE, 430, 6, &[(Ab::COUNTERSPELL, 1)]),
+    ]);
 
-    s.hero(naga).cast_on(AbilityId::ENSNARE, am);
-    s.wait_until(secs(0.6), "Ensnare net in flight", |s| {
-        s.view_of(naga)
-            .projectiles
-            .iter()
-            .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ENSNARE)))
-    });
-    s.hero(am).cast(AbilityId::COUNTERSPELL).until_cast();
-    s.hero(naga)
-        .use_item("item_black_king_bar")
-        .until_completed();
-    s.wait_for_effect(naga, EffectId::ENSNARE, secs(1.2));
-    assert!(!s.view(am).has_effect(EffectId::ENSNARE));
-    assert!(
-        !s.view(naga).is_rooted(),
-        "reflected Ensnare stays dormant during BKB"
-    );
+    cast_ensnare_in_flight(&mut s, naga, am);
+    s.hero(am).cast(Ab::COUNTERSPELL).until_cast();
+    s.activate_bkb(naga);
+    s.wait_effect(naga, Ef::ENSNARE);
+    s.expect_no_effect(am, Ef::ENSNARE);
+    s.expect_no_status(naga, Sf::ROOTED);
 }
 
 #[test]
 fn naga_siren_ensnare_disappears_from_enemy_view_when_its_target_enters_fog() {
-    let (mut s, [naga, foe]) = TestServer::builder()
-        .arena_defaults()
-        .all_vision(false)
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::NAGA_SIREN)
-                .at(ARENA_WEST)
-                .level(6)
-                .learn(AbilityId::ENSNARE, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(450, 0)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[naga, foe], secs(15.0));
+    let (mut s, [naga, foe]) = TestServer::arena([
+        rad(HeroId::NAGA_SIREN, 6, &[(Ab::ENSNARE, 1)]),
+        Seat::dire(HeroId::PUDGE).east(450),
+    ])
+    .all_vision(false)
+    .facing_each_other()
+    .passive()
+    .build();
 
-    let has_net = |s: &TestServer, viewer: SeatHandle| {
-        s.view_of(viewer)
-            .projectiles
-            .iter()
-            .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ENSNARE)))
-    };
-    s.hero(naga).cast_on(AbilityId::ENSNARE, foe);
-    s.wait_until(secs(0.6), "Ensnare net visible to Radiant", |s| {
-        has_net(s, naga)
-    });
-    // Move foe deep into Dire fog: Radiant no longer sees foe OR the tracking net; Dire still sees it.
+    cast_ensnare_in_flight(&mut s, naga, foe);
     s.hero(foe).at(Vec2::from_ints(12500, 12500)).hold();
     assert!(s.entity_of(naga, foe).is_none());
-    assert!(
-        !has_net(&s, naga),
-        "net disappears from Radiant view in fog"
-    );
-    assert!(has_net(&s, foe), "net remains visible to target's side");
+    assert!(!has_ensnare_net(&s, naga));
+    assert!(has_ensnare_net(&s, foe));
 }
 
 #[test]
 fn naga_siren_illusion_eelskin_keeps_its_source_private_and_clears_on_death() {
-    let (mut s, [naga, foe]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 250);
-    s.hero(naga).level(6).learn(AbilityId::MIRROR_IMAGE, 1);
-    s.hold_and_disarm_all(&[naga, foe], secs(15.0));
-
-    s.hero(naga).cast(AbilityId::MIRROR_IMAGE).until_cast();
-    s.wait_for_effect_end(naga, EffectId::MIRROR_IMAGE_INVULN, secs(1.2));
-    let ills = naga_illusions(&s, naga);
-    let image = ills[0];
-    // Keep only one illusion so surviving sibling illusions do not keep Eelskin alive after Naga dies.
-    for &extra in &ills[1..] {
-        s.hero(naga).destroy(extra);
-    }
-    s.wait_for_unit_effect(image, EffectId::NAGA_EELSKIN, secs(0.5));
+    let (mut s, [naga, foe]) = naga_p(6, &[(Ab::MIRROR_IMAGE, 1)], 250);
+    let image = single_illusion(&mut s, naga);
 
     let naga_id = s.view(naga).id;
     let dire_image_id = s
@@ -661,94 +441,49 @@ fn naga_siren_illusion_eelskin_keeps_its_source_private_and_clears_on_death() {
         .find(|u| u.hero == Some(HeroId::NAGA_SIREN) && Some(u.id) != s.entity_of(foe, naga))
         .expect("illusion visible to foe")
         .id;
-    let dire_caster = s
-        .view_of(foe)
-        .unit(dire_image_id)
-        .unwrap()
-        .effect(EffectId::NAGA_EELSKIN)
-        .unwrap()
-        .caster;
-    let rad_caster = s
-        .unit_view(image)
-        .effect(EffectId::NAGA_EELSKIN)
-        .unwrap()
-        .caster;
     assert_eq!(
-        dire_caster, None,
-        "Dire must not see illusion Eelskin caster"
+        s.view_of(foe)
+            .unit(dire_image_id)
+            .unwrap()
+            .effect(Ef::NAGA_EELSKIN)
+            .unwrap()
+            .caster,
+        None
     );
-    assert_eq!(rad_caster, Some(naga_id));
+    assert_eq!(
+        s.unit_view(image).effect(Ef::NAGA_EELSKIN).unwrap().caster,
+        Some(naga_id)
+    );
     let ev_with_naga = s.unit_view(image).evasion;
 
     s.hero(naga).suicide();
-    s.wait_for_death(naga, secs(1.0));
-    assert!(
-        s.try_unit_view(image).is_some(),
-        "illusion survives Naga's death"
-    );
-    assert!(
-        s.unit_view(image).evasion < ev_with_naga,
-        "Naga's death clears her Eelskin contribution from surviving illusion ({ev_with_naga} -> {})",
-        s.unit_view(image).evasion
-    );
+    s.wait_death(naga);
+    assert!(s.try_unit_view(image).is_some());
+    assert!(s.unit_view(image).evasion < ev_with_naga);
 }
 
 #[test]
 fn naga_siren_reincarnation_clears_source_effects_and_in_flight_ensnare() {
-    let (mut s, [naga, foe]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 450);
-    s.hero(naga)
-        .level(10)
-        .learn(AbilityId::MIRROR_IMAGE, 1)
-        .learn(AbilityId::ENSNARE, 1)
-        .item("item_aegis");
-    s.hold_and_disarm_all(&[naga, foe], secs(15.0));
-
-    s.hero(naga).cast(AbilityId::MIRROR_IMAGE).until_cast();
-    s.wait_for_effect_end(naga, EffectId::MIRROR_IMAGE_INVULN, secs(1.2));
-    let ills = naga_illusions(&s, naga);
-    let image = ills[0];
-    for &extra in &ills[1..] {
-        s.hero(naga).destroy(extra);
-    }
-    s.wait_for_unit_effect(image, EffectId::NAGA_EELSKIN, secs(0.5));
+    let (mut s, [naga, foe]) = naga_p(10, &[(Ab::MIRROR_IMAGE, 1), (Ab::ENSNARE, 1)], 450);
+    s.hero(naga).item("item_aegis");
+    let image = single_illusion(&mut s, naga);
     let ev_with_naga = s.unit_view(image).evasion;
 
-    s.hero(naga).cast_on(AbilityId::ENSNARE, foe);
-    s.wait_until(secs(0.6), "Ensnare net in flight", |s| {
-        s.view_of(naga)
-            .projectiles
-            .iter()
-            .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ENSNARE)))
-    });
-    // Trigger Aegis reincarnation: in-flight Ensnare clears and illusion loses Naga's Eelskin contribution.
+    cast_ensnare_in_flight(&mut s, naga, foe);
     s.hero(naga).suicide();
-    s.wait_for_death(naga, secs(1.0));
-    assert_eq!(s.player(naga).deaths, 0, "Aegis triggers reincarnation");
-    assert!(
-        !s.view_of(foe)
-            .projectiles
-            .iter()
-            .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ENSNARE))),
-        "in-flight Ensnare must clear on Aegis reincarnation"
-    );
-    assert!(
-        s.unit_view(image).evasion < ev_with_naga,
-        "Aegis reincarnation clears Naga's Eelskin contribution ({ev_with_naga} -> {})",
-        s.unit_view(image).evasion
-    );
+    s.wait_death(naga);
+    assert_eq!(s.player(naga).deaths, 0);
+    assert!(!has_ensnare_net(&s, foe));
+    assert!(s.unit_view(image).evasion < ev_with_naga);
 }
 
 #[test]
 fn naga_siren_reel_in_clamps_at_stop_distance_and_ends_the_channel() {
-    let (mut s, [naga, foe]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 160);
-    s.hero(naga).level(10).learn(AbilityId::ENSNARE, 1);
-    s.hold_and_disarm_all(&[naga, foe], secs(15.0));
-
-    s.hero(naga).cast_on(AbilityId::ENSNARE, foe).until_cast();
-    s.wait_for_effect(foe, EffectId::ENSNARE, secs(1.0));
-    s.hero(naga).cast(AbilityId::REEL_IN).until_cast();
+    let (mut s, [naga, foe]) = naga_p(10, &[(Ab::ENSNARE, 1)], 160);
+    s.hero(naga)
+        .cast_on(Ab::ENSNARE, foe)
+        .until_effect(foe, Ef::ENSNARE);
+    s.hero(naga).cast(Ab::REEL_IN).until_cast();
     s.wait_until(secs(1.2), "Reel In stops at 100u stop distance", |s| {
         s.view(naga).channel.is_none()
     });
@@ -757,158 +492,110 @@ fn naga_siren_reel_in_clamps_at_stop_distance_and_ends_the_channel() {
 
 #[test]
 fn naga_siren_ensnare_checks_for_invulnerability_again_on_impact() {
-    for item in ["item_manta", "item_cyclone"] {
-        let (mut s, [naga, foe]) =
-            TestServer::arena_duel_held(HeroId::NAGA_SIREN, bota_proto::HeroId::PUDGE, 450);
-        s.hero(naga).level(10).learn(AbilityId::ENSNARE, 1);
+    for item in [ItemId::MANTA, ItemId::CYCLONE] {
+        let (mut s, [naga, foe]) = naga_p(10, &[(Ab::ENSNARE, 1)], 450);
         s.hero(foe).item(item);
-        s.hold_and_disarm_all(&[naga, foe], secs(15.0));
-
-        s.hero(naga).cast_on(AbilityId::ENSNARE, foe);
-        s.wait_until(secs(0.6), "Ensnare net in flight", |s| {
-            s.view_of(naga)
-                .projectiles
-                .iter()
-                .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::ENSNARE)))
-        });
-        if item == "item_manta" {
-            s.hero(foe).use_item("item_manta").until_completed();
+        cast_ensnare_in_flight(&mut s, naga, foe);
+        if item == ItemId::MANTA {
+            s.hero(foe).use_item(item).until_completed();
         } else {
-            s.hero(foe)
-                .use_item_on("item_cyclone", foe)
-                .until_completed();
+            s.hero(foe).use_item_on(item, foe).until_completed();
         }
         s.advance(secs(0.6));
-        assert!(
-            !s.view(foe).has_effect(EffectId::ENSNARE),
-            "{item}: invulnerability at impact must avoid Ensnare"
-        );
+        s.expect_no_effect(foe, Ef::ENSNARE);
+    }
+}
+
+fn ensnare_channeling_cm(scepter_bkb: bool) {
+    let mut naga_seat = rad(HeroId::NAGA_SIREN, 12, &[(Ab::ENSNARE, 1)]);
+    if scepter_bkb {
+        naga_seat = naga_seat.scepter();
+    }
+    let (mut s, [naga, cm]) = arena_passive([
+        naga_seat,
+        dire(HeroId::CRYSTAL_MAIDEN, 480, 12, &[(Ab::FREEZING_FIELD, 1)]),
+    ]);
+    if scepter_bkb {
+        s.activate_bkb(cm);
+    }
+    s.hero(cm).cast(Ab::FREEZING_FIELD);
+    s.wait_until(secs(0.5), "CM channels Freezing Field", |s| {
+        s.view(cm).channel.is_some()
+    });
+    s.hero(naga).cast_on(Ab::ENSNARE, cm).until_cast();
+    s.wait_status(cm, Sf::ROOTED);
+    assert!(s.view(cm).channel.is_some());
+    if scepter_bkb {
+        s.expect_status(cm, Sf::DEBUFF_IMMUNE);
+        s.expect_status(cm, Sf::BROKEN);
+        s.expect_no_status(cm, Sf::STUNNED);
     }
 }
 
 #[test]
 fn naga_siren_ensnare_roots_a_channeler_and_keeps_the_channel() {
-    let (mut s, [naga, cm]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, HeroId::CRYSTAL_MAIDEN, 480);
-    s.hero(naga).level(12).learn(AbilityId::ENSNARE, 1);
-    s.hero(cm).level(12).learn(AbilityId::FREEZING_FIELD, 1);
-    s.hold_and_disarm_all(&[naga, cm], secs(15.0));
-
-    s.hero(cm).cast(AbilityId::FREEZING_FIELD);
-    s.wait_until(secs(0.5), "CM channels Freezing Field", |s| {
-        s.view(cm).channel.is_some()
-    });
-    s.hero(naga).cast_on(AbilityId::ENSNARE, cm).until_cast();
-    s.wait_for_status(cm, StatusFlags::ROOTED, secs(1.2));
-    assert!(
-        s.view(cm).channel.is_some(),
-        "7.42a: Freezing Field keeps channelling under Ensnare"
-    );
+    ensnare_channeling_cm(false);
 }
 
 #[test]
 fn naga_siren_scepter_net_roots_a_bkb_channeler_and_keeps_the_channel() {
-    let (mut s, [naga, cm]) =
-        TestServer::arena_duel_held(HeroId::NAGA_SIREN, HeroId::CRYSTAL_MAIDEN, 480);
-    s.hero(naga)
-        .level(12)
-        .learn(AbilityId::ENSNARE, 1)
-        .scepter();
-    s.hero(cm)
-        .level(12)
-        .learn(AbilityId::FREEZING_FIELD, 1)
-        .item("item_black_king_bar");
-    s.hold_and_disarm_all(&[naga, cm], secs(15.0));
-
-    s.hero(cm).use_item("item_black_king_bar").until_completed();
-    s.hero(cm).cast(AbilityId::FREEZING_FIELD);
-    s.wait_until(secs(0.5), "BKB CM channels Freezing Field", |s| {
-        s.view(cm).channel.is_some()
-    });
-    s.hero(naga).cast_on(AbilityId::ENSNARE, cm).until_cast();
-    s.wait_for_status(cm, StatusFlags::ROOTED, secs(1.2));
-    assert!(s.view(cm).is_debuff_immune());
-    assert!(s.view(cm).is_broken());
-    assert!(s.view(cm).channel.is_some());
-    assert!(!s.view(cm).is_stunned());
+    ensnare_channeling_cm(true);
 }
 
 #[test]
 fn naga_siren_reel_in_rejects_foreign_nets_and_stops_pull_at_terrain() {
-    let (mut s, [naga, foe, ally]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::NAGA_SIREN)
-                .at(ARENA_WEST)
-                .level(10)
-                .learn(AbilityId::ENSNARE, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(450, 0)),
-            SeatSpec::radiant(HeroId::NAGA_SIREN)
-                .at(ARENA_WEST + Vec2::from_ints(0, 100))
-                .level(10)
-                .learn(AbilityId::ENSNARE, 1),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[naga, foe, ally], secs(20.0));
+    let (mut s, [naga, foe, ally]) = TestServer::arena([
+        rad(HeroId::NAGA_SIREN, 10, &[(Ab::ENSNARE, 1)]),
+        Seat::dire(HeroId::PUDGE).east(450),
+        rad(HeroId::NAGA_SIREN, 10, &[(Ab::ENSNARE, 1)]).offset(0, 100),
+    ])
+    .passive()
+    .build();
 
-    // Ally's net cannot be reeled in by naga.
-    s.hero(ally).cast_on(AbilityId::ENSNARE, foe).until_cast();
-    s.wait_for_status(foe, StatusFlags::ROOTED, secs(1.2));
-    let _ = s.hero(naga).try_cast(AbilityId::REEL_IN);
+    s.hero(ally).cast_on(Ab::ENSNARE, foe).until_cast();
+    s.wait_status(foe, Sf::ROOTED);
+    let _ = s.hero(naga).try_cast(Ab::REEL_IN);
     s.advance(secs(0.2));
-    assert!(
-        s.view(naga).channel.is_none(),
-        "Reel In rejects foreign net"
-    );
+    assert!(s.view(naga).channel.is_none());
 
-    // Own net starts Reel In, and a planted tree obstacle directly in front stops the pull & ends channel.
     let from = s.view(foe).pos;
     s.plant_tree(ally, from - Vec2::from_ints(70, 0));
-    s.hero(naga).cast_on(AbilityId::ENSNARE, foe).until_cast();
+    s.hero(naga).cast_on(Ab::ENSNARE, foe).until_cast();
     s.wait_until(
         secs(1.2),
         "own Ensnare attaches alongside foreign net",
-        |s| s.view(foe).effect_count(EffectId::ENSNARE) >= 2,
+        |s| s.view(foe).effect_count(Ef::ENSNARE) >= 2,
     );
-    s.hero(naga).cast(AbilityId::REEL_IN).until_cast();
+    s.hero(naga).cast(Ab::REEL_IN).until_cast();
     s.wait_until(secs(1.2), "Reel In stops at tree obstacle", |s| {
         s.view(naga).channel.is_none()
     });
-    assert!(
-        s.view(foe).pos.x > from.x - Fixed::from_int(70),
-        "tree obstacle blocked Reel In pull (from={from:?}, now={:?})",
-        s.view(foe).pos
-    );
+    assert!(s.view(foe).pos.x > from.x - Fixed::from_int(70));
 }
 
 #[test]
 fn naga_siren_reel_in_stops_when_its_target_is_banished() {
-    let (mut s, [naga, foe, od]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::NAGA_SIREN)
-                .at(ARENA_WEST)
-                .level(10)
-                .learn(AbilityId::ENSNARE, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(450, 0)),
-            SeatSpec::dire(HeroId::OBSIDIAN_DESTROYER)
-                .at(ARENA_WEST + Vec2::from_ints(450, 200))
-                .level(7)
-                .learn(AbilityId::ASTRAL_IMPRISONMENT, 1),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[naga, foe, od], secs(15.0));
+    let (mut s, [naga, foe, od]) = TestServer::arena([
+        rad(HeroId::NAGA_SIREN, 10, &[(Ab::ENSNARE, 1)]),
+        Seat::dire(HeroId::PUDGE).east(450),
+        Seat::dire(HeroId::OBSIDIAN_DESTROYER)
+            .offset(450, 200)
+            .level(7)
+            .learn(Ab::ASTRAL_IMPRISONMENT, 1),
+    ])
+    .passive()
+    .build();
 
-    s.hero(naga).cast_on(AbilityId::ENSNARE, foe).until_cast();
-    s.wait_for_effect(foe, EffectId::ENSNARE, secs(1.2));
-    s.hero(naga).cast(AbilityId::REEL_IN).until_cast();
+    s.hero(naga)
+        .cast_on(Ab::ENSNARE, foe)
+        .until_effect(foe, Ef::ENSNARE);
+    s.hero(naga).cast(Ab::REEL_IN).until_cast();
     assert!(s.view(naga).channel.is_some());
 
-    // OD banishes ensnared foe -> Reel In immediately stops channeling!
     s.hero(od)
-        .cast_on(AbilityId::ASTRAL_IMPRISONMENT, foe)
+        .cast_on(Ab::ASTRAL_IMPRISONMENT, foe)
         .until_cast();
-    assert!(s.view(foe).has_status(StatusFlags::OUT_OF_GAME));
+    s.expect_status(foe, Sf::OUT_OF_GAME);
     s.wait_until(secs(0.3), "Reel In ends when target is banished", |s| {
         s.view(naga).channel.is_none()
     });
@@ -916,105 +603,74 @@ fn naga_siren_reel_in_stops_when_its_target_is_banished() {
 
 #[test]
 fn naga_song_of_the_siren_keeps_in_range_enemies_asleep_during_aura_linger() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [naga, axe]) = TestServer::arena_duel_at(HeroId::NAGA_SIREN, HeroId::AXE, 320);
+    let (mut s, [naga, axe]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(18)
+            .max_abilities()
+            .refresh(),
+        Seat::dire(HeroId::AXE).east(320),
+    ])
+    .build();
     s.hero(naga)
-        .level(18)
-        .max_abilities()
-        .refresh()
-        .cast(AbilityId::SONG_OF_THE_SIREN)
-        .until_effect(axe, EffectId::SONG_OF_THE_SIREN);
-    assert!(s.view(naga).has_effect(EffectId::SONG_OF_THE_SIREN_AURA));
-    s.wait_for_effect_end(naga, EffectId::SONG_OF_THE_SIREN_AURA, secs(8.0));
-    assert!(s.view(axe).has_effect(EffectId::SONG_OF_THE_SIREN));
+        .cast(Ab::SONG_OF_THE_SIREN)
+        .until_effect(axe, Ef::SONG_OF_THE_SIREN);
+    s.expect_effect(naga, Ef::SONG_OF_THE_SIREN_AURA);
+    s.wait_effect_end(naga, Ef::SONG_OF_THE_SIREN_AURA);
+    s.expect_effect(axe, Ef::SONG_OF_THE_SIREN);
     s.advance(secs(0.45));
-    assert!(!s.view(axe).has_effect(EffectId::SONG_OF_THE_SIREN));
+    s.expect_no_effect(axe, Ef::SONG_OF_THE_SIREN);
 }
 
 #[test]
 fn enemy_owned_naga_illusions_proc_rip_tide_and_surviving_illusions_keep_eelskin() {
-    use bota_proto::AbilityId;
-    use bota_proto::Fixed;
-    use bota_proto::HeroId;
-    use bota_proto::Team;
-    use bota_testkit::TestServer;
-    use bota_testkit::arena_east;
-    use bota_testkit::secs;
-
-    let (mut s, [sd, naga]) =
-        TestServer::arena_duel_at(HeroId::SHADOW_DEMON, HeroId::NAGA_SIREN, 300);
-    s.hero(sd).level(18).skills(&[(AbilityId::DISRUPTION, 4)]);
+    let (mut s, [sd, naga]) = TestServer::arena([
+        rad(HeroId::SHADOW_DEMON, 18, &[(Ab::DISRUPTION, 4)]),
+        dire(
+            HeroId::NAGA_SIREN,
+            300,
+            18,
+            &[(Ab::RIP_TIDE, 4), (Ab::MIRROR_IMAGE, 4)],
+        ),
+    ])
+    .build();
     s.hero(naga)
-        .level(18)
-        .skills(&[(AbilityId::RIP_TIDE, 4), (AbilityId::MIRROR_IMAGE, 4)])
         .root_self(secs(20.0))
         .disarm_self(secs(20.0))
         .at(arena_east(300));
-    s.hero(sd).cast_on(AbilityId::DISRUPTION, naga).until_cast();
+    s.hero(sd).cast_on(Ab::DISRUPTION, naga).until_cast();
     s.wait_until(secs(4.0), "Disruption spawns Radiant Naga illusions", |s| {
         s.illusions_on_team(sd, Team::Radiant).len() >= 2
     });
     let illus = s.illusions_on_team(sd, Team::Radiant);
     let evasion = s.unit_view(illus[0]).evasion;
     let mark = s.checkpoint();
-    for ill in &illus {
-        s.unit(*ill).attack(naga);
+    for &ill in &illus {
+        s.unit(ill).attack(naga);
     }
     s.advance(secs(5.0));
-    let dmg = s.ability_damage_since(sd, mark, AbilityId::RIP_TIDE, naga);
-    assert!(
-        dmg > 0 && evasion > Fixed::ZERO,
-        "Disruption Naga illusions must proc Rip Tide ({dmg}) and keep Eelskin ({evasion:?})"
-    );
+    let dmg = s.ability_damage_since(sd, mark, Ab::RIP_TIDE, naga);
+    assert!(dmg > 0 && evasion > Fixed::ZERO);
 }
 
 #[test]
 fn song_of_the_siren_does_not_sleep_roshan() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::UnitKind;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::ScenarioBuilder;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::arena_east;
-    use bota_testkit::secs;
-
-    let (mut s, [naga, _axe]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .with_spectator()
-        .seats([
-            SeatSpec::radiant(HeroId::NAGA_SIREN)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::SONG_OF_THE_SIREN, 3),
-            SeatSpec::dire(HeroId::AXE).at(arena_east(2000)),
-        ])
-        .build();
+    let (mut s, [naga, _]) = TestServer::arena([
+        rad(HeroId::NAGA_SIREN, 18, &[(Ab::SONG_OF_THE_SIREN, 3)]),
+        Seat::dire(HeroId::AXE).east(2000),
+    ])
+    .with_spectator()
+    .build();
     let rosh_pos = s
         .full_view()
-        .units
-        .iter()
+        .units()
         .find(|u| u.kind == UnitKind::Roshan)
         .expect("Roshan on map")
         .pos;
-    s.hero(naga).at(rosh_pos + Vec2::from_ints(200, 0));
-    s.hero(naga).cast(AbilityId::SONG_OF_THE_SIREN).until_cast();
+    s.hero(naga)
+        .at(rosh_pos + Vec2::from_ints(200, 0))
+        .cast(Ab::SONG_OF_THE_SIREN)
+        .until_cast();
     s.advance(secs(1.0));
-    let slept = s
-        .view_of(naga)
-        .units
-        .iter()
-        .find(|u| u.kind == UnitKind::Roshan)
-        .expect("Roshan visible")
-        .effects
-        .iter()
-        .any(|e| e.id == EffectId::SONG_OF_THE_SIREN);
-    assert!(!slept);
+    let rosh = s.require_unit(naga, |u| u.kind == UnitKind::Roshan);
+    s.expect_no_effect(rosh, Ef::SONG_OF_THE_SIREN);
 }
