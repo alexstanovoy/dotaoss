@@ -278,6 +278,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bota_e2e"
+version = "0.1.0"
+dependencies = [
+ "bota_client_core",
+ "bota_core",
+ "bota_dev_features",
+ "bota_proto",
+ "bota_replay",
+ "bota_testkit",
+]
+
+[[package]]
 name = "bota_gym"
 version = "0.1.0"
 dependencies = [
@@ -375,6 +387,18 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
+]
+
+[[package]]
+name = "bota_testkit"
+version = "0.1.0"
+dependencies = [
+ "bota_client_core",
+ "bota_core",
+ "bota_dev_features",
+ "bota_proto",
+ "bota_replay",
+ "bota_server",
 ]
 
 [[package]]

@@ -45,6 +45,11 @@ routed = true
 # bota_radovid's end-to-end tests launch the release bota_server.
 dependents = ["bota_radovid"]
 
+[crate.bota_testkit]
+
+[crate.bota_e2e]
+routed = true
+
 [crate.import_items]
 manifest = "tools/import_items/Cargo.toml"
 profile = "release"
@@ -1244,6 +1249,10 @@ paths = [
 tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop::tests::", "game_loop::chat::", "game_loop::participants::", "game_loop::pause::", "outside::", "replay::", "chat::spot_ping_grid"], args = ["--include-ignored"] }]
 
 [[route]]
+paths = ["crates/bota_e2e/Cargo.toml", "crates/bota_e2e/src/lib.rs"]
+groups = ["@bota_e2e"]
+
+[[route]]
 paths = ["crates/bota_server/tests/common/**"]
 groups = ["server_launch", "server_transport", "server_matches", "server_practice", "game_determinism", "admitted_builds"]
 
@@ -1359,6 +1368,7 @@ paths = [
     "crates/bota_server/tests/parity_v4_s13.rs",
     "crates/bota_server/tests/parity_v4_s14.rs",
     "crates/bota_server/tests/parity_v4_s15.rs",
+    "crates/bota_e2e/tests/testkit_contract.rs",
 ]
 tests = [
     { crate = "bota_server", target = "lib", filters = ["game_loop::transport_tests::matches::"] },
@@ -1418,6 +1428,7 @@ tests = [
     { crate = "bota_server", target = "test:parity_v4_s13" },
     { crate = "bota_server", target = "test:parity_v4_s14" },
     { crate = "bota_server", target = "test:parity_v4_s15" },
+    { crate = "bota_e2e", target = "test:testkit_contract" },
 ]
 # Whole matches play every system: any change to the simulation's code runs them too (a change to its tests does not).
 also_paths = [
