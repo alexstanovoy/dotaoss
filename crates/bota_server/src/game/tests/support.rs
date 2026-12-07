@@ -1,20 +1,16 @@
 //! Fixtures and helpers the game tests share.
 
-use bota_core::{
-    ITEMS, MELEE_CREEP, MapDef, ModifierKind, NeutralAbility, Odds, Talent, facing_towards,
-    isqrt64, kind_def, map_of, rules,
-};
+use bota_core::{MELEE_CREEP, ModifierKind, Odds, Talent, facing_towards, kind_def, rules};
 
 use crate::game::project::ProjectScratch;
 use crate::game::{
-    AbilityState, ActionPhase, ActionState, Command, Def, Entity, Event, Ground, Health, Hit,
-    ItemStack, Lane, LaneAi, Level, MatchConfig, Modifier, Modifiers, Seat, Stats, TERRAIN_CELLS,
-    UnitOrder, World, plan_radius, wire_id,
+    ActionPhase, ActionState, Command, Entity, Event, Health, Hit, ItemStack, LaneAi, Level,
+    MatchConfig, Modifier, Seat, Stats, UnitOrder, World, plan_radius, wire_id,
 };
 use bota_proto::{
-    AbilityId, AbilitySlot, Attributes, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor,
-    ItemId, ItemSlot, MapId, Order, Pick, RejectReason, ReplayRecord, ServerMsg, SlotId,
-    TalentSlot, Target, Team, TickMode, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AbilitySlot, Attributes, DamageKind, EffectId, EventKind, Fixed, HeroId, ItemId,
+    ItemSlot, MapId, Order, Pick, RejectReason, SlotId, TalentSlot, Target, Team, TickMode,
+    UnitView, Vec2, WorldView,
 };
 
 pub(crate) fn stats() -> Stats {
@@ -135,28 +131,6 @@ pub(crate) fn health(hp: i32) -> Health {
     }
 }
 
-/// A bare melee creep: its def, zero health and no modifiers, nothing else.
-pub(crate) fn plain_creep(world: &mut World) -> Entity {
-    let creep = world.spawn();
-    world.def.insert(creep, Def(&MELEE_CREEP));
-    world.health.insert(creep, Health { hp: Fixed::ZERO });
-    world.modifiers.insert(creep, Modifiers(Vec::new()));
-    creep
-}
-
-/// Buildings a map stands up: its towers, its barracks, both fountains, and
-/// whatever Ancients it has.
-pub(crate) fn map_buildings(map: &MapDef) -> usize {
-    map.radiant_towers.len()
-        + map.dire_towers.len()
-        + map.barracks[0].len()
-        + map.barracks[1].len()
-        + map.fillers[0].len()
-        + map.fillers[1].len()
-        + 2
-        + map.ancients.iter().flatten().count()
-}
-
 pub(crate) fn config() -> MatchConfig {
     config_on(MapId(1))
 }
@@ -220,33 +194,6 @@ pub(crate) fn fiend_against_fiend() -> Vec<Pick> {
     picks(&[Team::Radiant, Team::Dire])
 }
 
-pub(crate) fn advance_validated(
-    world: &mut World,
-    unit: Option<Entity>,
-    order: Order,
-) -> Vec<Event> {
-    let command = Command {
-        slot: SlotId(0),
-        unit: unit.map(wire_id),
-        order,
-        queue: false,
-        seq: 0,
-    };
-    assert_eq!(
-        world.validate_order(command.slot, command.unit, &command.order),
-        Ok(())
-    );
-    let tick = world.tick;
-    let events = world.advance_trusted(&[command]);
-    assert_eq!(world.tick, tick + 1);
-    events
-}
-
-/// A Radiant melee creep with a lane mind of its own.
-pub(crate) fn thinking_creep(world: &mut World, at: Vec2) -> Entity {
-    thinking_creep_of(world, Team::Radiant, at)
-}
-
 /// A Radiant hero of the plain kind for seat 0, unseated.
 pub(crate) fn hero_at(world: &mut World, at: Vec2) -> Entity {
     world.spawn_hero(Team::Radiant, at, SlotId(0), HeroId::SHADOW_FIEND)
@@ -301,19 +248,6 @@ pub(crate) fn replay_view(world: &World, team: Team) -> WorldView {
     bota_replay::project::project_view_for_team(&raw, team, Some(&facts))
 }
 
-/// As [`replay_view`], through the projector a replay is played into: stateful, with the handles
-/// remapped to the side's own.
-pub(crate) fn replayed_view(world: &World, team: Team) -> WorldView {
-    let raw = world.view_full();
-    let facts = world.side_facts(&raw, &mut ProjectScratch::default());
-    let mut projector = bota_replay::project::TeamProjector::new(team);
-    let _ = projector.project_record(&ReplayRecord::SideFacts(facts));
-    match projector.project_record(&ReplayRecord::Msg(ServerMsg::Snapshot { view: raw })) {
-        Some(ServerMsg::Snapshot { view }) => view,
-        other => panic!("a snapshot projects to a snapshot, got {other:?}"),
-    }
-}
-
 /// Who an entity is mid-swing at, if it is mid-swing at all.
 pub(crate) fn swinging(world: &World, entity: Entity) -> Option<Entity> {
     match world.action.get(entity).map(|action| action.state) {
@@ -359,12 +293,6 @@ pub(crate) fn cast(world: &mut World, slot: u8, target: Target) -> Vec<Event> {
     seat_order(world, Order::Cast { slot, target })
 }
 
-/// Seat 0 clicks attack on somebody, and the world advances one tick.
-pub(crate) fn attack_click(world: &mut World, on: Entity) {
-    let target = Target::Unit(wire_id(on));
-    seat_order(world, Order::Attack { target });
-}
-
 /// Whether a unit carries an effect of one kind right now, whatever there is
 /// of it.
 pub(crate) fn carries(world: &World, entity: Entity, kind: ModifierKind) -> bool {
@@ -402,47 +330,9 @@ pub(crate) fn an_empty_spot(world: &World) -> Vec2 {
     panic!("the map has room somewhere")
 }
 
-/// The one ward standing on the map.
-pub(crate) fn the_ward(world: &World) -> Entity {
-    world
-        .entities
-        .iter()
-        .find(|entity| world.kind.get(*entity) == Some(&UnitKind::Ward))
-        .expect("a ward stands")
-}
-
-/// Puts an effect from `source` on a unit for `ticks` ticks.
-pub(crate) fn put_from(
-    world: &mut World,
-    entity: Entity,
-    kind: ModifierKind,
-    source: Entity,
-    ticks: u32,
-) {
-    world.put_modifier(entity, Modifier::new(kind, Some(source), None, Some(ticks)));
-}
-
 /// Puts an effect with no source on a unit for `ticks` ticks.
 pub(crate) fn put_on(world: &mut World, entity: Entity, kind: ModifierKind, ticks: u32) {
     world.put_modifier(entity, Modifier::new(kind, None, None, Some(ticks)));
-}
-
-/// Pudge with his hook learned and a Dire creep `apart` east of him, one
-/// tick on.
-pub(crate) fn pudge_and_a_mark(apart: i32) -> (World, Entity, Entity) {
-    let mut world = World::new();
-    let pudge = seated_hero(&mut world, Vec2::from_ints(5000, 5000), HeroId::PUDGE);
-    let mark = world.spawn_unit(
-        &MELEE_CREEP,
-        Team::Dire,
-        Vec2::from_ints(5000 + apart, 5000),
-    );
-    set_level(&mut world, pudge, 0, 1);
-    // Pudge already faces the mark, so that a hook leaves after its own cast point.
-    face_toward(&mut world, pudge, Vec2::from_ints(5000 + apart, 5000));
-    world.settle();
-    world.step();
-    (world, pudge, mark)
 }
 
 /// Lays one item in a hero's first slot.
@@ -464,92 +354,8 @@ pub(crate) fn fresh_stack(item: ItemId, charges: u8) -> ItemStack {
     }
 }
 
-/// A match hero of the plain kind beside its fountain, its seat holding
-/// `gold`, one tick on.
-pub(crate) fn a_hero_with_gold(gold: i32) -> (World, Entity) {
-    let (mut world, hero) = match_hero();
-    world.seats[0].gold = gold;
-    world.settle();
-    // A tick past settling, so the fountain's effect is already on.
-    world.step();
-    (world, hero)
-}
-
 pub(crate) fn slot_of(world: &World, hero: Entity, at: usize) -> Option<ItemStack> {
     world.inventory.get(hero).and_then(|bag| bag.slots[at])
-}
-
-pub(crate) fn price_of(item: ItemId) -> i32 {
-    ITEMS[usize::from(item.0)].cost
-}
-
-/// Stands a circle of closed ground on a world, beside everything else
-/// standing on it.
-pub(crate) fn stand_a_wall(world: &mut World, at: Vec2, radius: Fixed) {
-    let mut circles = world.clearance.circles().to_vec();
-    circles.push((at, radius));
-    world.clearance.set_circles(circles);
-}
-
-pub(crate) fn fiend_and_a_mark(apart: i32) -> (World, Entity, Entity) {
-    let mut world = World::new();
-    let fiend = seated_hero(
-        &mut world,
-        Vec2::from_ints(5000, 5000),
-        HeroId::SHADOW_FIEND,
-    );
-    let mark = world.spawn_unit(
-        &MELEE_CREEP,
-        Team::Dire,
-        Vec2::from_ints(5000 + apart, 5000),
-    );
-    if let Some(book) = world.abilities.get_mut(fiend) {
-        for held in book.slots.iter_mut() {
-            held.level = 1;
-        }
-    }
-    world.settle();
-    world.step();
-    (world, fiend, mark)
-}
-
-/// Shadow Fiend in Dire's seat 0 with his kit learned and his mana full, on
-/// one side of a cliff (below it when `uphill`), facing a spot on the other
-/// side; with the slot of the raze that lands on that spot.
-pub(crate) fn fiend_across_a_cliff(uphill: bool) -> (World, Entity, Vec2, u8) {
-    let mut world = World::new();
-    let (low, _, high) = nearby_elevations(&world.ground);
-    let (stand, spot) = if uphill { (low, high) } else { (high, low) };
-    let fiend = seat_hero(&mut world, 0, Team::Dire, stand);
-    if let Some(book) = world.abilities.get_mut(fiend) {
-        for held in book.slots.iter_mut() {
-            held.level = 1;
-        }
-    }
-    let facing = facing_towards(stand, spot);
-    if let Some(at) = world.transform.get_mut(fiend) {
-        at.facing = facing;
-    }
-    world.settle();
-    world.fill_pools(fiend);
-    let gap = isqrt64(stand.distance_squared(spot)) / i64::from(Fixed::ONE.raw);
-    let reach = if gap <= 325 { 0 } else { 1 };
-    assert!(
-        bota_core::raze_landing(stand, facing, reach)
-            .within(spot, rules::units(rules::RAZE_RADIUS)),
-        "the raze lands on the spot"
-    );
-    (world, fiend, spot, reach as u8)
-}
-
-pub(crate) fn a_creep_at(world: &mut World, team: Team, at: Vec2) -> Entity {
-    let creep = world.spawn_unit(&MELEE_CREEP, team, at);
-    world.settle();
-    creep
-}
-
-pub(crate) fn hand_souls(world: &mut World, hero: Entity, many: u32) {
-    world.set_souls(hero, many);
 }
 
 /// The standing structure at a spot, however it is guarded.
@@ -580,116 +386,6 @@ pub(crate) fn fell_at(world: &mut World, pos: Vec2) {
     let mut events = Vec::new();
     world.bury(vec![(it, None)], &mut events);
     world.step();
-}
-
-/// Steps the world to the next wave spawn and hands back that wave's mid
-/// creeps of one side.
-pub(crate) fn next_mid_wave(world: &mut World, team: Team) -> Vec<Entity> {
-    let before: Vec<Entity> = world.entities.iter().collect();
-    loop {
-        world.advance_trusted(&[]);
-        let fresh: Vec<Entity> = world
-            .entities
-            .iter()
-            .filter(|e| {
-                !before.contains(e)
-                    && world.march.get(*e).is_some()
-                    && world.lane.get(*e).copied() == Some(Lane(rules::LANE_MID))
-                    && world.team.get(*e).copied() == Some(team)
-            })
-            .collect();
-        if !fresh.is_empty() {
-            return fresh;
-        }
-    }
-}
-
-/// How far along a lane's centerline a point stands, in world units: the
-/// length of the line up to the point's foot on its nearest segment.
-pub(crate) fn lane_progress(line: &[Vec2], pos: Vec2) -> i64 {
-    let at = |v: Vec2| (i64::from(v.x.to_int()), i64::from(v.y.to_int()));
-    let (px, py) = at(pos);
-    let mut nearest: Option<(i64, i64)> = None;
-    let mut walked = 0;
-    for seg in line.windows(2) {
-        let (ax, ay) = at(seg[0]);
-        let (bx, by) = at(seg[1]);
-        let (dx, dy) = (bx - ax, by - ay);
-        let len2 = (dx * dx + dy * dy).max(1);
-        let len = len2.isqrt();
-        let t = ((px - ax) * dx + (py - ay) * dy).clamp(0, len2);
-        let (fx, fy) = (ax + dx * t / len2, ay + dy * t / len2);
-        let off = (px - fx).pow(2) + (py - fy).pow(2);
-        if nearest.is_none_or(|(had, _)| off < had) {
-            nearest = Some((off, walked + t / len));
-        }
-        walked += len;
-    }
-    nearest.map_or(0, |(_, progress)| progress)
-}
-
-pub(crate) fn nearby_elevations(ground: &Ground) -> (Vec2, Vec2, Vec2) {
-    const RADIUS: usize = 6;
-    for sy in RADIUS..TERRAIN_CELLS - RADIUS {
-        for sx in RADIUS..TERRAIN_CELLS - RADIUS {
-            if !ground.cell_walkable(sx, sy) {
-                continue;
-            }
-            let source = Vec2::from_ints(
-                sx as i32 * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
-                sy as i32 * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
-            );
-            let source_tier = ground.tier(source);
-            let mut level = None;
-            let mut uphill = None;
-            for ty in sy - RADIUS..=sy + RADIUS {
-                for tx in sx - RADIUS..=sx + RADIUS {
-                    if (tx == sx && ty == sy) || !ground.cell_walkable(tx, ty) {
-                        continue;
-                    }
-                    let target = Vec2::from_ints(
-                        tx as i32 * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
-                        ty as i32 * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
-                    );
-                    match ground.tier(target).cmp(&source_tier) {
-                        std::cmp::Ordering::Equal => level = Some(target),
-                        std::cmp::Ordering::Greater => uphill = Some(target),
-                        std::cmp::Ordering::Less => {}
-                    }
-                    if let (Some(level), Some(uphill)) = (level, uphill) {
-                        return (source, level, uphill);
-                    }
-                }
-            }
-        }
-    }
-    panic!("the Dota terrain needs a walkable elevation boundary");
-}
-
-/// A realtime match on a map with nobody seated.
-pub(crate) fn a_match_with_nobody_in_it(match_id: u64, map: MapId) -> World {
-    let config = MatchConfig {
-        starting_gold_lost: Vec::new(),
-        economy_events: Vec::new(),
-        match_id,
-        stream: match_id,
-        master_key: [0; 32],
-        picks: vec![],
-        map,
-        rules: bota_core::default_rules(map_of(map)),
-        mode: TickMode::Realtime,
-        ack_timeout_ticks: 0,
-        cheats: false,
-        spawn_modifiers: Vec::new(),
-        immortal_structures: false,
-        immortal_heroes: false,
-        neutral_items: false,
-        death_limit_override: None,
-        fixed_respawn_override: None,
-        skip_fountain_linger: false,
-        catalogue: bota_core::Catalogue::FULL,
-    };
-    World::for_match(&config, config.rng())
 }
 
 /// Magic damage told of on one unit.
@@ -998,10 +694,6 @@ impl HeroTestFixture {
         );
     }
 
-    pub fn use_item_on(&mut self, player_slot: u8, item_slot: u8, target: Entity) {
-        self.use_item(player_slot, item_slot, Target::Unit(wire_id(target)));
-    }
-
     pub fn step(&mut self, ticks: u32) {
         step_ticks(&mut self.world, ticks);
     }
@@ -1201,17 +893,6 @@ pub(crate) fn grant_shard(world: &mut World, hero: Entity) {
     world.refresh_stats();
 }
 
-pub(crate) fn give_spell_block(world: &mut World, unit: Entity) {
-    if let Some(book) = world.abilities.get_mut(unit) {
-        book.slots.push(AbilityState {
-            id: NeutralAbility::SpellBlock.id(),
-            level: 1,
-            cooldown: 0,
-            auto_cast: false,
-        });
-    }
-}
-
 pub(crate) fn step_ticks(world: &mut World, ticks: u32) {
     for _ in 0..ticks {
         world.advance_trusted(&[]);
@@ -1237,30 +918,6 @@ pub(crate) fn push_attack_hit(world: &mut World, attacker: Entity, target: Entit
     hit.spell = false;
     world.hits.push_back(hit);
     world.step();
-}
-
-pub(crate) fn damage_from(
-    events: &[Event],
-    source: Entity,
-    target: Entity,
-    inflictor: Option<Inflictor>,
-) -> Option<i32> {
-    events.iter().find_map(|event| match event {
-        Event::Fact {
-            kind:
-                EventKind::Damaged {
-                    source: from,
-                    target: on,
-                    inflictor: with,
-                    amount,
-                    ..
-                },
-            ..
-        } if *from == Some(wire_id(source)) && *on == wire_id(target) && *with == inflictor => {
-            Some(*amount)
-        }
-        _ => None,
-    })
 }
 
 pub(crate) fn full_mana(world: &mut World, entity: Entity) {

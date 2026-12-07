@@ -227,3 +227,8 @@ fn siege_creeps_do_not_switch_aggro_to_towers_attacking_allied_heroes() {
         "Siege creep must keep targeting closer tower rather than switching to tower hitting allied hero"
     );
 }
+
+/// A Radiant melee creep with a lane mind of its own.
+fn thinking_creep(world: &mut crate::game::World, at: bota_proto::Vec2) -> crate::game::Entity {
+    super::support::thinking_creep_of(world, Team::Radiant, at)
+}

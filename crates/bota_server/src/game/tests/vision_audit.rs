@@ -1015,3 +1015,89 @@ fn pit_client_fog_matches_server_point_and_grid_sight_across_each_boundary_in_bo
         }
     }
 }
+
+/// Shadow Fiend in Dire's seat 0 with his kit learned and his mana full, on
+/// one side of a cliff (below it when `uphill`), facing a spot on the other
+/// side; with the slot of the raze that lands on that spot.
+fn fiend_across_a_cliff(
+    uphill: bool,
+) -> (
+    crate::game::World,
+    crate::game::Entity,
+    bota_proto::Vec2,
+    u8,
+) {
+    let mut world = World::new();
+    let (low, _, high) = nearby_elevations(&world.ground);
+    let (stand, spot) = if uphill { (low, high) } else { (high, low) };
+    let fiend = super::support::seat_hero(&mut world, 0, Team::Dire, stand);
+    if let Some(book) = world.abilities.get_mut(fiend) {
+        for held in book.slots.iter_mut() {
+            held.level = 1;
+        }
+    }
+    let facing = bota_core::facing_towards(stand, spot);
+    if let Some(at) = world.transform.get_mut(fiend) {
+        at.facing = facing;
+    }
+    world.settle();
+    world.fill_pools(fiend);
+    let gap =
+        bota_core::isqrt64(stand.distance_squared(spot)) / i64::from(bota_proto::Fixed::ONE.raw);
+    let reach = if gap <= 325 { 0 } else { 1 };
+    assert!(
+        bota_core::raze_landing(stand, facing, reach)
+            .within(spot, rules::units(rules::RAZE_RADIUS)),
+        "the raze lands on the spot"
+    );
+    (world, fiend, spot, reach as u8)
+}
+
+fn nearby_elevations(
+    ground: &crate::game::Ground,
+) -> (bota_proto::Vec2, bota_proto::Vec2, bota_proto::Vec2) {
+    const RADIUS: usize = 6;
+    for sy in RADIUS..crate::game::TERRAIN_CELLS - RADIUS {
+        for sx in RADIUS..crate::game::TERRAIN_CELLS - RADIUS {
+            if !ground.cell_walkable(sx, sy) {
+                continue;
+            }
+            let source = Vec2::from_ints(
+                sx as i32 * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
+                sy as i32 * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
+            );
+            let source_tier = ground.tier(source);
+            let mut level = None;
+            let mut uphill = None;
+            for ty in sy - RADIUS..=sy + RADIUS {
+                for tx in sx - RADIUS..=sx + RADIUS {
+                    if (tx == sx && ty == sy) || !ground.cell_walkable(tx, ty) {
+                        continue;
+                    }
+                    let target = Vec2::from_ints(
+                        tx as i32 * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
+                        ty as i32 * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
+                    );
+                    match ground.tier(target).cmp(&source_tier) {
+                        std::cmp::Ordering::Equal => level = Some(target),
+                        std::cmp::Ordering::Greater => uphill = Some(target),
+                        std::cmp::Ordering::Less => {}
+                    }
+                    if let (Some(level), Some(uphill)) = (level, uphill) {
+                        return (source, level, uphill);
+                    }
+                }
+            }
+        }
+    }
+    panic!("the Dota terrain needs a walkable elevation boundary");
+}
+
+/// The one ward standing on the map.
+fn the_ward(world: &crate::game::World) -> crate::game::Entity {
+    world
+        .entities
+        .iter()
+        .find(|entity| world.kind.get(*entity) == Some(&UnitKind::Ward))
+        .expect("a ward stands")
+}

@@ -13,7 +13,7 @@ use bota_proto::{
     DamageKind, ItemId, MapId, ObjectiveSet, Order, RulePreset, RuneSet, SlotId, Team, UnitKind,
 };
 
-use super::support::{self, fiend_against_fiend, map_buildings};
+use super::support::{self, fiend_against_fiend};
 
 const MID_MAP: MapId = DOTA_ID;
 fn config(map: MapId) -> MatchConfig {
@@ -391,4 +391,17 @@ fn check_match_rules_rejects_out_of_range_death_limit_respawn_and_pregame() {
             "error must print value and limit: {text}"
         );
     }
+}
+
+/// Buildings a map stands up: its towers, its barracks, both fountains, and
+/// whatever Ancients it has.
+fn map_buildings(map: &bota_core::MapDef) -> usize {
+    map.radiant_towers.len()
+        + map.dire_towers.len()
+        + map.barracks[0].len()
+        + map.barracks[1].len()
+        + map.fillers[0].len()
+        + map.fillers[1].len()
+        + 2
+        + map.ancients.iter().flatten().count()
 }

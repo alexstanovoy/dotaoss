@@ -197,3 +197,11 @@ fn a_warp_begins_for_no_caster_that_has_fallen() {
     assert!(!world.warp_begins(caster, Target::Unit(wire_id(at))));
     assert!(world.warp.get(caster).is_none());
 }
+
+/// Stands a circle of closed ground on a world, beside everything else
+/// standing on it.
+fn stand_a_wall(world: &mut crate::game::World, at: bota_proto::Vec2, radius: bota_proto::Fixed) {
+    let mut circles = world.clearance.circles().to_vec();
+    circles.push((at, radius));
+    world.clearance.set_circles(circles);
+}

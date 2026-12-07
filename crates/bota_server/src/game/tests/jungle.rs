@@ -534,3 +534,9 @@ fn gold_creep_intrinsic_multiplies_its_spawned_stats_and_kill_bounties() {
         ]
     );
 }
+
+/// Seat 0 clicks attack on somebody, and the world advances one tick.
+fn attack_click(world: &mut crate::game::World, on: crate::game::Entity) {
+    let target = Target::Unit(crate::game::wire_id(on));
+    super::support::seat_order(world, Order::Attack { target });
+}

@@ -6,7 +6,7 @@ use bota_proto::{DamageKind, ItemId, Team, Vec2};
 
 use crate::game::{Entity, Hit, HitEffect, Laid, World};
 
-use super::item_numbers::{foe_hero, out_of_fountain_after_buying};
+use super::item_internals::item_numbers::{foe_hero, out_of_fountain_after_buying};
 
 /// A swing's blow of 100 physical damage from `by` on `on`, laying `item`'s passive.
 fn swing_laying(by: Entity, on: Entity, item: ItemId) -> Hit {

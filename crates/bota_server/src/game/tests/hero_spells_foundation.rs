@@ -8,9 +8,7 @@ use bota_proto::{
     Target, Team, Vec2,
 };
 
-use super::support::{
-    HeroTestFixture, give_item, give_spell_block, push_attack_hit, spawn_creep, stats_of,
-};
+use super::support::{HeroTestFixture, give_item, push_attack_hit, spawn_creep, stats_of};
 use crate::engine::{Fnv, StateHash};
 use crate::game::{
     Chain, ChainLife, CooldownAdjust, GroundWave, GroundZone, INERT, MAX_GROUND_WAVES,
@@ -467,7 +465,7 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
             .retain(|s| s.id != bota_core::NeutralAbility::SpellBlock.id());
     }
     give_item(&mut f.world, f.foe, SlotId(1), ItemId::LOTUS_ORB);
-    f.use_item_on(1, 0, f.foe);
+    f.use_item(1, 0, Target::Unit(wire_id(f.foe)));
     f.step(1);
     assert!(f.world.has_echo_shell(f.foe));
 
@@ -1578,5 +1576,16 @@ fn flaming_lasso_primal_roar_and_nether_strike_emit_non_piercing_magical_hits() 
             fx.world.held(fx.foe),
             "{ability:?} must still land its piercing disable on a BKB target"
         );
+    }
+}
+
+fn give_spell_block(world: &mut crate::game::World, unit: crate::game::Entity) {
+    if let Some(book) = world.abilities.get_mut(unit) {
+        book.slots.push(crate::game::AbilityState {
+            id: bota_core::NeutralAbility::SpellBlock.id(),
+            level: 1,
+            cooldown: 0,
+            auto_cast: false,
+        });
     }
 }

@@ -417,3 +417,35 @@ fn a_bounty_is_not_put_on_ground_nothing_can_stand_on() {
     );
     assert!(world.clearance.stands_clear(stacked[1].1));
 }
+
+fn a_creep_at(
+    world: &mut crate::game::World,
+    team: bota_proto::Team,
+    at: bota_proto::Vec2,
+) -> crate::game::Entity {
+    let creep = world.spawn_unit(&bota_core::MELEE_CREEP, team, at);
+    world.settle();
+    creep
+}
+
+fn advance_validated(
+    world: &mut crate::game::World,
+    unit: Option<crate::game::Entity>,
+    order: bota_proto::Order,
+) -> Vec<crate::game::Event> {
+    let command = crate::game::Command {
+        slot: bota_proto::SlotId(0),
+        unit: unit.map(crate::game::wire_id),
+        order,
+        queue: false,
+        seq: 0,
+    };
+    assert_eq!(
+        world.validate_order(command.slot, command.unit, &command.order),
+        Ok(())
+    );
+    let tick = world.tick;
+    let events = world.advance_trusted(&[command]);
+    assert_eq!(world.tick, tick + 1);
+    events
+}

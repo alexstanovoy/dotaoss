@@ -264,7 +264,7 @@ fn hex_and_root_cancel_tp_while_silence_does_not_cancel_channel() {
     assert!(world.teleport_holds(victim));
 
     // Root cancels TP via teleport_holds.
-    super::support::put_from(&mut world, victim, ModifierKind::Rooted, caster, 60);
+    put_from(&mut world, victim, ModifierKind::Rooted, caster, 60);
     assert!(!world.teleport_holds(victim), "Root must cancel active TP");
     world.take_modifier(victim, ModifierKind::Rooted, Some(caster));
     assert!(world.teleport_holds(victim));
@@ -432,13 +432,13 @@ fn lotus_orb_reflects_block_timing_impact_at_impact_not_cast() {
     );
 
     // Apply Lotus Orb Echo Shell mid-flight (before impact).
-    super::support::put_from(&mut world, foe, ModifierKind::EchoShell, foe, 150);
+    put_from(&mut world, foe, ModifierKind::EchoShell, foe, 150);
     world.refresh_stats();
 
     let events: Vec<_> = (0..40).flat_map(|_| world.step()).collect();
     // Storm Bolt rank one deals 80 Magical against Sven's 27% resistance.
     assert_eq!(
-        super::support::damage_from(
+        damage_from(
             &events,
             foe,
             sven,
@@ -554,7 +554,7 @@ fn status_resistance_negative_sr_debuff_amp_and_rot_exclusion() {
     assert_eq!(stats_of(&world, caster).debuff_amp_pct, 15);
 
     // 100-tick stun: 100 * 1.10 * 1.15 = 126.5 -> 126 ticks.
-    super::support::put_from(&mut world, victim, ModifierKind::Stunned, caster, 100);
+    put_from(&mut world, victim, ModifierKind::Stunned, caster, 100);
     let stun_ticks = world
         .modifiers
         .get(victim)
@@ -658,10 +658,10 @@ fn cast_out_of_reach_includes_unit_hulls() {
 fn dormant_bkb_debuffs_do_not_emit_wire_status_flags() {
     use bota_proto::StatusFlags;
     let (mut world, hero, foe) = arena_heroes(HeroId::SVEN, HeroId::LION, 400);
-    super::support::put_from(&mut world, hero, ModifierKind::SpellImmunity, hero, 60);
-    super::support::put_from(&mut world, hero, ModifierKind::Stunned, foe, 90);
-    super::support::put_from(&mut world, hero, ModifierKind::Slowed { pct: 40 }, foe, 90);
-    super::support::put_from(&mut world, hero, ModifierKind::Feared, foe, 90);
+    put_from(&mut world, hero, ModifierKind::SpellImmunity, hero, 60);
+    put_from(&mut world, hero, ModifierKind::Stunned, foe, 90);
+    put_from(&mut world, hero, ModifierKind::Slowed { pct: 40 }, foe, 90);
+    put_from(&mut world, hero, ModifierKind::Feared, foe, 90);
     world.put_modifier(
         hero,
         Modifier::new(
@@ -708,7 +708,7 @@ fn lotus_impact_reflection_bypasses_fog_and_cast_range() {
     world.refresh_sight();
 
     // Put Echo Shell directly on foe.
-    super::support::put_from(&mut world, foe, ModifierKind::EchoShell, foe, 150);
+    put_from(&mut world, foe, ModifierKind::EchoShell, foe, 150);
     world.refresh_stats();
 
     // Sven casts Storm Bolt at foe.
@@ -734,7 +734,7 @@ fn lotus_impact_reflection_bypasses_fog_and_cast_range() {
     let events: Vec<_> = (0..150).flat_map(|_| world.step()).collect();
     // Storm Bolt rank one deals 80 Magical against Sven's 27% resistance.
     assert_eq!(
-        super::support::damage_from(
+        damage_from(
             &events,
             foe,
             sven,
@@ -879,7 +879,7 @@ fn dormant_shadow_strike_under_bkb_does_not_allow_deny_or_qop_as_bonus() {
     );
 
     // Activate BKB on victim -> Shadow Strike becomes dormant.
-    super::support::put_from(&mut world, victim, ModifierKind::SpellImmunity, victim, 60);
+    put_from(&mut world, victim, ModifierKind::SpellImmunity, victim, 60);
     world.settle();
     assert!(
         !world.deniable(victim),
@@ -959,4 +959,42 @@ fn periodic_dot_compresses_tick_period_under_status_resistance_to_preserve_total
         resisted_dmg, base_dmg,
         "COMB-14: 50% SR must compress DoT tick period (30t -> 15t over 60t) and preserve full 200 damage"
     );
+}
+
+/// Puts an effect from `source` on a unit for `ticks` ticks.
+fn put_from(
+    world: &mut crate::game::World,
+    entity: crate::game::Entity,
+    kind: bota_core::ModifierKind,
+    source: crate::game::Entity,
+    ticks: u32,
+) {
+    world.put_modifier(entity, Modifier::new(kind, Some(source), None, Some(ticks)));
+}
+
+fn damage_from(
+    events: &[crate::game::Event],
+    source: crate::game::Entity,
+    target: crate::game::Entity,
+    inflictor: Option<bota_proto::Inflictor>,
+) -> Option<i32> {
+    events.iter().find_map(|event| match event {
+        crate::game::Event::Fact {
+            kind:
+                bota_proto::EventKind::Damaged {
+                    source: from,
+                    target: on,
+                    inflictor: with,
+                    amount,
+                    ..
+                },
+            ..
+        } if *from == Some(crate::game::wire_id(source))
+            && *on == crate::game::wire_id(target)
+            && *with == inflictor =>
+        {
+            Some(*amount)
+        }
+        _ => None,
+    })
 }

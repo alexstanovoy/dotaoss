@@ -886,3 +886,18 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
         .collect();
     assert_eq!(amounts, [400]);
 }
+
+/// A bare melee creep: its def, zero health and no modifiers, nothing else.
+fn plain_creep(world: &mut crate::game::World) -> crate::game::Entity {
+    let creep = world.spawn();
+    world
+        .def
+        .insert(creep, crate::game::Def(&bota_core::MELEE_CREEP));
+    world
+        .health
+        .insert(creep, crate::game::Health { hp: Fixed::ZERO });
+    world
+        .modifiers
+        .insert(creep, crate::game::Modifiers(Vec::new()));
+    creep
+}

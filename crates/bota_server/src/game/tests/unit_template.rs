@@ -4,7 +4,7 @@ use bota_core::{MELEE_CREEP, SENTRY_WARD};
 use bota_proto::{AbilitySlot, HeroId, Target, Team, UnitTemplateId, UnitView, Vec2};
 
 use super::support::{HeroTestFixture, full_mana};
-use super::support::{replay_view, replayed_view, shown};
+use super::support::{replay_view, shown};
 use crate::game::{Entity, IllusionLifetime, IllusionSpec, World, wire_id};
 
 const SPIRIT_BEAR: &str = "npc_dota_lone_druid_bear1";
@@ -206,4 +206,19 @@ fn the_buildings_of_the_map_are_each_told_by_their_dota_names() {
         [],
         "every body of a fresh map is some unit of Dota's"
     );
+}
+
+/// As [`replay_view`], through the projector a replay is played into: stateful, with the handles
+/// remapped to the side's own.
+fn replayed_view(world: &crate::game::World, team: bota_proto::Team) -> bota_proto::WorldView {
+    let raw = world.view_full();
+    let facts = world.side_facts(&raw, &mut crate::game::project::ProjectScratch::default());
+    let mut projector = bota_replay::project::TeamProjector::new(team);
+    let _ = projector.project_record(&bota_proto::ReplayRecord::SideFacts(facts));
+    match projector.project_record(&bota_proto::ReplayRecord::Msg(
+        bota_proto::ServerMsg::Snapshot { view: raw },
+    )) {
+        Some(bota_proto::ServerMsg::Snapshot { view }) => view,
+        other => panic!("a snapshot projects to a snapshot, got {other:?}"),
+    }
 }

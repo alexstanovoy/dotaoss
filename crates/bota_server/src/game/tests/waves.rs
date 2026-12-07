@@ -201,3 +201,78 @@ fn side_lane_corners_and_ranged_spawn_rank_stay_walkable_and_match_742_geometry(
         }
     }
 }
+
+/// Steps the world to the next wave spawn and hands back that wave's mid
+/// creeps of one side.
+fn next_mid_wave(
+    world: &mut crate::game::World,
+    team: bota_proto::Team,
+) -> Vec<crate::game::Entity> {
+    let before: Vec<crate::game::Entity> = world.entities.iter().collect();
+    loop {
+        world.advance_trusted(&[]);
+        let fresh: Vec<crate::game::Entity> = world
+            .entities
+            .iter()
+            .filter(|e| {
+                !before.contains(e)
+                    && world.march.get(*e).is_some()
+                    && world.lane.get(*e).copied() == Some(crate::game::Lane(rules::LANE_MID))
+                    && world.team.get(*e).copied() == Some(team)
+            })
+            .collect();
+        if !fresh.is_empty() {
+            return fresh;
+        }
+    }
+}
+
+/// How far along a lane's centerline a point stands, in world units: the
+/// length of the line up to the point's foot on its nearest segment.
+fn lane_progress(line: &[bota_proto::Vec2], pos: bota_proto::Vec2) -> i64 {
+    let at = |v: bota_proto::Vec2| (i64::from(v.x.to_int()), i64::from(v.y.to_int()));
+    let (px, py) = at(pos);
+    let mut nearest: Option<(i64, i64)> = None;
+    let mut walked = 0;
+    for seg in line.windows(2) {
+        let (ax, ay) = at(seg[0]);
+        let (bx, by) = at(seg[1]);
+        let (dx, dy) = (bx - ax, by - ay);
+        let len2 = (dx * dx + dy * dy).max(1);
+        let len = len2.isqrt();
+        let t = ((px - ax) * dx + (py - ay) * dy).clamp(0, len2);
+        let (fx, fy) = (ax + dx * t / len2, ay + dy * t / len2);
+        let off = (px - fx).pow(2) + (py - fy).pow(2);
+        if nearest.is_none_or(|(had, _)| off < had) {
+            nearest = Some((off, walked + t / len));
+        }
+        walked += len;
+    }
+    nearest.map_or(0, |(_, progress)| progress)
+}
+
+/// A realtime match on a map with nobody seated.
+fn a_match_with_nobody_in_it(match_id: u64, map: bota_proto::MapId) -> crate::game::World {
+    let config = crate::game::MatchConfig {
+        starting_gold_lost: Vec::new(),
+        economy_events: Vec::new(),
+        match_id,
+        stream: match_id,
+        master_key: [0; 32],
+        picks: vec![],
+        map,
+        rules: bota_core::default_rules(bota_core::map_of(map)),
+        mode: bota_proto::TickMode::Realtime,
+        ack_timeout_ticks: 0,
+        cheats: false,
+        spawn_modifiers: Vec::new(),
+        immortal_structures: false,
+        immortal_heroes: false,
+        neutral_items: false,
+        death_limit_override: None,
+        fixed_respawn_override: None,
+        skip_fountain_linger: false,
+        catalogue: bota_core::Catalogue::FULL,
+    };
+    World::for_match(&config, config.rng())
+}
