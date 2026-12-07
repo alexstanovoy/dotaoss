@@ -469,12 +469,22 @@ pub const fn active_base_blockers(
     }
 }
 
+/// Dota 7.42a Captains Mode (`GAMEMODE_CM`) rules layered on top of a map:
+/// identical gameplay rules to [`default_rules`], paired with the Captains Mode draft.
+pub const fn captains_mode_rules(map: &MapDef) -> MatchRules {
+    MatchRules {
+        preset: RulePreset::CaptainsMode,
+        ..default_rules(map)
+    }
+}
+
 /// Resolves a named rule preset on top of `map`.
 pub const fn preset_rules(map: &MapDef, preset: RulePreset) -> MatchRules {
     match preset {
         RulePreset::Default => default_rules(map),
         RulePreset::SoloMid => solo_mid_rules(map),
         RulePreset::HeroDemo => hero_demo_rules(map),
+        RulePreset::CaptainsMode => captains_mode_rules(map),
     }
 }
 

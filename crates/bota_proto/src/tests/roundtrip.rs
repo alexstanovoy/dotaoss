@@ -633,6 +633,81 @@ fn lobby_state_heroes_and_slot_name_are_bounded_on_decode() {
 }
 
 #[test]
+fn captains_mode_state_roundtrips_and_enforces_decode_bounds() {
+    let valid_cm = CaptainsModeState {
+        phase: CaptainsModePhase::Ban {
+            index: 5,
+            team: Team::Dire,
+        },
+        first_pick: Team::Radiant,
+        radiant_captain: Some(SlotId(0)),
+        dire_captain: Some(SlotId(5)),
+        bans: (0..limits::MAX_CM_BANS as u16).map(HeroId).collect(),
+        radiant_picks: (20..20 + limits::MAX_CM_TEAM_PICKS as u16)
+            .map(HeroId)
+            .collect(),
+        dire_picks: (30..30 + limits::MAX_CM_TEAM_PICKS as u16)
+            .map(HeroId)
+            .collect(),
+        phase_left_ms: 20_000,
+        radiant_reserve_ms: 130_000,
+        dire_reserve_ms: 112_500,
+    };
+    let lobby = ServerMsg::LobbyState {
+        slots: Vec::new(),
+        same_heroes: false,
+        pick: PickPhase::CaptainsMode(valid_cm.clone()),
+        heroes: Vec::new(),
+        catalogue: CataloguePrefix {
+            items: 0,
+            digest: 0,
+        },
+    };
+    assert_eq!(roundtrip(&lobby), lobby);
+    assert_eq!(
+        roundtrip(&RulePreset::CaptainsMode),
+        RulePreset::CaptainsMode
+    );
+    assert_eq!(
+        RulePreset::parse("captains_mode"),
+        Ok(RulePreset::CaptainsMode)
+    );
+    assert!(RulePreset::CaptainsMode.is_standard_dota());
+    assert!(RulePreset::Default.is_standard_dota());
+    assert!(!RulePreset::SoloMid.is_standard_dota());
+
+    let too_many_bans = CaptainsModeState {
+        bans: vec![HeroId(0); limits::MAX_CM_BANS + 1],
+        ..valid_cm.clone()
+    };
+    let bytes = postcard::to_allocvec(&too_many_bans).expect("encode");
+    assert!(
+        postcard::from_bytes::<CaptainsModeState>(&bytes).is_err(),
+        "CaptainsModeState.bans past MAX_CM_BANS must fail decode"
+    );
+
+    let too_many_rad = CaptainsModeState {
+        radiant_picks: vec![HeroId(0); limits::MAX_CM_TEAM_PICKS + 1],
+        ..valid_cm.clone()
+    };
+    let bytes = postcard::to_allocvec(&too_many_rad).expect("encode");
+    assert!(
+        postcard::from_bytes::<CaptainsModeState>(&bytes).is_err(),
+        "CaptainsModeState.radiant_picks past MAX_CM_TEAM_PICKS must fail decode"
+    );
+
+    let too_many_dire = CaptainsModeState {
+        dire_picks: vec![HeroId(0); limits::MAX_CM_TEAM_PICKS + 1],
+        ..valid_cm
+    };
+    let bytes = postcard::to_allocvec(&too_many_dire).expect("encode");
+    assert!(
+        postcard::from_bytes::<CaptainsModeState>(&bytes).is_err(),
+        "CaptainsModeState.dire_picks past MAX_CM_TEAM_PICKS must fail decode"
+    );
+}
+
+#[test]
 fn vector_targets_append_wire_tags_and_visit_spots_and_unit() {
     let start = Vec2::from_ints(600, 400);
     let end = Vec2::from_ints(600, 700);

@@ -1245,3 +1245,30 @@ variant Cheat 53 PlantTree {}
 field Cheat::PlantTree 0 at: Vec2
 variant Cheat 54 ReliableGold {}
 field Cheat::ReliableGold 0 amount: i32
+variant CaptainsModePhase 0 Intro
+variant CaptainsModePhase 1 CaptainPick
+variant CaptainsModePhase 2 Ban {}
+field CaptainsModePhase::Ban 0 index: u8
+field CaptainsModePhase::Ban 1 team: Team
+variant CaptainsModePhase 3 Pick {}
+field CaptainsModePhase::Pick 0 index: u8
+field CaptainsModePhase::Pick 1 team: Team
+variant CaptainsModePhase 4 HeroAssign
+field CaptainsModeState 0 phase: CaptainsModePhase
+field CaptainsModeState 1 first_pick: Team
+field CaptainsModeState 2 radiant_captain: Option<SlotId>
+field CaptainsModeState 3 dire_captain: Option<SlotId>
+field CaptainsModeState 4 bans: Vec<HeroId>
+field CaptainsModeState 5 radiant_picks: Vec<HeroId>
+field CaptainsModeState 6 dire_picks: Vec<HeroId>
+field CaptainsModeState 7 phase_left_ms: u32
+field CaptainsModeState 8 radiant_reserve_ms: u32
+field CaptainsModeState 9 dire_reserve_ms: u32
+variant ClientMsg 15 SetCaptain {}
+field ClientMsg::SetCaptain 0 slot: SlotId
+variant ClientMsg 16 CmBan {}
+field ClientMsg::CmBan 0 hero: HeroId
+variant ClientMsg 17 CmPick {}
+field ClientMsg::CmPick 0 hero: HeroId
+variant PickPhase 4 CaptainsMode(CaptainsModeState)
+variant RulePreset 3 CaptainsMode

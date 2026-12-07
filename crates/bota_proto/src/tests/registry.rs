@@ -321,6 +321,7 @@ fn trace_wire() -> Registry {
     trace::<Role>(&mut tracer, &mut enums);
     trace::<TickMode>(&mut tracer, &mut enums);
     trace::<PickPhase>(&mut tracer, &mut enums);
+    trace::<CaptainsModePhase>(&mut tracer, &mut enums);
     trace::<Team>(&mut tracer, &mut enums);
     trace::<Aim>(&mut tracer, &mut enums);
     trace::<TimeOfDayOverride>(&mut tracer, &mut enums);

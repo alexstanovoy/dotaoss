@@ -64,8 +64,55 @@ pub struct LobbySlot {
     pub ready: bool,
 }
 
+/// Current stage of a Dota 7.42a Captains Mode (`GAMEMODE_CM`) draft.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CaptainsModePhase {
+    /// Brief intro before captain selection (`HEROPICK_STATE_CM_INTRO`).
+    Intro,
+    /// Teams claim or are assigned captains (`HEROPICK_STATE_CM_CAPTAINPICK`).
+    CaptainPick,
+    /// Active ban turn (`index` in `0..14` for `HEROPICK_STATE_CM_BAN1..=BAN14`).
+    Ban { index: u8, team: Team },
+    /// Active hero draft turn (`index` in `0..10` for `HEROPICK_STATE_CM_SELECT1..=SELECT10`).
+    Pick { index: u8, team: Team },
+    /// Players claim heroes from their team's drafted pool (`HEROPICK_STATE_CM_PICK`).
+    HeroAssign,
+}
+
+/// Public Captains Mode draft state broadcast in [`ServerMsg::LobbyState`].
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CaptainsModeState {
+    /// Current Captains Mode draft phase.
+    pub phase: CaptainsModePhase,
+    /// Side that acts first in the draft (`Team::Radiant` or `Team::Dire`).
+    pub first_pick: Team,
+    /// Radiant captain seat once chosen.
+    pub radiant_captain: Option<SlotId>,
+    /// Dire captain seat once chosen.
+    pub dire_captain: Option<SlotId>,
+    /// Heroes banned so far in draft order (bounded to [`crate::limits::MAX_CM_BANS`]).
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_CM_BANS }>")]
+    pub bans: Vec<HeroId>,
+    /// Heroes drafted for Radiant (bounded to [`crate::limits::MAX_CM_TEAM_PICKS`]).
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_CM_TEAM_PICKS }>"
+    )]
+    pub radiant_picks: Vec<HeroId>,
+    /// Heroes drafted for Dire (bounded to [`crate::limits::MAX_CM_TEAM_PICKS`]).
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_CM_TEAM_PICKS }>"
+    )]
+    pub dire_picks: Vec<HeroId>,
+    /// Milliseconds remaining on the current phase's base timer (`0` while draining reserve).
+    pub phase_left_ms: u32,
+    /// Radiant's remaining reserve time pool in milliseconds.
+    pub radiant_reserve_ms: u32,
+    /// Dire's remaining reserve time pool in milliseconds.
+    pub dire_reserve_ms: u32,
+}
+
 /// Where the hero selection stands (see the [`contract`](crate::contract)).
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub enum PickPhase {
     /// The clock has not started: not every seat has been held yet.
     #[default]
@@ -91,6 +138,8 @@ pub enum PickPhase {
         /// sent this.
         left_ms: u32,
     },
+    /// Captains Mode (`GAMEMODE_CM`) draft and hero assignment phase.
+    CaptainsMode(CaptainsModeState),
 }
 
 /// What the shop asks for one item.
@@ -555,6 +604,12 @@ pub enum ClientMsg {
     Pause,
     /// Request the resume countdown from a seated participant.
     Unpause,
+    /// Claim or assign a same-team seat as Captains Mode captain during `CaptainPick`.
+    SetCaptain { slot: SlotId },
+    /// Ban a hero during the sender's team's Captains Mode ban turn.
+    CmBan { hero: HeroId },
+    /// Draft a hero into the sender's team pool during its Captains Mode pick turn.
+    CmPick { hero: HeroId },
 }
 
 /// The first `items` item ids of a build's catalogue and a digest of what

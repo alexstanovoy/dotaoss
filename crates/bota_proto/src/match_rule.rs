@@ -305,14 +305,18 @@ pub enum RulePreset {
     /// Dota's Hero Demo rules: Roshan, no pregame, fixed 4s respawn where fallen,
     /// free universal shop with every shop in range everywhere, cheats required.
     HeroDemo,
+    /// Dota 7.42a Captains Mode (`GAMEMODE_CM`): structured 14-ban / 10-pick draft
+    /// with reserve timers and hero assignment before standard 5v5 gameplay.
+    CaptainsMode,
 }
 
 impl RulePreset {
     /// Every named preset, in variant order.
-    pub const ALL: [RulePreset; 3] = [
+    pub const ALL: [RulePreset; 4] = [
         RulePreset::Default,
         RulePreset::SoloMid,
         RulePreset::HeroDemo,
+        RulePreset::CaptainsMode,
     ];
 
     /// Canonical CLI and wire name.
@@ -321,7 +325,13 @@ impl RulePreset {
             RulePreset::Default => "default",
             RulePreset::SoloMid => "solo_mid",
             RulePreset::HeroDemo => "hero_demo",
+            RulePreset::CaptainsMode => "captains_mode",
         }
+    }
+
+    /// Whether this preset plays standard 5v5 Dota match rules once the draft completes.
+    pub const fn is_standard_dota(self) -> bool {
+        matches!(self, RulePreset::Default | RulePreset::CaptainsMode)
     }
 
     /// Parses a rule preset name, naming the supported values on failure.
@@ -332,7 +342,7 @@ impl RulePreset {
             .find(|preset| preset.name() == trimmed)
             .ok_or_else(|| {
                 format!(
-                    "unsupported rules '{trimmed}'; expected 'default', 'solo_mid', or 'hero_demo'"
+                    "unsupported rules '{trimmed}'; expected 'default', 'solo_mid', 'hero_demo', or 'captains_mode'"
                 )
             })
     }

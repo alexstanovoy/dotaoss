@@ -154,6 +154,10 @@ limits! {
     MAX_RECAP_ROWS: usize = crate::game_limits::MAX_RECAP_ROWS;
     /// Most abilities and items one row of a death recap lists.
     MAX_RECAP_ENTRIES: usize = crate::game_limits::MAX_RECAP_ENTRIES;
+    /// Most heroes banned during a Captains Mode draft (7.42a: 14 bans).
+    MAX_CM_BANS: usize = 14;
+    /// Most heroes drafted by one side in Captains Mode (5 per team).
+    MAX_CM_TEAM_PICKS: usize = 5;
 }
 
 pub use crate::game_limits::{COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS};

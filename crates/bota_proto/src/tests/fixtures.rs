@@ -1052,6 +1052,9 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
         ClientMsg::LeaveGame,
         ClientMsg::Pause,
         ClientMsg::Unpause,
+        ClientMsg::SetCaptain { slot: SlotId(0) },
+        ClientMsg::CmBan { hero: HeroId(1) },
+        ClientMsg::CmPick { hero: HeroId(2) },
         ClientMsg::Probe { id: 4_000_000_007 },
         ClientMsg::Catalogue(CataloguePrefix {
             items: 55,
@@ -1289,6 +1292,9 @@ pub fn client_msg_name(msg: &ClientMsg) -> &'static str {
         ClientMsg::Catalogue(_) => "Catalogue",
         ClientMsg::Pause => "Pause",
         ClientMsg::Unpause => "Unpause",
+        ClientMsg::SetCaptain { .. } => "SetCaptain",
+        ClientMsg::CmBan { .. } => "CmBan",
+        ClientMsg::CmPick { .. } => "CmPick",
     }
 }
 

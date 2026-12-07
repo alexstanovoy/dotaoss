@@ -27,6 +27,13 @@ mod buyback;
 mod camp;
 mod camp_roster_data;
 pub use camp_roster_data::PATCH_CAMP_ROSTERS;
+pub mod captains_mode;
+pub use captains_mode::{
+    CM_BAN_LATER_MS, CM_BAN_PHASE1_MS, CM_BANS_TOTAL, CM_CAPTAIN_PICK_MS, CM_DRAFT_ORDER,
+    CM_DRAFT_STEPS, CM_HERO_ASSIGN_MS, CM_INTRO_MS, CM_PICK_MS, CM_RESERVE_MS, CM_TEAM_PICKS,
+    CaptainsModeConfig, CaptainsModeDraft, CaptainsModeError, DraftAction, DraftSide, DraftStep,
+    cm_heropick_state, first_pick_from_seed,
+};
 mod cast_rule;
 mod catalogue;
 mod cells;
