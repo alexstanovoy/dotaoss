@@ -158,6 +158,7 @@ impl GroundDistillerTracker {
 #[derive(Clone, Debug)]
 pub struct SightGround<G = MatchGeometry> {
     statics: Arc<G>,
+    terrain: SightBlock,
     block: SightBlock,
     /// The map trees felled when the forest was laid, by index.
     felled: Vec<u32>,
@@ -167,18 +168,104 @@ pub struct SightGround<G = MatchGeometry> {
 
 impl<G: AsRef<MatchGeometry>> SightGround<G> {
     /// Refresh a received-forest cache during view preparation, not inside script callbacks.
-    /// O(grid cells + trees) on a changed forest, O(forest changes) otherwise; no unit or hidden world state.
+    /// Reuses the static terrain+walls [`SightBlock`] and incrementally relays tree cells when
+    /// only a small set of trees changed; no unit or hidden world state.
     pub fn refresh_forest(
         cache: &mut Option<Self>,
         statics: &Arc<G>,
         felled: &[u32],
         planted: &[Vec2],
     ) {
-        if cache.as_ref().is_none_or(|ground| {
-            !Arc::ptr_eq(&ground.statics, statics) || !ground.fits_forest(felled, planted)
-        }) {
-            *cache = Self::lay_forest(statics, felled, planted);
+        if let Some(ground) = cache.as_mut()
+            && Arc::ptr_eq(&ground.statics, statics)
+        {
+            if ground.fits_forest(felled, planted) {
+                return;
+            }
+            if felled.len() > bota_proto::limits::MAX_STATIC_TREES
+                || planted.len() > bota_proto::limits::MAX_PLANTED_TREES
+            {
+                *cache = None;
+                return;
+            }
+            ground.update_forest(felled, planted);
+            return;
         }
+        *cache = Self::lay_forest(statics, felled, planted);
+    }
+
+    fn update_forest(&mut self, felled: &[u32], planted: &[Vec2]) {
+        let geometry = self.statics.as_ref().as_ref();
+        let trees = geometry.trees();
+        let mut down = vec![false; trees.len()];
+        for &index in felled {
+            if let Some(slot) = down.get_mut(index as usize) {
+                *slot = true;
+            }
+        }
+        let mut old_down = vec![false; trees.len()];
+        for &index in &self.felled {
+            if let Some(slot) = old_down.get_mut(index as usize) {
+                *slot = true;
+            }
+        }
+        let mut changed_rooted = Vec::new();
+        for (idx, (&was, &now)) in old_down.iter().zip(&down).enumerate() {
+            if was != now {
+                changed_rooted.push(trees[idx]);
+            }
+        }
+        let mut changed_planted = Vec::new();
+        for &p in &self.planted {
+            if !planted.contains(&p) {
+                changed_planted.push(p);
+            }
+        }
+        for &p in planted {
+            if !self.planted.contains(&p) {
+                changed_planted.push(p);
+            }
+        }
+        if changed_rooted.len() + changed_planted.len() <= 32 {
+            let reach = i64::from(bota_core::TREE_SIGHT_SHARE_REACH) << Fixed::FRAC_BITS;
+            let nearby = |pos: Vec2| {
+                changed_rooted
+                    .iter()
+                    .chain(&changed_planted)
+                    .any(|&changed| {
+                        (i64::from(pos.x.raw) - i64::from(changed.x.raw)).abs() <= reach
+                            && (i64::from(pos.y.raw) - i64::from(changed.y.raw)).abs() <= reach
+                    })
+            };
+            let nearby_standing = trees
+                .iter()
+                .zip(&down)
+                .filter(|&(&at, &is_down)| !is_down && nearby(at))
+                .map(|(&at, _)| at);
+            let nearby_planted = planted.iter().copied().filter(|&at| nearby(at));
+            self.block.relay_trees(
+                &self.terrain,
+                &|at| geometry.ground_tier(at),
+                (&changed_rooted, &changed_planted),
+                nearby_standing,
+                nearby_planted,
+            );
+        } else {
+            let standing = trees
+                .iter()
+                .zip(&down)
+                .filter(|(_, down)| !**down)
+                .map(|(at, _)| *at);
+            self.block = self.terrain.with_trees(
+                &|at| geometry.ground_tier(at),
+                standing,
+                planted.iter().copied(),
+            );
+        }
+        self.felled.clear();
+        self.felled.extend_from_slice(felled);
+        self.planted.clear();
+        self.planted.extend_from_slice(planted);
     }
 
     /// The ground with the forest as `view` tells it; the map's own forest
@@ -220,14 +307,15 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
             .zip(&down)
             .filter(|(_, down)| !**down)
             .map(|(at, _)| *at);
-        let block = SightBlock::lay(
+        let terrain = SightBlock::of_terrain(&|at| geometry.ground_tier(at), &walls);
+        let block = terrain.with_trees(
             &|at| geometry.ground_tier(at),
-            &walls,
             standing,
             planted.iter().copied(),
         );
         Some(Self {
             statics: Arc::clone(statics),
+            terrain,
             block,
             felled: felled.to_vec(),
             planted: planted.to_vec(),
@@ -368,26 +456,23 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         team: Team,
         extra: &[ExtraSight],
     ) -> SightViewers {
+        let mut base = self.prepare_unit_viewers(view, team);
+        if !extra.is_empty() {
+            let all_vision = view.cheats.is_some_and(|c| c.all_vision);
+            Self::extend_viewers_with_extra(&mut base, team, all_vision, extra);
+        }
+        base
+    }
+
+    pub(crate) fn prepare_unit_viewers(&self, view: &WorldView, team: Team) -> SightViewers {
         let geometry = self.geometry();
         let all_vision = view.cheats.is_some_and(|c| c.all_vision);
-        let max_vis = Fixed::from_int(bota_core::MAX_VISION);
         let mut viewers: Vec<_> = viewers(
             view,
             team,
             all_vision,
             bota_core::map_of(geometry.map()),
             geometry.rules(),
-        )
-        .chain(
-            extra
-                .iter()
-                .filter(|sight| sight.radius > 0 && serves_team(sight.team, team, all_vision))
-                .map(|sight| Viewer {
-                    from: sight.at,
-                    radius: Fixed::from_int(sight.radius).min(max_vis),
-                    flying: sight.flying,
-                    cone: None,
-                }),
         )
         .collect();
         let max_radius = viewers
@@ -399,6 +484,32 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         SightViewers {
             viewers,
             max_radius,
+        }
+    }
+
+    pub(crate) fn extend_viewers_with_extra(
+        eyes: &mut SightViewers,
+        team: Team,
+        all_vision: bool,
+        extra: &[ExtraSight],
+    ) {
+        let max_vis = Fixed::from_int(bota_core::MAX_VISION);
+        let before = eyes.viewers.len();
+        for sight in extra {
+            if sight.radius > 0 && serves_team(sight.team, team, all_vision) {
+                let radius = Fixed::from_int(sight.radius).min(max_vis);
+                eyes.max_radius = eyes.max_radius.max(radius.raw);
+                eyes.viewers.push(Viewer {
+                    from: sight.at,
+                    radius,
+                    flying: sight.flying,
+                    cone: None,
+                });
+            }
+        }
+        if eyes.viewers.len() != before {
+            eyes.viewers
+                .sort_unstable_by_key(|viewer| viewer.from.x.raw);
         }
     }
 
@@ -482,6 +593,7 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
     }
 }
 
+#[derive(Clone, Debug)]
 pub(crate) struct SightViewers {
     viewers: Vec<Viewer>,
     max_radius: i32,
@@ -792,6 +904,75 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn incremental_refresh_forest_matches_full_lay_forest_exactly() {
+        let mut info = MatchInfo {
+            match_id: 2,
+            map: MapId(0),
+            tick_rate: 30,
+            trees: vec![
+                Vec2::from_ints(8000, 8000),
+                Vec2::from_ints(8128, 8000),
+                Vec2::from_ints(8256, 8000),
+                Vec2::from_ints(9500, 9500),
+            ],
+            terrain_cells: rules::GRID_CELLS as u32,
+            terrain_rle: vec![((rules::GRID_CELLS * rules::GRID_CELLS) as u16, 0x80u8)],
+            opaque_cells: vec![(120, 120)],
+            mode: TickMode::Lockstep,
+            picks: vec![
+                Pick {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    hero: HeroId::NIGHT_STALKER,
+                },
+                Pick {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    hero: HeroId::PUDGE,
+                },
+            ],
+            shop: Vec::new(),
+            fountains: [Vec2::ZERO; 2],
+            secret_shops: Vec::new(),
+            neutral_items: false,
+            cheats: false,
+            catalogue: bota_core::Catalogue::FULL.prefix(),
+            rules: bota_core::rules_for(MapId(0), RulePreset::SoloMid),
+        };
+        let total_cells = rules::GRID_CELLS * rules::GRID_CELLS;
+        let mut rle = Vec::new();
+        let mut remaining = total_cells;
+        while remaining > 0 {
+            let chunk = remaining.min(usize::from(u16::MAX));
+            rle.push((chunk as u16, 0x80u8));
+            remaining -= chunk;
+        }
+        info.terrain_rle = rle;
+        let statics = MatchGeometry::new(&info).expect("geometry");
+        let mut cache = None;
+        let steps: &[(&[u32], &[Vec2])] = &[
+            (&[], &[]),
+            (&[1], &[]),
+            (&[0, 1], &[Vec2::from_ints(8128, 8064)]),
+            (
+                &[0],
+                &[Vec2::from_ints(8128, 8064), Vec2::from_ints(9500, 9564)],
+            ),
+            (&[2, 3], &[]),
+            (&[], &[]),
+        ];
+        for &(felled, planted) in steps {
+            SightGround::refresh_forest(&mut cache, &statics, felled, planted);
+            let incremental = cache.as_ref().expect("cached");
+            let full = SightGround::lay_forest(&statics, felled, planted).expect("full");
+            assert_eq!(
+                incremental.block, full.block,
+                "felled={felled:?} planted={planted:?}"
+            );
         }
     }
 }

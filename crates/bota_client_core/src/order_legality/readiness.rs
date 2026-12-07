@@ -140,7 +140,7 @@ fn casts_while_held(unit: &UnitView, ability: &AbilityView, owner: crate::OwnerU
     else {
         return false;
     };
-    let context = crate::AbilityEvalContext::from_unit(unit).with_owner(owner);
+    let context = crate::AbilityEvalContext::from_unit_for_targeting(unit).with_owner(owner);
     let rank = usize::from(ability.level.unwrap_or(0).max(1) - 1);
     crate::eval_ability_value(value, rank, &context).0 > 0
 }

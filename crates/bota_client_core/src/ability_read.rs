@@ -36,7 +36,8 @@ pub struct AbilityEvalContext<'a> {
 impl AbilityEvalContext<'_> {
     /// Builds an evaluation context from public observations on `actor`.
     pub fn from_unit(actor: &UnitView) -> Self {
-        let aoe_bonus = crate::lasthit::carried_of(actor).aoe_bonus;
+        let mut ctx = Self::from_unit_for_targeting(actor);
+        ctx.aoe_bonus = crate::lasthit::carried_of(actor).aoe_bonus;
         let (aoe_bonus_milli, aoe_pct_permille) = match actor.hero {
             Some(HeroId::LESHRAC) => {
                 // Leshrac Defilement: +0.6 AoE per intelligence point (600 milli-units per int).
@@ -54,6 +55,14 @@ impl AbilityEvalContext<'_> {
             }
             _ => (0, 0),
         };
+        ctx.aoe_bonus_milli = aoe_bonus_milli;
+        ctx.aoe_pct_permille = aoe_pct_permille;
+        ctx
+    }
+
+    /// Builds the subset of [`Self::from_unit`] used by [`Self::targeting`], avoiding item bonus
+    /// summation for callers that do not evaluate numeric radius values.
+    pub(crate) fn from_unit_for_targeting(actor: &UnitView) -> Self {
         let talent_tree = actor
             .hero
             .and_then(bota_core::hero_def)
@@ -65,9 +74,9 @@ impl AbilityEvalContext<'_> {
             shard: false,
             scepter_option: 0,
             shard_option: 0,
-            aoe_bonus,
-            aoe_bonus_milli,
-            aoe_pct_permille,
+            aoe_bonus: 0,
+            aoe_bonus_milli: 0,
+            aoe_pct_permille: 0,
             talent_tree,
             talent_keys,
             learned_talents: Talents::default(),
@@ -81,6 +90,15 @@ impl AbilityEvalContext<'_> {
     /// upgrades stay unknown: only what its unit shows (a carried Scepter) counts.
     pub fn observed(actor: &UnitView, view: &WorldView) -> Self {
         Self::from_unit(actor).with_owner(OwnerUpgrades::of(actor, &view.players, &view.talents))
+    }
+
+    /// Like [`Self::observed`], skipping `aoe_bonus` calculation for targeting-only queries.
+    pub(crate) fn observed_for_targeting(actor: &UnitView, view: &WorldView) -> Self {
+        Self::from_unit_for_targeting(actor).with_owner(OwnerUpgrades::of(
+            actor,
+            &view.players,
+            &view.talents,
+        ))
     }
 
     /// Applies what is known of the owner's upgrades and talents.

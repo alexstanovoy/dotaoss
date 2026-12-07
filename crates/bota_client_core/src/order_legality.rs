@@ -49,10 +49,12 @@
 //! assert_eq!(check(&view), Verdict::Unknown(UnknownReason::HiddenState));
 //! ```
 
+mod batch;
 mod inventory;
 mod objective;
 mod purchase;
 mod readiness;
+pub use batch::{PreparedTargetQuery, TargetQuery};
 pub use inventory::InventoryContext;
 pub(crate) use readiness::{carries_scepter, clone_body};
 pub mod pseudo_queue;
@@ -285,6 +287,8 @@ pub struct OrderContext<'a> {
     neutral_crafting: Option<&'a NeutralCraftingView>,
     purchase: OnceLock<PurchaseContext<'a, ItemView>>,
     prepared_buy: OnceLock<purchase::PreparedBuy>,
+    hero_shop_access: OnceLock<bota_core::ShopAccess>,
+    hero_copied_bag: OnceLock<bool>,
 }
 
 impl<'a> OrderContext<'a> {
@@ -317,6 +321,8 @@ impl<'a> OrderContext<'a> {
             neutral_crafting: None,
             purchase: OnceLock::new(),
             prepared_buy: OnceLock::new(),
+            hero_shop_access: OnceLock::new(),
+            hero_copied_bag: OnceLock::new(),
         }
     }
 
@@ -335,6 +341,35 @@ impl<'a> OrderContext<'a> {
 
     pub(super) fn shop(&self) -> bota_core::MapShop<'a> {
         bota_core::MapShop::new(self.map, &self.rules)
+    }
+
+    pub(super) fn shop_access_for(&self, body: &UnitView) -> bota_core::ShopAccess {
+        let compute = || {
+            if body.kind == UnitKind::Courier {
+                bota_core::courier_shop_access(&self.shop(), body.pos, body.bound)
+            } else {
+                bota_core::shop_access(&self.shop(), body.pos, body.bound)
+            }
+        };
+        if self.prepared_snapshot()
+            && std::ptr::eq(self.map, self.prepared_for.2)
+            && self.rules == self.prepared_for.3
+            && self.body.is_some_and(|hero| std::ptr::eq(hero, body))
+        {
+            *self.hero_shop_access.get_or_init(compute)
+        } else {
+            compute()
+        }
+    }
+
+    pub(super) fn copied_bag_for(&self, body: &UnitView) -> bool {
+        if self.prepared_snapshot() && self.body.is_some_and(|hero| std::ptr::eq(hero, body)) {
+            *self
+                .hero_copied_bag
+                .get_or_init(|| readiness::copied_bag(self.view, body))
+        } else {
+            readiness::copied_bag(self.view, body)
+        }
     }
 }
 
@@ -358,7 +393,7 @@ impl OrderContext<'_> {
         self.check_bounded(unit, order, queue)
     }
 
-    fn resolve_body(&self, unit: Option<EntityId>) -> Option<&UnitView> {
+    pub(super) fn resolve_body(&self, unit: Option<EntityId>) -> Option<&UnitView> {
         if unit.is_none_or(|named| self.player.unit == Some(named)) && self.prepared_snapshot() {
             self.body
         } else {
@@ -482,7 +517,7 @@ impl OrderContext<'_> {
         }
     }
 
-    fn waits_for_cast(&self, body: &UnitView, order: Order) -> bool {
+    pub(super) fn waits_for_cast(&self, body: &UnitView, order: Order) -> bool {
         if bota_core::order_halts(order) {
             return false;
         }
@@ -674,7 +709,7 @@ impl OrderContext<'_> {
     /// The server refuses an attack on a ground item that another seat of the attacker's side
     /// dropped. The view does not say whose a ground item is, so only a side with no other
     /// seat proves the attack admitted.
-    fn attack_on_loot(&self, body: &UnitView) -> Verdict {
+    pub(super) fn attack_on_loot(&self, body: &UnitView) -> Verdict {
         let teammates = self
             .view
             .players
@@ -763,7 +798,7 @@ impl OrderContext<'_> {
         {
             return ready.and(Verdict::Unknown(UnknownReason::DynamicGround));
         }
-        let facts = crate::AbilityEvalContext::observed(body, self.view);
+        let facts = crate::AbilityEvalContext::observed_for_targeting(body, self.view);
         let def = facts.targeting(def, ability.on);
         let ally_nova = ability.id == AbilityId::SUPERNOVA && matches!(target, Target::Unit(_));
         let familiar_alt = ability.id == AbilityId::STONE_FORM_SELF_CAST
@@ -790,7 +825,7 @@ impl OrderContext<'_> {
         self.cast_unit_target(body, mark, &def, ally_nova, familiar_alt, ready)
     }
 
-    fn cast_unit_target(
+    pub(super) fn cast_unit_target(
         &self,
         body: &UnitView,
         mark: &UnitView,
@@ -1158,7 +1193,7 @@ impl OrderContext<'_> {
         ready
     }
 
-    fn item_muted_by_owner(&self, body: &UnitView, item: &ItemView) -> bool {
+    pub(super) fn item_muted_by_owner(&self, body: &UnitView, item: &ItemView) -> bool {
         bota_core::item_muted_by_owner(item.id, item.owner, body.owner, Some(body.team), |owner| {
             self.view
                 .players
@@ -1168,7 +1203,7 @@ impl OrderContext<'_> {
         })
     }
 
-    fn scroll_target(&self, body: &UnitView, target: Target) -> Verdict {
+    pub(super) fn scroll_target(&self, body: &UnitView, target: Target) -> Verdict {
         let fits = match target {
             Target::Unit(id) => self.unit(id).is_some_and(|mark| {
                 if bota_core::scroll_target_kind(mark.kind, mark.team == body.team, mark.hp > 0) {
@@ -1355,7 +1390,7 @@ impl OrderContext<'_> {
         Verdict::Unknown(UnknownReason::HiddenState)
     }
 
-    fn dead(&self, order: Order) -> Verdict {
+    pub(super) fn dead(&self, order: Order) -> Verdict {
         if let Order::Buy { item } = order {
             return self.buy(item);
         }

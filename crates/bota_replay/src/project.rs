@@ -40,6 +40,10 @@ enum SightOracle<'a> {
         extra: &'a [ExtraSight],
         viewers: OnceCell<SightViewers>,
     },
+    Prepared {
+        ground: &'a SightGround,
+        viewers: SightViewers,
+    },
     Fallback {
         sources: Vec<(Vec2, Fixed, Option<bota_core::SightCone>)>,
     },
@@ -61,6 +65,50 @@ impl<'a> SightOracle<'a> {
                 viewers: OnceCell::new(),
             };
         }
+        Self::Fallback {
+            sources: Self::fallback_sources(raw, team, extra),
+        }
+    }
+
+    fn from_last(
+        last: &LastRawSnapshot,
+        team: Team,
+        ground: Option<&'a SightGround>,
+        extra: &[ExtraSight],
+    ) -> Self {
+        if let (Some(ground), Some(base)) = (ground, &last.unit_viewers) {
+            let mut viewers = base.clone();
+            if !extra.is_empty() {
+                SightGround::<MatchGeometry>::extend_viewers_with_extra(
+                    &mut viewers,
+                    team,
+                    last.all_vision,
+                    extra,
+                );
+            }
+            return Self::Prepared { ground, viewers };
+        }
+        let mut sources = last.fallback_sources.clone();
+        if !extra.is_empty() {
+            let max_vis = Fixed::from_int(bota_core::MAX_VISION);
+            for sight in extra {
+                let serves = sight.team == team
+                    || (last.all_vision
+                        && team != Team::Neutral
+                        && matches!(sight.team, Team::Radiant | Team::Dire));
+                if serves && sight.radius > 0 {
+                    sources.push((sight.at, Fixed::from_int(sight.radius).min(max_vis), None));
+                }
+            }
+        }
+        Self::Fallback { sources }
+    }
+
+    fn fallback_sources(
+        raw: &WorldView,
+        team: Team,
+        extra: &[ExtraSight],
+    ) -> Vec<(Vec2, Fixed, Option<bota_core::SightCone>)> {
         let all_vision = raw.cheats.is_some_and(|c| c.all_vision);
         let max_vis = Fixed::from_int(bota_core::MAX_VISION);
         let mut sources = Vec::new();
@@ -95,7 +143,7 @@ impl<'a> SightOracle<'a> {
                 sources.push((sight.at, Fixed::from_int(sight.radius).min(max_vis), None));
             }
         }
-        Self::Fallback { sources }
+        sources
     }
 
     fn sees_point(&self, at: Vec2) -> bool {
@@ -105,7 +153,7 @@ impl<'a> SightOracle<'a> {
     /// Exact action coordinates need terrain sight or a viewer at that point.
     fn sees_action_point(&self, at: Vec2) -> bool {
         match self {
-            Self::Geometric { .. } => self.sees_circle(at, 0),
+            Self::Geometric { .. } | Self::Prepared { .. } => self.sees_circle(at, 0),
             Self::Fallback { sources } => sources.iter().any(|&(pos, _, _)| pos == at),
         }
     }
@@ -123,6 +171,7 @@ impl<'a> SightOracle<'a> {
                 center,
                 radius,
             ),
+            Self::Prepared { ground, viewers } => ground.sees_with_viewers(viewers, center, radius),
             Self::Fallback { sources } => sources.iter().any(|&(from, reach, cone)| {
                 bota_core::circle_sight_probe(from, reach, center, radius)
                     .is_some_and(|at| bota_core::SightCone::permits(cone, from, at))
@@ -132,14 +181,18 @@ impl<'a> SightOracle<'a> {
 
     fn static_trees(&self) -> Option<&[Vec2]> {
         match self {
-            Self::Geometric { ground, .. } => Some(ground.geometry().trees()),
+            Self::Geometric { ground, .. } | Self::Prepared { ground, .. } => {
+                Some(ground.geometry().trees())
+            }
             Self::Fallback { .. } => None,
         }
     }
 
     fn pregame_ticks(&self) -> Option<u32> {
         match self {
-            Self::Geometric { ground, .. } => Some(ground.geometry().rules().pregame_ticks),
+            Self::Geometric { ground, .. } | Self::Prepared { ground, .. } => {
+                Some(ground.geometry().rules().pregame_ticks)
+            }
             Self::Fallback { .. } => None,
         }
     }
@@ -467,8 +520,6 @@ fn project_view_inner(
     mut state: Option<StatefulMemory<'_>>,
     facts: Option<&SideFacts>,
 ) -> (WorldView, ProjectedMeta) {
-    let mut v = src.clone();
-    v.viewer = Some(team);
     let extra_sights = state.as_ref().map_or(&[][..], |mem| mem.extra_sights);
     let oracle = SightOracle::from_view(src, team, sight, extra_sights);
     let UnitVisibility {
@@ -484,7 +535,81 @@ fn project_view_inner(
         disguising_illusion_slots,
         visible_disguise_illusions,
     } = unit_visibility(src, team, facts);
-    v.units.retain(|u| visible_units.contains(&u.id));
+    let units: Vec<UnitView> = src
+        .units
+        .iter()
+        .filter(|u| visible_units.contains(&u.id))
+        .cloned()
+        .collect();
+    let projectiles: Vec<ProjectileView> = src
+        .projectiles
+        .iter()
+        .filter(|p| p.seen_by.is_none_or(|s| s.by(team)))
+        .cloned()
+        .collect();
+    let loot: Vec<_> = src
+        .loot
+        .iter()
+        .filter(|l| l.seen_by.is_none_or(|s| s.by(team)))
+        .copied()
+        .collect();
+    let runes: Vec<_> = src
+        .runes
+        .iter()
+        .filter(|r| r.seen_by.is_none_or(|s| s.by(team)))
+        .copied()
+        .collect();
+    let mut v = WorldView {
+        tick: src.tick,
+        viewer: Some(team),
+        units,
+        projectiles,
+        players: src.players.clone(),
+        felled_trees: if state.is_some() {
+            Vec::new()
+        } else {
+            src.felled_trees.clone()
+        },
+        planted_trees: if state.is_some() {
+            Vec::new()
+        } else {
+            src.planted_trees.clone()
+        },
+        loot,
+        aggro: src.aggro.clone(),
+        order_delays: src.order_delays.clone(),
+        skipped_ticks: src.skipped_ticks.clone(),
+        stock: src
+            .stock
+            .iter()
+            .filter(|s| s.team == team)
+            .copied()
+            .collect(),
+        talents: src.talents.clone(),
+        teleports: src.teleports.clone(),
+        glyphs: src.glyphs.clone(),
+        clock: src.clock,
+        runes,
+        pools: src.pools.clone(),
+        lairs: src.lairs.clone(),
+        tethers: src
+            .tethers
+            .iter()
+            .filter(|t| t.viewer == team)
+            .cloned()
+            .collect(),
+        cheats: src.cheats,
+        predicted_power_rune: src.predicted_power_rune,
+        relocate_warnings: src.relocate_warnings.clone(),
+        ground_zones: src.ground_zones.clone(),
+        pause: src.pause,
+        planted_tree_states: if state.is_some() {
+            Vec::new()
+        } else {
+            src.planted_tree_states.clone()
+        },
+        time_of_day_override: src.time_of_day_override,
+    };
     for u in v.units.iter_mut().filter(|u| u.team != team) {
         // Consume on the bearer identifies a controlled creep, unlike a hero host.
         if u.effects
@@ -702,20 +827,19 @@ fn project_view_inner(
         }
         // A barrier is told with the effect that shows it, and one no effect shows to its own
         // side alone.
-        let own_side = u.team == team;
-        let shown: Vec<EffectId> = u.effects.iter().map(|effect| effect.id).collect();
-        u.barriers.retain(|barrier| match barrier.effect {
-            Some(effect) => shown.contains(&effect),
-            None => own_side,
-        });
+        if !u.barriers.is_empty() {
+            let own_side = u.team == team;
+            u.barriers.retain(|barrier| match barrier.effect {
+                Some(effect) => u.effects.iter().any(|held| held.id == effect),
+                None => own_side,
+            });
+        }
     }
 
-    v.loot.retain(|l| l.seen_by.is_none_or(|s| s.by(team)));
     for l in &mut v.loot {
         l.seen_by = None;
     }
 
-    v.runes.retain(|r| r.seen_by.is_none_or(|s| s.by(team)));
     for r in &mut v.runes {
         r.seen_by = None;
     }
@@ -726,8 +850,6 @@ fn project_view_inner(
         .chain(v.runes.iter().map(|rune| rune.id))
         .collect();
 
-    v.projectiles
-        .retain(|p| p.seen_by.is_none_or(|s| s.by(team)));
     for p in &mut v.projectiles {
         p.seen_by = None;
         if let Some(s) = p.source
@@ -946,7 +1068,6 @@ fn project_view_inner(
     }
 
     v.order_delays.retain(|d| team_slots.contains(&d.slot));
-    v.stock.retain(|s| s.team == team);
 
     for g in &mut v.glyphs {
         if g.team != team {
@@ -956,8 +1077,6 @@ fn project_view_inner(
     }
 
     v.talents.retain(|t| team_slots.contains(&t.slot));
-
-    v.tethers.retain(|t| t.viewer == team);
 
     if !has_prognosticate {
         v.predicted_power_rune = None;
@@ -1644,6 +1763,52 @@ fn project_heard(
     visible.then_some(told)
 }
 
+#[derive(Clone, Debug)]
+struct LastRawSnapshot {
+    tick: u32,
+    game_tick: u32,
+    clock_shift: u32,
+    all_vision: bool,
+    players: Vec<(SlotId, Team, Option<EntityId>)>,
+    projectiles: Vec<ProjectileView>,
+    teleports: Vec<TeleportView>,
+    unit_viewers: Option<SightViewers>,
+    fallback_sources: Vec<(Vec2, Fixed, Option<bota_core::SightCone>)>,
+}
+
+impl LastRawSnapshot {
+    fn from_view(raw: &WorldView, team: Team, sight: Option<&SightGround>) -> Self {
+        let unit_viewers = sight.map(|ground| ground.prepare_unit_viewers(raw, team));
+        let fallback_sources = if unit_viewers.is_none() {
+            SightOracle::fallback_sources(raw, team, &[])
+        } else {
+            Vec::new()
+        };
+        Self {
+            tick: raw.tick,
+            game_tick: raw.game_tick(),
+            clock_shift: raw.clock.map_or(0, |shift| shift.game),
+            all_vision: raw.cheats.is_some_and(|c| c.all_vision),
+            players: raw
+                .players
+                .iter()
+                .map(|pl| (pl.slot, pl.team, pl.unit))
+                .collect(),
+            projectiles: raw.projectiles.clone(),
+            teleports: raw.teleports.clone(),
+            unit_viewers,
+            fallback_sources,
+        }
+    }
+
+    fn player_team(&self, slot: SlotId) -> Option<Team> {
+        self.players
+            .iter()
+            .find(|&&(s, _, _)| s == slot)
+            .map(|&(_, team, _)| team)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 struct ActiveDisguise {
     bodies: BTreeSet<EntityId>,
@@ -1694,7 +1859,7 @@ pub struct TeamProjector {
     ground_distillers: GroundDistillerTracker,
     pending_orders: Option<(u32, Vec<SlotOrder>)>,
     // Previous & latest tick raw visibility state for event/order projection.
-    last_raw_view: Option<WorldView>,
+    last_raw: Option<LastRawSnapshot>,
     prev_projectiles: Vec<ProjectileView>,
     prev_raw_units: BTreeMap<EntityId, RawUnitMeta>,
     curr_raw_units: BTreeMap<EntityId, RawUnitMeta>,
@@ -1750,7 +1915,7 @@ impl TeamProjector {
             known_effect_caster_teams: BTreeMap::new(),
             ground_distillers: GroundDistillerTracker::default(),
             pending_orders: None,
-            last_raw_view: None,
+            last_raw: None,
             prev_projectiles: Vec::new(),
             prev_raw_units: BTreeMap::new(),
             curr_raw_units: BTreeMap::new(),
@@ -1938,7 +2103,7 @@ impl TeamProjector {
     /// handle-remapped FoW [`WorldView`], with the side facts last noted for its tick.
     #[must_use]
     pub(crate) fn project_view(&mut self, raw: &WorldView) -> WorldView {
-        if self.last_raw_view.is_none() && self.founding.is_none() && raw.tick <= 1 {
+        if self.last_raw.is_none() && self.founding.is_none() && raw.tick <= 1 {
             self.founding = Some(
                 raw.units
                     .iter()
@@ -1979,23 +2144,15 @@ impl TeamProjector {
             known_pools: &mut self.known_pools,
             known_effect_caster_teams: &mut self.known_effect_caster_teams,
             extra_sights: &extra_sights,
-            prev_clock: self.last_raw_view.as_ref().map(|previous| {
-                (
-                    previous.game_tick(),
-                    previous.clock.map_or(0, |shift| shift.game),
-                )
-            }),
-            prev_raw_units: &self.curr_raw_units,
-            prev_projectiles: self
-                .last_raw_view
+            prev_clock: self
+                .last_raw
                 .as_ref()
-                .map_or(&[], |view| &view.projectiles),
+                .map(|previous| (previous.game_tick, previous.clock_shift)),
+            prev_raw_units: &self.curr_raw_units,
+            prev_projectiles: self.last_raw.as_ref().map_or(&[], |last| &last.projectiles),
             prev_visible_units: &self.curr_visible_units,
             prev_disguise_bodies: &self.curr_disguise_bodies,
-            prev_teleports: self
-                .last_raw_view
-                .as_ref()
-                .map_or(&[], |view| &view.teleports),
+            prev_teleports: self.last_raw.as_ref().map_or(&[], |last| &last.teleports),
         };
         let facts = self.facts.take().filter(|facts| facts.tick == raw.tick);
         let (mut view, meta) =
@@ -2027,7 +2184,11 @@ impl TeamProjector {
         self.prev_disguise_bodies =
             std::mem::replace(&mut self.curr_disguise_bodies, meta.disguise_bodies);
         self.curr_disguised_heroes = meta.disguised_heroes;
-        if let Some(previous) = self.last_raw_view.replace(raw.clone()) {
+        if let Some(previous) = self.last_raw.replace(LastRawSnapshot::from_view(
+            raw,
+            self.team,
+            self.sight_ground.as_ref(),
+        )) {
             self.prev_projectiles = previous.projectiles;
             self.prev_teleports = previous.teleports;
         }
@@ -2039,7 +2200,7 @@ impl TeamProjector {
     /// this team's namespace.
     #[must_use]
     pub fn project_events(&mut self, events: &[EventKind]) -> Vec<EventKind> {
-        let tick = self.last_raw_view.as_ref().map_or(0, |view| view.tick);
+        let tick = self.last_raw.as_ref().map_or(0, |last| last.tick);
         self.project_events_at(tick, events)
     }
 
@@ -2051,15 +2212,15 @@ impl TeamProjector {
                     .or_else(|| self.prev_raw_units.get(&caster))
                     .map(|meta| meta.team)
                     .or_else(|| {
-                        self.last_raw_view
+                        self.last_raw
                             .as_ref()?
                             .players
                             .iter()
-                            .find(|pl| pl.unit == Some(caster))
-                            .map(|pl| pl.team)
+                            .find(|&&(_, _, unit)| unit == Some(caster))
+                            .map(|&(_, team, _)| team)
                     })
             });
-        let Some(raw) = self.last_raw_view.as_ref() else {
+        let Some(last) = self.last_raw.as_ref() else {
             let mut out = match project_msg_for_team_with_view(
                 &ServerMsg::Events {
                     tick,
@@ -2080,21 +2241,21 @@ impl TeamProjector {
         };
         let extra_sights = self.ground_distillers.extra_sights();
         let oracle =
-            SightOracle::from_view(raw, self.team, self.sight_ground.as_ref(), &extra_sights);
+            SightOracle::from_last(last, self.team, self.sight_ground.as_ref(), &extra_sights);
         let mut team_slots = BTreeSet::new();
         let mut scoreboard_units = BTreeSet::new();
-        for pl in &raw.players {
-            if let Some(uid) = pl.unit {
+        for &(slot, team, unit) in &last.players {
+            if let Some(uid) = unit {
                 scoreboard_units.insert(uid);
             }
-            if pl.team == self.team {
-                team_slots.insert(pl.slot);
+            if team == self.team {
+                team_slots.insert(slot);
             }
         }
         let ctx = EventProjectionCtx {
             team: self.team,
             team_slots: &team_slots,
-            teleports: &raw.teleports,
+            teleports: &last.teleports,
             prev_teleports: &self.prev_teleports,
             visible_units: &self.curr_visible_units,
             visible_objects: &self.curr_order_objects,
@@ -2102,7 +2263,7 @@ impl TeamProjector {
             prev_disguise_bodies: Some(&self.prev_disguise_bodies),
             raw_unit_meta: &self.curr_raw_units,
             prev_raw_units: Some(&self.prev_raw_units),
-            projectiles: &raw.projectiles,
+            projectiles: &last.projectiles,
             prev_projectiles: &self.prev_projectiles,
             scoreboard_units: &scoreboard_units,
             disguise_bodies: &self.curr_disguise_bodies,
@@ -2125,11 +2286,11 @@ impl TeamProjector {
     /// the `MatchStart` roster for unit-less seat orders before the first snapshot arrives).
     #[must_use]
     pub fn project_orders(&mut self, orders: &[SlotOrder]) -> Vec<SlotOrder> {
-        let team_slots: BTreeSet<SlotId> = if let Some(raw) = self.last_raw_view.as_ref() {
-            raw.players
+        let team_slots: BTreeSet<SlotId> = if let Some(last) = self.last_raw.as_ref() {
+            last.players
                 .iter()
-                .filter(|p| p.team == self.team)
-                .map(|p| p.slot)
+                .filter(|&&(_, team, _)| team == self.team)
+                .map(|&(slot, _, _)| slot)
                 .collect()
         } else if let Some(statics) = self.statics.as_ref() {
             statics
@@ -2186,7 +2347,7 @@ impl TeamProjector {
         match record {
             ReplayRecord::Orders { tick, orders }
             | ReplayRecord::Msg(ServerMsg::Orders { tick, orders }) => {
-                if self.last_raw_view.as_ref().is_some_and(|v| v.tick == *tick) {
+                if self.last_raw.as_ref().is_some_and(|v| v.tick == *tick) {
                     out.push(ServerMsg::Orders {
                         tick: *tick,
                         orders: self.project_orders(orders),
@@ -2316,15 +2477,12 @@ impl TeamProjector {
                             .find(|pick| pick.slot == slot)
                             .map(|pick| pick.team)
                     } else {
-                        self.last_raw_view
-                            .as_ref()?
-                            .player(slot)
-                            .map(|player| player.team)
+                        self.last_raw.as_ref()?.player_team(slot)
                     }
                 },
                 |id| {
-                    let view = self.last_raw_view.as_ref()?;
-                    if heard.tick != Some(view.tick)
+                    let last = self.last_raw.as_ref()?;
+                    if heard.tick != Some(last.tick)
                         || (!self.curr_visible_units.contains(&id)
                             && !self.curr_order_objects.contains(&id))
                     {

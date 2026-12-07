@@ -111,6 +111,156 @@ fn prepared_order_context_matches_fresh_verdicts_across_carriers_and_malformed_v
     assert_prepared_matches_fresh(&view, map, true);
 }
 
+fn same_admission_class(actual: Verdict, expected: Verdict) -> bool {
+    match (actual, expected) {
+        (Verdict::Legal, Verdict::Legal) => true,
+        (Verdict::Unknown(a), Verdict::Unknown(b)) => a == b,
+        (Verdict::Illegal(_), Verdict::Illegal(_)) => true,
+        _ => false,
+    }
+}
+
+#[test]
+fn prepared_target_query_matches_order_context_across_actions_and_targets() {
+    let map = bota_core::map_of(MapId(0));
+    let mut view = shop_view(map);
+    // Add an enemy hero, a unit-targeted spell, a point spell, an on-cooldown spell,
+    // a consumable with ally give (Tango), and a ground rune + loot item.
+    let mut enemy = dummy_body(600, true);
+    enemy.id = EntityId {
+        idx: 10,
+        generation: 1,
+    };
+    enemy.team = Team::Dire;
+    enemy.owner = Some(SlotId(5));
+    view.units[0].abilities.push(sample_ability_slot(
+        AbilityId::LAGUNA_BLADE,
+        1,
+        3,
+        false,
+        None,
+    ));
+    let mut cd_spell = sample_ability_slot(AbilityId::LAGUNA_BLADE, 1, 3, false, None);
+    cd_spell.cooldown_left = 120;
+    view.units[0].abilities.push(cd_spell);
+    view.units[0].items[1] = Some(ItemView {
+        id: ItemId::TANGO,
+        charges: Some(3),
+        aim: Some(Aim::Tree),
+        ..view.units[0].items[0].expect("blink")
+    });
+    view.units.push(enemy);
+    view.units.sort_by_key(|u| u.id);
+    view.loot.push(LootView {
+        id: EntityId {
+            idx: 20,
+            generation: 1,
+        },
+        item: ItemId::IRON_BRANCH,
+        pos: map.fountains[0],
+        charges: None,
+        level: 1,
+        seen_by: None,
+    });
+    view.runes.push(RuneView {
+        id: EntityId {
+            idx: 21,
+            generation: 1,
+        },
+        kind: RuneKind::Haste,
+        pos: map.fountains[0],
+        expires_at: None,
+        gold: None,
+        seen_by: None,
+    });
+
+    let rules = bota_core::default_rules(map);
+    let ctx = OrderContext::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
+    let queries = [
+        TargetQuery::Move,
+        TargetQuery::Attack,
+        TargetQuery::Take,
+        TargetQuery::Cast(AbilitySlot(0)),
+        TargetQuery::Cast(AbilitySlot(1)),
+        TargetQuery::Cast(AbilitySlot(2)),
+        TargetQuery::Cast(AbilitySlot(10)),
+        TargetQuery::Use(ItemSlot(0)),
+        TargetQuery::Use(ItemSlot(1)),
+        TargetQuery::Use(ItemSlot(2)),
+        TargetQuery::Use(ItemSlot::NEUTRAL),
+        TargetQuery::Put(ItemSlot(0)),
+        TargetQuery::Put(ItemSlot(2)),
+    ];
+    let end = Vec2::from_ints(1, 0);
+    let unknown_id = EntityId {
+        idx: 999,
+        generation: 1,
+    };
+    let targets = [
+        Target::None,
+        Target::Pos(map.fountains[1]),
+        Target::Vector {
+            start: map.fountains[0],
+            end,
+        },
+        Target::Unit(unknown_id),
+        Target::Unit(view.loot[0].id),
+        Target::Unit(view.runes[0].id),
+    ];
+
+    for unit in [None, Some(view.units[0].id), Some(view.units[1].id)] {
+        for query in queries {
+            let prep = ctx.prepare_target_query(unit, query);
+            for target in targets {
+                let expected = ctx.check(unit, query.order(target), false);
+                let actual = prep.check(target);
+                assert!(
+                    same_admission_class(actual, expected),
+                    "unit={unit:?} query={query:?} target={target:?} actual={actual:?} expected={expected:?}"
+                );
+                if matches!(target, Target::Unit(_)) && !prep.may_admit_unit() {
+                    assert!(
+                        expected.is_illegal(),
+                        "false negative may_admit_unit for {query:?}"
+                    );
+                }
+            }
+            for mark in &view.units {
+                let exp_u = ctx.check(unit, query.order(Target::Unit(mark.id)), false);
+                let act_u = prep.check_unit(mark);
+                assert!(
+                    same_admission_class(act_u, exp_u),
+                    "check_unit mismatch unit={unit:?} query={query:?} mark={:?} actual={act_u:?} expected={exp_u:?}",
+                    mark.id
+                );
+                if !prep.may_admit_unit() {
+                    assert!(
+                        exp_u.is_illegal(),
+                        "false negative may_admit_unit on unit for {query:?}"
+                    );
+                }
+                let exp_vu = ctx.check(
+                    unit,
+                    query.order(Target::VectorUnit { unit: mark.id, end }),
+                    false,
+                );
+                let act_vu = prep.check_vector_unit(mark, end);
+                assert!(
+                    same_admission_class(act_vu, exp_vu),
+                    "check_vector_unit mismatch unit={unit:?} query={query:?} mark={:?} actual={act_vu:?} expected={exp_vu:?}",
+                    mark.id
+                );
+                if !prep.may_admit_vector_unit() {
+                    assert!(
+                        exp_vu.is_illegal(),
+                        "false negative may_admit_vector_unit on unit for {query:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn wire_v2_shared_control_rejects_an_out_of_range_seat_as_malformed() {
     let map = bota_core::map_of(MapId(0));

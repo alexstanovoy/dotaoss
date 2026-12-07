@@ -24,19 +24,17 @@ fn facts(item: &ItemView) -> bota_core::OrderItemFacts {
 
 impl OrderContext<'_> {
     pub(super) fn inventory<'a>(&'a self, body: &'a UnitView) -> InventoryContext<'a> {
+        let shops = self.shop_access_for(body);
+        let copied = self.copied_bag_for(body);
         InventoryContext::new(
             body,
             self.player.stash.as_deref(),
             self.player.slot,
-            if body.kind == UnitKind::Courier {
-                bota_core::courier_shop_access(&self.shop(), body.pos, body.bound)
-            } else {
-                bota_core::shop_access(&self.shop(), body.pos, body.bound)
-            },
+            shops,
             self.player.respawn_left > 0,
         )
         .with_dead_sellable_slots(self.player.kit.as_ref().map(|kit| kit.sellable_slots))
-        .copying(copied_bag(self.view, body))
+        .copying(copied)
     }
 
     pub(super) fn stash_ejection(
@@ -93,7 +91,7 @@ impl OrderContext<'_> {
         }
     }
 
-    fn receives(&self, body: &UnitView, item: ItemId) -> bool {
+    pub(super) fn receives(&self, body: &UnitView, item: ItemId) -> bool {
         bota_core::may_receive_item(
             has_bag(body) && !copied_bag(self.view, body),
             has_hero_bag(body),
@@ -101,7 +99,7 @@ impl OrderContext<'_> {
         )
     }
 
-    fn receives_stack(&self, body: &UnitView, item: &ItemView) -> bool {
+    pub(super) fn receives_stack(&self, body: &UnitView, item: &ItemView) -> bool {
         self.receives(body, item.id)
             || (item.id == ItemId::RAPIER
                 && item.owner != bota_proto::SlotId(u8::MAX)

@@ -1025,7 +1025,8 @@ impl GateChannels {
                 .find_map(|m| {
                     let ability = Handle::from_raw(m.ability_handle?);
                     (m.caster_handle == Some(parent.raw())
-                        && m.name(tables) == Some("modifier_twin_gate_warp_channel")
+                        && modifiers.modifier_name(m, tables)
+                            == Some("modifier_twin_gate_warp_channel")
                         && m.creation_time.is_finite()
                         && entities.class_of(entities.by_handle(ability)?)?.name()
                             == "CDOTA_Ability_Twin_Gate_Portal_Warp")

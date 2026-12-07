@@ -24,8 +24,8 @@ use rustc_hash::FxHashMap;
 use crate::catalogue::catalogue;
 use crate::fields::{
     aegis_expires_in, bottle_rune_ticks_left, deadline_to_ticks_left, disassembly_window_left,
-    entity_name, f32_to_fixed, paths, read_bool, read_f32, read_i32, read_player_id, read_u32,
-    secs_to_ticks,
+    entity_name, entity_name_in, f32_to_fixed, paths, read_bool, read_f32, read_i32,
+    read_player_id, read_u32, secs_to_ticks,
 };
 use crate::modifiers::UnitModifierFlags;
 
@@ -282,8 +282,17 @@ pub(crate) fn resolve_item_id(
     entities: &Entities,
     tables: &StringTables,
 ) -> Option<ItemId> {
+    resolve_item_id_in(entity, paths, entities, tables.by_name("EntityNames"))
+}
+
+fn resolve_item_id_in(
+    entity: &Entity,
+    paths: &ItemPaths,
+    entities: &Entities,
+    entity_names: Option<&dotadem::string_tables::Table>,
+) -> Option<ItemId> {
     let cat = catalogue();
-    if let Some(name) = entity_name(entity, paths.name_idx.as_ref(), tables)
+    if let Some(name) = entity_name_in(entity, paths.name_idx.as_ref(), entity_names)
         && let Some(id) = cat.item_by_key(name)
     {
         return Some(id);
@@ -292,13 +301,13 @@ pub(crate) fn resolve_item_id(
     cat.item_by_name(class_name)
 }
 
-fn neutral_artifact(
+fn neutral_artifact_in(
     view: ItemView,
     entity: &Entity,
     paths: &ItemPaths,
-    tables: &StringTables,
+    entity_names: Option<&dotadem::string_tables::Table>,
 ) -> NeutralEquipmentView {
-    let key = entity_name(entity, paths.name_idx.as_ref(), tables);
+    let key = entity_name_in(entity, paths.name_idx.as_ref(), entity_names);
     let active = match key {
         Some("item_divine_regalia_broken") => false,
         Some("item_stonefeather_satchel") => {
@@ -324,6 +333,15 @@ pub(crate) fn resolve_ability_key<'a>(
     entity_name(entity, paths.name_idx.as_ref(), tables)
 }
 
+#[inline]
+fn resolve_ability_key_in<'a>(
+    entity: &Entity,
+    paths: &AbilityPaths,
+    entity_names: Option<&'a dotadem::string_tables::Table>,
+) -> Option<&'a str> {
+    entity_name_in(entity, paths.name_idx.as_ref(), entity_names)
+}
+
 /// Builds an [`ItemView`] from a Source 2 item entity.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn read_item_view(
@@ -336,7 +354,30 @@ pub(crate) fn read_item_view(
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
     bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
 ) -> Option<ItemView> {
-    let id = resolve_item_id(item_entity, item_paths, entities, tables)?;
+    read_item_view_in(
+        item_entity,
+        item_paths,
+        entities,
+        tables.by_name("EntityNames"),
+        default_owner,
+        now_secs,
+        player_id_to_slot,
+        bottle_rune_since,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_item_view_in(
+    item_entity: &Entity,
+    item_paths: &ItemPaths,
+    entities: &Entities,
+    entity_names: Option<&dotadem::string_tables::Table>,
+    default_owner: SlotId,
+    now_secs: f32,
+    player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
+    bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
+) -> Option<ItemView> {
+    let id = resolve_item_id_in(item_entity, item_paths, entities, entity_names)?;
     let def = bota_core::item_def(id)?;
     let level = read_u32(item_entity, item_paths.level.as_ref())
         .unwrap_or(1)
@@ -820,6 +861,7 @@ pub(crate) fn read_hero_kit(
     let mut active_channel: Option<ChannelView> = None;
     let mut abilities_mapped = 0u64;
     let mut abilities_unmapped = 0u64;
+    let entity_names = tables.by_name("EntityNames");
 
     for path_opt in ability_handle_paths {
         let Some(path) = path_opt.as_ref() else {
@@ -832,7 +874,7 @@ pub(crate) fn read_hero_kit(
             continue;
         };
         let ab_paths = cache.ability_paths(entities, ab_ent.class_id());
-        let Some(key) = resolve_ability_key(ab_ent, ab_paths, tables) else {
+        let Some(key) = resolve_ability_key_in(ab_ent, ab_paths, entity_names) else {
             continue;
         };
         let level = read_u32(ab_ent, ab_paths.level.as_ref())
@@ -1058,11 +1100,11 @@ pub(crate) fn read_hero_kit(
             continue;
         };
         let item_paths = cache.item_paths(entities, item_ent.class_id());
-        let Some(mut view) = read_item_view(
+        let Some(mut view) = read_item_view_in(
             item_ent,
             item_paths,
             entities,
-            tables,
+            entity_names,
             slot,
             now_secs,
             player_id_to_slot,
@@ -1127,7 +1169,14 @@ pub(crate) fn read_hero_kit(
             0..HERO_ITEM_SLOTS => items[slot_idx] = Some(view),
             HERO_ITEM_SLOTS..15 => stash[slot_idx - HERO_ITEM_SLOTS] = Some(view),
             15 => town_portal = Some(view),
-            16 => artifact = Some(neutral_artifact(view, item_ent, item_paths, tables)),
+            16 => {
+                artifact = Some(neutral_artifact_in(
+                    view,
+                    item_ent,
+                    item_paths,
+                    entity_names,
+                ))
+            }
             17 => {
                 enchantment = Some(NeutralEnchantmentView {
                     item: view.id,
@@ -1225,6 +1274,7 @@ pub(crate) fn read_courier_kit(
     let mut extra_aliases: Vec<(u32, AbilityId)> = Vec::new();
     let mut abilities_mapped = 0u64;
     let mut abilities_unmapped = 0u64;
+    let entity_names = tables.by_name("EntityNames");
 
     for path_opt in ability_handle_paths {
         let Some(path) = path_opt.as_ref() else {
@@ -1237,7 +1287,7 @@ pub(crate) fn read_courier_kit(
             continue;
         };
         let ab_paths = cache.ability_paths(entities, ab_ent.class_id());
-        let Some(key) = resolve_ability_key(ab_ent, ab_paths, tables) else {
+        let Some(key) = resolve_ability_key_in(ab_ent, ab_paths, entity_names) else {
             continue;
         };
         if matches!(
@@ -1349,11 +1399,11 @@ pub(crate) fn read_courier_kit(
             continue;
         };
         let item_paths = cache.item_paths(entities, item_ent.class_id());
-        if let Some(view) = read_item_view(
+        if let Some(view) = read_item_view_in(
             item_ent,
             item_paths,
             entities,
-            tables,
+            entity_names,
             owner,
             now_secs,
             player_id_to_slot,
@@ -1428,6 +1478,7 @@ pub(crate) fn read_controllable_unit_kit(
     let mut ability_entity_to_slot = Vec::new();
     let mut abilities_mapped = 0u64;
     let mut abilities_unmapped = 0u64;
+    let entity_names = tables.by_name("EntityNames");
 
     for path_opt in ability_handle_paths {
         if abilities.len() >= MAX_ABILITY_SLOTS {
@@ -1443,7 +1494,7 @@ pub(crate) fn read_controllable_unit_kit(
             continue;
         };
         let ab_paths = cache.ability_paths(entities, ab_ent.class_id());
-        let Some(key) = resolve_ability_key(ab_ent, ab_paths, tables) else {
+        let Some(key) = resolve_ability_key_in(ab_ent, ab_paths, entity_names) else {
             continue;
         };
         if key.starts_with("special_bonus_") || is_internal_or_cosmetic_ability(key) {
@@ -1525,11 +1576,11 @@ pub(crate) fn read_controllable_unit_kit(
                 continue;
             };
             let paths = cache.item_paths(entities, entity.class_id());
-            let Some(view) = read_item_view(
+            let Some(view) = read_item_view_in(
                 entity,
                 paths,
                 entities,
-                tables,
+                entity_names,
                 default_owner,
                 now_secs,
                 player_id_to_slot,
@@ -1545,7 +1596,7 @@ pub(crate) fn read_controllable_unit_kit(
             match slot {
                 0..HERO_ITEM_SLOTS => items[slot] = Some(view),
                 15 => town_portal = Some(view),
-                16 => artifact = Some(neutral_artifact(view, entity, paths, tables)),
+                16 => artifact = Some(neutral_artifact_in(view, entity, paths, entity_names)),
                 17 => {
                     enchantment = Some(NeutralEnchantmentView {
                         item: view.id,

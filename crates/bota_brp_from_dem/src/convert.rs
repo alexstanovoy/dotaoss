@@ -42,10 +42,10 @@ use crate::events::{
     EventContext, RuneActivation, RunePickup, RuneReport, RuneReports, project_combat_log_batch,
 };
 use crate::fields::{
-    PosPaths, deadline_to_ticks_left, entity_name, f32_to_fixed, game_time_to_tick, indexed,
-    modifier_ticks, paths, read_ability_id, read_bool, read_f32, read_i32, read_player_id,
+    PosPaths, deadline_to_ticks_left, entity_name, entity_name_in, f32_to_fixed, game_time_to_tick,
+    indexed, modifier_ticks, paths, read_ability_id, read_bool, read_f32, read_i32, read_player_id,
     read_u32, resolve_horn_time, secs_to_ticks, source2_to_vec2, team_from_dota, unit_name,
-    unit_state,
+    unit_name_in, unit_state,
 };
 use crate::kit::{
     BackpackHistory, DerivedUnit, KitFieldCache, SourceStatFacts, StatInputs, StatModifier,
@@ -1617,12 +1617,22 @@ impl UnitStats {
     }
 }
 
+const fn team_bucket(team: Team) -> usize {
+    match team {
+        Team::Radiant => 0,
+        Team::Dire => 1,
+        Team::Neutral => 2,
+        Team::Demo => 3,
+    }
+}
+
 /// Core conversion state machine across ticks.
 struct Converter {
     stats: ConvertStats,
     unit_observations: FxHashMap<UnitKind, u64>,
     anonymize_names: bool,
     layouts: FxHashMap<u32, UnitClassLayout>,
+    name_idx_paths: std::cell::RefCell<Vec<Option<Option<FieldPath>>>>,
     // Inactive entities can update without an event. Cache only active snapshot units.
     unit_stats: FxHashMap<u32, UnitStats>,
     kit_cache: KitFieldCache,
@@ -1652,7 +1662,7 @@ struct Converter {
     item_entity_map: FxHashMap<(SlotId, u32), (ItemSlot, ItemId)>,
     // Remember all structure entities by `(name, team)` even after deletion so combat log deaths
     // resolve unambiguously for duplicate template names (`Tower4`, `Filler`) using `died_structures`.
-    structure_index: BTreeMap<(String, Team), Vec<StructureEntry>>,
+    structure_index: [BTreeMap<String, Vec<StructureEntry>>; 4],
     prev_alive_structures: BTreeSet<EntityId>,
     died_structures_this_tick: BTreeSet<EntityId>,
     // Remember primary hero `EntityId` once spawned so dead heroes keep their handle.
@@ -1660,7 +1670,7 @@ struct Converter {
     // Remember last known hero key -> (SlotId, EntityId, Team) for combat log attribution.
     hero_key_map: FxHashMap<&'static str, (SlotId, EntityId, Team)>,
     // Remember owned summon/ward/bear NPC name -> owning hero (SlotId, EntityId, Team) for combat log.
-    summon_owner_map: FxHashMap<(String, Team), (SlotId, EntityId, Team)>,
+    summon_owner_map: [FxHashMap<String, (SlotId, EntityId, Team)>; 4],
     // The units of the latest samples by NPC name, so a combat log line finds the very bear, clone,
     // illusion or ward it names instead of its owner's hero.
     combat_units: CombatUnits,
@@ -1761,6 +1771,7 @@ impl Converter {
             unit_observations: FxHashMap::default(),
             anonymize_names: options.anonymize_names,
             layouts: FxHashMap::default(),
+            name_idx_paths: std::cell::RefCell::new(Vec::new()),
             unit_stats: FxHashMap::default(),
             kit_cache: KitFieldCache::default(),
             gamerules: GamerulesPaths::default(),
@@ -1781,12 +1792,12 @@ impl Converter {
             unit_item_entity_map: FxHashMap::default(),
             bag_sale_marks: FxHashMap::default(),
             item_entity_map: FxHashMap::default(),
-            structure_index: BTreeMap::new(),
+            structure_index: std::array::from_fn(|_| BTreeMap::new()),
             prev_alive_structures: BTreeSet::new(),
             died_structures_this_tick: BTreeSet::new(),
             hero_entity_id: FxHashMap::default(),
             hero_key_map: FxHashMap::default(),
-            summon_owner_map: FxHashMap::default(),
+            summon_owner_map: std::array::from_fn(|_| FxHashMap::default()),
             combat_units: CombatUnits::default(),
             prev_neutral_crafting: FxHashMap::default(),
             prev_neutral_crafts: FxHashMap::default(),
@@ -2766,33 +2777,31 @@ impl Converter {
         let pid_to_slot = &self.player_id_to_slot;
         let hero_slot_by_key = |key: &str| hero_key_map.get(key).copied();
         let summon_owner_by_name = |name: &str, team: Team| {
-            summon_owner_map
-                .get(&(name.to_owned(), team))
-                .copied()
-                .or_else(|| {
-                    // Also match stripped numeric suffix variants (e.g. `npc_dota_lone_druid_bear1`).
-                    let trimmed = name.trim_end_matches(|c: char| c.is_ascii_digit());
-                    if trimmed != name {
-                        summon_owner_map
-                            .iter()
-                            .find(|((k, t), _)| *t == team && k.starts_with(trimmed))
-                            .map(|(_, &v)| v)
-                    } else {
-                        None
-                    }
-                })
+            let bucket = &summon_owner_map[team_bucket(team)];
+            bucket.get(name).copied().or_else(|| {
+                // Also match stripped numeric suffix variants (e.g. `npc_dota_lone_druid_bear1`).
+                let trimmed = name.trim_end_matches(|c: char| c.is_ascii_digit());
+                if trimmed != name {
+                    bucket
+                        .iter()
+                        .find(|(k, _)| k.starts_with(trimmed))
+                        .map(|(_, &v)| v)
+                } else {
+                    None
+                }
+            })
         };
         let structure_by_name_team = |name: &str, team: Team| {
-            structure_index
-                .get(&(name.to_owned(), team))
+            let bucket = &structure_index[team_bucket(team)];
+            bucket
+                .get(name)
                 .and_then(|entries| select_structure_entry(entries, died_structures))
                 .or_else(|| {
                     // Fallback classify by combat log name prefix.
                     let kind = structure_kind_from_name(name)?;
-                    let matching: Vec<(EntityId, UnitKind, Vec2)> = structure_index
-                        .iter()
-                        .filter(|((_, t), _)| *t == team)
-                        .flat_map(|(_, list)| list.iter().copied())
+                    let matching: Vec<(EntityId, UnitKind, Vec2)> = bucket
+                        .values()
+                        .flat_map(|list| list.iter().copied())
                         .filter(|&(_, k, _)| k == kind)
                         .collect();
                     select_structure_entry(&matching, died_structures)
@@ -2913,9 +2922,8 @@ impl Converter {
         };
         if entry.is_target_building == Some(true) {
             let team = team?;
-            return self
-                .structure_index
-                .get(&(target.to_owned(), team))?
+            return self.structure_index[team_bucket(team)]
+                .get(target)?
                 .iter()
                 .map(|&(unit, _, _)| unit)
                 .filter(|unit| self.prev_alive_structures.contains(unit))
@@ -3152,7 +3160,9 @@ impl Converter {
         self.temp_tree_ids.clear();
         self.next_temp_tree_id = 0;
         self.hero_key_map.clear();
-        self.summon_owner_map.clear();
+        for bucket in &mut self.summon_owner_map {
+            bucket.clear();
+        }
         self.combat_units.clear();
         self.abandoned_slots.clear();
         self.leaves.clear();
@@ -3389,16 +3399,33 @@ impl Converter {
         let mut handle_to_team: FxHashMap<u32, Team> = FxHashMap::default();
         let mut handle_to_eid: FxHashMap<u32, EntityId> = FxHashMap::default();
         let mut illusion_origins = FxHashMap::default();
+        let entity_names_table = tables.by_name("EntityNames");
+        let unit_names_table = tables.by_name("UnitNames");
+        let name_idx_paths = std::mem::take(&mut self.name_idx_paths);
         let resolve_inflictor = |raw| {
             let handle = Handle::from_raw(raw);
             if !handle.is_valid() {
                 return None;
             }
             let ability = entities.by_handle(handle)?;
-            let path = entities
-                .path(ability.class_id(), "m_pEntity.m_nameStringTableIndex")
-                .ok()?;
-            let key = entity_name(ability, Some(&path), tables)?;
+            let class_id = ability.class_id() as usize;
+            let path = {
+                let mut cache = name_idx_paths.borrow_mut();
+                if class_id >= cache.len() {
+                    cache.resize(class_id + 1, None);
+                }
+                match cache[class_id] {
+                    Some(p) => p,
+                    None => {
+                        let p = entities
+                            .path(ability.class_id(), "m_pEntity.m_nameStringTableIndex")
+                            .ok();
+                        cache[class_id] = Some(p);
+                        p
+                    }
+                }
+            }?;
+            let key = entity_name_in(ability, Some(&path), entity_names_table)?;
             let cat = catalogue();
             cat.item_by_key(key)
                 .map(Inflictor::Item)
@@ -3430,8 +3457,13 @@ impl Converter {
                 continue;
             }
             if layout_kind == ClassKind::Additive {
-                let additive_name =
-                    unit_name(ent, unit_name_st_idx.as_ref(), name_idx.as_ref(), tables);
+                let additive_name = unit_name_in(
+                    ent,
+                    unit_name_st_idx.as_ref(),
+                    name_idx.as_ref(),
+                    unit_names_table,
+                    entity_names_table,
+                );
                 if !is_combat_additive(additive_name) {
                     continue;
                 }
@@ -3808,7 +3840,8 @@ impl Converter {
             self.modifiers
                 .for_entity(entity.index(), entity.handle().raw())
                 .any(|modifier| {
-                    modifier.name(tables) == Some(name) && !modifier.is_expired(now_secs)
+                    self.modifiers.modifier_name(modifier, tables) == Some(name)
+                        && !modifier.is_expired(now_secs)
                 })
         };
         // Build `UnitView` for every live standing unit.
@@ -3875,12 +3908,13 @@ impl Converter {
             let facing = layout.pos.read_facing(ent);
             let eid = visible_unit_set[&idx];
             let team = handle_to_team[&handle.raw()];
-            let ent_name = entity_name(ent, layout.name_idx.as_ref(), tables);
-            let npc_name = unit_name(
+            let ent_name = entity_name_in(ent, layout.name_idx.as_ref(), entity_names_table);
+            let npc_name = unit_name_in(
                 ent,
                 layout.unit_name_st_idx.as_ref(),
                 layout.name_idx.as_ref(),
-                tables,
+                unit_names_table,
+                entity_names_table,
             );
 
             // Classify UnitKind + hero/neutral/owner/creep_tier.
@@ -4041,8 +4075,12 @@ impl Converter {
                 && let Some(name) = npc_name
                 && matches!(team, Team::Radiant | Team::Dire)
             {
-                self.summon_owner_map
-                    .insert((name.to_owned(), team), (owner_slot, hero_eid, team));
+                let bucket = &mut self.summon_owner_map[team_bucket(team)];
+                if let Some(slot) = bucket.get_mut(name) {
+                    *slot = (owner_slot, hero_eid, team);
+                } else {
+                    bucket.insert(name.to_owned(), (owner_slot, hero_eid, team));
+                }
             }
             // Emit `EventKind::MegaCreeps` once per side when its first Mega creep spawns.
             if creep_tier == Some(CreepTier::Mega)
@@ -4083,15 +4121,16 @@ impl Converter {
             // including duplicate names (`Tower4`, `Filler`).
             if bota_core::kind_def(unit_kind).structure {
                 current_alive_structures.insert(eid);
+                let bucket = &mut self.structure_index[team_bucket(team)];
                 let mut record_struct = |name: &str| {
-                    let list = self
-                        .structure_index
-                        .entry((name.to_owned(), team))
-                        .or_default();
-                    if let Some(existing) = list.iter_mut().find(|(id, _, _)| *id == eid) {
-                        *existing = (eid, unit_kind, pos);
+                    if let Some(list) = bucket.get_mut(name) {
+                        if let Some(existing) = list.iter_mut().find(|(id, _, _)| *id == eid) {
+                            *existing = (eid, unit_kind, pos);
+                        } else {
+                            list.push((eid, unit_kind, pos));
+                        }
                     } else {
-                        list.push((eid, unit_kind, pos));
+                        bucket.insert(name.to_owned(), vec![(eid, unit_kind, pos)]);
                     }
                 };
                 if let Some(name) = npc_name {
@@ -4479,7 +4518,8 @@ impl Converter {
                     .modifiers
                     .for_entity(idx, ent.handle().raw())
                     .filter(|modifier| {
-                        modifier.name(tables) == Some("modifier_elder_titan_ancestral_spirit")
+                        self.modifiers.modifier_name(modifier, tables)
+                            == Some("modifier_elder_titan_ancestral_spirit")
                             && modifier.caster_handle == Some(owner.handle().raw())
                             && modifier.ability_handle.and_then(resolve_inflictor)
                                 == Some(Inflictor::Ability(AbilityId::ANCESTRAL_SPIRIT))
@@ -4503,7 +4543,8 @@ impl Converter {
                     .for_entity(idx, ent.handle().raw())
                     .find(|modifier| {
                         modifier.caster_handle == Some(ent.handle().raw())
-                            && modifier.name(tables) == Some("modifier_roshan_grab_self")
+                            && self.modifiers.modifier_name(modifier, tables)
+                                == Some("modifier_roshan_grab_self")
                             && modifier.contributes_stats(now_secs)
                     })
                     .map(|modifier| modifier.serial_num);
@@ -4567,7 +4608,7 @@ impl Converter {
                 self.modifiers
                     .for_entity_stats(idx, ent.handle().raw())
                     .filter_map(|modifier| {
-                        let name = modifier.name(tables)?;
+                        let name = self.modifiers.modifier_name(modifier, tables)?;
                         if !modifier.contributes_stats(now_secs) {
                             return None;
                         }
@@ -5569,6 +5610,7 @@ impl Converter {
             time_of_day_override,
         };
 
+        self.name_idx_paths = name_idx_paths;
         (view, events, new_leaves)
     }
 

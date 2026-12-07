@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bota_proto::{
-    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, WorldView, encode_frame_to_vec,
+    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, WorldView, encode_frame,
 };
 use zstd::stream::write::Encoder;
 
@@ -192,6 +192,7 @@ pub struct ReplayWriter {
     trailer: bool,
     profiles: Option<Profiles>,
     buffers: Option<(SharedBytes, SharedBytes)>,
+    frame_buf: Vec<u8>,
 }
 
 impl ReplayWriter {
@@ -232,7 +233,7 @@ impl ReplayWriter {
         let replay = replay
             .map(|path| {
                 File::create(path)
-                    .map(BufWriter::new)
+                    .map(|file| BufWriter::with_capacity(64 * 1024, file))
                     .map(Output::File)
                     .map_err(|error| {
                         std::io::Error::new(
@@ -316,6 +317,7 @@ impl ReplayWriter {
             trailer: false,
             profiles: None,
             buffers: None,
+            frame_buf: Vec::new(),
         }
     }
 
@@ -373,18 +375,20 @@ impl ReplayWriter {
         if self.out.is_none() {
             return WriteStep::Closed;
         }
-        let frame = match encode_frame_to_vec(record) {
-            Ok(frame) => frame,
-            Err(error) => {
-                eprintln!("bota_replay: the replay stops here ({error})");
-                self.close_at_cap();
-                return WriteStep::Rejected;
-            }
-        };
-        match self.write_parts(&[&frame]) {
+        let mut frame = std::mem::take(&mut self.frame_buf);
+        frame.clear();
+        if let Err(error) = encode_frame(record, &mut frame) {
+            self.frame_buf = frame;
+            eprintln!("bota_replay: the replay stops here ({error})");
+            self.close_at_cap();
+            return WriteStep::Rejected;
+        }
+        let step = match self.write_parts(&[&frame]) {
             Some(res) => WriteStep::Written(res),
             None => WriteStep::Closed,
-        }
+        };
+        self.frame_buf = frame;
+        step
     }
 
     /// Writes the [`ReplayRecord::Msg`] carrying the server message an encoded frame holds,

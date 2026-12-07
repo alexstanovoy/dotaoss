@@ -377,12 +377,20 @@ pub(crate) fn entity_name<'a>(
     path: Option<&FieldPath>,
     tables: &'a StringTables,
 ) -> Option<&'a str> {
+    entity_name_in(entity, path, tables.by_name("EntityNames"))
+}
+
+#[inline]
+pub(crate) fn entity_name_in<'a>(
+    entity: &Entity,
+    path: Option<&FieldPath>,
+    entity_names: Option<&'a dotadem::string_tables::Table>,
+) -> Option<&'a str> {
     let idx = entity.i32(path?)?;
     if idx < 0 {
         return None;
     }
-    let table = tables.by_name("EntityNames")?;
-    let entry = table.get(idx as usize)?;
+    let entry = entity_names?.get(idx as usize)?;
     std::str::from_utf8(entry.key).ok()
 }
 
@@ -394,7 +402,24 @@ pub(crate) fn unit_name<'a>(
     ent_name_path: Option<&FieldPath>,
     tables: &'a StringTables,
 ) -> Option<&'a str> {
-    if let Some(table) = tables.by_name("UnitNames")
+    unit_name_in(
+        entity,
+        unit_st_path,
+        ent_name_path,
+        tables.by_name("UnitNames"),
+        tables.by_name("EntityNames"),
+    )
+}
+
+#[inline]
+pub(crate) fn unit_name_in<'a>(
+    entity: &Entity,
+    unit_st_path: Option<&FieldPath>,
+    ent_name_path: Option<&FieldPath>,
+    unit_names: Option<&'a dotadem::string_tables::Table>,
+    entity_names: Option<&'a dotadem::string_tables::Table>,
+) -> Option<&'a str> {
+    if let Some(table) = unit_names
         && let Some(p) = unit_st_path
         && let Some(idx) = entity.i32(p)
         && idx >= 0
@@ -404,7 +429,7 @@ pub(crate) fn unit_name<'a>(
     {
         return Some(s);
     }
-    entity_name(entity, ent_name_path, tables)
+    entity_name_in(entity, ent_name_path, entity_names)
 }
 
 /// Decodes a Source 2 `PlayerID_t` field (zigzag-encoded inside `varuint32`:

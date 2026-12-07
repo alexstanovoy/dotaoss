@@ -1315,6 +1315,11 @@ impl WorldView {
 
     /// The scoreboard entry of this seat, if it is in [`players`](Self::players).
     pub fn player(&self, slot: SlotId) -> Option<&PlayerView> {
+        if let Some(player) = self.players.get(usize::from(slot.0))
+            && player.slot == slot
+        {
+            return Some(player);
+        }
         let at = self.players.binary_search_by_key(&slot, |p| p.slot).ok()?;
         self.players.get(at)
     }

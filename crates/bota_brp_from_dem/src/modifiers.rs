@@ -177,11 +177,151 @@ impl LiveModifier {
     }
 }
 
+/// Pre-classified metadata for one `"ModifierNames"` string-table index.
+#[derive(Clone, Debug)]
+struct CachedModClass {
+    name: Box<str>,
+    effect: Option<EffectId>,
+    is_reveal: bool,
+    is_teleport: bool,
+    is_relocate: bool,
+    is_acorn: bool,
+    ground_zone: Option<(AbilityId, i32)>,
+    tactical_thinker: bool,
+    flag_tag: ModFlagTag,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModFlagTag {
+    None,
+    Illusion,
+    Bauble,
+    CloneModifier,
+    TruesightImmune,
+    LargoRhapsody,
+    FlyingVision,
+    RavensVeilBlind,
+    NightmareBlind,
+    ReflectionIllusion,
+    Edda,
+    Shard,
+    ScepterConsumed,
+    ScepterActive,
+    MoonShardConsumed,
+    Reincarnating,
+    SongSleep,
+    HasteRune,
+    PhaseActive,
+    WindwalkActive,
+    Smoked,
+    MomBerserk,
+    Overpower,
+    FocusFire,
+    UrsaEnrage,
+    SbBulldoze,
+    Windrun,
+    PaBlur,
+    BanishNodrawExempt,
+    SlowOnly,
+    DotOnly,
+    SlowAndDot,
+}
+
+impl CachedModClass {
+    fn from_name(name: &str) -> Self {
+        let flag_tag = match name {
+            "modifier_illusion" => ModFlagTag::Illusion,
+            "modifier_item_enchanters_bauble" => ModFlagTag::Bauble,
+            "modifier_arc_warden_tempest_double"
+            | "modifier_dazzle_nothl_projection_soul_clone" => ModFlagTag::CloneModifier,
+            "modifier_slark_shadow_dance"
+            | "modifier_slark_depth_shroud"
+            | "modifier_invisible_truesight_immune" => ModFlagTag::TruesightImmune,
+            "modifier_largo_amphibian_rhapsody_self" => ModFlagTag::LargoRhapsody,
+            "modifier_night_stalker_darkness"
+            | "modifier_batrider_firefly"
+            | "modifier_winter_wyvern_arctic_burn_flight" => ModFlagTag::FlyingVision,
+            "modifier_kez_ravens_veil_blind" => ModFlagTag::RavensVeilBlind,
+            "modifier_bane_nightmare" => ModFlagTag::NightmareBlind,
+            "modifier_terrorblade_reflection_invulnerability" => ModFlagTag::ReflectionIllusion,
+            "modifier_winter_wyvern_eldwurms_edda" | "modifier_item_eldwurms_edda" => {
+                ModFlagTag::Edda
+            }
+            "modifier_item_aghanims_shard" => ModFlagTag::Shard,
+            "modifier_item_ultimate_scepter_consumed" => ModFlagTag::ScepterConsumed,
+            "modifier_item_ultimate_scepter" => ModFlagTag::ScepterActive,
+            "modifier_item_moon_shard_consumed" => ModFlagTag::MoonShardConsumed,
+            "modifier_aegis_regen" | "modifier_skeleton_king_reincarnation_scepter_active" => {
+                ModFlagTag::Reincarnating
+            }
+            "modifier_naga_siren_song_of_the_siren" => ModFlagTag::SongSleep,
+            "modifier_rune_haste" => ModFlagTag::HasteRune,
+            "modifier_item_phase_boots_active" => ModFlagTag::PhaseActive,
+            "modifier_item_silver_edge_windwalk" | "modifier_item_invisibility_edge_windwalk" => {
+                ModFlagTag::WindwalkActive
+            }
+            "modifier_smoke_of_deceit" => ModFlagTag::Smoked,
+            "modifier_item_mask_of_madness_berserk" => ModFlagTag::MomBerserk,
+            "modifier_ursa_overpower" => ModFlagTag::Overpower,
+            "modifier_windrunner_focusfire" => ModFlagTag::FocusFire,
+            "modifier_ursa_enrage" => ModFlagTag::UrsaEnrage,
+            "modifier_spirit_breaker_bulldoze" => ModFlagTag::SbBulldoze,
+            "modifier_windrunner_windrun" => ModFlagTag::Windrun,
+            "modifier_phantom_assassin_blur_active" | "modifier_phantom_assassin_blur" => {
+                ModFlagTag::PaBlur
+            }
+            "modifier_morphling_waveform"
+            | "modifier_shadow_demon_disruption"
+            | "modifier_void_spirit_dissimilate_phase"
+            | "modifier_obsidian_destroyer_astral_imprisonment_prison"
+            | "modifier_puck_phase_shift"
+            | "modifier_phoenix_supernova_hiding"
+            | "modifier_tusk_snowball_movement"
+            | "modifier_tusk_snowball_movement_friendly"
+            | "modifier_brewmaster_primal_split"
+            | "modifier_ember_spirit_sleight_of_fist_caster"
+            | "modifier_ember_spirit_sleight_of_fist_caster_invulnerability"
+            | "modifier_juggernaut_omnislash"
+            | "modifier_phantom_lancer_doppelwalk_phase"
+            | "modifier_phantomlancer_dopplewalk_phase"
+            | "modifier_riki_tricks_of_the_trade_phase"
+            | "modifier_storm_spirit_ball_lightning" => ModFlagTag::BanishNodrawExempt,
+            _ => {
+                let slow = is_slow_modifier_name(name);
+                let dot =
+                    name.contains("burn") || name.contains("poison") || name.contains("venom");
+                match (slow, dot) {
+                    (true, true) => ModFlagTag::SlowAndDot,
+                    (true, false) => ModFlagTag::SlowOnly,
+                    (false, true) => ModFlagTag::DotOnly,
+                    (false, false) => ModFlagTag::None,
+                }
+            }
+        };
+        Self {
+            name: name.into(),
+            effect: catalogue().effect_by_key(name),
+            is_reveal: is_reveal_modifier(name),
+            is_teleport: name == "modifier_teleporting",
+            is_relocate: name == "modifier_wisp_relocate_thinker",
+            is_acorn: matches!(
+                name,
+                "modifer_hoodwink_acorn_shot_tree_thinker"
+                    | "modifier_hoodwink_acorn_shot_tree_thinker"
+            ),
+            ground_zone: ground_zone_spec(name),
+            tactical_thinker: is_tactical_thinker(name),
+            flag_tag,
+        }
+    }
+}
+
 /// Tracks all live modifiers indexed by `ActiveModifiers` slot and grouped by parent entity index.
 #[derive(Default)]
 pub(crate) struct ModifierTracker {
     slots: Vec<Option<LiveModifier>>,
     by_parent: FxHashMap<u32, Vec<usize>>,
+    class_cache: Vec<Option<CachedModClass>>,
 }
 
 impl ModifierTracker {
@@ -189,16 +329,50 @@ impl ModifierTracker {
         Self {
             slots: Vec::new(),
             by_parent: FxHashMap::default(),
+            class_cache: Vec::new(),
         }
     }
 
     pub(crate) fn clear(&mut self) {
         self.slots.clear();
         self.by_parent.clear();
+        self.class_cache.clear();
     }
 
-    /// Observes one write to any string table; ignores tables other than `"ActiveModifiers"`.
+    #[inline]
+    fn cached_class(&self, modifier_class: Option<i32>) -> Option<&CachedModClass> {
+        let idx = usize::try_from(modifier_class?).ok()?;
+        self.class_cache.get(idx)?.as_ref()
+    }
+
+    /// Resolves a modifier's name via the O(1) `"ModifierNames"` cache, falling back to `tables`.
+    #[inline]
+    pub(crate) fn modifier_name<'a>(
+        &'a self,
+        m: &LiveModifier,
+        tables: &'a StringTables,
+    ) -> Option<&'a str> {
+        if let Some(cached) = self.cached_class(m.modifier_class) {
+            return Some(&cached.name);
+        }
+        m.name(tables)
+    }
+
+    /// Observes one write to any string table; tracks `"ActiveModifiers"` and caches `"ModifierNames"`.
     pub(crate) fn observe(&mut self, table: &Table, index: usize) {
+        if table.name() == "ModifierNames" {
+            if index >= MAX_ACTIVE_MODIFIER_SLOTS {
+                return;
+            }
+            if index >= self.class_cache.len() {
+                self.class_cache.resize(index + 1, None);
+            }
+            self.class_cache[index] = table
+                .get(index)
+                .and_then(|entry| std::str::from_utf8(entry.key).ok())
+                .map(CachedModClass::from_name);
+            return;
+        }
         if table.name() != "ActiveModifiers" || index >= MAX_ACTIVE_MODIFIER_SLOTS {
             return;
         }
@@ -330,7 +504,7 @@ impl ModifierTracker {
             parent,
             now_secs,
             self.for_entity(parent.index(), parent.raw())
-                .filter_map(|modifier| Some((modifier.name(tables)?, modifier))),
+                .filter_map(|modifier| Some((self.modifier_name(modifier, tables)?, modifier))),
             resolve_inflictor,
         )
     }
@@ -349,11 +523,17 @@ impl ModifierTracker {
             if m.is_expired(now_secs) {
                 continue;
             }
-            let Some(name) = m.name(tables) else {
-                continue;
-            };
-            if !is_reveal_modifier(name) {
-                continue;
+            if let Some(cached) = self.cached_class(m.modifier_class) {
+                if !cached.is_reveal {
+                    continue;
+                }
+            } else {
+                let Some(name) = m.name(tables) else {
+                    continue;
+                };
+                if !is_reveal_modifier(name) {
+                    continue;
+                }
             }
             let caster_team = m
                 .caster_handle
@@ -382,10 +562,11 @@ impl ModifierTracker {
             if m.is_expired(now_secs) {
                 continue;
             }
-            let Some(name) = m.name(tables) else {
-                continue;
-            };
-            if name != "modifier_teleporting" {
+            if let Some(cached) = self.cached_class(m.modifier_class) {
+                if !cached.is_teleport {
+                    continue;
+                }
+            } else if m.name(tables) != Some("modifier_teleporting") {
                 continue;
             }
             let Some(dest) = m.v_end else {
@@ -430,10 +611,11 @@ impl ModifierTracker {
             if m.is_expired(now_secs) {
                 continue;
             }
-            let Some(name) = m.name(tables) else {
-                continue;
-            };
-            if name != "modifier_wisp_relocate_thinker" {
+            if let Some(cached) = self.cached_class(m.modifier_class) {
+                if !cached.is_relocate {
+                    continue;
+                }
+            } else if m.name(tables) != Some("modifier_wisp_relocate_thinker") {
                 continue;
             }
             let Some((x, y)) = m.v_end.or_else(|| pos_of_entity(m.parent_index)) else {
@@ -480,15 +662,22 @@ impl ModifierTracker {
             if m.is_expired(now_secs) {
                 continue;
             }
-            let Some(name) = m.name(tables) else {
-                continue;
-            };
-            let Some((ability, radius)) = ground_zone_spec(name) else {
-                continue;
-            };
-            let Some((x, y)) =
-                position(Handle::from_raw(m.parent_handle), is_tactical_thinker(name))
-            else {
+            let (ability, radius, tactical) =
+                if let Some(cached) = self.cached_class(m.modifier_class) {
+                    let Some((ability, radius)) = cached.ground_zone else {
+                        continue;
+                    };
+                    (ability, radius, cached.tactical_thinker)
+                } else {
+                    let Some(name) = m.name(tables) else {
+                        continue;
+                    };
+                    let Some((ability, radius)) = ground_zone_spec(name) else {
+                        continue;
+                    };
+                    (ability, radius, is_tactical_thinker(name))
+                };
+            let Some((x, y)) = position(Handle::from_raw(m.parent_handle), tactical) else {
                 continue;
             };
             let team = m
@@ -539,13 +728,17 @@ impl ModifierTracker {
             .flatten()
             .filter(|m| {
                 !m.is_expired(now_secs)
-                    && matches!(
-                        m.name(tables),
-                        Some(
-                            "modifer_hoodwink_acorn_shot_tree_thinker"
-                                | "modifier_hoodwink_acorn_shot_tree_thinker"
+                    && if let Some(cached) = self.cached_class(m.modifier_class) {
+                        cached.is_acorn
+                    } else {
+                        matches!(
+                            m.name(tables),
+                            Some(
+                                "modifer_hoodwink_acorn_shot_tree_thinker"
+                                    | "modifier_hoodwink_acorn_shot_tree_thinker"
+                            )
                         )
-                    )
+                    }
             })
             .filter_map(|m| position(Handle::from_raw(m.parent_handle)))
             .take(bota_proto::limits::MAX_PLANTED_TREES)
@@ -566,94 +759,63 @@ impl ModifierTracker {
             if m.is_expired(now_secs) {
                 continue;
             }
-            let Some(name) = m.name(tables) else {
-                continue;
+            let tag = if let Some(cached) = self.cached_class(m.modifier_class) {
+                cached.flag_tag
+            } else {
+                let Some(name) = m.name(tables) else {
+                    continue;
+                };
+                CachedModClass::from_name(name).flag_tag
             };
-            match name {
-                "modifier_illusion" => flags.is_illusion = true,
-                "modifier_item_enchanters_bauble" if m.caster_handle == Some(parent_handle) => {
+            match tag {
+                ModFlagTag::None => {}
+                ModFlagTag::Illusion => flags.is_illusion = true,
+                ModFlagTag::Bauble if m.caster_handle == Some(parent_handle) => {
                     flags.bauble_rank = m.stack_count.clamp(0, i32::from(u8::MAX - 1)) as u8 + 1;
                 }
-
-                "modifier_arc_warden_tempest_double"
-                | "modifier_dazzle_nothl_projection_soul_clone" => {
-                    flags.is_clone_modifier = true;
-                }
-                "modifier_slark_shadow_dance"
-                | "modifier_slark_depth_shroud"
-                | "modifier_invisible_truesight_immune" => {
-                    flags.truesight_immune = true;
-                }
-                "modifier_largo_amphibian_rhapsody_self" => flags.largo_rhapsody = true,
-                "modifier_night_stalker_darkness"
-                | "modifier_batrider_firefly"
-                | "modifier_winter_wyvern_arctic_burn_flight" => {
-                    flags.flying_vision = true;
-                }
-                "modifier_kez_ravens_veil_blind" => flags.ravens_veil_blind = true,
-                "modifier_bane_nightmare" => flags.nightmare_blind = true,
-                "modifier_terrorblade_reflection_invulnerability" => {
-                    flags.reflection_illusion = true;
-                }
-                "modifier_winter_wyvern_eldwurms_edda" | "modifier_item_eldwurms_edda" => {
+                ModFlagTag::Bauble => {}
+                ModFlagTag::CloneModifier => flags.is_clone_modifier = true,
+                ModFlagTag::TruesightImmune => flags.truesight_immune = true,
+                ModFlagTag::LargoRhapsody => flags.largo_rhapsody = true,
+                ModFlagTag::FlyingVision => flags.flying_vision = true,
+                ModFlagTag::RavensVeilBlind => flags.ravens_veil_blind = true,
+                ModFlagTag::NightmareBlind => flags.nightmare_blind = true,
+                ModFlagTag::ReflectionIllusion => flags.reflection_illusion = true,
+                ModFlagTag::Edda => {
                     if m.ability_handle.is_some() {
                         flags.edda_ability_handle = m.ability_handle;
                     }
                 }
-                "modifier_item_aghanims_shard" => flags.upgrades.shard = true,
-                "modifier_item_ultimate_scepter_consumed" => {
+                ModFlagTag::Shard => flags.upgrades.shard = true,
+                ModFlagTag::ScepterConsumed => {
                     flags.upgrades.scepter_blessing = true;
                     flags.scepter_active = true;
                 }
-                "modifier_item_ultimate_scepter" => flags.scepter_active = true,
-                "modifier_item_moon_shard_consumed" => flags.upgrades.moon_shard = true,
-                "modifier_aegis_regen" | "modifier_skeleton_king_reincarnation_scepter_active" => {
-                    flags.reincarnating = true;
-                }
-                "modifier_naga_siren_song_of_the_siren" => flags.song_sleep = true,
-                "modifier_rune_haste" => flags.haste_rune = true,
-                "modifier_item_phase_boots_active" => flags.phase_active = true,
-                "modifier_item_silver_edge_windwalk"
-                | "modifier_item_invisibility_edge_windwalk" => {
-                    flags.windwalk_active = true;
-                }
-                "modifier_smoke_of_deceit" => flags.smoked = true,
-                "modifier_item_mask_of_madness_berserk" => flags.mom_berserk = true,
-                "modifier_ursa_overpower" => flags.overpower = true,
-                "modifier_windrunner_focusfire" => flags.focus_fire = true,
-                "modifier_ursa_enrage" => flags.ursa_enrage = true,
-                "modifier_spirit_breaker_bulldoze" => flags.sb_bulldoze = true,
-                "modifier_windrunner_windrun" => flags.windrun = true,
-                "modifier_phantom_assassin_blur_active" | "modifier_phantom_assassin_blur" => {
+                ModFlagTag::ScepterActive => flags.scepter_active = true,
+                ModFlagTag::MoonShardConsumed => flags.upgrades.moon_shard = true,
+                ModFlagTag::Reincarnating => flags.reincarnating = true,
+                ModFlagTag::SongSleep => flags.song_sleep = true,
+                ModFlagTag::HasteRune => flags.haste_rune = true,
+                ModFlagTag::PhaseActive => flags.phase_active = true,
+                ModFlagTag::WindwalkActive => flags.windwalk_active = true,
+                ModFlagTag::Smoked => flags.smoked = true,
+                ModFlagTag::MomBerserk => flags.mom_berserk = true,
+                ModFlagTag::Overpower => flags.overpower = true,
+                ModFlagTag::FocusFire => flags.focus_fire = true,
+                ModFlagTag::UrsaEnrage => flags.ursa_enrage = true,
+                ModFlagTag::SbBulldoze => flags.sb_bulldoze = true,
+                ModFlagTag::Windrun => flags.windrun = true,
+                ModFlagTag::PaBlur => {
                     flags.pa_blur = true;
                     flags.pa_blur_level =
                         flags.pa_blur_level.max(m.ability_level.clamp(0, 4) as u8);
                 }
-                "modifier_morphling_waveform"
-                | "modifier_shadow_demon_disruption"
-                | "modifier_void_spirit_dissimilate_phase"
-                | "modifier_obsidian_destroyer_astral_imprisonment_prison"
-                | "modifier_puck_phase_shift"
-                | "modifier_phoenix_supernova_hiding"
-                | "modifier_tusk_snowball_movement"
-                | "modifier_tusk_snowball_movement_friendly"
-                | "modifier_brewmaster_primal_split"
-                | "modifier_ember_spirit_sleight_of_fist_caster"
-                | "modifier_ember_spirit_sleight_of_fist_caster_invulnerability"
-                | "modifier_juggernaut_omnislash"
-                | "modifier_phantom_lancer_doppelwalk_phase"
-                | "modifier_phantomlancer_dopplewalk_phase"
-                | "modifier_riki_tricks_of_the_trade_phase"
-                | "modifier_storm_spirit_ball_lightning" => {
-                    flags.banish_nodraw_exempt = true;
-                }
-                _ => {
-                    if is_slow_modifier_name(name) {
-                        flags.has_slow = true;
-                    }
-                    if name.contains("burn") || name.contains("poison") || name.contains("venom") {
-                        flags.has_dot = true;
-                    }
+                ModFlagTag::BanishNodrawExempt => flags.banish_nodraw_exempt = true,
+                ModFlagTag::SlowOnly => flags.has_slow = true,
+                ModFlagTag::DotOnly => flags.has_dot = true,
+                ModFlagTag::SlowAndDot => {
+                    flags.has_slow = true;
+                    flags.has_dot = true;
                 }
             }
         }
@@ -683,10 +845,15 @@ impl ModifierTracker {
             if m.is_expired(now_secs) {
                 continue;
             }
-            let Some(name) = m.name(tables) else {
-                continue;
+            let effect_opt = if let Some(cached) = self.cached_class(m.modifier_class) {
+                cached.effect
+            } else {
+                let Some(name) = m.name(tables) else {
+                    continue;
+                };
+                cat.effect_by_key(name)
             };
-            let Some(effect_id) = cat.effect_by_key(name) else {
+            let Some(effect_id) = effect_opt else {
                 if !m.stats_only && !m.subtle {
                     unmapped += 1;
                 }
