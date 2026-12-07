@@ -11,23 +11,54 @@ use bota_core::{
     scepter_granted_ability, shard_granted_ability, stat_talent, talent_slot_applies_to_abilities,
 };
 use bota_proto::{
-    AbilityId as Ab, AbilitySlot, Aim, DamageKind, DraftedKit, EffectId, EventKind, Fixed, HeroId,
-    ItemId, Order, RejectReason, SlotId, TalentSlot, Target, Vec2, game_limits::MAX_ABILITY_SLOTS,
+    AbilityId as Ab, AbilitySlot, Aim, DamageKind, DraftedKit, EffectId as Ef, EventKind, Fixed,
+    HeroId, ItemId, Order, RejectReason, SlotId, StatusFlags, TalentSlot, Target, Vec2,
+    game_limits::MAX_ABILITY_SLOTS,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatHandle, SeatSpec, TestServer, ms, secs};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatedBuilder, TestServer, ms, secs};
 
-fn slot_of_ability(server: &TestServer, seat: SeatHandle, id: Ab) -> AbilitySlot {
-    let bar = server.view(seat).ability_bar();
-    let pos = bar
-        .iter()
-        .position(|&a| a == id)
-        .unwrap_or_else(|| panic!("ability {id:?} missing from bar: {bar:?}"));
-    AbilitySlot(u8::try_from(pos).expect("slot fits u8"))
+fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {
+    p + Vec2::from_ints(dx, dy)
 }
 
-fn bar_map(server: &TestServer, seat: SeatHandle) -> BTreeMap<Ab, AbilitySlot> {
-    server
-        .view(seat)
+fn kit(slot: u8, basics: [Ab; 3], ult: Ab) -> DraftedKit {
+    DraftedKit::from_picks(SlotId(slot), basics, ult)
+}
+
+fn kit1(slot: u8, ab: Ab) -> DraftedKit {
+    DraftedKit::new(SlotId(slot), vec![ab])
+}
+
+fn lion_kit(slot: u8) -> DraftedKit {
+    kit(
+        slot,
+        [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
+        Ab::FINGER_OF_DEATH,
+    )
+}
+
+fn ad_arena<const N: usize>(kits: [DraftedKit; N], seats: [Seat; N]) -> SeatedBuilder<N> {
+    TestServer::builder()
+        .no_creeps()
+        .all_vision(true)
+        .ability_draft(kits.into())
+        .seats(seats)
+}
+
+fn ad_solo(basics: [Ab; 3], ult: Ab, rad: Seat, dire: Seat) -> SeatedBuilder<2> {
+    ad_arena([kit(0, basics, ult), lion_kit(1)], [rad, dire])
+}
+
+fn ad_one(basics: [Ab; 3], ult: Ab, rad: Seat) -> SeatedBuilder<2> {
+    ad_solo(basics, ult, rad, Seat::dire(HeroId::AXE).at(ARENA_EAST))
+}
+
+fn bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
+    s.view(seat).ability_bar()
+}
+
+fn bar_map(s: &TestServer, seat: SeatHandle) -> BTreeMap<Ab, AbilitySlot> {
+    s.view(seat)
         .abilities
         .iter()
         .enumerate()
@@ -35,1446 +66,129 @@ fn bar_map(server: &TestServer, seat: SeatHandle) -> BTreeMap<Ab, AbilitySlot> {
         .collect()
 }
 
-fn learn_slot(server: &mut TestServer, seat: SeatHandle, slot: AbilitySlot) {
-    server.hero(seat).order(Order::Learn { slot });
+fn learn_slot(s: &mut TestServer, seat: SeatHandle, slot: AbilitySlot) {
+    s.hero(seat).order(Order::Learn { slot });
 }
 
-fn cast_slot(server: &mut TestServer, seat: SeatHandle, slot: AbilitySlot, target: Target) {
-    server.hero(seat).order(Order::Cast { slot, target });
+fn learn(s: &mut TestServer, seat: SeatHandle, slot: u8) {
+    learn_slot(s, seat, AbilitySlot(slot));
 }
 
-fn toggle_auto_slot(server: &mut TestServer, seat: SeatHandle, slot: AbilitySlot) {
-    server.hero(seat).order(Order::ToggleAuto { slot });
+fn learn_n(s: &mut TestServer, seat: SeatHandle, slot: u8, n: u8) {
+    for _ in 0..n {
+        learn(s, seat, slot);
+    }
 }
 
-#[test]
-fn ad_talent_gold_fallback_vs_applicable_talents_and_unlearn_no_double_award() {
-    let kits = vec![
-        DraftedKit::from_picks(
-            SlotId(0),
-            [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
-            Ab::FINGER_OF_DEATH,
-        ),
-        DraftedKit::from_picks(
-            SlotId(1),
-            [Ab::BERSERKERS_CALL, Ab::BATTLE_HUNGER, Ab::COUNTER_HELIX],
-            Ab::CULLING_BLADE,
-        ),
-    ];
-    let (mut server, [foreign, native]) = TestServer::builder()
-        .no_creeps()
-        .rule(|r| r.pregame_ticks = 3000)
-        .ability_draft(kits)
-        .all_vision(true)
-        .seats([
-            SeatSpec::radiant(HeroId::AXE).level(25),
-            SeatSpec::dire(HeroId::AXE).level(25),
-        ])
-        .build();
-
-    let foreign_owned = [
-        Ab::EARTH_SPIKE,
-        Ab::HEX,
-        Ab::MANA_DRAIN,
-        Ab::FINGER_OF_DEATH,
-        Ab::ONE_MAN_ARMY,
-    ];
-    assert_eq!(AD_TALENT_GOLD, [250, 500, 750, 1250]);
-
-    let mut chosen = [TalentSlot(0); 4];
-    for tier in 0..4u8 {
-        let slot = [TalentSlot(tier * 2), TalentSlot(tier * 2 + 1)]
-            .into_iter()
-            .find(|&s| !talent_slot_applies_to_abilities(HeroId::AXE, s, &foreign_owned))
-            .expect("Axe tier has an ability talent");
-        chosen[usize::from(tier)] = slot;
-
-        let fg0 = server.player(foreign).gold();
-        server.hero(foreign).talent(slot);
-        assert_eq!(
-            server.player(foreign).gold() - fg0,
-            AD_TALENT_GOLD[usize::from(tier)],
-            "tier {tier} unowned ability talent grants fallback gold"
-        );
-
-        let ng0 = server.player(native).gold();
-        server.hero(native).talent(slot);
-        assert_eq!(
-            server.player(native).gold(),
-            ng0,
-            "owned ability talent grants +0 gold"
-        );
+fn learn_each(s: &mut TestServer, seat: SeatHandle, n: u8) {
+    for slot in 0..n {
+        learn(s, seat, slot);
     }
-
-    // Level 30 unlocks opposite column; unowned opposite talents pay once.
-    server.hero(foreign).level(30);
-    for tier in 0..4u8 {
-        let opp = TalentSlot(chosen[usize::from(tier)].0 ^ 1);
-        let g0 = server.player(foreign).gold();
-        server.hero(foreign).talent(opp);
-        let expected = if !talent_slot_applies_to_abilities(HeroId::AXE, opp, &foreign_owned) {
-            AD_TALENT_GOLD[usize::from(tier)]
-        } else {
-            0
-        };
-        assert_eq!(server.player(foreign).gold() - g0, expected);
-    }
-
-    // UnlearnAbilities + re-learning ALL 8 slots must NOT double-award fallback gold!
-    server.hero(foreign).unlearn_abilities();
-    let g_unlearn = server.player(foreign).gold();
-    for &slot in &chosen {
-        server.hero(foreign).talent(slot);
-    }
-    for tier in 0..4u8 {
-        server
-            .hero(foreign)
-            .talent(TalentSlot(chosen[usize::from(tier)].0 ^ 1));
-    }
-    assert_eq!(
-        server.player(foreign).gold(),
-        g_unlearn,
-        "UnlearnAbilities must not allow double-dipping AD talent gold"
-    );
-
-    // ResetHero resets gold AND clears paid mask so learning tier 0 pays again.
-    server.hero(foreign).reset_hero().level(25);
-    let g_reset = server.player(foreign).gold();
-    server.hero(foreign).talent(chosen[0]);
-    assert_eq!(
-        server.player(foreign).gold() - g_reset,
-        AD_TALENT_GOLD[0],
-        "ResetHero clears talent gold paid mask"
-    );
-
-    // Generic stat talent on a foreign-kit hero grants +0 fallback gold.
-    let (stat_hero, stat_slot) = HEROES
-        .iter()
-        .find_map(|h| {
-            let keys = hero_talent_keys(h.id)?;
-            (0..8u8).find_map(|idx| {
-                stat_talent(keys[usize::from(idx)]).map(|_| (h.id, TalentSlot(idx)))
-            })
-        })
-        .expect("stat talent");
-    let (mut s_srv, [s0, _s1]) = TestServer::builder()
-        .no_creeps()
-        .rule(|r| r.pregame_ticks = 3000)
-        .ability_draft(vec![
-            DraftedKit::new(SlotId(0), vec![Ab::EARTH_SPIKE]),
-            DraftedKit::new(SlotId(1), vec![Ab::HEX]),
-        ])
-        .seats([
-            SeatSpec::radiant(stat_hero).level(30),
-            SeatSpec::dire(HeroId::AXE),
-        ])
-        .build();
-    let sg0 = s_srv.player(s0).gold();
-    s_srv.hero(s0).talent(stat_slot);
-    assert_eq!(s_srv.player(s0).gold(), sg0);
 }
 
-#[test]
-fn ad_backtrack_talent_pays_gold_only_without_time_walk() {
-    let kits = vec![
-        DraftedKit::from_picks(
-            SlotId(0),
-            [Ab::TIME_WALK, Ab::TIME_DILATION, Ab::TIME_LOCK],
-            Ab::CHRONOSPHERE,
-        ),
-        DraftedKit::from_picks(
-            SlotId(1),
-            [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
-            Ab::FINGER_OF_DEATH,
-        ),
-    ];
-    let (mut server, [with_tw, without_tw]) = TestServer::builder()
-        .no_creeps()
-        .rule(|r| r.pregame_ticks = 3000)
-        .ability_draft(kits)
-        .all_vision(true)
-        .seats([
-            SeatSpec::radiant(HeroId::FACELESS_VOID).level(25),
-            SeatSpec::dire(HeroId::FACELESS_VOID).level(25),
-        ])
-        .build();
-
-    let g0 = server.player(with_tw).gold();
-    server.hero(with_tw).talent(TalentSlot(7));
-    assert_eq!(
-        server.player(with_tw).gold(),
-        g0,
-        "Backtrack talent with Time Walk applies instead of paying gold"
-    );
-
-    let g1 = server.player(without_tw).gold();
-    server.hero(without_tw).talent(TalentSlot(7));
-    assert_eq!(
-        server.player(without_tw).gold() - g1,
-        AD_TALENT_GOLD[3],
-        "Backtrack talent without Time Walk pays tier-4 fallback gold"
-    );
+fn cast_slot(s: &mut TestServer, seat: SeatHandle, slot: AbilitySlot, target: Target) {
+    s.hero(seat).order(Order::Cast { slot, target });
 }
 
-#[test]
-fn ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
-    let kits = vec![
-        DraftedKit::from_picks(
-            SlotId(0),
-            [Ab::FROSTBITE, Ab::FLAK_CANNON, Ab::EARTH_SPIKE],
-            Ab::VIPER_STRIKE,
-        ),
-        DraftedKit::from_picks(
-            SlotId(1),
-            [Ab::CRYSTAL_NOVA, Ab::POUNCE, Ab::HEX],
-            Ab::SHADOW_DANCE,
-        ),
-        DraftedKit::from_picks(
-            SlotId(2),
-            [Ab::PARALYZING_CASK, Ab::DEATH_PULSE, Ab::SHRAPNEL],
-            Ab::FREEZING_FIELD,
-        ),
-    ];
-    let (mut server, [axe, sven, lion]) = TestServer::builder()
-        .no_creeps()
-        .ability_draft(kits)
-        .all_vision(true)
-        .seats([
-            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST).level(18),
-            SeatSpec::radiant(HeroId::SVEN)
-                .at(ARENA_WEST + Vec2::from_ints(200, 0))
-                .level(18),
-            SeatSpec::dire(HeroId::LION)
-                .at(ARENA_WEST + Vec2::from_ints(400, 0))
-                .level(18),
-        ])
-        .build();
-
-    assert!(!server.view(axe).ability_bar().contains(&Ab::NOSE_DIVE));
-    assert!(!server.view(sven).ability_bar().contains(&Ab::DEPTH_SHROUD));
-    assert!(!server.view(lion).ability_bar().contains(&Ab::CRYSTAL_CLONE));
-    assert!(!server.view(lion).ability_bar().contains(&Ab::DEATH_SEEKER));
-
-    server.hero(axe).scepter();
-    server.hero(sven).shard();
-    server.hero(lion).shard();
-    server.advance(ms(100));
-
-    assert!(server.view(axe).ability_bar().contains(&Ab::NOSE_DIVE));
-    assert!(server.view(axe).ability_bar().contains(&Ab::SIDE_GUNNER));
-    assert!(server.view(sven).ability_bar().contains(&Ab::DEPTH_SHROUD));
-    assert!(server.view(lion).ability_bar().contains(&Ab::CRYSTAL_CLONE));
-    assert!(server.view(lion).ability_bar().contains(&Ab::DEATH_SEEKER));
-
-    server
-        .hero(axe)
-        .cast_on(Ab::NOSE_DIVE, ARENA_WEST + Vec2::from_ints(150, 0));
-    server
-        .hero(sven)
-        .cast_on(Ab::DEPTH_SHROUD, ARENA_WEST + Vec2::from_ints(200, 0));
-    server
-        .hero(lion)
-        .cast_on(Ab::CRYSTAL_CLONE, ARENA_WEST + Vec2::from_ints(500, 0));
-    server.advance(secs(1.0));
-    assert!(
-        !server.view(sven).ability_ready(Ab::DEPTH_SHROUD),
-        "Sven cast Shard Depth Shroud"
-    );
-    assert!(
-        !server.view(lion).ability_ready(Ab::CRYSTAL_CLONE),
-        "Lion cast Shard Crystal Clone"
-    );
-
-    assert_eq!(
-        scepter_granted_ability(Ab::METAMORPHOSIS),
-        Some(Ab::TERROR_WAVE)
-    );
-    assert_eq!(shard_granted_ability(Ab::SUNDER), Some(Ab::DEMON_ZEAL));
-    assert_eq!(scepter_granted_ability(Ab::CONJURE_IMAGE), None);
-    assert_eq!(shard_granted_ability(Ab::CONJURE_IMAGE), None);
+fn cast_s(s: &mut TestServer, seat: SeatHandle, slot: u8, target: Target) {
+    cast_slot(s, seat, AbilitySlot(slot), target);
 }
 
-#[test]
-fn ad_shadowraze_link_standalone_ultimates_innates_lotus_and_illusions() {
-    let kits = vec![
-        DraftedKit::from_picks(
-            SlotId(0),
-            [Ab::RAZE_NEAR, Ab::MOON_GLAIVE, Ab::HEX],
-            Ab::ECLIPSE,
-        ),
-        DraftedKit::from_picks(
-            SlotId(1),
-            [Ab::BRILLIANCE_AURA, Ab::COUNTER_HELIX, Ab::CORROSIVE_SKIN],
-            Ab::REQUIEM,
-        ),
-        DraftedKit::from_picks(
-            SlotId(2),
-            [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY],
-            Ab::GODS_STRENGTH,
-        ),
-    ];
-    let (mut server, [sven, pudge, axe]) = TestServer::builder()
-        .no_creeps()
-        .ability_draft(kits)
-        .all_vision(true)
-        .seats([
-            SeatSpec::radiant(HeroId::SVEN)
-                .at(ARENA_WEST)
-                .facing(ARENA_WEST + Vec2::from_ints(200, 0)),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(200, 0)),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(320, 0)),
-        ])
-        .build();
+fn toggle_auto_slot(s: &mut TestServer, seat: SeatHandle, slot: AbilitySlot) {
+    s.hero(seat).order(Order::ToggleAuto { slot });
+}
 
-    // 1. Shadowraze 3-button link: 1 learn raises all 3!
-    let sven_bar = server.view(sven).ability_bar();
-    assert!(sven_bar.contains(&Ab::RAZE_NEAR));
-    assert!(sven_bar.contains(&Ab::RAZE_MID));
-    assert!(sven_bar.contains(&Ab::RAZE_FAR));
-    learn_slot(&mut server, sven, AbilitySlot(0));
-    for raze in [Ab::RAZE_NEAR, Ab::RAZE_MID, Ab::RAZE_FAR] {
-        assert_eq!(server.view(sven).ability_level(raze), Some(1));
-    }
-
-    let pudge_hp0 = server.view(pudge).hp;
-    cast_slot(&mut server, sven, AbilitySlot(0), Target::None);
-    server.wait_until(secs(2.0), "drafted Shadowraze damages Pudge", |s| {
-        s.view(pudge).hp < pudge_hp0
-    });
-
-    // 2. Standalone Eclipse without Lucent Beam fires level-1 Lucent Beams!
-    server.hero(sven).level(7);
-    for _ in 0..4 {
-        learn_slot(&mut server, sven, AbilitySlot(1));
-    }
-    learn_slot(&mut server, sven, AbilitySlot(2));
-    learn_slot(&mut server, sven, AbilitySlot(3));
-    let pudge_hp1 = server.view(pudge).hp;
-    cast_slot(&mut server, sven, AbilitySlot(3), Target::None);
-    server.wait_until(secs(2.0), "standalone Eclipse damages Pudge", |s| {
-        s.view(pudge).hp < pudge_hp1
-    });
-
-    // 3. Standalone Requiem without Necromastery fires base lines AND releases on death!
-    server.hero(pudge).level(6);
-    for slot in 0..4u8 {
-        learn_slot(&mut server, pudge, AbilitySlot(slot));
-    }
-    assert!(
-        server
-            .view(pudge)
-            .has_effect(EffectId::BRILLIANCE_AURA_EFFECT),
-        "Pudge receives drafted Brilliance Aura"
-    );
-    let sven_hp0 = server.view(sven).hp;
-    cast_slot(&mut server, pudge, AbilitySlot(3), Target::None);
-    server.wait_until(secs(3.0), "standalone Requiem damages Sven", |s| {
-        s.view(sven).hp < sven_hp0
-    });
-
-    server.hero(sven).refresh();
-    let sven_hp_pre_death = server.view(sven).hp;
-    server.hero(sven).destroy(pudge);
-    server.wait_until(secs(2.0), "Requiem death release damages Sven", |s| {
-        s.view(sven).hp < sven_hp_pre_death
-    });
-    server.hero(pudge).respawn();
-    server.advance(ms(100));
-    server.hero(pudge).at(ARENA_WEST + Vec2::from_ints(200, 0));
-
-    // 4. Lotus Orb Echo Shell reflects drafted Lion Hex back onto Sven!
-    server.hero(pudge).item(ItemId::LOTUS_ORB);
-    server.hero(pudge).use_item_on(ItemId::LOTUS_ORB, pudge);
-    server.advance(ms(100));
-    server.hero(sven).refresh();
-    server.hero(sven).cast_on(Ab::HEX, pudge);
-    server.wait_for_effect(sven, EffectId::LION_VOODOO, secs(2.0));
-
-    // 5. Manta illusions inherit drafted Moon Glaives and bounce attacks onto secondary enemy!
-    server.wait_for_effect_end(sven, EffectId::LION_VOODOO, secs(5.0));
-    server.hero(sven).item(ItemId::MANTA);
-    server.hero(sven).use_item(ItemId::MANTA);
-    server.advance(ms(300));
-    let ill_id = server
-        .view(sven)
-        .allied_illusions_of(HeroId::SVEN)
-        .next()
-        .expect("Manta illusion")
-        .id;
-    let ill = server.unit_handle(sven, ill_id);
-    let axe_hp0 = server.view(axe).hp;
-    server.unit(ill).attack(pudge);
-    server.wait_until(secs(3.0), "illusion Moon Glaives bounce onto Axe", |s| {
-        s.view(axe).hp < axe_hp0
+fn wait_slot(s: &mut TestServer, seat: SeatHandle, slot: usize, want: Ab) {
+    s.wait_until(secs(3.0), "ability slot swaps", |srv| {
+        bar(srv, seat)[slot] == want
     });
 }
 
-#[test]
-fn ad_scepter_vendetta_burrow_swap_and_poison_attack_interactions() {
-    // 1. Scepter Vendetta swaps Burrow <-> Unburrow in a full 8-slot bar without shifting slots.
-    let kits = vec![
-        DraftedKit::from_picks(
-            SlotId(0),
-            [Ab::RAZE_NEAR, Ab::LIGHTNING_BOLT, Ab::HEX],
-            Ab::VENDETTA,
-        ),
-        DraftedKit::from_picks(
-            SlotId(1),
-            [Ab::MEAT_HOOK, Ab::ROT, Ab::COUNTER_HELIX],
-            Ab::DISMEMBER,
-        ),
-    ];
-    let (mut server, [p, _d]) = TestServer::builder()
-        .no_creeps()
-        .ability_draft(kits)
-        .all_vision(true)
-        .seats([
-            SeatSpec::radiant(HeroId::PUDGE).scepter(),
-            SeatSpec::dire(HeroId::AXE),
-        ])
-        .build();
-    let before = server.view(p).ability_bar();
-    assert_eq!(before.len(), MAX_ABILITY_SLOTS);
-    assert!(before.contains(&Ab::NIMBUS));
-    assert!(before.contains(&Ab::RAZE_MID));
-    assert!(before.contains(&Ab::RAZE_FAR));
-    assert!(!before.contains(&Ab::UNBURROW));
-    let burrow_slot = slot_of_ability(&server, p, Ab::BURROW);
+fn assert_cannot_learn(s: &mut TestServer, seat: SeatHandle, slot: AbilitySlot) {
+    s.hero(seat)
+        .try_order(Order::Learn { slot })
+        .expect_rejected(RejectReason::CannotLearn);
+}
 
-    cast_slot(&mut server, p, burrow_slot, Target::None);
-    server.wait_until(secs(3.0), "Burrow swaps to Unburrow", |s| {
-        s.view(p).ability_bar()[usize::from(burrow_slot.0)] == Ab::UNBURROW
+fn assert_edda_upgrades_drafted_basic(foe_hero: HeroId, foreign_ab: Ab) {
+    let mut wyvern_kit = draftable_kit(HeroId::WINTER_WYVERN).expect("wyvern kit");
+    let mut foreign_kit = draftable_kit(foe_hero).expect("foreign kit");
+    std::mem::swap(&mut wyvern_kit.basics[0], &mut foreign_kit.basics[0]);
+    assert_eq!(wyvern_kit.basics[0], foreign_ab);
+
+    let (mut s, [wyv, foe]) = ad_arena(
+        [
+            kit(0, wyvern_kit.basics, wyvern_kit.ultimate),
+            kit(1, foreign_kit.basics, foreign_kit.ultimate),
+        ],
+        [
+            Seat::rad(HeroId::WINTER_WYVERN).at(ARENA_WEST).level(7),
+            Seat::dire(foe_hero).at(offset(ARENA_WEST, 350, 0)),
+        ],
+    )
+    .at_game_time(605)
+    .build();
+    learn_n(&mut s, wyv, 0, 4);
+    assert_eq!(s.view(wyv).ability_level(foreign_ab), Some(4));
+
+    s.hero(wyv).consume_edda(foreign_ab);
+    s.wait_until(secs(0.5), "Edda raises drafted basic to level 5", |s| {
+        s.view(wyv).ability_level(foreign_ab) == Some(5)
     });
-    let mut expected = before.clone();
-    expected[usize::from(burrow_slot.0)] = Ab::UNBURROW;
-    assert_eq!(server.view(p).ability_bar(), expected);
+    assert_eq!(s.view(wyv).abilities[0].max_level, 5);
 
-    cast_slot(&mut server, p, burrow_slot, Target::None);
-    server.wait_until(secs(3.0), "Unburrow restores Burrow", |s| {
-        s.view(p).ability_bar() == before
-    });
-
-    // 2. Drafted Vendetta lands break + Poison Attack slow with BOTH manual cast and autocast!
-    for autocast in [false, true] {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::POISON_ATTACK, Ab::LIGHTNING_BOLT, Ab::HEX],
-                Ab::VENDETTA,
-            ),
-            DraftedKit::from_picks(
-                SlotId(1),
-                [Ab::MEAT_HOOK, Ab::ROT, Ab::COUNTER_HELIX],
-                Ab::DISMEMBER,
-            ),
-        ];
-        let (mut srv, [sniper, pudge]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::SNIPER)
-                    .at(ARENA_WEST)
-                    .level(18)
-                    .facing(ARENA_WEST + Vec2::from_ints(500, 0)),
-                SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(500, 0)),
-            ])
-            .build();
-        learn_slot(&mut srv, sniper, AbilitySlot(0));
-        for _ in 0..3 {
-            learn_slot(&mut srv, sniper, AbilitySlot(3));
-        }
-        cast_slot(&mut srv, sniper, AbilitySlot(3), Target::None);
-        srv.wait_for_effect(sniper, EffectId::NYX_VENDETTA, secs(1.0));
-
-        if autocast {
-            toggle_auto_slot(&mut srv, sniper, AbilitySlot(0));
-            srv.hero(sniper).attack(pudge);
-        } else {
-            srv.hero(sniper).cast_on(Ab::POISON_ATTACK, pudge);
-        }
-        srv.wait_for_effect(pudge, EffectId::NYX_VENDETTA_BREAK, secs(2.0));
-        assert!(
-            srv.view(pudge)
-                .has_effect(EffectId::VIPER_POISON_ATTACK_SLOW),
-            "autocast={autocast}: Poison Attack slow applied alongside Vendetta break"
-        );
-    }
-}
-
-#[test]
-fn ad_slark_essence_shift_and_barracuda_decoupled() {
-    let kits = vec![
-        DraftedKit::from_picks(
-            SlotId(0),
-            [Ab::DARK_PACT, Ab::POUNCE, Ab::SALTWATER_SHIV],
-            Ab::SHADOW_DANCE,
-        ),
-        DraftedKit::from_picks(
-            SlotId(1),
-            [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
-            Ab::FINGER_OF_DEATH,
-        ),
-    ];
-    let (mut server, [axe, slark]) = TestServer::builder()
-        .no_creeps()
-        .ability_draft(kits)
-        .all_vision(true)
-        .seats([
-            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST).level(6),
-            SeatSpec::dire(HeroId::SLARK)
-                .at(ARENA_WEST + Vec2::from_ints(120, 0))
-                .level(6),
-        ])
-        .build();
-    for slot in 0..4u8 {
-        learn_slot(&mut server, axe, AbilitySlot(slot));
-        learn_slot(&mut server, slark, AbilitySlot(slot));
-    }
-
-    server.hero(axe).attack(slark).until_hit();
-    server.hero(axe).stop();
-    assert!(
-        !server.view(axe).has_effect(EffectId::ESSENCE_SHIFT_BUFF),
-        "non-Slark drafting Shadow Dance does not steal Essence Shift"
-    );
-
-    server.hero(slark).attack(axe);
-    server.wait_for_effect(slark, EffectId::ESSENCE_SHIFT_BUFF, secs(3.0));
-    assert!(server.view(axe).has_effect(EffectId::ESSENCE_SHIFT_DEBUFF));
-}
-
-#[test]
-fn ad_edda_upgrades_drafted_basics_to_level_five() {
-    for (foe_hero, foreign_ab) in [
-        (HeroId::SKYWRATH_MAGE, Ab::ARCANE_BOLT),
-        (HeroId::LION, Ab::EARTH_SPIKE),
-        (HeroId::AXE, Ab::BERSERKERS_CALL),
-    ] {
-        let mut wyvern_kit = draftable_kit(HeroId::WINTER_WYVERN).expect("wyvern kit");
-        let mut foreign_kit = draftable_kit(foe_hero).expect("foreign kit");
-        std::mem::swap(&mut wyvern_kit.basics[0], &mut foreign_kit.basics[0]);
-        assert_eq!(wyvern_kit.basics[0], foreign_ab);
-
-        let kits = vec![
-            DraftedKit::from_picks(SlotId(0), wyvern_kit.basics, wyvern_kit.ultimate),
-            DraftedKit::from_picks(SlotId(1), foreign_kit.basics, foreign_kit.ultimate),
-        ];
-        let (mut server, [wyv, foe]) = TestServer::builder()
-            .no_creeps()
-            .at_game_time(605)
-            .ability_draft(kits)
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::WINTER_WYVERN)
-                    .at(ARENA_WEST)
-                    .level(7),
-                SeatSpec::dire(foe_hero).at(ARENA_WEST + Vec2::from_ints(350, 0)),
-            ])
-            .build();
-        for _ in 0..4 {
-            learn_slot(&mut server, wyv, AbilitySlot(0));
-        }
-        assert_eq!(server.view(wyv).ability_level(foreign_ab), Some(4));
-
-        server.hero(wyv).consume_edda(foreign_ab);
-        server.advance(ms(100));
-        assert_eq!(
-            server.view(wyv).ability_level(foreign_ab),
-            Some(5),
-            "Edda upgrades drafted {foreign_ab:?} to level 5"
-        );
-        assert_eq!(server.view(wyv).abilities[0].max_level, 5);
-
-        let armor0 = server.view(wyv).armor;
-        let foe_hp0 = server.view(foe).hp;
-        if foreign_ab == Ab::BERSERKERS_CALL {
-            server.hero(wyv).cast(foreign_ab).until_cast();
-            assert!(
-                server.view(wyv).armor >= armor0 + Fixed::from_int(14),
-                "level-5 Berserker's Call scales armor bonus cleanly"
-            );
-        } else {
-            server.hero(wyv).cast_on(foreign_ab, foe).until_cast();
-            server.wait_until(secs(2.0), "level-5 drafted basic damages target", |s| {
-                s.view(foe).hp < foe_hp0
-            });
-        }
-    }
-}
-
-#[test]
-fn ad_compacted_wire_slots_shadow_poison_release_and_cc_blocking() {
-    // 1. Mixed Weaver/Shadow Demon compacted wire slots route Crystal Clone, Time Lapse Ally, and Geminate!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::SHADOW_POISON, Ab::LIGHTNING_BOLT, Ab::FROSTBITE],
-                Ab::TIME_LAPSE,
-            ),
-            DraftedKit::from_picks(
-                SlotId(1),
-                [Ab::THE_SWARM, Ab::SHUKUCHI, Ab::GEMINATE_ATTACK],
-                Ab::DEMONIC_PURGE,
-            ),
-        ];
-        let (mut server, [weaver, demon]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::WEAVER)
-                    .at(ARENA_WEST)
-                    .level(18)
-                    .shard(),
-                SeatSpec::dire(HeroId::SHADOW_DEMON)
-                    .at(ARENA_EAST)
-                    .level(18),
-            ])
-            .build();
-        for _ in 0..4 {
-            learn_slot(&mut server, weaver, AbilitySlot(0));
-        }
-        assert_eq!(
-            server.view(weaver).ability_level(Ab::SHADOW_POISON),
-            Some(4)
-        );
-
-        server
-            .hero(weaver)
-            .cast_on(Ab::CRYSTAL_CLONE, ARENA_WEST + Vec2::from_ints(150, 0));
-        server.hero(weaver).scepter();
-        server.advance(secs(1.0));
-        assert!(!server.view(weaver).ability_ready(Ab::CRYSTAL_CLONE));
-
-        for _ in 0..3 {
-            learn_slot(&mut server, weaver, AbilitySlot(3));
-        }
-        server.hero(weaver).cast_on(Ab::TIME_LAPSE_ALLY, weaver);
-        server.advance(ms(500));
-        assert!(!server.view(weaver).ability_ready(Ab::TIME_LAPSE_ALLY));
-
-        let geminate = slot_of_ability(&server, demon, Ab::GEMINATE_ATTACK);
-        learn_slot(&mut server, demon, geminate);
-        toggle_auto_slot(&mut server, demon, geminate);
-        server.advance(ms(100));
-        assert!(
-            server.view(demon).abilities[usize::from(geminate.0)].on,
-            "compacted wire slot routes Geminate autocast toggle"
-        );
-    }
-
-    // 2. Drafted Shadow Poison releases into Disruption via ToggleAuto, and is blocked while disabled!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::SHADOW_POISON, Ab::DISRUPTION, Ab::FROSTBITE],
-                Ab::TIME_LAPSE,
-            ),
-            DraftedKit::from_picks(
-                SlotId(1),
-                [Ab::STORM_BOLT, Ab::HEX, Ab::WARCRY],
-                Ab::GODS_STRENGTH,
-            ),
-        ];
-        let (mut server, [caster, target]) = TestServer::builder()
-            .no_creeps()
-            .wtf(true)
-            .ability_draft(kits)
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::WEAVER).at(ARENA_WEST).level(18),
-                SeatSpec::dire(HeroId::SVEN)
-                    .at(ARENA_WEST + Vec2::from_ints(200, 0))
-                    .level(18),
-            ])
-            .build();
-        learn_slot(&mut server, caster, AbilitySlot(0));
-        learn_slot(&mut server, caster, AbilitySlot(1));
-        learn_slot(&mut server, target, AbilitySlot(0));
-        learn_slot(&mut server, target, AbilitySlot(1));
-
-        server
-            .hero(caster)
-            .cast_on(Ab::DISRUPTION, target)
-            .until_cast();
-        server.wait_for_status(target, bota_proto::StatusFlags::OUT_OF_GAME, secs(1.0));
-        server
-            .hero(caster)
-            .cast_on(Ab::SHADOW_POISON, ARENA_WEST + Vec2::from_ints(200, 0))
-            .until_cast();
-        server.wait_for_effect(target, EffectId::SHADOW_DEMON_SHADOW_POISON, secs(2.0));
-        let hp_before = server.view(target).hp;
-        toggle_auto_slot(&mut server, caster, AbilitySlot(0));
-        server.advance(ms(100));
-        assert!(
-            !server
-                .view(target)
-                .has_effect(EffectId::SHADOW_DEMON_SHADOW_POISON)
-        );
-        assert!(
-            server.view(target).hp < hp_before,
-            "Shadow Poison release detonates into Disruption"
-        );
-
-        server.advance(secs(3.0));
-        server
-            .hero(caster)
-            .cast_on(Ab::SHADOW_POISON, ARENA_WEST + Vec2::from_ints(200, 0));
-        server.advance(ms(400));
-        assert!(
-            server
-                .view(target)
-                .has_effect(EffectId::SHADOW_DEMON_SHADOW_POISON)
-        );
-        server.hero(target).cast_on(Ab::HEX, caster);
-        server.wait_for_effect(caster, EffectId::LION_VOODOO, secs(1.0));
-
-        let hp_cc = server.view(target).hp;
-        server
-            .hero(caster)
-            .try_order(Order::ToggleAuto {
-                slot: AbilitySlot(0),
-            })
-            .expect_rejected(RejectReason::Disabled);
-        assert!(
-            server
-                .view(target)
-                .has_effect(EffectId::SHADOW_DEMON_SHADOW_POISON)
-        );
-        assert_eq!(server.view(target).hp, hp_cc);
-
-        server.wait_for_effect_end(caster, EffectId::LION_VOODOO, secs(4.0));
-        let hp_pre_release = server.view(target).hp;
-        toggle_auto_slot(&mut server, caster, AbilitySlot(0));
-        server.advance(ms(100));
-        assert!(
-            !server
-                .view(target)
-                .has_effect(EffectId::SHADOW_DEMON_SHADOW_POISON)
-        );
-        assert!(server.view(target).hp < hp_pre_release);
-    }
-}
-
-#[test]
-fn ad_slot_stability_across_upgrades_overlays_and_full_bars() {
-    // 1. Eyes in the Forest casts from a standard slot in a full 8-slot bar!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::RAZE_NEAR, Ab::DEATH_PULSE, Ab::BERSERKERS_CALL],
-                Ab::OVERGROWTH,
-            ),
-            DraftedKit::new(SlotId(1), vec![Ab::HEX]),
-        ];
-        let (mut server, [axe, _lion]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
-                SeatSpec::dire(HeroId::LION).at(ARENA_EAST),
-            ])
-            .build();
-        let before = server.view(axe).ability_bar();
-        server.hero(axe).shard();
-        server.advance(ms(100));
-        let after = server.view(axe).ability_bar();
-        assert_eq!(after.len(), MAX_ABILITY_SLOTS);
-        assert_eq!(&after[..6], &before[..6]);
-        let tree_at = ARENA_WEST + Vec2::from_ints(90, 0);
-        server.plant_tree(axe, tree_at);
-        let charges0 = server.view(axe).ability(Ab::EYES_IN_THE_FOREST).charges;
-        server
-            .hero(axe)
-            .cast_on(Ab::EYES_IN_THE_FOREST, tree_at)
-            .until_cast();
-        let ab_after = server.view(axe).ability(Ab::EYES_IN_THE_FOREST);
-        assert!(
-            ab_after.cooldown_left > 0
-                || ab_after.charges < charges0
-                || ab_after.charge_restore_left > 0,
-            "Eyes in the Forest cast spent cooldown or charge"
-        );
-    }
-
-    // 2. Learn orders refuse Shard/Projection children but raise all 3 Shadowrazes from Raze Far!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::RAZE_NEAR, Ab::DEATH_PULSE, Ab::BERSERKERS_CALL],
-                Ab::NOTHL_PROJECTION,
-            ),
-            DraftedKit::new(SlotId(1), vec![Ab::HEX]),
-        ];
-        let (mut server, [axe, _lion]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .seats([
-                SeatSpec::radiant(HeroId::AXE).level(20).shard(),
-                SeatSpec::dire(HeroId::LION),
-            ])
-            .build();
-        let ds_slot = slot_of_ability(&server, axe, Ab::DEATH_SEEKER);
-        server
-            .hero(axe)
-            .try_order(Order::Learn { slot: ds_slot })
-            .expect_rejected(RejectReason::CannotLearn);
-
-        let far = slot_of_ability(&server, axe, Ab::RAZE_FAR);
-        learn_slot(&mut server, axe, far);
-        for id in [Ab::RAZE_NEAR, Ab::RAZE_MID, Ab::RAZE_FAR] {
-            assert_eq!(server.view(axe).ability_level(id), Some(1));
-        }
-    }
-
-    // 3. Freezing Field cancel overlays slot 3 without shifting any other drafted slots!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::RAZE_NEAR, Ab::DEATH_PULSE, Ab::FLAK_CANNON],
-                Ab::FREEZING_FIELD,
-            ),
-            DraftedKit::new(SlotId(1), vec![Ab::HEX]),
-        ];
-        let (mut server, [es, _axe]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .seats([
-                SeatSpec::radiant(HeroId::EMBER_SPIRIT).level(30).shard(),
-                SeatSpec::dire(HeroId::AXE),
-            ])
-            .build();
-        learn_slot(&mut server, es, AbilitySlot(3));
-        let first = server.view(es).ability_bar();
-        assert_eq!(first.len(), MAX_ABILITY_SLOTS);
-        assert_eq!(first[3], Ab::FREEZING_FIELD);
-
-        cast_slot(&mut server, es, AbilitySlot(3), Target::None);
-        server.wait_until(secs(1.0), "Freezing Field Stop overlays slot 3", |s| {
-            s.view(es).ability_bar()[3] == Ab::FREEZING_FIELD_STOP
-        });
-        let active = server.view(es).ability_bar();
-        for i in 0..MAX_ABILITY_SLOTS {
-            if i != 3 {
-                assert_eq!(active[i], first[i], "slot {i} must not shift");
-            }
-        }
-        cast_slot(&mut server, es, AbilitySlot(3), Target::None);
-        server.wait_until(secs(1.0), "Freezing Field restored", |s| {
-            s.view(es).ability_bar()[3] == Ab::FREEZING_FIELD
-        });
-    }
-
-    // 4. Drafted Enchantress kit keeps projected slots stable with both Shard & Scepter!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::RAZE_NEAR, Ab::ENCHANT, Ab::ARC_LIGHTNING],
-                Ab::UNTOUCHABLE,
-            ),
-            DraftedKit::from_picks(
-                SlotId(1),
-                [Ab::FIRESTORM, Ab::PIT_OF_MALICE, Ab::ATROPHY_AURA],
-                Ab::DARK_PORTAL,
-            ),
-        ];
-        let (mut server, [pudge, axe]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::PUDGE).at(ARENA_WEST).level(30),
-                SeatSpec::dire(HeroId::AXE)
-                    .at(ARENA_WEST + Vec2::from_ints(280, 0))
-                    .level(30),
-            ])
-            .build();
-        for _ in 0..4 {
-            learn_slot(&mut server, pudge, AbilitySlot(0));
-            learn_slot(&mut server, pudge, AbilitySlot(1));
-            learn_slot(&mut server, pudge, AbilitySlot(2));
-        }
-        learn_slot(&mut server, pudge, AbilitySlot(3));
-        learn_slot(&mut server, pudge, AbilitySlot(3));
-        let initial = bar_map(&server, pudge);
-        let parent_slot = initial[&Ab::UNTOUCHABLE];
-
-        server.hero(pudge).shard();
-        server.advance(ms(100));
-        let shard = bar_map(&server, pudge);
-        assert_eq!(shard[&Ab::BUNNY_HOP], parent_slot);
-        assert!(!shard.contains_key(&Ab::LITTLE_FRIENDS));
-
-        server.hero(pudge).scepter();
-        server.advance(ms(100));
-        let both = bar_map(&server, pudge);
-        assert_eq!(both.len(), MAX_ABILITY_SLOTS);
-        assert!(both.contains_key(&Ab::LITTLE_FRIENDS));
-        assert!(both.contains_key(&Ab::LIGHTNING_HANDS));
-        assert_eq!(
-            server.view(pudge).abilities[usize::from(parent_slot.0)].learnable,
-            Some(true),
-            "overlaid parent slot remains learnable while Untouchable is level 2"
-        );
-        learn_slot(&mut server, pudge, parent_slot);
-        assert_eq!(
-            server.view(pudge).abilities[usize::from(parent_slot.0)].learnable,
-            Some(false),
-            "learning overlaid parent slot raises Untouchable to max level 3"
-        );
-        server
-            .hero(pudge)
-            .try_order(Order::Learn { slot: parent_slot })
-            .expect_rejected(RejectReason::CannotLearn);
-
-        let axe_id = server.entity_of(pudge, axe).expect("axe_id");
-        let foe = Target::Unit(axe_id);
-        for (ab, tgt) in [
-            (Ab::ENCHANT, foe),
-            (Ab::ARC_LIGHTNING, foe),
-            (Ab::LITTLE_FRIENDS, foe),
-            (Ab::BUNNY_HOP, Target::None),
-        ] {
-            cast_slot(&mut server, pudge, both[&ab], tgt);
-            server.advance(secs(1.0));
-            assert!(
-                !server.view(pudge).ability_ready(ab),
-                "{ab:?} cast from projected bar"
-            );
-        }
-    }
-
-    // 5. Drafted Sun Ray + Rollup keep command indices through active swaps and stays in place without move toggle!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::SUN_RAY, Ab::ARC_LIGHTNING, Ab::LIGHTNING_BOLT],
-                Ab::GYROSHELL,
-            ),
-            DraftedKit::from_picks(
-                SlotId(1),
-                [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
-                Ab::FINGER_OF_DEATH,
-            ),
-        ];
-        let (mut server, [p, _axe]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::PUDGE).at(ARENA_WEST).level(25),
-                SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
-            ])
-            .build();
-        learn_slot(&mut server, p, AbilitySlot(0));
-        let start = server.view(p).pos;
-        cast_slot(
-            &mut server,
-            p,
-            AbilitySlot(0),
-            Target::Pos(start + Vec2::from_ints(400, 0)),
-        );
-        server.wait_until(secs(1.0), "Sun Ray Stop swaps in slot 0", |s| {
-            s.view(p).ability_bar()[0] == Ab::SUN_RAY_STOP
-        });
-        server.hero(p).move_to(start + Vec2::from_ints(500, 0));
-        server.advance(ms(500));
-        assert_eq!(server.view(p).pos, start);
-
-        server.hero(p).scepter().shard();
-        server.advance(ms(100));
-        assert_eq!(server.view(p).ability_bar()[0], Ab::SUN_RAY_STOP);
-        assert!(server.view(p).ability_bar().contains(&Ab::NIMBUS));
-        assert!(server.view(p).ability_bar().contains(&Ab::ROLLUP));
-
-        cast_slot(&mut server, p, AbilitySlot(0), Target::None);
-        server.wait_until(secs(1.0), "Sun Ray restored", |s| {
-            s.view(p).ability_bar()[0] == Ab::SUN_RAY
-        });
-        let rollup = slot_of_ability(&server, p, Ab::ROLLUP);
-        cast_slot(&mut server, p, rollup, Target::None);
-        server.wait_until(secs(1.0), "Rollup Stop in place", |s| {
-            s.view(p).ability_bar()[usize::from(rollup.0)] == Ab::ROLLUP_STOP
-        });
-        cast_slot(&mut server, p, rollup, Target::None);
-        server.wait_until(secs(1.0), "Rollup restored", |s| {
-            s.view(p).ability_bar()[usize::from(rollup.0)] == Ab::ROLLUP
+    let (armor0, foe_hp0) = (s.view(wyv).armor, s.view(foe).hp);
+    if foreign_ab == Ab::BERSERKERS_CALL {
+        s.hero(wyv).cast(foreign_ab).until_cast();
+        assert!(s.view(wyv).armor >= armor0 + Fixed::from_int(14));
+    } else {
+        s.hero(wyv).cast_on(foreign_ab, foe).until_cast();
+        s.wait_until(secs(2.0), "level-5 drafted basic damages target", |s| {
+            s.view(foe).hp < foe_hp0
         });
     }
 }
 
-#[test]
-fn ad_monkey_king_song_cancel_familiar_kez_and_planar_pocket() {
-    // 1. Monkey King: learning Transfiguration button levels Wukong's Command; AD buttons cast cleanly!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::TREE_DANCE, Ab::RAZE_NEAR, Ab::WHIRLING_AXES_RANGED],
-                Ab::WUKONGS_COMMAND,
-            ),
-            DraftedKit::new(SlotId(1), vec![Ab::BERSERKERS_CALL]),
-        ];
-        let (mut server, [mk, _axe]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::MONKEY_KING)
-                    .at(ARENA_WEST)
-                    .level(18),
-                SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
-            ])
-            .build();
-        for slot in [0u8, 1, 2, 3] {
-            learn_slot(&mut server, mk, AbilitySlot(slot));
-        }
-
-        let ult = slot_of_ability(&server, mk, Ab::WUKONGS_COMMAND);
-        cast_slot(&mut server, mk, ult, Target::Pos(ARENA_WEST));
-        server.wait_until(
-            secs(2.0),
-            "Transfiguration overlays Wukong's Command",
-            |s| s.view(mk).ability_bar()[usize::from(ult.0)] == Ab::TRANSFIGURATION,
-        );
-        learn_slot(&mut server, mk, ult);
-        // Step out of Wukong's Command ring so the ultimate ends and Wukong's Command returns at L2!
-        server.hero(mk).at(ARENA_WEST + Vec2::from_ints(1200, 0));
-        server.wait_until(
-            secs(2.0),
-            "Wukong's Command returns after leaving ring",
-            |s| s.view(mk).ability_bar()[usize::from(ult.0)] == Ab::WUKONGS_COMMAND,
-        );
-        assert_eq!(server.view(mk).ability_level(Ab::WUKONGS_COMMAND), Some(2));
-
-        let mischief = slot_of_ability(&server, mk, Ab::MISCHIEF);
-        cast_slot(&mut server, mk, mischief, Target::None);
-        server.advance(ms(100));
-        assert_eq!(
-            server.view(mk).ability_bar()[usize::from(mischief.0)],
-            Ab::UNTRANSFORM
-        );
-        cast_slot(&mut server, mk, mischief, Target::None);
-        server.advance(ms(100));
-        assert_eq!(
-            server.view(mk).ability_bar()[usize::from(mischief.0)],
-            Ab::MISCHIEF
-        );
-
-        let axes = slot_of_ability(&server, mk, Ab::WHIRLING_AXES_RANGED);
-        toggle_auto_slot(&mut server, mk, axes);
-        server.advance(ms(100));
-        assert_eq!(
-            server.view(mk).ability_bar()[usize::from(axes.0)],
-            Ab::WHIRLING_AXES_MELEE
-        );
-        cast_slot(&mut server, mk, axes, Target::None);
-        server.advance(ms(200));
-        assert!(!server.view(mk).ability_ready(Ab::WHIRLING_AXES_MELEE));
-    }
-
-    // 2. Song of the Siren cancel reuses its slot in an 8-ability draft with Reel In & Death Seeker!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::RAZE_NEAR, Ab::ENSNARE, Ab::DEATH_PULSE],
-                Ab::SONG_OF_THE_SIREN,
-            ),
-            DraftedKit::from_picks(
-                SlotId(1),
-                [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
-                Ab::FINGER_OF_DEATH,
-            ),
-        ];
-        let (mut server, [p, _axe]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .seats([
-                SeatSpec::radiant(HeroId::PUDGE).level(30),
-                SeatSpec::dire(HeroId::AXE),
-            ])
-            .build();
-        learn_slot(&mut server, p, AbilitySlot(1));
-        learn_slot(&mut server, p, AbilitySlot(3));
-        let initial = server.view(p).ability_bar();
-        server.hero(p).shard();
-        server.advance(ms(100));
-        let upgraded = server.view(p).ability_bar();
-        assert_eq!(upgraded.len(), MAX_ABILITY_SLOTS);
-        assert_eq!(&upgraded[..initial.len()], initial.as_slice());
-        assert!(upgraded.contains(&Ab::DEATH_SEEKER));
-
-        cast_slot(&mut server, p, AbilitySlot(3), Target::None);
-        server.wait_until(secs(2.0), "Song Cancel overlays slot 3", |s| {
-            s.view(p).ability_bar()[3] == Ab::SONG_OF_THE_SIREN_CANCEL
-        });
-        cast_slot(&mut server, p, AbilitySlot(3), Target::None);
-        server.wait_until(secs(1.0), "Song restored", |s| {
-            s.view(p).ability_bar() == upgraded
-        });
-    }
-
-    // 3. Visage Familiar command & upgrade slots dispatch in both Shard/Scepter orders!
-    for shard_first in [true, false] {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::GRAVEKEEPERS_CLOAK, Ab::GRAVE_CHILL, Ab::LIGHTNING_BOLT],
-                Ab::SUMMON_FAMILIARS,
-            ),
-            DraftedKit::new(SlotId(1), vec![Ab::HEX]),
-        ];
-        let (mut server, [v, _axe]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .seats([
-                SeatSpec::radiant(HeroId::VISAGE).level(25).max_abilities(),
-                SeatSpec::dire(HeroId::AXE),
-            ])
-            .build();
-        let initial = server.view(v).ability_bar();
-        let cmd_slot = slot_of_ability(&server, v, Ab::STONE_FORM_SELF_CAST);
-
-        if shard_first {
-            server.hero(v).shard();
-        } else {
-            server.hero(v).scepter();
-        }
-        server.advance(ms(100));
-        assert_eq!(
-            &server.view(v).ability_bar()[..initial.len()],
-            initial.as_slice()
-        );
-
-        if shard_first {
-            server.hero(v).scepter();
-        } else {
-            server.hero(v).shard();
-        }
-        server.advance(ms(100));
-        let final_bar = server.view(v).ability_bar();
-        assert_eq!(final_bar.len(), MAX_ABILITY_SLOTS);
-        assert_eq!(&final_bar[..initial.len()], initial.as_slice());
-        assert!(final_bar.contains(&Ab::CLOAK_STONE_FORM));
-        assert!(final_bar.contains(&Ab::NIMBUS));
-
-        cast_slot(&mut server, v, AbilitySlot(3), Target::None);
-        server.advance(ms(300));
-        cast_slot(&mut server, v, cmd_slot, Target::None);
-        server.hero(v).cast(Ab::CLOAK_STONE_FORM);
-        server.advance(ms(300));
-        assert!(!server.view(v).ability_ready(Ab::CLOAK_STONE_FORM));
-    }
-
-    // 4. Shadowraze expansion keeps Familiar Stone Form command inside 8-slot wire limit!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::GRAVEKEEPERS_CLOAK, Ab::GRAVE_CHILL, Ab::RAZE_NEAR],
-                Ab::SUMMON_FAMILIARS,
-            ),
-            DraftedKit::new(SlotId(1), vec![Ab::HEX]),
-        ];
-        let (server, [p, _axe]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .seats([
-                SeatSpec::radiant(HeroId::PUDGE)
-                    .level(25)
-                    .max_abilities()
-                    .shard()
-                    .scepter(),
-                SeatSpec::dire(HeroId::AXE),
-            ])
-            .build();
-        let bar = server.view(p).ability_bar();
-        assert_eq!(bar.len(), MAX_ABILITY_SLOTS);
-        assert!(bar.contains(&Ab::STONE_FORM_SELF_CAST));
-        assert_eq!(bar[7], Ab::CLOAK_STONE_FORM);
-    }
-
-    // 5. Kez's Sai actions show on a foreign AD body!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::ECHO_SLASH, Ab::GRAPPLING_CLAW, Ab::KAZURAI_KATANA],
-                Ab::RAPTOR_DANCE,
-            ),
-            DraftedKit::new(SlotId(1), vec![Ab::HEX]),
-        ];
-        let (server, [axe, _lion]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .seats([
-                SeatSpec::radiant(HeroId::AXE).level(18).max_abilities(),
-                SeatSpec::dire(HeroId::LION),
-            ])
-            .build();
-        let bar = server.view(axe).ability_bar();
-        for (id, lvl) in [
-            (Ab::FALCON_RUSH, 4u8),
-            (Ab::TALON_TOSS, 4),
-            (Ab::SHODO_SAI, 4),
-            (Ab::RAVENS_VEIL, 3),
-        ] {
-            assert!(bar.contains(&id), "Kez Sai action {id:?} must show on Axe");
-            assert_eq!(server.view(axe).ability_level(id), Some(lvl));
-        }
-    }
-
-    // 6. Planar Pocket redirect spends a charge on the original caster (Bloodseeker Scepter Rupture)!
-    {
-        let (mut server, [bs, sb, sven]) = TestServer::builder()
-            .no_creeps()
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::BLOODSEEKER)
-                    .at(ARENA_WEST)
-                    .level(12)
-                    .learn(Ab::RUPTURE, 2)
-                    .scepter(),
-                SeatSpec::dire(HeroId::SPIRIT_BREAKER)
-                    .at(ARENA_WEST + Vec2::from_ints(350, 0))
-                    .level(12)
-                    .shard(),
-                SeatSpec::dire(HeroId::SVEN).at(ARENA_WEST + Vec2::from_ints(400, 0)),
-            ])
-            .build();
-
-        server.hero(sb).cast_on(Ab::PLANAR_POCKET, sven);
-        server.advance(ms(200));
-
-        let charges_before = server.view(bs).ability(Ab::RUPTURE).charges;
-        assert!(charges_before > 0, "Scepter Rupture has charge pool");
-        server.hero(bs).cast_on(Ab::RUPTURE, sven);
-        server.wait_for_effect(sb, EffectId::BLOODSEEKER_RUPTURE, secs(2.0));
-        assert!(!server.view(sven).has_effect(EffectId::BLOODSEEKER_RUPTURE));
-        let charges_after = server.view(bs).ability(Ab::RUPTURE).charges;
-        assert_eq!(charges_after, charges_before - 1);
-    }
-}
-
-#[test]
-fn ad_lina_drafted_battle_hunger_and_counter_helix_and_queued_slot_stability() {
-    // 1. Lina ticks drafted Battle Hunger & procs drafted Counter Helix (4 attacks -> 160 pure dmg)!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::BATTLE_HUNGER, Ab::COUNTER_HELIX, Ab::BERSERKERS_CALL],
-                Ab::CULLING_BLADE,
-            ),
-            DraftedKit::from_picks(
-                SlotId(1),
-                [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY],
-                Ab::GODS_STRENGTH,
-            ),
-        ];
-        let (mut server, [lina, axe]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::LINA).at(ARENA_WEST).level(10),
-                SeatSpec::dire(HeroId::AXE)
-                    .at(ARENA_WEST + Vec2::from_ints(120, 0))
-                    .level(10)
-                    .item("item_hyperstone")
-                    .item("item_hyperstone"),
-            ])
-            .build();
-        let axe_id = server.entity_of(lina, axe).expect("axe_id");
-        learn_slot(&mut server, lina, AbilitySlot(0));
-        for _ in 0..4 {
-            learn_slot(&mut server, lina, AbilitySlot(1));
-        }
-
-        server.hero(lina).cast_on(Ab::BATTLE_HUNGER, axe);
-        server.wait_for_effect(axe, EffectId::BATTLE_HUNGER, secs(2.0));
-
-        let axe_hp0 = server.view(axe).hp;
-        let cp = server.checkpoint();
-        server.hero(axe).attack(lina);
-        server.wait_until(secs(5.0), "Counter Helix procs on Lina", |s| {
-            s.events_for(lina)
-                .since(cp)
-                .find(|ev| {
-                    matches!(
-                        ev,
-                        EventKind::Damaged {
-                            target,
-                            amount,
-                            kind: DamageKind::Pure,
-                            ..
-                        } if *target == axe_id && *amount >= 155
-                    )
-                })
-                .is_some()
-        });
-        assert!(server.view(axe).hp <= axe_hp0 - 150);
-    }
-
-    // 2. Queued cast stays bound across slot changes from upgrade toggle & order delay!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::BRAIN_SAP, Ab::SHADOW_STEP, Ab::NIGHTMARE],
-                Ab::HAUNT,
-            ),
-            DraftedKit::from_picks(
-                SlotId(1),
-                [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
-                Ab::FINGER_OF_DEATH,
-            ),
-        ];
-        let (mut server, [pa, axe]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .order_delay(0, ms(100))
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::PHANTOM_ASSASSIN)
-                    .at(ARENA_WEST)
-                    .level(30)
-                    .max_abilities(),
-                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
-            ])
-            .build();
-
-        server.hero(pa).cast_on(Ab::NIGHTMARE, axe);
-        server.wait_for_effect(axe, EffectId::BANE_NIGHTMARE, secs(2.0));
-
-        let end_slot = slot_of_ability(&server, pa, Ab::NIGHTMARE_END);
-        server
-            .hero(pa)
-            .move_to(ARENA_WEST + Vec2::from_ints(0, 150));
-        server.hero(pa).order_queued(Order::Cast {
-            slot: end_slot,
-            target: Target::None,
-        });
-        server.hero(pa).scepter();
-        server.wait_for_effect_end(axe, EffectId::BANE_NIGHTMARE, secs(3.0));
-    }
-
-    // 3. Nothl Projection Return replaces its parent and Shard keeps wire slot when Scepter is lost!
-    {
-        let kits = vec![
-            DraftedKit::from_picks(
-                SlotId(0),
-                [Ab::RAZE_NEAR, Ab::METAMORPHOSIS, Ab::BREATHE_FIRE],
-                Ab::NOTHL_PROJECTION,
-            ),
-            DraftedKit::new(SlotId(1), vec![Ab::HEX]),
-        ];
-        let (mut server, [axe, _lion]) = TestServer::builder()
-            .no_creeps()
-            .ability_draft(kits)
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::AXE)
-                    .at(ARENA_WEST)
-                    .level(25)
-                    .max_abilities()
-                    .scepter()
-                    .shard(),
-                SeatSpec::dire(HeroId::LION).at(ARENA_EAST),
-            ])
-            .build();
-        cast_slot(
-            &mut server,
-            axe,
-            AbilitySlot(3),
-            Target::Pos(ARENA_WEST + Vec2::from_ints(300, 0)),
-        );
-        server.wait_until(secs(2.0), "Nothl Projection End replaces slot 3", |s| {
-            s.view(axe).ability_bar()[3] == Ab::NOTHL_PROJECTION_END
-        });
-        assert_eq!(
-            server.view(axe).ability_bar(),
-            vec![
-                Ab::RAZE_NEAR,
-                Ab::METAMORPHOSIS,
-                Ab::BREATHE_FIRE,
-                Ab::NOTHL_PROJECTION_END,
-                Ab::RAZE_MID,
-                Ab::RAZE_FAR,
-                Ab::TERROR_WAVE,
-                Ab::THROUGH_THE_REALM,
-            ]
-        );
-        server.hero(axe).scepter();
-        server.advance(ms(100));
-        assert!(!server.view(axe).ability_bar().contains(&Ab::TERROR_WAVE));
-        assert!(
-            server
-                .view(axe)
-                .ability_bar()
-                .contains(&Ab::THROUGH_THE_REALM)
-        );
-
-        server.advance(secs(1.6));
-        cast_slot(&mut server, axe, AbilitySlot(3), Target::None);
-        server.wait_until(secs(2.0), "Nothl Projection restored", |s| {
-            s.view(axe).ability_bar()[3] == Ab::NOTHL_PROJECTION
-        });
-    }
-}
-
-#[test]
-fn ad_cross_kit_matrix_preserves_innates_replay_parity_and_reset_hero() {
+fn assert_ad_cross_kit_matrix(indices: &[usize]) {
     let pools: Vec<_> = HEROES
         .iter()
         .map(|h| draftable_kit(h.id).expect("draftable kit"))
         .collect();
     assert!(HEROES.len() >= 46);
 
-    for &i in &[0usize, 5, 11, 17, 23, 29, 35, 41] {
+    for &i in indices {
         let hero_a = HEROES[i % HEROES.len()].id;
         let hero_b = HEROES[(i + 7) % HEROES.len()].id;
         let pool_a = &pools[(i + 1) % pools.len()];
         let pool_b = &pools[(i + 2) % pools.len()];
-        let kit_a = DraftedKit::from_picks(SlotId(0), pool_a.basics, pool_a.ultimate);
-        let kit_b = DraftedKit::from_picks(SlotId(1), pool_b.basics, pool_b.ultimate);
+        let kit_a = kit(0, pool_a.basics, pool_a.ultimate);
+        let kit_b = kit(1, pool_b.basics, pool_b.ultimate);
 
-        let (mut server, [a, b]) = TestServer::builder()
-            .no_creeps()
-            .immortal_heroes(true)
-            .wtf(true)
-            .ability_draft(vec![kit_a.clone(), kit_b])
-            .with_replay_parity()
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(hero_a)
+        let (mut s, [a, b]) = ad_arena(
+            [kit_a.clone(), kit_b],
+            [
+                Seat::rad(hero_a)
                     .at(ARENA_WEST)
                     .level(30)
                     .max_abilities()
                     .scepter()
                     .shard()
                     .item(ItemId::MANTA),
-                SeatSpec::dire(hero_b)
-                    .at(ARENA_WEST + Vec2::from_ints(220, 0))
+                Seat::dire(hero_b)
+                    .at(offset(ARENA_WEST, 220, 0))
                     .level(30)
                     .max_abilities(),
-            ])
-            .build();
-        let start_cp = server.checkpoint();
-        let b_id = server.entity_of(a, b).expect("b_id");
-        let b_pos = server.view(b).pos;
+            ],
+        )
+        .immortal_heroes(true)
+        .wtf(true)
+        .with_replay_parity()
+        .build();
+        let start_cp = s.checkpoint();
+        let b_id = s.entity_of(a, b).expect("b_id");
+        let b_pos = s.view(b).pos;
 
-        let snapshot_bar = server.view(a).abilities.clone();
+        let snapshot_bar = s.view(a).abilities.clone();
         assert!(snapshot_bar.len() <= MAX_ABILITY_SLOTS);
         for (idx, held) in snapshot_bar.iter().enumerate() {
             let Some(def) = ability_def(held.id) else {
@@ -1489,30 +203,943 @@ fn ad_cross_kit_matrix_preserves_innates_replay_parity_and_reset_hero() {
                 Aim::Unit => Target::Unit(b_id),
                 Aim::Vector => Target::Vector {
                     start: b_pos,
-                    end: b_pos + Vec2::from_ints(100, 0),
+                    end: offset(b_pos, 100, 0),
                 },
             };
-            let _ = server.step_seat_orders_raw(&[(
+            let _ = s.step_seat_orders_raw(&[(
                 a,
                 IssuedOrder::hero(Order::Cast {
                     slot: AbilitySlot(idx as u8),
                     target,
                 }),
             )]);
-            server.advance(ms(150));
+            s.advance(ms(150));
         }
 
-        server.hero(a).reset_hero();
-        server.advance(ms(100));
-        let reset_bar = server.view(a).ability_bar();
+        s.hero(a).reset_hero();
+        s.advance(ms(100));
+        let reset_bar = s.view(a).ability_bar();
         for (slot_idx, &expected) in kit_a.abilities.iter().enumerate() {
             assert_eq!(
                 reset_bar[slot_idx],
                 expected,
-                "ResetHero preserves drafted ability at slot {slot_idx} for {:?}",
+                "ResetHero preserves slot {slot_idx} for {:?}",
                 hero_def(hero_a).map(|d| d.key)
             );
         }
-        server.assert_all_replay_parity_since(start_cp);
+        s.assert_all_replay_parity_since(start_cp);
     }
+}
+
+#[test]
+fn ad_talent_gold_fallback_vs_applicable_talents_and_unlearn_no_double_award() {
+    let kits = [
+        lion_kit(0),
+        kit(
+            1,
+            [Ab::BERSERKERS_CALL, Ab::BATTLE_HUNGER, Ab::COUNTER_HELIX],
+            Ab::CULLING_BLADE,
+        ),
+    ];
+    let (mut s, [foreign, native]) = ad_arena(
+        kits,
+        [
+            Seat::rad(HeroId::AXE).level(25),
+            Seat::dire(HeroId::AXE).level(25),
+        ],
+    )
+    .rule(|r| r.pregame_ticks = 3000)
+    .build();
+
+    let foreign_owned = [
+        Ab::EARTH_SPIKE,
+        Ab::HEX,
+        Ab::MANA_DRAIN,
+        Ab::FINGER_OF_DEATH,
+        Ab::ONE_MAN_ARMY,
+    ];
+    assert_eq!(AD_TALENT_GOLD, [250, 500, 750, 1250]);
+
+    let mut chosen = [TalentSlot(0); 4];
+    for tier in 0..4u8 {
+        let slot = [TalentSlot(tier * 2), TalentSlot(tier * 2 + 1)]
+            .into_iter()
+            .find(|&ts| !talent_slot_applies_to_abilities(HeroId::AXE, ts, &foreign_owned))
+            .expect("Axe tier has ability talent");
+        chosen[usize::from(tier)] = slot;
+
+        let (fg0, ng0) = (s.player(foreign).gold(), s.player(native).gold());
+        s.hero(foreign).talent(slot);
+        s.hero(native).talent(slot);
+        assert_eq!(
+            s.player(foreign).gold() - fg0,
+            AD_TALENT_GOLD[usize::from(tier)]
+        );
+        assert_eq!(s.player(native).gold(), ng0);
+    }
+
+    s.hero(foreign).level(30);
+    for tier in 0..4u8 {
+        let opp = TalentSlot(chosen[usize::from(tier)].0 ^ 1);
+        let g0 = s.player(foreign).gold();
+        s.hero(foreign).talent(opp);
+        let want = if !talent_slot_applies_to_abilities(HeroId::AXE, opp, &foreign_owned) {
+            AD_TALENT_GOLD[usize::from(tier)]
+        } else {
+            0
+        };
+        assert_eq!(s.player(foreign).gold() - g0, want);
+    }
+
+    // UnlearnAbilities + re-learning all 8 slots must NOT double-award fallback gold.
+    s.hero(foreign).unlearn_abilities();
+    let g_unlearn = s.player(foreign).gold();
+    for &slot in &chosen {
+        s.hero(foreign).talent(slot).talent(TalentSlot(slot.0 ^ 1));
+    }
+    assert_eq!(s.player(foreign).gold(), g_unlearn);
+
+    // ResetHero clears paid mask so tier 0 pays again.
+    s.hero(foreign).reset_hero().level(25);
+    let g_reset = s.player(foreign).gold();
+    s.hero(foreign).talent(chosen[0]);
+    assert_eq!(s.player(foreign).gold() - g_reset, AD_TALENT_GOLD[0]);
+
+    // Generic stat talent on a foreign-kit hero grants +0 fallback gold.
+    let (stat_hero, stat_slot) = HEROES
+        .iter()
+        .find_map(|h| {
+            let keys = hero_talent_keys(h.id)?;
+            (0..8u8).find_map(|idx| {
+                stat_talent(keys[usize::from(idx)]).map(|_| (h.id, TalentSlot(idx)))
+            })
+        })
+        .expect("stat talent");
+    let (mut ss, [s0, _]) = ad_arena(
+        [kit1(0, Ab::EARTH_SPIKE), kit1(1, Ab::HEX)],
+        [Seat::rad(stat_hero).level(30), Seat::dire(HeroId::AXE)],
+    )
+    .rule(|r| r.pregame_ticks = 3000)
+    .build();
+    let sg0 = ss.player(s0).gold();
+    ss.hero(s0).talent(stat_slot);
+    assert_eq!(ss.player(s0).gold(), sg0);
+}
+
+#[test]
+fn ad_backtrack_talent_pays_gold_only_without_time_walk() {
+    let (mut s, [with_tw, without_tw]) = ad_solo(
+        [Ab::TIME_WALK, Ab::TIME_DILATION, Ab::TIME_LOCK],
+        Ab::CHRONOSPHERE,
+        Seat::rad(HeroId::FACELESS_VOID).level(25),
+        Seat::dire(HeroId::FACELESS_VOID).level(25),
+    )
+    .rule(|r| r.pregame_ticks = 3000)
+    .build();
+
+    let (g0, g1) = (s.player(with_tw).gold(), s.player(without_tw).gold());
+    s.hero(with_tw).talent(TalentSlot(7));
+    s.hero(without_tw).talent(TalentSlot(7));
+    assert_eq!(
+        (s.player(with_tw).gold(), s.player(without_tw).gold() - g1),
+        (g0, AD_TALENT_GOLD[3])
+    );
+}
+
+#[test]
+fn ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
+    let kits = [
+        kit(
+            0,
+            [Ab::FROSTBITE, Ab::FLAK_CANNON, Ab::EARTH_SPIKE],
+            Ab::VIPER_STRIKE,
+        ),
+        kit(1, [Ab::CRYSTAL_NOVA, Ab::POUNCE, Ab::HEX], Ab::SHADOW_DANCE),
+        kit(
+            2,
+            [Ab::PARALYZING_CASK, Ab::DEATH_PULSE, Ab::SHRAPNEL],
+            Ab::FREEZING_FIELD,
+        ),
+    ];
+    let (mut s, [axe, sven, lion]) = ad_arena(
+        kits,
+        [
+            Seat::rad(HeroId::AXE).at(ARENA_WEST).level(18),
+            Seat::rad(HeroId::SVEN)
+                .at(offset(ARENA_WEST, 200, 0))
+                .level(18),
+            Seat::dire(HeroId::LION)
+                .at(offset(ARENA_WEST, 400, 0))
+                .level(18),
+        ],
+    )
+    .build();
+
+    assert!(!bar(&s, axe).contains(&Ab::NOSE_DIVE) && !bar(&s, sven).contains(&Ab::DEPTH_SHROUD));
+    assert!(
+        !bar(&s, lion).contains(&Ab::CRYSTAL_CLONE) && !bar(&s, lion).contains(&Ab::DEATH_SEEKER)
+    );
+
+    s.hero(axe).scepter();
+    s.hero(sven).shard();
+    s.hero(lion).shard();
+    assert!(bar(&s, axe).contains(&Ab::NOSE_DIVE) && bar(&s, axe).contains(&Ab::SIDE_GUNNER));
+    assert!(bar(&s, sven).contains(&Ab::DEPTH_SHROUD));
+    assert!(
+        bar(&s, lion).contains(&Ab::CRYSTAL_CLONE) && bar(&s, lion).contains(&Ab::DEATH_SEEKER)
+    );
+
+    s.hero(axe)
+        .cast_on(Ab::NOSE_DIVE, offset(ARENA_WEST, 150, 0));
+    s.hero(sven)
+        .cast_on(Ab::DEPTH_SHROUD, offset(ARENA_WEST, 200, 0))
+        .until_cast();
+    s.hero(lion)
+        .cast_on(Ab::CRYSTAL_CLONE, offset(ARENA_WEST, 500, 0))
+        .until_cast();
+    s.expect_cooldown(sven, Ab::DEPTH_SHROUD);
+    s.expect_cooldown(lion, Ab::CRYSTAL_CLONE);
+
+    assert_eq!(
+        scepter_granted_ability(Ab::METAMORPHOSIS),
+        Some(Ab::TERROR_WAVE)
+    );
+    assert_eq!(shard_granted_ability(Ab::SUNDER), Some(Ab::DEMON_ZEAL));
+    assert_eq!(
+        (
+            scepter_granted_ability(Ab::CONJURE_IMAGE),
+            shard_granted_ability(Ab::CONJURE_IMAGE)
+        ),
+        (None, None)
+    );
+}
+
+#[test]
+fn ad_shadowraze_link_standalone_ultimates_innates_lotus_and_illusions() {
+    let kits = [
+        kit(0, [Ab::RAZE_NEAR, Ab::MOON_GLAIVE, Ab::HEX], Ab::ECLIPSE),
+        kit(
+            1,
+            [Ab::BRILLIANCE_AURA, Ab::COUNTER_HELIX, Ab::CORROSIVE_SKIN],
+            Ab::REQUIEM,
+        ),
+        kit(
+            2,
+            [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY],
+            Ab::GODS_STRENGTH,
+        ),
+    ];
+    let (mut s, [sven, pudge, axe]) = ad_arena(
+        kits,
+        [
+            Seat::rad(HeroId::SVEN)
+                .at(ARENA_WEST)
+                .facing(offset(ARENA_WEST, 200, 0)),
+            Seat::dire(HeroId::PUDGE).at(offset(ARENA_WEST, 200, 0)),
+            Seat::dire(HeroId::AXE).at(offset(ARENA_WEST, 320, 0)),
+        ],
+    )
+    .build();
+
+    // 1. Shadowraze 3-button link.
+    let sven_bar = bar(&s, sven);
+    for raze in [Ab::RAZE_NEAR, Ab::RAZE_MID, Ab::RAZE_FAR] {
+        assert!(sven_bar.contains(&raze));
+    }
+    learn(&mut s, sven, 0);
+    for raze in [Ab::RAZE_NEAR, Ab::RAZE_MID, Ab::RAZE_FAR] {
+        assert_eq!(s.view(sven).ability_level(raze), Some(1));
+    }
+    let hp0 = s.view(pudge).hp;
+    cast_s(&mut s, sven, 0, Target::None);
+    s.wait_until(secs(2.0), "Shadowraze damages Pudge", |s| {
+        s.view(pudge).hp < hp0
+    });
+
+    // 2. Standalone Eclipse without Lucent Beam fires level-1 Lucent Beams.
+    s.hero(sven).level(7);
+    learn_n(&mut s, sven, 1, 4);
+    learn(&mut s, sven, 2);
+    learn(&mut s, sven, 3);
+    let hp1 = s.view(pudge).hp;
+    cast_s(&mut s, sven, 3, Target::None);
+    s.wait_until(secs(2.0), "standalone Eclipse damages Pudge", |s| {
+        s.view(pudge).hp < hp1
+    });
+
+    // 3. Standalone Requiem without Necromastery fires base lines & releases on death.
+    s.hero(pudge).level(6);
+    learn_each(&mut s, pudge, 4);
+    s.expect_effect(pudge, Ef::BRILLIANCE_AURA_EFFECT);
+    let sven_hp0 = s.view(sven).hp;
+    cast_s(&mut s, pudge, 3, Target::None);
+    s.wait_until(secs(3.0), "standalone Requiem damages Sven", |s| {
+        s.view(sven).hp < sven_hp0
+    });
+
+    s.hero(sven).refresh();
+    let pre_death = s.view(sven).hp;
+    s.hero(sven).destroy(pudge);
+    s.wait_until(secs(2.0), "Requiem death release damages Sven", |s| {
+        s.view(sven).hp < pre_death
+    });
+    s.hero(pudge).respawn().at(offset(ARENA_WEST, 200, 0));
+
+    // 4. Lotus Orb reflects drafted Lion Hex back onto Sven.
+    s.hero(pudge)
+        .item(ItemId::LOTUS_ORB)
+        .use_item_on(ItemId::LOTUS_ORB, pudge)
+        .until_cast();
+    s.hero(sven)
+        .refresh()
+        .cast_on(Ab::HEX, pudge)
+        .until_effect(sven, Ef::LION_VOODOO);
+
+    // 5. Manta illusions inherit drafted Moon Glaives and bounce onto secondary enemy.
+    s.wait_effect_end(sven, Ef::LION_VOODOO);
+    s.hero(sven).item(ItemId::MANTA);
+    let ill = s.spawn_manta_illusions(sven)[0];
+    let axe_hp0 = s.view(axe).hp;
+    s.unit(ill).attack(pudge);
+    s.wait_until(secs(3.0), "illusion Moon Glaives bounce", |s| {
+        s.view(axe).hp < axe_hp0
+    });
+}
+
+#[test]
+fn ad_scepter_vendetta_burrow_swap_keeps_8_slot_bar_stable() {
+    let kits = [
+        kit(
+            0,
+            [Ab::RAZE_NEAR, Ab::LIGHTNING_BOLT, Ab::HEX],
+            Ab::VENDETTA,
+        ),
+        kit(
+            1,
+            [Ab::MEAT_HOOK, Ab::ROT, Ab::COUNTER_HELIX],
+            Ab::DISMEMBER,
+        ),
+    ];
+    let (mut s, [p, _]) = ad_arena(
+        kits,
+        [Seat::rad(HeroId::PUDGE).scepter(), Seat::dire(HeroId::AXE)],
+    )
+    .build();
+    let before = bar(&s, p);
+    assert_eq!(before.len(), MAX_ABILITY_SLOTS);
+    assert!(
+        before.contains(&Ab::NIMBUS)
+            && before.contains(&Ab::RAZE_MID)
+            && before.contains(&Ab::RAZE_FAR)
+    );
+    assert!(!before.contains(&Ab::UNBURROW));
+    let burrow_slot = s.view(p).ability_slot(Ab::BURROW);
+    let idx = usize::from(burrow_slot.0);
+
+    cast_slot(&mut s, p, burrow_slot, Target::None);
+    wait_slot(&mut s, p, idx, Ab::UNBURROW);
+    let mut expected = before.clone();
+    expected[idx] = Ab::UNBURROW;
+    assert_eq!(bar(&s, p), expected);
+
+    cast_slot(&mut s, p, burrow_slot, Target::None);
+    s.wait_until(secs(3.0), "Unburrow restores Burrow", |s| {
+        bar(s, p) == before
+    });
+}
+
+#[test]
+fn ad_vendetta_break_with_manual_and_autocast_poison_attack() {
+    for autocast in [false, true] {
+        let kits = [
+            kit(
+                0,
+                [Ab::POISON_ATTACK, Ab::LIGHTNING_BOLT, Ab::HEX],
+                Ab::VENDETTA,
+            ),
+            kit(
+                1,
+                [Ab::MEAT_HOOK, Ab::ROT, Ab::COUNTER_HELIX],
+                Ab::DISMEMBER,
+            ),
+        ];
+        let (mut s, [sniper, pudge]) = ad_arena(
+            kits,
+            [
+                Seat::rad(HeroId::SNIPER)
+                    .at(ARENA_WEST)
+                    .level(18)
+                    .facing(offset(ARENA_WEST, 500, 0)),
+                Seat::dire(HeroId::PUDGE).at(offset(ARENA_WEST, 500, 0)),
+            ],
+        )
+        .build();
+        learn(&mut s, sniper, 0);
+        learn_n(&mut s, sniper, 3, 3);
+        cast_s(&mut s, sniper, 3, Target::None);
+        s.wait_effect(sniper, Ef::NYX_VENDETTA);
+
+        if autocast {
+            toggle_auto_slot(&mut s, sniper, AbilitySlot(0));
+            s.hero(sniper).attack(pudge);
+        } else {
+            s.hero(sniper).cast_on(Ab::POISON_ATTACK, pudge);
+        }
+        s.wait_effect(pudge, Ef::NYX_VENDETTA_BREAK);
+        s.expect_effect(pudge, Ef::VIPER_POISON_ATTACK_SLOW);
+    }
+}
+
+#[test]
+fn ad_slark_essence_shift_and_barracuda_decoupled() {
+    let (mut s, [axe, slark]) = ad_solo(
+        [Ab::DARK_PACT, Ab::POUNCE, Ab::SALTWATER_SHIV],
+        Ab::SHADOW_DANCE,
+        Seat::rad(HeroId::AXE).at(ARENA_WEST).level(6),
+        Seat::dire(HeroId::SLARK)
+            .at(offset(ARENA_WEST, 120, 0))
+            .level(6),
+    )
+    .build();
+    learn_each(&mut s, axe, 4);
+    learn_each(&mut s, slark, 4);
+    s.hero(axe).attack(slark).until_hit().stop();
+    s.expect_no_effect(axe, Ef::ESSENCE_SHIFT_BUFF);
+
+    s.hero(slark).attack(axe);
+    s.wait_effect(slark, Ef::ESSENCE_SHIFT_BUFF);
+    s.expect_effect(axe, Ef::ESSENCE_SHIFT_DEBUFF);
+}
+
+#[test]
+fn ad_edda_upgrades_drafted_targeted_basics_to_level_five() {
+    assert_edda_upgrades_drafted_basic(HeroId::SKYWRATH_MAGE, Ab::ARCANE_BOLT);
+    assert_edda_upgrades_drafted_basic(HeroId::LION, Ab::EARTH_SPIKE);
+}
+
+#[test]
+fn ad_edda_upgrades_drafted_berserkers_call_to_level_five() {
+    assert_edda_upgrades_drafted_basic(HeroId::AXE, Ab::BERSERKERS_CALL);
+}
+
+#[test]
+fn ad_compacted_wire_slots_shadow_poison_release_and_cc_blocking() {
+    // 1. Mixed Weaver/Shadow Demon compacted wire slots route Crystal Clone, Time Lapse Ally, Geminate.
+    let (mut s, [weaver, demon]) = ad_arena(
+        [
+            kit(
+                0,
+                [Ab::SHADOW_POISON, Ab::LIGHTNING_BOLT, Ab::FROSTBITE],
+                Ab::TIME_LAPSE,
+            ),
+            kit(
+                1,
+                [Ab::THE_SWARM, Ab::SHUKUCHI, Ab::GEMINATE_ATTACK],
+                Ab::DEMONIC_PURGE,
+            ),
+        ],
+        [
+            Seat::rad(HeroId::WEAVER).at(ARENA_WEST).level(18).shard(),
+            Seat::dire(HeroId::SHADOW_DEMON).at(ARENA_EAST).level(18),
+        ],
+    )
+    .build();
+    learn_n(&mut s, weaver, 0, 4);
+    assert_eq!(s.view(weaver).ability_level(Ab::SHADOW_POISON), Some(4));
+
+    s.hero(weaver)
+        .cast_on(Ab::CRYSTAL_CLONE, offset(ARENA_WEST, 150, 0))
+        .until_cast();
+    s.hero(weaver).scepter();
+    s.expect_cooldown(weaver, Ab::CRYSTAL_CLONE);
+
+    learn_n(&mut s, weaver, 3, 3);
+    s.hero(weaver)
+        .cast_on(Ab::TIME_LAPSE_ALLY, weaver)
+        .until_cast();
+    s.expect_cooldown(weaver, Ab::TIME_LAPSE_ALLY);
+
+    let geminate = s.view(demon).ability_slot(Ab::GEMINATE_ATTACK);
+    learn_slot(&mut s, demon, geminate);
+    toggle_auto_slot(&mut s, demon, geminate);
+    assert!(s.view(demon).abilities[usize::from(geminate.0)].on);
+
+    // 2. Drafted Shadow Poison releases into Disruption via ToggleAuto, blocked while Hexed.
+    let (mut s2, [caster, target]) = ad_arena(
+        [
+            kit(
+                0,
+                [Ab::SHADOW_POISON, Ab::DISRUPTION, Ab::FROSTBITE],
+                Ab::TIME_LAPSE,
+            ),
+            kit(1, [Ab::STORM_BOLT, Ab::HEX, Ab::WARCRY], Ab::GODS_STRENGTH),
+        ],
+        [
+            Seat::rad(HeroId::WEAVER).at(ARENA_WEST).level(18),
+            Seat::dire(HeroId::SVEN)
+                .at(offset(ARENA_WEST, 200, 0))
+                .level(18),
+        ],
+    )
+    .wtf(true)
+    .build();
+    learn_each(&mut s2, caster, 2);
+    learn_each(&mut s2, target, 2);
+    s2.hero(caster).cast_on(Ab::DISRUPTION, target).until_cast();
+    s2.wait_status(target, StatusFlags::OUT_OF_GAME);
+    s2.hero(caster)
+        .cast_on(Ab::SHADOW_POISON, offset(ARENA_WEST, 200, 0))
+        .until_effect(target, Ef::SHADOW_DEMON_SHADOW_POISON);
+    let hp_before = s2.view(target).hp;
+    toggle_auto_slot(&mut s2, caster, AbilitySlot(0));
+    s2.wait_effect_end(target, Ef::SHADOW_DEMON_SHADOW_POISON);
+    assert!(s2.view(target).hp < hp_before);
+
+    s2.wait_status_end(target, StatusFlags::OUT_OF_GAME);
+    s2.hero(caster)
+        .cast_on(Ab::SHADOW_POISON, offset(ARENA_WEST, 200, 0))
+        .until_effect(target, Ef::SHADOW_DEMON_SHADOW_POISON);
+    s2.hero(target)
+        .cast_on(Ab::HEX, caster)
+        .until_effect(caster, Ef::LION_VOODOO);
+
+    let hp_cc = s2.view(target).hp;
+    let s0 = AbilitySlot(0);
+    s2.hero(caster)
+        .try_order(Order::ToggleAuto { slot: s0 })
+        .expect_rejected(RejectReason::Disabled);
+    s2.expect_effect(target, Ef::SHADOW_DEMON_SHADOW_POISON);
+    assert_eq!(s2.view(target).hp, hp_cc);
+
+    s2.wait_effect_end(caster, Ef::LION_VOODOO);
+    let hp_pre = s2.view(target).hp;
+    toggle_auto_slot(&mut s2, caster, s0);
+    s2.wait_effect_end(target, Ef::SHADOW_DEMON_SHADOW_POISON);
+    assert!(s2.view(target).hp < hp_pre);
+}
+
+#[test]
+fn ad_slot_stability_eyes_in_the_forest_and_learn_refusals() {
+    // 1. Eyes in the Forest casts from standard slot in a full 8-slot bar.
+    let (mut s, [axe, _]) = ad_one(
+        [Ab::RAZE_NEAR, Ab::DEATH_PULSE, Ab::BERSERKERS_CALL],
+        Ab::OVERGROWTH,
+        Seat::rad(HeroId::AXE).at(ARENA_WEST),
+    )
+    .build();
+    let before = bar(&s, axe);
+    s.hero(axe).shard();
+    let after = bar(&s, axe);
+    assert_eq!(
+        (after.len(), &after[..6]),
+        (MAX_ABILITY_SLOTS, &before[..6])
+    );
+    let tree_at = offset(ARENA_WEST, 90, 0);
+    s.plant_tree(axe, tree_at);
+    let charges0 = s.view(axe).ability(Ab::EYES_IN_THE_FOREST).charges;
+    s.hero(axe)
+        .cast_on(Ab::EYES_IN_THE_FOREST, tree_at)
+        .until_cast();
+    let ab = s.view(axe).ability(Ab::EYES_IN_THE_FOREST);
+    assert!(ab.cooldown_left > 0 || ab.charges < charges0 || ab.charge_restore_left > 0);
+
+    // 2. Learn refuses Shard children but raises all 3 Shadowrazes from Raze Far.
+    let (mut s2, [axe2, _]) = ad_one(
+        [Ab::RAZE_NEAR, Ab::DEATH_PULSE, Ab::BERSERKERS_CALL],
+        Ab::NOTHL_PROJECTION,
+        Seat::rad(HeroId::AXE).level(20).shard(),
+    )
+    .build();
+    let ds_slot = s2.view(axe2).ability_slot(Ab::DEATH_SEEKER);
+    assert_cannot_learn(&mut s2, axe2, ds_slot);
+    let far = s2.view(axe2).ability_slot(Ab::RAZE_FAR);
+    learn_slot(&mut s2, axe2, far);
+    for id in [Ab::RAZE_NEAR, Ab::RAZE_MID, Ab::RAZE_FAR] {
+        assert_eq!(s2.view(axe2).ability_level(id), Some(1));
+    }
+}
+
+#[test]
+fn ad_slot_stability_freezing_field_and_enchantress_shard_scepter() {
+    // 1. Freezing Field Stop overlays slot 3 without shifting other drafted slots.
+    let (mut s, [es, _]) = ad_one(
+        [Ab::RAZE_NEAR, Ab::DEATH_PULSE, Ab::FLAK_CANNON],
+        Ab::FREEZING_FIELD,
+        Seat::rad(HeroId::EMBER_SPIRIT).level(30).shard(),
+    )
+    .build();
+    learn(&mut s, es, 3);
+    let first = bar(&s, es);
+    assert_eq!(
+        (first.len(), first[3]),
+        (MAX_ABILITY_SLOTS, Ab::FREEZING_FIELD)
+    );
+
+    cast_s(&mut s, es, 3, Target::None);
+    wait_slot(&mut s, es, 3, Ab::FREEZING_FIELD_STOP);
+    let active = bar(&s, es);
+    assert!(
+        (0..MAX_ABILITY_SLOTS)
+            .filter(|&i| i != 3)
+            .all(|i| active[i] == first[i])
+    );
+    cast_s(&mut s, es, 3, Target::None);
+    wait_slot(&mut s, es, 3, Ab::FREEZING_FIELD);
+
+    // 2. Drafted Enchantress kit keeps projected slots stable with both Shard & Scepter.
+    let (mut s2, [pudge, axe]) = ad_arena(
+        [
+            kit(
+                0,
+                [Ab::RAZE_NEAR, Ab::ENCHANT, Ab::ARC_LIGHTNING],
+                Ab::UNTOUCHABLE,
+            ),
+            kit(
+                1,
+                [Ab::FIRESTORM, Ab::PIT_OF_MALICE, Ab::ATROPHY_AURA],
+                Ab::DARK_PORTAL,
+            ),
+        ],
+        [
+            Seat::rad(HeroId::PUDGE).at(ARENA_WEST).level(30),
+            Seat::dire(HeroId::AXE)
+                .at(offset(ARENA_WEST, 280, 0))
+                .level(30),
+        ],
+    )
+    .build();
+    for slot in 0..3u8 {
+        learn_n(&mut s2, pudge, slot, 4);
+    }
+    learn_n(&mut s2, pudge, 3, 2);
+    let parent_slot = bar_map(&s2, pudge)[&Ab::UNTOUCHABLE];
+
+    s2.hero(pudge).shard();
+    let shard = bar_map(&s2, pudge);
+    assert_eq!(shard[&Ab::BUNNY_HOP], parent_slot);
+    assert!(!shard.contains_key(&Ab::LITTLE_FRIENDS));
+
+    s2.hero(pudge).scepter();
+    let both = bar_map(&s2, pudge);
+    assert_eq!(both.len(), MAX_ABILITY_SLOTS);
+    assert!(both.contains_key(&Ab::LITTLE_FRIENDS) && both.contains_key(&Ab::LIGHTNING_HANDS));
+    assert_eq!(
+        s2.view(pudge).abilities[usize::from(parent_slot.0)].learnable,
+        Some(true)
+    );
+    learn_slot(&mut s2, pudge, parent_slot);
+    assert_eq!(
+        s2.view(pudge).abilities[usize::from(parent_slot.0)].learnable,
+        Some(false)
+    );
+    assert_cannot_learn(&mut s2, pudge, parent_slot);
+
+    let foe = Target::Unit(s2.entity_of(pudge, axe).unwrap());
+    for (ab, tgt) in [
+        (Ab::ENCHANT, foe),
+        (Ab::ARC_LIGHTNING, foe),
+        (Ab::LITTLE_FRIENDS, foe),
+        (Ab::BUNNY_HOP, Target::None),
+    ] {
+        cast_slot(&mut s2, pudge, both[&ab], tgt);
+        s2.wait_until(secs(1.5), "projected bar ability casts", |s| {
+            !s.view(pudge).ability_ready(ab)
+        });
+    }
+}
+
+#[test]
+fn ad_slot_stability_sun_ray_and_rollup_active_swaps() {
+    let (mut s, [p, _]) = ad_one(
+        [Ab::SUN_RAY, Ab::ARC_LIGHTNING, Ab::LIGHTNING_BOLT],
+        Ab::GYROSHELL,
+        Seat::rad(HeroId::PUDGE).at(ARENA_WEST).level(25),
+    )
+    .build();
+    learn(&mut s, p, 0);
+    let start = s.view(p).pos;
+    cast_s(&mut s, p, 0, Target::Pos(offset(start, 400, 0)));
+    wait_slot(&mut s, p, 0, Ab::SUN_RAY_STOP);
+    s.hero(p).move_to(offset(start, 500, 0));
+    s.advance(ms(500));
+    assert_eq!(s.view(p).pos, start);
+
+    s.hero(p).scepter().shard();
+    let cur = bar(&s, p);
+    assert!(cur[0] == Ab::SUN_RAY_STOP && cur.contains(&Ab::NIMBUS) && cur.contains(&Ab::ROLLUP));
+
+    cast_s(&mut s, p, 0, Target::None);
+    wait_slot(&mut s, p, 0, Ab::SUN_RAY);
+    let rollup = s.view(p).ability_slot(Ab::ROLLUP);
+    let idx = usize::from(rollup.0);
+    cast_slot(&mut s, p, rollup, Target::None);
+    wait_slot(&mut s, p, idx, Ab::ROLLUP_STOP);
+    cast_slot(&mut s, p, rollup, Target::None);
+    wait_slot(&mut s, p, idx, Ab::ROLLUP);
+}
+
+#[test]
+fn ad_monkey_king_transfiguration_mischief_axes_and_song_cancel() {
+    // 1. Monkey King: learning Transfiguration levels Wukong's Command; Mischief & Whirling Axes swap cleanly.
+    let (mut s, [mk, _]) = ad_one(
+        [Ab::TREE_DANCE, Ab::RAZE_NEAR, Ab::WHIRLING_AXES_RANGED],
+        Ab::WUKONGS_COMMAND,
+        Seat::rad(HeroId::MONKEY_KING).at(ARENA_WEST).level(18),
+    )
+    .build();
+    learn_each(&mut s, mk, 4);
+    let ult = s.view(mk).ability_slot(Ab::WUKONGS_COMMAND);
+    cast_slot(&mut s, mk, ult, Target::Pos(ARENA_WEST));
+    wait_slot(&mut s, mk, usize::from(ult.0), Ab::TRANSFIGURATION);
+    learn_slot(&mut s, mk, ult);
+    s.hero(mk).at(offset(ARENA_WEST, 1200, 0));
+    wait_slot(&mut s, mk, usize::from(ult.0), Ab::WUKONGS_COMMAND);
+    assert_eq!(s.view(mk).ability_level(Ab::WUKONGS_COMMAND), Some(2));
+
+    let mischief = s.view(mk).ability_slot(Ab::MISCHIEF);
+    cast_slot(&mut s, mk, mischief, Target::None);
+    assert_eq!(bar(&s, mk)[usize::from(mischief.0)], Ab::UNTRANSFORM);
+    cast_slot(&mut s, mk, mischief, Target::None);
+    assert_eq!(bar(&s, mk)[usize::from(mischief.0)], Ab::MISCHIEF);
+
+    let axes = s.view(mk).ability_slot(Ab::WHIRLING_AXES_RANGED);
+    toggle_auto_slot(&mut s, mk, axes);
+    assert_eq!(bar(&s, mk)[usize::from(axes.0)], Ab::WHIRLING_AXES_MELEE);
+    cast_slot(&mut s, mk, axes, Target::None);
+    s.wait_until(secs(0.5), "Whirling Axes Melee CD", |s| {
+        !s.view(mk).ability_ready(Ab::WHIRLING_AXES_MELEE)
+    });
+
+    // 2. Song of the Siren cancel reuses its slot in an 8-ability draft with Reel In & Death Seeker.
+    let (mut s2, [p, _]) = ad_one(
+        [Ab::RAZE_NEAR, Ab::ENSNARE, Ab::DEATH_PULSE],
+        Ab::SONG_OF_THE_SIREN,
+        Seat::rad(HeroId::PUDGE).level(30),
+    )
+    .build();
+    learn(&mut s2, p, 1);
+    learn(&mut s2, p, 3);
+    let initial = bar(&s2, p);
+    s2.hero(p).shard();
+    let upgraded = bar(&s2, p);
+    assert_eq!(
+        (upgraded.len(), &upgraded[..initial.len()]),
+        (MAX_ABILITY_SLOTS, initial.as_slice())
+    );
+    assert!(upgraded.contains(&Ab::DEATH_SEEKER));
+
+    cast_s(&mut s2, p, 3, Target::None);
+    wait_slot(&mut s2, p, 3, Ab::SONG_OF_THE_SIREN_CANCEL);
+    cast_s(&mut s2, p, 3, Target::None);
+    s2.wait_until(secs(1.0), "Song restored", |s| bar(s, p) == upgraded);
+}
+
+#[test]
+fn ad_visage_familiar_upgrade_orders() {
+    for shard_first in [true, false] {
+        let (mut s, [v, _]) = ad_one(
+            [Ab::GRAVEKEEPERS_CLOAK, Ab::GRAVE_CHILL, Ab::LIGHTNING_BOLT],
+            Ab::SUMMON_FAMILIARS,
+            Seat::rad(HeroId::VISAGE).level(25).max_abilities(),
+        )
+        .build();
+        let initial = bar(&s, v);
+        let cmd_slot = s.view(v).ability_slot(Ab::STONE_FORM_SELF_CAST);
+        let grant = |s: &mut TestServer, is_shard: bool| {
+            if is_shard {
+                s.hero(v).shard();
+            } else {
+                s.hero(v).scepter();
+            }
+        };
+        grant(&mut s, shard_first);
+        assert_eq!(&bar(&s, v)[..initial.len()], initial.as_slice());
+        grant(&mut s, !shard_first);
+        let final_bar = bar(&s, v);
+        assert_eq!(
+            (final_bar.len(), &final_bar[..initial.len()]),
+            (MAX_ABILITY_SLOTS, initial.as_slice())
+        );
+        assert!(final_bar.contains(&Ab::CLOAK_STONE_FORM) && final_bar.contains(&Ab::NIMBUS));
+
+        cast_s(&mut s, v, 3, Target::None);
+        s.advance(ms(300));
+        cast_slot(&mut s, v, cmd_slot, Target::None);
+        s.hero(v).cast(Ab::CLOAK_STONE_FORM).until_cast();
+        s.expect_cooldown(v, Ab::CLOAK_STONE_FORM);
+    }
+}
+
+#[test]
+fn ad_shadowraze_familiar_8_slot_limit_and_kez_sai_on_foreign_body() {
+    let (s, [p, _]) = ad_one(
+        [Ab::GRAVEKEEPERS_CLOAK, Ab::GRAVE_CHILL, Ab::RAZE_NEAR],
+        Ab::SUMMON_FAMILIARS,
+        Seat::rad(HeroId::PUDGE)
+            .level(25)
+            .max_abilities()
+            .shard()
+            .scepter(),
+    )
+    .build();
+    let p_bar = bar(&s, p);
+    assert_eq!(
+        (p_bar.len(), p_bar[7]),
+        (MAX_ABILITY_SLOTS, Ab::CLOAK_STONE_FORM)
+    );
+    assert!(p_bar.contains(&Ab::STONE_FORM_SELF_CAST));
+
+    let (s2, [axe, _]) = ad_one(
+        [Ab::ECHO_SLASH, Ab::GRAPPLING_CLAW, Ab::KAZURAI_KATANA],
+        Ab::RAPTOR_DANCE,
+        Seat::rad(HeroId::AXE).level(18).max_abilities(),
+    )
+    .build();
+    let a_bar = bar(&s2, axe);
+    for (id, lvl) in [
+        (Ab::FALCON_RUSH, 4u8),
+        (Ab::TALON_TOSS, 4),
+        (Ab::SHODO_SAI, 4),
+        (Ab::RAVENS_VEIL, 3),
+    ] {
+        assert!(a_bar.contains(&id) && s2.view(axe).ability_level(id) == Some(lvl));
+    }
+}
+
+#[test]
+fn ad_planar_pocket_redirect_spends_original_caster_charge() {
+    let (mut s, [bs, sb, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER)
+            .level(12)
+            .learn(Ab::RUPTURE, 2)
+            .scepter(),
+        Seat::dire(HeroId::SPIRIT_BREAKER)
+            .east(350)
+            .level(12)
+            .shard(),
+        Seat::dire(HeroId::SVEN).east(400),
+    ])
+    .build();
+    s.hero(sb).cast_on(Ab::PLANAR_POCKET, sven).until_cast();
+    let charges0 = s.view(bs).ability(Ab::RUPTURE).charges;
+    assert!(charges0 > 0);
+    s.hero(bs)
+        .cast_on(Ab::RUPTURE, sven)
+        .until_effect(sb, Ef::BLOODSEEKER_RUPTURE);
+    s.expect_no_effect(sven, Ef::BLOODSEEKER_RUPTURE);
+    assert_eq!(s.view(bs).ability(Ab::RUPTURE).charges, charges0 - 1);
+}
+
+#[test]
+fn ad_lina_drafted_battle_hunger_and_counter_helix() {
+    let (mut s, [lina, axe]) = ad_arena(
+        [
+            kit(
+                0,
+                [Ab::BATTLE_HUNGER, Ab::COUNTER_HELIX, Ab::BERSERKERS_CALL],
+                Ab::CULLING_BLADE,
+            ),
+            kit(
+                1,
+                [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY],
+                Ab::GODS_STRENGTH,
+            ),
+        ],
+        [
+            Seat::rad(HeroId::LINA).at(ARENA_WEST).level(10),
+            Seat::dire(HeroId::AXE)
+                .at(offset(ARENA_WEST, 120, 0))
+                .level(10)
+                .items(["item_hyperstone", "item_hyperstone"]),
+        ],
+    )
+    .build();
+    let axe_id = s.entity_of(lina, axe).unwrap();
+    learn(&mut s, lina, 0);
+    learn_n(&mut s, lina, 1, 4);
+    s.hero(lina)
+        .cast_on(Ab::BATTLE_HUNGER, axe)
+        .until_effect(axe, Ef::BATTLE_HUNGER);
+
+    let axe_hp0 = s.view(axe).hp;
+    let cp = s.checkpoint();
+    s.hero(axe).attack(lina);
+    s.wait_until(secs(5.0), "Counter Helix procs on Lina", |s| {
+        s.events_for(lina).since(cp).find(|ev| {
+            matches!(ev, EventKind::Damaged { target, amount, kind: DamageKind::Pure, .. } if *target == axe_id && *amount >= 155)
+        }).is_some()
+    });
+    assert!(s.view(axe).hp <= axe_hp0 - 150);
+}
+
+#[test]
+fn ad_queued_cast_slot_stability_and_nothl_projection_return() {
+    let (mut s, [pa, axe]) = ad_solo(
+        [Ab::BRAIN_SAP, Ab::SHADOW_STEP, Ab::NIGHTMARE],
+        Ab::HAUNT,
+        Seat::rad(HeroId::PHANTOM_ASSASSIN)
+            .at(ARENA_WEST)
+            .level(30)
+            .max_abilities(),
+        Seat::dire(HeroId::AXE).at(offset(ARENA_WEST, 300, 0)),
+    )
+    .order_delay(0, ms(100))
+    .build();
+    s.hero(pa)
+        .cast_on(Ab::NIGHTMARE, axe)
+        .until_effect(axe, Ef::BANE_NIGHTMARE);
+    let end_slot = s.view(pa).ability_slot(Ab::NIGHTMARE_END);
+    s.hero(pa).move_to(offset(ARENA_WEST, 0, 150));
+    s.hero(pa).order_queued(Order::Cast {
+        slot: end_slot,
+        target: Target::None,
+    });
+    s.hero(pa).scepter();
+    s.wait_effect_end(axe, Ef::BANE_NIGHTMARE);
+
+    let (mut s2, [axe2, _]) = ad_one(
+        [Ab::RAZE_NEAR, Ab::METAMORPHOSIS, Ab::BREATHE_FIRE],
+        Ab::NOTHL_PROJECTION,
+        Seat::rad(HeroId::AXE)
+            .at(ARENA_WEST)
+            .level(25)
+            .max_abilities()
+            .scepter()
+            .shard(),
+    )
+    .build();
+    cast_s(&mut s2, axe2, 3, Target::Pos(offset(ARENA_WEST, 300, 0)));
+    wait_slot(&mut s2, axe2, 3, Ab::NOTHL_PROJECTION_END);
+    assert_eq!(
+        bar(&s2, axe2),
+        vec![
+            Ab::RAZE_NEAR,
+            Ab::METAMORPHOSIS,
+            Ab::BREATHE_FIRE,
+            Ab::NOTHL_PROJECTION_END,
+            Ab::RAZE_MID,
+            Ab::RAZE_FAR,
+            Ab::TERROR_WAVE,
+            Ab::THROUGH_THE_REALM,
+        ]
+    );
+    s2.hero(axe2).scepter();
+    assert!(
+        !bar(&s2, axe2).contains(&Ab::TERROR_WAVE)
+            && bar(&s2, axe2).contains(&Ab::THROUGH_THE_REALM)
+    );
+
+    s2.advance(secs(1.6));
+    cast_s(&mut s2, axe2, 3, Target::None);
+    wait_slot(&mut s2, axe2, 3, Ab::NOTHL_PROJECTION);
+}
+
+#[test]
+fn ad_cross_kit_matrix_first_half_preserves_innates_replay_parity_and_reset_hero() {
+    assert_ad_cross_kit_matrix(&[0, 5, 11, 17]);
+}
+
+#[test]
+fn ad_cross_kit_matrix_second_half_preserves_innates_replay_parity_and_reset_hero() {
+    assert_ad_cross_kit_matrix(&[23, 29, 35, 41]);
 }

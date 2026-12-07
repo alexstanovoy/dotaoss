@@ -1,137 +1,139 @@
-//! Protocol-only E2E migration of `view_contract/{channels,client_facts,forced_motion,
-//! objective_readiness,objectives,position_jumps,summon_lifetime}.rs` (57 legacy tests).
-//!
-//! Verifies channel bounds, client fact events & fog permissions, forced movement arcs,
-//! objective readiness & legality parity, position discontinuities, and summon/illusion
-//! lifetimes through live wire snapshots, `ClientSession` validation, and replay parity.
+//! Protocol-only E2E tests for world-level view contracts:
+//! channel bounds, client fact events & fog permissions, forced movement arcs,
+//! objective readiness & click legality parity, position discontinuities,
+//! summon/illusion lifetimes, and snapshot `skipped_ticks` decode bounds.
 
+use std::time::Duration;
+
+use bota_client_core::IssuedOrder;
 use bota_client_core::order_legality::{UnknownReason, Verdict};
-use bota_core::{DOTA_ID, DOTA_TWIN_GATES, item_by_key, map_of, max_channel_ticks, rules};
+use bota_core::{DOTA_ID, DOTA_TWIN_GATES, map_of, max_channel_ticks, rules};
 use bota_proto::{
-    AbilityId, AbilitySlot, Angle, ChannelView, Cheat, ControlKind, EffectId, EffectView, EntityId,
-    EventKind, Fixed, FlightEnd, ForcedPhase, HeroId, Inflictor, ItemId, ItemSlot, ObjectiveKind,
-    ObjectiveReadiness, ObjectiveSet, Order, RejectReason, RelocationCause, RulePreset, ServerMsg,
-    SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2, WorldView,
+    AbilityId as Ab, AbilitySlot, Angle, ChannelView, Cheat, ControlKind as Ck, EffectId as Ef,
+    EffectView, EntityId, EventKind, Fixed, FlightEnd, ForcedPhase as Fp, HeroId, Inflictor,
+    ItemId, ItemSlot, MAX_DECODED_BYTES, MAX_PAYLOAD_LEN, ObjectiveKind, ObjectiveReadiness,
+    ObjectiveSet, Order, RejectReason as Rj, RelocationCause as Rc, RulePreset, ServerMsg,
+    SkippedTick, SlotId, StatusFlags as Sf, TalentSlot, Target, Team, UnitKind as Uk, Vec2,
+    decode_payload, encode_frame_to_vec,
 };
-use bota_testkit::{ARENA_WEST, SeatHandle, SeatSpec, TestServer, ms, secs};
+use bota_testkit::{
+    ARENA_WEST, Checkpoint, Seat, SeatHandle, TestServer, UnitHandle, ms, offset, secs,
+};
 
 const MID: Vec2 = Vec2::from_ints(7500, 7500);
+const LOCKED: Option<ObjectiveReadiness> = Some(ObjectiveReadiness {
+    radiant: false,
+    dire: false,
+});
+const BOTH_READY: Option<ObjectiveReadiness> = Some(ObjectiveReadiness {
+    radiant: true,
+    dire: true,
+});
+const RAD_READY: Option<ObjectiveReadiness> = Some(ObjectiveReadiness {
+    radiant: true,
+    dire: false,
+});
+const DIRE_READY: Option<ObjectiveReadiness> = Some(ObjectiveReadiness {
+    radiant: false,
+    dire: true,
+});
 
-fn build_channel_arena(
+// =========================================================================
+// 1. Channels & Bounds
+// =========================================================================
+
+fn channel_arena(
     solo_mid: bool,
     hero: HeroId,
-    target_hero: HeroId,
-    ally_hero: Option<HeroId>,
+    ally: Option<HeroId>,
 ) -> (TestServer, Vec<SeatHandle>) {
     let mut specs = vec![
-        SeatSpec::radiant(hero)
+        Seat::rad(hero)
             .at(MID)
             .level(30)
             .max_abilities()
             .scepter()
             .shard()
             .refresh(),
-        SeatSpec::dire(target_hero)
-            .at(MID + Vec2::from_ints(220, 0))
-            .level(30),
+        Seat::dire(HeroId::PUDGE).at(offset(MID, 220, 0)).level(30),
     ];
-    if let Some(ally) = ally_hero {
-        specs.push(SeatSpec::radiant(ally).at(MID + Vec2::from_ints(120, 0)));
+    if let Some(a) = ally {
+        specs.push(Seat::rad(a).at(offset(MID, 120, 0)));
     }
-    let mut builder = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .all_vision(true)
-        .immortal_heroes(true);
+    let mut b = TestServer::builder().arena_defaults().immortal_heroes(true);
     if solo_mid {
-        builder = builder.preset(RulePreset::SoloMid);
+        b = b.preset(RulePreset::SoloMid);
     }
-    let (mut srv, seats) = builder.seats_vec(specs).build();
+    let (mut s, seats) = b.seats_vec(specs).build();
     for t in 0..TalentSlot::COUNT {
-        srv.hero(seats[0]).talent(TalentSlot(t));
+        s.hero(seats[0]).talent(TalentSlot(t));
     }
-    srv.hero(seats[0]).refresh();
-    (srv, seats)
+    s.hero(seats[0]).refresh();
+    (s, seats)
 }
 
 fn observe_channel(
-    srv: &mut TestServer,
+    s: &mut TestServer,
     caster: SeatHandle,
     foe: SeatHandle,
-    ability: AbilityId,
+    ab: Ab,
     target: Target,
     min_elapsed: u32,
 ) {
-    let slot = srv
-        .view(caster)
-        .abilities
-        .iter()
-        .position(|a| a.id == ability)
-        .map(|i| AbilitySlot(u8::try_from(i).unwrap()))
-        .unwrap_or_else(|| panic!("caster missing {ability:?}"));
-    srv.hero(caster).order(Order::Cast { slot, target });
-    let hides_caster = matches!(
-        ability,
-        AbilityId::TRICKS_OF_THE_TRADE | AbilityId::PHASE_SHIFT
-    );
-    let max_dur = secs(f64::from(max_channel_ticks(ability).min(600)) / 30.0 + 2.0);
-    let start_t = srv.game_time();
-    let mut max_seen_own = 0u32;
-    let mut max_seen_enemy = 0u32;
-    let mut started = false;
-    while srv.game_time() - start_t < max_dur {
-        srv.advance(ms(50));
-        let own_ch = srv.try_view(caster).and_then(|u| u.channel);
-        let foe_view = srv.view_of(foe);
-        let foe_bodies: Vec<_> = foe_view
+    let slot = s.view(caster).ability_slot(ab);
+    s.hero(caster).order(Order::Cast { slot, target });
+    let hides = matches!(ab, Ab::TRICKS_OF_THE_TRADE | Ab::PHASE_SHIFT);
+    let max_dur = secs(f64::from(max_channel_ticks(ab).min(600)) / 30.0 + 2.0);
+    let (start_t, c_slot) = (s.game_time(), SlotId(caster.index() as u8));
+    let (mut max_own, mut max_enemy, mut started) = (0u32, 0u32, false);
+    while s.game_time() - start_t < max_dur {
+        s.advance(ms(50));
+        let own_ch = s.try_view(caster).and_then(|u| u.channel);
+        let foe_v = s.view_of(foe);
+        let foe_bodies: Vec<_> = foe_v
             .units()
-            .filter(|u| u.owner == Some(SlotId(caster.index() as u8)) && u.kind == UnitKind::Hero)
+            .filter(|u| u.owner == Some(c_slot) && u.kind == Uk::Hero)
             .collect();
         if let Some(ch) = own_ch
-            && ch.ability == ability
+            && ch.ability == ab
         {
             started = true;
-            max_seen_own = max_seen_own.max(ch.elapsed);
-            if hides_caster {
+            max_own = max_own.max(ch.elapsed);
+            if hides {
                 assert!(
-                    foe_view
-                        .player(SlotId(caster.index() as u8))
-                        .unwrap()
-                        .unit
-                        .is_none()
-                        && foe_bodies.is_empty(),
-                    "{ability:?}: enemy saw hidden caster"
+                    foe_v.player(c_slot).unwrap().unit.is_none() && foe_bodies.is_empty(),
+                    "{ab:?}: hidden leaked"
                 );
             }
         } else if started {
             break;
         }
-        if let Some(elapsed) = foe_bodies
+        if let Some(el) = foe_bodies
             .iter()
             .filter_map(|u| u.channel)
-            .filter(|ch| ch.ability == ability)
+            .filter(|ch| ch.ability == ab)
             .map(|ch| ch.elapsed)
             .max()
         {
-            max_seen_enemy = max_seen_enemy.max(elapsed);
+            max_enemy = max_enemy.max(el);
         }
     }
     assert!(
-        max_seen_own >= min_elapsed,
-        "{ability:?}: own max elapsed {max_seen_own} < expected {min_elapsed}"
+        max_own >= min_elapsed,
+        "{ab:?}: own {max_own} < {min_elapsed}"
     );
-    if hides_caster {
-        assert_eq!(max_seen_enemy, 0, "{ability:?}: enemy channel elapsed");
+    if hides {
+        assert_eq!(max_enemy, 0, "{ab:?}: enemy channel elapsed");
     } else {
         assert!(
-            max_seen_enemy >= min_elapsed,
-            "{ability:?}: enemy max elapsed {max_seen_enemy} < expected {min_elapsed}"
+            max_enemy >= min_elapsed,
+            "{ab:?}: enemy {max_enemy} < {min_elapsed}"
         );
     }
 }
 
 #[test]
-fn channels_bounds_talented_ultimates_outpost_warp_edda_and_orb_casts_validate() {
+fn channels_talented_ultimates_validate_own_and_enemy_views() {
     #[derive(Clone, Copy)]
     enum Aim {
         Enemy,
@@ -139,645 +141,422 @@ fn channels_bounds_talented_ultimates_outpost_warp_edda_and_orb_casts_validate()
         Ground(i32),
         None,
     }
-    let cases = [
-        (HeroId::SHADOW_SHAMAN, AbilityId::SHACKLES, Aim::Enemy, 160),
-        (HeroId::RIKI, AbilityId::TRICKS_OF_THE_TRADE, Aim::Ally, 80),
-        (HeroId::WARLOCK, AbilityId::UPHEAVAL, Aim::Ground(200), 460),
-        (HeroId::PRIMAL_BEAST, AbilityId::PULVERIZE, Aim::Enemy, 55),
-        (HeroId::PUCK, AbilityId::PHASE_SHIFT, Aim::None, 85),
-        (HeroId::LICH, AbilityId::SINISTER_GAZE, Aim::Enemy, 50),
-        (HeroId::BANE, AbilityId::FIENDS_GRIP, Aim::Enemy, 160),
-        (HeroId::PUDGE, AbilityId::DISMEMBER, Aim::Enemy, 70),
-        (HeroId::CHEN, AbilityId::HAND_OF_GOD, Aim::None, 165),
-    ];
-    for (hero, ability, aim, min_elapsed) in cases {
+    for (hero, ab, aim, min_el) in [
+        (HeroId::SHADOW_SHAMAN, Ab::SHACKLES, Aim::Enemy, 160),
+        (HeroId::RIKI, Ab::TRICKS_OF_THE_TRADE, Aim::Ally, 80),
+        (HeroId::WARLOCK, Ab::UPHEAVAL, Aim::Ground(200), 460),
+        (HeroId::PRIMAL_BEAST, Ab::PULVERIZE, Aim::Enemy, 55),
+        (HeroId::PUCK, Ab::PHASE_SHIFT, Aim::None, 85),
+        (HeroId::LICH, Ab::SINISTER_GAZE, Aim::Enemy, 50),
+        (HeroId::BANE, Ab::FIENDS_GRIP, Aim::Enemy, 160),
+        (HeroId::PUDGE, Ab::DISMEMBER, Aim::Enemy, 70),
+        (HeroId::CHEN, Ab::HAND_OF_GOD, Aim::None, 165),
+    ] {
         let ally = matches!(aim, Aim::Ally).then_some(HeroId::SVEN);
-        let (mut srv, seats) = build_channel_arena(true, hero, HeroId::PUDGE, ally);
+        let (mut s, st) = channel_arena(true, hero, ally);
         let target = match aim {
-            Aim::Enemy => Target::Unit(srv.entity_of(seats[0], seats[1]).unwrap()),
-            Aim::Ally => Target::Unit(srv.entity_of(seats[0], seats[2]).unwrap()),
-            Aim::Ground(dx) => Target::Pos(MID + Vec2::from_ints(dx, 0)),
+            Aim::Enemy => Target::Unit(s.entity_of(st[0], st[1]).unwrap()),
+            Aim::Ally => Target::Unit(s.entity_of(st[0], st[2]).unwrap()),
+            Aim::Ground(dx) => Target::Pos(offset(MID, dx, 0)),
             Aim::None => Target::None,
         };
-        observe_channel(&mut srv, seats[0], seats[1], ability, target, min_elapsed);
+        observe_channel(&mut s, st[0], st[1], ab, target, min_el);
     }
+}
 
-    // Tinker Keen Teleport to allied Outpost & Underlord Fiend's Gate warp channel.
-    let (mut srv_t, seats_t) = build_channel_arena(false, HeroId::TINKER, HeroId::PUDGE, None);
-    let outpost = srv_t
-        .find_unit(seats_t[0], |u| {
-            u.team == Team::Radiant && u.kind == UnitKind::Outpost
-        })
-        .expect("Radiant outpost");
-    let outpost_id = srv_t.unit_view(outpost).id;
-    observe_channel(
-        &mut srv_t,
-        seats_t[0],
-        seats_t[1],
-        AbilityId::KEEN_TELEPORT,
-        Target::Unit(outpost_id),
-        95,
-    );
+#[test]
+fn channels_outpost_teleport_and_fiends_gate_warp() {
+    let (mut s, st) = channel_arena(false, HeroId::TINKER, None);
+    let outpost = s.require_unit(st[0], |u| u.team == Team::Radiant && u.kind == Uk::Outpost);
+    let target = Target::Unit(s.unit_view(outpost).id);
+    observe_channel(&mut s, st[0], st[1], Ab::KEEN_TELEPORT, target, 95);
 
-    let (mut srv_u, seats_u) =
-        build_channel_arena(false, HeroId::ABYSSAL_UNDERLORD, HeroId::PUDGE, None);
-    srv_u
-        .hero(seats_u[0])
-        .cast_on(AbilityId::DARK_PORTAL, MID + Vec2::from_ints(2000, 0))
+    let (mut s, st) = channel_arena(false, HeroId::ABYSSAL_UNDERLORD, None);
+    s.hero(st[0])
+        .cast_on(Ab::DARK_PORTAL, offset(MID, 2000, 0))
         .until_cast();
-    srv_u.wait_until(secs(3.0), "Fiend's Gate opens", |s| {
-        s.find_unit(seats_u[0], |u| {
-            u.kind == UnitKind::TwinGate && u.team == Team::Radiant
-        })
-        .is_some()
+    let portal = s.wait_spawn(st[0], "near Fiend's Gate opens", |u| {
+        u.kind == Uk::TwinGate && u.team == Team::Radiant && u.pos.within(MID, Fixed::from_int(500))
     });
-    let portal = srv_u
-        .find_unit(seats_u[0], |u| {
-            u.kind == UnitKind::TwinGate
-                && u.team == Team::Radiant
-                && u.pos.within(MID, Fixed::from_int(500))
-        })
-        .expect("near Fiend's Gate endpoint");
-    let portal_id = srv_u.unit_view(portal).id;
-    srv_u.hero(seats_u[0]).order(Order::Move {
+    let portal_id = s.unit_view(portal).id;
+    s.hero(st[0]).order(Order::Move {
         target: Target::Unit(portal_id),
     });
-    let mut max_warp = 0u32;
-    let warp_start = srv_u.game_time();
-    while srv_u.game_time() - warp_start < secs(3.6) {
-        srv_u.advance(ms(50));
-        if let Some(ch) = srv_u.view(seats_u[0]).channel
-            && ch.ability == AbilityId::TWIN_GATE_WARP
+    let (mut max_warp, start) = (0u32, s.game_time());
+    while s.game_time() - start < secs(3.6) {
+        s.advance(ms(50));
+        if let Some(ch) = s.view(st[0]).channel
+            && ch.ability == Ab::TWIN_GATE_WARP
         {
             max_warp = max_warp.max(ch.elapsed);
         }
     }
     assert!(
         max_warp >= 75,
-        "Fiend's Gate warp channel reached {max_warp} (< 75)"
+        "Fiend's Gate warp reached {max_warp} (< 75)"
     );
+}
 
-    // Lich Eldwurm's Edda rank-5 Sinister Gaze.
-    let (mut srv_l, seats_l) = build_channel_arena(true, HeroId::LICH, HeroId::PUDGE, None);
-    let gaze_slot = srv_l
-        .view(seats_l[0])
-        .abilities
-        .iter()
-        .position(|a| a.id == AbilityId::SINISTER_GAZE)
-        .map(|i| AbilitySlot(u8::try_from(i).unwrap()))
-        .unwrap();
-    srv_l.hero(seats_l[0]).item(ItemId::ELDWURMS_EDDA);
-    srv_l
-        .hero(seats_l[0])
-        .order(Order::ConsumeEdda { slot: gaze_slot });
-    assert_eq!(
-        srv_l.view(seats_l[0]).abilities[usize::from(gaze_slot.0)].level,
-        Some(5)
-    );
-    let foe_id = srv_l.entity_of(seats_l[0], seats_l[1]).unwrap();
-    observe_channel(
-        &mut srv_l,
-        seats_l[0],
-        seats_l[1],
-        AbilityId::SINISTER_GAZE,
-        Target::Unit(foe_id),
-        65,
-    );
+#[test]
+fn channels_edda_rank5_gaze_validation_boundary_and_orb_casts() {
+    let (mut s, st) = channel_arena(true, HeroId::LICH, None);
+    s.hero(st[0])
+        .item(ItemId::ELDWURMS_EDDA)
+        .consume_edda(Ab::SINISTER_GAZE);
+    assert_eq!(s.view(st[0]).ability_level(Ab::SINISTER_GAZE), Some(5));
+    let foe = Target::Unit(s.entity_of(st[0], st[1]).unwrap());
+    observe_channel(&mut s, st[0], st[1], Ab::SINISTER_GAZE, foe, 65);
 
-    // ChannelOutOfRange validation boundary: bound accepted, bound + 1 rejected.
-    let (srv_c, seats_c) = build_channel_arena(true, HeroId::SHADOW_SHAMAN, HeroId::PUDGE, None);
-    let bound = max_channel_ticks(AbilityId::SHACKLES);
-    let uid = srv_c.view(seats_c[0]).id;
-    let mut at_bound = srv_c.view_of(seats_c[0]).as_view().clone();
-    at_bound.tick += 1;
-    let h_ok = at_bound.units.iter_mut().find(|u| u.id == uid).unwrap();
-    h_ok.statuses.bits |= StatusFlags::CHANNELLING;
-    h_ok.channel = Some(ChannelView {
-        ability: AbilityId::SHACKLES,
-        elapsed: bound,
-    });
-    let mut ok_session = srv_c.session(seats_c[0]).clone();
-    ok_session
-        .ingest(ServerMsg::Snapshot { view: at_bound }, &mut ())
-        .expect("elapsed == bound accepted");
-    let mut bad = srv_c.view_of(seats_c[0]).as_view().clone();
-    bad.tick += 1;
-    let h_bad = bad.units.iter_mut().find(|u| u.id == uid).unwrap();
-    h_bad.statuses.bits |= StatusFlags::CHANNELLING;
-    h_bad.channel = Some(ChannelView {
-        ability: AbilityId::SHACKLES,
-        elapsed: bound + 1,
-    });
-    let mut bad_session = srv_c.session(seats_c[0]).clone();
-    let err = bad_session
-        .ingest(ServerMsg::Snapshot { view: bad }, &mut ())
-        .expect_err("elapsed > bound rejected");
+    let (s, st) = channel_arena(true, HeroId::SHADOW_SHAMAN, None);
+    let (bound, uid) = (max_channel_ticks(Ab::SHACKLES), s.view(st[0]).id);
+    let ingest = |elapsed: u32| {
+        let mut view = s.view_of(st[0]).as_view().clone();
+        view.tick += 1;
+        let h = view.units.iter_mut().find(|u| u.id == uid).unwrap();
+        h.statuses.bits |= Sf::CHANNELLING;
+        h.channel = Some(ChannelView {
+            ability: Ab::SHACKLES,
+            elapsed,
+        });
+        s.session(st[0])
+            .clone()
+            .ingest(ServerMsg::Snapshot { view }, &mut ())
+    };
+    ingest(bound).expect("elapsed == bound accepted");
+    let err = ingest(bound + 1).expect_err("elapsed > bound rejected");
     assert!(
         err.to_string()
-            .contains("is outside its declared duration or lacks its channel status"),
-        "{err}"
+            .contains("is outside its declared duration or lacks its channel status")
     );
 
-    // Manual Arcane Orb & Glaives of Wisdom casts land without CastOutOfRange.
-    for (hero, ability) in [
-        (HeroId::OBSIDIAN_DESTROYER, AbilityId::ARCANE_ORB),
-        (HeroId::SILENCER, AbilityId::GLAIVES_OF_WISDOM),
+    for (hero, ab) in [
+        (HeroId::OBSIDIAN_DESTROYER, Ab::ARCANE_ORB),
+        (HeroId::SILENCER, Ab::GLAIVES_OF_WISDOM),
     ] {
-        let (mut srv_o, seats_o) = build_channel_arena(true, hero, HeroId::PUDGE, None);
-        let before = srv_o.view(seats_o[1]).hp;
-        srv_o.hero(seats_o[0]).cast_on(ability, seats_o[1]);
-        srv_o.wait_until(secs(2.0), "orb cast deals damage", |s| {
-            s.view(seats_o[1]).hp < before
-        });
+        let (mut s, st) = channel_arena(true, hero, None);
+        s.hero(st[0]).cast_on(ab, st[1]).until_damage_on(st[1]);
     }
 }
 
+// =========================================================================
+// 2. Client Facts (Ground Zones, Skillshots, Cast Geometry, Wards, Death Pose, Disjoint)
+// =========================================================================
+
 fn caster_room(hero: HeroId) -> (TestServer, [SeatHandle; 2]) {
-    let east = MID + Vec2::from_ints(500, 0);
     TestServer::builder()
-        .map(DOTA_ID)
         .no_creeps()
         .day()
         .with_replay_parity()
         .seats([
-            SeatSpec::radiant(hero).at(MID).facing(east).level(6),
-            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(10300, 8500)),
+            Seat::rad(hero).at(MID).facing(offset(MID, 500, 0)).level(6),
+            Seat::dire(HeroId::AXE).at(Vec2::from_ints(10300, 8500)),
         ])
         .build()
 }
 
+fn cast_geom(
+    s: &TestServer,
+    seat: SeatHandle,
+    ab: Ab,
+) -> (Option<Vec2>, Option<EntityId>, Option<Angle>, Option<u8>) {
+    s.events_for(seat)
+        .all()
+        .find_map(|ev| match &ev.kind {
+            EventKind::AbilityCast {
+                ability,
+                point,
+                target,
+                facing,
+                level,
+                audience: None,
+                ..
+            } if *ability == ab => Some((*point, target.as_deref().copied(), *facing, *level)),
+            _ => None,
+        })
+        .expect("visible cast")
+}
+
 #[test]
-fn client_facts_zones_skillshots_wards_death_pose_cast_geometry_powershot_and_disjoint() {
-    // 1) Arena of Blood ground zone at cast point with radius 550 & formation 3, hidden in fog.
-    let (mut srv, [mars, dire]) = caster_room(HeroId::MARS);
-    let center = MID + Vec2::from_ints(300, 0);
-    srv.hero(mars).learn(AbilityId::ARENA_OF_BLOOD, 1);
-    srv.hero(mars)
-        .cast_on(AbilityId::ARENA_OF_BLOOD, center)
+fn client_facts_arena_of_blood_ground_zone_and_fog() {
+    let (mut s, [mars, dire]) = caster_room(HeroId::MARS);
+    let center = offset(MID, 300, 0);
+    s.hero(mars)
+        .learn(Ab::ARENA_OF_BLOOD, 1)
+        .cast_on(Ab::ARENA_OF_BLOOD, center)
         .until_cast();
-    let zone = srv
+    let zone = *s
         .view_of(mars)
-        .as_view()
         .ground_zones
         .iter()
-        .find(|z| z.ability == AbilityId::ARENA_OF_BLOOD)
-        .expect("Arena ground zone");
-    assert_eq!(zone.center, center);
-    assert_eq!(zone.radius, 550);
-    assert!(zone.remaining_ticks > 150 && zone.remaining_ticks <= 165);
-    assert!(zone.formation_ticks <= 3);
-    assert!(
-        srv.view_of(dire)
-            .as_view()
-            .ground_zones
-            .iter()
-            .all(|z| z.ability != AbilityId::ARENA_OF_BLOOD)
-    );
+        .find(|z| z.ability == Ab::ARENA_OF_BLOOD)
+        .expect("Arena zone");
+    assert_eq!((zone.center, zone.radius), (center, 550));
+    assert!(zone.remaining_ticks > 150 && zone.remaining_ticks <= 165 && zone.formation_ticks <= 3);
+    assert_eq!(s.ground_zone_count(dire, Ab::ARENA_OF_BLOOD), 0);
+}
 
-    // 2) Linear skillshots (Mars Spear 1400, Mirana Arrow 900, Pudge Hook 1600): launch, pace, expiry.
-    for (hero, ability, speed) in [
-        (HeroId::MARS, AbilityId::MARS_SPEAR, 1400),
-        (HeroId::MIRANA, AbilityId::SACRED_ARROW, 900),
-        (HeroId::PUDGE, AbilityId::MEAT_HOOK, 1600),
+fn wait_ability_proj(
+    s: &mut TestServer,
+    seat: SeatHandle,
+    mark: Checkpoint,
+    ab: Ab,
+) -> (EntityId, Vec2, Fixed, Angle) {
+    let ev = s.wait_event(seat, mark, "ability projectile launches", |e| {
+        matches!(e, EventKind::ProjectileLaunched { inflictor: Some(Inflictor::Ability(id)), .. } if *id == ab)
+    });
+    match ev.kind {
+        EventKind::ProjectileLaunched {
+            missile,
+            from,
+            speed,
+            facing,
+            ..
+        } => (missile, from, speed, facing),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn client_facts_linear_skillshots_launch_pace_and_expiry() {
+    for (hero, ab, speed) in [
+        (HeroId::MARS, Ab::MARS_SPEAR, 1400),
+        (HeroId::MIRANA, Ab::SACRED_ARROW, 900),
+        (HeroId::PUDGE, Ab::MEAT_HOOK, 1600),
     ] {
         let (mut s, [c, d]) = caster_room(hero);
-        let aim = MID + Vec2::from_ints(300, 0);
-        s.hero(c).learn(ability, 1);
-        s.clear_events();
-        s.hero(c).cast_on(ability, aim);
-        s.wait_until(secs(2.0), "skillshot launches", |srv| {
-            srv.events_for(c).raw().iter().map(|ev| &ev.kind).any(|e| {
-                matches!(
-                    e,
-                    EventKind::ProjectileLaunched {
-                        inflictor: Some(Inflictor::Ability(id)),
-                        ..
-                    } if *id == ability
-                )
-            })
-        });
-        let (missile, pace, facing) = s
-            .events_for(c)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .find_map(|e| match *e {
-                EventKind::ProjectileLaunched {
-                    missile,
-                    inflictor: Some(Inflictor::Ability(id)),
-                    speed,
-                    facing,
-                    ..
-                } if id == ability => Some((missile, speed, facing)),
-                _ => None,
-            })
-            .unwrap();
+        let aim = offset(MID, 300, 0);
+        s.hero(c).learn(ab, 1);
+        let mark = s.checkpoint();
+        s.hero(c).cast_on(ab, aim);
+        let (missile, _, pace, facing) = wait_ability_proj(&mut s, c, mark, ab);
         assert_eq!((pace, facing), (Fixed::from_int(speed), Angle::default()));
-        let proj = *s
+        let p = *s
             .view_of(c)
-            .as_view()
             .projectile(missile)
             .expect("published projectile");
-        assert_eq!(proj.inflictor, Some(Inflictor::Ability(ability)));
-        assert_eq!(proj.team, Team::Radiant);
-        assert!(!proj.homing && proj.target.is_none());
-        assert_eq!(proj.pos.y, aim.y);
+        assert_eq!(
+            (p.inflictor, p.team, p.homing, p.target, p.pos.y),
+            (
+                Some(Inflictor::Ability(ab)),
+                Team::Radiant,
+                false,
+                None,
+                aim.y
+            )
+        );
         assert!(
-            !s.view_of(d)
-                .as_view()
+            s.view_of(d)
                 .projectiles
                 .iter()
-                .any(|p| p.inflictor == proj.inflictor)
+                .all(|q| q.inflictor != p.inflictor)
         );
         s.wait_until(secs(6.0), "skillshot expires", |srv| {
-            srv.view_of(c).as_view().projectile(missile).is_none()
+            srv.view_of(c).projectile(missile).is_none()
         });
-        assert_eq!(
-            s.events_for(c)
-                .raw()
-                .iter()
-                .map(|ev| &ev.kind)
-                .filter(|e| matches!(
-                    e,
-                    EventKind::ProjectileEnded {
-                        missile: m,
-                        target: None,
-                        reason: FlightEnd::Expired,
-                        ..
-                    } if *m == missile
-                ))
-                .count(),
-            1
-        );
+        let ended = s.events_for(c).since(mark).all().filter(|ev| {
+            matches!(ev.kind, EventKind::ProjectileEnded { missile: m, target: None, reason: FlightEnd::Expired, .. } if m == missile)
+        }).count();
+        assert_eq!(ended, 1);
     }
+}
 
-    // 3) Cast geometry fog permissions (live + replay): Dire sees Mars at MID via night vision (800),
-    //    while aim 300 east (1050 from Dire) lies in fog -> Dire gets point=None, level=None, facing=Some(0).
-    let east = MID + Vec2::from_ints(500, 0);
-    let aim = MID + Vec2::from_ints(300, 0);
-    let (mut srv_g, [m_g, d_g]) = TestServer::builder()
-        .map(DOTA_ID)
+#[test]
+fn client_facts_cast_geometry_fog_permissions_ground_and_unit_targeted() {
+    let aim = offset(MID, 300, 0);
+    let (mut s, [mars, dire]) = TestServer::builder()
         .no_creeps()
         .night()
         .with_replay_parity()
         .seats([
-            SeatSpec::radiant(HeroId::MARS)
+            Seat::rad(HeroId::MARS)
                 .at(MID)
-                .facing(east)
+                .facing(offset(MID, 500, 0))
                 .level(6)
-                .learn(AbilityId::ARENA_OF_BLOOD, 1),
-            SeatSpec::dire(HeroId::AXE).at(MID - Vec2::from_ints(750, 0)),
+                .learn(Ab::ARENA_OF_BLOOD, 1),
+            Seat::dire(HeroId::AXE).at(offset(MID, -750, 0)),
         ])
         .build();
-    let mark_g = srv_g.checkpoint();
-    assert!(
-        srv_g.view_of(d_g).seat_hero(m_g).is_some(),
-        "Dire sees Mars"
-    );
-    srv_g
-        .hero(m_g)
-        .cast_on(AbilityId::ARENA_OF_BLOOD, aim)
-        .until_cast();
-    let cast_geom = |seat: SeatHandle| {
-        srv_g
-            .events_for(seat)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .find_map(|e| match e {
-                EventKind::AbilityCast {
-                    ability: AbilityId::ARENA_OF_BLOOD,
-                    point,
-                    target,
-                    facing,
-                    level,
-                    audience: None,
-                    ..
-                } => Some((*point, target.as_deref().copied(), *facing, *level)),
-                _ => None,
-            })
-            .expect("visible cast")
-    };
+    let mark = s.checkpoint();
+    assert!(s.can_see(dire, mars));
+    s.hero(mars).cast_on(Ab::ARENA_OF_BLOOD, aim).until_cast();
     assert_eq!(
-        cast_geom(m_g),
+        cast_geom(&s, mars, Ab::ARENA_OF_BLOOD),
         (Some(aim), None, Some(Angle::default()), Some(1))
     );
-    assert_eq!(cast_geom(d_g), (None, None, Some(Angle::default()), None));
-    srv_g.assert_all_replay_parity_since(mark_g);
-
-    // 4) Mass Serpent Ward: 10 WardCombat summons with exact summoner & UnitSpawned, hidden in fog.
-    let (mut srv_w, [ss, d_w]) = caster_room(HeroId::SHADOW_SHAMAN);
-    let mark_w = srv_w.checkpoint();
-    let cause = Some(Inflictor::Ability(AbilityId::MASS_SERPENT_WARD));
-    srv_w.hero(ss).learn(AbilityId::MASS_SERPENT_WARD, 1);
-    srv_w
-        .hero(ss)
-        .cast_on(AbilityId::MASS_SERPENT_WARD, MID + Vec2::from_ints(300, 0))
-        .until_cast();
-    srv_w.wait_until(secs(2.0), "serpent wards spawn", |s| {
-        s.view_of(ss)
-            .units()
-            .filter(|u| u.summoned_by == cause)
-            .count()
-            == 10
-    });
-    let caster_id = srv_w.view(ss).id;
-    let wards: Vec<_> = srv_w
-        .view_of(ss)
-        .units()
-        .filter(|u| u.summoned_by == cause)
-        .map(|u| u.as_view().clone())
-        .collect();
-    assert_eq!(wards.len(), 10);
-    for w in &wards {
-        assert_eq!(w.kind, UnitKind::WardCombat);
-        assert!(srv_w.events_for(ss).raw().iter().map(|ev| &ev.kind).any(|e| matches!(
-            e,
-            EventKind::UnitSpawned {
-                unit,
-                source,
-                inflictor,
-                at,
-                audience: None,
-                ..
-            } if *unit == w.id && source.as_deref() == Some(&caster_id) && *inflictor == cause && *at == w.pos
-        )));
-    }
-    assert!(
-        srv_w
-            .events_for(d_w)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .all(|e| !matches!(
-                e,
-                EventKind::UnitSpawned {
-                    kind: UnitKind::WardCombat,
-                    ..
-                }
-            ))
-    );
-    srv_w.assert_all_replay_parity_since(mark_w);
-
-    // 5) Fogged death: announces Died globally, UnitDeathPose & UnitRespawned to own side only.
-    let (mut srv_d, [m_d, d_d]) = caster_room(HeroId::MARS);
-    let mark_d = srv_d.checkpoint();
-    let (m_id, m_pos, m_face) = {
-        let u = srv_d.view(m_d);
-        (u.id, u.pos, u.facing)
-    };
-    srv_d.clear_events();
-    srv_d.hero(m_d).suicide();
-    assert!(
-        srv_d
-            .events_for(m_d)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .any(|e| matches!(
-                e,
-                EventKind::UnitDeathPose {
-                    unit,
-                    at,
-                    facing,
-                    audience: None,
-                } if (*unit, *at, *facing) == (m_id, m_pos, m_face)
-            ))
-    );
-    assert!(
-        srv_d
-            .events_for(d_d)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .any(|e| matches!(e, EventKind::Died { .. }))
-    );
-    assert!(
-        srv_d
-            .events_for(d_d)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .all(|e| !matches!(e, EventKind::UnitDeathPose { .. }))
-    );
-    srv_d.hero(m_d).respawn();
-    let (alive_id, spawn_at) = {
-        let u = srv_d.view(m_d);
-        (u.id, u.pos)
-    };
-    assert!(
-        srv_d
-            .events_for(m_d)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .any(|e| matches!(
-                e,
-                EventKind::UnitRespawned {
-                    unit,
-                    at,
-                    facing,
-                    audience: None,
-                } if (*unit, *at, *facing) == (alive_id, spawn_at, Angle::default())
-            ))
-    );
-    assert!(
-        srv_d
-            .events_for(d_d)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .all(|e| !matches!(e, EventKind::UnitRespawned { .. }))
-    );
-    srv_d.assert_all_replay_parity_since(mark_d);
-
-    // 6) Unit-targeted cast identifies target & level to own side, redacts both for enemy.
-    let (mut srv_u, [slardar, axe_u]) = caster_room(HeroId::SLARDAR);
-    let mark_u = srv_u.checkpoint();
-    srv_u.hero(axe_u).at(MID + Vec2::from_ints(450, 0));
-    srv_u.hero(slardar).learn(AbilityId::CORROSIVE_HAZE, 1);
-    let axe_id_for_rad = srv_u.entity_of(slardar, axe_u).unwrap();
-    srv_u
-        .hero(slardar)
-        .cast_on(AbilityId::CORROSIVE_HAZE, axe_u)
-        .until_cast();
-    let unit_cast = |seat: SeatHandle| {
-        srv_u
-            .events_for(seat)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .find_map(|e| match e {
-                EventKind::AbilityCast {
-                    ability: AbilityId::CORROSIVE_HAZE,
-                    point,
-                    target,
-                    facing,
-                    level,
-                    audience: None,
-                    ..
-                } => Some((*point, target.as_deref().copied(), *facing, *level)),
-                _ => None,
-            })
-            .expect("Corrosive Haze cast")
-    };
     assert_eq!(
-        unit_cast(slardar),
-        (None, Some(axe_id_for_rad), Some(Angle::default()), Some(1))
+        cast_geom(&s, dire, Ab::ARENA_OF_BLOOD),
+        (None, None, Some(Angle::default()), None)
     );
-    assert_eq!(unit_cast(axe_u), (None, None, Some(Angle::default()), None));
-    srv_u.assert_all_replay_parity_since(mark_u);
+    s.assert_all_replay_parity_since(mark);
 
-    // 7) Powershot publishes full flight after 1s channel (speed 3000, range 3000).
-    let (mut srv_p, [wr, _]) = caster_room(HeroId::WINDRUNNER);
-    srv_p.hero(wr).learn(AbilityId::POWERSHOT, 1);
-    srv_p.clear_events();
-    srv_p
-        .hero(wr)
-        .cast_on(AbilityId::POWERSHOT, MID + Vec2::from_ints(300, 0));
-    srv_p.wait_until(secs(2.0), "Powershot launches after channel", |s| {
-        s.events_for(wr).raw().iter().map(|ev| &ev.kind).any(|e| {
-            matches!(
-                e,
-                EventKind::ProjectileLaunched {
-                    inflictor: Some(Inflictor::Ability(AbilityId::POWERSHOT)),
-                    ..
-                }
-            )
-        })
-    });
-    let (p_id, p_from, p_speed, p_face) = srv_p
-        .events_for(wr)
-        .raw()
-        .iter()
-        .map(|ev| &ev.kind)
-        .find_map(|e| match *e {
-            EventKind::ProjectileLaunched {
-                missile,
-                inflictor: Some(Inflictor::Ability(AbilityId::POWERSHOT)),
-                from,
-                speed,
-                facing,
-                ..
-            } => Some((missile, from, speed, facing)),
-            _ => None,
-        })
-        .unwrap();
+    let (mut s, [slardar, axe]) = caster_room(HeroId::SLARDAR);
+    let mark = s.checkpoint();
+    s.hero(axe).at(offset(MID, 450, 0));
+    s.hero(slardar).learn(Ab::CORROSIVE_HAZE, 1);
+    let axe_id = s.entity_of(slardar, axe).unwrap();
+    s.hero(slardar)
+        .cast_on(Ab::CORROSIVE_HAZE, axe)
+        .until_cast();
     assert_eq!(
-        (p_from, p_speed, p_face),
-        (MID, Fixed::from_int(3000), Angle::default())
+        cast_geom(&s, slardar, Ab::CORROSIVE_HAZE),
+        (None, Some(axe_id), Some(Angle::default()), Some(1))
     );
-    srv_p.wait_until(secs(2.0), "Powershot expires at range 3000", |s| {
-        s.view_of(wr).as_view().projectile(p_id).is_none()
-    });
-    let end = MID + Vec2::from_ints(3000, 0);
-    assert!(
-        srv_p
-            .events_for(wr)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .any(|e| matches!(
-                e,
-                EventKind::ProjectileEnded {
-                    missile,
-                    at,
-                    target: None,
-                    reason: FlightEnd::Expired,
-                    ..
-                } if *missile == p_id && *at == end
-            ))
+    assert_eq!(
+        cast_geom(&s, axe, Ab::CORROSIVE_HAZE),
+        (None, None, Some(Angle::default()), None)
     );
-
-    // 8) Blink disjoints ranged attack at last airborne position (live + replay).
-    let (mut srv_b, [drow, axe_b]) = caster_room(HeroId::DROW_RANGER);
-    let mark_b = srv_b.checkpoint();
-    srv_b
-        .hero(axe_b)
-        .item(ItemId::BLINK_DAGGER)
-        .at(MID + Vec2::from_ints(500, 0));
-    let drow_id_for_axe = srv_b.entity_of(axe_b, drow).unwrap();
-    let axe_id = srv_b.view(axe_b).id;
-    srv_b.hero(drow).attack(axe_b);
-    srv_b.wait_until(secs(2.0), "Drow arrow in flight", |s| {
-        s.view_of(axe_b).as_view().projectiles.iter().any(|p| {
-            p.source == Some(drow_id_for_axe) && p.target == Some(axe_id) && p.inflictor.is_none()
-        })
-    });
-    let shot = *srv_b
-        .view_of(axe_b)
-        .as_view()
-        .projectiles
-        .iter()
-        .find(|p| {
-            p.source == Some(drow_id_for_axe) && p.target == Some(axe_id) && p.inflictor.is_none()
-        })
-        .unwrap();
-    let hp_before = srv_b.view(axe_b).hp;
-    let aim_blink = bota_core::point_ahead(
-        srv_b.view(axe_b).pos,
-        srv_b.view(axe_b).facing,
-        Fixed::from_int(300),
-    );
-    srv_b
-        .hero(axe_b)
-        .use_item_on(ItemId::BLINK_DAGGER, aim_blink);
-    srv_b.wait_until(secs(1.0), "Blink disjoints projectile", |s| {
-        s.view_of(axe_b).as_view().projectile(shot.id).is_none()
-    });
-    assert_eq!(srv_b.view(axe_b).hp, hp_before);
-    assert!(
-        srv_b
-            .events_for(axe_b)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .any(|e| matches!(
-                e,
-                EventKind::ProjectileEnded {
-                    missile,
-                    target: Some(unit),
-                    reason: FlightEnd::Disjointed,
-                    audience: None,
-                    ..
-                } if (*missile, *unit) == (shot.id, axe_id)
-            ))
-    );
-    srv_b.assert_all_replay_parity_since(mark_b);
+    s.assert_all_replay_parity_since(mark);
 }
 
-fn record_forced_for(
-    srv: &mut TestServer,
-    dur: std::time::Duration,
-    seen: &mut Vec<(AbilityId, ForcedPhase)>,
-) {
-    let start = srv.game_time();
-    while srv.game_time() - start < dur {
-        srv.advance(ms(50));
-        for u in srv.full_view().units() {
-            if let Some(f) = u.forced {
-                let entry = (f.ability, f.phase);
-                if !seen.contains(&entry) {
-                    seen.push(entry);
-                }
+#[test]
+fn client_facts_mass_serpent_ward_spawns_and_fog_hiding() {
+    let (mut s, [ss, dire]) = caster_room(HeroId::SHADOW_SHAMAN);
+    let mark = s.checkpoint();
+    let cause = Some(Inflictor::Ability(Ab::MASS_SERPENT_WARD));
+    s.hero(ss)
+        .learn(Ab::MASS_SERPENT_WARD, 1)
+        .cast_on(Ab::MASS_SERPENT_WARD, offset(MID, 300, 0))
+        .until_cast();
+    let wards = s.wait_summons(ss, Ab::MASS_SERPENT_WARD, 10);
+    assert_eq!(wards.len(), 10);
+    let caster_id = s.view(ss).id;
+    for w in wards {
+        let wv = s.unit_view(w);
+        assert_eq!(wv.kind, Uk::WardCombat);
+        assert!(s.events_for(ss).since(mark).find(|e| matches!(
+            e,
+            EventKind::UnitSpawned { unit, source, inflictor, at, audience: None, .. }
+            if *unit == wv.id && source.as_deref() == Some(&caster_id) && *inflictor == cause && *at == wv.pos
+        )).is_some());
+    }
+    assert!(!has_ev(&s, dire, mark, |e| matches!(
+        e,
+        EventKind::UnitSpawned {
+            kind: Uk::WardCombat,
+            ..
+        }
+    )));
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn client_facts_fogged_death_pose_and_respawn_events() {
+    let (mut s, [mars, dire]) = caster_room(HeroId::MARS);
+    let mark = s.checkpoint();
+    let (m_id, m_pos, m_face) = (s.view(mars).id, s.view(mars).pos, s.view(mars).facing);
+    s.hero(mars).suicide();
+    assert!(has_ev(&s, mars, mark, |e| matches!(
+        e,
+        EventKind::UnitDeathPose { unit, at, facing, audience: None } if (*unit, *at, *facing) == (m_id, m_pos, m_face)
+    )));
+    assert!(has_ev(&s, dire, mark, |e| matches!(
+        e,
+        EventKind::Died { .. }
+    )));
+    assert!(!has_ev(&s, dire, mark, |e| matches!(
+        e,
+        EventKind::UnitDeathPose { .. }
+    )));
+
+    s.hero(mars).respawn();
+    let (alive_id, spawn_at) = (s.view(mars).id, s.view(mars).pos);
+    assert!(has_ev(&s, mars, mark, |e| matches!(
+        e,
+        EventKind::UnitRespawned { unit, at, facing, audience: None } if (*unit, *at, *facing) == (alive_id, spawn_at, Angle::default())
+    )));
+    assert!(!has_ev(&s, dire, mark, |e| matches!(
+        e,
+        EventKind::UnitRespawned { .. }
+    )));
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn client_facts_powershot_flight_and_blink_disjoint() {
+    let (mut s, [wr, _]) = caster_room(HeroId::WINDRUNNER);
+    s.hero(wr).learn(Ab::POWERSHOT, 1);
+    let mark = s.checkpoint();
+    s.hero(wr).cast_on(Ab::POWERSHOT, offset(MID, 300, 0));
+    let (p_id, from, speed, facing) = wait_ability_proj(&mut s, wr, mark, Ab::POWERSHOT);
+    assert_eq!(
+        (from, speed, facing),
+        (MID, Fixed::from_int(3000), Angle::default())
+    );
+    s.wait_until(secs(2.0), "Powershot expires at range 3000", |srv| {
+        srv.view_of(wr).projectile(p_id).is_none()
+    });
+    let end = offset(MID, 3000, 0);
+    assert!(has_ev(&s, wr, mark, |e| matches!(
+        e,
+        EventKind::ProjectileEnded { missile, at, target: None, reason: FlightEnd::Expired, .. }
+        if *missile == p_id && *at == end
+    )));
+
+    let (mut s, [drow, axe]) = caster_room(HeroId::DROW_RANGER);
+    let mark = s.checkpoint();
+    s.hero(axe)
+        .item(ItemId::BLINK_DAGGER)
+        .at(offset(MID, 500, 0));
+    let (drow_id, axe_id) = (s.entity_of(axe, drow).unwrap(), s.view(axe).id);
+    s.hero(drow).attack(axe);
+    let is_shot = |p: &bota_proto::ProjectileView| {
+        p.source == Some(drow_id) && p.target == Some(axe_id) && p.inflictor.is_none()
+    };
+    s.wait_until(secs(2.0), "Drow arrow in flight", |s| {
+        s.view_of(axe).projectiles.iter().any(is_shot)
+    });
+    let shot_id = s
+        .view_of(axe)
+        .projectiles
+        .iter()
+        .find(|p| is_shot(p))
+        .unwrap()
+        .id;
+    let hp_before = s.view(axe).hp;
+    let aim = bota_core::point_ahead(s.view(axe).pos, s.view(axe).facing, Fixed::from_int(300));
+    s.hero(axe).use_item_on(ItemId::BLINK_DAGGER, aim);
+    s.wait_until(secs(1.0), "Blink disjoints projectile", |s| {
+        s.view_of(axe).projectile(shot_id).is_none()
+    });
+    assert_eq!(s.view(axe).hp, hp_before);
+    assert!(has_ev(&s, axe, mark, |e| matches!(
+        e,
+        EventKind::ProjectileEnded { missile, target: Some(u), reason: FlightEnd::Disjointed, audience: None, .. }
+        if (*missile, *u) == (shot_id, axe_id)
+    )));
+    s.assert_all_replay_parity_since(mark);
+}
+
+// =========================================================================
+// 3. Forced Motion Validation
+// =========================================================================
+
+fn record_forced_for(s: &mut TestServer, dur: Duration, seen: &mut Vec<(Ab, Fp)>) {
+    let start = s.game_time();
+    while s.game_time() - start < dur {
+        s.advance(ms(50));
+        for u in s.full_view().units() {
+            if let Some(f) = u.forced
+                && !seen.contains(&(f.ability, f.phase))
+            {
+                seen.push((f.ability, f.phase));
             }
         }
     }
 }
 
-fn record_lifts_for(srv: &mut TestServer, dur: std::time::Duration) -> Vec<EffectId> {
-    let mut lifts = Vec::new();
-    let start = srv.game_time();
-    while srv.game_time() - start < dur {
-        srv.advance(ms(50));
-        for u in srv.full_view().units() {
-            let Some(f) = u.forced else { continue };
-            if f.ability != AbilityId(0) || f.phase != ForcedPhase::Airborne {
-                continue;
-            }
-            for e in &u.effects {
-                if !lifts.contains(&e.id) {
-                    lifts.push(e.id);
+fn record_lifts_for(s: &mut TestServer, dur: Duration) -> Vec<Ef> {
+    let (mut lifts, start) = (Vec::new(), s.game_time());
+    while s.game_time() - start < dur {
+        s.advance(ms(50));
+        for u in s.full_view().units() {
+            if u.forced
+                .is_some_and(|f| f.ability == Ab(0) && f.phase == Fp::Airborne)
+            {
+                for e in &u.effects {
+                    if !lifts.contains(&e.id) {
+                        lifts.push(e.id);
+                    }
                 }
             }
         }
@@ -786,29 +565,20 @@ fn record_lifts_for(srv: &mut TestServer, dur: std::time::Duration) -> Vec<Effec
 }
 
 fn prep_forced_duel(hero: HeroId) -> (TestServer, [SeatHandle; 2]) {
-    TestServer::builder()
-        .map(DOTA_ID)
-        .preset(RulePreset::SoloMid)
-        .no_creeps()
-        .all_vision(true)
-        .with_spectator()
-        .seats([
-            SeatSpec::radiant(hero)
-                .at(MID)
-                .level(25)
-                .max_abilities()
-                .refresh(),
-            SeatSpec::dire(HeroId::AXE)
-                .at(MID + Vec2::from_ints(220, 0))
-                .level(25)
-                .max_abilities(),
-        ])
-        .build()
+    TestServer::arena([
+        Seat::rad(hero).at(MID).level(25).max_abilities().refresh(),
+        Seat::dire(HeroId::AXE)
+            .at(offset(MID, 220, 0))
+            .level(25)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .with_spectator()
+    .build()
 }
 
 #[test]
-fn forced_motion_5v5_and_all_airborne_knockback_lift_producers_validate_in_sessions() {
-    // 1) 5v5 multi-hero attack-move clash passes all 10 client sessions + spectator validation.
+fn forced_motion_5v5_clash_validates_all_sessions() {
     let mid5 = Vec2::from_ints(9200, 9200);
     let heroes = [
         (Team::Radiant, HeroId::MARCI),
@@ -826,27 +596,31 @@ fn forced_motion_5v5_and_all_airborne_knockback_lift_producers_validate_in_sessi
         .iter()
         .enumerate()
         .map(|(i, &(team, hero))| {
-            let dx = if i < 5 { -250 } else { 250 };
-            SeatSpec::new(team, hero)
-                .at(mid5 + Vec2::from_ints(dx, (i as i32 % 5) * 90))
+            Seat::new(team, hero)
+                .at(offset(
+                    mid5,
+                    if i < 5 { -250 } else { 250 },
+                    (i as i32 % 5) * 90,
+                ))
                 .level(16)
                 .max_abilities()
         })
         .collect();
-    let (mut srv5, seats5) = TestServer::builder()
-        .map(DOTA_ID)
+    let (mut s, seats) = TestServer::builder()
         .no_creeps()
         .with_spectator()
         .seats_vec(specs)
         .build();
-    let t0 = srv5.game_time();
-    for &s in &seats5 {
-        srv5.hero(s).attack(mid5);
+    let t0 = s.game_time();
+    for seat in seats {
+        s.hero(seat).attack(mid5);
     }
-    srv5.advance(secs(2.0));
-    assert!(srv5.game_time() >= t0 + secs(2.0));
+    s.advance(secs(2.0));
+    assert!(s.game_time() >= t0 + secs(2.0));
+}
 
-    // 2) Targeted forced movement producers (17 hero abilities + Cyclone) emit validated ForcedView.
+#[test]
+fn forced_motion_targeted_hero_abilities_and_cyclone_validate() {
     #[derive(Clone, Copy)]
     enum CastT {
         None,
@@ -855,871 +629,618 @@ fn forced_motion_5v5_and_all_airborne_knockback_lift_producers_validate_in_sessi
         VectorEnemy,
     }
     let cases = [
-        (HeroId::SLARK, AbilityId::POUNCE, CastT::None),
+        (HeroId::SLARK, Ab::POUNCE, CastT::None),
         (
             HeroId::CRYSTAL_MAIDEN,
-            AbilityId::CRYSTAL_CLONE,
+            Ab::CRYSTAL_CLONE,
             CastT::Pos(200, 0),
         ),
-        (HeroId::MARCI, AbilityId::MARCI_DISPOSE, CastT::Enemy),
-        (HeroId::MARCI, AbilityId::MARCI_REBOUND, CastT::VectorEnemy),
-        (
-            HeroId::EARTHSHAKER,
-            AbilityId::ENCHANT_TOTEM,
-            CastT::Pos(350, 0),
-        ),
-        (
-            HeroId::SNIPER,
-            AbilityId::CONCUSSIVE_GRENADE,
-            CastT::Pos(200, 0),
-        ),
-        (HeroId::BATRIDER, AbilityId::FLAMEBREAK, CastT::Pos(220, 0)),
-        (HeroId::BEASTMASTER, AbilityId::PRIMAL_ROAR, CastT::Enemy),
-        (HeroId::ENCHANTRESS, AbilityId::BUNNY_HOP, CastT::None),
-        (
-            HeroId::RINGMASTER,
-            AbilityId::WHEEL_OF_WONDER,
-            CastT::Pos(300, 0),
-        ),
-        (HeroId::LARGO, AbilityId::CATCHY_LICK, CastT::Enemy),
-        (HeroId::TINY, AbilityId::TINY_TOSS, CastT::Enemy),
-        (HeroId::PUDGE, AbilityId::MEAT_HOOK, CastT::Pos(220, 0)),
-        (HeroId::LION, AbilityId::EARTH_SPIKE, CastT::Enemy),
-        (
-            HeroId::NYX_ASSASSIN,
-            AbilityId::NYX_IMPALE,
-            CastT::Pos(220, 0),
-        ),
-        (HeroId::MAGNATAUR, AbilityId::SKEWER, CastT::Pos(400, 0)),
-        (HeroId::SNAPFIRE, AbilityId::FIRESNAP_COOKIE, CastT::Enemy),
+        (HeroId::MARCI, Ab::MARCI_DISPOSE, CastT::Enemy),
+        (HeroId::MARCI, Ab::MARCI_REBOUND, CastT::VectorEnemy),
+        (HeroId::EARTHSHAKER, Ab::ENCHANT_TOTEM, CastT::Pos(350, 0)),
+        (HeroId::SNIPER, Ab::CONCUSSIVE_GRENADE, CastT::Pos(200, 0)),
+        (HeroId::BATRIDER, Ab::FLAMEBREAK, CastT::Pos(220, 0)),
+        (HeroId::BEASTMASTER, Ab::PRIMAL_ROAR, CastT::Enemy),
+        (HeroId::ENCHANTRESS, Ab::BUNNY_HOP, CastT::None),
+        (HeroId::RINGMASTER, Ab::WHEEL_OF_WONDER, CastT::Pos(300, 0)),
+        (HeroId::LARGO, Ab::CATCHY_LICK, CastT::Enemy),
+        (HeroId::TINY, Ab::TINY_TOSS, CastT::Enemy),
+        (HeroId::PUDGE, Ab::MEAT_HOOK, CastT::Pos(220, 0)),
+        (HeroId::LION, Ab::EARTH_SPIKE, CastT::Enemy),
+        (HeroId::NYX_ASSASSIN, Ab::NYX_IMPALE, CastT::Pos(220, 0)),
+        (HeroId::MAGNATAUR, Ab::SKEWER, CastT::Pos(400, 0)),
+        (HeroId::SNAPFIRE, Ab::FIRESNAP_COOKIE, CastT::Enemy),
     ];
     let mut seen = Vec::new();
-    for (hero, ability, kind) in cases {
+    for (hero, ab, kind) in cases {
         let (mut s, [c, d]) = prep_forced_duel(hero);
         if matches!(
-            ability,
-            AbilityId::CONCUSSIVE_GRENADE | AbilityId::CRYSTAL_CLONE | AbilityId::BUNNY_HOP
+            ab,
+            Ab::CONCUSSIVE_GRENADE | Ab::CRYSTAL_CLONE | Ab::BUNNY_HOP
         ) {
             s.hero(c).shard();
         }
-        if ability == AbilityId::ENCHANT_TOTEM {
+        if ab == Ab::ENCHANT_TOTEM {
             s.hero(c).scepter();
         }
         s.hero(c).refresh();
-        let slot = s
-            .view(c)
-            .abilities
-            .iter()
-            .position(|a| a.id == ability)
-            .map(|i| AbilitySlot(u8::try_from(i).unwrap()))
-            .unwrap();
-        let d_id = s.entity_of(c, d).unwrap();
+        let (slot, d_id) = (s.view(c).ability_slot(ab), s.entity_of(c, d).unwrap());
         let target = match kind {
             CastT::None => Target::None,
             CastT::Enemy => Target::Unit(d_id),
-            CastT::Pos(dx, dy) => Target::Pos(MID + Vec2::from_ints(dx, dy)),
+            CastT::Pos(dx, dy) => Target::Pos(offset(MID, dx, dy)),
             CastT::VectorEnemy => Target::VectorUnit {
                 unit: d_id,
-                end: MID + Vec2::from_ints(600, 0),
+                end: offset(MID, 600, 0),
             },
         };
         let _ = s.hero(c).try_order(Order::Cast { slot, target });
         record_forced_for(&mut s, secs(1.5), &mut seen);
     }
-    let (mut s_cyc, [lion, axe_c]) = prep_forced_duel(HeroId::LION);
-    s_cyc.hero(lion).item(ItemId::CYCLONE);
-    s_cyc.hero(lion).use_item_on(ItemId::CYCLONE, axe_c);
-    record_forced_for(&mut s_cyc, secs(1.0), &mut seen);
-    for req in [
-        (AbilityId(0), ForcedPhase::Airborne),
-        (AbilityId::POUNCE, ForcedPhase::Airborne),
-        (AbilityId::CRYSTAL_CLONE, ForcedPhase::Airborne),
-        (AbilityId::MARCI_DISPOSE, ForcedPhase::Airborne),
-        (AbilityId::ENCHANT_TOTEM, ForcedPhase::Airborne),
-        (AbilityId::FLAMEBREAK, ForcedPhase::Airborne),
-        (AbilityId::BUNNY_HOP, ForcedPhase::Airborne),
-        (AbilityId::CATCHY_LICK, ForcedPhase::Airborne),
+    let (mut s, [lion, axe]) = prep_forced_duel(HeroId::LION);
+    s.hero(lion)
+        .item(ItemId::CYCLONE)
+        .use_item_on(ItemId::CYCLONE, axe);
+    record_forced_for(&mut s, secs(1.0), &mut seen);
+    for ab in [
+        Ab(0),
+        Ab::POUNCE,
+        Ab::CRYSTAL_CLONE,
+        Ab::MARCI_DISPOSE,
+        Ab::ENCHANT_TOTEM,
+        Ab::FLAMEBREAK,
+        Ab::BUNNY_HOP,
+        Ab::CATCHY_LICK,
     ] {
-        assert!(seen.contains(&req), "missing {req:?} in {seen:?}");
+        assert!(
+            seen.contains(&(ab, Fp::Airborne)),
+            "missing {ab:?} in {seen:?}"
+        );
     }
+}
 
-    // 3) Monkey King Boundless Strike leap + static bounds for Tinker/MK/Marci.
-    let (mut s_mk, [mk, _]) = prep_forced_duel(HeroId::MONKEY_KING);
-    s_mk.hero(mk).shard();
-    let bs_slot = s_mk
-        .view(mk)
-        .abilities
-        .iter()
-        .position(|a| a.id == AbilityId::BOUNDLESS_STRIKE)
-        .map(|i| AbilitySlot(u8::try_from(i).unwrap()))
-        .unwrap();
-    s_mk.hero(mk).order(Order::ToggleAuto { slot: bs_slot });
-    s_mk.hero(mk)
-        .cast_on(AbilityId::BOUNDLESS_STRIKE, MID + Vec2::from_ints(400, 0));
-    let mut mk_seen = Vec::new();
-    record_forced_for(&mut s_mk, secs(1.2), &mut mk_seen);
-    assert!(mk_seen.contains(&(AbilityId::BOUNDLESS_STRIKE, ForcedPhase::Airborne)));
-    assert!(
-        bota_core::forced_movement_bounds(AbilityId::DEPLOY_TURRETS, ForcedPhase::Airborne, false)
-            .is_some()
-    );
-    assert!(
-        bota_core::forced_movement_bounds(AbilityId::TREE_DANCE, ForcedPhase::Airborne, false)
-            .is_some()
-    );
-    assert!(
-        bota_core::forced_movement_bounds(AbilityId::PRIMAL_SPRING, ForcedPhase::Airborne, false)
-            .is_some()
-    );
+type ForcedCast = fn(&mut TestServer, SeatHandle, SeatHandle);
+
+#[test]
+fn forced_motion_mk_shard_huskar_tusk_mars_and_snapfire_validate() {
+    let mut seen = Vec::new();
+    let cases: [(HeroId, Duration, ForcedCast); 5] = [
+        (HeroId::MONKEY_KING, secs(1.2), |s, c, _| {
+            s.hero(c)
+                .shard()
+                .toggle_auto(Ab::BOUNDLESS_STRIKE)
+                .cast_on(Ab::BOUNDLESS_STRIKE, offset(MID, 400, 0));
+        }),
+        (HeroId::HUSKAR, secs(1.5), |s, c, _| {
+            s.hero(c).cast(Ab::INNER_FIRE);
+        }),
+        (HeroId::TUSK, secs(1.5), |s, c, d| {
+            s.hero(c).scepter().refresh().cast_on(Ab::WALRUS_KICK, d);
+        }),
+        (HeroId::MARS, secs(1.5), |s, c, d| {
+            s.hero(d).at(offset(MID, 490, 120));
+            s.hero(c).cast_on(Ab::ARENA_OF_BLOOD, MID);
+        }),
+        (HeroId::SNAPFIRE, secs(1.5), |s, c, _| {
+            s.hero(c)
+                .level(30)
+                .max_abilities()
+                .talent(TalentSlot(4))
+                .refresh()
+                .cast_on(Ab::SCATTERBLAST, offset(MID, 650, 0));
+        }),
+    ];
+    for (hero, dur, cast) in cases {
+        let (mut s, [c, d]) = prep_forced_duel(hero);
+        cast(&mut s, c, d);
+        record_forced_for(&mut s, dur, &mut seen);
+    }
+    for ab in [
+        Ab::BOUNDLESS_STRIKE,
+        Ab::INNER_FIRE,
+        Ab::WALRUS_KICK,
+        Ab::ARENA_OF_BLOOD,
+        Ab::SCATTERBLAST,
+    ] {
+        assert!(seen.contains(&(ab, Fp::Airborne)), "missing {ab:?}");
+    }
+    for ab in [Ab::DEPLOY_TURRETS, Ab::TREE_DANCE, Ab::PRIMAL_SPRING] {
+        assert!(bota_core::forced_movement_bounds(ab, Fp::Airborne, false).is_some());
+    }
     assert_eq!(bota_core::MARCI_FORCED_HEIGHT, 250);
+}
 
-    // 4) Huskar Inner Fire, Tusk Walrus Kick, Mars Arena Spear, Snapfire Scatterblast talent.
-    let (mut s_h, [husk, _]) = prep_forced_duel(HeroId::HUSKAR);
-    s_h.hero(husk).cast(AbilityId::INNER_FIRE);
-    let mut h_seen = Vec::new();
-    record_forced_for(&mut s_h, secs(1.5), &mut h_seen);
-    assert!(h_seen.contains(&(AbilityId::INNER_FIRE, ForcedPhase::Airborne)));
+fn split_brewling(ab: Ab) -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [brew, axe]) = prep_forced_duel(HeroId::BREWMASTER);
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT);
+    let spirit = s.wait_spawn(brew, "brewling", |u| u.abilities.iter().any(|a| a.id == ab));
+    (s, axe, spirit)
+}
 
-    let (mut s_tk, [tusk, axe_tk]) = prep_forced_duel(HeroId::TUSK);
-    s_tk.hero(tusk).scepter().refresh();
-    s_tk.hero(tusk).cast_on(AbilityId::WALRUS_KICK, axe_tk);
-    let mut tk_seen = Vec::new();
-    record_forced_for(&mut s_tk, secs(1.5), &mut tk_seen);
-    assert!(tk_seen.contains(&(AbilityId::WALRUS_KICK, ForcedPhase::Airborne)));
+#[test]
+fn forced_motion_brewmaster_spirits_and_invoker_tornado_validate() {
+    let (mut s, axe, fire) = split_brewling(Ab::CINDER_DASH);
+    s.unit(fire).cast_on(Ab::CINDER_DASH, axe);
+    let mut b_seen = Vec::new();
+    record_forced_for(&mut s, secs(1.5), &mut b_seen);
+    assert!(b_seen.contains(&(Ab::CINDER_DASH, Fp::Airborne)));
 
-    let (mut s_m, [mars_f, axe_m]) = prep_forced_duel(HeroId::MARS);
-    s_m.hero(axe_m).at(MID + Vec2::from_ints(490, 120));
-    s_m.hero(mars_f).cast_on(AbilityId::ARENA_OF_BLOOD, MID);
-    let mut m_seen = Vec::new();
-    record_forced_for(&mut s_m, secs(1.5), &mut m_seen);
-    assert!(m_seen.contains(&(AbilityId::ARENA_OF_BLOOD, ForcedPhase::Airborne)));
+    let (mut s, axe, storm) = split_brewling(Ab::STORM_CYCLONE);
+    s.unit(storm).cast_on(Ab::STORM_CYCLONE, axe);
+    assert!(record_lifts_for(&mut s, secs(1.5)).contains(&Ef::STORM_CYCLONE));
+}
 
-    let (mut s_sn, [snap, _]) = prep_forced_duel(HeroId::SNAPFIRE);
-    s_sn.hero(snap)
-        .level(30)
-        .max_abilities()
-        .talent(TalentSlot(4))
-        .refresh();
-    s_sn.hero(snap)
-        .cast_on(AbilityId::SCATTERBLAST, MID + Vec2::from_ints(650, 0));
-    let mut sn_seen = Vec::new();
-    record_forced_for(&mut s_sn, secs(1.5), &mut sn_seen);
-    assert!(sn_seen.contains(&(AbilityId::SCATTERBLAST, ForcedPhase::Airborne)));
-
-    // 5) Brewmaster Fire Cinder Dash & Storm Cyclone, plus Invoker Tornado lift.
-    let (mut s_b1, [brew1, axe_b1]) = prep_forced_duel(HeroId::BREWMASTER);
-    s_b1.hero(brew1).cast(AbilityId::PRIMAL_SPLIT);
-    s_b1.wait_until(secs(2.0), "Fire brewling spawns", |s| {
-        s.find_unit(brew1, |u| {
-            u.abilities.iter().any(|a| a.id == AbilityId::CINDER_DASH)
-        })
-        .is_some()
-    });
-    let fire = s_b1.controlled_with_ability(brew1, AbilityId::CINDER_DASH);
-    s_b1.unit(fire).cast_on(AbilityId::CINDER_DASH, axe_b1);
-    let mut b1_seen = Vec::new();
-    record_forced_for(&mut s_b1, secs(1.5), &mut b1_seen);
-    assert!(b1_seen.contains(&(AbilityId::CINDER_DASH, ForcedPhase::Airborne)));
-
-    let (mut s_b2, [brew2, axe_b2]) = prep_forced_duel(HeroId::BREWMASTER);
-    s_b2.hero(brew2).cast(AbilityId::PRIMAL_SPLIT);
-    s_b2.wait_until(secs(2.0), "Storm brewling spawns", |s| {
-        s.find_unit(brew2, |u| {
-            u.abilities.iter().any(|a| a.id == AbilityId::STORM_CYCLONE)
-        })
-        .is_some()
-    });
-    let storm = s_b2.controlled_with_ability(brew2, AbilityId::STORM_CYCLONE);
-    s_b2.unit(storm).cast_on(AbilityId::STORM_CYCLONE, axe_b2);
-    let storm_lifts = record_lifts_for(&mut s_b2, secs(1.5));
-    assert!(storm_lifts.contains(&EffectId::STORM_CYCLONE));
-
-    let (mut s_inv, [inv, _]) = prep_forced_duel(HeroId::INVOKER);
+#[test]
+fn forced_motion_invoker_tornado_validates() {
+    let (mut s, [inv, _]) = prep_forced_duel(HeroId::INVOKER);
     for slot in [
         AbilitySlot(1),
         AbilitySlot(1),
         AbilitySlot(0),
         AbilitySlot(5),
     ] {
-        s_inv.hero(inv).order(Order::Cast {
+        s.hero(inv).order(Order::Cast {
             slot,
             target: Target::None,
         });
     }
-    assert_eq!(s_inv.view(inv).abilities[3].id, AbilityId::TORNADO);
-    s_inv
-        .hero(inv)
-        .cast_on(AbilityId::TORNADO, MID + Vec2::from_ints(220, 0));
-    let inv_lifts = record_lifts_for(&mut s_inv, secs(1.5));
-    assert!(inv_lifts.contains(&EffectId::INVOKER_TORNADO));
+    assert_eq!(s.view(inv).abilities[3].id, Ab::TORNADO);
+    s.hero(inv).cast_on(Ab::TORNADO, offset(MID, 220, 0));
+    assert!(record_lifts_for(&mut s, secs(1.5)).contains(&Ef::INVOKER_TORNADO));
+}
+
+// =========================================================================
+// 4. Objective Readiness & Click Legality Parity
+// =========================================================================
+
+fn has_ev(
+    s: &TestServer,
+    seat: SeatHandle,
+    mark: Checkpoint,
+    pred: impl Fn(&EventKind) -> bool,
+) -> bool {
+    s.events_for(seat).since(mark).find(pred).is_some()
+}
+
+fn obj_room(
+    kind: ObjectiveKind,
+    spectator: bool,
+    seats: [Seat; 2],
+) -> (TestServer, [SeatHandle; 2]) {
+    let mut b = TestServer::builder()
+        .no_creeps()
+        .rule(move |r| r.objectives = ObjectiveSet::of(kind))
+        .with_replay_parity();
+    if spectator {
+        b = b.with_spectator();
+    }
+    b.seats(seats).build()
+}
+
+fn obj_near(s: &TestServer, seat: SeatHandle, kind: Uk, pos: Vec2) -> UnitHandle {
+    s.require_unit(seat, |u| {
+        u.kind == kind && u.pos.within(pos, Fixed::from_int(64))
+    })
+}
+
+fn obj_readiness(
+    s: &TestServer,
+    seat: SeatHandle,
+    kind: Uk,
+    pos: Vec2,
+) -> Option<ObjectiveReadiness> {
+    s.view_of(seat)
+        .units()
+        .find(|u| u.kind == kind && u.pos.within(pos, Fixed::from_int(64)))
+        .unwrap()
+        .objective_ready
+}
+
+fn wait_obj(
+    s: &mut TestServer,
+    seat: SeatHandle,
+    kind: Uk,
+    pos: Vec2,
+    want: Option<ObjectiveReadiness>,
+    timeout: Duration,
+) {
+    s.wait_until(timeout, "objective readiness transitions", |srv| {
+        obj_readiness(srv, seat, kind, pos) == want
+    });
+}
+
+fn assert_obj_pair(
+    s: &TestServer,
+    rad: SeatHandle,
+    dire: SeatHandle,
+    kind: Uk,
+    pos: Vec2,
+    want_r: Option<ObjectiveReadiness>,
+    want_d: Option<ObjectiveReadiness>,
+) {
+    assert_eq!(
+        (
+            obj_readiness(s, rad, kind, pos),
+            obj_readiness(s, dire, kind, pos)
+        ),
+        (want_r, want_d)
+    );
 }
 
 #[test]
-fn objective_readiness_shrines_outposts_watchers_twin_and_fiends_gates_match_replay() {
-    // 1) Shrine of Wisdom: uncharged pre-7:00, charges at 7:00, drains after gather; fogged Dire = None.
-    let shrine_pos = map_of(DOTA_ID).shrines[0];
-    let (mut srv_s, [rad_s, dire_s]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Shrines))
-        .with_spectator()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::AXE).at(shrine_pos + Vec2::from_ints(500, 0)),
-            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN),
-        ])
-        .build();
-    let mark_s = srv_s.checkpoint();
-    assert_eq!(srv_s.view(rad_s).objective_ready, None);
-    let shrine_for = |srv: &TestServer, seat: SeatHandle| {
-        srv.view_of(seat)
-            .units()
-            .find(|u| u.kind == UnitKind::Shrine && u.pos.within(shrine_pos, Fixed::from_int(64)))
-            .unwrap()
-            .objective_ready
-    };
-    let uncharged = Some(ObjectiveReadiness {
-        radiant: false,
-        dire: false,
-    });
-    let charged = Some(ObjectiveReadiness {
-        radiant: true,
-        dire: true,
-    });
-    assert_eq!(shrine_for(&srv_s, rad_s), uncharged);
-    assert_eq!(shrine_for(&srv_s, dire_s), None);
-
-    srv_s.set_game_time(419);
-    srv_s.wait_until(secs(3.0), "Shrine charges at 7:00", |s| {
-        s.view_of(rad_s)
-            .units()
-            .find(|u| u.kind == UnitKind::Shrine && u.pos.within(shrine_pos, Fixed::from_int(64)))
-            .and_then(|u| u.objective_ready)
-            == charged
-    });
-    assert_eq!(shrine_for(&srv_s, dire_s), None);
-    assert_eq!(
-        srv_s
-            .full_view()
-            .units()
-            .find(|u| u.kind == UnitKind::Shrine && u.pos.within(shrine_pos, Fixed::from_int(64)))
-            .unwrap()
-            .objective_ready,
-        charged
+fn objective_readiness_shrine_of_wisdom_and_fog_replay() {
+    let pos = map_of(DOTA_ID).shrines[0];
+    let (mut s, [rad, dire]) = obj_room(
+        ObjectiveKind::Shrines,
+        true,
+        [
+            Seat::rad(HeroId::AXE).at(offset(pos, 500, 0)),
+            Seat::dire(HeroId::CRYSTAL_MAIDEN),
+        ],
     );
-    srv_s.hero(rad_s).at(shrine_pos + Vec2::from_ints(120, 0));
-    srv_s.wait_until(secs(5.0), "Radiant gathers Shrine", |s| {
-        s.view_of(rad_s)
-            .units()
-            .find(|u| u.kind == UnitKind::Shrine && u.pos.within(shrine_pos, Fixed::from_int(64)))
-            .and_then(|u| u.objective_ready)
-            == uncharged
-    });
-    assert_eq!(shrine_for(&srv_s, dire_s), None);
-    srv_s.assert_all_replay_parity_since(mark_s);
+    let mark = s.checkpoint();
+    assert_eq!(s.view(rad).objective_ready, None);
+    assert_obj_pair(&s, rad, dire, Uk::Shrine, pos, LOCKED, None);
 
-    // 2) Outpost readiness: locked pre-horn & while guarded; T2 fall unlocks Dire; capture flips to Radiant.
-    let outpost_pos = map_of(DOTA_ID)
+    s.set_game_time(419);
+    wait_obj(&mut s, rad, Uk::Shrine, pos, BOTH_READY, secs(3.0));
+    assert_eq!(obj_readiness(&s, dire, Uk::Shrine, pos), None);
+    let spec_ready = s
+        .full_view()
+        .units()
+        .find(|u| u.kind == Uk::Shrine && u.pos.within(pos, Fixed::from_int(64)))
+        .unwrap()
+        .objective_ready;
+    assert_eq!(spec_ready, BOTH_READY);
+    s.hero(rad).at(offset(pos, 120, 0));
+    wait_obj(&mut s, rad, Uk::Shrine, pos, LOCKED, secs(5.0));
+    assert_eq!(obj_readiness(&s, dire, Uk::Shrine, pos), None);
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn objective_readiness_outpost_guard_t2_unlock_and_capture_replay() {
+    let pos = map_of(DOTA_ID)
         .outposts
         .iter()
         .find(|o| o.home == Team::Radiant)
         .unwrap()
         .at;
-    let (mut srv_o, [rad_o, dire_o]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Outposts))
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::AXE),
-            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN),
-        ])
-        .build();
-    let mark_o = srv_o.checkpoint();
-    let outpost_ready = |srv: &TestServer, seat: SeatHandle| {
-        srv.view_of(seat)
-            .units()
-            .find(|u| u.kind == UnitKind::Outpost && u.pos.within(outpost_pos, Fixed::from_int(64)))
-            .unwrap()
-            .objective_ready
-    };
-    let locked = Some(ObjectiveReadiness {
-        radiant: false,
-        dire: false,
-    });
-    assert_eq!(outpost_ready(&srv_o, rad_o), locked);
-    assert_eq!(outpost_ready(&srv_o, dire_o), locked);
-    srv_o.start_game();
-    assert_eq!(outpost_ready(&srv_o, rad_o), locked);
-    let t2_pos = map_of(DOTA_ID)
+    let (mut s, [rad, dire]) = obj_room(
+        ObjectiveKind::Outposts,
+        false,
+        [Seat::rad(HeroId::AXE), Seat::dire(HeroId::CRYSTAL_MAIDEN)],
+    );
+    let mark = s.checkpoint();
+    assert_obj_pair(&s, rad, dire, Uk::Outpost, pos, LOCKED, LOCKED);
+    s.start_game();
+    assert_eq!(obj_readiness(&s, rad, Uk::Outpost, pos), LOCKED);
+
+    let t2_lane = map_of(DOTA_ID)
         .radiant_towers
         .iter()
         .find(|(_, tier, _)| *tier == 2)
         .unwrap()
-        .2;
-    let t2 = srv_o
-        .find_unit(rad_o, |u| {
-            u.kind == UnitKind::Tower && u.pos.within(t2_pos, Fixed::from_int(64))
-        })
-        .unwrap();
-    srv_o.hero(rad_o).destroy(t2);
-    let dire_open = Some(ObjectiveReadiness {
-        radiant: false,
-        dire: true,
-    });
-    srv_o.wait_until(secs(1.0), "Outpost guard drops", |s| {
-        s.view_of(dire_o)
-            .units()
-            .find(|u| u.kind == UnitKind::Outpost && u.pos.within(outpost_pos, Fixed::from_int(64)))
-            .and_then(|u| u.objective_ready)
-            == dire_open
-    });
-    assert_eq!(outpost_ready(&srv_o, rad_o), dire_open);
-    srv_o.hero(dire_o).at(outpost_pos + Vec2::from_ints(120, 0));
-    let dire_outpost = srv_o
-        .find_unit(dire_o, |u| {
-            u.kind == UnitKind::Outpost && u.pos.within(outpost_pos, Fixed::from_int(64))
-        })
-        .unwrap();
-    srv_o.hero(dire_o).attack(dire_outpost);
-    let rad_open = Some(ObjectiveReadiness {
-        radiant: true,
-        dire: false,
-    });
-    srv_o.wait_until(secs(8.0), "Dire captures Outpost", |s| {
-        s.view_of(rad_o)
-            .units()
-            .find(|u| u.kind == UnitKind::Outpost && u.pos.within(outpost_pos, Fixed::from_int(64)))
-            .and_then(|u| u.objective_ready)
-            == rad_open
-    });
-    assert_eq!(outpost_ready(&srv_o, dire_o), rad_open);
-    srv_o.assert_all_replay_parity_since(mark_o);
+        .0;
+    let t2 = s.tower(rad, Team::Radiant, t2_lane, 2);
+    s.hero(rad).destroy(t2);
+    wait_obj(&mut s, dire, Uk::Outpost, pos, DIRE_READY, secs(1.0));
+    assert_eq!(obj_readiness(&s, rad, Uk::Outpost, pos), DIRE_READY);
 
-    // 3) Watcher readiness: redacts in fog, tracks pre-horn, unlit, lit, and LampOff cooldown.
-    let watcher_pos = map_of(DOTA_ID).watchers[9];
-    let (mut srv_w, [rad_w, dire_w]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Watchers))
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::AXE).at(watcher_pos + Vec2::from_ints(120, 0)),
-            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN),
-        ])
-        .build();
-    let mark_w = srv_w.checkpoint();
-    let watcher_ready = |srv: &TestServer, seat: SeatHandle| {
-        srv.view_of(seat)
-            .units()
-            .find(|u| u.kind == UnitKind::Watcher && u.pos.within(watcher_pos, Fixed::from_int(64)))
-            .unwrap()
-            .objective_ready
-    };
-    assert_eq!(watcher_ready(&srv_w, rad_w), locked);
-    assert_eq!(watcher_ready(&srv_w, dire_w), None);
-    srv_w.start_game();
-    let both = Some(ObjectiveReadiness {
-        radiant: true,
-        dire: true,
-    });
-    assert_eq!(watcher_ready(&srv_w, rad_w), both);
-    assert_eq!(watcher_ready(&srv_w, dire_w), None);
-    let rad_watcher = srv_w
-        .find_unit(rad_w, |u| {
-            u.kind == UnitKind::Watcher && u.pos.within(watcher_pos, Fixed::from_int(64))
-        })
-        .unwrap();
-    srv_w.hero(rad_w).attack(rad_watcher);
-    srv_w.wait_until(secs(3.0), "Radiant lights Watcher", |s| {
-        s.view_of(rad_w)
-            .units()
-            .find(|u| u.kind == UnitKind::Watcher && u.pos.within(watcher_pos, Fixed::from_int(64)))
-            .and_then(|u| u.objective_ready)
-            == dire_open
-    });
-    assert_eq!(watcher_ready(&srv_w, dire_w), None);
-    srv_w
-        .hero(dire_w)
-        .at(watcher_pos + Vec2::from_ints(-120, 0));
-    assert_eq!(watcher_ready(&srv_w, dire_w), dire_open);
-    let dire_watcher = srv_w
-        .find_unit(dire_w, |u| {
-            u.kind == UnitKind::Watcher && u.pos.within(watcher_pos, Fixed::from_int(64))
-        })
-        .unwrap();
-    srv_w.hero(dire_w).attack(dire_watcher);
-    srv_w.wait_until(secs(3.0), "Dire extinguishes Watcher", |s| {
-        s.view_of(dire_w)
-            .units()
-            .find(|u| u.kind == UnitKind::Watcher && u.pos.within(watcher_pos, Fixed::from_int(64)))
-            .and_then(|u| u.objective_ready)
-            == locked
-    });
-    assert_eq!(watcher_ready(&srv_w, rad_w), locked);
-    srv_w.assert_all_replay_parity_since(mark_w);
-
-    // 4) Twin Gate (both true) and Underlord Fiend's Gate (team-only true/false) in views & replay.
-    let gate_pos = map_of(DOTA_ID).twin_gates[0].at;
-    let (mut srv_g, [ul, dire_g]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::TwinGates))
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::ABYSSAL_UNDERLORD)
-                .at(Vec2::from_ints(7000, 7000))
-                .level(7)
-                .learn(AbilityId::DARK_PORTAL, 1),
-            SeatSpec::dire(HeroId::AXE),
-        ])
-        .build();
-    let mark_g = srv_g.checkpoint();
-    for s in [ul, dire_g] {
-        assert_eq!(
-            srv_g
-                .view_of(s)
-                .units()
-                .find(
-                    |u| u.kind == UnitKind::TwinGate && u.pos.within(gate_pos, Fixed::from_int(64))
-                )
-                .unwrap()
-                .objective_ready,
-            both
-        );
-    }
-    srv_g.all_vision(true);
-    srv_g
-        .hero(ul)
-        .cast_on(AbilityId::DARK_PORTAL, Vec2::from_ints(9500, 9500))
-        .until_cast();
-    srv_g.wait_until(secs(3.0), "Fiend's Gate spawns", |s| {
-        s.view_of(ul)
-            .units()
-            .any(|u| u.kind == UnitKind::TwinGate && u.team == Team::Radiant)
-    });
-    for s in [ul, dire_g] {
-        assert_eq!(
-            srv_g
-                .view_of(s)
-                .units()
-                .find(|u| u.kind == UnitKind::TwinGate && u.team == Team::Radiant)
-                .unwrap()
-                .objective_ready,
-            rad_open
-        );
-    }
-    srv_g.assert_all_replay_parity_since(mark_g);
+    s.hero(dire).at(offset(pos, 120, 0));
+    let op = obj_near(&s, dire, Uk::Outpost, pos);
+    s.hero(dire).attack(op);
+    wait_obj(&mut s, rad, Uk::Outpost, pos, RAD_READY, secs(8.0));
+    assert_eq!(obj_readiness(&s, dire, Uk::Outpost, pos), RAD_READY);
+    s.assert_all_replay_parity_since(mark);
 }
 
-fn assert_right_clicks(srv: &TestServer, seat: SeatHandle, target: EntityId, expected: Verdict) {
-    for order in [
-        Order::Attack {
-            target: Target::Unit(target),
-        },
-        Order::Move {
-            target: Target::Unit(target),
-        },
-    ] {
+#[test]
+fn objective_readiness_watcher_fog_lighting_and_lamp_off_replay() {
+    let pos = map_of(DOTA_ID).watchers[9];
+    let (mut s, [rad, dire]) = obj_room(
+        ObjectiveKind::Watchers,
+        false,
+        [
+            Seat::rad(HeroId::AXE).at(offset(pos, 120, 0)),
+            Seat::dire(HeroId::CRYSTAL_MAIDEN),
+        ],
+    );
+    let mark = s.checkpoint();
+    assert_obj_pair(&s, rad, dire, Uk::Watcher, pos, LOCKED, None);
+    s.start_game();
+    assert_obj_pair(&s, rad, dire, Uk::Watcher, pos, BOTH_READY, None);
+
+    let rad_w = obj_near(&s, rad, Uk::Watcher, pos);
+    s.hero(rad).attack(rad_w);
+    wait_obj(&mut s, rad, Uk::Watcher, pos, DIRE_READY, secs(3.0));
+    assert_eq!(obj_readiness(&s, dire, Uk::Watcher, pos), None);
+    s.hero(dire).at(offset(pos, -120, 0));
+    assert_eq!(obj_readiness(&s, dire, Uk::Watcher, pos), DIRE_READY);
+    let dire_w = obj_near(&s, dire, Uk::Watcher, pos);
+    s.hero(dire).attack(dire_w);
+    wait_obj(&mut s, dire, Uk::Watcher, pos, LOCKED, secs(3.0));
+    assert_eq!(obj_readiness(&s, rad, Uk::Watcher, pos), LOCKED);
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn objective_readiness_twin_gate_and_fiends_gate_replay() {
+    let gate_pos = map_of(DOTA_ID).twin_gates[0].at;
+    let (mut s, [ul, dire]) = obj_room(
+        ObjectiveKind::TwinGates,
+        false,
+        [
+            Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+                .at(Vec2::from_ints(7000, 7000))
+                .level(7)
+                .learn(Ab::DARK_PORTAL, 1),
+            Seat::dire(HeroId::AXE),
+        ],
+    );
+    let mark = s.checkpoint();
+    for seat in [ul, dire] {
+        assert_eq!(obj_readiness(&s, seat, Uk::TwinGate, gate_pos), BOTH_READY);
+    }
+    s.all_vision(true);
+    s.hero(ul)
+        .cast_on(Ab::DARK_PORTAL, Vec2::from_ints(9500, 9500))
+        .until_cast();
+    let _ = s.wait_spawn(ul, "Fiend's Gate", |u| {
+        u.kind == Uk::TwinGate && u.team == Team::Radiant
+    });
+    for seat in [ul, dire] {
+        let ready = s
+            .view_of(seat)
+            .units()
+            .find(|u| u.kind == Uk::TwinGate && u.team == Team::Radiant)
+            .unwrap()
+            .objective_ready;
+        assert_eq!(ready, RAD_READY);
+    }
+    s.assert_all_replay_parity_since(mark);
+}
+
+fn assert_clicks_as(
+    s: &TestServer,
+    seat: SeatHandle,
+    unit: Option<EntityId>,
+    tgt: EntityId,
+    want: Verdict,
+) {
+    let t = Target::Unit(tgt);
+    for order in [Order::Attack { target: t }, Order::Move { target: t }] {
         assert_eq!(
-            srv.assert_exact_parity(seat, None, order, false),
-            expected,
+            s.assert_exact_parity(seat, unit, order, false),
+            want,
             "{order:?}"
         );
     }
 }
 
-fn dream_coil_leash(srv: &mut TestServer, puck: SeatHandle, victim: SeatHandle, gate: EntityId) {
-    let spot = srv.view(victim).pos;
-    srv.hero(puck).cast_on(AbilityId::DREAM_COIL, spot);
-    srv.wait_until(secs(3.0), "Dream Coil leashes without stun", |s| {
-        for order in [
-            Order::Attack {
-                target: Target::Unit(gate),
-            },
-            Order::Move {
-                target: Target::Unit(gate),
-            },
-        ] {
-            let _ = s.assert_order_parity(victim, None, order);
-        }
-        let u = s.view(victim);
-        u.has_effect(EffectId::DREAM_COIL) && u.statuses.bits & StatusFlags::STUNNED == 0
-    });
+fn assert_legal(s: &TestServer, seat: SeatHandle, tgt: EntityId) {
+    assert_clicks_as(s, seat, None, tgt, Verdict::Legal);
 }
 
-#[test]
-fn objectives_click_legality_parity_watcher_outpost_twin_gate_and_fiends_gate() {
-    let bkb = item_by_key("item_black_king_bar").unwrap();
+fn assert_disabled(s: &TestServer, seat: SeatHandle, tgt: EntityId) {
+    assert_clicks_as(s, seat, None, tgt, Verdict::Illegal(Rj::Disabled));
+}
 
-    // 1) Watcher clicks through lighting, re-clicking lit, extinguishing (LampOff), silence/root/stun.
-    let wat = map_of(DOTA_ID).watchers[4];
-    let (mut srv_w, [rad, dire]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .seats([
-            SeatSpec::radiant(HeroId::SVEN)
-                .at(wat + Vec2::from_ints(120, 0))
-                .level(18)
-                .max_abilities(),
-            SeatSpec::dire(HeroId::PUCK)
-                .at(wat + Vec2::from_ints(-120, 0))
-                .level(18)
-                .max_abilities(),
-        ])
-        .build();
-    srv_w.start_game();
-    for s in [rad, dire] {
-        srv_w.hero(s).cheat(Cheat::Invulnerable { on: true });
-    }
-    let w_rad = srv_w
-        .find_unit(rad, |u| u.kind == UnitKind::Watcher && u.pos == wat)
-        .unwrap();
-    let w_rad_id = srv_w.unit_view(w_rad).id;
-    assert_right_clicks(&srv_w, rad, w_rad_id, Verdict::Legal);
-    srv_w.hero(rad).attack(w_rad);
-    srv_w.wait_until(secs(3.0), "Watcher lit for Radiant", |s| {
-        s.unit_view(w_rad).lit_for == Some(Team::Radiant)
-    });
-    assert_right_clicks(&srv_w, rad, w_rad_id, Verdict::Legal);
-    srv_w.hero(rad).attack(w_rad);
-    srv_w.advance(secs(1.2));
-    assert_eq!(srv_w.view(rad).statuses.bits & StatusFlags::CHANNELLING, 0);
-    let w_dire = srv_w
-        .find_unit(dire, |u| u.kind == UnitKind::Watcher && u.pos == wat)
-        .unwrap();
-    let w_dire_id = srv_w.unit_view(w_dire).id;
-    assert_right_clicks(&srv_w, dire, w_dire_id, Verdict::Legal);
-    srv_w.hero(dire).attack(w_dire);
-    srv_w.wait_until(secs(3.0), "Watcher put out", |s| {
-        let u = s.unit_view(w_dire);
-        u.lit_for.is_none() && u.has_effect(EffectId::LAMP_OFF)
-    });
-    assert_right_clicks(&srv_w, rad, w_rad_id, Verdict::Legal);
-    assert_right_clicks(&srv_w, dire, w_dire_id, Verdict::Legal);
-    for ctrl in [ControlKind::Silence, ControlKind::Root] {
-        srv_w.hero(rad).control(rad, ctrl, secs(3.0));
-        assert_right_clicks(&srv_w, rad, w_rad_id, Verdict::Legal);
-    }
-    srv_w.hero(rad).stun(rad, secs(2.0));
-    assert_right_clicks(
-        &srv_w,
-        rad,
-        w_rad_id,
-        Verdict::Illegal(RejectReason::Disabled),
-    );
-
-    // 2) Outpost clicks while guarded, unlocked after T2 fall, captured by Dire, stunned Radiant.
-    let outpost_pos = map_of(DOTA_ID).outposts[0].at;
-    let (mut srv_o, [rad_o, dire_o]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .seats([
-            SeatSpec::radiant(HeroId::SVEN)
-                .at(outpost_pos + Vec2::from_ints(-150, -150))
-                .level(18),
-            SeatSpec::dire(HeroId::PUCK)
-                .at(outpost_pos + Vec2::from_ints(150, 150))
-                .level(18),
-        ])
-        .build();
-    srv_o.start_game();
-    for s in [rad_o, dire_o] {
-        srv_o.hero(s).cheat(Cheat::Invulnerable { on: true });
-    }
-    let op_dire = srv_o
-        .find_unit(dire_o, |u| {
-            u.kind == UnitKind::Outpost && u.pos == outpost_pos
-        })
-        .unwrap();
-    let op_rad = srv_o
-        .find_unit(rad_o, |u| {
-            u.kind == UnitKind::Outpost && u.pos == outpost_pos
-        })
-        .unwrap();
-    let (op_d_id, op_r_id) = (srv_o.unit_view(op_dire).id, srv_o.unit_view(op_rad).id);
-    assert!(srv_o.unit_view(op_dire).has_effect(EffectId::CAPTURE_GUARD));
-    assert_right_clicks(&srv_o, dire_o, op_d_id, Verdict::Legal);
-    srv_o.hero(dire_o).attack(op_dire);
-    srv_o.advance(secs(2.0));
-    assert_eq!(srv_o.unit_view(op_dire).team, Team::Radiant);
-    let mid_t2_pos = map_of(DOTA_ID)
-        .radiant_towers
-        .iter()
-        .find(|(lane, tier, _)| *lane == rules::LANE_MID && *tier == 2)
-        .unwrap()
-        .2;
-    let t2 = srv_o
-        .find_unit(dire_o, |u| u.kind == UnitKind::Tower && u.pos == mid_t2_pos)
-        .unwrap();
-    srv_o.hero(dire_o).destroy(t2);
-    srv_o.wait_until(secs(1.0), "CaptureGuard clears", |s| {
-        !s.unit_view(op_dire).has_effect(EffectId::CAPTURE_GUARD)
-    });
-    assert_right_clicks(&srv_o, dire_o, op_d_id, Verdict::Legal);
-    srv_o.hero(dire_o).attack(op_dire);
-    srv_o.wait_until(secs(8.0), "Dire captures Outpost", |s| {
-        s.unit_view(op_dire).team == Team::Dire
-    });
-    assert_right_clicks(&srv_o, dire_o, op_d_id, Verdict::Legal);
-    assert_right_clicks(&srv_o, rad_o, op_r_id, Verdict::Legal);
-    srv_o.hero(rad_o).stun(rad_o, secs(2.0));
-    assert_right_clicks(
-        &srv_o,
-        rad_o,
-        op_r_id,
-        Verdict::Illegal(RejectReason::Disabled),
-    );
-    assert_right_clicks(&srv_o, dire_o, op_d_id, Verdict::Legal);
-
-    // 3) Twin Gate clicks: mana, silence, root, stun, warp arrival, Dream Coil leash + BKB dormant.
-    let gate_from = DOTA_TWIN_GATES[1].at;
-    let (mut srv_g, [rad_g, puck_g]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .seats([
-            SeatSpec::radiant(HeroId::SVEN)
-                .at(gate_from + Vec2::from_ints(0, -170))
-                .level(18)
-                .max_abilities()
-                .item(bkb),
-            SeatSpec::dire(HeroId::PUCK)
-                .at(gate_from + Vec2::from_ints(300, -170))
-                .level(18)
-                .max_abilities(),
-        ])
-        .build();
-    srv_g.start_game();
-    let gate = srv_g
-        .find_unit(rad_g, |u| {
-            u.kind == UnitKind::TwinGate && u.pos == gate_from
-        })
-        .unwrap();
-    let gate_id = srv_g.unit_view(gate).id;
-    assert_right_clicks(&srv_g, rad_g, gate_id, Verdict::Legal);
-    srv_g.hero(rad_g).set_pools(100, 0);
-    assert_right_clicks(
-        &srv_g,
-        rad_g,
-        gate_id,
-        Verdict::Illegal(RejectReason::NotEnoughMana),
-    );
-    srv_g.hero(rad_g).refresh_hero(true, true);
-    srv_g
-        .hero(rad_g)
-        .control(rad_g, ControlKind::Silence, secs(3.0));
-    assert_right_clicks(&srv_g, rad_g, gate_id, Verdict::Legal);
-    srv_g
-        .hero(rad_g)
-        .control(rad_g, ControlKind::Root, secs(3.0));
-    assert_right_clicks(
-        &srv_g,
-        rad_g,
-        gate_id,
-        Verdict::Illegal(RejectReason::Disabled),
-    );
-    srv_g.hero(rad_g).stun(rad_g, secs(1.0));
-    assert_right_clicks(
-        &srv_g,
-        rad_g,
-        gate_id,
-        Verdict::Illegal(RejectReason::Disabled),
-    );
-    srv_g.hero(rad_g).clear_modifiers(rad_g);
-
-    // Dream Coil leash refuses Twin Gate; BKB makes leash dormant -> server admits, client Unknown(RootState).
-    dream_coil_leash(&mut srv_g, puck_g, rad_g, gate_id);
-    assert_right_clicks(
-        &srv_g,
-        rad_g,
-        gate_id,
-        Verdict::Illegal(RejectReason::Disabled),
-    );
-    srv_g.hero(rad_g).use_item(bkb);
-    assert!(srv_g.view(rad_g).statuses.bits & StatusFlags::MAGIC_IMMUNE != 0);
-    assert!(srv_g.view(rad_g).has_effect(EffectId::DREAM_COIL));
-    for order in [
-        Order::Attack {
-            target: Target::Unit(gate_id),
-        },
-        Order::Move {
-            target: Target::Unit(gate_id),
-        },
-    ] {
+fn assert_clicks_root_unknown(s: &TestServer, seat: SeatHandle, tgt: EntityId) {
+    let t = Target::Unit(tgt);
+    for order in [Order::Attack { target: t }, Order::Move { target: t }] {
         assert_eq!(
-            srv_g.assert_order_parity(rad_g, None, order),
+            s.assert_order_parity(seat, None, order),
             Verdict::Unknown(UnknownReason::RootState)
         );
     }
-    srv_g.hero(rad_g).clear_modifiers(rad_g);
-    srv_g.hero(rad_g).refresh_hero(true, true);
+}
 
-    // Full Twin Gate warp lands at north-western exit.
-    srv_g.hero(rad_g).attack(gate);
-    srv_g.wait_until(secs(6.0), "Hero warps through Twin Gate", |s| {
-        s.view(rad_g)
-            .pos
-            .within(DOTA_TWIN_GATES[0].exit, Fixed::from_int(200))
-    });
-
-    // 4) Fiend's Gate: 0-mana ally warp, root/stun/Dream Coil refuse, BKB dormant Unknown(RootState),
-    //    courier & enemy follow legally regardless of controls, destroying one endpoint closes both.
-    let mid_fg = Vec2::from_ints(9200, 9200);
-    let (mut srv_f, [ul, ally, foe]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .seats([
-            SeatSpec::radiant(HeroId::ABYSSAL_UNDERLORD)
-                .at(mid_fg)
-                .level(18)
-                .max_abilities(),
-            SeatSpec::radiant(HeroId::SVEN)
-                .at(mid_fg + Vec2::from_ints(300, 0))
-                .level(18)
-                .max_abilities()
-                .item(bkb),
-            SeatSpec::dire(HeroId::PUCK)
-                .at(mid_fg + Vec2::from_ints(600, 0))
-                .level(18)
-                .max_abilities(),
-        ])
-        .build();
-    srv_f.start_game();
-    srv_f.hero(ul).cast(AbilityId::DARK_PORTAL).until_cast();
-    srv_f.wait_until(secs(3.0), "Fiend's Gate pair opens", |s| {
-        s.view_of(ally)
-            .units()
-            .filter(|u| u.kind == UnitKind::TwinGate && u.team == Team::Radiant)
-            .count()
-            == 2
-    });
-    let ally_gates: Vec<EntityId> = srv_f
-        .view_of(ally)
-        .units()
-        .filter(|u| u.kind == UnitKind::TwinGate && u.team == Team::Radiant)
-        .map(|u| u.id)
-        .collect();
-    assert_right_clicks(&srv_f, ally, ally_gates[0], Verdict::Legal);
-    srv_f.hero(ally).set_pools(100, 0);
-    assert_right_clicks(&srv_f, ally, ally_gates[0], Verdict::Legal);
-    srv_f
-        .hero(ally)
-        .control(ally, ControlKind::Silence, secs(3.0));
-    assert_right_clicks(&srv_f, ally, ally_gates[0], Verdict::Legal);
-    srv_f.hero(ally).control(ally, ControlKind::Root, secs(3.0));
-    assert_right_clicks(
-        &srv_f,
-        ally,
-        ally_gates[0],
-        Verdict::Illegal(RejectReason::Disabled),
-    );
-    srv_f.hero(ally).stun(ally, secs(1.0));
-    assert_right_clicks(
-        &srv_f,
-        ally,
-        ally_gates[1],
-        Verdict::Illegal(RejectReason::Disabled),
-    );
-    srv_f.hero(ally).clear_modifiers(ally);
-    srv_f.hero(ally).refresh_hero(true, true);
-
-    dream_coil_leash(&mut srv_f, foe, ally, ally_gates[0]);
-    assert_right_clicks(
-        &srv_f,
-        ally,
-        ally_gates[0],
-        Verdict::Illegal(RejectReason::Disabled),
-    );
-    srv_f.hero(ally).use_item(bkb);
-    for &g in &ally_gates {
-        for order in [
-            Order::Attack {
-                target: Target::Unit(g),
-            },
-            Order::Move {
-                target: Target::Unit(g),
-            },
-        ] {
-            assert_eq!(
-                srv_f.assert_order_parity(ally, None, order),
-                Verdict::Unknown(UnknownReason::RootState)
-            );
+fn dream_coil_leash(s: &mut TestServer, puck: SeatHandle, victim: SeatHandle, gate: EntityId) {
+    let spot = s.view(victim).pos;
+    s.hero(puck).cast_on(Ab::DREAM_COIL, spot);
+    let t = Target::Unit(gate);
+    s.wait_until(secs(3.0), "Dream Coil leashes without stun", |srv| {
+        for order in [Order::Attack { target: t }, Order::Move { target: t }] {
+            let _ = srv.assert_order_parity(victim, None, order);
         }
+        let u = srv.view(victim);
+        u.has_effect(Ef::DREAM_COIL) && !u.is_stunned()
+    });
+}
+
+fn click_seat(team: Team, hero: HeroId, at: Vec2) -> Seat {
+    Seat::new(team, hero).at(at).level(18).max_abilities()
+}
+
+fn click_arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    let (mut s, h) = TestServer::builder().no_creeps().seats(seats).build();
+    s.start_game();
+    (s, h)
+}
+
+#[test]
+fn objectives_click_legality_parity_watcher() {
+    let wat = map_of(DOTA_ID).watchers[4];
+    let (mut s, [rad, dire]) = click_arena([
+        click_seat(Team::Radiant, HeroId::SVEN, offset(wat, 120, 0)),
+        click_seat(Team::Dire, HeroId::PUCK, offset(wat, -120, 0)),
+    ]);
+    for seat in [rad, dire] {
+        s.hero(seat).invulnerable(true);
+    }
+    let w_rad = s.require_unit(rad, |u| u.kind == Uk::Watcher && u.pos == wat);
+    let w_rad_id = s.unit_view(w_rad).id;
+    assert_legal(&s, rad, w_rad_id);
+    s.hero(rad).attack(w_rad);
+    s.wait_until(secs(3.0), "Watcher lit", |s| {
+        s.unit_view(w_rad).lit_for == Some(Team::Radiant)
+    });
+    assert_legal(&s, rad, w_rad_id);
+    s.hero(rad).attack(w_rad);
+    s.advance(secs(1.2));
+    s.expect_no_status(rad, Sf::CHANNELLING);
+
+    let w_dire = s.require_unit(dire, |u| u.kind == Uk::Watcher && u.pos == wat);
+    let w_dire_id = s.unit_view(w_dire).id;
+    assert_legal(&s, dire, w_dire_id);
+    s.hero(dire).attack(w_dire);
+    s.wait_until(secs(3.0), "Watcher put out", |s| {
+        let u = s.unit_view(w_dire);
+        u.lit_for.is_none() && u.has_effect(Ef::LAMP_OFF)
+    });
+    assert_legal(&s, rad, w_rad_id);
+    assert_legal(&s, dire, w_dire_id);
+    for ctrl in [Ck::Silence, Ck::Root] {
+        s.hero(rad).control(rad, ctrl, secs(3.0));
+        assert_legal(&s, rad, w_rad_id);
+    }
+    s.hero(rad).stun(rad, secs(2.0));
+    assert_disabled(&s, rad, w_rad_id);
+}
+
+#[test]
+fn objectives_click_legality_parity_outpost() {
+    let pos = map_of(DOTA_ID).outposts[0].at;
+    let (mut s, [rad, dire]) = click_arena([
+        Seat::rad(HeroId::SVEN)
+            .at(offset(pos, -150, -150))
+            .level(18),
+        Seat::dire(HeroId::PUCK).at(offset(pos, 150, 150)).level(18),
+    ]);
+    for seat in [rad, dire] {
+        s.hero(seat).invulnerable(true);
+    }
+    let op_d = s.require_unit(dire, |u| u.kind == Uk::Outpost && u.pos == pos);
+    let op_r = s.require_unit(rad, |u| u.kind == Uk::Outpost && u.pos == pos);
+    let (op_d_id, op_r_id) = (s.unit_view(op_d).id, s.unit_view(op_r).id);
+    s.expect_effect(op_d, Ef::CAPTURE_GUARD);
+    assert_legal(&s, dire, op_d_id);
+    s.hero(dire).attack(op_d);
+    s.advance(secs(2.0));
+    assert_eq!(s.unit_view(op_d).team, Team::Radiant);
+
+    let t2 = s.tower(dire, Team::Radiant, rules::LANE_MID, 2);
+    s.hero(dire).destroy(t2);
+    s.wait_effect_end(op_d, Ef::CAPTURE_GUARD);
+    assert_legal(&s, dire, op_d_id);
+    s.hero(dire).attack(op_d);
+    s.wait_until(secs(8.0), "Dire captures Outpost", |s| {
+        s.unit_view(op_d).team == Team::Dire
+    });
+    assert_legal(&s, dire, op_d_id);
+    assert_legal(&s, rad, op_r_id);
+    s.hero(rad).stun(rad, secs(2.0));
+    assert_disabled(&s, rad, op_r_id);
+    assert_legal(&s, dire, op_d_id);
+}
+
+#[test]
+fn objectives_click_legality_parity_twin_gate() {
+    let gate_from = DOTA_TWIN_GATES[1].at;
+    let (mut s, [rad, puck]) = click_arena([
+        click_seat(Team::Radiant, HeroId::SVEN, offset(gate_from, 0, -170))
+            .item("item_black_king_bar"),
+        click_seat(Team::Dire, HeroId::PUCK, offset(gate_from, 300, -170)),
+    ]);
+    let gate = s.require_unit(rad, |u| u.kind == Uk::TwinGate && u.pos == gate_from);
+    let gate_id = s.unit_view(gate).id;
+    assert_legal(&s, rad, gate_id);
+    s.hero(rad).set_pools(100, 0);
+    assert_clicks_as(&s, rad, None, gate_id, Verdict::Illegal(Rj::NotEnoughMana));
+    s.hero(rad)
+        .refresh_hero(true, true)
+        .control(rad, Ck::Silence, secs(3.0));
+    assert_legal(&s, rad, gate_id);
+    s.hero(rad).control(rad, Ck::Root, secs(3.0));
+    assert_disabled(&s, rad, gate_id);
+    s.hero(rad).stun(rad, secs(1.0));
+    assert_disabled(&s, rad, gate_id);
+    s.hero(rad).clear_modifiers(rad);
+
+    dream_coil_leash(&mut s, puck, rad, gate_id);
+    assert_disabled(&s, rad, gate_id);
+    s.hero(rad).use_item("item_black_king_bar");
+    s.expect_status(rad, Sf::MAGIC_IMMUNE);
+    s.expect_effect(rad, Ef::DREAM_COIL);
+    assert_clicks_root_unknown(&s, rad, gate_id);
+
+    s.hero(rad)
+        .clear_modifiers(rad)
+        .refresh_hero(true, true)
+        .attack(gate);
+    s.wait_within(rad, DOTA_TWIN_GATES[0].exit, 200);
+}
+
+#[test]
+fn objectives_click_legality_parity_fiends_gate() {
+    let mid_fg = Vec2::from_ints(9200, 9200);
+    let (mut s, [ul, ally, foe]) = click_arena([
+        click_seat(Team::Radiant, HeroId::ABYSSAL_UNDERLORD, mid_fg),
+        click_seat(Team::Radiant, HeroId::SVEN, offset(mid_fg, 300, 0)).item("item_black_king_bar"),
+        click_seat(Team::Dire, HeroId::PUCK, offset(mid_fg, 600, 0)),
+    ]);
+    s.hero(ul).cast(Ab::DARK_PORTAL).until_cast();
+    let rad_gates = |srv: &TestServer, seat| -> Vec<EntityId> {
+        srv.find_units(seat, |u| u.kind == Uk::TwinGate && u.team == Team::Radiant)
+            .into_iter()
+            .map(|h| srv.unit_view(h).id)
+            .collect()
+    };
+    s.wait_until(secs(3.0), "Fiend's Gate pair opens", |srv| {
+        rad_gates(srv, ally).len() == 2
+    });
+    let ally_gates = rad_gates(&s, ally);
+    assert_legal(&s, ally, ally_gates[0]);
+    s.hero(ally).set_pools(100, 0);
+    assert_legal(&s, ally, ally_gates[0]);
+    s.hero(ally).control(ally, Ck::Silence, secs(3.0));
+    assert_legal(&s, ally, ally_gates[0]);
+    s.hero(ally).control(ally, Ck::Root, secs(3.0));
+    assert_disabled(&s, ally, ally_gates[0]);
+    s.hero(ally).stun(ally, secs(1.0));
+    assert_disabled(&s, ally, ally_gates[1]);
+    s.hero(ally).clear_modifiers(ally).refresh_hero(true, true);
+
+    dream_coil_leash(&mut s, foe, ally, ally_gates[0]);
+    assert_disabled(&s, ally, ally_gates[0]);
+    s.hero(ally).use_item("item_black_king_bar");
+    for &g in &ally_gates {
+        assert_clicks_root_unknown(&s, ally, g);
     }
 
-    // Courier & enemy hero only follow Fiend's Gate (always Legal).
-    let cour = srv_f.courier_unit(ally);
-    let cour_id = srv_f.unit_view(cour).id;
-    for order in [
-        Order::Attack {
-            target: Target::Unit(ally_gates[0]),
-        },
-        Order::Move {
-            target: Target::Unit(ally_gates[0]),
-        },
-    ] {
-        assert_eq!(
-            srv_f.assert_exact_parity(ally, Some(cour_id), order, false),
-            Verdict::Legal
-        );
-    }
-    srv_f.hero(ally).control(cour, ControlKind::Root, secs(3.0));
-    for order in [
-        Order::Attack {
-            target: Target::Unit(ally_gates[0]),
-        },
-        Order::Move {
-            target: Target::Unit(ally_gates[0]),
-        },
-    ] {
-        assert_eq!(
-            srv_f.assert_exact_parity(ally, Some(cour_id), order, false),
-            Verdict::Legal
-        );
-    }
-    let foe_gates: Vec<EntityId> = srv_f
-        .view_of(foe)
-        .units()
-        .filter(|u| u.kind == UnitKind::TwinGate && u.team == Team::Radiant)
-        .map(|u| u.id)
-        .collect();
+    let cour = s.courier_unit(ally);
+    let cour_id = s.unit_view(cour).id;
+    assert_clicks_as(&s, ally, Some(cour_id), ally_gates[0], Verdict::Legal);
+    s.hero(ally).control(cour, Ck::Root, secs(3.0));
+    assert_clicks_as(&s, ally, Some(cour_id), ally_gates[0], Verdict::Legal);
+
+    let foe_gates = rad_gates(&s, foe);
     assert_eq!(foe_gates.len(), 2);
-    srv_f.hero(foe).set_pools(100, 0);
-    srv_f.hero(foe).control(foe, ControlKind::Root, secs(3.0));
-    assert_right_clicks(&srv_f, foe, foe_gates[0], Verdict::Legal);
-    srv_f.hero(foe).stun(foe, secs(1.0));
-    assert_right_clicks(&srv_f, foe, foe_gates[1], Verdict::Legal);
+    s.hero(foe)
+        .set_pools(100, 0)
+        .control(foe, Ck::Root, secs(3.0));
+    assert_legal(&s, foe, foe_gates[0]);
+    s.hero(foe).stun(foe, secs(1.0));
+    assert_legal(&s, foe, foe_gates[1]);
 
-    // Destroying one endpoint closes both immediately.
-    let ul_gate = srv_f
-        .find_unit(ul, |u| {
-            u.kind == UnitKind::TwinGate && u.team == Team::Radiant
-        })
-        .unwrap();
-    srv_f.hero(ul).destroy(ul_gate);
-    for s in [ul, ally, foe] {
-        assert!(
-            srv_f
-                .view_of(s)
-                .units()
-                .all(|u| !(u.kind == UnitKind::TwinGate && u.team == Team::Radiant))
-        );
+    let ul_gate = s.require_unit(ul, |u| u.kind == Uk::TwinGate && u.team == Team::Radiant);
+    s.hero(ul).destroy(ul_gate);
+    for seat in [ul, ally, foe] {
+        assert!(rad_gates(&s, seat).is_empty());
     }
 }
 
-type JumpTold = (
-    Option<Vec2>,
-    Option<Vec2>,
-    RelocationCause,
-    Option<Inflictor>,
-);
+// =========================================================================
+// 5. Position Discontinuities (Blinks, TP, Swap, Glimpse, Fog, Dashes)
+// =========================================================================
 
-fn jumps_for(srv: &TestServer, seat: SeatHandle) -> Vec<(EntityId, JumpTold)> {
-    srv.events_for(seat)
-        .raw()
-        .iter()
-        .map(|ev| &ev.kind)
-        .filter_map(|e| match *e {
+type JumpTold = (Option<Vec2>, Option<Vec2>, Rc, Option<Inflictor>);
+
+fn jumps_for(s: &TestServer, seat: SeatHandle) -> Vec<(EntityId, JumpTold)> {
+    s.events_for(seat)
+        .all()
+        .filter_map(|ev| match ev.kind {
             EventKind::PositionDiscontinuity {
                 entity,
                 from,
@@ -1732,8 +1253,8 @@ fn jumps_for(srv: &TestServer, seat: SeatHandle) -> Vec<(EntityId, JumpTold)> {
         .collect()
 }
 
-fn wait_jump(srv: &mut TestServer, seat: SeatHandle) {
-    srv.wait_until(secs(4.0), "PositionDiscontinuity emitted", |s| {
+fn wait_jump(s: &mut TestServer, seat: SeatHandle) {
+    s.wait_until(secs(4.0), "PositionDiscontinuity emitted", |s| {
         !jumps_for(s, seat).is_empty()
     });
 }
@@ -1744,407 +1265,363 @@ fn jump_duel(
     all_vision: bool,
     replay: bool,
 ) -> (TestServer, [SeatHandle; 2]) {
-    let mut b = TestServer::builder()
-        .map(DOTA_ID)
-        .preset(RulePreset::SoloMid)
-        .no_creeps()
-        .all_vision(all_vision)
-        .day();
+    let mut b = TestServer::arena([
+        Seat::rad(heroes[0]).at(MID).level(18).max_abilities(),
+        Seat::dire(heroes[1])
+            .at(offset(MID, apart * 7 / 10, apart * 7 / 10))
+            .level(18)
+            .max_abilities(),
+    ])
+    .preset(RulePreset::SoloMid)
+    .all_vision(all_vision)
+    .day();
     if replay {
         b = b.with_replay_parity();
     }
-    let (mut srv, seats) = b
-        .seats([
-            SeatSpec::radiant(heroes[0])
-                .at(MID)
-                .level(18)
-                .max_abilities(),
-            SeatSpec::dire(heroes[1])
-                .at(MID + Vec2::from_ints(apart * 7 / 10, apart * 7 / 10))
-                .level(18)
-                .max_abilities(),
-        ])
-        .build();
-    srv.clear_events();
-    (srv, seats)
+    let (mut s, seats) = b.build();
+    s.clear_events();
+    (s, seats)
 }
 
+const DAGGER_INF: Option<Inflictor> = Some(Inflictor::Item(ItemId::BLINK_DAGGER));
+
 #[test]
-fn position_jumps_blinks_tp_swap_glimpse_placed_fog_replay_and_zero_for_dashes() {
-    const DAGGER: Option<Inflictor> = Some(Inflictor::Item(ItemId::BLINK_DAGGER));
+fn position_jumps_blink_dagger_and_ability_blinks() {
+    let (mut s, [own, _]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 4000, true, false);
+    s.hero(own).item(ItemId::BLINK_DAGGER);
+    s.clear_events();
+    let from = s.view(own).pos;
+    s.hero(own)
+        .use_item_on(ItemId::BLINK_DAGGER, offset(from, 0, 900));
+    wait_jump(&mut s, own);
+    let landed = s.view(own).pos;
+    assert_eq!(
+        jumps_for(&s, own),
+        [(
+            s.view(own).id,
+            (Some(from), Some(landed), Rc::Blink, DAGGER_INF)
+        )]
+    );
+    s.events_for(own)
+        .item_uses()
+        .item(ItemId::BLINK_DAGGER)
+        .assert_any();
 
-    // 1) Blink Dagger (long & short 40-unit hop) emits Blink + ItemUsed.
-    let (mut srv, [own, _]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 4000, true, false);
-    srv.hero(own).item(ItemId::BLINK_DAGGER);
-    srv.clear_events();
-    let from = srv.view(own).pos;
-    srv.hero(own)
-        .use_item_on(ItemId::BLINK_DAGGER, from + Vec2::from_ints(0, 900));
-    wait_jump(&mut srv, own);
-    let landed = srv.view(own).pos;
-    let jumps = jumps_for(&srv, own);
-    assert_eq!(jumps.len(), 1);
-    assert_eq!(jumps[0].0, srv.view(own).id);
+    s.hero(own).refresh();
+    s.clear_events();
+    let sf = s.view(own).pos;
+    s.hero(own)
+        .use_item_on(ItemId::BLINK_DAGGER, offset(sf, 40, 0));
+    wait_jump(&mut s, own);
+    let sl = s.view(own).pos;
+    assert_ne!(sl, sf);
     assert_eq!(
-        jumps[0].1,
-        (Some(from), Some(landed), RelocationCause::Blink, DAGGER)
-    );
-    assert!(
-        srv.events_for(own)
-            .raw()
-            .iter()
-            .map(|ev| &ev.kind)
-            .any(|e| matches!(
-                e,
-                EventKind::ItemUsed {
-                    item: ItemId::BLINK_DAGGER,
-                    ..
-                }
-            ))
-    );
-    srv.hero(own).refresh();
-    srv.clear_events();
-    let short_from = srv.view(own).pos;
-    srv.hero(own)
-        .use_item_on(ItemId::BLINK_DAGGER, short_from + Vec2::from_ints(40, 0));
-    wait_jump(&mut srv, own);
-    let short_landed = srv.view(own).pos;
-    assert_ne!(short_landed, short_from);
-    assert_eq!(
-        jumps_for(&srv, own)[0].1,
-        (
-            Some(short_from),
-            Some(short_landed),
-            RelocationCause::Blink,
-            DAGGER
-        )
+        jumps_for(&s, own)[0].1,
+        (Some(sf), Some(sl), Rc::Blink, DAGGER_INF)
     );
 
-    // 2) Instant ability blinks (AM Blink, PA Phantom Strike, Puck Waning Rift, SK Burrowstrike).
-    for (hero, ability, ahead) in [
-        (HeroId::ANTIMAGE, AbilityId::ANTIMAGE_BLINK, 700),
-        (HeroId::PUCK, AbilityId::WANING_RIFT, 80),
-        (HeroId::SAND_KING, AbilityId::BURROWSTRIKE, 350),
+    for (hero, ab, ahead) in [
+        (HeroId::ANTIMAGE, Ab::ANTIMAGE_BLINK, 700),
+        (HeroId::PUCK, Ab::WANING_RIFT, 80),
+        (HeroId::SAND_KING, Ab::BURROWSTRIKE, 350),
     ] {
         let (mut s, [c, _]) = jump_duel([hero, HeroId::AXE], 4000, true, false);
         let f = s.view(c).pos;
         s.hero(c)
-            .cast_on(ability, f + Vec2::from_ints(ahead * 7 / 10, ahead * 7 / 10));
+            .cast_on(ab, offset(f, ahead * 7 / 10, ahead * 7 / 10));
         wait_jump(&mut s, c);
         let l = s.view(c).pos;
         assert_ne!(l, f);
         assert_eq!(
             jumps_for(&s, c)[0].1,
-            (
-                Some(f),
-                Some(l),
-                RelocationCause::Blink,
-                Some(Inflictor::Ability(ability))
-            )
+            (Some(f), Some(l), Rc::Blink, Some(Inflictor::Ability(ab)))
         );
     }
-    let (mut s_pa, [pa, axe_pa]) =
-        jump_duel([HeroId::PHANTOM_ASSASSIN, HeroId::AXE], 900, true, false);
-    s_pa.hero(pa).cast_on(AbilityId::PHANTOM_STRIKE, axe_pa);
-    wait_jump(&mut s_pa, pa);
-    let pa_l = s_pa.view(pa).pos;
-    let pa_j: Vec<_> = jumps_for(&s_pa, pa)
+
+    let (mut s, [pa, axe]) = jump_duel([HeroId::PHANTOM_ASSASSIN, HeroId::AXE], 900, true, false);
+    s.hero(pa).cast_on(Ab::PHANTOM_STRIKE, axe);
+    wait_jump(&mut s, pa);
+    let pa_l = s.view(pa).pos;
+    let pa_j: Vec<_> = jumps_for(&s, pa)
         .into_iter()
-        .filter(|(e, _)| *e == s_pa.view(pa).id)
+        .filter(|(e, _)| *e == s.view(pa).id)
         .collect();
     assert_eq!(pa_j.len(), 1);
-    assert_eq!(pa_j[0].1.1, Some(pa_l));
-    assert_eq!(pa_j[0].1.2, RelocationCause::Blink);
     assert_eq!(
-        pa_j[0].1.3,
-        Some(Inflictor::Ability(AbilityId::PHANTOM_STRIKE))
+        (pa_j[0].1.1, pa_j[0].1.2, pa_j[0].1.3),
+        (
+            Some(pa_l),
+            Rc::Blink,
+            Some(Inflictor::Ability(Ab::PHANTOM_STRIKE))
+        )
     );
+}
 
-    // 3) TP Scroll: no jump while channeling, Teleport jump landing at teleports[0].destination.
-    let (mut s_tp, [pudge_tp, _]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 4000, true, false);
-    let tp_from = s_tp.view(pudge_tp).pos;
-    s_tp.hero(pudge_tp)
-        .item(ItemId::TOWN_PORTAL_SCROLL)
-        .refresh();
-    s_tp.clear_events();
-    s_tp.hero(pudge_tp).order(Order::Use {
+#[test]
+fn position_jumps_tp_scroll_and_cheat_placed() {
+    let (mut s, [pudge, _]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 4000, true, false);
+    let from = s.view(pudge).pos;
+    s.hero(pudge).item(ItemId::TOWN_PORTAL_SCROLL).refresh();
+    s.clear_events();
+    let tp_use = Order::Use {
         slot: ItemSlot::TOWN_PORTAL,
         target: Target::None,
+    };
+    s.hero(pudge).order(tp_use);
+    s.wait_until(secs(1.0), "TP channel starts", |s| {
+        !s.view_of(pudge).teleports.is_empty()
     });
-    s_tp.wait_until(secs(1.0), "TP channel starts", |s| {
-        !s.view_of(pudge_tp).as_view().teleports.is_empty()
-    });
-    let dest = s_tp.view_of(pudge_tp).as_view().teleports[0].destination;
-    assert!(jumps_for(&s_tp, pudge_tp).is_empty());
-    wait_jump(&mut s_tp, pudge_tp);
-    let tp_landed = s_tp.view(pudge_tp).pos;
-    assert_eq!(tp_landed, dest);
+    let dest = s.view_of(pudge).teleports[0].destination;
+    assert!(jumps_for(&s, pudge).is_empty());
+    wait_jump(&mut s, pudge);
+    let landed = s.view(pudge).pos;
+    assert_eq!(landed, dest);
     assert_eq!(
-        jumps_for(&s_tp, pudge_tp)[0].1,
+        jumps_for(&s, pudge)[0].1,
         (
-            Some(tp_from),
-            Some(tp_landed),
-            RelocationCause::Teleport,
+            Some(from),
+            Some(landed),
+            Rc::Teleport,
             Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL))
         )
     );
 
-    // 4) Nether Swap (2 Swap jumps exchanging places), Disruptor Glimpse (Forced), Cheat::Teleport (Placed).
-    let (mut s_vs, [vs, axe_vs]) =
-        jump_duel([HeroId::VENGEFUL_SPIRIT, HeroId::AXE], 700, true, false);
-    s_vs.hero(vs).cast_on(AbilityId::NETHER_SWAP, axe_vs);
-    wait_jump(&mut s_vs, vs);
-    let sw = jumps_for(&s_vs, vs);
+    let (mut s, [p, _]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 4000, true, false);
+    let pl_from = s.view(p).pos;
+    s.hero(p).at(offset(MID, 0, 1200));
+    let pl_j = jumps_for(&s, p);
+    assert_eq!(pl_j.len(), 1);
+    assert_eq!(
+        (pl_j[0].1.0, pl_j[0].1.2, pl_j[0].1.3),
+        (Some(pl_from), Rc::Placed, None)
+    );
+}
+
+#[test]
+fn position_jumps_nether_swap_and_glimpse() {
+    let (mut s, [vs, axe]) = jump_duel([HeroId::VENGEFUL_SPIRIT, HeroId::AXE], 700, true, false);
+    s.hero(vs).cast_on(Ab::NETHER_SWAP, axe);
+    wait_jump(&mut s, vs);
+    let sw = jumps_for(&s, vs);
     assert_eq!(sw.len(), 2);
     assert_eq!((sw[0].1.1, sw[1].1.1), (sw[1].1.0, sw[0].1.0));
     for (_, j) in &sw {
         assert_eq!(
             (j.2, j.3),
-            (
-                RelocationCause::Swap,
-                Some(Inflictor::Ability(AbilityId::NETHER_SWAP))
-            )
+            (Rc::Swap, Some(Inflictor::Ability(Ab::NETHER_SWAP)))
         );
     }
 
-    let (mut s_gl, [dis, axe_gl]) = jump_duel([HeroId::DISRUPTOR, HeroId::AXE], 600, true, false);
-    s_gl.hero(axe_gl).move_to(MID + Vec2::from_ints(1500, 0));
-    s_gl.advance(secs(3.3));
-    s_gl.clear_events();
-    s_gl.hero(dis).cast_on(AbilityId::GLIMPSE, axe_gl);
-    wait_jump(&mut s_gl, dis);
-    let gl_j = jumps_for(&s_gl, dis);
+    let (mut s, [dis, axe]) = jump_duel([HeroId::DISRUPTOR, HeroId::AXE], 600, true, false);
+    s.hero(axe).move_to(offset(MID, 1500, 0));
+    s.advance(secs(3.3));
+    s.clear_events();
+    s.hero(dis).cast_on(Ab::GLIMPSE, axe);
+    wait_jump(&mut s, dis);
+    let gl_j = jumps_for(&s, dis);
     assert_eq!(gl_j.len(), 1);
-    assert_eq!(gl_j[0].1.2, RelocationCause::Forced);
-    assert_eq!(gl_j[0].1.3, Some(Inflictor::Ability(AbilityId::GLIMPSE)));
-    assert_eq!(jumps_for(&s_gl, axe_gl)[0].1, gl_j[0].1);
-
-    let (mut s_pl, [p_pl, _]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 4000, true, false);
-    let pl_from = s_pl.view(p_pl).pos;
-    s_pl.hero(p_pl).at(MID + Vec2::from_ints(0, 1200));
-    let pl_j = jumps_for(&s_pl, p_pl);
-    assert_eq!(pl_j.len(), 1);
-    assert_eq!(pl_j[0].1.0, Some(pl_from));
-    assert_eq!(pl_j[0].1.2, RelocationCause::Placed);
-    assert_eq!(pl_j[0].1.3, None);
-
-    // 5) Fog redaction & replay parity: blink out of sight (Some(from), None), blink into sight (None, Some(to)),
-    //    and blink wholly in fog (0 enemy jumps).
-    let (mut s_f1, [p_f1, a_f1]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 1400, false, true);
-    let mark_f1 = s_f1.checkpoint();
-    s_f1.hero(p_f1).item(ItemId::BLINK_DAGGER);
-    s_f1.clear_events();
-    let start_f1 = s_f1.view(p_f1).pos;
-    assert!(s_f1.view_of(a_f1).seat_hero(p_f1).is_some());
-    s_f1.hero(p_f1)
-        .use_item_on(ItemId::BLINK_DAGGER, start_f1 - Vec2::from_ints(850, 850));
-    wait_jump(&mut s_f1, p_f1);
-    assert!(s_f1.view_of(a_f1).seat_hero(p_f1).is_none());
     assert_eq!(
-        jumps_for(&s_f1, a_f1)[0].1,
-        (Some(start_f1), None, RelocationCause::Blink, DAGGER)
+        (gl_j[0].1.2, gl_j[0].1.3),
+        (Rc::Forced, Some(Inflictor::Ability(Ab::GLIMPSE)))
     );
-    s_f1.clear_events();
-    s_f1.hero(p_f1).refresh();
-    s_f1.hero(p_f1).use_item_on(ItemId::BLINK_DAGGER, start_f1);
-    wait_jump(&mut s_f1, a_f1);
-    let arrived = s_f1.view(p_f1).pos;
+    assert_eq!(jumps_for(&s, axe)[0].1, gl_j[0].1);
+}
+
+#[test]
+fn position_jumps_fog_redaction_and_replay_parity() {
+    let (mut s, [p, a]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 1400, false, true);
+    let mark = s.checkpoint();
+    s.hero(p).item(ItemId::BLINK_DAGGER);
+    s.clear_events();
+    let start = s.view(p).pos;
+    assert!(s.can_see(a, p));
+    s.hero(p)
+        .use_item_on(ItemId::BLINK_DAGGER, offset(start, -850, -850));
+    wait_jump(&mut s, p);
+    assert!(!s.can_see(a, p));
     assert_eq!(
-        jumps_for(&s_f1, a_f1)[0].1,
-        (None, Some(arrived), RelocationCause::Blink, DAGGER)
+        jumps_for(&s, a)[0].1,
+        (Some(start), None, Rc::Blink, DAGGER_INF)
     );
-    s_f1.assert_all_replay_parity_since(mark_f1);
 
-    let (mut s_f2, [p_f2, a_f2]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 6000, false, true);
-    let mark_f2 = s_f2.checkpoint();
-    s_f2.hero(p_f2).item(ItemId::BLINK_DAGGER);
-    s_f2.clear_events();
-    let start_f2 = s_f2.view(p_f2).pos;
-    assert!(s_f2.view_of(a_f2).seat_hero(p_f2).is_none());
-    s_f2.hero(p_f2)
-        .use_item_on(ItemId::BLINK_DAGGER, start_f2 + Vec2::from_ints(0, 1000));
-    wait_jump(&mut s_f2, p_f2);
-    assert_eq!(jumps_for(&s_f2, p_f2).len(), 1);
-    assert!(jumps_for(&s_f2, a_f2).is_empty());
-    s_f2.assert_all_replay_parity_since(mark_f2);
-
-    // 6) Walking, Force Staff, and 10 step-by-step dashes/charges/leaps produce ZERO PositionDiscontinuity.
-    let (mut s_walk, [w_p, w_a]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 4000, true, false);
-    let w_start = s_walk.view(w_p).pos;
-    s_walk
-        .hero(w_p)
-        .move_to(w_start + Vec2::from_ints(0, -1500));
-    s_walk.advance(secs(4.0));
-    assert!(
-        s_walk.view(w_p).pos.distance_squared(w_start)
-            > i64::from(Fixed::from_int(800).to_int().pow(2))
+    s.clear_events();
+    s.hero(p).refresh().use_item_on(ItemId::BLINK_DAGGER, start);
+    wait_jump(&mut s, a);
+    let arrived = s.view(p).pos;
+    assert_eq!(
+        jumps_for(&s, a)[0].1,
+        (None, Some(arrived), Rc::Blink, DAGGER_INF)
     );
-    s_walk.hero(w_a).item(ItemId::FORCE_STAFF);
-    let fs_before = s_walk.view(w_a).pos;
-    s_walk.hero(w_a).use_item_on(ItemId::FORCE_STAFF, w_a);
-    s_walk.advance(secs(1.4));
-    assert!(!s_walk.view(w_a).pos.within(fs_before, Fixed::from_int(400)));
-    assert!(jumps_for(&s_walk, w_p).is_empty());
-    assert!(jumps_for(&s_walk, w_a).is_empty());
+    s.assert_all_replay_parity_since(mark);
 
+    let (mut s, [p, a]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 6000, false, true);
+    let mark = s.checkpoint();
+    s.hero(p).item(ItemId::BLINK_DAGGER);
+    s.clear_events();
+    let start = s.view(p).pos;
+    assert!(!s.can_see(a, p));
+    s.hero(p)
+        .use_item_on(ItemId::BLINK_DAGGER, offset(start, 0, 1000));
+    wait_jump(&mut s, p);
+    assert_eq!(jumps_for(&s, p).len(), 1);
+    assert!(jumps_for(&s, a).is_empty());
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn position_jumps_zero_for_walking_and_force_staff() {
+    let (mut s, [p, a]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 4000, true, false);
+    let w_start = s.view(p).pos;
+    s.hero(p).move_to(offset(w_start, 0, -1500));
+    s.advance(secs(4.0));
+    assert!(!s.view(p).pos.within(w_start, Fixed::from_int(800)));
+
+    s.hero(a).item(ItemId::FORCE_STAFF);
+    let fs_before = s.view(a).pos;
+    s.hero(a).use_item_on(ItemId::FORCE_STAFF, a);
+    s.advance(secs(1.4));
+    assert!(!s.view(a).pos.within(fs_before, Fixed::from_int(400)));
+    assert!(jumps_for(&s, p).is_empty() && jumps_for(&s, a).is_empty());
+}
+
+#[test]
+fn position_jumps_zero_for_ten_hero_dashes_charges_and_leaps() {
     #[derive(Clone, Copy)]
     enum DashAim {
         Foe,
         None,
         Ahead(i32),
     }
-    for (hero, ability, aim) in [
-        (
-            HeroId::SPIRIT_BREAKER,
-            AbilityId::CHARGE_OF_DARKNESS,
-            DashAim::Foe,
-        ),
+    for (hero, ab, aim) in [
+        (HeroId::SPIRIT_BREAKER, Ab::CHARGE_OF_DARKNESS, DashAim::Foe),
         (
             HeroId::STORM_SPIRIT,
-            AbilityId::BALL_LIGHTNING,
+            Ab::BALL_LIGHTNING,
             DashAim::Ahead(1500),
         ),
-        (
-            HeroId::PRIMAL_BEAST,
-            AbilityId::ONSLAUGHT,
-            DashAim::Ahead(1000),
-        ),
-        (HeroId::MORPHLING, AbilityId::WAVEFORM, DashAim::Ahead(900)),
-        (
-            HeroId::FACELESS_VOID,
-            AbilityId::TIME_WALK,
-            DashAim::Ahead(600),
-        ),
-        (HeroId::SLARK, AbilityId::POUNCE, DashAim::None),
-        (HeroId::MIRANA, AbilityId::LEAP, DashAim::None),
-        (HeroId::MAGNATAUR, AbilityId::SKEWER, DashAim::Ahead(900)),
+        (HeroId::PRIMAL_BEAST, Ab::ONSLAUGHT, DashAim::Ahead(1000)),
+        (HeroId::MORPHLING, Ab::WAVEFORM, DashAim::Ahead(900)),
+        (HeroId::FACELESS_VOID, Ab::TIME_WALK, DashAim::Ahead(600)),
+        (HeroId::SLARK, Ab::POUNCE, DashAim::None),
+        (HeroId::MIRANA, Ab::LEAP, DashAim::None),
+        (HeroId::MAGNATAUR, Ab::SKEWER, DashAim::Ahead(900)),
         (
             HeroId::EARTH_SPIRIT,
-            AbilityId::ROLLING_BOULDER,
+            Ab::ROLLING_BOULDER,
             DashAim::Ahead(900),
         ),
-        (HeroId::TUSK, AbilityId::SNOWBALL, DashAim::Foe),
+        (HeroId::TUSK, Ab::SNOWBALL, DashAim::Foe),
     ] {
-        let (mut sd, [c, d]) = jump_duel([hero, HeroId::AXE], 1300, true, false);
-        let st = sd.view(c).pos;
+        let (mut s, [c, d]) = jump_duel([hero, HeroId::AXE], 1300, true, false);
+        let st = s.view(c).pos;
         match aim {
             DashAim::Foe => {
-                sd.hero(c).cast_on(ability, d);
+                s.hero(c).cast_on(ab, d);
             }
             DashAim::None => {
-                sd.hero(c).cast(ability);
+                s.hero(c).cast(ab);
             }
             DashAim::Ahead(dist) => {
-                sd.hero(c)
-                    .cast_on(ability, st + Vec2::from_ints(dist * 7 / 10, dist * 7 / 10));
+                s.hero(c)
+                    .cast_on(ab, offset(st, dist * 7 / 10, dist * 7 / 10));
             }
         }
-        let mut far = 0i64;
-        let t0 = sd.game_time();
-        while sd.game_time() - t0 < secs(4.0) {
-            sd.advance(ms(100));
-            far = far.max(i64::from(st.x.to_int() - sd.view(c).pos.x.to_int()).abs());
+        let (mut far, t0) = (0i64, s.game_time());
+        while s.game_time() - t0 < secs(4.0) {
+            s.advance(ms(100));
+            far = far.max(i64::from(st.x.to_int() - s.view(c).pos.x.to_int()).abs());
         }
-        assert!(far > 200, "{hero:?} {ability:?} moved {far}");
-        assert!(jumps_for(&sd, c).is_empty(), "{hero:?} {ability:?}");
+        assert!(far > 200, "{hero:?} {ab:?} moved {far}");
+        assert!(jumps_for(&s, c).is_empty(), "{hero:?} {ab:?}");
     }
 }
 
+// =========================================================================
+// 6. Summon Lifetimes, Permanent Companions & Illusion Disclosure
+// =========================================================================
+
 fn summon_arena(hero: HeroId, replay: bool) -> (TestServer, [SeatHandle; 2]) {
-    let mut b = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .all_vision(true)
-        .immortal_heroes(true)
-        .immortal_structures(true)
-        .with_spectator();
+    let mut b = TestServer::arena([
+        Seat::rad(hero).level(30).max_abilities().refresh(),
+        Seat::dire(HeroId::AXE).east(450),
+    ])
+    .immortal_heroes(true)
+    .with_spectator();
     if replay {
         b = b.with_replay_parity();
     }
-    let (mut srv, [own, foe]) = b
-        .seats([
-            SeatSpec::radiant(hero)
-                .at(ARENA_WEST)
-                .level(30)
-                .max_abilities()
-                .refresh(),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(450, 0)),
-        ])
-        .build();
-    srv.hero(own).stun(foe, secs(60.0));
-    srv.hero(own).refresh();
-    (srv, [own, foe])
+    let (mut s, [own, foe]) = b.build();
+    s.hero(own).stun(foe, secs(60.0)).refresh();
+    (s, [own, foe])
 }
 
-fn timed_clocks(srv: &TestServer, seat: SeatHandle, ability: AbilityId) -> Vec<(u32, u32)> {
-    let mut out = Vec::new();
-    for u in srv.view_of(seat).units() {
-        for e in &u.effects {
-            if e.id == EffectId::TIMED_LIFE && e.inflictor == Some(Inflictor::Ability(ability)) {
-                out.push((e.ticks_left.unwrap(), e.ticks_total.unwrap()));
-            }
-        }
-    }
-    out
+fn timed_clocks(s: &TestServer, seat: SeatHandle, ab: Ab) -> Vec<(u32, u32)> {
+    s.view_of(seat)
+        .as_view()
+        .units
+        .iter()
+        .flat_map(|u| u.effects.iter())
+        .filter(|e| e.id == Ef::TIMED_LIFE && e.inflictor == Some(Inflictor::Ability(ab)))
+        .map(|e| (e.ticks_left.unwrap(), e.ticks_total.unwrap()))
+        .collect()
 }
 
 fn assert_summon_expiry(
-    srv: &mut TestServer,
+    s: &mut TestServer,
     own: SeatHandle,
     foe: SeatHandle,
-    ability: AbilityId,
-    expected_total: u32,
+    ab: Ab,
+    total: u32,
     count: usize,
 ) {
-    srv.wait_until(secs(4.0), "summon TIMED_LIFE appears", |s| {
-        !timed_clocks(s, own, ability).is_empty()
+    s.wait_until(secs(4.0), "summon TIMED_LIFE appears", |srv| {
+        !timed_clocks(srv, own, ab).is_empty()
     });
-    let initial = timed_clocks(srv, own, ability);
+    let initial = timed_clocks(s, own, ab);
     assert_eq!(initial.len(), count);
-    for &(left, total) in &initial {
-        assert_eq!(total, expected_total);
-        assert!(left <= expected_total && left + 3 >= expected_total);
+    for &(left, t) in &initial {
+        assert_eq!(t, total);
+        assert!(left <= total && left + 3 >= total);
     }
-    let enemy_clocks = timed_clocks(srv, foe, ability);
-    assert!(!enemy_clocks.is_empty());
-    assert!(enemy_clocks.iter().all(|&(_, t)| t == expected_total));
+    let enemy = timed_clocks(s, foe, ab);
+    assert!(!enemy.is_empty() && enemy.iter().all(|&(_, t)| t == total));
 
-    let ids: Vec<EntityId> = srv
+    let ids: Vec<EntityId> = s
         .view_of(own)
         .units()
         .filter(|u| {
-            u.effects.iter().any(|e| {
-                e.id == EffectId::TIMED_LIFE && e.inflictor == Some(Inflictor::Ability(ability))
-            })
+            u.effects
+                .iter()
+                .any(|e| e.id == Ef::TIMED_LIFE && e.inflictor == Some(Inflictor::Ability(ab)))
         })
         .map(|u| {
             assert!(!u.is_illusion);
             u.id
         })
         .collect();
-    // Still alive 0.5s before expiry, gone right after expiry.
-    let dur_secs = f64::from(expected_total) / 30.0;
-    srv.advance(secs(dur_secs - 0.5));
-    assert_eq!(timed_clocks(srv, own, ability).len(), count);
-    srv.wait_until(secs(1.5), "summons expire on schedule", |s| {
-        ids.iter().all(|&id| s.view_of(own).unit(id).is_none())
+    s.advance(secs(f64::from(total) / 30.0 - 0.5));
+    assert_eq!(timed_clocks(s, own, ab).len(), count);
+    s.wait_until(secs(1.5), "summons expire on schedule", |srv| {
+        ids.iter().all(|&id| srv.view_of(own).unit(id).is_none())
     });
 }
 
 type TbImageSheet = Vec<(bool, Vec<(Option<u32>, Option<u32>)>)>;
 
-fn tb_image_sheet(view: &WorldView) -> TbImageSheet {
-    let mut rows: Vec<_> = view
+fn tb_sheet(s: &TestServer, seat: SeatHandle) -> TbImageSheet {
+    let mut rows: Vec<_> = s
+        .view_of(seat)
+        .as_view()
         .units
         .iter()
         .filter(|u| u.team == Team::Radiant && u.hero == Some(HeroId::TERRORBLADE))
         .map(|u| {
-            let clocks: Vec<_> = u
+            let clocks = u
                 .effects
                 .iter()
                 .filter_map(|e| match e {
                     EffectView {
-                        id: EffectId::ILLUSION | EffectId::TIMED_LIFE,
+                        id: Ef::ILLUSION | Ef::TIMED_LIFE,
                         ticks_left,
                         ticks_total,
                         ..
@@ -2160,121 +1637,96 @@ fn tb_image_sheet(view: &WorldView) -> TbImageSheet {
 }
 
 #[test]
-fn summon_lifetimes_permanent_companions_and_illusion_disclosure_match_replay() {
-    // 1) Tempest Double (24s = 720t), Primal Split (3 spirits, 24s, returns original),
-    //    Mass Serpent Ward (10 wards, 45s = 1350t), Leviathan's Catch fish (30s = 900t).
-    let (mut s_aw, [aw, foe_aw]) = summon_arena(HeroId::ARC_WARDEN, false);
-    let aw_at = s_aw.view(aw).pos + Vec2::from_ints(200, 0);
-    s_aw.hero(aw).cast_on(AbilityId::TEMPEST_DOUBLE, aw_at);
-    assert_summon_expiry(&mut s_aw, aw, foe_aw, AbilityId::TEMPEST_DOUBLE, 720, 1);
+fn summon_lifetimes_tempest_double_and_primal_split() {
+    let (mut s, [aw, foe]) = summon_arena(HeroId::ARC_WARDEN, false);
+    let at = offset(s.view(aw).pos, 200, 0);
+    s.hero(aw).cast_on(Ab::TEMPEST_DOUBLE, at);
+    assert_summon_expiry(&mut s, aw, foe, Ab::TEMPEST_DOUBLE, 720, 1);
 
-    let (mut s_bm, [bm, foe_bm]) = summon_arena(HeroId::BREWMASTER, false);
-    let orig_bm = s_bm.view(bm).id;
-    s_bm.hero(bm).cast(AbilityId::PRIMAL_SPLIT);
-    assert_summon_expiry(&mut s_bm, bm, foe_bm, AbilityId::PRIMAL_SPLIT, 720, 3);
-    assert_eq!(s_bm.view(bm).id, orig_bm);
+    let (mut s, [bm, foe]) = summon_arena(HeroId::BREWMASTER, false);
+    let orig = s.view(bm).id;
+    s.hero(bm).cast(Ab::PRIMAL_SPLIT);
+    assert_summon_expiry(&mut s, bm, foe, Ab::PRIMAL_SPLIT, 720, 3);
+    assert_eq!(s.view(bm).id, orig);
+}
 
-    let (mut s_ss, [ss, foe_ss]) = summon_arena(HeroId::SHADOW_SHAMAN, false);
-    let ss_at = s_ss.view(ss).pos + Vec2::from_ints(200, 0);
-    s_ss.hero(ss).cast_on(AbilityId::MASS_SERPENT_WARD, ss_at);
-    assert_summon_expiry(
-        &mut s_ss,
-        ss,
-        foe_ss,
-        AbilityId::MASS_SERPENT_WARD,
-        1350,
-        10,
-    );
+#[test]
+fn summon_lifetimes_serpent_wards_and_leviathans_catch() {
+    let (mut s, [ss, foe]) = summon_arena(HeroId::SHADOW_SHAMAN, false);
+    let at = offset(s.view(ss).pos, 200, 0);
+    s.hero(ss).cast_on(Ab::MASS_SERPENT_WARD, at);
+    assert_summon_expiry(&mut s, ss, foe, Ab::MASS_SERPENT_WARD, 1350, 10);
 
-    let (mut s_th, [th, foe_th]) = summon_arena(HeroId::TIDEHUNTER, false);
-    let foe_id = s_th.entity_of(th, foe_th).unwrap();
-    let away = ARENA_WEST - Vec2::from_ints(600, 0);
-    s_th.step_seat_orders(&[
-        (
-            th,
-            bota_client_core::IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Destroy {
-                    target: Target::Unit(foe_id),
-                },
-            }),
-        ),
-        (
-            th,
-            bota_client_core::IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at: away },
-            }),
-        ),
-    ]);
-    assert_summon_expiry(&mut s_th, th, foe_th, AbilityId::LEVIATHANS_CATCH, 900, 1);
+    let (mut s, [th, foe]) = summon_arena(HeroId::TIDEHUNTER, false);
+    let foe_id = s.entity_of(th, foe).unwrap();
+    let destroy = IssuedOrder::hero(Order::Cheat {
+        cheat: Cheat::Destroy {
+            target: Target::Unit(foe_id),
+        },
+    });
+    let tp = IssuedOrder::hero(Order::Cheat {
+        cheat: Cheat::Teleport {
+            at: offset(ARENA_WEST, -600, 0),
+        },
+    });
+    s.step_seat_orders(&[(th, destroy), (th, tp)]);
+    assert_summon_expiry(&mut s, th, foe, Ab::LEVIATHANS_CATCH, 900, 1);
+}
 
-    // 2) Spirit Bear (1), Visage Familiars (2), Meepo clones (4): no TIMED_LIFE, !is_illusion.
+#[test]
+fn summon_lifetimes_permanent_companions_bear_familiars_meepo() {
     for (hero, ability, kind, expected) in [
-        (
-            HeroId::LONE_DRUID,
-            Some(AbilityId::SPIRIT_BEAR),
-            UnitKind::CreepHero,
-            1,
-        ),
-        (
-            HeroId::VISAGE,
-            Some(AbilityId::SUMMON_FAMILIARS),
-            UnitKind::CreepHero,
-            2,
-        ),
-        (HeroId::MEEPO, None, UnitKind::Hero, 4),
+        (HeroId::LONE_DRUID, Some(Ab::SPIRIT_BEAR), Uk::CreepHero, 1),
+        (HeroId::VISAGE, Some(Ab::SUMMON_FAMILIARS), Uk::CreepHero, 2),
+        (HeroId::MEEPO, None, Uk::Hero, 4),
     ] {
         let (mut s, [own, _]) = summon_arena(hero, false);
         let orig = s.view(own).id;
         if let Some(ab) = ability {
             s.hero(own).cast(ab);
         }
-        s.wait_until(secs(3.0), "companions spawn", |srv| {
-            srv.view_of(own)
-                .units()
-                .filter(|u| {
-                    u.team == Team::Radiant
-                        && u.kind == kind
-                        && u.id != orig
-                        && u.owner == Some(SlotId(own.index() as u8))
-                })
-                .count()
-                == expected
-        });
-        for u in s.view_of(own).units().filter(|u| {
+        let is_comp = |u: &bota_proto::UnitView| {
             u.team == Team::Radiant
                 && u.kind == kind
                 && u.id != orig
                 && u.owner == Some(SlotId(own.index() as u8))
-        }) {
-            assert!(!u.is_illusion);
-            assert!(!u.has_effect(EffectId::TIMED_LIFE));
+        };
+        s.wait_until(secs(3.0), "companions spawn", |srv| {
+            srv.find_units(own, is_comp).len() == expected
+        });
+        for u in s.view_of(own).units().filter(|u| is_comp(u.as_view())) {
+            assert!(!u.is_illusion && !u.has_effect(Ef::TIMED_LIFE));
         }
     }
+}
 
-    // 3) Terrorblade Conjure Image (public illusion, 34s = 1020t) + Manta (hidden from enemy) + replay parity.
-    let (mut s_tb, [tb, foe_tb]) = summon_arena(HeroId::TERRORBLADE, true);
-    let mark_tb = s_tb.checkpoint();
-    s_tb.hero(tb).cast(AbilityId::CONJURE_IMAGE);
-    s_tb.wait_until(secs(2.0), "Conjure Image spawns", |s| {
-        tb_image_sheet(s.view_of(tb).as_view()).len() == 2
+#[test]
+fn summon_lifetimes_terrorblade_conjure_image_and_manta_disclosure() {
+    let (mut s, [tb, foe]) = summon_arena(HeroId::TERRORBLADE, true);
+    let mark = s.checkpoint();
+    s.hero(tb).cast(Ab::CONJURE_IMAGE);
+    s.wait_until(secs(2.0), "Conjure Image spawns", |s| {
+        tb_sheet(s, tb).len() == 2
     });
-    let own_ci = tb_image_sheet(s_tb.view_of(tb).as_view());
+    let own_ci = tb_sheet(&s, tb);
     assert_eq!(own_ci[0], (false, vec![]));
     assert!(own_ci[1].0 && own_ci[1].1[0].1 == Some(1020));
     assert_eq!(
-        tb_image_sheet(s_tb.view_of(foe_tb).as_view()),
+        tb_sheet(&s, foe),
         vec![(false, vec![]), (true, vec![(None, None)])]
     );
-    s_tb.hero(tb).item(ItemId::MANTA);
-    s_tb.hero(tb).use_item(ItemId::MANTA);
-    s_tb.wait_until(secs(2.0), "Manta illusions spawn", |s| {
-        tb_image_sheet(s.view_of(tb).as_view()).len() == 4
-    });
-    let own_all = tb_image_sheet(s_tb.view_of(tb).as_view());
-    assert_eq!(own_all.len(), 4);
-    assert_eq!(own_all.iter().filter(|(ill, _)| *ill).count(), 3);
+
+    let _ = s.spawn_manta_illusions(tb);
+    let own_all = tb_sheet(&s, tb);
     assert_eq!(
-        tb_image_sheet(s_tb.view_of(foe_tb).as_view()),
+        (
+            own_all.len(),
+            own_all.iter().filter(|(ill, _)| *ill).count()
+        ),
+        (4, 3)
+    );
+    assert_eq!(
+        tb_sheet(&s, foe),
         vec![
             (false, vec![]),
             (false, vec![]),
@@ -2282,50 +1734,34 @@ fn summon_lifetimes_permanent_companions_and_illusion_disclosure_match_replay() 
             (true, vec![(None, None)])
         ]
     );
-    s_tb.assert_all_replay_parity_since(mark_tb);
+    s.assert_all_replay_parity_since(mark);
 }
 
-/// S09-34: Single valid `<= MAX_PAYLOAD_LEN` Snapshot carrying `skipped_ticks` respects `MAX_DECODED_BYTES`.
 #[test]
 fn snapshot_skipped_ticks_respects_max_decoded_bytes_cap() {
-    use bota_proto::EventKind;
-    use bota_proto::HeroId;
-    use bota_proto::MAX_DECODED_BYTES;
-    use bota_proto::MAX_PAYLOAD_LEN;
-    use bota_proto::ServerMsg;
-    use bota_proto::SkippedTick;
-    use bota_proto::SlotId;
-    use bota_proto::decode_payload;
-    use bota_proto::encode_frame_to_vec;
-    use bota_testkit::TestServer;
-
-    let (s, [axe, _lion]) = TestServer::arena_duel_held(HeroId::AXE, HeroId::LION, 250);
+    let (s, [axe, _]) = TestServer::arena_duel_held(HeroId::AXE, HeroId::LION, 250);
     let mut view = (*s.view_of(axe)).clone();
     view.skipped_ticks.clear();
-    let per_tick = 1_045_000;
-    let payload_events = vec![EventKind::BoughtBack { slot: SlotId(0) }; per_tick];
+    let evs = vec![EventKind::BoughtBack { slot: SlotId(0) }; 1_045_000];
     view.skipped_ticks = vec![
         SkippedTick {
             tick: view.tick.saturating_sub(2),
-            events: payload_events.clone(),
+            events: evs.clone(),
         },
         SkippedTick {
             tick: view.tick.saturating_sub(1),
-            events: payload_events,
+            events: evs,
         },
     ];
     let frame = encode_frame_to_vec(&ServerMsg::Snapshot { view }).expect("encode snapshot");
     let wire = &frame[4..];
     assert!(wire.len() <= MAX_PAYLOAD_LEN);
     if let Ok(ServerMsg::Snapshot { view: decoded }) = decode_payload::<ServerMsg>(wire) {
-        let live_bytes: usize = decoded
+        let bytes: usize = decoded
             .skipped_ticks
             .iter()
             .map(|st| st.events.len() * std::mem::size_of::<EventKind>())
             .sum();
-        assert!(
-            live_bytes <= MAX_DECODED_BYTES,
-            "decoded {live_bytes} live bytes > MAX_DECODED_BYTES ({MAX_DECODED_BYTES})"
-        );
+        assert!(bytes <= MAX_DECODED_BYTES);
     }
 }

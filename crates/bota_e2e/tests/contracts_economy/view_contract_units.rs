@@ -3,19 +3,61 @@
 //! `deny_eligibility`, `effective_controls`, and `toggles`.
 
 use bota_client_core::courier::CourierCommand;
-use bota_core::{
-    DOTA_ID, ITEM_DEBUFF_IMMUNITY_EFFECT, UNHOLY_RAMP_TICKS, item_by_key, item_def, map_of, rules,
-};
+use bota_core::{DOTA_ID, ITEM_DEBUFF_IMMUNITY_EFFECT, UNHOLY_RAMP_TICKS, item_def, map_of, rules};
 use bota_proto::{
-    AbilityId, AbilitySlot, ActivityFlags, ActivityView, Aim, AlternateAction, BarrierKind, Cheat,
-    ControlKind, CourierAbilityRole, DamageKind, DenyEligibility, EffectId, Fixed, HeroId,
-    Inflictor, ItemId, MapRuleSource, ModifierSpec, ObjectiveKind, ObjectiveSet, Order, RulePreset,
-    RuneKind, StatusFlags, Target, Team, UnitActionPhase, UnitKind, UnitView, Vec2,
+    AbilityId as Ab, AbilitySlot, ActivityFlags as Af, ActivityView, Aim, AlternateAction as Aa,
+    BarrierKind as Bk, ControlKind as Ck, CourierAbilityRole as Car, DamageKind,
+    DenyEligibility as De, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, MapRuleSource as Mrs,
+    ModifierSpec, ObjectiveKind, ObjectiveSet, Order, RulePreset, RuneKind, StatusFlags as Sf,
+    Target, Team, UnitActionPhase, UnitKind as Uk, UnitView, Vec2,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, SeatSpec, TestServer, ms, neutral_tier_of, secs};
+use bota_testkit::{
+    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatedBuilder, TestServer, UnitHandle, arena_east,
+    item, ms, neutral_tier_of, offset, secs,
+};
 
-fn effect_inflictor(unit: &UnitView, id: EffectId) -> Option<Inflictor> {
-    unit.effects.iter().find(|e| e.id == id)?.inflictor
+fn replay_arena<const N: usize>(seats: [Seat; N]) -> SeatedBuilder<N> {
+    TestServer::arena(seats).with_replay_parity()
+}
+
+fn assert_inflictor(unit: &UnitView, id: Ef, want: Inflictor) {
+    let got = unit
+        .effects
+        .iter()
+        .find(|e| e.id == id)
+        .and_then(|e| e.inflictor);
+    assert_eq!(got, Some(want), "{id:?}");
+}
+
+fn assert_hero_inf(s: &TestServer, seat: SeatHandle, id: Ef, want: Inflictor) {
+    assert_inflictor(s.view(seat).as_view(), id, want);
+}
+
+fn assert_unit_inf(s: &TestServer, u: UnitHandle, id: Ef, want: Inflictor) {
+    assert_inflictor(s.unit_view(u).as_view(), id, want);
+}
+
+fn assert_own_deny(s: &TestServer, dire: SeatHandle, u: UnitHandle, want: Option<De>) {
+    assert_eq!(
+        (
+            s.unit_view(u).deny.clone(),
+            s.try_unit_view_for(dire, u).unwrap().deny.clone()
+        ),
+        (want, None)
+    );
+}
+
+fn assert_both_stun(s: &TestServer, own: SeatHandle, foe: SeatHandle, ctrl: u32, stunned: bool) {
+    for viewer in [own, foe] {
+        let u = s.seen_hero(viewer, foe);
+        assert_eq!(
+            (
+                u.effect(Ef::STUNNED).unwrap().effective_controls,
+                u.is_stunned()
+            ),
+            (ctrl, stunned)
+        );
+    }
 }
 
 fn assert_each_barrier_has_its_effect(unit: &UnitView, ctx: &str) {
@@ -23,7 +65,7 @@ fn assert_each_barrier_has_its_effect(unit: &UnitView, ctx: &str) {
         if let Some(ef) = b.effect {
             assert!(
                 unit.effects.iter().any(|e| e.id == ef),
-                "{ctx}: barrier {ef:?} told without its effect"
+                "{ctx}: barrier {ef:?} without effect"
             );
         }
         assert!(b.remaining > 0 && b.maximum >= b.remaining, "{ctx}: {b:?}");
@@ -31,381 +73,240 @@ fn assert_each_barrier_has_its_effect(unit: &UnitView, ctx: &str) {
 }
 
 #[test]
-fn activity_move_speed_classes_flight_rates_and_fog_redaction_match_replay() {
-    // 1) Crystal Maiden KV thresholds: base 280 (WALK), Boots 325 (run=0), Travel Boots 370 (RUN_FAST),
-    //    Haste Rune (HASTE, rate > 19_000, low HP adds no invented INJURED bit) + replay parity.
-    let travel_boots = item_by_key("item_travel_boots").expect("item_travel_boots");
-    let (mut srv, [cm, foe]) = TestServer::builder()
-        .map(DOTA_ID)
-        .preset(RulePreset::SoloMid)
-        .no_creeps()
-        .all_vision(true)
-        .day()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN)
-                .at(ARENA_WEST)
-                .level(18),
-            SeatSpec::dire(HeroId::AXE)
-                .at(ARENA_WEST + Vec2::from_ints(1200, 0))
-                .level(18),
-        ])
-        .build();
+fn activity_move_speed_classes_and_haste_match_replay() {
+    let (mut s, [cm, foe]) = replay_arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN).level(18),
+        Seat::dire(HeroId::AXE).east(1200).level(18),
+    ])
+    .preset(RulePreset::SoloMid)
+    .day()
+    .build();
 
-    let mark = srv.checkpoint();
-    let base = srv.view(cm).activity;
-    assert_eq!(base.modifiers.bits, ActivityFlags::WALK);
-    assert_eq!(base.rate_bp, ActivityView::NOMINAL_RATE_BP);
-    assert_eq!(srv.view_of(foe).seat_hero(cm).unwrap().activity, base);
+    let mark = s.checkpoint();
+    let base = s.view(cm).activity;
+    assert_eq!(
+        (base.modifiers.bits, base.rate_bp),
+        (Af::WALK, ActivityView::NOMINAL_RATE_BP)
+    );
+    assert_eq!(s.seen_hero(foe, cm).activity, base);
 
-    // Boots (+45 -> 325 >= 320): "run" tier (0 speed bits).
-    srv.hero(cm).item(ItemId::BOOTS);
-    let run_act = srv.view(cm).activity;
-    assert_eq!(run_act.modifiers.bits, 0);
-    assert_eq!(srv.view_of(foe).seat_hero(cm).unwrap().activity, run_act);
+    // Boots (+45 -> 325 >= 320): "run" tier; +BoT (+90 -> 370 >= 345): "run_fast" tier.
+    s.hero(cm).item(ItemId::BOOTS);
+    let run_act = s.view(cm).activity;
+    assert_eq!(
+        (run_act.modifiers.bits, s.seen_hero(foe, cm).activity),
+        (0, run_act)
+    );
 
-    // +Boots of Travel (+90 -> 370 >= 345): "run_fast" tier.
-    srv.hero(cm).item(travel_boots);
-    let fast_act = srv.view(cm).activity;
-    assert_eq!(fast_act.modifiers.bits, ActivityFlags::RUN_FAST);
-    assert_eq!(srv.view_of(foe).seat_hero(cm).unwrap().activity, fast_act);
+    s.hero(cm).item("item_travel_boots");
+    let fast_act = s.view(cm).activity;
+    assert_eq!(
+        (fast_act.modifiers.bits, s.seen_hero(foe, cm).activity),
+        (Af::RUN_FAST, fast_act)
+    );
 
     // Haste Rune sets HASTE (overrides RUN_FAST); dropping to 20% HP adds no INJURED bit.
-    srv.hero(cm).demo_rune(RuneKind::Haste);
-    let haste_rune = srv
-        .view_of(cm)
-        .rune_of_kind(RuneKind::Haste)
-        .expect("spawned Haste rune")
-        .id;
-    srv.hero(cm).take(Target::Unit(haste_rune));
-    srv.wait_until(secs(3.0), "CM picks up Haste rune", |s| {
-        s.view(cm).activity.modifiers.bits & ActivityFlags::HASTE != 0
-    });
-    srv.hero(cm).set_pools(20, 100);
-    let hasted = srv.view(cm).activity;
-    assert_eq!(hasted.modifiers.bits, ActivityFlags::HASTE);
-    assert!(hasted.rate_bp > 19_000, "{hasted:?}");
-    assert_eq!(srv.view_of(foe).seat_hero(cm).unwrap().activity, hasted);
-    srv.assert_all_replay_parity_since(mark);
+    s.grant_rune(cm, RuneKind::Haste);
+    s.hero(cm).set_pools(20, 100);
+    let hasted = s.view(cm).activity;
+    assert!(hasted.modifiers.bits == Af::HASTE && hasted.rate_bp > 19_000);
+    assert_eq!(s.seen_hero(foe, cm).activity, hasted);
+    s.assert_all_replay_parity_since(mark);
+}
 
-    // 2) Hero without KV MovementSpeedActivityModifiers (Pudge) gets 0 speed bits, scaled rate_bp.
-    //    Also verify attack animation rate (> 25_000 without old 1.85x cap) & CastPoint nominal rate.
-    let (mut srv_p, [pudge, axe]) = TestServer::builder()
-        .arena_defaults()
-        .day()
-        .seats([
-            SeatSpec::radiant(HeroId::PUDGE)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::MEAT_HOOK, 1),
-            SeatSpec::dire(HeroId::AXE)
-                .at(ARENA_WEST + Vec2::from_ints(300, 0))
-                .level(18),
-        ])
-        .build();
-    srv_p.hero(pudge).apply_modifier(
-        pudge,
-        ModifierSpec {
-            move_speed: 14_000,
-            attack_speed: 150,
-            ..ModifierSpec::NOMINAL
-        },
-        secs(30.0),
-    );
-    let p_act = srv_p.view(pudge).activity;
-    assert_eq!(p_act.modifiers.bits, 0);
-    assert!((13_900..=14_100).contains(&p_act.rate_bp), "{p_act:?}");
+#[test]
+fn activity_rates_scale_attack_speed_and_hold_nominal_during_cast_point() {
+    let (mut s, [pudge, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).level(18).learn(Ab::MEAT_HOOK, 1),
+        Seat::dire(HeroId::AXE).east(300).level(18),
+    ])
+    .day()
+    .build();
+    let spec = ModifierSpec {
+        move_speed: 14_000,
+        attack_speed: 150,
+        ..ModifierSpec::NOMINAL
+    };
+    s.hero(pudge).apply_modifier(pudge, spec, secs(30.0));
+    let p_act = s.view(pudge).activity;
+    assert!(p_act.modifiers.bits == 0 && (13_900..=14_100).contains(&p_act.rate_bp));
 
-    srv_p.hero(pudge).attack(axe);
-    srv_p.wait_until(secs(3.0), "Pudge enters attack animation phase", |s| {
+    s.hero(pudge).attack(axe);
+    s.wait_until(secs(3.0), "Pudge enters attack phase", |s| {
         matches!(
             s.view(pudge).action_phase.map(|p| p.phase),
             Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing)
         )
     });
-    let atk_view = srv_p.view(pudge);
-    assert!(atk_view.attack_speed >= 250);
-    assert!(
-        atk_view.activity.rate_bp >= 25_000,
-        "attack animation rate scales past old 1.85x cap: {:?}",
-        atk_view.activity
-    );
-    assert_eq!(
-        srv_p.view_of(axe).seat_hero(pudge).unwrap().activity,
-        atk_view.activity
-    );
+    let atk_view = s.view(pudge);
+    assert!(atk_view.attack_speed >= 250 && atk_view.activity.rate_bp >= 25_000);
+    assert_eq!(s.seen_hero(axe, pudge).activity, atk_view.activity);
 
-    let aim = srv_p.view(axe).pos;
-    srv_p.hero(pudge).cast_on(AbilityId::MEAT_HOOK, aim);
-    srv_p.wait_until(secs(2.0), "Pudge enters CastPoint for Meat Hook", |s| {
+    let aim = s.view(axe).pos;
+    s.hero(pudge).cast_on(Ab::MEAT_HOOK, aim);
+    s.wait_until(secs(2.0), "Pudge enters CastPoint", |s| {
         s.view(pudge).action_phase.map(|p| p.phase) == Some(UnitActionPhase::CastPoint)
     });
     assert_eq!(
-        srv_p.view(pudge).activity.rate_bp,
-        ActivityView::NOMINAL_RATE_BP
+        (
+            s.view(pudge).activity.rate_bp,
+            s.seen_hero(axe, pudge).activity.rate_bp
+        ),
+        (ActivityView::NOMINAL_RATE_BP, ActivityView::NOMINAL_RATE_BP)
     );
-    assert_eq!(
-        srv_p
-            .view_of(axe)
-            .seat_hero(pudge)
-            .unwrap()
-            .activity
-            .rate_bp,
-        ActivityView::NOMINAL_RATE_BP
-    );
-
-    // 3) Visual flight (Batrider Firefly + flying courier) vs ground free-pathing (Spectre Dagger).
-    let (mut srv_fl, [spec, bat, foe_fl]) = TestServer::builder()
-        .arena_defaults()
-        .day()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::SPECTRE)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::SPECTRAL_DAGGER, 1),
-            SeatSpec::radiant(HeroId::BATRIDER)
-                .at(ARENA_WEST + Vec2::from_ints(0, 200))
-                .level(18)
-                .learn(AbilityId::FIREFLY, 1),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST).level(18),
-        ])
-        .build();
-    let mark_fl = srv_fl.checkpoint();
-    srv_fl
-        .hero(spec)
-        .cast_on(AbilityId::SPECTRAL_DAGGER, ARENA_EAST)
-        .until_cast();
-    srv_fl.wait_until(
-        secs(2.0),
-        "Spectre gains Spectral Dagger free pathing",
-        |s| s.view(spec).statuses.bits & StatusFlags::FLYING_MOVEMENT != 0,
-    );
-    assert_eq!(
-        srv_fl.view(spec).activity.modifiers.bits & ActivityFlags::FLYING,
-        0,
-        "ground unobstructed movement must NOT set ActivityFlags::FLYING"
-    );
-
-    srv_fl.hero(bat).cast(AbilityId::FIREFLY).until_cast();
-    let bat_u = srv_fl.view(bat);
-    assert_ne!(bat_u.statuses.bits & StatusFlags::FLYING_MOVEMENT, 0);
-    assert_ne!(bat_u.activity.modifiers.bits & ActivityFlags::FLYING, 0);
-    assert_eq!(
-        srv_fl.view_of(foe_fl).seat_hero(bat).unwrap().activity,
-        bat_u.activity
-    );
-    let cour = srv_fl.courier_unit(bat);
-    assert_ne!(
-        srv_fl.unit_view(cour).activity.modifiers.bits & ActivityFlags::FLYING,
-        0,
-        "level-18 flying courier sets ActivityFlags::FLYING"
-    );
-    srv_fl.assert_all_replay_parity_since(mark_fl);
-
-    // 4) Fogged unit activity is withheld from opponent in live view and replay.
-    let (mut srv_fog, [own_f, foe_f]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .with_fog()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::PUDGE).at(Vec2::from_ints(4500, 4500)),
-            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(12000, 12000)),
-        ])
-        .build();
-    let mark_fog = srv_fog.checkpoint();
-    srv_fog.hero(own_f).demo_rune(RuneKind::Haste);
-    let hr = srv_fog
-        .view_of(own_f)
-        .rune_of_kind(RuneKind::Haste)
-        .unwrap()
-        .id;
-    srv_fog.hero(own_f).take(Target::Unit(hr));
-    srv_fog.wait_until(secs(3.0), "fogged Pudge picks up Haste", |s| {
-        s.view(own_f).activity.modifiers.bits & ActivityFlags::HASTE != 0
-    });
-    assert!(srv_fog.view_of(foe_f).seat_hero(own_f).is_none());
-    srv_fog.assert_all_replay_parity_since(mark_fog);
 }
 
 #[test]
-fn alternate_actions_ability_visibility_enabled_and_item_overrides_redact_privately_in_replay() {
-    // 1) Alchemist Unstable Concoction flips visibility publicly while enabled/alternate stay private.
-    let (mut srv, [alch, foe]) = TestServer::builder()
-        .arena_defaults()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::ALCHEMIST)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::UNSTABLE_CONCOCTION, 1),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(400, 0)),
-        ])
-        .build();
-    let mark = srv.checkpoint();
-    assert!(
-        srv.view(alch)
-            .ability(AbilityId::UNSTABLE_CONCOCTION)
-            .visible
-    );
-    assert_eq!(
-        srv.view(alch)
-            .ability(AbilityId::UNSTABLE_CONCOCTION)
-            .enabled,
-        Some(true)
-    );
-    assert!(
-        !srv.view(alch)
-            .ability(AbilityId::UNSTABLE_CONCOCTION_THROW)
-            .visible
-    );
-    assert_eq!(
-        srv.view(alch)
-            .ability(AbilityId::UNSTABLE_CONCOCTION_THROW)
-            .enabled,
-        Some(false)
-    );
-    let foe_alch = srv.view_of(foe).seat_hero(alch).unwrap();
-    assert!(foe_alch.ability(AbilityId::UNSTABLE_CONCOCTION).visible);
-    assert_eq!(
-        foe_alch.ability(AbilityId::UNSTABLE_CONCOCTION).enabled,
-        None
-    );
-
-    srv.hero(alch)
-        .cast(AbilityId::UNSTABLE_CONCOCTION)
+fn activity_flying_flag_for_firefly_and_courier_but_not_spectral_dagger() {
+    let (mut s, [spec, bat, foe]) = replay_arena([
+        Seat::rad(HeroId::SPECTRE)
+            .level(18)
+            .learn(Ab::SPECTRAL_DAGGER, 1),
+        Seat::rad(HeroId::BATRIDER)
+            .offset(0, 200)
+            .level(18)
+            .learn(Ab::FIREFLY, 1),
+        Seat::dire(HeroId::AXE).at(ARENA_EAST).level(18),
+    ])
+    .day()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(spec)
+        .cast_on(Ab::SPECTRAL_DAGGER, ARENA_EAST)
         .until_cast();
-    assert!(
-        !srv.view(alch)
-            .ability(AbilityId::UNSTABLE_CONCOCTION)
-            .visible
-    );
-    assert!(
-        srv.view(alch)
-            .ability(AbilityId::UNSTABLE_CONCOCTION_THROW)
-            .visible
-    );
-    assert_eq!(
-        srv.view(alch)
-            .ability(AbilityId::UNSTABLE_CONCOCTION_THROW)
-            .enabled,
-        Some(true)
-    );
-    let foe_alch2 = srv.view_of(foe).seat_hero(alch).unwrap();
-    assert!(!foe_alch2.ability(AbilityId::UNSTABLE_CONCOCTION).visible);
-    assert!(
-        foe_alch2
-            .ability(AbilityId::UNSTABLE_CONCOCTION_THROW)
-            .visible
-    );
-    assert_eq!(
-        foe_alch2
-            .ability(AbilityId::UNSTABLE_CONCOCTION_THROW)
-            .enabled,
-        None
-    );
-    assert_eq!(
-        foe_alch2
-            .ability(AbilityId::UNSTABLE_CONCOCTION_THROW)
-            .alternate_action,
-        None
-    );
-    srv.assert_all_replay_parity_since(mark);
+    s.wait_status(spec, Sf::FLYING_MOVEMENT);
+    assert_eq!(s.view(spec).activity.modifiers.bits & Af::FLYING, 0);
 
-    // 2) Four named ability alternate actions redacted for enemies and replays.
-    for (hero, ability, expected) in [
+    s.hero(bat).cast(Ab::FIREFLY).until_cast();
+    let bat_u = s.view(bat);
+    assert_ne!(bat_u.statuses.bits & Sf::FLYING_MOVEMENT, 0);
+    assert_ne!(bat_u.activity.modifiers.bits & Af::FLYING, 0);
+    assert_eq!(s.seen_hero(foe, bat).activity, bat_u.activity);
+    let cour = s.courier_unit(bat);
+    assert_ne!(s.unit_view(cour).activity.modifiers.bits & Af::FLYING, 0);
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn activity_fog_redaction_matches_replay() {
+    let (mut s, [own, foe]) = replay_arena([
+        Seat::rad(HeroId::PUDGE).at(Vec2::from_ints(4500, 4500)),
+        Seat::dire(HeroId::AXE).at(Vec2::from_ints(12000, 12000)),
+    ])
+    .with_fog()
+    .build();
+    let mark = s.checkpoint();
+    s.grant_rune(own, RuneKind::Haste);
+    assert_ne!(s.view(own).activity.modifiers.bits & Af::HASTE, 0);
+    assert!(!s.can_see(foe, own));
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn alternate_actions_unstable_concoction_visibility_public_enabled_private() {
+    let (mut s, [alch, foe]) = replay_arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .level(18)
+            .learn(Ab::UNSTABLE_CONCOCTION, 1),
+        Seat::dire(HeroId::AXE).east(400),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    let (brew, throw) = (Ab::UNSTABLE_CONCOCTION, Ab::UNSTABLE_CONCOCTION_THROW);
+    let (own_b, own_t) = (s.view(alch).ability(brew), s.view(alch).ability(throw));
+    assert_eq!(
+        (own_b.visible, own_b.enabled, own_t.visible, own_t.enabled),
+        (true, Some(true), false, Some(false))
+    );
+    let foe_b = s.seen_hero(foe, alch).ability(brew);
+    assert_eq!((foe_b.visible, foe_b.enabled), (true, None));
+
+    s.hero(alch).cast(brew).until_cast();
+    let (own_b, own_t) = (s.view(alch).ability(brew), s.view(alch).ability(throw));
+    assert_eq!(
+        (own_b.visible, own_t.visible, own_t.enabled),
+        (false, true, Some(true))
+    );
+    let (foe_b, foe_t) = (
+        s.seen_hero(foe, alch).ability(brew),
+        s.seen_hero(foe, alch).ability(throw),
+    );
+    assert_eq!(
         (
-            HeroId::ABYSSAL_UNDERLORD,
-            AbilityId::DARK_PORTAL,
-            AlternateAction::Fountain,
+            foe_b.visible,
+            foe_t.visible,
+            foe_t.enabled,
+            foe_t.alternate_action
         ),
-        (
-            HeroId::STORM_SPIRIT,
-            AbilityId::STATIC_REMNANT,
-            AlternateAction::NoneTarget,
-        ),
-        (
-            HeroId::WRAITH_KING,
-            AbilityId::REINCARNATION,
-            AlternateAction::SelfUnit,
-        ),
-        (
-            HeroId::VISAGE,
-            AbilityId::STONE_FORM_SELF_CAST,
-            AlternateAction::ToggleAuto,
-        ),
+        (false, true, None, None)
+    );
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn alternate_actions_named_abilities_redacted_for_enemies_and_replay() {
+    for (hero, ab, expected) in [
+        (HeroId::ABYSSAL_UNDERLORD, Ab::DARK_PORTAL, Aa::Fountain),
+        (HeroId::STORM_SPIRIT, Ab::STATIC_REMNANT, Aa::NoneTarget),
+        (HeroId::WRAITH_KING, Ab::REINCARNATION, Aa::SelfUnit),
+        (HeroId::VISAGE, Ab::STONE_FORM_SELF_CAST, Aa::ToggleAuto),
     ] {
-        let mut spec = SeatSpec::radiant(hero).at(ARENA_WEST).level(18);
+        let mut spec = Seat::rad(hero).level(18);
         if hero != HeroId::VISAGE {
-            spec = spec.learn(ability, 1);
+            spec = spec.learn(ab, 1);
         }
-        let (mut s, [own, en]) = TestServer::builder()
-            .arena_defaults()
-            .with_replay_parity()
-            .seats([spec, SeatSpec::dire(HeroId::AXE).at(ARENA_EAST)])
-            .build();
+        let (mut s, [own, en]) = replay_arena([spec, Seat::dire(HeroId::AXE)]).build();
         let m = s.checkpoint();
         s.advance(ms(50));
+        let own_ab = s.view(own).ability(ab);
         assert_eq!(
-            s.view(own).ability(ability).alternate_action,
-            Some(expected)
+            (own_ab.alternate_action, own_ab.visible),
+            (Some(expected), true)
         );
-        assert!(s.view(own).ability(ability).visible);
-        let en_ab = s.view_of(en).seat_hero(own).unwrap().ability(ability);
-        assert_eq!(en_ab.alternate_action, None);
-        assert_eq!(en_ab.enabled, None);
+        let en_ab = s.seen_hero(en, own).ability(ab);
+        assert_eq!((en_ab.alternate_action, en_ab.enabled), (None, None));
         s.assert_all_replay_parity_since(m);
     }
+}
 
-    // 3) Clockwerk consumable Chainmail vs Axe Chainmail, Ward Dispenser, Blink, TP, Glimmer, Dagon.
-    let (mut srv_i, [clock, axe]) = TestServer::builder()
-        .arena_defaults()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::RATTLETRAP)
-                .at(ARENA_WEST)
-                .item(ItemId::CHAINMAIL)
-                .item(ItemId::WARD_DISPENSER)
-                .item(ItemId::BLINK_DAGGER)
-                .item(ItemId::GLIMMER_CAPE)
-                .item(ItemId::DAGON),
-            SeatSpec::dire(HeroId::AXE)
-                .at(ARENA_EAST)
-                .item(ItemId::CHAINMAIL),
-        ])
-        .build();
-    let mark_i = srv_i.checkpoint();
-    srv_i.advance(ms(50));
-    let own_c = srv_i.view(clock);
-    assert_eq!(own_c.item(ItemId::CHAINMAIL).aim, Some(Aim::Unit));
+#[test]
+fn alternate_actions_item_overrides_and_aim_redacted_for_enemies() {
+    let (mut s, [clock, axe]) = replay_arena([
+        Seat::rad(HeroId::RATTLETRAP).items([
+            ItemId::CHAINMAIL,
+            ItemId::WARD_DISPENSER,
+            ItemId::BLINK_DAGGER,
+            ItemId::GLIMMER_CAPE,
+            ItemId::DAGON,
+        ]),
+        Seat::dire(HeroId::AXE).item(ItemId::CHAINMAIL),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.advance(ms(50));
+    let own_c = s.view(clock);
     assert_eq!(
-        own_c.item(ItemId::CHAINMAIL).alternate_action,
-        Some(AlternateAction::SelfUnit)
+        (
+            own_c.item(ItemId::CHAINMAIL).aim,
+            own_c.item(ItemId::CHAINMAIL).alternate_action
+        ),
+        (Some(Aim::Unit), Some(Aa::SelfUnit))
     );
-    assert_eq!(
-        own_c.item(ItemId::WARD_DISPENSER).alternate_action,
-        Some(AlternateAction::SwitchMode)
-    );
-    assert_eq!(
-        own_c.item(ItemId::BLINK_DAGGER).alternate_action,
-        Some(AlternateAction::Fountain)
-    );
+    for (it, want) in [
+        (ItemId::WARD_DISPENSER, Some(Aa::SwitchMode)),
+        (ItemId::BLINK_DAGGER, Some(Aa::Fountain)),
+        (ItemId::GLIMMER_CAPE, Some(Aa::SelfUnit)),
+        (ItemId::DAGON, None),
+    ] {
+        assert_eq!(own_c.item(it).alternate_action, want, "{it:?}");
+    }
     assert_eq!(
         own_c.town_portal.unwrap().alternate_action,
-        Some(AlternateAction::Fountain)
+        Some(Aa::Fountain)
     );
-    assert_eq!(
-        own_c.item(ItemId::GLIMMER_CAPE).alternate_action,
-        Some(AlternateAction::SelfUnit)
-    );
-    assert_eq!(own_c.item(ItemId::DAGON).alternate_action, None);
-    assert_eq!(srv_i.view(axe).item(ItemId::CHAINMAIL).aim, None);
-    assert_eq!(
-        srv_i.view(axe).item(ItemId::CHAINMAIL).alternate_action,
-        None
-    );
-    let foe_c = srv_i.view_of(axe).seat_hero(clock).unwrap();
+    let axe_cm = s.view(axe).item(ItemId::CHAINMAIL);
+    assert_eq!((axe_cm.aim, axe_cm.alternate_action), (None, None));
+    let foe_c = s.seen_hero(axe, clock);
     assert_eq!(foe_c.item(ItemId::CHAINMAIL).aim, None);
     assert!(
         foe_c
@@ -415,855 +316,537 @@ fn alternate_actions_ability_visibility_enabled_and_item_overrides_redact_privat
             .chain(foe_c.town_portal.iter())
             .all(|it| it.alternate_action.is_none())
     );
-    srv_i.assert_all_replay_parity_since(mark_i);
-
-    // 4) Puck Ethereal Jaunt enabled tracks live Illusory Orb flight privately.
-    let (mut srv_pk, [puck, en_pk]) = TestServer::builder()
-        .arena_defaults()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::PUCK).at(ARENA_WEST).level(6),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
-        ])
-        .build();
-    assert_eq!(
-        srv_pk.view(puck).ability(AbilityId::ILLUSORY_ORB).enabled,
-        Some(false)
-    );
-    assert_eq!(
-        srv_pk.view(puck).ability(AbilityId::ETHEREAL_JAUNT).enabled,
-        Some(false)
-    );
-    srv_pk.hero(puck).learn(AbilityId::ILLUSORY_ORB, 1);
-    assert_eq!(
-        srv_pk.view(puck).ability(AbilityId::ILLUSORY_ORB).enabled,
-        Some(true)
-    );
-    assert_eq!(
-        srv_pk.view(puck).ability(AbilityId::ETHEREAL_JAUNT).enabled,
-        Some(false)
-    );
-    let mark_pk = srv_pk.checkpoint();
-    srv_pk
-        .hero(puck)
-        .cast_on(
-            AbilityId::ILLUSORY_ORB,
-            ARENA_WEST + Vec2::from_ints(1200, 0),
-        )
-        .until_cast();
-    srv_pk.wait_until(secs(2.0), "Ethereal Jaunt enables while orb flies", |s| {
-        s.view(puck).ability(AbilityId::ETHEREAL_JAUNT).enabled == Some(true)
-    });
-    assert_eq!(
-        srv_pk
-            .view_of(en_pk)
-            .seat_hero(puck)
-            .unwrap()
-            .ability(AbilityId::ETHEREAL_JAUNT)
-            .enabled,
-        None
-    );
-    srv_pk.assert_all_replay_parity_since(mark_pk);
+    s.assert_all_replay_parity_since(mark);
 }
 
 #[test]
-fn barriers_typed_consumption_pipe_safety_bubble_privacy_and_replay_parity() {
-    let pipe = item_by_key("item_pipe").expect("item_pipe");
-    let pavise = item_by_key("item_pavise").expect("item_pavise");
-    let pipe_size = u32::try_from(item_def(pipe).unwrap().value_int("barrier_block")).unwrap();
-
-    // 1) Typed trio (Pavise=Physical, Pipe=Magical, Shield Rune=All): both sides see exact figures,
-    //    Pure wears All alone, Magical wears Magical first, big Physical spends Physical & spills into All!
-    let (mut srv, [own, foe]) = TestServer::builder()
-        .arena_defaults()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::PUDGE).at(ARENA_WEST).level(18),
-            SeatSpec::dire(HeroId::AXE)
-                .at(ARENA_WEST + Vec2::from_ints(120, 0))
-                .level(18)
-                .item(pavise)
-                .item(pipe),
-        ])
-        .build();
-    let mark = srv.checkpoint();
-    srv.hero(foe).use_item_on(pavise, foe).until_cast();
-    srv.hero(foe).use_item(pipe).until_cast();
-    srv.hero(foe).demo_rune(RuneKind::Shield);
-    let shield_rune = srv.view_of(foe).rune_of_kind(RuneKind::Shield).unwrap().id;
-    srv.hero(foe).take(Target::Unit(shield_rune));
-    srv.wait_until(secs(3.0), "Axe wears all 3 barrier kinds", |s| {
-        s.view(foe).barriers.len() == 3
+fn alternate_actions_puck_ethereal_jaunt_tracks_orb_flight_privately() {
+    let (mut s, [puck, en]) =
+        replay_arena([Seat::rad(HeroId::PUCK).level(6), Seat::dire(HeroId::AXE)]).build();
+    let enab = |s: &TestServer| {
+        (
+            s.view(puck).ability(Ab::ILLUSORY_ORB).enabled,
+            s.view(puck).ability(Ab::ETHEREAL_JAUNT).enabled,
+        )
+    };
+    assert_eq!(enab(&s), (Some(false), Some(false)));
+    s.hero(puck).learn(Ab::ILLUSORY_ORB, 1);
+    assert_eq!(enab(&s), (Some(true), Some(false)));
+    let mark = s.checkpoint();
+    s.hero(puck)
+        .cast_on(Ab::ILLUSORY_ORB, arena_east(1200))
+        .until_cast();
+    s.wait_until(secs(2.0), "Ethereal Jaunt enables", |s| {
+        s.view(puck).ability(Ab::ETHEREAL_JAUNT).enabled == Some(true)
     });
+    assert_eq!(
+        s.seen_hero(en, puck).ability(Ab::ETHEREAL_JAUNT).enabled,
+        None
+    );
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn barriers_typed_consumption_and_replay_parity() {
+    let (pipe, pavise) = (item("item_pipe"), item("item_pavise"));
+    let pipe_size = item_def(pipe).unwrap().value_int("barrier_block") as u32;
+    let (mut s, [own, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).level(18),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .level(18)
+            .items([pavise, pipe]),
+    ])
+    .with_replay_parity()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(foe).use_item_on(pavise, foe).until_cast();
+    s.hero(foe).use_item(pipe).until_cast();
+    s.grant_rune(foe, RuneKind::Shield);
+    assert_eq!(s.view(foe).barriers.len(), 3);
 
     for viewer in [own, foe] {
-        let u = srv.view_of(viewer).seat_hero(foe).unwrap();
+        let u = s.seen_hero(viewer, foe);
         assert_eq!(u.barriers.len(), 3);
-        assert!(u.barriers.iter().any(
-            |b| b.kind == BarrierKind::Physical && b.inflictor == Some(Inflictor::Item(pavise))
-        ));
-        assert!(u.barriers.iter().any(|b| b.kind == BarrierKind::Magical
-            && b.remaining == pipe_size
-            && b.maximum == pipe_size
-            && b.inflictor == Some(Inflictor::Item(pipe))));
         assert!(
             u.barriers
                 .iter()
-                .any(|b| b.kind == BarrierKind::All && b.effect == Some(EffectId::RUNE_SHIELD))
+                .any(|b| b.kind == Bk::Physical && b.inflictor == Some(Inflictor::Item(pavise)))
+        );
+        assert!(u.barriers.iter().any(|b| {
+            b.kind == Bk::Magical
+                && b.remaining == pipe_size
+                && b.maximum == pipe_size
+                && b.inflictor == Some(Inflictor::Item(pipe))
+        }));
+        assert!(
+            u.barriers
+                .iter()
+                .any(|b| b.kind == Bk::All && b.effect == Some(Ef::RUNE_SHIELD))
         );
         assert_each_barrier_has_its_effect(u.as_view(), "trio");
-        assert!(
-            srv.view_of(viewer)
-                .seat_hero(own)
-                .unwrap()
-                .barriers
-                .is_empty()
-        );
+        assert!(s.seen_hero(viewer, own).barriers.is_empty());
     }
 
-    let all_before = srv
-        .view(foe)
-        .barriers
-        .iter()
-        .find(|b| b.kind == BarrierKind::All)
-        .unwrap()
-        .remaining;
-    let phys_before = srv
-        .view(foe)
-        .barriers
-        .iter()
-        .find(|b| b.kind == BarrierKind::Physical)
-        .unwrap()
-        .remaining;
-
-    // Pure damage wears ONLY All barrier.
-    srv.hero(own).damage_on(foe, 100, DamageKind::Pure);
-    let b1 = srv.view(foe).barriers.clone();
-    assert_eq!(
-        b1.iter()
-            .find(|b| b.kind == BarrierKind::All)
-            .unwrap()
-            .remaining,
-        all_before - 100
+    let (all0, phys0) = (
+        s.view(foe).barrier_of_kind(Bk::All),
+        s.view(foe).barrier_of_kind(Bk::Physical),
     );
+    s.hero(own).damage_on(foe, 100, DamageKind::Pure);
     assert_eq!(
-        b1.iter()
-            .find(|b| b.kind == BarrierKind::Physical)
-            .unwrap()
-            .remaining,
-        phys_before
+        (
+            s.view(foe).barrier_of_kind(Bk::All),
+            s.view(foe).barrier_of_kind(Bk::Physical),
+            s.view(foe).barrier_of_kind(Bk::Magical)
+        ),
+        (all0 - 100, phys0, pipe_size)
     );
-    assert_eq!(
-        b1.iter()
-            .find(|b| b.kind == BarrierKind::Magical)
-            .unwrap()
-            .remaining,
-        pipe_size
-    );
-
-    // Magical damage wears Magical barrier first (All untouched).
-    srv.hero(own).damage_on(foe, 120, DamageKind::Magical);
-    let b2 = srv.view(foe).barriers.clone();
+    s.hero(own).damage_on(foe, 120, DamageKind::Magical);
     assert!(
-        b2.iter()
-            .find(|b| b.kind == BarrierKind::Magical)
-            .unwrap()
-            .remaining
-            < pipe_size
+        s.view(foe).barrier_of_kind(Bk::Magical) < pipe_size
+            && s.view(foe).barrier_of_kind(Bk::All) == all0 - 100
     );
-    assert_eq!(
-        b2.iter()
-            .find(|b| b.kind == BarrierKind::All)
-            .unwrap()
-            .remaining,
-        all_before - 100
-    );
-
-    // Large Physical damage spends Physical barrier completely and spills into All (Magical intact).
-    srv.hero(own).damage_on(foe, 700, DamageKind::Physical);
-    let b3 = srv.view(foe).barriers.clone();
+    s.hero(own).damage_on(foe, 700, DamageKind::Physical);
     assert!(
-        b3.iter().all(|b| b.kind != BarrierKind::Physical),
-        "physical barrier spent: {b3:?}"
+        s.view(foe).barrier_of_kind(Bk::Physical) == 0
+            && s.view(foe).barrier_of_kind(Bk::All) < all0 - 100
+            && s.view(foe).barrier_of_kind(Bk::Magical) > 0
     );
-    assert!(
-        b3.iter()
-            .find(|b| b.kind == BarrierKind::All)
-            .unwrap()
-            .remaining
-            < all_before - 100
-    );
-    assert!(b3.iter().any(|b| b.kind == BarrierKind::Magical));
-    assert_each_barrier_has_its_effect(srv.view(foe).as_view(), "worn");
-    srv.assert_all_replay_parity_since(mark);
+    assert_each_barrier_has_its_effect(s.view(foe).as_view(), "worn");
+    s.assert_all_replay_parity_since(mark);
+}
 
-    // 2) Safety Bubble neutral artifact is an own-side-only barrier (hidden from enemy live & replay).
-    let bubble = item_by_key("item_safety_bubble").expect("item_safety_bubble");
+#[test]
+fn barriers_safety_bubble_is_own_side_only_in_live_and_replay() {
+    let bubble = item("item_safety_bubble");
     let tier = neutral_tier_of(bubble).expect("Safety Bubble tier");
-    let (mut srv_sb, [own_sb, foe_sb]) = TestServer::builder()
-        .arena_defaults()
-        .neutral_items(true)
-        .seed(7)
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::PUDGE).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(120, 0)),
-        ])
-        .build();
-    srv_sb.hero(foe_sb).equip_neutral(tier, bubble, None, false);
-    let mark_sb = srv_sb.checkpoint();
-    srv_sb.wait_until(secs(6.0), "Safety Bubble charges full", |s| {
-        s.view(foe_sb)
+    let (mut s, [own, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .neutral(tier, bubble, None),
+    ])
+    .with_replay_parity()
+    .build();
+    let mark = s.checkpoint();
+    s.wait_until(secs(6.0), "Safety Bubble charges full", |s| {
+        s.view(foe)
             .barriers
             .iter()
             .any(|b| b.inflictor == Some(Inflictor::Item(bubble)) && b.remaining == b.maximum)
     });
-    let sb = srv_sb.view(foe_sb).barriers.clone();
-    assert_eq!(sb.len(), 1);
-    assert_eq!(sb[0].kind, BarrierKind::All);
-    assert_eq!(sb[0].effect, None);
-    assert!(
-        srv_sb
-            .view_of(own_sb)
-            .seat_hero(foe_sb)
-            .unwrap()
-            .barriers
-            .is_empty()
-    );
+    let sb = s.view(foe).barriers.clone();
+    assert_eq!((sb.len(), sb[0].kind, sb[0].effect), (1, Bk::All, None));
+    assert!(s.seen_hero(own, foe).barriers.is_empty());
 
-    srv_sb.hero(own_sb).damage_on(foe_sb, 40, DamageKind::Pure);
-    let worn = srv_sb.view(foe_sb).barriers.clone();
-    assert_eq!(worn.len(), 1);
-    assert!(worn[0].remaining < sb[0].maximum);
+    s.hero(own).damage_on(foe, 40, DamageKind::Pure);
     assert!(
-        srv_sb
-            .view_of(own_sb)
-            .seat_hero(foe_sb)
-            .unwrap()
-            .barriers
-            .is_empty()
+        s.view(foe).barrier_total() < sb[0].maximum && s.seen_hero(own, foe).barriers.is_empty()
     );
-    srv_sb.assert_all_replay_parity_since(mark_sb);
+    s.assert_all_replay_parity_since(mark);
 }
 
 #[test]
 fn map_rule_buff_sources_item_forced_motion_inflictors_and_courier_roles_match_replay() {
-    // 1) Map-rule buff sources: FountainAura, BackdoorProtection, OutpostGuard, TowerGuard, Fortified.
-    let (mut srv, [rad, dire]) = TestServer::builder()
-        .map(DOTA_ID)
+    let (mut s, [rad, dire]) = TestServer::builder()
         .no_creeps()
         .all_vision(true)
         .keep_fountain_linger()
         .with_replay_parity()
         .with_spectator()
-        .rule(|r| {
-            r.objectives = ObjectiveSet::of(ObjectiveKind::Outposts);
-        })
-        .seats([
-            SeatSpec::radiant(HeroId::AXE),
-            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN),
-        ])
+        .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Outposts))
+        .seats([Seat::rad(HeroId::AXE), Seat::dire(HeroId::CRYSTAL_MAIDEN)])
         .build();
 
-    let mark = srv.checkpoint();
-    srv.advance(ms(100));
-    let t1_pos = rules::RADIANT_TOWERS[0].2;
-    let t2_pos = rules::RADIANT_TOWERS[1].2;
-    let outpost_pos = map_of(DOTA_ID)
+    let mark = s.checkpoint();
+    s.wait_effect(rad, Ef::FOUNTAIN);
+    let t1 = s.tower(rad, Team::Radiant, rules::RADIANT_TOWERS[0].0, 1);
+    let t2 = s.tower(rad, Team::Radiant, rules::RADIANT_TOWERS[1].0, 2);
+    let op_pos = map_of(DOTA_ID)
         .outposts
         .iter()
         .find(|o| o.home == Team::Radiant)
         .unwrap()
         .at;
-    let t1 = srv
-        .find_unit(rad, |u| {
-            u.kind == UnitKind::Tower && u.pos.within(t1_pos, Fixed::from_int(64))
-        })
-        .expect("Radiant T1");
-    let t2 = srv
-        .find_unit(rad, |u| {
-            u.kind == UnitKind::Tower && u.pos.within(t2_pos, Fixed::from_int(64))
-        })
-        .expect("Radiant T2");
-    let outpost = srv
-        .find_unit(rad, |u| {
-            u.kind == UnitKind::Outpost && u.pos.within(outpost_pos, Fixed::from_int(64))
-        })
-        .expect("Radiant Outpost");
-
-    assert_eq!(
-        effect_inflictor(srv.view(rad).as_view(), EffectId::FOUNTAIN),
-        Some(Inflictor::MapRule(MapRuleSource::FountainAura))
-    );
-    assert_eq!(
-        effect_inflictor(srv.unit_view(t2).as_view(), EffectId::BACKDOOR_PROTECTION),
-        Some(Inflictor::MapRule(MapRuleSource::BackdoorProtection))
-    );
-    assert_eq!(
-        effect_inflictor(srv.unit_view(outpost).as_view(), EffectId::CAPTURE_GUARD),
-        Some(Inflictor::MapRule(MapRuleSource::OutpostGuard))
-    );
-
-    // Move beside T1 for TowerGuard, refresh + activate Glyph for Fortified.
-    srv.hero(rad).at(t1_pos + Vec2::from_ints(120, 0));
-    srv.hero(dire).at(t1_pos + Vec2::from_ints(500, 0));
-    srv.wait_until(secs(2.0), "Axe receives TowerGuard aura", |s| {
-        s.view(rad).has_effect(EffectId::GUARDED)
+    let op = s.require_unit(rad, |u| {
+        u.kind == Uk::Outpost && u.pos.within(op_pos, Fixed::from_int(64))
     });
-    assert_eq!(
-        effect_inflictor(srv.view(rad).as_view(), EffectId::GUARDED),
-        Some(Inflictor::MapRule(MapRuleSource::TowerGuard))
+
+    assert_hero_inf(&s, rad, Ef::FOUNTAIN, Inflictor::MapRule(Mrs::FountainAura));
+    assert_unit_inf(
+        &s,
+        t2,
+        Ef::BACKDOOR_PROTECTION,
+        Inflictor::MapRule(Mrs::BackdoorProtection),
     );
-    srv.hero(rad).refresh().glyph();
-    assert_eq!(
-        effect_inflictor(srv.unit_view(t1).as_view(), EffectId::FORTIFIED),
-        Some(Inflictor::MapRule(MapRuleSource::Fortified))
+    assert_unit_inf(
+        &s,
+        op,
+        Ef::CAPTURE_GUARD,
+        Inflictor::MapRule(Mrs::OutpostGuard),
     );
 
-    // 2) Item actives + item forced motion inflictors: BKB, Force Staff, Eul's Cyclone.
-    let bkb = item_by_key("item_black_king_bar").unwrap();
-    let force = item_by_key("item_force_staff").unwrap();
-    let euls = item_by_key("item_cyclone").unwrap();
-    srv.hero(rad)
+    let t1_pos = s.unit_view(t1).pos;
+    s.hero(rad).at(offset(t1_pos, 120, 0));
+    s.hero(dire).at(offset(t1_pos, 500, 0));
+    s.wait_effect(rad, Ef::GUARDED);
+    assert_hero_inf(&s, rad, Ef::GUARDED, Inflictor::MapRule(Mrs::TowerGuard));
+    s.hero(rad).refresh().glyph();
+    assert_unit_inf(&s, t1, Ef::FORTIFIED, Inflictor::MapRule(Mrs::Fortified));
+
+    let (bkb, force, euls) = (
+        item("item_black_king_bar"),
+        item("item_force_staff"),
+        item("item_cyclone"),
+    );
+    s.hero(rad)
         .at(ARENA_WEST)
-        .item(bkb)
-        .item(force)
-        .item(euls)
+        .items(&[bkb, force, euls])
         .refresh();
-    srv.hero(dire).at(ARENA_WEST + Vec2::from_ints(300, 0));
-
-    srv.hero(rad).use_item(bkb).until_cast();
+    s.hero(dire).at(arena_east(300));
+    s.hero(rad).use_item(bkb).until_cast();
+    assert_hero_inf(&s, rad, ITEM_DEBUFF_IMMUNITY_EFFECT, Inflictor::Item(bkb));
+    s.hero(rad).use_item_on(force, rad).until_cast();
     assert_eq!(
-        effect_inflictor(srv.view(rad).as_view(), ITEM_DEBUFF_IMMUNITY_EFFECT),
-        Some(Inflictor::Item(bkb))
-    );
-    srv.hero(rad).use_item_on(force, rad).until_cast();
-    assert_eq!(
-        srv.view(rad).forced.expect("Force Staff push").inflictor,
+        s.view(rad).forced.unwrap().inflictor,
         Some(Inflictor::Item(force))
     );
-    srv.wait_until(secs(2.0), "Force Staff push finishes", |s| {
-        s.view(rad).forced.is_none()
-    });
-    srv.hero(rad).use_item_on(euls, rad).until_cast();
+    s.wait_forced_move_end(rad);
+    s.hero(rad).use_item_on(euls, rad).until_cast();
+    assert_hero_inf(&s, rad, Ef::CYCLONE, Inflictor::Item(euls));
     assert_eq!(
-        effect_inflictor(srv.view(rad).as_view(), EffectId::CYCLONE),
-        Some(Inflictor::Item(euls))
-    );
-    assert_eq!(
-        srv.view(rad).forced.expect("Eul's cyclone").inflictor,
+        s.view(rad).forced.unwrap().inflictor,
         Some(Inflictor::Item(euls))
     );
 
-    // 3) Courier ability roles public across own, enemy, spectator, replay, and CourierCommand::Deliver.
     assert!(
-        srv.view(rad)
+        s.view(rad)
             .abilities
             .iter()
             .all(|a| a.courier_role.is_none())
     );
-    let cour = srv.courier_unit(rad);
-    srv.unit(cour).at(ARENA_WEST + Vec2::from_ints(200, 0));
-    let roles_of = |u: &UnitView| -> Vec<CourierAbilityRole> {
-        u.abilities.iter().filter_map(|a| a.courier_role).collect()
-    };
-    let rad_roles = roles_of(srv.unit_view(cour).as_view());
-    assert!(rad_roles.contains(&CourierAbilityRole::ReturnToBase));
-    assert!(rad_roles.contains(&CourierAbilityRole::TakeStash));
-    assert!(rad_roles.contains(&CourierAbilityRole::Deliver));
-    assert!(rad_roles.contains(&CourierAbilityRole::SpeedBurst));
-    assert!(rad_roles.contains(&CourierAbilityRole::Shield));
-    let dire_cour = srv
+    let cour = s.courier_unit(rad);
+    s.unit(cour).at(arena_east(200));
+    let roles_of =
+        |u: &UnitView| -> Vec<Car> { u.abilities.iter().filter_map(|a| a.courier_role).collect() };
+    let rad_roles = roles_of(s.unit_view(cour).as_view());
+    for role in [
+        Car::ReturnToBase,
+        Car::TakeStash,
+        Car::Deliver,
+        Car::SpeedBurst,
+        Car::Shield,
+    ] {
+        assert!(rad_roles.contains(&role));
+    }
+    let dire_cour = s
         .view_of(dire)
         .units()
-        .find(|u| u.kind == UnitKind::Courier && u.team == Team::Radiant)
-        .expect("Dire sees courier");
+        .find(|u| u.kind == Uk::Courier && u.team == Team::Radiant)
+        .expect("Dire courier");
     assert_eq!(roles_of(dire_cour.as_view()), rad_roles);
-    let deliver = CourierCommand::Deliver
-        .order(srv.session(rad))
-        .expect("Deliver command");
-    let deliver_slot = u8::try_from(
-        srv.unit_view(cour)
-            .abilities
-            .iter()
-            .position(|a| a.courier_role == Some(CourierAbilityRole::Deliver))
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(deliver.unit, Some(srv.unit_view(cour).id));
+    let deliver = CourierCommand::Deliver.order(s.session(rad)).unwrap();
+    let slot = s
+        .unit_view(cour)
+        .abilities
+        .iter()
+        .position(|a| a.courier_role == Some(Car::Deliver))
+        .unwrap() as u8;
     assert_eq!(
-        deliver.order,
-        Order::Cast {
-            slot: AbilitySlot(deliver_slot),
-            target: Target::None,
-        }
+        (deliver.unit, deliver.order),
+        (
+            Some(s.unit_view(cour).id),
+            Order::Cast {
+                slot: AbilitySlot(slot),
+                target: Target::None
+            }
+        )
     );
-    srv.assert_all_replay_parity_since(mark);
+    s.assert_all_replay_parity_since(mark);
 }
 
 #[test]
-fn deny_eligibility_creeps_wards_towers_muerta_ethereal_and_hero_dots_match_replay() {
-    // 1) Creep (<50%), Observer Ward (full HP), and T1 Tower (<10%) are own-side-only AnyAlly.
-    let (mut srv, [axe, dire]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .all_vision(true)
-        .immortal_structures(false)
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::AXE)
-                .at(ARENA_WEST)
-                .item(ItemId::OBSERVER_WARD),
-            SeatSpec::dire(HeroId::CRYSTAL_MAIDEN).at(ARENA_EAST),
-        ])
-        .build();
+fn deny_eligibility_creeps_wards_and_towers_own_side_only() {
+    let (mut s, [axe, dire]) = replay_arena([
+        Seat::rad(HeroId::AXE).item(ItemId::OBSERVER_WARD),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN),
+    ])
+    .immortal_structures(false)
+    .build();
 
-    let mark = srv.checkpoint();
-    srv.hero(axe).cheat(Cheat::CreateCreeps {
-        enemy: false,
-        at: ARENA_WEST + Vec2::from_ints(120, 0),
-    });
-    let creep = srv
-        .find_unit(axe, |u| {
-            u.kind == UnitKind::CreepMelee && u.team == Team::Radiant
-        })
-        .expect("Radiant melee creep");
-    let c_max = srv.unit_view(creep).max_hp;
-    assert_eq!(
-        srv.unit_view(creep).deny,
-        None,
-        "full HP creep not deniable"
-    );
-    srv.hero(axe).damage_on(
-        creep,
-        u16::try_from(c_max * 6 / 10).unwrap(),
-        DamageKind::Pure,
-    );
-    assert_eq!(srv.unit_view(creep).deny, Some(DenyEligibility::AnyAlly));
-    assert!(
-        srv.view_of(dire)
-            .units()
-            .filter(|u| u.kind == UnitKind::CreepMelee && u.team == Team::Radiant)
-            .all(|u| u.deny.is_none())
-    );
+    let mark = s.checkpoint();
+    let creep = s.spawn_wave_creep_at(axe, false, arena_east(120));
+    let c_max = s.unit_view(creep).max_hp;
+    assert_eq!(s.unit_view(creep).deny, None);
+    s.hero(axe)
+        .damage_on(creep, (c_max * 6 / 10) as u16, DamageKind::Pure);
+    assert_own_deny(&s, dire, creep, Some(De::AnyAlly));
 
-    // Planted Observer Ward is immediately AnyAlly to own side, None to enemy.
-    srv.hero(axe)
-        .use_item_on(
-            ItemId::OBSERVER_WARD,
-            ARENA_WEST + Vec2::from_ints(150, 150),
-        )
+    s.hero(axe)
+        .use_item_on(ItemId::OBSERVER_WARD, offset(ARENA_WEST, 150, 150))
         .until_cast();
-    let ward = srv
-        .find_unit(axe, |u| u.kind == UnitKind::Ward && u.team == Team::Radiant)
-        .expect("planted ward");
-    assert_eq!(srv.unit_view(ward).deny, Some(DenyEligibility::AnyAlly));
+    let ward = s.require_unit(axe, |u| u.kind == Uk::Ward && u.team == Team::Radiant);
+    assert_own_deny(&s, dire, ward, Some(De::AnyAlly));
+
+    let tower = s.tower(axe, Team::Radiant, rules::RADIANT_TOWERS[0].0, 1);
+    let t_max = s.unit_view(tower).max_hp;
+    s.deal_damage_unit(axe, tower, t_max * 85 / 100, DamageKind::Pure);
+    assert_eq!(s.unit_view(tower).deny, None, "15% tower not deniable");
+    s.deal_damage_unit(axe, tower, t_max * 7 / 100, DamageKind::Pure);
+    assert_own_deny(&s, dire, tower, Some(De::AnyAlly));
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn deny_eligibility_muerta_pierce_the_veil_ethereal_creep_and_tower_exclusion() {
+    let (mut s, [muerta, cm, pugna, dire]) = replay_arena([
+        Seat::rad(HeroId::MUERTA).level(18),
+        Seat::rad(HeroId::CRYSTAL_MAIDEN).east(150).level(18),
+        Seat::rad(HeroId::PUGNA)
+            .offset(0, 150)
+            .level(18)
+            .learn(Ab::DECREPIFY, 4),
+        Seat::dire(HeroId::AXE).at(ARENA_EAST),
+    ])
+    .immortal_structures(false)
+    .build();
+    let mark = s.checkpoint();
+    let creep = s.spawn_wave_creep_at(muerta, false, arena_east(200));
+    let cm_max = s.unit_view(creep).max_hp;
+    s.hero(muerta)
+        .damage_on(creep, (cm_max * 6 / 10) as u16, DamageKind::Pure);
+    s.hero(pugna).cast_on(Ab::DECREPIFY, creep).until_cast();
+    assert_eq!(s.unit_view(creep).deny, None);
+
+    s.hero(muerta).learn(Ab::PIERCE_THE_VEIL, 1);
+    let (m_id, cm_id, p_id) = (
+        s.view(muerta).id,
+        s.seen_hero(muerta, cm).id,
+        s.seen_hero(muerta, pugna).id,
+    );
+    assert_own_deny(&s, dire, creep, Some(De::Only(vec![m_id])));
+
+    let t1 = s.tower(muerta, Team::Radiant, rules::RADIANT_TOWERS[0].0, 1);
+    let t1_max = s.unit_view(t1).max_hp;
+    s.deal_damage_unit(muerta, t1, t1_max * 92 / 100, DamageKind::Pure);
+    assert_eq!(s.unit_view(t1).deny, Some(De::AnyAlly));
+    s.hero(muerta).cast(Ab::PIERCE_THE_VEIL).until_cast();
+    let td = s.unit_view(t1).deny.clone().expect("tower deniable");
+    assert!(td.permits(cm_id) && td.permits(p_id) && !td.permits(m_id));
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn deny_eligibility_hero_dots_bkb_and_piercing_doom() {
+    let (mut s, [victim, qop, doom]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(18)
+            .item("item_black_king_bar")
+            .pools(20, 100),
+        Seat::dire(HeroId::QUEEN_OF_PAIN)
+            .east(250)
+            .level(18)
+            .learn(Ab::SHADOW_STRIKE, 1),
+        Seat::dire(HeroId::DOOM_BRINGER)
+            .offset(0, 250)
+            .level(18)
+            .learn(Ab::DOOM, 1),
+    ])
+    .build();
+    assert_eq!(s.view(victim).deny, None);
+
+    s.hero(qop).cast_on(Ab::SHADOW_STRIKE, victim).until_hit();
+    s.hero(victim).set_pools(20, 100);
     assert_eq!(
-        srv.view_of(dire)
-            .units()
-            .find(|u| u.kind == UnitKind::Ward && u.team == Team::Radiant)
-            .unwrap()
-            .deny,
-        None
+        (
+            s.view(victim).deny.clone(),
+            s.seen_hero(qop, victim).deny.clone()
+        ),
+        (Some(De::AnyAlly), None)
     );
 
-    // T1 tower: 15% HP -> None; 8% HP -> AnyAlly own side, None enemy.
-    let t1_pos = rules::RADIANT_TOWERS[0].2;
-    let tower = srv
-        .find_unit(axe, |u| {
-            u.kind == UnitKind::Tower && u.pos.within(t1_pos, Fixed::from_int(64))
-        })
-        .expect("Radiant T1");
-    let t_max = srv.unit_view(tower).max_hp;
-    srv.deal_damage_unit(axe, tower, t_max * 85 / 100, DamageKind::Pure);
-    assert_eq!(srv.unit_view(tower).deny, None, "15% tower not deniable");
-    srv.deal_damage_unit(axe, tower, t_max * 7 / 100, DamageKind::Pure);
-    assert_eq!(srv.unit_view(tower).deny, Some(DenyEligibility::AnyAlly));
+    s.hero(victim)
+        .use_item("item_black_king_bar")
+        .until_cast()
+        .set_pools(20, 100);
     assert_eq!(
-        srv.view_of(dire)
-            .units()
-            .find(|u| u.kind == UnitKind::Tower && u.pos.within(t1_pos, Fixed::from_int(64)))
-            .unwrap()
-            .deny,
-        None
-    );
-    srv.assert_all_replay_parity_since(mark);
-
-    // 2) Muerta Pierce the Veil excludes Muerta from allied tower deny (`Only([cm])`), AND
-    //    ethereal <50% allied creep permits ONLY Muerta after learning Pierce the Veil!
-    let (mut srv_m, [muerta, cm, pugna, dire_m]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .all_vision(true)
-        .immortal_structures(false)
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::MUERTA).at(ARENA_WEST).level(18),
-            SeatSpec::radiant(HeroId::CRYSTAL_MAIDEN)
-                .at(ARENA_WEST + Vec2::from_ints(150, 0))
-                .level(18),
-            SeatSpec::radiant(HeroId::PUGNA)
-                .at(ARENA_WEST + Vec2::from_ints(0, 150))
-                .level(18)
-                .learn(AbilityId::DECREPIFY, 4),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
-        ])
-        .build();
-    let mark_m = srv_m.checkpoint();
-    srv_m.hero(muerta).cheat(Cheat::CreateCreeps {
-        enemy: false,
-        at: ARENA_WEST + Vec2::from_ints(200, 0),
-    });
-    let creep_m = srv_m
-        .find_unit(muerta, |u| {
-            u.kind == UnitKind::CreepMelee && u.team == Team::Radiant
-        })
-        .unwrap();
-    let cm_max = srv_m.unit_view(creep_m).max_hp;
-    srv_m.hero(muerta).damage_on(
-        creep_m,
-        u16::try_from(cm_max * 6 / 10).unwrap(),
-        DamageKind::Pure,
-    );
-    srv_m
-        .hero(pugna)
-        .cast_on(AbilityId::DECREPIFY, creep_m)
-        .until_cast();
-    // Before Muerta learns Pierce the Veil, nobody can deny the ethereal creep.
-    assert_eq!(srv_m.unit_view(creep_m).deny, None);
-
-    srv_m.hero(muerta).learn(AbilityId::PIERCE_THE_VEIL, 1);
-    let muerta_id = srv_m.view(muerta).id;
-    let cm_id = srv_m.view_of(muerta).seat_hero(cm).unwrap().id;
-    let pugna_id = srv_m.view_of(muerta).seat_hero(pugna).unwrap().id;
-    assert_eq!(
-        srv_m.unit_view(creep_m).deny,
-        Some(DenyEligibility::Only(vec![muerta_id])),
-        "only Muerta with Pierce the Veil may deny an ethereal creep"
-    );
-    assert_eq!(
-        srv_m
-            .view_of(dire_m)
-            .units()
-            .find(|u| u.kind == UnitKind::CreepMelee && u.team == Team::Radiant)
-            .unwrap()
-            .deny,
-        None
-    );
-
-    // Bring Radiant T1 to 8% HP, activate Pierce the Veil -> excludes Muerta (`Only([cm, pugna])`).
-    let t1_m = srv_m
-        .find_unit(muerta, |u| {
-            u.kind == UnitKind::Tower && u.pos.within(t1_pos, Fixed::from_int(64))
-        })
-        .unwrap();
-    let t1_max = srv_m.unit_view(t1_m).max_hp;
-    srv_m.deal_damage_unit(muerta, t1_m, t1_max * 92 / 100, DamageKind::Pure);
-    assert_eq!(srv_m.unit_view(t1_m).deny, Some(DenyEligibility::AnyAlly));
-    srv_m
-        .hero(muerta)
-        .cast(AbilityId::PIERCE_THE_VEIL)
-        .until_cast();
-    let tower_deny = srv_m.unit_view(t1_m).deny.clone().expect("tower deniable");
-    assert!(tower_deny.permits(cm_id) && tower_deny.permits(pugna_id));
-    assert!(
-        !tower_deny.permits(muerta_id),
-        "Pierce the Veil blocks attacking structures"
-    );
-    srv_m.assert_all_replay_parity_since(mark_m);
-
-    // 3) Hero deny: plain 20% None -> QoP Shadow Strike AnyAlly -> BKB suppresses -> Doom pierces!
-    let bkb = item_by_key("item_black_king_bar").unwrap();
-    let (mut srv_h, [victim, qop, doom]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::AXE)
-                .at(ARENA_WEST)
-                .level(18)
-                .item(bkb),
-            SeatSpec::dire(HeroId::QUEEN_OF_PAIN)
-                .at(ARENA_WEST + Vec2::from_ints(250, 0))
-                .level(18)
-                .learn(AbilityId::SHADOW_STRIKE, 1),
-            SeatSpec::dire(HeroId::DOOM_BRINGER)
-                .at(ARENA_WEST + Vec2::from_ints(0, 250))
-                .level(18)
-                .learn(AbilityId::DOOM, 1),
-        ])
-        .build();
-    srv_h.hero(victim).set_pools(20, 100);
-    assert_eq!(srv_h.view(victim).deny, None);
-
-    srv_h
-        .hero(qop)
-        .cast_on(AbilityId::SHADOW_STRIKE, victim)
-        .until_hit();
-    srv_h.hero(victim).set_pools(20, 100);
-    assert_eq!(srv_h.view(victim).deny, Some(DenyEligibility::AnyAlly));
-    assert_eq!(srv_h.view_of(qop).seat_hero(victim).unwrap().deny, None);
-
-    srv_h.hero(victim).use_item(bkb).until_cast();
-    srv_h.hero(victim).set_pools(20, 100);
-    assert_eq!(
-        srv_h.view(victim).deny,
+        s.view(victim).deny,
         None,
         "BKB suppresses Shadow Strike deny"
     );
 
-    srv_h
-        .hero(doom)
-        .cast_on(AbilityId::DOOM, victim)
-        .until_cast();
-    srv_h.hero(victim).set_pools(20, 100);
+    s.hero(doom).cast_on(Ab::DOOM, victim).until_cast();
+    s.hero(victim).set_pools(20, 100);
     assert_eq!(
-        srv_h.view(victim).deny,
-        Some(DenyEligibility::AnyAlly),
-        "piercing Doom permits deny even under BKB"
+        (
+            s.view(victim).deny.clone(),
+            s.seen_hero(doom, victim).deny.clone()
+        ),
+        (Some(De::AnyAlly), None)
     );
-    assert_eq!(srv_h.view_of(doom).seat_hero(victim).unwrap().deny, None);
 }
 
 #[test]
-fn effective_controls_immunity_piercing_overlap_hex_cyclone_hook_and_fog_match_replay() {
-    // 1) Stun, Silence, Root, Disarm via Cheat::Stun / Cheat::Control, plus non-controlling effect.
-    let (mut srv, [own, foe]) = TestServer::builder()
-        .arena_defaults()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::PUDGE).at(ARENA_WEST).level(18),
-            SeatSpec::dire(HeroId::AXE)
-                .at(ARENA_WEST + Vec2::from_ints(120, 0))
-                .level(18),
-        ])
-        .build();
-    let mark = srv.checkpoint();
+fn effective_controls_basic_disables_and_dormant_stun_under_immunity() {
+    let (mut s, [own, foe]) = replay_arena([
+        Seat::rad(HeroId::PUDGE).level(18),
+        Seat::dire(HeroId::AXE).east(120).level(18),
+    ])
+    .build();
+    let mark = s.checkpoint();
     for (ctrl, flag) in [
-        (ControlKind::Silence, StatusFlags::SILENCED),
-        (ControlKind::Root, StatusFlags::ROOTED),
-        (ControlKind::Disarm, StatusFlags::DISARMED),
+        (Ck::Silence, Sf::SILENCED),
+        (Ck::Root, Sf::ROOTED),
+        (Ck::Disarm, Sf::DISARMED),
     ] {
-        srv.hero(own).control(foe, ctrl, secs(2.0));
+        s.hero(own).control(foe, ctrl, secs(2.0));
         for viewer in [own, foe] {
-            let u = srv.view_of(viewer).seat_hero(foe).unwrap();
+            let u = s.seen_hero(viewer, foe);
             assert!(
-                u.effects.iter().any(|e| e.effective_controls == flag),
-                "{ctrl:?} must publish effective_controls={flag}"
+                u.effects.iter().any(|e| e.effective_controls == flag)
+                    && (u.statuses.bits & flag) == flag
             );
-            assert_eq!(u.statuses.bits & flag, flag);
         }
-        srv.advance(secs(2.2));
+        s.wait_status_end(foe, flag);
     }
 
-    // 2) Hostile stun dormant under Debuff Immunity, then resumes when immunity ends.
-    srv.hero(foe).spell_immune(secs(0.3));
-    srv.hero(own).stun(foe, secs(3.0));
-    for viewer in [own, foe] {
-        let u = srv.view_of(viewer).seat_hero(foe).unwrap();
-        let stun = u.effect(EffectId::STUNNED).expect("dormant stun visible");
-        assert_eq!(stun.effective_controls, 0, "dormant under immunity");
-        assert_eq!(u.statuses.bits & StatusFlags::STUNNED, 0);
-    }
-    srv.advance(secs(0.5));
-    for viewer in [own, foe] {
-        let u = srv.view_of(viewer).seat_hero(foe).unwrap();
-        let stun = u.effect(EffectId::STUNNED).expect("stun resumed");
-        assert_eq!(stun.effective_controls, StatusFlags::STUNNED);
-        assert_eq!(u.statuses.bits & StatusFlags::STUNNED, StatusFlags::STUNNED);
-    }
-    srv.assert_all_replay_parity_since(mark);
+    s.hero(foe).spell_immune(secs(0.3));
+    s.hero(own).stun(foe, secs(3.0));
+    assert_both_stun(&s, own, foe, 0, false);
+    s.wait_status(foe, Sf::STUNNED);
+    assert_both_stun(&s, own, foe, Sf::STUNNED, true);
+    s.assert_all_replay_parity_since(mark);
+}
 
-    // 3) Piercing stun (Abyssal Blade) holds while target is Debuff Immune; overlapping stuns each
-    //    report STUNNED for their own independent timers.
-    let abyssal = item_by_key("item_abyssal_blade").unwrap();
-    let (mut srv_p, [caster, target]) = TestServer::builder()
-        .arena_defaults()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::PUDGE)
-                .at(ARENA_WEST)
-                .level(18)
-                .item(abyssal),
-            SeatSpec::dire(HeroId::AXE)
-                .at(ARENA_WEST + Vec2::from_ints(120, 0))
-                .level(18),
-        ])
-        .build();
-    let mark_p = srv_p.checkpoint();
-    srv_p.hero(target).spell_immune(secs(5.0));
-    srv_p.hero(caster).stun(target, secs(4.0)); // non-piercing -> dormant
-    srv_p.hero(caster).use_item_on(abyssal, target).until_cast(); // piercing -> holds!
-    let t_u = srv_p.view(target);
-    assert_eq!(t_u.effect(EffectId::STUNNED).unwrap().effective_controls, 0);
+#[test]
+fn effective_controls_piercing_abyssal_stun_holds_under_immunity() {
+    let (mut s, [caster, target]) = replay_arena([
+        Seat::rad(HeroId::PUDGE)
+            .level(18)
+            .item("item_abyssal_blade"),
+        Seat::dire(HeroId::AXE).east(120).level(18),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(target).spell_immune(secs(5.0));
+    s.hero(caster)
+        .stun(target, secs(4.0))
+        .use_item_on("item_abyssal_blade", target)
+        .until_cast();
+    let t_u = s.view(target);
+    assert_eq!(t_u.effect(Ef::STUNNED).unwrap().effective_controls, 0);
     assert!(
-        t_u.effects.iter().any(
-            |e| e.id != EffectId::STUNNED && (e.effective_controls & StatusFlags::STUNNED) != 0
-        ),
-        "piercing Abyssal stun holds during spell immunity: {:?}",
         t_u.effects
+            .iter()
+            .any(|e| e.id != Ef::STUNNED && (e.effective_controls & Sf::STUNNED) != 0)
     );
-    assert!(t_u.is_stunned());
-    srv_p.assert_all_replay_parity_since(mark_p);
+    s.expect_status(target, Sf::STUNNED);
+    s.assert_all_replay_parity_since(mark);
+}
 
-    // 4) Lion Hex tells HEXED | SILENCED | DISARMED | MUTED; Eul's Cyclone holds STUNNED | MUTED
-    //    on effect while unit.statuses & CONTROLS == MUTED.
-    let (mut srv_hx, [lion, foe_hx]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::LION)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::HEX, 4)
-                .item(ItemId::CYCLONE),
-            SeatSpec::dire(HeroId::AXE)
-                .at(ARENA_WEST + Vec2::from_ints(200, 0))
-                .level(18),
-        ])
-        .build();
-    srv_hx
-        .hero(lion)
-        .cast_on(AbilityId::HEX, foe_hx)
-        .until_cast();
-    let must =
-        StatusFlags::HEXED | StatusFlags::SILENCED | StatusFlags::DISARMED | StatusFlags::MUTED;
-    for viewer in [lion, foe_hx] {
-        let u = srv_hx.view_of(viewer).seat_hero(foe_hx).unwrap();
-        let hex = u.effect(EffectId::LION_VOODOO).expect("Lion Voodoo");
-        assert_eq!(hex.effective_controls & must, must);
+#[test]
+fn effective_controls_lion_hex_and_euls_cyclone() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(18)
+            .learn(Ab::HEX, 4)
+            .item(ItemId::CYCLONE),
+        Seat::dire(HeroId::AXE).east(200).level(18),
+    ])
+    .build();
+    s.hero(lion).cast_on(Ab::HEX, foe).until_cast();
+    let must = Sf::HEXED | Sf::SILENCED | Sf::DISARMED | Sf::MUTED;
+    for viewer in [lion, foe] {
+        let u = s.seen_hero(viewer, foe);
+        let hex = u.effect(Ef::LION_VOODOO).expect("Lion Voodoo");
         assert_eq!(
-            hex.effective_controls,
-            u.statuses.bits & StatusFlags::CONTROLS
+            (hex.effective_controls & must, hex.effective_controls),
+            (must, u.statuses.bits & Sf::CONTROLS)
         );
     }
-    srv_hx.wait_for_effect_end(foe_hx, EffectId::LION_VOODOO, secs(6.0));
-    srv_hx
-        .hero(lion)
-        .use_item_on(ItemId::CYCLONE, foe_hx)
-        .until_cast();
-    for viewer in [lion, foe_hx] {
-        let u = srv_hx.view_of(viewer).seat_hero(foe_hx).unwrap();
-        let lift = u.effect(EffectId::CYCLONE).expect("Cyclone");
+    s.wait_effect_end(foe, Ef::LION_VOODOO);
+    s.hero(lion).use_item_on(ItemId::CYCLONE, foe).until_cast();
+    for viewer in [lion, foe] {
+        let u = s.seen_hero(viewer, foe);
         assert_eq!(
-            lift.effective_controls,
-            StatusFlags::STUNNED | StatusFlags::MUTED
+            u.effect(Ef::CYCLONE).unwrap().effective_controls,
+            Sf::STUNNED | Sf::MUTED
         );
-        assert_eq!(u.statuses.bits & StatusFlags::CONTROLS, StatusFlags::MUTED);
+        assert_eq!(u.statuses.bits & Sf::CONTROLS, Sf::MUTED);
     }
+}
 
-    // 5) Pudge Meat Hook self followthrough (`HookFollowthrough`): wearer-only STUNNED without an
-    //    effect row in live views, spectator sees HOOK_FOLLOWTHROUGH, enemy sees neither.
-    let (mut srv_hk, [pudge_hk, axe_hk]) = TestServer::builder()
-        .arena_defaults()
-        .with_replay_parity()
-        .with_spectator()
-        .seats([
-            SeatSpec::radiant(HeroId::PUDGE)
-                .at(ARENA_WEST)
-                .level(6)
-                .learn(AbilityId::MEAT_HOOK, 1),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(400, 0)),
-        ])
-        .build();
-    let mark_hk = srv_hk.checkpoint();
-    srv_hk
-        .hero(pudge_hk)
-        .cast_on(AbilityId::MEAT_HOOK, ARENA_WEST + Vec2::from_ints(0, 600))
+#[test]
+fn effective_controls_pudge_hook_followthrough_wearer_only_and_spectator() {
+    let (mut s, [pudge, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).level(6).learn(Ab::MEAT_HOOK, 1),
+        Seat::dire(HeroId::AXE).east(400),
+    ])
+    .with_replay_parity()
+    .with_spectator()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, offset(ARENA_WEST, 0, 600))
         .until_cast();
-    srv_hk.wait_until(secs(1.0), "Pudge enters HookFollowthrough", |s| {
+    s.wait_until(secs(1.0), "Pudge HookFollowthrough", |s| {
         s.full_view()
-            .seat_hero(pudge_hk)
-            .is_some_and(|u| u.has_effect(EffectId::HOOK_FOLLOWTHROUGH))
+            .seat_hero(pudge)
+            .is_some_and(|u| u.has_effect(Ef::HOOK_FOLLOWTHROUGH))
     });
-    assert!(
-        !srv_hk
-            .view(pudge_hk)
-            .has_effect(EffectId::HOOK_FOLLOWTHROUGH),
-        "own view hides HOOK_FOLLOWTHROUGH effect row"
-    );
-    assert!(
-        srv_hk.view(pudge_hk).is_stunned(),
-        "wearer side knows Pudge is stunned"
-    );
-    assert!(
-        !srv_hk
-            .view_of(axe_hk)
-            .seat_hero(pudge_hk)
-            .unwrap()
-            .is_stunned(),
-        "opponent does not see wearer-only HookFollowthrough stun"
-    );
-    assert_eq!(
-        srv_hk
-            .full_view()
-            .seat_hero(pudge_hk)
-            .unwrap()
-            .effect(EffectId::HOOK_FOLLOWTHROUGH)
-            .unwrap()
-            .effective_controls,
-        StatusFlags::STUNNED | StatusFlags::MUTED
-    );
-    srv_hk.assert_all_replay_parity_since(mark_hk);
+    s.expect_no_effect(pudge, Ef::HOOK_FOLLOWTHROUGH);
+    s.expect_status(pudge, Sf::STUNNED);
+    assert!(!s.seen_hero(axe, pudge).is_stunned());
+    let ctrl = s
+        .full_view()
+        .seat_hero(pudge)
+        .unwrap()
+        .effect(Ef::HOOK_FOLLOWTHROUGH)
+        .unwrap()
+        .effective_controls;
+    assert_eq!(ctrl, Sf::STUNNED | Sf::MUTED);
+    s.assert_all_replay_parity_since(mark);
+}
 
-    // 6) Fogged unit hides controls from opponent in live view and replay.
-    let (mut srv_fg, [r_fg, d_fg]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .with_fog()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::PUDGE).at(Vec2::from_ints(4500, 4500)),
-            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(10500, 10500)),
-        ])
-        .build();
-    let mark_fg = srv_fg.checkpoint();
-    srv_fg.hero(d_fg).stun(d_fg, secs(3.0));
-    assert!(srv_fg.view_of(r_fg).seat_hero(d_fg).is_none());
+#[test]
+fn effective_controls_fogged_unit_hidden_in_live_and_replay() {
+    let (mut s, [rad, dire]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).at(Vec2::from_ints(4500, 4500)),
+        Seat::dire(HeroId::AXE).at(Vec2::from_ints(10500, 10500)),
+    ])
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(dire).stun(dire, secs(3.0));
+    assert!(!s.can_see(rad, dire));
     assert_eq!(
-        srv_fg
-            .view(d_fg)
-            .effect(EffectId::STUNNED)
-            .unwrap()
-            .effective_controls,
-        StatusFlags::STUNNED
+        s.view(dire).effect(Ef::STUNNED).unwrap().effective_controls,
+        Sf::STUNNED
     );
-    srv_fg.assert_all_replay_parity_since(mark_fg);
+    s.assert_all_replay_parity_since(mark);
 }
 
 #[test]
 fn unholy_strength_ramp_stacks_and_borrowed_max_hp_match_through_armlet_and_sabatons_toggles() {
-    for item in [ItemId::ARMLET, ItemId::BERSERKERS_SABATONS] {
-        let (mut srv, [sven, _puck]) = TestServer::builder()
-            .map(DOTA_ID)
+    for it in [ItemId::ARMLET, ItemId::BERSERKERS_SABATONS] {
+        let (mut s, [sven, _]) = TestServer::builder()
             .no_creeps()
-            .seats([
-                SeatSpec::radiant(HeroId::SVEN).item(item),
-                SeatSpec::dire(HeroId::PUCK),
-            ])
+            .seats([Seat::rad(HeroId::SVEN).item(it), Seat::dire(HeroId::PUCK)])
             .build();
-        srv.start_game();
-        let base_max_hp = srv.view(sven).max_hp;
-        assert_eq!(srv.view(sven).effect(EffectId::UNHOLY_STRENGTH), None);
+        s.start_game();
+        let base_max_hp = s.view(sven).max_hp;
+        s.expect_no_effect(sven, Ef::UNHOLY_STRENGTH);
 
-        // Toggle ON: Unholy Strength stacks ramp smoothly to UNHOLY_RAMP_TICKS and max_hp rises
-        // by exact borrowed health (`bota_core::unholy_borrowed_hp(item, ramp)`).
-        srv.hero(sven).use_item(item).until_cast();
-        srv.wait_until(secs(2.0), "Unholy Strength reaches full ramp", |s| {
-            s.view(sven).effect_stacks(EffectId::UNHOLY_STRENGTH)
-                == Some(u32::from(UNHOLY_RAMP_TICKS))
-        });
-        let full_borrowed = bota_core::unholy_borrowed_hp(item, UNHOLY_RAMP_TICKS).to_int();
+        s.hero(sven).use_item(it).until_cast();
+        s.wait_stacks(sven, Ef::UNHOLY_STRENGTH, u32::from(UNHOLY_RAMP_TICKS));
         assert_eq!(
-            srv.view(sven).max_hp - base_max_hp,
-            full_borrowed,
-            "{item:?} full-ramp max_hp delta must match unholy_borrowed_hp"
+            s.view(sven).max_hp - base_max_hp,
+            bota_core::unholy_borrowed_hp(it, UNHOLY_RAMP_TICKS).to_int()
         );
 
-        // Toggle OFF: Unholy Strength disappears and max_hp returns to base.
-        srv.hero(sven).use_item(item).until_cast();
-        assert_eq!(srv.view(sven).effect(EffectId::UNHOLY_STRENGTH), None);
-        assert_eq!(
-            srv.view(sven).max_hp,
-            base_max_hp,
-            "{item:?} off restores max_hp"
-        );
+        s.hero(sven).use_item(it).until_cast();
+        s.expect_no_effect(sven, Ef::UNHOLY_STRENGTH);
+        assert_eq!(s.view(sven).max_hp, base_max_hp);
     }
 }
