@@ -457,6 +457,7 @@ enum DisableSpec {
     Key(&'static str),
     Sum(&'static str, &'static str),
     Mid(&'static str, &'static str),
+    StrAgiLerp(&'static str, &'static str),
     Const(f64),
 }
 
@@ -487,7 +488,7 @@ fn disable_spec(kind: Disable, key: &str) -> Option<DisableSpec> {
             "medusa_stone_gaze" => S::Key("stone_duration"),
             "meepo_earthbind" => S::Key("duration"),
             "mirana_arrow" => S::Mid("arrow_min_stun", "arrow_max_stun"),
-            "morphling_adaptive_strike_agi" => S::Key("stun_min"),
+            "morphling_adaptive_strike_agi" => S::StrAgiLerp("stun_min", "stun_max"),
             "naga_siren_song_of_the_siren" => S::Key("duration"),
             "nyx_assassin_impale" => S::Key("duration"),
             "obsidian_destroyer_astral_imprisonment" => S::Key("prison_duration"),
@@ -565,7 +566,7 @@ fn disable_spec(kind: Disable, key: &str) -> Option<DisableSpec> {
     }
 }
 
-fn eval_disable(id: bota_proto::AbilityId, level: u8, spec: DisableSpec) -> f64 {
+fn eval_disable(unit: &UnitView, id: bota_proto::AbilityId, level: u8, spec: DisableSpec) -> f64 {
     let val = |key: &str| {
         bota_client_core::ability_value(id, level, key)
             .filter(|duration| duration.0 > 0)
@@ -575,6 +576,14 @@ fn eval_disable(id: bota_proto::AbilityId, level: u8, spec: DisableSpec) -> f64 
         DisableSpec::Key(key) => val(key),
         DisableSpec::Sum(a, b) => val(a) + val(b),
         DisableSpec::Mid(a, b) => (val(a) + val(b)) * 0.5,
+        DisableSpec::StrAgiLerp(lo, hi) => {
+            let min = val(lo);
+            let max = val(hi);
+            let str_raw = unit.attributes.strength.raw.max(1);
+            let agi_raw = unit.attributes.agility.raw.max(1);
+            let share = (f64::from(str_raw) / f64::from(agi_raw) - 0.5).clamp(0.0, 1.0);
+            min + (max - min) * share
+        }
         DisableSpec::Const(seconds) => seconds,
     }
 }
@@ -666,7 +675,7 @@ fn disable_duration(
                     let level = view.level.filter(|&level| level > 0)?;
                     let key = bota_core::ability_def(view.id)?.key;
                     let spec = disable_spec(kind, key)?;
-                    Some(eval_disable(view.id, level, spec))
+                    Some(eval_disable(unit, view.id, level, spec))
                 })
                 .fold(0.0_f64, f64::max)
         }

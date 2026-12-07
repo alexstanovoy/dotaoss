@@ -852,6 +852,8 @@ fn workshop_aoe_zero(key: &str) -> bool {
             | "clinkz_strafe"
             | "dark_seer_ion_shell"
             | "dark_seer_wall_of_replica"
+            | "dark_willow_bedlam"
+            | "dark_willow_cursed_crown"
             | "dawnbreaker_fire_wreath"
             | "dazzle_poison_touch"
             | "dazzle_shadow_wave"
@@ -913,6 +915,7 @@ fn workshop_aoe_zero(key: &str) -> bool {
             | "meepo_geomancy"
             | "monkey_king_boundless_strike"
             | "monkey_king_mischief"
+            | "morphling_waveform"
             | "muerta_dead_shot"
             | "naga_siren_song_of_the_siren"
             | "nevermore_dark_lord"
@@ -958,7 +961,10 @@ fn workshop_aoe_zero(key: &str) -> bool {
             | "storm_spirit_overload"
             | "sven_great_cleave"
             | "techies_reactive_tazer"
+            | "templar_assassin_psi_blades"
+            | "templar_assassin_psionic_trap"
             | "terrorblade_metamorphosis"
+            | "tinker_march_of_the_machines"
             | "tiny_tree_grab"
             | "treant_leech_seed"
             | "treant_natures_grasp"
@@ -1048,6 +1054,7 @@ fn workshop_aoe_radius(state: &State, identity: Identity, raw_level: u8) -> i32 
         | "techies_sticky_bomb"
         | "void_spirit_aether_remnant" => sp(b"radius", raw_level),
         "crystal_maiden_freezing_field" => sp(b"explosion_max_dist", raw_level),
+        "dark_willow_bramble_maze" => sp(b"placement_range", raw_level),
         "dawnbreaker_celestial_hammer" | "magnataur_skewer" => sp(b"range", raw_level),
         "dragon_knight_dragon_tail" => {
             sp(b"aoe", raw_level) + wyrms_wrath_bonus_aoe(state, identity.owner(), &context)
