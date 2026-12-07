@@ -11,5 +11,13 @@ description = "Writes bota's map from map packages: the ground, the forest, the 
 
 [dependencies]
 heatel = { path = "../../../heatel", default-features = false }
+heatel_dota = { path = "../../../heatel/crates/heatel_dota", default-features = false }
 import_common = { path = "../import_common" }
 sha2 = { version = "0.11.1", default-features = false }
+
+# The repository's test profile (its root `Cargo.toml` says why): release's optimisation with
+# debug assertions and overflow checks.
+[profile.test-release]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

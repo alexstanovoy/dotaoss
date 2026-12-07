@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 
 use heatel::kv3::Value;
 use heatel::physics::Physics;
-use heatel::world::{GridNav, active_entity_lumps};
 use heatel::{Budget, DirSource, Resource, Vpk};
+use heatel_dota::gridnav::GridNav;
+use heatel_dota::world::active_entity_lumps;
 pub use import_common::{DOTA_PATH_VARIABLE, build};
 use sha2::{Digest, Sha256};
 

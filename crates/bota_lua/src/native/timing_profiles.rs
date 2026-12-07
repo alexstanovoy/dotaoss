@@ -37,7 +37,7 @@ pub(super) fn populate(bank: &mut ModuleBank, runtime: Option<&Path>) -> Result<
             trees.push(parse_kv(text(&bytes).map_err(|_| error())?).map_err(|_| error())?);
         }
     }
-    let unit_models = heatel::scripts::npc_models_from_trees(&trees).map_err(|_| error())?;
+    let unit_models = heatel_dota::scripts::npc_models_from_trees(&trees).map_err(|_| error())?;
     let names: BTreeSet<_> = bota_core::HEROES
         .iter()
         .map(|hero| hero.key)

@@ -92,10 +92,10 @@ fn play_with_activity_profiles(options: &Options, modules: [ModuleBank; 2]) -> R
         let mut modules = modules;
         let game = match std::env::var_os("BOTA_DOTA_PATH") {
             Some(path) => Some(heatel::locate::locate_game_dir(
-                heatel::locate::DOTA_GAME,
+                heatel_dota::locate::DOTA_GAME,
                 Some(std::path::Path::new(&path)),
             )?),
-            None => heatel::locate::find_game_dir(None),
+            None => heatel_dota::locate::find_game_dir(None),
         };
         if let Some(game) = game {
             for bank in &mut modules {

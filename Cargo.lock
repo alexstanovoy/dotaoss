@@ -313,6 +313,7 @@ dependencies = [
  "bota_server",
  "getrandom 0.4.3",
  "heatel",
+ "heatel_dota",
  "luagee",
  "rustix",
  "serde",
@@ -903,6 +904,13 @@ dependencies = [
  "serde_json",
  "texture2ddecoder",
  "thiserror 2.0.20",
+]
+
+[[package]]
+name = "heatel_dota"
+version = "0.2.3"
+dependencies = [
+ "heatel",
 ]
 
 [[package]]

@@ -115,6 +115,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "heatel_dota"
+version = "0.2.3"
+dependencies = [
+ "heatel",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -128,6 +135,7 @@ name = "import_common"
 version = "0.1.0"
 dependencies = [
  "heatel",
+ "heatel_dota",
 ]
 
 [[package]]
@@ -135,6 +143,7 @@ name = "import_map"
 version = "0.1.0"
 dependencies = [
  "heatel",
+ "heatel_dota",
  "import_common",
  "sha2",
 ]

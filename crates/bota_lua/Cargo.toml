@@ -20,6 +20,7 @@ rustix = { workspace = true, features = ["fs", "std", "time"], optional = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = { workspace = true, optional = true }
 heatel = { workspace = true, optional = true }
+heatel_dota = { workspace = true, optional = true }
 
 [dev-dependencies]
 bota_dev_features.workspace = true
@@ -28,7 +29,7 @@ bota_client_core = { workspace = true, features = ["websocket"] }
 
 [features]
 default = []
-native = ["dep:rustix", "dep:getrandom", "dep:heatel", "bota_client_core/replay"]
+native = ["dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "bota_client_core/replay"]
 
 local-arena = ["native", "dep:bota_server"]
 

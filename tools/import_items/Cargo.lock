@@ -78,10 +78,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "heatel_dota"
+version = "0.2.3"
+dependencies = [
+ "heatel",
+]
+
+[[package]]
 name = "import_common"
 version = "0.1.0"
 dependencies = [
  "heatel",
+ "heatel_dota",
 ]
 
 [[package]]

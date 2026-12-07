@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use heatel::keyvalues::{Kv, parse_kv, text};
-use heatel::{DirSource, Vpk, find_game_dir};
+use heatel::{DirSource, Vpk};
+use heatel_dota::find_game_dir;
 
 /// Environment variable naming an explicit `dota 2 beta` install folder.
 pub const DOTA_PATH_VARIABLE: &str = "BOTA_DOTA_PATH";
