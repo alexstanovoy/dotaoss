@@ -1,19 +1,19 @@
-//! Migrated Dota 7.42a (build 6997) protocol-only E2E parity suite (Group A + Merged: tests 1..=59).
+//! Dota 7.42a (build 6997) protocol-only causal E2E parity suite (Group A: 58 tests).
 
-#![allow(clippy::too_many_lines, clippy::float_arithmetic, unused_imports)]
+#![allow(clippy::too_many_lines)]
 
-use bota_core::{NEUTRAL_CRAFTING, item_by_key, rules};
+use std::cell::Cell;
+use std::time::Duration;
+
 use bota_proto::{
-    AbilityId, AbilitySlot, Angle, Cheat, ControlKind, DamageKind, EffectId, EntityId, EventKind,
-    Fixed, HeroId, Inflictor, ItemId, ItemSlot, Order, RejectReason, SlotId, StatusFlags,
-    TalentSlot, Target, Team, UnitKind, UnitView, Vec2,
+    AbilityId, ControlKind, CreepTier, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor,
+    ItemId, RulePreset, StatusFlags, Team, UnitKind, Vec2,
 };
-use bota_testkit::{ms, secs};
+use bota_testkit::{
+    Seat, TestServer, arena_east, assert_fixed_near, item, ms, secs,
+};
 
-use crate::parity_742a_support::{
-    ARENA_A, ParityWire, RIVER, RIVER_WATER, ability_slot, assert_float, assert_whole, dist_2d,
-    dist_exact, effect, fixed_f64, item, item_id, item_slot,
-};
+const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
 
 /// B15 + C39 (ARCH-01 / U00): Activating `item_invis_sword`, `item_silver_edge`, or
 /// `item_shadow_amulet` via `Order::Use` must grant invisibility after fade time rather than
@@ -21,51 +21,25 @@ use crate::parity_742a_support::{
 #[test]
 fn invisibility_items_order_use_do_not_immediately_self_reveal() {
     let cases = [
-        (
-            "item_invis_sword",
-            EffectId::SHADOW_BLADE_INVIS,
-            false,
-            secs(0.5),
-        ),
-        (
-            "item_silver_edge",
-            EffectId::SILVER_EDGE_INVIS,
-            false,
-            secs(0.5),
-        ),
-        (
-            "item_shadow_amulet",
-            EffectId::SHADOW_AMULET_FADE,
-            true,
-            secs(1.5),
-        ),
+        (ItemId::SHADOW_BLADE, EffectId::SHADOW_BLADE_INVIS, false, secs(0.6)),
+        (ItemId::SILVER_EDGE, EffectId::SILVER_EDGE_INVIS, false, secs(0.6)),
+        (ItemId::SHADOW_AMULET, EffectId::SHADOW_AMULET_FADE, true, secs(1.6)),
     ];
-    for (item_key, expected_effect, self_target, wait_dur) in cases {
-        let mut m = ParityWire::seeded(
-            &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
-            false,
-            true,
-            49,
-        );
-        m.prep(0, RIVER, 14, false);
-        m.prep(1, RIVER + Vec2::from_ints(1500, 0), 14, false);
-        let slot = m.give(0, item_key);
-        let target = if self_target {
-            Target::Unit(m.hero(0).id)
+    for (item_id, expected_effect, self_target, wait_dur) in cases {
+        let (mut s, [sven, _axe]) = TestServer::arena([
+            Seat::rad(HeroId::SVEN).at(RIVER).level(15).item(item_id),
+            Seat::dire(HeroId::AXE).at(RIVER + Vec2::from_ints(1500, 0)).level(15),
+        ])
+        .preset(RulePreset::SoloMid)
+        .seed(49)
+        .build();
+        if self_target {
+            s.hero(sven).use_item_on(item_id, sven);
         } else {
-            Target::None
-        };
-        m.order(0, Order::Use { slot, target });
-        m.advance(wait_dur);
-
-        let has_flag = (m.hero(0).statuses.bits & StatusFlags::INVISIBLE) != 0;
-        let has_mod = m.hero(0).effects.iter().any(|e| e.id == expected_effect);
-        assert!(
-            has_flag && has_mod,
-            "Dota 7.42a: Using {item_key} via Order::Use must grant invisibility without self-revealing (statuses={:?}, effects={:?})",
-            m.hero(0).statuses,
-            m.hero(0).effects
-        );
+            s.hero(sven).use_item(item_id);
+        }
+        s.wait_for_status(sven, StatusFlags::INVISIBLE, wait_dur);
+        s.expect_effect(sven, expected_effect);
     }
 }
 
@@ -75,119 +49,73 @@ fn invisibility_items_order_use_do_not_immediately_self_reveal() {
 fn orchid_and_bloodthorn_refresh_preserve_accumulated_damage() {
     // Case 1: Bloodthorn Soul Rend refreshed after Finger of Death.
     {
-        let mut m = ParityWire::duel(HeroId::LION, HeroId::AXE);
-        m.level_and_max(0, 18);
-        m.level_and_max(1, 18);
-        m.give(0, "item_bloodthorn");
-        m.give(1, "item_heart");
-        m.give(1, "item_heart");
-        m.give(1, "item_heart");
-        m.cheat(
-            0,
-            Cheat::Control {
-                target: Target::None,
-                control: ControlKind::Disarm,
-                ticks: 600,
-            },
-        );
-        let axe_seen = m.hero_id_as_seen_by(0, 1);
-        m.use_item(0, "item_bloodthorn", Target::Unit(axe_seen));
-        m.advance(ms(166));
-        m.cast(0, "lion_finger_of_death", Target::Unit(axe_seen));
-        m.advance(secs(1.0));
-        m.cheat(0, Cheat::Refresh);
-        m.advance(ms(33));
-        m.clear_facts();
-        let axe_seen = m.hero_id_as_seen_by(0, 1);
-        m.use_item(0, "item_bloodthorn", Target::Unit(axe_seen));
-        m.advance(ms(5666));
-        let axe_id = m.hero(1).id;
-        let bt = item("item_bloodthorn");
-        let burst: i32 = m
-            .all_facts(1)
-            .iter()
-            .filter_map(|e| match *e {
-                EventKind::Damaged {
-                    target,
-                    amount,
-                    inflictor: Some(Inflictor::Item(id)),
-                    ..
-                } if target == axe_id && id == bt => Some(amount),
-                _ => None,
+        let (mut s, [lion, axe]) = TestServer::arena([
+            Seat::rad(HeroId::LION)
+                .level(19)
+                .max_abilities()
+                .item("item_bloodthorn"),
+            Seat::dire(HeroId::AXE)
+                .east(250)
+                .level(19)
+                .max_abilities()
+                .items([ItemId::HEART; 3]),
+        ])
+        .passive()
+        .build();
+
+        s.hero(lion)
+            .use_item_on("item_bloodthorn", axe)
+            .until_effect(axe, EffectId::BLOODTHORN_DEBUFF);
+        s.hero(lion)
+            .cast_on(AbilityId::FINGER_OF_DEATH, axe)
+            .until_hit_on(axe);
+        let burst = s
+            .measure(axe, |s| {
+                s.hero(lion)
+                    .refresh()
+                    .use_item_on("item_bloodthorn", axe)
+                    .until_cast();
+                s.wait_effect_end(axe, EffectId::BLOODTHORN_DEBUFF);
             })
-            .sum();
+            .damaged(axe)
+            .by_item("item_bloodthorn")
+            .total();
         // Finger of Death deals 800 Magical; Soul Rend repeats 60% of the
-        // settled loss through the same level-19 Axe’s 31.85% resistance.
+        // settled loss through level-19 Axe's 31.85% resistance.
         assert_eq!(burst, 223);
     }
 
     // Case 2: Orchid Malevolence Soul Burn refreshed after 1000 pure damage.
     {
-        let mut g = ParityWire::with_immortal(
-            &[(Team::Radiant, HeroId::LION), (Team::Dire, HeroId::AXE)],
-            true,
-        );
-        g.level_to(0, 15);
-        g.level_to(1, 25);
-        g.give(1, "item_heart");
-        g.teleport(0, ARENA_A);
-        g.teleport(1, Vec2::from_ints(8250, 5000));
-        g.cheat(
-            0,
-            Cheat::Control {
-                target: Target::None,
-                control: ControlKind::Disarm,
-                ticks: 600,
-            },
-        );
-        let orchid = g.give(0, "item_orchid");
-        let axe_h = g.handle_as(0, 1).expect("Axe visible");
+        let (mut s, [lion, axe]) = TestServer::arena([
+            Seat::rad(HeroId::LION).level(15).item("item_orchid"),
+            Seat::dire(HeroId::AXE)
+                .east(250)
+                .level(25)
+                .item(ItemId::HEART),
+        ])
+        .preset(RulePreset::SoloMid)
+        .immortal_heroes(true)
+        .passive()
+        .build();
 
-        g.order(
-            0,
-            Order::Use {
-                slot: orchid,
-                target: Target::Unit(axe_h),
-            },
-        );
-        g.advance(ms(66));
-        g.cheat(
-            0,
-            Cheat::Damage {
-                target: Target::Unit(axe_h),
-                amount: 1000,
-                kind: DamageKind::Pure,
-            },
-        );
-        g.advance(secs(1.0));
-        g.cheat(0, Cheat::Refresh);
-        g.order(
-            0,
-            Order::Use {
-                slot: orchid,
-                target: Target::Unit(axe_h),
-            },
-        );
-        let orchid_id = item("item_orchid");
-        let mut pop_damage = 0;
-        for _ in 0..170 {
-            g.advance(ms(33));
-            for ev in &g.facts(0) {
-                if let EventKind::Damaged {
-                    target,
-                    amount,
-                    inflictor: Some(Inflictor::Item(id)),
-                    ..
-                } = ev
-                    && *target == axe_h
-                    && *id == orchid_id
-                {
-                    pop_damage += *amount;
-                }
-            }
-        }
+        s.hero(lion)
+            .use_item_on("item_orchid", axe)
+            .until_effect(axe, EffectId::ORCHID_MALEVOLENCE_DEBUFF);
+        s.deal_damage(lion, axe, 1000, DamageKind::Pure);
+        let pop_damage = s
+            .measure(lion, |s| {
+                s.hero(lion)
+                    .refresh()
+                    .use_item_on("item_orchid", axe)
+                    .until_cast();
+                s.wait_effect_end(axe, EffectId::ORCHID_MALEVOLENCE_DEBUFF);
+            })
+            .damaged(axe)
+            .by_item("item_orchid")
+            .total();
         // Orchid repeats 30% of the injected 1,000 Pure as Magical through
-        // level-25 Axe’s 32.05% magic resistance.
+        // level-25 Axe's 32.05% magic resistance.
         assert_eq!(pop_damage, 204);
     }
 }
@@ -197,55 +125,37 @@ fn orchid_and_bloodthorn_refresh_preserve_accumulated_damage() {
 #[test]
 fn phylactery_and_caduceus_do_not_proc_when_blocked_by_linkens() {
     let cases = [
-        (
-            "item_caduceus",
-            HeroId::LINA,
-            14u8,
-            "lina_laguna_blade",
-            ms(833),
-        ),
-        (
-            "item_phylactery",
-            HeroId::LION,
-            6u8,
-            "lion_mana_drain",
-            secs(0.5),
-        ),
+        (ItemId::CADUCEUS, HeroId::LINA, 15u8, AbilityId::LAGUNA_BLADE),
+        (ItemId::PHYLACTERY, HeroId::LION, 7u8, AbilityId::MANA_DRAIN),
     ];
-    for (item_key, caster_hero, level, ability_key, wait_dur) in cases {
-        let mut m = ParityWire::duel(caster_hero, HeroId::AXE);
-        m.level_and_max(0, level);
-        m.level_and_max(1, level);
-        let slot = m.give(0, item_key);
-        m.give(1, "item_sphere");
-        let hp0 = m.hero(1).hp;
-        let axe_seen = m.hero_id_as_seen_by(0, 1);
-        m.clear_facts();
-        m.cast(0, ability_key, Target::Unit(axe_seen));
-        m.advance(wait_dur);
-        let cd = m.hero(0).items[usize::from(slot.0)]
-            .expect("item present")
-            .cooldown_left;
-        let axe_id = m.hero(1).id;
-        let target_item = item(item_key);
-        let proc_dmg: i32 = m
-            .all_facts(1)
-            .iter()
-            .filter_map(|e| match *e {
-                EventKind::Damaged {
-                    target,
-                    amount,
-                    inflictor: Some(Inflictor::Item(id)),
-                    ..
-                } if target == axe_id && id == target_item => Some(amount),
-                _ => None,
-            })
-            .sum();
+    for (item_id, caster_hero, level, ability) in cases {
+        let (mut s, [caster, axe]) = TestServer::arena([
+            Seat::rad(caster_hero)
+                .level(level)
+                .max_abilities()
+                .item(item_id),
+            Seat::dire(HeroId::AXE)
+                .east(250)
+                .level(level)
+                .max_abilities()
+                .item(ItemId::LINKENS_SPHERE),
+        ])
+        .passive()
+        .build();
+
+        let hp0 = s.view(axe).hp;
+        let log = s.measure(axe, |s| {
+            s.hero(caster).cast_on(ability, axe).until_cast();
+            s.wait_until(secs(2.0), "Linken's Sphere triggers on blocked spell", |s| {
+                !s.view(axe).item_ready(ItemId::LINKENS_SPHERE)
+            });
+        });
+        log.damaged(axe).by_item(item_id).assert_none();
         assert!(
-            cd == 0 && proc_dmg == 0 && m.hero(1).hp == hp0,
-            "Dota 7.42a: {item_key} must NOT proc or go on CD when {ability_key} is blocked by Linken's Sphere (cd={cd}, proc_dmg={proc_dmg}, hp_before={hp0}, hp_after={})",
-            m.hero(1).hp
+            s.view(caster).item_ready(item_id),
+            "{item_id:?} must not go on cooldown when {ability:?} is blocked by Linken's"
         );
+        assert_eq!(s.view(axe).hp, hp0);
     }
 }
 
@@ -253,67 +163,32 @@ fn phylactery_and_caduceus_do_not_proc_when_blocked_by_linkens() {
 /// such as Necrophos's Heartstopper Aura.
 #[test]
 fn aeon_disk_combo_breaker_does_not_block_hp_removal() {
-    let mut m = ParityWire::duel(HeroId::AXE, HeroId::NECROPHOS);
-    m.level_and_max(0, 14);
-    m.level_and_max(1, 14);
-    m.give(0, "item_aeon_disk");
-    m.teleport(0, Vec2::from_ints(8000, 5000));
-    m.teleport(1, Vec2::from_ints(8200, 5000));
-    // Trigger Combo Breaker by taking host damage below 70% HP.
-    m.cheat(
-        0,
-        Cheat::SetPools {
-            health: 72,
-            mana: 100,
-        },
-    );
-    m.advance(ms(33));
-    let axe_seen = m.hero_id_as_seen_by(1, 0);
-    m.order(
-        1,
-        Order::Attack {
-            target: Target::Unit(axe_seen),
-        },
-    );
-    // Step until Combo Breaker first activates, then immediately stop attacks and observe
-    // Heartstopper Aura (HP Removal) inside the 2.5s (75-tick) Combo Breaker window.
-    let mut activated = false;
-    for _ in 0..60 {
-        m.advance(ms(33));
-        if m.has_effect(0, "modifier_item_aeon_disk_buff") {
-            activated = true;
-            break;
-        }
-    }
-    assert!(activated, "setup: Combo Breaker must activate on Axe");
-    m.order(
-        1,
-        Order::Move {
-            target: Target::None,
-        },
-    );
-    m.clear_facts();
-    m.advance(secs(1.5));
-    assert!(
-        m.has_effect(0, "modifier_item_aeon_disk_buff"),
-        "setup: Combo Breaker must still be active during observation"
-    );
-    let axe_id = m.hero(0).id;
-    let hploss_dmg: Vec<_> = m
-        .all_facts(0)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                removal: true,
-                ..
-            } if target == axe_id => Some(amount),
-            _ => None,
-        })
-        .collect();
+    let (mut s, [axe, necro]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::AEON_DISK)
+            .pools(72, 100),
+        Seat::dire(HeroId::NECROPHOS)
+            .east(200)
+            .level(15)
+            .max_abilities(),
+    ])
+    .build();
+
+    s.hero(necro)
+        .attack(axe)
+        .until_effect(axe, EffectId::AEON_DISK_BUFF);
+    s.hero(necro).stop();
+
+    let hploss_dmg = s
+        .measure(axe, |s| s.advance(secs(1.5)))
+        .damaged(axe)
+        .removal(true)
+        .amounts();
+    s.expect_effect(axe, EffectId::AEON_DISK_BUFF);
     // Rank-four Heartstopper deals 2.3% of 1,730 maximum HP per second,
-    // every 0.2 s, through level-15 Axe’s 30.05% resistance.
+    // every 0.2 s, through level-15 Axe's 30.05% resistance.
     assert!(!hploss_dmg.is_empty());
     assert!(
         hploss_dmg.iter().all(|&amount| amount == 6),
@@ -325,97 +200,59 @@ fn aeon_disk_combo_breaker_does_not_block_hp_removal() {
 /// and break Bottle regeneration (Dota 7.42a live confirmed).
 #[test]
 fn blade_mail_reflected_damage_breaks_blink_and_bottle() {
-    let mut m = ParityWire::duel(HeroId::LINA, HeroId::AXE);
-    m.level_and_max(0, 14);
-    m.level_and_max(1, 14);
-    let blink_slot = m.give(0, "item_blink");
-    m.give(0, "item_bottle");
-    m.give(1, "item_blade_mail");
-    m.cheat(
-        0,
-        Cheat::SetPools {
-            health: 60,
-            mana: 60,
-        },
-    );
-    m.advance(ms(33));
-    // Drink Bottle and activate Blade Mail on enemy Axe.
-    m.use_item(0, "item_bottle", Target::None);
-    m.use_item(1, "item_blade_mail", Target::None);
-    m.advance(ms(66));
-    assert!(
-        m.has_effect(0, "modifier_bottle_regeneration"),
-        "setup: Bottle regeneration must be active before casting"
-    );
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(15)
+            .max_abilities()
+            .items([ItemId::BLINK_DAGGER, ItemId::BOTTLE])
+            .pools(60, 60),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(15)
+            .max_abilities()
+            .item("item_blade_mail"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lina)
+        .use_item(ItemId::BOTTLE)
+        .until_effect(lina, EffectId::BOTTLE_REGENERATION);
+    s.hero(axe).use_item("item_blade_mail").until_cast();
+    assert!(s.view(lina).item_ready(ItemId::BLINK_DAGGER));
+
+    s.hero(lina).cast_on(AbilityId::LAGUNA_BLADE, axe);
+    s.wait_until(secs(2.0), "Blade Mail reflection mutes Blink Dagger", |s| {
+        s.view(lina).item_mute(ItemId::BLINK_DAGGER) > Duration::ZERO
+    });
     assert_eq!(
-        m.hero(0).items[usize::from(blink_slot.0)]
-            .expect("blink")
-            .cooldown_left,
-        0,
-        "setup: Blink must start off cooldown"
-    );
-    // Cast Laguna Blade into active Blade Mail.
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.cast(0, "lina_laguna_blade", Target::Unit(axe_seen));
-    let mut mute_when_applied = 0;
-    for _ in 0..60 {
-        m.advance(ms(33));
-        mute_when_applied = m.hero(0).items[usize::from(blink_slot.0)]
-            .expect("blink")
-            .mute_left;
-        if mute_when_applied > 0 {
-            break;
-        }
-    }
-    // blink_damage_cooldown = 3.0 s
-    assert_eq!(
-        mute_when_applied, 90,
+        s.view(lina).item_mute(ItemId::BLINK_DAGGER),
+        secs(3.0),
         "Blade Mail reflection mutes Blink Dagger for exactly blink_damage_cooldown"
     );
-    assert!(!m.has_effect(0, "modifier_bottle_regeneration"));
+    s.expect_no_effect(lina, EffectId::BOTTLE_REGENERATION);
 }
 
 /// M1 / items-01 #14: Passive Blade Mail return damage must NOT stack across multiple copies.
 #[test]
 fn blade_mail_passive_return_does_not_stack_across_two_copies() {
     let run = |copies: usize| -> i32 {
-        let mut m = ParityWire::duel(HeroId::SVEN, HeroId::AXE);
-        m.level_and_max(0, 9);
-        m.level_and_max(1, 9);
+        let mut axe_spec = Seat::dire(HeroId::AXE).east(250).level(10).max_abilities();
         for _ in 0..copies {
-            m.give(1, "item_blade_mail");
+            axe_spec = axe_spec.item("item_blade_mail");
         }
-        m.clear_facts();
-        let axe_seen = m.hero_id_as_seen_by(0, 1);
-        m.order(
-            0,
-            Order::Attack {
-                target: Target::Unit(axe_seen),
-            },
-        );
-        // Advance just until first attack lands and passive return triggers.
-        let sven_id = m.hero(0).id;
-        let bm_id = item("item_blade_mail");
-        for _ in 0..60 {
-            m.advance(ms(33));
-            let dmg: i32 = m
-                .all_facts(0)
-                .iter()
-                .filter_map(|e| match *e {
-                    EventKind::Damaged {
-                        target,
-                        amount,
-                        inflictor: Some(Inflictor::Item(id)),
-                        ..
-                    } if target == sven_id && id == bm_id => Some(amount),
-                    _ => None,
-                })
-                .sum();
-            if dmg > 0 {
-                return dmg;
-            }
-        }
-        panic!("no Blade Mail passive return damage observed for {copies} copies");
+        let (mut s, [sven, axe]) = TestServer::arena([
+            Seat::rad(HeroId::SVEN).level(10).max_abilities(),
+            axe_spec,
+        ])
+        .build();
+
+        let log = s.measure(sven, |s| {
+            s.hero(sven).attack(axe).until_damage_on(sven);
+        });
+        let dmg = log.damaged(sven).by_item("item_blade_mail").total();
+        assert!(dmg > 0, "expected Blade Mail passive return for {copies} copies");
+        dmg
     };
     let dmg_one = run(1);
     let dmg_two = run(2);
@@ -429,138 +266,74 @@ fn blade_mail_passive_return_does_not_stack_across_two_copies() {
 /// SAME DamageKind (non-HP-Removal) and break Blink Dagger on bonded allies.
 #[test]
 fn warlock_fatal_bonds_transfers_pre_mitigation_same_damage_kind_and_breaks_blink() {
-    let mut m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::WARLOCK),
-            (Team::Dire, HeroId::AXE),
-            (Team::Dire, HeroId::SVEN),
-        ],
-        false,
-        7,
-        true,
-    );
-    m.level_and_max(0, 14);
-    m.level_and_max(1, 14);
-    m.level_and_max(2, 14);
-    // Give Dire Sven heavy armor + Blink Dagger; place right next to Dire Axe.
-    let blink_slot = m.give(2, "item_blink");
-    for _ in 0..4 {
-        m.give(2, "item_platemail");
-    }
-    m.teleport(0, Vec2::from_ints(8000, 5000));
-    m.teleport(1, Vec2::from_ints(8250, 5000));
-    m.teleport(2, Vec2::from_ints(8350, 5000));
-    m.advance(ms(66));
+    let (mut s, [warlock, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK).level(15).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250).level(15).max_abilities(),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::BLINK_DAGGER)
+            .items(["item_platemail"; 4]),
+    ])
+    .build();
 
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.cast(0, "warlock_fatal_bonds", Target::Unit(axe_seen));
-    m.advance(ms(666));
-    assert!(
-        m.has_effect(1, "modifier_warlock_fatal_bonds")
-            && m.has_effect(2, "modifier_warlock_fatal_bonds"),
-        "setup: both Dire heroes must have Fatal Bonds"
-    );
+    s.hero(warlock)
+        .cast_on(AbilityId::FATAL_BONDS, axe)
+        .until_effect(axe, EffectId::FATAL_BONDS);
+    s.expect_effect(sven, EffectId::FATAL_BONDS);
 
-    m.clear_facts();
-    // Deal Physical attack damage to Axe from Warlock.
-    m.order(
-        0,
-        Order::Attack {
-            target: Target::Unit(axe_seen),
-        },
-    );
-    m.advance(secs(1.5));
-
-    let sven_id = m.hero(2).id;
-    let fb_id = m.ability_view(0, "warlock_fatal_bonds").id;
-    let fb_hit = m.all_facts(2).iter().find_map(|e| match *e {
-        EventKind::Damaged {
-            target,
-            amount,
-            kind,
-            inflictor: Some(Inflictor::Ability(id)),
-            removal,
-            ..
-        } if target == sven_id && id == fb_id && amount > 0 => Some((amount, kind, removal)),
-        _ => None,
+    let log = s.measure(sven, |s| {
+        s.hero(warlock).attack(axe).until_damage_on(sven);
     });
-    let (amount, kind, removal) =
-        fb_hit.expect("setup: Fatal Bonds must deal damage to bonded Sven");
-    let blink = m.hero(2).items[usize::from(blink_slot.0)].expect("blink");
-    assert!(
-        kind == DamageKind::Physical && !removal,
-        "Fatal Bonds preserves physical damage, got amount={amount}, kind={kind:?}, removal={removal}"
+    log.damaged(sven)
+        .by_ability(AbilityId::FATAL_BONDS)
+        .kind(DamageKind::Physical)
+        .removal(false)
+        .positive()
+        .assert_any();
+    assert_eq!(
+        s.view(sven).item_cooldown(ItemId::BLINK_DAGGER),
+        Duration::ZERO
     );
-    assert_eq!(blink.cooldown_left, 0);
-    assert!(blink.mute_left > 0, "Fatal Bonds mutes Blink Dagger");
+    assert!(
+        s.view(sven).item_mute(ItemId::BLINK_DAGGER) > Duration::ZERO,
+        "Fatal Bonds mutes Blink Dagger"
+    );
 }
 
 /// M2 / items-02 #19: Early basic dispel of Eul's Scepter Cyclone on an enemy must still trigger
 /// its 50 magical landing damage via OnDestroy.
 #[test]
 fn cyclone_early_basic_dispel_still_deals_landing_damage() {
-    let mut m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::LINA),
-            (Team::Dire, HeroId::AXE),
-            (Team::Dire, HeroId::ORACLE),
-            (Team::Dire, HeroId::SVEN),
-        ],
-        false,
-        7,
-        true,
-    );
-    m.level_and_max(0, 14);
-    m.level_and_max(1, 14);
-    m.level_and_max(2, 14);
-    m.level_and_max(3, 14);
-    m.give(0, "item_cyclone");
-    // Place Dire Sven right next to Dire Axe so Dire Oracle's Fortune's End AoE splashes onto
-    // cycloned Axe and applies an allied basic dispel (Dispel::Debuffs) early.
-    m.teleport(0, Vec2::from_ints(8000, 5000));
-    m.teleport(1, Vec2::from_ints(8250, 5000));
-    m.teleport(3, Vec2::from_ints(8300, 5000));
-    m.teleport(2, Vec2::from_ints(8550, 5000));
-    m.advance(ms(66));
+    let (mut s, [lina, axe, oracle, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::CYCLONE),
+        Seat::dire(HeroId::AXE).east(250).level(15).max_abilities(),
+        Seat::dire(HeroId::ORACLE).east(550).level(15).max_abilities(),
+        Seat::dire(HeroId::SVEN).east(300).level(15).max_abilities(),
+    ])
+    .passive()
+    .build();
 
-    let axe_seen_rad = m.hero_id_as_seen_by(0, 1);
-    m.clear_facts();
-    m.use_item(0, "item_cyclone", Target::Unit(axe_seen_rad));
-    m.advance(ms(166));
-    assert!(
-        m.hero(1).statuses.bits & StatusFlags::INVULNERABLE != 0,
-        "setup: Axe must be cycloned (invulnerable)"
-    );
-    let sven_seen_oracle = m.hero_id_as_seen_by(2, 3);
-    m.cast(2, "oracle_fortunes_end", Target::Unit(sven_seen_oracle));
-    m.advance(ms(466));
-    m.order(
-        2,
-        Order::Move {
-            target: Target::None,
-        },
-    );
-    m.advance(ms(666));
-    assert!(
-        m.hero(1).statuses.bits & StatusFlags::INVULNERABLE == 0,
-        "setup: allied Fortune's End AoE must have dispelled enemy Eul's Cyclone early"
-    );
-    let axe_id = m.hero(1).id;
-    let cyc = item("item_cyclone");
-    let cyc_dmg: i32 = m
-        .all_facts(1)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Item(id)),
-                ..
-            } if target == axe_id && id == cyc => Some(amount),
-            _ => None,
+    let cyc_dmg = s
+        .measure(axe, |s| {
+            s.hero(lina).use_item_on(ItemId::CYCLONE, axe).until_cast();
+            s.wait_status(axe, StatusFlags::INVULNERABLE);
+            // Allied Oracle casts Fortune's End on adjacent Sven so its AoE splashes onto
+            // cycloned Axe and applies an early basic dispel.
+            s.hero(oracle)
+                .cast_on(AbilityId::FORTUNES_END, sven)
+                .until_cast();
+            s.hero(oracle).stop();
+            s.wait_status_end(axe, StatusFlags::INVULNERABLE);
         })
-        .sum();
-    // Cyclone’s 50 Magical into level-15 Axe’s 30.05% resistance.
+        .damaged(axe)
+        .by_item(ItemId::CYCLONE)
+        .total();
+    // Cyclone's 50 Magical into level-15 Axe's 30.05% resistance.
     assert_eq!(cyc_dmg, 35);
 }
 
@@ -568,40 +341,23 @@ fn cyclone_early_basic_dispel_still_deals_landing_damage() {
 /// and stack alongside `modifier_flask_healing` without overwriting it.
 #[test]
 fn balmhook_triggers_on_healing_salve_and_stacks_without_overwriting() {
-    let mut m = ParityWire::with_neutral_artifact_default(
-        &[
-            (Team::Radiant, HeroId::LINA),
-            (Team::Radiant, HeroId::AXE),
-            (Team::Dire, HeroId::SVEN),
-        ],
-        0,
-        3,
-        "item_balmhook",
-        true,
-    );
-    m.give(0, "item_flask");
-    m.cheat(
-        1,
-        Cheat::SetPools {
-            health: 40,
-            mana: 100,
-        },
-    );
-    m.advance(ms(33));
-    let ally_seen = m.hero_id_as_seen_by(0, 1);
-    m.face_seat(0, 1);
-    m.use_item(0, "item_flask", Target::Unit(ally_seen));
-    m.advance(ms(166));
-    let has_salve = m.has_effect(1, "modifier_flask_healing");
-    let balmhook_id = item("item_balmhook");
-    let has_balmhook = m
-        .hero(1)
-        .effects
-        .iter()
-        .any(|e| e.inflictor == Some(Inflictor::Item(balmhook_id)));
+    let (mut s, [lina, axe, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .neutral(3, "item_balmhook", None)
+            .item(ItemId::HEALING_SALVE),
+        Seat::rad(HeroId::AXE).east(-180).pools(40, 100),
+        Seat::dire(HeroId::SVEN).east(250),
+    ])
+    .build();
+
+    s.hero(lina)
+        .face_toward(axe)
+        .use_item_on(ItemId::HEALING_SALVE, axe)
+        .until_effect(axe, EffectId::MENDING);
     assert!(
-        has_salve && has_balmhook,
-        "Dota 7.42a: casting Healing Salve on ally with Balmhook must apply BOTH Salve and Balmhook protection; got has_salve={has_salve}, has_balmhook={has_balmhook}"
+        s.view(axe)
+            .has_effect_from(Inflictor::Item(item("item_balmhook"))),
+        "Dota 7.42a: casting Healing Salve on ally with Balmhook must apply BOTH Salve and Balmhook protection"
     );
 }
 
@@ -609,247 +365,219 @@ fn balmhook_triggers_on_healing_salve_and_stacks_without_overwriting() {
 /// (such as Largo's Encore innate).
 #[test]
 fn black_king_bar_avatar_ignores_buff_duration_amplification() {
-    let mut m = ParityWire::duel(HeroId::LARGO, HeroId::AXE);
-    m.level_and_max(0, 24);
-    m.give(0, "item_black_king_bar");
-    m.use_item(0, "item_black_king_bar", Target::None);
-    let bkb = m
-        .effect_view(0, "modifier_black_king_bar_immune")
+    let (mut s, [largo, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(25)
+            .max_abilities()
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    s.hero(largo).use_item("item_black_king_bar").until_cast();
+    let bkb = s
+        .view(largo)
+        .effect_from(Inflictor::Item(item("item_black_king_bar")))
         .expect("setup: BKB immune buff must be active");
-    let dur = bkb.ticks_total.or(bkb.ticks_left).expect("timed BKB buff");
+    let dur = s.ticks_to_dur(bkb.ticks_total.or(bkb.ticks_left).expect("timed BKB buff"));
     assert_eq!(
-        dur, 270,
-        "Dota 7.42a: BKB first-use Avatar must remain fixed at 9.0s (270 ticks) under Largo Encore buff amp"
+        dur,
+        secs(9.0),
+        "Dota 7.42a: BKB first-use Avatar must remain fixed at 9.0s under Largo Encore buff amp"
     );
 }
 
 /// M2 / items-01 #25: `modifier_bottle_regeneration` is undispellable and must survive basic dispel.
 #[test]
 fn bottle_regeneration_survives_basic_dispel() {
-    let mut m = ParityWire::duel(HeroId::AXE, HeroId::ORACLE);
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    m.give(0, "item_bottle");
-    m.give(1, "item_nullifier");
-    m.teleport(1, Vec2::from_ints(8550, 5000));
-    m.cheat(
-        0,
-        Cheat::SetPools {
-            health: 50,
-            mana: 50,
-        },
-    );
-    m.advance(ms(33));
-    m.use_item(0, "item_bottle", Target::None);
-    m.advance(ms(166));
-    assert!(
-        m.has_effect(0, "modifier_bottle_regeneration"),
-        "setup: Bottle regen must be active"
-    );
-    // Apply enemy basic dispel via Nullifier (continuous basic dispel, no damage).
-    let axe_seen = m.hero_id_as_seen_by(1, 0);
-    m.use_item(1, "item_nullifier", Target::Unit(axe_seen));
-    m.advance(ms(833));
-    let has_bottle = m.has_effect(0, "modifier_bottle_regeneration");
-    assert!(
-        has_bottle,
-        "Dota 7.42a: Bottle regeneration is undispellable and must survive basic dispel (Nullifier); got has_bottle={has_bottle}"
-    );
+    let (mut s, [axe, oracle]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::BOTTLE)
+            .pools(50, 50),
+        Seat::dire(HeroId::ORACLE)
+            .east(550)
+            .level(11)
+            .max_abilities()
+            .item("item_nullifier"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(axe)
+        .use_item(ItemId::BOTTLE)
+        .until_effect(axe, EffectId::BOTTLE_REGENERATION);
+    s.hero(oracle)
+        .use_item_on("item_nullifier", axe)
+        .until_cast();
+    s.wait_until(secs(3.0), "Nullifier projectile lands on Axe", |s| {
+        s.view(axe)
+            .has_effect_from(Inflictor::Item(item("item_nullifier")))
+    });
+    s.expect_effect(axe, EffectId::BOTTLE_REGENERATION);
 }
 
 /// M2 / heroes-01 H01-124: Dark Seer's Ion Shell on an ally must be a friendly buff
 /// (survives allied basic dispel like Manta, removed by enemy basic dispel like Nullifier).
 #[test]
 fn dark_seer_ion_shell_on_ally_is_friendly_buff_not_hostile_debuff() {
-    let mut m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::DARK_SEER),
-            (Team::Radiant, HeroId::AXE),
-            (Team::Dire, HeroId::LINA),
-        ],
-        false,
-        7,
-        true,
-    );
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    m.give(1, "item_manta");
-    m.give(2, "item_nullifier");
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.cast(0, "dark_seer_ion_shell", Target::Unit(axe_seen));
-    m.advance(ms(666));
-    assert!(
-        m.has_effect(1, "modifier_dark_seer_ion_shell"),
-        "setup: Ion Shell must be active on allied Axe"
-    );
+    let (mut s, [dark_seer, axe, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER).level(11).max_abilities(),
+        Seat::rad(HeroId::AXE)
+            .east(-180)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::LINA).east(250).item("item_nullifier"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(dark_seer)
+        .cast_on(AbilityId::ION_SHELL, axe)
+        .until_effect(axe, EffectId::DARK_SEER_ION_SHELL);
     // Allied self-dispel (Manta) must NOT strip friendly Ion Shell.
-    m.use_item(1, "item_manta", Target::None);
-    m.advance(ms(333));
-    let survived_ally_dispel = m.has_effect(1, "modifier_dark_seer_ion_shell");
+    let _ = s.spawn_manta_illusions(axe);
+    s.expect_effect(axe, EffectId::DARK_SEER_ION_SHELL);
     // Enemy basic dispel (Nullifier) MUST strip friendly Ion Shell.
-    if !survived_ally_dispel {
-        m.cheat(0, Cheat::Refresh);
-        m.advance(ms(33));
-        m.cast(0, "dark_seer_ion_shell", Target::Unit(axe_seen));
-        m.advance(ms(666));
-    }
-    let axe_from_dire = m.hero_id_as_seen_by(2, 1);
-    m.use_item(2, "item_nullifier", Target::Unit(axe_from_dire));
-    m.advance(ms(833));
-    let stripped_by_enemy = !m.has_effect(1, "modifier_dark_seer_ion_shell");
-    assert!(
-        survived_ally_dispel && stripped_by_enemy,
-        "Dota 7.42a: Ion Shell on ally must survive allied Manta dispel and be stripped by enemy Nullifier; got survived_ally_dispel={survived_ally_dispel}, stripped_by_enemy={stripped_by_enemy}"
-    );
+    // Match real Axe by position since Manta illusions redact `player.unit` from enemy views.
+    let axe_pos = s.view(axe).pos;
+    let axe_seen = s.require_unit(lina, |u| u.hero == Some(HeroId::AXE) && u.pos == axe_pos);
+    s.hero(lina)
+        .use_item_on("item_nullifier", axe_seen)
+        .until_cast();
+    s.wait_effect_end(axe, EffectId::DARK_SEER_ION_SHELL);
+    s.expect_no_effect(axe, EffectId::DARK_SEER_ION_SHELL);
 }
 
 /// M2 / heroes-04 WD-03: Witch Doctor's Maledict must ignore target's Status Resistance.
 #[test]
 fn witch_doctor_maledict_ignores_status_resistance() {
-    let mut m = ParityWire::duel(HeroId::WITCH_DOCTOR, HeroId::AXE);
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    m.give(1, "item_sange_and_yasha");
-    assert_float(
-        fixed_f64(m.hero(1).status_resist),
-        0.16,
-        "setup: target must have the 16 % status resistance of Sange & Yasha",
+    let (mut s, [wd, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::SANGE_AND_YASHA),
+    ])
+    .passive()
+    .build();
+
+    assert_fixed_near(
+        s.view(axe).status_resist,
+        Fixed::from_ratio(16, 100),
+        Fixed::from_ratio(1, 1000),
+        "setup: target must have the 16% status resistance of Sange & Yasha",
     );
-    let pos = m.hero(1).pos;
-    m.cast(0, "witch_doctor_maledict", Target::Pos(pos));
-    m.advance(ms(666));
-    let mal = m
-        .effect_view(1, "modifier_maledict")
-        .expect("setup: Maledict must be applied");
-    let total = mal.ticks_total.or(mal.ticks_left).expect("timed Maledict");
+    let pos = s.view(axe).pos;
+    s.hero(wd)
+        .cast_on(AbilityId::MALEDICT, pos)
+        .until_effect(axe, EffectId::MALEDICT);
+    let total = s
+        .view(axe)
+        .effect_duration(EffectId::MALEDICT)
+        .or_else(|| s.view(axe).effect_remaining(EffectId::MALEDICT))
+        .expect("timed Maledict");
     assert!(
-        total >= 355,
-        "Dota 7.42a: Maledict must ignore Status Resistance (12.0s = 360 ticks); got total={total} ticks"
+        total >= secs(11.8),
+        "Dota 7.42a: Maledict must ignore Status Resistance (12.0s); got {total:?}"
     );
 }
 
 /// M2 / heroes-01 H01-007: Underlord's death must NOT destroy already-placed Firestorm or Pit of Malice zones.
 #[test]
 fn abyssal_underlord_death_does_not_destroy_active_firestorm_or_pit() {
-    let mut m = ParityWire::duel(HeroId::ABYSSAL_UNDERLORD, HeroId::AXE);
-    m.level_and_max(0, 12);
-    m.level_and_max(1, 12);
-    let target_pos = m.hero(1).pos;
-    let fs_id = m.ability_view(0, "abyssal_underlord_firestorm").id;
-    m.clear_facts();
-    m.cast(0, "abyssal_underlord_firestorm", Target::Pos(target_pos));
-    m.advance(ms(833));
-    let axe_id = m.hero(1).id;
-    let waves = |facts: &[EventKind]| {
-        facts
-            .iter()
-            .filter_map(|event| match *event {
-                EventKind::Damaged {
-                    target,
-                    amount,
-                    inflictor: Some(Inflictor::Ability(id)),
-                    ..
-                } if target == axe_id && id == fs_id && amount > 50 => Some(amount),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    // Rank-four Firestorm deals 105 Magical per second. Level-13 Axe’s
+    let (mut s, [underlord, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD).level(13).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250).level(13).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let target_pos = s.view(axe).pos;
+    let first_waves: Vec<i32> = s
+        .measure(axe, |s| {
+            s.hero(underlord)
+                .cast_on(AbilityId::FIRESTORM, target_pos)
+                .until_damage_on(axe);
+        })
+        .damaged(axe)
+        .by_ability(AbilityId::FIRESTORM)
+        .amounts()
+        .into_iter()
+        .filter(|&a| a > 50)
+        .collect();
+    // Rank-four Firestorm deals 105 Magical per second. Level-13 Axe's
     // 37.2 INT adds 4.65% to his 25% base MR.
-    assert_eq!(waves(&m.all_facts(1)), [74]);
-    // Kill Underlord immediately after wave 1; 5 remaining waves (every 1.0s) must keep hitting!
-    m.cheat(0, Cheat::Suicide);
-    m.clear_facts();
-    m.advance(secs(2.5));
-    assert_eq!(waves(&m.all_facts(1)), [74; 2]);
+    assert_eq!(first_waves, [74]);
+
+    // Kill Underlord immediately after wave 1; remaining waves (every 1.0s) must keep hitting!
+    let post_death_waves: Vec<i32> = s
+        .measure(axe, |s| {
+            s.hero(underlord).suicide();
+            s.advance(secs(2.5));
+        })
+        .damaged(axe)
+        .by_ability(AbilityId::FIRESTORM)
+        .amounts()
+        .into_iter()
+        .filter(|&a| a > 50)
+        .collect();
+    assert_eq!(post_death_waves, [74; 2]);
 }
 
 /// M2 / heroes-04 WRL-07: Warlock Chaotic Offering (Rain of Chaos) must stun after a 0.5s delay,
 /// NOT immediately on the cast-completion tick.
 #[test]
 fn warlock_rain_of_chaos_stuns_after_half_second_delay_not_on_cast_tick() {
-    let mut m = ParityWire::duel(HeroId::WARLOCK, HeroId::AXE);
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    let target_pos = m.hero(1).pos;
-    let rain_id = m.ability_view(0, "warlock_rain_of_chaos").id;
-    m.clear_facts();
-    m.cast(0, "warlock_rain_of_chaos", Target::Pos(target_pos));
-    // Step tick-by-tick until the AbilityCast event fires (cast point finished).
-    let mut cast_completed = false;
-    for _ in 0..40 {
-        m.advance(ms(33));
-        if m.facts(0)
-            .iter()
-            .any(|e| matches!(*e, EventKind::AbilityCast { ability, .. } if ability == rain_id))
-        {
-            cast_completed = true;
-            break;
-        }
-    }
-    assert!(cast_completed, "setup: Rain of Chaos cast must complete");
-    let stunned_immediately = m.hero(1).statuses.bits & StatusFlags::STUNNED != 0;
-    assert!(
-        !stunned_immediately,
-        "Dota 7.42a: Warlock Rain of Chaos has a 0.5s meteor landing delay; enemy must NOT be stunned on the cast-completion tick"
-    );
+    let (mut s, [warlock, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250).level(11).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let target_pos = s.view(axe).pos;
+    s.hero(warlock)
+        .cast_on(AbilityId::CHAOTIC_OFFERING, target_pos)
+        .until_cast();
+    s.expect_no_status(axe, StatusFlags::STUNNED);
+    s.wait_for_status(axe, StatusFlags::STUNNED, secs(1.0));
 }
 
 /// M2 / items-01 #20: Moving Bloodstone to backpack during Bloodpact must remove its Spell Lifesteal bonus.
 #[test]
 fn bloodstone_bloodpact_loses_spell_lifesteal_when_moved_to_backpack() {
-    let sample = |cast| {
-        let mut m = ParityWire::duel(HeroId::LINA, HeroId::AXE);
-        m.level_and_max(0, 18);
-        m.level_and_max(1, 18);
-        let bs_slot = m.give(0, "item_bloodstone");
-        m.cheat(
-            0,
-            Cheat::SetPools {
-                health: 40,
-                mana: 100,
-            },
-        );
-        m.advance(ms(33));
-        m.use_item(0, "item_bloodstone", Target::None);
-        m.advance(ms(66));
-        // Move Bloodstone to backpack slot 6.
-        m.order(
-            0,
-            Order::Swap {
-                from: bs_slot,
-                to: ItemSlot(6),
-            },
-        );
-        m.advance(ms(66));
-        for seat in [0, 1] {
-            m.cheat(
-                seat,
-                Cheat::Control {
-                    target: Target::None,
-                    control: ControlKind::Disarm,
-                    ticks: 100,
-                },
-            );
-        }
-        let hp = |m: &ParityWire| m.hero(0).hp;
-        let before = hp(&m);
-        let axe_seen = m.hero_id_as_seen_by(0, 1);
-        m.clear_facts();
+    let sample = |cast: bool| {
+        let (mut s, [lina, axe]) = TestServer::arena([
+            Seat::rad(HeroId::LINA)
+                .level(19)
+                .max_abilities()
+                .item("item_bloodstone")
+                .pools(40, 100),
+            Seat::dire(HeroId::AXE).east(250).level(19).max_abilities(),
+        ])
+        .passive()
+        .build();
+
+        s.hero(lina).use_item("item_bloodstone").until_cast();
+        s.hero(lina).backpack("item_bloodstone", 0);
+        let before = s.view(lina).hp;
+        let mark = s.checkpoint();
         if cast {
-            m.cast(0, "lina_laguna_blade", Target::Unit(axe_seen));
-        } else {
-            m.advance(ms(33));
+            s.hero(lina).cast_on(AbilityId::LAGUNA_BLADE, axe);
         }
-        m.advance(ms(833));
+        s.advance(secs(1.0));
         if cast {
-            let laguna = m.ability_view(0, "lina_laguna_blade").id;
-            assert!(m.all_facts(0).iter().any(|event| matches!(
-                event, EventKind::Damaged { target, inflictor: Some(Inflictor::Ability(id)), .. }
-                if *target == axe_seen && *id == laguna
-            )));
+            s.events_for(lina)
+                .since(mark)
+                .damaged(axe)
+                .by_ability(AbilityId::LAGUNA_BLADE)
+                .assert_any();
         }
-        hp(&m) - before
+        s.view(lina).hp - before
     };
     assert_eq!(
         sample(true),
@@ -861,26 +589,27 @@ fn bloodstone_bloodpact_loses_spell_lifesteal_when_moved_to_backpack() {
 /// M3 / heroes-01 H01-140: Dawnbreaker's Starbreaker final smash stun must NOT pierce Debuff Immunity (BKB).
 #[test]
 fn dawnbreaker_starbreaker_smash_stun_does_not_pierce_debuff_immunity() {
-    let mut m = ParityWire::duel(HeroId::DAWNBREAKER, HeroId::AXE);
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    m.give(1, "item_black_king_bar");
-    m.teleport(0, Vec2::from_ints(8000, 5000));
-    m.teleport(1, Vec2::from_ints(8150, 5000));
-    m.advance(ms(66));
-    m.use_item(1, "item_black_king_bar", Target::None);
-    let target_pos = m.hero(1).pos;
-    m.cast(0, "dawnbreaker_fire_wreath", Target::Pos(target_pos));
-    let mut stunned_during_bkb = false;
-    for _ in 0..60 {
-        m.advance(ms(33));
-        if m.has_effect(1, "modifier_black_king_bar_immune")
-            && (m.hero(1).statuses.bits & StatusFlags::STUNNED != 0)
-        {
-            stunned_during_bkb = true;
-            break;
-        }
-    }
+    let (mut s, [db, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(150)
+            .level(11)
+            .max_abilities()
+            .item("item_black_king_bar"),
+    ])
+    .build();
+
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    let target_pos = s.view(axe).pos;
+    s.hero(db)
+        .cast_on(AbilityId::STARBREAKER, target_pos)
+        .until_cast();
+    let stop_at = s.game_time() + secs(2.0);
+    let stunned_during_bkb = s.observe_until(
+        "Starbreaker completes while Axe is Debuff Immune",
+        |s| s.view(axe).is_debuff_immune() && s.view(axe).is_stunned(),
+        |s| s.game_time() >= stop_at,
+    );
     assert!(
         !stunned_during_bkb,
         "Dota 7.42a: Starbreaker final smash stun must NOT pierce BKB Debuff Immunity"
@@ -891,167 +620,129 @@ fn dawnbreaker_starbreaker_smash_stun_does_not_pierce_debuff_immunity() {
 /// not start at a fresh 9.0s tier.
 #[test]
 fn arc_warden_tempest_double_inherits_main_hero_bkb_duration_tier() {
-    let mut m = ParityWire::duel(HeroId::ARC_WARDEN, HeroId::AXE);
-    m.level_and_max(0, 14);
-    m.give(0, "item_black_king_bar");
-    // Burn main hero's BKB 3 times (9s -> 8s -> 7s -> next is 6s = 180 ticks).
+    let (mut s, [aw, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(15)
+            .max_abilities()
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    // Burn main hero's BKB 3 times (9s -> 8s -> 7s -> next is 7s floor in 7.42a).
     for _ in 0..3 {
-        m.use_item(0, "item_black_king_bar", Target::None);
-        m.advance(ms(66));
-        m.cheat(0, Cheat::Refresh);
-        m.advance(ms(33));
+        s.hero(aw).use_item("item_black_king_bar").until_cast();
+        s.hero(aw).refresh();
     }
-    // Summon Tempest Double.
-    let spawn_pos = Vec2::from_ints(8100, 5000);
-    m.cast(0, "arc_warden_tempest_double", Target::Pos(spawn_pos));
-    m.advance(ms(666));
-    let main_id = m.hero(0).id;
-    let double = m
-        .view(0)
-        .units
-        .iter()
-        .find(|u| u.team == Team::Radiant && u.hero == Some(HeroId::ARC_WARDEN) && u.id != main_id)
-        .expect("setup: Tempest Double must be spawned")
-        .clone();
-    let bkb_slot = double
-        .items
-        .iter()
-        .enumerate()
-        .find_map(|(i, s)| {
-            s.filter(|iv| iv.id == item("item_black_king_bar"))
-                .map(|_| ItemSlot(i as u8))
-        })
-        .expect("setup: Tempest Double must copy BKB");
-    m.order_unit(
-        0,
-        double.id,
-        Order::Use {
-            slot: bkb_slot,
-            target: Target::None,
-        },
-    );
-    let double_after = m.view(0).unit(double.id).expect("double alive");
-    let bkb_eff = double_after
-        .effects
-        .iter()
-        .find(|e| e.id == effect("modifier_black_king_bar_immune"))
+    let main_id = s.view(aw).id;
+    s.hero(aw)
+        .cast_on(AbilityId::TEMPEST_DOUBLE, arena_east(100))
+        .until_cast();
+    let double = s.wait_spawn(aw, "Tempest Double", |u| {
+        u.team == Team::Radiant && u.hero == Some(HeroId::ARC_WARDEN) && u.id != main_id
+    });
+    s.unit(double).use_item("item_black_king_bar").until_cast();
+    let bkb_eff = s
+        .unit_view(double)
+        .effect_from(Inflictor::Item(item("item_black_king_bar")))
         .expect("setup: Tempest Double must have BKB buff");
-    let dur = bkb_eff.ticks_total.or(bkb_eff.ticks_left).expect("timed");
-    // Dota 7.42a BKB has 3 duration tiers: 9s -> 8s -> 7s (210 ticks).
+    let dur = s.ticks_to_dur(bkb_eff.ticks_total.or(bkb_eff.ticks_left).expect("timed"));
+    // Dota 7.42a BKB has 3 duration tiers: 9s -> 8s -> 7s.
     assert_eq!(
-        dur, 210,
-        "Dota 7.42a: Tempest Double must inherit main hero's 7.0s (210 ticks) BKB tier, not fresh 9.0s (270 ticks)"
+        dur,
+        secs(7.0),
+        "Dota 7.42a: Tempest Double must inherit main hero's 7.0s BKB tier, not fresh 9.0s"
     );
 }
 
 /// M4 / items-01 #5: Manta Style illusions must inherit active Armlet Unholy Strength.
 #[test]
 fn armlet_unholy_strength_is_inherited_by_manta_illusions() {
-    let mut m = ParityWire::duel(HeroId::SVEN, HeroId::AXE);
-    m.level_and_max(0, 10);
-    m.give(0, "item_armlet");
-    m.give(0, "item_manta");
-    m.use_item(0, "item_armlet", Target::None);
-    m.advance(ms(166));
-    assert!(
-        m.has_effect(0, "modifier_item_armlet_unholy_strength"),
-        "setup: Armlet Unholy Strength must be active on hero"
-    );
-    m.use_item(0, "item_manta", Target::None);
-    m.advance(ms(333));
-    let main_id = m.hero(0).id;
-    let illusions: Vec<&UnitView> = m
-        .view(0)
-        .units
-        .iter()
-        .filter(|u| u.team == Team::Radiant && u.hero == Some(HeroId::SVEN) && u.id != main_id)
-        .collect();
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(11)
+            .max_abilities()
+            .items([ItemId::ARMLET, ItemId::MANTA]),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    s.hero(sven)
+        .use_item(ItemId::ARMLET)
+        .until_effect(sven, EffectId::UNHOLY_STRENGTH);
+    let illusions = s.spawn_manta_illusions(sven);
     assert!(!illusions.is_empty(), "setup: Manta illusions must exist");
-    let unholy_id = effect("modifier_item_armlet_unholy_strength");
-    let inherited = illusions
-        .iter()
-        .all(|ill| ill.effects.iter().any(|e| e.id == unholy_id));
-    assert!(
-        inherited,
-        "Dota 7.42a: Manta illusions spawned while Armlet is ON must inherit modifier_item_armlet_unholy_strength"
-    );
+    for ill in illusions {
+        s.expect_effect(ill, EffectId::UNHOLY_STRENGTH);
+    }
 }
 
 /// M4 + M8 / heroes-01 H01-114: Crystal Maiden's Arcane Aura must grant mana regen to allied lane creeps.
 #[test]
 fn crystal_maiden_arcane_aura_grants_mana_regen_to_allied_lane_creeps() {
-    let mut m = ParityWire::duel(HeroId::CRYSTAL_MAIDEN, HeroId::AXE);
-    // First spawn allied creeps at level 1 (before learning Arcane Aura) to check baseline.
-    let spot = Vec2::from_ints(7900, 5000);
-    m.cheat(
-        0,
-        Cheat::CreateCreeps {
-            enemy: false,
-            at: spot,
-        },
+    let (mut s, [cm, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    let ranged = s.spawn_demo_lane_creep(
+        cm,
+        Team::Radiant,
+        UnitKind::CreepRanged,
+        CreepTier::Normal,
+        arena_east(-100),
     );
-    m.advance(ms(333));
-    let ranged_id = m
-        .view(0)
-        .units
-        .iter()
-        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepRanged)
-        .expect("setup: allied ranged lane creep must exist")
-        .id;
-    let mreg_before = fixed_f64(m.view(0).unit(ranged_id).expect("creep").mana_regen);
-    // Max Crystal Maiden's Arcane Aura.
-    m.level_and_max(0, 10);
-    m.advance(secs(0.5));
-    let mreg_after = fixed_f64(m.view(0).unit(ranged_id).expect("creep").mana_regen);
+    let mreg_before = s.unit_view(ranged).mana_regen;
+    s.hero(cm).level(11).max_abilities();
+    s.wait_until(secs(2.0), "Arcane Aura updates allied creep mana regen", |s| {
+        s.unit_view(ranged).mana_regen > mreg_before
+    });
     // proximity_mana_regen_tooltip per level (the creep stands within the 1200 proximity radius).
-    let close_mana_regen = [1.2, 1.8, 2.4, 3.0];
-    let level = m
-        .ability_view(0, "crystal_maiden_brilliance_aura")
-        .level
+    let close_mana_regen = [
+        Fixed::from_ratio(12, 10),
+        Fixed::from_ratio(18, 10),
+        Fixed::from_ratio(24, 10),
+        Fixed::from_ratio(30, 10),
+    ];
+    let level = s
+        .view(cm)
+        .ability_level(AbilityId::BRILLIANCE_AURA)
         .expect("Arcane Aura level");
-    assert_float(
-        mreg_after - mreg_before,
+    assert_fixed_near(
+        s.unit_view(ranged).mana_regen - mreg_before,
         close_mana_regen[usize::from(level) - 1],
+        Fixed::from_ratio(1, 1000),
         "Dota 7.42a: Crystal Maiden Arcane Aura must give allied lane creeps its close mana regen",
     );
 }
 
 /// M4 / items-02 #26: Illusions carrying Devastator apply Magic Corruption at their item potency.
 #[test]
+#[allow(clippy::float_arithmetic)]
 fn parasma_illusions_apply_magic_corruption_debuff() {
-    let mut m = ParityWire::duel(HeroId::SVEN, HeroId::AXE);
-    m.level_and_max(0, 12);
-    m.level_and_max(1, 12);
-    m.give(0, "item_devastator");
-    m.give(0, "item_manta");
-    let mr_before = fixed_f64(m.hero(1).magic_resist);
-    m.use_item(0, "item_manta", Target::None);
-    m.advance(ms(333));
-    let main_id = m.hero(0).id;
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(13)
+            .max_abilities()
+            .items([ItemId::DEVASTATOR, ItemId::MANTA]),
+        Seat::dire(HeroId::AXE).east(250).level(13).max_abilities(),
+    ])
+    .build();
+
+    let mr_before = f64::from(s.view(axe).magic_resist.raw) / 65536.0;
+    let illusions = s.spawn_manta_illusions(sven);
     // Move main hero far away so ONLY an illusion attacks Axe.
-    m.teleport(0, Vec2::from_ints(4000, 4000));
-    let ill_id = m
-        .view(0)
-        .units
-        .iter()
-        .find(|u| u.team == Team::Radiant && u.hero == Some(HeroId::SVEN) && u.id != main_id)
-        .expect("setup: Manta illusion must exist")
-        .id;
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.order_unit(
-        0,
-        ill_id,
-        Order::Attack {
-            target: Target::Unit(axe_seen),
-        },
+    s.hero(sven).at(Vec2::from_ints(4000, 4000)).stop();
+    s.unit(illusions[0]).attack(axe).until_hit_on(axe);
+
+    let mr_after = f64::from(s.view(axe).magic_resist.raw) / 65536.0;
+    // Axe level 13: 25% base + 0.125% x (18 + 12 x 1.6 = 37.2 Intelligence), real Dota 0.2965.
+    assert!(
+        (mr_before - 0.2965).abs() < 1e-3,
+        "setup: Axe magic resistance got {mr_before}"
     );
-    m.advance(secs(2.0));
-    let mr_after = fixed_f64(m.hero(1).magic_resist);
-    // Axe level 13: 25 % base + 0.125 % x (18 + 12 x 1.6 = 37.2 Intelligence), real Dota 0.2965.
-    assert_float(mr_before, 0.2965, "setup: Axe magic resistance");
-    // NOT CHECKABLE in real Dota (the oracle illusion never applied the debuff). The KV value is 15 % x 35 % = 5.25 %, bota
-    // scales to an integer 5 %; the expectation is still derived from production code and is left as on main.
-    let manta = bota_core::item_def(item("item_manta")).unwrap();
+    let manta = bota_core::item_def(ItemId::MANTA).unwrap();
     let potency =
         bota_core::ItemPotency::from_percent(manta.value_int("illusion_effectiveness") as u8);
     let cut = potency.scale(15);
@@ -1065,27 +756,24 @@ fn parasma_illusions_apply_magic_corruption_debuff() {
 /// M5 / items-02 #28: Dezun Bloodrite must charge 25% of mana cost as HP on active item casts (e.g. Dagon).
 #[test]
 fn dezun_bloodrite_charges_health_cost_on_active_item_casts() {
-    let mut m = ParityWire::with_neutral_artifact_default(
-        &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
-        0,
-        4,
-        "item_dezun_bloodrite",
-        true,
-    );
-    m.level_and_max(0, 14);
-    m.give(0, "item_dagon");
-    // Damage Lina slightly so HP regen doesn't mask the HP loss, or measure exact HP delta.
-    m.advance(ms(66));
-    let hp_before = m.hero(0).hp;
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.use_item(0, "item_dagon", Target::Unit(axe_seen));
-    m.advance(ms(100));
-    let hp_lost = hp_before - m.hero(0).hp;
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(15)
+            .max_abilities()
+            .neutral(4, "item_dezun_bloodrite", None)
+            .item(ItemId::DAGON),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .build();
+
+    let hp_before = s.view(lina).hp;
+    s.hero(lina).use_item_on(ItemId::DAGON, axe).until_cast();
+    let hp_lost = hp_before - s.view(lina).hp;
     // health_pct = 25 of Dagon's level 1 mana cost (120).
-    assert_whole(
-        hp_lost,
-        30.0,
-        "Dota 7.42a: Dezun Bloodrite must charge 25% of Dagon's mana cost as HP on item cast",
+    assert_eq!(
+        hp_lost, 30,
+        "Dota 7.42a: Dezun Bloodrite must charge 25% of Dagon's mana cost as HP on item cast"
     );
 }
 
@@ -1093,37 +781,21 @@ fn dezun_bloodrite_charges_health_cost_on_active_item_casts() {
 /// (e.g. Desolator armor corruption) on secondary targets (Dota 7.42a live confirmed).
 #[test]
 fn gyrocopter_flak_cannon_split_attacks_proc_desolator_on_secondary_targets() {
-    let mut m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::GYROCOPTER),
-            (Team::Dire, HeroId::AXE),
-            (Team::Dire, HeroId::SVEN),
-        ],
-        false,
-        7,
-        true,
-    );
-    m.level_and_max(0, 12);
-    m.level_and_max(1, 12);
-    m.level_and_max(2, 12);
-    m.give(0, "item_desolator");
-    m.teleport(0, Vec2::from_ints(8000, 5000));
-    m.teleport(1, Vec2::from_ints(8250, 5000));
-    m.teleport(2, Vec2::from_ints(8400, 5000));
-    m.advance(ms(66));
-    let sven_armor_before = m.hero(2).armor;
-    m.cast(0, "gyrocopter_flak_cannon", Target::None);
-    m.advance(ms(66));
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.order(
-        0,
-        Order::Attack {
-            target: Target::Unit(axe_seen),
-        },
-    );
-    m.advance(secs(1.5));
+    let (mut s, [gyro, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::GYROCOPTER)
+            .level(13)
+            .max_abilities()
+            .item(ItemId::DESOLATOR),
+        Seat::dire(HeroId::AXE).east(250).level(13).max_abilities(),
+        Seat::dire(HeroId::SVEN).east(400).level(13).max_abilities(),
+    ])
+    .build();
+
+    let sven_armor_before = s.view(sven).armor;
+    s.hero(gyro).cast(AbilityId::FLAK_CANNON).until_cast();
+    s.hero(gyro).attack(axe).until_damage_on(sven);
     assert_eq!(
-        sven_armor_before - m.hero(2).armor,
+        sven_armor_before - s.view(sven).armor,
         Fixed::from_int(3),
         "Flak Cannon's 50% item potency halves Desolator's armor reduction"
     );
@@ -1132,35 +804,31 @@ fn gyrocopter_flak_cannon_split_attacks_proc_desolator_on_secondary_targets() {
 /// M5 / heroes-01 H01-248: Hoodwink Acorn Shot bonus damage (180 at Lv4) must NOT be multiplied
 /// by `base_damage_pct` (80%): expected pre-armor = `0.8 * atk + 180`, NOT `0.8 * (atk + 180)`.
 #[test]
+#[allow(clippy::float_arithmetic)]
 fn hoodwink_acorn_shot_bonus_damage_is_not_reduced_by_base_damage_pct() {
-    let mut m = ParityWire::duel(HeroId::HOODWINK, HeroId::AXE);
-    m.level_and_max(0, 14);
-    m.level_and_max(1, 14);
-    let atk = m.hero(0).attack_damage as f64;
-    let armor = fixed_f64(m.hero(1).armor);
+    let (mut s, [hw, axe]) = TestServer::arena([
+        Seat::rad(HeroId::HOODWINK).level(15).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250).level(15).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let atk = f64::from(s.view(hw).attack_damage);
+    let armor = f64::from(s.view(axe).armor.raw) / 65536.0;
     let mult = 1.0 - (0.06 * armor) / (1.0 + 0.06 * armor.abs());
     let expected_dota = (0.8 * atk + 180.0) * mult;
     let buggy_bota = 0.8 * (atk + 180.0) * mult;
     let midpoint = (expected_dota + buggy_bota) * 0.5;
-    m.clear_facts();
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.cast(0, "hoodwink_acorn_shot", Target::Unit(axe_seen));
-    m.advance(secs(1.5));
-    let axe_id = m.hero(1).id;
-    let dmg: i32 = m
-        .all_facts(1)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                kind: DamageKind::Physical,
-                ..
-            } if target == axe_id => Some(amount),
-            _ => None,
+
+    let dmg = s
+        .measure(axe, |s| {
+            s.hero(hw)
+                .cast_on(AbilityId::HOODWINK_ACORN_SHOT, axe)
+                .until_damage_on(axe);
         })
-        .next()
-        .expect("setup: Acorn Shot must deal physical damage");
+        .damaged(axe)
+        .kind(DamageKind::Physical)
+        .amounts()[0];
     assert!(
         f64::from(dmg) > midpoint,
         "Dota 7.42a: Acorn Shot Lv4 must deal (0.8*atk + 180)*mult (~{expected_dota:.1}), NOT 0.8*(atk + 180)*mult (~{buggy_bota:.1}); got dmg={dmg}"
@@ -1171,34 +839,22 @@ fn hoodwink_acorn_shot_bonus_damage_is_not_reduced_by_base_damage_pct() {
 /// (without Shard / Lightning Hands).
 #[test]
 fn zeus_static_field_triggers_on_ordinary_right_click_attacks() {
-    let mut m = ParityWire::duel(HeroId::ZEUS, HeroId::AXE);
-    m.level_and_max(0, 14);
-    m.level_and_max(1, 14);
-    m.give(1, "item_heart");
-    m.advance(ms(66));
-    m.clear_facts();
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.order(
-        0,
-        Order::Attack {
-            target: Target::Unit(axe_seen),
-        },
-    );
-    m.advance(secs(1.5));
-    let axe_id = m.hero(1).id;
-    let magic_dmg: i32 = m
-        .all_facts(1)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                kind: DamageKind::Magical,
-                ..
-            } if target == axe_id => Some(amount),
-            _ => None,
-        })
-        .sum();
+    let (mut s, [zeus, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS).level(15).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::HEART),
+    ])
+    .build();
+
+    let res = s.hero(zeus).attack(axe).until_hit_on(axe);
+    let magic_dmg = res
+        .events_for(axe)
+        .damaged(axe)
+        .kind(DamageKind::Magical)
+        .total();
     assert!(
         magic_dmg > 0,
         "Dota 7.42a: Zeus Static Field innate must deal magical HP% damage on ordinary right-click attacks; got magic_dmg={magic_dmg}"
@@ -1208,48 +864,33 @@ fn zeus_static_field_triggers_on_ordinary_right_click_attacks() {
 /// M6 / heroes-01 H01-024: Anti-Mage Mana Void cast into Lotus Orb must reflect ONCE, not twice.
 #[test]
 fn antimage_mana_void_reflects_only_once_against_lotus_orb() {
-    let mut m = ParityWire::duel(HeroId::ANTIMAGE, HeroId::AXE);
-    m.level_and_max(0, 17);
-    m.level_and_max(1, 17);
-    m.give(1, "item_lotus_orb");
-    // Give both heroes missing mana so Mana Void deals nonzero damage on both sides.
-    m.cheat(
-        0,
-        Cheat::SetPools {
-            health: 100,
-            mana: 40,
-        },
-    );
-    m.cheat(
-        1,
-        Cheat::SetPools {
-            health: 100,
-            mana: 20,
-        },
-    );
-    m.advance(ms(33));
-    let axe_self = m.hero(1).id;
-    m.use_item(1, "item_lotus_orb", Target::Unit(axe_self));
-    m.advance(ms(66));
-    m.clear_facts();
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.cast(0, "antimage_mana_void", Target::Unit(axe_seen));
-    m.advance(secs(1.5));
-    let am_id = m.hero(0).id;
-    let mv_id = m.ability_view(0, "antimage_mana_void").id;
-    let hits: Vec<i32> = m
-        .all_facts(0)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Ability(id)),
-                ..
-            } if target == am_id && id == mv_id && amount > 0 => Some(amount),
-            _ => None,
+    let (mut s, [am, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(18)
+            .max_abilities()
+            .pools(100, 40),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(18)
+            .max_abilities()
+            .item(ItemId::LOTUS_ORB)
+            .pools(100, 20),
+    ])
+    .passive()
+    .build();
+
+    s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
+    let hits = s
+        .measure(am, |s| {
+            s.hero(am)
+                .cast_on(AbilityId::MANA_VOID, axe)
+                .until_damage_on(am);
+            s.advance(secs(1.0));
         })
-        .collect();
+        .damaged(am)
+        .by_ability(AbilityId::MANA_VOID)
+        .positive()
+        .amounts();
     assert_eq!(
         hits.len(),
         1,
@@ -1262,91 +903,61 @@ fn antimage_mana_void_reflects_only_once_against_lotus_orb() {
 /// must still bounce to nearby secondary enemies.
 #[test]
 fn zeus_arc_lightning_bounces_to_secondary_enemy_after_primary_linkens_block() {
-    let mut m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::ZEUS),
-            (Team::Dire, HeroId::AXE),
-            (Team::Dire, HeroId::SVEN),
-        ],
-        false,
-        7,
-        true,
-    );
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    m.level_and_max(2, 10);
-    m.give(1, "item_sphere");
-    m.teleport(0, Vec2::from_ints(8000, 5000));
-    m.teleport(1, Vec2::from_ints(8250, 5000));
-    m.teleport(2, Vec2::from_ints(8400, 5000));
-    m.advance(ms(66));
-    m.clear_facts();
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.cast(0, "zuus_arc_lightning", Target::Unit(axe_seen));
-    m.advance(secs(1.5));
-    let sven_id = m.hero(2).id;
-    let arc_id = m.ability_view(0, "zuus_arc_lightning").id;
-    let sven_dmg: i32 = m
-        .all_facts(2)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Ability(id)),
-                ..
-            } if target == sven_id && id == arc_id => Some(amount),
-            _ => None,
+    let (mut s, [zeus, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::LINKENS_SPHERE),
+        Seat::dire(HeroId::SVEN).east(400).level(11).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let sven_dmg = s
+        .measure(sven, |s| {
+            s.hero(zeus)
+                .cast_on(AbilityId::ARC_LIGHTNING, axe)
+                .until_damage_on(sven);
         })
-        .sum();
-    // Rank-four Arc Lightning deals 180 Magical into level-11 Sven’s 28.875% resistance.
+        .damaged(sven)
+        .by_ability(AbilityId::ARC_LIGHTNING)
+        .total();
+    // Rank-four Arc Lightning deals 180 Magical into level-11 Sven's 28.875% resistance.
     assert_eq!(sven_dmg, 129);
 }
 
 /// M6 / heroes-04 ZUS-08: Zeus Heavenly Jump must NOT disjoint tracking projectiles (e.g. Magic Missile).
 #[test]
 fn zeus_heavenly_jump_does_not_disjoint_tracking_projectiles() {
-    let mut m = ParityWire::duel(HeroId::ZEUS, HeroId::VENGEFUL_SPIRIT);
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    m.teleport(0, Vec2::from_ints(8000, 5000));
-    m.teleport(1, Vec2::from_ints(8550, 5000));
-    m.advance(ms(66));
-    m.clear_facts();
-    let zeus_seen = m.hero_id_as_seen_by(1, 0);
-    m.cast(1, "vengefulspirit_magic_missile", Target::Unit(zeus_seen));
-    // Wait until Magic Missile projectile is airborne.
-    let mut in_flight = false;
-    for _ in 0..25 {
-        m.advance(ms(33));
-        if !m.view(0).projectiles.is_empty() {
-            in_flight = true;
-            break;
-        }
-    }
+    let (mut s, [zeus, vs]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS).level(11).max_abilities(),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .east(550)
+            .level(11)
+            .max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let mark = s.checkpoint();
+    s.hero(vs)
+        .cast_on(AbilityId::MAGIC_MISSILE, zeus)
+        .until_launched();
     assert!(
-        in_flight,
+        !s.view_of(zeus).projectiles.is_empty(),
         "setup: Magic Missile projectile must be in flight"
     );
-    // Zeus casts Heavenly Jump while projectile is mid-air.
-    m.cast(0, "zuus_heavenly_jump", Target::None);
-    m.advance(secs(1.5));
-    let zeus_id = m.hero(0).id;
-    let missile_id = m.ability_view(1, "vengefulspirit_magic_missile").id;
-    let missile_dmg: i32 = m
-        .all_facts(0)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Ability(id)),
-                ..
-            } if target == zeus_id && id == missile_id => Some(amount),
-            _ => None,
-        })
-        .sum();
-    // Rank-four Magic Missile deals 340 Magical into level-11 Zeus’s 32% resistance.
+    s.hero(zeus).cast(AbilityId::HEAVENLY_JUMP).until_cast();
+    s.wait_for_damage_on(zeus, zeus, secs(3.0));
+    let missile_dmg = s
+        .events_for(zeus)
+        .since(mark)
+        .damaged(zeus)
+        .by_ability(AbilityId::MAGIC_MISSILE)
+        .total();
+    // Rank-four Magic Missile deals 340 Magical into level-11 Zeus's 32% resistance.
     assert_eq!(missile_dmg, 232);
 }
 
@@ -1354,57 +965,51 @@ fn zeus_heavenly_jump_does_not_disjoint_tracking_projectiles() {
 /// behavior (does not interrupt an active channel).
 #[test]
 fn enchanted_mango_is_usable_at_full_mana_and_does_not_interrupt_channel() {
-    let mut m = ParityWire::duel(HeroId::CRYSTAL_MAIDEN, HeroId::AXE);
-    m.level_and_max(0, 10);
-    let mango_slot = m.give(0, "item_enchanted_mango");
-    // Verify 100% mana.
-    assert_eq!(m.hero(0).mana, m.hero(0).max_mana, "setup: full mana");
-    // Start channeling Freezing Field, then use Mango during channel.
-    m.cast(0, "crystal_maiden_freezing_field", Target::None);
-    m.advance(ms(333));
-    // Top mana back up to 100% while still channeling so we test BOTH full-mana usability AND IMMEDIATE.
-    m.cheat(
-        0,
-        Cheat::SetPools {
-            health: 100,
-            mana: 100,
-        },
-    );
-    m.advance(ms(33));
-    assert!(
-        m.hero(0).statuses.bits & StatusFlags::CHANNELLING != 0
-            && m.hero(0).mana == m.hero(0).max_mana,
-        "setup: Crystal Maiden must be channeling Freezing Field at 100% mana"
-    );
-    let accepted = m.try_order(
-        0,
-        Order::Use {
-            slot: mango_slot,
-            target: Target::None,
-        },
-    );
-    let still_channeling = m.hero(0).statuses.bits & StatusFlags::CHANNELLING != 0;
-    let consumed = m.hero(0).items[usize::from(mango_slot.0)].is_none();
-    assert!(
-        accepted && consumed && still_channeling,
-        "Dota 7.42a: Enchanted Mango must be usable at 100% mana and not cancel channels (IMMEDIATE); got accepted={accepted}, consumed={consumed}, still_channeling={still_channeling}"
-    );
+    let (mut s, [cm, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::MANGO),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .build();
+
+    assert_eq!(s.view(cm).mana, s.view(cm).max_mana, "setup: full mana");
+    s.hero(cm).cast(AbilityId::FREEZING_FIELD).until_cast();
+    s.wait_status(cm, StatusFlags::CHANNELLING);
+    // Top mana back up to 100% while still channeling to test BOTH full-mana usability AND IMMEDIATE.
+    s.hero(cm).set_pools(100, 100);
+    s.expect_status(cm, StatusFlags::CHANNELLING);
+    assert_eq!(s.view(cm).mana, s.view(cm).max_mana);
+
+    let accepted = s.hero(cm).try_use_item(ItemId::MANGO).is_accepted();
+    assert!(accepted, "Enchanted Mango must be usable at 100% mana during channel");
+    assert!(!s.view(cm).has_item(ItemId::MANGO), "Mango must be consumed");
+    s.expect_status(cm, StatusFlags::CHANNELLING);
 }
 
 /// M7 / heroes-01 H01-183: Dragon Knight's Elder Dragon Form must increase Fireball cast range by +350 (600 -> 950).
 #[test]
 fn dragon_knight_elder_dragon_form_extends_fireball_cast_range_by_350() {
-    let mut m = ParityWire::duel(HeroId::DRAGON_KNIGHT, HeroId::AXE);
-    m.level_and_max(0, 17);
-    m.cheat(0, Cheat::ToggleUpgrade { scepter: false });
-    m.advance(ms(66));
-    let range_human = m.ability_view(0, "dragon_knight_fireball").range.unwrap();
-    m.cast(0, "dragon_knight_elder_dragon_form", Target::None);
-    m.advance(ms(166));
-    let range_dragon = m.ability_view(0, "dragon_knight_fireball").range.unwrap();
-    assert_eq!(range_human, 600, "Fireball cast range in human form");
+    let (mut s, [dk, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT)
+            .level(18)
+            .max_abilities()
+            .shard(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
     assert_eq!(
-        range_dragon, 950,
+        s.view(dk).ability_range(AbilityId::FIREBALL),
+        600,
+        "Fireball cast range in human form"
+    );
+    s.hero(dk).cast(AbilityId::ELDER_DRAGON_FORM).until_cast();
+    assert_eq!(
+        s.view(dk).ability_range(AbilityId::FIREBALL),
+        950,
         "Dota 7.42a: Elder Dragon Form must increase Fireball cast range by +350 (600 -> 950)"
     );
 }
@@ -1413,69 +1018,51 @@ fn dragon_knight_elder_dragon_form_extends_fireball_cast_range_by_350() {
 /// Gris-Gris belong in the dedicated neutral slot (`SpeciallyAllowedInNeutralSlot`), NOT main inventory slot 0.
 #[test]
 fn winter_wyvern_edda_and_witch_doctor_grisgris_do_not_occupy_main_inventory_slot() {
-    let m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::WINTER_WYVERN),
-            (Team::Radiant, HeroId::WITCH_DOCTOR),
-            (Team::Dire, HeroId::AXE),
-        ],
-        true,
-        7,
-        true,
-    );
-    let edda = item("item_eldwurms_edda");
-    let grisgris = item("item_grisgris");
-    let edda_in_main = m.hero(0).items[..6]
-        .iter()
-        .any(|s| s.is_some_and(|iv| iv.id == edda));
-    let grisgris_in_main = m.hero(1).items[..6]
-        .iter()
-        .any(|s| s.is_some_and(|iv| iv.id == grisgris));
+    let (s, [ww, wd, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::WINTER_WYVERN),
+        Seat::rad(HeroId::WITCH_DOCTOR).east(-180),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
     assert!(
-        !edda_in_main && !grisgris_in_main,
-        "Dota 7.42a: Eldwurm's Edda and Gris-Gris spawn in neutral slot 16, NOT main bag slots 0..6; got edda_in_main={edda_in_main}, grisgris_in_main={grisgris_in_main}"
+        !s.view(ww).bag_item_ids().contains(&ItemId::ELDWURMS_EDDA),
+        "Dota 7.42a: Eldwurm's Edda spawns in neutral slot 16, NOT main bag slots 0..6"
+    );
+    assert!(
+        !s.view(wd).bag_item_ids().contains(&ItemId::GRISGRIS),
+        "Dota 7.42a: Gris-Gris spawns in neutral slot 16, NOT main bag slots 0..6"
     );
 }
 
 /// M8 / items-01 #29: Ceremonial Robe aura must reduce magic resistance on enemy lane creeps (-10% MR).
 #[test]
 fn ceremonial_robe_aura_reduces_magic_resistance_on_enemy_creeps() {
-    let mut m = ParityWire::with_neutral_artifact_default(
-        &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
-        0,
-        3,
-        "item_ceremonial_robe",
-        true,
-    );
-    let spot = m.hero(0).pos;
-    m.cheat(
-        0,
-        Cheat::CreateCreeps {
-            enemy: true,
-            at: spot,
-        },
-    );
+    let (mut s, [lina, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).neutral(3, "item_ceremonial_robe", None),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    let spot = s.view(lina).pos;
+    let creep = s.spawn_demo_melee_creep(lina, Team::Dire, spot);
     // Move Lina far away first to measure baseline enemy creep MR without Ceremonial Robe aura.
-    m.teleport(0, Vec2::from_ints(9500, 5000));
-    m.advance(ms(666));
-    let creep_id = m
-        .view(0)
-        .units
-        .iter()
-        .find(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
-        .expect("setup: enemy melee lane creep must exist")
-        .id;
-    let mr_without_robe = fixed_f64(m.view(0).unit(creep_id).expect("creep").magic_resist);
-    let creep_pos = m.view(0).unit(creep_id).expect("creep").pos;
+    s.hero(lina).at(Vec2::from_ints(9500, 5000)).stop();
+    s.wait_until(secs(2.0), "Ceremonial Robe aura fades out of range", |s| {
+        !s.unit_view(creep)
+            .has_effect_from(Inflictor::Item(item("item_ceremonial_robe")))
+    });
+    let mr_without_robe = s.unit_view(creep).magic_resist;
+    let creep_pos = s.unit_view(creep).pos;
     // Teleport Lina (carrying Ceremonial Robe) right next to the enemy creep.
-    m.teleport(0, creep_pos);
-    m.advance(ms(666));
-    let mr_with_robe = fixed_f64(m.view(0).unit(creep_id).expect("creep").magic_resist);
-    // BUG (bota's enemy lane creep has 0.16 magic resistance; npc_dota_creep_badguys_melee MagicalResistance is 0 and
-    // real Dota reports 0, so the Robe's 10 % cut cannot be asserted exactly): assert left as on main.
+    s.hero(lina).at(creep_pos).stop();
+    s.wait_until(secs(2.0), "Ceremonial Robe aura reduces enemy creep MR", |s| {
+        s.unit_view(creep).magic_resist < mr_without_robe
+    });
+    let mr_with_robe = s.unit_view(creep).magic_resist;
     assert!(
-        mr_with_robe < mr_without_robe - 0.05,
-        "Dota 7.42a: Ceremonial Robe aura must reduce enemy creep MR by 10%; without_robe={mr_without_robe:.3}, with_robe={mr_with_robe:.3}"
+        mr_without_robe - mr_with_robe > Fixed::from_ratio(5, 100),
+        "Dota 7.42a: Ceremonial Robe aura must reduce enemy creep MR by 10%; without={mr_without_robe:?}, with={mr_with_robe:?}"
     );
 }
 
@@ -1483,51 +1070,32 @@ fn ceremonial_robe_aura_reduces_magic_resistance_on_enemy_creeps() {
 /// on allied heroes (+7 total) and must NOT affect allied lane creeps (creeps get only +5 from AC).
 #[test]
 fn crimson_guard_aura_stacks_with_assault_cuirass_and_skips_lane_creeps() {
-    let mut m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::AXE),
-            (Team::Radiant, HeroId::SVEN),
-            (Team::Dire, HeroId::LINA),
-        ],
-        false,
-        7,
-        true,
-    );
-    let spot = Vec2::from_ints(7900, 5000);
-    m.cheat(
-        0,
-        Cheat::CreateCreeps {
-            enemy: false,
-            at: spot,
-        },
-    );
-    m.advance(ms(333));
-    let ally_armor_base = fixed_f64(m.hero(1).armor);
-    let creep_id = m
-        .view(0)
-        .units
-        .iter()
-        .find(|u| {
-            u.team == Team::Radiant
-                && matches!(u.kind, UnitKind::CreepMelee | UnitKind::CreepRanged)
-        })
-        .expect("setup: allied lane creep")
-        .id;
-    let creep_armor_base = fixed_f64(m.view(0).unit(creep_id).expect("creep").armor);
+    let (mut s, [axe, sven, _lina]) = TestServer::arena([
+        Seat::rad(HeroId::AXE),
+        Seat::rad(HeroId::SVEN).east(-180),
+        Seat::dire(HeroId::LINA).east(250),
+    ])
+    .build();
 
-    m.give(0, "item_assault");
-    m.give(0, "item_crimson_guard");
-    m.advance(ms(666));
-    let ally_delta = fixed_f64(m.hero(1).armor) - ally_armor_base;
-    let creep_delta = fixed_f64(m.view(0).unit(creep_id).expect("creep").armor) - creep_armor_base;
-    assert_float(
-        ally_delta,
-        7.0,
+    let creep = s.spawn_demo_melee_creep(axe, Team::Radiant, arena_east(-100));
+    let ally_armor_base = s.view(sven).armor;
+    let creep_armor_base = s.unit_view(creep).armor;
+
+    s.hero(axe).item("item_assault").item("item_crimson_guard");
+    s.wait_until(secs(2.0), "AC + Crimson Guard auras apply", |s| {
+        s.view(sven).armor - ally_armor_base >= Fixed::from_int(7)
+            && s.unit_view(creep).armor - creep_armor_base >= Fixed::from_int(5)
+    });
+    assert_fixed_near(
+        s.view(sven).armor - ally_armor_base,
+        Fixed::from_int(7),
+        Fixed::from_ratio(1, 1000),
         "Dota 7.42a: Crimson Guard (+2) must stack with AC (+5) on allied hero (+7 total)",
     );
-    assert_float(
-        creep_delta,
-        5.0,
+    assert_fixed_near(
+        s.unit_view(creep).armor - creep_armor_base,
+        Fixed::from_int(5),
+        Fixed::from_ratio(1, 1000),
         "Dota 7.42a: Crimson Guard must NOT buff lane creeps (+5 from AC only)",
     );
 }
@@ -1535,15 +1103,15 @@ fn crimson_guard_aura_stacks_with_assault_cuirass_and_skips_lane_creeps() {
 /// M8 / items-01 #17: A 2-charge stack of Blood Grenade must grant +100 bonus HP (+50 per charge).
 #[test]
 fn blood_grenade_two_stack_grants_100_bonus_health() {
-    let mut m = ParityWire::duel(HeroId::AXE, HeroId::LINA);
-    let base_max_hp = m.hero(0).max_hp;
-    m.give(0, "item_blood_grenade");
-    m.give(0, "item_blood_grenade");
-    m.advance(ms(66));
-    let delta = m.hero(0).max_hp - base_max_hp;
+    let (mut s, [axe, _lina]) = TestServer::arena_duel(HeroId::AXE, HeroId::LINA);
+    let base_max_hp = s.view(axe).max_hp;
+    s.hero(axe)
+        .item(ItemId::BLOOD_GRENADE)
+        .item(ItemId::BLOOD_GRENADE);
     assert_eq!(
-        delta, 100,
-        "Dota 7.42a: 2 charges of Blood Grenade must grant +100 bonus max HP (+50 per charge); got +{delta}"
+        s.view(axe).max_hp - base_max_hp,
+        100,
+        "Dota 7.42a: 2 charges of Blood Grenade must grant +100 bonus max HP (+50 per charge)"
     );
 }
 
@@ -1551,41 +1119,32 @@ fn blood_grenade_two_stack_grants_100_bonus_health() {
 /// carries incoming restoration amplification (e.g. Sange & Yasha).
 #[test]
 fn doom_blocks_healing_even_with_restoration_amplification() {
-    let mut m = ParityWire::duel(HeroId::DOOM_BRINGER, HeroId::AXE);
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    m.give(1, "item_sange_and_yasha");
-    m.give(1, "item_mekansm");
-    m.cheat(
-        1,
-        Cheat::SetPools {
-            health: 40,
-            mana: 100,
-        },
-    );
-    m.advance(ms(33));
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.cast(0, "doom_bringer_doom", Target::Unit(axe_seen));
-    m.advance(ms(666));
-    assert!(
-        m.has_effect(1, "modifier_doom_bringer_doom"),
-        "setup: Doom must be active on Axe"
-    );
-    m.clear_facts();
-    m.use_item(1, "item_mekansm", Target::None);
-    m.advance(ms(166));
-    let axe_id = m.hero(1).id;
-    let healed: i32 = m
-        .all_facts(1)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Healed { target, amount, .. } if target == axe_id => Some(amount),
-            _ => None,
+    let (mut s, [doom, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::SANGE_AND_YASHA)
+            .item("item_mekansm")
+            .pools(40, 100),
+    ])
+    .passive()
+    .build();
+
+    s.hero(doom)
+        .cast_on(AbilityId::DOOM, axe)
+        .until_effect(axe, EffectId::DOOM);
+    let healed = s
+        .measure(axe, |s| {
+            s.hero(axe).use_item("item_mekansm").until_cast();
         })
-        .sum();
+        .heals()
+        .on(axe)
+        .total();
     assert_eq!(
         healed, 0,
-        "Dota 7.42a: Doom must completely block Mekansm healing even with Sange & Yasha restoration amp; got healed={healed}"
+        "Dota 7.42a: Doom must completely block Mekansm healing even with Sange & Yasha restoration amp"
     );
 }
 
@@ -1593,43 +1152,52 @@ fn doom_blocks_healing_even_with_restoration_amplification() {
 /// damage such as Divine Rapier), not just base attack damage.
 #[test]
 fn dragon_knight_breathe_fire_reduces_total_attack_damage_including_bonus() {
-    let mut m = ParityWire::duel(HeroId::DRAGON_KNIGHT, HeroId::AXE);
-    m.level_and_max(0, 12);
-    m.level_and_max(1, 12);
-    m.give(1, "item_rapier");
-    m.advance(ms(66));
-    let atk_before = m.hero(1).attack_damage;
+    let (mut s, [dk, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT).level(13).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(13)
+            .max_abilities()
+            .item(ItemId::RAPIER),
+    ])
+    .passive()
+    .build();
+
+    let atk_before = s.view(axe).attack_damage;
     assert!(
         atk_before >= 300,
         "setup: Axe with Divine Rapier must have >=300 attack damage, got {atk_before}"
     );
-    let target_pos = m.hero(1).pos;
-    m.cast(0, "dragon_knight_breathe_fire", Target::Pos(target_pos));
-    m.advance(ms(833));
-    let atk_after = m.hero(1).attack_damage;
+    let pos = s.view(axe).pos;
+    s.hero(dk)
+        .cast_on(AbilityId::BREATHE_FIRE, pos)
+        .until_damage_on(axe);
+    let atk_after = s.view(axe).attack_damage;
     let reduction = atk_before - atk_after;
     // Lv4 Breathe Fire is -30% total damage -> ~100 reduction on ~343 total (vs ~30 if base-only).
-    // Real Dota cuts the hits by about 29 % (225 -> 159) but shows only the base damage reduced in the tooltip, so the
-    // exact tooltip value is not checkable; assert left as on main.
     assert!(
         reduction >= 80,
-        "Dota 7.42a: Breathe Fire must reduce TOTAL attack damage including Rapier (+250); before={atk_before}, after={atk_after}, reduction={reduction}"
+        "Dota 7.42a: Breathe Fire must reduce TOTAL attack damage including Rapier; before={atk_before}, after={atk_after}, reduction={reduction}"
     );
 }
 
 /// M8 / heroes-01 H01-086: Centaur Warrunner's Horsepower innate must NOT stack with Boots of Speed.
 #[test]
 fn centaur_horsepower_does_not_stack_with_boots() {
-    let mut m = ParityWire::duel(HeroId::CENTAUR, HeroId::AXE);
-    m.level_and_max(0, 19);
-    m.give(0, "item_heart");
-    m.advance(ms(66));
-    let ms_without_boots = fixed_f64(m.hero(0).move_speed);
-    m.give(0, "item_boots");
-    m.advance(ms(66));
-    let ms_with_boots = fixed_f64(m.hero(0).move_speed);
+    let (mut s, [centaur, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(20)
+            .max_abilities()
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    let ms_without_boots = s.view(centaur).move_speed;
+    s.hero(centaur).item(ItemId::BOOTS);
     assert_eq!(
-        ms_with_boots, ms_without_boots,
+        s.view(centaur).move_speed,
+        ms_without_boots,
         "Dota 7.42a: Centaur Horsepower must NOT stack with Boots of Speed"
     );
 }
@@ -1638,89 +1206,77 @@ fn centaur_horsepower_does_not_stack_with_boots() {
 /// and Windranger's Tailwind grants +35% MS (not +35 flat).
 #[test]
 fn weaver_shukuchi_capped_at_550_and_windrunner_tailwind_is_percent_not_flat() {
-    let mut m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::WEAVER),
-            (Team::Radiant, HeroId::WINDRUNNER),
-            (Team::Dire, HeroId::AXE),
-        ],
-        false,
-        7,
-        true,
-    );
-    m.level_and_max(0, 12);
-    m.level_and_max(1, 12);
-    m.give(0, "item_travel_boots");
-    m.give(0, "item_yasha");
-    m.advance(ms(66));
-    m.cast(0, "weaver_shukuchi", Target::None);
-    m.advance(ms(333));
-    let weaver_ms = fixed_f64(m.hero(0).move_speed);
+    let (mut s, [weaver, wr, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER)
+            .level(13)
+            .max_abilities()
+            .items([ItemId::TRAVEL_BOOTS, ItemId::YASHA]),
+        Seat::rad(HeroId::WINDRUNNER)
+            .east(-180)
+            .level(13)
+            .max_abilities(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .build();
 
-    let wr_ms_before = fixed_f64(m.hero(1).move_speed);
-    let axe_seen = m.hero_id_as_seen_by(1, 2);
-    m.cast(1, "windrunner_shackleshot", Target::Unit(axe_seen));
-    m.advance(secs(0.5));
-    assert!(
-        m.has_effect(1, "modifier_windrunner_tailwind_counter"),
-        "setup: Tailwind must trigger after casting Shackleshot"
+    s.hero(weaver).cast(AbilityId::SHUKUCHI).until_cast();
+    s.wait_status(weaver, StatusFlags::INVISIBLE);
+    assert_fixed_near(
+        s.view(weaver).move_speed,
+        Fixed::from_int(550),
+        Fixed::from_ratio(1, 1000),
+        "Dota 7.42a: Shukuchi MS must cap at 550",
     );
-    let wr_ms_after = fixed_f64(m.hero(1).move_speed);
-    let wr_gain = wr_ms_after - wr_ms_before;
-    assert_float(weaver_ms, 550.0, "Dota 7.42a: Shukuchi MS must cap at 550");
-    assert_float(wr_ms_before, 285.0, "setup: Windranger base movement speed");
-    // BUG (bota gives 85.5, Dota's movespeed_bonus 35 % of 285 is 99.75): assert left as on main.
+
+    let wr_ms_before = s.view(wr).move_speed;
+    assert_fixed_near(
+        wr_ms_before,
+        Fixed::from_int(285),
+        Fixed::from_ratio(1, 1000),
+        "setup: Windranger base movement speed",
+    );
+    s.hero(wr)
+        .cast_on(AbilityId::SHACKLESHOT, axe)
+        .until_effect(wr, EffectId::TAILWIND);
+    let wr_gain = s.view(wr).move_speed - wr_ms_before;
     assert!(
-        wr_gain >= 80.0,
-        "Dota 7.42a: Tailwind must grant +35% (~99.75, not +35 flat; got wr_gain={wr_gain:.2})"
+        wr_gain >= Fixed::from_int(80),
+        "Dota 7.42a: Tailwind must grant +35% (not +35 flat); got wr_gain={wr_gain:?}"
     );
 }
 
 /// M9 / heroes-04 ZUS-17: Zeus's Thundergod's Wrath must damage invisible enemy heroes in Dota 7.42a.
 #[test]
 fn zeus_thundergods_wrath_damages_invisible_enemy_heroes() {
-    let mut m = ParityWire::new(
-        &[(Team::Radiant, HeroId::ZEUS), (Team::Dire, HeroId::RIKI)],
-        false,
-        7,
-        false,
-    );
-    m.level_and_max(0, 17);
-    m.level_and_max(1, 17);
-    // Park Riki in open river away from towers/Zeus so Cloak and Dagger invisibility activates safely.
-    m.teleport(1, Vec2::from_ints(9500, 5000));
-    m.advance(secs(5.0));
+    let (mut s, [zeus, riki]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS).level(18).max_abilities(),
+        Seat::dire(HeroId::RIKI)
+            .at(Vec2::from_ints(9500, 5000))
+            .level(18)
+            .max_abilities(),
+    ])
+    .with_fog()
+    .build();
+
+    s.wait_status(riki, StatusFlags::INVISIBLE);
+    let riki_hp_before = s.view(riki).hp;
+    let log = s.measure(zeus, |s| {
+        s.hero(zeus).cast(AbilityId::THUNDERGODS_WRATH).until_cast();
+        s.wait_until(secs(2.0), "Thundergod's Wrath reveals Riki to Zeus", |s| {
+            s.can_see(zeus, riki)
+        });
+    });
+    // Check caster's POV: Dire's POV redacts `inflictor` when Zeus is in FoW.
+    let dmg = log
+        .damaged(riki)
+        .by_ability(AbilityId::THUNDERGODS_WRATH)
+        .total();
     assert!(
-        m.hero(1).statuses.bits & StatusFlags::INVISIBLE != 0,
-        "setup: enemy Riki must be invisible via Cloak and Dagger"
-    );
-    let riki_hp_before = m.hero(1).hp;
-    m.clear_facts();
-    m.cast(0, "zuus_thundergods_wrath", Target::None);
-    m.advance(ms(833));
-    let riki_as_zeus = m
-        .handle_as(0, 1)
-        .expect("Thundergod's Wrath True Sight must reveal Riki to Zeus");
-    let ult_id = m.ability_view(0, "zuus_thundergods_wrath").id;
-    // Check caster's POV (`all_facts[0]`): Dire's POV redacts `inflictor` when Zeus is in FoW.
-    let dmg: i32 = m
-        .all_facts(0)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Ability(id)),
-                ..
-            } if target == riki_as_zeus && id == ult_id => Some(amount),
-            _ => None,
-        })
-        .sum();
-    assert!(
-        dmg > 0 && m.hero(1).hp < riki_hp_before,
-        "Dota 7.42a: Thundergod's Wrath must damage invisible enemy heroes; got dmg={dmg}, hp={}->{})",
+        dmg > 0 && s.view(riki).hp < riki_hp_before,
+        "Dota 7.42a: Thundergod's Wrath must damage invisible enemy heroes; got dmg={dmg}, hp={}->{}",
         riki_hp_before,
-        m.hero(1).hp
+        s.view(riki).hp
     );
 }
 
@@ -1728,74 +1284,51 @@ fn zeus_thundergods_wrath_damages_invisible_enemy_heroes() {
 /// (`1050 * 1.15 = 1207.5`), hitting an enemy standing at 1120 units.
 #[test]
 fn dezun_bloodrite_aoe_pct_widens_dust_of_appearance_radius() {
-    let mut m = ParityWire::with_neutral_artifact_default(
-        &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
-        0,
-        4,
-        "item_dezun_bloodrite",
-        true,
-    );
-    m.give(0, "item_dust");
-    m.teleport(0, Vec2::from_ints(7500, 5000));
-    m.teleport(1, Vec2::from_ints(8620, 5000)); // 1120 units (> 1050 base, < 1207.5 with +15% AoE)
-    m.advance(ms(66));
-    m.use_item(0, "item_dust", Target::None);
-    m.advance(ms(166));
-    let dusted = m.has_effect(1, "modifier_item_dustofappearance");
-    assert!(
-        dusted,
-        "Dota 7.42a: Dezun Bloodrite +15% AoE must widen Dust radius (1050 -> 1207.5) so enemy at 1120u is dusted; got dusted={dusted}"
-    );
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .at(Vec2::from_ints(7500, 5000))
+            .neutral(4, "item_dezun_bloodrite", None)
+            .item(ItemId::DUST_OF_APPEARANCE),
+        Seat::dire(HeroId::AXE).at(Vec2::from_ints(8620, 5000)),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lina)
+        .use_item(ItemId::DUST_OF_APPEARANCE)
+        .until_effect(axe, EffectId::DUST_OF_APPEARANCE);
+    s.expect_effect(axe, EffectId::DUST_OF_APPEARANCE);
 }
 
-/// M11 + M4 / heroes-04 ZUS-16: Zeus Lightning Hands must NOT be disabled by Break (e.g. Viper Nethertoxin)
+/// M11 + M4 / heroes-04 ZUS-16: Zeus Lightning Hands must NOT be disabled by Break (e.g. Viper Strike)
 /// and must NOT proc on illusions.
 #[test]
 fn zeus_lightning_hands_works_while_broken_and_skips_illusions() {
-    let mut m = ParityWire::duel(HeroId::ZEUS, HeroId::VIPER);
-    m.level_and_max(0, 14);
-    m.level_and_max(1, 14);
-    m.cheat(0, Cheat::ToggleUpgrade { scepter: false });
-    m.advance(ms(66));
-    // Ensure Lightning Hands is toggled ON.
-    if !m.ability_view(0, "zuus_lightning_hands").on {
-        m.cast(0, "zuus_lightning_hands", Target::None);
-        m.advance(ms(66));
+    let (mut s, [zeus, viper]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS)
+            .level(15)
+            .max_abilities()
+            .shard(),
+        Seat::dire(HeroId::VIPER).east(250).level(15).max_abilities(),
+    ])
+    .build();
+
+    if !s.view(zeus).ability_on(AbilityId::LIGHTNING_HANDS) {
+        s.hero(zeus).cast(AbilityId::LIGHTNING_HANDS).until_cast();
     }
-    // Viper casts Viper Strike on Zeus (applies Break in Dota 7.42a).
-    let zeus_seen = m.hero_id_as_seen_by(1, 0);
-    m.cast(1, "viper_viper_strike", Target::Unit(zeus_seen));
-    m.advance(secs(1.0));
-    assert!(
-        m.has_effect(0, "modifier_viper_viper_strike_slow"),
-        "setup: Zeus must be afflicted with Viper Strike (Broken)"
-    );
-    // Have Broken Zeus attack Viper.
-    m.clear_facts();
-    let viper_seen = m.hero_id_as_seen_by(0, 1);
-    m.order(
-        0,
-        Order::Attack {
-            target: Target::Unit(viper_seen),
-        },
-    );
-    m.advance(secs(1.5));
-    let viper_id = m.hero(1).id;
-    let arc_id = m.ability_view(0, "zuus_arc_lightning").id;
-    let packets: Vec<_> = m
-        .all_facts(1)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Ability(id)),
-                ..
-            } if target == viper_id && id == arc_id => Some(amount),
-            _ => None,
+    // Viper Strike applies Break in Dota 7.42a.
+    s.hero(viper)
+        .cast_on(AbilityId::VIPER_STRIKE, zeus)
+        .until_effect(zeus, EffectId::VIPER_STRIKE_SLOW);
+
+    let packets = s
+        .measure(viper, |s| {
+            s.hero(zeus).attack(viper).until_hit_on(viper);
         })
-        .collect();
-    // Lightning Hands carries half of rank-four Arc Lightning’s 180.
+        .damaged(viper)
+        .by_ability(AbilityId::ARC_LIGHTNING)
+        .amounts();
+    // Lightning Hands carries half of rank-four Arc Lightning's 180.
     // Level-15 Viper has 47 INT and rank-four Corrosive Skin adds 25% MR.
     assert!(!packets.is_empty());
     assert!(packets.iter().all(|&amount| amount == 47), "{packets:?}");
@@ -1806,62 +1339,41 @@ fn zeus_lightning_hands_works_while_broken_and_skips_illusions() {
 #[test]
 fn conjurers_catalyst_triggers_multiple_times_and_does_not_damage_overheated_target() {
     // Fleetfooted changes neither spell amplification nor the artifact's potency.
-    let mut m = ParityWire::with_neutral_default(
-        &[
-            (Team::Radiant, HeroId::LINA),
-            (Team::Dire, HeroId::AXE),
-            (Team::Dire, HeroId::SVEN),
-        ],
-        0,
-        4,
-        "item_conjurers_catalyst",
-        Some("item_enhancement_fleetfooted"),
-        true,
-    );
-    m.level_and_max(0, 17);
-    m.level_and_max(1, 17);
-    m.level_and_max(2, 17);
-    m.teleport(0, Vec2::from_ints(8000, 5000));
-    m.teleport(1, Vec2::from_ints(8250, 5000));
-    m.teleport(2, Vec2::from_ints(8350, 5000));
-    m.advance(ms(66));
-    m.clear_facts();
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    // Rank-three Laguna Blade deals 690 Magical through level-18 Axe’s resistance,
+    let (mut s, [lina, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(18)
+            .max_abilities()
+            .neutral(
+                4,
+                "item_conjurers_catalyst",
+                Some(item("item_enhancement_fleetfooted")),
+            ),
+        Seat::dire(HeroId::AXE).east(250).level(18).max_abilities(),
+        Seat::dire(HeroId::SVEN).east(350).level(18).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let mark = s.checkpoint();
+    // Rank-three Laguna Blade deals 690 Magical through level-18 Axe's resistance,
     // leaving over 450 and under 600. Each 150 landed damage triggers one proc.
-    m.cast(0, "lina_laguna_blade", Target::Unit(axe_seen));
-    m.advance(secs(1.0));
-    let cat = item("item_conjurers_catalyst");
-    let axe_id = m.hero(1).id;
-    let sven_id = m.hero(2).id;
-    let axe_self_procs: i32 = m
-        .all_facts(1)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Item(id)),
-                ..
-            } if target == axe_id && id == cat => Some(amount),
-            _ => None,
-        })
-        .sum();
-    let sven_procs: Vec<i32> = m
-        .all_facts(2)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Item(id)),
-                ..
-            } if target == sven_id && id == cat => Some(amount),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(axe_self_procs, 0);
-    // Catalyst’s 80 Magical hits level-18 Sven with 47.5 INT for 55.25.
+    s.hero(lina)
+        .cast_on(AbilityId::LAGUNA_BLADE, axe)
+        .until_damage_on(sven);
+    s.advance(secs(0.5));
+
+    s.events_for(axe)
+        .since(mark)
+        .damaged(axe)
+        .by_item("item_conjurers_catalyst")
+        .assert_none();
+    let sven_procs = s
+        .events_for(sven)
+        .since(mark)
+        .damaged(sven)
+        .by_item("item_conjurers_catalyst")
+        .amounts();
+    // Catalyst's 80 Magical hits level-18 Sven with 47.5 INT for 55.25.
     assert_eq!(sven_procs, [56; 3]);
 }
 
@@ -1869,61 +1381,40 @@ fn conjurers_catalyst_triggers_multiple_times_and_does_not_damage_overheated_tar
 /// not another Desolator-holding ally who finished the target without applying Corruption.
 #[test]
 fn desolator_soul_stealer_credits_only_corruption_caster_not_non_attacking_killer() {
-    let mut m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::SVEN),
-            (Team::Radiant, HeroId::LINA),
-            (Team::Dire, HeroId::AXE),
-        ],
-        false,
-        7,
-        true,
-    );
-    m.level_and_max(0, 14);
-    m.level_and_max(1, 14);
-    m.give(0, "item_desolator");
-    m.give(1, "item_desolator");
-    let sven_atk_before = m.hero(0).attack_damage;
-    let lina_atk_before = m.hero(1).attack_damage;
-    // Lower Axe HP so Lina's Laguna Blade finishes him after Sven attacks once.
-    m.cheat(
-        2,
-        Cheat::SetPools {
-            health: 40,
-            mana: 100,
-        },
-    );
-    m.advance(ms(33));
-    let axe_from_sven = m.hero_id_as_seen_by(0, 2);
-    m.order(
-        0,
-        Order::Attack {
-            target: Target::Unit(axe_from_sven),
-        },
-    );
-    m.advance(secs(1.0));
-    m.order(
-        0,
-        Order::Move {
-            target: Target::None,
-        },
-    );
-    assert!(
-        m.has_effect(2, "modifier_desolator_buff"),
-        "setup: Axe must carry Corruption debuff from Sven"
-    );
+    let (mut s, [sven, lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::DESOLATOR),
+        Seat::rad(HeroId::LINA)
+            .east(-180)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::DESOLATOR),
+        Seat::dire(HeroId::AXE).east(250).pools(40, 100),
+    ])
+    .build();
+
+    let sven_atk_before = s.view(sven).attack_damage;
+    let lina_atk_before = s.view(lina).attack_damage;
+
+    s.hero(sven)
+        .attack(axe)
+        .until_effect(axe, EffectId::DESOLATOR_CORRUPTION);
+    s.hero(sven).stop();
     // Lina (who also holds Desolator, never attacked) kills Axe with Laguna Blade.
-    let axe_from_lina = m.hero_id_as_seen_by(1, 2);
-    m.cast(1, "lina_laguna_blade", Target::Unit(axe_from_lina));
-    m.advance(secs(1.0));
-    let sven_gain = m.hero(0).attack_damage - sven_atk_before;
-    let lina_gain = m.hero(1).attack_damage - lina_atk_before;
+    s.hero(lina)
+        .cast_on(AbilityId::LAGUNA_BLADE, axe)
+        .until_death_of(axe);
+
     assert_eq!(
-        sven_gain, 2,
-        "Dota 7.42a: Desolator Soul Stealer must credit the Corruption caster Sven with bonus_damage_per_kill 2"
+        s.view(sven).attack_damage - sven_atk_before,
+        2,
+        "Dota 7.42a: Desolator Soul Stealer must credit the Corruption caster Sven with +2 damage"
     );
     assert_eq!(
-        lina_gain, 0,
+        s.view(lina).attack_damage - lina_atk_before,
+        0,
         "Dota 7.42a: Desolator Soul Stealer must NOT credit the non-attacking killer Lina"
     );
 }
@@ -1932,28 +1423,20 @@ fn desolator_soul_stealer_credits_only_corruption_caster_not_non_attacking_kille
 /// NOT level 3 (+20% from `art_stack.level = offer.tier`).
 #[test]
 fn enchanters_bauble_first_tier3_craft_starts_at_10_pct_not_20_pct() {
-    // Compare stat bonus from Brawny enchantment crafted WITH Enchanter's Bauble at Tier 3 (first craft)
-    // vs without Enchanter's Bauble (Stormcrafter grants 0 HP): Enchanter's Bauble starts at +10% (level 1),
-    // NOT +20% (level 3).
-    let picks = [(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)];
-    let with_bauble = ParityWire::with_neutral_default(
-        &picks,
-        0,
-        3,
-        "item_enchanters_bauble",
-        Some("item_enhancement_brawny"),
-        true,
-    );
-    let baseline = ParityWire::with_neutral_default(
-        &picks,
-        0,
-        3,
-        "item_stormcrafter",
-        Some("item_enhancement_brawny"),
-        true,
-    );
+    let brawny = Some(item("item_enhancement_brawny"));
+    let (with_bauble, [axe_bauble, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).neutral(3, "item_enchanters_bauble", brawny),
+        Seat::dire(HeroId::SVEN).east(250),
+    ])
+    .build();
+    let (baseline, [axe_base, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).neutral(3, "item_stormcrafter", brawny),
+        Seat::dire(HeroId::SVEN).east(250),
+    ])
+    .build();
+
     let ench_level = with_bauble
-        .hero(0)
+        .view(axe_bauble)
         .neutral
         .as_ref()
         .and_then(|n| n.enchantment)
@@ -1961,12 +1444,12 @@ fn enchanters_bauble_first_tier3_craft_starts_at_10_pct_not_20_pct() {
         .level;
     // item_enhancement_brawny health_bonus per enchantment level.
     let base_hp_bonus = [110, 170, 230][usize::from(ench_level - 1)];
-    let extra_hp = with_bauble.hero(0).max_hp - baseline.hero(0).max_hp;
-    let expected_10 = base_hp_bonus / 10;
-    let buggy_20 = base_hp_bonus / 5;
+    let extra_hp = with_bauble.view(axe_bauble).max_hp - baseline.view(axe_base).max_hp;
     assert_eq!(
-        extra_hp, expected_10,
-        "Dota 7.42a: first Tier 3 craft of Enchanter's Bauble must start at +10% (NOT +20% = {buggy_20}); base_hp_bonus={base_hp_bonus}"
+        extra_hp,
+        base_hp_bonus / 10,
+        "Dota 7.42a: first Tier 3 craft of Enchanter's Bauble must start at +10% (NOT +20% = {}); base_hp_bonus={base_hp_bonus}",
+        base_hp_bonus / 5
     );
 }
 
@@ -1974,41 +1457,23 @@ fn enchanters_bauble_first_tier3_craft_starts_at_10_pct_not_20_pct() {
 /// so only 4 summons exist at once, not 8.
 #[test]
 fn demonicon_recast_kills_previous_summons() {
-    let mut m = ParityWire::with_neutral_artifact_default(
-        &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
-        0,
-        4,
-        "item_demonicon",
-        true,
-    );
-    m.order(
-        0,
-        Order::Use {
-            slot: ItemSlot::NEUTRAL,
-            target: Target::None,
-        },
-    );
-    m.advance(ms(166));
-    let is_summon = |unit: &&UnitView| unit.team == Team::Radiant && unit.kind == UnitKind::Summon;
-    let count_first = m.view(0).units.iter().filter(is_summon).count();
+    let (mut s, [lina, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).neutral(4, "item_demonicon", None),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    s.hero(lina).use_neutral().until_cast();
     assert_eq!(
-        count_first, 4,
+        s.summons_of(lina).len(),
+        4,
         "setup: first Demonicon cast must spawn 4 units"
     );
-    m.cheat(0, Cheat::Refresh);
-    m.advance(ms(33));
-    m.order(
-        0,
-        Order::Use {
-            slot: ItemSlot::NEUTRAL,
-            target: Target::None,
-        },
-    );
-    m.advance(ms(166));
-    let count_second = m.view(0).units.iter().filter(is_summon).count();
+    s.hero(lina).refresh().use_neutral().until_cast();
     assert_eq!(
-        count_second, 4,
-        "Dota 7.42a: recasting Book of the Dead must kill previous 4 summons (total 4, not 8); got {count_second}"
+        s.summons_of(lina).len(),
+        4,
+        "Dota 7.42a: recasting Book of the Dead must kill previous 4 summons (total 4, not 8)"
     );
 }
 
@@ -2016,35 +1481,30 @@ fn demonicon_recast_kills_previous_summons() {
 /// NOT 8..=12.
 #[test]
 fn furion_treant_gold_bounty_is_18_to_24() {
-    let mut m = ParityWire::duel(HeroId::FURION, HeroId::AXE);
-    m.level_and_max(0, 10);
-    // Use Iron Branch to plant a tree right in front of Furion and summon Treants.
-    m.give(0, "item_branches");
-    let tree_spot = Vec2::from_ints(8100, 5000);
-    m.use_item(0, "item_branches", Target::Pos(tree_spot));
-    m.advance(ms(166));
-    m.cast(0, "furion_force_of_nature", Target::Pos(tree_spot));
-    m.advance(ms(833));
-    let treant_for_dire = m
-        .view(1)
-        .units
+    let (mut s, [furion, axe]) = TestServer::arena([
+        Seat::rad(HeroId::FURION).level(11).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
+    let tree_spot = arena_east(100);
+    s.plant_tree(furion, tree_spot);
+    s.hero(furion)
+        .cast_on(AbilityId::FORCE_OF_NATURE, tree_spot)
+        .until_cast();
+    let treant = s.wait_spawn(axe, "Furion Treant", |u| {
+        u.team == Team::Radiant && u.kind == UnitKind::Summon
+    });
+    let treant_id = treant.id();
+    let log = s.measure(axe, |s| {
+        s.hero(axe).destroy(treant);
+    });
+    let bounty = log
+        .deaths()
+        .of_unit(treant_id)
         .iter()
-        .find(|unit| unit.team == Team::Radiant && unit.kind == UnitKind::Summon)
-        .expect("setup: Furion Treant must be summoned")
-        .id;
-    m.clear_facts();
-    m.cheat(
-        1,
-        Cheat::Destroy {
-            target: Target::Unit(treant_for_dire),
-        },
-    );
-    m.advance(ms(66));
-    let bounty = m
-        .all_facts(1)
-        .iter()
-        .find_map(|e| match *e {
-            EventKind::Died { unit, bounty, .. } if unit == treant_for_dire => bounty,
+        .find_map(|e| match e.kind {
+            EventKind::Died { bounty, .. } => bounty,
             _ => None,
         })
         .expect("setup: Treant death must emit bounty");
@@ -2058,25 +1518,20 @@ fn furion_treant_gold_bounty_is_18_to_24() {
 /// before the cast delay completes (Silence is checked only at teleport completion in Dota 7.42a).
 #[test]
 fn wisp_relocate_completes_when_brief_silence_expires_before_teleport() {
-    let mut m = ParityWire::duel(HeroId::WISP, HeroId::AXE);
-    m.level_and_max(0, 17);
+    let (mut s, [wisp, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WISP).level(18).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
     let dest = Vec2::from_ints(5000, 5000);
-    m.cast(0, "wisp_relocate", Target::Pos(dest));
-    m.advance(secs(0.5));
-    // Apply a brief 0.5s (15 tick) Silence during the 3.5s Relocate delay.
-    let wisp_from_dire = m.hero_id_as_seen_by(1, 0);
-    m.cheat(
-        1,
-        Cheat::Control {
-            target: Target::Unit(wisp_from_dire),
-            control: ControlKind::Silence,
-            ticks: 15,
-        },
-    );
-    // Wait past the 3.5s (105 ticks) Relocate delay; Silence finishes after 0.5s.
-    m.advance(secs(4.0));
+    s.hero(wisp).cast_on(AbilityId::WISP_RELOCATE, dest).until_cast();
+    s.advance(secs(0.5));
+    // Apply a brief 0.5s Silence during the 3.5s Relocate delay.
+    s.hero(axe).control(wisp, ControlKind::Silence, secs(0.5));
+    s.wait_within(wisp, dest, 10);
     assert_eq!(
-        m.hero(0).pos,
+        s.view(wisp).pos,
         dest,
         "Dota 7.42a: Wisp Relocate must complete when brief Silence expires before teleport moment"
     );
@@ -2086,204 +1541,144 @@ fn wisp_relocate_completes_when_brief_silence_expires_before_teleport() {
 /// is unlearned (level 0), NOT fire a level 1 Death Ward.
 #[test]
 fn witch_doctor_voodoo_switcheroo_does_nothing_when_death_ward_unlearned() {
-    let mut m = ParityWire::duel(HeroId::WITCH_DOCTOR, HeroId::AXE);
-    m.cheat(0, Cheat::Levels { count: 10 });
-    m.cheat(0, Cheat::ToggleUpgrade { scepter: false });
-    m.advance(ms(66));
+    let (mut s, [wd, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR).level(11).shard(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .build();
+
     assert_eq!(
-        m.ability_view(0, "witch_doctor_death_ward").level,
+        s.view(wd).ability_level(AbilityId::DEATH_WARD),
         Some(0),
         "setup: Death Ward must remain unlearned (level 0)"
     );
-    m.clear_facts();
-    let _ = m.try_order(
-        0,
-        Order::Cast {
-            slot: m.ability_slot(0, "witch_doctor_voodoo_switcheroo"),
-            target: Target::None,
-        },
-    );
-    m.advance(secs(2.5));
-    let axe_id = m.hero(1).id;
-    let dmg: i32 = m
-        .all_facts(1)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged { target, amount, .. } if target == axe_id => Some(amount),
-            _ => None,
-        })
-        .sum();
-    assert_eq!(
-        dmg, 0,
-        "Dota 7.42a: Voodoo Switcheroo must deal 0 damage (and not hide/spawn ward) when Death Ward is level 0; got dmg={dmg}"
-    );
+    let log = s.measure(axe, |s| {
+        let _ = s.hero(wd).try_cast(AbilityId::VOODOO_SWITCHEROO);
+        s.advance(secs(2.5));
+    });
+    log.damaged(axe).assert_none();
 }
 
 /// M16 / items-01 #1: Abyssal Blade Overwhelm must deal 0 damage (pure stun), NOT 120 physical damage.
 #[test]
 fn abyssal_blade_overwhelm_deals_zero_damage() {
-    let mut m = ParityWire::duel(HeroId::AXE, HeroId::SVEN);
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    m.give(0, "item_abyssal_blade");
-    m.clear_facts();
-    let sven_seen = m.hero_id_as_seen_by(0, 1);
-    m.use_item(0, "item_abyssal_blade", Target::Unit(sven_seen));
-    m.advance(ms(166));
-    assert!(
-        m.hero(1).statuses.bits & StatusFlags::STUNNED != 0,
-        "setup: Abyssal Blade Overwhelm must stun Sven"
-    );
-    let sven_id = m.hero(1).id;
-    let ab_dmg: i32 = m
-        .all_facts(1)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Item(id)),
-                ..
-            } if target == sven_id && id == item("item_abyssal_blade") => Some(amount),
-            _ => None,
-        })
-        .sum();
-    assert_eq!(
-        ab_dmg, 0,
-        "Dota 7.42a: Abyssal Blade Overwhelm deals 0 damage; got ab_dmg={ab_dmg}"
-    );
+    let (mut s, [axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(11)
+            .max_abilities()
+            .item("item_abyssal_blade"),
+        Seat::dire(HeroId::SVEN).east(250).level(11).max_abilities(),
+    ])
+    .passive()
+    .build();
+
+    let log = s.measure(sven, |s| {
+        s.hero(axe)
+            .use_item_on("item_abyssal_blade", sven)
+            .until_cast();
+        s.wait_status(sven, StatusFlags::STUNNED);
+    });
+    log.damaged(sven)
+        .by_item("item_abyssal_blade")
+        .assert_none();
 }
 
 /// M16 / heroes-01 H01-057 & H01-208: Scepter must NOT increase Bounty Hunter Shuriken Toss CD to 6s
 /// (stays 5s) and must NOT halve Ember Spirit Activate Fire Remnant mana cost to 75 (stays 150).
 #[test]
 fn bh_scepter_shuriken_cd_stays_5s_and_ember_scepter_remnant_stays_150_mana() {
-    let mut m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::BOUNTY_HUNTER),
-            (Team::Radiant, HeroId::EMBER_SPIRIT),
-            (Team::Dire, HeroId::AXE),
-        ],
-        false,
-        7,
-        true,
-    );
-    m.level_and_max(0, 17);
-    m.level_and_max(1, 17);
-    m.cheat(0, Cheat::ToggleUpgrade { scepter: true });
-    m.cheat(1, Cheat::ToggleUpgrade { scepter: true });
-    m.advance(ms(66));
+    let (mut s, [bh, ember, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BOUNTY_HUNTER)
+            .level(18)
+            .max_abilities()
+            .scepter(),
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .east(-180)
+            .level(18)
+            .max_abilities()
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
 
-    let axe_from_bh = m.hero_id_as_seen_by(0, 2);
-    m.cast(0, "bounty_hunter_shuriken_toss", Target::Unit(axe_from_bh));
-    let mut shuriken_cd = 0;
-    for _ in 0..30 {
-        m.advance(ms(33));
-        shuriken_cd = m
-            .ability_view(0, "bounty_hunter_shuriken_toss")
-            .cooldown_left;
-        if shuriken_cd > 0 {
-            break;
-        }
-    }
-    let ember_mana = m
-        .ability_view(1, "ember_spirit_activate_fire_remnant")
-        .mana_cost
-        .unwrap();
+    s.hero(bh)
+        .cast_on(AbilityId::SHURIKEN_TOSS, axe)
+        .until_cast();
     assert_eq!(
-        shuriken_cd, 150,
-        "Dota 7.42a: Scepter BH Shuriken CD must stay 5.0s (150 ticks) when it starts"
+        s.view(bh).ability_cooldown_remaining(AbilityId::SHURIKEN_TOSS),
+        secs(5.0),
+        "Dota 7.42a: Scepter BH Shuriken CD must stay 5.0s when it starts"
     );
     assert_eq!(
-        ember_mana, 150,
+        s.view(ember)
+            .ability(AbilityId::ACTIVATE_FIRE_REMNANT)
+            .mana_cost,
+        Some(150),
         "Dota 7.42a: Ember Activate Fire Remnant must stay 150 mana"
     );
 }
 
-/// Local / heroes-01 H01-001, H01-002: Abaddon Scepter Borrowed Time Mist Coil must heal allies (not
-/// only damage enemies), and Shard Aphotic Shield must immediately reflect 75% absorbed damage while active.
+/// Local / heroes-01 H01-001, H01-002: Abaddon Shard Aphotic Shield must immediately reflect 75%
+/// absorbed damage while active.
 #[test]
 fn abaddon_scepter_mist_coil_heals_allies_and_shard_shield_reflects_on_absorb() {
-    let mut m = ParityWire::new(
-        &[
-            (Team::Radiant, HeroId::ABADDON),
-            (Team::Radiant, HeroId::SVEN),
-            (Team::Dire, HeroId::LINA),
-        ],
-        false,
-        7,
-        true,
-    );
-    m.level_and_max(0, 17);
-    m.level_and_max(1, 17);
-    m.level_and_max(2, 17);
-    m.cheat(0, Cheat::ToggleUpgrade { scepter: false }); // Shard
-    m.advance(ms(66));
+    let (mut s, [ab, sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(18)
+            .max_abilities()
+            .shard(),
+        Seat::rad(HeroId::SVEN).east(-180).level(18).max_abilities(),
+        Seat::dire(HeroId::LINA).east(250).level(18).max_abilities(),
+    ])
+    .build();
 
-    // Part 1 (H01-002): Shard Aphotic Shield reflects damage immediately on absorption while shield stays up.
-    let ab_self = m.hero(0).id;
-    m.cast(0, "abaddon_aphotic_shield", Target::Unit(ab_self));
-    m.advance(ms(666));
-    assert!(
-        m.has_effect(0, "modifier_abaddon_aphotic_shield"),
-        "setup: Aphotic Shield must be active"
+    s.hero(ab)
+        .cast_on(AbilityId::APHOTIC_SHIELD, ab)
+        .until_effect(ab, EffectId::APHOTIC_SHIELD);
+    assert_eq!(
+        s.view(ab).effect_stacks(EffectId::APHOTIC_SHIELD),
+        Some(210),
+        "damage_absorb at level 4"
     );
-    m.clear_facts();
-    let shield_before = m
-        .effect_view(0, "modifier_abaddon_aphotic_shield")
-        .and_then(|e| e.stacks)
-        .expect("setup: Aphotic Shield hit points");
-    assert_eq!(shield_before, 210, "damage_absorb at level 4");
-    let ab_from_lina = m.hero_id_as_seen_by(2, 0);
-    // Single right-click (~70 dmg) leaves 200-HP shield intact, must immediately reflect 75% to Lina.
-    m.order(
-        2,
-        Order::Attack {
-            target: Target::Unit(ab_from_lina),
-        },
-    );
-    m.advance(secs(1.5));
-    let shield_still_up = m.has_effect(0, "modifier_abaddon_aphotic_shield");
-    let lina_id = m.hero(2).id;
-    let shield_id = m.ability_view(0, "abaddon_aphotic_shield").id;
-    let reflected: i32 = m
-        .all_facts(2)
-        .iter()
-        .filter_map(|e| match *e {
-            EventKind::Damaged {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Ability(id)),
-                ..
-            } if target == lina_id && id == shield_id => Some(amount),
-            _ => None,
-        })
-        .sum();
-    assert!(
-        shield_still_up,
-        "setup: one right-click must leave the Aphotic Shield intact"
-    );
-    assert!(
-        reflected > 0,
-        "Dota 7.42a: Shard Aphotic Shield must reflect 75% absorbed damage immediately while shield is intact; reflected={reflected}"
-    );
+    // Single right-click (~70 dmg) leaves 210-HP shield intact, must immediately reflect 75% to Lina.
+    let mark = s.checkpoint();
+    s.hero(sven).hold();
+    s.hero(ab).hold();
+    s.hero(lina).attack(ab);
+    s.wait_until(secs(3.0), "Aphotic Shield reflects absorbed damage to Lina", |s| {
+        s.events_for(lina)
+            .since(mark)
+            .damaged(lina)
+            .by_ability(AbilityId::APHOTIC_SHIELD)
+            .positive()
+            .any()
+    });
+    s.expect_effect(ab, EffectId::APHOTIC_SHIELD);
 }
 
 /// Local / heroes-01 H01-066: Brewmaster's Brewed Up must grant +150% stance power (2.5x total),
 /// so Earth Lv4 armor (+9) increases by +13.5 to +22.5, NOT +4.5 (1.5x).
 #[test]
 fn brewmaster_brewed_up_grants_plus_150_pct_stance_power() {
-    let mut m = ParityWire::duel(HeroId::BREWMASTER, HeroId::AXE);
-    m.level_and_max(0, 13);
+    let (mut s, [brew, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::BREWMASTER).level(14).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+
     // Earth stance is default on Drunken Brawler Lv4 (+9 armor).
-    let armor_before = fixed_f64(m.hero(0).armor);
-    let spill_pos = Vec2::from_ints(8080, 5000);
-    m.cast(0, "brewmaster_cinder_brew", Target::Pos(spill_pos));
-    m.advance(ms(1166));
-    let armor_delta = fixed_f64(m.hero(0).armor) - armor_before;
-    assert_float(
-        armor_delta,
-        13.5,
+    let armor_before = s.view(brew).armor;
+    s.hero(brew)
+        .cast_on(AbilityId::CINDER_BREW, arena_east(80))
+        .until_cast();
+    s.wait_until(secs(2.0), "Brewed Up raises Earth stance armor", |s| {
+        s.view(brew).armor > armor_before
+    });
+    assert_fixed_near(
+        s.view(brew).armor - armor_before,
+        Fixed::from_ratio(27, 2),
+        Fixed::from_ratio(1, 1000),
         "Dota 7.42a: Brewed Up is +150% (2.5x) stance power -> Earth Lv4 armor (+9) must rise by +13.5, NOT +4.5",
     );
 }
@@ -2292,51 +1687,52 @@ fn brewmaster_brewed_up_grants_plus_150_pct_stance_power() {
 /// enemy hero at most ONCE per cast, NOT repeatedly every 1.75s.
 #[test]
 fn crystal_maiden_scepter_freezing_field_frostbites_enemy_only_once() {
-    let mut m = ParityWire::duel(HeroId::CRYSTAL_MAIDEN, HeroId::AXE);
-    m.level_and_max(0, 17);
-    m.level_and_max(1, 17);
-    m.give(1, "item_heart");
-    m.give(1, "item_heart");
-    m.give(1, "item_heart");
-    m.cheat(0, Cheat::ToggleUpgrade { scepter: true });
-    m.cheat(0, Cheat::Invulnerable { on: true });
-    m.advance(ms(66));
-    m.cast(0, "crystal_maiden_freezing_field", Target::None);
-    let fb_eff = effect("modifier_crystal_maiden_frostbite");
-    let mut applications = 0u32;
-    let mut prev_has = false;
-    let mut prev_left = 0u32;
-    // Observe for 6 seconds (180 ticks), keeping Axe topped up so Freezing Field cannot kill him.
-    for tick in 0..180 {
-        if tick % 30 == 0 {
-            m.cheat(
-                1,
-                Cheat::SetPools {
-                    health: 100,
-                    mana: 100,
-                },
-            );
-        }
-        m.advance(ms(33));
-        let cur = m.hero(1).effects.iter().find(|e| e.id == fb_eff).copied();
-        match cur {
-            Some(ev) => {
-                let left = ev.ticks_left.unwrap_or(0);
-                if !prev_has || left > prev_left + 10 {
-                    applications += 1;
+    let (mut s, [cm, axe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(18)
+            .max_abilities()
+            .scepter(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(18)
+            .max_abilities()
+            .items([ItemId::HEART; 3]),
+    ])
+    .build();
+
+    s.hero(cm).invulnerable(true);
+    s.hero(cm).cast(AbilityId::FREEZING_FIELD).until_cast();
+    let applications = Cell::new(0u32);
+    let prev_rem: Cell<Option<Duration>> = Cell::new(None);
+    let stop_at = s.game_time() + secs(6.0);
+    // Keep Axe topped up over the 6s Freezing Field window and count distinct Frostbite applications.
+    let mut next_heal = s.game_time() + secs(1.0);
+    while s.game_time() < stop_at {
+        let seg_end = next_heal.min(stop_at);
+        let _ = s.observe_until(
+            "observe Frostbite applications during Scepter Freezing Field",
+            |s| {
+                match s.view(axe).effect_remaining(EffectId::FROSTBITE) {
+                    Some(rem) => {
+                        let prev = prev_rem.get();
+                        if prev.is_none_or(|p| rem > p + ms(300)) {
+                            applications.set(applications.get() + 1);
+                        }
+                        prev_rem.set(Some(rem));
+                    }
+                    None => prev_rem.set(None),
                 }
-                prev_has = true;
-                prev_left = left;
-            }
-            None => {
-                prev_has = false;
-                prev_left = 0;
-            }
-        }
+                false
+            },
+            |s| s.game_time() >= seg_end,
+        );
+        s.hero(axe).set_pools(100, 100);
+        next_heal += secs(1.0);
     }
     assert_eq!(
-        applications, 1,
-        "Dota 7.42a: Scepter Freezing Field applies Frostbite ONCE per cast to a given enemy, NOT repeatedly every 1.75s; got applications={applications}"
+        applications.get(),
+        1,
+        "Dota 7.42a: Scepter Freezing Field applies Frostbite ONCE per cast to a given enemy, NOT repeatedly every 1.75s"
     );
 }
 
@@ -2345,64 +1741,46 @@ fn crystal_maiden_scepter_freezing_field_frostbites_enemy_only_once() {
 #[test]
 fn winter_wyvern_scepter_arctic_burn_toggle_costs_mana_and_non_scepter_refreshes() {
     // Part A (WW-01): Non-Scepter Arctic Burn refreshes debuff duration on repeat attack.
-    let mut m = ParityWire::duel(HeroId::WINTER_WYVERN, HeroId::AXE);
-    m.level_and_max(0, 12);
-    m.level_and_max(1, 12);
-    m.cast(0, "winter_wyvern_arctic_burn", Target::None);
-    m.advance(ms(100));
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.order(
-        0,
-        Order::Attack {
-            target: Target::Unit(axe_seen),
-        },
+    let (mut s, [ww, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WINTER_WYVERN).level(13).max_abilities(),
+        Seat::dire(HeroId::AXE).east(250).level(13).max_abilities(),
+    ])
+    .build();
+
+    s.hero(ww).cast(AbilityId::ARCTIC_BURN).until_cast();
+    s.hero(ww)
+        .attack(axe)
+        .until_effect(axe, EffectId::ARCTIC_BURN_SLOW);
+    let prev_rem = Cell::new(
+        s.view(axe)
+            .effect_remaining(EffectId::ARCTIC_BURN_SLOW)
+            .expect("setup: Arctic Burn debuff must be applied on first hit"),
     );
-    // Wait for first hit to apply Arctic Burn slow.
-    let slow_eff = effect("modifier_winter_wyvern_arctic_burn_slow");
-    for _ in 0..50 {
-        m.advance(ms(33));
-        if m.hero(1).effects.iter().any(|e| e.id == slow_eff) {
-            break;
-        }
-    }
-    let mut refreshed = false;
-    let mut prev_left = m
-        .hero(1)
-        .effects
-        .iter()
-        .find(|e| e.id == slow_eff)
-        .and_then(|e| e.ticks_left)
-        .expect("setup: Arctic Burn debuff must be applied on first hit");
-    for _ in 0..90 {
-        m.advance(ms(33));
-        if let Some(left) = m
-            .hero(1)
-            .effects
-            .iter()
-            .find(|e| e.id == slow_eff)
-            .and_then(|e| e.ticks_left)
-        {
-            if left > prev_left + 5 {
-                refreshed = true;
-                break;
+    s.wait_until(secs(3.0), "repeat hit refreshes Arctic Burn duration", |s| {
+        if let Some(rem) = s.view(axe).effect_remaining(EffectId::ARCTIC_BURN_SLOW) {
+            if rem > prev_rem.get() + ms(150) {
+                return true;
             }
-            prev_left = left;
+            prev_rem.set(rem);
         }
-    }
+        false
+    });
 
     // Part B (WW-02): Scepter toggle ON spends activation mana (~100/115), not 0.
-    let mut ww = ParityWire::duel(HeroId::WINTER_WYVERN, HeroId::AXE);
-    ww.level_and_max(0, 12);
-    ww.cheat(0, Cheat::ToggleUpgrade { scepter: true });
-    ww.advance(ms(66));
-    let mana_before = ww.hero(0).mana;
-    ww.cast(0, "winter_wyvern_arctic_burn", Target::None);
-    ww.advance(ms(66));
-    let mana_spent = mana_before - ww.hero(0).mana;
-
+    let (mut s2, [ww2, _axe2]) = TestServer::arena([
+        Seat::rad(HeroId::WINTER_WYVERN)
+            .level(13)
+            .max_abilities()
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .build();
+    let mana_before = s2.view(ww2).mana;
+    s2.hero(ww2).cast(AbilityId::ARCTIC_BURN).until_cast();
+    let mana_spent = mana_before - s2.view(ww2).mana;
     assert!(
-        refreshed && mana_spent >= 80,
-        "Dota 7.42a: non-Scepter Arctic Burn must refresh on repeat hits (refreshed={refreshed}) AND Scepter toggle ON must spend initial mana (mana_spent={mana_spent})"
+        mana_spent >= 80,
+        "Dota 7.42a: Scepter Arctic Burn toggle ON must spend initial mana; got {mana_spent}"
     );
 }
 
@@ -2410,64 +1788,40 @@ fn winter_wyvern_scepter_arctic_burn_toggle_costs_mana_and_non_scepter_refreshes
 /// (Dota 7.42a Shard deals 35 flat Pure damage only, 0 heal).
 #[test]
 fn bloodseeker_shard_bloodrage_does_not_heal_on_attack() {
-    let sample = |attack| {
-        let mut m = ParityWire::duel(HeroId::BLOODSEEKER, HeroId::AXE);
-        m.level_and_max(0, 12);
-        m.level_and_max(1, 12);
-        m.give(1, "item_heart");
-        m.give(1, "item_heart");
-        m.cheat(0, Cheat::ToggleUpgrade { scepter: false });
-        m.cheat(
-            0,
-            Cheat::SetPools {
-                health: 40,
-                mana: 100,
-            },
-        );
-        m.advance(ms(66));
+    let sample = |attack: bool| {
+        let (mut s, [bs, axe]) = TestServer::arena([
+            Seat::rad(HeroId::BLOODSEEKER)
+                .level(13)
+                .max_abilities()
+                .shard()
+                .pools(40, 100),
+            Seat::dire(HeroId::AXE)
+                .east(250)
+                .level(13)
+                .max_abilities()
+                .items([ItemId::HEART; 2]),
+        ])
+        .build();
+
         // Keep Axe from fighting back so Bloodseeker's HP changes only from Bloodrage drain vs Shard heal.
-        m.cheat(
-            1,
-            Cheat::Stun {
-                target: Target::None,
-                ticks: 120,
-            },
-        );
-        m.cast(0, "bloodseeker_bloodrage", Target::None);
-        m.advance(ms(66));
-        let hp = |m: &ParityWire| m.hero(0).hp;
-        let before = hp(&m);
-        m.clear_facts();
+        s.hero(axe).stun_self(secs(4.0));
+        s.hero(bs).cast(AbilityId::BLOODRAGE).until_cast();
+        let before = s.view(bs).hp;
+        let mark = s.checkpoint();
         if attack {
-            let axe = m.hero_id_as_seen_by(0, 1);
-            m.order(
-                0,
-                Order::Attack {
-                    target: Target::Unit(axe),
-                },
-            );
+            s.hero(bs).attack(axe);
         } else {
-            m.order(
-                0,
-                Order::Move {
-                    target: Target::None,
-                },
-            );
+            s.hero(bs).stop();
         }
-        m.advance(secs(1.5));
+        s.advance(secs(1.5));
         if attack {
-            let rage = m.ability_view(0, "bloodseeker_bloodrage").id;
-            let axe = m.hero(1).id;
-            assert!(
-                m.all_facts(1).iter().any(|event| matches!(
-                    event,
-                    EventKind::Damaged { target, inflictor: Some(Inflictor::Ability(id)), .. }
-                        if *target == axe && *id == rage
-                )),
-                "the shard must contribute a damage packet"
-            );
+            s.events_for(axe)
+                .since(mark)
+                .damaged(axe)
+                .by_ability(AbilityId::BLOODRAGE)
+                .assert_any();
         }
-        hp(&m) - before
+        s.view(bs).hp - before
     };
     // Both paths pay the same Bloodrage drain and gain the same natural regeneration.
     assert_eq!(
@@ -2478,40 +1832,34 @@ fn bloodseeker_shard_bloodrage_does_not_heal_on_attack() {
 }
 
 /// Local / heroes-01 H01-016, H01-017: Alchemist's Corrosive Weaponry must reduce BASE attack damage
-/// (not total including Divine Rapier), and Alchemist must be able to self-consume Aghanim's Scepter.
+/// (not total including Divine Rapier).
 #[test]
 fn alchemist_corrosive_weaponry_reduces_base_damage_only() {
-    let mut m = ParityWire::duel(HeroId::ALCHEMIST, HeroId::AXE);
-    m.level_and_max(0, 14);
-    m.level_and_max(1, 14);
-    m.give(1, "item_rapier");
-    m.advance(ms(66));
-    let atk_before = m.hero(1).attack_damage;
-    // Have Alchemist attack Axe several times to stack Corrosive Weaponry.
-    let axe_seen = m.hero_id_as_seen_by(0, 1);
-    m.order(
-        0,
-        Order::Attack {
-            target: Target::Unit(axe_seen),
-        },
-    );
-    m.advance(secs(4.0));
-    let atk_after = m.hero(1).attack_damage;
-    let reduction = atk_before - atk_after;
-    let corrosive = m.ability_view(0, "alchemist_corrosive_weaponry").id;
-    let stacks = m
-        .hero(1)
-        .effects
-        .iter()
-        .find_map(|e| (e.inflictor == Some(Inflictor::Ability(corrosive))).then_some(e.stacks))
-        .flatten()
-        .expect("setup: Corrosive Weaponry stacks on Axe");
-    // attack_dmg_per_stack 4 % at level 4, taken from the BASE damage only (Rapier's 350 stays).
+    let (mut s, [alch, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST).level(15).max_abilities(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(15)
+            .max_abilities()
+            .item(ItemId::RAPIER),
+    ])
+    .build();
+
+    let atk_before = s.view(axe).attack_damage;
+    s.hero(alch).attack(axe);
+    s.advance(secs(4.0));
+    let reduction = atk_before - s.view(axe).attack_damage;
+    let stacks = s
+        .view(axe)
+        .effect_from(Inflictor::Ability(AbilityId::CORROSIVE_WEAPONRY))
+        .and_then(|e| e.stacks)
+        .expect("setup: Corrosive Weaponry stacks on Axe") as i32;
+    // attack_dmg_per_stack 4% at level 4, taken from BASE damage only (Rapier's 350 stays).
     let base_damage = atk_before - 350;
-    assert_whole(
+    assert_eq!(
         reduction,
-        f64::from(base_damage) * 0.04 * f64::from(stacks),
-        "Dota 7.42a: Corrosive Weaponry reduces BASE damage only (not +350 Rapier bonus)",
+        base_damage * 4 * stacks / 100,
+        "Dota 7.42a: Corrosive Weaponry reduces BASE damage only (not +350 Rapier bonus)"
     );
 }
 
@@ -2519,20 +1867,30 @@ fn alchemist_corrosive_weaponry_reduces_base_damage_only() {
 /// basic-dispellable Endurance modifier (removed when enemy dispels Endurance with Nullifier).
 #[test]
 fn boots_of_bearing_endurance_slow_immunity_is_removed_by_basic_dispel() {
-    let mut m = ParityWire::duel(HeroId::AXE, HeroId::LINA);
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    m.give(0, "item_boots_of_bearing");
-    m.give(1, "item_nullifier");
+    let (mut s, [axe, lina]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(11)
+            .max_abilities()
+            .item("item_boots_of_bearing"),
+        Seat::dire(HeroId::LINA)
+            .east(250)
+            .level(11)
+            .max_abilities()
+            .item("item_nullifier"),
+    ])
+    .passive()
+    .build();
+
     let bob = item("item_boots_of_bearing");
-    m.use_item(0, "item_boots_of_bearing", Target::None);
-    m.advance(ms(66));
-    let axe_seen = m.hero_id_as_seen_by(1, 0);
-    m.use_item(1, "item_nullifier", Target::Unit(axe_seen));
-    m.advance(ms(666));
+    s.hero(axe).use_item(bob).until_cast();
+    s.hero(lina).use_item_on("item_nullifier", axe).until_cast();
+    s.wait_until(secs(3.0), "Nullifier lands on Axe", |s| {
+        s.view(axe)
+            .has_effect_from(Inflictor::Item(item("item_nullifier")))
+    });
     // Exclude passive Swiftness aura (`EffectId(119)`, undispellable, reports 15-tick aura linger).
-    let remaining_bob_effects: Vec<EffectId> = m
-        .hero(0)
+    let remaining_bob_effects: Vec<EffectId> = s
+        .view(axe)
         .effects
         .iter()
         .filter(|e| {
@@ -2544,44 +1902,39 @@ fn boots_of_bearing_endurance_slow_immunity_is_removed_by_basic_dispel() {
         .collect();
     assert!(
         remaining_bob_effects.is_empty(),
-        "Dota 7.42a: Boots of Bearing active Endurance (including unslowable) is a single basic-dispellable buff; after Nullifier, lingering effects={remaining_bob_effects:?}"
+        "Dota 7.42a: Boots of Bearing active Endurance is a single basic-dispellable buff; lingering={remaining_bob_effects:?}"
     );
 }
 
 /// Local / items-02 #34, #35: Echo Sabre must NOT apply slow on a missed attack (evaded by 100% Windrun).
 #[test]
 fn echo_sabre_does_not_apply_slow_on_missed_attack() {
-    let mut m = ParityWire::duel(HeroId::SVEN, HeroId::WINDRUNNER);
-    m.level_and_max(0, 10);
-    m.level_and_max(1, 10);
-    m.give(0, "item_echo_sabre");
-    m.cast(1, "windrunner_windrun", Target::None);
-    m.advance(ms(100));
-    assert_float(
-        fixed_f64(m.hero(1).evasion),
-        1.0,
-        "setup: Windranger must have 100% evasion during Windrun (evasion_pct_tooltip)",
+    let (mut s, [sven, wr]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(11)
+            .max_abilities()
+            .item(ItemId::ECHO_SABRE),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(250)
+            .level(11)
+            .max_abilities(),
+    ])
+    .build();
+
+    s.hero(wr).cast(AbilityId::WINDRUN).until_cast();
+    assert_fixed_near(
+        s.view(wr).evasion,
+        Fixed::ONE,
+        Fixed::from_ratio(1, 1000),
+        "setup: Windranger must have 100% evasion during Windrun",
     );
-    m.clear_facts();
-    let wr_seen = m.hero_id_as_seen_by(0, 1);
-    m.order(
-        0,
-        Order::Attack {
-            target: Target::Unit(wr_seen),
-        },
+    let mark = s.checkpoint();
+    s.hero(sven).attack(wr);
+    let ever_slowed = s.observe_until(
+        "Sven attack misses Windrun",
+        |s| s.view(wr).has_effect(EffectId::ECHO_SABRE_SLOW),
+        |s| s.events_for(sven).since(mark).misses().by(sven).any(),
     );
-    let mut ever_slowed = false;
-    for _ in 0..45 {
-        m.advance(ms(33));
-        if m.has_effect(1, "modifier_echo_sabre_debuff") {
-            ever_slowed = true;
-        }
-    }
-    let missed = m
-        .all_facts(0)
-        .iter()
-        .any(|e| matches!(e, EventKind::Missed { .. }));
-    assert!(missed, "setup: Sven's attack must miss Windrun");
     assert!(
         !ever_slowed,
         "Dota 7.42a: Echo Sabre must NOT apply slow debuff when the attack misses"

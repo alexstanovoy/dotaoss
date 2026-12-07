@@ -1,18 +1,11 @@
 //! Parity v4 (s13, s14, s15) Dota 7.42a behavioral, replay, and UI E2E tests.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
-use bota_client_core::{
-    LiveLink, Source,
-    ui::{App, Intent, Slot},
-};
+use bota_client_core::ui::{Intent, Slot};
 use bota_core::{NeutralAbility, NeutralKind, item_by_key, rules};
 use bota_proto::{
     AbilityId as Ab, Angle, Audience, Body, ClientMsg, ControlKind, DamageKind, EffectId as Ef,
     EventKind, Fixed, Heard, HeroId, Inflictor, ItemSlot, Line, Order, Ping, PingAt, PingKind,
-    PlayerId, ServerMsg, SlotId, Speaker, StatusFlags, Target, Team, TickMode, UnitKind, Vec2,
-    WorldView,
+    ServerMsg, SlotId, Speaker, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_replay::project::TeamProjector;
 use bota_testkit::{ScenarioBuilder, SeatSpec, arena_east, ms, secs};
@@ -28,61 +21,6 @@ fn dist(a: Vec2, b: Vec2) -> i32 {
 fn angle_diff_brads(a: Angle, b: Angle) -> u32 {
     let diff = (i32::from(a.brads) - i32::from(b.brads)).rem_euclid(65536);
     diff.min(65536 - diff) as u32
-}
-
-type ServerQueue = Rc<RefCell<Vec<ServerMsg>>>;
-type ClientQueue = Rc<RefCell<Vec<ClientMsg>>>;
-
-struct MemoryLink {
-    inbox: ServerQueue,
-    sent: ClientQueue,
-}
-
-impl LiveLink for MemoryLink {
-    fn poll(&mut self) -> Vec<ServerMsg> {
-        std::mem::take(&mut *self.inbox.borrow_mut())
-    }
-
-    fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
-        self.sent.borrow_mut().push(msg.clone());
-        Ok(())
-    }
-
-    fn is_closed(&self) -> bool {
-        false
-    }
-}
-
-fn build_client_app(
-    match_start: ServerMsg,
-    slot: SlotId,
-    snapshot: WorldView,
-) -> (App, ServerQueue, ClientQueue) {
-    let inbox = Rc::new(RefCell::new(Vec::new()));
-    let sent = Rc::new(RefCell::new(Vec::new()));
-    let mut app = App::new(Source::Live(Box::new(MemoryLink {
-        inbox: Rc::clone(&inbox),
-        sent: Rc::clone(&sent),
-    })));
-    let tick_rate = match &match_start {
-        ServerMsg::MatchStart { info } => info.tick_rate,
-        _ => unreachable!("expected MatchStart"),
-    };
-    {
-        let mut q = inbox.borrow_mut();
-        q.push(ServerMsg::Welcome {
-            player_id: PlayerId(1),
-            slot: Some(slot),
-            tick_rate,
-            mode: TickMode::Lockstep,
-        });
-        q.push(match_start);
-        q.push(ServerMsg::Snapshot { view: snapshot });
-    }
-    app.pump(0.0);
-    assert_eq!(app.my_slot, Some(slot), "setup: client seated");
-    assert!(app.view().is_some(), "setup: client received snapshot");
-    (app, inbox, sent)
 }
 
 // ===========================================================================
@@ -1726,27 +1664,23 @@ fn s14_25_and_26_client_ui_chat_dead_flag_and_passive_slot_press() {
     assert!(snap.players[0].respawn_left > 0 && snap.players[0].unit.is_some());
     assert!(snap.players[1].respawn_left == 0 && snap.players[1].unit.is_none());
 
-    let (mut app, inbox, _) = build_client_app(s.match_start_msg(), SlotId(0), snap.clone());
-    {
-        let mut q = inbox.borrow_mut();
-        q.push(ServerMsg::Heard(Heard {
-            tick: Some(snap.tick),
-            from: Speaker::Seat(SlotId(0)),
-            line: Line {
-                to: Audience::Team,
-                body: Body::Text("dead ally".to_string()),
-            },
-        }));
-        q.push(ServerMsg::Heard(Heard {
-            tick: Some(snap.tick),
-            from: Speaker::Seat(SlotId(1)),
-            line: Line {
-                to: Audience::All,
-                body: Body::Text("alive fogged enemy".to_string()),
-            },
-        }));
-    }
-    app.pump(0.0);
+    let (mut app, _) = s.ui_app(rad);
+    app.handle(ServerMsg::Heard(Heard {
+        tick: Some(snap.tick),
+        from: Speaker::Seat(SlotId(0)),
+        line: Line {
+            to: Audience::Team,
+            body: Body::Text("dead ally".to_string()),
+        },
+    }));
+    app.handle(ServerMsg::Heard(Heard {
+        tick: Some(snap.tick),
+        from: Speaker::Seat(SlotId(1)),
+        line: Line {
+            to: Audience::All,
+            body: Body::Text("alive fogged enemy".to_string()),
+        },
+    }));
     let lines: Vec<_> = app.chat.lines().collect();
     assert_eq!(lines.len(), 2);
     assert!(lines[0].dead, "dead teammate marked dead=true");
@@ -1755,7 +1689,6 @@ fn s14_25_and_26_client_ui_chat_dead_flag_and_passive_slot_press() {
     // 26: pressing passive Great Cleave does not emit Cast or clear Storm Hammer aim.
     let (s2, [sven, _axe2]) = ScenarioBuilder::new()
         .arena_defaults()
-        .with_replay_parity()
         .seats([
             SeatSpec::radiant(HeroId::SVEN)
                 .at(ARENA)
@@ -1768,11 +1701,7 @@ fn s14_25_and_26_client_ui_chat_dead_flag_and_passive_slot_press() {
     let storm_slot = s2.view(sven).ability_slot(Ab::STORM_BOLT).0;
     let cleave_slot = s2.view(sven).ability_slot(Ab::GREAT_CLEAVE).0;
     assert!(s2.view(sven).ability(Ab::GREAT_CLEAVE).passive);
-    let (mut app2, _, sent) = build_client_app(
-        s2.match_start_msg(),
-        SlotId(0),
-        s2.view_of(sven).as_view().clone(),
-    );
+    let (mut app2, sent) = s2.ui_app(sven);
     app2.act(Intent::Press {
         slot: Slot::Ability(storm_slot),
         ctrl: false,

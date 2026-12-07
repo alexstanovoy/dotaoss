@@ -1047,7 +1047,6 @@ groups = ["game_vision", "game_lanes", "game_heroes", "game_match"]
 [[route]]
 paths = [
     "crates/bota_e2e/tests/contracts_economy/main.rs",
-    "crates/bota_e2e/tests/contracts_economy/parity_742a_support.rs",
 ]
 groups = ["game_match", "server_matches"]
 
