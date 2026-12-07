@@ -100,6 +100,8 @@
 //! # fn main() {}
 //! ```
 
+#![forbid(unsafe_code)]
+
 mod attributes;
 mod specimen;
 mod state_hash;

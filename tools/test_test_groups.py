@@ -970,10 +970,10 @@ class Guards(unittest.TestCase):
         self.assertEqual(problems, ["bota_server: bench dummy is run by no group's command (tools/test_groups.toml)"])
 
     def test_a_test_where_no_group_runs_is_refused(self):
-        self.in_scratch({"fuzz/src/lib.rs": "#[cfg(test)]\nmod tests {}\n", "scripts/test_seeds.py": "def test_seeds():\n    pass\n"})
-        self.assertEqual(test_groups.check_markers(ROUTER, ["fuzz/src/lib.rs", "scripts/test_seeds.py"]), [
+        self.in_scratch({"fuzz/src/lib.rs": "#[cfg(test)]\nmod tests {}\n", "fuzz/test_seeds.py": "def test_seeds():\n    pass\n"})
+        self.assertEqual(test_groups.check_markers(ROUTER, ["fuzz/src/lib.rs", "fuzz/test_seeds.py"]), [
             "fuzz/src/lib.rs: holds tests (#[cfg(test)]) but a change to it runs no group, so none runs them",
-            "scripts/test_seeds.py: holds tests (def test_) but a change to it runs no group, so none runs them",
+            "fuzz/test_seeds.py: holds tests (def test_) but a change to it runs no group, so none runs them",
         ])
 
     def test_this_repository_has_no_test_where_no_group_runs(self):

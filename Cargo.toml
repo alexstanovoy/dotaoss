@@ -31,6 +31,7 @@ default-members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.100"
 license = "BSD-3-Clause"
 readme = "README.md"
 keywords = ["game", "simulation", "deterministic", "dota", "bot"]
@@ -52,7 +53,6 @@ bota_client_core = { path = "crates/bota_client_core" }
 bota_core = { path = "crates/bota_core" }
 bota_derive = { path = "crates/bota_derive" }
 bota_proto = { path = "crates/bota_proto" }
-bota_radovid = { path = "crates/bota_radovid" }
 bota_replay = { path = "crates/bota_replay" }
 radovid_proto = { path = "../radovid/crates/radovid_proto", default-features = false }
 bota_server = { path = "crates/bota_server", default-features = false }

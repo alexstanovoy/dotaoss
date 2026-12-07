@@ -3,14 +3,19 @@
 ## Crates
 
 ```
-bota_proto        wire vocabulary and codec                deps: serde, postcard
-bota_core         rules a player may know                  deps: bota_proto
-bota_server       simulation, network, lobby, CLI          deps: bota_proto, bota_core, bota_replay (server)
-bota_client_core  logic every client shares                deps: bota_proto, bota_core, bota_replay
-bota_replay       replay I/O, metadata and team sight      deps: bota_proto, bota_core
-bota_radovid      optional matchmaking helper              deps: bota_client_core, bota_proto, radovid
-bota_gym          in-process training and evaluation       deps: bota_server, bota_client_core, bota_replay, bota_core, bota_proto
-bota_lua          bot-script host                          deps: bota_client_core, bota_core, bota_proto, luagee
+bota_proto        wire vocabulary and codec                    deps: serde, postcard, miniz_oxide
+bota_core         rules a player may know                      deps: bota_proto
+bota_derive       world fingerprint derives (proc-macro)       deps: proc-macro2, quote, syn
+bota_server       simulation, network, lobby, CLI              deps: bota_proto, bota_core, bota_derive, bota_replay
+bota_client_core  logic every client shares                    deps: bota_proto, bota_core, bota_replay
+bota_replay       replay I/O, metadata and team sight          deps: bota_proto, bota_core
+bota_radovid      optional matchmaking helper                  deps: bota_client_core, bota_proto, radovid
+bota_gym          in-process training and evaluation           deps: bota_server, bota_client_core, bota_replay, bota_core, bota_proto
+bota_lua          bot-script host                              deps: bota_client_core, bota_core, bota_proto, luagee
+bota_brp_from_dem Source 2 .dem to .brp replay converter       deps: bota_core, bota_proto, bota_replay, dotadem
+bota_testkit      black-box causal E2E test framework          deps: bota_server, bota_client_core, bota_replay, bota_core, bota_proto
+bota_e2e          black-box E2E gameplay/view/replay suites    dev-deps: bota_testkit, bota_client_core, bota_replay, bota_core, bota_proto
+bota_dev_features dev-only unified third-party feature set     dev-dep of every workspace crate
 ```
 
 Both the server and client library build on `bota_proto`, `bota_core`, and `bota_replay`. Server tests and examples
@@ -22,13 +27,15 @@ also use the client library.
 - `bota_core`: hero, ability, item and unit tables, maps, and pure integer functions over them (mitigation,
   regeneration, prices, camps, waves). Hidden quantities enter only as parameters. No world, no randomness, no clock,
   no I/O.
+- `bota_derive`: proc-macro crate providing `#[derive(StateHash)]` and `#[derive(Specimen)]` for `bota_server`'s
+  world fingerprint and coverage tests (`publish = false`).
 - `bota_server`: the `World` and its systems, the random streams, the lobby, the network loop, replay recording, and
   `LocalMatch`. The binary is `bota_server`.
 - `bota_client_core`: the match reducer (`ClientSession`, `Seat`) and the native bot loop and TCP API
   (`Link`, `Net`, `join`, `play`). `transport` adds polling through `MatchSource`, `websocket` adds native WS/WSS,
   and `web` adds the browser's `WebSocketLink`. `replay` adds file and in-memory playback. `ui` adds the
   drawing-side parts and enables both `transport` and `replay`.
-- `bota_replay` reads and writes replay streams and metadata and provides timed playback and team sight.
+- `bota_replay`: reads and writes replay streams and metadata and provides timed playback and team sight.
 - `bota_radovid`: finds games through a radovid service (matchmaking, lobbies, tickets). Nothing else depends on it;
   it is outside the default members and behind its `radovid` feature. Its end-to-end tests
   (`cargo test -p bota_radovid --features e2e`) need a radovid checkout beside this one.
@@ -40,10 +47,24 @@ also use the client library.
   from crates.io. Nothing else in the workspace depends on it, and it is outside the default members (a plain `cargo build`
   of the server does not compile the interpreter): build and test it with `-p bota_lua`; its commands are in
   [its README](crates/bota_lua/README.md).
+- `bota_brp_from_dem`: deterministic converter from Valve Source 2 `.dem` / `.dem.zst` replays to `bota` `.brp` replays
+  with `.meta` trailers. Isolates the `dotadem` dependency outside the default members.
+- `bota_testkit`: shared black-box causal test framework (`publish = false`). Drives `bota_server::local::LocalMatch`
+  strictly through the public wire/session interface (`bota_proto::Order` and `bota_proto::Cheat`), validates updates
+  through real `ClientSession` and `TeamProjector` instances, and synchronizes via causal events and `Duration` rather
+  than raw server ticks or internal `World` access.
+- `bota_e2e`: black-box end-to-end gameplay, replay-parity, and view-contract test suites built on `bota_testkit`
+  (`publish = false`). Kept separate from `bota_server` so behavioral tests cannot reach into server internals.
+- `bota_dev_features`: development-only empty crate (`publish = false`) added as a `[dev-dependencies]` edge on every
+  workspace crate. Cargo resolves dependency features per invocation, so without it `cargo test -p A` and
+  `cargo test -p B` would compile shared third-party dependencies with different feature sets (twice). `bota_dev_features`
+  unifies those features across all test builds, and `python3 tools/feature_forks.py` enforces zero feature forks in
+  `precheck.sh` and `gate.sh`.
 
 ## Running a server
 
-`bota_server --help` is the reference for every option. It serves one lobby and one match, then exits. The defaults
+`bota_server --help` is the reference for every option. Select a map with `--map dota|demo` and a rule preset with
+`--rules default|solo_mid|hero_demo|captains_mode`. It serves one lobby and one match, then exits. The defaults
 are the safe ones: loopback only, no cheats, no keyless spectators, every connection bounded. A `--bind` that other
 machines reach needs a certificate (`--tls-cert`, `--tls-key`; the WebSocket port then speaks TLS 1.3 and plain TCP
 stays on loopback) or an explicit `--insecure-plaintext`.
@@ -227,7 +248,7 @@ When `C` lands under another hash (a restack), update the `commit` line of `corp
 to the scripted matches changes every corpus: write them all again from their commits.
 
 `tools/admitted.sh build` builds the server and a small client (`examples/admitted_peer.rs`) of every corpus' commit;
-`crates/bota_server/tests/admitted_builds.rs` plays each against this build both ways. The builds live in
+`crates/bota_server/tests/network_transport/admitted_builds.rs` plays each against this build both ways. The builds live in
 `admitted/` of Cargo's target directory (`ADMITTED_BUILDS`, an absolute path, names another; the test reads the same
 variable). Every failure of an export, a build or a wire check fails the script and deletes its work directory.
 Retention: only the verified executables of a wire are kept (`WIRE/bin`, with `WIRE/sums`, their SHA-256,
@@ -318,15 +339,18 @@ What the main suites cover:
   Rule identities never enter these state/output digests. Keep the golden expectations: a changed source hash
   must not automatically approve changed output. A merge needs new pins only when its actual output changes;
   hashes of two changed matches cannot predict the output of their combined rules.
-- `bota_server/tests/client.rs` plays a lockstep match over a real socket; `tests/bad_links.rs` through a proxy that
-  delays, jitters, stalls and resets the line; `tests/malformed.rs` against hostile peers. With
+- `bota_server/tests/match_lifecycle/client.rs` plays a lockstep match over a real socket; `tests/network_transport/bad_links.rs`
+  through a proxy that delays, jitters, stalls and resets the line; `tests/network_transport/malformed.rs` against hostile peers. With
   `--features websocket` they also run over `ws://` and `wss://` (test certificate in `bota_server/tests/tls`).
+- `bota_e2e/tests/` runs black-box causal gameplay, view-contract, and replay-parity suites through `bota_testkit`.
 
-The `phase-profile` feature of `bota_server` times the regions of a tick.
+The `phase-profile` feature of `bota_server` times the regions of a tick. For profile-guided release builds of
+`bota_server` (and verification that PGO preserves bit-identical determinism pins and benchmark digests), run
+`tools/build_pgo.sh build` and `tools/build_pgo.sh verify`.
 
 ## Matchmaking integration
 
 The game-specific rulesets and local launch guide live beside `bota_radovid`:
 [matchmaking.md](crates/bota_radovid/matchmaking.md) and
-[radovid.example.toml](crates/bota_radovid/radovid.example.toml). Protocol 14 requires rebuilt control clients;
-this is independent of the game's own wire fingerprint.
+[radovid.example.toml](crates/bota_radovid/radovid.example.toml). Control protocol upgrades require rebuilding
+matchmaking clients alongside the service (see `matchmaking.md`); this is independent of the game's own wire fingerprint.

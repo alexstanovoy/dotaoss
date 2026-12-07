@@ -2,6 +2,7 @@
 name = "bota_radovid"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "The bota side of a radovid client: matchmaking state, and the way into a game with a ticket."
 readme.workspace = true

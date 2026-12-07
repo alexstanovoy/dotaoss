@@ -1297,7 +1297,7 @@ TEST_MARKERS = {".rs": ("#[test]", "#[cfg(test)]"), ".py": ("def test_", "unitte
 
 
 def check_markers(router: Router, every_file: list[str]) -> list[str]:
-    """A file a route sends to no group (fuzz/, scripts/) may hold no test: no group would run it."""
+    """A file a route sends to no group (fuzz/) may hold no test: no group would run it."""
     problems = []
     for path in every_file:
         markers = TEST_MARKERS.get(Path(path).suffix)

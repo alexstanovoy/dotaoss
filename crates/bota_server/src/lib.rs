@@ -5,6 +5,8 @@
 //! participant is allowed to see leaves through `bota_proto`; everything else,
 //! including the randomness, stays here.
 
+#![forbid(unsafe_code)]
+
 pub mod chat;
 pub mod engine;
 pub mod game;

@@ -8,18 +8,18 @@ Sibling projects: `gemdota` is the native/browser game client, `radovid` is the 
 
 - **All 127 heroes (`7.42a`):** abilities, innates, facets, talents, Aghanim's Scepter and Shard upgrades, summons, illusions, clones, Spell Steal, Morph, and Ability Draft.
 - **Shop & neutral crafting:** consumables, basic and upgraded items, stock timers, backpacks, couriers, Town Portal Scrolls, neutral tiers, and neutral crafting.
-- **Maps, rules & objectives:** two maps, `dota` (the full 5v5 map) and `demo` (the compact Hero Demo map), each played under a rule preset (`--rules default`, `solo_mid`, `hero_demo`), with lane waves, neutral and ancient camps, Roshan, Tormentors, Watchers, Outposts, Shrines of Wisdom, Lotus Pools, Twin Gates, runes, wards, Smoke of Deceit, Glyph, Scan, and Buyback.
+- **Maps, rules & objectives:** two maps, `dota` (the full 5v5 map) and `demo` (the compact Hero Demo map), each played under a rule preset (`--rules default`, `solo_mid`, `hero_demo`, `captains_mode`), with lane waves, neutral and ancient camps, Roshan, Tormentors, Watchers, Outposts, Shrines of Wisdom, Lotus Pools, Twin Gates, runes, wards, Smoke of Deceit, Glyph, Scan, and Buyback.
 - **Servers, replays & scripting:** real-time and lockstep servers over TCP and WebSocket/TLS (`bota_server`), in-process `LocalMatch` and parallel multi-match stepping (`bota_gym`), compact Zstandard `.brp` replays + `.meta` sidecars (`bota_replay`), live spectators, matchmaking integration (`bota_radovid`), and sandboxed Lua bot hosting (`bota_lua`).
 
 ## What is missing
 
 - No built-in graphics or GUI (use `gemdota`) and no accounts/matchmaking service (use `radovid`).
-- `bota_lua`'s built-in native fallback policy currently covers only the Shadow Fiend Solo Mid slice, not full 5v5 default bots.
+- `bota_lua`'s built-in native fallback policy covers Shadow Fiend Solo Mid and delegated Workshop full-map modes (`laning`, `retreat`, `attack`, `push`/`defend`), not a standalone full 5v5 default bot.
 - Replay provenance tags supplied by external matchmakers (`BOTA_MATCHMAKER`, `BOTA_PROFILE_ACCOUNTS`) are stored as untrusted display metadata only.
 
 ## Quick start
 
-Requires Rust (edition 2024) and sibling checkouts `../heatel` and `../radovid` beside this repository.
+Requires Rust (edition 2024, MSRV 1.100) and sibling checkouts `../heatel`, `../radovid`, and `../dotadem` beside this repository.
 
 1. Run a self-contained in-process lockstep duel (add `-- --replay match.brp` to record a replay for `gemdota`):
 

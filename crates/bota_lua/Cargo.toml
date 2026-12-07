@@ -2,8 +2,12 @@
 name = "bota_lua"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Sandboxed Lua bot API and team scheduling over filtered client sessions."
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
 bota_client_core.workspace = true

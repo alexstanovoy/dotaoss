@@ -177,7 +177,7 @@ The fallback uses catalogue data and received observations. Its fixed policy and
 
 | Choice | Classification | Evidence or reason |
 |---|---|---|
-| Two SF heroes, MAP2 only | Own design | Scope of the native fallback; other configurations receive no native policy. |
+| Two SF heroes, Solo Mid rules | Own design | Scope of the Solo Mid native fallback; Workshop packs on the full `dota` map also have delegated mode fallback (`default_bot/workshop.rs`). |
 | Mode arbitration every 9 ticks | Own design | Bounds repeated arbitration work; overrides still Think each tick. |
 | Laning/attack/farm/retreat desires 0.3/0.6/0.4/0.95 | Own design | Explicit ordering of the fallback modes. |
 | Retreat below 35% HP, held until 90% | Own design | Hysteresis avoids repeatedly switching modes near a threshold. |

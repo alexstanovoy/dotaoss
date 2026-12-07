@@ -2,6 +2,7 @@
 name = "bota_replay"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Read, write, and project bota replays and their match metadata."
 readme.workspace = true

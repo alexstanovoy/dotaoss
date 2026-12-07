@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The builds of the wires this build admits (bota_core::ADMITTED_WIRES): their corpora, and their
-# server and peer for the cross-build tests (crates/bota_server/tests/admitted_builds.rs).
+# server and peer for the cross-build tests (crates/bota_server/tests/network_transport/admitted_builds.rs).
 #
 #   tools/admitted.sh corpus COMMIT   builds COMMIT with this tree's corpus program and writes the
 #                                     corpus of its wire to crates/bota_server/tests/admitted/WIRE/

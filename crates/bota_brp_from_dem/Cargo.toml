@@ -2,6 +2,7 @@
 name = "bota_brp_from_dem"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Convert Dota 2 Source 2 .dem replays into valid bota .brp replays with metadata trailers."
 readme.workspace = true

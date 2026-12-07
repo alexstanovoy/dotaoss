@@ -60,7 +60,7 @@ profile = "release"
 
 # Files outside the crates.
 [[route]]
-paths = ["Cargo.toml", "Cargo.lock", "tools/*.sh", "tools/test_groups.py", "tools/test_groups.toml"]
+paths = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "tools/*.sh", "tools/test_groups.py", "tools/test_groups.toml"]
 groups = ["*"]
 
 [[route]]
@@ -69,9 +69,9 @@ paths = ["tools/import_common/**"]
 groups = ["import_items", "import_map"]
 
 [[route]]
-# Documents, the licence, the fuzz targets (the gate's fuzz-check builds them), the PGO script; deny.toml is the gate's
+# Documents, the licence, and the fuzz targets (the gate's fuzz-check builds them); deny.toml is the gate's
 # deny step, which always runs.
-paths = ["**.md", "LICENSE", ".gitignore", "deny.toml", "fuzz/**", "scripts/**"]
+paths = ["**.md", "LICENSE", ".gitignore", "deny.toml", "fuzz/**"]
 groups = []
 
 [[route]]

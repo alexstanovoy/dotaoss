@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Profile-guided release build of bota_server (the server binary and the `dummy` benchmark), reproducible from a commit.
 #
-#   scripts/build_pgo.sh build  [COMMIT]   # -> $PGO_WORK/out/{bota_server,dummy-bench} (PGO) and *-base (PGO_BASELINE=1)
-#   scripts/build_pgo.sh verify            # determinism pins and the benchmark digests under the PGO build
+#   tools/build_pgo.sh build  [COMMIT]   # -> $PGO_WORK/out/{bota_server,dummy-bench} (PGO) and *-base (PGO_BASELINE=1)
+#   tools/build_pgo.sh verify            # determinism pins and the benchmark digests under the PGO build
 #
 # Builds an instrumented benchmark, runs the tick loop, the Map2 skirmish, the micro cases and the local match example
 # as training workloads, merges the profiles with llvm-profdata (rustup component add llvm-tools) and rebuilds with

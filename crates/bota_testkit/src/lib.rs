@@ -7,6 +7,8 @@
 //! [`bota_proto::ReplayRecord`] streams for live-vs-[`bota_replay::project::TeamProjector`]
 //! parity verification.
 
+#![forbid(unsafe_code)]
+
 mod actor;
 mod builder;
 mod combat;

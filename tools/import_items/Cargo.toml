@@ -2,6 +2,7 @@
 name = "import_items"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.100"
 license = "BSD-3-Clause"
 publish = false
 description = "Writes bota_core's item and hero data from the scripts of a local Dota 2 install: numbers and keys only."

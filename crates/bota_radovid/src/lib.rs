@@ -24,6 +24,7 @@
 //! One account may hold several games at once (see [`Limits`]): a client keeps
 //! one control connection and one game link per match.
 
+#![forbid(unsafe_code)]
 #![cfg(feature = "radovid")]
 
 mod client;

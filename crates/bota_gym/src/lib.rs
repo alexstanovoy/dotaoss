@@ -59,6 +59,8 @@
 //! Run it with `cargo run --release -p bota_gym --example random_duel`; `examples/privileged_read.rs`
 //! shows a training signal read through `Game<Privileged>` beside a policy that cannot.
 
+#![forbid(unsafe_code)]
+
 mod error;
 #[cfg(feature = "simulation")]
 mod game;
