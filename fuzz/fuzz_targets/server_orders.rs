@@ -63,6 +63,7 @@ fn config(knobs: u8) -> MatchConfig {
         neutral_items: knobs & 8 != 0,
         death_limit_override: None,
         fixed_respawn_override: None,
+        skip_fountain_linger: false,
     }
 }
 
