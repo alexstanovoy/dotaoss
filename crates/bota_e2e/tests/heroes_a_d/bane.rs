@@ -1,67 +1,59 @@
 //! End-to-end causal tests for Bane.
 
 use bota_proto::{
-    AbilityId as Ab, CreepTier, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, TalentSlot, Team,
-    UnitKind,
+    AbilityId as Ab, DamageKind, DraftedKit, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor,
+    ItemId, ObjectiveKind, ObjectiveSet, ServerMsg, SlotId, TalentSlot, Team, Vec2,
 };
-use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, east, ms, offset, secs};
+use bota_replay::project::TeamProjector;
+use bota_testkit::{
+    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
+    dist_units, east, ms, offset, secs,
+};
+
+use super::support::{ab_dmg, ab_hits, cast_on_hits, duel, fx, vs_pudge};
+
+fn bane(dx: i32, lvl: u8, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    vs_pudge(HeroId::BANE, dx, lvl, skills)
+}
 
 #[test]
 fn bane_spawn_stats_and_ichor_of_nyctasha_innate() {
-    let (mut s, [bane, foe, ally]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BANE).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 500)),
-            SeatSpec::radiant(HeroId::SVEN).at(east(ARENA_WEST, 420)),
-        ])
-        .build();
-
-    let s1 = s.view(bane);
-    assert_eq!(s1.attributes.strength, Fixed::from_int(23));
-    assert_eq!(s1.attributes.agility, Fixed::from_int(23));
-    assert_eq!(s1.attributes.intelligence, Fixed::from_int(23));
-    assert_eq!(s1.move_speed, Fixed::from_int(305));
-    s.hero(bane).hold();
-    s.hero(foe).hold();
-    s.hero(ally).hold();
-
-    s.hero(bane)
-        .level(7)
-        .learn(Ab::ENFEEBLE, 4)
-        .learn(Ab::BRAIN_SAP, 4);
-    s.hero(bane).cast_on(Ab::ENFEEBLE, foe).until_cast();
-    assert!(s.view(foe).has_effect(Ef::BANE_ENFEEBLE));
+    let (mut s, [b, foe, ally]) = TestServer::arena([
+        Seat::rad(HeroId::BANE).held(),
+        Seat::dire(HeroId::PUDGE).east(500).held(),
+        Seat::rad(HeroId::SVEN).east(420).held(),
+    ])
+    .build();
+    let a = s.view(b).attributes;
     assert_eq!(
-        s.view(foe)
-            .effect_stacks(Ef::BANE_ICHOR_DEBUFF)
-            .unwrap_or(0),
-        0
+        (a.strength, a.agility, a.intelligence),
+        (fx(23), fx(23), fx(23))
     );
+    assert_eq!(s.view(b).move_speed, fx(305));
+
+    s.hero(b)
+        .level(7)
+        .skills(&[(Ab::ENFEEBLE, 4), (Ab::BRAIN_SAP, 4)])
+        .cast_on(Ab::ENFEEBLE, foe)
+        .until_cast();
+    s.expect_effect(foe, Ef::BANE_ENFEEBLE);
+    assert_eq!(s.view(foe).effect_stack_count(Ef::BANE_ICHOR_DEBUFF), 0);
 
     s.set_hp(foe, 1);
     s.hero(ally).attack(foe);
-    s.wait_for_death(foe, secs(2.0));
+    s.wait_death(foe);
     s.hero(foe).respawn();
     assert_eq!(s.view(foe).effect_stacks(Ef::BANE_ICHOR_DEBUFF), Some(1));
     assert_eq!(s.view(foe).status_resist, Fixed::ZERO);
 
-    let creep = s.spawn_demo_lane_creep(
-        bane,
-        Team::Dire,
-        UnitKind::CreepMelee,
-        CreepTier::Normal,
-        east(ARENA_WEST, 300),
-    );
-    s.hero(bane)
+    let creep = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(300));
+    s.hero(b)
         .refresh_hero(true, true)
         .cast_on(Ab::ENFEEBLE, creep)
         .until_cast();
-    assert!(s.unit_view(creep).has_effect(Ef::BANE_ENFEEBLE));
+    s.expect_effect(creep, Ef::BANE_ENFEEBLE);
     assert_eq!(
-        s.unit_view(creep)
-            .effect_stacks(Ef::BANE_ICHOR_DEBUFF)
-            .unwrap_or(0),
+        s.unit_view(creep).effect_stack_count(Ef::BANE_ICHOR_DEBUFF),
         0
     );
     assert!(s.is_alive(ally));
@@ -69,300 +61,225 @@ fn bane_spawn_stats_and_ichor_of_nyctasha_innate() {
 
 #[test]
 fn enfeeble_damage_cast_range_reduction_dot_bkb_and_talents() {
-    let (mut s, [bane, foe]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::PUDGE, 500);
-    s.hero(bane).level(15).learn(Ab::ENFEEBLE, 4);
-    s.hero(foe).level(7).learn(Ab::MEAT_HOOK, 4).hold();
-    let dmg_before = s.view(foe).attack_damage;
-
-    let mark = s.checkpoint();
-    s.hero(bane).cast_on(Ab::ENFEEBLE, foe).until_cast();
+    let (mut s, [b, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BANE).level(15).learn(Ab::ENFEEBLE, 4),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .level(7)
+            .learn(Ab::MEAT_HOOK, 4)
+            .held(),
+    ])
+    .build();
+    let dmg0 = s.view(foe).attack_damage;
+    let m = s.checkpoint();
+    s.hero(b).cast_on(Ab::ENFEEBLE, foe).until_cast();
     s.advance(secs(1.4));
-    assert!(s.view(foe).has_effect(Ef::BANE_ENFEEBLE));
+    s.expect_effect(foe, Ef::BANE_ENFEEBLE);
+    assert!((s.view(foe).attack_damage - dmg0 * 30 / 100).abs() <= 1);
+    let blows = ab_hits(&s, b, m, foe, Ab::ENFEEBLE);
     assert!(
-        (s.view(foe).attack_damage - dmg_before * 30 / 100).abs() <= 1,
-        "Enfeeble reduces attack damage by 70%: before={dmg_before}, after={}",
-        s.view(foe).attack_damage
-    );
-    let blows = s
-        .events_for(bane)
-        .since(mark)
-        .damaged(foe)
-        .by(Inflictor::Ability(Ab::ENFEEBLE))
-        .amounts();
-    assert!(
-        !blows.is_empty() && blows.iter().all(|&b| b == 30),
+        !blows.is_empty() && blows.iter().all(|&x| x == 30),
         "{blows:?}"
     );
 
-    // Enfeeble -30% cast range (1300 -> 910) and L10L -50% (1300 -> 650) verified causally with Meat Hook.
-    let hook_target = east(ARENA_WEST, 1600);
-    s.hero(foe)
-        .at(east(ARENA_WEST, 500))
-        .refresh_hero(true, true)
-        .hold();
-    s.hero(foe).cast_on(Ab::MEAT_HOOK, hook_target).until_cast();
-    assert!(
-        s.view(foe).pos.x > east(ARENA_WEST, 500).x,
-        "Enfeebled Pudge (-30% -> 910u) must walk closer to hook 1100u away"
-    );
-    s.hero(bane)
-        .talent(TalentSlot(0))
-        .refresh_hero(true, true)
-        .cast_on(Ab::ENFEEBLE, foe)
-        .until_cast();
-    s.advance(secs(1.6));
-    s.hero(foe)
-        .at(east(ARENA_WEST, 500))
-        .refresh_hero(true, true)
-        .hold();
-    s.hero(foe)
-        .cast_on(Ab::MEAT_HOOK, east(ARENA_WEST, 1300))
-        .until_cast();
-    assert!(
-        s.view(foe).pos.x > east(ARENA_WEST, 500).x,
-        "L10L Enfeebled Pudge (-50% -> 650u) must walk closer to hook 800u away"
-    );
+    // Enfeeble -30% cast range (1300 -> 910) and L10L -50% (1300 -> 650).
+    for (tal, hook_x) in [(false, 1600), (true, 1300)] {
+        if tal {
+            s.hero(b)
+                .talent(TalentSlot(0))
+                .refresh_hero(true, true)
+                .cast_on(Ab::ENFEEBLE, foe)
+                .until_cast();
+            s.advance(secs(1.6));
+        }
+        s.hero(foe)
+            .at(arena_east(500))
+            .refresh_hero(true, true)
+            .hold();
+        s.hero(foe)
+            .cast_on(Ab::MEAT_HOOK, arena_east(hook_x))
+            .until_cast();
+        assert!(
+            s.view(foe).pos.x > arena_east(500).x,
+            "tal={tal} walks to hook"
+        );
+    }
 
-    // BKB suppresses Enfeeble damage & cast range reduction while active, then Enfeeble resumes after BKB ends.
-    let (mut s2, [bane2, foe2]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::PUDGE, 500);
-    s2.hero(bane2).level(7).learn(Ab::ENFEEBLE, 4).hold();
-    s2.hero(foe2)
-        .level(7)
-        .learn(Ab::MEAT_HOOK, 4)
-        .item("item_black_king_bar")
-        .use_item("item_black_king_bar")
-        .until_completed()
-        .hold();
-    assert!(s2.view(foe2).is_debuff_immune());
+    // BKB suppresses Enfeeble damage & cast-range reduction, then resumes after BKB ends.
+    let (mut s2, [b2, f2]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(7)
+            .learn(Ab::ENFEEBLE, 4)
+            .held(),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .level(7)
+            .learn(Ab::MEAT_HOOK, 4)
+            .held(),
+    ])
+    .build();
+    s2.activate_bkb(f2);
     s2.advance(secs(5.5));
-    let r_bkb = s2.view(foe2).ability(Ab::MEAT_HOOK).range.expect("range");
-    let m_bkb = s2.checkpoint();
-    s2.hero(bane2).cast_on(Ab::ENFEEBLE, foe2).until_cast();
+    let r_bkb = s2.view(f2).ability(Ab::MEAT_HOOK).range.expect("range");
+    let mb = s2.checkpoint();
+    s2.hero(b2).cast_on(Ab::ENFEEBLE, f2).until_cast();
     s2.advance(secs(1.2));
-    assert!(s2.view(foe2).is_debuff_immune());
-    assert!(s2.view(foe2).has_effect(Ef::BANE_ENFEEBLE));
-    assert_eq!(s2.view(foe2).ability(Ab::MEAT_HOOK).range, Some(r_bkb));
-    assert_eq!(
-        s2.events_for(bane2)
-            .since(m_bkb)
-            .damaged(foe2)
-            .by(Inflictor::Ability(Ab::ENFEEBLE))
-            .total(),
-        0
-    );
-    s2.wait_until(secs(3.5), "Enfeeble damages once BKB expires", |s| {
-        !s.view(foe2).is_debuff_immune()
-            && s.events_for(bane2)
-                .since(m_bkb)
-                .damaged(foe2)
-                .by(Inflictor::Ability(Ab::ENFEEBLE))
-                .total()
-                > 0
+    assert!(s2.view(f2).is_debuff_immune());
+    s2.expect_effect(f2, Ef::BANE_ENFEEBLE);
+    assert_eq!(s2.view(f2).ability(Ab::MEAT_HOOK).range, Some(r_bkb));
+    assert_eq!(ab_dmg(&s2, b2, mb, f2, Ab::ENFEEBLE), 0);
+    s2.wait_until(secs(3.5), "Enfeeble resumes after BKB", |s| {
+        !s.view(f2).is_debuff_immune() && ab_dmg(s, b2, mb, f2, Ab::ENFEEBLE) > 0
     });
-    // Enfeeble -30% cast range resumes after BKB expires (verified causally with Meat Hook at 1100u).
-    let hook_start = s2.view(foe2).pos;
-    s2.hero(foe2)
-        .cast_on(Ab::MEAT_HOOK, east(hook_start, 1100))
+    let hs = s2.view(f2).pos;
+    s2.hero(f2)
+        .cast_on(Ab::MEAT_HOOK, east(hs, 1100))
         .until_cast();
-    assert!(
-        s2.view(foe2).pos.x > hook_start.x,
-        "Enfeeble -30% cast range (910u) forces Pudge to walk closer to hook 1100u after BKB ends"
-    );
+    assert!(s2.view(f2).pos.x > hs.x);
 }
 
 #[test]
 fn brain_sap_pure_damage_heal_bkb_pierce_shard_aoe_and_talents() {
-    let (mut s, [bane, foe, foe2]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BANE).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 500)),
-            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 1500)),
-        ])
-        .build();
-    s.hero(bane).level(25).learn(Ab::BRAIN_SAP, 4);
-    s.set_hp(bane, 300);
-    s.hero(foe)
-        .item("item_black_king_bar")
-        .use_item("item_black_king_bar");
-
-    let mark = s.checkpoint();
-    s.hero(bane).cast_on(Ab::BRAIN_SAP, foe).until_cast();
+    let (mut s, [b, foe, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(25)
+            .learn(Ab::BRAIN_SAP, 4)
+            .hp(300),
+        Seat::dire(HeroId::PUDGE).east(500),
+        Seat::dire(HeroId::SVEN).east(1500),
+    ])
+    .build();
+    s.activate_bkb(foe);
+    let m = s.checkpoint();
+    s.hero(b).cast_on(Ab::BRAIN_SAP, foe).until_cast();
+    assert_eq!(ab_hits(&s, b, m, foe, Ab::BRAIN_SAP), [300]);
     assert_eq!(
-        s.events_for(bane)
-            .since(mark)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::BRAIN_SAP))
-            .amounts(),
-        [300],
-        "300 Pure damage through BKB"
-    );
-    assert_eq!(
-        s.healed_on_by(bane, bane, Inflictor::Ability(Ab::BRAIN_SAP), mark),
+        s.healed_on_by(b, b, Inflictor::Ability(Ab::BRAIN_SAP), m),
         300
     );
 
-    // L10R (+125 Brain Sap cast range -> 750) and L25R (+275 Brain Sap damage -> 575).
-    s.hero(bane).talent(TalentSlot(1)).talent(TalentSlot(7));
-    assert_eq!(s.view(bane).ability(Ab::BRAIN_SAP).range, Some(750));
-
-    // Shard adds 550 AoE around primary target with 30% secondary heal.
-    s.hero(bane).shard().refresh_hero(true, true);
-    s.set_hp(bane, 200);
+    // L10R (+125 range -> 750), L25R (+275 dmg -> 575), Shard (550 AoE + 30% secondary heal).
+    s.hero(b).talent(TalentSlot(1)).talent(TalentSlot(7));
+    assert_eq!(s.view(b).ability(Ab::BRAIN_SAP).range, Some(750));
+    s.hero(b).shard().refresh_hero(true, true);
+    s.set_hp(b, 200);
     s.hero(foe).set_pools(100, 100);
-    let __v1 = s.view(foe).pos;
-    s.hero(foe2).at(east(__v1, 200)).set_pools(100, 100);
+    let fpos = s.view(foe).pos;
+    s.hero(foe2).at(east(fpos, 200)).set_pools(100, 100);
 
-    let mark2 = s.checkpoint();
-    s.hero(bane).cast_on(Ab::BRAIN_SAP, foe).until_cast();
-    assert_eq!(
-        s.events_for(bane)
-            .since(mark2)
-            .damaged(foe2)
-            .by(Inflictor::Ability(Ab::BRAIN_SAP))
-            .amounts(),
-        [575]
-    );
-    let healed = s.healed_on_by(bane, bane, Inflictor::Ability(Ab::BRAIN_SAP), mark2);
-    assert!(
-        (healed - (575 + 172)).abs() <= 2,
-        "Bane heals 575 + 30% of 575 (~747.5), got {healed}"
-    );
+    let m2 = s.checkpoint();
+    s.hero(b).cast_on(Ab::BRAIN_SAP, foe).until_cast();
+    assert_eq!(ab_hits(&s, b, m2, foe2, Ab::BRAIN_SAP), [575]);
+    let healed = s.healed_on_by(b, b, Inflictor::Ability(Ab::BRAIN_SAP), m2);
+    assert!((healed - (575 + 172)).abs() <= 2, "got {healed}");
 }
 
 #[test]
 fn nightmare_invuln_sleep_end_caster_attack_and_transfer() {
-    let (mut s, [bane, foe, ally]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BANE).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 350)),
-            SeatSpec::radiant(HeroId::SVEN).at(east(ARENA_WEST, -300)),
-        ])
-        .build();
-    s.hero(bane).level(7).learn(Ab::NIGHTMARE, 4);
-    s.hero(ally).hold();
+    let (mut s, [b, foe, ally]) = TestServer::arena([
+        Seat::rad(HeroId::BANE).level(7).learn(Ab::NIGHTMARE, 4),
+        Seat::dire(HeroId::PUDGE).east(350),
+        Seat::rad(HeroId::SVEN).east(-300).held(),
+    ])
+    .build();
+    s.hero(b).cast_on(Ab::NIGHTMARE, foe).until_cast();
+    assert_eq!(s.view(b).ability_level(Ab::NIGHTMARE_END), Some(1));
+    s.expect_effect(foe, Ef::BANE_NIGHTMARE_INVULN);
+    s.expect_effect(foe, Ef::BANE_NIGHTMARE);
+    s.wait_effect_end(foe, Ef::BANE_NIGHTMARE_INVULN);
+    s.expect_effect(foe, Ef::BANE_NIGHTMARE);
 
-    s.hero(bane).cast_on(Ab::NIGHTMARE, foe).until_cast();
-    assert_eq!(s.view(bane).ability_level(Ab::NIGHTMARE_END), Some(1));
-    assert!(s.view(foe).has_effect(Ef::BANE_NIGHTMARE_INVULN));
-    assert!(s.view(foe).has_effect(Ef::BANE_NIGHTMARE));
+    s.hero(b).attack(foe).until_hit_on(foe);
+    s.expect_effect(foe, Ef::BANE_NIGHTMARE);
+    s.expect_no_effect(b, Ef::BANE_NIGHTMARE);
 
-    s.wait_for_effect_end(foe, Ef::BANE_NIGHTMARE_INVULN, secs(1.5));
-    assert!(s.view(foe).has_effect(Ef::BANE_NIGHTMARE));
-
-    // Bane attacks sleeping foe without waking or transferring Nightmare.
-    let mark = s.checkpoint();
-    s.hero(bane).attack(foe);
-    s.wait_until(secs(2.0), "Bane damages sleeping foe", |s| {
-        s.events_for(bane)
-            .since(mark)
-            .damaged(foe)
-            .by_source_seat(bane)
-            .total()
-            > 0
-    });
-    assert!(s.view(foe).has_effect(Ef::BANE_NIGHTMARE));
-    assert!(!s.view(bane).has_effect(Ef::BANE_NIGHTMARE));
-
-    // Allied Sven attacks foe -> Nightmare transfers onto Sven.
-    let __v1 = s.view(foe).pos;
-    s.hero(ally).at(east(__v1, 100)).attack(foe);
-    s.wait_for_effect(ally, Ef::BANE_NIGHTMARE, secs(2.0));
-    assert!(!s.view(foe).has_effect(Ef::BANE_NIGHTMARE));
-
-    // Nightmare End cancels active Nightmare immediately.
-    s.hero(bane).cast(Ab::NIGHTMARE_END).until_cast();
-    assert!(!s.view(ally).has_effect(Ef::BANE_NIGHTMARE));
+    let fpos = s.view(foe).pos;
+    s.hero(ally)
+        .at(east(fpos, 100))
+        .attack(foe)
+        .until_effect(ally, Ef::BANE_NIGHTMARE);
+    s.expect_no_effect(foe, Ef::BANE_NIGHTMARE);
+    s.hero(b).cast(Ab::NIGHTMARE_END).until_cast();
+    s.expect_no_effect(ally, Ef::BANE_NIGHTMARE);
 }
 
 #[test]
 fn fiends_grip_channel_bkb_pierce_mana_drain_scepter_illusions_and_reset() {
-    let (mut s, [bane, foe]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::PUDGE, 450);
-    s.hero(bane).level(18).learn(Ab::FIENDS_GRIP, 3).scepter();
-    s.hero(foe)
-        .level(18)
-        .learn(Ab::DISMEMBER, 3)
-        .item("item_black_king_bar")
-        .item(ItemId::HEART)
-        .item("item_point_booster")
-        .use_item("item_black_king_bar");
-    s.hero(foe).set_pools(100, 50);
-    let max_mana = s.view(foe).max_mana;
-    let mana_before = s.view(foe).mana;
-
-    let mark = s.checkpoint();
-    s.hero(bane).cast_on(Ab::FIENDS_GRIP, foe).until_cast();
+    let (mut s, [b, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(18)
+            .learn(Ab::FIENDS_GRIP, 3)
+            .scepter(),
+        Seat::dire(HeroId::PUDGE)
+            .east(450)
+            .level(18)
+            .learn(Ab::DISMEMBER, 3)
+            .items(["item_heart", "item_point_booster"])
+            .pools(100, 50),
+    ])
+    .build();
+    s.activate_bkb(foe);
+    let (max_mp, mp0) = (s.view(foe).max_mana, s.view(foe).mana);
+    let m = s.checkpoint();
+    s.hero(b).cast_on(Ab::FIENDS_GRIP, foe).until_cast();
     s.advance(secs(0.65));
+    s.expect_effect(foe, Ef::BANE_FIENDS_GRIP);
+    assert_eq!(s.illusions_of(b).len(), 2);
+    assert_eq!(ab_hits(&s, b, m, foe, Ab::FIENDS_GRIP), [75, 75]);
+    assert!(s.view(foe).mana < mp0 - max_mp * 3 / 100);
 
-    assert!(s.view(foe).has_effect(Ef::BANE_FIENDS_GRIP));
-    let illusions = s.illusions_of(bane);
-    assert_eq!(illusions.len(), 2, "Scepter spawns 2 gripping illusions");
-    let blows = s
-        .events_for(bane)
-        .since(mark)
-        .damaged(foe)
-        .by(Inflictor::Ability(Ab::FIENDS_GRIP))
-        .amounts();
-    assert_eq!(blows, [75, 75]);
-    assert!(
-        s.view(foe).mana < mana_before - max_mana * 3 / 100,
-        "5% max mana drained per second"
-    );
-
-    // Bane moves away -> channel cancels on Bane, Scepter illusions keep gripping!
-    s.hero(bane).move_to(east(ARENA_WEST, 300));
+    // Moving cancels Bane's channel; Scepter illusions keep gripping.
+    s.hero(b).move_to(arena_east(300));
     s.advance(secs(0.8));
-    assert!(s.view(foe).has_effect(Ef::BANE_FIENDS_GRIP));
+    s.expect_effect(foe, Ef::BANE_FIENDS_GRIP);
 
     // Disabling one illusion destroys it immediately while the other keeps gripping.
-    let (illu0, illu1) = (illusions[0], illusions[1]);
-    let (mut s2, [b2, f2, stunner]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BANE).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 450)),
-            SeatSpec::dire(HeroId::VENGEFUL_SPIRIT).at(offset(ARENA_WEST, 200, 200)),
-        ])
-        .build();
-    s2.hero(b2).level(18).learn(Ab::FIENDS_GRIP, 3).scepter();
-    s2.hero(stunner).level(7).learn(Ab::MAGIC_MISSILE, 4);
-    s2.hero(f2).item(ItemId::HEART);
+    let (mut s2, [b2, f2, vs]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(18)
+            .learn(Ab::FIENDS_GRIP, 3)
+            .scepter(),
+        Seat::dire(HeroId::PUDGE).east(450).item(ItemId::HEART),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .offset(200, 200)
+            .level(7)
+            .learn(Ab::MAGIC_MISSILE, 4),
+    ])
+    .build();
     s2.hero(b2).cast_on(Ab::FIENDS_GRIP, f2).until_cast();
-    s2.advance(ms(70));
-    let i_list = s2.illusions_of(b2);
-    assert_eq!(i_list.len(), 2);
-    let ill0_pos = s2.unit_view(i_list[0]).pos;
-    let b2_id_for_stunner = s2.view_of(stunner).seat_hero(b2).map(|u| u.id);
-    let enemy_ill0 = s2
-        .view_of(stunner)
-        .units()
-        .find(|u| {
-            u.team == bota_proto::Team::Radiant
-                && Some(u.id) != b2_id_for_stunner
-                && bota_testkit::dist_units(u.pos, ill0_pos) <= 30
-        })
-        .expect("stunner sees gripping illusion")
-        .id;
-    s2.hero(stunner)
+    let find_ill0 = |s: &TestServer| {
+        let ills = s.illusions_of(b2);
+        let b2_id = s.view_of(vs).seat_hero(b2).map(|u| u.id);
+        if ills.len() != 2 {
+            return None;
+        }
+        let pos = s.unit_view(ills[0]).pos;
+        s.view_of(vs)
+            .units()
+            .find(|u| {
+                u.team == Team::Radiant && Some(u.id) != b2_id && dist_units(u.pos, pos) <= 30
+            })
+            .map(|u| (ills, u.id))
+    };
+    s2.wait_until(secs(1.0), "2 gripping illusions visible", |s| {
+        find_ill0(s).is_some()
+    });
+    let (i_list, enemy_ill0) = find_ill0(&s2).unwrap();
+    s2.hero(vs)
         .cast_on(Ab::MAGIC_MISSILE, enemy_ill0)
         .until_cast();
-    s2.wait_until(secs(1.0), "stunned grip illusion dies", |s| {
-        s.try_unit_view(i_list[0]).is_none()
-    });
+    s2.wait_gone(i_list[0]);
     assert!(s2.try_unit_view(i_list[1]).is_some());
-    assert!(s2.view(f2).has_effect(Ef::BANE_FIENDS_GRIP));
+    s2.expect_effect(f2, Ef::BANE_FIENDS_GRIP);
     s2.hero(b2).reset_hero();
     assert!(s2.try_unit_view(i_list[1]).is_none());
-    assert!(!s2.view(f2).has_effect(Ef::BANE_FIENDS_GRIP));
+    s2.expect_no_effect(f2, Ef::BANE_FIENDS_GRIP);
 
-    // Reset hero on main scenario also cleans up illusions and grip; NIGHTMARE_END not learnable.
-    let _ = (illu0, illu1);
-    s.hero(bane).reset_hero();
-    assert!(s.illusions_of(bane).is_empty());
-    assert!(!s.view(foe).has_effect(Ef::BANE_FIENDS_GRIP));
+    s.hero(b).reset_hero();
+    assert!(s.illusions_of(b).is_empty());
+    s.expect_no_effect(foe, Ef::BANE_FIENDS_GRIP);
     assert!(
-        s.view(bane)
+        s.view(b)
             .try_ability(Ab::NIGHTMARE_END)
             .is_none_or(|a| a.learnable == Some(false))
     );
@@ -370,121 +287,105 @@ fn fiends_grip_channel_bkb_pierce_mana_drain_scepter_illusions_and_reset() {
 
 #[test]
 fn nightmare_reflects_in_reverse_and_lotus_dispels_sleep() {
-    let mid = bota_proto::Vec2::from_ints(8192, 8192);
-    let (mut s, [bane, foe, ally]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BANE).at(mid),
-            SeatSpec::dire(HeroId::PUDGE).at(east(mid, 300)),
-            SeatSpec::radiant(HeroId::SVEN).at(offset(mid, 0, 150)),
-        ])
-        .build();
-    s.hero(bane).level(7).learn(Ab::NIGHTMARE, 4).hold();
-    s.hero(foe)
-        .item(ItemId::LOTUS_ORB)
-        .use_item_on(ItemId::LOTUS_ORB, foe)
-        .until_completed()
-        .hold();
-    s.hero(ally).item(ItemId::LOTUS_ORB).hold();
-
-    let (bane_start, foe_start) = (s.view(bane).pos, s.view(foe).pos);
-    s.hero(bane).cast_on(Ab::NIGHTMARE, foe).until_cast();
+    let mid = Vec2::from_ints(8192, 8192);
+    let (mut s, [b, foe, ally]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .at(mid)
+            .level(7)
+            .learn(Ab::NIGHTMARE, 4)
+            .held(),
+        Seat::dire(HeroId::PUDGE).at(east(mid, 300)).held(),
+        Seat::rad(HeroId::SVEN)
+            .at(offset(mid, 0, 150))
+            .item(ItemId::LOTUS_ORB)
+            .held(),
+    ])
+    .build();
+    s.activate_lotus(foe);
+    s.hero(foe).hold();
+    let (b0, f0) = (s.view(b).pos, s.view(foe).pos);
+    s.hero(b).cast_on(Ab::NIGHTMARE, foe).until_cast();
     s.advance(secs(0.8));
-    assert!(s.view(bane).has_effect(Ef::BANE_NIGHTMARE));
-    assert!(s.view(bane).pos.x < bane_start.x);
-    assert!(s.view(foe).pos.x > foe_start.x);
+    s.expect_effect(b, Ef::BANE_NIGHTMARE);
+    assert!(s.view(b).pos.x < b0.x && s.view(foe).pos.x > f0.x);
 
-    s.wait_for_effect_end(bane, Ef::BANE_NIGHTMARE_INVULN, secs(1.5));
-    s.hero(ally).use_item_on(ItemId::LOTUS_ORB, bane);
-    s.wait_for_effect(bane, Ef::LOTUS_ORB_ACTIVE, secs(1.5));
-    assert!(!s.view(bane).has_effect(Ef::BANE_NIGHTMARE));
-    assert!(!s.view(bane).has_effect(Ef::BANE_NIGHTMARE_INVULN));
+    s.wait_effect_end(b, Ef::BANE_NIGHTMARE_INVULN);
+    s.hero(ally)
+        .use_item_on(ItemId::LOTUS_ORB, b)
+        .until_effect(b, Ef::LOTUS_ORB_ACTIVE);
+    s.expect_no_effect(b, Ef::BANE_NIGHTMARE);
+    s.expect_no_effect(b, Ef::BANE_NIGHTMARE_INVULN);
 }
 
 #[test]
 fn nightmare_self_cast_and_alt_cast_honor_allied_immunity() {
-    let (mut s, [bane, _foe]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::PUDGE, 350);
-    s.hero(bane).level(7).learn(Ab::NIGHTMARE, 4);
-    let start = s.view(bane).pos;
-
-    s.hero(bane).toggle_auto(Ab::NIGHTMARE);
-    s.hero(bane).cast_on(Ab::NIGHTMARE, bane).until_cast();
+    let (mut s, [b, _]) = bane(350, 7, &[(Ab::NIGHTMARE, 4)]);
+    let start = s.view(b).pos;
+    s.hero(b)
+        .toggle_auto(Ab::NIGHTMARE)
+        .cast_on(Ab::NIGHTMARE, b)
+        .until_cast();
     s.advance(secs(0.3));
-    assert!(s.view(bane).has_effect(Ef::BANE_NIGHTMARE));
-    assert_eq!(s.view(bane).pos, start);
+    s.expect_effect(b, Ef::BANE_NIGHTMARE);
+    assert_eq!(s.view(b).pos, start);
 
-    s.hero(bane).cast(Ab::NIGHTMARE_END).until_cast();
-    s.hero(bane)
-        .refresh_hero(true, true)
-        .item("item_black_king_bar")
-        .use_item("item_black_king_bar");
-    s.hero(bane)
-        .try_cast_on(Ab::NIGHTMARE, bane)
+    s.hero(b)
+        .cast(Ab::NIGHTMARE_END)
+        .until_cast()
+        .refresh_hero(true, true);
+    s.activate_bkb(b);
+    s.hero(b)
+        .try_cast_on(Ab::NIGHTMARE, b)
         .expect_any_rejected();
-    assert!(!s.view(bane).has_effect(Ef::BANE_NIGHTMARE));
+    s.expect_no_effect(b, Ef::BANE_NIGHTMARE);
 }
 
 #[test]
 fn reflected_fiends_grip_pulses_and_releases_on_move() {
-    let (mut s, [bane, foe]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::PUDGE, 350);
-    s.hero(bane).level(18).learn(Ab::FIENDS_GRIP, 3);
-    s.hero(foe)
-        .item(ItemId::LOTUS_ORB)
-        .use_item_on(ItemId::LOTUS_ORB, foe);
-
-    let mark = s.checkpoint();
-    s.hero(bane).cast_on(Ab::FIENDS_GRIP, foe).until_cast();
+    let (mut s, [b, foe]) = bane(350, 18, &[(Ab::FIENDS_GRIP, 3)]);
+    s.activate_lotus(foe);
+    let m = s.checkpoint();
+    s.hero(b).cast_on(Ab::FIENDS_GRIP, foe).until_cast();
     s.advance(secs(0.65));
-    assert!(s.view(bane).has_effect(Ef::BANE_FIENDS_GRIP));
-    assert!(!s.view(foe).has_effect(Ef::BANE_FIENDS_GRIP));
+    s.expect_effect(b, Ef::BANE_FIENDS_GRIP);
+    s.expect_no_effect(foe, Ef::BANE_FIENDS_GRIP);
     assert!(s.view(foe).is_channeling());
-    assert_eq!(
-        s.events_for(bane)
-            .since(mark)
-            .damaged(bane)
-            .by(Inflictor::Ability(Ab::FIENDS_GRIP))
-            .amounts(),
-        [75, 75]
-    );
+    assert_eq!(ab_hits(&s, b, m, b, Ab::FIENDS_GRIP), [75, 75]);
 
-    let __v1 = s.view(foe).pos;
-    s.hero(foe).move_to(east(__v1, 200));
-    s.wait_for_effect_end(bane, Ef::BANE_FIENDS_GRIP, secs(0.5));
+    let fpos = s.view(foe).pos;
+    s.hero(foe).move_to(east(fpos, 200));
+    s.wait_effect_end(b, Ef::BANE_FIENDS_GRIP);
 }
 
 #[test]
 fn nightmare_survives_caster_death_and_reincarnation_until_full_teardown() {
     for lifecycle in ["death", "aegis", "reset"] {
-        let (mut s, [bane, foe]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::PUDGE, 350);
-        s.hero(bane).level(7).learn(Ab::NIGHTMARE, 4);
+        let mut seat = Seat::rad(HeroId::BANE).level(7).learn(Ab::NIGHTMARE, 4);
         if lifecycle == "aegis" {
-            s.hero(bane).item(ItemId::AEGIS);
+            seat = seat.item(ItemId::AEGIS);
         }
-        s.hero(bane).cast_on(Ab::NIGHTMARE, foe).until_cast();
-        assert!(s.view(foe).has_effect(Ef::BANE_NIGHTMARE));
-        assert!(s.view(foe).has_effect(Ef::BANE_NIGHTMARE_INVULN));
+        let (mut s, [b, foe]) =
+            TestServer::arena([seat, Seat::dire(HeroId::PUDGE).east(350)]).build();
+        s.hero(b).cast_on(Ab::NIGHTMARE, foe).until_cast();
+        s.expect_effect(foe, Ef::BANE_NIGHTMARE);
+        s.expect_effect(foe, Ef::BANE_NIGHTMARE_INVULN);
 
-        match lifecycle {
-            "reset" => {
-                s.hero(bane).reset_hero();
-            }
-            _ => {
-                s.hero(bane).suicide();
-                s.wait_until(secs(1.0), "Bane dies or reincarnates", |s| {
-                    !s.is_alive(bane) || s.player(bane).is_reincarnating()
-                });
-                assert_eq!(s.player(bane).is_reincarnating(), lifecycle == "aegis");
-            }
+        if lifecycle == "reset" {
+            s.hero(b).reset_hero();
+        } else {
+            s.hero(b).suicide();
+            s.wait_until(secs(1.0), "Bane dies or reincarnates", |s| {
+                !s.is_alive(b) || s.player(b).is_reincarnating()
+            });
+            assert_eq!(s.player(b).is_reincarnating(), lifecycle == "aegis");
         }
-        let alive_after = matches!(lifecycle, "death" | "aegis");
+        let kept = matches!(lifecycle, "death" | "aegis");
         assert_eq!(
-            s.view(foe).has_effect(Ef::BANE_NIGHTMARE),
-            alive_after,
-            "{lifecycle}"
-        );
-        assert_eq!(
-            s.view(foe).has_effect(Ef::BANE_NIGHTMARE_INVULN),
-            alive_after,
+            (
+                s.view(foe).has_effect(Ef::BANE_NIGHTMARE),
+                s.view(foe).has_effect(Ef::BANE_NIGHTMARE_INVULN)
+            ),
+            (kept, kept),
             "{lifecycle}"
         );
     }
@@ -492,142 +393,93 @@ fn nightmare_survives_caster_death_and_reincarnation_until_full_teardown() {
 
 #[test]
 fn brain_sap_reaches_roshan_without_awarding_terror() {
-    let (mut s, [bane, _foe]) = TestServer::builder()
-        .arena_defaults()
-        .rule(|r| r.objectives = bota_proto::ObjectiveSet::of(bota_proto::ObjectiveKind::Roshan))
-        .seats([
-            SeatSpec::radiant(HeroId::BANE).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 500)),
-        ])
-        .build();
-    let (roshan, roshan_pos) = s.find_roshan_in_pit(bane);
-    s.hero(bane)
-        .level(7)
-        .learn(Ab::BRAIN_SAP, 4)
-        .at(east(roshan_pos, -300));
+    let (mut s, [b, _]) = TestServer::arena([
+        Seat::rad(HeroId::BANE).level(7).learn(Ab::BRAIN_SAP, 4),
+        Seat::dire(HeroId::PUDGE).east(500),
+    ])
+    .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Roshan))
+    .build();
+    let (roshan, rpos) = s.find_roshan_in_pit(b);
+    s.hero(b).at(east(rpos, -300));
+    assert!(cast_on_hits(&mut s, b, Ab::BRAIN_SAP, roshan, roshan).is_empty());
 
-    let m_blk = s.checkpoint();
-    s.hero(bane).cast_on(Ab::BRAIN_SAP, roshan).until_cast();
-    assert_eq!(
-        s.events_for(bane)
-            .since(m_blk)
-            .damaged_unit(roshan.id())
-            .by(Inflictor::Ability(Ab::BRAIN_SAP))
-            .total(),
-        0,
-        "first Brain Sap blocked by Spell Block"
-    );
-
-    let mark = s.checkpoint();
-    s.hero(bane)
+    let hit = s
+        .hero(b)
         .refresh_hero(true, true)
         .cast_on(Ab::BRAIN_SAP, roshan)
-        .until_cast();
-    assert_eq!(
-        s.events_for(bane)
-            .since(mark)
-            .damaged_unit(roshan.id())
-            .by(Inflictor::Ability(Ab::BRAIN_SAP))
-            .amounts(),
-        [300]
-    );
+        .until_hit_on(roshan);
+    assert_eq!(hit.amounts_on(roshan), [300]);
     assert_eq!(
         s.unit_view(roshan)
-            .effect_stacks(Ef::BANE_ICHOR_DEBUFF)
-            .unwrap_or(0),
+            .effect_stack_count(Ef::BANE_ICHOR_DEBUFF),
         0
     );
 }
 
 #[test]
 fn linkens_absorbs_the_return_grip_without_ending_the_original_channel() {
-    let (mut s, [bane, foe]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::PUDGE, 350);
-    s.hero(bane)
-        .level(18)
-        .learn(Ab::FIENDS_GRIP, 3)
-        .item(ItemId::LINKENS_SPHERE);
-    s.hero(foe)
-        .item(ItemId::LOTUS_ORB)
-        .use_item_on(ItemId::LOTUS_ORB, foe);
-
-    s.hero(bane).cast_on(Ab::FIENDS_GRIP, foe).until_cast();
+    let (mut s, [b, foe]) = bane(350, 18, &[(Ab::FIENDS_GRIP, 3)]);
+    s.hero(b).item(ItemId::LINKENS_SPHERE);
+    s.activate_lotus(foe);
+    s.hero(b).cast_on(Ab::FIENDS_GRIP, foe).until_cast();
     s.advance(secs(0.5));
-    assert!(s.view(bane).is_channeling());
-    assert!(s.view(foe).has_effect(Ef::BANE_FIENDS_GRIP));
-    assert!(!s.view(bane).has_effect(Ef::BANE_FIENDS_GRIP));
-    assert!(!s.view(bane).item_ready(ItemId::LINKENS_SPHERE));
+    assert!(s.view(b).is_channeling() && !s.view(b).item_ready(ItemId::LINKENS_SPHERE));
+    s.expect_effect(foe, Ef::BANE_FIENDS_GRIP);
+    s.expect_no_effect(b, Ef::BANE_FIENDS_GRIP);
 }
 
 #[test]
 fn tower_attack_wakes_the_victim_without_transferring_nightmare() {
-    let (mut s, [bane, foe]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::PUDGE, 350);
-    let tower = s.tower(bane, Team::Radiant, 1, 1);
-    let tower_pos = s.unit_view(tower).pos;
-    s.hero(bane)
-        .level(7)
-        .learn(Ab::NIGHTMARE, 4)
-        .at(offset(tower_pos, -200, -350))
-        .hold();
-    s.hero(foe).at(offset(tower_pos, 0, -350)).hold();
+    let (mut s, [b, foe]) = bane(350, 7, &[(Ab::NIGHTMARE, 4)]);
+    let tower = s.tower(b, Team::Radiant, 1, 1);
+    let tpos = s.unit_view(tower).pos;
+    s.hero(b).at(offset(tpos, -200, -350)).hold();
+    s.hero(foe).at(offset(tpos, 0, -350)).hold();
+    s.hero(b).cast_on(Ab::NIGHTMARE, foe).until_cast();
+    s.wait_effect_end(foe, Ef::BANE_NIGHTMARE_INVULN);
+    s.expect_effect(foe, Ef::BANE_NIGHTMARE);
 
-    s.hero(bane).cast_on(Ab::NIGHTMARE, foe).until_cast();
-    s.wait_for_effect_end(foe, Ef::BANE_NIGHTMARE_INVULN, secs(1.5));
-    assert!(s.view(foe).has_effect(Ef::BANE_NIGHTMARE));
-
-    let mark = s.checkpoint();
+    let m = s.checkpoint();
     s.wait_until(secs(3.0), "tower hits sleeping enemy", |s| {
-        s.events_for(bane)
-            .since(mark)
+        s.events_for(b)
+            .since(m)
             .damaged(foe)
             .by_source(tower.id())
             .total()
             > 0
     });
-    assert!(!s.view(foe).has_effect(Ef::BANE_NIGHTMARE));
-    assert!(!s.unit_view(tower).has_effect(Ef::BANE_NIGHTMARE));
-    assert_eq!(s.unit_view(tower).pos, tower_pos);
+    s.expect_no_effect(foe, Ef::BANE_NIGHTMARE);
+    s.expect_no_effect(tower, Ef::BANE_NIGHTMARE);
+    assert_eq!(s.unit_view(tower).pos, tpos);
 }
 
 #[test]
 fn terror_extends_grip_only_when_the_victim_lacks_debuff_immunity() {
     let grip_dur = |immune: bool, stacks: usize| {
-        let (mut s, [bane, foe]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::PUDGE, 350);
-        s.hero(bane)
-            .level(18)
-            .learn(Ab::ENFEEBLE, 4)
-            .learn(Ab::FIENDS_GRIP, 3);
+        let (mut s, [b, foe]) = bane(350, 18, &[(Ab::ENFEEBLE, 4), (Ab::FIENDS_GRIP, 3)]);
         for _ in 0..stacks {
-            s.hero(bane)
+            s.hero(b)
                 .refresh_hero(true, true)
                 .cast_on(Ab::ENFEEBLE, foe)
                 .until_cast();
             s.hero(foe).suicide();
-            s.wait_for_death(foe, secs(1.0));
-            s.hero(foe).respawn().at(east(ARENA_WEST, 350));
+            s.wait_death(foe);
+            s.hero(foe).respawn().at(arena_east(350));
         }
         assert_eq!(
-            s.view(foe)
-                .effect_stacks(Ef::BANE_ICHOR_DEBUFF)
-                .unwrap_or(0) as usize,
+            s.view(foe).effect_stack_count(Ef::BANE_ICHOR_DEBUFF) as usize,
             stacks
         );
         if immune {
-            s.hero(foe)
-                .item("item_black_king_bar")
-                .use_item("item_black_king_bar");
-            assert!(s.view(foe).is_debuff_immune());
+            s.activate_bkb(foe);
         }
-        s.hero(bane)
+        s.hero(b)
             .refresh_hero(true, true)
             .cast_on(Ab::FIENDS_GRIP, foe)
             .until_cast();
-        s.ticks_to_dur(
-            s.view(foe)
-                .effect(Ef::BANE_FIENDS_GRIP)
-                .expect("Grip pierces immunity")
-                .ticks_total
-                .expect("timed"),
-        )
+        s.view(foe)
+            .effect_duration(Ef::BANE_FIENDS_GRIP)
+            .expect("Grip pierces immunity")
     };
     assert!(grip_dur(false, 6) > grip_dur(false, 0));
     assert_eq!(grip_dur(true, 6), grip_dur(true, 0));
@@ -635,11 +487,11 @@ fn terror_extends_grip_only_when_the_victim_lacks_debuff_immunity() {
 
 #[test]
 fn bane_and_the_drafter_can_hit_the_drafted_nightmare_without_transferring_it() {
-    let (mut s, [axe, foe, bane]) = TestServer::builder()
+    let (mut s, [axe, foe, b]) = TestServer::builder()
         .arena_defaults()
         .ability_draft(vec![
-            bota_proto::DraftedKit::new(
-                bota_proto::SlotId(0),
+            DraftedKit::new(
+                SlotId(0),
                 vec![
                     Ab::NIGHTMARE,
                     Ab::BERSERKERS_CALL,
@@ -647,182 +499,107 @@ fn bane_and_the_drafter_can_hit_the_drafted_nightmare_without_transferring_it() 
                     Ab::CULLING_BLADE,
                 ],
             ),
-            bota_proto::DraftedKit::new(
-                bota_proto::SlotId(1),
+            DraftedKit::new(
+                SlotId(1),
                 vec![Ab::MEAT_HOOK, Ab::ROT, Ab::MEAT_SHIELD, Ab::DISMEMBER],
             ),
-            bota_proto::DraftedKit::new(
-                bota_proto::SlotId(2),
+            DraftedKit::new(
+                SlotId(2),
                 vec![Ab::ENFEEBLE, Ab::BRAIN_SAP, Ab::STORM_BOLT, Ab::FIENDS_GRIP],
             ),
         ])
         .seats([
-            SeatSpec::radiant(HeroId::AXE).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 300)),
-            SeatSpec::radiant(HeroId::BANE).at(east(ARENA_WEST, 100)),
+            Seat::rad(HeroId::AXE)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(Ab::NIGHTMARE, 4)
+                .held(),
+            Seat::dire(HeroId::PUDGE).east(300).held(),
+            Seat::rad(HeroId::BANE).east(100).held(),
         ])
         .build();
-    s.hero(axe).level(7).learn(Ab::NIGHTMARE, 4).hold();
-    s.hero(foe).hold();
-    s.hero(bane).hold();
-
     s.hero(axe).cast_on(Ab::NIGHTMARE, foe).until_cast();
-    s.wait_for_effect_end(foe, Ef::BANE_NIGHTMARE_INVULN, secs(1.5));
-
-    for attacker in [axe, bane] {
-        let mark = s.checkpoint();
-        s.hero(attacker).attack(foe);
-        s.wait_until(secs(2.5), "attacker hits nightmared foe", |s| {
-            s.events_for(axe)
-                .since(mark)
-                .damaged(foe)
-                .by_source_seat(attacker)
-                .total()
-                > 0
-        });
+    s.wait_effect_end(foe, Ef::BANE_NIGHTMARE_INVULN);
+    for attacker in [axe, b] {
+        s.hero(attacker).attack(foe).until_hit_on(foe);
         s.hero(attacker).hold();
-        assert!(s.view(foe).has_effect(Ef::BANE_NIGHTMARE));
-        assert!(!s.view(attacker).has_effect(Ef::BANE_NIGHTMARE));
+        s.expect_effect(foe, Ef::BANE_NIGHTMARE);
+        s.expect_no_effect(attacker, Ef::BANE_NIGHTMARE);
     }
 }
 
 #[test]
 fn nightmare_transfer_uses_base_duration_despite_prior_victims_status_resistance() {
-    let (mut s, [bane, ursa, ally]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BANE).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::URSA).at(east(ARENA_WEST, 350)),
-            SeatSpec::radiant(HeroId::LINA).at(east(ARENA_WEST, 200)),
-        ])
-        .build();
-    s.hero(bane).level(7).learn(Ab::NIGHTMARE, 1).hold();
-    s.hero(ursa)
-        .level(6)
-        .learn(Ab::URSA_ENRAGE, 1)
-        .cast(Ab::URSA_ENRAGE)
-        .until_cast();
-    s.hero(ally).hold();
+    let (mut s, [b, ursa, ally]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(7)
+            .learn(Ab::NIGHTMARE, 1)
+            .held(),
+        Seat::dire(HeroId::URSA)
+            .east(350)
+            .level(6)
+            .learn(Ab::URSA_ENRAGE, 1),
+        Seat::rad(HeroId::LINA).east(200).held(),
+    ])
+    .build();
+    s.hero(ursa).cast(Ab::URSA_ENRAGE).until_cast();
     assert_eq!(s.view(ursa).status_resist, Fixed::from_ratio(1, 2));
+    s.hero(b).cast_on(Ab::NIGHTMARE, ursa).until_cast();
+    let d0 = s
+        .view(ursa)
+        .effect_duration(Ef::BANE_NIGHTMARE)
+        .expect("initial");
+    assert_duration_approx(d0, secs(1.5), ms(100), "50% SR halves 3s Nightmare");
 
-    s.hero(bane).cast_on(Ab::NIGHTMARE, ursa).until_cast();
-    let initial_dur = s.ticks_to_dur(
-        s.view(ursa)
-            .effect(Ef::BANE_NIGHTMARE)
-            .expect("initial Nightmare")
-            .ticks_total
-            .expect("timed"),
-    );
-    assert!(
-        (initial_dur.as_secs_f64() - 1.5).abs() < 0.1,
-        "50% status resist halves rank-1 3.0s Nightmare to 1.5s, got {initial_dur:?}"
-    );
-
-    s.wait_for_effect_end(ursa, Ef::BANE_NIGHTMARE_INVULN, secs(1.2));
-    s.hero(ally).attack(ursa);
-    s.wait_for_effect(ally, Ef::BANE_NIGHTMARE, secs(1.0));
-    let transferred_dur = s.ticks_to_dur(
-        s.view(ally)
-            .effect(Ef::BANE_NIGHTMARE)
-            .expect("transferred Nightmare")
-            .ticks_total
-            .expect("timed"),
-    );
-    assert!(
-        (transferred_dur.as_secs_f64() - 3.0).abs() < 0.1,
-        "transferred Nightmare uses full rank-1 base duration 3.0s, got {transferred_dur:?}"
-    );
+    s.wait_effect_end(ursa, Ef::BANE_NIGHTMARE_INVULN);
+    s.hero(ally)
+        .attack(ursa)
+        .until_effect(ally, Ef::BANE_NIGHTMARE);
+    let d1 = s
+        .view(ally)
+        .effect_duration(Ef::BANE_NIGHTMARE)
+        .expect("transferred");
+    assert_duration_approx(d1, secs(3.0), ms(100), "transferred uses full 3.0s base");
 }
 
 #[test]
 fn bane_enfeeble_application_damage_and_lethal_brain_sap_team_replay() {
-    use bota_proto::AbilityId as Ab;
-    use bota_proto::DamageKind;
-    use bota_proto::EffectId as Ef;
-    use bota_proto::EventKind;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::ServerMsg;
-    use bota_proto::SlotId;
-    use bota_proto::Team;
-    use bota_proto::Vec2;
-    use bota_replay::project::TeamProjector;
-    use bota_testkit::ScenarioBuilder;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::arena_east;
-    use bota_testkit::secs;
-    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
-
-    // 1. Bane Enfeeble deals first 12 Pure damage on application.
-    let (mut sb, [bane, axe]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BANE)
-                .at(ARENA)
-                .learn(Ab::ENFEEBLE, 1),
-            SeatSpec::dire(HeroId::AXE).at(arena_east(240)),
-        ])
-        .build();
+    let (mut sb, [b, axe]) = duel(HeroId::BANE, HeroId::AXE, 240, 1, &[(Ab::ENFEEBLE, 1)]);
     let m = sb.checkpoint();
-    sb.hero(bane)
+    sb.hero(b)
         .cast_on(Ab::ENFEEBLE, axe)
         .until_effect(axe, Ef::BANE_ENFEEBLE);
-    assert_eq!(
-        sb.events_for(bane)
-            .since(m)
-            .damaged(axe)
-            .by(Inflictor::Ability(Ab::ENFEEBLE))
-            .total(),
-        12,
-        "R1 Enfeeble deals 12 pure on application"
-    );
+    assert_eq!(ab_dmg(&sb, b, m, axe, Ab::ENFEEBLE), 12);
 
-    // 2. Lethal Brain Sap damage reported live and on death tick in victim's team replay.
-    let (mut sl, [banel, axel]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .with_replay_parity()
-        .seats([
-            SeatSpec::radiant(HeroId::BANE)
-                .at(ARENA)
-                .learn(Ab::BRAIN_SAP, 1),
-            SeatSpec::dire(HeroId::AXE).at(arena_east(240)),
-        ])
-        .build();
-    sl.hero(axel).set_pools(1, 100);
-    let axe_id = sl.view(axel).id;
-    let ml = sl.checkpoint();
-    sl.hero(banel).cast_on(Ab::BRAIN_SAP, axel).until_cast();
-    sl.wait_until(secs(1.0), "Brain Sap kills Axe", |s| {
-        s.player(axel).deaths == 1
-    });
-    let live: Vec<i32> = sl
-        .events_for(axel)
-        .since(ml)
-        .all()
-        .filter_map(|e| match e.kind {
-            EventKind::Damaged {
-                target,
-                kind: DamageKind::Pure,
-                amount,
-                inflictor: Some(Inflictor::Ability(Ab::BRAIN_SAP)),
-                ..
-            } if target == axe_id && amount > 0 => Some(amount),
-            _ => None,
+    let (mut sl, [bl, al]) = TestServer::arena([
+        Seat::rad(HeroId::BANE).learn(Ab::BRAIN_SAP, 1),
+        Seat::dire(HeroId::AXE).east(240).pools(1, 100),
+    ])
+    .with_replay_parity()
+    .build();
+    let live = sl
+        .measure(al, |s| {
+            s.hero(bl).cast_on(Ab::BRAIN_SAP, al).until_cast();
+            s.wait_until(secs(1.0), "Brain Sap kills Axe", |s| {
+                s.player(al).deaths == 1
+            });
         })
-        .collect();
+        .damaged(al)
+        .by(Ab::BRAIN_SAP)
+        .kind(DamageKind::Pure)
+        .amounts();
     assert_eq!(live.len(), 1);
-    let mut projector = TeamProjector::new(Team::Dire);
-    let mut replay_axe = None;
-    let mut replay_dmg = Vec::new();
+
+    let (mut proj, mut r_axe, mut r_dmg) = (TeamProjector::new(Team::Dire), None, Vec::new());
     for rec in sl.replay_records() {
-        match projector.project_record(&rec) {
+        match proj.project_record(&rec) {
             Some(ServerMsg::Snapshot { view }) => {
-                replay_axe = view.player(SlotId(1)).and_then(|p| p.unit).or(replay_axe);
+                r_axe = view.player(SlotId(1)).and_then(|p| p.unit).or(r_axe);
             }
             Some(ServerMsg::Events { events, .. })
-                if events.iter().any(
-                    |e| matches!(e, EventKind::Died { unit, .. } if Some(*unit) == replay_axe),
-                ) =>
+                if events
+                    .iter()
+                    .any(|e| matches!(e, EventKind::Died { unit, .. } if Some(*unit) == r_axe)) =>
             {
                 for e in events {
                     if let EventKind::Damaged {
@@ -832,10 +609,10 @@ fn bane_enfeeble_application_damage_and_lethal_brain_sap_team_replay() {
                         inflictor: Some(Inflictor::Ability(Ab::BRAIN_SAP)),
                         ..
                     } = e
-                        && Some(target) == replay_axe
+                        && Some(target) == r_axe
                         && amount > 0
                     {
-                        replay_dmg.push(amount);
+                        r_dmg.push(amount);
                     }
                 }
             }
@@ -843,229 +620,113 @@ fn bane_enfeeble_application_damage_and_lethal_brain_sap_team_replay() {
         }
     }
     assert_eq!(
-        replay_dmg, live,
-        "Dire team replay preserves lethal Brain Sap damage on death tick"
+        r_dmg, live,
+        "Dire team replay preserves lethal Brain Sap damage"
     );
 }
 
 #[test]
 fn bane_fiends_grip_first_damage_occurs_on_cast_tick() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_testkit::TestServer;
-
-    let (mut s, [bane, lina]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::LINA, 250);
-    s.hero(bane).level(18).max_abilities().refresh();
-    let mark = s.checkpoint();
-    s.hero(bane)
-        .cast_on(AbilityId::FIENDS_GRIP, lina)
-        .until_effect(lina, EffectId::BANE_FIENDS_GRIP);
-    s.events_for(lina)
-        .since(mark)
-        .damaged(lina)
-        .by(Inflictor::Ability(AbilityId::FIENDS_GRIP))
-        .assert_any();
-}
-
-#[test]
-fn bane_nightmare_keeps_affecting_target_after_caster_death() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_testkit::TestServer;
-
-    let (mut s, [bane, lina]) = TestServer::arena_duel_at(HeroId::BANE, HeroId::LINA, 250);
-    s.hero(bane)
-        .learn(AbilityId::NIGHTMARE, 1)
-        .cast_on(AbilityId::NIGHTMARE, lina)
-        .until_effect(lina, EffectId::BANE_NIGHTMARE);
-    s.hero(bane).suicide();
-    assert!(!s.is_alive(bane));
-    assert!(s.view(lina).has_effect(EffectId::BANE_NIGHTMARE));
+    let (mut s, [b, lina]) = TestServer::arena([
+        Seat::rad(HeroId::BANE).level(18).max_abilities().refresh(),
+        Seat::dire(HeroId::LINA).east(250),
+    ])
+    .build();
+    let m = s.checkpoint();
+    s.hero(b)
+        .cast_on(Ab::FIENDS_GRIP, lina)
+        .until_effect(lina, Ef::BANE_FIENDS_GRIP);
+    assert!(ab_dmg(&s, lina, m, lina, Ab::FIENDS_GRIP) > 0);
 }
 
 #[test]
 fn bane_nightmare_transfers_full_duration_to_attacking_hero() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_EAST;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::assert_duration_approx;
-    use bota_testkit::ms;
-    use bota_testkit::secs;
-
-    let (mut s, [bane, lina, sven]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BANE)
-                .at(ARENA_WEST)
-                .learn(AbilityId::NIGHTMARE, 1),
-            SeatSpec::radiant(HeroId::LINA).at(Vec2::from_ints(8560, 5150)),
-            SeatSpec::dire(HeroId::SVEN).at(ARENA_EAST),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[bane, sven], secs(15.0));
-    s.hero(lina).hold();
-
-    s.hero(bane)
-        .cast_on(AbilityId::NIGHTMARE, sven)
-        .until_cast();
-    s.wait_for_effect(sven, EffectId::BANE_NIGHTMARE, secs(1.0));
+    let (mut s, [b, lina, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BANE).learn(Ab::NIGHTMARE, 1).passive(),
+        Seat::rad(HeroId::LINA)
+            .at(Vec2::from_ints(8560, 5150))
+            .held(),
+        Seat::dire(HeroId::SVEN).at(ARENA_EAST).passive(),
+    ])
+    .build();
+    s.hero(b)
+        .cast_on(Ab::NIGHTMARE, sven)
+        .until_effect(sven, Ef::BANE_NIGHTMARE);
     s.advance(secs(1.1));
-
-    s.hero(lina).attack(sven);
-    s.wait_for_effect(lina, EffectId::BANE_NIGHTMARE, secs(1.5));
-    assert!(!s.view(sven).has_effect(EffectId::BANE_NIGHTMARE));
-    let total = s
+    s.hero(lina)
+        .attack(sven)
+        .until_effect(lina, Ef::BANE_NIGHTMARE);
+    s.expect_no_effect(sven, Ef::BANE_NIGHTMARE);
+    let dur = s
         .view(lina)
-        .effect_duration(EffectId::BANE_NIGHTMARE)
-        .expect("transferred Nightmare duration");
-    assert_duration_approx(
-        total,
-        secs(3.0),
-        ms(50),
-        "rank-1 Nightmare transfers with full 3.0s duration",
-    );
+        .effect_duration(Ef::BANE_NIGHTMARE)
+        .expect("duration");
+    assert_duration_approx(dur, secs(3.0), ms(50), "R1 transfers full 3.0s");
 }
 
-/// S09-30: Reflected vector-targeted Bane Nightmare reverses the initial cast vector (North -> South).
 #[test]
 fn reflected_bane_nightmare_reverses_initial_cast_vector() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::Fixed;
-    use bota_proto::HeroId;
-    use bota_proto::Vec2;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let bane_spot = Vec2::from_ints(8000, 8000);
-    let axe_spot = Vec2::from_ints(8300, 8000);
-    let (mut s, [bane, axe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BANE)
-                .at(bane_spot)
-                .level(7)
-                .learn(AbilityId::NIGHTMARE, 4),
-            SeatSpec::dire(HeroId::AXE)
-                .at(axe_spot)
-                .item("item_lotus_orb"),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[bane, axe], secs(15.0));
-
-    s.hero(axe).use_item_on("item_lotus_orb", axe).until_cast();
-    s.wait_for_effect(axe, EffectId(210), secs(1.0));
-
-    let bane_start = s.view(bane).pos;
-    let axe_pos = s.view(axe).pos;
-    s.hero(bane)
-        .cast_vector(AbilityId::NIGHTMARE, axe, axe_pos + Vec2::from_ints(0, 200))
-        .until_cast();
-    s.wait_for_effect(bane, EffectId::BANE_NIGHTMARE, secs(1.0));
+    let spot = Vec2::from_ints(8000, 8000);
+    let (mut s, [b, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .at(spot)
+            .level(7)
+            .learn(Ab::NIGHTMARE, 4),
+        Seat::dire(HeroId::AXE).at(east(spot, 300)),
+    ])
+    .passive()
+    .build();
+    s.activate_lotus(axe);
+    s.expect_effect(axe, Ef::LOTUS_ORB_ACTIVE);
+    let (b0, apos) = (s.view(b).pos, s.view(axe).pos);
+    s.hero(b)
+        .cast_vector(Ab::NIGHTMARE, axe, offset(apos, 0, 200))
+        .until_effect(b, Ef::BANE_NIGHTMARE);
     s.advance(secs(2.0));
-
-    let delta = s.view(bane).pos - bane_start;
-    assert!(
-        delta.y < Fixed::from_int(-200) && delta.x.abs() < Fixed::from_int(10),
-        "reflected North Nightmare must sleepwalk Bane strictly South (-Y), got delta={delta:?}"
-    );
+    let d = s.view(b).pos - b0;
+    assert!(d.y < fx(-200) && d.x.abs() < fx(10), "delta={d:?}");
 }
 
 #[test]
 fn bane_nightmare_disables_target_vision() {
-    use bota_proto::AbilityId as Ab;
-    use bota_proto::EffectId as Ef;
-    use bota_proto::Fixed;
-    use bota_proto::HeroId;
-    use bota_proto::Vec2;
-    use bota_testkit::ScenarioBuilder;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::arena_east;
-    use bota_testkit::secs;
-    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
-
-    let (mut s, [bane, axe]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .all_vision(false)
-        .seats([
-            SeatSpec::radiant(HeroId::BANE)
-                .at(ARENA)
-                .learn(Ab::NIGHTMARE, 1),
-            SeatSpec::dire(HeroId::AXE).at(arena_east(300)),
-        ])
-        .build();
+    let (mut s, [b, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BANE).learn(Ab::NIGHTMARE, 1),
+        Seat::dire(HeroId::AXE).east(300),
+    ])
+    .with_fog()
+    .build();
     assert!(s.view_of(axe).units().any(|u| u.hero == Some(HeroId::BANE)));
-    s.hero(bane)
+    s.hero(b)
         .cast_on(Ab::NIGHTMARE, axe)
-        .until_effect(axe, Ef::BANE_NIGHTMARE);
-    s.hero(bane).move_to(arena_east(-200));
+        .until_effect(axe, Ef::BANE_NIGHTMARE)
+        .move_to(arena_east(-200));
     s.advance(secs(1.9));
-    assert!(s.view(axe).has_effect(Ef::BANE_NIGHTMARE));
+    s.expect_effect(axe, Ef::BANE_NIGHTMARE);
     assert_eq!(s.view(axe).vision_radius, Some(Fixed::ZERO));
-    assert!(
-        s.view_of(axe).units().all(|u| u.hero != Some(HeroId::BANE)),
-        "Nightmared hero cannot see Bane"
-    );
+    assert!(s.view_of(axe).units().all(|u| u.hero != Some(HeroId::BANE)));
 }
 
 #[test]
 fn bane_scepter_fiends_grip_illusions_interrupted_by_silence() {
-    use bota_proto::AbilityId as Ab;
-    use bota_proto::EffectId as Ef;
-    use bota_proto::HeroId;
-    use bota_proto::Team;
-    use bota_proto::Vec2;
-    use bota_testkit::ScenarioBuilder;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::arena_east;
-    use bota_testkit::ms;
-    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
-
-    let (mut s, [bane, axe, silencer]) = ScenarioBuilder::new()
-        .arena_defaults()
-        .all_vision(true)
-        .seats([
-            SeatSpec::radiant(HeroId::BANE)
-                .at(ARENA)
-                .level(6)
-                .learn(Ab::FIENDS_GRIP, 1)
-                .scepter(),
-            SeatSpec::dire(HeroId::AXE).at(arena_east(250)),
-            SeatSpec::dire(HeroId::SILENCER)
-                .at(arena_east(500))
-                .level(6)
-                .learn(Ab::GLOBAL_SILENCE, 1),
-        ])
-        .build();
-    s.hero(bane)
+    let (mut s, [b, axe, sil]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(6)
+            .learn(Ab::FIENDS_GRIP, 1)
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(250),
+        Seat::dire(HeroId::SILENCER)
+            .east(500)
+            .level(6)
+            .learn(Ab::GLOBAL_SILENCE, 1),
+    ])
+    .build();
+    s.hero(b)
         .cast_on(Ab::FIENDS_GRIP, axe)
         .until_effect(axe, Ef::BANE_FIENDS_GRIP);
-    let grip_ills = s
-        .view_of(bane)
-        .units()
-        .filter(|u| u.team == Team::Radiant && u.hero == Some(HeroId::BANE) && u.is_illusion)
-        .count();
-    assert_eq!(grip_ills, 2, "Scepter spawns 2 Fiend's Grip illusions");
-
-    s.hero(bane).stop();
+    assert_eq!(s.illusions_of(b).len(), 2);
+    s.hero(b).stop();
     s.advance(ms(200));
-    assert!(
-        s.view(axe).has_effect(Ef::BANE_FIENDS_GRIP),
-        "Scepter illusions keep holding Fiend's Grip"
-    );
-    s.hero(silencer).cast(Ab::GLOBAL_SILENCE).until_cast();
-    s.advance(ms(700));
-    assert!(
-        !s.view(axe).has_effect(Ef::BANE_FIENDS_GRIP),
-        "Global Silence interrupts Scepter Fiend's Grip illusions"
-    );
+    s.expect_effect(axe, Ef::BANE_FIENDS_GRIP);
+    s.hero(sil).cast(Ab::GLOBAL_SILENCE).until_cast();
+    s.wait_effect_end(axe, Ef::BANE_FIENDS_GRIP);
 }

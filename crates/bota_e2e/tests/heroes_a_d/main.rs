@@ -26,3 +26,4 @@ mod dawnbreaker;
 mod dazzle;
 mod death_prophet;
 mod disruptor;
+mod support;

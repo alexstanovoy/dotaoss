@@ -1,505 +1,340 @@
 //! End-to-end causal tests for Bloodseeker.
 
 use bota_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, StatusFlags,
-    TalentSlot,
+    AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, Inflictor, ItemId,
+    StatusFlags, TalentSlot,
 };
-use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, east, ms, offset, secs};
+use bota_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, east, ms, secs};
+
+use super::support::{ab_dmg, cast_on_hits, duel, fx, vs_pudge, wait_ab_hits};
+
+fn bs(dx: i32, lvl: u8, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    vs_pudge(HeroId::BLOODSEEKER, dx, lvl, skills)
+}
 
 #[test]
 fn bloodseeker_base_stats_sanguivore_kill_and_nearby_assist_heal_and_break() {
-    let (mut s, [bs, foe, ally]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BLOODSEEKER).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 140)),
-            SeatSpec::radiant(HeroId::SVEN).at(east(ARENA_WEST, 1200)),
-        ])
-        .build();
-
-    let s1 = s.view(bs);
-    assert_eq!(s1.max_hp, 680);
-    assert_eq!(s1.max_mana, 279);
-    assert_eq!(s1.attack_damage_min, 59);
-    assert_eq!(s1.attack_damage_max - s1.attack_damage_min, 6);
-    assert_eq!(s1.move_speed, Fixed::from_int(290));
-    assert_eq!(s1.attack_range, Fixed::from_int(150));
+    let (mut s, [b, foe, ally]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER),
+        Seat::dire(HeroId::PUDGE).east(140),
+        Seat::rad(HeroId::SVEN).east(1200),
+    ])
+    .build();
+    let v = s.view(b);
+    assert_eq!(
+        (
+            v.max_hp,
+            v.max_mana,
+            v.attack_damage_min,
+            v.attack_damage_max - v.attack_damage_min,
+            v.move_speed,
+            v.attack_range
+        ),
+        (680, 279, 59, 6, fx(290), fx(150))
+    );
 
     // L10R (+200 HP) and L20L (+15 Agility).
-    s.hero(bs).level(20);
-    let (hp0, agi0) = (s.view(bs).max_hp, s.view(bs).attributes.agility);
-    s.hero(bs).talent(TalentSlot(1)).talent(TalentSlot(4));
-    assert_eq!(s.view(bs).max_hp, hp0 + 200);
-    assert_eq!(s.view(bs).attributes.agility, agi0 + Fixed::from_int(15));
+    s.hero(b).level(20);
+    let (hp0, agi0) = (s.view(b).max_hp, s.view(b).attributes.agility);
+    s.hero(b).talent(TalentSlot(1)).talent(TalentSlot(4));
+    assert_eq!(
+        (s.view(b).max_hp, s.view(b).attributes.agility),
+        (hp0 + 200, agi0 + fx(15))
+    );
 
-    // Sanguivore heals Bloodseeker on killing an enemy hero (30 + 30% of victim max HP at L20).
-    let foe_max = s.view(foe).max_hp;
-    s.set_hp(bs, 200);
+    // Sanguivore heals 30 + 30% victim max HP on hero kill.
+    let fmax = s.view(foe).max_hp;
+    s.set_hp(b, 200);
     s.set_hp(foe, 1);
     s.hero(foe).hold();
-    let hp_before = s.view(bs).hp;
-    s.hero(bs).attack(foe);
-    s.wait_for_death(foe, secs(2.0));
-    let expected_heal = 30 + foe_max * 30 / 100;
-    assert!(
-        (s.view(bs).hp - hp_before - expected_heal).abs() <= 15,
-        "Sanguivore hero kill heal ~{expected_heal}, got delta {}",
-        s.view(bs).hp - hp_before
-    );
+    let hp_pre = s.view(b).hp;
+    s.hero(b).attack(foe);
+    s.wait_death(foe);
+    let exp = 30 + fmax * 30 / 100;
+    assert!((s.view(b).hp - hp_pre - exp).abs() <= 15);
 
     // Break disables Sanguivore kill healing.
-    let (mut s2, [bs2, foe2, _breaker]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BLOODSEEKER).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 130)),
-            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 900)),
-        ])
-        .build();
-    s2.hero(bs2).hold();
-    s2.hero(foe2).hold();
-    s2.apply_silver_edge_break(bs2);
-    s2.set_hp(bs2, 200);
-    s2.set_hp(foe2, 1);
-    let hp_b = s2.view(bs2).hp;
-    s2.hero(bs2).attack(foe2);
-    s2.wait_for_death(foe2, secs(2.0));
-    assert!(
-        s2.view(bs2).hp - hp_b < 15,
-        "Broken Sanguivore must not heal on kill: delta={}",
-        s2.view(bs2).hp - hp_b
-    );
+    let (mut s2, [b2, f2, _]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER).held(),
+        Seat::dire(HeroId::PUDGE).east(130).held(),
+        Seat::dire(HeroId::SVEN).east(900),
+    ])
+    .build();
+    s2.break_passives(b2, secs(4.0));
+    s2.set_hp(b2, 200);
+    s2.set_hp(f2, 1);
+    let hpb = s2.view(b2).hp;
+    s2.hero(b2).attack(f2);
+    s2.wait_death(f2);
+    assert!(s2.view(b2).hp - hpb < 15);
 
-    // Nearby enemy hero death within 300u killed by ally grants half Sanguivore heal.
+    // Nearby ally kill within 300u grants half Sanguivore heal.
     s.hero(foe)
         .respawn()
-        .at(east(ARENA_WEST, 200))
-        .control(foe, bota_proto::ControlKind::Disarm, secs(30.0))
+        .at(arena_east(200))
+        .control(foe, ControlKind::Disarm, secs(30.0))
         .hold();
-    s.hero(bs).at(ARENA_WEST).hold();
-    s.set_hp(bs, 200);
+    s.hero(b).at(ARENA_WEST).hold();
+    s.set_hp(b, 200);
     s.set_hp(foe, 1);
-    let m_assist = s.checkpoint();
-    s.hero(ally).at(east(ARENA_WEST, 280)).attack(foe);
-    s.wait_for_death(foe, secs(2.0));
-    let expected_half = expected_heal / 2;
-    let assist_heal = s.healed_on_by(bs, bs, Inflictor::Ability(Ab::SANGUIVORE), m_assist);
-    assert!(
-        (assist_heal - expected_half).abs() <= 5,
-        "Nearby assist grants half Sanguivore heal ~{expected_half}, got {assist_heal}"
-    );
+    let m = s.checkpoint();
+    s.hero(ally).at(arena_east(280)).attack(foe);
+    s.wait_death(foe);
+    assert!((s.healed_on_by(b, b, Inflictor::Ability(Ab::SANGUIVORE), m) - exp / 2).abs() <= 5);
 }
 
 #[test]
 fn bloodseeker_bloodrage_stats_nonlethal_drain_shard_and_talents() {
-    let (mut s, [bs, foe]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::PUDGE, 150);
-    s.hero(bs)
-        .level(15)
-        .learn(Ab::BLOODRAGE, 4)
-        .item(ItemId::DAGON)
-        .hold();
-    s.hero(foe).item(ItemId::HEART).hold();
+    let (mut s, [b, foe]) = bs(150, 15, &[(Ab::BLOODRAGE, 4)]);
+    s.hero(b).item(ItemId::DAGON);
+    s.hero(foe).item(ItemId::HEART);
+    let as0 = s.view(b).attack_speed;
+    let d0 = s
+        .hero(b)
+        .use_item_on(ItemId::DAGON, foe)
+        .until_hit_on(foe)
+        .damage_on(foe);
 
-    let base_as = s.view(bs).attack_speed;
-    let m0 = s.checkpoint();
-    s.hero(bs).use_item_on(ItemId::DAGON, foe);
-    s.wait_until(secs(1.0), "baseline Dagon lands", |s| {
-        s.events_for(bs)
-            .since(m0)
-            .damaged(foe)
-            .by(Inflictor::Item(ItemId::DAGON))
-            .total()
-            > 0
-    });
-    let dagon_base = s
-        .events_for(bs)
-        .since(m0)
-        .damaged(foe)
-        .by(Inflictor::Item(ItemId::DAGON))
-        .total();
-
-    s.hero(bs)
+    s.hero(b)
         .refresh_hero(true, true)
         .cast(Ab::BLOODRAGE)
         .until_cast();
-    assert!(s.view(bs).has_effect(Ef::BLOODRAGE));
-    assert_eq!(s.view(bs).attack_speed, base_as + 130);
-    let m1 = s.checkpoint();
-    s.hero(bs).use_item_on(ItemId::DAGON, foe);
-    s.wait_until(secs(1.0), "Bloodrage-amped Dagon lands", |s| {
-        s.events_for(bs)
-            .since(m1)
-            .damaged(foe)
-            .by(Inflictor::Item(ItemId::DAGON))
-            .total()
-            > 0
-    });
-    let dagon_amped = s
-        .events_for(bs)
-        .since(m1)
-        .damaged(foe)
-        .by(Inflictor::Item(ItemId::DAGON))
-        .total();
-    assert!(
-        dagon_amped > dagon_base + dagon_base * 18 / 100,
-        "Bloodrage +24% spell amp boosts Dagon: base={dagon_base}, amped={dagon_amped}"
-    );
+    s.expect_effect(b, Ef::BLOODRAGE);
+    assert_eq!(s.view(b).attack_speed, as0 + 130);
+    let d1 = s
+        .hero(b)
+        .use_item_on(ItemId::DAGON, foe)
+        .until_hit_on(foe)
+        .damage_on(foe);
+    assert!(d1 > d0 + d0 * 18 / 100);
 
-    // Non-lethal HP drain: at 5 HP with foe away, advancing 3s never kills Bloodseeker.
-    s.hero(foe).at(east(ARENA_WEST, 2000)).hold();
-    s.set_hp(bs, 5);
+    // Non-lethal HP drain & basic dispellable by enemy Eul's.
+    s.hero(foe).at(arena_east(2000)).hold();
+    s.set_hp(b, 5);
     s.advance(secs(3.0));
-    assert!(s.is_alive(bs), "Bloodrage drain is non-lethal");
-    assert!(s.view(bs).hp >= 1);
+    assert!(s.is_alive(b) && s.view(b).hp >= 1);
 
-    // Basic dispellable (enemy Eul's Cyclone dispels buffs; restore HP first so Eul's 50 landing damage is non-lethal).
-    s.hero(bs).set_pools(100, 100);
+    s.hero(b).set_pools(100, 100);
     s.hero(foe)
-        .at(east(ARENA_WEST, 250))
+        .at(arena_east(250))
         .item(ItemId::CYCLONE)
-        .use_item_on(ItemId::CYCLONE, bs);
-    s.wait_for_effect_end(bs, Ef::BLOODRAGE, secs(1.0));
-    s.wait_for_effect_end(bs, Ef::CYCLONE, secs(3.5));
+        .use_item_on(ItemId::CYCLONE, b);
+    s.wait_effect_end(b, Ef::BLOODRAGE);
+    s.wait_effect_end(b, Ef::CYCLONE);
 
-    // L10L (+30 AS -> +160 AS) and L15R (-0.7% drain).
-    s.hero(bs)
+    // L10L (+30 AS -> +160) & L15R (-0.7% drain) & Shard (bonus Pure dmg without healing).
+    s.hero(b)
         .talent(TalentSlot(0))
         .talent(TalentSlot(3))
         .refresh_hero(true, true)
         .cast(Ab::BLOODRAGE)
         .until_cast();
-    assert_eq!(s.view(bs).attack_speed, base_as + 160);
-
-    // Shard (7.42a): adds 1.5% target max HP Pure damage on attack WITHOUT healing Bloodseeker.
-    s.hero(bs).shard();
-    s.set_hp(bs, 300);
-    s.hero(foe)
-        .at(east(ARENA_WEST, 130))
-        .set_pools(100, 100)
-        .hold();
-    let hp_pre = s.view(bs).hp;
-    let ms = s.checkpoint();
-    s.hero(bs).attack(foe);
-    s.wait_until(secs(2.0), "Shard Bloodrage attack lands", |s| {
-        s.events_for(bs)
-            .since(ms)
-            .damaged(foe)
-            .by_source_seat(bs)
-            .by_attack()
-            .total()
-            > 0
-    });
-    s.hero(bs).hold();
+    assert_eq!(s.view(b).attack_speed, as0 + 160);
+    s.hero(b).shard();
+    s.set_hp(b, 300);
+    s.hero(foe).at(arena_east(130)).set_pools(100, 100).hold();
+    let (hp0, m) = (s.view(b).hp, s.checkpoint());
+    s.hero(b).attack(foe).until_hit_on(foe);
+    s.hero(b).hold();
     assert!(
-        s.events_for(bs)
-            .since(ms)
+        s.events_for(b)
+            .since(m)
             .damaged(foe)
             .kind(DamageKind::Pure)
             .total()
-            > 0,
-        "Bloodrage Shard deals bonus Pure damage on attack"
+            > 0
     );
     assert_eq!(
-        s.healed_on_by(bs, bs, Inflictor::Ability(Ab::BLOODRAGE), ms),
-        0,
-        "7.42a Bloodrage Shard must NOT heal Bloodseeker"
+        s.healed_on_by(b, b, Inflictor::Ability(Ab::BLOODRAGE), m),
+        0
     );
-    assert!(s.view(bs).hp <= hp_pre + 10);
+    assert!(s.view(b).hp <= hp0 + 10);
 }
 
 #[test]
 fn bloodseeker_blood_rite_delay_pure_damage_silence_bkb_and_talents() {
-    let (mut s, [bs, foe]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::PUDGE, 1000);
-    s.hero(bs).level(25).learn(Ab::BLOOD_RITE, 4).hold();
-    s.hero(foe).hold();
-    let foe_pos = s.view(foe).pos;
-
+    let (mut s, [b, foe]) = bs(1000, 25, &[(Ab::BLOOD_RITE, 4)]);
+    let fpos = s.view(foe).pos;
     let m1 = s.checkpoint();
-    s.hero(bs).cast_on(Ab::BLOOD_RITE, foe_pos).until_cast();
+    s.hero(b).cast_on(Ab::BLOOD_RITE, fpos).until_cast();
     s.advance(secs(1.2));
-    assert_eq!(
-        s.events_for(bs)
-            .since(m1)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::BLOOD_RITE))
-            .total(),
-        0,
-        "no Blood Rite damage halfway through delay"
-    );
+    assert_eq!(ab_dmg(&s, b, m1, foe, Ab::BLOOD_RITE), 0);
     assert!(!s.view(foe).is_silenced());
-
-    s.wait_until(secs(2.5), "Blood Rite triggers", |s| {
-        s.events_for(bs)
-            .since(m1)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::BLOOD_RITE))
-            .total()
-            > 0
-    });
     assert_eq!(
-        s.events_for(bs)
-            .since(m1)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::BLOOD_RITE))
-            .total(),
-        265
+        wait_ab_hits(&mut s, b, m1, foe, Ab::BLOOD_RITE, secs(2.5)),
+        [265]
     );
     assert!(s.view(foe).is_silenced());
 
-    // Basic dispel removes Silence.
-    s.hero(foe)
-        .item(ItemId::LOTUS_ORB)
-        .use_item_on(ItemId::LOTUS_ORB, foe);
-    s.wait_for_status_end(foe, StatusFlags::SILENCED, secs(1.0));
+    s.activate_lotus(foe);
+    s.wait_status_end(foe, StatusFlags::SILENCED);
 
-    // Debuff Immunity (BKB) blocks both non-piercing Pure damage and Silence.
-    s.hero(bs).refresh_hero(true, true);
-    s.hero(foe)
-        .set_pools(100, 100)
-        .item("item_black_king_bar")
-        .use_item("item_black_king_bar");
-    let m2 = s.checkpoint();
-    s.hero(bs).cast_on(Ab::BLOOD_RITE, foe_pos).until_cast();
+    // BKB blocks non-piercing Pure damage & Silence.
+    s.hero(b).refresh_hero(true, true);
+    s.hero(foe).set_pools(100, 100);
+    s.activate_bkb(foe);
+    let mb = s.checkpoint();
+    s.hero(b).cast_on(Ab::BLOOD_RITE, fpos).until_cast();
     s.advance(secs(3.2));
-    assert_eq!(
-        s.events_for(bs)
-            .since(m2)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::BLOOD_RITE))
-            .total(),
-        0,
-        "BKB blocks Blood Rite Pure damage"
-    );
+    assert_eq!(ab_dmg(&s, b, mb, foe, Ab::BLOOD_RITE), 0);
     assert!(!s.view(foe).is_silenced());
 
-    // L15L (+100 damage -> 365) + L25R (+3s silence -> 9s).
-    s.wait_for_status_end(foe, StatusFlags::DEBUFF_IMMUNE, secs(8.0));
-    s.hero(bs)
+    // L15L (+100 dmg -> 365) + L25R (+3s silence -> 9s).
+    s.wait_status_end(foe, StatusFlags::DEBUFF_IMMUNE);
+    s.hero(b)
         .talent(TalentSlot(2))
         .talent(TalentSlot(7))
         .refresh_hero(true, true);
-    let m3 = s.checkpoint();
-    s.hero(bs).cast_on(Ab::BLOOD_RITE, foe_pos).until_cast();
-    s.wait_until(secs(3.5), "talented Blood Rite triggers", |s| {
-        s.events_for(bs)
-            .since(m3)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::BLOOD_RITE))
-            .total()
-            > 0
-    });
     assert_eq!(
-        s.events_for(bs)
-            .since(m3)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::BLOOD_RITE))
-            .total(),
-        365
+        s.hero(b)
+            .cast_on(Ab::BLOOD_RITE, fpos)
+            .until_hit_on(foe)
+            .amounts_on(foe),
+        [365]
     );
     assert!(s.view(foe).is_silenced());
-    let sil_dur = s.ticks_to_dur(
-        s.view(foe)
-            .effect(Ef::SILENCED)
-            .expect("silenced")
-            .ticks_total
-            .expect("timed"),
-    );
     assert!(
-        (sil_dur.as_secs_f64() - 9.0).abs() < 0.2,
-        "L25R extends Blood Rite silence to 9s, got {sil_dur:?}"
+        (s.view(foe)
+            .effect_duration(Ef::SILENCED)
+            .unwrap()
+            .as_secs_f64()
+            - 9.0)
+            .abs()
+            < 0.2
     );
 }
 
 #[test]
 fn bloodseeker_thirst_scaling_uncapped_speed_vision_linger_and_break() {
-    let (mut s, [bs, foe, bystander]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BLOODSEEKER).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 1200)),
-            SeatSpec::dire(HeroId::SVEN).at(east(ARENA_WEST, 1250)),
-        ])
-        .build();
-    s.hero(bs)
-        .level(25)
-        .learn(Ab::THIRST, 4)
-        .item(ItemId::TRAVEL_BOOTS_2)
-        .talent(TalentSlot(6))
-        .hold();
-    s.hero(foe).hold();
-    s.hero(bystander).hold();
+    let (mut s, [b, foe, byst]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER)
+            .level(25)
+            .learn(Ab::THIRST, 4)
+            .item(ItemId::TRAVEL_BOOTS_2)
+            .talent(TalentSlot(6))
+            .held(),
+        Seat::dire(HeroId::PUDGE).east(1200).held(),
+        Seat::dire(HeroId::SVEN).east(1250).held(),
+    ])
+    .build();
     s.advance(ms(100));
-    let full_hp_ms = s.view(bs).move_speed;
-    assert!(!s.view(bs).has_effect(Ef::BLOODSEEKER_THIRST_SPEED));
+    let ms0 = s.view(b).move_speed;
+    s.expect_no_effect(b, Ef::BLOODSEEKER_THIRST_SPEED);
 
-    // Drop foe to 20% HP -> max Thirst (+51% MS, uncapped > 550!) + Thirst vision.
-    let foe_max = s.view(foe).max_hp;
-    s.set_hp(foe, foe_max * 20 / 100);
-    s.advance(ms(150));
-    assert!(s.view(bs).has_effect(Ef::BLOODSEEKER_THIRST_SPEED));
-    assert!(s.view(foe).has_effect(Ef::BLOODSEEKER_THIRST_VISION));
-    let thirst_ms = s.view(bs).move_speed;
-    assert_eq!(thirst_ms, full_hp_ms.mul_ratio(151, 100));
-    assert!(thirst_ms > Fixed::from_int(550));
+    let fmax = s.view(foe).max_hp;
+    s.set_hp(foe, fmax * 20 / 100);
+    s.wait_effect(b, Ef::BLOODSEEKER_THIRST_SPEED);
+    s.expect_effect(foe, Ef::BLOODSEEKER_THIRST_VISION);
+    let ms1 = s.view(b).move_speed;
+    assert!(ms1 == ms0.mul_ratio(151, 100) && ms1 > fx(550));
 
-    // Target-local true sight reveal: under fog with both foe and adjacent bystander invisible,
-    // Radiant sees the low-HP foe but NOT the adjacent invisible bystander.
+    // Reveals marked invisible foe through fog, NOT adjacent invisible bystander.
     s.all_vision(false);
-    s.hero(bs).at(east(ARENA_WEST, -2500)).hold();
-    s.hero(foe)
-        .item(ItemId::SHADOW_BLADE)
-        .use_item(ItemId::SHADOW_BLADE);
-    s.hero(bystander)
-        .item(ItemId::SHADOW_BLADE)
-        .use_item(ItemId::SHADOW_BLADE);
-    s.wait_until(secs(1.5), "both Dire heroes invisible", |s| {
-        s.view(foe).is_invisible() && s.view(bystander).is_invisible()
+    s.hero(b).at(arena_east(-2500)).hold();
+    for seat in [foe, byst] {
+        s.hero(seat)
+            .item(ItemId::SHADOW_BLADE)
+            .use_item(ItemId::SHADOW_BLADE);
+    }
+    s.wait_until(secs(1.5), "both invisible", |s| {
+        s.view(foe).is_invisible() && s.view(byst).is_invisible()
     });
-    assert!(
-        s.view_of(bs).seat_hero(foe).is_some(),
-        "Thirst must reveal marked invisible foe through fog"
-    );
-    assert!(
-        s.view_of(bs).seat_hero(bystander).is_none(),
-        "Thirst must NOT reveal adjacent invisible enemy"
-    );
+    assert!(s.view_of(b).seat_hero(foe).is_some() && s.view_of(b).seat_hero(byst).is_none());
 
-    // Break suppresses Thirst speed AND clears Thirst vision.
+    // Break suppresses Thirst speed & vision; killing enemy triggers 4s linger after Break ends.
     s.all_vision(true);
-    s.hero(bs).at(ARENA_WEST).hold();
-    s.apply_silver_edge_break(bs);
-    s.advance(ms(150));
-    assert!(!s.view(bs).has_effect(Ef::BLOODSEEKER_THIRST_SPEED));
-    assert!(!s.view(foe).has_effect(Ef::BLOODSEEKER_THIRST_VISION));
+    s.hero(b).at(ARENA_WEST).hold();
+    s.break_passives(b, secs(4.0));
+    s.wait_effect_end(b, Ef::BLOODSEEKER_THIRST_SPEED);
+    s.expect_no_effect(foe, Ef::BLOODSEEKER_THIRST_VISION);
 
-    // After Break ends, killing the enemy hero triggers 4s Thirst linger.
-    s.wait_for_status_end(bs, StatusFlags::BROKEN, secs(5.5));
+    s.wait_status_end(b, StatusFlags::BROKEN);
     s.set_hp(foe, 1);
-    let __v1 = s.view(foe).pos;
-    s.hero(bs).at(east(__v1, -120)).attack(foe);
-    s.wait_for_death(foe, secs(2.0));
+    let fpos = s.view(foe).pos;
+    s.hero(b).at(east(fpos, -120)).attack(foe);
+    s.wait_death(foe);
     s.advance(secs(0.5));
-    assert!(
-        s.view(bs).has_effect(Ef::BLOODSEEKER_THIRST_SPEED),
-        "Thirst lingers for 4s after hero kill"
-    );
+    s.expect_effect(b, Ef::BLOODSEEKER_THIRST_SPEED);
 }
 
 #[test]
-fn bloodseeker_rupture_initial_movement_cap_bkb_linkens_scepter_talent_and_teardown() {
-    let (mut s, [bs, foe, ally_dire]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::BLOODSEEKER).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 700)),
-            SeatSpec::dire(HeroId::ABADDON).at(offset(ARENA_WEST, 700, 200)),
-        ])
-        .build();
-    s.hero(bs).level(20).learn(Ab::RUPTURE, 3).hold();
-    s.hero(ally_dire)
-        .level(7)
-        .learn(Ab::APHOTIC_SHIELD, 4)
-        .hold();
-    s.hero(foe)
-        .item("item_black_king_bar")
-        .use_item("item_black_king_bar")
-        .until_completed()
-        .hold();
+fn bloodseeker_rupture_pierces_bkb_damages_movement_caps_jump_and_is_undispellable() {
+    let (mut s, [b, foe, dire_ab]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER)
+            .level(20)
+            .learn(Ab::RUPTURE, 3)
+            .held(),
+        Seat::dire(HeroId::PUDGE).east(700).held(),
+        Seat::dire(HeroId::ABADDON)
+            .offset(700, 200)
+            .level(7)
+            .learn(Ab::APHOTIC_SHIELD, 4)
+            .held(),
+    ])
+    .build();
+    s.activate_bkb(foe);
+    s.hero(foe).hold();
 
-    // Pierces BKB: deals 10% initial current HP Pure damage + undispellable Rupture.
     let hp0 = s.view(foe).hp;
-    let m0 = s.checkpoint();
-    s.hero(bs).cast_on(Ab::RUPTURE, foe).until_cast();
     assert_eq!(
-        s.events_for(bs)
-            .since(m0)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::RUPTURE))
-            .total(),
-        hp0 * 10 / 100
+        cast_on_hits(&mut s, b, Ab::RUPTURE, foe, foe),
+        [hp0 * 10 / 100]
     );
-    assert!(s.view(foe).has_effect(Ef::BLOODSEEKER_RUPTURE));
+    s.expect_effect(foe, Ef::BLOODSEEKER_RUPTURE);
 
-    // Moving 200u deals 55% = 110 Pure on next Rupture beat; >1300u teleport deals 0.
-    let p0 = s.view(foe).pos;
-    let m1 = s.checkpoint();
+    // 200u move -> 110 Pure; >1300u jump -> 0.
+    let (p0, m1) = (s.view(foe).pos, s.checkpoint());
     s.hero(foe).at(east(p0, 200));
     s.advance(secs(0.35));
-    assert_eq!(
-        s.events_for(bs)
-            .since(m1)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::RUPTURE))
-            .total(),
-        110
-    );
-    let m2 = s.checkpoint();
-    let __v1 = s.view(foe).pos;
-    s.hero(foe).at(east(__v1, 2000));
-    s.advance(secs(0.35));
-    assert_eq!(
-        s.events_for(bs)
-            .since(m2)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::RUPTURE))
-            .total(),
-        0,
-        "Rupture >1300u jump deals 0 movement damage"
-    );
+    assert_eq!(ab_dmg(&s, b, m1, foe, Ab::RUPTURE), 110);
 
-    // Undispellable even by Strong Dispel (Aphotic Shield) once BKB ends.
-    s.wait_for_status_end(foe, StatusFlags::DEBUFF_IMMUNE, secs(10.0));
-    s.hero(foe)
-        .at(east(ARENA_WEST, 700))
-        .set_pools(100, 100)
-        .hold();
-    s.hero(bs)
+    let (p1, m2) = (s.view(foe).pos, s.checkpoint());
+    s.hero(foe).at(east(p1, 2000));
+    s.advance(secs(0.35));
+    assert_eq!(ab_dmg(&s, b, m2, foe, Ab::RUPTURE), 0);
+
+    // Undispellable by Strong Dispel (Aphotic Shield).
+    s.wait_status_end(foe, StatusFlags::DEBUFF_IMMUNE);
+    s.hero(foe).at(arena_east(700)).set_pools(100, 100).hold();
+    s.hero(b)
         .refresh_hero(true, true)
         .cast_on(Ab::RUPTURE, foe)
         .until_cast();
-    s.hero(ally_dire)
+    s.hero(dire_ab)
         .cast_on(Ab::APHOTIC_SHIELD, foe)
         .until_cast();
-    assert!(s.view(foe).has_effect(Ef::BLOODSEEKER_RUPTURE));
+    s.expect_effect(foe, Ef::BLOODSEEKER_RUPTURE);
+}
 
-    // Linken's Sphere blocks Rupture.
-    let (mut s2, [bs2, foe2]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::PUDGE, 600);
-    s2.hero(bs2).level(18).learn(Ab::RUPTURE, 3);
-    s2.hero(foe2).item(ItemId::LINKENS_SPHERE);
-    s2.hero(bs2).cast_on(Ab::RUPTURE, foe2).until_cast();
-    assert!(!s2.view(foe2).has_effect(Ef::BLOODSEEKER_RUPTURE));
+#[test]
+fn bloodseeker_rupture_is_blocked_by_linkens_sphere() {
+    let (mut s, [b, foe]) = bs(600, 18, &[(Ab::RUPTURE, 3)]);
+    s.hero(foe).item(ItemId::LINKENS_SPHERE);
+    s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
+    s.expect_no_effect(foe, Ef::BLOODSEEKER_RUPTURE);
+}
 
-    // Scepter grants 2 charges + L20R (+400 cast range: 800 -> 1200 verified causally from 1100u) + ResetHero teardown.
-    let (mut s3, [bs3, foe3]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::PUDGE, 1100);
-    s3.hero(bs3).level(20).learn(Ab::RUPTURE, 3).hold();
-    s3.hero(foe3).hold();
-    s3.hero(bs3).cast_on(Ab::RUPTURE, foe3).until_cast();
-    assert!(
-        s3.view(bs3).pos.x > ARENA_WEST.x,
-        "without L20R talent, BS walks closer from 1100u"
-    );
-    s3.hero(bs3)
+#[test]
+fn bloodseeker_rupture_scepter_charges_l20_range_and_reset_teardown() {
+    let (mut s, [b, foe]) = bs(1100, 20, &[(Ab::RUPTURE, 3)]);
+    s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
+    assert!(s.view(b).pos.x > ARENA_WEST.x);
+
+    s.hero(b)
         .at(ARENA_WEST)
         .talent(TalentSlot(5))
         .scepter()
         .refresh_hero(true, true)
         .hold();
-    s3.hero(foe3)
-        .at(east(ARENA_WEST, 1100))
-        .set_pools(100, 100)
-        .hold();
-    assert_eq!(s3.view(bs3).ability(Ab::RUPTURE).charges, 2);
-    s3.hero(bs3).cast_on(Ab::RUPTURE, foe3).until_cast();
-    assert_eq!(
-        s3.view(bs3).pos,
-        ARENA_WEST,
-        "with L20R +400 range (1200u), BS casts from 1100u without moving"
-    );
-    assert!(s3.view(foe3).has_effect(Ef::BLOODSEEKER_RUPTURE));
-    s3.advance(ms(300));
-    s3.hero(bs3).cast_on(Ab::RUPTURE, foe3).until_cast();
-    assert!(s3.view(foe3).has_effect(Ef::BLOODSEEKER_RUPTURE));
-    s3.hero(bs3).reset_hero();
+    s.hero(foe).at(arena_east(1100)).set_pools(100, 100).hold();
+    assert_eq!(s.view(b).ability(Ab::RUPTURE).charges, 2);
+    s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
+    assert_eq!(s.view(b).pos, ARENA_WEST);
+    s.expect_effect(foe, Ef::BLOODSEEKER_RUPTURE);
+    s.advance(ms(300));
+    s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
+    s.expect_effect(foe, Ef::BLOODSEEKER_RUPTURE);
+    s.hero(b).reset_hero();
 }
 
 #[test]
@@ -509,147 +344,95 @@ fn bloodseeker_bloodrage_unamplified_hp_drain_and_no_magic_stick_proc() {
             .unwrap()
             .procs_magic_stick
     );
-    let (mut s, [bs, foe]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::PUDGE, 600);
-    s.hero(bs)
-        .level(25)
-        .learn(Ab::BLOODRAGE, 4)
-        .item(ItemId::KAYA)
-        .set_pools(100, 100)
-        .hold();
-    s.hero(foe).item(ItemId::MAGIC_STICK).hold();
-
-    let max_hp = s.view(bs).max_hp;
-    let regen = s.view(bs).hp_regen;
-    s.hero(bs).cast(Ab::BLOODRAGE).until_cast();
+    let (mut s, [b, foe]) = bs(600, 25, &[(Ab::BLOODRAGE, 4)]);
+    s.hero(b).item(ItemId::KAYA).set_pools(100, 100);
+    s.hero(foe).item(ItemId::MAGIC_STICK);
+    let (max_hp, reg) = (s.view(b).max_hp, s.view(b).hp_regen);
+    s.hero(b).cast(Ab::BLOODRAGE).until_cast();
     assert_eq!(
         s.view(foe).item(ItemId::MAGIC_STICK).charges.unwrap_or(0),
-        0,
-        "Bloodrage must not proc Magic Stick"
+        0
     );
 
-    let hp_start = s.view(bs).hp;
+    let hp0 = s.view(b).hp;
     s.advance(secs(2.0));
-    // Unamplified 1.2%/s over 2.0s = 2.4% of max_hp, offset by 2.0s of hp_regen.
-    let expected_drain = max_hp * 24 / 1000;
-    let expected_regen = (regen * Fixed::from_int(2)).to_int();
-    let expected_hp = hp_start - expected_drain + expected_regen;
-    assert!(
-        (s.view(bs).hp - expected_hp).abs() <= 4,
-        "Bloodrage drain must be unamplified 1.2%/s: got {}, expected ~{expected_hp}",
-        s.view(bs).hp
-    );
+    let exp = hp0 - max_hp * 24 / 1000 + (reg * fx(2)).to_int();
+    assert!((s.view(b).hp - exp).abs() <= 4);
 }
 
 #[test]
-fn bloodseeker_rupture_lotus_single_reflection_and_scepter_charge_safety() {
-    // 1. Scepter foe with Lotus reflects Rupture ONCE using caster's no-Scepter 10% rate.
-    let (mut s, [bs, foe]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::PUDGE, 700);
-    s.hero(bs).level(18).learn(Ab::RUPTURE, 3).hold();
-    s.hero(foe)
-        .scepter()
-        .item(ItemId::LOTUS_ORB)
-        .use_item_on(ItemId::LOTUS_ORB, foe)
-        .until_completed()
-        .hold();
-    let bs_hp0 = s.view(bs).hp;
-    let mark = s.checkpoint();
-    s.hero(bs).cast_on(Ab::RUPTURE, foe).until_cast();
-    assert!(s.view(foe).has_effect(Ef::BLOODSEEKER_RUPTURE));
-    assert!(s.view(bs).has_effect(Ef::BLOODSEEKER_RUPTURE));
+fn bloodseeker_rupture_lotus_reflects_once_at_casters_rate() {
+    let (mut s, [b, foe]) = bs(700, 18, &[(Ab::RUPTURE, 3)]);
+    s.hero(foe).scepter();
+    s.activate_lotus(foe);
+    s.hero(foe).hold();
+    let hp0 = s.view(b).hp;
     assert_eq!(
-        s.events_for(bs)
-            .since(mark)
-            .damaged(bs)
-            .by(Inflictor::Ability(Ab::RUPTURE))
-            .total(),
-        bs_hp0 * 10 / 100
+        cast_on_hits(&mut s, b, Ab::RUPTURE, foe, b),
+        [hp0 * 10 / 100]
     );
+    s.expect_effect(foe, Ef::BLOODSEEKER_RUPTURE);
+    s.expect_effect(b, Ef::BLOODSEEKER_RUPTURE);
+}
 
-    // 2. Caster's Linken's blocks the single Lotus reflection.
-    let (mut s2, [bs2, foe2]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::PUDGE, 700);
-    s2.hero(bs2)
-        .level(18)
-        .learn(Ab::RUPTURE, 3)
-        .item(ItemId::LINKENS_SPHERE);
-    s2.hero(foe2)
-        .item(ItemId::LOTUS_ORB)
-        .use_item_on(ItemId::LOTUS_ORB, foe2);
-    s2.hero(bs2).cast_on(Ab::RUPTURE, foe2).until_cast();
-    assert!(s2.view(foe2).has_effect(Ef::BLOODSEEKER_RUPTURE));
-    assert!(!s2.view(bs2).has_effect(Ef::BLOODSEEKER_RUPTURE));
+#[test]
+fn bloodseeker_rupture_linkens_blocks_lotus_reflection() {
+    let (mut s, [b, foe]) = bs(700, 18, &[(Ab::RUPTURE, 3)]);
+    s.hero(b).item(ItemId::LINKENS_SPHERE);
+    s.activate_lotus(foe);
+    s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
+    s.expect_effect(foe, Ef::BLOODSEEKER_RUPTURE);
+    s.expect_no_effect(b, Ef::BLOODSEEKER_RUPTURE);
+}
 
-    // 3. Scepter Bloodseeker casting into Linken's spends 1 charge, 2nd charge immediately lands.
-    let (mut s3, [bs3, foe3]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::PUDGE, 700);
-    s3.hero(bs3)
-        .level(18)
-        .learn(Ab::RUPTURE, 3)
-        .scepter()
-        .refresh_hero(true, true);
-    s3.hero(foe3).item(ItemId::LINKENS_SPHERE);
-    s3.hero(bs3).cast_on(Ab::RUPTURE, foe3).until_cast();
-    assert!(!s3.view(foe3).has_effect(Ef::BLOODSEEKER_RUPTURE));
-    s3.advance(ms(300));
-    s3.hero(bs3).cast_on(Ab::RUPTURE, foe3).until_cast();
-    assert!(s3.view(foe3).has_effect(Ef::BLOODSEEKER_RUPTURE));
+#[test]
+fn bloodseeker_rupture_scepter_spends_one_charge_into_linkens_then_lands() {
+    let (mut s, [b, foe]) = bs(700, 18, &[(Ab::RUPTURE, 3)]);
+    s.hero(b).scepter().refresh_hero(true, true);
+    s.hero(foe).item(ItemId::LINKENS_SPHERE);
+    s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
+    s.expect_no_effect(foe, Ef::BLOODSEEKER_RUPTURE);
+    s.advance(ms(300));
+    s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
+    s.expect_effect(foe, Ef::BLOODSEEKER_RUPTURE);
 }
 
 #[test]
 fn thirst_updates_move_speed_on_application_and_removal() {
-    let (mut s, [bs, foe]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::PUDGE, 1200);
-    s.hero(bs).level(15).learn(Ab::THIRST, 4).hold();
-    s.hero(foe).hold();
-    let base = s.view(bs).move_speed;
-    let foe_max = s.view(foe).max_hp;
-
-    s.set_hp(foe, foe_max / 5);
-    s.advance(ms(150));
-    assert_eq!(s.view(bs).move_speed, base.mul_ratio(136, 100));
-
+    let (mut s, [b, foe]) = bs(1200, 15, &[(Ab::THIRST, 4)]);
+    let (base, fmax) = (s.view(b).move_speed, s.view(foe).max_hp);
+    s.set_hp(foe, fmax / 5);
+    s.wait_effect(b, Ef::BLOODSEEKER_THIRST_SPEED);
+    assert_eq!(s.view(b).move_speed, base.mul_ratio(136, 100));
     s.hero(foe).set_pools(100, 100);
-    s.advance(ms(150));
-    assert_eq!(s.view(bs).move_speed, base);
+    s.wait_effect_end(b, Ef::BLOODSEEKER_THIRST_SPEED);
+    assert_eq!(s.view(b).move_speed, base);
 }
 
 #[test]
 fn blood_rite_and_nethertoxin_publish_ground_zones_to_viewers() {
-    use bota_proto::AbilityId;
-    use bota_proto::HeroId;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::TestServer;
-    use bota_testkit::east;
-    use bota_testkit::secs;
-
-    let (mut s, [bs, viper]) = TestServer::arena_duel_at(HeroId::BLOODSEEKER, HeroId::VIPER, 400);
-    s.hero(bs).learn(AbilityId::BLOOD_RITE, 1);
-    s.hero(viper).learn(AbilityId::NETHERTOXIN, 1);
-    let spot = east(ARENA_WEST, 200);
-    s.hero(bs).cast_on(AbilityId::BLOOD_RITE, spot);
-    s.hero(viper).cast_on(AbilityId::NETHERTOXIN, spot);
-    s.advance(secs(1.0));
-    let abilities: Vec<_> = s
-        .view_of(bs)
-        .ground_zones
-        .iter()
-        .map(|z| z.ability)
-        .collect();
-    assert!(
-        abilities.contains(&AbilityId::BLOOD_RITE) && abilities.contains(&AbilityId::NETHERTOXIN)
+    let (mut s, [b, viper]) = duel(
+        HeroId::BLOODSEEKER,
+        HeroId::VIPER,
+        400,
+        1,
+        &[(Ab::BLOOD_RITE, 1)],
     );
+    s.hero(viper).learn(Ab::NETHERTOXIN, 1);
+    let spot = arena_east(200);
+    s.hero(b).cast_on(Ab::BLOOD_RITE, spot);
+    s.hero(viper).cast_on(Ab::NETHERTOXIN, spot);
+    s.wait_until(secs(1.5), "both ground zones visible", |s| {
+        let z = &s.view_of(b).ground_zones;
+        z.iter().any(|g| g.ability == Ab::BLOOD_RITE)
+            && z.iter().any(|g| g.ability == Ab::NETHERTOXIN)
+    });
 }
 
-/// Local / heroes-01 H01-053: Bloodseeker Shard Bloodrage must NOT grant heal on attack
-/// (Dota 7.42a Shard deals 35 flat Pure damage only, 0 heal).
 #[test]
 fn bloodseeker_shard_bloodrage_does_not_heal_on_attack() {
-    use bota_proto::AbilityId;
-    use bota_proto::HeroId;
-    use bota_proto::ItemId;
-    use bota_testkit::Seat;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
     let sample = |attack: bool| {
-        let (mut s, [bs, axe]) = TestServer::arena([
+        let (mut s, [b, axe]) = TestServer::arena([
             Seat::rad(HeroId::BLOODSEEKER)
                 .level(13)
                 .max_abilities()
@@ -662,31 +445,19 @@ fn bloodseeker_shard_bloodrage_does_not_heal_on_attack() {
                 .items([ItemId::HEART; 2]),
         ])
         .build();
-
-        // Keep Axe from fighting back so Bloodseeker's HP changes only from Bloodrage drain vs Shard heal.
         s.hero(axe).stun_self(secs(4.0));
-        s.hero(bs).cast(AbilityId::BLOODRAGE).until_cast();
-        let before = s.view(bs).hp;
-        let mark = s.checkpoint();
+        s.hero(b).cast(Ab::BLOODRAGE).until_cast();
+        let (hp0, m) = (s.view(b).hp, s.checkpoint());
         if attack {
-            s.hero(bs).attack(axe);
+            s.hero(b).attack(axe);
         } else {
-            s.hero(bs).stop();
+            s.hero(b).stop();
         }
         s.advance(secs(1.5));
         if attack {
-            s.events_for(axe)
-                .since(mark)
-                .damaged(axe)
-                .by_ability(AbilityId::BLOODRAGE)
-                .assert_any();
+            assert!(ab_dmg(&s, axe, m, axe, Ab::BLOODRAGE) > 0);
         }
-        s.view(bs).hp - before
+        s.view(b).hp - hp0
     };
-    // Both paths pay the same Bloodrage drain and gain the same natural regeneration.
-    assert_eq!(
-        sample(true),
-        sample(false),
-        "Bloodrage grants no on-attack heal"
-    );
+    assert_eq!(sample(true), sample(false));
 }

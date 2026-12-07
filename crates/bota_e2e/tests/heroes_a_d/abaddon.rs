@@ -1,493 +1,322 @@
-//! Causal, protocol-only migration of `abaddon.rs` (14 tests).
+//! Causal, protocol-only E2E tests for Abaddon.
 
 use bota_proto::{
-    AbilityId, ControlKind, CreepTier, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor,
-    ItemId, ObjectiveKind, ObjectiveSet, Order, StatusFlags, TalentSlot, Team, UnitKind,
+    AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId,
+    ObjectiveKind, ObjectiveSet, Order, StatusFlags, TalentSlot, Team,
 };
-use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, east, ms, offset, secs};
+use bota_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, east, ms, secs};
+
+use super::support::{ab_hits, ab_hits_over, assert_cast_on_refused, duel, fx, pvs_pudge};
+
+fn ab(dx: i32, lvl: u8, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    pvs_pudge(HeroId::ABADDON, dx, lvl, skills)
+}
 
 #[test]
 fn abaddon_base_stats_and_withering_mist_innate_scales_and_breaks() {
-    let (mut s, [ab, foe]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::PUDGE, 450);
-    s.hero(ab)
-        .control(ab, ControlKind::Disarm, secs(60.0))
-        .hold();
-    s.hero(foe).hold();
-    let v = s.view(ab);
-    assert_eq!(v.attributes.strength.to_int(), 21);
-    assert_eq!(v.attributes.agility.to_int(), 22);
-    assert_eq!(v.attributes.intelligence.to_int(), 19);
-    assert_eq!(v.move_speed.to_int(), 325);
+    let (mut s, [a, foe]) = ab(450, 1, &[]);
+    let v = s.view(a);
+    assert_eq!(
+        (
+            v.attributes.strength.to_int(),
+            v.attributes.agility.to_int(),
+            v.attributes.intelligence.to_int(),
+            v.move_speed.to_int()
+        ),
+        (21, 22, 19, 325)
+    );
 
-    // Damage from Abaddon's spell/attack to a wounded enemy applies Withering Mist heal reduction.
-    s.hero(ab).level(15).learn(AbilityId::MIST_COIL, 1);
+    s.hero(a).level(15).learn(Ab::MIST_COIL, 1);
     s.hero(foe)
         .item(ItemId::HEART)
         .item("item_flask")
         .item("item_flask")
         .item("item_flask");
-    s.set_hp(foe, 300);
-    let reg_plain = {
-        s.hero(foe).use_item_on("item_flask", foe);
-        s.advance(ms(70));
+    let salve_regen = |s: &mut TestServer| {
+        s.set_hp(foe, 300);
+        s.hero(foe).use_item_on("item_flask", foe).until_cast();
         s.view(foe).hp_regen
     };
-    s.hero(ab)
-        .cast_on(AbilityId::MIST_COIL, foe)
-        .until_effect(foe, EffectId::WITHERING_MIST);
-    s.hero(ab).hold();
-    s.set_hp(foe, 300);
-    s.hero(foe).use_item_on("item_flask", foe);
-    s.advance(ms(70));
-    let reg_wm = s.view(foe).hp_regen;
-    assert!(
-        reg_wm < reg_plain,
-        "Withering Mist must reduce Salve regen ({reg_wm} < {reg_plain})"
-    );
+    let r0 = salve_regen(&mut s);
+    s.hero(a)
+        .cast_on(Ab::MIST_COIL, foe)
+        .until_effect(foe, Ef::WITHERING_MIST);
+    let r_wm = salve_regen(&mut s);
+    assert!(r_wm < r0);
 
-    // L15R talent (`special_bonus_unique_abaddon_6`, slot 3) deepens Withering Mist reduction.
-    s.hero(ab)
+    // L15R talent deepens Withering Mist; Dagon does NOT apply it; Break disables it.
+    s.hero(a)
         .talent(TalentSlot(3))
         .refresh()
-        .cast_on(AbilityId::MIST_COIL, foe)
-        .until_cast();
-    s.hero(ab).hold();
-    s.advance(secs(0.35));
-    s.set_hp(foe, 300);
-    s.hero(foe).use_item_on("item_flask", foe);
-    s.advance(ms(70));
-    let reg_talented = s.view(foe).hp_regen;
-    assert!(
-        reg_talented < reg_wm,
-        "L15R talent must deepen Withering Mist ({reg_talented} < {reg_wm})"
-    );
+        .cast_on(Ab::MIST_COIL, foe)
+        .until_hit_on(foe);
+    assert!(salve_regen(&mut s) < r_wm);
 
-    // Item damage (Dagon) must NOT apply Withering Mist.
     s.hero(foe).set_pools(100, 100);
-    s.wait_for_effect_end(foe, EffectId::WITHERING_MIST, secs(6.0));
-    s.hero(ab)
-        .item("item_dagon")
-        .use_item_on("item_dagon", foe)
-        .until_hit();
-    s.hero(ab).hold();
-    assert!(!s.view(foe).has_effect(EffectId::WITHERING_MIST));
+    s.wait_effect_end(foe, Ef::WITHERING_MIST);
+    s.hero(a)
+        .item(ItemId::DAGON)
+        .use_item_on(ItemId::DAGON, foe)
+        .until_hit_on(foe);
+    s.expect_no_effect(foe, Ef::WITHERING_MIST);
 
-    // Break disables Withering Mist application.
-    s.hero(ab).refresh().hold();
-    s.apply_silver_edge_break(ab);
-    assert!(s.view(ab).has_status(StatusFlags::BROKEN));
-    s.hero(ab).cast_on(AbilityId::MIST_COIL, foe).until_cast();
-    s.hero(ab).hold();
-    s.advance(secs(0.35));
-    assert!(!s.view(foe).has_effect(EffectId::WITHERING_MIST));
+    s.hero(a).refresh().break_passives(secs(5.0));
+    s.expect_status(a, StatusFlags::BROKEN);
+    s.hero(a).cast_on(Ab::MIST_COIL, foe).until_hit_on(foe);
+    s.expect_no_effect(foe, Ef::WITHERING_MIST);
 }
 
 #[test]
-fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
-    let (mut s, [ab, foe, undying]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::ABADDON)
-                .at(ARENA_WEST)
-                .level(18)
-                .learn(AbilityId::MIST_COIL, 4)
-                .learn(AbilityId::CURSE_OF_AVERNUS, 4),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 400)),
-            SeatSpec::dire(HeroId::UNDYING)
-                .at(east(ARENA_WEST, 1800))
-                .level(18)
-                .learn(AbilityId::FLESH_GOLEM, 3),
-        ])
-        .build();
-    s.hero(ab)
-        .control(ab, ControlKind::Disarm, secs(30.0))
-        .hold();
-    s.hero(ab).control(foe, ControlKind::Disarm, secs(60.0));
-    s.hero(foe).hold();
-    s.hero(undying).hold();
-
-    // Cannot target self: cast never commits, spends no cooldown or HP.
-    let m0 = s.checkpoint();
-    s.hero(ab).cast_on(AbilityId::MIST_COIL, ab);
-    s.advance(secs(0.5));
-    s.events_for(ab)
-        .since(m0)
-        .casts()
-        .by_seat(ab)
-        .ability(AbilityId::MIST_COIL)
-        .assert_none();
+fn mist_coil_cannot_target_self_damages_enemy_heals_ally_and_l10_range_talent() {
+    let (mut s, [a, foe]) = ab(400, 18, &[(Ab::MIST_COIL, 4)]);
+    assert_cast_on_refused(&mut s, a, Ab::MIST_COIL, a, secs(0.5));
     assert_eq!(
-        s.view(ab).ability_cooldown_remaining(AbilityId::MIST_COIL),
+        s.view(a).ability_cooldown_remaining(Ab::MIST_COIL),
         secs(0.0)
     );
 
-    // Enemy target: 128 self-damage, 234 post-27%-MR Magical damage + slow.
-    let m1 = s.checkpoint();
-    let coil = Inflictor::Ability(AbilityId::MIST_COIL);
-    s.hero(ab).cast_on(AbilityId::MIST_COIL, foe).until_cast();
-    s.wait_until(secs(1.0), "Mist Coil projectile hits foe", |s| {
-        s.events_for(ab).since(m1).damaged(foe).by(coil).any()
-    });
+    let hit = s.hero(a).cast_on(Ab::MIST_COIL, foe).until_hit_on(foe);
     assert_eq!(
-        s.events_for(ab).since(m1).damaged(ab).by(coil).amounts(),
-        [128]
+        (hit.amounts_on(a), hit.amounts_on(foe)),
+        (vec![128], vec![234])
     );
-    assert_eq!(
-        s.events_for(ab).since(m1).damaged(foe).by(coil).amounts(),
-        [234]
-    );
-    assert!(s.view(foe).has_effect(EffectId::MIST_COIL_EFFECT));
+    s.expect_effect(foe, Ef::MIST_COIL_EFFECT);
 
-    // Ally target: heals ally by 320 and grants +60% MS (325 -> 520).
-    let ally = s.spawn_demo_lane_creep(
-        ab,
-        Team::Radiant,
-        UnitKind::CreepMelee,
-        CreepTier::Normal,
-        east(ARENA_WEST, 150),
-    );
-    assert_eq!(s.unit_view(ally).move_speed, Fixed::from_int(325));
-    s.set_unit_hp(ally, 100);
-    let hp_ally0 = s.unit_view(ally).hp;
-    s.hero(ab)
+    let ally = s.spawn_demo_melee_creep(a, Team::Radiant, arena_east(150));
+    assert_eq!(s.actor_view(ally).move_speed, fx(325));
+    s.set_hp(ally, 100);
+    let hp0 = s.actor_view(ally).hp;
+    s.hero(a)
         .refresh()
-        .cast_on(AbilityId::MIST_COIL, ally)
-        .until_cast();
-    s.wait_until(secs(1.0), "Mist Coil heals ally", |s| {
-        s.unit_view(ally).has_effect(EffectId::MIST_COIL_ALLY_BUFF)
-    });
-    assert!((s.unit_view(ally).hp - (hp_ally0 + 320)).abs() <= 1);
-    assert_eq!(s.unit_view(ally).move_speed, Fixed::from_int(520));
-
-    // L10L talent (`special_bonus_unique_abaddon_7`, slot 0) adds +125 cast range (625 -> 750):
-    // without talent, casting on a foe 700u away forces Abaddon to walk closer; with talent, he casts from place.
-    assert_eq!(s.view(ab).ability(AbilityId::MIST_COIL).range, Some(625));
-    let orig_foe_pos = s.view(foe).pos;
-    s.hero(ab).at(ARENA_WEST).refresh().hold();
-    s.hero(foe).at(east(ARENA_WEST, 700)).hold();
-    s.hero(ab).cast_on(AbilityId::MIST_COIL, foe).until_cast();
+        .cast_on(Ab::MIST_COIL, ally)
+        .until_effect(ally, Ef::MIST_COIL_ALLY_BUFF);
     assert!(
-        s.view(ab).pos.x > ARENA_WEST.x,
-        "without L10L talent, Abaddon walks closer from 700u to cast 625-range Mist Coil"
+        (s.actor_view(ally).hp - (hp0 + 320)).abs() <= 1
+            && s.actor_view(ally).move_speed == fx(520)
     );
-    s.hero(ab)
+
+    // L10L +125 cast range (625 -> 750) verified causally from 700u.
+    assert_eq!(s.view(a).ability(Ab::MIST_COIL).range, Some(625));
+    s.hero(a).at(ARENA_WEST).refresh().hold();
+    s.hero(foe).at(arena_east(700)).hold();
+    s.hero(a).cast_on(Ab::MIST_COIL, foe).until_cast();
+    assert!(s.view(a).pos.x > ARENA_WEST.x);
+    s.hero(a)
         .at(ARENA_WEST)
         .talent(TalentSlot(0))
         .refresh()
-        .hold();
-    s.hero(ab).cast_on(AbilityId::MIST_COIL, foe).until_cast();
-    assert_eq!(
-        s.view(ab).pos,
-        ARENA_WEST,
-        "with L10L +125 range talent (750u), Abaddon casts from 700u without moving"
-    );
-    s.hero(foe).at(orig_foe_pos).hold();
-
-    // BKB'd enemy still takes 7.42 Magical damage (94) and attaches Mist Coil slow.
-    s.hero(foe)
-        .refresh()
-        .item("item_black_king_bar")
-        .use_item("item_black_king_bar");
-    let m2 = s.checkpoint();
-    s.hero(ab)
-        .refresh()
-        .cast_on(AbilityId::MIST_COIL, foe)
+        .hold()
+        .cast_on(Ab::MIST_COIL, foe)
         .until_cast();
-    s.wait_until(secs(1.0), "Mist Coil hits BKB foe", |s| {
-        s.events_for(ab).since(m2).damaged(foe).by(coil).any()
-    });
+    assert_eq!(s.view(a).pos, ARENA_WEST);
+}
+
+#[test]
+fn mist_coil_damages_and_slows_through_bkb() {
+    let (mut s, [a, foe]) = ab(400, 18, &[(Ab::MIST_COIL, 4)]);
+    s.activate_bkb(foe);
     assert_eq!(
-        s.events_for(ab)
-            .since(m2)
-            .damaged(foe)
-            .by(coil)
-            .amounts()
+        s.hero(a)
+            .cast_on(Ab::MIST_COIL, foe)
+            .until_hit_on(foe)
+            .amounts_on(foe)
             .first(),
         Some(&94)
     );
-    assert!(s.view(foe).has_effect(EffectId::MIST_COIL_EFFECT));
+    s.expect_effect(foe, Ef::MIST_COIL_EFFECT);
+}
 
-    // Scepter: AoE Mist Coil hits secondary enemies (320 on 0% MR creep), heals nearby ally (320),
-    // and performs instant attack applying Curse of Avernus!
-    s.wait_until(secs(10.0), "foe BKB expires", |s| {
-        !s.view(foe).has_status(StatusFlags::DEBUFF_IMMUNE)
+#[test]
+fn mist_coil_scepter_aoe_hits_heals_and_applies_curse_of_avernus() {
+    let (mut s, [a, foe]) = ab(400, 18, &[(Ab::MIST_COIL, 4), (Ab::CURSE_OF_AVERNUS, 4)]);
+    s.hero(a).scepter();
+    let fpos = s.view(foe).pos;
+    let extra = s.spawn_demo_melee_creep(a, Team::Dire, east(fpos, 200));
+    let ally = s.spawn_demo_melee_creep(a, Team::Radiant, east(fpos, 150));
+    s.set_hp(ally, 100);
+    let log = s.measure(a, |s| {
+        s.hero(a).cast_on(Ab::MIST_COIL, foe).until_hit_on(foe);
+        s.wait_effect(ally, Ef::MIST_COIL_ALLY_BUFF);
     });
-    s.hero(ab).clear_modifiers(ab).scepter().refresh();
-    s.hero(foe).refresh();
-    let foe_pos = s.view(foe).pos;
-    let extra_foe = s.spawn_demo_lane_creep(
-        ab,
-        Team::Dire,
-        UnitKind::CreepMelee,
-        CreepTier::Normal,
-        east(foe_pos, 200),
-    );
-    let nearby_ally = s.spawn_demo_lane_creep(
-        ab,
-        Team::Radiant,
-        UnitKind::CreepMelee,
-        CreepTier::Normal,
-        east(foe_pos, 150),
-    );
-    s.set_unit_hp(nearby_ally, 100);
-    let m3 = s.checkpoint();
-    s.hero(ab).cast_on(AbilityId::MIST_COIL, foe).until_cast();
-    s.wait_until(secs(1.0), "Scepter Mist Coil hits foe", |s| {
-        s.events_for(ab).since(m3).damaged(foe).by(coil).any()
-    });
-    s.advance(ms(100));
-    assert_eq!(
-        s.events_for(ab)
-            .since(m3)
-            .damaged_unit(extra_foe.id())
-            .by(coil)
-            .amounts(),
-        [320]
-    );
-    assert!(s.events_for(ab).since(m3).all().any(|ev| matches!(
-        ev.kind,
-        EventKind::Healed { target, amount: 320, inflictor: Some(inf), .. }
-            if target == nearby_ally.id() && inf == coil
-    )));
-    assert!(s.view(foe).has_effect(EffectId::CURSE_OF_AVERNUS_DEBUFF));
-    s.kill_unit(extra_foe);
-    s.kill_unit(nearby_ally);
+    assert_eq!(log.damaged(extra).by(Ab::MIST_COIL).amounts(), [320]);
+    assert_eq!(log.heals().on(ally).by(Ab::MIST_COIL).amounts(), [320]);
+    s.expect_effect(foe, Ef::CURSE_OF_AVERNUS_DEBUFF);
+}
 
-    // Self-cost cannot self-kill in 7.42 (spares at 1 HP).
-    s.hero(ab).refresh();
-    s.hero(foe)
-        .refresh()
-        .control(foe, bota_proto::ControlKind::Disarm, secs(5.0))
-        .hold();
-    s.set_hp(ab, 50);
-    let m4 = s.checkpoint();
-    s.hero(ab).cast_on(AbilityId::MIST_COIL, foe);
-    s.wait_until(secs(0.6), "Mist Coil self-cost lands", |s| {
-        s.events_for(ab).since(m4).damaged(ab).by(coil).any()
-    });
-    assert!(s.is_alive(ab) && s.view(ab).hp == 1);
-
-    // Settled owner ruling S10-24: Health Cost ignores incoming damage amp (e.g. Flesh Golem +30%).
-    s.hero(ab).refresh();
-    s.hero(foe).refresh();
-    s.hero(undying)
-        .at(east(ARENA_WEST, 100))
-        .cast(AbilityId::FLESH_GOLEM)
-        .until_effect(undying, EffectId::FLESH_GOLEM);
-    s.hero(undying)
-        .attack(ab)
-        .until_effect(ab, EffectId::FLESH_GOLEM_PLAGUE);
-    s.hero(undying).stop();
-    let m5 = s.checkpoint();
-    s.hero(ab).cast_on(AbilityId::MIST_COIL, foe).until_cast();
-    s.wait_until(secs(1.0), "Mist Coil under Plague hits foe", |s| {
-        s.events_for(ab).since(m5).damaged(foe).by(coil).any()
-    });
-    assert_eq!(
-        s.events_for(ab).since(m5).damaged(ab).by(coil).amounts(),
-        [128]
-    );
+#[test]
+fn mist_coil_self_cost_spares_abaddon_at_one_hp() {
+    let (mut s, [a, foe]) = ab(400, 18, &[(Ab::MIST_COIL, 4)]);
+    s.set_hp(a, 50);
+    s.hero(a).cast_on(Ab::MIST_COIL, foe).until_hit_on(a);
+    assert!(s.is_alive(a) && s.view(a).hp == 1);
 }
 
 #[test]
 fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charges() {
-    let (mut s, [ab, foe]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::PUDGE, 300);
-    s.hero(ab).level(25).learn(AbilityId::APHOTIC_SHIELD, 4);
-    s.hero(ab)
-        .try_cast_on(AbilityId::APHOTIC_SHIELD, foe)
+    let (mut s, [a, foe]) = ab(300, 25, &[(Ab::APHOTIC_SHIELD, 4)]);
+    s.hero(a)
+        .try_cast_on(Ab::APHOTIC_SHIELD, foe)
         .expect_any_rejected();
 
-    s.hero(foe).control(foe, ControlKind::Disarm, secs(10.0));
-    let ally = s.spawn_demo_lane_creep(
-        ab,
-        Team::Radiant,
-        UnitKind::CreepMelee,
-        CreepTier::Normal,
-        east(ARENA_WEST, 120),
-    );
+    let ally = s.spawn_demo_melee_creep(a, Team::Radiant, arena_east(120));
     s.hero(foe).stun(ally, secs(4.0));
-    assert!(s.unit_view(ally).has_status(StatusFlags::STUNNED));
+    s.expect_status(ally, StatusFlags::STUNNED);
+    s.hero(a).cast_on(Ab::APHOTIC_SHIELD, ally).until_cast();
+    s.expect_no_status(ally, StatusFlags::STUNNED);
+    s.expect_effect(ally, Ef::APHOTIC_SHIELD);
 
-    s.hero(ab)
-        .cast_on(AbilityId::APHOTIC_SHIELD, ally)
-        .until_cast();
-    assert!(!s.unit_view(ally).has_status(StatusFlags::STUNNED));
-    assert!(s.unit_view(ally).has_effect(EffectId::APHOTIC_SHIELD));
+    // Breaking 210 barrier explodes for 62 Magical even on BKB'd enemy.
+    s.activate_bkb(foe);
+    let hp0 = s.actor_view(ally).hp;
+    let hits = s
+        .measure(a, |s| {
+            s.hero(foe).damage_on(ally, 210, DamageKind::Pure);
+            s.wait_effect_end(ally, Ef::APHOTIC_SHIELD);
+        })
+        .damaged(foe)
+        .amounts();
+    assert_eq!((s.actor_view(ally).hp, hits), (hp0, vec![62]));
 
-    // Breaking barrier absorbs 210 and explodes for Magical damage even on BKB'd enemy (62).
+    // Shard + L20R (+80 -> 290) + L25L (2 charges): explodes for [159, 212].
+    s.wait_status_end(foe, StatusFlags::DEBUFF_IMMUNE);
     s.hero(foe)
-        .item("item_black_king_bar")
-        .use_item("item_black_king_bar");
-    let ally_hp0 = s.unit_view(ally).hp;
-    let m1 = s.checkpoint();
-    s.hero(foe).damage_on(ally, 210, DamageKind::Pure);
-    s.advance(ms(70));
-    assert_eq!(s.unit_view(ally).hp, ally_hp0);
-    assert!(!s.unit_view(ally).has_effect(EffectId::APHOTIC_SHIELD));
-    assert_eq!(s.events_for(ab).since(m1).damaged(foe).amounts(), [62]);
-
-    // Shard + L20R (+80 absorb -> 290) + L25L (2 charges): explodes for [159, 212].
-    s.wait_until(secs(10.0), "BKB expires", |s| {
-        !s.view(foe).has_status(StatusFlags::DEBUFF_IMMUNE)
-    });
-    s.hero(ab)
+        .control(foe, ControlKind::Disarm, secs(10.0))
+        .hold();
+    s.hero(a)
         .shard()
         .talent(TalentSlot(5))
         .talent(TalentSlot(6))
         .refresh()
-        .cast_on(AbilityId::APHOTIC_SHIELD, ab)
-        .until_effect(ab, EffectId::APHOTIC_SHIELD);
-    let m2 = s.checkpoint();
-    s.hero(foe).damage_on(ab, 290, DamageKind::Pure);
+        .cast_on(Ab::APHOTIC_SHIELD, a)
+        .until_effect(a, Ef::APHOTIC_SHIELD);
+    let m = s.checkpoint();
+    s.hero(foe).damage_on(a, 290, DamageKind::Pure);
+    s.wait_effect_end(a, Ef::APHOTIC_SHIELD);
     s.advance(ms(70));
-    let mut shard_hits = s.events_for(ab).since(m2).damaged(foe).amounts();
-    shard_hits.sort_unstable();
-    assert_eq!(shard_hits, [159, 212]);
+    let mut sh = ab_hits(&s, a, m, foe, Ab::APHOTIC_SHIELD);
+    sh.sort_unstable();
+    assert_eq!(sh, [159, 212]);
 }
 
 #[test]
 fn curse_of_avernus_slows_dots_grants_ally_as_and_respects_break() {
-    let (mut s, [ab, foe]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::PUDGE, 120);
-    s.hero(ab).level(25).learn(AbilityId::CURSE_OF_AVERNUS, 4);
-    assert_eq!(s.view(foe).move_speed, Fixed::from_int(280));
-    let base_as = s.view(ab).attack_speed;
-
-    let mark = s.checkpoint();
-    s.hero(ab)
+    let (mut s, [a, foe]) = duel(
+        HeroId::ABADDON,
+        HeroId::PUDGE,
+        120,
+        25,
+        &[(Ab::CURSE_OF_AVERNUS, 4)],
+    );
+    assert_eq!(s.view(foe).move_speed, fx(280));
+    let as0 = s.view(a).attack_speed;
+    let m = s.checkpoint();
+    s.hero(a)
         .attack(foe)
-        .until_effect(foe, EffectId::CURSE_OF_AVERNUS_DEBUFF);
-    s.hero(ab).stop();
-    assert_eq!(s.view(foe).move_speed, Fixed::from_int(210));
-    assert!(s.view(ab).has_effect(EffectId::CURSE_OF_AVERNUS_BUFF));
-    assert_eq!(s.view(ab).attack_speed, base_as + 45);
+        .until_effect(foe, Ef::CURSE_OF_AVERNUS_DEBUFF);
+    s.hero(a).stop();
+    assert_eq!(
+        (s.view(foe).move_speed, s.view(a).attack_speed),
+        (fx(210), as0 + 45)
+    );
+    s.expect_effect(a, Ef::CURSE_OF_AVERNUS_BUFF);
 
     s.advance(secs(1.2));
-    let beats = s
-        .events_for(ab)
-        .since(mark)
-        .damaged(foe)
-        .by(Inflictor::Ability(AbilityId::CURSE_OF_AVERNUS))
-        .amounts();
+    let beats = ab_hits(&s, a, m, foe, Ab::CURSE_OF_AVERNUS);
     assert!(
         !beats.is_empty() && beats.iter().all(|&b| b == 14),
-        "beats={beats:?}"
+        "{beats:?}"
     );
 
-    // Allied attacker hitting cursed target gains +30 AS.
-    let ally = s.spawn_demo_lane_creep(
-        ab,
-        Team::Radiant,
-        UnitKind::CreepMelee,
-        CreepTier::Normal,
-        east(s.view(foe).pos, 80),
-    );
-    let ally_as0 = s.unit_view(ally).attack_speed;
+    let ally = s.spawn_demo_melee_creep(a, Team::Radiant, east(s.view(foe).pos, 80));
+    let aas0 = s.actor_view(ally).attack_speed;
     s.unit(ally).attack(foe).until_hit();
-    assert_eq!(s.unit_view(ally).attack_speed, ally_as0 + 30);
+    assert_eq!(s.actor_view(ally).attack_speed, aas0 + 30);
 
-    // Break prevents Curse of Avernus application.
-    s.wait_for_effect_end(foe, EffectId::CURSE_OF_AVERNUS_DEBUFF, secs(6.0));
-    s.apply_silver_edge_break(ab);
-    s.hero(ab).attack(foe).until_hit();
-    assert!(!s.view(foe).has_effect(EffectId::CURSE_OF_AVERNUS_DEBUFF));
+    s.wait_effect_end(foe, Ef::CURSE_OF_AVERNUS_DEBUFF);
+    s.break_passives(a, secs(5.0));
+    s.hero(a).attack(foe).until_hit();
+    s.expect_no_effect(foe, Ef::CURSE_OF_AVERNUS_DEBUFF);
 }
 
 #[test]
 fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_breaks() {
-    let (mut s, [ab, foe]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::PUDGE, 500);
-    s.hero(ab)
-        .level(20)
-        .learn(AbilityId::APHOTIC_SHIELD, 4)
-        .learn(AbilityId::BORROWED_TIME, 3)
-        .control(ab, ControlKind::Disarm, secs(60.0));
+    let (mut s, [a, foe]) = ab(500, 20, &[(Ab::APHOTIC_SHIELD, 4), (Ab::BORROWED_TIME, 3)]);
 
-    // Refused while silenced.
-    s.hero(ab).hold();
-    s.hero(foe).hold();
-    s.hero(foe).control(ab, ControlKind::Silence, secs(0.5));
-    s.hero(ab).cast(AbilityId::BORROWED_TIME);
+    s.hero(foe).control(a, ControlKind::Silence, secs(0.5));
+    s.hero(a).cast(Ab::BORROWED_TIME);
     s.advance(ms(200));
-    assert!(!s.view(ab).has_effect(EffectId::BORROWED_TIME));
+    s.expect_no_effect(a, Ef::BORROWED_TIME);
     assert_eq!(
-        s.view(ab)
-            .ability_cooldown_remaining(AbilityId::BORROWED_TIME),
+        s.view(a).ability_cooldown_remaining(Ab::BORROWED_TIME),
         secs(0.0)
     );
-    s.wait_until(secs(1.0), "Silence expires", |s| {
-        !s.view(ab).has_status(StatusFlags::SILENCED)
-    });
+    s.wait_status_end(a, StatusFlags::SILENCED);
 
-    // Castable while stunned; Strong Dispels stun, bypasses Aphotic Shield barrier, heals full 500.
-    s.hero(ab)
+    // Castable while stunned; strong dispels stun, bypasses Aphotic Shield barrier, heals 500.
+    s.hero(a)
         .set_pools(10, 100)
-        .cast_on(AbilityId::APHOTIC_SHIELD, ab)
-        .until_effect(ab, EffectId::APHOTIC_SHIELD);
-    s.hero(foe).stun(ab, secs(3.0));
-    s.hero(ab)
-        .cast(AbilityId::BORROWED_TIME)
-        .until_effect(ab, EffectId::BORROWED_TIME);
-    assert!(!s.view(ab).has_status(StatusFlags::STUNNED));
-    let hp_pre = s.view(ab).hp;
-    s.hero(foe).damage_on(ab, 500, DamageKind::Pure);
-    s.advance(ms(40));
-    assert!((s.view(ab).hp - (hp_pre + 500)).abs() <= 2);
-    assert!(s.view(ab).has_effect(EffectId::APHOTIC_SHIELD));
+        .cast_on(Ab::APHOTIC_SHIELD, a)
+        .until_effect(a, Ef::APHOTIC_SHIELD);
+    s.hero(foe).stun(a, secs(3.0));
+    s.hero(a)
+        .cast(Ab::BORROWED_TIME)
+        .until_effect(a, Ef::BORROWED_TIME);
+    s.expect_no_status(a, StatusFlags::STUNNED);
+    let hp0 = s.view(a).hp;
+    s.hero(foe).damage_on(a, 500, DamageKind::Pure);
+    assert!((s.view(a).hp - (hp0 + 500)).abs() <= 2);
+    s.expect_effect(a, Ef::APHOTIC_SHIELD);
 
     // Passive auto-trigger below 400 HP converts enemy triggering blow into healing.
-    s.hero(foe).at(east(ARENA_WEST, 2000)).hold();
-    s.hero(ab).at(ARENA_WEST).hold();
-    s.wait_for_effect_end(ab, EffectId::BORROWED_TIME, secs(8.0));
-    s.wait_for_effect_end(ab, EffectId::APHOTIC_SHIELD, secs(16.0));
-    s.hero(ab).refresh().hold();
+    s.hero(foe).at(arena_east(2000)).hold();
+    s.hero(a).at(ARENA_WEST).hold();
+    s.wait_effect_end(a, Ef::BORROWED_TIME);
+    s.wait_effect_end(a, Ef::APHOTIC_SHIELD);
+    s.hero(a).refresh().hold();
+    s.hero(foe).at(arena_east(500)).hold().item(ItemId::DAGON);
+    s.set_hp(a, 480);
+    let hp_t = s.view(a).hp;
     s.hero(foe)
-        .at(east(ARENA_WEST, 500))
-        .hold()
-        .item(ItemId::DAGON);
-    s.set_hp(ab, 480);
-    let hp_trig = s.view(ab).hp;
-    s.hero(foe).use_item_on(ItemId::DAGON, ab);
-    s.wait_for_effect(ab, EffectId::BORROWED_TIME, secs(1.0));
-    assert!(
-        s.view(ab).hp > hp_trig,
-        "auto-trigger converts triggering Dagon blow into healing"
-    );
+        .use_item_on(ItemId::DAGON, a)
+        .until_effect(a, Ef::BORROWED_TIME);
+    assert!(s.view(a).hp > hp_t);
 
     // Break prevents passive auto-trigger.
-    s.wait_for_effect_end(ab, EffectId::BORROWED_TIME, secs(8.0));
-    s.hero(ab).clear_modifiers(ab).refresh().hold();
-    s.apply_silver_edge_break(ab);
-    s.hero(foe).at(east(ARENA_WEST, 500)).hold();
-    s.set_hp(ab, 480);
-    let hp_brk = s.view(ab).hp;
+    s.hero(foe).at(arena_east(2000)).hold();
+    s.wait_effect_end(a, Ef::BORROWED_TIME);
+    s.hero(a)
+        .clear_modifiers(a)
+        .refresh()
+        .break_passives(secs(5.0))
+        .hold();
+    s.hero(foe).at(arena_east(500)).hold();
+    s.set_hp(a, 480);
+    let hp_b = s.view(a).hp;
     s.hero(foe)
         .refresh_hero(true, true)
-        .use_item_on(ItemId::DAGON, ab);
-    s.advance(ms(200));
-    assert!(!s.view(ab).has_effect(EffectId::BORROWED_TIME));
-    assert!(
-        s.view(ab).hp < hp_brk,
-        "broken Abaddon takes Dagon damage instead of auto-triggering"
-    );
+        .use_item_on(ItemId::DAGON, a)
+        .until_hit_on(a);
+    s.expect_no_effect(a, Ef::BORROWED_TIME);
+    assert!(s.view(a).hp < hp_b);
 }
 
 #[test]
 fn abaddon_teardown_and_determinism() {
     let run = || {
-        let (mut s, [ab, foe]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::PUDGE, 350);
-        s.hero(ab)
-            .level(18)
-            .learn(AbilityId::MIST_COIL, 4)
-            .learn(AbilityId::APHOTIC_SHIELD, 4)
-            .learn(AbilityId::CURSE_OF_AVERNUS, 4)
-            .learn(AbilityId::BORROWED_TIME, 3)
-            .cast_on(AbilityId::APHOTIC_SHIELD, ab)
-            .until_effect(ab, EffectId::APHOTIC_SHIELD);
-        s.hero(ab).cast_on(AbilityId::MIST_COIL, foe).until_hit();
-        let snap = s.view_of(ab).as_view().clone();
-        s.hero(ab).reset_hero();
-        s.advance(ms(70));
-        assert!(!s.view(ab).has_effect(EffectId::APHOTIC_SHIELD));
-        assert!(s.view(ab).barriers.is_empty());
+        let (mut s, [a, foe]) = TestServer::arena([
+            Seat::rad(HeroId::ABADDON).level(18).max_abilities(),
+            Seat::dire(HeroId::PUDGE).east(350),
+        ])
+        .build();
+        s.hero(a)
+            .cast_on(Ab::APHOTIC_SHIELD, a)
+            .until_effect(a, Ef::APHOTIC_SHIELD)
+            .cast_on(Ab::MIST_COIL, foe)
+            .until_hit();
+        let snap = s.view_of(a).as_view().clone();
+        s.hero(a).reset_hero();
+        s.expect_no_effect(a, Ef::APHOTIC_SHIELD);
+        assert!(s.view(a).barriers.is_empty());
         snap
     };
     assert_eq!(run(), run());
@@ -495,248 +324,183 @@ fn abaddon_teardown_and_determinism() {
 
 #[test]
 fn abaddon_projected_view_slot_order_allows_learning_and_casting_borrowed_time() {
-    let (mut s, [ab, _foe]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::PUDGE, 300);
-    s.hero(ab).level(6);
-    let slot = s
-        .view(ab)
-        .try_ability_slot(AbilityId::BORROWED_TIME)
-        .expect("Borrowed Time visible in HUD");
-    s.hero(ab).order(Order::Learn { slot });
-    assert_eq!(s.view(ab).ability_level(AbilityId::BORROWED_TIME), Some(1));
-    s.hero(ab)
-        .cast(AbilityId::BORROWED_TIME)
-        .until_effect(ab, EffectId::BORROWED_TIME);
+    let (mut s, [a, _]) = ab(300, 6, &[]);
+    let slot = s.view(a).try_ability_slot(Ab::BORROWED_TIME).unwrap();
+    s.hero(a).order(Order::Learn { slot });
+    assert_eq!(s.view(a).ability_level(Ab::BORROWED_TIME), Some(1));
+    s.hero(a)
+        .cast(Ab::BORROWED_TIME)
+        .until_effect(a, Ef::BORROWED_TIME);
 }
 
 #[test]
 fn patch_742a_withering_mist_and_curse_talent_scale_from_the_updated_values() {
-    let (mut s, [ab, foe]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::PUDGE, 200);
-    s.hero(ab).hold();
-    s.hero(foe).hold();
-    s.hero(foe).level(25).item("item_heart").item("item_cheese");
-    s.hero(ab).learn(AbilityId::CURSE_OF_AVERNUS, 1);
+    let (mut s, [a, foe]) = duel(
+        HeroId::ABADDON,
+        HeroId::PUDGE,
+        200,
+        1,
+        &[(Ab::CURSE_OF_AVERNUS, 1)],
+    );
+    s.hero(foe)
+        .level(25)
+        .item(ItemId::HEART)
+        .item("item_cheese");
+    let cheese = Inflictor::Item(bota_testkit::item("item_cheese"));
+    let cheese_heal = |s: &mut TestServer| {
+        s.measure(foe, |s| {
+            s.hero(foe).use_item("item_cheese").until_cast();
+        })
+        .heals()
+        .on(foe)
+        .by(cheese)
+        .total()
+    };
 
-    // Level 1 Withering Mist max heal reduction = 36% (Cheese 2500 -> ~1600 at critical HP).
     s.set_hp(foe, 100);
-    s.hero(ab)
+    s.hero(a)
         .attack(foe)
-        .until_effect(foe, EffectId::WITHERING_MIST);
-    s.hero(ab).hold();
-    let m1 = s.checkpoint();
-    s.hero(foe).use_item("item_cheese").until_cast();
-    let cheese = bota_core::item_by_key("item_cheese").expect("cheese");
-    let heal_l1 = s.healed_on_by(foe, foe, Inflictor::Item(cheese), m1);
+        .until_effect(foe, Ef::WITHERING_MIST)
+        .hold();
+    let h1 = cheese_heal(&mut s);
 
-    // Level 10 Withering Mist max heal reduction = 45% (stronger reduction than L1).
-    s.hero(ab).level(10);
+    s.hero(a).level(10);
     s.hero(foe).item("item_cheese").refresh_hero(true, false);
     s.set_hp(foe, 100);
-    s.hero(ab).attack(foe).until_hit();
-    s.hero(ab).hold();
-    let m2 = s.checkpoint();
-    s.hero(foe).use_item("item_cheese").until_cast();
-    let heal_l10 = s.healed_on_by(foe, foe, Inflictor::Item(cheese), m2);
-    assert!(
-        heal_l10 < heal_l1,
-        "L10 WM ({heal_l10}) must reduce healing more than L1 ({heal_l1})"
-    );
+    s.hero(a).attack(foe).until_hit().hold();
+    assert!(cheese_heal(&mut s) < h1);
 
-    // L10R talent (slot 1): Curse of Avernus L1 DPS raised to 32 (16 per 0.5s beat on 0% MR creep).
-    s.hero(ab).talent(TalentSlot(1));
-    let creep = s.spawn_demo_lane_creep(
-        ab,
-        Team::Dire,
-        UnitKind::CreepMelee,
-        CreepTier::Normal,
-        east(ARENA_WEST, 120),
+    // L10R talent: Curse L1 DPS -> 32 (16 per 0.5s beat on 0% MR creep).
+    s.hero(a).talent(TalentSlot(1));
+    let creep = s.spawn_demo_melee_creep(a, Team::Dire, arena_east(120));
+    s.hero(a).attack(creep).until_hit().stop();
+    assert_eq!(
+        ab_hits_over(&mut s, a, creep, Ab::CURSE_OF_AVERNUS, secs(0.6)).first(),
+        Some(&16)
     );
-    let m3 = s.checkpoint();
-    s.hero(ab).attack(creep).until_hit();
-    s.hero(ab).stop();
-    s.advance(secs(0.6));
-    let beats = s
-        .events_for(ab)
-        .since(m3)
-        .damaged_unit(creep.id())
-        .by(Inflictor::Ability(AbilityId::CURSE_OF_AVERNUS))
-        .amounts();
-    assert_eq!(beats.first(), Some(&16));
 }
 
 #[test]
 fn borrowed_time_heals_without_spending_aeon_disk() {
-    let (mut s, [ab, foe]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::PUDGE, 400);
-    s.hero(ab)
-        .level(6)
-        .learn(AbilityId::BORROWED_TIME, 1)
-        .item(ItemId::AEON_DISK)
-        .set_pools(10, 100)
-        .hold();
-    s.hero(foe).hold();
-    s.hero(ab)
-        .cast(AbilityId::BORROWED_TIME)
-        .until_effect(ab, EffectId::BORROWED_TIME);
-    let hp = s.view(ab).hp;
-    s.hero(foe).damage_on(ab, 300, DamageKind::Pure);
-    s.advance(ms(40));
-    assert_eq!(s.view(ab).item_cooldown(ItemId::AEON_DISK), secs(0.0));
-    assert!((s.view(ab).hp - (hp + 300)).abs() <= 2);
+    let (mut s, [a, foe]) = ab(400, 6, &[(Ab::BORROWED_TIME, 1)]);
+    s.hero(a).item(ItemId::AEON_DISK).set_pools(10, 100);
+    s.hero(a)
+        .cast(Ab::BORROWED_TIME)
+        .until_effect(a, Ef::BORROWED_TIME);
+    let hp = s.view(a).hp;
+    s.hero(foe).damage_on(a, 300, DamageKind::Pure);
+    assert_eq!(s.view(a).item_cooldown(ItemId::AEON_DISK), secs(0.0));
+    assert!((s.view(a).hp - (hp + 300)).abs() <= 2);
 }
 
 #[test]
 fn borrowed_time_heals_a_blow_past_what_a_fixed_holds_to_full_health() {
-    let (mut s, [ab, foe]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::PUDGE, 300);
-    s.hero(ab)
-        .level(20)
-        .learn(AbilityId::BORROWED_TIME, 3)
-        .cast(AbilityId::BORROWED_TIME)
-        .until_effect(ab, EffectId::BORROWED_TIME);
-    s.set_hp(ab, 200);
-    s.deal_damage(foe, ab, 4000, DamageKind::Pure);
-    s.advance(ms(40));
-    assert!(s.is_alive(ab));
-    assert_eq!(s.view(ab).hp, s.view(ab).max_hp);
+    let (mut s, [a, foe]) = ab(300, 20, &[(Ab::BORROWED_TIME, 3)]);
+    s.hero(a)
+        .cast(Ab::BORROWED_TIME)
+        .until_effect(a, Ef::BORROWED_TIME);
+    s.set_hp(a, 200);
+    s.deal_damage(foe, a, 4000, DamageKind::Pure);
+    assert!(s.is_alive(a) && s.view(a).hp == s.view(a).max_hp);
 }
 
 #[test]
 fn broken_abaddon_can_still_cast_borrowed_time_manually() {
-    let (mut s, [ab, _foe]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::PUDGE, 300);
-    s.hero(ab).level(6).learn(AbilityId::BORROWED_TIME, 1);
-    s.apply_silver_edge_break(ab);
-    assert!(s.view(ab).has_status(StatusFlags::BROKEN));
-    s.hero(ab)
-        .cast(AbilityId::BORROWED_TIME)
-        .until_effect(ab, EffectId::BORROWED_TIME);
+    let (mut s, [a, _]) = ab(300, 6, &[(Ab::BORROWED_TIME, 1)]);
+    s.break_passives(a, secs(5.0));
+    s.expect_status(a, StatusFlags::BROKEN);
+    s.hero(a)
+        .cast(Ab::BORROWED_TIME)
+        .until_effect(a, Ef::BORROWED_TIME);
 }
 
 #[test]
 fn mist_coil_can_target_roshan_as_a_basic_enemy() {
-    let (mut s, [ab, _foe]) = TestServer::builder()
+    let (mut s, [a, _]) = TestServer::builder()
         .all_vision(true)
         .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Roshan))
         .seats([
-            SeatSpec::radiant(HeroId::ABADDON)
-                .level(7)
-                .learn(AbilityId::MIST_COIL, 4),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 800)),
+            Seat::rad(HeroId::ABADDON).level(7).learn(Ab::MIST_COIL, 4),
+            Seat::dire(HeroId::PUDGE).east(800),
         ])
         .build();
-    let (roshan, pos) = s.find_roshan_in_pit(ab);
-    s.hero(ab).at(east(pos, -200)).hold();
-    let mark = s.checkpoint();
-    s.hero(ab)
-        .cast_on(AbilityId::MIST_COIL, roshan)
-        .until_cast();
-    assert_eq!(
-        s.events_for(ab)
-            .since(mark)
-            .casts()
-            .by_seat(ab)
-            .ability(AbilityId::MIST_COIL)
-            .count(),
-        1
-    );
+    let (roshan, pos) = s.find_roshan_in_pit(a);
+    s.hero(a).at(east(pos, -200)).hold();
+    let log = s.measure(a, |s| {
+        s.hero(a).cast_on(Ab::MIST_COIL, roshan).until_cast();
+    });
+    assert_eq!(log.casts().by_seat(a).ability(Ab::MIST_COIL).count(), 1);
 }
 
 #[test]
 fn mist_coil_heals_an_allied_forged_spirit() {
-    let (mut s, [ab, invoker, _foe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::ABADDON)
-                .at(ARENA_WEST)
-                .level(3)
-                .learn(AbilityId::MIST_COIL, 1),
-            SeatSpec::radiant(HeroId::INVOKER)
-                .at(east(ARENA_WEST, 250))
-                .level(6)
-                .learn(AbilityId::QUAS, 1)
-                .learn(AbilityId::EXORT, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 900)),
-        ])
-        .build();
-    s.hero(invoker)
-        .cast(AbilityId::EXORT)
+    let (mut s, [a, inv, _]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON).level(3).learn(Ab::MIST_COIL, 1),
+        Seat::rad(HeroId::INVOKER)
+            .east(250)
+            .level(6)
+            .skills(&[(Ab::QUAS, 1), (Ab::EXORT, 1)]),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .build();
+    s.hero(inv)
+        .cast(Ab::EXORT)
         .until_cast()
-        .cast(AbilityId::EXORT)
+        .cast(Ab::EXORT)
         .until_cast()
-        .cast(AbilityId::QUAS)
+        .cast(Ab::QUAS)
         .until_cast()
-        .cast(AbilityId::INVOKE)
+        .cast(Ab::INVOKE)
         .until_cast()
-        .cast(AbilityId::FORGE_SPIRIT)
+        .cast(Ab::FORGE_SPIRIT)
         .until_cast();
-    let spirit = s.summons_of(invoker)[0];
-    s.set_unit_hp(spirit, 100);
-    let mark = s.checkpoint();
-    s.hero(ab)
-        .cast_on(AbilityId::MIST_COIL, spirit)
-        .until_cast();
-    s.advance(secs(0.6));
-    let heals: Vec<i32> = s
-        .events_for(ab)
-        .since(mark)
-        .all()
-        .filter_map(|ev| match ev.kind {
-            EventKind::Healed {
-                target,
-                amount,
-                inflictor: Some(Inflictor::Ability(AbilityId::MIST_COIL)),
-                ..
-            } if target == spirit.id() => Some(amount),
-            _ => None,
+    let sp = s.summons_of(inv)[0];
+    s.set_hp(sp, 100);
+    let heals = s
+        .measure(a, |s| {
+            s.hero(a)
+                .cast_on(Ab::MIST_COIL, sp)
+                .until_effect(sp, Ef::MIST_COIL_ALLY_BUFF);
         })
-        .collect();
+        .heals()
+        .on(sp)
+        .by(Ab::MIST_COIL)
+        .amounts();
     assert_eq!(heals, [95]);
 }
 
 #[test]
 fn scepter_mist_coil_heals_an_ally_near_the_primary_target_for_320() {
-    let (mut s, [ab, foe, lion]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::ABADDON)
-                .at(ARENA_WEST)
-                .level(7)
-                .learn(AbilityId::MIST_COIL, 4)
-                .scepter(),
-            SeatSpec::dire(HeroId::PUDGE).at(east(ARENA_WEST, 350)),
-            SeatSpec::radiant(HeroId::LION).at(offset(ARENA_WEST, 350, 150)),
-        ])
-        .build();
-    s.hero(ab).hold();
-    s.hero(foe).hold();
-    s.hero(lion).hold();
-    s.set_hp(lion, 100);
-    let mark = s.checkpoint();
-    let coil = Inflictor::Ability(AbilityId::MIST_COIL);
-    s.hero(ab).cast_on(AbilityId::MIST_COIL, foe).until_cast();
-    s.wait_until(secs(1.0), "Scepter Mist Coil reaches foe", |s| {
-        s.events_for(ab).since(mark).damaged(foe).by(coil).any()
+    let (mut s, [a, foe, lion]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(7)
+            .learn(Ab::MIST_COIL, 4)
+            .scepter(),
+        Seat::dire(HeroId::PUDGE).east(350),
+        Seat::rad(HeroId::LION).offset(350, 150).hp(100),
+    ])
+    .passive()
+    .build();
+    let log = s.measure(a, |s| {
+        s.hero(a).cast_on(Ab::MIST_COIL, foe).until_hit_on(foe);
     });
-    assert_eq!(s.healed_on_by(ab, lion, coil, mark), 320);
+    assert_eq!(log.heals().on(lion).by(Ab::MIST_COIL).total(), 320);
 }
 
 #[test]
 fn abaddon_withering_mist_tracks_target_current_health_for_healing() {
-    use bota_proto::EffectId;
-    use bota_proto::Fixed;
-    use bota_proto::HeroId;
-    use bota_testkit::TestServer;
-    use bota_testkit::ms;
-
-    let salve_regen = |health: u8| -> Fixed {
-        let (mut s, [ab, lina]) = TestServer::arena_duel_at(HeroId::ABADDON, HeroId::LINA, 100);
+    let salve_regen = |hp_pct: u8| -> Fixed {
+        let (mut s, [a, lina]) = duel(HeroId::ABADDON, HeroId::LINA, 100, 1, &[]);
         s.hero(lina).item("item_flask");
-        s.hero(ab)
+        s.hero(a)
             .attack(lina)
-            .until_effect(lina, EffectId::WITHERING_MIST);
-        s.hero(ab).stop();
+            .until_effect(lina, Ef::WITHERING_MIST)
+            .stop();
         s.hero(lina)
-            .set_pools(health, 100)
-            .use_item_on("item_flask", lina);
-        s.advance(ms(70));
-        assert!(s.view(lina).has_effect(EffectId::WITHERING_MIST));
+            .set_pools(hp_pct, 100)
+            .use_item_on("item_flask", lina)
+            .until_cast();
+        s.expect_effect(lina, Ef::WITHERING_MIST);
         s.view(lina).hp_regen
     };
     assert!(salve_regen(80) > salve_regen(25));
@@ -744,171 +508,88 @@ fn abaddon_withering_mist_tracks_target_current_health_for_healing() {
 
 #[test]
 fn abaddon_rank_one_curse_grants_twenty_two_and_a_half_attack_speed() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [aba, axe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::ABADDON)
-                .at(ARENA_WEST)
-                .learn(AbilityId::CURSE_OF_AVERNUS, 1),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(150, 0)),
-        ])
-        .build();
-    s.disarm_all(&[axe], secs(10.0));
-    let base_speed = u32::try_from(s.view(aba).attack_speed).unwrap();
-    assert_eq!(base_speed, 122);
-    s.hero(aba)
+    let (mut s, [a, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON).learn(Ab::CURSE_OF_AVERNUS, 1),
+        Seat::dire(HeroId::AXE).east(150).disarmed(),
+    ])
+    .build();
+    let base_as = u32::try_from(s.view(a).attack_speed).unwrap();
+    assert_eq!(base_as, 122);
+    s.hero(a)
         .attack(axe)
-        .until_effect(aba, EffectId::CURSE_OF_AVERNUS_BUFF);
-    let denom = base_speed * 2 + 45;
-    let expected = (1500 * 200 * 2 + denom) / (2 * denom);
-    assert_eq!(s.view(aba).attack_time, expected);
+        .until_effect(a, Ef::CURSE_OF_AVERNUS_BUFF);
+    let d = base_as * 2 + 45;
+    assert_eq!(s.view(a).attack_time, (1500 * 200 * 2 + d) / (2 * d));
 }
 
-/// S10-03: Abaddon Curse of Avernus applies to enemy towers on attack.
 #[test]
 fn abaddon_curse_of_avernus_applies_to_enemy_towers() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Team;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
+    let (mut s, [a, _]) = duel(
+        HeroId::ABADDON,
+        HeroId::AXE,
+        3000,
+        1,
+        &[(Ab::CURSE_OF_AVERNUS, 1)],
+    );
+    let tower = s.nearest_tower(a, Team::Dire, ARENA_WEST);
+    let tpos = s.actor_view(tower).pos;
+    s.hero(a).at(east(tpos, -140)).hold();
+    s.hero(a).attack(tower).until_hit_on(tower);
+    s.expect_effect(tower, Ef::CURSE_OF_AVERNUS_DEBUFF);
+}
 
-    let (mut s, [abaddon, axe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::ABADDON)
-                .at(ARENA_WEST)
-                .learn(AbilityId::CURSE_OF_AVERNUS, 1),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(3000, 0)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[axe], secs(15.0));
-
-    let tower = s.nearest_tower(abaddon, Team::Dire, ARENA_WEST);
-    let tower_pos = s.unit_view(tower).pos;
-    s.hero(abaddon)
-        .at(tower_pos + Vec2::from_ints(-140, 0))
+#[test]
+fn abaddon_mist_coil_health_cost_ignores_incoming_damage_amplification() {
+    let (mut s, [a, und]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(7)
+            .learn(Ab::MIST_COIL, 4)
+            .passive(),
+        Seat::dire(HeroId::UNDYING)
+            .east(140)
+            .level(18)
+            .learn(Ab::FLESH_GOLEM, 3)
+            .held(),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(und)
+        .cast(Ab::FLESH_GOLEM)
+        .until_effect(und, Ef::FLESH_GOLEM)
+        .attack(a)
+        .until_effect(a, Ef::FLESH_GOLEM_PLAGUE)
         .hold();
-
-    let hp_before = s.unit_view(tower).hp;
-    s.hero(abaddon).attack(tower);
-    s.wait_until(secs(2.0), "Abaddon attacks enemy tower", |s| {
-        s.unit_view(tower).hp < hp_before
-    });
-    assert!(
-        s.unit_view(tower)
-            .has_effect(EffectId::CURSE_OF_AVERNUS_DEBUFF),
-        "Abaddon attack on enemy tower must apply CURSE_OF_AVERNUS_DEBUFF"
+    assert_eq!(
+        s.hero(a)
+            .cast_on(Ab::MIST_COIL, und)
+            .until_hit_on(a)
+            .amounts_on(a),
+        [128]
     );
 }
 
-/// S10-24: Abaddon Mist Coil self-cost is a Health Cost unaffected by incoming damage amp.
-#[test]
-fn abaddon_mist_coil_health_cost_ignores_incoming_damage_amplification() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::ms;
-    use bota_testkit::secs;
-
-    let (mut s, [abaddon, undying]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::ABADDON)
-                .at(ARENA_WEST)
-                .level(7)
-                .learn(AbilityId::MIST_COIL, 4),
-            SeatSpec::dire(HeroId::UNDYING)
-                .at(ARENA_WEST + Vec2::from_ints(140, 0))
-                .level(18)
-                .learn(AbilityId::FLESH_GOLEM, 3),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[abaddon], secs(15.0));
-    s.hero(undying).hold();
-
-    s.hero(undying).cast(AbilityId::FLESH_GOLEM).until_cast();
-    s.wait_for_effect(undying, EffectId::FLESH_GOLEM, secs(0.5));
-    s.hero(undying).attack(abaddon).until_hit();
-    s.wait_for_effect(abaddon, EffectId::FLESH_GOLEM_PLAGUE, secs(0.5));
-    s.hero(undying).hold();
-    s.advance(ms(100));
-
-    let mark = s.checkpoint();
-    s.hero(abaddon).face_toward(undying);
-    s.hero(abaddon)
-        .cast_on(AbilityId::MIST_COIL, undying)
-        .until_cast();
-    s.advance(ms(100));
-    let self_cost = s
-        .events_for(abaddon)
-        .since(mark)
-        .damaged(abaddon)
-        .by(Inflictor::Ability(AbilityId::MIST_COIL))
-        .amounts();
-    assert_eq!(self_cost, vec![128]);
-}
-
-/// Local / heroes-01 H01-001, H01-002: Abaddon Shard Aphotic Shield must immediately reflect 75%
-/// absorbed damage while active.
 #[test]
 fn abaddon_scepter_mist_coil_heals_allies_and_shard_shield_reflects_on_absorb() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_testkit::Seat;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [ab, sven, lina]) = TestServer::arena([
-        Seat::rad(HeroId::ABADDON).level(18).max_abilities().shard(),
-        Seat::rad(HeroId::SVEN).east(-180).level(18).max_abilities(),
+    let (mut s, [a, _, lina]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(18)
+            .max_abilities()
+            .shard()
+            .held(),
+        Seat::rad(HeroId::SVEN)
+            .east(-180)
+            .level(18)
+            .max_abilities()
+            .held(),
         Seat::dire(HeroId::LINA).east(250).level(18).max_abilities(),
     ])
     .build();
-
-    s.hero(ab)
-        .cast_on(AbilityId::APHOTIC_SHIELD, ab)
-        .until_effect(ab, EffectId::APHOTIC_SHIELD);
-    assert_eq!(
-        s.view(ab).effect_stacks(EffectId::APHOTIC_SHIELD),
-        Some(210),
-        "damage_absorb at level 4"
-    );
-    // Single right-click (~70 dmg) leaves 210-HP shield intact, must immediately reflect 75% to Lina.
-    let mark = s.checkpoint();
-    s.hero(sven).hold();
-    s.hero(ab).hold();
-    s.hero(lina).attack(ab);
-    s.wait_until(
-        secs(3.0),
-        "Aphotic Shield reflects absorbed damage to Lina",
-        |s| {
-            s.events_for(lina)
-                .since(mark)
-                .damaged(lina)
-                .by_ability(AbilityId::APHOTIC_SHIELD)
-                .positive()
-                .any()
-        },
-    );
-    s.expect_effect(ab, EffectId::APHOTIC_SHIELD);
+    s.hero(a)
+        .cast_on(Ab::APHOTIC_SHIELD, a)
+        .until_effect(a, Ef::APHOTIC_SHIELD);
+    assert_eq!(s.view(a).effect_stacks(Ef::APHOTIC_SHIELD), Some(210));
+    let m = s.checkpoint();
+    s.hero(lina).attack(a).until_hit();
+    s.expect_damaged_by(lina, m, lina, Ab::APHOTIC_SHIELD);
+    s.expect_effect(a, Ef::APHOTIC_SHIELD);
 }

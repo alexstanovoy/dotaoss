@@ -1,935 +1,583 @@
 //! Black-box causal E2E tests for Death Prophet (7.42a).
 
+use std::cell::Cell;
+
 use bota_core::{Talent, hero_def, rules};
 use bota_proto::{
-    AbilityId as Ab, ControlKind, CreepTier, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId,
-    Team, UnitKind,
+    AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, ReplayRecord,
+    ServerMsg, StatusFlags, Team, UnitKind, Vec2, WorldView,
 };
-use bota_testkit::{ARENA_WEST, TestServer, dist_units, east, secs};
+use bota_testkit::{
+    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatSpec, TestServer, arena_east, arena_offset,
+    assert_duration_approx, assert_fixed_near, dist_units, east, offset, secs,
+};
 
-#[track_caller]
-fn assert_near(actual: Fixed, thousandths: i32, context: &str) {
-    let expected = Fixed::from_ratio(thousandths, 1000);
-    assert!(
-        (actual - expected).abs() < Fixed::from_ratio(1, 1000),
-        "{context}: expected {expected:?}, got {actual:?}"
-    );
+use super::support::{ab_hits, duel, fx, pvs_pudge, vs_pudge, wait_ab_hits};
+
+fn dp(dx: i32, lvl: u8, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    vs_pudge(HeroId::DEATH_PROPHET, dx, lvl, skills)
+}
+
+fn pdp(dx: i32, lvl: u8, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    pvs_pudge(HeroId::DEATH_PROPHET, dx, lvl, skills)
+}
+
+fn assert_needs_range_at_release(ab: Ab) {
+    let (mut s, [d, _]) = dp(1600, 1, &[(ab, 1)]);
+    s.hero(d).control(d, ControlKind::Root, secs(10.0));
+    let mp = s.view(d).mana;
+    s.hero(d).cast_on(ab, arena_east(4000));
+    s.advance(secs(0.6));
+    assert_eq!(s.view(d).mana, mp);
+    assert!(s.view(d).ability_ready(ab));
+    s.hero(d).cast_on(ab, arena_east(300)).until_cast();
+    assert!(!s.view(d).ability_ready(ab));
 }
 
 #[test]
 fn death_prophet_spawns_universal_with_witchcraft() {
-    let (s, [dp, _foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 400);
-    let def = hero_def(HeroId::DEATH_PROPHET).expect("death prophet def");
-    assert_eq!(def.unit.primary, None, "Death Prophet is Universal");
-    assert_eq!(s.view(dp).primary, None);
-    assert_eq!(s.view(dp).attack_damage_min, 45);
-    assert!(
-        s.view(dp).move_speed > Fixed::from_int(295),
-        "L1 Witchcraft passive raises Death Prophet MS above base 295: {:?}",
-        s.view(dp).move_speed
-    );
+    let (s, [d, _]) = dp(400, 1, &[]);
+    assert_eq!(hero_def(HeroId::DEATH_PROPHET).unwrap().unit.primary, None);
+    let v = s.view(d);
+    assert_eq!((v.primary, v.attack_damage_min), (None, 45));
+    assert!(v.move_speed > fx(295));
 }
 
 #[test]
 fn death_prophet_universal_damage_scales_with_str_agi_int() {
-    let (mut s, [dp, _foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 400);
-    assert_eq!(s.view(dp).attack_damage_min, 45);
-    s.hero(dp).item(ItemId::OGRE_AXE);
-    assert_eq!(s.view(dp).attack_damage_min, 50);
-    s.hero(dp).item(ItemId::BLADE_OF_ALACRITY);
-    assert_eq!(s.view(dp).attack_damage_min, 54);
-    s.hero(dp).item(ItemId::STAFF_OF_WIZARDRY);
-    assert_eq!(s.view(dp).attack_damage_min, 59);
+    let (mut s, [d, _]) = dp(400, 1, &[]);
+    assert_eq!(s.view(d).attack_damage_min, 45);
+    for (it, dmg) in [
+        (ItemId::OGRE_AXE, 50),
+        (ItemId::BLADE_OF_ALACRITY, 54),
+        (ItemId::STAFF_OF_WIZARDRY, 59),
+    ] {
+        s.hero(d).item(it);
+        assert_eq!(s.view(d).attack_damage_min, dmg);
+    }
 }
 
 #[test]
 fn crypt_swarm_cone_wave_l20_talent_and_shard_charges_slow() {
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 550);
-    s.hero(dp).level(20).learn(Ab::CRYPT_SWARM, 4);
-    s.hero(foe).stop();
-    let foe_pos = s.view(foe).pos;
-    let mark = s.checkpoint();
-    s.hero(dp).cast_on(Ab::CRYPT_SWARM, foe_pos);
+    let (mut s, [d, foe]) = dp(550, 20, &[(Ab::CRYPT_SWARM, 4)]);
+    let (fpos, m) = (s.view(foe).pos, s.checkpoint());
+    s.hero(d).cast_on(Ab::CRYPT_SWARM, fpos);
     s.advance(secs(0.75));
-    assert_eq!(
-        s.events_for(dp)
-            .since(mark)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::CRYPT_SWARM))
-            .amounts(),
-        [238]
-    );
+    assert_eq!(ab_hits(&s, d, m, foe, Ab::CRYPT_SWARM), [238]);
 
-    // L20 talent (+110 Magical) + Shard (2 charges, 1s use CD, 100% slow).
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 550);
-    s.hero(dp)
-        .level(20)
-        .learn(Ab::CRYPT_SWARM, 4)
-        .talent(Talent::CryptSwarmDamage)
-        .shard()
-        .control(dp, ControlKind::Disarm, secs(10.0));
-    s.hero(foe).stop();
-    let pos2 = s.view(foe).pos;
-    let mark1 = s.checkpoint();
-    s.hero(dp).cast_on(Ab::CRYPT_SWARM, pos2);
+    // L20 talent (+110) + Shard (2 charges, 1s use CD, 100% slow).
+    let (mut s, [d, foe]) = pdp(550, 20, &[(Ab::CRYPT_SWARM, 4)]);
+    s.hero(d).talent(Talent::CryptSwarmDamage).shard();
+    let (pos2, m1) = (s.view(foe).pos, s.checkpoint());
+    s.hero(d).cast_on(Ab::CRYPT_SWARM, pos2);
     s.advance(secs(0.75));
-    assert_eq!(
-        s.events_for(dp)
-            .since(mark1)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::CRYPT_SWARM))
-            .amounts(),
-        [318]
-    );
-    assert!(
-        s.view(foe).has_effect(Ef::CRYPT_SWARM_SLOW),
-        "Shard Crypt Swarm applies 100% slow"
-    );
+    assert_eq!(ab_hits(&s, d, m1, foe, Ab::CRYPT_SWARM), [318]);
+    s.expect_effect(foe, Ef::CRYPT_SWARM_SLOW);
 
-    // Second charge fires after 1s between-cast CD without waiting full 7s recharge.
     s.advance(secs(0.6));
-    let mark2 = s.checkpoint();
-    s.hero(dp).cast_on(Ab::CRYPT_SWARM, pos2);
+    let m2 = s.checkpoint();
+    s.hero(d).cast_on(Ab::CRYPT_SWARM, pos2);
     s.advance(secs(1.0));
-    assert_eq!(
-        s.events_for(dp)
-            .since(mark2)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::CRYPT_SWARM))
-            .amounts(),
-        [318]
-    );
+    assert_eq!(ab_hits(&s, d, m2, foe, Ab::CRYPT_SWARM), [318]);
 }
 
 #[test]
 fn silence_projectile_applies_aoe_silence_and_l15_aoe_talent() {
-    let target_spot = east(ARENA_WEST, 350 + 520);
-
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 350);
-    s.hero(dp).level(15).learn(Ab::SILENCE, 4);
-    s.hero(foe).stop();
-    s.hero(dp).cast_on(Ab::SILENCE, target_spot);
+    let spot = arena_east(350 + 520);
+    let (mut s, [d, foe]) = dp(350, 15, &[(Ab::SILENCE, 4)]);
+    s.hero(d).cast_on(Ab::SILENCE, spot);
     s.advance(secs(1.0));
-    assert!(
-        !s.view(foe).is_silenced(),
-        "foe at 520u is outside base 450u Silence radius"
-    );
+    assert!(!s.view(foe).is_silenced());
 
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 350);
-    s.hero(dp)
-        .level(15)
-        .learn(Ab::SILENCE, 4)
-        .talent(Talent::SilenceAoe);
-    s.hero(foe).stop();
-    s.hero(dp).cast_on(Ab::SILENCE, target_spot);
-    s.wait_for_effect(foe, Ef::DEATH_PROPHET_SILENCE, secs(1.5));
+    let (mut s, [d, foe]) = dp(350, 15, &[(Ab::SILENCE, 4)]);
+    s.hero(d).talent(Talent::SilenceAoe);
+    s.hero(d)
+        .cast_on(Ab::SILENCE, spot)
+        .until_effect(foe, Ef::DEATH_PROPHET_SILENCE);
     assert!(s.view(foe).is_silenced());
 }
 
 #[test]
 fn spirit_siphon_drains_heals_breaks_on_range_and_scepter_steals_as() {
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 350);
-    s.hero(dp)
-        .level(15)
-        .learn(Ab::SPIRIT_SIPHON, 4)
-        .item("item_ultimate_scepter")
-        .control(dp, ControlKind::Disarm, secs(15.0))
-        .control(foe, ControlKind::Disarm, secs(15.0));
-    s.hero(foe).item("item_moon_shard").stop();
-
-    let max_hp = s.view(dp).max_hp;
-    s.set_hp(dp, max_hp - 300);
-    let dp_hp_start = s.view(dp).hp;
-    let dp_as_before = s.view(dp).attack_speed;
-    let foe_as_before = s.view(foe).attack_speed;
-
-    let mark = s.checkpoint();
-    s.hero(dp).cast_on(Ab::SPIRIT_SIPHON, foe).until_cast();
-    s.wait_for_effect(foe, Ef::SPIRIT_SIPHON_SLOW, secs(1.0));
-    assert!(s.view(dp).has_effect(Ef::SPIRIT_SIPHON));
-    assert_eq!(
-        s.view(dp).attack_speed,
-        dp_as_before + 120,
-        "Scepter Spirit Siphon grants +120 AS to Death Prophet"
-    );
-    assert_eq!(
+    let (mut s, [d, foe]) = pdp(350, 15, &[(Ab::SPIRIT_SIPHON, 4)]);
+    s.hero(d).scepter();
+    s.hero(foe).item("item_moon_shard");
+    let max_hp = s.view(d).max_hp;
+    s.set_hp(d, max_hp - 300);
+    let (hp0, d_as0, f_as0) = (
+        s.view(d).hp,
+        s.view(d).attack_speed,
         s.view(foe).attack_speed,
-        foe_as_before - 120,
-        "Scepter Spirit Siphon slows enemy hero AS by 120"
+    );
+
+    let m = s.checkpoint();
+    s.hero(d)
+        .cast_on(Ab::SPIRIT_SIPHON, foe)
+        .until_effect(foe, Ef::SPIRIT_SIPHON_SLOW);
+    s.expect_effect(d, Ef::SPIRIT_SIPHON);
+    assert_eq!(
+        (s.view(d).attack_speed, s.view(foe).attack_speed),
+        (d_as0 + 120, f_as0 - 120)
     );
 
     s.advance(secs(2.35));
-    let pulses = s
-        .events_for(dp)
-        .since(mark)
-        .damaged(foe)
-        .by(Inflictor::Ability(Ab::SPIRIT_SIPHON))
-        .amounts();
-    assert_eq!(pulses, [21; 9]);
-    assert!(
-        s.view(dp).hp > dp_hp_start,
-        "Spirit Siphon heals Death Prophet"
-    );
+    assert_eq!(ab_hits(&s, d, m, foe, Ab::SPIRIT_SIPHON), [21; 9]);
+    assert!(s.view(d).hp > hp0);
 
-    s.hero(foe).at(east(ARENA_WEST, 900));
-    s.wait_for_effect_end(foe, Ef::SPIRIT_SIPHON_SLOW, secs(0.5));
+    s.hero(foe).at(arena_east(900));
+    s.wait_effect_end(foe, Ef::SPIRIT_SIPHON_SLOW);
 }
 
 #[test]
 fn exorcism_spawns_spirits_damages_and_l25_unslowable() {
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 200);
-    s.hero(dp)
-        .level(25)
-        .learn(Ab::EXORCISM, 3)
+    let (mut s, [d, foe]) = pdp(200, 25, &[(Ab::EXORCISM, 3)]);
+    s.hero(d)
         .talent(Talent::ExorcismSpirits)
-        .talent(Talent::ExorcismUnslowable)
-        .control(dp, ControlKind::Disarm, secs(15.0))
-        .control(foe, ControlKind::Disarm, secs(15.0));
-    s.hero(foe).learn(Ab::ROT, 1).stop();
+        .talent(Talent::ExorcismUnslowable);
+    s.hero(foe).learn(Ab::ROT, 1);
+    let hp0 = s.view(foe).hp;
+    s.hero(d).cast(Ab::EXORCISM).until_effect(d, Ef::EXORCISM);
 
-    let foe_hp_before = s.view(foe).hp;
-    s.hero(dp).cast(Ab::EXORCISM);
-    s.wait_for_effect(dp, Ef::EXORCISM, secs(1.5));
-
-    let ms_before_slow = s.view(dp).move_speed;
+    let ms0 = s.view(d).move_speed;
     s.hero(foe).cast(Ab::ROT);
     s.advance(secs(0.5));
-    assert_eq!(
-        s.view(dp).move_speed,
-        ms_before_slow,
-        "L25 talent makes Death Prophet unslowable during Exorcism"
-    );
-
-    s.wait_until(secs(4.0), "Exorcism spirits damage nearby enemy", |s| {
-        s.view(foe).hp < foe_hp_before
-    });
+    assert_eq!(s.view(d).move_speed, ms0);
+    s.wait_until(secs(4.0), "Exorcism damages foe", |s| s.view(foe).hp < hp0);
 }
 
 #[test]
 fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
-    let (mut s, [dp, nyx]) =
-        TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::NYX_ASSASSIN, 350);
-    s.hero(dp).hold();
-    s.hero(nyx).level(6).learn(Ab::VENDETTA, 1).hold();
-    let ms_l1 = s.view(dp).move_speed;
-    s.hero(dp).level(25).talent(Talent::WitchcraftSpirit);
-    let ms_l25 = s.view(dp).move_speed;
-    assert_near(ms_l1, 296_475, "Witchcraft MS at level 1");
-    assert_near(ms_l25, 331_875, "Witchcraft MS at level 25");
-
-    // Pure Break (Nyx Vendetta, no 200 MS Silver Edge cap) suspends Witchcraft MS bonus -> exact 295.0!
-    s.hero(nyx)
-        .at(east(ARENA_WEST, 110))
-        .cast(Ab::VENDETTA)
-        .until_cast();
-    s.hero(nyx).attack(dp);
-    s.wait_until(secs(2.0), "Nyx Vendetta applies pure Break", |s| {
-        s.view(dp).is_broken()
-    });
-    s.hero(nyx).at(east(ARENA_WEST, 350)).hold();
-    assert_near(
-        s.view(dp).move_speed,
-        295_000,
-        "Break suspends Witchcraft MS bonus",
+    let (mut s, [d, nyx]) = duel(HeroId::DEATH_PROPHET, HeroId::NYX_ASSASSIN, 350, 1, &[]);
+    s.hero(nyx).level(6).learn(Ab::VENDETTA, 1);
+    let ms1 = s.view(d).move_speed;
+    s.hero(d).level(25).talent(Talent::WitchcraftSpirit);
+    let (ms25, tol) = (s.view(d).move_speed, Fixed::from_ratio(1, 1000));
+    assert_fixed_near(
+        ms1,
+        Fixed::from_ratio(296_475, 1000),
+        tol,
+        "L1 Witchcraft MS",
     );
-    s.wait_until(secs(7.0), "Break expires", |s| !s.view(dp).is_broken());
+    assert_fixed_near(
+        ms25,
+        Fixed::from_ratio(331_875, 1000),
+        tol,
+        "L25 Witchcraft MS",
+    );
 
-    let max_hp = s.view(dp).max_hp;
-    s.set_hp(dp, max_hp - 300);
+    s.hero(nyx)
+        .at(arena_east(110))
+        .cast(Ab::VENDETTA)
+        .until_cast()
+        .attack(d);
+    s.wait_status(d, StatusFlags::BROKEN);
+    s.hero(nyx).at(arena_east(350)).hold();
+    assert_fixed_near(
+        s.view(d).move_speed,
+        fx(295),
+        tol,
+        "Break suspends Witchcraft",
+    );
+    s.wait_status_end(d, StatusFlags::BROKEN);
+
+    let max_hp = s.view(d).max_hp;
+    s.set_hp(d, max_hp - 300);
     s.hero(nyx)
         .control(nyx, ControlKind::Disarm, secs(10.0))
         .hold();
-    let dp_hp_before = s.view(dp).hp;
-    let mark = s.checkpoint();
-    s.hero(dp).attack(nyx);
-    s.wait_until(
-        secs(3.5),
-        "returning Witchcraft ghosts heal Death Prophet",
-        |s| {
-            s.healed_on_by(dp, dp, Inflictor::Ability(Ab::WITCHCRAFT), mark) > 0
-                && s.view(dp).hp > dp_hp_before
-        },
-    );
+    let (hp0, m) = (s.view(d).hp, s.checkpoint());
+    s.hero(d).attack(nyx);
+    s.wait_until(secs(3.5), "Witchcraft ghosts heal DP", |s| {
+        s.healed_on_by(d, d, Inflictor::Ability(Ab::WITCHCRAFT), m) > 0 && s.view(d).hp > hp0
+    });
 }
 
 #[test]
 fn l10_stat_talents_apply_hp_and_damage() {
-    let (mut s, [dp, _foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 400);
-    s.hero(dp).level(10);
-    let hp_before = s.view(dp).max_hp;
-    s.hero(dp).talent(Talent::Hp200);
-    assert_eq!(s.view(dp).max_hp, hp_before + 200);
+    let (mut s, [d, _]) = dp(400, 10, &[]);
+    let hp0 = s.view(d).max_hp;
+    s.hero(d).talent(Talent::Hp200);
+    assert_eq!(s.view(d).max_hp, hp0 + 200);
 
-    // Level 27 allows taking the opposite L10 branch as well.
-    s.hero(dp).level(27);
-    let dmg_before = s.view(dp).attack_damage;
-    s.hero(dp).talent(Talent::AttackDamage20);
-    assert_eq!(s.view(dp).attack_damage, dmg_before + 20);
+    s.hero(d).level(27);
+    let dmg0 = s.view(d).attack_damage;
+    s.hero(d).talent(Talent::AttackDamage20);
+    assert_eq!(s.view(d).attack_damage, dmg0 + 20);
 }
 
 #[test]
 fn exorcism_skips_ethereal_and_credits_only_post_mitigation_damage() {
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 300);
-    s.hero(dp)
-        .level(18)
-        .learn(Ab::EXORCISM, 3)
-        .control(dp, ControlKind::Disarm, secs(50.0))
-        .control(foe, ControlKind::Disarm, secs(50.0))
-        .stop();
-    s.hero(foe).item(ItemId::GHOST_SCEPTER).stop();
+    let (mut s, [d, foe]) = pdp(300, 18, &[(Ab::EXORCISM, 3)]);
+    s.hero(foe)
+        .item(ItemId::GHOST_SCEPTER)
+        .use_item(ItemId::GHOST_SCEPTER);
+    s.wait_until(secs(0.5), "foe ethereal", |s| s.view(foe).is_ethereal());
+    let hp0 = s.view(foe).hp;
 
-    s.hero(foe).use_item(ItemId::GHOST_SCEPTER);
-    s.wait_until(secs(0.5), "foe is ethereal", |s| s.view(foe).is_ethereal());
-    let foe_hp_before = s.view(foe).hp;
-
-    s.hero(dp).cast(Ab::EXORCISM);
+    s.hero(d).cast(Ab::EXORCISM);
     s.advance(secs(3.0));
-    assert_eq!(
-        s.view(foe).hp,
-        foe_hp_before,
-        "Ethereal target takes no Exorcism physical damage"
-    );
+    assert_eq!(s.view(foe).hp, hp0);
 
-    // Park foe away before Ghost Scepter expires and let Exorcism expire: 0 heal credit!
-    s.hero(foe).at(east(ARENA_WEST, 4000));
-    let max_hp = s.view(dp).max_hp;
-    s.set_hp(dp, max_hp - 300);
-    let mark = s.checkpoint();
-    s.wait_for_effect_end(dp, Ef::EXORCISM, secs(45.0));
-    assert_eq!(
-        s.healed_on_by(dp, dp, Inflictor::Ability(Ab::EXORCISM), mark),
-        0,
-        "Ethereal target must not grant phantom Exorcism heal credit"
-    );
+    s.hero(foe).at(arena_east(4000));
+    let max_hp = s.view(d).max_hp;
+    s.set_hp(d, max_hp - 300);
+    let m = s.checkpoint();
+    s.wait_for_effect_end(d, Ef::EXORCISM, secs(45.0));
+    assert_eq!(s.healed_on_by(d, d, Inflictor::Ability(Ab::EXORCISM), m), 0);
 }
 
 #[test]
 fn death_clears_exorcism_spirits_and_siphon_across_immediate_buyback() {
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 300);
-    s.hero(dp)
-        .level(18)
-        .learn(Ab::SPIRIT_SIPHON, 4)
-        .learn(Ab::EXORCISM, 3)
-        .item("item_ultimate_scepter")
+    let (mut s, [d, foe]) = pdp(300, 18, &[(Ab::SPIRIT_SIPHON, 4), (Ab::EXORCISM, 3)]);
+    s.hero(d)
+        .scepter()
         .add_gold(10_000)
-        .control(dp, ControlKind::Disarm, secs(20.0))
-        .control(foe, ControlKind::Disarm, secs(20.0));
-    s.hero(foe).stop();
+        .cast(Ab::EXORCISM)
+        .until_cast()
+        .cast_on(Ab::SPIRIT_SIPHON, foe)
+        .until_effect(foe, Ef::SPIRIT_SIPHON_SLOW);
+    s.expect_effect(d, Ef::EXORCISM);
 
-    s.hero(dp).cast(Ab::EXORCISM).until_cast();
-    s.hero(dp).cast_on(Ab::SPIRIT_SIPHON, foe).until_cast();
-    s.wait_for_effect(foe, Ef::SPIRIT_SIPHON_SLOW, secs(1.0));
-    assert!(s.view(dp).has_effect(Ef::EXORCISM));
-
-    s.hero(dp).suicide();
-    s.wait_until(secs(0.5), "DP dies", |s| {
-        s.try_view(dp).is_none_or(|u| u.hp == 0)
-    });
-    assert!(
-        !s.view(foe).has_effect(Ef::SPIRIT_SIPHON_SLOW),
-        "Victim's Spirit Siphon debuff cleared immediately on caster death"
-    );
-
-    s.hero(dp).buyback();
+    s.hero(d).suicide();
+    s.wait_death(d);
+    s.expect_no_effect(foe, Ef::SPIRIT_SIPHON_SLOW);
+    s.hero(d).buyback();
     s.wait_until(secs(1.0), "DP bought back", |s| {
-        s.try_view(dp).is_some_and(|u| u.hp > 0)
+        s.try_view(d).is_some_and(|u| u.hp > 0)
     });
-    assert!(!s.view(dp).has_effect(Ef::EXORCISM));
+    s.expect_no_effect(d, Ef::EXORCISM);
 
-    // Move DP back beside foe and verify no lingering Exorcism or Siphon damage fires.
-    let foe_pos = s.view(foe).pos;
-    s.hero(dp).at(east(foe_pos, -250)).stop();
-    let mark = s.checkpoint();
+    let fpos = s.view(foe).pos;
+    s.hero(d).at(east(fpos, -250)).stop();
+    let m = s.checkpoint();
     s.advance(secs(1.5));
-    assert!(
-        s.events_for(dp)
-            .since(mark)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::EXORCISM))
-            .amounts()
-            .is_empty(),
-        "Exorcism spirits must not survive death across buyback"
-    );
-    assert!(
-        s.events_for(dp)
-            .since(mark)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::SPIRIT_SIPHON))
-            .amounts()
-            .is_empty(),
-        "Spirit Siphon must not survive death across buyback"
-    );
+    assert!(ab_hits(&s, d, m, foe, Ab::EXORCISM).is_empty());
+    assert!(ab_hits(&s, d, m, foe, Ab::SPIRIT_SIPHON).is_empty());
 }
 
 #[test]
 fn charges_tick_while_dead_and_refresh_restores_them() {
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 300);
-    s.hero(dp).level(10).learn(Ab::SPIRIT_SIPHON, 1);
-
-    s.hero(dp).cast_on(Ab::SPIRIT_SIPHON, foe).until_cast();
+    let (mut s, [d, foe]) = dp(300, 10, &[(Ab::SPIRIT_SIPHON, 1)]);
+    s.hero(d).cast_on(Ab::SPIRIT_SIPHON, foe).until_cast();
     s.advance(secs(0.3));
-    let rec_before = s.view(dp).ability(Ab::SPIRIT_SIPHON).charge_restore_left;
-    assert!(s.ticks_to_dur(rec_before) > secs(1.0));
+    let rec0 = s
+        .view(d)
+        .ability_charge_restore_remaining(Ab::SPIRIT_SIPHON);
+    assert!(rec0 > secs(1.0));
 
-    s.hero(dp).suicide();
-    s.wait_until(secs(0.5), "DP dies", |s| {
-        s.try_view(dp).is_none_or(|u| u.hp == 0)
-    });
+    s.hero(d).suicide();
+    s.wait_death(d);
     s.advance(secs(3.0));
-    s.hero(dp).respawn();
-    s.wait_until(secs(0.5), "DP respawns", |s| s.try_view(dp).is_some());
-    let rec_after = s.view(dp).ability(Ab::SPIRIT_SIPHON).charge_restore_left;
-    let delta = s.ticks_to_dur(rec_before.saturating_sub(rec_after));
-    assert!(
-        delta >= secs(2.8) && delta <= secs(3.4),
-        "Charge recharge timer must keep ticking while dead (~3.0s elapsed): got {delta:?}"
+    s.hero(d).respawn();
+    s.wait_until(secs(0.5), "DP respawns", |s| s.try_view(d).is_some());
+    let rec1 = s
+        .view(d)
+        .ability_charge_restore_remaining(Ab::SPIRIT_SIPHON);
+    assert_duration_approx(
+        rec0.saturating_sub(rec1),
+        secs(3.1),
+        secs(0.3),
+        "ticks dead",
     );
 
-    s.hero(dp).refresh_hero(true, true);
-    let ab = s.view(dp).ability(Ab::SPIRIT_SIPHON);
-    assert_eq!(ab.charges, 1, "refresh restores charges");
-    assert_eq!(ab.charge_restore_left, 0, "refresh clears recharge timer");
+    s.hero(d).refresh_hero(true, true);
+    assert_eq!(s.view(d).ability(Ab::SPIRIT_SIPHON).charges, 1);
+    assert_eq!(
+        s.view(d)
+            .ability_charge_restore_remaining(Ab::SPIRIT_SIPHON),
+        secs(0.0)
+    );
 }
 
 #[test]
 fn linken_blocked_spirit_siphon_spends_charge_and_shard_cd_preserved() {
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 300);
-    s.hero(dp)
-        .level(15)
-        .learn(Ab::CRYPT_SWARM, 4)
-        .learn(Ab::SPIRIT_SIPHON, 2);
-    s.hero(foe).item(ItemId::LINKENS_SPHERE).stop();
-
-    s.hero(dp).cast_on(Ab::SPIRIT_SIPHON, foe).until_cast();
+    let (mut s, [d, foe]) = dp(300, 15, &[(Ab::CRYPT_SWARM, 4), (Ab::SPIRIT_SIPHON, 2)]);
+    s.hero(foe).item(ItemId::LINKENS_SPHERE);
+    s.hero(d).cast_on(Ab::SPIRIT_SIPHON, foe).until_cast();
     s.advance(secs(0.3));
-    assert!(
-        !s.view(foe).has_effect(Ef::SPIRIT_SIPHON),
-        "Linken's Sphere blocks Spirit Siphon tether"
-    );
-    assert_eq!(
-        s.view(dp).ability(Ab::SPIRIT_SIPHON).charges,
-        1,
-        "Linken-blocked Spirit Siphon must still spend 1 charge"
-    );
+    s.expect_no_effect(foe, Ef::SPIRIT_SIPHON);
+    assert_eq!(s.view(d).ability(Ab::SPIRIT_SIPHON).charges, 1);
 
-    // Shard Crypt Swarm: charge restoring while 1s between-cast CD is active must not wipe CD.
-    s.hero(dp).shard();
-    let foe_pos = s.view(foe).pos;
-    s.hero(dp).cast_on(Ab::CRYPT_SWARM, foe_pos).until_cast();
-    s.wait_until(secs(8.0), "charge restore near completion", |s| {
-        let left = s.view(dp).ability(Ab::CRYPT_SWARM).charge_restore_left;
-        left > 0 && s.ticks_to_dur(left) <= secs(0.4)
+    // Shard Crypt Swarm: charge restoring while 1s use-CD active must not wipe CD.
+    s.hero(d).shard();
+    let fpos = s.view(foe).pos;
+    s.hero(d).cast_on(Ab::CRYPT_SWARM, fpos).until_cast();
+    s.wait_until(secs(8.0), "charge restore near done", |s| {
+        let r = s.view(d).ability_charge_restore_remaining(Ab::CRYPT_SWARM);
+        r > secs(0.0) && r <= secs(0.4)
     });
-    s.hero(dp).cast_on(Ab::CRYPT_SWARM, foe_pos).until_cast();
-    assert_eq!(s.view(dp).ability(Ab::CRYPT_SWARM).charges, 0);
-    s.wait_until(secs(1.0), "charge restores 0 -> 1", |s| {
-        s.view(dp).ability(Ab::CRYPT_SWARM).charges == 1
+    s.hero(d).cast_on(Ab::CRYPT_SWARM, fpos).until_cast();
+    assert_eq!(s.view(d).ability(Ab::CRYPT_SWARM).charges, 0);
+    s.wait_until(secs(1.0), "charge 0 -> 1", |s| {
+        s.view(d).ability(Ab::CRYPT_SWARM).charges == 1
     });
-    assert!(
-        s.view(dp).ability(Ab::CRYPT_SWARM).cooldown_left > 0,
-        "Charge restoration must not wipe Shard Crypt Swarm's active between-cast cooldown"
-    );
+    assert!(!s.view(d).ability_ready(Ab::CRYPT_SWARM));
 }
 
 #[test]
 fn exorcism_tower_damage_and_per_spirit_return_heal() {
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 5000);
-    s.hero(dp)
-        .level(6)
-        .learn(Ab::EXORCISM, 1)
-        .control(dp, ControlKind::Disarm, secs(50.0));
-    s.hero(foe).at(east(ARENA_WEST, 5000)).stop();
+    let (mut s, [d, _]) = pdp(5000, 6, &[(Ab::EXORCISM, 1)]);
+    let tower = s.tower(d, Team::Dire, 1, 1);
+    let tpos = s.unit_view(tower).pos;
+    s.hero(d).at(east(tpos, -300)).stop();
 
-    let tower = s.tower(dp, Team::Dire, 1, 1);
-    let tower_pos = s.unit_view(tower).pos;
-    let dp_spot = east(tower_pos, -300);
-    s.hero(dp).at(dp_spot).stop();
-
-    let tower_hp0 = s.unit_view(tower).hp;
-    let tower_mark = s.checkpoint();
-    s.hero(dp).cast(Ab::EXORCISM);
-    s.wait_until(secs(4.0), "first Exorcism spirit hits Dire T1 tower", |s| {
-        s.unit_view(tower).hp < tower_hp0
+    let thp0 = s.unit_view(tower).hp;
+    s.hero(d).cast(Ab::EXORCISM);
+    s.wait_until(secs(4.0), "Exorcism hits T1", |s| {
+        s.unit_view(tower).hp < thp0
     });
-    let first_hit = tower_hp0 - s.unit_view(tower).hp;
-    assert!(
-        first_hit > 0 && first_hit <= 12,
-        "L1 Exorcism spirit hit vs Dire T1 tower must apply 50% building * 50% hero-vs-structure (~9-10 dmg): got {first_hit}"
-    );
-    let _ = tower_mark;
+    let hit = thp0 - s.unit_view(tower).hp;
+    assert!((1..=12).contains(&hit), "got {hit}");
 
-    // Move DP away from tower, damage DP, and let 35s Exorcism expire so spirits return and heal.
     s.advance(secs(3.0));
-    s.hero(dp).at(ARENA_WEST).stop();
-    let max_hp = s.view(dp).max_hp;
-    s.set_hp(dp, max_hp - 300);
-    let hp_before_return = s.view(dp).hp;
-    s.wait_for_effect_end(dp, Ef::EXORCISM, secs(45.0));
-    s.wait_until(
-        secs(12.0),
-        "returning Exorcism spirits arrive and heal DP",
-        |s| s.view(dp).hp > hp_before_return + 50,
-    );
+    s.hero(d).at(ARENA_WEST).stop();
+    let max_hp = s.view(d).max_hp;
+    s.set_hp(d, max_hp - 300);
+    let hp0 = s.view(d).hp;
+    s.wait_for_effect_end(d, Ef::EXORCISM, secs(45.0));
+    s.wait_until(secs(12.0), "spirits heal DP", |s| s.view(d).hp > hp0 + 50);
 }
 
 #[test]
 fn witchcraft_attack_spirit_travels_at_1300_and_is_disjointable() {
     assert_eq!(rules::WITCHCRAFT_ATTACK_SPIRIT_SPEED, 1300);
+    let (mut s, [d, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DEATH_PROPHET).level(6),
+        Seat::dire(HeroId::PUDGE).east(450).passive(),
+    ])
+    .build();
+    let m = s.checkpoint();
+    s.hero(d).attack(foe).until_hit_on(foe);
+    s.hero(d).stop();
+    wait_ab_hits(&mut s, d, m, foe, Ab::WITCHCRAFT, secs(2.0));
 
-    // Control: without Blink, Witchcraft attack-spirit hits foe.
-    let (mut s, [dp, foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 450);
-    s.hero(dp).level(6);
-    s.hero(foe)
-        .control(foe, ControlKind::Disarm, secs(10.0))
-        .stop();
-    let mark = s.checkpoint();
-    s.hero(dp).attack(foe);
-    s.wait_until(secs(2.0), "DP attack lands", |s| {
-        s.events_for(dp)
-            .since(mark)
-            .damaged(foe)
-            .by_attack()
-            .count()
-            >= 1
+    let mid = Vec2::from_ints(7000, 7000);
+    let (mut s, [d, am]) = TestServer::arena([
+        Seat::rad(HeroId::DEATH_PROPHET).at(mid).level(6).held(),
+        Seat::dire(HeroId::ANTIMAGE)
+            .at(offset(mid, 380, 380))
+            .item(ItemId::BLINK_DAGGER)
+            .passive(),
+    ])
+    .build();
+    let m2 = s.checkpoint();
+    s.hero(d).attack(am);
+    s.wait_until(secs(2.0), "projectiles in flight", |s| {
+        !s.view_of(d).projectiles.is_empty()
     });
-    s.hero(dp).stop();
-    s.wait_until(secs(2.0), "Witchcraft spirit hits foe", |s| {
-        s.events_for(dp)
-            .since(mark)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::WITCHCRAFT))
-            .count()
-            >= 1
-    });
-
-    // Disjoint: Witchcraft spirit (1300 speed) travels faster than DP's attack (1000 speed), so wait for
-    // the attack + spirit projectiles to launch and disjoint immediately with Blink Dagger (0 cast point).
-    let mid = bota_proto::Vec2::from_ints(7000, 7000);
-    let (mut s, [dp, am]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::ANTIMAGE, 550);
-    s.hero(dp).at(mid).level(6).hold();
+    s.hero(d).hold();
+    let am0 = s.view(am).pos;
     s.hero(am)
-        .at(bota_testkit::offset(mid, 380, 380))
-        .item(ItemId::BLINK_DAGGER)
-        .control(am, ControlKind::Disarm, secs(10.0))
-        .hold();
-    let mark2 = s.checkpoint();
-    s.hero(dp).attack(am);
-    s.wait_until(
-        secs(2.0),
-        "DP attack and Witchcraft spirit in flight",
-        |s| !s.view_of(dp).projectiles.is_empty(),
-    );
-    s.hero(dp).hold();
-    let am_before = s.view(am).pos;
-    let blink_dest = bota_proto::Vec2::from_ints(7950, 7950);
-    s.hero(am)
-        .use_item_on(ItemId::BLINK_DAGGER, blink_dest)
+        .use_item_on(ItemId::BLINK_DAGGER, Vec2::from_ints(7950, 7950))
         .until_completed()
         .hold();
     s.advance(secs(1.5));
-    assert!(
-        dist_units(s.view(am).pos, am_before) > 500,
-        "Anti-Mage blinked away: before={am_before:?}, after={:?}, dest={blink_dest:?}",
-        s.view(am).pos
-    );
-    assert!(
-        s.events_for(dp)
-            .since(mark2)
-            .damaged(am)
-            .by(Inflictor::Ability(Ab::WITCHCRAFT))
-            .amounts()
-            .is_empty(),
-        "outbound Witchcraft attack-spirit must be disjointable"
-    );
+    assert!(dist_units(s.view(am).pos, am0) > 500);
+    assert!(ab_hits(&s, d, m2, am, Ab::WITCHCRAFT).is_empty());
 }
 
 #[test]
 fn death_prophet_silence_requires_cast_range_at_release() {
-    let (mut s, [dp, _foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 1600);
-    s.hero(dp)
-        .learn(Ab::SILENCE, 1)
-        .control(dp, ControlKind::Root, secs(10.0));
-    let mana = s.view(dp).mana;
-    let far = east(ARENA_WEST, 4000);
-    let near = east(ARENA_WEST, 300);
-
-    s.hero(dp).cast_on(Ab::SILENCE, far);
-    s.advance(secs(0.6));
-    assert_eq!(
-        s.view(dp).mana,
-        mana,
-        "out-of-range Silence must not spend mana"
-    );
-    assert_eq!(s.view(dp).ability(Ab::SILENCE).cooldown_left, 0);
-
-    s.hero(dp).cast_on(Ab::SILENCE, near).until_cast();
-    assert!(s.view(dp).ability(Ab::SILENCE).cooldown_left > 0);
+    assert_needs_range_at_release(Ab::SILENCE);
 }
 
 #[test]
 fn crypt_swarm_requires_cast_range_at_release() {
-    let (mut s, [dp, _foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 1600);
-    s.hero(dp)
-        .learn(Ab::CRYPT_SWARM, 1)
-        .control(dp, ControlKind::Root, secs(10.0));
-    let mana = s.view(dp).mana;
-    let far = east(ARENA_WEST, 4000);
-    let near = east(ARENA_WEST, 300);
-
-    s.hero(dp).cast_on(Ab::CRYPT_SWARM, far);
-    s.advance(secs(0.6));
-    assert_eq!(
-        s.view(dp).mana,
-        mana,
-        "out-of-range Crypt Swarm must not spend mana"
-    );
-    assert_eq!(s.view(dp).ability(Ab::CRYPT_SWARM).cooldown_left, 0);
-
-    s.hero(dp).cast_on(Ab::CRYPT_SWARM, near).until_cast();
-    assert!(s.view(dp).ability(Ab::CRYPT_SWARM).cooldown_left > 0);
+    assert_needs_range_at_release(Ab::CRYPT_SWARM);
 }
 
 #[test]
 fn crypt_swarm_casts_at_eldwurms_edda_rank_and_outdamages_rank_four() {
     let dealt = |edda: bool| {
-        let (mut s, [dp, foe]) =
-            TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 550);
-        s.hero(dp).level(20).learn(Ab::CRYPT_SWARM, 4);
+        let (mut s, [d, foe]) = dp(550, 20, &[(Ab::CRYPT_SWARM, 4)]);
         if edda {
-            s.hero(dp)
+            s.hero(d)
                 .item(ItemId::ELDWURMS_EDDA)
                 .consume_edda(Ab::CRYPT_SWARM);
         }
-        s.hero(foe).stop();
-        let at = s.view(foe).pos;
-        let mark = s.checkpoint();
-        s.hero(dp).cast_on(Ab::CRYPT_SWARM, at);
+        let (at, m) = (s.view(foe).pos, s.checkpoint());
+        s.hero(d).cast_on(Ab::CRYPT_SWARM, at);
         s.advance(secs(0.75));
-        s.events_for(dp)
-            .since(mark)
-            .damaged(foe)
-            .by(Inflictor::Ability(Ab::CRYPT_SWARM))
-            .amounts()
+        ab_hits(&s, d, m, foe, Ab::CRYPT_SWARM)
     };
-    assert_eq!(dealt(false), [238]);
-    assert_eq!(dealt(true), [265]);
+    assert_eq!((dealt(false), dealt(true)), (vec![238], vec![265]));
 }
 
 #[test]
 fn spirit_siphon_drains_every_point_of_its_damage_per_second() {
-    let (mut s, [dp, _foe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::PUDGE, 1500);
-    s.hero(dp)
-        .level(15)
-        .learn(Ab::SPIRIT_SIPHON, 1)
-        .control(dp, ControlKind::Disarm, secs(15.0));
-    let creep = s.spawn_demo_lane_creep(
-        dp,
-        Team::Dire,
-        UnitKind::CreepMelee,
-        CreepTier::Normal,
-        east(ARENA_WEST, 300),
-    );
+    let (mut s, [d, _]) = pdp(1500, 15, &[(Ab::SPIRIT_SIPHON, 1)]);
+    let creep = s.spawn_demo_melee_creep(d, Team::Dire, arena_east(300));
     s.unit(creep).hold();
     assert_eq!(s.unit_view(creep).magic_resist, Fixed::ZERO);
-
-    let mark = s.checkpoint();
-    s.hero(dp).cast_on(Ab::SPIRIT_SIPHON, creep);
+    let m = s.checkpoint();
+    s.hero(d).cast_on(Ab::SPIRIT_SIPHON, creep);
     s.advance(secs(7.5));
-    let reports = s
-        .events_for(dp)
-        .since(mark)
-        .damaged_unit(creep.id())
-        .by(Inflictor::Ability(Ab::SPIRIT_SIPHON))
-        .amounts();
-    // 25 DPS for 6s at 4 beats/s reports 7 for each 6.25 beat (24 beats total).
-    assert_eq!(reports, [7; 24]);
+    assert_eq!(ab_hits(&s, d, m, creep, Ab::SPIRIT_SIPHON), [7; 24]);
 }
 
 #[test]
 fn death_prophet_spirit_siphon_resumes_damage_after_self_cyclone() {
-    use bota_proto::AbilityId;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::ItemId;
-    use bota_proto::StatusFlags;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [dp, axe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::AXE, 200);
-    s.hero(dp).learn(AbilityId::SPIRIT_SIPHON, 1);
+    let (mut s, [d, axe]) = duel(
+        HeroId::DEATH_PROPHET,
+        HeroId::AXE,
+        200,
+        1,
+        &[(Ab::SPIRIT_SIPHON, 1)],
+    );
     s.hero(axe).item(ItemId::CYCLONE);
-    let siphon = Inflictor::Ability(AbilityId::SPIRIT_SIPHON);
     let m1 = s.checkpoint();
-    s.hero(dp).cast_on(AbilityId::SPIRIT_SIPHON, axe);
-    s.wait_until(secs(1.0), "Spirit Siphon damages Axe before Cyclone", |s| {
-        s.events_for(axe).since(m1).damaged(axe).by(siphon).any()
-    });
+    s.hero(d).cast_on(Ab::SPIRIT_SIPHON, axe);
+    wait_ab_hits(&mut s, axe, m1, axe, Ab::SPIRIT_SIPHON, secs(1.0));
     s.hero(axe).use_item_on(ItemId::CYCLONE, axe);
-    s.wait_until(secs(0.5), "Axe cycloned", |s| {
-        s.view(axe).has_status(StatusFlags::INVULNERABLE)
-    });
-    s.wait_until(secs(3.0), "Axe lands from Cyclone", |s| {
-        !s.view(axe).has_status(StatusFlags::INVULNERABLE)
-    });
+    s.wait_status(axe, StatusFlags::INVULNERABLE);
+    s.wait_status_end(axe, StatusFlags::INVULNERABLE);
     let m2 = s.checkpoint();
     s.advance(secs(0.6));
-    s.events_for(axe)
-        .since(m2)
-        .damaged(axe)
-        .by(siphon)
-        .assert_any();
+    assert!(!ab_hits(&s, axe, m2, axe, Ab::SPIRIT_SIPHON).is_empty());
 }
 
 #[test]
 fn death_prophet_manta_illusion_summons_a_witchcraft_ghost_on_attack() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::EventKind;
-    use bota_proto::HeroId;
-    use bota_testkit::ARENA_EAST;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [dp, axe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::DEATH_PROPHET)
-                .at(ARENA_WEST)
-                .item("item_manta"),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
-        ])
-        .build();
-    s.hero(dp)
-        .use_item("item_manta")
-        .until_cast_within(secs(1.0));
-    s.wait_until(secs(1.0), "Manta illusion exists", |srv| {
-        srv.find_unit(dp, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION))
-            .is_some()
-    });
-    let illusion = s.require_unit(dp, |u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION));
-    s.hero(dp).stop();
-    let mark = s.checkpoint();
-    s.unit(illusion).attack(axe);
+    let (mut s, [d, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DEATH_PROPHET).item(ItemId::MANTA),
+        Seat::dire(HeroId::AXE).at(ARENA_EAST),
+    ])
+    .build();
+    let ill = s.spawn_manta_illusions(d)[0];
+    s.hero(d).stop();
+    let m = s.checkpoint();
+    s.unit(ill).attack(axe);
     s.advance(secs(3.0));
-    let axe_id = s.entity_of(dp, axe).unwrap();
-    let attacks = s
-        .events_for(dp)
-        .since(mark)
-        .all()
-        .filter(|e| {
-            matches!(
-                e.kind,
-                EventKind::Damaged { source: Some(src), target, amount, inflictor: None, .. }
-                    if src == illusion.id() && target == axe_id && amount > 0
-            )
-        })
-        .count();
-    assert!(attacks > 0, "illusion landed normal attacks");
-    let ghosts = s
-        .events_for(dp)
-        .since(mark)
+    s.events_for(d)
+        .since(m)
         .damaged(axe)
-        .by_ability(AbilityId::WITCHCRAFT)
-        .count();
-    assert!(
-        ghosts > 0,
-        "Witchcraft ghost hit after Manta illusion attack"
-    );
+        .by_source(ill.id())
+        .by_attack()
+        .assert_any();
+    assert!(!ab_hits(&s, d, m, axe, Ab::WITCHCRAFT).is_empty());
 }
 
 #[test]
 fn scepter_spirit_siphon_reduces_lane_creep_attack_speed() {
-    use bota_core::rules;
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Team;
-    use bota_proto::UnitKind;
-    use bota_testkit::ARENA_EAST;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [dp, _axe]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::DEATH_PROPHET)
-                .at(ARENA_WEST)
-                .learn(AbilityId::SPIRIT_SIPHON, 1)
-                .scepter(),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
-        ])
-        .build();
-    s.create_creeps(dp, true, ARENA_EAST);
-    let dp_pos = s.view(dp).pos;
-    let creep = s.require_unit(dp, |u| {
+    let (mut s, [d, _]) = TestServer::arena([
+        Seat::rad(HeroId::DEATH_PROPHET)
+            .learn(Ab::SPIRIT_SIPHON, 1)
+            .scepter(),
+        Seat::dire(HeroId::AXE).at(ARENA_EAST),
+    ])
+    .build();
+    s.create_creeps(d, true, ARENA_EAST);
+    let dpos = s.view(d).pos;
+    let creep = s.require_unit(d, |u| {
         u.team == Team::Dire
             && u.kind == UnitKind::CreepMelee
-            && u.pos.within(dp_pos, rules::units(400))
+            && u.pos.within(dpos, rules::units(400))
     });
     let before = s.unit_view(creep).attack_speed;
-    s.hero(dp).cast_on(AbilityId::SPIRIT_SIPHON, creep);
-    s.wait_for_unit_effect(creep, EffectId::SPIRIT_SIPHON_SLOW, secs(1.0));
-    let after = s.unit_view(creep).attack_speed;
-    let expected = (before + (-120).max(rules::MIN_IAS)).max(rules::MIN_ATTACK_SPEED);
-    assert_eq!(after, expected);
+    s.hero(d)
+        .cast_on(Ab::SPIRIT_SIPHON, creep)
+        .until_effect(creep, Ef::SPIRIT_SIPHON_SLOW);
+    assert_eq!(
+        s.unit_view(creep).attack_speed,
+        (before + (-120).max(rules::MIN_IAS)).max(rules::MIN_ATTACK_SPEED)
+    );
 }
 
 #[test]
 fn death_prophet_silence_flight_is_visible_live_and_in_replay() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::ReplayRecord;
-    use bota_proto::ServerMsg;
-    use bota_proto::Team;
-    use bota_proto::Vec2;
-    use bota_proto::WorldView;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatHandle;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::ms;
-    fn assert_published_flight(
-        caster_hero: HeroId,
-        ability: AbilityId,
-        arrived: impl Fn(&TestServer, SeatHandle) -> bool,
-    ) {
-        let (mut s, [caster, axe]) = TestServer::builder()
-            .arena_defaults()
-            .with_replay_parity()
-            .seats([
-                SeatSpec::radiant(caster_hero)
-                    .at(ARENA_WEST)
-                    .learn(ability, 1),
-                SeatSpec::dire(HeroId::AXE).at(ARENA_WEST + Vec2::from_ints(0, 700)),
-            ])
-            .build();
-        let aim = s.view(axe).pos;
-        let in_flight = |v: &WorldView| {
-            v.projectiles
-                .iter()
-                .any(|p| p.inflictor == Some(Inflictor::Ability(ability)))
-        };
-        s.hero(caster).cast_on(ability, aim);
-        let mut live = false;
-        for _ in 0..60 {
-            if arrived(&s, axe) {
-                break;
-            }
-            live |= in_flight(&s.view_of(caster));
-            s.advance(ms(34));
-        }
-        assert!(arrived(&s, axe), "{ability:?} hit enemy at aim point");
-        let impact_time = s.game_time();
-        let team_views = s.project_replay_views(Team::Radiant);
-        let team_replay = team_views
+    let (mut s, [caster, axe]) = TestServer::builder()
+        .arena_defaults()
+        .with_replay_parity()
+        .seats([
+            SeatSpec::radiant(HeroId::DEATH_PROPHET)
+                .at(ARENA_WEST)
+                .learn(Ab::SILENCE, 1),
+            SeatSpec::dire(HeroId::AXE).at(arena_offset(0, 700)),
+        ])
+        .build();
+    let aim = s.view(axe).pos;
+    let flying = |v: &WorldView| {
+        v.projectiles
             .iter()
-            .take_while(|&(&t, _)| t < impact_time)
-            .any(|(_, v)| in_flight(v));
-        let full_replay = s.replay_records().iter().any(
-            |rec| matches!(rec, ReplayRecord::Msg(ServerMsg::Snapshot { view }) if in_flight(view)),
-        );
-        assert!(
-            live && full_replay && team_replay,
-            "{ability:?} in-flight: live={live}, full_replay={full_replay}, team_replay={team_replay}"
-        );
-    }
-
-    assert_published_flight(HeroId::DEATH_PROPHET, AbilityId::SILENCE, |s, axe| {
-        s.view(axe).has_effect(EffectId::DEATH_PROPHET_SILENCE)
-    });
+            .any(|p| p.inflictor == Some(Inflictor::Ability(Ab::SILENCE)))
+    };
+    s.hero(caster).cast_on(Ab::SILENCE, aim);
+    let live = s.observe_until_within(
+        secs(2.5),
+        "Silence hits enemy",
+        |s| flying(&s.view_of(caster)),
+        |s| s.view(axe).has_effect(Ef::DEATH_PROPHET_SILENCE),
+    );
+    let t_hit = s.game_time();
+    let team_r = s
+        .project_replay_views(Team::Radiant)
+        .iter()
+        .take_while(|&(&t, _)| t < t_hit)
+        .any(|(_, v)| flying(v));
+    let full_r = s
+        .replay_records()
+        .iter()
+        .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Snapshot { view }) if flying(view)));
+    assert!(
+        live && full_r && team_r,
+        "live={live}, full={full_r}, team={team_r}"
+    );
 }
 
 #[test]
 fn death_prophet_spirit_siphon_damage_pierces_debuff_immunity() {
-    use bota_proto::AbilityId;
-    use bota_proto::HeroId;
-    use bota_proto::StatusFlags;
-    use bota_testkit::TestServer;
-    use bota_testkit::arena_east;
-    use bota_testkit::secs;
-
-    let measure = |bkb: bool| -> i32 {
-        let (mut s, [dp, axe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::AXE, 250);
-        s.hero(dp).skills(&[(AbilityId::SPIRIT_SIPHON, 1)]);
-        s.hero(axe)
-            .root_self(secs(15.0))
-            .disarm_self(secs(15.0))
-            .at(arena_east(250));
+    let dmg = |bkb: bool| {
+        let (mut s, [d, axe]) = duel(
+            HeroId::DEATH_PROPHET,
+            HeroId::AXE,
+            250,
+            1,
+            &[(Ab::SPIRIT_SIPHON, 1)],
+        );
+        s.hero(axe).root_self(secs(15.0)).disarm_self(secs(15.0));
         if bkb {
-            s.hero(axe)
-                .item("item_black_king_bar")
-                .use_item("item_black_king_bar")
-                .until_cast();
-            s.wait_for_status(axe, StatusFlags::DEBUFF_IMMUNE, secs(0.5));
+            s.activate_bkb(axe);
         }
-        let mark = s.checkpoint();
-        s.hero(dp)
-            .cast_on(AbilityId::SPIRIT_SIPHON, axe)
-            .until_cast();
+        let m = s.checkpoint();
+        s.hero(d).cast_on(Ab::SPIRIT_SIPHON, axe).until_cast();
         s.advance(secs(1.05));
-        s.ability_damage_since(dp, mark, AbilityId::SPIRIT_SIPHON, axe)
+        s.ability_damage_since(d, m, Ab::SPIRIT_SIPHON, axe)
     };
-    assert_eq!((measure(false), measure(true)), (20, 8));
+    assert_eq!((dmg(false), dmg(true)), (20, 8));
 }
 
 #[test]
 fn death_prophet_witchcraft_return_heal_scales_from_actual_damage_dealt() {
-    use bota_proto::AbilityId;
-    use bota_proto::EventKind;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::ItemId;
-    use bota_testkit::TestServer;
-    use bota_testkit::arena_east;
-    use bota_testkit::ms;
-    use bota_testkit::secs;
-
-    let (mut s, [dp, axe]) = TestServer::arena_duel_at(HeroId::DEATH_PROPHET, HeroId::AXE, 500);
-    s.hero(dp).level(15).item(ItemId::RAPIER).set_pools(30, 100);
+    let (mut s, [d, axe]) = duel(HeroId::DEATH_PROPHET, HeroId::AXE, 500, 15, &[]);
+    s.hero(d).item(ItemId::RAPIER).set_pools(30, 100);
     s.hero(axe)
         .item("item_pavise")
         .root_self(secs(15.0))
-        .disarm_self(secs(15.0))
-        .at(arena_east(500));
+        .disarm_self(secs(15.0));
 
-    s.hero(dp).attack(axe).until_hit();
-    s.hero(dp).stop();
+    s.hero(d).attack(axe).until_hit();
+    s.hero(d).stop();
     s.hero(axe).use_item_on("item_pavise", axe).until_cast();
-    let axe_hp0 = s.view(axe).hp;
-    let mark = s.checkpoint();
-    let mut prev_dp_hp = s.view(dp).hp;
-    let mut max_tick_heal = 0i32;
-    let mut barrier_hit = false;
-    for _ in 0..90 {
-        s.advance(ms(33));
-        let hp = s.view(dp).hp;
-        max_tick_heal = max_tick_heal.max(hp - prev_dp_hp);
-        prev_dp_hp = hp;
-        if s.view(axe).barriers.iter().any(|b| b.remaining < b.maximum) {
-            barrier_hit = true;
-        }
-    }
-    let witchcraft_healed: i32 = s
-        .events_for(dp)
-        .since(mark)
-        .all()
-        .filter_map(|e| match e.kind {
-            EventKind::Healed {
-                inflictor: Some(Inflictor::Ability(AbilityId::WITCHCRAFT)),
-                amount,
-                ..
-            } => Some(amount),
-            _ => None,
-        })
-        .sum();
-    assert!(barrier_hit);
-    assert!(s.view(axe).hp >= axe_hp0);
-    assert_eq!(witchcraft_healed, 0);
-    assert!(max_tick_heal <= 3);
+    let (axe_hp0, m) = (s.view(axe).hp, s.checkpoint());
+    let (prev, max_h, stop) = (
+        Cell::new(s.view(d).hp),
+        Cell::new(0i32),
+        s.game_time() + secs(3.0),
+    );
+    let hit = s.observe_until(
+        "Witchcraft hits Pavise without healing DP",
+        |s| {
+            let hp = s.view(d).hp;
+            max_h.set(max_h.get().max(hp - prev.get()));
+            prev.set(hp);
+            s.view(axe).barriers.iter().any(|b| b.remaining < b.maximum)
+        },
+        |s| s.game_time() >= stop,
+    );
+    assert!(hit && s.view(axe).hp >= axe_hp0);
+    assert_eq!(
+        s.healed_on_by(d, d, Inflictor::Ability(Ab::WITCHCRAFT), m),
+        0
+    );
+    assert!(max_h.get() <= 3);
 }
