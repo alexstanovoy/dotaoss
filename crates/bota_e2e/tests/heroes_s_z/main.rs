@@ -1,5 +1,7 @@
 //! Causal protocol-only E2E test suite for `heroes_s_z`.
 
+mod common;
+
 mod silencer;
 mod skywrath_mage;
 mod slardar;

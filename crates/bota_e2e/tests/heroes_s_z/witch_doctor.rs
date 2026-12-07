@@ -1,34 +1,24 @@
 //! Protocol-only causal E2E tests for Witch Doctor (`npc_dota_hero_witch_doctor`).
 
+use crate::common::*;
 use bota_core::Talent;
-use bota_proto::{
-    AbilityId, DamageKind, EffectId, EventKind, HeroId, Inflictor, ItemId, ItemSlot, Order, Target,
-    Vec2,
-};
-use bota_testkit::{ARENA_WEST, SeatSpec, TestServer, secs};
+use bota_proto::{EntityId, EventKind, ItemSlot, Order, Target};
+
+fn me() -> Seat {
+    Seat::rad(Hero::WITCH_DOCTOR)
+}
 
 #[test]
 fn witch_doctor_base_stats_l10_hp_and_grisgris_lifecycle() {
-    let (mut s, [wd, foe]) = TestServer::builder()
-        .arena_defaults()
+    let (mut s, [wd, foe]) = TestServer::arena([me(), pudge_at(400)])
         .fixed_respawn(secs(2.0))
         .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::WITCH_DOCTOR).at(ARENA_WEST),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(400, 0)),
-        ])
         .build();
-    let hp0 = s.view(wd).max_hp;
-    assert_eq!(
-        s.view(wd).neutral.map(|n| n.artifact),
-        Some(ItemId::GRISGRIS),
-        "Witch Doctor spawns with Gris-Gris in neutral slot"
-    );
+    assert_eq!(s.view(wd).neutral.map(|n| n.artifact), Some(Item::GRISGRIS));
 
     // L10 HP talent (+175).
     s.hero(wd).level(10);
     let hp_l10 = s.view(wd).max_hp;
-    let _ = hp0;
     s.hero(wd).talent(Talent::Hp175);
     assert_eq!(s.view(wd).max_hp, hp_l10 + 175);
 
@@ -47,722 +37,437 @@ fn witch_doctor_base_stats_l10_hp_and_grisgris_lifecycle() {
         },
     ] {
         let _ = s.hero(wd).try_order(bad);
-        assert_eq!(
-            s.view(wd).neutral.map(|n| n.artifact),
-            Some(ItemId::GRISGRIS)
-        );
+        assert_eq!(s.view(wd).neutral.map(|n| n.artifact), Some(Item::GRISGRIS));
     }
 
     // +1 gold every 3s (9s -> +3 gold) and captures 100% of unreliable death gold loss.
-    let start_stacks = s
-        .view(wd)
-        .effect_stacks(EffectId::GRISGRIS_COUNTER)
-        .unwrap_or(0);
+    let start_stacks = s.view(wd).effect_stacks(Ef::GRISGRIS_COUNTER).unwrap_or(0);
     s.advance(secs(9.0));
-    let after_9s = s
-        .view(wd)
-        .effect_stacks(EffectId::GRISGRIS_COUNTER)
-        .unwrap_or(0);
-    assert_eq!(after_9s, start_stacks + 3, "Gris-Gris gains +1 gold per 3s");
+    assert_eq!(
+        s.view(wd).effect_stacks(Ef::GRISGRIS_COUNTER).unwrap_or(0),
+        start_stacks + 3
+    );
 
     s.hero(wd).set_gold(1000);
-    let gold_before_death = s.player(wd).gold();
-    let before_death_stacks = s
-        .view(wd)
-        .effect_stacks(EffectId::GRISGRIS_COUNTER)
-        .unwrap_or(0);
-    s.deal_damage(foe, wd, 20_000, DamageKind::Pure);
-    s.wait_for_death(wd, secs(1.0));
-    let lost = (gold_before_death - s.player(wd).gold()).max(0) as u32;
-    assert!(lost > 0, "WD lost unreliable gold on death");
+    let gold0 = s.player(wd).gold();
+    let stacks0 = s.view(wd).effect_stacks(Ef::GRISGRIS_COUNTER).unwrap_or(0);
+    s.deal_damage(foe, wd, 20_000, Dk::Pure);
+    s.wait_death(wd);
+    let lost = (gold0 - s.player(wd).gold()).max(0) as u32;
+    assert!(lost > 0);
 
     s.wait_for_respawn(wd, secs(3.0));
-    let stored = s
-        .view(wd)
-        .effect_stacks(EffectId::GRISGRIS_COUNTER)
-        .unwrap_or(0);
-    assert!(
-        stored >= before_death_stacks + lost,
-        "Gris-Gris captured 100% of unreliable death gold loss ({stored} >= {before_death_stacks} + {lost})"
-    );
+    let stored = s.view(wd).effect_stacks(Ef::GRISGRIS_COUNTER).unwrap_or(0);
+    assert!(stored >= stacks0 + lost);
 
     // Consuming Gris-Gris grants all accumulated gold and removes it from neutral slot.
     let gold_before_use = s.player(wd).gold();
-    s.hero(wd)
-        .use_item(ItemId::GRISGRIS)
-        .until_cast_within(secs(1.0));
+    s.hero(wd).use_item(Item::GRISGRIS).until_cast();
     assert_eq!(s.player(wd).gold(), gold_before_use + (stored as i32));
     assert!(s.view(wd).neutral.is_none());
 }
 
 #[test]
-fn paralyzing_cask_bounces_escalate_lone_target_non_disjointable_and_talents() {
-    // 1. Escalating bounce damage (+20 per bounce across 2 targets: foe1 55+95, foe2 75+115).
-    let (mut s, [wd, foe1, foe2]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                .at(ARENA_WEST)
-                .level(1)
-                .learn(AbilityId::PARALYZING_CASK, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(500, 0)),
-        ])
-        .build();
-    s.disarm_all(&[wd, foe1, foe2], secs(15.0));
-    let mark = s.checkpoint();
-    s.hero(wd)
-        .cast_on(AbilityId::PARALYZING_CASK, foe1)
-        .until_cast_within(secs(1.0));
-    s.advance(secs(2.5));
-    let dmg1 = s
-        .events_for(wd)
-        .since(mark)
-        .damaged(foe1)
-        .by_ability(AbilityId::PARALYZING_CASK)
-        .total();
-    let dmg2 = s
-        .events_for(wd)
-        .since(mark)
-        .damaged(foe2)
-        .by_ability(AbilityId::PARALYZING_CASK)
-        .total();
+fn paralyzing_cask_bounces_escalate_across_two_targets() {
+    let (mut s, [wd, foe1, foe2]) = arena_passive([
+        me().level(1).learn(Ab::PARALYZING_CASK, 1),
+        pudge_at(300),
+        pudge_at(500),
+    ]);
+    let log = s.measure(wd, |s| {
+        s.hero(wd).cast_on(Ab::PARALYZING_CASK, foe1).until_cast();
+        s.advance(secs(2.5));
+    });
+    let dmg1 = log.damaged(foe1).by(Ab::PARALYZING_CASK).total();
+    let dmg2 = log.damaged(foe2).by(Ab::PARALYZING_CASK).total();
     assert!(
         dmg2 > dmg1 && dmg1 > 80 && dmg2 > 110,
-        "bounce damage must escalate: foe1={dmg1}, foe2={dmg2}"
-    );
-
-    // 2. Non-disjointable by Blink Dagger, no lone double-hit, L15L -3s CD (20s -> 17s).
-    let (mut sl, [wdl, foel]) =
-        TestServer::arena_duel_facing(HeroId::WITCH_DOCTOR, HeroId::PUDGE, 550);
-    sl.hero(wdl)
-        .level(15)
-        .learn(AbilityId::PARALYZING_CASK, 1)
-        .talent(Talent::ParalyzingCaskCooldown);
-    sl.hero(foel).item(ItemId::BLINK_DAGGER);
-    sl.disarm_all(&[wdl, foel], secs(15.0));
-    let away = ARENA_WEST + Vec2::from_ints(1200, 0);
-    sl.hero(foel).face_toward(away);
-    let ml = sl.checkpoint();
-    sl.hero(wdl)
-        .cast_on(AbilityId::PARALYZING_CASK, foel)
-        .until_cast_within(secs(1.0));
-    let cd = sl
-        .view(wdl)
-        .ability_cooldown_remaining(AbilityId::PARALYZING_CASK);
-    assert!(
-        cd >= secs(16.6) && cd <= secs(17.1),
-        "L15L CD = 17s, got {cd:?}"
-    );
-    sl.hero(foel)
-        .use_item_on(ItemId::BLINK_DAGGER, away)
-        .until_cast_within(secs(1.0));
-    sl.wait_for_no_projectiles(wdl, secs(2.5));
-    let lone_dmg = sl
-        .events_for(wdl)
-        .since(ml)
-        .damaged(foel)
-        .by_ability(AbilityId::PARALYZING_CASK)
-        .total();
-    assert!(
-        (30..=55).contains(&lone_dmg),
-        "non-disjointable single hit on lone target, got {lone_dmg}"
-    );
-
-    // 3. L25L +6 bounces delivers 10 escalating hits (> 900 total post-MR damage).
-    let (mut s25, [wd25, f1, f2]) = TestServer::builder()
-        .arena_defaults()
-        .immortal_heroes(true)
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                .at(ARENA_WEST)
-                .level(25)
-                .learn(AbilityId::PARALYZING_CASK, 1)
-                .talent(Talent::ParalyzingCaskBounces),
-            SeatSpec::dire(HeroId::PUDGE)
-                .at(ARENA_WEST + Vec2::from_ints(300, 0))
-                .level(25),
-            SeatSpec::dire(HeroId::PUDGE)
-                .at(ARENA_WEST + Vec2::from_ints(450, 0))
-                .level(25),
-        ])
-        .build();
-    s25.disarm_all(&[wd25, f1, f2], secs(15.0));
-    let m25 = s25.checkpoint();
-    s25.hero(wd25)
-        .cast_on(AbilityId::PARALYZING_CASK, f1)
-        .until_cast_within(secs(1.0));
-    s25.advance(secs(4.5));
-    let total25 = s25
-        .events_for(wd25)
-        .since(m25)
-        .damaged(f1)
-        .by_ability(AbilityId::PARALYZING_CASK)
-        .total()
-        + s25
-            .events_for(wd25)
-            .since(m25)
-            .damaged(f2)
-            .by_ability(AbilityId::PARALYZING_CASK)
-            .total();
-    assert!(
-        total25 > 900,
-        "L25L 10 escalating bounces > 900, got {total25}"
+        "foe1={dmg1}, foe2={dmg2}"
     );
 }
 
 #[test]
-fn voodoo_restoration_heals_talents_linger_channel_ice_blast_edda_and_soul_ring() {
-    // 1. Activation cost, healing with caster identity, talents, channel independence, 0.5s linger, auto-off.
-    let (mut s, [wd, foe, ally]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                .at(ARENA_WEST)
-                .level(20)
-                .learn(AbilityId::VOODOO_RESTORATION, 4)
-                .learn(AbilityId::DEATH_WARD, 1),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(600, 0)),
-            SeatSpec::radiant(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(200, 0)),
-        ])
-        .build();
-    s.disarm_all(&[wd, foe, ally], secs(60.0));
-    s.hero(ally).set_pools(30, 100);
+fn paralyzing_cask_non_disjointable_lone_hit_and_l15_cd() {
+    let (mut s, [wd, foe]) = duel(
+        me().level(15)
+            .learn(Ab::PARALYZING_CASK, 1)
+            .talent(Talent::ParalyzingCaskCooldown),
+        pudge_at(550).item(Item::BLINK_DAGGER),
+    );
+    let away = arena_east(1200);
+    s.hero(foe).face_toward(away);
+    let lone_dmg = s
+        .measure(wd, |s| {
+            s.hero(wd).cast_on(Ab::PARALYZING_CASK, foe).until_cast();
+            assert_cd(s, wd, Ab::PARALYZING_CASK, 16.6, 17.1);
+            s.hero(foe)
+                .use_item_on(Item::BLINK_DAGGER, away)
+                .until_cast();
+            s.wait_for_no_projectiles(wd, secs(2.5));
+        })
+        .damaged(foe)
+        .by(Ab::PARALYZING_CASK)
+        .total();
+    assert!((30..=55).contains(&lone_dmg), "lone_dmg={lone_dmg}");
+}
+
+#[test]
+fn paralyzing_cask_l25_extra_bounces_deal_over_900() {
+    let (mut s, [wd, f1, f2]) = TestServer::arena([
+        me().level(25)
+            .learn(Ab::PARALYZING_CASK, 1)
+            .talent(Talent::ParalyzingCaskBounces),
+        pudge_at(300).level(25),
+        pudge_at(450).level(25),
+    ])
+    .immortal_heroes(true)
+    .facing_each_other()
+    .passive()
+    .build();
+    let log = s.measure(wd, |s| {
+        s.hero(wd).cast_on(Ab::PARALYZING_CASK, f1).until_cast();
+        s.advance(secs(4.5));
+    });
+    let total = log.damaged(f1).by(Ab::PARALYZING_CASK).total()
+        + log.damaged(f2).by(Ab::PARALYZING_CASK).total();
+    assert!(total > 900, "total={total}");
+}
+
+#[test]
+fn voodoo_restoration_heals_talents_linger_channel_and_soul_ring() {
+    let (mut s, [wd, _foe, ally]) = arena_passive([
+        me().level(20)
+            .skills(&[(Ab::VOODOO_RESTORATION, 4), (Ab::DEATH_WARD, 1)]),
+        pudge_at(600),
+        Seat::rad(Hero::PUDGE).east(200).pools(30, 100),
+    ]);
     let mp0 = s.view(wd).mana;
-    let m_heal = s.checkpoint();
-    s.hero(wd)
-        .cast(AbilityId::VOODOO_RESTORATION)
-        .until_cast_within(secs(1.0));
-    assert!(s.view(wd).ability(AbilityId::VOODOO_RESTORATION).on);
-    assert!((mp0 - s.view(wd).mana) >= 24, "activation costs 25 mana");
-
-    let ally_hp0 = s.view(ally).hp;
-    s.advance(secs(1.0));
+    let mut ally_hp0 = 0;
+    let heal_amounts = s
+        .measure(wd, |s| {
+            s.hero(wd).cast(Ab::VOODOO_RESTORATION).until_cast();
+            assert!(s.view(wd).ability(Ab::VOODOO_RESTORATION).on);
+            assert!((mp0 - s.view(wd).mana) >= 24);
+            ally_hp0 = s.view(ally).hp;
+            s.advance(secs(1.0));
+        })
+        .heals()
+        .on(ally)
+        .by_source(wd)
+        .by(Ab::VOODOO_RESTORATION)
+        .amounts();
     assert!(s.view(ally).hp - ally_hp0 >= 45);
-    assert!(
-        s.events_for(wd).since(m_heal).all().any(|ev| matches!(
-            ev.kind,
-            EventKind::Healed {
-                source: Some(src),
-                target,
-                amount: 16,
-                inflictor: Some(Inflictor::Ability(AbilityId::VOODOO_RESTORATION)),
-                ..
-            } if src == s.view(wd).id && target == s.view(ally).id
-        )),
-        "Voodoo Restoration emits Healed with caster identity"
-    );
+    assert!(heal_amounts.contains(&16));
 
-    // Toggle OFF during Death Ward channel does NOT cancel Death Ward, and aura lingers 0.5s!
+    // Toggle OFF during Death Ward channel does NOT cancel Death Ward, and aura lingers 0.5s.
     s.hero(wd)
-        .cast_on(AbilityId::DEATH_WARD, ARENA_WEST + Vec2::from_ints(150, 0))
-        .until_cast_within(secs(1.0));
+        .cast_on(Ab::DEATH_WARD, arena_east(150))
+        .until_cast();
     assert!(s.view(wd).is_channeling());
-    s.hero(wd)
-        .cast(AbilityId::VOODOO_RESTORATION)
-        .until_cast_within(secs(1.0));
-    assert!(
-        s.view(wd).is_channeling(),
-        "toggling Voodoo off must not cancel Death Ward"
-    );
-    assert!(s.view(ally).has_effect(EffectId::VOODOO_RESTORATION_HEAL));
-    s.wait_for_effect_end(ally, EffectId::VOODOO_RESTORATION_HEAL, secs(0.8));
-    assert!(!s.view(wd).ability(AbilityId::VOODOO_RESTORATION).on);
+    s.hero(wd).cast(Ab::VOODOO_RESTORATION).until_cast();
+    assert!(s.view(wd).is_channeling());
+    s.expect_effect(ally, Ef::VOODOO_RESTORATION_HEAL);
+    s.wait_for_effect_end(ally, Ef::VOODOO_RESTORATION_HEAL, secs(0.8));
+    assert!(!s.view(wd).ability(Ab::VOODOO_RESTORATION).on);
 
     // L10L -25% mana upkeep lowers drain; auto-toggles OFF on 0 mana.
     s.hero(wd)
         .stop()
         .talent(Talent::VoodooRestorationMana)
         .talent(Talent::VoodooRestorationMaxHpHeal)
-        .cast(AbilityId::VOODOO_RESTORATION)
-        .until_cast_within(secs(1.0));
+        .cast(Ab::VOODOO_RESTORATION)
+        .until_cast();
     let mp_pre = s.view(wd).mana;
     s.advance(secs(1.0));
     assert!((mp_pre - s.view(wd).mana) < 15);
     s.hero(wd).set_pools(100, 0);
-    s.wait_until(
-        secs(1.5),
-        "Voodoo Restoration auto-toggles off after 0 mana + linger",
-        |srv| !srv.view(wd).ability(AbilityId::VOODOO_RESTORATION).on,
-    );
+    s.wait_until(secs(1.5), "Voodoo auto-toggles off on 0 mana", |s| {
+        !s.view(wd).ability(Ab::VOODOO_RESTORATION).on
+    });
 
-    // 2. Soul Ring temporary mana is spent first by Voodoo Restoration upkeep.
-    s.hero(wd).refresh_hero(true, true).item("item_soul_ring");
+    // Soul Ring temporary mana is spent first by Voodoo Restoration upkeep.
     s.hero(wd)
+        .refresh_hero(true, true)
+        .item("item_soul_ring")
         .use_item("item_soul_ring")
-        .until_cast_within(secs(1.0));
+        .until_cast();
     let mp_after_sr = s.view(wd).mana;
-    s.hero(wd)
-        .cast(AbilityId::VOODOO_RESTORATION)
-        .until_cast_within(secs(1.0));
+    s.hero(wd).cast(Ab::VOODOO_RESTORATION).until_cast();
     s.advance(secs(3.0));
     assert!(s.view(wd).mana < mp_after_sr);
+}
 
-    // 3. Cannot heal through Ancient Apparition Ice Blast.
-    let (mut si, [wdi, aa]) =
-        TestServer::arena_duel_facing(HeroId::WITCH_DOCTOR, HeroId::ANCIENT_APPARITION, 800);
-    si.hero(wdi)
-        .level(7)
-        .learn(AbilityId::VOODOO_RESTORATION, 4);
-    si.hero(aa).level(6).learn(AbilityId::ICE_BLAST, 1);
-    si.disarm_all(&[wdi, aa], secs(20.0));
-    let pos = si.view(wdi).pos;
-    si.hero(aa)
-        .cast_on(AbilityId::ICE_BLAST, pos)
-        .until_cast_within(secs(1.0));
-    si.advance(secs(0.3));
-    si.hero(aa)
-        .cast(AbilityId::ICE_BLAST_RELEASE)
-        .until_cast_within(secs(1.0));
-    si.wait_for_effect(wdi, EffectId::ICE_BLAST, secs(3.0));
-    si.hero(wdi).set_pools(45, 100);
-    let hp_frozen = si.view(wdi).hp;
-    si.hero(wdi)
-        .cast(AbilityId::VOODOO_RESTORATION)
-        .until_cast_within(secs(1.0));
-    si.advance(secs(1.0));
-    assert!(
-        si.view(wdi).hp <= hp_frozen,
-        "cannot heal through Ice Blast"
+#[test]
+fn voodoo_restoration_cannot_heal_through_ice_blast() {
+    let (mut s, [wd, aa]) = duel(
+        me().level(7).learn(Ab::VOODOO_RESTORATION, 4),
+        dire(Hero::ANCIENT_APPARITION, 800)
+            .level(6)
+            .learn(Ab::ICE_BLAST, 1),
     );
+    let pos = s.view(wd).pos;
+    s.hero(aa).cast_on(Ab::ICE_BLAST, pos).until_cast();
+    s.advance(secs(0.3));
+    s.hero(aa)
+        .cast(Ab::ICE_BLAST_RELEASE)
+        .until_effect(wd, Ef::ICE_BLAST);
+    s.hero(wd).set_pools(45, 100);
+    let hp_frozen = s.view(wd).hp;
+    s.hero(wd).cast(Ab::VOODOO_RESTORATION).until_cast();
+    s.advance(secs(1.0));
+    assert!(s.view(wd).hp <= hp_frozen);
+}
 
-    // 4. Eldwurm's Edda rank-5 upkeep (+1.5 mana/s -> +15 mana over 10s) + Kez mirrored companion rank.
-    let drained = |edda_on: AbilityId| {
-        let (mut se, [wde, _ww, _foe]) = TestServer::builder()
-            .arena_defaults()
-            .at_game_time(600)
-            .facing_each_other()
-            .seats([
-                SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                    .at(ARENA_WEST)
-                    .level(10)
-                    .learn(AbilityId::VOODOO_RESTORATION, 4)
-                    .learn(AbilityId::MALEDICT, 4)
-                    .learn(AbilityId::DEATH_WARD, 1),
-                SeatSpec::radiant(HeroId::WINTER_WYVERN).at(ARENA_WEST + Vec2::from_ints(-200, 0)),
-                SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(3000, 0)),
-            ])
-            .build();
-        se.hero(wde)
-            .item(ItemId::ELDWURMS_EDDA)
-            .consume_edda(edda_on);
-        se.hero(wde)
-            .cast(AbilityId::VOODOO_RESTORATION)
-            .until_cast_within(secs(1.0));
-        let before = se.view(wde).mana;
-        se.advance(secs(10.0));
-        before - se.view(wde).mana
-    };
-    let rank4 = drained(AbilityId::MALEDICT);
-    let rank5 = drained(AbilityId::VOODOO_RESTORATION);
-    assert!(
-        (rank5 - rank4 - 15).abs() < 2,
-        "rank-5 upkeep drains +15 mana over 10s (diff={:?})",
-        rank5 - rank4
-    );
-
-    // Kez companion mirrored rank follows Eldwurm's Edda to rank 5.
-    let (mut sk, [kez, _wwk, _foek]) = TestServer::builder()
-        .arena_defaults()
+#[test]
+fn voodoo_restoration_edda_rank5_upkeep_drains_extra_mana() {
+    let drained = |edda_on: Ab| {
+        let (mut s, [wd, _ww, _foe]) = TestServer::arena([
+            me().level(10).skills(&[
+                (Ab::VOODOO_RESTORATION, 4),
+                (Ab::MALEDICT, 4),
+                (Ab::DEATH_WARD, 1),
+            ]),
+            Seat::rad(Hero::WINTER_WYVERN).east(-200),
+            pudge_at(3000),
+        ])
         .at_game_time(600)
         .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::KEZ)
-                .at(ARENA_WEST)
-                .level(12)
-                .learn(AbilityId::GRAPPLING_CLAW, 4),
-            SeatSpec::radiant(HeroId::WINTER_WYVERN).at(ARENA_WEST + Vec2::from_ints(-200, 0)),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(900, 0)),
-        ])
         .build();
-    sk.hero(kez)
-        .item(ItemId::ELDWURMS_EDDA)
-        .consume_edda(AbilityId::GRAPPLING_CLAW);
-    assert_eq!(
-        sk.view(kez).ability_level(AbilityId::GRAPPLING_CLAW),
-        Some(5)
-    );
-    sk.hero(kez)
-        .cast(AbilityId::SWITCH_DISCIPLINE)
-        .until_cast_within(secs(1.0));
-    assert_eq!(sk.view(kez).ability_level(AbilityId::TALON_TOSS), Some(5));
+        s.hero(wd)
+            .item(Item::ELDWURMS_EDDA)
+            .consume_edda(edda_on)
+            .cast(Ab::VOODOO_RESTORATION)
+            .until_cast();
+        let before = s.view(wd).mana;
+        s.advance(secs(10.0));
+        before - s.view(wd).mana
+    };
+    let diff = drained(Ab::VOODOO_RESTORATION) - drained(Ab::MALEDICT);
+    assert!((diff - 15).abs() < 2, "diff={diff}");
+}
+
+#[test]
+fn kez_companion_mirrored_rank_follows_eldwurms_edda() {
+    let (mut s, [kez, _ww, _foe]) = TestServer::arena([
+        Seat::rad(Hero::KEZ).level(12).learn(Ab::GRAPPLING_CLAW, 4),
+        Seat::rad(Hero::WINTER_WYVERN).east(-200),
+        pudge_at(900),
+    ])
+    .at_game_time(600)
+    .facing_each_other()
+    .build();
+    s.hero(kez)
+        .item(Item::ELDWURMS_EDDA)
+        .consume_edda(Ab::GRAPPLING_CLAW);
+    assert_eq!(s.view(kez).ability_level(Ab::GRAPPLING_CLAW), Some(5));
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    assert_eq!(s.view(kez).ability_level(Ab::TALON_TOSS), Some(5));
 }
 
 #[test]
 fn maledict_dot_tick_schedule_lost_hp_bursts_undispellable_and_talents() {
-    let (mut s, [wd, foe, foe2]) = TestServer::builder()
-        .arena_defaults()
-        .immortal_heroes(true)
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                .at(ARENA_WEST)
-                .level(20)
-                .learn(AbilityId::MALEDICT, 4)
-                .talent(Talent::MaledictDuration)
-                .talent(Talent::MaledictSpread),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(300, 0)),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(800, 0)),
-        ])
-        .build();
-    s.disarm_all(&[wd, foe, foe2], secs(30.0));
+    let (mut s, [wd, foe, foe2]) = TestServer::arena([
+        me().level(20)
+            .learn(Ab::MALEDICT, 4)
+            .talent(Talent::MaledictDuration)
+            .talent(Talent::MaledictSpread),
+        pudge_at(300),
+        pudge_at(800),
+    ])
+    .immortal_heroes(true)
+    .facing_each_other()
+    .passive()
+    .build();
 
     let foe_pos = s.view(foe).pos;
-    s.hero(wd)
-        .cast_on(AbilityId::MALEDICT, foe_pos)
-        .until_cast_within(secs(1.0));
-    assert!(s.view(foe).has_effect(EffectId::MALEDICT));
+    s.hero(wd).cast_on(Ab::MALEDICT, foe_pos).until_cast();
+    s.expect_effect(foe, Ef::MALEDICT);
 
     // Undispellable even by Strong Dispel.
-    s.strong_dispel_debuffs(foe);
-    assert!(s.view(foe).has_effect(EffectId::MALEDICT));
+    s.dispel(foe, true, false);
+    s.expect_effect(foe, Ef::MALEDICT);
 
     // Drop foe HP by 300 before first 4s burst -> heavy burst + L20 projectile damages foe2.
-    s.hero(wd).damage_on(foe, 300, DamageKind::Pure);
-    let m_burst = s.checkpoint();
-    s.advance(secs(4.5));
-    assert!(
-        s.events_for(wd)
-            .since(m_burst)
-            .damaged(foe)
-            .by_ability(AbilityId::MALEDICT)
-            .total()
-            > 130
-    );
-    assert!(
-        s.events_for(wd)
-            .since(m_burst)
-            .damaged(foe2)
-            .by_ability(AbilityId::MALEDICT)
-            .total()
-            > 0,
-        "L20 burst projectile damages nearby enemy"
-    );
-    assert!(!s.view(foe2).has_effect(EffectId::MALEDICT));
+    s.hero(wd).damage_on(foe, 300, Dk::Pure);
+    let burst_log = s.measure(wd, |s| {
+        s.advance(secs(4.5));
+    });
+    assert!(burst_log.damaged(foe).by(Ab::MALEDICT).total() > 130);
+    assert!(burst_log.damaged(foe2).by(Ab::MALEDICT).total() > 0);
+    s.expect_no_effect(foe2, Ef::MALEDICT);
 
     // L15R +4s talent keeps Maledict active past 12s (total 16s).
     s.advance(secs(8.0));
-    assert!(s.view(foe).has_effect(EffectId::MALEDICT));
+    s.expect_effect(foe, Ef::MALEDICT);
 
     // Exact DoT tick counts: 25 ticks in 12s base, 33 ticks in 16s with L15R.
     for (with_talent, expected) in [(false, 25usize), (true, 33usize)] {
-        let (mut st, [wdt, foet]) = TestServer::builder()
-            .arena_defaults()
-            .immortal_heroes(true)
-            .facing_each_other()
-            .seats([
-                SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                    .at(ARENA_WEST)
-                    .level(20)
-                    .learn(AbilityId::MALEDICT, 4),
-                SeatSpec::dire(HeroId::PUDGE)
-                    .at(ARENA_WEST + Vec2::from_ints(300, 0))
-                    .level(20)
-                    .item("item_heart"),
-            ])
-            .build();
-        if with_talent {
-            st.hero(wdt).talent(Talent::MaledictDuration);
-        }
-        st.disarm_all(&[wdt, foet], secs(25.0));
+        let (mut st, [wdt, foet]) = TestServer::arena([
+            {
+                let h = me().level(20).learn(Ab::MALEDICT, 4);
+                if with_talent {
+                    h.talent(Talent::MaledictDuration)
+                } else {
+                    h
+                }
+            },
+            pudge_at(300).level(20).item("item_heart"),
+        ])
+        .immortal_heroes(true)
+        .facing_each_other()
+        .passive()
+        .build();
         let p = st.view(foet).pos;
-        let mt = st.checkpoint();
-        st.hero(wdt)
-            .cast_on(AbilityId::MALEDICT, p)
-            .until_cast_within(secs(1.0));
-        // Keep foe full HP periodically so only DoT beats emit Damaged (no lost-HP burst beats).
         let dur_secs = if with_talent { 17 } else { 13 };
-        for _ in 0..dur_secs {
-            st.hero(foet).refresh_hero(false, true);
-            st.advance(secs(1.0));
-        }
         let hits = st
-            .events_for(wdt)
-            .since(mt)
+            .measure(wdt, |s| {
+                s.hero(wdt).cast_on(Ab::MALEDICT, p).until_cast();
+                for _ in 0..dur_secs {
+                    s.hero(foet).refresh_hero(false, true);
+                    s.advance(secs(1.0));
+                }
+            })
             .damaged(foet)
-            .by_ability(AbilityId::MALEDICT)
+            .by(Ab::MALEDICT)
             .amounts()
             .len();
         assert!(
             hits >= expected,
-            "with_talent={with_talent}: expected at least {expected} DoT ticks, got {hits}"
+            "with_talent={with_talent}: {hits} < {expected}"
         );
     }
 }
 
 #[test]
 fn death_ward_pure_bkb_true_strike_scepter_bounce_no_lifesteal_kill_credit_and_switcheroo() {
-    // 1. Pure damage pierces BKB + Butterfly evasion, Scepter bounces WITHOUT lifesteal, kill credit,
-    //    ward attacks don't break Tranquil Boots, interrupting channel stops ward immediately.
-    let (mut s, [wd, foe1, foe2]) = TestServer::builder()
-        .arena_defaults()
-        .facing_each_other()
-        .seats([
-            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                .at(ARENA_WEST)
-                .level(25)
-                .learn(AbilityId::DEATH_WARD, 3)
-                .talent(Talent::DeathWardDamage)
-                .scepter()
-                .item(ItemId::VOODOO_MASK)
-                .item(ItemId::MORBID_MASK)
-                .item("item_tranquil_boots"),
-            SeatSpec::dire(HeroId::PUDGE)
-                .at(ARENA_WEST + Vec2::from_ints(300, 0))
-                .item(ItemId::BUTTERFLY),
-            SeatSpec::dire(HeroId::PUDGE).at(ARENA_WEST + Vec2::from_ints(550, 0)),
-        ])
-        .build();
-    s.disarm_all(&[wd, foe1, foe2], secs(30.0));
+    let (mut s, [wd, foe1, foe2]) = arena_passive([
+        me().level(25)
+            .learn(Ab::DEATH_WARD, 3)
+            .talent(Talent::DeathWardDamage)
+            .scepter()
+            .item(Item::VOODOO_MASK)
+            .item(Item::MORBID_MASK)
+            .item("item_tranquil_boots"),
+        pudge_at(300).item(Item::BUTTERFLY),
+        pudge_at(550),
+    ]);
     s.activate_bkb(foe1);
     s.hero(wd).set_pools(25, 100);
-    let wd_hp0 = s.view(wd).hp;
     let gold0 = s.player(wd).gold();
-    let mark = s.checkpoint();
 
-    s.hero(wd)
-        .cast_on(AbilityId::DEATH_WARD, ARENA_WEST + Vec2::from_ints(150, 0))
-        .until_cast_within(secs(1.0));
-    s.advance(secs(2.0));
-
-    let dmg1 = s.events_for(wd).since(mark).damaged(foe1).total();
-    let dmg2 = s.events_for(wd).since(mark).damaged(foe2).total();
-    assert!(
-        dmg1 > 300,
-        "Death Ward pierces BKB and Butterfly evasion ({dmg1})"
-    );
-    assert!(dmg2 > 200, "Scepter Death Ward bounces to foe2 ({dmg2})");
-    let wd_id = s.view(wd).id;
-    let wd_healed: i32 = s
-        .events_for(wd)
-        .since(mark)
-        .all()
-        .filter_map(|ev| match ev.kind {
-            EventKind::Healed { target, amount, .. } if target == wd_id => Some(amount),
-            _ => None,
-        })
-        .sum();
-    let _ = wd_hp0;
-    assert_eq!(
-        wd_healed, 0,
-        "Death Ward must NOT lifesteal onto Witch Doctor (WD-06), got Healed={wd_healed}"
-    );
-    assert_eq!(
-        s.view(wd).item_cooldown("item_tranquil_boots"),
-        secs(0.0),
-        "Death Ward attacks must not break WD Tranquil Boots"
-    );
+    let log = s.measure(wd, |s| {
+        s.hero(wd)
+            .cast_on(Ab::DEATH_WARD, arena_east(150))
+            .until_cast();
+        s.advance(secs(2.0));
+    });
+    assert!(log.damaged(foe1).total() > 300);
+    assert!(log.damaged(foe2).total() > 200);
+    log.heals().on(wd).assert_none();
+    assert_eq!(s.view(wd).item_cooldown("item_tranquil_boots"), secs(0.0));
     if !s.is_alive(foe1) {
-        assert!(s.player(wd).kills >= 1);
-        assert!(s.player(wd).gold() > gold0);
+        assert!(s.player(wd).kills >= 1 && s.player(wd).gold() > gold0);
     }
 
     // Interrupting channel stops Death Ward immediately.
     s.hero(wd).stop();
-    let m_stop = s.checkpoint();
-    s.advance(secs(1.0));
-    assert_eq!(s.events_for(wd).since(m_stop).damaged(foe2).total(), 0);
+    assert_no_dmg(&mut s, wd, foe2, |s| {
+        s.advance(secs(1.0));
+    });
 
-    // 2. Voodoo Switcheroo requires Shard AND learned Death Ward (level >= 1), turns invulnerable, fires!
-    let (mut sw, [wdw, foew]) =
-        TestServer::arena_duel_facing(HeroId::WITCH_DOCTOR, HeroId::PUDGE, 300);
-    sw.disarm_all(&[wdw, foew], secs(20.0));
-    assert!(
+    // Voodoo Switcheroo requires Shard AND learned Death Ward (level >= 1), turns invuln, fires.
+    let (mut sw, [wdw, foew]) = duel(me(), pudge_at(300));
+    assert_eq!(
         sw.view(wdw)
-            .ability_level(AbilityId::VOODOO_SWITCHEROO)
-            .unwrap_or(0)
-            == 0
+            .ability_level(Ab::VOODOO_SWITCHEROO)
+            .unwrap_or(0),
+        0
     );
     sw.hero(wdw).shard().refresh_hero(true, true);
-    // Still does nothing while Death Ward is level 0!
-    let _ = sw.hero(wdw).try_cast(AbilityId::VOODOO_SWITCHEROO);
-    sw.advance(secs(0.2));
-    assert!(!sw.view(wdw).has_effect(EffectId::VOODOO_SWITCHEROO));
+    assert_eq!(sw.view(wdw).ability_level(Ab::DEATH_WARD), Some(0));
+    assert_no_dmg(&mut sw, foew, foew, |s| {
+        let _ = s.hero(wdw).try_cast(Ab::VOODOO_SWITCHEROO);
+        s.advance(secs(2.5));
+    });
+    sw.expect_no_effect(wdw, Ef::VOODOO_SWITCHEROO);
 
-    // Learn Death Ward level 1 -> Switcheroo turns WD invulnerable and fires for 2.5s!
     sw.hero(wdw)
         .level(6)
-        .learn(AbilityId::DEATH_WARD, 1)
+        .learn(Ab::DEATH_WARD, 1)
         .refresh_hero(true, true);
-    let m_sw = sw.checkpoint();
-    sw.hero(wdw)
-        .cast(AbilityId::VOODOO_SWITCHEROO)
-        .until_cast_within(secs(1.0));
-    assert!(sw.view(wdw).has_effect(EffectId::VOODOO_SWITCHEROO));
-    assert!(sw.view(wdw).is_invulnerable());
-    sw.wait_for_effect_end(wdw, EffectId::VOODOO_SWITCHEROO, secs(3.5));
-    assert!(
-        sw.events_for(wdw).since(m_sw).damaged(foew).total() >= 240,
-        "Switcheroo ward fires learned Death Ward shots"
-    );
+    let sw_dmg = sw
+        .measure(wdw, |s| {
+            s.hero(wdw).cast(Ab::VOODOO_SWITCHEROO).until_cast();
+            s.expect_effect(wdw, Ef::VOODOO_SWITCHEROO);
+            assert!(s.view(wdw).is_invulnerable());
+            s.wait_for_effect_end(wdw, Ef::VOODOO_SWITCHEROO, secs(3.5));
+        })
+        .damaged(foew)
+        .total();
+    assert!(sw_dmg >= 240, "sw_dmg={sw_dmg}");
 }
 
 #[test]
 fn witch_doctor_l20_maledict_spread_talent_hits_nearby_enemy() {
-    use bota_proto::AbilityId as Ab;
-    use bota_proto::DamageKind;
-    use bota_proto::EffectId as Ef;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::Vec2;
-    use bota_testkit::ScenarioBuilder;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::arena_east;
-    use bota_testkit::secs;
-    const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
-    fn effect_by_key(key: &str) -> Ef {
-        bota_core::EFFECTS
-            .iter()
-            .find(|d| d.key == key)
-            .unwrap_or_else(|| panic!("unknown effect key: {key}"))
-            .id
-    }
-
-    // 9. Witch Doctor L20 Maledict spread talent hits nearby Sven on living Axe's burst.
-    {
-        let (mut s, [wd, axe, sven]) = ScenarioBuilder::new()
-            .arena_defaults()
-            .all_vision(true)
-            .seats([
-                SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                    .at(ARENA)
-                    .level(20)
-                    .max_abilities()
-                    .talent(bota_core::Talent::MaledictSpread),
-                SeatSpec::dire(HeroId::AXE)
-                    .at(arena_east(250))
-                    .level(21)
-                    .max_abilities()
-                    .item("item_vitality_booster"),
-                SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(8740, 5000)),
-            ])
-            .build();
-        let center = s.view(axe).pos;
-        s.hero(wd)
-            .cast_on(Ab::MALEDICT, center)
-            .until_effect(axe, effect_by_key("modifier_maledict"));
-        assert!(!s.view(sven).has_effect(effect_by_key("modifier_maledict")));
-        s.hero(axe).damage(190, DamageKind::Pure);
-        let m = s.checkpoint();
+    let (mut s, [wd, axe, sven]) = arena_of([
+        me().level(20)
+            .max_abilities()
+            .talent(Talent::MaledictSpread),
+        axe_at(250)
+            .level(21)
+            .max_abilities()
+            .item("item_vitality_booster"),
+        Seat::dire(Hero::SVEN).at(Vec2::from_ints(8740, 5000)),
+    ]);
+    let center = s.view(axe).pos;
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, center)
+        .until_effect(axe, Ef::MALEDICT);
+    s.expect_no_effect(sven, Ef::MALEDICT);
+    s.hero(axe).damage(190, Dk::Pure);
+    let log = s.measure(wd, |s| {
         s.advance(secs(4.8));
-        assert!(s.view(axe).hp > 0);
-        assert!(
-            s.events_for(wd)
-                .since(m)
-                .damaged(axe)
-                .by(Inflictor::Ability(Ab::MALEDICT))
-                .any()
-        );
-        assert!(
-            s.events_for(wd)
-                .since(m)
-                .damaged(sven)
-                .by(Inflictor::Ability(Ab::MALEDICT))
-                .any()
-        );
-    }
+    });
+    log.damaged(axe).by(Ab::MALEDICT).assert_any();
+    log.damaged(sven).by(Ab::MALEDICT).assert_any();
+    assert!(s.view(axe).hp > 0);
 }
 
 #[test]
 fn death_ward_can_be_ordered_to_attack_a_specific_enemy_hero() {
-    use bota_proto::AbilityId;
-    use bota_proto::HeroId;
-    use bota_proto::Team;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_EAST;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [wd, axe, sven]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                .at(ARENA_WEST)
-                .level(19)
-                .max_abilities()
-                .refresh(),
-            SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
-            SeatSpec::dire(HeroId::SVEN).at(Vec2::from_ints(8400, 5000)),
-        ])
-        .build();
+    let (mut s, [wd, axe, sven]) = arena_of([
+        me().level(19).max_abilities().refresh(),
+        Seat::dire(Hero::AXE).at(ARENA_EAST),
+        Seat::dire(Hero::SVEN).at(Vec2::from_ints(8400, 5000)),
+    ]);
     let before: Vec<_> = s.view_of(wd).units().map(|u| u.id).collect();
-    let m1 = s.checkpoint();
-    s.hero(wd).cast_on(AbilityId::DEATH_WARD, ARENA_WEST);
-    s.advance(secs(1.0));
-    s.events_for(wd)
-        .since(m1)
-        .damaged(axe)
-        .by_ability(AbilityId::DEATH_WARD)
-        .assert_any();
+    s.measure(wd, |s| {
+        s.hero(wd).cast_on(Ab::DEATH_WARD, ARENA_WEST);
+        s.advance(secs(1.0));
+    })
+    .damaged(axe)
+    .by(Ab::DEATH_WARD)
+    .assert_any();
     let ward = s.require_unit(wd, |u| u.team == Team::Radiant && !before.contains(&u.id));
-    let m2 = s.checkpoint();
-    s.unit(ward).attack(sven);
-    s.advance(secs(1.4));
-    s.events_for(wd)
-        .since(m2)
-        .damaged(sven)
-        .by_ability(AbilityId::DEATH_WARD)
-        .assert_any();
+    s.measure(wd, |s| {
+        s.unit(ward).attack(sven);
+        s.advance(secs(1.4));
+    })
+    .damaged(sven)
+    .by(Ab::DEATH_WARD)
+    .assert_any();
 }
 
 #[test]
 fn death_ward_scepter_bounces_from_a_hero_to_enemy_lane_creeps() {
-    use bota_proto::AbilityId;
-    use bota_proto::EntityId;
-    use bota_proto::EventKind;
-    use bota_proto::Fixed;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::Team;
-    use bota_proto::UnitKind;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::TestServer;
-    use bota_testkit::arena_east;
-    use bota_testkit::secs;
-    fn has_ability_damage(
-        s: &bota_testkit::TestServer,
-        seat: bota_testkit::SeatHandle,
-        since: bota_testkit::Checkpoint,
-        ability: AbilityId,
-        target_id: EntityId,
-    ) -> bool {
-        s.events_for(seat).since(since).all().any(|e| {
-            matches!(
-                e.kind,
-                EventKind::Damaged {
-                    target,
-                    inflictor: Some(Inflictor::Ability(ab)),
-                    amount,
-                    ..
-                } if target == target_id && ab == ability && amount > 0
-            )
-        })
-    }
-
-    let (mut s, [wd, axe]) = TestServer::arena_duel_at(HeroId::WITCH_DOCTOR, HeroId::AXE, 1200);
-    s.hero(wd)
-        .level(19)
-        .max_abilities()
-        .scepter()
-        .at(ARENA_WEST)
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
-    s.hero(axe)
-        .at(arena_east(250))
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
+    let (mut s, [wd, axe]) = arena_of([me().level(19).max_abilities().scepter(), axe_at(250)]);
+    s.hero(wd).root_self(secs(10.0)).disarm_self(secs(10.0));
+    s.hero(axe).root_self(secs(10.0)).disarm_self(secs(10.0));
     let spawn = arena_east(370);
     s.create_creeps(wd, true, spawn);
-    let axe_id = s.entity_of(wd, axe).unwrap();
     let creeps: Vec<EntityId> = s
         .view_of(wd)
-        .units
-        .iter()
+        .units()
         .filter(|u| {
             u.team == Team::Dire
                 && matches!(u.kind, UnitKind::CreepMelee | UnitKind::CreepRanged)
@@ -771,55 +476,28 @@ fn death_ward_scepter_bounces_from_a_hero_to_enemy_lane_creeps() {
         .map(|u| u.id)
         .collect();
     assert!(!creeps.is_empty());
-    let mark = s.checkpoint();
-    s.hero(wd)
-        .cast_on(AbilityId::DEATH_WARD, ARENA_WEST)
-        .until_cast();
-    s.advance(secs(1.4));
-    assert!(has_ability_damage(
-        &s,
-        wd,
-        mark,
-        AbilityId::DEATH_WARD,
-        axe_id
-    ));
+    let log = s.measure(wd, |s| {
+        s.hero(wd).cast_on(Ab::DEATH_WARD, ARENA_WEST).until_cast();
+        s.advance(secs(1.4));
+    });
+    log.damaged(axe).by(Ab::DEATH_WARD).positive().assert_any();
     assert!(
         creeps
             .iter()
-            .any(|&c| has_ability_damage(&s, wd, mark, AbilityId::DEATH_WARD, c))
+            .any(|&c| { log.damaged_unit(c).by(Ab::DEATH_WARD).positive().any() })
     );
 }
 
 /// S11-13: Scepter Death Ward bounces prioritize heroes over closer enemy creeps.
 #[test]
 fn witch_doctor_scepter_death_ward_bounces_prioritize_heroes_over_creeps() {
-    use bota_proto::AbilityId;
-    use bota_proto::ControlKind;
-    use bota_proto::EntityId;
-    use bota_proto::EventKind;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::Team;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [wd, axe, lich]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                .at(ARENA_WEST)
-                .level(6)
-                .scepter()
-                .learn(AbilityId::DEATH_WARD, 1),
-            SeatSpec::dire(HeroId::AXE).at(Vec2::from_ints(8400, 5000)),
-            SeatSpec::dire(HeroId::LICH).at(Vec2::from_ints(8750, 5000)),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[wd, axe, lich], secs(15.0));
-
+    let (mut s, [wd, axe, lich]) = TestServer::arena([
+        me().level(6).scepter().learn(Ab::DEATH_WARD, 1),
+        Seat::dire(Hero::AXE).at(Vec2::from_ints(8400, 5000)),
+        Seat::dire(Hero::LICH).at(Vec2::from_ints(8750, 5000)),
+    ])
+    .passive()
+    .build();
     s.create_creeps(wd, true, Vec2::from_ints(8550, 5000));
     let creeps: Vec<EntityId> = s
         .view_of(wd)
@@ -837,102 +515,66 @@ fn witch_doctor_scepter_death_ward_bounces_prioritize_heroes_over_creeps() {
     let lich_id = s.entity_of(wd, lich).unwrap();
     let ward_pos = Vec2::from_ints(8100, 5000);
     let mark = s.checkpoint();
-    s.hero(wd).face_toward(ward_pos);
     s.hero(wd)
-        .cast_on(AbilityId::DEATH_WARD, ward_pos)
+        .face_toward(ward_pos)
+        .cast_on(Ab::DEATH_WARD, ward_pos)
         .until_cast();
-
-    s.wait_until(secs(2.0), "Death Ward bounces off Axe", |s| {
-        s.events_for(wd).since(mark).raw().iter().any(|ev| {
-            matches!(
-                ev.kind,
+    let first_bounce_target = |s: &TestServer| {
+        s.events_for(wd)
+            .since(mark)
+            .raw()
+            .iter()
+            .find_map(|ev| match ev.kind {
                 EventKind::Damaged {
                     target,
-                    inflictor: Some(Inflictor::Ability(AbilityId::DEATH_WARD)),
+                    inflictor: Some(Inflictor::Ability(Ab::DEATH_WARD)),
                     amount,
                     ..
-                } if amount > 0 && target != axe_id
-            )
-        })
+                } if amount > 0 && target != axe_id => Some(target),
+                _ => None,
+            })
+    };
+    s.wait_until(secs(2.0), "Death Ward bounces off Axe", |s| {
+        first_bounce_target(s).is_some()
     });
-    let first_bounce = s
-        .events_for(wd)
-        .since(mark)
-        .raw()
-        .iter()
-        .find_map(|ev| match ev.kind {
-            EventKind::Damaged {
-                target,
-                inflictor: Some(Inflictor::Ability(AbilityId::DEATH_WARD)),
-                amount,
-                ..
-            } if amount > 0 && target != axe_id => Some(target),
-            _ => None,
-        })
-        .unwrap();
-    assert_eq!(first_bounce, lich_id);
+    assert_eq!(first_bounce_target(&s), Some(lich_id));
 }
 
 /// S11-14: Witch Doctor L20 Maledict spread talent launches disjointable projectiles dodged by Blink.
 #[test]
 fn witch_doctor_maledict_spread_talent_is_disjointable() {
-    use bota_proto::AbilityId;
-    use bota_proto::DamageKind;
-    use bota_proto::EffectId;
-    use bota_proto::HeroId;
-    use bota_proto::Inflictor;
-    use bota_proto::TalentSlot;
-    use bota_proto::Vec2;
-    use bota_testkit::ARENA_WEST;
-    use bota_testkit::SeatSpec;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
     let axe_pos = Vec2::from_ints(8250, 5000);
     let lich_pos = Vec2::from_ints(8650, 5000);
-    let (mut s, [wd, axe, lich]) = TestServer::builder()
-        .arena_defaults()
-        .seats([
-            SeatSpec::radiant(HeroId::WITCH_DOCTOR)
-                .at(ARENA_WEST)
-                .level(20)
-                .learn(AbilityId::MALEDICT, 1)
-                .talent(TalentSlot(5)),
-            SeatSpec::dire(HeroId::AXE).at(axe_pos),
-            SeatSpec::dire(HeroId::LICH).at(lich_pos).item("item_blink"),
-        ])
-        .build();
-    s.hold_and_disarm_all(&[wd, axe, lich], secs(15.0));
+    let (mut s, [wd, axe, lich]) = TestServer::arena([
+        me().level(20).learn(Ab::MALEDICT, 1).talent(TalentSlot(5)),
+        Seat::dire(Hero::AXE).at(axe_pos),
+        Seat::dire(Hero::LICH).at(lich_pos).item("item_blink"),
+    ])
+    .passive()
+    .build();
 
     let blink_dest = Vec2::from_ints(9600, 5000);
     s.hero(lich).face_toward(blink_dest).hold();
-    let lich_hp_before = s.view(lich).hp;
-    s.hero(wd).face_toward(axe_pos);
+    let lich_hp0 = s.view(lich).hp;
     s.hero(wd)
-        .cast_on(AbilityId::MALEDICT, axe_pos)
-        .until_cast();
-    s.wait_for_effect(axe, EffectId::MALEDICT, secs(0.8));
-    assert!(!s.view(lich).has_effect(EffectId::MALEDICT));
+        .face_toward(axe_pos)
+        .cast_on(Ab::MALEDICT, axe_pos)
+        .until_effect(axe, Ef::MALEDICT);
+    s.expect_no_effect(lich, Ef::MALEDICT);
 
-    s.hero(wd).damage_on(axe, 400, DamageKind::Pure);
+    s.hero(wd).damage_on(axe, 400, Dk::Pure);
     let lich_id = s.view(lich).id;
-    s.wait_until(
-        secs(5.0),
-        "Maledict spread projectile launches toward Lich",
-        |s| {
-            s.view_of(lich).projectiles.iter().any(|p| {
-                p.target == Some(lich_id)
-                    && p.inflictor == Some(Inflictor::Ability(AbilityId::MALEDICT))
-            })
-        },
-    );
+    s.wait_until(secs(5.0), "Maledict spread projectile launches", |s| {
+        s.view_of(lich).projectiles.iter().any(|p| {
+            p.target == Some(lich_id) && p.inflictor == Some(Inflictor::Ability(Ab::MALEDICT))
+        })
+    });
     let disjointable = s
         .view_of(lich)
         .projectiles
         .iter()
         .find(|p| {
-            p.target == Some(lich_id)
-                && p.inflictor == Some(Inflictor::Ability(AbilityId::MALEDICT))
+            p.target == Some(lich_id) && p.inflictor == Some(Inflictor::Ability(Ab::MALEDICT))
         })
         .unwrap()
         .disjointable;
@@ -940,79 +582,33 @@ fn witch_doctor_maledict_spread_talent_is_disjointable() {
         .use_item_on("item_blink", blink_dest)
         .until_cast();
     s.advance(secs(1.0));
-    assert!(disjointable && s.view(lich).hp >= lich_hp_before);
+    assert!(disjointable && s.view(lich).hp >= lich_hp0);
 }
 
 /// M2 / heroes-04 WD-03: Witch Doctor's Maledict must ignore target's Status Resistance.
 #[test]
 fn witch_doctor_maledict_ignores_status_resistance() {
-    use bota_proto::AbilityId;
-    use bota_proto::EffectId;
-    use bota_proto::Fixed;
-    use bota_proto::HeroId;
-    use bota_proto::ItemId;
-    use bota_testkit::Seat;
-    use bota_testkit::TestServer;
-    use bota_testkit::assert_fixed_near;
-    use bota_testkit::secs;
-
-    let (mut s, [wd, axe]) = TestServer::arena([
-        Seat::rad(HeroId::WITCH_DOCTOR).level(11).max_abilities(),
-        Seat::dire(HeroId::AXE)
-            .east(250)
+    let (mut s, [wd, axe]) = duel(
+        me().level(11).max_abilities(),
+        axe_at(250)
             .level(11)
             .max_abilities()
-            .item(ItemId::SANGE_AND_YASHA),
-    ])
-    .passive()
-    .build();
-
+            .item(Item::SANGE_AND_YASHA),
+    );
     assert_fixed_near(
         s.view(axe).status_resist,
         Fixed::from_ratio(16, 100),
         Fixed::from_ratio(1, 1000),
-        "setup: target must have the 16% status resistance of Sange & Yasha",
+        "Sange & Yasha 16% status resistance",
     );
     let pos = s.view(axe).pos;
     s.hero(wd)
-        .cast_on(AbilityId::MALEDICT, pos)
-        .until_effect(axe, EffectId::MALEDICT);
+        .cast_on(Ab::MALEDICT, pos)
+        .until_effect(axe, Ef::MALEDICT);
     let total = s
         .view(axe)
-        .effect_duration(EffectId::MALEDICT)
-        .or_else(|| s.view(axe).effect_remaining(EffectId::MALEDICT))
+        .effect_duration(Ef::MALEDICT)
+        .or_else(|| s.view(axe).effect_remaining(Ef::MALEDICT))
         .expect("timed Maledict");
-    assert!(
-        total >= secs(11.8),
-        "Dota 7.42a: Maledict must ignore Status Resistance (12.0s); got {total:?}"
-    );
-}
-
-/// M15 / heroes-04 WD-10: Witch Doctor's Voodoo Switcheroo (Shard) must do nothing when Death Ward
-/// is unlearned (level 0), NOT fire a level 1 Death Ward.
-#[test]
-fn witch_doctor_voodoo_switcheroo_does_nothing_when_death_ward_unlearned() {
-    use bota_proto::AbilityId;
-    use bota_proto::HeroId;
-    use bota_testkit::Seat;
-    use bota_testkit::TestServer;
-    use bota_testkit::secs;
-
-    let (mut s, [wd, axe]) = TestServer::arena([
-        Seat::rad(HeroId::WITCH_DOCTOR).level(11).shard(),
-        Seat::dire(HeroId::AXE).east(250),
-    ])
-    .passive()
-    .build();
-
-    assert_eq!(
-        s.view(wd).ability_level(AbilityId::DEATH_WARD),
-        Some(0),
-        "setup: Death Ward must remain unlearned (level 0)"
-    );
-    let log = s.measure(axe, |s| {
-        let _ = s.hero(wd).try_cast(AbilityId::VOODOO_SWITCHEROO);
-        s.advance(secs(2.5));
-    });
-    log.damaged(axe).assert_none();
+    assert!(total >= secs(11.8), "total={total:?}");
 }
