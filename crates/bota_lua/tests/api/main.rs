@@ -12,6 +12,7 @@ mod class_tables;
 mod clock_queries;
 mod core;
 mod distance_queries;
+mod dota_bugs;
 mod game_state_stages;
 mod identity;
 mod match_metadata;

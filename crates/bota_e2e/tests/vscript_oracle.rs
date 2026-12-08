@@ -3,15 +3,15 @@
 //! `emit_bota_testkit_rust` codegen, and deterministic calibrated fuzzing + shrinking.
 
 use bota_core::{HEROES, hero_def};
-use bota_proto::{Angle, HeroId, Vec2};
+use bota_proto::{Angle, Fixed, HeroId, StatusFlags, Vec2};
 use bota_testkit::vscript::{
     AssertionIr, AssertionKind, CheatOpIr, CheckpointIr, CompileError, ControlKindIr, DamageKindIr,
-    FuzzConfig, HeroSetupIr, LearnedAbilityIr, OracleEvidence, OrderIr, Pos2, PropertyDiff,
-    SCENARIO_IR_SCHEMA_VERSION, ScenarioIr, StatusFlagKind, StepIr, TeamIr, UnsupportedReason,
-    VscriptOptions, catalog, compile_to_vscript, emit_bota_testkit_rust,
-    generate_calibrated_scenario, run_in_bota, shrink_scenario,
+    DotaBugRef, FuzzConfig, HeroSetupIr, LearnedAbilityIr, OracleEvidence, OrderIr, Pos2,
+    PropertyDiff, SCENARIO_IR_SCHEMA_VERSION, ScenarioIr, StatusFlagKind, StepIr, TeamIr,
+    UnsupportedReason, VscriptOptions, WaitEventIr, catalog, compile_to_vscript,
+    emit_bota_testkit_rust, generate_calibrated_scenario, run_in_bota, shrink_scenario,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, ScenarioBuilder, Seat, ms};
 
 fn sven_vs_pudge_scenario() -> ScenarioIr {
     let mut sc = ScenarioIr::new("sven_storm_bolt_and_bkb_vs_pudge");
@@ -48,27 +48,27 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
             label: "initial".into(),
             capture_actors: vec!["rad_0".into(), "dire_1".into()],
             assertions: vec![
-                AssertionIr {
-                    id: "init_alive".into(),
-                    actor: "dire_1".into(),
-                    kind: AssertionKind::Alive { expected: true },
-                },
-                AssertionIr {
-                    id: "init_bkb_item".into(),
-                    actor: "rad_0".into(),
-                    kind: AssertionKind::HasItem {
+                AssertionIr::new(
+                    "init_alive",
+                    "dire_1",
+                    AssertionKind::Alive { expected: true },
+                ),
+                AssertionIr::new(
+                    "init_bkb_item",
+                    "rad_0",
+                    AssertionKind::HasItem {
                         item_key: "item_black_king_bar".into(),
                         expected: true,
                     },
-                },
-                AssertionIr {
-                    id: "init_bolt_lvl".into(),
-                    actor: "rad_0".into(),
-                    kind: AssertionKind::AbilityLevelEq {
+                ),
+                AssertionIr::new(
+                    "init_bolt_lvl",
+                    "rad_0",
+                    AssertionKind::AbilityLevelEq {
                         ability_key: "sven_storm_bolt".into(),
                         expected: 4,
                     },
-                },
+                ),
             ],
         }),
         StepIr::Cheat {
@@ -84,48 +84,54 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
             },
             expect_rejected: Some(false),
         },
-        StepIr::AdvanceTicks { ticks: 30 },
+        StepIr::WaitUntil {
+            event: WaitEventIr::Damage {
+                victim: "dire_1".into(),
+                inflictor: Some("sven_storm_bolt".into()),
+            },
+            max_ticks: 90,
+        },
         StepIr::Checkpoint(CheckpointIr {
             label: "after_bolt".into(),
             capture_actors: vec!["rad_0".into(), "dire_1".into()],
             assertions: vec![
-                AssertionIr {
-                    id: "pudge_stunned".into(),
-                    actor: "dire_1".into(),
-                    kind: AssertionKind::StatusFlag {
+                AssertionIr::new(
+                    "pudge_stunned",
+                    "dire_1",
+                    AssertionKind::StatusFlag {
                         flag: StatusFlagKind::Stunned,
                         expected: true,
                     },
-                },
-                AssertionIr {
-                    id: "pudge_hp_drop".into(),
-                    actor: "dire_1".into(),
-                    kind: AssertionKind::HpDeltaRange {
+                ),
+                AssertionIr::new(
+                    "pudge_hp_drop",
+                    "dire_1",
+                    AssertionKind::HpDeltaRange {
                         from_checkpoint: "initial".into(),
                         min: -320,
                         max: -180,
                     },
-                },
-                AssertionIr {
-                    id: "pudge_dmg_range".into(),
-                    actor: "dire_1".into(),
-                    kind: AssertionKind::DamageTakenRange {
+                ),
+                AssertionIr::new(
+                    "pudge_dmg_range",
+                    "dire_1",
+                    AssertionKind::DamageTakenRange {
                         window: Some("bolt".into()),
                         damage_kind: Some(DamageKindIr::Magical),
                         inflictor: Some("sven_storm_bolt".into()),
                         min: 180,
                         max: 300,
                     },
-                },
-                AssertionIr {
-                    id: "bolt_on_cd".into(),
-                    actor: "rad_0".into(),
-                    kind: AssertionKind::AbilityCooldownNear {
+                ),
+                AssertionIr::new(
+                    "bolt_on_cd",
+                    "rad_0",
+                    AssertionKind::AbilityCooldownNear {
                         ability_key: "sven_storm_bolt".into(),
                         expected: 11.4,
                         tol: 1.0,
                     },
-                },
+                ),
             ],
         }),
         StepIr::Order {
@@ -147,22 +153,22 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
             label: "after_bkb_and_purge".into(),
             capture_actors: vec!["rad_0".into(), "dire_1".into()],
             assertions: vec![
-                AssertionIr {
-                    id: "sven_bkb_active".into(),
-                    actor: "rad_0".into(),
-                    kind: AssertionKind::StatusFlag {
+                AssertionIr::new(
+                    "sven_bkb_active",
+                    "rad_0",
+                    AssertionKind::StatusFlag {
                         flag: StatusFlagKind::DebuffImmune,
                         expected: true,
                     },
-                },
-                AssertionIr {
-                    id: "pudge_purged".into(),
-                    actor: "dire_1".into(),
-                    kind: AssertionKind::StatusFlag {
+                ),
+                AssertionIr::new(
+                    "pudge_purged",
+                    "dire_1",
+                    AssertionKind::StatusFlag {
                         flag: StatusFlagKind::Stunned,
                         expected: false,
                     },
-                },
+                ),
             ],
         }),
     ];
@@ -268,10 +274,72 @@ fn emit_bota_testkit_rust_produces_idiomatic_black_box_test() {
     assert!(rust.contains("#[test]"));
     assert!(rust.contains("fn sven_storm_bolt_and_bkb_vs_pudge()"));
     assert!(rust.contains("ScenarioBuilder::new()"));
-    assert!(rust.contains("assert_duration_approx"));
+    assert!(rust.contains("s.observe("));
     assert!(rust.contains("Dota 7.42a (build 6997)"));
     assert!(!rust.contains("bota_server"));
     assert!(!rust.contains(".world()"));
+    assert!(!rust.contains("assert_eq!"));
+}
+
+#[test]
+fn unified_observe_non_macro_assertions_and_deltas_work() {
+    let storm_bolt = catalog::resolve_ability_key("sven_storm_bolt").expect("sven_storm_bolt");
+    let (mut s, [sven, pudge]) = ScenarioBuilder::new()
+        .arena_defaults()
+        .seats([
+            Seat::rad(HeroId::SVEN)
+                .at(ARENA_WEST)
+                .level(7)
+                .learn(storm_bolt, 4)
+                .item("item_black_king_bar")
+                .held()
+                .disarmed(),
+            Seat::dire(HeroId::PUDGE)
+                .at(ARENA_EAST)
+                .level(1)
+                .held()
+                .disarmed(),
+        ])
+        .build();
+
+    let hp_before = s.observe(pudge).hp;
+    s.observe(pudge).alive.assert_true();
+    s.observe(sven)
+        .item("item_black_king_bar")
+        .has
+        .assert_true();
+    s.observe(sven).ability(storm_bolt).level.assert_eq(4);
+    s.observe(pudge)
+        .pos
+        .assert_near(ARENA_EAST, Fixed::from_int(16));
+    s.observe(pudge).stunned.assert_false();
+
+    let mark = s.checkpoint();
+    s.hero(sven).cast_on(storm_bolt, pudge).until_hit();
+
+    let hp_after = s.observe(pudge).hp;
+    s.observe(pudge).stunned.assert_true();
+    s.observe(pudge).status(StatusFlags::STUNNED).assert_true();
+    (hp_before - hp_after).assert_gt(180);
+    s.observe_damage_since(mark, pudge)
+        .by_ability(storm_bolt)
+        .assert_in(180..=320);
+
+    s.hero(sven).use_item("item_black_king_bar");
+    s.advance(ms(100));
+    s.observe(sven).debuff_immune.assert_true();
+}
+
+#[test]
+fn expect_dota_bug_compiles_xfail_metadata_and_causal_waits() {
+    let mut sc = sven_vs_pudge_scenario();
+    sc.expected_dota_bug = Some(DotaBugRef::new("demo-bug-001", "known Valve bug"));
+    let lua = compile_to_vscript(&sc, &VscriptOptions::default()).expect("compile lua");
+    assert!(lua.contains("scenario_dota_bug = { id = \"demo-bug-001\""));
+    assert!(lua.contains("assertions_xfail"));
+    assert!(lua.contains("assertions_xpass"));
+    assert!(lua.contains("kind = \"wait\""));
+    assert!(lua.contains("damage_taken_by_infl"));
 }
 
 #[test]
