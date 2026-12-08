@@ -679,3 +679,82 @@ fn dota_bug_passive_gold_90gpm() {
     assert_eq!(passive_gold_by(120 * rules::TICKS_PER_SECOND), 180);
     assert_eq!(passive_gold_by(240 * rules::TICKS_PER_SECOND), 360);
 }
+
+/// Known Dota 7.42a bug: Primal Beast's innate Colossal (`primal_beast_colossal`) declares
+/// `"IsBreakable" "1"` in Dota 7.42a KV, yet live Dota 7.42a retains its slow resistance while
+/// Broken (both Viper Strike and Silver Edge leave `~22%` slow resistance active, yielding
+/// `~153` MS instead of `~103` MS under Lv3 Viper Strike). `bota` honors `"IsBreakable" "1"`
+/// and disables Colossal's slow resistance while Broken.
+#[test]
+fn dota_bug_primal_beast_colossal_disabled_by_break() {
+    let (mut s, [viper, pb]) = TestServer::arena([
+        Seat::rad(HeroId::VIPER)
+            .level(18)
+            .learn(Ab::VIPER_STRIKE, 3)
+            .disarmed(),
+        Seat::dire(HeroId::PRIMAL_BEAST)
+            .east(220)
+            .level(15)
+            .disarmed(),
+    ])
+    .passive()
+    .expect_dota_bug(
+        "dota-742a-primal-beast-colossal-not-breakable",
+        "Primal Beast Colossal has IsBreakable=1 in KV, but live Dota 7.42a retains its slow resistance while Broken",
+    )
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(viper).cast_on(Ab::VIPER_STRIKE, pb);
+    s.advance(secs(1.35));
+
+    s.observe(pb).broken.assert_true();
+    s.observe(pb)
+        .move_speed
+        .expect_dota_bug(
+            "dota-742a-primal-beast-colossal-not-breakable",
+            "Primal Beast Colossal has IsBreakable=1 in KV, but live Dota 7.42a retains its slow resistance while Broken",
+        )
+        .assert_eq(Fixed::from_ratio(1037, 10));
+}
+
+/// Known Dota 7.42a bug: Void Spirit's Resonant Pulse (`void_spirit_resonant_pulse`) defines a
+/// physical damage barrier ("absorbs physical damage", matching `item_pavise`), yet live Dota
+/// 7.42a's `modifier_void_spirit_resonant_pulse_physical_buff` fails to absorb physical spell
+/// damage such as Bristleback Quill Spray or Slardar Slithereen Crush. `bota` enforces the
+/// intended physical damage barrier rule and absorbs physical spell damage.
+#[test]
+fn dota_bug_void_spirit_resonant_pulse_absorbs_physical_spells() {
+    let (mut s, [vs, bb]) = TestServer::arena([
+        Seat::rad(HeroId::VOID_SPIRIT)
+            .level(18)
+            .learn(Ab::RESONANT_PULSE, 4)
+            .disarmed(),
+        Seat::dire(HeroId::BRISTLEBACK)
+            .east(150)
+            .level(18)
+            .learn(Ab::QUILL_SPRAY, 4)
+            .disarmed(),
+    ])
+    .passive()
+    .expect_dota_bug(
+        "dota-742a-resonant-pulse-ignores-physical-spells",
+        "Void Spirit Resonant Pulse physical barrier absorbs physical spell damage (Dota 7.42a ignores physical spells like Quill Spray and Slithereen Crush)",
+    )
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(vs).cast(Ab::RESONANT_PULSE);
+    s.advance(secs(0.35));
+    let hp_before = s.observe(vs).hp;
+
+    s.hero(bb).cast(Ab::QUILL_SPRAY);
+    s.advance(secs(0.25));
+
+    (hp_before - s.observe(vs).hp)
+        .expect_dota_bug(
+            "dota-742a-resonant-pulse-ignores-physical-spells",
+            "Void Spirit Resonant Pulse physical barrier absorbs physical spell damage (Dota 7.42a ignores physical spells like Quill Spray and Slithereen Crush)",
+        )
+        .assert_eq(0);
+}
