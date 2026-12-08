@@ -162,7 +162,14 @@ impl LiveModifier {
     }
 
     /// Whether this modifier has expired according to `now_secs`.
+    ///
+    /// Aura modifiers (`self.aura == true`) store their post-exit linger duration (typically 0.5 s)
+    /// in `duration` and stay live in `ActiveModifiers` for the entire time the unit remains inside
+    /// the aura, so only `ModifierEntryType::REMOVED` ends them.
     pub(crate) fn is_expired(&self, now_secs: f32) -> bool {
+        if self.aura {
+            return false;
+        }
         #[allow(
             clippy::float_arithmetic,
             reason = "checking Source 2 GameTime_t modifier expiry"
@@ -686,7 +693,7 @@ impl ModifierTracker {
                 .or_else(|| m.aura_owner_handle.and_then(&team_of_handle))
                 .or_else(|| team_of_handle(m.parent_handle))
                 .unwrap_or(Team::Neutral);
-            let remaining_ticks = if m.duration.is_finite() && m.duration > 0.0 {
+            let remaining_ticks = if !m.aura && m.duration.is_finite() && m.duration > 0.0 {
                 #[allow(
                     clippy::float_arithmetic,
                     reason = "computing ground zone remaining ticks from Source 2 GameTime_t"
@@ -881,11 +888,14 @@ impl ModifierTracker {
                 continue;
             }
             mapped += 1;
-            let (ticks_left, ticks_total) =
+            let (ticks_left, ticks_total) = if m.aura {
+                (None, None)
+            } else {
                 match modifier_ticks(m.creation_time, m.duration, now_secs) {
                     Some((left, total)) => (Some(left), Some(total)),
                     None => (None, None),
-                };
+                }
+            };
             let stacks = m.projected_stacks(effect_id, now_secs);
             let caster = m.caster_handle.and_then(&resolve_caster);
             ordered.insert(
@@ -1096,6 +1106,8 @@ fn is_reveal_modifier(name: &str) -> bool {
         "modifier_truesight"
             | "modifier_truesight_f"
             | "modifier_truesight_fow"
+            | "modifier_truesight_all"
+            | "modifier_truesight_aura"
             | "modifier_item_dustofappearance"
             | "modifier_item_dustofappearance_thinker"
             | "modifier_item_ward_true_sight"
@@ -1105,14 +1117,22 @@ fn is_reveal_modifier(name: &str) -> bool {
             | "modifier_tower_truesight_aura"
             | "modifier_fountain_truesight_aura"
             | "modifier_item_seer_stone_truesight"
+            | "modifier_seer_stone_truesight"
+            | "modifier_crystal_ball_truesight_aura"
+            | "modifier_ringmaster_crystal_ball_truesight"
             | "modifier_bloodseeker_thirst_vision"
             | "modifier_spirit_breaker_charge_of_darkness_vision"
             | "modifier_spirit_breaker_nether_strike_vision"
             | "modifier_void_spirit_aether_remnant_unit_truesight"
             | "modifier_zeus_thundergods_wrath_vision"
+            | "modifier_zuus_thundergodswrath_vision_thinker"
             | "modifier_zuus_cloud_truesight"
             | "modifier_zuus_lightning_bolt_vision_thinker"
+            | "modifier_zuus_lightningbolt_vision_thinker"
             | "modifier_beastmaster_hawk_reveal"
+            | "modifier_phantom_assassin_blur_revealed"
+            | "modifier_pudge_meat_hook_reveal"
+            | "modifier_orb_of_revelations_reveal"
             | "modifier_faceless_void_chronosphere_freeze"
             | "modifier_naga_siren_ensnare"
             | "modifier_meepo_earthbind"
@@ -1708,5 +1728,139 @@ mod tests {
         );
         assert_eq!(effects.len(), 1);
         assert_eq!(effects[0].id, EffectId::MISCHIEF_TRANSFORM);
+    }
+
+    #[test]
+    fn aura_truesight_linger_does_not_expire_while_present_in_active_modifiers() {
+        let tables = modifier_names_tables(&["modifier_truesight"]);
+        let mut tracker = ModifierTracker::new();
+        let ward = Handle::new(40, 1);
+        let sentry = Handle::new(41, 1);
+        tracker.slots.push(Some(LiveModifier {
+            parent_index: ward.index(),
+            parent_handle: ward.raw(),
+            mod_index: 0,
+            serial_num: 1,
+            modifier_class: Some(0),
+            ability_level: 1,
+            stack_count: 0,
+            damage: None,
+            move_slow: None,
+            creation_time: 100.0,
+            duration: 0.5,
+            channel_time: 0.0,
+            caster_handle: Some(sentry.raw()),
+            aura_owner_handle: Some(sentry.raw()),
+            aura: true,
+            ability_handle: None,
+            custom_entity_handle: None,
+            v_end: None,
+            subtle: false,
+            stats_only: false,
+        }));
+        tracker.by_parent.insert(ward.index(), vec![0]);
+
+        let team_of = |h: u32| (h == sentry.raw()).then_some(Team::Radiant);
+        // 30 seconds after entering the Sentry aura, `modifier_truesight` is still present in
+        // `ActiveModifiers`; its 0.5s `duration` is the aura linger, not total lifetime.
+        assert!(tracker.is_revealed_to(
+            ward.index(),
+            ward.raw(),
+            Team::Radiant,
+            130.0,
+            &tables,
+            team_of
+        ));
+        assert!(!tracker.is_revealed_to(
+            ward.index(),
+            ward.raw(),
+            Team::Dire,
+            130.0,
+            &tables,
+            team_of
+        ));
+    }
+
+    #[test]
+    fn aura_effects_and_flags_persist_past_linger_without_linger_clock() {
+        let tables =
+            modifier_names_tables(&["modifier_fountain_aura_buff", "modifier_slark_depth_shroud"]);
+        let mut tracker = ModifierTracker::new();
+        let hero = Handle::new(50, 1);
+        for (slot, class_idx) in [(0usize, 0i32), (1, 1)] {
+            tracker.slots.push(Some(LiveModifier {
+                parent_index: hero.index(),
+                parent_handle: hero.raw(),
+                mod_index: slot as i32,
+                serial_num: slot as i32 + 1,
+                modifier_class: Some(class_idx),
+                ability_level: 1,
+                stack_count: 0,
+                damage: None,
+                move_slow: None,
+                creation_time: 100.0,
+                duration: 0.5,
+                channel_time: 0.0,
+                caster_handle: Some(hero.raw()),
+                aura_owner_handle: Some(hero.raw()),
+                aura: true,
+                ability_handle: None,
+                custom_entity_handle: None,
+                v_end: None,
+                subtle: false,
+                stats_only: false,
+            }));
+            tracker
+                .by_parent
+                .entry(hero.index())
+                .or_default()
+                .push(slot);
+        }
+
+        let flags = tracker.unit_flags(hero.index(), hero.raw(), 115.0, &tables);
+        assert!(flags.truesight_immune);
+
+        let (effects, _, _) = tracker.project_effects(
+            hero.index(),
+            hero.raw(),
+            115.0,
+            &tables,
+            |_| None,
+            |_| None,
+            false,
+        );
+        let fountain = effects
+            .iter()
+            .find(|e| e.id == EffectId::FOUNTAIN)
+            .expect("fountain aura effect must persist past 0.5s linger");
+        assert_eq!(fountain.ticks_left, None);
+        assert_eq!(fountain.ticks_total, None);
+        let shroud = effects
+            .iter()
+            .find(|e| e.id == EffectId::SHADOW_DANCE)
+            .expect("depth shroud aura effect must persist past 0.5s linger");
+        assert_eq!(shroud.ticks_left, None);
+        assert_eq!(shroud.ticks_total, None);
+    }
+
+    #[test]
+    fn reveal_modifiers_cover_742a_zuus_and_truesight_variants() {
+        for key in [
+            "modifier_zuus_thundergodswrath_vision_thinker",
+            "modifier_zuus_lightningbolt_vision_thinker",
+            "modifier_truesight_all",
+            "modifier_truesight_aura",
+            "modifier_crystal_ball_truesight_aura",
+            "modifier_ringmaster_crystal_ball_truesight",
+            "modifier_seer_stone_truesight",
+            "modifier_phantom_assassin_blur_revealed",
+            "modifier_pudge_meat_hook_reveal",
+            "modifier_orb_of_revelations_reveal",
+        ] {
+            assert!(
+                is_reveal_modifier(key),
+                "{key} must count as an enemy reveal modifier"
+            );
+        }
     }
 }
