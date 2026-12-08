@@ -671,16 +671,17 @@ impl OrderDecoder {
                                     | "courier_transfer_items_to_other_player"
                                     | "plus_high_five"
                                     | "plus_guild_banner"
-                            ) || catalogue()
-                                .ability_by_key(k)
-                                .and_then(bota_core::ability_def)
-                                .is_some_and(|def| {
-                                    !def.alt_cast
-                                        && !matches!(
-                                            def.id,
-                                            AbilityId::ENSNARE | AbilityId::SHADOW_POISON
-                                        )
-                                })
+                            ) || crate::kit::is_internal_or_cosmetic_ability(k)
+                                || catalogue()
+                                    .ability_by_key(k)
+                                    .and_then(bota_core::ability_def)
+                                    .is_some_and(|def| {
+                                        !def.alt_cast
+                                            && !matches!(
+                                                def.id,
+                                                AbilityId::ENSNARE | AbilityId::SHADOW_POISON
+                                            )
+                                    })
                         }) {
                             ignored_helper_ability = true;
                             None
@@ -2535,6 +2536,47 @@ mod tests {
 
         assert!(dec.drain_tick().is_empty());
         assert_eq!(cov.ignored_total, 2);
+        assert_eq!(
+            cov.unmapped_total, 0,
+            "expected 0 unmapped, got {:?}",
+            cov.unmapped_detail
+        );
+    }
+
+    #[test]
+    fn toggle_auto_on_empty_and_internal_ability_slots_is_ignored() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let ctx = OrderContext {
+            slot_of_controller: &|_| Some(SlotId(0)),
+            is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
+            hero_of_slot: &|_| Some((42, HeroId::RUBICK)),
+            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &|_, _, _| None,
+            ability_key_of_entity: &|idx| match idx {
+                601 => Some("rubick_empty1"),
+                602 => Some("doom_bringer_empty2"),
+                603 => Some("broodmother_poison_sting"),
+                _ => None,
+            },
+            item_slot_of_entity: &|_, _, _| None,
+            sale_mark: &|_, _, _| None,
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+        };
+        for ab in [601, 602, 603] {
+            let mut toggle = SpectatorUnitOrders::decode(&[0x18, 42]).expect("order");
+            toggle.entindex = Some(2);
+            toggle.order_type = Some(unit_orders::CAST_TOGGLE_AUTO);
+            toggle.ability_id = Some(ab);
+            dec.on_message(&toggle, &ctx, &mut cov);
+        }
+        assert!(dec.drain_tick().is_empty());
+        assert_eq!(cov.ignored_total, 3);
         assert_eq!(
             cov.unmapped_total, 0,
             "expected 0 unmapped, got {:?}",

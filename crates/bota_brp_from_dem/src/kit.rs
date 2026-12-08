@@ -553,7 +553,7 @@ pub(crate) fn rune_from_dota(raw: i32) -> Option<RuneKind> {
 
 /// Whether an internal Source 2 ability key is a non-HUD placeholder, cosmetic, or hidden map
 /// interaction ability that never belongs in `UnitView::abilities`.
-fn is_internal_or_cosmetic_ability(key: &str) -> bool {
+pub(crate) fn is_internal_or_cosmetic_ability(key: &str) -> bool {
     matches!(
         key,
         "generic_hidden"
@@ -636,6 +636,8 @@ fn is_non_learnable_sub_or_extra(id: AbilityId) -> bool {
                 | AbilityId::ONSLAUGHT_RELEASE
                 | AbilityId::CONVERGE
                 | AbilityId::SPIT_CREEP
+                | AbilityId::UNBURROW
+                | AbilityId::LAUNCH_SNOWBALL
         )
 }
 
@@ -681,6 +683,8 @@ pub(crate) fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
         AbilityId::GYROSHELL_STOP => Some(AbilityId::GYROSHELL),
         AbilityId::ROLLUP_STOP => Some(AbilityId::ROLLUP),
         AbilityId::MORPH_REPLICATE => Some(AbilityId::MORPH),
+        AbilityId::UNBURROW => Some(AbilityId::BURROW),
+        AbilityId::LAUNCH_SNOWBALL => Some(AbilityId::SNOWBALL),
         _ => None,
     }
 }
@@ -730,6 +734,8 @@ fn bota_server_shows_hero_slot(
             | AbilityId::GYROSHELL_STOP
             | AbilityId::ROLLUP_STOP
             | AbilityId::MORPH_REPLICATE
+            | AbilityId::UNBURROW
+            | AbilityId::LAUNCH_SNOWBALL
     ) {
         return false;
     }
@@ -6090,5 +6096,109 @@ mod tests {
             rmap.contains(&(31, 0)),
             "TELEKINESIS_LAND_SELF must still bind to slot 0 after TELEKINESIS_LAND swapped in"
         );
+    }
+
+    #[test]
+    fn unburrow_and_launch_snowball_bind_and_swap_on_owner_and_rubick() {
+        assert_eq!(
+            hidden_sub_ability_parent(AbilityId::UNBURROW),
+            Some(AbilityId::BURROW)
+        );
+        assert_eq!(
+            hidden_sub_ability_parent(AbilityId::LAUNCH_SNOWBALL),
+            Some(AbilityId::SNOWBALL)
+        );
+        assert!(!bota_server_shows_hero_slot(
+            AbilityId::UNBURROW,
+            1,
+            false,
+            true
+        ));
+        assert!(!bota_server_shows_hero_slot(
+            AbilityId::LAUNCH_SNOWBALL,
+            1,
+            false,
+            true
+        ));
+        assert!(is_non_learnable_sub_or_extra(AbilityId::UNBURROW));
+        assert!(is_non_learnable_sub_or_extra(AbilityId::LAUNCH_SNOWBALL));
+
+        // Rubick with stolen Burrow while burrowed (BURROW hidden, UNBURROW active) and unburrowed.
+        let rubick_expected = bota_core::hero_def(HeroId::RUBICK).unwrap().abilities;
+        let rubick_base = || {
+            vec![
+                (10, false, stub_ability(AbilityId::TELEKINESIS)),
+                (11, false, stub_ability(AbilityId::FADE_BOLT)),
+                (12, false, stub_ability(AbilityId::ARCANE_SUPREMACY)),
+                (13, false, stub_ability(AbilityId::SPELL_STEAL)),
+                (14, false, stub_ability(AbilityId::CURIOSITY)),
+            ]
+        };
+
+        let mut r_burrowed = rubick_base();
+        r_burrowed.push((20, true, stub_ability(AbilityId::BURROW)));
+        let r_unburrow_active = vec![(
+            21,
+            false,
+            stub_ability(AbilityId::UNBURROW),
+            AbilityId::BURROW,
+        )];
+        let (hud, map) = layout_hero_abilities_with_context(
+            HeroId::RUBICK,
+            rubick_expected,
+            r_burrowed,
+            &r_unburrow_active,
+            false,
+            false,
+            &[],
+            &[20, 21],
+        );
+        assert_eq!(hud[3].id, AbilityId::UNBURROW);
+        assert!(map.contains(&(20, 3)));
+        assert!(map.contains(&(21, 3)));
+
+        let mut r_snowball_rolling = rubick_base();
+        r_snowball_rolling.push((30, true, stub_ability(AbilityId::SNOWBALL)));
+        let r_launch_active = vec![(
+            31,
+            false,
+            stub_ability(AbilityId::LAUNCH_SNOWBALL),
+            AbilityId::SNOWBALL,
+        )];
+        let (hud2, map2) = layout_hero_abilities_with_context(
+            HeroId::RUBICK,
+            rubick_expected,
+            r_snowball_rolling,
+            &r_launch_active,
+            false,
+            false,
+            &[],
+            &[30, 31],
+        );
+        assert_eq!(hud2[3].id, AbilityId::LAUNCH_SNOWBALL);
+        assert!(map2.contains(&(30, 3)));
+        assert!(map2.contains(&(31, 3)));
+
+        let mut r_snowball_idle = rubick_base();
+        r_snowball_idle.push((30, false, stub_ability(AbilityId::SNOWBALL)));
+        let r_launch_hidden = vec![(
+            31,
+            true,
+            stub_ability(AbilityId::LAUNCH_SNOWBALL),
+            AbilityId::SNOWBALL,
+        )];
+        let (hud3, map3) = layout_hero_abilities_with_context(
+            HeroId::RUBICK,
+            rubick_expected,
+            r_snowball_idle,
+            &r_launch_hidden,
+            false,
+            false,
+            &[],
+            &[30, 31],
+        );
+        assert_eq!(hud3[3].id, AbilityId::SNOWBALL);
+        assert!(map3.contains(&(30, 3)));
+        assert!(map3.contains(&(31, 3)));
     }
 }
