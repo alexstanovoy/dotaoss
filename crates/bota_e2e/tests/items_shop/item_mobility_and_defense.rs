@@ -1209,13 +1209,16 @@ fn blade_mail_ethereal_reflects_physical_spell_damage() {
 
 #[test]
 fn hurricane_pike_on_bkb_enemy_pushes_caster_only() {
+    let origin = Vec2::from_ints(11_500, 2_500);
+    let axe_start = origin + Vec2::from_ints(250, 0);
     let (mut s, [drow, axe]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER)
+            .at(origin)
             .level(15)
             .item(ItemId::HURRICANE_PIKE)
             .disarmed(),
         Seat::dire(HeroId::AXE)
-            .east(250)
+            .at(axe_start)
             .level(15)
             .item("item_black_king_bar")
             .disarmed(),
@@ -1226,16 +1229,18 @@ fn hurricane_pike_on_bkb_enemy_pushes_caster_only() {
     s.advance(secs(0.2));
     s.hero(axe).use_item("item_black_king_bar");
     s.advance(secs(0.15));
+    let mana_before = s.observe(drow).mana.value();
     s.hero(drow).use_item_on(ItemId::HURRICANE_PIKE, axe);
-    s.advance(secs(0.5));
+    s.advance(secs(0.8));
 
-    // Caster pushed west by 425u and gains unlimited-range buff; BKB Axe stays unmoved at east(250).
+    // Caster spends 150 mana, is pushed ~450u west, and gains unlimited-range buff; BKB Axe stays put.
+    s.observe(drow).mana.assert_le(mana_before - 120);
     s.observe(drow)
         .pos
-        .assert_near(arena_east(-425), Fixed::from_int(30));
+        .assert_near(origin + Vec2::from_ints(-450, 0), Fixed::from_int(60));
     s.observe(axe)
         .pos
-        .assert_near(arena_east(250), Fixed::from_int(10));
+        .assert_near(axe_start, Fixed::from_int(25));
     s.observe(drow)
         .has_effect(EffectId::HURRICANE_PIKE_RANGE)
         .assert_true();

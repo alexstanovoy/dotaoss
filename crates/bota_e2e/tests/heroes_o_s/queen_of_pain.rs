@@ -403,6 +403,8 @@ fn qop_shadow_strike_stepped_exponential_slow_decay() {
     s.observe(axe)
         .move_speed
         .assert_eq(Fixed::from_ratio(14175, 100));
+    // Walk Axe west on dry ground so live Dota queries GetIdealSpeed each tick and steps Shadow Strike's lazy slow timer.
+    s.hero(axe).move_to(arena_east(-600));
     // At +4.0s (~3.4s after impact, 3 decay steps), slow is 28.45% -> 315 * 7155/10000 = 225.3825 MS.
     s.advance(secs(3.0));
     s.observe(axe)

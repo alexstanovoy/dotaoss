@@ -303,7 +303,7 @@ pub const fn dota_status_expr(flag: StatusFlagKind) -> &'static str {
         StatusFlagKind::Hexed => "u:IsHexed()",
         StatusFlagKind::Disarmed => "u:IsDisarmed()",
         StatusFlagKind::Ethereal => {
-            "(u:IsAttackImmune() and not u:HasModifier(\"modifier_dark_willow_shadow_realm_buff\"))"
+            "(u:IsAttackImmune() and not u:HasModifier(\"modifier_dark_willow_shadow_realm_buff\") and not u:HasModifier(\"modifier_ringmaster_the_box_buff\") and not u:HasModifier(\"modifier_phoenix_supernova_hiding\") and not u:HasModifier(\"modifier_obsidian_destroyer_astral_imprisonment_prison\"))"
         }
         StatusFlagKind::DebuffImmune => {
             "((u.IsDebuffImmune and u:IsDebuffImmune()) or u:IsMagicImmune())"
