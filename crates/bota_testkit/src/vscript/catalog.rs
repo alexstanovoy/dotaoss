@@ -7,12 +7,12 @@
 use std::f64::consts::PI;
 
 use bota_core::{
-    ABILITIES, HEROES, ITEMS, NEUTRALS, NeutralKind, ability_def, hero_by_key, hero_def,
-    hero_talent_keys, item_by_key, item_def, rules,
+    ABILITIES, EFFECTS, HEROES, ITEMS, NEUTRALS, NeutralKind, ability_def, effect_def, hero_by_key,
+    hero_def, hero_talent_keys, item_by_key, item_def, rules,
 };
 use bota_proto::{
-    AbilityId, Angle, ControlKind, CreepTier, DamageKind, DemoUnit, HeroId, ItemId, StatusFlags,
-    TalentSlot, Team, UnitKind,
+    AbilityId, Angle, ControlKind, CreepTier, DamageKind, DemoUnit, EffectId, HeroId, ItemId,
+    StatusFlags, TalentSlot, Team, UnitKind,
 };
 
 use super::ir::{
@@ -153,6 +153,21 @@ pub const fn dota_team_const(team: TeamIr) -> &'static str {
     }
 }
 
+/// Returns the Dota 7.42a modifier key (`"modifier_..."`) for a wire [`EffectId`].
+#[must_use]
+pub fn effect_key(id: EffectId) -> Option<&'static str> {
+    effect_def(id).map(|def| def.key)
+}
+
+/// Resolves a Dota 7.42a modifier key (`"modifier_..."`) into its wire [`EffectId`].
+#[must_use]
+pub fn resolve_effect_key(key: &str) -> Option<EffectId> {
+    EFFECTS
+        .iter()
+        .find(|def| !def.retired && def.key == key)
+        .map(|def| def.id)
+}
+
 /// Converts [`DamageKind`] into [`DamageKindIr`].
 #[must_use]
 pub const fn damage_kind_to_ir(kind: DamageKind) -> DamageKindIr {
@@ -244,6 +259,7 @@ pub const fn status_flag_bit(flag: StatusFlagKind) -> u32 {
         StatusFlagKind::Invisible => StatusFlags::INVISIBLE,
         StatusFlagKind::Broken => StatusFlags::BROKEN,
         StatusFlagKind::Taunted => StatusFlags::TAUNTED,
+        StatusFlagKind::Phased => StatusFlags::PHASED,
     }
 }
 
@@ -265,14 +281,18 @@ pub const fn status_flag_from_bit(bit: u32) -> Option<StatusFlagKind> {
         StatusFlags::INVISIBLE => Some(StatusFlagKind::Invisible),
         StatusFlags::BROKEN => Some(StatusFlagKind::Broken),
         StatusFlags::TAUNTED => Some(StatusFlagKind::Taunted),
+        StatusFlags::PHASED => Some(StatusFlagKind::Phased),
         _ => None,
     }
 }
 
 /// Dota 7.42a VScript Lua predicate expression evaluating a [`StatusFlagKind`] on unit `u`.
 ///
-/// Note: in Dota 7.42a, BKB sets `u:IsDebuffImmune()` (`IsMagicImmune()` returns `false`), so
-/// `DebuffImmune` checks both `IsDebuffImmune` and `IsMagicImmune`.
+/// Note:
+/// - In Dota 7.42a, BKB sets `u:IsDebuffImmune()` (`IsMagicImmune()` returns `false`), so
+///   `DebuffImmune` checks both `IsDebuffImmune` and `IsMagicImmune`.
+/// - `u:IsAttackImmune()` is also true during Dark Willow's untargetable Shadow Realm, so
+///   `Ethereal` explicitly excludes `modifier_dark_willow_shadow_realm_buff`.
 #[must_use]
 pub const fn dota_status_expr(flag: StatusFlagKind) -> &'static str {
     match flag {
@@ -282,7 +302,9 @@ pub const fn dota_status_expr(flag: StatusFlagKind) -> &'static str {
         StatusFlagKind::Muted => "u:IsMuted()",
         StatusFlagKind::Hexed => "u:IsHexed()",
         StatusFlagKind::Disarmed => "u:IsDisarmed()",
-        StatusFlagKind::Ethereal => "u:IsAttackImmune()",
+        StatusFlagKind::Ethereal => {
+            "(u:IsAttackImmune() and not u:HasModifier(\"modifier_dark_willow_shadow_realm_buff\"))"
+        }
         StatusFlagKind::DebuffImmune => {
             "((u.IsDebuffImmune and u:IsDebuffImmune()) or u:IsMagicImmune())"
         }
@@ -290,6 +312,9 @@ pub const fn dota_status_expr(flag: StatusFlagKind) -> &'static str {
         StatusFlagKind::Invisible => "u:IsInvisible()",
         StatusFlagKind::Broken => "u:PassivesDisabled()",
         StatusFlagKind::Taunted => "(u.IsTaunted and u:IsTaunted() or false)",
+        StatusFlagKind::Phased => {
+            "((u.IsPhased and u:IsPhased()) or (u.HasNoCollision and u:HasNoCollision()) or u:HasModifier(\"modifier_phased\") or false)"
+        }
     }
 }
 

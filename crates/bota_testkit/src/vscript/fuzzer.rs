@@ -238,16 +238,62 @@ fn build_spell_duel(
     cfg: &FuzzConfig,
 ) -> ScenarioIr {
     let cand = *rng.pick(abilities);
-    let target_hero = rng.pick(&HEROES);
+    let mut target_hero = rng.pick(&HEROES);
     let level = (6 + rng.range_usize(13)) as u8;
     let ab_level = cand
         .max_level
         .min(1 + rng.range_usize(usize::from(cand.max_level)) as u8);
     let dist = if cand.range > 120 {
-        (cand.range - 80).clamp(180, 420)
+        (cand.range - 80).clamp(220, 420)
     } else {
         220
     };
+    let is_unit_targeted =
+        matches!(cand.aim, Aim::Unit) || (matches!(cand.aim, Aim::Point) && cand.point_or_unit);
+
+    let mut reactive_item: Option<&str> = None;
+    let mut target_items: Vec<String> = Vec::new();
+    if cfg.include_items && !def_items.is_empty() && rng.chance(45) {
+        let mut item = *rng.pick(def_items);
+        // Avoid Manta disguise handle-privacy mismatch when casting unit-targeted spells:
+        // bota intentionally conceals which illusion is the real hero from enemy seats.
+        if item == "item_manta" && is_unit_targeted {
+            item = "item_lotus_orb";
+        }
+        target_items.push(item.to_string());
+        if matches!(
+            item,
+            "item_black_king_bar"
+                | "item_lotus_orb"
+                | "item_ghost"
+                | "item_blade_mail"
+                | "item_glimmer_cape"
+                | "item_pipe"
+                | "item_crimson_guard"
+                | "item_manta"
+        ) {
+            reactive_item = Some(item);
+        }
+    }
+
+    // Dispelling reactive items (BKB/Lotus/Manta) purge setup `disarmed` in bota, after which a
+    // ranged hero standing in range will auto-attack from Hold while Dota's SetIdleAcquire(false)
+    // stays idle. Keep dispelling targets melee (attack_range <= 200 < dist >= 220) to avoid false
+    // positives from post-dispel idle auto-attacks.
+    if matches!(
+        reactive_item,
+        Some("item_black_king_bar" | "item_lotus_orb" | "item_manta")
+    ) && target_hero.unit.attack_range >= dist
+    {
+        let melee: Vec<&HeroDef> = HEROES
+            .iter()
+            .filter(|h| h.unit.attack_range <= 200)
+            .collect();
+        if !melee.is_empty() {
+            target_hero = *rng.pick(&melee);
+        }
+    }
+
     let anchor = FUZZ_ARENA_ANCHOR;
     let target_pos = fuzz_offset_x(dist);
 
@@ -275,25 +321,7 @@ fn build_spell_duel(
     target.facing_deg = Some(180.0);
     target.held = true;
     target.disarmed = true;
-
-    let mut reactive_item: Option<&str> = None;
-    if cfg.include_items && !def_items.is_empty() && rng.chance(45) {
-        let item = *rng.pick(def_items);
-        target.items.push(item.to_string());
-        if matches!(
-            item,
-            "item_black_king_bar"
-                | "item_lotus_orb"
-                | "item_ghost"
-                | "item_blade_mail"
-                | "item_glimmer_cape"
-                | "item_pipe"
-                | "item_crimson_guard"
-                | "item_manta"
-        ) {
-            reactive_item = Some(item);
-        }
-    }
+    target.items = target_items;
 
     let pre_control = if cfg.include_statuses && rng.chance(20) {
         Some(*rng.pick(&[
@@ -423,10 +451,41 @@ fn build_item_duel(
     cfg: &FuzzConfig,
 ) -> ScenarioIr {
     let h1 = rng.pick(&HEROES);
-    let h2 = rng.pick(&HEROES);
+    let mut h2 = rng.pick(&HEROES);
     let &(item_key, aim) = rng.pick(off_items);
     let anchor = FUZZ_ARENA_ANCHOR;
     let target_pos = fuzz_offset_x(260);
+
+    let mut pre_item: Option<&str> = None;
+    let mut target_items: Vec<String> = Vec::new();
+    if !def_items.is_empty() && rng.chance(55) {
+        let mut di = *rng.pick(def_items);
+        if di == "item_manta" && aim == ItemAim::Enemy {
+            di = "item_lotus_orb";
+        }
+        target_items.push(di.to_string());
+        if matches!(
+            di,
+            "item_black_king_bar"
+                | "item_lotus_orb"
+                | "item_ghost"
+                | "item_blade_mail"
+                | "item_cyclone"
+        ) {
+            pre_item = Some(di);
+        }
+    }
+    if matches!(pre_item, Some("item_black_king_bar" | "item_lotus_orb"))
+        && h2.unit.attack_range >= 260
+    {
+        let melee: Vec<&HeroDef> = HEROES
+            .iter()
+            .filter(|h| h.unit.attack_range <= 200)
+            .collect();
+        if !melee.is_empty() {
+            h2 = *rng.pick(&melee);
+        }
+    }
 
     let mut sc = ScenarioIr::new(format!(
         "fuzz_{index:04}_item_{}_{}",
@@ -449,22 +508,7 @@ fn build_item_duel(
     target.facing_deg = Some(180.0);
     target.held = true;
     target.disarmed = true;
-
-    let mut pre_item: Option<&str> = None;
-    if !def_items.is_empty() && rng.chance(55) {
-        let di = *rng.pick(def_items);
-        target.items.push(di.to_string());
-        if matches!(
-            di,
-            "item_black_king_bar"
-                | "item_lotus_orb"
-                | "item_ghost"
-                | "item_blade_mail"
-                | "item_cyclone"
-        ) {
-            pre_item = Some(di);
-        }
-    }
+    target.items = target_items;
 
     sc.setup.heroes = vec![caster, target];
     sc.steps.push(StepIr::Checkpoint(CheckpointIr {
@@ -533,7 +577,9 @@ fn build_dispel_or_defense(
     let h1 = rng.pick(&HEROES);
     let h2 = rng.pick(&HEROES);
     let anchor = FUZZ_ARENA_ANCHOR;
-    let target_pos = fuzz_offset_x(280);
+    // Place well beyond max hero attack range so self-cleansing `disarmed` never triggers
+    // post-dispel idle auto-attacks against `rad_0`.
+    let target_pos = fuzz_offset_x(750);
 
     let cleanser = *rng.pick(&[
         "item_manta",
@@ -701,11 +747,8 @@ fn push_actor_assertions(cp: &mut CheckpointIr, p: &ActorProps, aid: &mut u32) {
     let mut push = |kind: AssertionKind| {
         let id = format!("f_{}", *aid);
         *aid += 1;
-        cp.assertions.push(AssertionIr {
-            id,
-            actor: p.actor.clone(),
-            kind,
-        });
+        cp.assertions
+            .push(AssertionIr::new(id, p.actor.clone(), kind));
     };
 
     push(AssertionKind::Alive { expected: p.alive });
@@ -713,25 +756,18 @@ fn push_actor_assertions(cp: &mut CheckpointIr, p: &ActorProps, aid: &mut u32) {
         return;
     }
 
-    let hp_tol = (p.max_hp / 50).clamp(15, 60);
-    push(AssertionKind::HpNear {
-        expected: p.hp,
-        tol: hp_tol,
-    });
+    // Store exact bota ground-truth expectations in ScenarioIr. Determinism stays exact in
+    // bota (runner.rs & rust_emit.rs), while Dota-only float/regen tolerances live exclusively
+    // inside the VScript compiler (compiler.rs).
+    push(AssertionKind::HpEq { expected: p.hp });
     if p.max_mana > 0.0 {
-        let mp_tol = ((p.max_mana as i32) / 40).clamp(15, 50);
-        push(AssertionKind::ManaNear {
+        push(AssertionKind::ManaEq {
             expected: p.mana.round() as i32,
-            tol: mp_tol,
         });
     }
-    push(AssertionKind::ArmorNear {
-        expected: p.armor,
-        tol: 0.45,
-    });
-    push(AssertionKind::MoveSpeedNear {
+    push(AssertionKind::ArmorEq { expected: p.armor });
+    push(AssertionKind::MoveSpeedEq {
         expected: p.move_speed,
-        tol: 6.0,
     });
     for &flag in &[
         StatusFlagKind::Stunned,

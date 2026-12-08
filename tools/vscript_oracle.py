@@ -491,6 +491,38 @@ def load_bota_results(path: str | None) -> dict[str, dict[str, Any]]:
     return {}
 
 
+def classify_case_outcome(
+    res: dict[str, Any],
+    dota_asserts: list[dict[str, Any]],
+    prop_diffs: list[dict[str, Any]],
+) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Classifies one executed scenario into error / mismatch / xfail / xpass / pass."""
+    err = res.get("error")
+    sc_bug = res.get("expected_dota_bug")
+    unexpected_failed = [
+        a for a in dota_asserts if not a.get("passed", False) and not a.get("expected_dota_bug")
+    ]
+    xfail_asserts = [
+        a for a in dota_asserts if not a.get("passed", False) and a.get("expected_dota_bug")
+    ]
+    xpass_asserts = [
+        a for a in dota_asserts if a.get("passed", False) and a.get("expected_dota_bug")
+    ]
+    has_bug_expectation = bool(sc_bug or xfail_asserts or xpass_asserts)
+
+    if err:
+        status = "error"
+    elif unexpected_failed or (prop_diffs and not has_bug_expectation):
+        status = "mismatch"
+    elif xfail_asserts or (sc_bug and prop_diffs):
+        status = "xfail"
+    elif has_bug_expectation:
+        status = "xpass"
+    else:
+        status = "pass"
+    return status, unexpected_failed, xfail_asserts, xpass_asserts
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run compiled bota_testkit VScripts in headless Dota 7.42a.")
     parser.add_argument("--dota-game-dir", default=os.environ.get("BOTA_DOTA_GAME_DIR", ""), help="Path to Dota 7.42a 'game' directory.")
@@ -572,30 +604,35 @@ def main(argv: list[str] | None = None) -> int:
                 if bota_res is not None
                 else []
             )
-            failed_asserts = [a for a in dota_asserts if not a.get("passed", False)]
-            if err:
-                status = "error"
-            elif failed_asserts or prop_diffs:
-                status = "mismatch"
-            else:
-                status = "pass"
+            status, failed_asserts, xfail_asserts, xpass_asserts = classify_case_outcome(
+                res, dota_asserts, prop_diffs
+            )
 
-            all_case_reports.append({
+            case_entry: dict[str, Any] = {
                 "scenario": name,
                 "lua_path": str(lua_path),
                 "status": status,
                 "error": err,
                 "ticks": res.get("ticks", 0),
                 "assertions_total": res.get("assertions_total", len(dota_asserts)),
-                "assertions_passed": res.get("assertions_passed", len(dota_asserts) - len(failed_asserts)),
+                "assertions_passed": res.get("assertions_passed", len(dota_asserts) - len(failed_asserts) - len(xfail_asserts)),
                 "assertions_failed": res.get("assertions_failed", len(failed_asserts)),
+                "assertions_xfail": res.get("assertions_xfail", len(xfail_asserts)),
+                "assertions_xpass": res.get("assertions_xpass", len(xpass_asserts)),
                 "failed_assertions": failed_asserts,
+                "xfail_assertions": xfail_asserts,
+                "xpass_assertions": xpass_asserts,
                 "captures": dota_caps,
                 "diffs": prop_diffs,
-            })
+            }
+            if res.get("expected_dota_bug"):
+                case_entry["expected_dota_bug"] = res["expected_dota_bug"]
+            all_case_reports.append(case_entry)
 
     counts = {
         "pass": sum(1 for r in all_case_reports if r["status"] == "pass"),
+        "xfail": sum(1 for r in all_case_reports if r["status"] == "xfail"),
+        "xpass": sum(1 for r in all_case_reports if r["status"] == "xpass"),
         "mismatch": sum(1 for r in all_case_reports if r["status"] == "mismatch"),
         "error": sum(1 for r in all_case_reports if r["status"] == "error"),
         "unsupported": len(unsupported),
@@ -620,7 +657,8 @@ def main(argv: list[str] | None = None) -> int:
     out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     print(
-        f"vscript_oracle: executed={executed} pass={counts['pass']} mismatch={counts['mismatch']} "
+        f"vscript_oracle: executed={executed} pass={counts['pass']} xfail={counts['xfail']} "
+        f"xpass={counts['xpass']} mismatch={counts['mismatch']} "
         f"error={counts['error']} unsupported={counts['unsupported']} "
         f"wall={total_wall:.2f}s throughput={spm:.1f} scenarios/min -> {out_path}"
     )

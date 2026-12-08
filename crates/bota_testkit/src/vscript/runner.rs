@@ -9,12 +9,12 @@ use crate::{ActorRef, Checkpoint, ScenarioBuilder, Seat, TestServer, UnitSnap, s
 
 use super::catalog::{
     deg_to_forward_xy, ir_to_control_kind, ir_to_damage_kind, ir_to_demo_unit, ir_to_team,
-    resolve_ability_key, resolve_hero_key, resolve_item_key, status_flag_bit,
+    resolve_ability_key, resolve_effect_key, resolve_hero_key, resolve_item_key, status_flag_bit,
 };
 use super::ir::{
     ActorProps, AssertionIr, AssertionKind, AssertionOutcome, BotaRunResult, CheatOpIr,
     CheckpointCapture, ModifierSetupIr, OrderIr, Pos2, ScenarioIr, StatusFlagKind, StepIr,
-    UnitSetupIr,
+    UnitSetupIr, WaitEventIr,
 };
 
 /// Executes `scenario` natively through `bota_testkit` and returns full checkpoint captures and
@@ -196,6 +196,11 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
             StepIr::AdvanceTicks { ticks } => {
                 server.step_ticks(*ticks);
                 virtual_tick = virtual_tick.saturating_add(*ticks);
+            }
+            StepIr::WaitUntil { event, max_ticks } => {
+                let waited =
+                    run_bota_wait_until(&mut server, viewer, event, (*max_ticks).max(1), &actors)?;
+                virtual_tick = virtual_tick.saturating_add(waited);
             }
             StepIr::Order {
                 actor,
@@ -791,6 +796,18 @@ fn eval_bota_assertion(
                 cur.to_string(),
             )
         }
+        AssertionKind::HpDeltaEq {
+            from_checkpoint,
+            expected,
+        } => {
+            let base = checkpoint_hp
+                .get(from_checkpoint)
+                .and_then(|m| m.get(&a.actor))
+                .copied()
+                .unwrap_or(0);
+            let delta = snap.map_or(0, |u| u.hp) - base;
+            (delta == *expected, expected.to_string(), delta.to_string())
+        }
         AssertionKind::HpDeltaRange {
             from_checkpoint,
             min,
@@ -843,6 +860,34 @@ fn eval_bota_assertion(
             let cur = snap.is_some_and(|u| u.has_status(status_flag_bit(*flag)));
             (cur == *expected, expected.to_string(), cur.to_string())
         }
+        AssertionKind::HasEffect {
+            effect_key,
+            expected,
+        } => {
+            let eff = resolve_effect_key(effect_key)
+                .ok_or_else(|| format!("unknown effect '{effect_key}'"))?;
+            let cur = snap.is_some_and(|u| u.has_effect(eff));
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::AbilityCooldownEq {
+            ability_key,
+            expected,
+        } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let cur = snap.map_or(-1.0, |u| {
+                if u.try_ability(ab).is_some() {
+                    u.ability_cooldown_remaining(ab).as_secs_f64()
+                } else {
+                    -1.0
+                }
+            });
+            (
+                (cur - *expected).abs() <= 0.002,
+                format!("{expected:.3}"),
+                format!("{cur:.3}"),
+            )
+        }
         AssertionKind::AbilityCooldownNear {
             ability_key,
             expected,
@@ -887,6 +932,16 @@ fn eval_bota_assertion(
             let cur = snap.and_then(|u| u.ability_level(ab)).unwrap_or(0);
             (cur == *expected, expected.to_string(), cur.to_string())
         }
+        AssertionKind::ItemCooldownEq { item_key, expected } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            let cur = snap.map_or(-1.0, |u| u.item_cooldown(it).as_secs_f64());
+            (
+                (cur - *expected).abs() <= 0.002,
+                format!("{expected:.3}"),
+                format!("{cur:.3}"),
+            )
+        }
         AssertionKind::ItemCooldownNear {
             item_key,
             expected,
@@ -913,12 +968,28 @@ fn eval_bota_assertion(
             let cur = snap.is_some_and(|u| u.has_item(it));
             (cur == *expected, expected.to_string(), cur.to_string())
         }
+        AssertionKind::ArmorEq { expected } => {
+            let cur = snap.map_or(-999.0, |u| f64::from(u.armor.to_f32()));
+            (
+                (cur - *expected).abs() <= 0.001,
+                format!("{expected:.4}"),
+                format!("{cur:.4}"),
+            )
+        }
         AssertionKind::ArmorNear { expected, tol } => {
             let cur = snap.map_or(-999.0, |u| f64::from(u.armor.to_f32()));
             (
                 (cur - *expected).abs() <= *tol,
                 format!("{expected:.3} +/- {tol:.3}"),
                 format!("{cur:.3}"),
+            )
+        }
+        AssertionKind::MoveSpeedEq { expected } => {
+            let cur = snap.map_or(-1.0, |u| f64::from(u.move_speed.to_f32()));
+            (
+                (cur - *expected).abs() <= 0.001,
+                format!("{expected:.4}"),
+                format!("{cur:.4}"),
             )
         }
         AssertionKind::MoveSpeedNear { expected, tol } => {
@@ -929,6 +1000,10 @@ fn eval_bota_assertion(
                 format!("{cur:.2}"),
             )
         }
+        AssertionKind::AttackDamageEq { expected } => {
+            let cur = snap.map_or(-1, |u| u.attack_damage);
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
         AssertionKind::AttackDamageRange { min, max } => {
             let cur = snap.map_or(-1, |u| u.attack_damage);
             (
@@ -936,6 +1011,32 @@ fn eval_bota_assertion(
                 format!("[{min}, {max}]"),
                 cur.to_string(),
             )
+        }
+        AssertionKind::DamageTakenEq {
+            window,
+            damage_kind,
+            inflictor,
+            expected,
+        } => {
+            let mark = window
+                .as_deref()
+                .and_then(|w| damage_windows.get(w).copied())
+                .unwrap_or(start_mark);
+            let mut q = server.events_for(viewer).since(mark).damaged(aref);
+            if let Some(dk) = *damage_kind {
+                q = q.kind(ir_to_damage_kind(dk));
+            }
+            if let Some(ik) = inflictor.as_deref() {
+                if ik == "__attack__" {
+                    q = q.by_attack();
+                } else if let Some(ab) = resolve_ability_key(ik) {
+                    q = q.by_ability(ab);
+                } else if let Some(it) = resolve_item_key(ik) {
+                    q = q.by_item(it);
+                }
+            }
+            let total = q.total();
+            (total == *expected, expected.to_string(), total.to_string())
         }
         AssertionKind::DamageTakenRange {
             window,
@@ -983,4 +1084,133 @@ fn eval_bota_assertion(
         actual,
         tick,
     })
+}
+
+#[allow(
+    clippy::float_arithmetic,
+    reason = "causal arrival distance check compares Pos2 coordinates"
+)]
+fn run_bota_wait_until(
+    server: &mut TestServer,
+    viewer: crate::SeatHandle,
+    event: &WaitEventIr,
+    max_ticks: u32,
+    actors: &BTreeMap<String, ActorRef>,
+) -> Result<u32, String> {
+    let get = |name: &str| -> Result<ActorRef, String> {
+        actors
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("unknown wait actor '{name}'"))
+    };
+    let mark = server.checkpoint();
+    let mut base_cd = 0.0f64;
+    let mut base_charges = 0u8;
+    let mut item_existed = false;
+    match event {
+        WaitEventIr::CastComplete { actor, ability_key } => {
+            let a = get(actor)?;
+            if let Some(ab) = resolve_ability_key(ability_key) {
+                base_cd = server
+                    .try_actor_view(a)
+                    .filter(|u| u.try_ability(ab).is_some())
+                    .map_or(0.0, |u| u.ability_cooldown_remaining(ab).as_secs_f64());
+            }
+        }
+        WaitEventIr::ItemUsed { actor, item_key } => {
+            let a = get(actor)?;
+            if let Some(it) = resolve_item_key(item_key)
+                && let Some(u) = server.try_actor_view(a)
+            {
+                item_existed = u.has_item(it);
+                base_cd = u.item_cooldown(it).as_secs_f64();
+                base_charges = u.item_charges(it);
+            }
+        }
+        _ => {}
+    }
+
+    let mut waited = 0u32;
+    loop {
+        let done = match event {
+            WaitEventIr::Damage { victim, inflictor } => {
+                let v = get(victim)?;
+                let mut q = server.events_for(viewer).since(mark).damaged(v);
+                if let Some(ik) = inflictor.as_deref() {
+                    if ik == "__attack__" {
+                        q = q.by_attack();
+                    } else if let Some(ab) = resolve_ability_key(ik) {
+                        q = q.by_ability(ab);
+                    } else if let Some(it) = resolve_item_key(ik) {
+                        q = q.by_item(it);
+                    }
+                }
+                q.any()
+            }
+            WaitEventIr::Status {
+                actor,
+                flag,
+                expected,
+            } => {
+                let a = get(actor)?;
+                let cur = server
+                    .try_actor_view(a)
+                    .is_some_and(|u| u.has_status(status_flag_bit(*flag)));
+                cur == *expected
+            }
+            WaitEventIr::Effect {
+                actor,
+                effect_key,
+                expected,
+            } => {
+                let a = get(actor)?;
+                let cur = resolve_effect_key(effect_key)
+                    .is_some_and(|ef| server.try_actor_view(a).is_some_and(|u| u.has_effect(ef)));
+                cur == *expected
+            }
+            WaitEventIr::Death { actor } => {
+                let a = get(actor)?;
+                server.try_actor_view(a).is_none()
+            }
+            WaitEventIr::CastComplete { actor, ability_key } => {
+                let a = get(actor)?;
+                let Some(u) = server.try_actor_view(a) else {
+                    break;
+                };
+                match resolve_ability_key(ability_key) {
+                    Some(ab) if u.try_ability(ab).is_some() => {
+                        u.ability_cooldown_remaining(ab).as_secs_f64() > base_cd + 0.05
+                    }
+                    _ => true,
+                }
+            }
+            WaitEventIr::ItemUsed { actor, item_key } => {
+                let a = get(actor)?;
+                let Some(u) = server.try_actor_view(a) else {
+                    break;
+                };
+                match resolve_item_key(item_key) {
+                    Some(it) => {
+                        (item_existed && !u.has_item(it))
+                            || u.item_cooldown(it).as_secs_f64() > base_cd + 0.05
+                            || u.item_charges(it) < base_charges
+                    }
+                    None => true,
+                }
+            }
+            WaitEventIr::Arrived { actor, pos, radius } => {
+                let a = get(actor)?;
+                server.try_actor_view(a).is_none_or(|u| {
+                    let p = Pos2::from_vec2(u.pos);
+                    (p.x - pos.x).hypot(p.y - pos.y) <= *radius
+                })
+            }
+        };
+        if done || waited >= max_ticks {
+            break;
+        }
+        server.step_ticks(1);
+        waited += 1;
+    }
+    Ok(waited)
 }

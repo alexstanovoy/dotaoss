@@ -1,0 +1,1485 @@
+//! Unified non-macro observation and assertion API for `bota_testkit`.
+//!
+//! All assertions run with **exact determinism** inside `bota`, while transparently recording
+//! typed [`AssertionIr`] entries (and optional [`DotaBugRef`] annotations) when
+//! `BOTA_EXPORT_VSCRIPT=<dir>` is enabled. Dota-specific physical noise tolerances are applied
+//! solely by the VScript compiler in emitted `.lua`, never inside deterministic `bota` checks.
+//!
+//! ```ignore
+//! s.observe(axe).hp.assert_eq(380);
+//! s.observe(axe).hexed.assert_true();
+//! s.observe(axe).move_speed.assert_eq(Fixed::from_int(315));
+//! s.observe(axe).ability(AbilityId::CULLING_BLADE).cooldown.assert_eq(Duration::ZERO);
+//! (hp_before - hp_after).assert_eq(200);
+//! s.observe(axe).phased.expect_dota_bug("dota-742a-troll-battle-trance-phased", "Battle Trance phased").assert_true();
+//! ```
+
+use core::fmt;
+use core::ops::{RangeInclusive, Sub};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, StatusFlags, Vec2};
+
+use crate::server::TestServer;
+use crate::vscript::catalog::{
+    ability_key, damage_kind_to_ir, effect_key, item_key, status_flag_from_bit,
+};
+use crate::vscript::ir::{AssertionKind, DamageKindIr, DotaBugRef, StatusFlagKind};
+use crate::vscript::recorder::{ActorRecId, ScenarioRecorder};
+use crate::{ActorRef, Checkpoint, IntoActor, IntoInflictor, IntoItem, dist_units};
+
+/// Kind of observable property wrapped by [`Observed`].
+#[derive(Clone, Debug)]
+pub(crate) enum PropKind {
+    Hp {
+        checkpoint_label: Option<String>,
+    },
+    MaxHp,
+    HpDelta {
+        from_checkpoint: String,
+        negated: bool,
+    },
+    Mana,
+    MaxMana,
+    Alive,
+    Armor,
+    MoveSpeed,
+    Pos,
+    AttackDamage,
+    Status(StatusFlagKind),
+    RawStatus(u32),
+    Effect(String),
+    AbilityLevel(String),
+    AbilityCooldown(String),
+    AbilityCharges(String),
+    ItemHas(String),
+    ItemCooldown(String),
+    ItemCharges(String),
+    DamageTaken {
+        window: Option<String>,
+        damage_kind: Option<DamageKindIr>,
+        inflictor: Option<String>,
+    },
+    Plain(&'static str),
+}
+
+impl PropKind {
+    fn label(&self) -> String {
+        match self {
+            Self::Hp { .. } => "hp".into(),
+            Self::MaxHp => "max_hp".into(),
+            Self::HpDelta { .. } => "hp_delta".into(),
+            Self::Mana => "mana".into(),
+            Self::MaxMana => "max_mana".into(),
+            Self::Alive => "alive".into(),
+            Self::Armor => "armor".into(),
+            Self::MoveSpeed => "move_speed".into(),
+            Self::Pos => "pos".into(),
+            Self::AttackDamage => "attack_damage".into(),
+            Self::Status(f) => format!("status.{f:?}"),
+            Self::RawStatus(bits) => format!("status(0x{bits:x})"),
+            Self::Effect(k) => format!("effect.{k}"),
+            Self::AbilityLevel(k) => format!("ability_level.{k}"),
+            Self::AbilityCooldown(k) => format!("ability_cd.{k}"),
+            Self::AbilityCharges(k) => format!("ability_charges.{k}"),
+            Self::ItemHas(k) => format!("has_item.{k}"),
+            Self::ItemCooldown(k) => format!("item_cd.{k}"),
+            Self::ItemCharges(k) => format!("item_charges.{k}"),
+            Self::DamageTaken { inflictor, .. } => match inflictor {
+                Some(k) => format!("damage_taken.{k}"),
+                None => "damage_taken".into(),
+            },
+            Self::Plain(s) => (*s).into(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct OwnedRecCtx {
+    pub(crate) recorder: Rc<RefCell<ScenarioRecorder>>,
+    pub(crate) suppress: Rc<Cell<u32>>,
+}
+
+impl OwnedRecCtx {
+    fn active(&self) -> bool {
+        self.suppress.get() == 0
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct ObservedMeta {
+    pub(crate) actor: ActorRecId,
+    pub(crate) prop: PropKind,
+    pub(crate) tick: u32,
+    pub(crate) rec: Option<OwnedRecCtx>,
+    pub(crate) dota_bug: Option<DotaBugRef>,
+}
+
+/// An observed value from a [`TestServer`] snapshot, supporting fluent non-macro assertions
+/// (`assert_eq`, `assert_near`, `assert_in`, `assert_true`, `assert_false`, `Sub` deltas) and
+/// automatic VScript assertion lowering when `BOTA_EXPORT_VSCRIPT` is set.
+///
+/// `Observed<T>` does not hold a borrow on [`TestServer`], so snapshots like
+/// `let hp_before = s.observe(pudge).hp;` can be held cleanly across `&mut s` steps and
+/// subtracted afterwards: `(hp_before - s.observe(pudge).hp).assert_eq(220);`.
+#[derive(Clone)]
+pub struct Observed<T> {
+    value: T,
+    meta: Option<ObservedMeta>,
+}
+
+impl<T: fmt::Debug> fmt::Debug for Observed<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Observed")
+            .field("value", &self.value)
+            .finish()
+    }
+}
+
+impl<T> Observed<T> {
+    pub(crate) fn new(value: T, meta: Option<ObservedMeta>) -> Self {
+        Self { value, meta }
+    }
+
+    /// Creates a plain observed value without recording metadata.
+    #[must_use]
+    pub const fn plain(value: T) -> Self {
+        Self { value, meta: None }
+    }
+
+    /// Returns the underlying value by copy.
+    #[must_use]
+    pub const fn value(&self) -> T
+    where
+        T: Copy,
+    {
+        self.value
+    }
+
+    /// Consumes the wrapper and returns the underlying value.
+    #[must_use]
+    pub fn into_inner(self) -> T {
+        self.value
+    }
+
+    /// Tags this specific observation as asserting an intended rule where Valve's Dota 7.42a
+    /// client/server currently has a known bug.
+    ///
+    /// - In `bota` (`cargo test`), the assertion runs normally and MUST PASS.
+    /// - In live Dota 7.42a (`vscript_oracle.py`), failure is classified as `xfail` (confirmed
+    ///   bug) and passing is flagged as `xpass`.
+    #[must_use]
+    pub fn expect_dota_bug(mut self, id: impl Into<String>, reason: impl Into<String>) -> Self {
+        if let Some(meta) = &mut self.meta {
+            meta.dota_bug = Some(DotaBugRef::new(id, reason));
+        }
+        self
+    }
+
+    fn prop_label(&self) -> String {
+        self.meta
+            .as_ref()
+            .map_or_else(|| "value".into(), |m| m.prop.label())
+    }
+
+    fn record_kind(&self, kind: AssertionKind) {
+        if let Some(meta) = &self.meta
+            && let Some(ctx) = &meta.rec
+            && ctx.active()
+            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+        {
+            rec.record_explicit_assertion(meta.tick, meta.actor, kind, meta.dota_bug.clone());
+        }
+    }
+}
+
+// --- Sub support for exact delta observations, e.g. `(hp_before - hp_after).assert_eq(200)` ---
+
+impl Sub for Observed<i32> {
+    type Output = Observed<i32>;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        let delta = self.value.saturating_sub(rhs.value);
+        let meta = match (self.meta, rhs.meta) {
+            (
+                Some(ObservedMeta {
+                    actor: a1,
+                    prop:
+                        PropKind::Hp {
+                            checkpoint_label: Some(cp1),
+                        },
+                    rec: r1,
+                    dota_bug: b1,
+                    ..
+                }),
+                Some(ObservedMeta {
+                    actor: a2,
+                    prop: PropKind::Hp { .. },
+                    tick: t2,
+                    rec: r2,
+                    dota_bug: b2,
+                }),
+            ) if a1 == a2 => Some(ObservedMeta {
+                actor: a1,
+                prop: PropKind::HpDelta {
+                    from_checkpoint: cp1,
+                    negated: true,
+                },
+                tick: t2,
+                rec: r2.or(r1),
+                dota_bug: b1.or(b2),
+            }),
+            (
+                Some(ObservedMeta {
+                    actor: a1,
+                    prop: PropKind::Hp { .. },
+                    tick: t1,
+                    rec: r1,
+                    dota_bug: b1,
+                }),
+                Some(ObservedMeta {
+                    actor: a2,
+                    prop:
+                        PropKind::Hp {
+                            checkpoint_label: Some(cp2),
+                        },
+                    rec: r2,
+                    dota_bug: b2,
+                    ..
+                }),
+            ) if a1 == a2 => Some(ObservedMeta {
+                actor: a1,
+                prop: PropKind::HpDelta {
+                    from_checkpoint: cp2,
+                    negated: false,
+                },
+                tick: t1,
+                rec: r1.or(r2),
+                dota_bug: b1.or(b2),
+            }),
+            (m1, m2) => m1.or(m2).map(|mut m| {
+                m.prop = PropKind::Plain("delta");
+                m
+            }),
+        };
+        Observed { value: delta, meta }
+    }
+}
+
+impl Sub for Observed<Fixed> {
+    type Output = Observed<Fixed>;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        let meta = self.meta.or(rhs.meta).map(|mut m| {
+            m.prop = PropKind::Plain("fixed_delta");
+            m
+        });
+        Observed {
+            value: self.value - rhs.value,
+            meta,
+        }
+    }
+}
+
+// --- Public Assert* Traits ---
+
+/// Exact equality / inequality assertions on an [`Observed`] value.
+pub trait AssertEq<Rhs = Self> {
+    #[track_caller]
+    fn assert_eq(&self, expected: Rhs);
+    #[track_caller]
+    fn assert_ne(&self, unexpected: Rhs);
+}
+
+/// Ordered comparisons and inclusive range checks on an [`Observed`] value.
+pub trait AssertOrd<Rhs = Self> {
+    #[track_caller]
+    fn assert_lt(&self, bound: Rhs);
+    #[track_caller]
+    fn assert_le(&self, bound: Rhs);
+    #[track_caller]
+    fn assert_gt(&self, bound: Rhs);
+    #[track_caller]
+    fn assert_ge(&self, bound: Rhs);
+    #[track_caller]
+    fn assert_in(&self, range: RangeInclusive<Rhs>);
+}
+
+/// Numeric proximity check on an [`Observed`] value (`|actual - expected| <= tol`).
+pub trait AssertNum<Val, Tol = Val> {
+    #[track_caller]
+    fn assert_near(&self, expected: Val, tol: Tol);
+}
+
+/// Boolean truth assertions on an [`Observed<bool>`].
+pub trait AssertBool {
+    #[track_caller]
+    fn assert_true(&self);
+    #[track_caller]
+    fn assert_false(&self);
+}
+
+/// 2D world position proximity check on an [`Observed<Vec2>`].
+pub trait AssertPos {
+    #[track_caller]
+    fn assert_near(&self, target: Vec2, radius: Fixed);
+}
+
+// --- Lowering helpers from Observed properties to AssertionKind ---
+
+fn lower_i32_eq(prop: &PropKind, expected: i32) -> Option<AssertionKind> {
+    match prop {
+        PropKind::Hp { .. } => Some(AssertionKind::HpEq { expected }),
+        PropKind::HpDelta {
+            from_checkpoint,
+            negated,
+        } => Some(AssertionKind::HpDeltaEq {
+            from_checkpoint: from_checkpoint.clone(),
+            expected: if *negated { -expected } else { expected },
+        }),
+        PropKind::Mana => Some(AssertionKind::ManaEq { expected }),
+        PropKind::AttackDamage => Some(AssertionKind::AttackDamageEq { expected }),
+        PropKind::DamageTaken {
+            window,
+            damage_kind,
+            inflictor,
+        } => Some(AssertionKind::DamageTakenEq {
+            window: window.clone(),
+            damage_kind: *damage_kind,
+            inflictor: inflictor.clone(),
+            expected,
+        }),
+        _ => None,
+    }
+}
+
+fn lower_i32_range(prop: &PropKind, lo: i32, hi: i32) -> Option<AssertionKind> {
+    match prop {
+        PropKind::Hp { .. } => Some(AssertionKind::HpRange { min: lo, max: hi }),
+        PropKind::HpDelta {
+            from_checkpoint,
+            negated,
+        } => {
+            let (min, max) = if *negated { (-hi, -lo) } else { (lo, hi) };
+            Some(AssertionKind::HpDeltaRange {
+                from_checkpoint: from_checkpoint.clone(),
+                min,
+                max,
+            })
+        }
+        PropKind::Mana => Some(AssertionKind::ManaRange { min: lo, max: hi }),
+        PropKind::AttackDamage => Some(AssertionKind::AttackDamageRange { min: lo, max: hi }),
+        PropKind::DamageTaken {
+            window,
+            damage_kind,
+            inflictor,
+        } => Some(AssertionKind::DamageTakenRange {
+            window: window.clone(),
+            damage_kind: *damage_kind,
+            inflictor: inflictor.clone(),
+            min: lo,
+            max: hi,
+        }),
+        _ => None,
+    }
+}
+
+fn lower_i32_near(prop: &PropKind, expected: i32, tol: i32) -> Option<AssertionKind> {
+    match prop {
+        PropKind::Hp { .. } => Some(AssertionKind::HpNear { expected, tol }),
+        PropKind::Mana => Some(AssertionKind::ManaNear { expected, tol }),
+        _ => lower_i32_range(
+            prop,
+            expected.saturating_sub(tol),
+            expected.saturating_add(tol),
+        ),
+    }
+}
+
+fn lower_fixed_eq(prop: &PropKind, expected: Fixed) -> Option<AssertionKind> {
+    match prop {
+        PropKind::Armor => Some(AssertionKind::ArmorEq {
+            expected: f64::from(expected.to_f32()),
+        }),
+        PropKind::MoveSpeed => Some(AssertionKind::MoveSpeedEq {
+            expected: f64::from(expected.to_f32()),
+        }),
+        _ => None,
+    }
+}
+
+fn lower_fixed_near(prop: &PropKind, expected: Fixed, tol: Fixed) -> Option<AssertionKind> {
+    match prop {
+        PropKind::Armor => Some(AssertionKind::ArmorNear {
+            expected: f64::from(expected.to_f32()),
+            tol: f64::from(tol.to_f32()),
+        }),
+        PropKind::MoveSpeed => Some(AssertionKind::MoveSpeedNear {
+            expected: f64::from(expected.to_f32()),
+            tol: f64::from(tol.to_f32()),
+        }),
+        _ => None,
+    }
+}
+
+fn lower_bool_eq(prop: &PropKind, expected: bool) -> Option<AssertionKind> {
+    match prop {
+        PropKind::Alive => Some(AssertionKind::Alive { expected }),
+        PropKind::Status(flag) => Some(AssertionKind::StatusFlag {
+            flag: *flag,
+            expected,
+        }),
+        PropKind::Effect(key) => Some(AssertionKind::HasEffect {
+            effect_key: key.clone(),
+            expected,
+        }),
+        PropKind::ItemHas(key) => Some(AssertionKind::HasItem {
+            item_key: key.clone(),
+            expected,
+        }),
+        _ => None,
+    }
+}
+
+fn lower_u8_eq(prop: &PropKind, expected: u8) -> Option<AssertionKind> {
+    match prop {
+        PropKind::AbilityLevel(k) => Some(AssertionKind::AbilityLevelEq {
+            ability_key: k.clone(),
+            expected,
+        }),
+        PropKind::AbilityCharges(k) => Some(AssertionKind::AbilityChargesEq {
+            ability_key: k.clone(),
+            expected,
+        }),
+        PropKind::ItemCharges(k) => Some(AssertionKind::ItemChargesEq {
+            item_key: k.clone(),
+            expected,
+        }),
+        _ => None,
+    }
+}
+
+fn lower_dur_eq(prop: &PropKind, expected: Duration) -> Option<AssertionKind> {
+    match prop {
+        PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownEq {
+            ability_key: k.clone(),
+            expected: expected.as_secs_f64(),
+        }),
+        PropKind::ItemCooldown(k) => Some(AssertionKind::ItemCooldownEq {
+            item_key: k.clone(),
+            expected: expected.as_secs_f64(),
+        }),
+        _ => None,
+    }
+}
+
+fn lower_dur_near(prop: &PropKind, expected: Duration, tol: Duration) -> Option<AssertionKind> {
+    match prop {
+        PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownNear {
+            ability_key: k.clone(),
+            expected: expected.as_secs_f64(),
+            tol: tol.as_secs_f64(),
+        }),
+        PropKind::ItemCooldown(k) => Some(AssertionKind::ItemCooldownNear {
+            item_key: k.clone(),
+            expected: expected.as_secs_f64(),
+            tol: tol.as_secs_f64(),
+        }),
+        _ => None,
+    }
+}
+
+// --- Trait Implementations for Observed<'_, i32> ---
+
+impl AssertEq<i32> for Observed<i32> {
+    #[track_caller]
+    fn assert_eq(&self, expected: i32) {
+        assert_eq!(
+            self.value,
+            expected,
+            "bota_testkit: {} expected == {expected}, got {}",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_i32_eq(&meta.prop, expected)
+        {
+            self.record_kind(kind);
+        }
+    }
+
+    #[track_caller]
+    fn assert_ne(&self, unexpected: i32) {
+        assert_ne!(
+            self.value,
+            unexpected,
+            "bota_testkit: {} expected != {unexpected}, got {}",
+            self.prop_label(),
+            self.value
+        );
+    }
+}
+
+impl AssertOrd<i32> for Observed<i32> {
+    #[track_caller]
+    fn assert_lt(&self, bound: i32) {
+        assert!(
+            self.value < bound,
+            "bota_testkit: {} expected < {bound}, got {}",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_i32_range(&meta.prop, i32::MIN / 2, bound.saturating_sub(1))
+        {
+            self.record_kind(kind);
+        }
+    }
+
+    #[track_caller]
+    fn assert_le(&self, bound: i32) {
+        assert!(
+            self.value <= bound,
+            "bota_testkit: {} expected <= {bound}, got {}",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_i32_range(&meta.prop, i32::MIN / 2, bound)
+        {
+            self.record_kind(kind);
+        }
+    }
+
+    #[track_caller]
+    fn assert_gt(&self, bound: i32) {
+        assert!(
+            self.value > bound,
+            "bota_testkit: {} expected > {bound}, got {}",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_i32_range(&meta.prop, bound.saturating_add(1), i32::MAX / 2)
+        {
+            self.record_kind(kind);
+        }
+    }
+
+    #[track_caller]
+    fn assert_ge(&self, bound: i32) {
+        assert!(
+            self.value >= bound,
+            "bota_testkit: {} expected >= {bound}, got {}",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_i32_range(&meta.prop, bound, i32::MAX / 2)
+        {
+            self.record_kind(kind);
+        }
+    }
+
+    #[track_caller]
+    fn assert_in(&self, range: RangeInclusive<i32>) {
+        assert!(
+            range.contains(&self.value),
+            "bota_testkit: {} expected in {}..={}, got {}",
+            self.prop_label(),
+            range.start(),
+            range.end(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_i32_range(&meta.prop, *range.start(), *range.end())
+        {
+            self.record_kind(kind);
+        }
+    }
+}
+
+impl AssertNum<i32, i32> for Observed<i32> {
+    #[track_caller]
+    fn assert_near(&self, expected: i32, tol: i32) {
+        let diff = (i64::from(self.value) - i64::from(expected)).abs();
+        assert!(
+            diff <= i64::from(tol.abs()),
+            "bota_testkit: {} expected {expected} +/- {tol}, got {} (diff={diff})",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_i32_near(&meta.prop, expected, tol.abs())
+        {
+            self.record_kind(kind);
+        }
+    }
+}
+
+// --- Observed<'_, u8> ---
+
+impl AssertEq<u8> for Observed<u8> {
+    #[track_caller]
+    fn assert_eq(&self, expected: u8) {
+        assert_eq!(
+            self.value,
+            expected,
+            "bota_testkit: {} expected == {expected}, got {}",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_u8_eq(&meta.prop, expected)
+        {
+            self.record_kind(kind);
+        }
+    }
+
+    #[track_caller]
+    fn assert_ne(&self, unexpected: u8) {
+        assert_ne!(
+            self.value,
+            unexpected,
+            "bota_testkit: {} expected != {unexpected}, got {}",
+            self.prop_label(),
+            self.value
+        );
+    }
+}
+
+impl AssertOrd<u8> for Observed<u8> {
+    #[track_caller]
+    fn assert_lt(&self, bound: u8) {
+        assert!(
+            self.value < bound,
+            "bota_testkit: {} expected < {bound}, got {}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_le(&self, bound: u8) {
+        assert!(
+            self.value <= bound,
+            "bota_testkit: {} expected <= {bound}, got {}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_gt(&self, bound: u8) {
+        assert!(
+            self.value > bound,
+            "bota_testkit: {} expected > {bound}, got {}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_ge(&self, bound: u8) {
+        assert!(
+            self.value >= bound,
+            "bota_testkit: {} expected >= {bound}, got {}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_in(&self, range: RangeInclusive<u8>) {
+        assert!(
+            range.contains(&self.value),
+            "bota_testkit: {} expected in {:?}, got {}",
+            self.prop_label(),
+            range,
+            self.value
+        );
+    }
+}
+
+// --- Observed<'_, bool> ---
+
+impl AssertEq<bool> for Observed<bool> {
+    #[track_caller]
+    fn assert_eq(&self, expected: bool) {
+        assert_eq!(
+            self.value,
+            expected,
+            "bota_testkit: {} expected == {expected}, got {}",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_bool_eq(&meta.prop, expected)
+        {
+            self.record_kind(kind);
+        }
+    }
+
+    #[track_caller]
+    fn assert_ne(&self, unexpected: bool) {
+        <Self as AssertEq<bool>>::assert_eq(self, !unexpected);
+    }
+}
+
+impl AssertBool for Observed<bool> {
+    #[track_caller]
+    fn assert_true(&self) {
+        <Self as AssertEq<bool>>::assert_eq(self, true);
+    }
+
+    #[track_caller]
+    fn assert_false(&self) {
+        <Self as AssertEq<bool>>::assert_eq(self, false);
+    }
+}
+
+// --- Observed<'_, Fixed> ---
+
+impl AssertEq<Fixed> for Observed<Fixed> {
+    #[track_caller]
+    fn assert_eq(&self, expected: Fixed) {
+        assert_eq!(
+            self.value,
+            expected,
+            "bota_testkit: {} expected == {expected:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_fixed_eq(&meta.prop, expected)
+        {
+            self.record_kind(kind);
+        }
+    }
+
+    #[track_caller]
+    fn assert_ne(&self, unexpected: Fixed) {
+        assert_ne!(
+            self.value,
+            unexpected,
+            "bota_testkit: {} expected != {unexpected:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+}
+
+impl AssertOrd<Fixed> for Observed<Fixed> {
+    #[track_caller]
+    fn assert_lt(&self, bound: Fixed) {
+        assert!(
+            self.value < bound,
+            "bota_testkit: {} expected < {bound:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_le(&self, bound: Fixed) {
+        assert!(
+            self.value <= bound,
+            "bota_testkit: {} expected <= {bound:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_gt(&self, bound: Fixed) {
+        assert!(
+            self.value > bound,
+            "bota_testkit: {} expected > {bound:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_ge(&self, bound: Fixed) {
+        assert!(
+            self.value >= bound,
+            "bota_testkit: {} expected >= {bound:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_in(&self, range: RangeInclusive<Fixed>) {
+        assert!(
+            range.contains(&self.value),
+            "bota_testkit: {} expected in {:?}, got {:?}",
+            self.prop_label(),
+            range,
+            self.value
+        );
+    }
+}
+
+impl AssertNum<Fixed, Fixed> for Observed<Fixed> {
+    #[track_caller]
+    fn assert_near(&self, expected: Fixed, tol: Fixed) {
+        let diff = (i64::from(self.value.raw) - i64::from(expected.raw)).abs();
+        let bound = i64::from(tol.raw).abs();
+        assert!(
+            diff <= bound,
+            "bota_testkit: {} expected {expected:?} +/- {tol:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_fixed_near(&meta.prop, expected, tol)
+        {
+            self.record_kind(kind);
+        }
+    }
+}
+
+// --- Observed<'_, Duration> ---
+
+impl AssertEq<Duration> for Observed<Duration> {
+    #[track_caller]
+    fn assert_eq(&self, expected: Duration) {
+        assert_eq!(
+            self.value,
+            expected,
+            "bota_testkit: {} expected == {expected:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_dur_eq(&meta.prop, expected)
+        {
+            self.record_kind(kind);
+        }
+    }
+
+    #[track_caller]
+    fn assert_ne(&self, unexpected: Duration) {
+        assert_ne!(
+            self.value,
+            unexpected,
+            "bota_testkit: {} expected != {unexpected:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+}
+
+impl AssertOrd<Duration> for Observed<Duration> {
+    #[track_caller]
+    fn assert_lt(&self, bound: Duration) {
+        assert!(
+            self.value < bound,
+            "bota_testkit: {} expected < {bound:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_le(&self, bound: Duration) {
+        assert!(
+            self.value <= bound,
+            "bota_testkit: {} expected <= {bound:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_gt(&self, bound: Duration) {
+        assert!(
+            self.value > bound,
+            "bota_testkit: {} expected > {bound:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_ge(&self, bound: Duration) {
+        assert!(
+            self.value >= bound,
+            "bota_testkit: {} expected >= {bound:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+    #[track_caller]
+    fn assert_in(&self, range: RangeInclusive<Duration>) {
+        assert!(
+            range.contains(&self.value),
+            "bota_testkit: {} expected in {:?}, got {:?}",
+            self.prop_label(),
+            range,
+            self.value
+        );
+    }
+}
+
+impl AssertNum<Duration, Duration> for Observed<Duration> {
+    #[track_caller]
+    fn assert_near(&self, expected: Duration, tol: Duration) {
+        let diff = self.value.abs_diff(expected);
+        assert!(
+            diff <= tol,
+            "bota_testkit: {} expected {expected:?} +/- {tol:?}, got {:?} (diff={diff:?})",
+            self.prop_label(),
+            self.value
+        );
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_dur_near(&meta.prop, expected, tol)
+        {
+            self.record_kind(kind);
+        }
+    }
+}
+
+// --- Observed<'_, Vec2> ---
+
+impl AssertEq<Vec2> for Observed<Vec2> {
+    #[track_caller]
+    fn assert_eq(&self, expected: Vec2) {
+        assert_eq!(
+            self.value,
+            expected,
+            "bota_testkit: {} expected == {expected:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+        self.record_kind(AssertionKind::PosNear {
+            x: f64::from(expected.x.to_f32()),
+            y: f64::from(expected.y.to_f32()),
+            tol: 16.0,
+        });
+    }
+
+    #[track_caller]
+    fn assert_ne(&self, unexpected: Vec2) {
+        assert_ne!(
+            self.value,
+            unexpected,
+            "bota_testkit: {} expected != {unexpected:?}, got {:?}",
+            self.prop_label(),
+            self.value
+        );
+    }
+}
+
+impl AssertPos for Observed<Vec2> {
+    #[track_caller]
+    fn assert_near(&self, target: Vec2, radius: Fixed) {
+        assert!(
+            self.value.within(target, radius),
+            "bota_testkit: {} expected within {:?}u of {target:?}, got {:?} (dist={}u)",
+            self.prop_label(),
+            radius,
+            self.value,
+            dist_units(self.value, target)
+        );
+        self.record_kind(AssertionKind::PosNear {
+            x: f64::from(target.x.to_f32()),
+            y: f64::from(target.y.to_f32()),
+            tol: f64::from(radius.to_f32()).max(16.0),
+        });
+    }
+}
+
+// --- Inherent forwarding methods so callers need zero extra trait imports ---
+
+impl<T> Observed<T>
+where
+    Self: AssertEq<T>,
+{
+    #[track_caller]
+    pub fn assert_eq(&self, expected: T) {
+        <Self as AssertEq<T>>::assert_eq(self, expected);
+    }
+
+    #[track_caller]
+    pub fn assert_ne(&self, unexpected: T) {
+        <Self as AssertEq<T>>::assert_ne(self, unexpected);
+    }
+}
+
+impl<T> Observed<T>
+where
+    Self: AssertOrd<T>,
+{
+    #[track_caller]
+    pub fn assert_lt(&self, bound: T) {
+        <Self as AssertOrd<T>>::assert_lt(self, bound);
+    }
+
+    #[track_caller]
+    pub fn assert_le(&self, bound: T) {
+        <Self as AssertOrd<T>>::assert_le(self, bound);
+    }
+
+    #[track_caller]
+    pub fn assert_gt(&self, bound: T) {
+        <Self as AssertOrd<T>>::assert_gt(self, bound);
+    }
+
+    #[track_caller]
+    pub fn assert_ge(&self, bound: T) {
+        <Self as AssertOrd<T>>::assert_ge(self, bound);
+    }
+
+    #[track_caller]
+    pub fn assert_in(&self, range: RangeInclusive<T>) {
+        <Self as AssertOrd<T>>::assert_in(self, range);
+    }
+}
+
+impl Observed<i32> {
+    #[track_caller]
+    pub fn assert_near(&self, expected: i32, tol: i32) {
+        <Self as AssertNum<i32, i32>>::assert_near(self, expected, tol);
+    }
+}
+
+impl Observed<Fixed> {
+    #[track_caller]
+    pub fn assert_near(&self, expected: Fixed, tol: Fixed) {
+        <Self as AssertNum<Fixed, Fixed>>::assert_near(self, expected, tol);
+    }
+}
+
+impl Observed<Duration> {
+    #[track_caller]
+    pub fn assert_near(&self, expected: Duration, tol: Duration) {
+        <Self as AssertNum<Duration, Duration>>::assert_near(self, expected, tol);
+    }
+}
+
+impl Observed<bool> {
+    #[track_caller]
+    pub fn assert_true(&self) {
+        <Self as AssertBool>::assert_true(self);
+    }
+
+    #[track_caller]
+    pub fn assert_false(&self) {
+        <Self as AssertBool>::assert_false(self);
+    }
+}
+
+impl Observed<Vec2> {
+    #[track_caller]
+    pub fn assert_near(&self, target: Vec2, radius: Fixed) {
+        <Self as AssertPos>::assert_near(self, target, radius);
+    }
+}
+
+// --- Structured Actor / Ability / Item / Damage Observers ---
+
+/// Observed properties of a single hero or unit returned by [`TestServer::observe`].
+pub struct ObservedActor<'a> {
+    server: &'a TestServer,
+    actor: ActorRef,
+    rec_actor: ActorRecId,
+    tick: u32,
+    rec: Option<OwnedRecCtx>,
+
+    pub alive: Observed<bool>,
+    pub hp: Observed<i32>,
+    pub max_hp: Observed<i32>,
+    pub mana: Observed<i32>,
+    pub max_mana: Observed<i32>,
+    pub armor: Observed<Fixed>,
+    pub move_speed: Observed<Fixed>,
+    pub pos: Observed<Vec2>,
+    pub attack_damage: Observed<i32>,
+
+    pub stunned: Observed<bool>,
+    pub silenced: Observed<bool>,
+    pub rooted: Observed<bool>,
+    pub muted: Observed<bool>,
+    pub hexed: Observed<bool>,
+    pub disarmed: Observed<bool>,
+    pub ethereal: Observed<bool>,
+    pub debuff_immune: Observed<bool>,
+    pub invulnerable: Observed<bool>,
+    pub invisible: Observed<bool>,
+    pub broken: Observed<bool>,
+    pub taunted: Observed<bool>,
+    pub phased: Observed<bool>,
+}
+
+impl<'a> ObservedActor<'a> {
+    pub(crate) fn capture(server: &'a TestServer, actor: ActorRef) -> Self {
+        let tick = server.current_tick();
+        let owned = server.vscript_owned_rec(actor);
+        let (rec_ctx, rec_actor) = match owned {
+            Some((recorder, suppress, id)) => (Some(OwnedRecCtx { recorder, suppress }), id),
+            None => (None, ActorRecId::Seat(actor.controller().index() as u8)),
+        };
+
+        // Capture a checkpoint label for HP delta `(hp_before - hp_after)` when recording.
+        let hp_cp = rec_ctx.as_ref().and_then(|ctx| {
+            if ctx.active()
+                && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
+            {
+                rec.snapshot_checkpoint_label(tick)
+            } else {
+                None
+            }
+        });
+
+        let (alive, hp, max_hp, mana, max_mana, armor, move_speed, pos, attack_damage, status_bits) = {
+            let _guard = server.suppress_vscript_recording();
+            match server.try_actor_view(actor) {
+                Some(u) => (
+                    true,
+                    u.hp,
+                    u.max_hp,
+                    u.mana,
+                    u.max_mana,
+                    u.armor,
+                    u.move_speed,
+                    u.pos,
+                    u.attack_damage,
+                    u.as_view().statuses.bits,
+                ),
+                None => (
+                    false,
+                    0,
+                    0,
+                    0,
+                    0,
+                    Fixed::ZERO,
+                    Fixed::ZERO,
+                    Vec2::ZERO,
+                    0,
+                    0,
+                ),
+            }
+        };
+
+        let mk = |prop: PropKind| -> Option<ObservedMeta> {
+            Some(ObservedMeta {
+                actor: rec_actor,
+                prop,
+                tick,
+                rec: rec_ctx.clone(),
+                dota_bug: None,
+            })
+        };
+        let mk_status = |flag: StatusFlagKind, bit: u32| -> Observed<bool> {
+            Observed::new(
+                alive && (status_bits & bit != 0),
+                mk(PropKind::Status(flag)),
+            )
+        };
+
+        Self {
+            server,
+            actor,
+            rec_actor,
+            tick,
+            rec: rec_ctx.clone(),
+            alive: Observed::new(alive, mk(PropKind::Alive)),
+            hp: Observed::new(
+                hp,
+                mk(PropKind::Hp {
+                    checkpoint_label: hp_cp,
+                }),
+            ),
+            max_hp: Observed::new(max_hp, mk(PropKind::MaxHp)),
+            mana: Observed::new(mana, mk(PropKind::Mana)),
+            max_mana: Observed::new(max_mana, mk(PropKind::MaxMana)),
+            armor: Observed::new(armor, mk(PropKind::Armor)),
+            move_speed: Observed::new(move_speed, mk(PropKind::MoveSpeed)),
+            pos: Observed::new(pos, mk(PropKind::Pos)),
+            attack_damage: Observed::new(attack_damage, mk(PropKind::AttackDamage)),
+            stunned: mk_status(StatusFlagKind::Stunned, StatusFlags::STUNNED),
+            silenced: mk_status(StatusFlagKind::Silenced, StatusFlags::SILENCED),
+            rooted: mk_status(StatusFlagKind::Rooted, StatusFlags::ROOTED),
+            muted: mk_status(StatusFlagKind::Muted, StatusFlags::MUTED),
+            hexed: mk_status(StatusFlagKind::Hexed, StatusFlags::HEXED),
+            disarmed: mk_status(StatusFlagKind::Disarmed, StatusFlags::DISARMED),
+            ethereal: mk_status(StatusFlagKind::Ethereal, StatusFlags::ETHEREAL),
+            debuff_immune: mk_status(
+                StatusFlagKind::DebuffImmune,
+                StatusFlags::DEBUFF_IMMUNE | StatusFlags::MAGIC_IMMUNE,
+            ),
+            invulnerable: mk_status(StatusFlagKind::Invulnerable, StatusFlags::INVULNERABLE),
+            invisible: mk_status(StatusFlagKind::Invisible, StatusFlags::INVISIBLE),
+            broken: mk_status(StatusFlagKind::Broken, StatusFlags::BROKEN),
+            taunted: mk_status(StatusFlagKind::Taunted, StatusFlags::TAUNTED),
+            phased: mk_status(StatusFlagKind::Phased, StatusFlags::PHASED),
+        }
+    }
+
+    fn meta(&self, prop: PropKind) -> Option<ObservedMeta> {
+        Some(ObservedMeta {
+            actor: self.rec_actor,
+            prop,
+            tick: self.tick,
+            rec: self.rec.clone(),
+            dota_bug: None,
+        })
+    }
+
+    /// Observes any [`StatusFlags`] bit mask on this actor.
+    #[must_use]
+    pub fn status(&self, flag_bit: u32) -> Observed<bool> {
+        let _guard = self.server.suppress_vscript_recording();
+        let present = self
+            .server
+            .try_actor_view(self.actor)
+            .is_some_and(|u| u.as_view().statuses.bits & flag_bit != 0);
+        let prop =
+            status_flag_from_bit(flag_bit).map_or(PropKind::RawStatus(flag_bit), PropKind::Status);
+        Observed::new(present, self.meta(prop))
+    }
+
+    /// Observes whether an effect ([`EffectId`]) is currently active on this actor.
+    #[must_use]
+    pub fn has_effect(&self, effect: EffectId) -> Observed<bool> {
+        let _guard = self.server.suppress_vscript_recording();
+        let present = self
+            .server
+            .try_actor_view(self.actor)
+            .is_some_and(|u| u.has_effect(effect));
+        let prop = effect_key(effect).map_or(PropKind::Plain("effect"), |k| {
+            PropKind::Effect(k.to_string())
+        });
+        Observed::new(present, self.meta(prop))
+    }
+
+    /// Observes an ability's level, remaining cooldown, and charges on this actor.
+    #[must_use]
+    pub fn ability(&self, ability: AbilityId) -> ObservedAbility {
+        let _guard = self.server.suppress_vscript_recording();
+        let key = ability_key(ability)
+            .unwrap_or("unknown_ability")
+            .to_string();
+        let (level, cooldown, charges) =
+            self.server
+                .try_actor_view(self.actor)
+                .map_or((0, Duration::ZERO, 0), |u| {
+                    if u.try_ability(ability).is_some() {
+                        (
+                            u.ability_level(ability).unwrap_or(0),
+                            u.ability_cooldown_remaining(ability),
+                            u.ability_charges(ability),
+                        )
+                    } else {
+                        (0, Duration::ZERO, 0)
+                    }
+                });
+        ObservedAbility {
+            level: Observed::new(level, self.meta(PropKind::AbilityLevel(key.clone()))),
+            cooldown: Observed::new(cooldown, self.meta(PropKind::AbilityCooldown(key.clone()))),
+            charges: Observed::new(charges, self.meta(PropKind::AbilityCharges(key))),
+        }
+    }
+
+    /// Observes an item's presence, remaining cooldown, and charges on this actor.
+    #[must_use]
+    pub fn item(&self, item: impl IntoItem) -> ObservedItem {
+        let _guard = self.server.suppress_vscript_recording();
+        let id = item.resolve_item();
+        let key = item_key(id).unwrap_or("unknown_item").to_string();
+        let (has, cooldown, charges) =
+            self.server
+                .try_actor_view(self.actor)
+                .map_or((false, Duration::ZERO, 0), |u| {
+                    let present = u.has_item(id);
+                    if present {
+                        (true, u.item_cooldown(id), u.item_charges(id))
+                    } else {
+                        (false, Duration::ZERO, 0)
+                    }
+                });
+        ObservedItem {
+            has: Observed::new(has, self.meta(PropKind::ItemHas(key.clone()))),
+            cooldown: Observed::new(cooldown, self.meta(PropKind::ItemCooldown(key.clone()))),
+            charges: Observed::new(charges, self.meta(PropKind::ItemCharges(key))),
+        }
+    }
+}
+
+/// Observed ability state returned by [`ObservedActor::ability`].
+pub struct ObservedAbility {
+    pub level: Observed<u8>,
+    pub cooldown: Observed<Duration>,
+    pub charges: Observed<u8>,
+}
+
+/// Observed item state returned by [`ObservedActor::item`].
+pub struct ObservedItem {
+    pub has: Observed<bool>,
+    pub cooldown: Observed<Duration>,
+    pub charges: Observed<u8>,
+}
+
+/// Builder/observer for cumulative damage taken by an actor, returned by
+/// [`TestServer::observe_damage`] and [`TestServer::observe_damage_since`].
+pub struct ObservedDamage<'a> {
+    server: &'a TestServer,
+    victim: ActorRef,
+    mark: Option<Checkpoint>,
+    kind_filter: Option<DamageKind>,
+    inflictor_filter: Option<Inflictor>,
+    attack_only: bool,
+    dota_bug: Option<DotaBugRef>,
+}
+
+impl<'a> ObservedDamage<'a> {
+    pub(crate) fn new(
+        server: &'a TestServer,
+        victim: impl IntoActor,
+        mark: Option<Checkpoint>,
+    ) -> Self {
+        Self {
+            server,
+            victim: victim.into_actor(),
+            mark,
+            kind_filter: None,
+            inflictor_filter: None,
+            attack_only: false,
+            dota_bug: None,
+        }
+    }
+
+    #[must_use]
+    pub fn kind(mut self, kind: DamageKind) -> Self {
+        self.kind_filter = Some(kind);
+        self
+    }
+
+    #[must_use]
+    pub fn by(mut self, inf: impl IntoInflictor) -> Self {
+        self.inflictor_filter = Some(inf.resolve_inflictor());
+        self.attack_only = false;
+        self
+    }
+
+    #[must_use]
+    pub fn by_ability(mut self, ab: AbilityId) -> Self {
+        self.inflictor_filter = Some(Inflictor::Ability(ab));
+        self.attack_only = false;
+        self
+    }
+
+    #[must_use]
+    pub fn by_item(mut self, item: impl IntoItem) -> Self {
+        self.inflictor_filter = Some(Inflictor::Item(item.resolve_item()));
+        self.attack_only = false;
+        self
+    }
+
+    #[must_use]
+    pub fn by_attack(mut self) -> Self {
+        self.inflictor_filter = None;
+        self.attack_only = true;
+        self
+    }
+
+    #[must_use]
+    pub fn expect_dota_bug(mut self, id: impl Into<String>, reason: impl Into<String>) -> Self {
+        self.dota_bug = Some(DotaBugRef::new(id, reason));
+        self
+    }
+
+    /// Evaluates total matching damage taken and returns an [`Observed<i32>`].
+    #[must_use]
+    pub fn total(&self) -> Observed<i32> {
+        let tick = self.server.current_tick();
+        let owned = self.server.vscript_owned_rec(self.victim);
+        let (rec_ctx, rec_actor) = match owned {
+            Some((recorder, suppress, id)) => (Some(OwnedRecCtx { recorder, suppress }), id),
+            None => (
+                None,
+                ActorRecId::Seat(self.victim.controller().index() as u8),
+            ),
+        };
+        let window = self.mark.and_then(|m| {
+            rec_ctx.as_ref().and_then(|ctx| {
+                ctx.recorder
+                    .try_borrow()
+                    .ok()
+                    .and_then(|r| r.damage_window_for(m.tick))
+            })
+        });
+        let inflictor_key = if self.attack_only {
+            Some("__attack__".to_string())
+        } else {
+            self.inflictor_filter.and_then(|inf| match inf {
+                Inflictor::Ability(id) => ability_key(id).map(str::to_string),
+                Inflictor::Item(id) => item_key(id).map(str::to_string),
+                Inflictor::MapRule(_) => None,
+            })
+        };
+
+        let amount = {
+            let _guard = self.server.suppress_vscript_recording();
+            let viewer = self.victim.controller();
+            let log = self.server.events_for(viewer);
+            let mut q = match self.mark {
+                Some(m) => log.since(m).damaged(self.victim),
+                None => log.damaged(self.victim),
+            };
+            if let Some(dk) = self.kind_filter {
+                q = q.kind(dk);
+            }
+            if let Some(inf) = self.inflictor_filter {
+                q = q.by(inf);
+            } else if self.attack_only {
+                q = q.by_attack();
+            }
+            q.total()
+        };
+
+        Observed::new(
+            amount,
+            Some(ObservedMeta {
+                actor: rec_actor,
+                prop: PropKind::DamageTaken {
+                    window,
+                    damage_kind: self.kind_filter.map(damage_kind_to_ir),
+                    inflictor: inflictor_key,
+                },
+                tick,
+                rec: rec_ctx,
+                dota_bug: self.dota_bug.clone(),
+            }),
+        )
+    }
+
+    #[track_caller]
+    pub fn assert_eq(&self, expected: i32) {
+        self.total().assert_eq(expected);
+    }
+
+    #[track_caller]
+    pub fn assert_in(&self, range: RangeInclusive<i32>) {
+        self.total().assert_in(range);
+    }
+
+    #[track_caller]
+    pub fn assert_gt(&self, bound: i32) {
+        self.total().assert_gt(bound);
+    }
+
+    #[track_caller]
+    pub fn assert_ge(&self, bound: i32) {
+        self.total().assert_ge(bound);
+    }
+
+    #[track_caller]
+    pub fn assert_lt(&self, bound: i32) {
+        self.total().assert_lt(bound);
+    }
+
+    #[track_caller]
+    pub fn assert_le(&self, bound: i32) {
+        self.total().assert_le(bound);
+    }
+
+    #[track_caller]
+    pub fn assert_near(&self, expected: i32, tol: i32) {
+        self.total().assert_near(expected, tol);
+    }
+}

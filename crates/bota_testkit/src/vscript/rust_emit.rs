@@ -6,8 +6,9 @@ use core::fmt::Write as _;
 use bota_core::rules;
 
 use super::ir::{
-    AssertionIr, AssertionKind, CheatOpIr, ControlKindIr, DamageKindIr, HeroSetupIr,
+    AssertionIr, AssertionKind, CheatOpIr, ControlKindIr, DamageKindIr, DotaBugRef, HeroSetupIr,
     ModifierSetupIr, OracleEvidence, OrderIr, Pos2, ScenarioIr, StatusFlagKind, StepIr, TeamIr,
+    WaitEventIr,
 };
 
 /// Generates a clean, standalone Rust `#[test]` written strictly through `bota_testkit`'s public
@@ -39,15 +40,15 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
     let _ = writeln!(out, "#![allow(unused_imports, unused_variables)]");
     let _ = writeln!(
         out,
-        "use bota_core::{{hero_by_key, item_by_key, ABILITIES}};"
+        "use bota_core::{{EFFECTS, ABILITIES, hero_by_key, item_by_key}};"
     );
     let _ = writeln!(
         out,
-        "use bota_proto::{{AbilityId, ControlKind, DamageKind, Fixed, HeroId, ItemId, StatusFlags, Vec2}};"
+        "use bota_proto::{{AbilityId, ControlKind, DamageKind, EffectId, Fixed, HeroId, ItemId, StatusFlags, Vec2}};"
     );
     let _ = writeln!(
         out,
-        "use bota_testkit::{{ScenarioBuilder, Seat, assert_duration_approx, assert_fixed_near, ms, secs}};"
+        "use bota_testkit::{{ScenarioBuilder, Seat, ms, secs}};"
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "#[allow(dead_code)]");
@@ -74,6 +75,14 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
     );
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
+    let _ = writeln!(out, "#[allow(dead_code)]");
+    let _ = writeln!(out, "fn effect_key(key: &str) -> EffectId {{");
+    let _ = writeln!(
+        out,
+        "    EFFECTS.iter().find(|d| !d.retired && d.key == key).map(|d| d.id).unwrap_or_else(|| panic!(\"unknown effect key: {{key}}\"))"
+    );
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
     let _ = writeln!(out, "#[test]");
     let _ = writeln!(out, "fn {fn_name}() {{");
 
@@ -95,6 +104,13 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
     }
     if let Some(night) = scenario.setup.night {
         let _ = writeln!(out, "        .{}()", if night { "night" } else { "day" });
+    }
+    if let Some(bug) = &scenario.expected_dota_bug {
+        let _ = writeln!(
+            out,
+            "        .expect_dota_bug({:?}, {:?})",
+            bug.id, bug.reason
+        );
     }
     let _ = writeln!(out, "        .neutral_items(true);");
     let _ = writeln!(out, "    let (mut s, [{}]) = builder", hero_vars.join(", "));
@@ -145,6 +161,10 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
                 let millis = ticks_to_ms(*ticks);
                 let _ = writeln!(out, "    s.advance(ms({millis}));");
             }
+            StepIr::WaitUntil { event, max_ticks } => {
+                let millis = ticks_to_ms(*max_ticks);
+                emit_rust_wait(&mut out, viewer, event, millis);
+            }
             StepIr::Order {
                 actor,
                 order,
@@ -161,12 +181,12 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
                 for (h, var) in scenario.setup.heroes.iter().zip(&hero_vars) {
                     let _ = writeln!(
                         out,
-                        "    let _hp_{cp_var}_{var} = s.try_view({var}).map_or(0, |v| v.hp); // {}",
+                        "    let _hp_{cp_var}_{var} = s.observe({var}).hp; // {}",
                         h.id
                     );
                 }
                 for assertion in &cp.assertions {
-                    emit_rust_assertion(&mut out, viewer, assertion);
+                    emit_rust_assertion(&mut out, assertion);
                 }
             }
         }
@@ -535,28 +555,109 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr) {
     }
 }
 
-fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
-    let var = sanitize_ident(&a.actor);
-    let aid = &a.id;
-    match &a.kind {
-        AssertionKind::HpEq { expected } => {
+fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_ms: u64) {
+    match event {
+        WaitEventIr::Damage { victim, .. } => {
+            let v = sanitize_ident(victim);
             let _ = writeln!(
                 out,
-                "    assert_eq!(s.try_view({var}).map_or(0, |v| v.hp), {expected}, \"{aid}\");"
+                "    s.wait_for_damage_on({viewer}, {v}, ms({timeout_ms}));"
             );
         }
-        AssertionKind::HpNear { expected, tol } => {
-            let _ = writeln!(out, "    let hp = s.try_view({var}).map_or(0, |v| v.hp);");
+        WaitEventIr::Status {
+            actor,
+            flag,
+            expected,
+        } => {
+            let a = sanitize_ident(actor);
+            let bits = status_const(*flag);
+            let method = if *expected {
+                "wait_for_status"
+            } else {
+                "wait_for_status_end"
+            };
+            let _ = writeln!(out, "    s.{method}({a}, {bits}, ms({timeout_ms}));");
+        }
+        WaitEventIr::Effect {
+            actor,
+            effect_key,
+            expected,
+        } => {
+            let a = sanitize_ident(actor);
+            let method = if *expected {
+                "wait_for_effect"
+            } else {
+                "wait_for_effect_end"
+            };
             let _ = writeln!(
                 out,
-                "    assert!((hp - {expected}).abs() <= {tol}, \"{aid}: expected {expected} +/- {tol}, got {{hp}}\");"
+                "    s.{method}({a}, effect_key({effect_key:?}), ms({timeout_ms}));"
+            );
+        }
+        WaitEventIr::Death { actor } => {
+            let a = sanitize_ident(actor);
+            let _ = writeln!(out, "    s.wait_for_death({a}, ms({timeout_ms}));");
+        }
+        WaitEventIr::CastComplete { actor, ability_key } => {
+            let a = sanitize_ident(actor);
+            let _ = writeln!(
+                out,
+                "    s.wait_until(ms({timeout_ms}), \"cast {ability_key}\", |srv| srv.observe({a}).ability(ability_key({ability_key:?})).cooldown.value() > ms(0));"
+            );
+        }
+        WaitEventIr::ItemUsed { actor, item_key } => {
+            let a = sanitize_ident(actor);
+            let _ = writeln!(
+                out,
+                "    s.wait_until(ms({timeout_ms}), \"item {item_key}\", |srv| !srv.observe({a}).item(item_key({item_key:?})).has.value() || srv.observe({a}).item(item_key({item_key:?})).cooldown.value() > ms(0));"
+            );
+        }
+        WaitEventIr::Arrived { actor, pos, radius } => {
+            let a = sanitize_ident(actor);
+            let r = radius.ceil().max(1.0) as i32;
+            let _ = writeln!(
+                out,
+                "    s.wait_until(ms({timeout_ms}), \"arrived\", |srv| srv.observe({a}).pos.value().within({}, Fixed::from_int({r})));",
+                rust_vec2(*pos)
+            );
+        }
+    }
+}
+
+fn bug_chain(bug: Option<&DotaBugRef>) -> String {
+    match bug {
+        Some(b) => format!(".expect_dota_bug({:?}, {:?})", b.id, b.reason),
+        None => String::new(),
+    }
+}
+
+fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
+    let var = sanitize_ident(&a.actor);
+    let bug = bug_chain(a.expected_dota_bug.as_ref());
+    match &a.kind {
+        AssertionKind::HpEq { expected } => {
+            let _ = writeln!(out, "    s.observe({var}).hp{bug}.assert_eq({expected});");
+        }
+        AssertionKind::HpNear { expected, tol } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).hp{bug}.assert_near({expected}, {tol});"
             );
         }
         AssertionKind::HpRange { min, max } => {
-            let _ = writeln!(out, "    let hp = s.try_view({var}).map_or(0, |v| v.hp);");
             let _ = writeln!(
                 out,
-                "    assert!(({min}..={max}).contains(&hp), \"{aid}: expected [{min}, {max}], got {{hp}}\");"
+                "    s.observe({var}).hp{bug}.assert_in({min}..={max});"
+            );
+        }
+        AssertionKind::HpDeltaEq {
+            from_checkpoint,
+            expected,
+        } => {
+            let fc = sanitize_ident(from_checkpoint);
+            let _ = writeln!(
+                out,
+                "    (s.observe({var}).hp - _hp_{fc}_{var}.clone()){bug}.assert_eq({expected});"
             );
         }
         AssertionKind::HpDeltaRange {
@@ -567,61 +668,71 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             let fc = sanitize_ident(from_checkpoint);
             let _ = writeln!(
                 out,
-                "    let delta = s.try_view({var}).map_or(0, |v| v.hp) - _hp_{fc}_{var};"
-            );
-            let _ = writeln!(
-                out,
-                "    assert!(({min}..={max}).contains(&delta), \"{aid}: expected delta [{min}, {max}], got {{delta}}\");"
+                "    (s.observe({var}).hp - _hp_{fc}_{var}.clone()){bug}.assert_in({min}..={max});"
             );
         }
         AssertionKind::ManaEq { expected } => {
-            let _ = writeln!(
-                out,
-                "    assert_eq!(s.try_view({var}).map_or(0, |v| v.mana), {expected}, \"{aid}\");"
-            );
+            let _ = writeln!(out, "    s.observe({var}).mana{bug}.assert_eq({expected});");
         }
         AssertionKind::ManaNear { expected, tol } => {
-            let _ = writeln!(out, "    let mp = s.try_view({var}).map_or(0, |v| v.mana);");
             let _ = writeln!(
                 out,
-                "    assert!((mp - {expected}).abs() <= {tol}, \"{aid}: expected {expected} +/- {tol}, got {{mp}}\");"
+                "    s.observe({var}).mana{bug}.assert_near({expected}, {tol});"
             );
         }
         AssertionKind::ManaRange { min, max } => {
-            let _ = writeln!(out, "    let mp = s.try_view({var}).map_or(0, |v| v.mana);");
             let _ = writeln!(
                 out,
-                "    assert!(({min}..={max}).contains(&mp), \"{aid}: expected [{min}, {max}], got {{mp}}\");"
+                "    s.observe({var}).mana{bug}.assert_in({min}..={max});"
             );
         }
         AssertionKind::Alive { expected } => {
-            if *expected {
-                let _ = writeln!(out, "    assert!(s.is_alive({var}), \"{aid}\");");
+            let method = if *expected {
+                "assert_true"
             } else {
-                let _ = writeln!(out, "    assert!(!s.is_alive({var}), \"{aid}\");");
-            }
+                "assert_false"
+            };
+            let _ = writeln!(out, "    s.observe({var}).alive{bug}.{method}();");
         }
         AssertionKind::PosNear { x, y, tol } => {
             let radius = tol.ceil().max(1.0) as i32;
             let _ = writeln!(
                 out,
-                "    s.expect_near({var}, {}, {radius});",
+                "    s.observe({var}).pos{bug}.assert_near({}, Fixed::from_int({radius}));",
                 rust_vec2(Pos2::new(*x, *y))
             );
         }
         AssertionKind::StatusFlag { flag, expected } => {
-            let bits = status_const(*flag);
-            if *expected {
-                let _ = writeln!(
-                    out,
-                    "    assert!(s.try_view({var}).is_some_and(|v| v.has_status({bits})), \"{aid}\");"
-                );
+            let field = status_field_name(*flag);
+            let method = if *expected {
+                "assert_true"
             } else {
-                let _ = writeln!(
-                    out,
-                    "    assert!(!s.try_view({var}).is_some_and(|v| v.has_status({bits})), \"{aid}\");"
-                );
-            }
+                "assert_false"
+            };
+            let _ = writeln!(out, "    s.observe({var}).{field}{bug}.{method}();");
+        }
+        AssertionKind::HasEffect {
+            effect_key,
+            expected,
+        } => {
+            let method = if *expected {
+                "assert_true"
+            } else {
+                "assert_false"
+            };
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).has_effect(effect_key({effect_key:?})){bug}.{method}();"
+            );
+        }
+        AssertionKind::AbilityCooldownEq {
+            ability_key,
+            expected,
+        } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).ability(ability_key({ability_key:?})).cooldown{bug}.assert_eq(secs({expected:.3}));"
+            );
         }
         AssertionKind::AbilityCooldownNear {
             ability_key,
@@ -630,7 +741,7 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    assert_duration_approx(s.view({var}).ability_cooldown_remaining(ability_key({ability_key:?})), secs({expected:.3}), secs({tol:.3}), {aid:?});"
+                "    s.observe({var}).ability(ability_key({ability_key:?})).cooldown{bug}.assert_near(secs({expected:.3}), secs({tol:.3}));"
             );
         }
         AssertionKind::AbilityChargesEq {
@@ -639,7 +750,7 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    assert_eq!(s.view({var}).ability_charges(ability_key({ability_key:?})), {expected}, \"{aid}\");"
+                "    s.observe({var}).ability(ability_key({ability_key:?})).charges{bug}.assert_eq({expected});"
             );
         }
         AssertionKind::AbilityLevelEq {
@@ -648,7 +759,13 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    assert_eq!(s.view({var}).ability_level(ability_key({ability_key:?})), Some({expected}), \"{aid}\");"
+                "    s.observe({var}).ability(ability_key({ability_key:?})).level{bug}.assert_eq({expected});"
+            );
+        }
+        AssertionKind::ItemCooldownEq { item_key, expected } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).item(item_key({item_key:?})).cooldown{bug}.assert_eq(secs({expected:.3}));"
             );
         }
         AssertionKind::ItemCooldownNear {
@@ -658,48 +775,75 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    assert_duration_approx(s.view({var}).item_cooldown(item_key({item_key:?})), secs({expected:.3}), secs({tol:.3}), {aid:?});"
+                "    s.observe({var}).item(item_key({item_key:?})).cooldown{bug}.assert_near(secs({expected:.3}), secs({tol:.3}));"
             );
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
             let _ = writeln!(
                 out,
-                "    assert_eq!(s.view({var}).item_charges(item_key({item_key:?})), {expected}, \"{aid}\");"
+                "    s.observe({var}).item(item_key({item_key:?})).charges{bug}.assert_eq({expected});"
             );
         }
         AssertionKind::HasItem { item_key, expected } => {
-            if *expected {
-                let _ = writeln!(
-                    out,
-                    "    assert!(s.view({var}).has_item(item_key({item_key:?})), \"{aid}\");"
-                );
+            let method = if *expected {
+                "assert_true"
             } else {
-                let _ = writeln!(
-                    out,
-                    "    assert!(!s.view({var}).has_item(item_key({item_key:?})), \"{aid}\");"
-                );
-            }
+                "assert_false"
+            };
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).item(item_key({item_key:?})).has{bug}.{method}();"
+            );
+        }
+        AssertionKind::ArmorEq { expected } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).armor{bug}.assert_eq({});",
+                rust_fixed(*expected)
+            );
         }
         AssertionKind::ArmorNear { expected, tol } => {
             let (exp_m, tol_m) = (milli(*expected), milli(*tol).max(1));
             let _ = writeln!(
                 out,
-                "    assert_fixed_near(s.view({var}).armor, Fixed::from_ratio({exp_m}, 1000), Fixed::from_ratio({tol_m}, 1000), {aid:?});"
+                "    s.observe({var}).armor{bug}.assert_near(Fixed::from_ratio({exp_m}, 1000), Fixed::from_ratio({tol_m}, 1000));"
+            );
+        }
+        AssertionKind::MoveSpeedEq { expected } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).move_speed{bug}.assert_eq({});",
+                rust_fixed(*expected)
             );
         }
         AssertionKind::MoveSpeedNear { expected, tol } => {
             let (exp_m, tol_m) = (milli(*expected), milli(*tol).max(1));
             let _ = writeln!(
                 out,
-                "    assert_fixed_near(s.view({var}).move_speed, Fixed::from_ratio({exp_m}, 1000), Fixed::from_ratio({tol_m}, 1000), {aid:?});"
+                "    s.observe({var}).move_speed{bug}.assert_near(Fixed::from_ratio({exp_m}, 1000), Fixed::from_ratio({tol_m}, 1000));"
+            );
+        }
+        AssertionKind::AttackDamageEq { expected } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).attack_damage{bug}.assert_eq({expected});"
             );
         }
         AssertionKind::AttackDamageRange { min, max } => {
-            let _ = writeln!(out, "    let dmg = s.view({var}).attack_damage;");
             let _ = writeln!(
                 out,
-                "    assert!(({min}..={max}).contains(&dmg), \"{aid}: expected attack dmg [{min}, {max}], got {{dmg}}\");"
+                "    s.observe({var}).attack_damage{bug}.assert_in({min}..={max});"
             );
+        }
+        AssertionKind::DamageTakenEq {
+            window,
+            damage_kind,
+            inflictor,
+            expected,
+        } => {
+            let chain =
+                rust_damage_chain(&var, window.as_deref(), *damage_kind, inflictor.as_deref());
+            let _ = writeln!(out, "    {chain}{bug}.assert_eq({expected});");
         }
         AssertionKind::DamageTakenRange {
             window,
@@ -708,29 +852,64 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             min,
             max,
         } => {
-            let mark = window.as_deref().map_or_else(
-                || "_start_mark".to_string(),
-                |w| format!("mark_{}", sanitize_ident(w)),
-            );
-            let kind_chain = damage_kind.map_or_else(String::new, |dk| {
-                format!(".kind(DamageKind::{})", damage_variant(dk))
-            });
-            let infl_chain = match inflictor.as_deref() {
-                Some("__attack__") => ".by_attack()".to_string(),
-                Some(k) if k.starts_with("item_") => format!(".by_item(item_key({k:?}))"),
-                Some(k) => format!(".by_ability(ability_key({k:?}))"),
-                None => String::new(),
-            };
-            let _ = writeln!(
-                out,
-                "    let dmg = s.events_for({viewer}).since({mark}).damaged({var}){kind_chain}{infl_chain}.total();"
-            );
-            let _ = writeln!(
-                out,
-                "    assert!(({min}..={max}).contains(&dmg), \"{aid}: expected damage [{min}, {max}], got {{dmg}}\");"
-            );
+            let chain =
+                rust_damage_chain(&var, window.as_deref(), *damage_kind, inflictor.as_deref());
+            let _ = writeln!(out, "    {chain}{bug}.assert_in({min}..={max});");
         }
         AssertionKind::OrderRejected { .. } => {}
+    }
+}
+
+fn rust_damage_chain(
+    var: &str,
+    window: Option<&str>,
+    damage_kind: Option<DamageKindIr>,
+    inflictor: Option<&str>,
+) -> String {
+    let base = match window {
+        Some(w) => format!("s.observe_damage_since(mark_{}, {var})", sanitize_ident(w)),
+        None => format!("s.observe_damage_since(_start_mark, {var})"),
+    };
+    let kind_chain = damage_kind.map_or_else(String::new, |dk| {
+        format!(".kind(DamageKind::{})", damage_variant(dk))
+    });
+    let infl_chain = match inflictor {
+        Some("__attack__") => ".by_attack()".to_string(),
+        Some(k) if k.starts_with("item_") => format!(".by_item(item_key({k:?}))"),
+        Some(k) => format!(".by_ability(ability_key({k:?}))"),
+        None => String::new(),
+    };
+    format!("{base}{kind_chain}{infl_chain}")
+}
+
+#[allow(
+    clippy::float_arithmetic,
+    reason = "exact fixed-point raw reconstruction from f64 IR values"
+)]
+fn rust_fixed(v: f64) -> String {
+    let raw = (v * f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)).round() as i32;
+    if raw % (1 << bota_proto::Fixed::FRAC_BITS) == 0 {
+        format!("Fixed::from_int({})", raw >> bota_proto::Fixed::FRAC_BITS)
+    } else {
+        format!("Fixed {{ raw: {raw} }}")
+    }
+}
+
+const fn status_field_name(flag: StatusFlagKind) -> &'static str {
+    match flag {
+        StatusFlagKind::Stunned => "stunned",
+        StatusFlagKind::Silenced => "silenced",
+        StatusFlagKind::Rooted => "rooted",
+        StatusFlagKind::Muted => "muted",
+        StatusFlagKind::Hexed => "hexed",
+        StatusFlagKind::Disarmed => "disarmed",
+        StatusFlagKind::Ethereal => "ethereal",
+        StatusFlagKind::DebuffImmune => "debuff_immune",
+        StatusFlagKind::Invulnerable => "invulnerable",
+        StatusFlagKind::Invisible => "invisible",
+        StatusFlagKind::Broken => "broken",
+        StatusFlagKind::Taunted => "taunted",
+        StatusFlagKind::Phased => "phased",
     }
 }
 
@@ -744,7 +923,8 @@ fn rust_vec2(pos: Pos2) -> String {
 
 fn ticks_to_ms(ticks: u32) -> u64 {
     let rate = u64::from(rules::TICKS_PER_SECOND);
-    u64::from(ticks).saturating_mul(1000).div_ceil(rate)
+    // Floor-divide so `duration_to_ticks_ceil(ms(ticks_to_ms(t)), 30) == t` for every tick count `t`.
+    u64::from(ticks).saturating_mul(1000) / rate
 }
 
 #[allow(
@@ -805,5 +985,6 @@ const fn status_const(flag: StatusFlagKind) -> &'static str {
         StatusFlagKind::Invisible => "StatusFlags::INVISIBLE",
         StatusFlagKind::Broken => "StatusFlags::BROKEN",
         StatusFlagKind::Taunted => "StatusFlags::TAUNTED",
+        StatusFlagKind::Phased => "StatusFlags::PHASED",
     }
 }

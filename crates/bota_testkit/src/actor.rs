@@ -14,6 +14,8 @@ use bota_proto::{
 use crate::diag::format_duration;
 use crate::server::TestServer;
 use crate::view::{DamageQuery, DeliveredEvent, EventLog, UnitSnap};
+use crate::vscript::catalog::{ability_key, item_key};
+use crate::vscript::ir::{Pos2, WaitEventIr};
 use crate::{ActorRef, Checkpoint, DEFAULT_WAIT, IntoActor, IntoItem, IntoTalent, IntoTarget, ms};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -849,13 +851,15 @@ impl<'a> OrderReceipt<'a> {
 
     #[track_caller]
     fn wait_move_arrival(self, dest: Vec2, timeout: Duration) -> ActorCmd<'a> {
+        let tick_before = self.cmd.server.current_tick();
+        let max_ticks = self.cmd.server.duration_to_ticks_min1(timeout);
         let (seat_idx, uid) = (self.cmd.seat.index(), self.cmd.unit_entity_id());
         let stall_steps = self.cmd.server.duration_to_ticks_ceil(ms(130)).max(4);
         let init = self.cmd.current_snap();
         let (mut prev_pos, mut prev_facing, mut stationary, mut step) =
             (init.pos, init.facing, 0u32, 0u32);
         let desc = format!("Move({dest:?}) did not arrive");
-        self.wait_for(timeout, seat_idx, uid, &desc, |r| {
+        let r = self.wait_for(timeout, seat_idx, uid, &desc, |r| {
             let Some(u) = r.cmd.try_current_unit() else {
                 r.fail(
                     seat_idx,
@@ -889,8 +893,20 @@ impl<'a> OrderReceipt<'a> {
             }
             step += 1;
             false
-        })
-        .cmd
+        });
+        if let Some(actor) = r.cmd.server.resolve_entity_rec_name(seat_idx, r.actor_id) {
+            r.cmd.server.record_causal_wait(
+                tick_before,
+                r.cmd.server.current_tick(),
+                WaitEventIr::Arrived {
+                    actor,
+                    pos: Pos2::from_vec2(dest),
+                    radius: 24.0,
+                },
+                max_ticks,
+            );
+        }
+        r.cmd
     }
 
     #[track_caller]
@@ -943,9 +959,33 @@ impl<'a> OrderReceipt<'a> {
             matches!(self.kind, PendingKind::Cast(_) | PendingKind::UseItem(_)),
             "until_cast requires Cast or UseItem"
         );
+        let tick_before = self.cmd.server.current_tick();
+        let max_ticks = self.cmd.server.duration_to_ticks_min1(timeout);
         let (seat_idx, uid) = (self.cmd.seat.index(), self.cmd.unit_entity_id());
         let desc = format!("{:?} by {:?} did not commit", self.kind, self.actor_id);
-        self.wait_for(timeout, seat_idx, uid, &desc, |r| r.committed(r.kind))
+        let r = self.wait_for(timeout, seat_idx, uid, &desc, |r| r.committed(r.kind));
+        if let Some(actor) = r.cmd.server.resolve_entity_rec_name(seat_idx, r.actor_id) {
+            let ev = match r.kind {
+                PendingKind::Cast(ab) => ability_key(ab).map(|k| WaitEventIr::CastComplete {
+                    actor,
+                    ability_key: k.to_string(),
+                }),
+                PendingKind::UseItem(it) => item_key(it).map(|k| WaitEventIr::ItemUsed {
+                    actor,
+                    item_key: k.to_string(),
+                }),
+                _ => None,
+            };
+            if let Some(event) = ev {
+                r.cmd.server.record_causal_wait(
+                    tick_before,
+                    r.cmd.server.current_tick(),
+                    event,
+                    max_ticks,
+                );
+            }
+        }
+        r
     }
     #[track_caller]
     pub fn until_cast_within(self, timeout: Duration) -> ActorCmd<'a> {
@@ -979,15 +1019,75 @@ impl<'a> OrderReceipt<'a> {
             !matches!(self.kind, PendingKind::Move(_)),
             "until_hit requires Attack, Cast, or UseItem"
         );
+        let tick_before = self.cmd.server.current_tick();
+        let max_ticks = self.cmd.server.duration_to_ticks_min1(timeout);
         let (seat_idx, uid) = (self.cmd.seat.index(), self.cmd.unit_entity_id());
         let desc = format!("{:?} by {:?} did not hit", self.kind, self.actor_id);
         let mut seen = Vec::new();
-        self.wait_for(timeout, seat_idx, uid, &desc, |r| match r.kind {
+        let r = self.wait_for(timeout, seat_idx, uid, &desc, |r| match r.kind {
             PendingKind::Attack => r.attack_landed(),
             PendingKind::Cast(ab) => r.track_and_hit(Inflictor::Ability(ab), &mut seen),
             PendingKind::UseItem(it) => r.track_and_hit(Inflictor::Item(it), &mut seen),
             PendingKind::Move(_) => unreachable!(),
-        })
+        });
+        let hit_event =
+            r.events_since_issue()
+                .iter()
+                .rev()
+                .find_map(|ev| match (r.kind, &ev.kind) {
+                    (
+                        PendingKind::Attack,
+                        EventKind::Damaged {
+                            target,
+                            inflictor: None,
+                            ..
+                        },
+                    ) => {
+                        let victim = r.cmd.server.resolve_entity_rec_name(seat_idx, *target)?;
+                        Some(WaitEventIr::Damage {
+                            victim,
+                            inflictor: Some("__attack__".to_string()),
+                        })
+                    }
+                    (
+                        PendingKind::Cast(ab),
+                        EventKind::Damaged {
+                            target,
+                            inflictor: Some(Inflictor::Ability(id)),
+                            ..
+                        },
+                    ) if *id == ab => {
+                        let victim = r.cmd.server.resolve_entity_rec_name(seat_idx, *target)?;
+                        Some(WaitEventIr::Damage {
+                            victim,
+                            inflictor: ability_key(ab).map(str::to_string),
+                        })
+                    }
+                    (
+                        PendingKind::UseItem(it),
+                        EventKind::Damaged {
+                            target,
+                            inflictor: Some(Inflictor::Item(id)),
+                            ..
+                        },
+                    ) if *id == it => {
+                        let victim = r.cmd.server.resolve_entity_rec_name(seat_idx, *target)?;
+                        Some(WaitEventIr::Damage {
+                            victim,
+                            inflictor: item_key(it).map(str::to_string),
+                        })
+                    }
+                    _ => None,
+                });
+        if let Some(event) = hit_event {
+            r.cmd.server.record_causal_wait(
+                tick_before,
+                r.cmd.server.current_tick(),
+                event,
+                max_ticks,
+            );
+        }
+        r
     }
     fn track_and_hit(&self, want: Inflictor, seen: &mut Vec<EntityId>) -> bool {
         self.record_missiles(want, seen);
@@ -1008,6 +1108,8 @@ impl<'a> OrderReceipt<'a> {
         target: impl IntoTarget,
         timeout: Duration,
     ) -> ActionResult<'a> {
+        let tick_before = self.cmd.server.current_tick();
+        let max_ticks = self.cmd.server.duration_to_ticks_min1(timeout);
         let seat_idx = self.cmd.seat.index();
         let Target::Unit(tgt_id) = target.resolve_target(self.cmd.server, seat_idx) else {
             panic!("bota_testkit: until_hit_on requires a unit target");
@@ -1016,15 +1118,29 @@ impl<'a> OrderReceipt<'a> {
             "{:?} by {:?} did not hit target {tgt_id:?}",
             self.kind, self.actor_id
         );
-        self.wait_for(timeout, seat_idx, Some(tgt_id), &desc, |r| {
+        let r = self.wait_for(timeout, seat_idx, Some(tgt_id), &desc, |r| {
             r.events_since_issue().iter().any(|ev| match r.kind {
                 PendingKind::Attack => matches!(ev.kind, EventKind::Damaged { source: Some(s), target: t, inflictor: None, .. } | EventKind::Missed { source: Some(s), target: t } if s == r.actor_id && t == tgt_id),
                 PendingKind::Cast(ab) => matches!(ev.kind, EventKind::Damaged { target: t, inflictor: Some(Inflictor::Ability(id)), .. } if t == tgt_id && id == ab),
                 PendingKind::UseItem(it) => matches!(ev.kind, EventKind::Damaged { target: t, inflictor: Some(Inflictor::Item(id)), .. } if t == tgt_id && id == it),
                 PendingKind::Move(_) => panic!("until_hit_on requires Attack, Cast, or UseItem"),
             })
-        })
-        .into_action_result()
+        });
+        if let Some(victim) = r.cmd.server.resolve_entity_rec_name(seat_idx, tgt_id) {
+            let inflictor = match r.kind {
+                PendingKind::Attack => Some("__attack__".to_string()),
+                PendingKind::Cast(ab) => ability_key(ab).map(str::to_string),
+                PendingKind::UseItem(it) => item_key(it).map(str::to_string),
+                PendingKind::Move(_) => None,
+            };
+            r.cmd.server.record_causal_wait(
+                tick_before,
+                r.cmd.server.current_tick(),
+                WaitEventIr::Damage { victim, inflictor },
+                max_ticks,
+            );
+        }
+        r.into_action_result()
     }
 
     #[track_caller]
@@ -1034,30 +1150,51 @@ impl<'a> OrderReceipt<'a> {
         eff: EffectId,
         timeout: Duration,
     ) -> ActorCmd<'a> {
+        let tick_before = self.cmd.server.current_tick();
+        let max_ticks = self.cmd.server.duration_to_ticks_min1(timeout);
         let a = target.into_actor();
         let unit = match a {
             ActorRef::Seat(_) => None,
             ActorRef::Unit(u) => Some(u.id()),
         };
-        self.wait_for(
-            timeout,
-            a.controller().index(),
-            unit,
-            &format!("{a:?} did not gain {eff:?}"),
-            |r| {
-                r.cmd
-                    .server
-                    .try_actor_view(a)
-                    .is_some_and(|u| u.has_effect(eff))
-            },
-        )
-        .cmd
+        let cmd = self
+            .wait_for(
+                timeout,
+                a.controller().index(),
+                unit,
+                &format!("{a:?} did not gain {eff:?}"),
+                |r| {
+                    r.cmd
+                        .server
+                        .try_actor_view(a)
+                        .is_some_and(|u| u.has_effect(eff))
+                },
+            )
+            .cmd;
+        if let (Some(name), Some(effect_key)) = (
+            cmd.server.resolve_actor_rec_name(a),
+            crate::vscript::catalog::effect_key(eff),
+        ) {
+            cmd.server.record_causal_wait(
+                tick_before,
+                cmd.server.current_tick(),
+                WaitEventIr::Effect {
+                    actor: name,
+                    effect_key: effect_key.to_string(),
+                    expected: true,
+                },
+                max_ticks,
+            );
+        }
+        cmd
     }
 
     #[track_caller]
     pub fn until_damage_on_within(self, victim: impl IntoActor, timeout: Duration) -> ActorCmd<'a> {
+        let tick_before = self.cmd.server.current_tick();
+        let max_ticks = self.cmd.server.duration_to_ticks_min1(timeout);
         let (a, focus) = (victim.into_actor(), victim.into_actor().controller());
-        self.wait_for(
+        let r = self.wait_for(
             timeout,
             focus.index(),
             None,
@@ -1070,14 +1207,27 @@ impl<'a> OrderReceipt<'a> {
                     .damaged(a)
                     .any()
             },
-        )
-        .cmd
+        );
+        if let Some(name) = r.cmd.server.resolve_actor_rec_name(a) {
+            r.cmd.server.record_causal_wait(
+                tick_before,
+                r.cmd.server.current_tick(),
+                WaitEventIr::Damage {
+                    victim: name,
+                    inflictor: None,
+                },
+                max_ticks,
+            );
+        }
+        r.cmd
     }
 
     #[track_caller]
     pub fn until_death_of(self, victim: impl IntoActor) -> ActorCmd<'a> {
+        let tick_before = self.cmd.server.current_tick();
+        let max_ticks = self.cmd.server.duration_to_ticks_min1(DEFAULT_WAIT);
         let (a, focus) = (victim.into_actor(), victim.into_actor().controller());
-        self.wait_for(
+        let r = self.wait_for(
             DEFAULT_WAIT,
             focus.index(),
             None,
@@ -1104,7 +1254,15 @@ impl<'a> OrderReceipt<'a> {
                         || r.cmd.server.try_unit_view(u).is_none_or(|v| v.hp <= 0)
                 }
             },
-        )
-        .cmd
+        );
+        if let Some(name) = r.cmd.server.resolve_actor_rec_name(a) {
+            r.cmd.server.record_causal_wait(
+                tick_before,
+                r.cmd.server.current_tick(),
+                WaitEventIr::Death { actor: name },
+                max_ticks,
+            );
+        }
+        r.cmd
     }
 }

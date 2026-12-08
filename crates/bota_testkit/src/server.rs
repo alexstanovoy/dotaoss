@@ -2,6 +2,7 @@
 //! match/session interface, synchronized causally via events and [`Duration`].
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::Duration;
 
 use bota_client_core::order_legality::Verdict;
@@ -17,12 +18,14 @@ use bota_server::local::LocalMatch;
 
 use crate::actor::{ActorCmd, SeatHandle, UnitHandle};
 use crate::diag::{format_duration, format_unit_summary, status_names};
+use crate::observe::{ObservedActor, ObservedDamage};
 use crate::view::{DeliveredEvent, EventLog, HeroSnap, PlayerSnap, TeamView, UnitRecCtx, UnitSnap};
-use crate::vscript::ir::UnsupportedReason;
+use crate::vscript::catalog::status_flag_from_bit;
+use crate::vscript::ir::{DotaBugRef, UnsupportedReason, WaitEventIr};
 use crate::vscript::recorder::{ActorRecId, ScenarioRecorder, SuppressGuard};
 use crate::{
-    ActorRef, Checkpoint, DEFAULT_WAIT, EventSeq, IntoActor, IntoInflictor, dist_units,
-    duration_to_ticks_ceil, duration_to_ticks_min1, ticks_to_duration,
+    ActorRef, Checkpoint, DEFAULT_WAIT, EventSeq, IntoActor, IntoInflictor, duration_to_ticks_ceil,
+    duration_to_ticks_min1, ticks_to_duration,
 };
 
 pub struct TestServer {
@@ -39,14 +42,14 @@ pub struct TestServer {
     pub(crate) match_over: Option<(Team, MatchStats)>,
     pub(crate) history: Vec<Vec<WorldView>>,
     pub(crate) recorded_tape: Vec<ReplayRecord>,
-    pub(crate) recorder: Option<RefCell<ScenarioRecorder>>,
-    pub(crate) suppress_depth: Cell<u32>,
+    pub(crate) recorder: Option<Rc<RefCell<ScenarioRecorder>>>,
+    pub(crate) suppress_depth: Rc<Cell<u32>>,
 }
 
 impl Drop for TestServer {
     fn drop(&mut self) {
         if let Some(rec) = self.recorder.take() {
-            rec.into_inner().export_on_drop();
+            rec.borrow_mut().export_on_drop();
         }
     }
 }
@@ -82,6 +85,8 @@ macro_rules! wait_fns {
         )*
     };
 }
+
+pub(crate) type OwnedRecHandle = (Rc<RefCell<ScenarioRecorder>>, Rc<Cell<u32>>, ActorRecId);
 
 impl TestServer {
     pub(crate) fn start_internal(
@@ -144,7 +149,7 @@ impl TestServer {
             history: vec![Vec::new(); n],
             recorded_tape: Vec::new(),
             recorder: None,
-            suppress_depth: Cell::new(0),
+            suppress_depth: Rc::new(Cell::new(0)),
         };
         let _ = server.ingest_streams(opening);
         (server, seats)
@@ -155,7 +160,7 @@ impl TestServer {
     }
 
     pub(crate) fn attach_vscript_recorder(&mut self, rec: ScenarioRecorder) {
-        self.recorder = Some(RefCell::new(rec));
+        self.recorder = Some(Rc::new(RefCell::new(rec)));
     }
 
     pub(crate) fn disable_vscript_recording(&mut self) {
@@ -173,6 +178,87 @@ impl TestServer {
         self.suppress_depth
             .set(self.suppress_depth.get().saturating_add(1));
         SuppressGuard::new(&self.suppress_depth)
+    }
+
+    pub(crate) fn suppress_vscript_recording(&self) -> SuppressGuard<'_> {
+        self.suppress_recording()
+    }
+
+    /// Marks this scenario as asserting an intended rule where Valve's Dota 7.42a currently has a
+    /// known bug (`PASS` in `bota`, `XFAIL`/`XPASS` in live Dota 7.42a VScript).
+    pub fn expect_dota_bug(&mut self, id: impl Into<String>, reason: impl Into<String>) {
+        if let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.set_expected_dota_bug(DotaBugRef::new(id, reason));
+        }
+    }
+
+    /// Returns a unified non-macro observation handle ([`ObservedActor`]) for `actor`.
+    #[must_use]
+    pub fn observe(&self, actor: impl IntoActor) -> ObservedActor<'_> {
+        ObservedActor::capture(self, actor.into_actor())
+    }
+
+    /// Convenience alias for [`Self::observe`] accepting a [`UnitHandle`].
+    #[must_use]
+    pub fn observe_unit(&self, unit: UnitHandle) -> ObservedActor<'_> {
+        ObservedActor::capture(self, ActorRef::Unit(unit))
+    }
+
+    /// Observes total cumulative damage taken by `victim` across the scenario.
+    #[must_use]
+    pub fn observe_damage(&self, victim: impl IntoActor) -> ObservedDamage<'_> {
+        ObservedDamage::new(self, victim, None)
+    }
+
+    /// Observes damage taken by `victim` since `mark`.
+    #[must_use]
+    pub fn observe_damage_since(
+        &self,
+        mark: Checkpoint,
+        victim: impl IntoActor,
+    ) -> ObservedDamage<'_> {
+        ObservedDamage::new(self, victim, Some(mark))
+    }
+
+    pub(crate) fn vscript_owned_rec(&self, actor: ActorRef) -> Option<OwnedRecHandle> {
+        let rec = self.recorder.as_ref()?;
+        let rec_actor = match actor {
+            ActorRef::Seat(seat) => ActorRecId::Seat(u8::try_from(seat.index()).ok()?),
+            ActorRef::Unit(unit) => self.unit_rec_id(unit.id())?,
+        };
+        Some((Rc::clone(rec), Rc::clone(&self.suppress_depth), rec_actor))
+    }
+
+    pub(crate) fn resolve_actor_rec_name(&self, actor: ActorRef) -> Option<String> {
+        let rec = self.recorder.as_ref()?.try_borrow().ok()?;
+        match actor {
+            ActorRef::Seat(seat) => rec.seat_name(seat.index()).map(str::to_string),
+            ActorRef::Unit(unit) => rec.actor_name(rec.unit_rec_id(unit.id())?),
+        }
+    }
+
+    pub(crate) fn resolve_entity_rec_name(
+        &self,
+        viewer: usize,
+        entity: EntityId,
+    ) -> Option<String> {
+        self.resolve_actor_name_for_entity(viewer, entity)
+    }
+
+    pub(crate) fn record_causal_wait(
+        &self,
+        tick_before: u32,
+        tick_after: u32,
+        event: WaitEventIr,
+        max_ticks: u32,
+    ) {
+        if let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.record_causal_wait(tick_before, tick_after, event, max_ticks);
+        }
     }
 
     pub(crate) fn unit_rec_id(&self, entity: EntityId) -> Option<ActorRecId> {
@@ -458,14 +544,6 @@ impl TestServer {
     }
 
     wait_pairs!(
-        wait_effect / wait_for_effect (a: impl IntoActor, eff: EffectId) => |s| format!("{:?} gains {eff:?}", a.into_actor())
-            => s.try_actor_view(a).is_some_and(|u| u.has_effect(eff)),
-        wait_effect_end / wait_for_effect_end (a: impl IntoActor, eff: EffectId) => |s| format!("{:?} loses {eff:?}", a.into_actor())
-            => s.try_actor_view(a).is_none_or(|u| !u.has_effect(eff)),
-        wait_status / wait_for_status (a: impl IntoActor, flag: u32) => |s| format!("{:?} gains {:?}", a.into_actor(), status_names(StatusFlags { bits: flag }))
-            => s.try_actor_view(a).is_some_and(|u| u.has_status(flag)),
-        wait_status_end / wait_for_status_end (a: impl IntoActor, flag: u32) => |s| format!("{:?} loses {:?}", a.into_actor(), status_names(StatusFlags { bits: flag }))
-            => s.try_actor_view(a).is_none_or(|u| !u.has_status(flag)),
         wait_respawn / wait_for_respawn (seat: SeatHandle) => |s| format!("seat {} ({:?}) respawns", seat.seat, seat.hero)
             => s.is_alive(seat),
         wait_gone / wait_gone_within (a: impl IntoActor) => |s| format!("{:?} disappears", a.into_actor())
@@ -520,7 +598,9 @@ impl TestServer {
     }
     #[track_caller]
     pub fn wait_for_death(&mut self, actor: impl IntoActor, timeout: Duration) {
+        let tick_before = self.current_tick();
         let (a, mark) = (actor.into_actor(), self.checkpoint());
+        let max_ticks = self.duration_to_ticks_min1(timeout);
         self.wait_until(timeout, &format!("{a:?} dies"), |s| match a {
             ActorRef::Seat(seat) => {
                 !s.is_alive(seat)
@@ -536,6 +616,124 @@ impl TestServer {
                         .any()
             }
         });
+        if let Some(name) = self.resolve_actor_rec_name(a) {
+            self.record_causal_wait(
+                tick_before,
+                self.current_tick(),
+                WaitEventIr::Death { actor: name },
+                max_ticks,
+            );
+        }
+    }
+
+    #[track_caller]
+    pub fn wait_status(&mut self, actor: impl IntoActor, flag: u32) {
+        self.wait_for_status(actor, flag, DEFAULT_WAIT);
+    }
+
+    #[track_caller]
+    pub fn wait_for_status(&mut self, actor: impl IntoActor, flag: u32, timeout: Duration) {
+        self.wait_status_inner(actor, flag, true, timeout);
+    }
+
+    #[track_caller]
+    pub fn wait_status_end(&mut self, actor: impl IntoActor, flag: u32) {
+        self.wait_for_status_end(actor, flag, DEFAULT_WAIT);
+    }
+
+    #[track_caller]
+    pub fn wait_for_status_end(&mut self, actor: impl IntoActor, flag: u32, timeout: Duration) {
+        self.wait_status_inner(actor, flag, false, timeout);
+    }
+
+    #[track_caller]
+    fn wait_status_inner(
+        &mut self,
+        actor: impl IntoActor,
+        flag: u32,
+        expected: bool,
+        timeout: Duration,
+    ) {
+        let tick_before = self.current_tick();
+        let a = actor.into_actor();
+        let max_ticks = self.duration_to_ticks_min1(timeout);
+        let verb = if expected { "gains" } else { "loses" };
+        let desc = format!(
+            "{a:?} {verb} {:?}",
+            status_names(StatusFlags { bits: flag })
+        );
+        self.wait_until(timeout, &desc, |s| {
+            let has = s.try_actor_view(a).is_some_and(|u| u.has_status(flag));
+            has == expected
+        });
+        if let (Some(name), Some(ir_flag)) =
+            (self.resolve_actor_rec_name(a), status_flag_from_bit(flag))
+        {
+            self.record_causal_wait(
+                tick_before,
+                self.current_tick(),
+                WaitEventIr::Status {
+                    actor: name,
+                    flag: ir_flag,
+                    expected,
+                },
+                max_ticks,
+            );
+        }
+    }
+
+    #[track_caller]
+    pub fn wait_effect(&mut self, actor: impl IntoActor, eff: EffectId) {
+        self.wait_for_effect(actor, eff, DEFAULT_WAIT);
+    }
+
+    #[track_caller]
+    pub fn wait_for_effect(&mut self, actor: impl IntoActor, eff: EffectId, timeout: Duration) {
+        self.wait_effect_inner(actor, eff, true, timeout);
+    }
+
+    #[track_caller]
+    pub fn wait_effect_end(&mut self, actor: impl IntoActor, eff: EffectId) {
+        self.wait_for_effect_end(actor, eff, DEFAULT_WAIT);
+    }
+
+    #[track_caller]
+    pub fn wait_for_effect_end(&mut self, actor: impl IntoActor, eff: EffectId, timeout: Duration) {
+        self.wait_effect_inner(actor, eff, false, timeout);
+    }
+
+    #[track_caller]
+    fn wait_effect_inner(
+        &mut self,
+        actor: impl IntoActor,
+        eff: EffectId,
+        expected: bool,
+        timeout: Duration,
+    ) {
+        let tick_before = self.current_tick();
+        let a = actor.into_actor();
+        let max_ticks = self.duration_to_ticks_min1(timeout);
+        let verb = if expected { "gains" } else { "loses" };
+        let desc = format!("{a:?} {verb} {eff:?}");
+        self.wait_until(timeout, &desc, |s| {
+            let has = s.try_actor_view(a).is_some_and(|u| u.has_effect(eff));
+            has == expected
+        });
+        if let (Some(name), Some(effect_key)) = (
+            self.resolve_actor_rec_name(a),
+            crate::vscript::catalog::effect_key(eff),
+        ) {
+            self.record_causal_wait(
+                tick_before,
+                self.current_tick(),
+                WaitEventIr::Effect {
+                    actor: name,
+                    effect_key: effect_key.to_string(),
+                    expected,
+                },
+                max_ticks,
+            );
+        }
     }
 
     #[track_caller]
@@ -622,7 +820,9 @@ impl TestServer {
         victim: SeatHandle,
         timeout: Duration,
     ) {
+        let tick_before = self.current_tick();
         let mark = self.checkpoint();
+        let max_ticks = self.duration_to_ticks_min1(timeout);
         self.wait_until(
             timeout,
             &format!(
@@ -634,6 +834,17 @@ impl TestServer {
                     && s.events_for(viewer).since(mark).damaged(victim).any()
             },
         );
+        if let Some(name) = self.resolve_actor_rec_name(ActorRef::Seat(victim)) {
+            self.record_causal_wait(
+                tick_before,
+                self.current_tick(),
+                WaitEventIr::Damage {
+                    victim: name,
+                    inflictor: None,
+                },
+                max_ticks,
+            );
+        }
     }
 
     #[track_caller]
@@ -670,41 +881,20 @@ impl TestServer {
         }
     }
     #[track_caller]
-    fn expect_status_is(&self, actor: impl IntoActor, flag: u32, want: bool) {
-        let u = self.actor_view(actor);
-        let ok = u.has_status(flag) == want;
-        let verb = if want { "expected" } else { "expected NO" };
-        self.expect_unit(
-            actor,
-            ok,
-            &format!(
-                "{verb} status {:?}, actual={:?}",
-                status_names(StatusFlags { bits: flag }),
-                status_names(u.statuses)
-            ),
-        );
-    }
-    #[track_caller]
-    fn expect_effect_is(&self, actor: impl IntoActor, eff: EffectId, want: bool) {
-        let ok = self.actor_view(actor).has_effect(eff) == want;
-        let verb = if want { "expected" } else { "expected NO" };
-        self.expect_unit(actor, ok, &format!("{verb} effect {eff:?}"));
-    }
-    #[track_caller]
     pub fn expect_effect(&self, actor: impl IntoActor, eff: EffectId) {
-        self.expect_effect_is(actor, eff, true);
+        self.observe(actor).has_effect(eff).assert_true();
     }
     #[track_caller]
     pub fn expect_no_effect(&self, actor: impl IntoActor, eff: EffectId) {
-        self.expect_effect_is(actor, eff, false);
+        self.observe(actor).has_effect(eff).assert_false();
     }
     #[track_caller]
     pub fn expect_status(&self, actor: impl IntoActor, flag: u32) {
-        self.expect_status_is(actor, flag, true);
+        self.observe(actor).status(flag).assert_true();
     }
     #[track_caller]
     pub fn expect_no_status(&self, actor: impl IntoActor, flag: u32) {
-        self.expect_status_is(actor, flag, false);
+        self.observe(actor).status(flag).assert_false();
     }
     #[track_caller]
     pub fn expect_damaged_by(
@@ -740,14 +930,9 @@ impl TestServer {
     }
     #[track_caller]
     pub fn expect_near(&self, actor: impl IntoActor, pos: Vec2, radius: i32) {
-        let u = self.actor_view(actor);
-        assert!(
-            u.pos.within(pos, Fixed::from_int(radius)),
-            "bota_testkit: expected {:?} within {radius}u of {pos:?}, actual={:?} (dist={}u)",
-            actor.into_actor(),
-            u.pos,
-            dist_units(u.pos, pos)
-        );
+        self.observe(actor)
+            .pos
+            .assert_near(pos, Fixed::from_int(radius));
     }
 
     // --- Match-Global Cheats ---

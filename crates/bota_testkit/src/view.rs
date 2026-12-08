@@ -39,7 +39,7 @@ pub(crate) struct UnitRecCtx<'a> {
 }
 
 impl UnitRecCtx<'_> {
-    fn active(&self) -> bool {
+    pub(crate) fn active(&self) -> bool {
         self.suppress.get() == 0
     }
 }

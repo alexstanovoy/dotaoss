@@ -17,6 +17,7 @@ use bota_server::game::{
 use crate::actor::SeatHandle;
 use crate::combat::{arena_east, arena_offset};
 use crate::server::TestServer;
+use crate::vscript::ir::DotaBugRef;
 use crate::{
     ARENA_EAST, ARENA_WEST, IntoItem, IntoTalent, duration_to_ticks_ceil, duration_to_ticks_min1,
     secs,
@@ -428,6 +429,7 @@ pub struct ScenarioBuilder {
     time_of_day: Option<bool>,
     facing_each_other: bool,
     passive_all: bool,
+    expected_dota_bug: Option<DotaBugRef>,
 }
 
 impl Default for ScenarioBuilder {
@@ -497,7 +499,17 @@ impl ScenarioBuilder {
             time_of_day: None,
             facing_each_other: false,
             passive_all: false,
+            expected_dota_bug: None,
         }
+    }
+
+    /// Marks this scenario as asserting an intended rule where Valve's Dota 7.42a currently has a
+    /// known bug. In `bota` (`cargo test`), the test MUST PASS; in live Dota 7.42a VScript,
+    /// failure is classified as `xfail` and passing is flagged as `xpass`.
+    #[must_use]
+    pub fn expect_dota_bug(mut self, id: impl Into<String>, reason: impl Into<String>) -> Self {
+        self.expected_dota_bug = Some(DotaBugRef::new(id, reason));
+        self
     }
 
     builder_setters!(
@@ -831,6 +843,9 @@ impl ScenarioBuilder {
                 &attr_bonus,
                 self.passive_all,
             );
+            if let Some(bug) = self.expected_dota_bug {
+                rec.set_expected_dota_bug(bug);
+            }
             server.attach_vscript_recorder(rec);
         }
         (server, handles)
@@ -886,6 +901,12 @@ impl<const N: usize> SeatedBuilder<N> {
         self
     }
 
+    #[must_use]
+    pub fn expect_dota_bug(mut self, id: impl Into<String>, reason: impl Into<String>) -> Self {
+        self.builder = self.builder.expect_dota_bug(id, reason);
+        self
+    }
+
     #[track_caller]
     #[must_use]
     pub fn build(self) -> (TestServer, [SeatHandle; N]) {
@@ -902,6 +923,12 @@ pub struct DynSeatedBuilder {
 }
 
 impl DynSeatedBuilder {
+    #[must_use]
+    pub fn expect_dota_bug(mut self, id: impl Into<String>, reason: impl Into<String>) -> Self {
+        self.builder = self.builder.expect_dota_bug(id, reason);
+        self
+    }
+
     #[track_caller]
     #[must_use]
     pub fn build(self) -> (TestServer, Vec<SeatHandle>) {

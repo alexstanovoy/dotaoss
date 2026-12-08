@@ -14,6 +14,7 @@ mod builder;
 mod combat;
 mod diag;
 mod neutral;
+mod observe;
 mod replay;
 mod server;
 mod shop;
@@ -38,6 +39,10 @@ pub use combat::{
     assert_fixed_near, dist, dist_units, east, facing_gap_deg, offset,
 };
 pub use neutral::{neutral_duel, neutral_tier_of};
+pub use observe::{
+    AssertBool, AssertEq, AssertNum, AssertOrd, AssertPos, Observed, ObservedAbility,
+    ObservedActor, ObservedDamage, ObservedItem,
+};
 pub use replay::without_handles;
 pub use server::TestServer;
 pub use ui::CapturingLiveLink;

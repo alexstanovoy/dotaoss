@@ -72,6 +72,42 @@ class VscriptOracleTests(unittest.TestCase):
             self.assertEqual(len(unsup), 1)
             self.assertEqual(unsup[0]["scenario"], "my_test_b")
 
+    def test_classify_case_outcome_xfail_and_xpass(self) -> None:
+        bug = {"id": "dota-742a-troll-battle-trance-phased", "reason": "Battle Trance phased"}
+        # Expected Dota bug fails in Dota -> XFAIL (confirmed Valve bug, green)
+        st, failed, xf, xp = oracle.classify_case_outcome(
+            {"expected_dota_bug": bug},
+            [{"id": "a_0", "passed": False, "expected_dota_bug": bug}],
+            [],
+        )
+        self.assertEqual(st, "xfail")
+        self.assertEqual(failed, [])
+        self.assertEqual(len(xf), 1)
+        self.assertEqual(xp, [])
+
+        # Expected Dota bug unexpectedly passes in Dota -> XPASS alert
+        st2, failed2, xf2, xp2 = oracle.classify_case_outcome(
+            {"expected_dota_bug": bug},
+            [{"id": "a_0", "passed": True, "expected_dota_bug": bug}],
+            [],
+        )
+        self.assertEqual(st2, "xpass")
+        self.assertEqual(failed2, [])
+        self.assertEqual(xf2, [])
+        self.assertEqual(len(xp2), 1)
+
+        # Unmarked assertion failure alongside marked bug -> still mismatch
+        st3, failed3, _, _ = oracle.classify_case_outcome(
+            {},
+            [
+                {"id": "a_0", "passed": False},
+                {"id": "a_1", "passed": False, "expected_dota_bug": bug},
+            ],
+            [],
+        )
+        self.assertEqual(st3, "mismatch")
+        self.assertEqual(len(failed3), 1)
+
     def test_no_hardcoded_local_paths_in_script(self) -> None:
         src = Path(oracle.__file__).read_text(encoding="utf-8")
         for prefix in ("/" + "home/", "/" + "Users/", "C:\\" + "Users"):

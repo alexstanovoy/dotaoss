@@ -23,9 +23,9 @@ use super::catalog::{
 };
 use super::compiler::{VscriptOptions, compile_to_vscript};
 use super::ir::{
-    AssertionIr, AssertionKind, CheatOpIr, CheckpointIr, DamageKindIr, HeroSetupIr,
+    AssertionIr, AssertionKind, CheatOpIr, CheckpointIr, DamageKindIr, DotaBugRef, HeroSetupIr,
     LearnedAbilityIr, NeutralItemIr, OrderIr, Pos2, ScenarioIr, StepIr, UnitSetupIr,
-    UnsupportedReason,
+    UnsupportedReason, WaitEventIr,
 };
 use crate::{ARENA_WEST, SeatHandle, SeatSpec, neutral_tier_of};
 
@@ -639,6 +639,67 @@ impl ScenarioRecorder {
         }
     }
 
+    pub(crate) fn set_expected_dota_bug(&mut self, bug: DotaBugRef) {
+        self.scenario.expected_dota_bug = Some(bug);
+    }
+
+    pub(crate) fn damage_window_for(&self, mark_tick: u32) -> Option<String> {
+        self.damage_marks.get(&mark_tick).cloned()
+    }
+
+    /// Ensures a checkpoint exists at `current_tick` and returns its label (used by
+    /// `Observed::sub` to bind `(hp_before - hp_after)` to a named HP snapshot).
+    pub(crate) fn snapshot_checkpoint_label(&mut self, current_tick: u32) -> Option<String> {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return None;
+        }
+        Some(self.ensure_checkpoint(current_tick).label.clone())
+    }
+
+    /// Records a causal event-driven wait (`StepIr::WaitUntil`) replacing raw tick counts from
+    /// `bota_testkit`'s `until_*` / `wait_*` helpers.
+    pub(crate) fn record_causal_wait(
+        &mut self,
+        tick_before: u32,
+        tick_after: u32,
+        event: WaitEventIr,
+        max_ticks: u32,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        self.sync_ticks(tick_before);
+        self.scenario.steps.push(StepIr::WaitUntil {
+            event,
+            max_ticks: max_ticks.max(1),
+        });
+        self.last_tick = tick_after;
+    }
+
+    pub(crate) fn record_explicit_assertion(
+        &mut self,
+        current_tick: u32,
+        actor_id: ActorRecId,
+        kind: AssertionKind,
+        expected_dota_bug: Option<DotaBugRef>,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(actor) = self.actor_name(actor_id) else {
+            return;
+        };
+        let id = format!("a_{}", self.next_assert_idx);
+        self.next_assert_idx = self.next_assert_idx.saturating_add(1);
+        let cp = self.ensure_checkpoint(current_tick);
+        cp.assertions.push(AssertionIr {
+            id,
+            actor,
+            kind,
+            expected_dota_bug,
+        });
+    }
+
     fn push_assertion(
         &mut self,
         current_tick: u32,
@@ -658,7 +719,12 @@ impl ScenarioRecorder {
         let id = format!("a_{}", self.next_assert_idx);
         self.next_assert_idx = self.next_assert_idx.saturating_add(1);
         let cp = self.ensure_checkpoint(current_tick);
-        cp.assertions.push(AssertionIr { id, actor, kind });
+        cp.assertions.push(AssertionIr {
+            id,
+            actor,
+            kind,
+            expected_dota_bug: None,
+        });
     }
 
     /// Records core observable properties when a test inspects a unit snapshot.
@@ -677,8 +743,6 @@ impl ScenarioRecorder {
         if !self.seen_views.insert((current_tick, actor.clone())) {
             return;
         }
-        let hp_tol = (view.max_hp / 50).clamp(15, 60);
-        let mp_tol = (view.max_mana / 40).clamp(15, 50);
         self.push_assertion(
             current_tick,
             actor.clone(),
@@ -689,19 +753,15 @@ impl ScenarioRecorder {
             current_tick,
             actor.clone(),
             "hp".into(),
-            AssertionKind::HpNear {
-                expected: view.hp,
-                tol: hp_tol,
-            },
+            AssertionKind::HpEq { expected: view.hp },
         );
         if view.max_mana > 0 {
             self.push_assertion(
                 current_tick,
                 actor.clone(),
                 "mana".into(),
-                AssertionKind::ManaNear {
+                AssertionKind::ManaEq {
                     expected: view.mana,
-                    tol: mp_tol,
                 },
             );
         }
@@ -720,18 +780,16 @@ impl ScenarioRecorder {
             current_tick,
             actor.clone(),
             "armor".into(),
-            AssertionKind::ArmorNear {
+            AssertionKind::ArmorEq {
                 expected: f64::from(view.armor.to_f32()),
-                tol: 0.4,
             },
         );
         self.push_assertion(
             current_tick,
             actor,
             "move_speed".into(),
-            AssertionKind::MoveSpeedNear {
+            AssertionKind::MoveSpeedEq {
                 expected: f64::from(view.move_speed.to_f32()),
-                tol: 6.0,
             },
         );
     }
@@ -797,10 +855,9 @@ impl ScenarioRecorder {
             current_tick,
             actor,
             format!("ab_cd:{ak}"),
-            AssertionKind::AbilityCooldownNear {
+            AssertionKind::AbilityCooldownEq {
                 ability_key: ak.to_string(),
                 expected: cd_secs,
-                tol: 0.5,
             },
         );
     }
@@ -879,10 +936,9 @@ impl ScenarioRecorder {
             current_tick,
             actor,
             format!("it_cd:{ik}"),
-            AssertionKind::ItemCooldownNear {
+            AssertionKind::ItemCooldownEq {
                 item_key: ik.to_string(),
                 expected: cd_secs,
-                tol: 0.5,
             },
         );
     }
@@ -954,21 +1010,15 @@ impl ScenarioRecorder {
             return;
         }
         let window = mark_tick.and_then(|t| self.damage_marks.get(&t).cloned());
-        let margin = if total == 0 {
-            0
-        } else {
-            (total / 10).clamp(8, 60)
-        };
         self.push_assertion(
             current_tick,
             actor,
             format!("dmg:{window:?}:{damage_kind:?}:{inflictor:?}"),
-            AssertionKind::DamageTakenRange {
+            AssertionKind::DamageTakenEq {
                 window,
                 damage_kind,
                 inflictor,
-                min: (total - margin).max(0),
-                max: total + margin,
+                expected: total,
             },
         );
     }
@@ -985,6 +1035,14 @@ impl ScenarioRecorder {
         }
         if fs::create_dir_all(&self.export_dir).is_err() {
             return;
+        }
+        if self.scenario.unsupported.is_none()
+            && self.scenario.expected_dota_bug.is_some()
+            && self.scenario.assertion_count() == 0
+        {
+            self.scenario.unsupported = Some(UnsupportedReason::Other(
+                "bug assertion relies on non-VScript queries (trees, heals, or economy)".into(),
+            ));
         }
         let stem = sanitize_filename(&self.scenario.name);
         if self.scenario.unsupported.is_some() {

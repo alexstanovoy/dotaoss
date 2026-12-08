@@ -9,9 +9,9 @@ use super::catalog::{
     resolve_item_key,
 };
 use super::ir::{
-    AssertionIr, AssertionKind, CheatOpIr, CheckpointIr, DamageKindIr, HeroSetupIr,
+    AssertionIr, AssertionKind, CheatOpIr, CheckpointIr, DamageKindIr, DotaBugRef, HeroSetupIr,
     ModifierSetupIr, OrderIr, Pos2, ScenarioIr, StatusFlagKind, StepIr, UnitSetupIr,
-    UnsupportedReason,
+    UnsupportedReason, WaitEventIr,
 };
 
 /// Options controlling VScript code generation.
@@ -23,12 +23,6 @@ pub struct VscriptOptions {
     pub settle_ticks: u32,
     /// Default FOW viewer radius around the scenario anchor when `all_vision` is enabled.
     pub vision_radius: i32,
-    /// Extra ticks added after ability/item orders to account for Dota's 1-2 tick
-    /// `ExecuteOrderFromTable` dispatch + cast-point animation quantization.
-    pub order_dispatch_pad_ticks: u32,
-    /// Extra ticks added after `AttackUnit` orders to account for Dota 7.42a's first-attack
-    /// acquisition + swing windup latency relative to `bota` (~6-8 ticks on standard heroes).
-    pub attack_pad_ticks: u32,
 }
 
 impl Default for VscriptOptions {
@@ -37,8 +31,6 @@ impl Default for VscriptOptions {
             comments: true,
             settle_ticks: 2,
             vision_radius: 3000,
-            order_dispatch_pad_ticks: 2,
-            attack_pad_ticks: 8,
         }
     }
 }
@@ -129,6 +121,15 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                     check_actor(&actors, &a.actor)?;
                 }
             }
+            StepIr::WaitUntil { event, .. } => match event {
+                WaitEventIr::Damage { victim, .. } => check_actor(&actors, victim)?,
+                WaitEventIr::Status { actor, .. }
+                | WaitEventIr::Effect { actor, .. }
+                | WaitEventIr::Death { actor }
+                | WaitEventIr::CastComplete { actor, .. }
+                | WaitEventIr::ItemUsed { actor, .. }
+                | WaitEventIr::Arrived { actor, .. } => check_actor(&actors, actor)?,
+            },
             StepIr::AdvanceTicks { .. } => {}
         }
     }
@@ -388,12 +389,13 @@ local function read_statuses(u)
   if u:IsMuted() then out[#out + 1] = "muted" end
   if u:IsHexed() then out[#out + 1] = "hexed" end
   if u:IsDisarmed() then out[#out + 1] = "disarmed" end
-  if u:IsAttackImmune() then out[#out + 1] = "ethereal" end
+  if u:IsAttackImmune() and not u:HasModifier("modifier_dark_willow_shadow_realm_buff") then out[#out + 1] = "ethereal" end
   if (u.IsDebuffImmune and u:IsDebuffImmune()) or u:IsMagicImmune() then out[#out + 1] = "debuff_immune" end
   if u:IsInvulnerable() then out[#out + 1] = "invulnerable" end
   if u:IsInvisible() then out[#out + 1] = "invisible" end
   if u:PassivesDisabled() then out[#out + 1] = "broken" end
   if u.IsTaunted and u:IsTaunted() then out[#out + 1] = "taunted" end
+  if (u.IsPhased and u:IsPhased()) or (u.HasNoCollision and u:HasNoCollision()) or u:HasModifier("modifier_phased") then out[#out + 1] = "phased" end
   return out
 end
 
@@ -473,10 +475,37 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     let _ = writeln!(out, "  local damage_windows_by_infl = {{}}");
     let _ = writeln!(out, "  local checkpoint_hp = {{}}");
     let _ = writeln!(out, "  local last_order_rejected = {{}}");
+    let _ = writeln!(out, "  local pre_cast_snap = {{}}");
+    let _ = writeln!(out, "  local pre_item_snap = {{}}");
+    let _ = writeln!(out, "  local pre_dmg_snap = nil");
+    let _ = writeln!(out, "  local pre_dmg_infl_snap = nil");
+    let _ = writeln!(out, "  local function snap_pre_order_dmg()");
+    let _ = writeln!(
+        out,
+        "    local dt = {{}}; for k, v in pairs(damage_taken) do dt[k] = v end"
+    );
+    let _ = writeln!(
+        out,
+        "    local di = {{}}; for k, m in pairs(damage_taken_by_infl) do local c = {{}}; for ik, iv in pairs(m) do c[ik] = iv end; di[k] = c end"
+    );
+    let _ = writeln!(out, "    pre_dmg_snap = dt; pre_dmg_infl_snap = di");
+    let _ = writeln!(out, "  end");
     let _ = writeln!(out, "  local ent_to_actor = {{}}");
     let _ = writeln!(out, "  local assertions_total = 0");
     let _ = writeln!(out, "  local assertions_passed = 0");
     let _ = writeln!(out, "  local assertions_failed = 0");
+    let _ = writeln!(out, "  local assertions_xfail = 0");
+    let _ = writeln!(out, "  local assertions_xpass = 0");
+    if let Some(bug) = &scenario.expected_dota_bug {
+        let _ = writeln!(
+            out,
+            "  local scenario_dota_bug = {{ id = {}, reason = {} }}",
+            lua_str(&bug.id),
+            lua_str(&bug.reason)
+        );
+    } else {
+        let _ = writeln!(out, "  local scenario_dota_bug = nil");
+    }
     let _ = writeln!(out, "  local fatal_error = nil");
     let _ = writeln!(out, "  local current_tick = 0");
     let _ = writeln!(out, "  local anchor = {}", lua_vec(scenario.setup.anchor));
@@ -488,14 +517,32 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     if safe_valid(e) then pre_existing[e:entindex()] = true end
   end
 
-  local function record_assert(cp, aid, actor, prop, passed, expected, actual)
+  local function record_assert(cp, aid, actor, prop, passed, expected, actual, bug_id, bug_reason)
     assertions_total = assertions_total + 1
-    if passed then
-      assertions_passed = assertions_passed + 1
-    else
-      assertions_failed = assertions_failed + 1
+    local eff_bug = nil
+    if bug_id ~= nil then
+      eff_bug = { id = bug_id, reason = bug_reason or "" }
+    elseif scenario_dota_bug ~= nil then
+      eff_bug = scenario_dota_bug
     end
-    emit_json("ORACLE_JSON", {
+    local outcome = passed and "pass" or "fail"
+    if eff_bug ~= nil then
+      if passed then
+        assertions_passed = assertions_passed + 1
+        assertions_xpass = assertions_xpass + 1
+        outcome = "xpass"
+      else
+        assertions_xfail = assertions_xfail + 1
+        outcome = "xfail"
+      end
+    else
+      if passed then
+        assertions_passed = assertions_passed + 1
+      else
+        assertions_failed = assertions_failed + 1
+      end
+    end
+    local payload = {
       type = "assert",
       scenario = scenario_name,
       checkpoint = cp,
@@ -503,29 +550,44 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
       actor = actor,
       property = prop,
       passed = passed,
+      outcome = outcome,
       expected = tostring(expected),
       actual = tostring(actual),
       tick = current_tick,
-    })
+    }
+    if eff_bug ~= nil then
+      payload.expected_dota_bug = eff_bug
+    end
+    emit_json("ORACLE_JSON", payload)
   end
 
-  local function assert_eq(cp, aid, actor, prop, actual, expected)
-    record_assert(cp, aid, actor, prop, actual == expected, expected, actual)
+  local function assert_eq(cp, aid, actor, prop, actual, expected, bug_id, bug_reason)
+    record_assert(cp, aid, actor, prop, actual == expected, expected, actual, bug_id, bug_reason)
   end
 
-  local function assert_near(cp, aid, actor, prop, actual, expected, tol)
+  local function assert_near(cp, aid, actor, prop, actual, expected, tol, bug_id, bug_reason)
     local ok = type(actual) == "number" and math.abs(actual - expected) <= tol
-    record_assert(cp, aid, actor, prop, ok, string.format("%.3f +/- %.3f", expected, tol), actual)
+    record_assert(cp, aid, actor, prop, ok, string.format("%.3f +/- %.3f", expected, tol), actual, bug_id, bug_reason)
   end
 
-  local function assert_range(cp, aid, actor, prop, actual, lo, hi)
+  local function assert_range(cp, aid, actor, prop, actual, lo, hi, bug_id, bug_reason)
     local ok = type(actual) == "number" and actual >= lo and actual <= hi
-    record_assert(cp, aid, actor, prop, ok, string.format("[%s, %s]", tostring(lo), tostring(hi)), actual)
+    record_assert(cp, aid, actor, prop, ok, string.format("[%s, %s]", tostring(lo), tostring(hi)), actual, bug_id, bug_reason)
   end
 
-  local function assert_bool(cp, aid, actor, prop, actual, expected)
+  local function assert_bool(cp, aid, actor, prop, actual, expected, bug_id, bug_reason)
     local b = actual and true or false
-    record_assert(cp, aid, actor, prop, b == expected, expected, b)
+    record_assert(cp, aid, actor, prop, b == expected, expected, b, bug_id, bug_reason)
+  end
+
+  local function dota_hp_tol(u)
+    local mx = safe_valid(u) and u:GetMaxHealth() or 0
+    return math.max(15, math.min(60, math.floor(mx / 50)))
+  end
+
+  local function dota_mana_tol(u)
+    local mx = safe_valid(u) and u:GetMaxMana() or 0
+    return math.max(15, math.min(50, math.floor(mx / 40)))
   end
 
   local hurt_listener = ListenToGameEvent("entity_hurt", function(ev)
@@ -622,107 +684,253 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
 "#,
     );
 
-    // Partition timeline steps into tick buckets.
-    let mut tick_cursor: u32 = 0;
-    let mut buckets: Vec<(u32, Vec<&StepIr>)> = Vec::new();
+    // Compile scenario steps into a causal event-driven step machine (zero fixed magic padding).
+    let _ = writeln!(out, "  local steps = {{}}");
     for step in &scenario.steps {
-        if let StepIr::AdvanceTicks { ticks } = step {
-            tick_cursor = tick_cursor.saturating_add(*ticks);
-            continue;
-        }
-        if let Some(last) = buckets.last_mut()
-            && last.0 == tick_cursor
-        {
-            last.1.push(step);
-        } else {
-            buckets.push((tick_cursor, vec![step]));
-        }
-        if let StepIr::Order { order, .. } = step {
-            if matches!(order, OrderIr::AttackUnit { .. }) {
-                tick_cursor = tick_cursor.saturating_add(options.attack_pad_ticks);
-            } else if options.order_dispatch_pad_ticks > 0
-                && matches!(
-                    order,
-                    OrderIr::CastNoTarget { .. }
-                        | OrderIr::CastTarget { .. }
-                        | OrderIr::CastPoint { .. }
-                        | OrderIr::CastVector { .. }
-                        | OrderIr::CastVectorUnit { .. }
-                        | OrderIr::UseItemNoTarget { .. }
-                        | OrderIr::UseItemTarget { .. }
-                        | OrderIr::UseItemPoint { .. }
-                        | OrderIr::ToggleAbility { .. }
-                        | OrderIr::ToggleItem { .. }
-                )
-            {
-                tick_cursor = tick_cursor.saturating_add(options.order_dispatch_pad_ticks);
+        match step {
+            StepIr::AdvanceTicks { ticks } => {
+                if *ticks > 0 {
+                    let _ = writeln!(
+                        out,
+                        "  steps[#steps + 1] = {{ kind = \"advance\", ticks = {ticks} }}"
+                    );
+                }
+            }
+            StepIr::WaitUntil { event, max_ticks } => {
+                emit_wait_step(out, event, (*max_ticks).max(1), options.comments);
+            }
+            StepIr::Order {
+                actor,
+                order,
+                expect_rejected,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "  steps[#steps + 1] = {{ kind = \"exec\", fn = function()"
+                );
+                emit_order(out, actor, order, *expect_rejected, options.comments);
+                let _ = writeln!(out, "  end }}");
+            }
+            StepIr::Cheat { op } => {
+                let _ = writeln!(
+                    out,
+                    "  steps[#steps + 1] = {{ kind = \"exec\", fn = function()"
+                );
+                emit_cheat(out, op, options.comments);
+                let _ = writeln!(out, "  end }}");
+            }
+            StepIr::Checkpoint(cp) => {
+                let _ = writeln!(
+                    out,
+                    "  steps[#steps + 1] = {{ kind = \"exec\", fn = function()"
+                );
+                emit_checkpoint(out, cp, options.comments);
+                let _ = writeln!(out, "  end }}");
             }
         }
     }
-    let final_tick = tick_cursor.saturating_add(options.settle_ticks);
-
-    let _ = writeln!(out, "  local timeline = {{}}");
-    for (tick, steps) in &buckets {
-        let _ = writeln!(out, "  timeline[{tick}] = function()");
-        for step in steps {
-            match step {
-                StepIr::Order {
-                    actor,
-                    order,
-                    expect_rejected,
-                } => emit_order(out, actor, order, *expect_rejected, options.comments),
-                StepIr::Cheat { op } => emit_cheat(out, op, options.comments),
-                StepIr::Checkpoint(cp) => emit_checkpoint(out, cp, options.comments),
-                StepIr::AdvanceTicks { .. } => {}
-            }
-        }
-        let _ = writeln!(out, "  end");
+    if options.settle_ticks > 0 {
+        let _ = writeln!(
+            out,
+            "  steps[#steps + 1] = {{ kind = \"advance\", ticks = {} }}",
+            options.settle_ticks
+        );
     }
 
     let _ = writeln!(
         out,
         "  local thinker = SpawnEntityFromTableSynchronous(\"info_target\", {{targetname = \"oracle_thinker\"}})"
     );
-    let _ = writeln!(out, "  local final_tick = {final_tick}");
     out.push_str(
-        r#"  thinker:SetContextThink("oracle_step", function()
-    local fn = timeline[current_tick]
-    if fn then
-      local ok, err = pcall(fn)
-      if not ok then
-        fatal_error = string.format("tick %d: %s", current_tick, tostring(err))
-        cleanup()
-        if safe_valid(thinker) then UTIL_Remove(thinker) end
-        emit_json("ORACLE_CASE_RESULT", {
-          scenario = scenario_name, passed = false,
-          assertions_total = assertions_total, assertions_passed = assertions_passed,
-          assertions_failed = assertions_failed, ticks = current_tick, error = fatal_error,
-        })
-        if on_done then on_done() end
-        return nil
+        r#"  local step_idx = 1
+  local wait_rem = 0
+  local wait_elapsed = 0
+  local wait_ctx = nil
+
+  local function finish_case()
+    cleanup()
+    if safe_valid(thinker) then UTIL_Remove(thinker) end
+    local res = {
+      scenario = scenario_name,
+      passed = (fatal_error == nil and assertions_failed == 0),
+      assertions_total = assertions_total,
+      assertions_passed = assertions_passed,
+      assertions_failed = assertions_failed,
+      assertions_xfail = assertions_xfail,
+      assertions_xpass = assertions_xpass,
+      ticks = current_tick,
+      error = fatal_error,
+    }
+    if scenario_dota_bug ~= nil then
+      res.expected_dota_bug = scenario_dota_bug
+    end
+    emit_json("ORACLE_CASE_RESULT", res)
+    if on_done then on_done() end
+  end
+
+  thinker:SetContextThink("oracle_step", function()
+    while step_idx <= #steps do
+      local st = steps[step_idx]
+      if st.kind == "exec" then
+        local ok, err = pcall(st.fn)
+        if not ok then
+          fatal_error = string.format("tick %d step %d: %s", current_tick, step_idx, tostring(err))
+          finish_case()
+          return nil
+        end
+        step_idx = step_idx + 1
+      elseif st.kind == "advance" then
+        if wait_ctx == nil then
+          wait_rem = st.ticks
+          wait_ctx = true
+        end
+        if wait_rem <= 0 then
+          wait_ctx = nil
+          step_idx = step_idx + 1
+        else
+          wait_rem = wait_rem - 1
+          current_tick = current_tick + 1
+          return 1.0 / 30.0
+        end
+      elseif st.kind == "wait" then
+        if wait_ctx == nil then
+          wait_ctx = {}
+          wait_elapsed = 0
+          if st.init then
+            local ok, err = pcall(st.init, wait_ctx)
+            if not ok then
+              fatal_error = string.format("tick %d wait init: %s", current_tick, tostring(err))
+              finish_case()
+              return nil
+            end
+          end
+        end
+        local ok, satisfied = pcall(st.done, wait_ctx)
+        if not ok then
+          fatal_error = string.format("tick %d wait check: %s", current_tick, tostring(satisfied))
+          finish_case()
+          return nil
+        end
+        if satisfied or wait_elapsed >= st.max_ticks then
+          wait_ctx = nil
+          step_idx = step_idx + 1
+        else
+          wait_elapsed = wait_elapsed + 1
+          current_tick = current_tick + 1
+          return 1.0 / 30.0
+        end
+      else
+        step_idx = step_idx + 1
       end
     end
-    if current_tick >= final_tick then
-      cleanup()
-      if safe_valid(thinker) then UTIL_Remove(thinker) end
-      emit_json("ORACLE_CASE_RESULT", {
-        scenario = scenario_name,
-        passed = (fatal_error == nil and assertions_failed == 0),
-        assertions_total = assertions_total,
-        assertions_passed = assertions_passed,
-        assertions_failed = assertions_failed,
-        ticks = current_tick,
-        error = fatal_error,
-      })
-      if on_done then on_done() end
-      return nil
-    end
-    current_tick = current_tick + 1
-    return 1.0 / 30.0
+    finish_case()
+    return nil
   end, 1.0 / 30.0)
 end
 "#,
     );
+}
+
+fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comments: bool) {
+    if comments {
+        let _ = writeln!(out, "  -- Causal wait (max {max_ticks}t): {event:?}");
+    }
+    let _ = writeln!(
+        out,
+        "  steps[#steps + 1] = {{ kind = \"wait\", max_ticks = {max_ticks},"
+    );
+    match event {
+        WaitEventIr::Damage { victim, inflictor } => {
+            let v = lua_str(victim);
+            if let Some(ik) = inflictor {
+                let ikl = lua_str(ik);
+                let _ = writeln!(
+                    out,
+                    "    init = function(ctx) if pre_dmg_infl_snap ~= nil then ctx.base = (pre_dmg_infl_snap[{v}] and pre_dmg_infl_snap[{v}][{ikl}]) or 0; pre_dmg_infl_snap = nil; pre_dmg_snap = nil else ctx.base = (damage_taken_by_infl[{v}] and damage_taken_by_infl[{v}][{ikl}]) or 0 end end,"
+                );
+                let _ = writeln!(
+                    out,
+                    "    done = function(ctx) local cur = (damage_taken_by_infl[{v}] and damage_taken_by_infl[{v}][{ikl}]) or 0; return cur > ctx.base end,"
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "    init = function(ctx) if pre_dmg_snap ~= nil then ctx.base = pre_dmg_snap[{v}] or 0; pre_dmg_snap = nil; pre_dmg_infl_snap = nil else ctx.base = damage_taken[{v}] or 0 end end,"
+                );
+                let _ = writeln!(
+                    out,
+                    "    done = function(ctx) return (damage_taken[{v}] or 0) > ctx.base end,"
+                );
+            }
+        }
+        WaitEventIr::Status {
+            actor,
+            flag,
+            expected,
+        } => {
+            let a = lua_str(actor);
+            let expr = dota_status_expr(*flag);
+            let exp = if *expected { "true" } else { "false" };
+            let _ = writeln!(
+                out,
+                "    done = function() local u = actors[{a}]; local cur = (safe_alive(u) and ({expr})) and true or false; return cur == {exp} end,"
+            );
+        }
+        WaitEventIr::Effect {
+            actor,
+            effect_key,
+            expected,
+        } => {
+            let a = lua_str(actor);
+            let ek = lua_str(effect_key);
+            let exp = if *expected { "true" } else { "false" };
+            let _ = writeln!(
+                out,
+                "    done = function() local u = actors[{a}]; local cur = (safe_alive(u) and u:HasModifier({ek})) and true or false; return cur == {exp} end,"
+            );
+        }
+        WaitEventIr::Death { actor } => {
+            let a = lua_str(actor);
+            let _ = writeln!(
+                out,
+                "    done = function() return not safe_alive(actors[{a}]) end,"
+            );
+        }
+        WaitEventIr::CastComplete { actor, ability_key } => {
+            let a = lua_str(actor);
+            let ak = lua_str(ability_key);
+            let _ = writeln!(
+                out,
+                "    init = function(ctx) local u = actors[{a}]; local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local sk = {a} .. \":\" .. {ak}; local sn = pre_cast_snap[sk]; pre_cast_snap[sk] = nil; ctx.base_cd = sn and sn.cd or (ab and ab:GetCooldownTimeRemaining() or 0); ctx.base_mana = sn and sn.mana or (safe_alive(u) and u:GetMana() or 0); ctx.saw_phase = false end,"
+            );
+            let _ = writeln!(
+                out,
+                "    done = function(ctx) local u = actors[{a}]; if not safe_alive(u) then return true end; local ab = u:FindAbilityByName({ak}); if not ab then return true end; if ab:IsInAbilityPhase() then ctx.saw_phase = true end; if ab:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 then return true end; if ctx.saw_phase and not ab:IsInAbilityPhase() and not u:IsChanneling() then return true end; if u:GetMana() < ctx.base_mana - 1 then return true end; return false end,"
+            );
+        }
+        WaitEventIr::ItemUsed { actor, item_key } => {
+            let a = lua_str(actor);
+            let ik = lua_str(item_key);
+            let _ = writeln!(
+                out,
+                "    init = function(ctx) local u = actors[{a}]; local it = find_item_by_name(u, {ik}); local sk = {a} .. \":\" .. {ik}; local sn = pre_item_snap[sk]; pre_item_snap[sk] = nil; if sn ~= nil then ctx.existed = sn.existed; ctx.base_cd = sn.cd; ctx.base_ch = sn.ch else ctx.existed = (it ~= nil); ctx.base_cd = it and it:GetCooldownTimeRemaining() or 0; ctx.base_ch = it and it:GetCurrentCharges() or 0 end end,"
+            );
+            let _ = writeln!(
+                out,
+                "    done = function(ctx) local u = actors[{a}]; if not safe_alive(u) then return true end; local it = find_item_by_name(u, {ik}); if ctx.existed and it == nil then return true end; if it and (it:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 or it:GetCurrentCharges() < ctx.base_ch) then return true end; return false end,"
+            );
+        }
+        WaitEventIr::Arrived { actor, pos, radius } => {
+            let a = lua_str(actor);
+            let (dx, dy) = bota_to_dota_xy(*pos);
+            let r = radius.max(24.0);
+            let _ = writeln!(
+                out,
+                "    done = function() local u = actors[{a}]; if not safe_alive(u) then return true end; local p = u:GetAbsOrigin(); return Vector(p.x - ({dx:.2}), p.y - ({dy:.2}), 0):Length2D() <= {r:.2} end,"
+            );
+        }
+    }
+    let _ = writeln!(out, "  }}");
 }
 
 fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, comments: bool) {
@@ -947,6 +1155,7 @@ fn emit_order(
     let _ = writeln!(out, "    do");
     let _ = writeln!(out, "      local u = actors[{a}]");
     let _ = writeln!(out, "      if safe_valid(u) then");
+    let _ = writeln!(out, "        snap_pre_order_dmg()");
     match order {
         OrderIr::MoveTo { pos } => {
             let p = lua_vec(*pos);
@@ -1001,6 +1210,10 @@ fn emit_order(
             let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
             let _ = writeln!(
                 out,
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
+            );
+            let _ = writeln!(
+                out,
                 "        last_order_rejected[{a}] = is_order_blocked(u, \"cast\", ab)"
             );
             let _ = writeln!(
@@ -1015,6 +1228,10 @@ fn emit_order(
             let ak = lua_str(ability_key);
             let t = lua_str(target);
             let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
+            let _ = writeln!(
+                out,
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
+            );
             let _ = writeln!(out, "        local tgt = actors[{t}]");
             let _ = writeln!(
                 out,
@@ -1029,6 +1246,10 @@ fn emit_order(
             let ak = lua_str(ability_key);
             let p = lua_vec(*pos);
             let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
+            let _ = writeln!(
+                out,
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
+            );
             let _ = writeln!(
                 out,
                 "        last_order_rejected[{a}] = is_order_blocked(u, \"cast\", ab)"
@@ -1049,6 +1270,10 @@ fn emit_order(
             let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
             let _ = writeln!(
                 out,
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
+            );
+            let _ = writeln!(
+                out,
                 "        last_order_rejected[{a}] = is_order_blocked(u, \"cast\", ab)"
             );
             let _ = writeln!(
@@ -1065,6 +1290,10 @@ fn emit_order(
             let t = lua_str(target);
             let pe = lua_vec(*end);
             let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
+            let _ = writeln!(
+                out,
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
+            );
             let _ = writeln!(out, "        local tgt = actors[{t}]");
             let _ = writeln!(
                 out,
@@ -1080,6 +1309,10 @@ fn emit_order(
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
             let _ = writeln!(
                 out,
+                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
+            );
+            let _ = writeln!(
+                out,
                 "        last_order_rejected[{a}] = is_order_blocked(u, \"item\", it)"
             );
             let _ = writeln!(
@@ -1091,6 +1324,10 @@ fn emit_order(
             let ik = lua_str(item_key);
             let t = lua_str(target);
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
+            let _ = writeln!(
+                out,
+                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
+            );
             let _ = writeln!(out, "        local tgt = actors[{t}]");
             let _ = writeln!(
                 out,
@@ -1105,6 +1342,10 @@ fn emit_order(
             let ik = lua_str(item_key);
             let p = lua_vec(*pos);
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
+            let _ = writeln!(
+                out,
+                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
+            );
             let _ = writeln!(
                 out,
                 "        last_order_rejected[{a}] = is_order_blocked(u, \"item\", it)"
@@ -1463,28 +1704,54 @@ fn emit_checkpoint(out: &mut String, cp: &CheckpointIr, comments: bool) {
     let _ = writeln!(out, "    end");
 }
 
+fn lua_bug_args(bug: Option<&DotaBugRef>) -> String {
+    match bug {
+        Some(b) => format!(", {}, {}", lua_str(&b.id), lua_str(&b.reason)),
+        None => String::new(),
+    }
+}
+
 fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
     let cp = lua_str(cp_label);
     let aid = lua_str(&a.id);
     let actor = lua_str(&a.actor);
+    let bug = lua_bug_args(a.expected_dota_bug.as_ref());
     let _ = writeln!(out, "      do local u = actors[{actor}]");
     match &a.kind {
         AssertionKind::HpEq { expected } => {
             let _ = writeln!(
                 out,
-                "        assert_eq({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected})"
+                "        assert_near({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}, dota_hp_tol(u){bug})"
             );
         }
         AssertionKind::HpNear { expected, tol } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}, {tol})"
+                "        assert_near({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}, {tol}{bug})"
             );
         }
         AssertionKind::HpRange { min, max } => {
             let _ = writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {min}, {max})"
+                "        assert_range({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {min}, {max}{bug})"
+            );
+        }
+        AssertionKind::HpDeltaEq {
+            from_checkpoint,
+            expected,
+        } => {
+            let fc = lua_str(from_checkpoint);
+            let _ = writeln!(
+                out,
+                "        local base_hp = (checkpoint_hp[{fc}] and checkpoint_hp[{fc}][{actor}]) or 0"
+            );
+            let _ = writeln!(
+                out,
+                "        local cur_hp = safe_alive(u) and u:GetHealth() or 0"
+            );
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, \"hp_delta\", cur_hp - base_hp, {expected}, dota_hp_tol(u){bug})"
             );
         }
         AssertionKind::HpDeltaRange {
@@ -1503,32 +1770,32 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, \"hp_delta\", cur_hp - base_hp, {min}, {max})"
+                "        assert_range({cp}, {aid}, {actor}, \"hp_delta\", cur_hp - base_hp, {min}, {max}{bug})"
             );
         }
         AssertionKind::ManaEq { expected } => {
             let _ = writeln!(
                 out,
-                "        assert_eq({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and math.floor(u:GetMana() + 0.5) or 0, {expected})"
+                "        assert_near({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {expected}, dota_mana_tol(u){bug})"
             );
         }
         AssertionKind::ManaNear { expected, tol } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {expected}, {tol})"
+                "        assert_near({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {expected}, {tol}{bug})"
             );
         }
         AssertionKind::ManaRange { min, max } => {
             let _ = writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {min}, {max})"
+                "        assert_range({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {min}, {max}{bug})"
             );
         }
         AssertionKind::Alive { expected } => {
             let exp = if *expected { "true" } else { "false" };
             let _ = writeln!(
                 out,
-                "        assert_bool({cp}, {aid}, {actor}, \"alive\", safe_alive(u), {exp})"
+                "        assert_bool({cp}, {aid}, {actor}, \"alive\", safe_alive(u), {exp}{bug})"
             );
         }
         AssertionKind::PosNear { x, y, tol } => {
@@ -1539,7 +1806,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"pos_dist\", d, 0, {tol:.3})"
+                "        assert_near({cp}, {aid}, {actor}, \"pos_dist\", d, 0, {tol:.3}{bug})"
             );
         }
         AssertionKind::StatusFlag { flag, expected } => {
@@ -1548,7 +1815,34 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let expr = dota_status_expr(*flag);
             let _ = writeln!(
                 out,
-                "        assert_bool({cp}, {aid}, {actor}, \"status.{fname}\", safe_alive(u) and ({expr}) or false, {exp})"
+                "        assert_bool({cp}, {aid}, {actor}, \"status.{fname}\", safe_alive(u) and ({expr}) or false, {exp}{bug})"
+            );
+        }
+        AssertionKind::HasEffect {
+            effect_key,
+            expected,
+        } => {
+            let ek = lua_str(effect_key);
+            let prop = lua_str(&format!("effect.{effect_key}"));
+            let exp = if *expected { "true" } else { "false" };
+            let _ = writeln!(
+                out,
+                "        assert_bool({cp}, {aid}, {actor}, {prop}, safe_alive(u) and u:HasModifier({ek}) or false, {exp}{bug})"
+            );
+        }
+        AssertionKind::AbilityCooldownEq {
+            ability_key,
+            expected,
+        } => {
+            let ak = lua_str(ability_key);
+            let prop = lua_str(&format!("ability_cd.{ability_key}"));
+            let _ = writeln!(
+                out,
+                "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
+            );
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.3}, 0.500{bug})"
             );
         }
         AssertionKind::AbilityCooldownNear {
@@ -1564,7 +1858,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.3}, {tol:.3})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.3}, {tol:.3}{bug})"
             );
         }
         AssertionKind::AbilityChargesEq {
@@ -1579,7 +1873,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetCurrentAbilityCharges() or -1, {expected})"
+                "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetCurrentAbilityCharges() or -1, {expected}{bug})"
             );
         }
         AssertionKind::AbilityLevelEq {
@@ -1594,7 +1888,16 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetLevel() or -1, {expected})"
+                "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetLevel() or -1, {expected}{bug})"
+            );
+        }
+        AssertionKind::ItemCooldownEq { item_key, expected } => {
+            let ik = lua_str(item_key);
+            let prop = lua_str(&format!("item_cd.{item_key}"));
+            let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.3}, 0.500{bug})"
             );
         }
         AssertionKind::ItemCooldownNear {
@@ -1607,7 +1910,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.3}, {tol:.3})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.3}, {tol:.3}{bug})"
             );
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
@@ -1616,7 +1919,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
             let _ = writeln!(
                 out,
-                "        assert_eq({cp}, {aid}, {actor}, {prop}, it and it:GetCurrentCharges() or -1, {expected})"
+                "        assert_eq({cp}, {aid}, {actor}, {prop}, it and it:GetCurrentCharges() or -1, {expected}{bug})"
             );
         }
         AssertionKind::HasItem { item_key, expected } => {
@@ -1625,19 +1928,42 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let exp = if *expected { "true" } else { "false" };
             let _ = writeln!(
                 out,
-                "        assert_bool({cp}, {aid}, {actor}, {prop}, find_item_by_name(u, {ik}) ~= nil, {exp})"
+                "        assert_bool({cp}, {aid}, {actor}, {prop}, find_item_by_name(u, {ik}) ~= nil, {exp}{bug})"
+            );
+        }
+        AssertionKind::ArmorEq { expected } => {
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.3}, 0.400{bug})"
             );
         }
         AssertionKind::ArmorNear { expected, tol } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.3}, {tol:.3})"
+                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.3}, {tol:.3}{bug})"
+            );
+        }
+        AssertionKind::MoveSpeedEq { expected } => {
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.3}, 6.000{bug})"
             );
         }
         AssertionKind::MoveSpeedNear { expected, tol } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.3}, {tol:.3})"
+                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.3}, {tol:.3}{bug})"
+            );
+        }
+        AssertionKind::AttackDamageEq { expected } => {
+            let tol = (*expected / 10).clamp(6, 40);
+            let _ = writeln!(
+                out,
+                "        local avg = safe_valid(u) and u:GetAverageTrueAttackDamage(nil) or -1"
+            );
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, \"attack_damage\", avg, {expected}, {tol}{bug})"
             );
         }
         AssertionKind::AttackDamageRange { min, max } => {
@@ -1647,8 +1973,29 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, \"attack_damage\", avg, {min}, {max})"
+                "        assert_range({cp}, {aid}, {actor}, \"attack_damage\", avg, {min}, {max}{bug})"
             );
+        }
+        AssertionKind::DamageTakenEq {
+            window,
+            damage_kind,
+            inflictor,
+            expected,
+        } => {
+            let prop = damage_prop_lua(damage_kind.as_ref(), inflictor.as_deref());
+            emit_damage_dealt_lua(out, &actor, window.as_deref(), inflictor.as_deref());
+            if *expected == 0 {
+                let _ = writeln!(
+                    out,
+                    "        assert_eq({cp}, {aid}, {actor}, {prop}, dealt, 0{bug})"
+                );
+            } else {
+                let tol = (*expected / 10).clamp(8, 60);
+                let _ = writeln!(
+                    out,
+                    "        assert_near({cp}, {aid}, {actor}, {prop}, dealt, {expected}, {tol}{bug})"
+                );
+            }
         }
         AssertionKind::DamageTakenRange {
             window,
@@ -1657,60 +2004,71 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             min,
             max,
         } => {
-            let suffix = match damage_kind {
-                Some(DamageKindIr::Physical) => ".physical",
-                Some(DamageKindIr::Magical) => ".magical",
-                Some(DamageKindIr::Pure) => ".pure",
-                None => "",
-            };
-            let infl_suffix = inflictor
-                .as_deref()
-                .map_or_else(String::new, |k| format!(".{k}"));
-            let prop = lua_str(&format!("damage_taken{suffix}{infl_suffix}"));
-            if let Some(ik) = inflictor {
-                let ikl = lua_str(ik);
-                let base = window.as_deref().map_or_else(
-                    || "0".to_string(),
-                    |w| {
-                        let wl = lua_str(w);
-                        format!("((damage_windows_by_infl[{wl}] and damage_windows_by_infl[{wl}][{actor}] and damage_windows_by_infl[{wl}][{actor}][{ikl}]) or 0)")
-                    },
-                );
-                let _ = writeln!(
-                    out,
-                    "        local cur = (damage_taken_by_infl[{actor}] and damage_taken_by_infl[{actor}][{ikl}]) or 0"
-                );
-                let _ = writeln!(
-                    out,
-                    "        local dealt = math.floor((cur - {base}) + 0.5)"
-                );
-            } else {
-                let base = window.as_deref().map_or_else(
-                    || "0".to_string(),
-                    |w| {
-                        let wl = lua_str(w);
-                        format!("((damage_windows[{wl}] and damage_windows[{wl}][{actor}]) or 0)")
-                    },
-                );
-                let _ = writeln!(
-                    out,
-                    "        local dealt = math.floor(((damage_taken[{actor}] or 0) - {base}) + 0.5)"
-                );
-            }
+            let prop = damage_prop_lua(damage_kind.as_ref(), inflictor.as_deref());
+            emit_damage_dealt_lua(out, &actor, window.as_deref(), inflictor.as_deref());
             let _ = writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, {prop}, dealt, {min}, {max})"
+                "        assert_range({cp}, {aid}, {actor}, {prop}, dealt, {min}, {max}{bug})"
             );
         }
         AssertionKind::OrderRejected { expected } => {
             let exp = if *expected { "true" } else { "false" };
             let _ = writeln!(
                 out,
-                "        assert_bool({cp}, {aid}, {actor}, \"order_rejected\", last_order_rejected[{actor}] == true, {exp})"
+                "        assert_bool({cp}, {aid}, {actor}, \"order_rejected\", last_order_rejected[{actor}] == true, {exp}{bug})"
             );
         }
     }
     let _ = writeln!(out, "      end");
+}
+
+fn damage_prop_lua(damage_kind: Option<&DamageKindIr>, inflictor: Option<&str>) -> String {
+    let suffix = match damage_kind {
+        Some(DamageKindIr::Physical) => ".physical",
+        Some(DamageKindIr::Magical) => ".magical",
+        Some(DamageKindIr::Pure) => ".pure",
+        None => "",
+    };
+    let infl_suffix = inflictor.map_or_else(String::new, |k| format!(".{k}"));
+    lua_str(&format!("damage_taken{suffix}{infl_suffix}"))
+}
+
+fn emit_damage_dealt_lua(
+    out: &mut String,
+    actor_lua: &str,
+    window: Option<&str>,
+    inflictor: Option<&str>,
+) {
+    if let Some(ik) = inflictor {
+        let ikl = lua_str(ik);
+        let base = window.map_or_else(
+            || "0".to_string(),
+            |w| {
+                let wl = lua_str(w);
+                format!("((damage_windows_by_infl[{wl}] and damage_windows_by_infl[{wl}][{actor_lua}] and damage_windows_by_infl[{wl}][{actor_lua}][{ikl}]) or 0)")
+            },
+        );
+        let _ = writeln!(
+            out,
+            "        local cur = (damage_taken_by_infl[{actor_lua}] and damage_taken_by_infl[{actor_lua}][{ikl}]) or 0"
+        );
+        let _ = writeln!(
+            out,
+            "        local dealt = math.floor((cur - {base}) + 0.5)"
+        );
+    } else {
+        let base = window.map_or_else(
+            || "0".to_string(),
+            |w| {
+                let wl = lua_str(w);
+                format!("((damage_windows[{wl}] and damage_windows[{wl}][{actor_lua}]) or 0)")
+            },
+        );
+        let _ = writeln!(
+            out,
+            "        local dealt = math.floor(((damage_taken[{actor_lua}] or 0) - {base}) + 0.5)"
+        );
+    }
 }
 
 const fn status_prop_name(flag: StatusFlagKind) -> &'static str {
@@ -1727,6 +2085,7 @@ const fn status_prop_name(flag: StatusFlagKind) -> &'static str {
         StatusFlagKind::Invisible => "invisible",
         StatusFlagKind::Broken => "broken",
         StatusFlagKind::Taunted => "taunted",
+        StatusFlagKind::Phased => "phased",
     }
 }
 

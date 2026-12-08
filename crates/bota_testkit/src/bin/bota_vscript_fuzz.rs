@@ -212,6 +212,8 @@ struct FuzzSummary {
     bota_scenarios_per_sec: f64,
     dota_executed: usize,
     dota_passed: usize,
+    dota_xfail: usize,
+    dota_xpass: usize,
     dota_mismatches: usize,
     dota_errors: usize,
     dota_wall_secs: f64,
@@ -233,6 +235,8 @@ fn cmd_fuzz(args: &[String]) -> Result<(), String> {
     let mut bota_wall = 0.0f64;
     let mut dota_executed = 0usize;
     let mut dota_passed = 0usize;
+    let mut dota_xfail = 0usize;
+    let mut dota_xpass = 0usize;
     let mut dota_mismatches = 0usize;
     let mut dota_errors = 0usize;
     let mut dota_wall = 0.0f64;
@@ -339,6 +343,14 @@ fn cmd_fuzz(args: &[String]) -> Result<(), String> {
                 dota_executed += 1;
                 match case.status.as_str() {
                     "pass" => dota_passed += 1,
+                    "xfail" => dota_xfail += 1,
+                    "xpass" => {
+                        dota_xpass += 1;
+                        eprintln!(
+                            "  [xpass] {}: expected Dota bug PASSED in live Dota (check if Valve fixed it)",
+                            case.scenario
+                        );
+                    }
                     "mismatch" => {
                         dota_mismatches += 1;
                         if let Some((sc, _)) = batch_scenarios
@@ -409,6 +421,8 @@ fn cmd_fuzz(args: &[String]) -> Result<(), String> {
             },
             dota_executed,
             dota_passed,
+            dota_xfail,
+            dota_xpass,
             dota_mismatches,
             dota_errors,
             dota_wall_secs: (dota_wall * 1000.0).round() / 1000.0,
@@ -426,7 +440,7 @@ fn cmd_fuzz(args: &[String]) -> Result<(), String> {
         )
         .map_err(|e| format!("write fuzz_summary.json: {e}"))?;
         println!(
-            "batch {batch_idx}: generated={total_generated} ({:.1} sc/s in bota) | dota exec={dota_executed} pass={dota_passed} mismatch={dota_mismatches} err={dota_errors} ({:.1} sc/min)",
+            "batch {batch_idx}: generated={total_generated} ({:.1} sc/s in bota) | dota exec={dota_executed} pass={dota_passed} xfail={dota_xfail} xpass={dota_xpass} mismatch={dota_mismatches} err={dota_errors} ({:.1} sc/min)",
             summary.bota_scenarios_per_sec, summary.dota_scenarios_per_min
         );
     }

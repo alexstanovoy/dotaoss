@@ -9,6 +9,27 @@ use crate::ARENA_WEST;
 /// Current JSON schema version for [`ScenarioIr`].
 pub const SCENARIO_IR_SCHEMA_VERSION: u32 = 1;
 
+/// Documents a known Valve Dota 7.42a bug where `bota` intentionally enforces the intended rule.
+///
+/// In `bota` (`cargo test`), tagged assertions MUST PASS. In live Dota 7.42a (`vscript_oracle.py`),
+/// a failure is classified as `xfail` (confirmed Valve bug), whereas passing is flagged as `xpass`
+/// so Valve fixes are surfaced immediately.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DotaBugRef {
+    pub id: String,
+    pub reason: String,
+}
+
+impl DotaBugRef {
+    #[must_use]
+    pub fn new(id: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            reason: reason.into(),
+        }
+    }
+}
+
 /// Complete, self-contained deterministic scenario and assertion specification.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ScenarioIr {
@@ -16,6 +37,8 @@ pub struct ScenarioIr {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_dota_bug: Option<DotaBugRef>,
     pub setup: SetupIr,
     pub steps: Vec<StepIr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -30,19 +53,21 @@ impl ScenarioIr {
             schema_version: SCENARIO_IR_SCHEMA_VERSION,
             name: name.into(),
             source: None,
+            expected_dota_bug: None,
             setup: SetupIr::default(),
             steps: Vec::new(),
             unsupported: None,
         }
     }
 
-    /// Returns total scheduled simulation ticks across all [`StepIr::AdvanceTicks`] steps.
+    /// Returns an upper bound on scheduled simulation ticks across all advances and causal waits.
     #[must_use]
     pub fn total_ticks(&self) -> u32 {
         self.steps
             .iter()
             .filter_map(|s| match s {
                 StepIr::AdvanceTicks { ticks } => Some(*ticks),
+                StepIr::WaitUntil { max_ticks, .. } => Some(*max_ticks),
                 _ => None,
             })
             .fold(0u32, u32::saturating_add)
@@ -371,12 +396,53 @@ pub struct TreeSetupIr {
     pub duration_secs: f64,
 }
 
+/// Causal event predicate polled tick-by-tick by [`StepIr::WaitUntil`] in both `bota` and
+/// Dota 7.42a VScript without fixed magic tick padding.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum WaitEventIr {
+    /// Wait until `victim` takes damage (optionally restricted to `inflictor` or `"__attack__"`).
+    Damage {
+        victim: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inflictor: Option<String>,
+    },
+    /// Wait until `actor`'s `flag` equals `expected`.
+    Status {
+        actor: String,
+        flag: StatusFlagKind,
+        expected: bool,
+    },
+    /// Wait until `actor` has (or loses) modifier `effect_key`.
+    Effect {
+        actor: String,
+        effect_key: String,
+        expected: bool,
+    },
+    /// Wait until `actor` dies (`!IsAlive()`).
+    Death { actor: String },
+    /// Wait until `actor`'s `ability_key` enters cooldown or finishes its cast.
+    CastComplete { actor: String, ability_key: String },
+    /// Wait until `actor`'s `item_key` enters cooldown or is consumed.
+    ItemUsed { actor: String, item_key: String },
+    /// Wait until `actor` arrives within `radius` units of `pos`.
+    Arrived {
+        actor: String,
+        pos: Pos2,
+        radius: f64,
+    },
+}
+
 /// One ordered timeline event in a [`ScenarioIr`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "step", rename_all = "snake_case")]
 pub enum StepIr {
     AdvanceTicks {
         ticks: u32,
+    },
+    WaitUntil {
+        event: WaitEventIr,
+        max_ticks: u32,
     },
     Order {
         actor: String,
@@ -582,11 +648,12 @@ pub enum StatusFlagKind {
     Invisible,
     Broken,
     Taunted,
+    Phased,
 }
 
 impl StatusFlagKind {
     /// All supported status flags in canonical order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Stunned,
         Self::Silenced,
         Self::Rooted,
@@ -599,6 +666,7 @@ impl StatusFlagKind {
         Self::Invisible,
         Self::Broken,
         Self::Taunted,
+        Self::Phased,
     ];
 }
 
@@ -608,9 +676,33 @@ pub struct AssertionIr {
     pub id: String,
     pub actor: String,
     pub kind: AssertionKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_dota_bug: Option<DotaBugRef>,
 }
 
-/// Typed property check compiled into inline Lua `assert_prop(...)` and checked natively in `bota`.
+impl AssertionIr {
+    #[must_use]
+    pub fn new(id: impl Into<String>, actor: impl Into<String>, kind: AssertionKind) -> Self {
+        Self {
+            id: id.into(),
+            actor: actor.into(),
+            kind,
+            expected_dota_bug: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_dota_bug(mut self, bug: Option<DotaBugRef>) -> Self {
+        self.expected_dota_bug = bug;
+        self
+    }
+}
+
+/// Typed property check compiled into inline Lua `assert_*` and checked natively in `bota`.
+///
+/// Exact (`*Eq`) variants assert strict equality in deterministic `bota` while compiling with
+/// minimal Dota-only float/regen noise tolerances in emitted `.lua`. Discrete flags (`Alive`,
+/// `StatusFlag`, `HasItem`, `HasEffect`, levels, charges) are strictly exact in both backends.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AssertionKind {
@@ -624,6 +716,10 @@ pub enum AssertionKind {
     HpRange {
         min: i32,
         max: i32,
+    },
+    HpDeltaEq {
+        from_checkpoint: String,
+        expected: i32,
     },
     HpDeltaRange {
         from_checkpoint: String,
@@ -653,6 +749,14 @@ pub enum AssertionKind {
         flag: StatusFlagKind,
         expected: bool,
     },
+    HasEffect {
+        effect_key: String,
+        expected: bool,
+    },
+    AbilityCooldownEq {
+        ability_key: String,
+        expected: f64,
+    },
     AbilityCooldownNear {
         ability_key: String,
         expected: f64,
@@ -665,6 +769,10 @@ pub enum AssertionKind {
     AbilityLevelEq {
         ability_key: String,
         expected: u8,
+    },
+    ItemCooldownEq {
+        item_key: String,
+        expected: f64,
     },
     ItemCooldownNear {
         item_key: String,
@@ -679,17 +787,35 @@ pub enum AssertionKind {
         item_key: String,
         expected: bool,
     },
+    ArmorEq {
+        expected: f64,
+    },
     ArmorNear {
         expected: f64,
         tol: f64,
+    },
+    MoveSpeedEq {
+        expected: f64,
     },
     MoveSpeedNear {
         expected: f64,
         tol: f64,
     },
+    AttackDamageEq {
+        expected: i32,
+    },
     AttackDamageRange {
         min: i32,
         max: i32,
+    },
+    DamageTakenEq {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        damage_kind: Option<DamageKindIr>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inflictor: Option<String>,
+        expected: i32,
     },
     DamageTakenRange {
         #[serde(default, skip_serializing_if = "Option::is_none")]

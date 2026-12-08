@@ -13,10 +13,10 @@ pub use compiler::{CompileError, VscriptOptions, compile_to_vscript};
 pub use fuzzer::{FuzzConfig, FuzzRng, generate_calibrated_scenario, shrink_scenario};
 pub use ir::{
     ActorProps, AssertionIr, AssertionKind, AssertionOutcome, BotaRunResult, CheatOpIr,
-    CheckpointCapture, CheckpointIr, ControlKindIr, CreepTierIr, DamageKindIr, HeroSetupIr,
-    LaneCreepKindIr, LearnedAbilityIr, ModifierSetupIr, NeutralItemIr, OracleEvidence, OrderIr,
-    Pos2, PropertyDiff, SCENARIO_IR_SCHEMA_VERSION, ScenarioIr, SpawnUnitKindIr, StatusFlagKind,
-    StepIr, TeamIr, TreeSetupIr, UnitSetupIr, UnsupportedReason,
+    CheckpointCapture, CheckpointIr, ControlKindIr, CreepTierIr, DamageKindIr, DotaBugRef,
+    HeroSetupIr, LaneCreepKindIr, LearnedAbilityIr, ModifierSetupIr, NeutralItemIr, OracleEvidence,
+    OrderIr, Pos2, PropertyDiff, SCENARIO_IR_SCHEMA_VERSION, ScenarioIr, SpawnUnitKindIr,
+    StatusFlagKind, StepIr, TeamIr, TreeSetupIr, UnitSetupIr, UnsupportedReason, WaitEventIr,
 };
 pub use recorder::export_dir;
 pub use runner::run_in_bota;
