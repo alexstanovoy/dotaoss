@@ -117,5 +117,23 @@ pub fn meta_in_replay(replay: &mut (impl Read + io::Seek)) -> io::Result<Option<
     crate::trailer::find(replay)
 }
 
+/// Reads a replay's provenance in O(1) from its embedded metadata trailer without decompressing
+/// the match stream. Older files that omit the trailer or [`crate::meta::MetaRecord::Origin`]
+/// default to [`crate::meta::Origin::LiveServer`].
+pub fn replay_origin(replay: &mut (impl Read + io::Seek)) -> io::Result<crate::meta::Origin> {
+    let Some(bytes) = meta_in_replay(replay)? else {
+        return Ok(crate::meta::Origin::LiveServer);
+    };
+    let meta = crate::meta::decode(&bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    if meta.damaged {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "damaged metadata trailer",
+        ));
+    }
+    Ok(meta.origin)
+}
+
 #[cfg(test)]
 mod tests;

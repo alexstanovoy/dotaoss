@@ -25,7 +25,7 @@ pub use file::{
     MAX_REPLAY_FILE_BYTES, MAX_REPLAY_INFLATION, MAX_REPLAY_UNPACKED_BYTES, MAX_REPLAY_WINDOW,
     MAX_TRAILER_BYTES, MAX_TRAILER_FRAMES, UnpackedReplay, ZSTD_MAGIC, replay_frames,
 };
-pub use meta::{ReplayMeta, meta_in_replay, meta_of_replay};
+pub use meta::{ReplayMeta, meta_in_replay, meta_of_replay, replay_origin};
 
 /// Maximum decoded records released or inspected in one poll.
 pub const MAX_RECORDS_PER_POLL: usize = 64;

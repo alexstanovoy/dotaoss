@@ -3,7 +3,7 @@
 
 use bota_proto::{LEN_PREFIX, decode_payload};
 
-use super::record::{MetaHeader, MetaRecord};
+use super::record::{MetaHeader, MetaRecord, Origin};
 use crate::limits::{MAX_META_BYTES, MAX_RECORD_BYTES};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +44,9 @@ pub struct Meta {
     /// Whether the match was decided in it (an `End` record): a file cut short, or of a match
     /// abandoned, has none.
     pub complete: bool,
+    /// Provenance of the recording. Older files without [`MetaRecord::Origin`] default to
+    /// [`Origin::LiveServer`].
+    pub origin: Origin,
 }
 
 /// Reads a file. A frame cut off at the end stops the reading with what came before; a frame
@@ -69,6 +72,7 @@ pub fn decode(bytes: &[u8]) -> Result<Meta, MetaError> {
         skipped: 0,
         damaged: false,
         complete: false,
+        origin: Origin::LiveServer,
     };
     for frame in frames {
         let Frame::Payload(payload) = frame else {
@@ -83,10 +87,13 @@ pub fn decode(bytes: &[u8]) -> Result<Meta, MetaError> {
             }
             Err(_) => {
                 meta.skipped += 1;
-                meta.damaged |= !kind(payload).is_some_and(|kind| kind > MetaRecord::LAST_KIND);
+                meta.damaged |= !is_future_record(payload);
             }
             Ok(record) => {
                 meta.complete |= matches!(record, MetaRecord::End { .. });
+                if let MetaRecord::Origin(origin) = record {
+                    meta.origin = origin;
+                }
                 meta.records.push(record);
             }
         }
@@ -124,8 +131,24 @@ impl<'a> Iterator for Frames<'a> {
     }
 }
 
-/// The postcard enum discriminant, checked before classifying an undecodable future kind.
-fn kind(payload: &[u8]) -> Option<u32> {
+/// Whether an undecodable payload carries a future append-only enum discriminant rather than
+/// corrupt bytes for a known record.
+fn is_future_record(payload: &[u8]) -> bool {
+    let Some((record_kind, rest)) = decode_varint_u32(payload) else {
+        return false;
+    };
+    if record_kind > MetaRecord::LAST_KIND {
+        return true;
+    }
+    if record_kind == MetaRecord::ORIGIN_KIND {
+        return decode_varint_u32(rest)
+            .is_some_and(|(origin_kind, _)| origin_kind > Origin::LAST_KIND);
+    }
+    false
+}
+
+/// Decodes a postcard unsigned LEB128 `u32` discriminant and returns the remaining slice.
+fn decode_varint_u32(payload: &[u8]) -> Option<(u32, &[u8])> {
     let mut value = 0_u32;
     for (index, byte) in payload.iter().copied().take(5).enumerate() {
         if index == 4 && byte > 15 {
@@ -133,7 +156,7 @@ fn kind(payload: &[u8]) -> Option<u32> {
         }
         value |= u32::from(byte & 127) << (index * 7);
         if byte < 128 {
-            return Some(value);
+            return Some((value, &payload[index + 1..]));
         }
     }
     None

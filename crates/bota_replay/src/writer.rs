@@ -321,6 +321,14 @@ impl ReplayWriter {
         }
     }
 
+    /// Sets the recording provenance written into match metadata. Must be called before recording
+    /// `MatchStart`. Defaults to [`crate::meta::Origin::LiveServer`].
+    pub fn set_origin(&mut self, origin: crate::meta::Origin) {
+        if let Some(meta) = self.meta.as_mut() {
+            meta.recorder.set_origin(origin);
+        }
+    }
+
     /// Whether the writer has closed its stream early due to a cap or write error.
     pub fn is_truncated(&self) -> bool {
         self.truncated

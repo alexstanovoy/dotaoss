@@ -40,6 +40,22 @@ impl MetaHeader {
     pub const SCHEMA: u16 = 1;
 }
 
+/// Provenance of a match recording.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Origin {
+    /// Recorded natively by `bota_server`. Older files without [`MetaRecord::Origin`] default to
+    /// this value.
+    #[default]
+    LiveServer,
+    /// Converted from a Dota 2 Source 2 `.dem` replay.
+    DotaDem,
+}
+
+impl Origin {
+    /// Kept in step with the append-only registry by the layout contract.
+    pub(crate) const LAST_KIND: u32 = 1;
+}
+
 /// Who did a thing in the match.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Who {
@@ -147,6 +163,9 @@ pub enum MetaRecord {
     SeatIdentity(SeatIdentity),
     /// The authoritative match rules layered on top of the map geometry.
     MatchRules(MatchRulesMeta),
+    /// Provenance of the recording. Older files omit this record and default to
+    /// [`Origin::LiveServer`].
+    Origin(Origin),
 }
 
 /// Durable primitive encoding of `bota_proto::MatchRules` so a later wire
@@ -277,7 +296,9 @@ fn read_version<'de, D: serde::Deserializer<'de>>(
 
 impl MetaRecord {
     /// Kept in step with the append-only registry by the layout contract.
-    pub(crate) const LAST_KIND: u32 = 15;
+    pub(crate) const LAST_KIND: u32 = 16;
+    /// Wire discriminant of [`MetaRecord::Origin`], checked for forward-compatible future origins.
+    pub(crate) const ORIGIN_KIND: u32 = 16;
 }
 
 /// The ids of the values of a [`MetaRecord::Sample`]. Append-only: a retired id stays reserved.

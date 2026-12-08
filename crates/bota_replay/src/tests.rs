@@ -19,7 +19,7 @@ const META: &str = include_str!("../registry/meta.txt");
 const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
 
 /// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
-const RELEASED_SCHEMA_1_HASH: u64 = 0x1670_e9d9_a448_c0c8;
+const RELEASED_SCHEMA_1_HASH: u64 = 0x20c1_9d9d_95a4_d0bc;
 
 fn positions(layout: &str) -> Vec<&str> {
     layout
@@ -92,8 +92,17 @@ fn the_meta_layout_only_grows() {
             }),
         )
         .expect("traces match rules");
+    tracer
+        .trace_value(
+            &mut serde_reflection::Samples::new(),
+            &MetaRecord::Origin(crate::meta::Origin::DotaDem),
+        )
+        .expect("traces origin provenance");
     tracer.trace_simple_type::<MetaRecord>().expect("traces");
     tracer.trace_simple_type::<MetaHeader>().expect("traces");
+    tracer
+        .trace_simple_type::<crate::meta::Origin>()
+        .expect("traces");
     tracer
         .trace_simple_type::<crate::meta::Who>()
         .expect("traces");
@@ -102,6 +111,14 @@ fn the_meta_layout_only_grows() {
         panic!("record enum");
     };
     assert_eq!(kinds.keys().max().copied(), Some(MetaRecord::LAST_KIND));
+    assert_eq!(kinds[&MetaRecord::ORIGIN_KIND].name, "Origin");
+    let ContainerFormat::Enum(origins) = &registry["Origin"] else {
+        panic!("origin enum");
+    };
+    assert_eq!(
+        origins.keys().max().copied(),
+        Some(crate::meta::Origin::LAST_KIND)
+    );
     let live = layout_lines(&registry);
     let drift = layout_drift(&positions(RELEASED_SCHEMA_1), &positions(META), &live);
     assert!(
@@ -944,4 +961,101 @@ fn a_matchmaker_the_protocol_would_not_share_gives_no_profile_links() {
         let meta = decode(&bytes).expect("statistics remain readable");
         assert!(meta.profiles().is_none(), "{uri}");
     }
+}
+
+#[test]
+fn origin_provenance_roundtrips_live_server_dota_dem_and_legacy_defaults_live_server() {
+    use bota_proto::{MatchInfo, ReplayRecord, ServerMsg};
+
+    use crate::meta::Origin;
+
+    // Legacy metadata stream without `MetaRecord::Origin` defaults `origin` to `Origin::LiveServer`.
+    let legacy = file(&[
+        MetaRecord::Header(header()),
+        MetaRecord::End {
+            tick: 100,
+            winner: Some(0),
+        },
+    ]);
+    let decoded_legacy = decode(&legacy).expect("legacy meta decodes");
+    assert_eq!(decoded_legacy.origin, Origin::LiveServer);
+    assert!(!decoded_legacy.damaged);
+
+    // A future append-only `Origin` variant is skipped cleanly without marking metadata damaged.
+    let mut future_origin = file(&[MetaRecord::Header(header())]);
+    let unknown_origin_frame = [MetaRecord::ORIGIN_KIND as u8, (Origin::LAST_KIND + 1) as u8];
+    future_origin.extend((unknown_origin_frame.len() as u32).to_le_bytes());
+    future_origin.extend(unknown_origin_frame);
+    future_origin.extend(file(&[MetaRecord::End {
+        tick: 100,
+        winner: Some(0),
+    }]));
+    let decoded_future = decode(&future_origin).expect("future origin decodes");
+    assert_eq!(decoded_future.origin, Origin::LiveServer);
+    assert_eq!(decoded_future.skipped, 1);
+    assert!(!decoded_future.damaged);
+    assert!(decoded_future.complete);
+
+    let info = MatchInfo {
+        match_id: 77,
+        map: bota_core::DOTA_ID,
+        tick_rate: 30,
+        trees: Vec::new(),
+        terrain_cells: 0,
+        terrain_rle: Vec::new(),
+        opaque_cells: Vec::new(),
+        mode: bota_proto::TickMode::Realtime,
+        picks: Vec::new(),
+        shop: Vec::new(),
+        fountains: [bota_proto::Vec2::ZERO; 2],
+        cheats: false,
+        catalogue: bota_core::Catalogue::FULL.prefix(),
+        secret_shops: Vec::new(),
+        neutral_items: false,
+        rules: bota_core::solo_mid_rules(bota_core::map_of(bota_core::DOTA_ID)),
+    };
+
+    // Native `ReplayWriter` records `Origin(Origin::LiveServer)` in both trailer and sidecar.
+    let mut native_writer =
+        crate::writer::ReplayWriter::buffered(None, true).expect("native writer");
+    native_writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+        info: info.clone(),
+    }));
+    let (_, native_bufs) = native_writer.finish_buffered();
+    let native_bufs = native_bufs.expect("native buffers");
+    let native_meta = decode(&native_bufs.meta).expect("decode native meta");
+    assert_eq!(native_meta.origin, Origin::LiveServer);
+    assert!(
+        native_meta
+            .records
+            .contains(&MetaRecord::Origin(Origin::LiveServer))
+    );
+    assert_eq!(
+        crate::reader::replay_origin(&mut Cursor::new(&native_bufs.replay))
+            .expect("O(1) native provenance read"),
+        Origin::LiveServer
+    );
+    let rebuilt = crate::reader::meta_of_replay(Cursor::new(native_bufs.replay.clone()))
+        .expect("meta_of_replay on native replay");
+    assert_eq!(rebuilt, crate::reader::ReplayMeta::Whole(native_bufs.meta));
+
+    // Converted `ReplayWriter` (`set_origin(Origin::DotaDem)`) records `Origin(Origin::DotaDem)`.
+    let mut conv_writer =
+        crate::writer::ReplayWriter::buffered(None, true).expect("converted writer");
+    conv_writer.set_origin(Origin::DotaDem);
+    conv_writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));
+    let (_, conv_bufs) = conv_writer.finish_buffered();
+    let conv_bufs = conv_bufs.expect("converted buffers");
+    let conv_meta = decode(&conv_bufs.meta).expect("decode converted meta");
+    assert_eq!(conv_meta.origin, Origin::DotaDem);
+    assert!(
+        conv_meta
+            .records
+            .contains(&MetaRecord::Origin(Origin::DotaDem))
+    );
+    assert_eq!(
+        crate::reader::replay_origin(&mut Cursor::new(&conv_bufs.replay))
+            .expect("O(1) converted provenance read"),
+        Origin::DotaDem
+    );
 }

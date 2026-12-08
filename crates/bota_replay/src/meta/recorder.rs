@@ -13,7 +13,9 @@ use bota_proto::{
     UnitKind, WorldView,
 };
 
-use super::record::{self, MatchRulesMeta, MetaHeader, MetaRecord, SeatIdentity, Who, stat};
+use super::record::{
+    self, MatchRulesMeta, MetaHeader, MetaRecord, Origin, SeatIdentity, Who, stat,
+};
 use super::write::Writer;
 use crate::limits::{MAX_MINUTES, MAX_TRACKED};
 
@@ -80,6 +82,7 @@ pub struct Recorder {
     next_minute: u32,
     pending_minute: Option<u32>,
     phase: Phase,
+    origin: Origin,
 }
 
 impl Default for Recorder {
@@ -106,6 +109,7 @@ impl Default for Recorder {
             next_minute: 0,
             pending_minute: None,
             phase: Phase::Waiting,
+            origin: Origin::LiveServer,
         }
     }
 }
@@ -121,6 +125,19 @@ fn side(team: Team) -> Option<u8> {
 impl Recorder {
     pub fn new() -> Recorder {
         Recorder::default()
+    }
+
+    /// Sets the recording provenance written into match metadata. Must be called before `start`.
+    /// Defaults to [`Origin::LiveServer`].
+    pub fn set_origin(&mut self, origin: Origin) {
+        self.origin = origin;
+    }
+
+    /// Builder form of [`Self::set_origin`].
+    #[must_use]
+    pub fn with_origin(mut self, origin: Origin) -> Self {
+        self.origin = origin;
+        self
     }
 
     /// Takes the next record of a replay; those it has no use for pass unseen.
@@ -281,6 +298,7 @@ impl Recorder {
             }),
             false,
         );
+        self.out.push(&MetaRecord::Origin(self.origin), false);
         for slot in 0..bota_proto::limits::MAX_SEATS {
             if let Some(identity) = self.pending_identities[slot].take() {
                 self.record_identity(identity);

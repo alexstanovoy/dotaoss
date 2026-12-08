@@ -89,3 +89,7 @@ field MatchRulesMeta 14 fixed_respawn_ticks: Option<u32>
 field MatchRulesMeta 15 respawn_where_fell: bool
 field MatchRulesMeta 16 use_hero_starts: bool
 field MatchRulesMeta 17 needs_cheats: bool
+# Recording provenance: native server recording vs converted external replay.
+variant MetaRecord 16 Origin(Origin)
+variant Origin 0 LiveServer
+variant Origin 1 DotaDem
