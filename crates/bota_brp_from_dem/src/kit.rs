@@ -594,6 +594,7 @@ fn is_internal_or_cosmetic_ability(key: &str) -> bool {
             | "necronomicon_warrior_last_will"
             | "necronomicon_warrior_mana_burn"
             | "elder_titan_natural_order_spirit"
+            | "techies_remote_mines_self_detonate"
             | "abyssal_underlord_portal_warp"
     ) || key.starts_with("seasonal_")
         || key.starts_with("plus_")
@@ -5734,6 +5735,7 @@ mod tests {
             "necronomicon_warrior_last_will",
             "necronomicon_warrior_mana_burn",
             "elder_titan_natural_order_spirit",
+            "techies_remote_mines_self_detonate",
         ] {
             assert!(
                 is_internal_or_cosmetic_ability(key),
