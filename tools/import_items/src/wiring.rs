@@ -2003,6 +2003,12 @@ const RETIRED_VALUES: &[&str] = &[
     // 7.40 removed Shard Fissure walking. Build 6997 keeps its linger value
     // with application radius zero and omits walking from the Shard tooltip.
     "EARTHSHAKER_FISSURE_V.free_pathing_linger_duration",
+    // Build 6997 keeps tick_rate = 0.1 in KV, while live Dota 7.42a deals
+    // Black Hole damage on fixed 1.0s intervals rather than every 0.1s.
+    "ENIGMA_BLACK_HOLE_V.tick_rate",
+    // Live Dota 7.42a (build 6997) Ghoul Frenzy grants attack speed only
+    // (0% passive move speed); movement_speed_bonus is a deprecated KV leftover.
+    "LIFE_STEALER_GHOUL_FRENZY_V.movement_speed_bonus",
 ];
 
 /// Every active value no hand source wires, as `ROW_V.field`, the files of `overrides` read as given.
