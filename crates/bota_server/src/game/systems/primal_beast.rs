@@ -131,7 +131,10 @@ impl World {
         }
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::ONSLAUGHT_WINDUP, ModFlags::DISARMED),
+            Mk::state(
+                Ef::ONSLAUGHT_WINDUP,
+                ModFlags::DISARMED.and(ModFlags::PHASED),
+            ),
             Some(caster),
             Ab::ONSLAUGHT,
             Some(u32::from(max_windup) + 2),

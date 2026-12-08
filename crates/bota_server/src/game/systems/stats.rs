@@ -2048,6 +2048,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 _ => {}
             }
         }
+        if super::phoenix::sun_ray_locks_move_speed(self.modifiers) {
+            self.now.move_speed = Fixed::ZERO;
+        }
     }
 
     fn apply_momentum_and_damage(&mut self) {
@@ -4009,6 +4012,9 @@ fn fold_modifier(
                 sums.hex_base_speed
                     .map_or(movespeed, |had| had.min(movespeed)),
             );
+        }
+        ModifierKind::Dismembered { pulling: true, .. } => {
+            now.phased = true;
         }
         ModifierKind::ManaDrain { move_pct, ally } => {
             sums.pace.change(if ally {

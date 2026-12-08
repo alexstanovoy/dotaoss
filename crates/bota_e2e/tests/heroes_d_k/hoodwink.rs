@@ -711,3 +711,24 @@ fn hoodwink_acorn_shot_bonus_damage_is_not_reduced_by_base_damage_pct() {
         "Acorn Shot Lv4 must deal ~{expected_dota:.1}, got {dmg}"
     );
 }
+
+#[test]
+fn hoodwink_sharpshooter_sets_disarmed_phased_not_rooted() {
+    let (mut s, [hood, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::HOODWINK)
+            .level(18)
+            .learn(Ab::HOODWINK_SHARPSHOOTER, 3),
+        Seat::dire(HeroId::AXE).east(500).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_SHARPSHOOTER, arena_east(500));
+    s.advance(secs(0.5));
+
+    s.observe(hood).disarmed.assert_true();
+    s.observe(hood).phased.assert_true();
+    s.observe(hood).rooted.assert_false();
+}

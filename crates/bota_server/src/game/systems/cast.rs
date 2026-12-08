@@ -760,7 +760,7 @@ impl World {
                     && !ignores_disable
                     && !self.can_smash_while_petrified(entity, ability.id),
                 feared: (self.feared(entity) && !ignores_disable)
-                    || (self.taunted(entity) && !oo_in_duel && !ignores_disable),
+                    || (self.command_locked(entity) && !oo_in_duel && !ignores_disable),
                 rooted: self.rooted(entity) || self.leashed(entity),
                 muted: self.muted(entity),
             },

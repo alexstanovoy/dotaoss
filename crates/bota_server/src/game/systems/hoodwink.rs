@@ -1084,13 +1084,19 @@ impl World {
             caster,
             Mk::state(
                 Ef::HOODWINK_SHARPSHOOTER_WINDUP,
-                ModFlags::DISARMED.and(ModFlags::ROOTED),
+                ModFlags::DISARMED.and(ModFlags::PHASED),
             ),
             Some(caster),
             Ab::HOODWINK_SHARPSHOOTER,
             Some(u32::from(misfire).saturating_add(1)),
         );
         self.forget_walk(caster);
+    }
+
+    /// Whether `unit` is currently winding up Hoodwink's Sharpshooter (unable to walk while
+    /// charging, without carrying `StatusFlags::ROOTED`).
+    pub(crate) fn is_hoodwink_sharpshooting(&self, unit: Entity) -> bool {
+        self.hoodwink.sharpshooters.iter().any(|s| s.caster == unit)
     }
 
     /// Sub-ability — Sharpshooter Release: fires the charged Sharpshooter bolt immediately.

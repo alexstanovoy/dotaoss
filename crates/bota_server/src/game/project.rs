@@ -3224,6 +3224,7 @@ impl World {
                             && !bota_core::disclosure::public_illusion_effect(id, held.inflictor)
                     })
             }) || (bota_core::control::is_taunt_effect(id)
+                && Self::kind_taunts(held.kind)
                 && self.taunt_source(held, debuff_immune).is_none())
             {
                 continue;

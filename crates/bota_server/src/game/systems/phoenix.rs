@@ -522,7 +522,12 @@ impl World {
             swapped: false,
             cd_end_tick: 0,
         });
-        let ray_mod = Mk::state(Ef::SUN_RAY, ModFlags::DISARMED.and(ModFlags::FLIES));
+        let ray_mod = Mk::state(
+            Ef::SUN_RAY,
+            ModFlags::DISARMED
+                .and(ModFlags::FLIES)
+                .and(ModFlags::PHASED),
+        );
         self.apply_ability_stat_mod(u, ray_mod, Some(u), Ab::SUN_RAY, Some(u32::from(dur) + 2));
         true
     }
@@ -638,7 +643,10 @@ impl World {
     fn hide_in_supernova(&mut self, p: Entity, caster: Entity, pos: Vec2, dur: u32) {
         let hiding = Mk::state(
             Ef::SUPERNOVA_HIDING,
-            ModFlags::INVULNERABLE.and(ModFlags::PHASED),
+            ModFlags::PHASED
+                .and(ModFlags::MUTED)
+                .and(ModFlags::ROOTED)
+                .and(ModFlags::DISARMED),
         );
         self.dispel(p, Dispel::Debuffs, DispelPower::Strong);
         if self.is_phoenix_diving(p) {
@@ -1372,4 +1380,9 @@ impl World {
             self.phoenix.supernova_day_until = 0;
         }
     }
+}
+
+/// Whether `modifiers` holds an active Phoenix Sun Ray, which sets move speed to `0` in 7.42a.
+pub(super) fn sun_ray_locks_move_speed(modifiers: Option<&crate::game::Modifiers>) -> bool {
+    modifiers.is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::SUN_RAY))
 }

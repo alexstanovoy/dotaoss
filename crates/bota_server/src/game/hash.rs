@@ -305,10 +305,12 @@ macro_rules! impl_modifier_state_hash {
                         level,
                         bites,
                         channel_ms,
+                        pulling,
                     } => {
                         fnv.u8(level);
                         fnv.u8(bites);
                         fnv.u32(u32::from(channel_ms));
+                        fnv.u8(u8::from(pulling));
                         return;
                     }
                     ModifierKind::Feasting { level, souls } => {

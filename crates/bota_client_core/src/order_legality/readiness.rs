@@ -174,10 +174,12 @@ pub(super) fn ability_readiness_with_owner(
     };
     let enrage_while_held =
         ability.id == AbilityId::URSA_ENRAGE && (has_blessing || carries_scepter(unit));
-    let oo_in_duel = ability.id == AbilityId::OVERWHELMING_ODDS && has_effect(unit, EffectId::DUEL);
-    let held_exempt = enrage_while_held
-        || self_petrified_smash(unit, ability)
-        || casts_while_held(unit, ability, owner);
+    let oo_in_duel = matches!(
+        ability.id,
+        AbilityId::OVERWHELMING_ODDS | AbilityId::PRESS_THE_ATTACK
+    ) && has_effect(unit, EffectId::DUEL);
+    let disable_exempt = enrage_while_held || casts_while_held(unit, ability, owner);
+    let held_exempt = disable_exempt || self_petrified_smash(unit, ability);
     let control = observed_control(unit);
     if let Some(reason) = cast_refusal(
         &effective,
@@ -186,7 +188,7 @@ pub(super) fn ability_readiness_with_owner(
             level: ability.level.unwrap_or(0),
             cooldown: ability.cooldown_left,
             held: control.held && !held_exempt,
-            feared: control.feared || (control.taunted && !oo_in_duel),
+            feared: (control.feared && !disable_exempt) || (control.taunted && !oo_in_duel),
             rooted: control.rooted || control.leashed,
             muted: control.muted,
         },

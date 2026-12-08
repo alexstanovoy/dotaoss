@@ -17,13 +17,21 @@ use bota_proto::{AbilityId, EntityId, Order, SlotId, Team};
 use crate::game::{Entity, Seat, World, wire_id};
 
 impl World {
+    /// Whether `unit` is locked out of manual orders by a taunt, an active Duel (including its
+    /// caster), or Ringmaster's Wheel mesmerize.
+    pub(crate) fn command_locked(&self, unit: Entity) -> bool {
+        self.taunted(unit)
+            || self.duel_opponent(unit).is_some()
+            || self.mesmerized_destination(unit).is_some()
+    }
+
     #[must_use]
     pub fn action_control(&self, unit: crate::game::Entity) -> ActionControl {
         ActionControl {
             dead: !self.alive(unit),
             held: self.held(unit),
             feared: self.feared(unit),
-            taunted: self.taunted(unit),
+            taunted: self.command_locked(unit),
             hexed: self.hexed(unit),
             rooted: self.rooted(unit),
             leashed: self.leashed(unit),
@@ -71,8 +79,20 @@ impl World {
         control.allows_relocate_delay()
     }
 
+    /// Whether `unit` is silenced by any active modifier other than Fear (so disable-ignoring
+    /// casts such as Ursa Scepter Enrage or Borrowed Time still cast while Feared, matching 7.42a).
+    fn silenced_excluding_fear(&self, unit: Entity) -> bool {
+        self.working_modifiers(unit)
+            .any(|held| !held.kind.fears() && held.kind.controls(bota_core::Control::Silence))
+    }
+
     pub(super) fn cast_silence_blocks(&self, unit: Entity, id: AbilityId) -> bool {
-        self.silenced(unit)
+        let silenced = if self.cast_ignores_disable(unit, id) {
+            self.silenced_excluding_fear(unit)
+        } else {
+            self.silenced(unit)
+        };
+        silenced
             && !Self::is_map_interaction(id)
             && ability_def(id).is_none_or(|def| !def.cast_while_silenced())
     }
@@ -117,6 +137,9 @@ impl World {
             control.held = false;
             control.feared = false;
             control.taunted = false;
+            if !self.silenced_excluding_fear(unit) {
+                control.silenced = false;
+            }
         }
         if self.can_cast_overwhelming_odds_in_duel(unit, id) {
             control.taunted = false;

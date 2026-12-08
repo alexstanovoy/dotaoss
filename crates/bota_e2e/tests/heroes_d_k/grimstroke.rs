@@ -497,7 +497,7 @@ fn soulbind_duplicates_flaming_lasso_onto_both_victims() {
         .cast_on(Ab::FLAMING_LASSO, v1)
         .until_cast()
         .move_to(arena_offset(-200, 0));
-    s.advance(secs(0.6));
+    s.advance(secs(1.0));
     s.expect_effect(v1, Ef::FLAMING_LASSO);
     s.expect_effect(v2, Ef::FLAMING_LASSO);
     assert!(s.view(v1).pos != pos1 && s.view(v2).pos != pos2);

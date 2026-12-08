@@ -1692,7 +1692,7 @@ impl World {
                         flags: ModFlags::SILENCED
                             .and(ModFlags::MUTED)
                             .and(ModFlags::DISARMED)
-                            .and(ModFlags::TAUNTED),
+                            .and(ModFlags::PHASED),
                         stackable: true,
                     },
                     Some(w.caster),

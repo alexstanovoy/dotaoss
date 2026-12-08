@@ -1240,3 +1240,48 @@ fn hurricane_pike_on_bkb_enemy_pushes_caster_only() {
         .has_effect(EffectId::HURRICANE_PIKE_RANGE)
         .assert_true();
 }
+
+#[test]
+fn cyclone_status_flags_stunned_not_muted() {
+    let (mut s, [axe, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(15)
+            .item("item_cyclone")
+            .disarmed(),
+        Seat::dire(HeroId::SVEN).east(600).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(axe).use_item_on("item_cyclone", axe);
+    s.advance(secs(0.5));
+
+    s.observe(axe).invulnerable.assert_true();
+    s.observe(axe).phased.assert_true();
+    s.observe(axe).stunned.assert_true();
+    s.observe(axe).muted.assert_false();
+}
+
+#[test]
+fn wind_waker_status_flags_stunned_not_silenced_muted_disarmed() {
+    let (mut s, [dk, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT)
+            .level(15)
+            .item("item_wind_waker"),
+        Seat::dire(HeroId::SVEN).east(600).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(dk).use_item_on("item_wind_waker", dk);
+    s.advance(secs(0.5));
+
+    s.observe(dk).invulnerable.assert_true();
+    s.observe(dk).phased.assert_true();
+    s.observe(dk).stunned.assert_true();
+    s.observe(dk).muted.assert_false();
+    s.observe(dk).silenced.assert_false();
+    s.observe(dk).disarmed.assert_false();
+}

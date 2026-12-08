@@ -275,7 +275,10 @@ impl World {
                 self.target.remove(entity);
                 continue;
             }
-            if let Some(taunter) = self.taunted_by(entity) {
+            if let Some(taunter) = self
+                .taunted_by(entity)
+                .or_else(|| self.duel_opponent(entity))
+            {
                 self.set_target(entity, taunter);
                 continue;
             }

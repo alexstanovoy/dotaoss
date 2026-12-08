@@ -266,6 +266,7 @@ fn true_sight_and_a_revealing_effect_cannot_disclose_disguise() {
                 level: 0,
                 bites: 3,
                 channel_ms: 1000,
+                pulling: false,
             },
             90,
         );

@@ -627,6 +627,9 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// removal, Hex base move speed preserving flat bonuses, and item debuff potency merge) re-pin
 /// all seven seeds; `demo` seed 3 keeps every world checkpoint bit-for-bit identical and
 /// `solo_mid` seeds 5–6 keep every mid-match checkpoint bit-for-bit identical.
+/// Dota 7.42a live-verified status-flag alignment (Cyclone `STUNNED`, Fear `SILENCED|MUTED|DISARMED`,
+/// Dismember `PHASED` while pulling) moves only the encoded stream digests of `demo` seed 3 from
+/// tick 13500 onward; all 12 world hashes of seed 3 and all other six seeds remain bit-identical.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -684,12 +687,12 @@ const PINS: [Pinned; 7] = [
             (9000, 0x280b_cdba_721b_75b9, 0x8e80_301f_9779_5a09),
             (10500, 0xcf9f_d451_1fba_c6a9, 0x06f0_017a_d437_f770),
             (12000, 0x6f1d_8596_0075_a614, 0x6abc_cd19_1e38_fce9),
-            (13500, 0x0f0c_c143_e4c7_dadc, 0x22ec_13bb_b942_2c9c),
-            (15000, 0xfee3_25b7_28d9_f842, 0xc2af_789f_8062_f1fb),
-            (16500, 0xa39d_d81f_0ec8_95c8, 0xb0ba_0c42_5f35_52cb),
-            (18000, 0x7a18_9ba5_d299_fa2d, 0x0c09_355f_cace_780d),
+            (13500, 0x0f0c_c143_e4c7_dadc, 0x3921_9bf5_e44a_416e),
+            (15000, 0xfee3_25b7_28d9_f842, 0xfae6_f5a7_f510_c2b1),
+            (16500, 0xa39d_d81f_0ec8_95c8, 0x7ee6_ee9a_6a54_58b1),
+            (18000, 0x7a18_9ba5_d299_fa2d, 0x0fbb_5161_611c_8867),
         ],
-        last: 0x4386_8d53_f98e_8eed,
+        last: 0x2e0d_7811_80e3_e4fd,
     },
     Pinned {
         map: MapId(1),

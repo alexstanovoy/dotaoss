@@ -414,3 +414,24 @@ fn dark_willow_pixie_dust_empowers_inside_ringmaster_escape_act() {
         .until_effect(d, Ef::RINGMASTER_ESCAPE_ACT);
     assert_eq!(s.view(d).hp_regen, realm);
 }
+
+#[test]
+fn dark_willow_terrorize_sets_silenced_muted_disarmed() {
+    let (mut s, [dw, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(18)
+            .learn(Ab::TERRORIZE, 3)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(240).level(15),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(dw).cast_on(Ab::TERRORIZE, arena_east(240));
+    s.advance(secs(1.6));
+
+    s.observe(axe).silenced.assert_true();
+    s.observe(axe).muted.assert_true();
+    s.observe(axe).disarmed.assert_true();
+}

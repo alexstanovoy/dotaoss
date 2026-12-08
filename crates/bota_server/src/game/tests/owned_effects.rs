@@ -508,8 +508,8 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
-            // Ice Vortex no longer drags enemies in Dota 7.42a.
-            0xefe5_8f78_9e95_ac1b,
+            // Ice Vortex no longer drags enemies and pulses every 1.0s (30 ticks) in Dota 7.42a.
+            0x89c0_7c42_664b_5326,
         ),
         (HeroId::SVEN, None, 0x51fa_0b39_99ef_15c9),
     ];

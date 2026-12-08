@@ -441,3 +441,23 @@ fn batrider_flaming_lasso_grabs_enemy_during_force_staff_push() {
     s.advance(ms(400));
     s.expect_effect(axe, Ef::FLAMING_LASSO);
 }
+
+#[test]
+fn batrider_flaming_lasso_sets_stunned_and_phased() {
+    let (mut s, [bat, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(18)
+            .learn(Ab::FLAMING_LASSO, 3)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(140).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(bat).cast_on(Ab::FLAMING_LASSO, axe);
+    s.advance(secs(0.5));
+
+    s.observe(axe).stunned.assert_true();
+    s.observe(axe).phased.assert_true();
+}

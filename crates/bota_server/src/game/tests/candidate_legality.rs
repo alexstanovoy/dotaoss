@@ -547,7 +547,7 @@ fn self_cyclone(world: &mut World, hero: Entity, bits: u64) {
         movable_speed,
         def.cast_range
     ));
-    assert!(world.muted(hero));
+    assert!(world.held(hero));
 }
 
 fn fill_queue(world: &mut World, hero: Entity, point: Vec2) {

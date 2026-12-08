@@ -461,3 +461,22 @@ fn primal_beast_colossal_grants_percentage_aoe_not_flat() {
         "Colossal must scale Uproar radius by +% to hit at 1040u (H2-230)"
     );
 }
+
+#[test]
+fn primal_beast_onslaught_sets_disarmed_and_phased() {
+    let (mut s, [pb, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(18)
+            .learn(Ab::ONSLAUGHT, 4),
+        Seat::dire(HeroId::AXE).east(600).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(pb).cast_on(Ab::ONSLAUGHT, arena_east(600));
+    s.advance(secs(0.5));
+
+    s.observe(pb).disarmed.assert_true();
+    s.observe(pb).phased.assert_true();
+}

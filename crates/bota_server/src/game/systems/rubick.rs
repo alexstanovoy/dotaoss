@@ -17,14 +17,19 @@ use crate::game::{
 };
 
 const fn telekinesis_stun(effect: Ef) -> ModifierKind {
-    ModifierKind::state(effect, ModFlags::STUNNED)
+    ModifierKind::state(effect, ModFlags::STUNNED.and(ModFlags::PHASED))
 }
 
 /// An enemy aloft is stunned; a thrown ally or caster only stays put and cannot attack, so it
 /// may still pick its landing.
 const fn held_aloft(friendly: bool) -> ModifierKind {
     if friendly {
-        ModifierKind::state(Ef::TELEKINESIS, ModFlags::ROOTED.and(ModFlags::DISARMED))
+        ModifierKind::state(
+            Ef::TELEKINESIS,
+            ModFlags::ROOTED
+                .and(ModFlags::DISARMED)
+                .and(ModFlags::PHASED),
+        )
     } else {
         telekinesis_stun(Ef::TELEKINESIS)
     }

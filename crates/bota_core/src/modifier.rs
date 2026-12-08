@@ -431,6 +431,7 @@ macro_rules! with_modifier_kinds {
                 level: u8,
                 bites: u8,
                 channel_ms: u16,
+                pulling: bool,
             },
             23 =>
             /// Takes `amount` off every blow that reaches it (Pudge's Meat Shield).
@@ -1806,13 +1807,15 @@ impl ModifierKind {
         match self {
             ModifierKind::HookFollowthrough
             | ModifierKind::Hexed { .. }
-            | ModifierKind::Cyclone { .. }
+            | ModifierKind::Feared
             | ModifierKind::Control {
                 control: Control::Mute | Control::Hex,
                 ..
             } => true,
             ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
-                flags.has(ModFlags::MUTED) || flags.has(ModFlags::HEXED)
+                flags.has(ModFlags::MUTED)
+                    || flags.has(ModFlags::HEXED)
+                    || flags.has(ModFlags::FEARED)
             }
             _ => false,
         }
@@ -1887,6 +1890,7 @@ impl ModifierKind {
             }
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
+            | ModifierKind::Cyclone { .. }
             | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::RavageStun { .. }
             | ModifierKind::HookFollowthrough
@@ -1896,12 +1900,8 @@ impl ModifierKind {
             | ModifierKind::ReapersScythe { .. }
             | ModifierKind::DeathSeekerHide
             | ModifierKind::ViperNoseDive => kind == Control::Stun,
-            ModifierKind::Cyclone { movable_speed, .. } => {
-                if movable_speed > 0 {
-                    matches!(kind, Control::Silence | Control::Disarm)
-                } else {
-                    kind == Control::Stun
-                }
+            ModifierKind::Feared => {
+                matches!(kind, Control::Silence | Control::Disarm | Control::Mute)
             }
             ModifierKind::Hexed { .. } => matches!(kind, Control::Silence | Control::Disarm),
             ModifierKind::SmokeScreen { .. } => kind == Control::Silence,
@@ -1922,10 +1922,22 @@ impl ModifierKind {
                 match kind {
                     Control::Stun => flags.has(ModFlags::STUNNED),
                     Control::Root => flags.has(ModFlags::ROOTED),
-                    Control::Silence => flags.has(ModFlags::SILENCED) || flags.has(ModFlags::HEXED),
-                    Control::Disarm => flags.has(ModFlags::DISARMED) || flags.has(ModFlags::HEXED),
+                    Control::Silence => {
+                        flags.has(ModFlags::SILENCED)
+                            || flags.has(ModFlags::HEXED)
+                            || flags.has(ModFlags::FEARED)
+                    }
+                    Control::Disarm => {
+                        flags.has(ModFlags::DISARMED)
+                            || flags.has(ModFlags::HEXED)
+                            || flags.has(ModFlags::FEARED)
+                    }
                     Control::Break => flags.has(ModFlags::BROKEN),
-                    Control::Mute => flags.has(ModFlags::MUTED) || flags.has(ModFlags::HEXED),
+                    Control::Mute => {
+                        flags.has(ModFlags::MUTED)
+                            || flags.has(ModFlags::HEXED)
+                            || flags.has(ModFlags::FEARED)
+                    }
                     Control::Hex => flags.has(ModFlags::HEXED),
                     Control::Ethereal => flags.has(ModFlags::ETHEREAL),
                 }
@@ -1962,6 +1974,7 @@ impl ModifierKind {
             }
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
+            | ModifierKind::Cyclone { .. }
             | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::ReapersScythe { .. }
             | ModifierKind::RavageStun { .. }

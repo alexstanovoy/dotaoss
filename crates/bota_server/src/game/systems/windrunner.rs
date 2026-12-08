@@ -459,7 +459,7 @@ impl World {
                     evasion_pct: evasion,
                     ..StatDelta::ZERO
                 },
-                ModFlags::PHASED.and(ModFlags::UNDISPELLABLE.when(undispellable)),
+                ModFlags::UNDISPELLABLE.when(undispellable),
             ),
             Some(caster),
             Ab::WINDRUN,

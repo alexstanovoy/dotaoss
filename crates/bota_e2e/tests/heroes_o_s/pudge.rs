@@ -1386,3 +1386,27 @@ fn pudge_shard_dismember_cannot_swallow_allied_hero() {
     s.advance(secs(0.5));
     s.expect_no_effect(axe, Ef::PUDGE_SWALLOW_HIDE);
 }
+
+#[test]
+fn pudge_dismember_sets_phased_while_pulling() {
+    let (mut s, [pudge, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE)
+            .at(Vec2::from_ints(11_500, 2_500))
+            .level(18)
+            .learn(Ab::DISMEMBER, 3)
+            .disarmed(),
+        Seat::dire(HeroId::AXE)
+            .at(Vec2::from_ints(11_760, 2_500))
+            .level(15)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(pudge).cast_on(Ab::DISMEMBER, axe);
+    s.advance(secs(1.1));
+
+    s.observe(axe).stunned.assert_true();
+    s.observe(axe).phased.assert_true();
+}

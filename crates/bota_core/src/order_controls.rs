@@ -41,6 +41,8 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         | Ef::WILL_O_WISP
         | Ef::WUKONGS_COMMAND_SOLDIER
         | Ef::RINGMASTER_ESCAPE_ACT
+        | Ef::SUPERNOVA_HIDING
+        | Ef::RAPTOR_DANCE
         | Ef::MUTED => ModFlags::MUTED,
         Ef::DUEL | Ef::RINGMASTER_WHEEL_MESMERIZE => ModFlags::TAUNTED.and(ModFlags::MUTED),
         Ef::BERSERKERS_CALL | Ef::HUSKAR_LIFE_BREAK_TAUNT | Ef::WINTERS_CURSE_TAUNT => {
@@ -52,15 +54,13 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         | Ef::DARK_WILLOW_FEAR
         | Ef::DEAD_SHOT_FEAR
         | Ef::RINGMASTER_WHIP_FEAR
-        | Ef::LONE_DRUID_SAVAGE_ROAR_FEAR => ModFlags::FEARED,
+        | Ef::LONE_DRUID_SAVAGE_ROAR_FEAR => ModFlags::FEARED.and(ModFlags::MUTED),
         Ef::COLD_FEET | Ef::POUNCE_LEASH | Ef::DREAM_COIL | Ef::SOULBIND => ModFlags::LEASHED,
-        // Tornado's lift is a cyclone, as Eul's is.
-        Ef::HOOK_FOLLOWTHROUGH | Ef::INVOKER_TORNADO | Ef::LONE_DRUID_STORED_SPIRIT => {
+        Ef::HOOK_FOLLOWTHROUGH | Ef::LONE_DRUID_STORED_SPIRIT => {
             ModFlags::STUNNED.and(ModFlags::MUTED)
         }
-        Ef::HOOKSHOT => ModFlags::STUNNED,
-        // The Storm Brewling's Cyclone lifts its target as the item's does.
-        Ef::STORM_CYCLONE => ModFlags::MUTED.and(ModFlags::STUNNED),
+        // Tornado's and Storm Brewling's Cyclone lift their target as Eul's does (stunned, not muted).
+        Ef::HOOKSHOT | Ef::INVOKER_TORNADO | Ef::STORM_CYCLONE => ModFlags::STUNNED,
         _ => ModFlags::NONE,
     }
 }
@@ -73,7 +73,7 @@ const ITEM_CONTROLS: [ModFlags; EFFECT_COUNT] = {
         if !def.retired {
             if let UseSpec::Cyclone { ally_castable, .. } = def.effect {
                 let effect = cyclone_effect(ally_castable).0 as usize;
-                flags[effect] = flags[effect].and(ModFlags::MUTED.and(ModFlags::STUNNED));
+                flags[effect] = flags[effect].and(ModFlags::STUNNED);
             }
             let mut count = 0;
             while count < def.modifiers.len() {

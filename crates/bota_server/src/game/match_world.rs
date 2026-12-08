@@ -1145,7 +1145,7 @@ impl World {
         );
         let action = Act::of(order);
         let taunt = ActionControl {
-            taunted: self.taunted(unit) && !ignores_taunt,
+            taunted: self.command_locked(unit) && !ignores_taunt,
             ..ActionControl::default()
         };
         if !taunt.allows(action) {

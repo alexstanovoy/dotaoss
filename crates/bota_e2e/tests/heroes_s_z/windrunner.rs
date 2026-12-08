@@ -484,3 +484,22 @@ fn windrunner_tailwind_grants_on_powershot_release_not_channel_start() {
         .move_speed
         .assert_eq(Fixed::from_ratio(38475, 100));
 }
+
+#[test]
+fn windrunner_windrun_does_not_set_phased() {
+    let (mut s, [wr, _foe]) = TestServer::arena([
+        Seat::rad(Hero::WINDRUNNER)
+            .level(15)
+            .learn(Ab::WINDRUN, 4)
+            .disarmed(),
+        Seat::dire(Hero::AXE).east(500).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(wr).cast(Ab::WINDRUN);
+    s.advance(secs(0.5));
+
+    s.observe(wr).phased.assert_false();
+}

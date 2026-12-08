@@ -150,10 +150,18 @@ impl World {
         let bites = self
             .talented(caster, rules::DISMEMBER_BITES_VALUE, level)
             .trunc();
+        let limit = rules::units(rules::DISMEMBER_PULL_LIMIT);
+        let pulling = !self.stats.get(on).is_some_and(|s| s.forced_move_immune)
+            && !self.push.get(on).is_some_and(|p| p.carries())
+            && self
+                .pos(caster)
+                .zip(self.pos(on))
+                .is_some_and(|(me, them)| !them.within(me, limit));
         let held = ModifierKind::Dismembered {
             level: level as u8,
             bites: u8::try_from(bites).expect("a dismember bites a handful of times"),
             channel_ms: u16::try_from(channel.0).expect("a dismember holds for seconds"),
+            pulling,
         };
         self.put_modifier(
             on,
@@ -241,19 +249,40 @@ impl World {
         );
     }
 
+    fn set_dismember_pulling(&mut self, caster: Entity, on: Entity, pulling: bool) {
+        let mut changed = false;
+        if let Some(mods) = self.modifiers.get_mut_untracked(on) {
+            for held in &mut mods.0 {
+                if held.source == Some(caster)
+                    && let ModifierKind::Dismembered { pulling: flag, .. } = &mut held.kind
+                    && *flag != pulling
+                {
+                    *flag = pulling;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.ensure_stats(on);
+        }
+    }
+
     /// Pulls what a dismember holds towards its holder, no nearer than
     /// [`rules::DISMEMBER_PULL_LIMIT`] between their centers.
     fn dismember_pulls(&mut self, caster: Entity, on: Entity) {
         if self.stats.get(on).is_some_and(|s| s.forced_move_immune)
             || self.push.get(on).is_some_and(|p| p.carries())
         {
+            self.set_dismember_pulling(caster, on, false);
             return;
         }
         let (Some(me), Some(them)) = (self.pos(caster), self.pos(on)) else {
+            self.set_dismember_pulling(caster, on, false);
             return;
         };
         let limit = rules::units(rules::DISMEMBER_PULL_LIMIT);
         if them.within(me, limit) {
+            self.set_dismember_pulling(caster, on, false);
             return;
         }
         let mut next = move_towards(
@@ -268,6 +297,7 @@ impl World {
             transform.step_to(next);
         }
         self.forget_walk(on);
+        self.set_dismember_pulling(caster, on, !next.within(me, limit));
     }
 
     /// Puts a meat shield on its caster for the level's time, blocking what
@@ -339,6 +369,7 @@ impl World {
                 level: 0,
                 bites: 0,
                 channel_ms: 0,
+                pulling: false,
             };
             self.take_modifier(on, any, Some(caster));
             if let Some(from) = self.pos(on)

@@ -194,11 +194,17 @@ impl World {
                 return true;
             }
             dance.slashing = true;
-            let immune = kez_debuff(Ef::RAPTOR_DANCE, StatDelta::ZERO, ModFlags::DEBUFF_IMMUNE);
+            let dance_state = kez_debuff(
+                Ef::RAPTOR_DANCE,
+                StatDelta::ZERO,
+                ModFlags::SILENCED
+                    .and(ModFlags::MUTED)
+                    .and(ModFlags::DISARMED),
+            );
             let lasts = Some(dance.interval + 1);
             self.apply_ability_mod(
                 dance.owner,
-                immune,
+                dance_state,
                 Some(dance.owner),
                 Ab::RAPTOR_DANCE,
                 lasts,

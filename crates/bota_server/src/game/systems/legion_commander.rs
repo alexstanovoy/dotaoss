@@ -32,6 +32,20 @@ impl World {
             .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::DUEL))
     }
 
+    /// The living, targetable opponent `unit` is locked in a Duel with, if any.
+    pub(crate) fn duel_opponent(&self, unit: Entity) -> Option<Entity> {
+        self.modifiers.get(unit)?.active().find_map(|held| {
+            if held.kind.effect_id() != Ef::DUEL {
+                return None;
+            }
+            held.source.filter(|&opponent| {
+                self.alive(opponent)
+                    && !self.is_out_of_world(opponent)
+                    && !self.stats.get(opponent).is_some_and(|s| s.invulnerable)
+            })
+        })
+    }
+
     /// Whether `unit` is silenced by any active source other than Duel itself.
     pub(crate) fn silenced_outside_duel(&self, unit: Entity) -> bool {
         let immune = self.is_debuff_immune(unit);
@@ -562,8 +576,8 @@ impl World {
             .lv_ticks(caster, &LEGION_COMMANDER_DUEL_V.duration, lvl)
             .max(1);
         let reward = self.lv_int(caster, &LEGION_COMMANDER_DUEL_V.reward_damage, lvl);
-        let caster_flags = ModFlags::TAUNTED.and(ModFlags::MUTED);
-        let target_flags = caster_flags.and(ModFlags::SILENCED);
+        let caster_flags = ModFlags::MUTED.and(ModFlags::PHASED);
+        let target_flags = caster_flags.and(ModFlags::TAUNTED).and(ModFlags::SILENCED);
         let duel = |opponent: Entity, flags: ModFlags| {
             Modifier::new(
                 Mk::state(Ef::DUEL, flags),

@@ -143,6 +143,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             level: 0,
             bites: 6,
             channel_ms: 2750,
+            pulling: false,
         },
         ModifierKind::Swallowed { lock_ticks: 0 },
         ModifierKind::MeatShield { amount: 8 },

@@ -342,3 +342,44 @@ fn phoenix_scepter_supernova_ally_cast_range_is_450() {
     };
     assert!(cast_at(490) && !cast_at(510));
 }
+
+#[test]
+fn phoenix_sun_ray_sets_disarmed_phased_and_zero_ms() {
+    let (mut s, [phx, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX).level(18).learn(Ab::SUN_RAY, 4),
+        Seat::dire(HeroId::AXE).east(500).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(phx).cast_on(Ab::SUN_RAY, arena_east(500));
+    s.advance(secs(0.5));
+
+    s.observe(phx).disarmed.assert_true();
+    s.observe(phx).phased.assert_true();
+    s.observe(phx).move_speed.assert_eq(Fixed::ZERO);
+}
+
+#[test]
+fn phoenix_supernova_status_flags_not_debuff_immune_or_ethereal() {
+    let (mut s, [phx, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX).level(18).learn(Ab::SUPERNOVA, 3),
+        Seat::dire(HeroId::AXE).east(500).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(phx).cast(Ab::SUPERNOVA);
+    s.advance(secs(0.5));
+
+    s.observe(phx).invulnerable.assert_true();
+    s.observe(phx).invisible.assert_true();
+    s.observe(phx).phased.assert_true();
+    s.observe(phx).muted.assert_true();
+    s.observe(phx).rooted.assert_true();
+    s.observe(phx).disarmed.assert_true();
+    s.observe(phx).debuff_immune.assert_false();
+    s.observe(phx).ethereal.assert_false();
+}

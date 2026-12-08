@@ -467,7 +467,7 @@ impl World {
                 caster,
                 victim,
                 Ef::FLAMING_LASSO,
-                ModFlags::STUNNED,
+                ModFlags::STUNNED.and(ModFlags::PHASED),
                 duration,
             );
         }

@@ -770,9 +770,9 @@ fn effective_controls_lion_hex_and_euls_cyclone() {
         let u = s.seen_hero(viewer, foe);
         assert_eq!(
             u.effect(Ef::CYCLONE).unwrap().effective_controls,
-            Sf::STUNNED | Sf::MUTED
+            Sf::STUNNED
         );
-        assert_eq!(u.statuses.bits & Sf::CONTROLS, Sf::MUTED);
+        assert_eq!(u.statuses.bits & Sf::CONTROLS, Sf::STUNNED);
     }
 }
 

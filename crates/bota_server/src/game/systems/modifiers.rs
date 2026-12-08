@@ -72,6 +72,17 @@ fn is_hard_disable_kind(kind: ModifierKind) -> bool {
         )
 }
 
+/// Whether `kind` explicitly sets the Dota `MODIFIER_STATE_TAUNTED` flag (as opposed to Duel on
+/// its caster or Ringmaster's Wheel mesmerize, which force actions/movement without `TAUNTED`).
+pub(crate) fn kind_taunts(kind: ModifierKind) -> bool {
+    matches!(kind, ModifierKind::Taunted { .. })
+        || matches!(
+            kind,
+            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                if flags.has(bota_core::ModFlags::TAUNTED)
+        )
+}
+
 fn scale_dot_period(interval: u16, base_ticks: u32, new_ticks: u32) -> u16 {
     ((u64::from(interval) * u64::from(new_ticks)) / u64::from(base_ticks).max(1))
         .clamp(1, u64::from(u16::MAX)) as u16
@@ -1069,6 +1080,29 @@ impl World {
         self.held_without_push(entity) || self.push.get(entity).is_some_and(|push| push.carries())
     }
 
+    fn has_hookshot_grip(&self, entity: Entity) -> bool {
+        self.wears_effect(entity, bota_proto::EffectId::HOOKSHOT)
+    }
+
+    /// Whether `entity` is held in a way that also stops walking (every stun/push/grip except a
+    /// self-cast movable Cyclone such as Wind Waker, which carries `StatusFlags::STUNNED` while
+    /// allowing movement at its `movable_speed`).
+    pub(crate) fn held_cannot_walk(&self, entity: Entity) -> bool {
+        if self.push.get(entity).is_some_and(|push| push.carries())
+            || self.has_hookshot_grip(entity)
+            || self.landing_hold.binary_search(&entity).is_ok()
+        {
+            return true;
+        }
+        self.working_modifiers(entity).any(|held| {
+            held.kind.controls(bota_core::Control::Stun)
+                && !matches!(
+                    held.kind,
+                    ModifierKind::Cyclone { movable_speed, .. } if movable_speed > 0
+                )
+        })
+    }
+
     pub(super) fn channel_held(&self, entity: Entity) -> bool {
         self.held_without_push(entity)
             || self
@@ -1079,7 +1113,7 @@ impl World {
 
     fn held_without_push(&self, entity: Entity) -> bool {
         self.controlled(entity, bota_core::Control::Stun)
-            || self.wears_effect(entity, bota_proto::EffectId::HOOKSHOT)
+            || self.has_hookshot_grip(entity)
             || self.landing_hold.binary_search(&entity).is_ok()
     }
 
@@ -1206,8 +1240,13 @@ impl World {
             .find_map(|held| self.taunt_source(held, immune))
     }
 
+    pub(crate) fn kind_taunts(kind: ModifierKind) -> bool {
+        kind_taunts(kind)
+    }
+
     pub(crate) fn taunt_source(&self, held: &Modifier, immune: bool) -> Option<Entity> {
         if !bota_core::control::is_taunt_effect(held.kind.effect_id())
+            || !kind_taunts(held.kind)
             || crate::game::modifier_suppressed_by_immunity(held, immune)
         {
             return None;
@@ -2528,6 +2567,7 @@ impl World {
                         level,
                         bites,
                         channel_ms,
+                        ..
                     } => {
                         // The bites share the channel as long as it holds: a
                         // channel status resistance shortened, shortened alike.

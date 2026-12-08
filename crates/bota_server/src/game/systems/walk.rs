@@ -476,7 +476,7 @@ impl World {
                 .and_then(|pending| self.cast_spot(entity, pending));
             return aim.map_or(Goal::Stand, Goal::Face);
         }
-        if self.held(entity)
+        if self.held_cannot_walk(entity)
             || self.armageddon_owns_movement(entity)
             || self.is_swallowed(entity)
             || self.is_charging_of_darkness(entity)
@@ -489,6 +489,7 @@ impl World {
             || self.is_onslaught_active(entity)
             || self.is_cart_passenger(entity)
             || self.is_timber_chaining(entity)
+            || self.is_hoodwink_sharpshooting(entity)
         {
             return Goal::Stand;
         }
@@ -505,7 +506,10 @@ impl World {
                 Goal::Walk(pos, rules::units(24))
             };
         }
-        if let Some(taunter) = self.taunted_by(entity) {
+        if let Some(taunter) = self
+            .taunted_by(entity)
+            .or_else(|| self.duel_opponent(entity))
+        {
             return match self.pos(taunter) {
                 Some(pos) if self.rooted(entity) => Goal::Face(pos),
                 Some(pos) => Goal::Walk(pos, self.attack_reach(entity, taunter)),

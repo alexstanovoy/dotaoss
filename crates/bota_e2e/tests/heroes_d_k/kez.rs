@@ -695,7 +695,10 @@ fn kez_raptor_dance_invuln_no_spell_amp_and_landed_damage_heal() {
         s.advance(ms(250));
         s.expect_no_status(kez, StatusFlags::INVULNERABLE);
         s.wait_effect(kez, Ef::RAPTOR_DANCE);
-        s.expect_status(kez, StatusFlags::DEBUFF_IMMUNE);
+        s.expect_no_status(kez, StatusFlags::DEBUFF_IMMUNE);
+        s.expect_status(kez, StatusFlags::SILENCED);
+        s.expect_status(kez, StatusFlags::MUTED);
+        s.expect_status(kez, StatusFlags::DISARMED);
         s.wait_effect_end(kez, Ef::RAPTOR_DANCE);
         (
             s.ability_damage_since(kez, mark, Ab::RAPTOR_DANCE, foe),
@@ -1163,4 +1166,23 @@ fn kez_grappling_claw_disarmed_pulls_and_slows_without_landing_attack() {
     // Disarmed Kez still pulls in and applies Grappling Claw slow, but skips the landing attack.
     s.observe(axe).move_speed.assert_eq(Fixed::from_int(100));
     (hp_before - s.observe(axe).hp).assert_eq(0);
+}
+
+#[test]
+fn kez_raptor_dance_sets_silenced_muted_disarmed_not_debuff_immune() {
+    let (mut s, [kez, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ).level(20).learn(Ab::RAPTOR_DANCE, 3),
+        Seat::dire(HeroId::AXE).east(220).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(kez).cast(Ab::RAPTOR_DANCE);
+    s.advance(secs(1.2));
+
+    s.observe(kez).debuff_immune.assert_false();
+    s.observe(kez).silenced.assert_true();
+    s.observe(kez).muted.assert_true();
+    s.observe(kez).disarmed.assert_true();
 }

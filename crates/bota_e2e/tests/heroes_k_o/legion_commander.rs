@@ -249,13 +249,15 @@ fn duel_taunt_overwhelming_odds_l25_flat_cd_sr_sync_and_linkens() {
             .held(),
     ]);
 
-    // Duel pierces BKB and taunts both; Overwhelming Odds IS castable during Duel.
+    // Duel pierces BKB, phases both, and taunts the challenged foe; Overwhelming Odds IS castable during Duel.
     s.activate_bkb(foe);
     s.hero(lc)
         .cast_on(Ab::DUEL, foe)
         .until_effect(foe, Ef::DUEL);
-    s.expect_status(lc, Sf::TAUNTED);
+    s.expect_no_status(lc, Sf::TAUNTED);
+    s.expect_status(lc, Sf::PHASED);
     s.expect_status(foe, Sf::TAUNTED);
+    s.expect_status(foe, Sf::PHASED);
     s.hero(lc)
         .cast(Ab::OVERWHELMING_ODDS)
         .until_effect(lc, Ef::OVERWHELMING_ODDS);
@@ -490,4 +492,29 @@ fn legion_commander_outfight_them_buffs_only_casting_hero() {
         .until_effect(sven, Ef::OUTFIGHT_THEM_BUFF);
     s.expect_no_effect(lc, Ef::OUTFIGHT_THEM_BUFF);
     s.expect_no_effect(lion, Ef::OUTFIGHT_THEM_BUFF);
+}
+
+#[test]
+fn legion_commander_duel_status_flags_caster_and_target() {
+    let (mut s, [lc, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(18)
+            .learn(Ab::DUEL, 3)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(180).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(lc).cast_on(Ab::DUEL, axe);
+    s.advance(secs(0.5));
+
+    s.observe(lc).phased.assert_true();
+    s.observe(axe).phased.assert_true();
+    s.observe(lc).taunted.assert_false();
+    s.observe(axe).taunted.assert_true();
+    s.observe(lc).muted.assert_true();
+    s.observe(axe).muted.assert_true();
+    s.observe(axe).silenced.assert_true();
 }

@@ -233,8 +233,9 @@ fn wheel_of_wonder_skips_bkb_then_mesmerizes_after_expiry() {
     let before_x = s.view(foe).pos.x;
     s.wait_until(secs(3.5), "Wheel mesmerizes foe once BKB expires", |s| {
         s.view(foe).has_effect(Ef::RINGMASTER_WHEEL_MESMERIZE)
-            && s.view(foe).has_status(StatusFlags::TAUNTED)
+            && s.view(foe).has_status(StatusFlags::PHASED)
     });
+    s.expect_no_status(foe, StatusFlags::TAUNTED);
     s.advance(ms(500));
     assert!(s.view(foe).pos.x > before_x);
 }
@@ -396,4 +397,32 @@ fn ringmaster_the_box_is_removable_by_basic_enemy_dispel() {
     s.hero(oracle).stop();
     s.wait_effect_end(axe, Ef::RINGMASTER_ESCAPE_ACT);
     s.expect_no_effect(axe, Ef::RINGMASTER_ESCAPE_ACT);
+}
+
+#[test]
+fn ringmaster_wheel_mesmerize_sets_phased_not_taunted() {
+    let origin = bota_proto::Vec2::from_ints(11_500, 2_500);
+    let wheel_pos = bota_proto::Vec2::from_ints(12_250, 2_500);
+    let axe_pos = bota_proto::Vec2::from_ints(12_250, 2_720);
+    let (mut s, [rm, axe]) = bota_testkit::TestServer::arena([
+        Seat::rad(HeroId::RINGMASTER)
+            .at(origin)
+            .level(18)
+            .learn(Ab::WHEEL_OF_WONDER, 3)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).at(axe_pos).level(15),
+    ])
+    .passive()
+    .build();
+
+    s.hero(axe).face_toward(wheel_pos);
+    s.advance(secs(0.2));
+    s.hero(rm).cast_on(Ab::WHEEL_OF_WONDER, wheel_pos);
+    s.advance(secs(1.8));
+
+    s.observe(axe).silenced.assert_true();
+    s.observe(axe).muted.assert_true();
+    s.observe(axe).disarmed.assert_true();
+    s.observe(axe).phased.assert_true();
+    s.observe(axe).taunted.assert_false();
 }

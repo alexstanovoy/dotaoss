@@ -574,7 +574,12 @@ impl World {
         for &victim in &inner {
             self.apply_ability_stat_mod(
                 victim,
-                Mk::state(Ef::ENIGMA_BLACK_HOLE, ModFlags::STUNNED),
+                Mk::state(
+                    Ef::ENIGMA_BLACK_HOLE,
+                    ModFlags::STUNNED
+                        .and(ModFlags::SILENCED)
+                        .and(ModFlags::PHASED),
+                ),
                 Some(bh.caster),
                 Ab::BLACK_HOLE,
                 Some(2),

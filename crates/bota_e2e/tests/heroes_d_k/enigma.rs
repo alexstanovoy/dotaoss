@@ -570,3 +570,24 @@ fn enigma_black_hole_deals_damage_at_1s_intervals() {
     s.advance(secs(0.7));
     (hp_before - s.observe(axe).hp).assert_eq(179);
 }
+
+#[test]
+fn enigma_black_hole_sets_stunned_silenced_phased() {
+    let (mut s, [enigma, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA)
+            .level(18)
+            .learn(Ab::BLACK_HOLE, 3)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(220).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(enigma).cast_on(Ab::BLACK_HOLE, arena_east(220));
+    s.advance(secs(0.6));
+
+    s.observe(axe).stunned.assert_true();
+    s.observe(axe).silenced.assert_true();
+    s.observe(axe).phased.assert_true();
+}

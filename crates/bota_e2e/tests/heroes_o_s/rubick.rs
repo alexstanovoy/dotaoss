@@ -984,3 +984,23 @@ fn rubick_stolen_spell_amp_talent_amplifies_stolen_lucent_beam() {
     let (without, with) = (measure(false), measure(true));
     assert!(without > 150 && (with - without * 130 / 100).abs() <= 5);
 }
+
+#[test]
+fn rubick_telekinesis_sets_stunned_and_phased() {
+    let (mut s, [rubick, axe]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(18)
+            .learn(Ab::TELEKINESIS, 4)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(260).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(rubick).cast_on(Ab::TELEKINESIS, axe);
+    s.advance(secs(0.5));
+
+    s.observe(axe).stunned.assert_true();
+    s.observe(axe).phased.assert_true();
+}

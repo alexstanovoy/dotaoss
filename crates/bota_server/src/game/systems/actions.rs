@@ -1433,7 +1433,7 @@ impl World {
     ) -> bool {
         if action.attack_cooldown > 0
             || self.disarmed(entity)
-            || self.taunted(entity)
+            || self.command_locked(entity)
             || self.unleash_recovering(entity)
             || self.dash_bars_swings(entity)
             || self.cast_out_of_reach(entity)
@@ -1681,7 +1681,7 @@ impl World {
             || (self.is_tidebringer_cast(entity, pending) && !self.attack_ready(entity))
             || (self.held(entity) && !self_smash)
             || self.feared(entity)
-            || (self.taunted(entity) && !oo_in_duel)
+            || (self.command_locked(entity) && !oo_in_duel)
     }
 
     fn try_pending(&mut self, entity: Entity) -> bool {
@@ -1840,7 +1840,15 @@ impl World {
         {
             return;
         }
-        if ignores_disable || (!self.taunted(entity) && !self.held(entity) && !self.feared(entity))
+        let oo_in_duel = matches!(
+            immediate,
+            PendingCast::Ability { slot, .. }
+                if self.can_cast_overwhelming_odds_in_duel(entity, self.ability_in(entity, slot))
+        );
+        if ignores_disable
+            || ((!self.command_locked(entity) || oo_in_duel)
+                && !self.held(entity)
+                && !self.feared(entity))
         {
             self.begin(entity, immediate);
         }

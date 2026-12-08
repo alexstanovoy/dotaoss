@@ -11,10 +11,7 @@ use crate::{ABILITIES, Control, effect_def};
 fn control_catalogue_covers_items_and_caster_modifiers() {
     for item in ITEMS.iter().filter(|item| !item.retired) {
         if let UseSpec::Cyclone { ally_castable, .. } = item.effect {
-            assert_controls(
-                cyclone_effect(ally_castable),
-                ModFlags::MUTED.and(ModFlags::STUNNED),
-            );
+            assert_controls(cyclone_effect(ally_castable), ModFlags::STUNNED);
         }
         for template in item.modifiers {
             if template.hex_movespeed.is_some() {
@@ -67,7 +64,7 @@ const SOURCES: &[ControlSource] = control_sources! {
     "components/slark.rs" => PounceLeash 1, POUNCE_LEASH: F::LEASHED;
     "systems/ancient_apparition.rs" => ColdFeet 1, COLD_FEET: F::LEASHED;
     "systems/axe.rs" => apply_taunt 1, BERSERKERS_CALL: F::TAUNTED;
-    "systems/brewlings.rs" => Cyclone 1, STORM_CYCLONE: F::MUTED.and(F::STUNNED);
+    "systems/brewlings.rs" => Cyclone 1, STORM_CYCLONE: F::STUNNED;
     "systems/brewmaster.rs" => Feared 1, FEARED: F::FEARED;
     "systems/dark_willow.rs" => FEARED 1, DARK_WILLOW_FEAR: F::FEARED;
     "systems/dazzle.rs" => MUTED 1, NOTHL_PROJECTION_BODY: F::MUTED;
@@ -77,9 +74,10 @@ const SOURCES: &[ControlSource] = control_sources! {
     "systems/grimstroke.rs" => LEASHED 1, SOULBIND: F::LEASHED;
     "systems/hitting.rs" => Feared 1, FEARED: F::FEARED;
     "systems/huskar.rs" => Taunted 1, HUSKAR_LIFE_BREAK_TAUNT: F::TAUNTED;
-    "systems/invoker_ticks.rs" => Cyclone 1, INVOKER_TORNADO: F::MUTED.and(F::STUNNED);
-    "systems/item_runtime/movement.rs" => Cyclone 1, CYCLONE: F::MUTED.and(F::STUNNED), WIND_WAKER: F::MUTED.and(F::STUNNED);
+    "systems/invoker_ticks.rs" => Cyclone 1, INVOKER_TORNADO: F::STUNNED;
+    "systems/item_runtime/movement.rs" => Cyclone 1, CYCLONE: F::STUNNED, WIND_WAKER: F::STUNNED;
     "systems/keeper_of_the_light.rs" => MUTED 1, WILL_O_WISP: F::MUTED;
+    "systems/kez_ticks.rs" => MUTED 1, RAPTOR_DANCE: F::MUTED;
     "systems/legion_commander.rs" => MUTED 1, DUEL: F::MUTED;
     "systems/legion_commander.rs" => TAUNTED 1, DUEL: F::TAUNTED;
     "systems/lion.rs" => apply_hex 1, LION_VOODOO: F::HEXED.and(F::MUTED);
@@ -92,10 +90,10 @@ const SOURCES: &[ControlSource] = control_sources! {
     "systems/monkey_king.rs" => MUTED 1, WUKONGS_COMMAND_SOLDIER: F::MUTED;
     "systems/muerta.rs" => FEARED 1, DEAD_SHOT_FEAR: F::FEARED;
     "systems/obsidian_destroyer.rs" => MUTED 1, ASTRAL_IMPRISONMENT_PRISON: F::MUTED;
+    "systems/phoenix.rs" => MUTED 1, SUPERNOVA_HIDING: F::MUTED;
     "systems/puck.rs" => LEASHED 1, DREAM_COIL: F::LEASHED;
     "systems/ringmaster.rs" => FEARED 1, RINGMASTER_WHIP_FEAR: F::FEARED;
     "systems/ringmaster.rs" => MUTED 2, RINGMASTER_ESCAPE_ACT: F::MUTED, RINGMASTER_WHEEL_MESMERIZE: F::MUTED;
-    "systems/ringmaster.rs" => TAUNTED 1, RINGMASTER_WHEEL_MESMERIZE: F::TAUNTED;
     "systems/shadow_shaman.rs" => Hexed 1, SHADOW_SHAMAN_VOODOO: F::HEXED.and(F::MUTED);
     "systems/shadow_shaman.rs" => apply_hex_kind 1;
     "systems/shadow_shaman.rs" => HEXED 1, FOWL_PLAY_CHICKEN: F::HEXED;
