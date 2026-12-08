@@ -1423,14 +1423,29 @@ struct PendingPing {
     spot: Option<Vec2>,
 }
 
+fn ping_kind_from_source2(ping_source: Option<PingSource>, ping_type: Option<u32>) -> PingKind {
+    // Dota 7.42a ping-wheel message IDs (`CDOTAMsg_LocationPing::type`):
+    // 0 = regular, 1 = warning (X), 2 = on my way, 3 = retreat/caution, 4 = attack,
+    // 5 = enemy vision, 6 = need vision, 7 = assist/gather, 8 = defend,
+    // 9 = heart (cosmetic), 10 = badge (cosmetic).
+    match ping_type {
+        Some(1 | 3) => PingKind::Danger,
+        Some(2) => PingKind::OnMyWay,
+        Some(4) => PingKind::Attack,
+        Some(5) => PingKind::EnemyVision,
+        Some(6) => PingKind::NeedVision,
+        Some(7) => PingKind::Gather,
+        Some(8) => PingKind::Defend,
+        _ if ping_source == Some(PingSource::WARNING) => PingKind::Danger,
+        _ => PingKind::Regular,
+    }
+}
+
 impl PendingPing {
     fn from_message(message: &LocationPing<'_>, entities: Option<&Entities>) -> Option<Self> {
         let player_id = message.player_id?;
         let ping = message.location_ping().ok().flatten()?;
-        let kind = match (ping.ping_source, ping.ping_type) {
-            (Some(PingSource::WARNING), _) | (_, Some(1)) => PingKind::Danger,
-            _ => PingKind::Regular,
-        };
+        let kind = ping_kind_from_source2(ping.ping_source, ping.ping_type);
         let target = if ping.direct_ping == Some(true)
             && let Some(index) = ping.target.and_then(|id| u32::try_from(id).ok())
         {
@@ -2733,31 +2748,73 @@ impl Converter {
     }
 
     fn project_pings(&mut self, entities: &Entities, view: &WorldView) -> Vec<Heard> {
-        std::mem::take(&mut self.pings)
+        let layouts = &self.layouts;
+        let lookup = |handle: Handle| -> Option<(u32, Option<ClassKind>)> {
+            let entity = entities.by_handle(handle)?;
+            let kind = layouts
+                .get(&entity.class_id())
+                .map(|layout| layout.kind)
+                .or_else(|| {
+                    entities
+                        .class_of(entity)
+                        .map(|class| classify_class_name(class.name()))
+                });
+            Some((entity.index(), kind))
+        };
+        let pings = std::mem::take(&mut self.pings);
+        self.project_pings_with_lookup(pings, view, lookup)
+    }
+
+    fn project_pings_with_lookup(
+        &self,
+        pings: Vec<PendingPing>,
+        view: &WorldView,
+        lookup: impl Fn(Handle) -> Option<(u32, Option<ClassKind>)>,
+    ) -> Vec<Heard> {
+        pings
             .into_iter()
             .filter_map(|ping| {
                 let &slot = self.player_id_to_slot.get(&ping.player_id)?;
                 let team = view.player(slot)?.team;
                 let at = if let Some(handle) = ping.target {
-                    let entity = entities.by_handle(handle)?;
-                    let id = self.peek_entity_id(entity.index())?;
-                    let unit = view.unit(id)?;
-                    if unit.team != team && !unit.seen_by.is_some_and(|seen| seen.by(team)) {
+                    let (ent_idx, class_kind) = lookup(handle)?;
+                    if let Some(id) = self.peek_entity_id(ent_idx)
+                        && let Some(unit) = view.unit(id)
+                    {
+                        if unit.team != team && !unit.seen_by.is_some_and(|seen| seen.by(team)) {
+                            return None;
+                        }
+                        PingAt::Unit(id)
+                    } else if matches!(
+                        class_kind,
+                        Some(
+                            ClassKind::Ignore
+                                | ClassKind::Rune
+                                | ClassKind::GroundItem
+                                | ClassKind::TempTree
+                                | ClassKind::Additive
+                        )
+                    ) {
+                        PingAt::Spot(ping.spot?)
+                    } else {
                         return None;
                     }
-                    PingAt::Unit(id)
                 } else {
                     PingAt::Spot(ping.spot?)
                 };
+                let body = Ping {
+                    kind: ping.kind,
+                    at,
+                };
+                if bota_core::ping_fault(body) {
+                    return None;
+                }
                 Some(Heard {
                     tick: Some(view.tick),
                     from: Speaker::Seat(slot),
                     line: Line {
                         to: Audience::Team,
-                        body: Body::Ping(Ping {
-                            kind: ping.kind,
-                            at,
-                        }),
+                        body: Body::Ping(body),
                     },
                 })
             })
@@ -7327,6 +7384,293 @@ mod tests {
         });
         converter.retain_pause_legal(&mut CombatLogBuffer::default());
         assert!(converter.pings.is_empty());
+    }
+
+    fn push_varint(buf: &mut Vec<u8>, mut value: u64) {
+        loop {
+            let byte = (value & 0x7F) as u8;
+            value >>= 7;
+            if value == 0 {
+                buf.push(byte);
+                break;
+            }
+            buf.push(byte | 0x80);
+        }
+    }
+
+    fn encode_location_ping(
+        player_id: i32,
+        x: i32,
+        y: i32,
+        ping_type: Option<u32>,
+        ping_source: Option<PingSource>,
+    ) -> Vec<u8> {
+        let mut inner = Vec::new();
+        // field 1: x (int32), field 2: y (int32)
+        push_varint(&mut inner, 1 << 3);
+        push_varint(&mut inner, x as u64);
+        push_varint(&mut inner, 2 << 3);
+        push_varint(&mut inner, y as u64);
+        if let Some(t) = ping_type {
+            // field 5: type (uint32)
+            push_varint(&mut inner, 5 << 3);
+            push_varint(&mut inner, u64::from(t));
+        }
+        if let Some(src) = ping_source {
+            // field 6: ping_source (enum/int32)
+            push_varint(&mut inner, 6 << 3);
+            push_varint(&mut inner, src.0 as u64);
+        }
+        let mut outer = Vec::new();
+        // field 1: player_id (int32)
+        push_varint(&mut outer, 1 << 3);
+        push_varint(&mut outer, player_id as u64);
+        // field 2: location_ping (length-delimited)
+        push_varint(&mut outer, (2 << 3) | 2);
+        push_varint(&mut outer, inner.len() as u64);
+        outer.extend_from_slice(&inner);
+        outer
+    }
+
+    #[test]
+    fn ping_wheel_subtypes_map_to_distinct_ping_kinds() {
+        let cases = [
+            (Some(PingSource::DEFAULT), Some(0), PingKind::Regular),
+            (Some(PingSource::WARNING), Some(0), PingKind::Danger),
+            (Some(PingSource::WARNING), None, PingKind::Danger),
+            (Some(PingSource::WARNING), Some(1), PingKind::Danger),
+            (Some(PingSource::WHEEL), Some(1), PingKind::Danger),
+            (Some(PingSource::WHEEL), Some(2), PingKind::OnMyWay),
+            (Some(PingSource::WHEEL), Some(3), PingKind::Danger),
+            (Some(PingSource::WHEEL), Some(4), PingKind::Attack),
+            (Some(PingSource::DEFAULT), Some(4), PingKind::Attack),
+            (Some(PingSource::WHEEL), Some(5), PingKind::EnemyVision),
+            (Some(PingSource::WHEEL), Some(6), PingKind::NeedVision),
+            (Some(PingSource::WHEEL), Some(7), PingKind::Gather),
+            (Some(PingSource::WHEEL), Some(8), PingKind::Defend),
+            (Some(PingSource::DEFAULT), Some(8), PingKind::Defend),
+            (Some(PingSource::WHEEL), Some(9), PingKind::Regular),
+            (Some(PingSource::WHEEL), Some(10), PingKind::Regular),
+            (Some(PingSource::SYSTEM), Some(0), PingKind::Regular),
+            (None, None, PingKind::Regular),
+        ];
+        for (source, ping_type, expected) in cases {
+            let bytes = encode_location_ping(0, 0, 0, ping_type, source);
+            let msg = LocationPing::decode(&bytes).expect("decode synthetic LocationPing");
+            let pending =
+                PendingPing::from_message(&msg, None).expect("parse synthetic PendingPing");
+            assert_eq!(
+                pending.kind, expected,
+                "source={source:?}, type={ping_type:?}"
+            );
+        }
+    }
+
+    fn test_player_view(slot: SlotId, team: Team) -> PlayerView {
+        PlayerView {
+            slot,
+            team,
+            hero: HeroId::AXE,
+            unit: None,
+            level: 1,
+            xp: 0,
+            gold: Some(600),
+            stash: None,
+            kit: None,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            respawn_left: 0,
+            creep_score: None,
+            seen_at: Some(100),
+            backpack: None,
+            bought_back_at: None,
+            buyback: None,
+            upgrades: None,
+            scepter_active: None,
+            current_net_worth: None,
+            courier_bag: None,
+            courier_respawn_left: None,
+            reliable_gold: None,
+            abandoned: false,
+            death_cost: None,
+            death_time: None,
+        }
+    }
+
+    fn test_unit_view(id: EntityId, team: Team, seen_by: SeenBy) -> UnitView {
+        UnitView {
+            activity: Default::default(),
+            objective_ready: None,
+            deny: None,
+            barriers: Vec::new(),
+            id,
+            kind: UnitKind::Hero,
+            team,
+            pos: Vec2::from_ints(5000, 5000),
+            facing: bota_proto::Angle::default(),
+            hp: 500,
+            max_hp: 500,
+            mana: 0,
+            max_mana: 0,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 50,
+            attack_damage_min: 50,
+            attack_damage_max: 50,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            attack_range: Fixed::from_int(150),
+            attack_time: 1700,
+            attack_point: 300,
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            collision: Fixed::from_int(24),
+            bound: Fixed::from_int(24),
+            vision_radius: Some(Fixed::from_int(800)),
+            true_sight_radius: Some(Fixed::ZERO),
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: Some(HeroId::AXE),
+            owner: None,
+            level: 1,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            town_portal: None,
+            neutral_creep: None,
+            cast: None,
+            queue: Vec::new(),
+            seen_by: Some(seen_by),
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+            ability_layout_epoch: 0,
+            active_item: None,
+            controllable_by: None,
+            is_illusion: false,
+            model_team_override: None,
+            neutral: None,
+            control_host: None,
+            template: None,
+            summoned_by: None,
+        }
+    }
+
+    #[test]
+    fn project_pings_filters_off_map_spots_and_handles_non_unit_targets_safely() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        converter.player_id_to_slot.insert(0, SlotId(0));
+        // Reserve entity indices 10 (visible enemy), 11 (fogged enemy), 12 (shop non-unit).
+        converter.slot_serial.resize(16, None);
+        converter.slot_generation.resize(16, 0);
+        for idx in [10usize, 11] {
+            converter.slot_serial[idx] = Some(1);
+            converter.slot_generation[idx] = 1;
+        }
+        let vis_id = EntityId {
+            idx: 10,
+            generation: 1,
+        };
+        let fog_id = EntityId {
+            idx: 11,
+            generation: 1,
+        };
+        let mut view = WorldView::default();
+        view.tick = 100;
+        view.players
+            .push(test_player_view(SlotId(0), Team::Radiant));
+        view.units.push(test_unit_view(
+            vis_id,
+            Team::Dire,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        ));
+        view.units.push(test_unit_view(
+            fog_id,
+            Team::Dire,
+            SeenBy {
+                radiant: false,
+                dire: true,
+            },
+        ));
+
+        let vis_h = Handle::from_raw(10 | (1 << 14));
+        let fog_h = Handle::from_raw(11 | (1 << 14));
+        let shop_h = Handle::from_raw(12 | (1 << 14));
+        let pings = vec![
+            // Valid in-bounds wheel spot ping.
+            PendingPing {
+                player_id: 0,
+                kind: PingKind::EnemyVision,
+                target: None,
+                spot: Some(Vec2::from_ints(5000, 5000)),
+            },
+            // Off-map spot ping must be rejected (`ping_fault`).
+            PendingPing {
+                player_id: 0,
+                kind: PingKind::Regular,
+                target: None,
+                spot: Some(Vec2::from_ints(-10, 5000)),
+            },
+            // Direct ping on visible enemy unit -> PingAt::Unit.
+            PendingPing {
+                player_id: 0,
+                kind: PingKind::Attack,
+                target: Some(vis_h),
+                spot: Some(Vec2::from_ints(6000, 6000)),
+            },
+            // Direct ping on fogged enemy unit -> dropped, NEVER leaked via Spot.
+            PendingPing {
+                player_id: 0,
+                kind: PingKind::Attack,
+                target: Some(fog_h),
+                spot: Some(Vec2::from_ints(7000, 7000)),
+            },
+            // Direct ping on non-unit map object (e.g. shop / rune) -> falls back to Spot.
+            PendingPing {
+                player_id: 0,
+                kind: PingKind::Regular,
+                target: Some(shop_h),
+                spot: Some(Vec2::from_ints(4000, 4000)),
+            },
+        ];
+        let heard = converter.project_pings_with_lookup(pings, &view, |h| match h.index() {
+            10 => Some((10, Some(ClassKind::Hero(Some(HeroId::AXE))))),
+            11 => Some((11, Some(ClassKind::Hero(Some(HeroId::AXE))))),
+            12 => Some((12, Some(ClassKind::Ignore))),
+            _ => None,
+        });
+        let got: Vec<(PingKind, PingAt)> = heard
+            .into_iter()
+            .map(|h| match h.line.body {
+                Body::Ping(p) => (p.kind, p.at),
+                other => panic!("unexpected body: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    PingKind::EnemyVision,
+                    PingAt::Spot(Vec2::from_ints(5000, 5000))
+                ),
+                (PingKind::Attack, PingAt::Unit(vis_id)),
+                (PingKind::Regular, PingAt::Spot(Vec2::from_ints(4000, 4000))),
+            ]
+        );
     }
 
     #[test]
