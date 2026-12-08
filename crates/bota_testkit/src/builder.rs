@@ -735,10 +735,19 @@ impl ScenarioBuilder {
             }
             flush(&mut server, 0);
 
-            for (i, spec) in seats.iter().enumerate() {
-                if let Some(pos) = spec.pos {
-                    server.hero(handles[i]).at(pos);
-                    flush(&mut server, i);
+            if delays.iter().all(|d| d.base == 0 && d.jitter == 0) {
+                let placements: Vec<(usize, Vec2)> = seats
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, spec)| spec.pos.map(|pos| (i, pos)))
+                    .collect();
+                server.teleport_seats_simultaneously(&placements);
+            } else {
+                for (i, spec) in seats.iter().enumerate() {
+                    if let Some(pos) = spec.pos {
+                        server.hero(handles[i]).at(pos);
+                        flush(&mut server, i);
+                    }
                 }
             }
             for (i, spec) in seats.iter().enumerate() {

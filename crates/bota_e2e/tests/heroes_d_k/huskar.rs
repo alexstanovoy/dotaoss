@@ -456,3 +456,26 @@ fn huskar_inner_fire_health_cost_not_amplified_by_spell_amp() {
     s.hero(huskar).cast(Ab::INNER_FIRE).until_cast();
     assert!(hp1 - s.view(huskar).hp <= spent_plain);
 }
+
+#[test]
+fn huskar_berserkers_blood_nonlinear_scaling_at_75_and_50_hp() {
+    let (mut s, [huskar, lion]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(20)
+            .learn(Ab::BERSERKERS_BLOOD, 4)
+            .disarmed(),
+        Seat::dire(HeroId::LION).east(300).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    // Lower Lv20 Huskar (~2100 max HP) to ~75% HP via Pure hit.
+    s.hero(lion).hit(huskar, 520, DamageKind::Pure);
+    s.advance(secs(0.1));
+    let hp_before = s.observe(huskar).hp;
+    s.hero(lion).hit(huskar, 400, DamageKind::Magical);
+    s.advance(secs(0.1));
+    // Non-linear ratio^1.85 curve (~29.3% MR): 283 damage minus ~4 HP regen over 0.1s = 279.
+    (hp_before - s.observe(huskar).hp).assert_eq(279);
+}

@@ -203,8 +203,8 @@ pub use naga_siren::NAGA_SIREN;
 pub use ogre_magi::OGRE_MAGI;
 pub use oracle::ORACLE;
 pub use queen_of_pain::{
-    QUEEN_OF_PAIN, QUEEN_OF_PAIN_TALENTS, shadow_strike_slow_pct, sonic_wave_tick_damage,
-    succubus_lifesteal_bp,
+    QUEEN_OF_PAIN, QUEEN_OF_PAIN_TALENTS, shadow_strike_slow_bp, shadow_strike_slow_pct,
+    sonic_wave_tick_damage, succubus_lifesteal_bp,
 };
 pub use razor::{
     RAZOR, RAZOR_TALENTS, plasma_field_damage, plasma_field_radius_at, plasma_field_slow_pct,

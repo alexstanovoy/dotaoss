@@ -604,8 +604,8 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
                 scepter_scream: false,
                 damage_amp_bp: 0,
             },
-            6,
-            3,
+            90,
+            1,
         ),
         (
             BloodslingerDebuff {
@@ -649,6 +649,9 @@ fn assert_countdown_changes_stats(kind: ModifierKind, duration: u32, changes: u8
     } else if matches!(kind, ModifierKind::PurgeSlow { .. }) {
         // Skip the opening buckets where the movement floor masks changes.
         modifier.ticks_left = Some(4);
+    } else if matches!(kind, ModifierKind::ShadowStrike { .. }) {
+        // Begin one tick before the first 1.0s (30-tick) slow decay step.
+        modifier.ticks_left = Some(61);
     }
     world.modifiers.get_mut(creep).unwrap().0.push(modifier);
     world.flush_dirty_stats();

@@ -569,3 +569,18 @@ fn axe_culling_blade_kill_on_spirit_bear_resets_cooldown_and_grants_buff() {
     assert!(s.view(a).ability_ready(Ab::CULLING_BLADE));
     s.expect_effect(a, Ef::CULLING_BLADE_BOOST);
 }
+
+#[test]
+fn axe_one_man_army_inactive_when_spawned_near_ally() {
+    let (mut s, [axe, _ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(15).disarmed(),
+        Seat::rad(HeroId::SVEN).east(260).level(15).disarmed(),
+        Seat::dire(HeroId::PUDGE).east(800).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.5));
+    // Lv15 Axe without One Man Army has exact 1440 max HP (no unearned spawn linger bonus).
+    s.observe(axe).hp.assert_eq(1440);
+}

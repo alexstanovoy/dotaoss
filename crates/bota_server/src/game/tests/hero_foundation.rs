@@ -932,12 +932,6 @@ fn shared_fractional_health_regen_talent_applies_when_learned() {
 fn assert_spawn_move_speed(s: &crate::game::Stats, def: &bota_core::HeroDef) {
     let base_move_speed = def.unit.move_speed;
     match def.id {
-        HeroId::LIFE_STEALER => assert_eq!(
-            s.move_speed,
-            Fixed::from_ratio(base_move_speed * 1003, 1000),
-            "{}",
-            def.key
-        ),
         HeroId::RAZOR
         | HeroId::DEATH_PROPHET
         | HeroId::NIGHT_STALKER

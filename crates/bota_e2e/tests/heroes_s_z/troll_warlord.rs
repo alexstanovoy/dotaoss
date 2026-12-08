@@ -431,3 +431,27 @@ fn troll_battle_trance_phased_and_move_orders_without_targets() {
         })
         .expect_any_rejected();
 }
+
+#[test]
+fn troll_switch_stance_bonus_armor_applies_in_ranged_and_persists_under_break() {
+    let (mut s, [troll, foe]) = TestServer::arena([
+        Seat::rad(Hero::TROLL_WARLORD)
+            .level(1)
+            .item("item_hyperstone")
+            .item("item_boots_of_elves")
+            .disarmed(),
+        Seat::dire(Hero::AXE).east(260).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    // Lv1 Troll (24 AGI) + Band of Elvenskin (+6 AGI = 30 AGI -> +5 armor) + Hyperstone (+60 AS):
+    // 90 bonus AS / 30 = +3 Battle Stance armor -> -1 + 5 + 3 = 7 exact armor in Ranged stance.
+    s.observe(troll).armor.assert_eq(Fixed::from_int(7));
+    s.hero(foe).control(troll, ControlKind::Break, secs(3.0));
+    s.advance(secs(0.2));
+    s.observe(troll).broken.assert_true();
+    // Battle Stance is not breakable in Dota 7.42a: armor stays 7 under Break.
+    s.observe(troll).armor.assert_eq(Fixed::from_int(7));
+}

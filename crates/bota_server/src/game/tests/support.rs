@@ -561,6 +561,7 @@ impl HeroTestFixture {
         world.set_order(foe, UnitOrder::Stand);
         world.all_vision = true;
         face_each_other(&mut world, hero, foe);
+        world.init_one_man_army();
         world.refresh_stats();
         world.refresh_sight();
         Self {
@@ -624,6 +625,7 @@ impl HeroTestFixture {
             mid + Vec2::from_ints(enemy_offset, 0),
         );
         face_each_other(&mut world, hero, foe);
+        world.init_one_man_army();
         world.refresh_stats();
         world.refresh_sight();
         Self {

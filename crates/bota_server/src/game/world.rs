@@ -1970,6 +1970,9 @@ impl World {
     /// Pools follow their maxima as [`derive_stats`] moves them.
     pub fn settle(&mut self) {
         let _profile = self.scope(Phase::Settle);
+        if self.tick == 0 {
+            self.init_one_man_army();
+        }
         self.sync_mirrored_inventories();
         self.refresh_stats();
         self.refresh_sight();

@@ -316,8 +316,9 @@ fn tiny_grow_stats_and_break_interaction() {
     assert_eq!(s.view(hero).armor, base_armor + Fixed::from_int(15));
     assert_eq!(s.view(hero).move_speed, base_ms + Fixed::from_int(30));
 
+    // Grow has no IsBreakable flag in Dota 7.42a KV and persists under Break.
     s.break_passives(hero, secs(2.0));
-    assert_eq!(s.view(hero).armor, base_armor);
+    assert_eq!(s.view(hero).armor, base_armor + Fixed::from_int(15));
 }
 
 #[test]
@@ -495,4 +496,28 @@ fn tiny_insurmountable_slow_resistance_reduces_enemy_attack_speed_slows() {
         (as_lost - expected_lost).abs() <= 2,
         "lost={as_lost}, exp={expected_lost}"
     );
+}
+
+#[test]
+fn tiny_grow_armor_persists_under_break_oracle() {
+    let (mut s, [tiny, viper]) = TestServer::arena([
+        Seat::rad(Hero::TINY)
+            .level(18)
+            .learn(Ab::TINY_GROW, 3)
+            .disarmed(),
+        Seat::dire(Hero::VIPER)
+            .east(260)
+            .level(18)
+            .learn(Ab::VIPER_STRIKE, 3)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.observe(tiny).armor.assert_eq(Fixed::from_int(15));
+    s.hero(viper).cast_on(Ab::VIPER_STRIKE, tiny);
+    s.advance(secs(1.0));
+    s.observe(tiny).broken.assert_true();
+    s.observe(tiny).armor.assert_eq(Fixed::from_int(15));
 }

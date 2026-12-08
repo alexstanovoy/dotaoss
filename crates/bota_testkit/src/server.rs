@@ -1656,6 +1656,45 @@ impl TestServer {
         self.order_raw(seat, unit, Order::Cheat { cheat }, false);
     }
 
+    /// Places all arena seats in the same tick so proximity/solo passives (e.g. Axe's
+    /// One Man Army) never observe a transient solo tick during multi-hero setup.
+    pub(crate) fn teleport_seats_simultaneously(&mut self, placements: &[(usize, Vec2)]) {
+        if placements.is_empty() {
+            return;
+        }
+        let mut per_seat: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seat_count()];
+        for &(seat, pos) in placements {
+            let tp = self.sessions[seat]
+                .issue(IssuedOrder {
+                    unit: None,
+                    order: Order::Cheat {
+                        cheat: Cheat::Teleport { at: pos },
+                    },
+                    queue: false,
+                })
+                .expect("bota_testkit: ClientSession::issue failed");
+            let stop = self.sessions[seat]
+                .issue(IssuedOrder {
+                    unit: None,
+                    order: Order::Move {
+                        target: Target::None,
+                    },
+                    queue: false,
+                })
+                .expect("bota_testkit: ClientSession::issue failed");
+            per_seat[seat].push(tp);
+            per_seat[seat].push(stop);
+        }
+        let slices: Vec<&[OutgoingOrder]> = per_seat.iter().map(Vec::as_slice).collect();
+        let rejected = self.step_orders_raw(&slices);
+        for (seat, reasons) in rejected.into_iter().enumerate() {
+            assert!(
+                reasons.is_empty(),
+                "bota_testkit: simultaneous setup teleport for seat {seat} rejected: {reasons:?}"
+            );
+        }
+    }
+
     pub(crate) fn ingest_streams(
         &mut self,
         streams: Vec<Vec<ServerMsg>>,

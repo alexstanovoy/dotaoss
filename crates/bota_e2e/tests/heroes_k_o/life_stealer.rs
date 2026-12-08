@@ -919,3 +919,16 @@ fn lifestealer_scepter_infest_does_not_disarm_enemy_hero() {
     s.hero(axe).attack(sven).until_hit_on(sven);
     assert!(s.view(sven).hp < sven_hp0);
 }
+
+#[test]
+fn lifestealer_ghoul_frenzy_grants_no_passive_move_speed() {
+    let (mut s, [ls, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER).level(20).disarmed(),
+        Seat::dire(HeroId::AXE).east(400).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.observe(ls).move_speed.assert_eq(Fixed::from_int(320));
+}

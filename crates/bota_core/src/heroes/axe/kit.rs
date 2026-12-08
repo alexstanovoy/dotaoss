@@ -10,7 +10,7 @@ use super::numbers::{
     AXE_TURN_RATE_BRADS, BATTLE_HUNGER_CAST_POINT_MS, BATTLE_HUNGER_COOLDOWN, BATTLE_HUNGER_MANA,
     BATTLE_HUNGER_RANGE, BERSERKERS_CALL_CAST_POINT_MS, BERSERKERS_CALL_COOLDOWN,
     BERSERKERS_CALL_MANA, BERSERKERS_CALL_RADIUS, CULLING_BLADE_CAST_POINT_MS,
-    CULLING_BLADE_COOLDOWN, CULLING_BLADE_MANA, CULLING_BLADE_RANGE, ONE_MAN_ARMY_LINGER_TICKS,
+    CULLING_BLADE_COOLDOWN, CULLING_BLADE_MANA, CULLING_BLADE_RANGE,
 };
 use crate::CastRange;
 use crate::imported_facts;
@@ -28,9 +28,7 @@ pub const AXE: UnitDef = hero_body!(
     500,
     None,
     AXE_TURN_RATE_BRADS,
-    &[ModifierKind::OneManArmy {
-        linger_ticks: ONE_MAN_ARMY_LINGER_TICKS,
-    }],
+    &[ModifierKind::OneManArmy { linger_ticks: 0 }],
 );
 
 const _: () = assert!(DATA.melee, "Axe swings by hand: no projectile");

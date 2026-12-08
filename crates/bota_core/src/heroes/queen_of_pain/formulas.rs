@@ -1,8 +1,9 @@
 //! Pure functions of Queen of Pain's abilities, shared between server and clients.
 
-/// Positive slow magnitude (percent) of Shadow Strike at `ticks_left` of `ticks_total`:
-/// decays linearly from `initial_slow_pct` down to `0` over the debuff duration.
-pub const fn shadow_strike_slow_pct(
+/// Positive slow magnitude in basis points (`100 bp = 1%`) of Shadow Strike at `ticks_left`
+/// of `ticks_total`: holds full `initial_slow_pct` for `[0, 1.0s)`, then decays once per
+/// `1.0s` (`30` ticks) via `slow *= factor; factor *= 0.985` starting at `factor = 0.815`.
+pub const fn shadow_strike_slow_bp(
     initial_slow_pct: i32,
     ticks_left: u32,
     ticks_total: u32,
@@ -15,7 +16,28 @@ pub const fn shadow_strike_slow_pct(
     } else {
         ticks_left
     };
-    ((initial_slow_pct as i64) * (clamped as i64) / (ticks_total as i64)) as i32
+    let elapsed = ticks_total - clamped;
+    let steps = elapsed / crate::rules::TICKS_PER_SECOND;
+    const SCALE: u128 = 1_000_000_000;
+    let mut slow: u128 = (initial_slow_pct as u128) * 100 * SCALE;
+    let mut factor: u128 = 815 * (SCALE / 1000);
+    let mut i = 0;
+    while i < steps {
+        slow = (slow * factor + SCALE / 2) / SCALE;
+        factor = (factor * 985 + 500) / 1000;
+        i += 1;
+    }
+    ((slow + SCALE / 2) / SCALE) as i32
+}
+
+/// Positive slow magnitude (percent, rounded to nearest integer) of Shadow Strike at `ticks_left`
+/// of `ticks_total`.
+pub const fn shadow_strike_slow_pct(
+    initial_slow_pct: i32,
+    ticks_left: u32,
+    ticks_total: u32,
+) -> i32 {
+    (shadow_strike_slow_bp(initial_slow_pct, ticks_left, ticks_total) + 50) / 100
 }
 
 /// Fixed-point damage for beat `beat_index` (`0..total_beats`) of Sonic Wave so that
@@ -109,8 +131,13 @@ mod tests {
 
     #[test]
     fn qop_formulas_and_talents_match_dota_742() {
+        assert_eq!(shadow_strike_slow_bp(55, 390, 390), 5500);
+        assert_eq!(shadow_strike_slow_bp(55, 360, 390), 4483);
+        assert_eq!(shadow_strike_slow_bp(55, 330, 390), 3598);
+        assert_eq!(shadow_strike_slow_bp(55, 300, 390), 2845);
+        assert_eq!(shadow_strike_slow_bp(55, 270, 390), 2216);
         assert_eq!(shadow_strike_slow_pct(55, 390, 390), 55);
-        assert_eq!(shadow_strike_slow_pct(55, 195, 390), 27);
+        assert_eq!(shadow_strike_slow_pct(55, 195, 390), 13);
         assert_eq!(shadow_strike_slow_pct(55, 0, 390), 0);
 
         for (total, per_tick) in [

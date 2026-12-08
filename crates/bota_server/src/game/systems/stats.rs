@@ -1374,10 +1374,15 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let missing_raw = (self.now.max_hp.raw - hp_now.raw).max(0);
             let denom_raw =
                 (i64::from(self.now.max_hp.raw) * i64::from(100 - thresh_pct) / 100).max(1);
-            let ratio_bp = (i64::from(missing_raw) * 10_000 / denom_raw).clamp(0, 10_000);
+            let ratio_bp = bota_core::heroes::huskar::berserkers_blood_scale_bp(
+                i64::from(missing_raw),
+                denom_raw,
+            );
             let max_as = book.lv_talented(&bb.maximum_attack_speed, idx).int();
-            self.now.attack_speed +=
-                Fixed::from_int((i64::from(max_as) * ratio_bp / 10_000) as i32);
+            self.now.attack_speed += Fixed::from_ratio(
+                (i64::from(max_as) * ratio_bp).clamp(0, i64::from(i32::MAX)) as i32,
+                10_000,
+            );
             let max_mr_pct = book.lv_talented(&bb.maximum_magic_resist, idx).int();
             let mr_bp = (i64::from(max_mr_pct) * i64::from(rules::NOMINAL_BP) / 100 * ratio_bp
                 / 10_000)
@@ -1716,9 +1721,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
         }
         // Tiny's Grow passive: armor, damage, move speed, and percentage attack speed reduction (-35%).
-        if !wearer.broken
-            && let Some(slot) = self.ranks.learned(AbilityId::TINY_GROW)
-        {
+        // Grow is not breakable in Dota 7.42a (no IsBreakable flag in KV).
+        if let Some(slot) = self.ranks.learned(AbilityId::TINY_GROW) {
             let idx = usize::from(slot.level - 1).min(2);
             let grow = &TINY_GROW_V;
             self.now.armor += Fixed::from_int(grow.bonus_armor.value.levels[idx].int());
@@ -1838,22 +1842,15 @@ impl<'a, 'data> Derivation<'a, 'data> {
 
     fn apply_movement_and_corrosive_passives(&mut self) {
         let wearer = self.intermediate.wearer;
-        // Lifestealer's Ghoul Frenzy innate: level-scaling move speed % and attack speed.
+        // Lifestealer's Ghoul Frenzy innate: level-scaling attack speed only (0% passive MS in 7.42a).
         if !self.broken && !self.illusion && self.ranks.learned(AbilityId::GHOUL_FRENZY).is_some() {
             let hero_lvl = self.cx.level.get(self.entity).map_or(1, |l| l.0);
-            let ms_milli = eval_hero_level_milli(
-                LIFE_STEALER_GHOUL_FRENZY_V.movement_speed_bonus.value,
-                hero_lvl,
-                None,
-                false,
-            );
             let as_milli = eval_hero_level_milli(
                 LIFE_STEALER_GHOUL_FRENZY_V.attack_speed_bonus.value,
                 hero_lvl,
                 None,
                 false,
             );
-            self.sums.pace.pct_bp += ms_milli / 10;
             self.now.attack_speed += Fixed::from_int(as_milli / 1000);
         }
         if let Some(on_it) = self.modifiers {
@@ -2323,6 +2320,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .max(Fixed::from_int(rules::MIN_ATTACK_SPEED));
             }
             self.now.attack_speed = settled_as;
+            self.now.armor += super::troll_warlord::battle_stance_armor(
+                self.book,
+                self.now.attack_speed,
+                base_as,
+            );
         }
     }
 
@@ -4189,7 +4191,7 @@ fn fold_modifier(
             let total = held
                 .ticks_total
                 .unwrap_or(rules::SHADOW_STRIKE_DURATION_TICKS);
-            sums.pace.change(-bota_core::shadow_strike_slow_pct(
+            sums.pace.change_bp(-bota_core::shadow_strike_slow_bp(
                 i32::from(slow_pct),
                 left,
                 total,

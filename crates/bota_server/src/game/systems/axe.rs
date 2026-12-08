@@ -416,6 +416,44 @@ impl World {
 
     /// Per-tick Axe maintenance: One Man Army solo/linger timer, Battle Hunger facing-away
     /// slow state, and L10 Battle Hunger self movement speed buff.
+    /// Sets Axe's initial One Man Army state on tick 0 without unearned linger when spawning
+    /// beside an allied hero (e.g. fountain spawn or multi-hero arena setup).
+    pub(crate) fn init_one_man_army(&mut self) {
+        let entities = self.take_entity_snapshot();
+        let radius = rules::units(rules::ONE_MAN_ARMY_RADIUS);
+        for &entity in entities.iter() {
+            if !self.modifiers.get(entity).is_some_and(|m| {
+                m.active()
+                    .any(|h| matches!(h.kind, ModifierKind::OneManArmy { .. }))
+            }) {
+                continue;
+            }
+            let ally_near = self
+                .pos(entity)
+                .zip(self.team.get(entity).copied())
+                .is_some_and(|(at, side)| {
+                    entities.iter().any(|&other| {
+                        other != entity
+                            && self.team.get(other) == Some(&side)
+                            && self.is_non_illusion_hero(other)
+                            && self.pos(other).is_some_and(|p| p.within(at, radius))
+                    })
+                });
+            if let Some(on_it) = self.modifiers.get_mut(entity) {
+                for held in on_it.0.iter_mut() {
+                    if let ModifierKind::OneManArmy { linger_ticks } = &mut held.kind {
+                        *linger_ticks = if ally_near {
+                            0
+                        } else {
+                            rules::ONE_MAN_ARMY_LINGER_TICKS
+                        };
+                    }
+                }
+            }
+        }
+        self.recycle_entity_snapshot(entities);
+    }
+
     pub(crate) fn tick_axe(&mut self) {
         let entities = self.take_entity_snapshot();
         let radius = rules::units(rules::ONE_MAN_ARMY_RADIUS);

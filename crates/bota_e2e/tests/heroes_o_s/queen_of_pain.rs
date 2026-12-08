@@ -1,8 +1,8 @@
 //! Queen of Pain (`npc_dota_hero_queenofpain`) black-box causal E2E tests.
 
 use bota_proto::{
-    AbilityId as Ab, Aim, ControlKind, DamageKind, EffectId as Ef, EventKind, HeroId, Inflictor,
-    ItemId, RuneKind, StatusFlags,
+    AbilityId as Ab, Aim, ControlKind, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId,
+    Inflictor, ItemId, RuneKind, StatusFlags,
 };
 use bota_testkit::{
     ARENA_WEST, IntoItem, Seat, TestServer, arena_east, assert_duration_approx, dist_units, ms,
@@ -382,4 +382,30 @@ fn queen_of_pain_two_sonic_waves_stack_independently() {
         .kind(DamageKind::Pure)
         .total();
     assert_eq!(total_pure, 2 * 585);
+}
+
+#[test]
+fn qop_shadow_strike_stepped_exponential_slow_decay() {
+    let (mut s, [qop, axe]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .level(18)
+            .learn(Ab::SHADOW_STRIKE, 4)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(260).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(qop).cast_on(Ab::SHADOW_STRIKE, axe);
+    // 0.4s cast + ~0.17s flight -> at +1.0s (~0.43s after impact), still in initial 55% slow window.
+    s.advance(secs(1.0));
+    s.observe(axe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(14175, 100));
+    // At +4.0s (~3.4s after impact, 3 decay steps), slow is 28.45% -> 315 * 7155/10000 = 225.3825 MS.
+    s.advance(secs(3.0));
+    s.observe(axe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(315 * 7155, 10_000));
 }
