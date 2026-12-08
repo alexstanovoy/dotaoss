@@ -524,23 +524,33 @@ impl OrderDecoder {
                     resolve_cast_or_use(msg.ability_id, slot, actor_src, target, pos, false, ctx)
                 }
                 unit_orders::CAST_TARGET => {
-                    let target_unit_pos = target_entity_pos.or(pos);
-                    let target = match (target_entity, shared_pending_end, pos) {
-                        (Some(unit), Some(end), _) => Target::VectorUnit { unit, end },
-                        (Some(unit), None, _) => Target::Unit(unit),
-                        (None, Some(end), Some(start)) => Target::Vector { start, end },
-                        (None, None, Some(p)) => Target::Pos(p),
-                        _ => Target::None,
-                    };
-                    resolve_cast_or_use(
-                        msg.ability_id,
-                        slot,
-                        actor_src,
-                        target,
-                        target_unit_pos,
-                        false,
-                        ctx,
-                    )
+                    if msg
+                        .ability_id
+                        .and_then(|a| u32::try_from(a).ok())
+                        .and_then(ctx.ability_key_of_entity)
+                        == Some("courier_transfer_items_to_other_player")
+                    {
+                        ignored_helper_ability = true;
+                        None
+                    } else {
+                        let target_unit_pos = target_entity_pos.or(pos);
+                        let target = match (target_entity, shared_pending_end, pos) {
+                            (Some(unit), Some(end), _) => Target::VectorUnit { unit, end },
+                            (Some(unit), None, _) => Target::Unit(unit),
+                            (None, Some(end), Some(start)) => Target::Vector { start, end },
+                            (None, None, Some(p)) => Target::Pos(p),
+                            _ => Target::None,
+                        };
+                        resolve_cast_or_use(
+                            msg.ability_id,
+                            slot,
+                            actor_src,
+                            target,
+                            target_unit_pos,
+                            false,
+                            ctx,
+                        )
+                    }
                 }
                 unit_orders::CAST_TARGET_TREE => {
                     let tree_pos = msg
@@ -661,7 +671,16 @@ impl OrderDecoder {
                                     | "courier_transfer_items_to_other_player"
                                     | "plus_high_five"
                                     | "plus_guild_banner"
-                            )
+                            ) || catalogue()
+                                .ability_by_key(k)
+                                .and_then(bota_core::ability_def)
+                                .is_some_and(|def| {
+                                    !def.alt_cast
+                                        && !matches!(
+                                            def.id,
+                                            AbilityId::ENSNARE | AbilityId::SHADOW_POISON
+                                        )
+                                })
                         }) {
                             ignored_helper_ability = true;
                             None
@@ -2475,5 +2494,51 @@ mod tests {
         assert!(dec.drain_tick().is_empty());
         assert_eq!(cov.ignored_total, 3);
         assert_eq!(cov.unmapped_total, 1);
+    }
+
+    #[test]
+    fn courier_transfer_to_other_player_and_hidden_innate_toggle_auto_are_ignored() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let ctx = OrderContext {
+            slot_of_controller: &|_| Some(SlotId(0)),
+            is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
+            hero_of_slot: &|_| Some((42, HeroId::VOID_SPIRIT)),
+            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &|_, _, _| None,
+            ability_key_of_entity: &|idx| match idx {
+                307 => Some("courier_transfer_items_to_other_player"),
+                450 => Some("void_spirit_intrinsic_edge"),
+                _ => None,
+            },
+            item_slot_of_entity: &|_, _, _| None,
+            sale_mark: &|_, _, _| None,
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+        };
+        let mut transfer = SpectatorUnitOrders::decode(&[0x18, 99]).expect("order");
+        transfer.entindex = Some(2);
+        transfer.order_type = Some(unit_orders::CAST_TARGET);
+        transfer.ability_id = Some(307);
+        transfer.target_index = Some(55);
+        dec.on_message(&transfer, &ctx, &mut cov);
+
+        let mut toggle = SpectatorUnitOrders::decode(&[0x18, 42]).expect("order");
+        toggle.entindex = Some(2);
+        toggle.order_type = Some(unit_orders::CAST_TOGGLE_AUTO);
+        toggle.ability_id = Some(450);
+        dec.on_message(&toggle, &ctx, &mut cov);
+
+        assert!(dec.drain_tick().is_empty());
+        assert_eq!(cov.ignored_total, 2);
+        assert_eq!(
+            cov.unmapped_total, 0,
+            "expected 0 unmapped, got {:?}",
+            cov.unmapped_detail
+        );
     }
 }

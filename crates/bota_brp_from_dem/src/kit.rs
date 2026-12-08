@@ -3640,8 +3640,11 @@ fn layout_hero_abilities_with_context(
     // the slot's `AbilityView` when the sub-ability is active on HUD (Largo Amphibian Rhapsody
     // songs, Return Chakram, Illuminate End, Song Cancel, Ringmaster souvenirs, etc.), preserving
     // parent `learnable` to match `bota_server/src/game/project.rs::contextual_ability`.
+    // Snapshot original slot IDs before swapping so multiple subs sharing one parent (e.g.
+    // Ringmaster souvenirs under `EMPTY_SOUVENIR`) all bind to that slot even after one swaps in.
+    let original_ids: Vec<AbilityId> = out_abilities.iter().map(|a| a.id).collect();
     for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
-        if let Some(parent_slot) = out_abilities.iter().position(|a| a.id == parent_id) {
+        if let Some(parent_slot) = original_ids.iter().position(|&id| id == parent_id) {
             out_entity_to_slot.push((sub_ent, parent_slot as u8));
             let is_largo_song = matches!(
                 sub_view.id,
@@ -3766,11 +3769,12 @@ fn layout_morphling_hud(
             .iter()
             .map(|s| s.unwrap_or_else(empty_ability_view))
             .collect();
+        let original_ids: Vec<AbilityId> = abilities.iter().map(|a| a.id).collect();
         for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
             if sub_view.id == AbilityId::MORPH_REPLICATE {
                 continue;
             }
-            if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
+            if let Some(parent_slot) = original_ids.iter().position(|&id| id == parent_id) {
                 map.push((sub_ent, parent_slot as u8));
                 if !sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0) {
                     let parent_learnable = abilities[parent_slot].learnable;
@@ -3889,6 +3893,7 @@ fn layout_rubick_hud(
     // Bind hidden contextual sub-abilities (Telekinesis Land / Land Self, cancel subs of stolen
     // spells, stolen Amphibian Rhapsody songs replacing slots 0/1/2, and standalone stolen
     // contextual actions such as Ringmaster souvenirs).
+    let original_ids: Vec<AbilityId> = abilities.iter().map(|a| a.id).collect();
     for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
         let largo_song_slot = match sub_view.id {
             AbilityId::LARGO_SONG_FIGHT_SONG => Some(0usize),
@@ -3896,9 +3901,9 @@ fn layout_rubick_hud(
             AbilityId::LARGO_SONG_GOOD_VIBRATIONS => Some(2usize),
             _ => None,
         };
-        let target_slot = abilities
+        let target_slot = original_ids
             .iter()
-            .position(|a| a.id == parent_id)
+            .position(|&id| id == parent_id)
             .or(largo_song_slot);
         if let Some(parent_slot) = target_slot
             && parent_slot < abilities.len()
@@ -5999,5 +6004,91 @@ mod tests {
             .position(|a| a.id == AbilityId::TRANSFIGURATION)
             .expect("TRANSFIGURATION must replace preserved WUKONGS_COMMAND slot");
         assert!(map.contains(&(25, slot as u8)));
+    }
+
+    #[test]
+    fn multiple_contextual_subs_sharing_parent_all_bind_after_first_swaps_in() {
+        // Ringmaster holds active FUNHOUSE_MIRROR (slot 3) plus hidden WHOOPEE_CUSHION and
+        // STRONGMAN_TONIC, all sharing parent EMPTY_SOUVENIR. Swapping FUNHOUSE_MIRROR into slot 3
+        // must NOT prevent WHOOPEE_CUSHION / STRONGMAN_TONIC from binding to slot 3.
+        let expected = bota_core::hero_def(HeroId::RINGMASTER).unwrap().abilities;
+        let raw = vec![
+            (10, false, stub_ability(AbilityId::TAME_THE_BEASTS)),
+            (11, false, stub_ability(AbilityId::ESCAPE_ACT)),
+            (12, false, stub_ability(AbilityId::IMPALEMENT_ARTS)),
+            (13, true, stub_ability(AbilityId::EMPTY_SOUVENIR)),
+            (14, false, stub_ability(AbilityId::WHEEL_OF_WONDER)),
+        ];
+        let subs = vec![
+            (
+                20,
+                false,
+                stub_ability(AbilityId::FUNHOUSE_MIRROR),
+                AbilityId::EMPTY_SOUVENIR,
+            ),
+            (
+                21,
+                true,
+                stub_ability(AbilityId::WHOOPEE_CUSHION),
+                AbilityId::EMPTY_SOUVENIR,
+            ),
+            (
+                22,
+                true,
+                stub_ability(AbilityId::STRONGMAN_TONIC),
+                AbilityId::EMPTY_SOUVENIR,
+            ),
+        ];
+        let (hud, map) = layout_hero_abilities(HeroId::RINGMASTER, expected, raw, &subs, false);
+        assert_eq!(hud[3].id, AbilityId::FUNHOUSE_MIRROR);
+        assert!(map.contains(&(20, 3)));
+        assert!(
+            map.contains(&(21, 3)),
+            "WHOOPEE_CUSHION must still bind to slot 3 after FUNHOUSE_MIRROR swapped in"
+        );
+        assert!(
+            map.contains(&(22, 3)),
+            "STRONGMAN_TONIC must still bind to slot 3 after FUNHOUSE_MIRROR swapped in"
+        );
+
+        // Same invariant on Rubick: active TELEKINESIS_LAND in slot 0 must not unbind TELEKINESIS_LAND_SELF.
+        let rubick_expected = bota_core::hero_def(HeroId::RUBICK).unwrap().abilities;
+        let r_raw = vec![
+            (10, true, stub_ability(AbilityId::TELEKINESIS)),
+            (11, false, stub_ability(AbilityId::FADE_BOLT)),
+            (12, false, stub_ability(AbilityId::ARCANE_SUPREMACY)),
+            (13, false, stub_ability(AbilityId::SPELL_STEAL)),
+            (14, false, stub_ability(AbilityId::CURIOSITY)),
+        ];
+        let r_subs = vec![
+            (
+                30,
+                false,
+                stub_ability(AbilityId::TELEKINESIS_LAND),
+                AbilityId::TELEKINESIS,
+            ),
+            (
+                31,
+                true,
+                stub_ability(AbilityId::TELEKINESIS_LAND_SELF),
+                AbilityId::TELEKINESIS,
+            ),
+        ];
+        let (rhud, rmap) = layout_hero_abilities_with_context(
+            HeroId::RUBICK,
+            rubick_expected,
+            r_raw,
+            &r_subs,
+            false,
+            false,
+            &[],
+            &[],
+        );
+        assert_eq!(rhud[0].id, AbilityId::TELEKINESIS_LAND);
+        assert!(rmap.contains(&(30, 0)));
+        assert!(
+            rmap.contains(&(31, 0)),
+            "TELEKINESIS_LAND_SELF must still bind to slot 0 after TELEKINESIS_LAND swapped in"
+        );
     }
 }
