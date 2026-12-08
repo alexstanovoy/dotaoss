@@ -640,7 +640,7 @@ fn is_non_learnable_sub_or_extra(id: AbilityId) -> bool {
 
 /// Maps a hidden cancel / contextual replacement sub-ability back to its shared slot's parent
 /// ability on the hero bar (matching `bota_server`'s `contextual_ability` / `contextual_replacement`).
-fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
+pub(crate) fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
     match id {
         AbilityId::RETURN_CHAKRAM => Some(AbilityId::CHAKRAM),
         AbilityId::SONG_OF_THE_SIREN_CANCEL => Some(AbilityId::SONG_OF_THE_SIREN),

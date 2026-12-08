@@ -50,6 +50,8 @@ pub(crate) struct OrderContext<'a> {
     pub slot_of_controller: &'a dyn Fn(i32) -> Option<SlotId>,
     pub is_non_roster_controller: &'a dyn Fn(i32) -> bool,
     pub is_opposing_actor: &'a dyn Fn(SlotId, u32) -> bool,
+    pub is_dead_non_primary_actor: &'a dyn Fn(SlotId, u32) -> bool,
+    pub is_non_networked_cosmetic_ability: &'a dyn Fn(SlotId, u32) -> bool,
     pub hero_of_slot: &'a dyn Fn(SlotId) -> Option<(u32, HeroId)>,
     pub entity_id_of_index: &'a dyn Fn(u32) -> Option<EntityId>,
     pub entity_pos_of_index: &'a dyn Fn(u32) -> Option<Vec2>,
@@ -459,9 +461,16 @@ impl OrderDecoder {
         let mut emitted_any = false;
         let mut ignored_helper_ability = false;
         for actor_src in actors {
+            if opcode != unit_orders::TRAIN_ABILITY
+                && actor_src.is_some_and(|idx| (ctx.is_dead_non_primary_actor)(slot, idx))
+            {
+                ignored_helper_ability = true;
+                continue;
+            }
             let actor_ent_idx = actor_src.or(hero_src_idx);
             let bota_unit = match actor_src {
                 None => None,
+                Some(_) if opcode == unit_orders::TRAIN_ABILITY => None,
                 Some(idx) if Some(idx) == hero_src_idx => None,
                 Some(idx) => match (ctx.entity_id_of_index)(idx) {
                     Some(eid) => Some(eid),
@@ -786,6 +795,19 @@ impl OrderDecoder {
                     }),
                 _ => None,
             };
+
+            if maybe_order.is_none()
+                && matches!(
+                    opcode,
+                    unit_orders::CAST_NO_TARGET
+                        | unit_orders::CAST_POSITION
+                        | unit_orders::CAST_TARGET
+                )
+                && let Some(ab_idx) = msg.ability_id.and_then(|a| u32::try_from(a).ok())
+                && (ctx.is_non_networked_cosmetic_ability)(slot, ab_idx)
+            {
+                ignored_helper_ability = true;
+            }
 
             if let Some(order) = maybe_order {
                 if matches!(
@@ -1156,6 +1178,8 @@ mod tests {
             slot_of_controller: &|_| Some(SlotId(0)),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((42, HeroId::MIRANA)),
             entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
             entity_pos_of_index: &|_| None,
@@ -1212,6 +1236,8 @@ mod tests {
             slot_of_controller: &|_| Some(SlotId(0)),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((42, HeroId::MIRANA)),
             entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
             entity_pos_of_index: &|_| None,
@@ -1250,6 +1276,8 @@ mod tests {
             slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((100, HeroId::AXE)),
             entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
             entity_pos_of_index: &|_| None,
@@ -1307,6 +1335,8 @@ mod tests {
             slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((100, HeroId::AXE)),
             entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
             entity_pos_of_index: &|_| None,
@@ -1343,6 +1373,8 @@ mod tests {
             slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((100, HeroId::AXE)),
             entity_id_of_index: &|idx| (idx != shop).then_some(EntityId { idx, generation: 1 }),
             entity_pos_of_index: &|idx| (idx == shop).then(|| Vec2::from_ints(4000, 9000)),
@@ -1393,6 +1425,8 @@ mod tests {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1449,6 +1483,8 @@ mod tests {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((100, HeroId::AXE)),
             entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
             entity_pos_of_index: &|_| None,
@@ -1586,6 +1622,8 @@ mod tests {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1678,6 +1716,8 @@ mod tests {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1799,6 +1839,8 @@ mod tests {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1913,6 +1955,8 @@ mod tests {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -2026,6 +2070,8 @@ mod tests {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -2138,6 +2184,8 @@ mod tests {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -2230,6 +2278,8 @@ mod tests {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
             is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &pos_of,
@@ -2325,5 +2375,105 @@ mod tests {
             },
             "Iron Branch unit click must project to Pos(unit_pos)"
         );
+    }
+
+    #[test]
+    fn dead_non_primary_actor_orders_are_ignored_while_train_still_targets_hero() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let ctx = OrderContext {
+            slot_of_controller: &|_| Some(SlotId(0)),
+            is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, actor| actor == 77,
+            is_non_networked_cosmetic_ability: &|_, _| false,
+            hero_of_slot: &|_| Some((42, HeroId::MEEPO)),
+            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &|_, _, idx| (idx == 100).then_some((AbilitySlot(1), false)),
+            ability_key_of_entity: &|idx| (idx == 900).then_some("meepo_petrify"),
+            item_slot_of_entity: &|_, _, _| None,
+            sale_mark: &|_, _, _| None,
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+        };
+        // Cast order issued to dead/dying clone #77 -> ignored, not unmapped and not emitted.
+        let mut dead_cast = SpectatorUnitOrders::decode(&[0x18, 77]).expect("order");
+        dead_cast.entindex = Some(2);
+        dead_cast.order_type = Some(unit_orders::CAST_NO_TARGET);
+        dead_cast.ability_id = Some(900);
+        dec.on_message(&dead_cast, &ctx, &mut cov);
+
+        // Move order issued to dead/dying clone #77 -> ignored, never emits dead unit EntityId.
+        let mut dead_move = SpectatorUnitOrders::decode(&[0x18, 77]).expect("order");
+        dead_move.entindex = Some(2);
+        dead_move.order_type = Some(unit_orders::MOVE_TO_POSITION);
+        dec.on_message(&dead_move, &ctx, &mut cov);
+
+        // TRAIN_ABILITY while dead clone #77 is selected still learns on primary hero (`unit: None`).
+        let mut train = SpectatorUnitOrders::decode(&[0x18, 77]).expect("order");
+        train.entindex = Some(2);
+        train.order_type = Some(unit_orders::TRAIN_ABILITY);
+        train.ability_id = Some(100);
+        dec.on_message(&train, &ctx, &mut cov);
+
+        let out = dec.drain_tick();
+        assert_eq!(out.len(), 1, "only TRAIN_ABILITY should emit, got {out:?}");
+        assert_eq!(out[0].unit, None);
+        assert_eq!(
+            out[0].order,
+            Order::Learn {
+                slot: AbilitySlot(1)
+            }
+        );
+        assert_eq!(
+            cov.unmapped_total, 0,
+            "dead non-primary unit orders must be ignored: {:?}",
+            cov.unmapped_detail
+        );
+        assert_eq!(cov.ignored_total, 2);
+    }
+
+    #[test]
+    fn non_networked_post_talent_cosmetic_ability_casts_are_ignored() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let ctx = OrderContext {
+            slot_of_controller: &|_| Some(SlotId(0)),
+            is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, idx| matches!(idx, 500 | 501 | 502),
+            hero_of_slot: &|_| Some((42, HeroId::AXE)),
+            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &|_, _, _| None,
+            ability_key_of_entity: &|_| None,
+            item_slot_of_entity: &|_, _, _| None,
+            sale_mark: &|_, _, _| None,
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+        };
+        for (op, ab) in [
+            (unit_orders::CAST_NO_TARGET, 500),
+            (unit_orders::CAST_POSITION, 501),
+            (unit_orders::CAST_TARGET, 502),
+        ] {
+            let mut order = SpectatorUnitOrders::decode(&[0x18, 42]).expect("order");
+            order.entindex = Some(2);
+            order.order_type = Some(op);
+            order.ability_id = Some(ab);
+            dec.on_message(&order, &ctx, &mut cov);
+        }
+        // Genuine unknown entity (not a post-talent cosmetic handle) still counts as unmapped.
+        let mut unknown = SpectatorUnitOrders::decode(&[0x18, 42]).expect("order");
+        unknown.entindex = Some(2);
+        unknown.order_type = Some(unit_orders::CAST_NO_TARGET);
+        unknown.ability_id = Some(999);
+        dec.on_message(&unknown, &ctx, &mut cov);
+
+        assert!(dec.drain_tick().is_empty());
+        assert_eq!(cov.ignored_total, 3);
+        assert_eq!(cov.unmapped_total, 1);
     }
 }

@@ -719,6 +719,8 @@ impl UnitClassLayout {
                 | ClassKind::SpiritBear
                 | ClassKind::Summon
                 | ClassKind::NeutralCreep
+                | ClassKind::LaneCreep
+                | ClassKind::SiegeCreep
                 | ClassKind::Roshan
         ) {
             indexed::<32>(entities, class_id, "m_vecAbilities", "").to_vec()
@@ -1667,10 +1669,12 @@ struct Converter {
     // Generational / monotonic IDs for planted temp trees keyed by full Source 2 handle.
     temp_tree_ids: FxHashMap<u32, u32>,
     next_temp_tree_id: u32,
-    // Track per-unit `(actor_ent_idx, ab_or_item_ent_idx)` and seat-level `(SlotId, ent_idx)`
-    // mappings from the previous tick so orders resolve accurately for heroes, clones, couriers,
-    // Spirit Bear, and controllable summons.
+    // Track per-unit `(actor_ent_idx, ab_or_item_ent_idx)`, per-unit `(actor_ent_idx, AbilityId)`
+    // (for multi-unit group casts referencing a sibling's ability entity), and seat-level
+    // `(SlotId, ent_idx)` mappings from the previous tick so orders resolve accurately for heroes,
+    // clones, couriers, Spirit Bear, and controllable summons.
     unit_ability_entity_map: FxHashMap<(u32, u32), (AbilitySlot, bool)>,
+    unit_ability_id_map: FxHashMap<(u32, AbilityId), (AbilitySlot, bool)>,
     ability_entity_map: FxHashMap<(SlotId, u32), (AbilitySlot, bool)>,
     unit_item_entity_map: FxHashMap<(u32, u32), (ItemSlot, ItemId)>,
     bag_sale_marks: FxHashMap<(Handle, Handle), BagSaleMark>,
@@ -1803,6 +1807,7 @@ impl Converter {
             temp_tree_ids: FxHashMap::default(),
             next_temp_tree_id: 0,
             unit_ability_entity_map: FxHashMap::default(),
+            unit_ability_id_map: FxHashMap::default(),
             ability_entity_map: FxHashMap::default(),
             unit_item_entity_map: FxHashMap::default(),
             bag_sale_marks: FxHashMap::default(),
@@ -2193,10 +2198,20 @@ impl Converter {
             if let Some(entity) = entities.get(index).filter(|entity| entity.is_active())
                 && self.slot_serial.get(index as usize).copied().flatten() != Some(entity.serial())
                 && entities.class_of(entity).is_some_and(|class| {
-                    !matches!(
-                        classify_class_name(class.name()),
-                        ClassKind::Ignore | ClassKind::PlayerController
-                    )
+                    match classify_class_name(class.name()) {
+                        ClassKind::Ignore | ClassKind::PlayerController => false,
+                        ClassKind::Additive => {
+                            self.layouts.get(&entity.class_id()).is_some_and(|layout| {
+                                is_combat_additive(unit_name(
+                                    entity,
+                                    layout.unit_name_st_idx.as_ref(),
+                                    layout.name_idx.as_ref(),
+                                    tables,
+                                ))
+                            })
+                        }
+                        _ => true,
+                    }
                 })
             {
                 self.entity_id(entity);
@@ -2207,6 +2222,7 @@ impl Converter {
         let pid_to_slot = &self.player_id_to_slot;
         let seats = &self.active_seats;
         let unit_ab_map = &self.unit_ability_entity_map;
+        let unit_ab_id_map = &self.unit_ability_id_map;
         let ab_map = &self.ability_entity_map;
         let unit_it_map = &self.unit_item_entity_map;
         let it_map = &self.item_entity_map;
@@ -2265,13 +2281,6 @@ impl Converter {
                 generation,
             })
         };
-        let ability_slot_of_entity =
-            |slot: SlotId, actor_src: Option<u32>, ent_idx: u32| -> Option<(AbilitySlot, bool)> {
-                entities.get(ent_idx).filter(|entity| entity.is_active())?;
-                actor_src
-                    .and_then(|actor| unit_ab_map.get(&(actor, ent_idx)).copied())
-                    .or_else(|| ab_map.get(&(slot, ent_idx)).copied())
-            };
         let ability_key_of_entity = |ent_idx: u32| -> Option<&str> {
             let ent = entities.get(ent_idx)?;
             let path = entities
@@ -2279,6 +2288,21 @@ impl Converter {
                 .ok()?;
             entity_name(ent, Some(&path), tables)
         };
+        let ability_slot_of_entity =
+            |slot: SlotId, actor_src: Option<u32>, ent_idx: u32| -> Option<(AbilitySlot, bool)> {
+                entities.get(ent_idx).filter(|entity| entity.is_active())?;
+                let ab_id =
+                    ability_key_of_entity(ent_idx).and_then(|key| catalogue().ability_by_key(key));
+                resolve_unit_ability_slot(
+                    slot,
+                    actor_src,
+                    ent_idx,
+                    ab_id,
+                    unit_ab_map,
+                    unit_ab_id_map,
+                    ab_map,
+                )
+            };
         let item_slot_of_entity =
             |slot: SlotId, actor_src: Option<u32>, ent_idx: u32| -> Option<(ItemSlot, ItemId)> {
                 if ord.order_type == Some(dotadem::kinds::unit_orders::SET_ITEM_COMBINE_LOCK) {
@@ -2295,9 +2319,37 @@ impl Converter {
                         return None;
                     }
                 }
-                actor_src
+                if let Some(hit) = actor_src
                     .and_then(|u| unit_it_map.get(&(u, ent_idx)).copied())
                     .or_else(|| it_map.get(&(slot, ent_idx)).copied())
+                {
+                    return Some(hit);
+                }
+                // Live same-tick fallback: an item purchased or picked up on the current tick
+                // is already present in the carrier's `m_hItems` before `emit_snapshot` runs.
+                let carrier_idx = actor_src.or_else(|| hero_of_slot(slot).map(|hero| hero.0))?;
+                let carrier = entities.get(carrier_idx)?;
+                let item_ent = entities.get(ent_idx).filter(|entity| entity.is_active())?;
+                let item_handle = item_ent.handle();
+                let layout = self.layouts.get(&carrier.class_id())?;
+                let max_slots = if layout.kind == ClassKind::Courier {
+                    bota_proto::COURIER_ITEM_SLOTS
+                } else {
+                    16
+                };
+                let slot_idx = layout.items.iter().take(max_slots).position(|path_opt| {
+                    path_opt
+                        .as_ref()
+                        .is_some_and(|p| carrier.handle_at(p) == Some(item_handle))
+                })?;
+                let item_id = ability_key_of_entity(ent_idx)
+                    .and_then(|key| catalogue().item_by_key(key))
+                    .or_else(|| {
+                        entities
+                            .class_of(item_ent)
+                            .and_then(|class| catalogue().item_by_name(class.name()))
+                    })?;
+                Some((ItemSlot(slot_idx as u8), item_id))
             };
         let secret_shop_pos = |slot: SlotId, enemy: bool| -> Vec2 {
             let team = seats
@@ -2374,6 +2426,55 @@ impl Converter {
                         read_i32(ent, Some(&path)).and_then(team_from_dota)
                     })
                     .is_some_and(|team| team != Team::Neutral && team != seat.team)
+            },
+            is_dead_non_primary_actor: &|slot, actor_idx| {
+                if hero_of_slot(slot).is_some_and(|(h_idx, _)| h_idx == actor_idx) {
+                    return false;
+                }
+                let Some(ent) = entities.get(actor_idx).filter(|entity| entity.is_active()) else {
+                    return true;
+                };
+                let life_state = layouts
+                    .get(&ent.class_id())
+                    .and_then(|layout| read_u32(ent, layout.life_state.as_ref()))
+                    .or_else(|| {
+                        let path = entities.path(ent.class_id(), "m_lifeState").ok()?;
+                        read_u32(ent, Some(&path))
+                    })
+                    .unwrap_or(0);
+                life_state != 0
+            },
+            is_non_networked_cosmetic_ability: &|slot, ab_idx| {
+                if entities
+                    .get(ab_idx)
+                    .is_some_and(|entity| entity.is_active())
+                {
+                    return false;
+                }
+                let Some((hero_idx, _)) = hero_of_slot(slot) else {
+                    return false;
+                };
+                let Some(hero_ent) = entities.get(hero_idx) else {
+                    return false;
+                };
+                let Some(layout) = layouts.get(&hero_ent.class_id()) else {
+                    return false;
+                };
+                is_post_talent_non_networked_ability_slot(
+                    ab_idx,
+                    layout
+                        .abilities
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, path_opt)| {
+                            let path = path_opt.as_ref()?;
+                            let handle = hero_ent.handle_at(path).filter(|h| h.is_valid())?;
+                            let key = entities
+                                .by_handle(handle)
+                                .and_then(|ab| ability_key_of_entity(ab.index()));
+                            Some((i, handle.index(), key))
+                        }),
+                )
             },
             hero_of_slot: &hero_of_slot,
             entity_id_of_index: &entity_id_of_index,
@@ -3627,6 +3728,7 @@ impl Converter {
 
         // Reset entity->slot caches for orders (rebuilt from live & dead units below).
         self.unit_ability_entity_map.clear();
+        self.unit_ability_id_map.clear();
         self.ability_entity_map.clear();
         self.unit_item_entity_map.clear();
         self.item_entity_map.clear();
@@ -3825,6 +3927,11 @@ impl Converter {
                         .insert((h_idx, ab_ent), (AbilitySlot(ab_slot), false));
                     self.ability_entity_map
                         .insert((seat.slot, ab_ent), (AbilitySlot(ab_slot), false));
+                }
+                for (slot_idx, ab) in kit_snap.abilities.iter().enumerate() {
+                    self.unit_ability_id_map
+                        .entry((h_idx, ab.id))
+                        .or_insert((AbilitySlot(slot_idx as u8), false));
                 }
                 for (it_ent, it_slot, it_id) in kit_snap.item_entity_to_slot {
                     self.unit_item_entity_map
@@ -4278,6 +4385,11 @@ impl Converter {
                     self.ability_entity_map
                         .insert((slot, ab_ent), (AbilitySlot(ab_slot), false));
                 }
+                for (slot_idx, ab) in kit_snap.abilities.iter().enumerate() {
+                    self.unit_ability_id_map
+                        .entry((idx, ab.id))
+                        .or_insert((AbilitySlot(slot_idx as u8), false));
+                }
                 for (it_ent, it_slot, it_id) in kit_snap.item_entity_to_slot {
                     self.unit_item_entity_map
                         .insert((idx, it_ent), (ItemSlot(it_slot), it_id));
@@ -4338,6 +4450,11 @@ impl Converter {
                     self.unit_ability_entity_map
                         .insert((idx, ab_ent), (AbilitySlot(ab_slot), false));
                 }
+                for (slot_idx, ab) in kit_snap.abilities.iter().enumerate() {
+                    self.unit_ability_id_map
+                        .entry((idx, ab.id))
+                        .or_insert((AbilitySlot(slot_idx as u8), false));
+                }
                 for (it_ent, it_slot, it_id) in kit_snap.item_entity_to_slot {
                     self.unit_item_entity_map
                         .insert((idx, it_ent), (ItemSlot(it_slot), it_id));
@@ -4389,17 +4506,27 @@ impl Converter {
                     self.unit_ability_entity_map
                         .insert((idx, ab_ent), (AbilitySlot(ab_slot), true));
                 }
+                for (slot_idx, ab) in ckit.abilities.iter().enumerate() {
+                    self.unit_ability_id_map
+                        .entry((idx, ab.id))
+                        .or_insert((AbilitySlot(slot_idx as u8), true));
+                }
                 for (it_ent, it_slot, it_id) in ckit.item_entity_to_slot {
                     self.unit_item_entity_map
                         .insert((idx, it_ent), (ItemSlot(it_slot), it_id));
                 }
                 abilities = ckit.abilities;
                 items = ckit.items;
-            } else if matches!(
+            } else if should_read_controllable_unit_kit(
                 layout.kind,
-                ClassKind::SpiritBear | ClassKind::Summon | ClassKind::NeutralCreep
-            ) && (matches!(layout.kind, ClassKind::SpiritBear) || team != Team::Neutral)
-            {
+                team,
+                owner_opt,
+                layout
+                    .controllable_by_player64
+                    .as_ref()
+                    .and_then(|p| ent.u64(p))
+                    .unwrap_or(0),
+            ) {
                 let read_items = matches!(layout.kind, ClassKind::SpiritBear);
                 let ukit = read_controllable_unit_kit(
                     ent,
@@ -4421,6 +4548,11 @@ impl Converter {
                 for (ab_ent, ab_slot) in ukit.ability_entity_to_slot {
                     self.unit_ability_entity_map
                         .insert((idx, ab_ent), (AbilitySlot(ab_slot), false));
+                }
+                for (slot_idx, ab) in ukit.abilities.iter().enumerate() {
+                    self.unit_ability_id_map
+                        .entry((idx, ab.id))
+                        .or_insert((AbilitySlot(slot_idx as u8), false));
                 }
                 for (it_ent, it_slot, it_id) in ukit.item_entity_to_slot {
                     self.unit_item_entity_map
@@ -7293,6 +7425,62 @@ fn scepter_choice_order(option: u8) -> Order {
     }
 }
 
+fn should_read_controllable_unit_kit(
+    kind: ClassKind,
+    team: Team,
+    owner: Option<SlotId>,
+    controllable_mask: u64,
+) -> bool {
+    match kind {
+        ClassKind::SpiritBear => true,
+        ClassKind::Summon | ClassKind::NeutralCreep => team != Team::Neutral,
+        ClassKind::LaneCreep | ClassKind::SiegeCreep => owner.is_some() || controllable_mask != 0,
+        _ => false,
+    }
+}
+
+fn resolve_unit_ability_slot(
+    slot: SlotId,
+    actor_src: Option<u32>,
+    ent_idx: u32,
+    ab_id: Option<AbilityId>,
+    unit_ab_map: &FxHashMap<(u32, u32), (AbilitySlot, bool)>,
+    unit_ab_id_map: &FxHashMap<(u32, AbilityId), (AbilitySlot, bool)>,
+    ab_map: &FxHashMap<(SlotId, u32), (AbilitySlot, bool)>,
+) -> Option<(AbilitySlot, bool)> {
+    actor_src
+        .and_then(|actor| unit_ab_map.get(&(actor, ent_idx)).copied())
+        .or_else(|| {
+            let actor = actor_src?;
+            let id = ab_id?;
+            unit_ab_id_map.get(&(actor, id)).copied().or_else(|| {
+                crate::kit::hidden_sub_ability_parent(id)
+                    .and_then(|parent| unit_ab_id_map.get(&(actor, parent)).copied())
+            })
+        })
+        .or_else(|| ab_map.get(&(slot, ent_idx)).copied())
+}
+
+/// Returns `true` when `target_ent_idx` is a non-networked handle in a hero's `m_vecAbilities`
+/// strictly after its talent / `special_bonus_*` slots (e.g. Dota Plus High Five, Guild Banner,
+/// and seasonal consumables that Source 2 omits from spectator entity updates).
+fn is_post_talent_non_networked_ability_slot<'a>(
+    target_ent_idx: u32,
+    slots: impl IntoIterator<Item = (usize, u32, Option<&'a str>)>,
+) -> bool {
+    let mut last_talent_slot: Option<usize> = None;
+    let mut target_slot: Option<usize> = None;
+    for (slot_idx, handle_idx, key) in slots {
+        if key.is_some_and(|k| k.starts_with("special_bonus_")) {
+            last_talent_slot = Some(last_talent_slot.map_or(slot_idx, |prev| prev.max(slot_idx)));
+        }
+        if handle_idx == target_ent_idx && key.is_none() {
+            target_slot = Some(slot_idx);
+        }
+    }
+    matches!((last_talent_slot, target_slot), (Some(t), Some(s)) if s > t)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7371,6 +7559,101 @@ mod tests {
         assert_eq!(forced, Some(101));
         assert_eq!(advancing_record_tick(101, forced, false), None);
         assert_eq!(advancing_record_tick(102, forced, false), Some(102));
+    }
+
+    #[test]
+    fn infested_or_dominated_lane_and_siege_creeps_read_controllable_kit() {
+        assert!(!should_read_controllable_unit_kit(
+            ClassKind::LaneCreep,
+            Team::Radiant,
+            None,
+            0
+        ));
+        assert!(!should_read_controllable_unit_kit(
+            ClassKind::SiegeCreep,
+            Team::Dire,
+            None,
+            0
+        ));
+        assert!(should_read_controllable_unit_kit(
+            ClassKind::LaneCreep,
+            Team::Radiant,
+            Some(SlotId(0)),
+            0
+        ));
+        // Enemy lane creep infested by Radiant Lifestealer has owner == None (team mismatch)
+        // but controllable_mask != 0.
+        assert!(should_read_controllable_unit_kit(
+            ClassKind::LaneCreep,
+            Team::Dire,
+            None,
+            1 << 2
+        ));
+        assert!(should_read_controllable_unit_kit(
+            ClassKind::SiegeCreep,
+            Team::Radiant,
+            Some(SlotId(3)),
+            1 << 3
+        ));
+    }
+
+    #[test]
+    fn multi_unit_group_cast_resolves_sibling_ability_entity_by_ability_id() {
+        let mut unit_ab_map = FxHashMap::default();
+        let mut unit_ab_id_map = FxHashMap::default();
+        let ab_map = FxHashMap::default();
+        let hightail = catalogue()
+            .ability_by_key("lycan_summon_wolves_hightail")
+            .expect("hightail ability");
+        // Wolf A (#100) owns hightail entity #101; Wolf B (#200) owns hightail entity #201.
+        unit_ab_map.insert((100, 101), (AbilitySlot(0), false));
+        unit_ab_map.insert((200, 201), (AbilitySlot(0), false));
+        unit_ab_id_map.insert((100, hightail), (AbilitySlot(0), false));
+        unit_ab_id_map.insert((200, hightail), (AbilitySlot(0), false));
+
+        // Multi-unit order sends actor=Wolf A (#100) with ability_id=Wolf B's entity (#201).
+        assert_eq!(
+            resolve_unit_ability_slot(
+                SlotId(0),
+                Some(100),
+                201,
+                Some(hightail),
+                &unit_ab_map,
+                &unit_ab_id_map,
+                &ab_map,
+            ),
+            Some((AbilitySlot(0), false))
+        );
+        // Unrelated unit without that ability must NOT falsely match.
+        assert_eq!(
+            resolve_unit_ability_slot(
+                SlotId(0),
+                Some(300),
+                201,
+                Some(hightail),
+                &unit_ab_map,
+                &unit_ab_id_map,
+                &ab_map,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn post_talent_non_networked_ability_slot_identifies_cosmetic_handles_only() {
+        let slots = [
+            (0usize, 100u32, Some("axe_berserkers_call")),
+            (1, 101, None), // pre-talent missing entity must NOT be treated as cosmetic
+            (13, 113, Some("special_bonus_unique_axe_2")),
+            (14, 114, Some("special_bonus_attributes")),
+            (15, 115, None), // post-talent non-networked cosmetic (High Five / Guild Banner / seasonal)
+            (16, 116, None),
+        ];
+        assert!(is_post_talent_non_networked_ability_slot(115, slots));
+        assert!(is_post_talent_non_networked_ability_slot(116, slots));
+        assert!(!is_post_talent_non_networked_ability_slot(101, slots));
+        assert!(!is_post_talent_non_networked_ability_slot(100, slots));
+        assert!(!is_post_talent_non_networked_ability_slot(999, slots));
     }
 
     #[test]
