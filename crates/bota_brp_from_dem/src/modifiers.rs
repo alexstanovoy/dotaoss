@@ -8,10 +8,10 @@
 use std::collections::BTreeMap;
 
 use bota_proto::game_limits::MAX_RELOCATE_WARNINGS;
-use bota_proto::limits::MAX_EFFECTS_PER_UNIT;
+use bota_proto::limits::{MAX_BARRIERS_PER_UNIT, MAX_EFFECTS_PER_UNIT};
 use bota_proto::{
-    AbilityId, EffectId, EffectView, EntityId, GroundZoneView, HeroUpgrades, Inflictor,
-    RelocateWarning, Team,
+    AbilityId, BarrierKind, BarrierView, EffectId, EffectView, EntityId, Fixed, GroundZoneView,
+    HeroUpgrades, Inflictor, ItemId, RelocateWarning, StatusFlags, Team,
 };
 use dotadem::modifiers::{ModifierEntry, ModifierEntryType};
 use dotadem::string_tables::Table;
@@ -35,6 +35,8 @@ pub(crate) struct LiveModifier {
     pub ability_level: i32,
     pub stack_count: i32,
     pub damage: Option<i32>,
+    pub armor: Option<i32>,
+    pub bonus_health: Option<i32>,
     pub move_slow: Option<f32>,
     pub creation_time: f32,
     pub duration: f32,
@@ -184,16 +186,33 @@ impl LiveModifier {
     }
 }
 
+/// Ground zone radius, either fixed or scaled by `ability_level` via `bota_core::Lv`.
+#[derive(Clone, Copy, Debug)]
+enum ZoneRadius {
+    Fixed(i32),
+    ByLevel(&'static bota_core::Lv),
+}
+
+impl ZoneRadius {
+    fn resolve(self, ability_level: i32) -> i32 {
+        match self {
+            Self::Fixed(radius) => radius,
+            Self::ByLevel(lv) => lv.at(ability_level.max(1) as usize - 1).trunc(),
+        }
+    }
+}
+
 /// Pre-classified metadata for one `"ModifierNames"` string-table index.
 #[derive(Clone, Debug)]
 struct CachedModClass {
     name: Box<str>,
     effect: Option<EffectId>,
     is_reveal: bool,
+    is_truesight_aura: bool,
     is_teleport: bool,
     is_relocate: bool,
     is_acorn: bool,
-    ground_zone: Option<(AbilityId, i32)>,
+    ground_zone: Option<(AbilityId, ZoneRadius)>,
     tactical_thinker: bool,
     flag_tag: ModFlagTag,
 }
@@ -228,7 +247,10 @@ enum ModFlagTag {
     SbBulldoze,
     Windrun,
     PaBlur,
+    PaBlurActive,
     BanishNodrawExempt,
+    Ethereal,
+    MkHiddenSoldier,
     SlowOnly,
     DotOnly,
     SlowAndDot,
@@ -258,9 +280,7 @@ impl CachedModClass {
             "modifier_item_ultimate_scepter_consumed" => ModFlagTag::ScepterConsumed,
             "modifier_item_ultimate_scepter" => ModFlagTag::ScepterActive,
             "modifier_item_moon_shard_consumed" => ModFlagTag::MoonShardConsumed,
-            "modifier_aegis_regen" | "modifier_skeleton_king_reincarnation_scepter_active" => {
-                ModFlagTag::Reincarnating
-            }
+            "modifier_reincarnating" => ModFlagTag::Reincarnating,
             "modifier_naga_siren_song_of_the_siren" => ModFlagTag::SongSleep,
             "modifier_rune_haste" => ModFlagTag::HasteRune,
             "modifier_item_phase_boots_active" => ModFlagTag::PhaseActive,
@@ -274,9 +294,8 @@ impl CachedModClass {
             "modifier_ursa_enrage" => ModFlagTag::UrsaEnrage,
             "modifier_spirit_breaker_bulldoze" => ModFlagTag::SbBulldoze,
             "modifier_windrunner_windrun" => ModFlagTag::Windrun,
-            "modifier_phantom_assassin_blur_active" | "modifier_phantom_assassin_blur" => {
-                ModFlagTag::PaBlur
-            }
+            "modifier_phantom_assassin_blur" => ModFlagTag::PaBlur,
+            "modifier_phantom_assassin_blur_active" => ModFlagTag::PaBlurActive,
             "modifier_morphling_waveform"
             | "modifier_shadow_demon_disruption"
             | "modifier_void_spirit_dissimilate_phase"
@@ -293,6 +312,19 @@ impl CachedModClass {
             | "modifier_phantomlancer_dopplewalk_phase"
             | "modifier_riki_tricks_of_the_trade_phase"
             | "modifier_storm_spirit_ball_lightning" => ModFlagTag::BanishNodrawExempt,
+            "modifier_ghost_state"
+            | "modifier_item_ethereal_blade_ethereal"
+            | "modifier_pugna_decrepify"
+            | "modifier_pugna_decrepify_ally"
+            | "modifier_necrolyte_ghost_shroud_active"
+            | "modifier_necrophos_death_seeker_ethereal"
+            | "modifier_necrolyte_death_seeker"
+            | "modifier_muerta_pierce_the_veil_buff"
+            | "modifier_muerta_spectral_slug_ethereal"
+            | "modifier_item_book_of_shadows_buff"
+            | "modifier_leshrac_decrepify"
+            | "modifier_leshrac_greater_lightning_storm_debuff" => ModFlagTag::Ethereal,
+            "modifier_monkey_king_fur_army_soldier_hidden" => ModFlagTag::MkHiddenSoldier,
             _ => {
                 let slow = is_slow_modifier_name(name);
                 let dot =
@@ -309,6 +341,7 @@ impl CachedModClass {
             name: name.into(),
             effect: catalogue().effect_by_key(name),
             is_reveal: is_reveal_modifier(name),
+            is_truesight_aura: is_truesight_aura_modifier(name),
             is_teleport: name == "modifier_teleporting",
             is_relocate: name == "modifier_wisp_relocate_thinker",
             is_acorn: matches!(
@@ -437,6 +470,8 @@ impl ModifierTracker {
                     ability_level: entry.ability_level.unwrap_or(0),
                     stack_count: entry.stack_count.unwrap_or(0),
                     damage: entry.damage,
+                    armor: entry.armor,
+                    bonus_health: entry.bonus_health,
                     move_slow: entry.move_slow,
                     creation_time: entry.creation_time.unwrap_or(0.0),
                     duration: entry.duration.unwrap_or(-1.0),
@@ -517,6 +552,11 @@ impl ModifierTracker {
     }
 
     /// Checks whether `observer` has an active reveal / true-sight grant on `parent`.
+    ///
+    /// `team_of_handle(raw_handle, requires_alive)` returns the source's team; when
+    /// `requires_alive` is `true` (for aura-based True Sight like `modifier_truesight` from a
+    /// Sentry Ward or Gem carrier), dead sources (`m_lifeState != 0`) must return `None` so
+    /// decaying ward corpses cannot leak invisible heroes.
     pub(crate) fn is_revealed_to(
         &self,
         parent_index: u32,
@@ -524,28 +564,32 @@ impl ModifierTracker {
         observer: Team,
         now_secs: f32,
         tables: &StringTables,
-        team_of_handle: impl Fn(u32) -> Option<Team>,
+        team_of_handle: impl Fn(u32, bool) -> Option<Team>,
     ) -> bool {
         for m in self.for_entity(parent_index, parent_handle) {
             if m.is_expired(now_secs) {
                 continue;
             }
-            if let Some(cached) = self.cached_class(m.modifier_class) {
-                if !cached.is_reveal {
-                    continue;
-                }
+            let (is_reveal, is_ts_aura) = if let Some(cached) = self.cached_class(m.modifier_class)
+            {
+                (cached.is_reveal, cached.is_truesight_aura)
             } else {
                 let Some(name) = m.name(tables) else {
                     continue;
                 };
-                if !is_reveal_modifier(name) {
-                    continue;
-                }
+                (is_reveal_modifier(name), is_truesight_aura_modifier(name))
+            };
+            if !is_reveal {
+                continue;
             }
+            let requires_alive = m.aura && is_ts_aura;
             let caster_team = m
                 .caster_handle
-                .and_then(&team_of_handle)
-                .or_else(|| m.aura_owner_handle.and_then(&team_of_handle));
+                .and_then(|h| team_of_handle(h, requires_alive))
+                .or_else(|| {
+                    m.aura_owner_handle
+                        .and_then(|h| team_of_handle(h, requires_alive))
+                });
             if caster_team == Some(observer) {
                 return true;
             }
@@ -660,6 +704,8 @@ impl ModifierTracker {
     ) -> Vec<GroundZoneView> {
         let mut out = Vec::new();
         let mut seen = FxHashSet::default();
+        let mut seen_pos = FxHashSet::default();
+        let mut candidates: Vec<(bool, &LiveModifier, AbilityId, i32, bool)> = Vec::new();
         for m in self
             .slots
             .iter()
@@ -669,21 +715,29 @@ impl ModifierTracker {
             if m.is_expired(now_secs) {
                 continue;
             }
-            let (ability, radius, tactical) =
+            let (ability, zone_radius, tactical) =
                 if let Some(cached) = self.cached_class(m.modifier_class) {
-                    let Some((ability, radius)) = cached.ground_zone else {
+                    let Some((ability, zone_radius)) = cached.ground_zone else {
                         continue;
                     };
-                    (ability, radius, cached.tactical_thinker)
+                    (ability, zone_radius, cached.tactical_thinker)
                 } else {
                     let Some(name) = m.name(tables) else {
                         continue;
                     };
-                    let Some((ability, radius)) = ground_zone_spec(name) else {
+                    let Some((ability, zone_radius)) = ground_zone_spec(name) else {
                         continue;
                     };
-                    (ability, radius, is_tactical_thinker(name))
+                    (ability, zone_radius, is_tactical_thinker(name))
                 };
+            let radius = zone_radius.resolve(m.ability_level);
+            candidates.push((tactical, m, ability, radius, tactical));
+        }
+        // Emit primary ground thinkers before unit-attached tactical fallbacks (such as
+        // `modifier_faceless_void_chronosphere_selfbuff` / `_freeze`) so duplicates are dropped.
+        candidates.sort_by_key(|&(is_secondary, _, _, _, _)| is_secondary);
+
+        for (_, m, ability, radius, tactical) in candidates {
             let Some((x, y)) = position(Handle::from_raw(m.parent_handle), tactical) else {
                 continue;
             };
@@ -708,13 +762,37 @@ impl ModifierTracker {
             if !seen.insert((m.parent_handle, ability, radius)) {
                 continue;
             }
+            let center = source2_to_vec2(x, y);
+            // Deduplicate overlapping modifiers for the same `(ability, team)` at the same world
+            // location (quantized to 4 world units so closely placed distinct thinkers stay kept).
+            let pos_key = (
+                ability,
+                team,
+                center.x.raw >> (Fixed::FRAC_BITS + 2),
+                center.y.raw >> (Fixed::FRAC_BITS + 2),
+            );
+            if !seen_pos.insert(pos_key) {
+                continue;
+            }
+            // Secondary Chronosphere buff/freeze modifiers on units inside an active Chronosphere
+            // must not emit extra zones alongside the primary Chronosphere thinker.
+            if ability == AbilityId::CHRONOSPHERE
+                && tactical
+                && out.iter().any(|existing: &GroundZoneView| {
+                    existing.ability == AbilityId::CHRONOSPHERE
+                        && existing.team == team
+                        && center.within(existing.center, Fixed::from_int(existing.radius.max(500)))
+                })
+            {
+                continue;
+            }
             let formation_ticks =
                 ground_zone_formation_ticks(ability, m.creation_time, now_secs, remaining_ticks);
             out.push(GroundZoneView {
                 id: 0,
                 ability,
                 team,
-                center: source2_to_vec2(x, y),
+                center,
                 radius,
                 remaining_ticks,
                 formation_ticks,
@@ -817,7 +895,15 @@ impl ModifierTracker {
                     flags.pa_blur_level =
                         flags.pa_blur_level.max(m.ability_level.clamp(0, 4) as u8);
                 }
+                ModFlagTag::PaBlurActive => {
+                    flags.pa_blur = true;
+                    flags.pa_blur_active = true;
+                    flags.pa_blur_level =
+                        flags.pa_blur_level.max(m.ability_level.clamp(0, 4) as u8);
+                }
                 ModFlagTag::BanishNodrawExempt => flags.banish_nodraw_exempt = true,
+                ModFlagTag::Ethereal => flags.is_ethereal = true,
+                ModFlagTag::MkHiddenSoldier => flags.mk_hidden_soldier = true,
                 ModFlagTag::SlowOnly => flags.has_slow = true,
                 ModFlagTag::DotOnly => flags.has_dot = true,
                 ModFlagTag::SlowAndDot => {
@@ -934,6 +1020,769 @@ impl ModifierTracker {
 
         (out, mapped, unmapped)
     }
+
+    /// Projects active Source 2 damage-absorption barrier modifiers onto `UnitView::barriers`
+    /// (`Vec<BarrierView>`, capped at `MAX_BARRIERS_PER_UNIT`, matching `bota_server::World::barrier_of`).
+    pub(crate) fn project_barriers(
+        &self,
+        parent_index: u32,
+        parent_handle: u32,
+        unit_max_hp: i32,
+        now_secs: f32,
+        tables: &StringTables,
+        resolve_inflictor: impl Fn(u32) -> Option<Inflictor>,
+    ) -> Vec<BarrierView> {
+        let cat = catalogue();
+        let mut out: Vec<BarrierView> = Vec::new();
+        for m in self.for_entity(parent_index, parent_handle) {
+            if out.len() >= MAX_BARRIERS_PER_UNIT || m.is_expired(now_secs) {
+                continue;
+            }
+            let Some(name) = self.modifier_name(m, tables) else {
+                continue;
+            };
+            let effect_opt = if let Some(cached) = self.cached_class(m.modifier_class) {
+                cached.effect
+            } else {
+                cat.effect_by_key(name)
+            };
+            let inflictor = m.ability_handle.and_then(&resolve_inflictor);
+            if let Some(barrier) =
+                barrier_from_modifier(name, effect_opt, m, unit_max_hp, inflictor)
+            {
+                out.push(barrier);
+            }
+        }
+        out
+    }
+
+    /// Whether the entity currently carries `modifier_monkey_king_fur_army_soldier_hidden`.
+    pub(crate) fn has_mk_hidden_soldier(
+        &self,
+        parent_index: u32,
+        parent_handle: u32,
+        now_secs: f32,
+        tables: &StringTables,
+    ) -> bool {
+        self.for_entity(parent_index, parent_handle).any(|m| {
+            !m.is_expired(now_secs)
+                && if let Some(cached) = self.cached_class(m.modifier_class) {
+                    cached.flag_tag == ModFlagTag::MkHiddenSoldier
+                } else {
+                    m.name(tables) == Some("modifier_monkey_king_fur_army_soldier_hidden")
+                }
+        })
+    }
+}
+
+fn item_barrier_cap_by_key(key: &str) -> (Option<ItemId>, i32) {
+    let item = catalogue().item_by_key(key);
+    let cap = item
+        .and_then(bota_core::item_def)
+        .and_then(|def| {
+            def.modifiers
+                .iter()
+                .find_map(|m| m.barrier.map(|b| b.amount))
+        })
+        .unwrap_or(0);
+    (item, cap)
+}
+
+fn barrier_from_modifier(
+    name: &str,
+    effect: Option<EffectId>,
+    m: &LiveModifier,
+    unit_max_hp: i32,
+    inflictor: Option<Inflictor>,
+) -> Option<BarrierView> {
+    let lvl = m.ability_level.max(1) as usize - 1;
+    // Safety Bubble rides on the artifact with no visible effect (`effect: None`), matching
+    // `bota_server::World::safety_bubble_barrier` and `bota_replay::TeamProjector`.
+    if name == "modifier_item_safety_bubble" {
+        let remaining = m.armor.unwrap_or(0);
+        if remaining <= 0 {
+            return None;
+        }
+        let item = catalogue().item_by_key("item_safety_bubble");
+        let max_cap = item
+            .and_then(bota_core::item_def)
+            .map_or(remaining, |def| def.value_int("shield"))
+            .max(remaining);
+        return Some(BarrierView {
+            kind: BarrierKind::All,
+            remaining: remaining as u32,
+            maximum: max_cap as u32,
+            effect: None,
+            inflictor: item.map(Inflictor::Item),
+        });
+    }
+
+    let effect_id = effect?;
+    let (kind, remaining, maximum, default_inflictor) = match effect_id {
+        EffectId::APHOTIC_SHIELD => {
+            // Source 2 stores absorbed damage in `m.damage` (0 -> max).
+            let base_cap = bota_core::heroes::abaddon::data::ABADDON_APHOTIC_SHIELD_V
+                .damage_absorb
+                .at(lvl)
+                .trunc()
+                .max(1);
+            let absorbed = m.damage.unwrap_or(0).max(0);
+            let remaining = base_cap.saturating_sub(absorbed).max(1);
+            (
+                BarrierKind::All,
+                remaining,
+                base_cap.max(remaining),
+                Some(Inflictor::Ability(AbilityId::APHOTIC_SHIELD)),
+            )
+        }
+        EffectId::PIPE_BARRIER => {
+            let (item, raw_cap) = item_barrier_cap_by_key("item_pipe");
+            let cap = raw_cap.max(425);
+            let remaining = m.armor.unwrap_or(cap);
+            (
+                BarrierKind::Magical,
+                remaining,
+                cap.max(remaining),
+                item.map(Inflictor::Item),
+            )
+        }
+        EffectId::GLIMMER_CAPE_FADE => {
+            let cap = bota_core::item_def(ItemId::GLIMMER_CAPE)
+                .map_or(375, |def| def.value_int("barrier_block"))
+                .max(1);
+            let remaining = m.armor.unwrap_or(cap);
+            (
+                BarrierKind::Magical,
+                remaining,
+                cap.max(remaining),
+                Some(Inflictor::Item(ItemId::GLIMMER_CAPE)),
+            )
+        }
+        EffectId::PAVISE_SHIELD => {
+            let solar_crest = catalogue().item_by_key("item_solar_crest");
+            let key = if inflictor.is_some() && inflictor == solar_crest.map(Inflictor::Item) {
+                "item_solar_crest"
+            } else {
+                "item_pavise"
+            };
+            let (item, raw_cap) = item_barrier_cap_by_key(key);
+            let cap = raw_cap.max(250);
+            let remaining = m.armor.unwrap_or(cap);
+            (
+                BarrierKind::Physical,
+                remaining,
+                cap.max(remaining),
+                item.map(Inflictor::Item),
+            )
+        }
+        EffectId::ASH_LEGION_SHIELD => {
+            let (item, raw_cap) = item_barrier_cap_by_key("item_ash_legion_shield");
+            let cap = raw_cap.max(1);
+            let remaining = m.armor.unwrap_or(cap);
+            (
+                BarrierKind::Physical,
+                remaining,
+                cap.max(remaining),
+                item.map(Inflictor::Item),
+            )
+        }
+        EffectId::CONSECRATED_WRAPS_BARRIER => {
+            let remaining = m.armor.unwrap_or(0);
+            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
+            (
+                BarrierKind::All,
+                remaining,
+                maximum,
+                Some(Inflictor::Item(ItemId::CONSECRATED_WRAPS)),
+            )
+        }
+        EffectId::FLAME_GUARD => {
+            let cap = bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FLAME_GUARD_V
+                .absorb_amount
+                .at(lvl)
+                .trunc()
+                .max(1);
+            let remaining = m.armor.unwrap_or(cap);
+            (
+                BarrierKind::Magical,
+                remaining,
+                cap.max(remaining),
+                Some(Inflictor::Ability(AbilityId::FLAME_GUARD)),
+            )
+        }
+        EffectId::CRYSTAL_NOVA_BARRIER => {
+            let cap = bota_core::heroes::crystal_maiden::data::CRYSTAL_MAIDEN_CRYSTAL_NOVA_V
+                .physical_barrier_amount
+                .at(lvl)
+                .trunc();
+            let remaining = m.armor.unwrap_or(cap);
+            let maximum = m.damage.unwrap_or(cap).max(remaining);
+            (
+                BarrierKind::Physical,
+                remaining,
+                maximum,
+                Some(Inflictor::Ability(AbilityId::CRYSTAL_NOVA)),
+            )
+        }
+        EffectId::RESONANT_PULSE_BARRIER => {
+            let base_cap = bota_core::heroes::void_spirit::data::VOID_SPIRIT_RESONANT_PULSE_V
+                .base_absorb_amount
+                .at(lvl)
+                .trunc();
+            let remaining = m.armor.unwrap_or(base_cap);
+            let maximum = m.bonus_health.unwrap_or(base_cap).max(remaining);
+            (
+                BarrierKind::Physical,
+                remaining,
+                maximum,
+                Some(Inflictor::Ability(AbilityId::RESONANT_PULSE)),
+            )
+        }
+        EffectId::SHIELD_CRASH_BUFF => {
+            let base_cap = bota_core::heroes::pangolier::data::PANGOLIER_SHIELD_CRASH_V
+                .base_shield
+                .at(lvl)
+                .trunc();
+            let remaining = m.armor.unwrap_or(base_cap);
+            let maximum = m.bonus_health.unwrap_or(base_cap).max(remaining);
+            (
+                BarrierKind::All,
+                remaining,
+                maximum,
+                Some(Inflictor::Ability(AbilityId::SHIELD_CRASH)),
+            )
+        }
+        EffectId::WARCRY_BARRIER => {
+            let base_cap = bota_core::heroes::sven::data::SVEN_WARCRY_V
+                .base_barrier_amount
+                .at(lvl)
+                .trunc();
+            let remaining = m.armor.or(m.damage).unwrap_or(base_cap);
+            let maximum = m
+                .bonus_health
+                .or(m.damage)
+                .unwrap_or(base_cap)
+                .max(remaining);
+            (
+                BarrierKind::Physical,
+                remaining,
+                maximum,
+                Some(Inflictor::Ability(AbilityId::WARCRY)),
+            )
+        }
+        EffectId::SHIELD_OF_THE_SCION_BARRIER => {
+            let per_stack =
+                bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V
+                    .damage_barrier
+                    .at(lvl);
+            let stacks = m.stack_count.max(1);
+            let cap = (i64::from(per_stack.0) * i64::from(stacks) / 1000)
+                .clamp(0, i64::from(i32::MAX)) as i32;
+            let remaining = m.armor.filter(|&v| v > 0).unwrap_or(cap);
+            let maximum = m.bonus_health.unwrap_or(cap).max(remaining);
+            (
+                BarrierKind::Magical,
+                remaining,
+                maximum,
+                Some(Inflictor::Ability(AbilityId::SHIELD_OF_THE_SCION)),
+            )
+        }
+        EffectId::RUNE_SHIELD => {
+            // Shield Rune grants 50% of max HP; Source 2 tracks absorbed damage in `m.armor`.
+            let cap = (unit_max_hp / 2).max(1);
+            let absorbed = m.armor.unwrap_or(0).max(0);
+            let remaining = cap.saturating_sub(absorbed).max(1);
+            (BarrierKind::All, remaining, cap.max(remaining), None)
+        }
+        EffectId::REFRACTION_ABSORB => {
+            let per_stack =
+                bota_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_REFRACTION_V
+                    .shield_per_instance
+                    .at(lvl)
+                    .trunc()
+                    .max(1);
+            let stacks = m.stack_count.max(1);
+            let cap = per_stack.saturating_mul(stacks);
+            let absorbed = m.damage.unwrap_or(0).max(0);
+            let remaining = cap.saturating_sub(absorbed).max(1);
+            (
+                BarrierKind::All,
+                remaining,
+                cap.max(remaining),
+                Some(Inflictor::Ability(AbilityId::REFRACTION)),
+            )
+        }
+        EffectId::BULLDOZE_BARRIER => {
+            let cap = bota_core::heroes::spirit_breaker::data::SPIRIT_BREAKER_BULLDOZE_V
+                .damage_barrier
+                .at(lvl)
+                .trunc();
+            let remaining = m.armor.unwrap_or(cap);
+            (
+                BarrierKind::All,
+                remaining,
+                cap.max(remaining),
+                Some(Inflictor::Ability(AbilityId::BULLDOZE)),
+            )
+        }
+        EffectId::OVERWHELMING_ODDS_SHIELD => {
+            let remaining = m.armor.or(m.damage).unwrap_or(0);
+            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
+            (
+                BarrierKind::All,
+                remaining,
+                maximum,
+                Some(Inflictor::Ability(AbilityId::OVERWHELMING_ODDS)),
+            )
+        }
+        EffectId::REACTIVE_ARMOR_BOMB => {
+            let remaining = m.armor.or(m.damage).unwrap_or(0);
+            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
+            (
+                BarrierKind::All,
+                remaining,
+                maximum,
+                Some(Inflictor::Ability(AbilityId::REACTIVE_ARMOR)),
+            )
+        }
+        EffectId::MARCI_BODYGUARD_BARRIER => {
+            let remaining = m.armor.or(m.damage).unwrap_or(0);
+            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
+            (
+                BarrierKind::All,
+                remaining,
+                maximum,
+                Some(Inflictor::Ability(AbilityId::MARCI_BODYGUARD)),
+            )
+        }
+        EffectId::OBJURGATION_BARRIER => {
+            let remaining = m.armor.or(m.damage).unwrap_or(0);
+            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
+            (BarrierKind::All, remaining, maximum, None)
+        }
+        EffectId::ORACLE_DECK_THE_TOWER => {
+            let remaining = m.armor.or(m.damage).unwrap_or(0);
+            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
+            (BarrierKind::All, remaining, maximum, None)
+        }
+        EffectId::ROYALE_WITH_CHEESE_SHIELD => {
+            let cap = bota_core::item_def(ItemId::ROYALE_WITH_CHEESE)
+                .map_or(500, |def| def.value_int("shield"))
+                .max(1);
+            let remaining = m.armor.unwrap_or(cap);
+            (
+                BarrierKind::All,
+                remaining,
+                cap.max(remaining),
+                Some(Inflictor::Item(ItemId::ROYALE_WITH_CHEESE)),
+            )
+        }
+        EffectId::MINIBOSS_UNYIELDING_SHIELD => {
+            let remaining = m.armor.or(m.damage).unwrap_or(0);
+            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
+            (
+                BarrierKind::All,
+                remaining,
+                maximum,
+                Some(Inflictor::Ability(AbilityId::MINIBOSS_UNYIELDING_SHIELD)),
+            )
+        }
+        EffectId::TELEPORTATION_SHIELD | EffectId::RAID_BOSS_BARRIER => {
+            let remaining = m.armor.or(m.damage).unwrap_or(0);
+            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
+            (BarrierKind::All, remaining, maximum, None)
+        }
+        _ => return None,
+    };
+
+    if remaining <= 0 {
+        return None;
+    }
+    Some(BarrierView {
+        kind,
+        remaining: remaining as u32,
+        maximum: maximum.max(remaining) as u32,
+        effect: Some(effect_id),
+        inflictor: inflictor.or(default_inflictor),
+    })
+}
+
+/// Populates [`EffectView::effective_controls`] for every projected effect on a unit, bounded
+/// strictly by the unit's live post-immunity `StatusFlags::CONTROLS` bits (`bota_proto::contract`).
+pub(crate) fn populate_effective_controls(effects: &mut [EffectView], unit_status_bits: u32) {
+    let active_controls = unit_status_bits & StatusFlags::CONTROLS;
+    if active_controls == 0 {
+        for effect in effects {
+            effect.effective_controls = 0;
+        }
+        return;
+    }
+    let debuff_immune = unit_status_bits & StatusFlags::DEBUFF_IMMUNE != 0;
+    for effect in effects {
+        let intrinsic = effect_intrinsic_controls(effect.id, debuff_immune);
+        if intrinsic == 0 {
+            effect.effective_controls = 0;
+            continue;
+        }
+        let suppressed = debuff_immune
+            && bota_core::effect_def(effect.id).is_some_and(|def| def.harmful)
+            && !effect_pierces_debuff_immunity(effect.id, effect.inflictor);
+        effect.effective_controls = if suppressed {
+            0
+        } else {
+            intrinsic & active_controls
+        };
+    }
+}
+
+fn effect_pierces_debuff_immunity(id: EffectId, inflictor: Option<Inflictor>) -> bool {
+    if let Some(Inflictor::Ability(ab)) = inflictor
+        && bota_core::ability_def(ab).is_some_and(|d| d.pierces != bota_core::Pierces::No)
+    {
+        return true;
+    }
+    if let Some(Inflictor::Item(item)) = inflictor
+        && bota_core::item_def(item).is_some_and(|d| {
+            d.modifiers
+                .iter()
+                .any(|m| m.effect == id && m.pierces_immunity)
+                || d.on_attack.is_some_and(|l| l.pierces_immunity)
+        })
+    {
+        return true;
+    }
+    matches!(
+        id,
+        EffectId::DOOM
+            | EffectId::DUEL
+            | EffectId::BERSERKERS_CALL
+            | EffectId::HUSKAR_LIFE_BREAK_TAUNT
+            | EffectId::NYX_VENDETTA_BREAK
+            | EffectId::VIPER_STRIKE_SLOW
+            | EffectId::WINTERS_CURSE_AURA
+            | EffectId::WINTERS_CURSE_TAUNT
+            | EffectId::CHRONOSPHERE_FREEZE
+            | EffectId::ENIGMA_BLACK_HOLE
+            | EffectId::BANE_FIENDS_GRIP
+            | EffectId::DISMEMBERED
+            | EffectId::FLAMING_LASSO
+            | EffectId::MAGNATAUR_RP_STUN
+            | EffectId::NECROPHOS_REAPERS_SCYTHE
+            | EffectId::PULVERIZE_TARGET
+            | EffectId::ABYSSAL_BLADE_STUN
+            | EffectId::HOOKSHOT
+            | EffectId::SOULBIND
+            | EffectId::OVERGROWTH
+            | EffectId::ENSNARE
+            | EffectId::TUSK_WALRUS_PUNCH_AIR
+            | EffectId::TUSK_WALRUS_KICK_AIR
+            | EffectId::GREATER_BASH_KNOCKBACK
+            | EffectId::TIME_LOCK_FREEZE
+            | EffectId::STONE_GAZE_STONE
+            | EffectId::SHADOW_DEMON_PURGE_SLOW
+    )
+}
+
+fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
+    use StatusFlags as F;
+    use bota_core::ModFlags;
+    const HEX_BITS: u32 = F::HEXED | F::SILENCED | F::DISARMED | F::MUTED;
+    const FEAR_BITS: u32 = F::FEARED | F::SILENCED | F::DISARMED | F::MUTED;
+
+    let mut bits = 0u32;
+    let projected = bota_core::projected_order_controls(id);
+    if projected.has(ModFlags::STUNNED) {
+        bits |= F::STUNNED;
+    }
+    if projected.has(ModFlags::FEARED) {
+        bits |= FEAR_BITS;
+    }
+    if projected.has(ModFlags::SILENCED) {
+        bits |= F::SILENCED;
+    }
+    if projected.has(ModFlags::ROOTED) {
+        bits |= F::ROOTED;
+    }
+    if projected.has(ModFlags::DISARMED) {
+        bits |= F::DISARMED;
+    }
+    if projected.has(ModFlags::MUTED) {
+        bits |= F::MUTED;
+    }
+    if projected.has(ModFlags::HEXED) {
+        bits |= HEX_BITS;
+    }
+    if projected.has(ModFlags::BROKEN) {
+        bits |= F::BROKEN;
+    }
+    if projected.has(ModFlags::TAUNTED) {
+        bits |= F::TAUNTED;
+    }
+    if projected.has(ModFlags::LEASHED) {
+        bits |= F::LEASHED;
+    }
+    if bota_core::control::is_taunt_effect(id) {
+        bits |= F::TAUNTED;
+    }
+    if bota_core::control::is_grip_effect(id) {
+        bits |= F::STUNNED;
+    }
+    if bota_core::control::proves_leash(id, debuff_immune) {
+        bits |= F::LEASHED;
+    }
+
+    bits |= match id {
+        EffectId::STUNNED
+        | EffectId::BASHED
+        | EffectId::NECROPHOS_REAPERS_SCYTHE
+        | EffectId::BANE_FIENDS_GRIP
+        | EffectId::BANE_NIGHTMARE
+        | EffectId::DISMEMBERED
+        | EffectId::ABYSSAL_BLADE_STUN
+        | EffectId::SHACKLESHOT
+        | EffectId::SHADOW_SHAMAN_SHACKLES
+        | EffectId::DREAM_COIL_BREAK_STUN
+        | EffectId::VOODOO_SWITCHEROO
+        | EffectId::ICE_PATH_STUN
+        | EffectId::TORRENT_STUN
+        | EffectId::BOUNDLESS_STRIKE_STUN
+        | EffectId::BURROWSTRIKE_STUN
+        | EffectId::COLD_EMBRACE
+        | EffectId::COLD_FEET_FREEZE
+        | EffectId::ECHO_STOMP_SLEEP
+        | EffectId::ELECTRIC_VORTEX_PULL
+        | EffectId::FLAMING_LASSO
+        | EffectId::GYROSHELL_STUNNED
+        | EffectId::MAGNATAUR_HORN_TOSS
+        | EffectId::MAGNATAUR_RP_STUN
+        | EffectId::MAGNATAUR_SKEWER_IMPACT
+        | EffectId::MARS_SPEAR_IMPALE
+        | EffectId::MARS_SPEAR_STUN
+        | EffectId::MEEPO_PETRIFY
+        | EffectId::NYX_IMPALE
+        | EffectId::PULVERIZE_TARGET
+        | EffectId::SHADOW_DEMON_DISRUPTION
+        | EffectId::SNAPFIRE_GOBBLE_UP_UNIT
+        | EffectId::SOLAR_GUARDIAN_STUN
+        | EffectId::SONG_OF_THE_SIREN
+        | EffectId::STARBREAKER_SMASH_STUN
+        | EffectId::STONE_GAZE_STONE
+        | EffectId::TIME_LOCK_FREEZE
+        | EffectId::TINY_AVALANCHE_STUN
+        | EffectId::TINY_TOSS
+        | EffectId::TREE_DANCE_UNPERCHED_STUN
+        | EffectId::TUSK_WALRUS_KICK_AIR
+        | EffectId::TUSK_WALRUS_PUNCH_AIR
+        | EffectId::DARK_SEER_NORMAL_PUNCH_STUN
+        | EffectId::DARK_SEER_VACUUM
+        | EffectId::GREATER_BASH_KNOCKBACK
+        | EffectId::POWER_COG_PUSH
+        | EffectId::WINTERS_CURSE_AURA
+        | EffectId::MIRROR_IMAGE_INVULN
+        | EffectId::PHANTASM_INVULN => F::STUNNED,
+        EffectId::CHRONOSPHERE_FREEZE => F::STUNNED | F::LEASHED,
+        EffectId::AETHER_REMNANT_PULL => F::STUNNED | F::SILENCED | F::DISARMED | F::MUTED,
+        EffectId::ENIGMA_BLACK_HOLE => F::STUNNED | F::SILENCED | F::LEASHED,
+        EffectId::LICH_SINISTER_GAZE => F::STUNNED | FEAR_BITS,
+        EffectId::HOOK_FOLLOWTHROUGH => F::STUNNED | F::ROOTED | F::DISARMED | F::MUTED,
+        EffectId::HOOKSHOT => F::STUNNED | F::SILENCED | F::DISARMED,
+        EffectId::RINGMASTER_ESCAPE_ACT => F::ROOTED | F::SILENCED | F::DISARMED | F::MUTED,
+        EffectId::FLING_CARRIED | EffectId::FLING_CARRIER => F::STUNNED | F::DISARMED,
+        EffectId::TELEKINESIS => F::STUNNED | F::ROOTED | F::DISARMED,
+        EffectId::VISAGE_STONE_FORM | EffectId::FAMILIAR_STONE_FORM => F::STUNNED | F::DISARMED,
+        EffectId::ASTRAL_IMPRISONMENT_PRISON => F::STUNNED | F::MUTED,
+        EffectId::CYCLONE
+        | EffectId::WIND_WAKER
+        | EffectId::STORM_CYCLONE
+        | EffectId::NOTHL_PROJECTION_BODY => F::STUNNED | F::SILENCED | F::DISARMED | F::MUTED,
+        EffectId::DOOM => F::SILENCED | F::MUTED | F::BROKEN,
+        EffectId::DUEL => F::TAUNTED | F::SILENCED | F::MUTED | F::LEASHED,
+        EffectId::RINGMASTER_WHEEL_MESMERIZE => F::TAUNTED | F::SILENCED | F::DISARMED | F::MUTED,
+        EffectId::SILENCED
+        | EffectId::ANCIENT_SEAL
+        | EffectId::BLOODTHORN_DEBUFF
+        | EffectId::ORCHID_MALEVOLENCE_DEBUFF
+        | EffectId::CRIPPLING_FEAR
+        | EffectId::DEATH_PROPHET_SILENCE
+        | EffectId::GUST_SILENCE
+        | EffectId::FEL_BEAST_HAUNT
+        | EffectId::GEOMAGNETIC_GRIP_SILENCE
+        | EffectId::GLOBAL_SILENCE
+        | EffectId::LAST_WORD_SILENCE
+        | EffectId::MARCI_UNLEASH_PULSE_SILENCE
+        | EffectId::MASK_OF_MADNESS_BERSERK
+        | EffectId::PHANTOMS_EMBRACE_DEBUFF
+        | EffectId::RESONANT_PULSE_SILENCE
+        | EffectId::RIKI_SMOKE_SCREEN
+        | EffectId::TALON_TOSS_SILENCE
+        | EffectId::THE_CALLING_SILENCE => F::SILENCED,
+        EffectId::ROOTED
+        | EffectId::BRAMBLE_MAZE_ROOT
+        | EffectId::EARTHBIND
+        | EffectId::ROD_OF_ATOS_DEBUFF
+        | EffectId::GUNGIR_DEBUFF
+        | EffectId::PIT_OF_MALICE_ROOT
+        | EffectId::ORACLE_FORTUNES_END
+        | EffectId::BERSERKERS_RAGE_ENSNARE
+        | EffectId::DISSIMILATE_ROOT
+        | EffectId::LITTLE_FRIENDS_ROOT
+        | EffectId::RAPTOR_ROOT
+        | EffectId::WRATH_OF_NATURE_ENTANGLE
+        | EffectId::LONE_DRUID_ENTANGLED
+        | EffectId::ENSNARE => F::ROOTED,
+        EffectId::FROSTBITE
+        | EffectId::OVERGROWTH
+        | EffectId::LEECH_SEED
+        | EffectId::NYX_BURROW
+        | EffectId::HOODWINK_SHARPSHOOTER_WINDUP
+        | EffectId::BLAST_OFF_LEAP => F::ROOTED | F::DISARMED,
+        EffectId::WUKONGS_COMMAND_SOLDIER => F::ROOTED | F::DISARMED | F::SILENCED | F::MUTED,
+        EffectId::STARBREAKER_CASTER => F::DISARMED | F::SILENCED,
+        EffectId::DISARMED
+        | EffectId::FOUNTAIN_INVULNERABLE
+        | EffectId::TREE_DANCE_PERCH
+        | EffectId::HEAVENS_HALBERD_DEBUFF
+        | EffectId::SKYPIERCER_DEBUFF
+        | EffectId::DEAFENING_BLAST_DISARM
+        | EffectId::HUSKAR_INNER_FIRE_DISARM
+        | EffectId::REACTIVE_TAZER_DISARMED
+        | EffectId::CHAKRAM_DISARM
+        | EffectId::LUCKY_SHOT
+        | EffectId::LESHRAC_NIHILISM_DEBUFF
+        | EffectId::BRISTLEBACK_ACTIVE
+        | EffectId::FLAMING_LASSO_SELF
+        | EffectId::HARPY_TAKE_OFF
+        | EffectId::JETPACK
+        | EffectId::HOOF_STOMP_WINDUP
+        | EffectId::LARGO_AMPHIBIAN_RHAPSODY
+        | EffectId::MARS_BULWARK_ACTIVE
+        | EffectId::ONSLAUGHT_RUSH
+        | EffectId::ONSLAUGHT_WINDUP
+        | EffectId::PULVERIZE_SELF
+        | EffectId::SHODO_SAI_PARRY
+        | EffectId::SUN_RAY
+        | EffectId::TIMBER_CHAIN
+        | EffectId::GHOST_FORM
+        | EffectId::NECROPHOS_GHOST_SHROUD
+        | EffectId::PUGNA_DECREPIFY
+        | EffectId::PUGNA_DECREPIFY_ALLY => F::DISARMED,
+        EffectId::MUTED => F::MUTED,
+        EffectId::LION_VOODOO | EffectId::FOWL_PLAY_CHICKEN | EffectId::POISON_TOUCH_HEX => {
+            HEX_BITS
+        }
+        // Shadow Shaman's level-15 talent (`special_bonus_unique_shadow_shaman_7`) adds Break to Hex.
+        EffectId::SHADOW_SHAMAN_VOODOO => HEX_BITS | F::BROKEN,
+        EffectId::BROKEN
+        | EffectId::HOODWINK_SHARPSHOOTER_DEBUFF
+        | EffectId::NYX_VENDETTA_BREAK
+        | EffectId::UPROAR_BREAK
+        | EffectId::VIPER_NETHERTOXIN
+        | EffectId::VIPER_STRIKE_SLOW
+        | EffectId::SHADOW_DEMON_PURGE_SLOW => F::BROKEN,
+        EffectId::FEARED
+        | EffectId::DARK_WILLOW_FEAR
+        | EffectId::DEAD_SHOT_FEAR
+        | EffectId::HAUNT_FEAR
+        | EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR
+        | EffectId::RINGMASTER_WHIP_FEAR
+        | EffectId::TERROR_WAVE_FEAR => FEAR_BITS,
+        EffectId::COLD_FEET
+        | EffectId::DREAM_COIL
+        | EffectId::POUNCE_LEASH
+        | EffectId::TIDEHUNTER_DEAD_IN_THE_WATER
+        | EffectId::SOULBIND => F::LEASHED,
+        _ => 0,
+    };
+
+    if let Some(key) = bota_core::effect_def(id).map(|def| def.key) {
+        bits |= match key {
+            "modifier_kez_raptor_dance" => F::SILENCED | F::DISARMED | F::MUTED,
+            "modifier_roshan_revengeroar" => FEAR_BITS,
+            "modifier_roshan_revengeroar_disarm" => F::DISARMED,
+            "modifier_spawnlord_master_freeze_root" => F::ROOTED | F::DISARMED,
+            "modifier_ember_spirit_searing_chains" => F::ROOTED,
+            "modifier_hoodwink_bushwhack_trap"
+            | "modifier_lone_druid_true_form"
+            | "modifier_viper_nose_dive"
+            | "modifier_roshan_grab"
+            | "modifier_roshan_grab_thrown"
+            | "modifier_knockback"
+            | "modifier_pudge_swallow_hide"
+            | "modifier_earth_spirit_petrify"
+            | "modifier_earth_spirit_petrify_enemy" => F::STUNNED,
+            "modifier_hexxed" => HEX_BITS,
+            "modifier_disruptor_static_storm" => F::SILENCED | F::MUTED,
+            "modifier_oracle_fates_edict"
+            | "modifier_juggernaut_blade_fury"
+            | "modifier_pangolier_gyroshell"
+            | "modifier_snapfire_mortimer_kisses" => F::DISARMED,
+            "modifier_void_spirit_dissimilate_phase" => {
+                F::ROOTED | F::SILENCED | F::DISARMED | F::MUTED
+            }
+            "modifier_kunkka_tidal_wave_knockback"
+            | "modifier_pangolier_shield_crash_jump"
+            | "modifier_pangolier_rollup" => F::STUNNED | F::DISARMED,
+            "modifier_juggernaut_omnislash" => F::STUNNED | F::ROOTED | F::DISARMED,
+            "modifier_tusk_snowball_movement" => F::STUNNED | F::ROOTED | F::DISARMED | F::MUTED,
+            "modifier_invoker_tornado" => F::STUNNED | F::SILENCED | F::DISARMED | F::MUTED,
+            "modifier_life_stealer_infest" | "modifier_phoenix_supernova_hiding" => {
+                F::STUNNED | F::ROOTED | F::SILENCED | F::DISARMED | F::MUTED
+            }
+            "modifier_keeper_of_the_light_will_o_wisp" => {
+                F::STUNNED | F::ROOTED | F::DISARMED | F::SILENCED | F::MUTED
+            }
+            _ => 0,
+        };
+        if bits == 0 {
+            if key.ends_with("_stun")
+                || key.ends_with("_stunned")
+                || key.ends_with("_bashed")
+                || key.ends_with("_sleep")
+                || key == "modifier_lion_impale"
+                || key == "modifier_tidehunter_ravage"
+            {
+                bits |= F::STUNNED;
+            }
+            if key.ends_with("_silence") || key.ends_with("_silenced") {
+                bits |= F::SILENCED;
+            }
+            if key.ends_with("_root")
+                || key.ends_with("_rooted")
+                || key.ends_with("_ensnare")
+                || key.ends_with("_entangle")
+            {
+                bits |= F::ROOTED;
+            }
+            if key.ends_with("_disarm") || key.ends_with("_disarmed") {
+                bits |= F::DISARMED;
+            }
+            if key.ends_with("_mute") || key.ends_with("_muted") {
+                bits |= F::MUTED;
+            }
+            if key.ends_with("_hex")
+                || key.ends_with("_voodoo")
+                || key.ends_with("_sheepstick_debuff")
+            {
+                bits |= HEX_BITS;
+            }
+            if key.ends_with("_break") || key.ends_with("_broken") {
+                bits |= F::BROKEN;
+            }
+            if key.ends_with("_fear") || key.ends_with("_feared") {
+                bits |= FEAR_BITS;
+            }
+            if key.ends_with("_taunt") || key.ends_with("_taunted") {
+                bits |= F::TAUNTED;
+            }
+            if key.ends_with("_leash") || key.ends_with("_leashed") {
+                bits |= F::LEASHED;
+            }
+            if key.ends_with("_cyclone") {
+                bits |= F::STUNNED | F::SILENCED | F::DISARMED | F::MUTED;
+            }
+        }
+    }
+    bits & F::CONTROLS
 }
 
 /// Summary flags derived from a unit's active modifiers.
@@ -966,95 +1815,133 @@ pub(crate) struct UnitModifierFlags {
     pub sb_bulldoze: bool,
     pub windrun: bool,
     pub pa_blur: bool,
+    pub pa_blur_active: bool,
     pub pa_blur_level: u8,
     pub passives_disabled: bool,
     /// Active banish / phase / dash ability that sets Source 2 `EF_NODRAW` on a visible hero
     /// (Waveform, Disruption, Dissimilate, Astral Imprisonment, Phase Shift, Sleight of Fist, etc.).
     pub banish_nodraw_exempt: bool,
+    /// Active ethereal modifier (`Ghost Form`, `Decrepify`, `Ghost Shroud`, `Pierce the Veil`, etc.).
+    pub is_ethereal: bool,
+    /// Pre-allocated dormant Monkey King Wukong's Command soldier (`modifier_monkey_king_fur_army_soldier_hidden`).
+    pub mk_hidden_soldier: bool,
 }
 
-/// Maps well-known Source 2 ground-zone thinker modifiers to `(AbilityId, radius)`.
-fn ground_zone_spec(name: &str) -> Option<(AbilityId, i32)> {
+/// Maps well-known Source 2 ground-zone thinker modifiers to `(AbilityId, ZoneRadius)`.
+fn ground_zone_spec(name: &str) -> Option<(AbilityId, ZoneRadius)> {
     use AbilityId as A;
+    use ZoneRadius::{ByLevel, Fixed};
     match name {
-        "modifier_faceless_void_chronosphere" => Some((AbilityId::CHRONOSPHERE, 500)),
-        "modifier_enigma_black_hole_thinker" => Some((AbilityId::BLACK_HOLE, 420)),
-        "modifier_enigma_midnight_pulse_thinker" => Some((AbilityId::MIDNIGHT_PULSE, 550)),
-        "modifier_jakiro_macropyre_thinker" => Some((AbilityId::MACROPYRE, 260)),
-        "modifier_warlock_upheaval" => Some((AbilityId::UPHEAVAL, 575)),
-        "modifier_sandking_sand_storm" => Some((AbilityId::SAND_STORM, 525)),
-        "modifier_sniper_shrapnel_thinker" => Some((AbilityId::SHRAPNEL, 450)),
-        "modifier_mars_arena_of_blood" => Some((AbilityId::ARENA_OF_BLOOD, 550)),
-        "modifier_disruptor_static_storm_thinker" => Some((AbilityId::STATIC_STORM, 500)),
-        "modifier_riki_smoke_screen_thinker" => Some((AbilityId::SMOKE_SCREEN, 375)),
-        "modifier_abyssal_underlord_pit_of_malice_thinker" => Some((AbilityId::PIT_OF_MALICE, 400)),
-        "modifier_alchemist_acid_spray_thinker" => Some((AbilityId::ACID_SPRAY, 550)),
-        "modifier_ancient_apparition_ice_vortex_thinker" => Some((AbilityId::ICE_VORTEX, 300)),
-        "modifier_kunkka_torrent_thinker" => Some((AbilityId::TORRENT, 225)),
-        "modifier_ringmaster_spotlight_thinker" => Some((AbilityId::SPOTLIGHT, 275)),
-        "modifier_skywrath_mage_mystic_flare_thinker" => Some((AbilityId::MYSTIC_FLARE, 170)),
-        "modifier_crystal_maiden_freezing_field" => Some((AbilityId::FREEZING_FIELD, 810)),
-        "modifier_muerta_the_calling_aura" => Some((AbilityId::THE_CALLING, 500)),
-        "modifier_pudge_rot" => Some((AbilityId::ROT, 250)),
+        "modifier_faceless_void_chronosphere" => Some((AbilityId::CHRONOSPHERE, Fixed(500))),
+        "modifier_enigma_black_hole_thinker" => Some((AbilityId::BLACK_HOLE, Fixed(420))),
+        "modifier_enigma_midnight_pulse_thinker" => Some((AbilityId::MIDNIGHT_PULSE, Fixed(550))),
+        "modifier_jakiro_macropyre_thinker" => Some((AbilityId::MACROPYRE, Fixed(260))),
+        "modifier_warlock_upheaval" => Some((AbilityId::UPHEAVAL, Fixed(575))),
+        "modifier_sandking_sand_storm" => Some((AbilityId::SAND_STORM, Fixed(525))),
+        "modifier_sniper_shrapnel_thinker" => Some((AbilityId::SHRAPNEL, Fixed(450))),
+        "modifier_mars_arena_of_blood" => Some((AbilityId::ARENA_OF_BLOOD, Fixed(550))),
+        "modifier_disruptor_static_storm_thinker" => Some((AbilityId::STATIC_STORM, Fixed(500))),
+        "modifier_riki_smoke_screen_thinker" => Some((
+            AbilityId::SMOKE_SCREEN,
+            ByLevel(&bota_core::heroes::riki::data::RIKI_SMOKE_SCREEN_V.radius),
+        )),
+        "modifier_abyssal_underlord_pit_of_malice_thinker" => Some((
+            AbilityId::PIT_OF_MALICE,
+            ByLevel(
+                &bota_core::heroes::abyssal_underlord::data::ABYSSAL_UNDERLORD_PIT_OF_MALICE_V
+                    .radius,
+            ),
+        )),
+        "modifier_alchemist_acid_spray_thinker" => Some((
+            AbilityId::ACID_SPRAY,
+            ByLevel(&bota_core::heroes::alchemist::data::ALCHEMIST_ACID_SPRAY_V.radius),
+        )),
+        "modifier_ancient_apparition_ice_vortex_thinker" => Some((
+            AbilityId::ICE_VORTEX,
+            ByLevel(
+                &bota_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_ICE_VORTEX_V
+                    .radius,
+            ),
+        )),
+        "modifier_kunkka_torrent_thinker" => Some((AbilityId::TORRENT, Fixed(225))),
+        "modifier_ringmaster_spotlight_thinker" => Some((AbilityId::SPOTLIGHT, Fixed(275))),
+        "modifier_skywrath_mage_mystic_flare_thinker" => {
+            Some((AbilityId::MYSTIC_FLARE, Fixed(170)))
+        }
+        "modifier_crystal_maiden_freezing_field" => Some((AbilityId::FREEZING_FIELD, Fixed(810))),
+        "modifier_muerta_the_calling_aura" => Some((AbilityId::THE_CALLING, Fixed(500))),
+        "modifier_pudge_rot" => Some((AbilityId::ROT, Fixed(250))),
         "modifier_largo_frogstomp_treeshake" | "modifier_largo_frogstomp_thinker" => {
-            Some((A::FROGSTOMP, 350))
+            Some((A::FROGSTOMP, Fixed(350)))
         }
-        "modifier_tinker_march_thinker" => Some((A::MARCH_OF_THE_MACHINES, 900)),
-        "modifier_dark_willow_bramble_maze_thinker" => Some((A::BRAMBLE_MAZE, 90)),
-        "modifier_dark_willow_bramble_maze_creation_thinker" => Some((A::BRAMBLE_MAZE, 500)),
+        "modifier_tinker_march_thinker" => Some((A::MARCH_OF_THE_MACHINES, Fixed(900))),
+        "modifier_dark_willow_bramble_maze_thinker" => Some((A::BRAMBLE_MAZE, Fixed(90))),
+        "modifier_dark_willow_bramble_maze_creation_thinker" => Some((A::BRAMBLE_MAZE, Fixed(500))),
         "modifier_rattletrap_rocket_flare" | "modifier_clockwerk_rocket_flare_thinker" => {
-            Some((A::ROCKET_FLARE, 600))
+            Some((A::ROCKET_FLARE, Fixed(600)))
         }
-        "modifier_item_dustofappearance_thinker" => Some((A::ITEM_DUST, 1050)),
-        "modifier_slardar_puddle_thinker" => Some((A::SLITHEREEN_CRUSH, 325)),
-        "modifier_void_spirit_aether_remnant_watch_thinker" => Some((A::AETHER_REMNANT, 130)),
+        "modifier_item_dustofappearance_thinker" => Some((A::ITEM_DUST, Fixed(1050))),
+        "modifier_slardar_puddle_thinker" => Some((A::SLITHEREEN_CRUSH, Fixed(325))),
+        "modifier_void_spirit_aether_remnant_watch_thinker" => {
+            Some((A::AETHER_REMNANT, Fixed(130)))
+        }
         "modifer_hoodwink_acorn_shot_tree_thinker"
-        | "modifier_hoodwink_acorn_shot_tree_thinker" => Some((A::HOODWINK_ACORN_SHOT, 0)),
-        "modifier_zuus_lightningbolt_vision_thinker" => Some((A::LIGHTNING_BOLT, 600)),
-        "modifier_arc_warden_spark_wraith_thinker" => Some((A::SPARK_WRAITH, 375)),
+        | "modifier_hoodwink_acorn_shot_tree_thinker" => Some((A::HOODWINK_ACORN_SHOT, Fixed(0))),
+        "modifier_zuus_lightningbolt_vision_thinker" => Some((A::LIGHTNING_BOLT, Fixed(600))),
+        "modifier_arc_warden_spark_wraith_thinker" => Some((A::SPARK_WRAITH, Fixed(375))),
         "modifier_arc_warden_magnetic_field_thinker_attack_speed"
-        | "modifier_arc_warden_magnetic_field_thinker_evasion" => Some((A::MAGNETIC_FIELD, 300)),
-        "modifier_arc_warden_magnetic_field_thinker_rune_magnet" => Some((A::MAGNETIC_FIELD, 800)),
-        "modifier_treant_natures_grasp_latch_thinker" => Some((A::NATURES_GRASP, 135)),
-        "modifier_treant_natures_grasp_creation_thinker" => Some((A::NATURES_GRASP, 135)),
+        | "modifier_arc_warden_magnetic_field_thinker_evasion" => {
+            Some((A::MAGNETIC_FIELD, Fixed(300)))
+        }
+        "modifier_arc_warden_magnetic_field_thinker_rune_magnet" => {
+            Some((A::MAGNETIC_FIELD, Fixed(800)))
+        }
+        "modifier_treant_natures_grasp_latch_thinker" => Some((A::NATURES_GRASP, Fixed(135))),
+        "modifier_treant_natures_grasp_creation_thinker" => Some((A::NATURES_GRASP, Fixed(135))),
         "modifier_rattletrap_cog_thinker" | "modifier_rattletrap_cog_thinker_self_bonuses" => {
-            Some((A::POWER_COGS, 185))
+            Some((A::POWER_COGS, Fixed(185)))
         }
-        "modifier_earthshaker_fissure_shard" => Some((A::FISSURE, 225)),
-        "modifier_item_seeds_of_serenity_active_aura" => Some((A::ITEM_SEEDS_OF_SERENITY, 400)),
-        "modifier_razor_plasma_field_thinker" => Some((A::PLASMA_FIELD, 700)),
-        "modifier_zuus_thundergodswrath_vision_thinker" => Some((A::THUNDERGODS_WRATH, 600)),
-        "modifier_keeper_of_the_light_illuminate" => Some((A::ILLUMINATE, 400)),
+        "modifier_earthshaker_fissure_shard" => Some((A::FISSURE, Fixed(225))),
+        "modifier_item_seeds_of_serenity_active_aura" => {
+            Some((A::ITEM_SEEDS_OF_SERENITY, Fixed(400)))
+        }
+        "modifier_razor_plasma_field_thinker" => Some((A::PLASMA_FIELD, Fixed(700))),
+        "modifier_zuus_thundergodswrath_vision_thinker" => Some((A::THUNDERGODS_WRATH, Fixed(600))),
+        "modifier_keeper_of_the_light_illuminate" => Some((A::ILLUMINATE, Fixed(400))),
         "modifier_item_essence_distiller_thinker"
-        | "modifier_item_essence_distiller_thinker_vfx" => Some((A::ITEM_ESSENCE_DISTILLER, 450)),
-        "modifier_invoker_sun_strike" => Some((A::SUN_STRIKE, 175)),
-        "modifier_mars_arena_of_blood_animation_aura" | "modifier_mars_arena_of_blood_thinker" => {
-            Some((A::ARENA_OF_BLOOD, 550))
+        | "modifier_item_essence_distiller_thinker_vfx" => {
+            Some((A::ITEM_ESSENCE_DISTILLER, Fixed(450)))
         }
-        "modifier_sandking_sand_storm_slow_aura_thinker" => Some((A::SAND_STORM, 475)),
-        "modifier_shredder_chakram_thinker" => Some((A::CHAKRAM, 200)),
-        "modifier_celestial_hammer_thinker" => Some((A::CELESTIAL_HAMMER, 200)),
-        "modifier_monkey_king_spring_thinker" => Some((A::PRIMAL_SPRING, 375)),
-        "modifier_gem_active_truesight" => Some((A::ITEM_GEM, 300)),
-        "modifier_windrunner_gale_force_aura" => Some((A::GALE_FORCE, 900)),
-        "modifier_abyssal_underlord_firestorm_thinker" => Some((A::FIRESTORM, 425)),
-        "modifier_miniboss_alleviation_active_aura" => Some((A::MINIBOSS_ALLEVIATION, 900)),
-        "modifier_slark_depth_shroud_thinker" => Some((A::DEPTH_SHROUD, 225)),
+        "modifier_invoker_sun_strike" => Some((A::SUN_STRIKE, Fixed(175))),
+        "modifier_mars_arena_of_blood_animation_aura" | "modifier_mars_arena_of_blood_thinker" => {
+            Some((A::ARENA_OF_BLOOD, Fixed(550)))
+        }
+        "modifier_sandking_sand_storm_slow_aura_thinker" => Some((A::SAND_STORM, Fixed(475))),
+        "modifier_shredder_chakram_thinker" => Some((A::CHAKRAM, Fixed(200))),
+        "modifier_celestial_hammer_thinker" => Some((A::CELESTIAL_HAMMER, Fixed(200))),
+        "modifier_monkey_king_spring_thinker" => Some((A::PRIMAL_SPRING, Fixed(375))),
+        "modifier_gem_active_truesight" => Some((A::ITEM_GEM, Fixed(300))),
+        "modifier_windrunner_gale_force_aura" => Some((A::GALE_FORCE, Fixed(900))),
+        "modifier_abyssal_underlord_firestorm_thinker" => Some((
+            A::FIRESTORM,
+            ByLevel(
+                &bota_core::heroes::abyssal_underlord::data::ABYSSAL_UNDERLORD_FIRESTORM_V.radius,
+            ),
+        )),
+        "modifier_miniboss_alleviation_active_aura" => Some((A::MINIBOSS_ALLEVIATION, Fixed(900))),
+        "modifier_slark_depth_shroud_thinker" => Some((A::DEPTH_SHROUD, Fixed(225))),
         "modifier_faceless_void_chronosphere_freeze"
-        | "modifier_faceless_void_chronosphere_selfbuff" => Some((A::CHRONOSPHERE, 500)),
-        "modifier_dream_coil_thinker" => Some((A::DREAM_COIL, 375)),
-        "modifier_item_meteor_hammer_land" => Some((A::ITEM_METEOR_HAMMER, 400)),
-        "modifier_warlock_imp_explode_thinker" => Some((A::IMP_EXPLODE, 400)),
-        "modifier_dawnbreaker_solar_guardian_thinker" => Some((A::SOLAR_GUARDIAN, 500)),
-        "modifier_wisp_relocate_thinker" => Some((A::WISP_RELOCATE, 0)),
-        "modifier_kunkka_ghost_ship_fire_cannons" => Some((A::GHOSTSHIP, 450)),
-        "modifier_oracle_rain_of_destiny_aura" => Some((A::RAIN_OF_DESTINY, 650)),
+        | "modifier_faceless_void_chronosphere_selfbuff" => Some((A::CHRONOSPHERE, Fixed(500))),
+        "modifier_dream_coil_thinker" => Some((A::DREAM_COIL, Fixed(375))),
+        "modifier_item_meteor_hammer_land" => Some((A::ITEM_METEOR_HAMMER, Fixed(400))),
+        "modifier_warlock_imp_explode_thinker" => Some((A::IMP_EXPLODE, Fixed(400))),
+        "modifier_dawnbreaker_solar_guardian_thinker" => Some((A::SOLAR_GUARDIAN, Fixed(500))),
+        "modifier_wisp_relocate_thinker" => Some((A::WISP_RELOCATE, Fixed(0))),
+        "modifier_kunkka_ghost_ship_fire_cannons" => Some((A::GHOSTSHIP, Fixed(450))),
+        "modifier_oracle_rain_of_destiny_aura" => Some((A::RAIN_OF_DESTINY, Fixed(650))),
         "modifier_leshrac_split_earth_thinker" => Some((
             A::SPLIT_EARTH,
-            bota_core::heroes::leshrac::data::LESHRAC_SPLIT_EARTH_V
-                .radius
-                .first()
-                .int(),
+            ByLevel(&bota_core::heroes::leshrac::data::LESHRAC_SPLIT_EARTH_V.radius),
         )),
         _ => None,
     }
@@ -1096,6 +1983,23 @@ fn is_tactical_thinker(name: &str) -> bool {
             | "modifier_gem_active_truesight"
             | "modifier_faceless_void_chronosphere_freeze"
             | "modifier_faceless_void_chronosphere_selfbuff"
+    )
+}
+
+/// True Sight aura modifiers whose source must remain alive (`m_lifeState == 0` or a thinker)
+/// so a destroyed Sentry Ward or dead Gem carrier cannot leak invisible heroes via stale aura
+/// entries in Source 2's `ActiveModifiers`.
+fn is_truesight_aura_modifier(name: &str) -> bool {
+    matches!(
+        name,
+        "modifier_truesight"
+            | "modifier_truesight_all"
+            | "modifier_truesight_aura"
+            | "modifier_gem_active_truesight"
+            | "modifier_tower_truesight_aura"
+            | "modifier_crystal_ball_truesight_aura"
+            | "modifier_ringmaster_crystal_ball_truesight"
+            | "modifier_seer_stone_truesight"
     )
 }
 
@@ -1142,8 +2046,12 @@ fn is_reveal_modifier(name: &str) -> bool {
             | "modifier_rod_of_atos_debuff"
             | "modifier_gungnir_debuff"
             | "modifier_ringmaster_spotlight_debuff"
-            | "modifier_doom_bringer_doom"
-            | "modifier_legion_commander_duel"
+            | "modifier_drowranger_wave_of_silence"
+            | "modifier_medusa_gorgon_grasp_root"
+            | "modifier_mars_spear_stun"
+            | "modifier_lone_druid_spirit_bear_entangle_effect"
+            | "modifier_pudge_dismember"
+            | "modifier_lion_mana_drain"
     )
 }
 
@@ -1191,6 +2099,8 @@ mod tests {
             duration: -1.0,
             stack_count: 0,
             damage: None,
+            armor: None,
+            bonus_health: None,
             move_slow: None,
             caster_handle: None,
             ability_handle: None,
@@ -1225,6 +2135,8 @@ mod tests {
             ability_level: 1,
             stack_count: 0,
             damage: None,
+            armor: None,
+            bonus_health: None,
             move_slow: None,
             creation_time: 100.0,
             duration: 3.0,
@@ -1260,6 +2172,8 @@ mod tests {
             ability_level: 1,
             stack_count: 0,
             damage: None,
+            armor: None,
+            bonus_health: None,
             move_slow: None,
             creation_time: 100.0,
             duration: 34.0,
@@ -1322,6 +2236,8 @@ mod tests {
             duration: 5.0,
             stack_count: 0,
             damage: None,
+            armor: None,
+            bonus_health: None,
             move_slow: None,
             caster_handle: Some(20),
             ability_handle: None,
@@ -1345,6 +2261,8 @@ mod tests {
             duration: -1.0,
             stack_count: 0,
             damage: None,
+            armor: None,
+            bonus_health: None,
             move_slow: None,
             caster_handle: Some(20),
             ability_handle: None,
@@ -1628,6 +2546,8 @@ mod tests {
                 ability_level: 1,
                 stack_count: 0,
                 damage: None,
+                armor: None,
+                bonus_health: None,
                 move_slow: None,
                 creation_time: 100.0,
                 duration: dur,
@@ -1694,6 +2614,8 @@ mod tests {
                 ability_level: 1,
                 stack_count: 0,
                 damage: None,
+                armor: None,
+                bonus_health: None,
                 move_slow: None,
                 creation_time: 100.0,
                 duration: 0.0,
@@ -1745,6 +2667,8 @@ mod tests {
             ability_level: 1,
             stack_count: 0,
             damage: None,
+            armor: None,
+            bonus_health: None,
             move_slow: None,
             creation_time: 100.0,
             duration: 0.5,
@@ -1760,7 +2684,7 @@ mod tests {
         }));
         tracker.by_parent.insert(ward.index(), vec![0]);
 
-        let team_of = |h: u32| (h == sentry.raw()).then_some(Team::Radiant);
+        let team_of = |h: u32, _req_alive: bool| (h == sentry.raw()).then_some(Team::Radiant);
         // 30 seconds after entering the Sentry aura, `modifier_truesight` is still present in
         // `ActiveModifiers`; its 0.5s `duration` is the aura linger, not total lifetime.
         assert!(tracker.is_revealed_to(
@@ -1797,6 +2721,8 @@ mod tests {
                 ability_level: 1,
                 stack_count: 0,
                 damage: None,
+                armor: None,
+                bonus_health: None,
                 move_slow: None,
                 creation_time: 100.0,
                 duration: 0.5,
@@ -1861,6 +2787,98 @@ mod tests {
                 is_reveal_modifier(key),
                 "{key} must count as an enemy reveal modifier"
             );
+        }
+    }
+
+    #[test]
+    fn barrier_from_modifier_handles_fractional_dec_and_all_barrier_effects() {
+        let make_mod = |level: i32,
+                        stacks: i32,
+                        armor: Option<i32>,
+                        damage: Option<i32>,
+                        bonus_health: Option<i32>| LiveModifier {
+            parent_index: 1,
+            parent_handle: 1,
+            mod_index: 0,
+            serial_num: 1,
+            modifier_class: Some(0),
+            ability_level: level,
+            stack_count: stacks,
+            damage,
+            armor,
+            bonus_health,
+            move_slow: None,
+            creation_time: 10.0,
+            duration: 10.0,
+            channel_time: 0.0,
+            caster_handle: None,
+            aura_owner_handle: None,
+            aura: false,
+            ability_handle: None,
+            custom_entity_handle: None,
+            v_end: None,
+            subtle: false,
+            stats_only: false,
+        };
+
+        // Skywrath Mage Shield of the Scion uses fractional Dec ("13.5") at level 1.
+        // Calling `.int()` here would panic; thousandths scaling must yield 27 for 2 stacks.
+        let sky = barrier_from_modifier(
+            "modifier_skywrath_mage_shield_barrier",
+            Some(EffectId::SHIELD_OF_THE_SCION_BARRIER),
+            &make_mod(1, 2, Some(20), None, None),
+            1200,
+            None,
+        )
+        .expect("skywrath barrier must project without panicking");
+        assert_eq!(sky.kind, BarrierKind::Magical);
+        assert_eq!(sky.remaining, 20);
+        assert_eq!(sky.maximum, 27);
+
+        // Safety Bubble rides without a visible EffectId.
+        let bubble = barrier_from_modifier(
+            "modifier_item_safety_bubble",
+            None,
+            &make_mod(1, 0, Some(90), None, None),
+            1200,
+            None,
+        )
+        .expect("safety bubble barrier must project");
+        assert_eq!(bubble.kind, BarrierKind::All);
+        assert_eq!(bubble.remaining, 90);
+        assert!(bubble.maximum >= 90);
+        assert_eq!(bubble.effect, None);
+
+        // Exercise every keyed EffectId branch across levels 1..=4 to prove no panic on any level.
+        for effect in [
+            EffectId::APHOTIC_SHIELD,
+            EffectId::PIPE_BARRIER,
+            EffectId::GLIMMER_CAPE_FADE,
+            EffectId::PAVISE_SHIELD,
+            EffectId::ASH_LEGION_SHIELD,
+            EffectId::CONSECRATED_WRAPS_BARRIER,
+            EffectId::FLAME_GUARD,
+            EffectId::CRYSTAL_NOVA_BARRIER,
+            EffectId::RESONANT_PULSE_BARRIER,
+            EffectId::SHIELD_CRASH_BUFF,
+            EffectId::WARCRY_BARRIER,
+            EffectId::SHIELD_OF_THE_SCION_BARRIER,
+            EffectId::RUNE_SHIELD,
+            EffectId::REFRACTION_ABSORB,
+            EffectId::BULLDOZE_BARRIER,
+            EffectId::ROYALE_WITH_CHEESE_SHIELD,
+        ] {
+            for lvl in 1..=4 {
+                let b = barrier_from_modifier(
+                    "modifier_test_barrier",
+                    Some(effect),
+                    &make_mod(lvl, 2, Some(50), Some(10), Some(200)),
+                    1000,
+                    None,
+                )
+                .unwrap_or_else(|| panic!("{effect:?} lvl {lvl} must produce a barrier"));
+                assert!(b.remaining > 0 && b.remaining <= b.maximum);
+            }
         }
     }
 }

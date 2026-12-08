@@ -1113,6 +1113,26 @@ pub(crate) fn read_hero_kit(
         raw_visible.push((ab_ent.index(), s2_hidden, view));
     }
 
+    // In Ability Draft a hero can draft `WHIRLING_AXES_MELEE` standalone without
+    // `WHIRLING_AXES_RANGED`; only suppress direct learnability when paired with Ranged.
+    if !raw_visible
+        .iter()
+        .any(|(_, _, ab)| ab.id == AbilityId::WHIRLING_AXES_RANGED)
+    {
+        for (_, _, ab) in &mut raw_visible {
+            if ab.id == AbilityId::WHIRLING_AXES_MELEE {
+                ab.learnable = Some(compute_ability_learnable(
+                    AbilityId::WHIRLING_AXES_RANGED,
+                    ab.level.unwrap_or(0),
+                    ab.max_level,
+                    hero_level,
+                    ability_points,
+                    can_learn_directly,
+                ));
+            }
+        }
+    }
+
     // Talent-dependent aim overrides (talents appear after basic abilities in `m_hAbilities`).
     if hero_id == HeroId::ANCIENT_APPARITION && learned_talents.has(TalentSlot(7)) {
         for (_, _, ab) in &mut raw_visible {
@@ -1585,7 +1605,9 @@ pub(crate) fn read_controllable_unit_kit(
         let range = ab_def.map_or(0, |d| d.range);
         let aim = ab_def.map_or_else(
             || match key {
-                "necronomicon_archer_purge" => bota_proto::Aim::Unit,
+                "necronomicon_archer_purge" | "chen_martyrdom" | "lone_druid_spirit_bear_fetch" => {
+                    bota_proto::Aim::Unit
+                }
                 _ => bota_proto::Aim::Own,
             },
             |def| def.aim,
@@ -3563,17 +3585,41 @@ fn layout_hero_abilities_with_context(
             (!hidden && ab.id == AbilityId::AMPHIBIAN_RHAPSODY).then_some(ab.on)
         })
         .unwrap_or(rhapsody_modifier);
-    if hero_id == HeroId::KEZ {
+    if hero_id == HeroId::KEZ
+        && raw_visible
+            .iter()
+            .any(|(_, _, ab)| ab.id == AbilityId::SWITCH_DISCIPLINE)
+        && raw_visible.iter().all(|(_, s2_hidden, ab)| {
+            *s2_hidden
+                || bota_core::heroes::kez::KATANA.contains(&ab.id)
+                || bota_core::heroes::kez::SAI.contains(&ab.id)
+                || matches!(
+                    ab.id,
+                    AbilityId::SWITCH_DISCIPLINE | AbilityId::SHODO_SAI_PARRY_CANCEL
+                )
+        })
+    {
         let sub_pairs: Vec<(u32, AbilityId)> = hidden_sub_entities
             .iter()
             .map(|&(ent, _, _, parent)| (ent, parent))
             .collect();
         return layout_kez_hud(&raw_visible, &sub_pairs);
     }
-    if hero_id == HeroId::INVOKER {
+    if hero_id == HeroId::INVOKER
+        && raw_visible.iter().any(|(_, _, ab)| {
+            ab.id == AbilityId::INVOKE || bota_core::heroes::invoker::ORBS.contains(&ab.id)
+        })
+    {
         return layout_invoker_hud(&raw_visible, hidden_sub_entities);
     }
-    if hero_id == HeroId::MORPHLING {
+    if hero_id == HeroId::MORPHLING
+        && (raw_visible
+            .iter()
+            .any(|(_, _, ab)| ab.id == AbilityId::MORPH)
+            || hidden_sub_entities
+                .iter()
+                .any(|&(_, _, ab, _)| ab.id == AbilityId::MORPH_REPLICATE))
+    {
         return layout_morphling_hud(
             expected_order,
             &raw_visible,
@@ -3581,7 +3627,11 @@ fn layout_hero_abilities_with_context(
             replicated_entities,
         );
     }
-    if hero_id == HeroId::RUBICK {
+    if hero_id == HeroId::RUBICK
+        && raw_visible
+            .iter()
+            .any(|(_, _, ab)| ab.id == AbilityId::SPELL_STEAL)
+    {
         return layout_rubick_hud(
             expected_order,
             &raw_visible,

@@ -100,12 +100,15 @@ pub fn convert_buffered(
     let (file, size) = open_input(input, options)?;
     let start = Instant::now();
     let (mut stats, writer) = convert_stream(file, options, &mut || {
-        ReplayWriter::buffered(options.max_brp_bytes, options.trailer).map_err(|source| {
-            ConvertError::Io {
+        ReplayWriter::buffered(options.max_brp_bytes, options.trailer)
+            .map(|mut writer| {
+                writer.set_origin(bota_replay::meta::Origin::DotaDem);
+                writer
+            })
+            .map_err(|source| ConvertError::Io {
                 path: "<buffers>".into(),
                 source,
-            }
-        })
+            })
     })?;
     let (written, buffers) = writer.finish_buffered();
     record_output(&mut stats, written, start);
@@ -160,6 +163,10 @@ pub fn convert_reader<R: Read>(
             tmp_meta.as_deref(),
             options.trailer,
         )
+        .map(|mut writer| {
+            writer.set_origin(bota_replay::meta::Origin::DotaDem);
+            writer
+        })
         .map_err(|source| ConvertError::Io {
             path: output.display().to_string(),
             source,
@@ -1698,9 +1705,10 @@ struct Converter {
     prev_neutral_crafts: FxHashMap<SlotId, [u16; 4]>,
     // Remember last known level per hero to emit LevelUp events if combat log omits one.
     prev_hero_level: FxHashMap<SlotId, u8>,
-    // Remember previous talent/attribute-bonus state to synthesize `Order::LearnTalent` and
-    // `Order::LearnAttributeBonus` (which Source 2 7.42a omits from `SpectatorUnitOrders`).
-    prev_talents: FxHashMap<SlotId, (Talents, u8)>,
+    // Remember previous talent/attribute-bonus state `(learned, attribute_bonus, may_learn_attr)`
+    // to synthesize `Order::LearnTalent` and `Order::LearnAttributeBonus` (which Source 2 7.42a
+    // omits from `SpectatorUnitOrders`).
+    prev_talents: FxHashMap<SlotId, (Talents, u8, bool)>,
     // Follows each Invoker's orbs until the numbered Scepter option it chose shows (the replay has
     // no order for it): see `upgrade_choice`.
     scepter_choices: FxHashMap<SlotId, ScepterChoiceWatch>,
@@ -3555,6 +3563,7 @@ impl Converter {
         // modifier casters, projectiles, and visibility lookups are 100% consistent.
         let mut live_unit_ids: FxHashMap<u32, EntityId> = FxHashMap::default();
         let mut handle_to_team: FxHashMap<u32, Team> = FxHashMap::default();
+        let mut alive_reveal_handles: FxHashSet<u32> = FxHashSet::default();
         let mut handle_to_eid: FxHashMap<u32, EntityId> = FxHashMap::default();
         let mut illusion_origins = FxHashMap::default();
         let entity_names_table = tables.by_name("EntityNames");
@@ -3591,13 +3600,21 @@ impl Converter {
         };
         for &ent in &active_entities {
             let idx = ent.index();
-            let (layout_kind, team_path, name_idx, unit_name_st_idx, is_thinker_base) = {
+            let (
+                layout_kind,
+                team_path,
+                life_state_path,
+                name_idx,
+                unit_name_st_idx,
+                is_thinker_base,
+            ) = {
                 let Some(layout) = self.layouts.get(&ent.class_id()) else {
                     continue;
                 };
                 (
                     layout.kind,
                     layout.team,
+                    layout.life_state,
                     layout.name_idx,
                     layout.unit_name_st_idx,
                     layout.class_name == "CDOTA_BaseNPC",
@@ -3608,6 +3625,7 @@ impl Converter {
                 // reveals (Dust, Zeus Cloud, Lightning Bolt) and ground zones.
                 if let Some(team) = read_i32(ent, team_path.as_ref()).and_then(team_from_dota) {
                     handle_to_team.insert(ent.handle().raw(), team);
+                    alive_reveal_handles.insert(ent.handle().raw());
                 }
                 continue;
             }
@@ -3644,6 +3662,9 @@ impl Converter {
                 .and_then(team_from_dota)
                 .unwrap_or(Team::Neutral);
             handle_to_team.insert(ent.handle().raw(), team);
+            if read_u32(ent, life_state_path.as_ref()).unwrap_or(0) == 0 {
+                alive_reveal_handles.insert(ent.handle().raw());
+            }
             if !matches!(
                 layout_kind,
                 ClassKind::GroundItem | ClassKind::Rune | ClassKind::TempTree
@@ -3711,6 +3732,7 @@ impl Converter {
 
         // Per-seat state collected while visiting heroes and couriers.
         let mut dead_hero_kits: FxHashMap<SlotId, Kit> = FxHashMap::default();
+        let mut dead_hero_level: FxHashMap<SlotId, u8> = FxHashMap::default();
         let mut hero_talents: BTreeMap<SlotId, bota_proto::TalentView> = BTreeMap::new();
         let mut hero_upgrades: FxHashMap<SlotId, (bota_proto::HeroUpgrades, bool)> =
             FxHashMap::default();
@@ -3836,6 +3858,24 @@ impl Converter {
                 {
                     continue;
                 }
+                // Pre-allocated dormant hero dummy entities (notably Monkey King's Wukong's
+                // Command soldiers before casting) stand alive with `EF_NODRAW | OUT_OF_GAME`
+                // and `modifier_monkey_king_fur_army_soldier_hidden` from Level 1.
+                if matches!(layout.kind, ClassKind::Hero(_))
+                    && (self
+                        .modifiers
+                        .has_mk_hidden_soldier(idx, handle.raw(), now_secs, tables)
+                        || (effects_bits & unit_state::EF_NODRAW != 0
+                            && state64 & unit_state::OUT_OF_GAME != 0
+                            && state64 & unit_state::INVULNERABLE != 0
+                            && state64 & unit_state::UNTARGETABLE != 0
+                            && !self
+                                .modifiers
+                                .unit_flags(idx, handle.raw(), now_secs, tables)
+                                .banish_nodraw_exempt))
+                {
+                    continue;
+                }
             }
             if let Some(source_pos) = layout.pos.read_source2(ent) {
                 candidate_units.push((ent, source_pos, effects_bits, state64, max_hp));
@@ -3874,6 +3914,7 @@ impl Converter {
                     })
                     .unwrap_or(1)
                     .clamp(1, 30) as u8;
+                dead_hero_level.insert(seat.slot, hero_level);
                 let mod_flags =
                     self.modifiers
                         .unit_flags(h_idx, ent.handle().raw(), now_secs, tables);
@@ -4471,9 +4512,10 @@ impl Converter {
                     && !hero_is_phantom_flag
                     && !mod_flags.is_illusion
                     && hero_same_owner_pick
-                    && abilities
-                        .iter()
-                        .any(|a| bota_core::fields_clone_bodies(a.id));
+                    && (mod_flags.is_clone_modifier
+                        || abilities
+                            .iter()
+                            .any(|a| bota_core::fields_clone_bodies(a.id)));
                 is_illusion_body = !is_clone_body;
                 // Cross-hero illusions on the creator's own team (Dark Seer Wall of Replica,
                 // Shadow Demon Disruption, Grimstroke Dark Portrait) retain their `owner` so
@@ -4609,13 +4651,14 @@ impl Converter {
                 team,
                 effects_bits,
                 state64,
-                mod_flags.truesight_immune,
+                mod_flags.truesight_immune || mod_flags.pa_blur_active,
                 mod_flags.banish_nodraw_exempt,
                 now_secs,
                 rad_ent,
                 dire_ent,
                 tables,
                 &handle_to_team,
+                &alive_reveal_handles,
             );
             Self::record_visibility_stats(
                 &mut self.stats.visibility,
@@ -4663,8 +4706,22 @@ impl Converter {
             let mana = base.mana;
             let hp_regen = base.hp_regen;
             let mana_regen = base.mana_regen;
-            let dmg_min = base.damage_min;
-            let dmg_max = base.damage_max;
+            let (dmg_min, dmg_max) = if unit_kind == UnitKind::Hero
+                && base.damage_min == 0
+                && base.damage_max == 0
+                && let Some(hdef) = hero_opt.and_then(bota_core::hero_def)
+            {
+                let attrs = if base.attributes == Attributes::ZERO {
+                    bota_core::attributes_at_level(hdef.unit, level)
+                } else {
+                    base.attributes
+                };
+                let min = bota_core::white_damage_least(hdef.unit, level, attrs).max(1);
+                let max = min.saturating_add(hdef.unit.damage_spread.max(0));
+                (min, max)
+            } else {
+                (base.damage_min, base.damage_max)
+            };
             let attack_damage = dmg_min + (dmg_max - dmg_min) / 2;
             let base_vision = if is_night {
                 base.night_vision
@@ -5054,6 +5111,15 @@ impl Converter {
                 cast.is_some(),
                 channel.is_some(),
             );
+            crate::modifiers::populate_effective_controls(&mut effects, status_bits);
+            let barriers = self.modifiers.project_barriers(
+                idx,
+                ent.handle().raw(),
+                max_hp,
+                now_secs,
+                tables,
+                resolve_inflictor,
+            );
 
             if can_hide_world_body(layout) && effects_bits & unit_state::EF_NODRAW != 0 {
                 status_bits |= StatusFlags::HIDDEN_BODY;
@@ -5150,7 +5216,7 @@ impl Converter {
                 activity: Default::default(),
                 objective_ready: None,
                 deny: None,
-                barriers: Vec::new(),
+                barriers,
                 id: eid,
                 kind: unit_kind,
                 team,
@@ -5655,12 +5721,20 @@ impl Converter {
             let backpack = seat_backpack.remove(&seat.slot);
             let respawn_penalty = seat_respawn_penalty.get(&seat.slot).copied().unwrap_or(0);
 
+            // Keep `PlayerView::level` consistent with the hero entity's authoritative
+            // `m_iCurrentLevel` (Source 2 `CDOTA_PlayerResource.m_iLevel` can lag by 1+ ticks).
+            let level = unit_eid
+                .and_then(|id| eid_to_u_idx.get(&id))
+                .map(|&u_idx| units[u_idx].level)
+                .or_else(|| dead_hero_level.get(&seat.slot).copied())
+                .unwrap_or(pr_level);
+
             players.push(PlayerView {
                 slot: seat.slot,
                 team: seat.team,
                 hero: seat.hero,
                 unit: unit_eid,
-                level: pr_level,
+                level,
                 xp,
                 gold: Some(gold),
                 stash: Some(stash),
@@ -6109,9 +6183,10 @@ impl Converter {
         hero_talents: &BTreeMap<SlotId, bota_proto::TalentView>,
     ) {
         for (&slot, tv) in hero_talents {
-            if let Some((prev_learned, prev_attr)) = self
+            let may_learn_attr = tv.may_learn_attribute_bonus.unwrap_or(false);
+            if let Some((prev_learned, prev_attr, prev_may_learn_attr)) = self
                 .prev_talents
-                .insert(slot, (tv.learned, tv.attribute_bonus))
+                .insert(slot, (tv.learned, tv.attribute_bonus, may_learn_attr))
             {
                 for idx in 0..TalentSlot::COUNT {
                     let ts = TalentSlot(idx);
@@ -6122,7 +6197,11 @@ impl Converter {
                         self.stats.orders.record_mapped("TRAIN_TALENT_SYNTH");
                     }
                 }
-                if tv.attribute_bonus > prev_attr {
+                // Dota 7.42a auto-increments `special_bonus_attributes` on empty levels (15, 17,
+                // 19, 21..26) without a player click or unspent skill point. Only synthesize
+                // `Order::LearnAttributeBonus` when the hero could actually spend a skill point
+                // on Attribute Bonus on the preceding tick.
+                if tv.attribute_bonus > prev_attr && prev_may_learn_attr {
                     for _ in 0..(tv.attribute_bonus - prev_attr) {
                         self.orders.push_synthetic(slot, Order::LearnAttributeBonus);
                         self.stats.orders.total_messages += 1;
@@ -6462,6 +6541,7 @@ impl Converter {
         dire_ent: Option<&Entity>,
         tables: &StringTables,
         handle_to_team: &FxHashMap<u32, Team>,
+        alive_reveal_handles: &FxHashSet<u32>,
     ) -> SeenBy {
         if bota_core::kind_def(kind).always_seen {
             return SeenBy {
@@ -6477,7 +6557,12 @@ impl Converter {
         let needs_reveal = invisible
             || truesight_immune
             || matches!(class_kind, ClassKind::WardObserver | ClassKind::WardSentry);
-        let team_of = |h: u32| handle_to_team.get(&h).copied();
+        let team_of = |h: u32, requires_alive: bool| {
+            if requires_alive && !alive_reveal_handles.contains(&h) {
+                return None;
+            }
+            handle_to_team.get(&h).copied()
+        };
 
         let enemy_sees = |observer: Team, data_paths: &TeamDataPaths, data_ent: Option<&Entity>| {
             if hidden {
@@ -7240,7 +7325,6 @@ fn compute_unit_status_bits(
         (unit_state::PASSIVES_DISABLED, StatusFlags::BROKEN),
         (unit_state::TAUNTED, StatusFlags::TAUNTED),
         (unit_state::TETHERED, StatusFlags::LEASHED),
-        (unit_state::ATTACK_IMMUNE, StatusFlags::ETHEREAL),
         (unit_state::DEBUFF_IMMUNE, StatusFlags::DEBUFF_IMMUNE),
         (unit_state::NO_UNIT_COLLISION, StatusFlags::PHASED),
         (
@@ -7271,8 +7355,29 @@ fn compute_unit_status_bits(
     if state64 & unit_state::ROOTED != 0 {
         status_bits |= StatusFlags::ROOTED;
     }
-    // Muerta's Pierce the Veil (and Spectral Slug ethereal form) sets `ATTACK_IMMUNE` while
-    // still allowing the unit to attack (matching `bota_server::World::disarmed`).
+    // Source 2 sets `ATTACK_IMMUNE` for many non-ethereal states (PA Blur, Shadow Realm,
+    // Guardian Angel, Cold Embrace, Watchers, Outposts, Fountain Spawn Invulnerability).
+    // Only set `StatusFlags::ETHEREAL` (and ethereal disarm) when an actual ethereal modifier
+    // is active alongside `ATTACK_IMMUNE`.
+    let has_ethereal_effect = mod_flags.is_ethereal
+        || effects.iter().any(|e| {
+            matches!(
+                e.id,
+                EffectId::GHOST_FORM
+                    | EffectId::NECROPHOS_GHOST_SHROUD
+                    | EffectId::PUGNA_DECREPIFY
+                    | EffectId::PUGNA_DECREPIFY_ALLY
+                    | EffectId::PIERCE_THE_VEIL
+                    | EffectId::SPECTRAL_SLUG_ETHEREAL
+                    | EffectId::NECROPHOS_DEATH_SEEKER_HIDE
+            )
+        });
+    let is_ethereal = state64 & unit_state::ATTACK_IMMUNE != 0 && has_ethereal_effect;
+    if is_ethereal {
+        status_bits |= StatusFlags::ETHEREAL;
+    }
+    // Muerta's Pierce the Veil (and Spectral Slug ethereal form) keeps the unit ethereal while
+    // still allowing attacks (matching `bota_server::World::disarmed`).
     let attack_immune_can_attack = effects.iter().any(|e| {
         matches!(
             e.id,
@@ -7280,7 +7385,7 @@ fn compute_unit_status_bits(
         )
     });
     if state64 & (unit_state::DISARMED | unit_state::HEXED) != 0
-        || (state64 & unit_state::ATTACK_IMMUNE != 0 && !attack_immune_can_attack)
+        || (is_ethereal && !attack_immune_can_attack)
     {
         status_bits |= StatusFlags::DISARMED;
     }
@@ -7508,11 +7613,12 @@ mod tests {
             learned: Talents::default(),
             attribute_bonus: 0,
             may_learn: Some(Talents::default()),
-            may_learn_attribute_bonus: Some(false),
+            may_learn_attribute_bonus: Some(true),
         };
         converter.synthesize_talent_orders(&BTreeMap::from([(slot, talents)]));
         talents.learned = talents.learned.with(TalentSlot(0));
         talents.attribute_bonus = 2;
+        talents.may_learn_attribute_bonus = Some(false);
         converter.synthesize_talent_orders(&BTreeMap::from([(slot, talents)]));
         let orders: Vec<_> = converter
             .orders
@@ -7530,6 +7636,11 @@ mod tests {
                 Order::LearnAttributeBonus,
             ]
         );
+        // An automatic attribute-bonus grant without an available skill point must not synthesize
+        // an illegal `Order::LearnAttributeBonus`.
+        talents.attribute_bonus = 3;
+        converter.synthesize_talent_orders(&BTreeMap::from([(slot, talents)]));
+        assert!(converter.orders.drain_tick().is_empty());
     }
 
     #[test]
@@ -8706,7 +8817,29 @@ mod tests {
             0,
             "Muerta Pierce the Veil must NOT be marked DISARMED solely from ATTACK_IMMUNE"
         );
+        let ghost = bota_proto::EffectView {
+            effective_controls: 0,
+            id: EffectId::GHOST_FORM,
+            ticks_left: Some(100),
+            ticks_total: Some(120),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+        };
         let bits_ghost = compute_unit_status_bits(
+            unit_state::ATTACK_IMMUNE,
+            crate::modifiers::UnitModifierFlags::default(),
+            &[ghost],
+            false,
+            false,
+            false,
+        );
+        assert_ne!(
+            bits_ghost & (StatusFlags::ETHEREAL | StatusFlags::DISARMED),
+            0,
+            "Ghost Form with ATTACK_IMMUNE sets ETHEREAL and DISARMED"
+        );
+        let bits_non_ethereal = compute_unit_status_bits(
             unit_state::ATTACK_IMMUNE,
             crate::modifiers::UnitModifierFlags::default(),
             &[],
@@ -8714,10 +8847,10 @@ mod tests {
             false,
             false,
         );
-        assert_ne!(
-            bits_ghost & StatusFlags::DISARMED,
+        assert_eq!(
+            bits_non_ethereal & (StatusFlags::ETHEREAL | StatusFlags::DISARMED),
             0,
-            "ordinary ATTACK_IMMUNE (e.g. Ghost Scepter) still sets DISARMED"
+            "non-ethereal ATTACK_IMMUNE (e.g. PA Blur) must NOT set ETHEREAL or DISARMED"
         );
         let bits_ptv_disarmed = compute_unit_status_bits(
             unit_state::ATTACK_IMMUNE | unit_state::DISARMED,

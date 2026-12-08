@@ -31,15 +31,20 @@ pub(super) fn illusion(unit: &UnitView) -> bool {
     has_effect(unit, EffectId::ILLUSION)
 }
 
-/// Whether `unit` is a clone body of its seat's hero: a hero holding an ability that fields
-/// clone bodies and standing on no seat's scoreboard. Its bag is its main's, mirrored.
+/// Whether `unit` is a clone body of its seat's hero: a non-illusion hero holding an ability that
+/// fields clone bodies (or an active Tempest Double / Nothl Projection clone effect, including
+/// stolen/drafted clones whose own ability bar omits the summoning spell) and standing on no
+/// seat's scoreboard. Its bag is its main's, mirrored.
 pub(crate) fn clone_body(view: &WorldView, unit: &UnitView) -> bool {
     unit.kind == UnitKind::Hero
-        && unit
+        && !illusion(unit)
+        && (unit
             .abilities
             .iter()
             .take(bota_proto::limits::MAX_ABILITY_SLOTS)
             .any(|ability| bota_core::fields_clone_bodies(ability.id))
+            || has_effect(unit, EffectId::TEMPEST_DOUBLE_PENALTY)
+            || has_effect(unit, EffectId::NOTHL_PROJECTION_SOUL))
         && view
             .players
             .iter()

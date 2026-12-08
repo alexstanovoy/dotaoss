@@ -625,9 +625,26 @@ fn is_hp_removal_damage(name: &str, entry: &CombatLogEntry<'_>) -> bool {
         | "huskar_burning_spear"
         | "phoenix_icarus_dive"
         | "phoenix_sun_ray" => entry.target_is_self == Some(true),
-        // Soul Rip allied siphon and Ghostship delayed rum hangover report `damage_type == 0`
-        // (HP removal), whereas enemy hits report `damage_type == 2` (Magical).
-        "undying_soul_rip" | "kunkka_ghostship" => entry.damage_type == Some(0),
+        // Dota 7.42a HP-removal / execute / delayed-rum / self-drain inflictors report
+        // `damage_type == 0` (`DOTA_DAMAGE_TYPE_NONE`), whereas their normal spell hits report
+        // Physical (1), Magical (2), or Pure (4).
+        "undying_soul_rip"
+        | "kunkka_ghostship"
+        | "kunkka_admirals_rum"
+        | "item_berserkers_sabatons"
+        | "chen_zealot"
+        | "chen_martyrdom"
+        | "dazzle_nothl_projection"
+        | "ancient_apparition_ice_blast"
+        | "axe_culling_blade"
+        | "clinkz_death_pact"
+        | "item_hand_of_midas"
+        | "arc_warden_tempest_double"
+        | "enchantress_little_friends"
+        | "lich_death_charge"
+        | "night_stalker_midnight_feast"
+        | "skeleton_king_vampiric_spirit"
+        | "life_stealer_infest" => entry.damage_type == Some(0),
         _ => false,
     }
 }

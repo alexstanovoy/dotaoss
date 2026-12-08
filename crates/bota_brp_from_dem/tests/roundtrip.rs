@@ -637,6 +637,19 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
         !decoded_trailer.records.is_empty(),
         "trailer meta must have records"
     );
+    assert_eq!(
+        decoded_trailer.origin,
+        bota_replay::meta::Origin::DotaDem,
+        "converted .brp embedded trailer must report Origin::DotaDem"
+    );
+    assert_eq!(
+        bota_replay::reader::replay_origin(&mut BufReader::new(
+            File::open(brp_path).expect("open brp for provenance"),
+        ))
+        .expect("O(1) provenance read must succeed"),
+        bota_replay::meta::Origin::DotaDem,
+        "bota_replay::reader::replay_origin must report Origin::DotaDem for converted .brp"
+    );
 
     let recomputed = meta_of_replay(BufReader::new(File::open(brp_path).expect("open brp")))
         .expect("meta_of_replay must succeed");
@@ -644,10 +657,28 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
         recomputed.is_whole(),
         "replay must be whole (not truncated)"
     );
+    let decoded_recomputed =
+        bota_replay::meta::decode(recomputed.bytes()).expect("recomputed meta must decode");
     assert_eq!(
-        trailer_bytes,
-        recomputed.bytes(),
-        "embedded trailer must match meta_of_replay byte-for-byte"
+        decoded_recomputed.origin,
+        bota_replay::meta::Origin::LiveServer,
+        "stream-only meta_of_replay defaults to Origin::LiveServer"
+    );
+    let strip_origin = |records: &[bota_replay::meta::MetaRecord]| -> Vec<_> {
+        records
+            .iter()
+            .filter(|r| !matches!(r, bota_replay::meta::MetaRecord::Origin(_)))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(
+        decoded_trailer.header, decoded_recomputed.header,
+        "embedded trailer header must match meta_of_replay"
+    );
+    assert_eq!(
+        strip_origin(&decoded_trailer.records),
+        strip_origin(&decoded_recomputed.records),
+        "embedded trailer must match meta_of_replay on every match-fact record"
     );
     if let Some(meta_path) = standalone_meta {
         let standalone = std::fs::read(meta_path).expect("read standalone meta");

@@ -639,7 +639,7 @@ impl OrderDecoder {
                                 .and_then(|k| catalogue().ability_by_key(k))
                                 .and_then(bota_core::ability_def)
                                 .is_some_and(|def| {
-                                    def.alt_cast
+                                    bota_core::ability_alt_cast(def, None) != Some(false)
                                         || matches!(
                                             def.id,
                                             AbilityId::ENSNARE | AbilityId::SHADOW_POISON
@@ -701,9 +701,27 @@ impl OrderDecoder {
                         ignored_helper_ability = true;
                         None
                     } else {
-                        ability
-                            .and_then(|id| (ctx.ability_slot_of_entity)(slot, actor_src, id))
-                            .map(|(slot, _)| Order::Learn { slot })
+                        // `Order::Learn` always applies to this seat's own primary hero
+                        // (`unit: None`). When `actor_src` is a different entity (e.g. an allied
+                        // hero viewed/shared-controlled or a dead clone), look up `ability` only
+                        // against this seat's own primary hero entity map (`actor = None`), never
+                        // another unit's slots.
+                        let own_actor = if actor_src.is_some() && actor_src != hero_src_idx {
+                            None
+                        } else {
+                            hero_src_idx
+                        };
+                        if let Some(slot) = ability
+                            .and_then(|id| (ctx.ability_slot_of_entity)(slot, own_actor, id))
+                            .map(|(slot, _)| slot)
+                        {
+                            Some(Order::Learn { slot })
+                        } else if actor_src.is_some() && actor_src != hero_src_idx {
+                            ignored_helper_ability = true;
+                            None
+                        } else {
+                            None
+                        }
                     }
                 }
                 unit_orders::DROP_ITEM | unit_orders::DROP_ITEM_AT_FOUNTAIN => {

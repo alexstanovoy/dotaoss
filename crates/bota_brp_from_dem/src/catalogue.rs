@@ -264,7 +264,10 @@ const ITEM_KEY_ALIASES: &[(&str, &str)] = &[
 /// Note: 7.42a courier abilities (`courier_go_to_secretshop`, `courier_autodeliver`,
 /// `courier_take_stash_and_transfer_items`, `courier_return_stash_items`,
 /// `courier_transfer_items_to_other_player`) are canonical `bota_core::ABILITIES` entries.
-const ABILITY_KEY_ALIASES: &[(&str, &str)] = &[];
+const ABILITY_KEY_ALIASES: &[(&str, &str)] = &[
+    ("kez_falcon_rush_ad", "kez_falcon_rush"),
+    ("kez_shodo_sai_ad", "kez_shodo_sai"),
+];
 
 /// Permanent passives that carry an ability a unit owns, while the effect bota shows is only the
 /// state the ability puts the unit in: the server wears the effect only while that state lasts,
@@ -312,6 +315,19 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
     (
         "modifier_witch_doctor_voodoo_switcheroo",
         "modifier_witchdoctor_voodoo_switcheroo",
+    ),
+    (
+        "modifier_vengefulspirit_hybrid_special",
+        "modifier_vengefulspirit_hybrid_xp_earn",
+    ),
+    (
+        "modifier_item_ethereal_blade_ethereal",
+        "modifier_ghost_state",
+    ),
+    ("modifier_silver_edge_debuff", "modifier_break"),
+    (
+        "modifier_necrophos_death_seeker_ethereal",
+        "modifier_necrolyte_death_seeker",
     ),
     (
         "modifier_phantomlancer_dopplewalk_phase",
@@ -459,6 +475,20 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
     (
         "modifier_furbolg_enrage_attack_speed_on_death",
         "modifier_furbolg_enrage_attack_speed",
+    ),
+    // Radigull Eggstremism silence (`bota_server::World::detonate_radigull_egg` -> `EffectId::SILENCED`).
+    ("modifier_radigull_eggstremism_slow", "modifier_silence"),
+    // Brewmaster Cinder Brew fear talent (`bota_server::World::cinder_brew_fear` -> `EffectId::FEARED`)
+    // and generic Source 2 fear modifier.
+    (
+        "modifier_brewmaster_fear",
+        "modifier_nevermore_requiem_fear",
+    ),
+    ("modifier_fear", "modifier_nevermore_requiem_fear"),
+    // Leshrac Aghs Nihilism ethereal debuff (`EffectId::LESHRAC_NIHILISM_DEBUFF`).
+    (
+        "modifier_leshrac_decrepify",
+        "modifier_leshrac_greater_lightning_storm_debuff",
     ),
 ];
 
