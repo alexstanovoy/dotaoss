@@ -7869,8 +7869,10 @@ mod tests {
             idx: 11,
             generation: 1,
         };
-        let mut view = WorldView::default();
-        view.tick = 100;
+        let mut view = WorldView {
+            tick: 100,
+            ..Default::default()
+        };
         view.players
             .push(test_player_view(SlotId(0), Team::Radiant));
         view.units.push(test_unit_view(

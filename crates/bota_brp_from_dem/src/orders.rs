@@ -2463,7 +2463,7 @@ mod tests {
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
             is_dead_non_primary_actor: &|_, _| false,
-            is_non_networked_cosmetic_ability: &|_, idx| matches!(idx, 500 | 501 | 502),
+            is_non_networked_cosmetic_ability: &|_, idx| matches!(idx, 500..=502),
             hero_of_slot: &|_| Some((42, HeroId::AXE)),
             entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
             entity_pos_of_index: &|_| None,
