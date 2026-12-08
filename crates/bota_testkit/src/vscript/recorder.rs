@@ -1024,7 +1024,9 @@ impl ScenarioRecorder {
     }
 
     pub(crate) fn export_on_drop(&mut self) {
-        if self.disabled || std::thread::panicking() {
+        let export_on_fail = std::env::var_os("BOTA_EXPORT_VSCRIPT_ON_FAIL")
+            .is_some_and(|v| !v.is_empty() && v != "0");
+        if self.disabled || (std::thread::panicking() && !export_on_fail) {
             return;
         }
         if self.scenario.unsupported.is_none()
@@ -1148,6 +1150,7 @@ fn lower_order(
             let is_toggle = matches!(
                 ik.as_str(),
                 "item_armlet"
+                    | "item_berserkers_sabatons"
                     | "item_power_treads"
                     | "item_radiance"
                     | "item_ring_of_basilius"

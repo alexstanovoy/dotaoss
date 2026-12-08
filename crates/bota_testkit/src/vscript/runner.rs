@@ -121,20 +121,25 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
         for ab in &h.abilities {
             let ab_id = resolve_ability_key(&ab.ability_key)
                 .ok_or_else(|| format!("unknown ability key '{}'", ab.ability_key))?;
-            let present = server
-                .try_view(seat)
-                .and_then(|u| u.try_ability_slot(ab_id))
-                .is_some();
-            if !present {
+            let Some(cur_level) = server.try_view(seat).and_then(|u| u.ability_level(ab_id)) else {
                 return Err(format!(
                     "ability '{}' not present on starting bar of '{}'",
                     ab.ability_key, h.hero_key
                 ));
+            };
+            if ab.level > cur_level {
+                server.hero(seat).learn(ab_id, ab.level - cur_level);
             }
-            server.hero(seat).learn(ab_id, ab.level);
         }
         if !h.abilities.is_empty() {
-            if let (Some(hp_pct), Some(mp_pct)) = (h.hp_pct, h.mana_pct) {
+            let max_mana = server.try_view(seat).map_or(0, |u| u.max_mana);
+            if max_mana == 0 {
+                let max_hp = server.try_view(seat).map_or(1, |u| u.max_hp);
+                let target_hp = h
+                    .hp_pct
+                    .map_or(max_hp, |pct| (max_hp * i32::from(pct) / 100).max(1));
+                server.hero(seat).set_vitals(Some(target_hp), None);
+            } else if let (Some(hp_pct), Some(mp_pct)) = (h.hp_pct, h.mana_pct) {
                 server.hero(seat).set_pools(hp_pct, mp_pct);
             } else if let Some(hp_pct) = h.hp_pct {
                 server.hero(seat).set_pools(hp_pct, 100);
@@ -143,8 +148,10 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
             } else {
                 server.hero(seat).set_pools(100, 100);
             }
-            if h.hp.is_some() || h.mana.is_some() {
-                server.hero(seat).set_vitals(h.hp, h.mana);
+            if h.hp.is_some() || (h.mana.is_some() && max_mana > 0) {
+                server
+                    .hero(seat)
+                    .set_vitals(h.hp, if max_mana > 0 { h.mana } else { None });
             }
         }
         if let Some(rel_gold) = h.reliable_gold {

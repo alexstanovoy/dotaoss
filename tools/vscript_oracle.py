@@ -419,6 +419,11 @@ def compare_captures(
                     "checkpoint": label, "actor": name, "property": "hp",
                     "bota_value": str(ba["hp"]), "dota_value": str(da["hp"]),
                 })
+            if "max_hp" in ba and "max_hp" in da and abs(int(ba["max_hp"]) - int(da["max_hp"])) > hp_tol:
+                diffs.append({
+                    "checkpoint": label, "actor": name, "property": "max_hp",
+                    "bota_value": str(ba["max_hp"]), "dota_value": str(da["max_hp"]),
+                })
             mp_tol = max(15.0, float(ba.get("max_mana", 300)) / 40.0)
             if float(ba.get("max_mana", 0)) > 0 and abs(float(ba["mana"]) - float(da["mana"])) > mp_tol:
                 diffs.append({
@@ -429,6 +434,16 @@ def compare_captures(
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "armor",
                     "bota_value": f"{float(ba['armor']):.2f}", "dota_value": f"{float(da['armor']):.2f}",
+                })
+            if (
+                "magic_resist" in ba
+                and "magic_resist" in da
+                and abs(float(ba["magic_resist"]) - float(da["magic_resist"])) > 0.025
+            ):
+                diffs.append({
+                    "checkpoint": label, "actor": name, "property": "magic_resist",
+                    "bota_value": f"{float(ba['magic_resist']):.3f}",
+                    "dota_value": f"{float(da['magic_resist']):.3f}",
                 })
             if abs(float(ba["move_speed"]) - float(da["move_speed"])) > 6.0:
                 diffs.append({

@@ -389,7 +389,12 @@ local function read_statuses(u)
   if u:IsMuted() then out[#out + 1] = "muted" end
   if u:IsHexed() then out[#out + 1] = "hexed" end
   if u:IsDisarmed() then out[#out + 1] = "disarmed" end
-  if u:IsAttackImmune() and not u:HasModifier("modifier_dark_willow_shadow_realm_buff") then out[#out + 1] = "ethereal" end
+  if u:IsAttackImmune()
+    and not u:HasModifier("modifier_dark_willow_shadow_realm_buff")
+    and not u:HasModifier("modifier_ringmaster_the_box_buff")
+    and not u:HasModifier("modifier_phoenix_supernova_hiding")
+    and not u:HasModifier("modifier_obsidian_destroyer_astral_imprisonment_prison")
+  then out[#out + 1] = "ethereal" end
   if (u.IsDebuffImmune and u:IsDebuffImmune()) or u:IsMagicImmune() then out[#out + 1] = "debuff_immune" end
   if u:IsInvulnerable() then out[#out + 1] = "invulnerable" end
   if u:IsInvisible() then out[#out + 1] = "invisible" end
@@ -982,8 +987,8 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, comments: bool) {
         let ak = lua_str(&ab.ability_key);
         let _ = writeln!(
             out,
-            "      do local a = u:FindAbilityByName({ak}); if a then a:SetLevel({}) end end",
-            ab.level
+            "      do local a = u:FindAbilityByName({ak}); if a then if u.UpgradeAbility then local guard = 0; while a:GetLevel() < {} and guard < 16 do guard = guard + 1; local before = a:GetLevel(); u:UpgradeAbility(a); if a:GetLevel() == before then break end end end; if a:GetLevel() < {} then a:SetLevel({}) end end end",
+            ab.level, ab.level, ab.level
         );
     }
     for tal in &h.talents {
@@ -1042,7 +1047,7 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, comments: bool) {
             "      u:SetMana(math.max(0, math.min({mp}, u:GetMaxMana())))"
         );
     }
-    if h.held {
+    if h.held && h.facing_deg.is_none() {
         let _ = writeln!(out, "      u:Hold()");
     }
     let _ = writeln!(out, "    end");

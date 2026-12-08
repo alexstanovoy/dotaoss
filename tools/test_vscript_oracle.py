@@ -45,14 +45,15 @@ class VscriptOracleTests(unittest.TestCase):
         diverged_dota = [{
             "checkpoint": "after",
             "actors": [{
-                "actor": "dire_1", "alive": True, "hp": 600, "max_hp": 700,
-                "mana": 198.0, "max_mana": 300.0, "armor": 2.17, "move_speed": 280.0,
+                "actor": "dire_1", "alive": True, "hp": 600, "max_hp": 740,
+                "mana": 198.0, "max_mana": 300.0, "armor": 2.17, "magic_resist": 0.40, "move_speed": 280.0,
                 "statuses": [],
             }],
         }]
+        bota_caps[0]["actors"][0]["magic_resist"] = 0.25
         diffs = oracle.compare_captures(bota_caps, diverged_dota)
         props = {d["property"] for d in diffs}
-        self.assertEqual(props, {"hp", "statuses"})
+        self.assertEqual(props, {"hp", "max_hp", "magic_resist", "statuses"})
 
     def test_batch_driver_and_discovery(self) -> None:
         lua = oracle.build_batch_driver_lua("b01", [("s1", "b01/case_0001")], 45.0)
