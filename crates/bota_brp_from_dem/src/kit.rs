@@ -586,6 +586,14 @@ fn is_internal_or_cosmetic_ability(key: &str) -> bool {
             | "creep_irresolute"
             | "flagbearer_creep_aura_effect"
             | "undying_tombstone_zombie_deathstrike"
+            | "broodmother_poison_sting"
+            | "broodmother_spawn_spiderite"
+            | "warlock_golem_flaming_fists"
+            | "warlock_golem_permanent_immolation"
+            | "necronomicon_archer_aoe"
+            | "necronomicon_warrior_last_will"
+            | "necronomicon_warrior_mana_burn"
+            | "elder_titan_natural_order_spirit"
             | "abyssal_underlord_portal_warp"
     ) || key.starts_with("seasonal_")
         || key.starts_with("plus_")
@@ -666,6 +674,11 @@ fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
         | AbilityId::STRONGMAN_TONIC
         | AbilityId::WHOOPEE_CUSHION
         | AbilityId::SUMMON_UNICYCLE => Some(AbilityId::EMPTY_SOUVENIR),
+        AbilityId::LAUNCH_FIRE_SPIRIT => Some(AbilityId::FIRE_SPIRITS),
+        AbilityId::ICARUS_DIVE_STOP => Some(AbilityId::ICARUS_DIVE),
+        AbilityId::SUN_RAY_STOP => Some(AbilityId::SUN_RAY),
+        AbilityId::GYROSHELL_STOP => Some(AbilityId::GYROSHELL),
+        AbilityId::ROLLUP_STOP => Some(AbilityId::ROLLUP),
         AbilityId::MORPH_REPLICATE => Some(AbilityId::MORPH),
         _ => None,
     }
@@ -710,6 +723,11 @@ fn bota_server_shows_hero_slot(
             | AbilityId::STRONGMAN_TONIC
             | AbilityId::WHOOPEE_CUSHION
             | AbilityId::SUMMON_UNICYCLE
+            | AbilityId::LAUNCH_FIRE_SPIRIT
+            | AbilityId::ICARUS_DIVE_STOP
+            | AbilityId::SUN_RAY_STOP
+            | AbilityId::GYROSHELL_STOP
+            | AbilityId::ROLLUP_STOP
             | AbilityId::MORPH_REPLICATE
     ) {
         return false;
@@ -732,6 +750,38 @@ fn bota_server_shows_hero_slot(
     // For Source 2 `m_bHidden` abilities, keep canonical hero-bar slots that `bota_server` shows
     // (innates and ungranted Shard/Scepter slots) so `AbilitySlot(k)` aligns 1:1 with `bota_server`.
     in_expected && bota_core::ability_def(ab_id).is_none_or(|d| !d.hidden)
+}
+
+fn should_keep_hero_ability_in_raw_visible(
+    hero_id: HeroId,
+    ab_id: AbilityId,
+    level: u8,
+    s2_hidden: bool,
+    in_expected: bool,
+    is_stolen: bool,
+    is_replicated: bool,
+) -> bool {
+    if bota_server_shows_hero_slot(ab_id, level, s2_hidden, in_expected) {
+        return true;
+    }
+    if hero_id == HeroId::KEZ
+        && (bota_core::heroes::kez::KATANA.contains(&ab_id)
+            || bota_core::heroes::kez::SAI.contains(&ab_id))
+    {
+        return true;
+    }
+    // Keep Source 2 hidden stolen/copied parent spells so `layout_rubick_hud` /
+    // `layout_morphling_hud` can still anchor an active contextual sub-ability (Return Chakram,
+    // Converge, Onslaught Release, Reactive Tazer Stop, etc.) onto its parent slot.
+    let is_borrowed_parent = is_stolen
+        || is_replicated
+        || (matches!(hero_id, HeroId::RUBICK | HeroId::MORPHLING) && !in_expected && level > 0);
+    is_borrowed_parent
+        && hidden_sub_ability_parent(ab_id).is_none()
+        && !matches!(
+            ab_id,
+            AbilityId::TINY_TOSS_TREE | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
+        )
 }
 
 /// Computes `AbilityView::learnable` matching `bota_server::AbilityBook::can_raise`, resolving
@@ -906,14 +956,24 @@ pub(crate) fn read_hero_kit(
         abilities_mapped += 1;
 
         let s2_hidden = read_bool(ab_ent, ab_paths.hidden.as_ref()).unwrap_or(false);
-        if read_bool(ab_ent, ab_paths.replicated.as_ref()).unwrap_or(false) {
+        let is_replicated = read_bool(ab_ent, ab_paths.replicated.as_ref()).unwrap_or(false);
+        let is_stolen = read_bool(ab_ent, ab_paths.stolen.as_ref()).unwrap_or(false);
+        if is_replicated {
             replicated_entities.push(ab_ent.index());
         }
-        if read_bool(ab_ent, ab_paths.stolen.as_ref()).unwrap_or(false) {
+        if is_stolen {
             stolen_entities.push(ab_ent.index());
         }
         let in_expected = expected_order.contains(&ab_id);
-        let shown_on_bar = bota_server_shows_hero_slot(ab_id, level, s2_hidden, in_expected);
+        let shown_on_bar = should_keep_hero_ability_in_raw_visible(
+            hero_id,
+            ab_id,
+            level,
+            s2_hidden,
+            in_expected,
+            is_stolen,
+            is_replicated,
+        );
         let sub_parent = if shown_on_bar {
             None
         } else {
@@ -3520,6 +3580,7 @@ fn layout_hero_abilities_with_context(
             &raw_visible,
             hidden_sub_entities,
             stolen_entities,
+            rhapsody_active,
         );
     }
     // Align visible abilities strictly to `bota_core::hero_def(hero_id).abilities` order first
@@ -3545,9 +3606,17 @@ fn layout_hero_abilities_with_context(
     }
 
     // When a hero has more than `MAX_ABILITY_SLOTS` (8) abilities, trim Source 2 `m_bHidden`
-    // inactive/ungranted slots first, then passive innates, before ever dropping an active slot.
+    // inactive/ungranted slots first (preserving any hidden parent of a present contextual
+    // sub-ability), then passive innates, before ever dropping an active slot.
     while ordered.len() > MAX_ABILITY_SLOTS {
-        if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, _)| s2_hidden) {
+        if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, ab)| {
+            s2_hidden
+                && !hidden_sub_entities
+                    .iter()
+                    .any(|&(_, _, _, parent_id)| parent_id == ab.id)
+        }) {
+            ordered.remove(pos);
+        } else if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, _)| s2_hidden) {
             ordered.remove(pos);
         } else if let Some(pos) = ordered
             .iter()
@@ -3614,9 +3683,16 @@ fn layout_morphling_hud(
     let is_copied = |ent: u32, ab: &AbilityView| {
         replicated_entities.contains(&ent) || !expected_order.contains(&ab.id)
     };
+    let has_active_sub = |parent: AbilityId| {
+        hidden_sub_entities
+            .iter()
+            .any(|&(_, sub_hidden, _, parent_id)| parent_id == parent && !sub_hidden)
+    };
     let copied_active: Vec<(u32, AbilityView)> = raw_visible
         .iter()
-        .filter(|&&(ent, s2_hidden, ref ab)| !s2_hidden && is_copied(ent, ab))
+        .filter(|&&(ent, s2_hidden, ref ab)| {
+            is_copied(ent, ab) && (!s2_hidden || has_active_sub(ab.id))
+        })
         .map(|&(ent, _, ab)| (ent, ab))
         .collect();
     let replicate_sub = hidden_sub_entities
@@ -3751,6 +3827,7 @@ fn layout_rubick_hud(
     raw_visible: &[(u32, bool, AbilityView)],
     hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
     stolen_entities: &[u32],
+    rhapsody_active: bool,
 ) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
     let mut hud_slots: [Option<AbilityView>; MAX_ABILITY_SLOTS] = [None; MAX_ABILITY_SLOTS];
     let mut map = Vec::with_capacity(raw_visible.len() + hidden_sub_entities.len());
@@ -3775,14 +3852,20 @@ fn layout_rubick_hud(
         }
     }
 
-    // Collect stolen / non-native active spells (`!s2_hidden`) into slots 3, 4, and companion 7.
+    let has_active_sub = |parent: AbilityId| {
+        hidden_sub_entities
+            .iter()
+            .any(|&(_, sub_hidden, _, parent_id)| parent_id == parent && !sub_hidden)
+    };
+    // Collect stolen / non-native active spells (`!s2_hidden`, or `s2_hidden` while a contextual
+    // sub-ability like Return Chakram / Converge / Onslaught Release is active) into slots 3, 4, 7.
     let mut stolen_slots = [3usize, 4, 7].into_iter();
     for (i, &(ent, s2_hidden, view)) in raw_visible.iter().enumerate() {
         if used[i] {
             continue;
         }
         let is_stolen = stolen_entities.contains(&ent) || !expected_order.contains(&view.id);
-        if !is_stolen || s2_hidden {
+        if !is_stolen || (s2_hidden && !has_active_sub(view.id)) {
             continue;
         }
         if let Some(slot_idx) = stolen_slots.next() {
@@ -3802,12 +3885,30 @@ fn layout_rubick_hud(
         .map(|s| s.unwrap_or_else(empty_ability_view))
         .collect();
 
-    // Bind hidden contextual sub-abilities (Telekinesis Land / Land Self, and cancel subs of
-    // stolen spells like Song of the Siren Cancel, Return Chakram, etc.).
+    // Bind hidden contextual sub-abilities (Telekinesis Land / Land Self, cancel subs of stolen
+    // spells, stolen Amphibian Rhapsody songs replacing slots 0/1/2, and standalone stolen
+    // contextual actions such as Ringmaster souvenirs).
     for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
-        if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
+        let largo_song_slot = match sub_view.id {
+            AbilityId::LARGO_SONG_FIGHT_SONG => Some(0usize),
+            AbilityId::LARGO_SONG_DOUBLE_TIME => Some(1usize),
+            AbilityId::LARGO_SONG_GOOD_VIBRATIONS => Some(2usize),
+            _ => None,
+        };
+        let target_slot = abilities
+            .iter()
+            .position(|a| a.id == parent_id)
+            .or(largo_song_slot);
+        if let Some(parent_slot) = target_slot
+            && parent_slot < abilities.len()
+        {
             map.push((sub_ent, parent_slot as u8));
-            if !sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0) {
+            let active_swap = if largo_song_slot.is_some() {
+                rhapsody_active || (!sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0))
+            } else {
+                !sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0)
+            };
+            if active_swap {
                 let parent_learnable = abilities[parent_slot].learnable;
                 abilities[parent_slot] = AbilityView {
                     learnable: parent_learnable,
@@ -3815,6 +3916,27 @@ fn layout_rubick_hud(
                     ..sub_view
                 };
             }
+        } else if !sub_s2_hidden
+            && !matches!(
+                sub_view.id,
+                AbilityId::TELEKINESIS_LAND
+                    | AbilityId::TELEKINESIS_LAND_SELF
+                    | AbilityId::MORPH_REPLICATE
+            )
+            && let Some(open_slot) = [3usize, 4, 7].into_iter().find(|&s| {
+                abilities
+                    .get(s)
+                    .map_or(s < MAX_ABILITY_SLOTS, |a| a.id == AbilityId::EMPTY)
+            })
+        {
+            while abilities.len() <= open_slot {
+                abilities.push(empty_ability_view());
+            }
+            abilities[open_slot] = AbilityView {
+                level: Some(sub_view.level.unwrap_or(0).max(1)),
+                ..sub_view
+            };
+            map.push((sub_ent, open_slot as u8));
         }
     }
     (abilities, map)
@@ -5599,5 +5721,281 @@ mod tests {
             frosted.slowed,
             "Orb of Frost must set derived.slowed so StatusFlags::SLOWED is propagated"
         );
+    }
+
+    #[test]
+    fn intrinsic_non_hud_summon_passives_are_filtered_as_internal() {
+        for key in [
+            "broodmother_poison_sting",
+            "broodmother_spawn_spiderite",
+            "warlock_golem_flaming_fists",
+            "warlock_golem_permanent_immolation",
+            "necronomicon_archer_aoe",
+            "necronomicon_warrior_last_will",
+            "necronomicon_warrior_mana_burn",
+            "elder_titan_natural_order_spirit",
+        ] {
+            assert!(
+                is_internal_or_cosmetic_ability(key),
+                "{key} must be classified as a non-HUD intrinsic summon passive"
+            );
+        }
+    }
+
+    #[test]
+    fn phoenix_and_pangolier_swap_sub_abilities_share_parent_slot() {
+        for (sub, parent) in [
+            (AbilityId::LAUNCH_FIRE_SPIRIT, AbilityId::FIRE_SPIRITS),
+            (AbilityId::ICARUS_DIVE_STOP, AbilityId::ICARUS_DIVE),
+            (AbilityId::SUN_RAY_STOP, AbilityId::SUN_RAY),
+            (AbilityId::GYROSHELL_STOP, AbilityId::GYROSHELL),
+            (AbilityId::ROLLUP_STOP, AbilityId::ROLLUP),
+        ] {
+            assert!(
+                !bota_server_shows_hero_slot(sub, 1, false, false),
+                "{sub:?} must share its parent slot rather than taking an extra slot"
+            );
+            assert_eq!(hidden_sub_ability_parent(sub), Some(parent));
+        }
+
+        let expected = bota_core::hero_def(HeroId::PHOENIX).unwrap().abilities;
+        let raw = vec![
+            (10, false, stub_ability(AbilityId::ICARUS_DIVE)),
+            (11, true, stub_ability(AbilityId::FIRE_SPIRITS)),
+            (12, false, stub_ability(AbilityId::SUN_RAY)),
+            (13, false, stub_ability(AbilityId::SUN_RAY_TOGGLE_MOVE)),
+            (14, false, stub_ability(AbilityId::SUPERNOVA)),
+            (15, true, stub_ability(AbilityId::DYING_LIGHT)),
+        ];
+        let subs = vec![(
+            20,
+            false,
+            stub_ability(AbilityId::LAUNCH_FIRE_SPIRIT),
+            AbilityId::FIRE_SPIRITS,
+        )];
+        let (hud, map) = layout_hero_abilities(HeroId::PHOENIX, expected, raw, &subs, false);
+        assert_eq!(hud[1].id, AbilityId::LAUNCH_FIRE_SPIRIT);
+        assert!(map.contains(&(20, 1)));
+    }
+
+    #[test]
+    fn rubick_stolen_hidden_parents_rhapsody_songs_and_souvenirs_map_cleanly() {
+        let rubick_expected = bota_core::hero_def(HeroId::RUBICK).unwrap().abilities;
+        // Stolen parent hidden while contextual sub-ability is active.
+        assert!(should_keep_hero_ability_in_raw_visible(
+            HeroId::RUBICK,
+            AbilityId::CHAKRAM,
+            1,
+            true,
+            false,
+            true,
+            false,
+        ));
+        let raw = vec![
+            (10, false, stub_ability(AbilityId::TELEKINESIS)),
+            (11, false, stub_ability(AbilityId::FADE_BOLT)),
+            (12, false, stub_ability(AbilityId::ARCANE_SUPREMACY)),
+            (13, false, stub_ability(AbilityId::SPELL_STEAL)),
+            (14, false, stub_ability(AbilityId::CURIOSITY)),
+            (30, true, stub_ability(AbilityId::CHAKRAM)),
+            (31, true, stub_ability(AbilityId::CELESTIAL_HAMMER)),
+        ];
+        let subs = vec![
+            (
+                40,
+                false,
+                stub_ability(AbilityId::RETURN_CHAKRAM),
+                AbilityId::CHAKRAM,
+            ),
+            (
+                41,
+                false,
+                stub_ability(AbilityId::CONVERGE),
+                AbilityId::CELESTIAL_HAMMER,
+            ),
+        ];
+        let (hud, map) = layout_hero_abilities_with_context(
+            HeroId::RUBICK,
+            rubick_expected,
+            raw,
+            &subs,
+            false,
+            false,
+            &[],
+            &[30, 31],
+        );
+        assert_eq!(hud[3].id, AbilityId::RETURN_CHAKRAM);
+        assert_eq!(hud[4].id, AbilityId::CONVERGE);
+        assert!(map.contains(&(40, 3)));
+        assert!(map.contains(&(41, 4)));
+
+        // Stolen Amphibian Rhapsody replaces slots 0, 1, 2 with Largo songs while active.
+        let mut rhapsody = stub_ability(AbilityId::AMPHIBIAN_RHAPSODY);
+        rhapsody.on = true;
+        let raw_rhapsody = vec![
+            (10, true, stub_ability(AbilityId::TELEKINESIS)),
+            (11, true, stub_ability(AbilityId::FADE_BOLT)),
+            (12, true, stub_ability(AbilityId::ARCANE_SUPREMACY)),
+            (13, false, stub_ability(AbilityId::SPELL_STEAL)),
+            (14, false, stub_ability(AbilityId::CURIOSITY)),
+            (35, false, rhapsody),
+        ];
+        let song_subs = vec![
+            (
+                50,
+                false,
+                stub_ability(AbilityId::LARGO_SONG_FIGHT_SONG),
+                AbilityId::CATCHY_LICK,
+            ),
+            (
+                51,
+                false,
+                stub_ability(AbilityId::LARGO_SONG_DOUBLE_TIME),
+                AbilityId::FROGSTOMP,
+            ),
+            (
+                52,
+                false,
+                stub_ability(AbilityId::LARGO_SONG_GOOD_VIBRATIONS),
+                AbilityId::CROAK_OF_GENIUS,
+            ),
+        ];
+        let (rhud, rmap) = layout_hero_abilities_with_context(
+            HeroId::RUBICK,
+            rubick_expected,
+            raw_rhapsody,
+            &song_subs,
+            true,
+            false,
+            &[],
+            &[35],
+        );
+        assert_eq!(rhud[0].id, AbilityId::LARGO_SONG_FIGHT_SONG);
+        assert_eq!(rhud[1].id, AbilityId::LARGO_SONG_DOUBLE_TIME);
+        assert_eq!(rhud[2].id, AbilityId::LARGO_SONG_GOOD_VIBRATIONS);
+        assert!(rmap.contains(&(50, 0)));
+        assert!(rmap.contains(&(51, 1)));
+        assert!(rmap.contains(&(52, 2)));
+
+        // Stolen orphan contextual sub-ability (e.g. Ringmaster souvenir without EMPTY_SOUVENIR).
+        let raw_souvenir = vec![
+            (10, false, stub_ability(AbilityId::TELEKINESIS)),
+            (11, false, stub_ability(AbilityId::FADE_BOLT)),
+            (12, false, stub_ability(AbilityId::ARCANE_SUPREMACY)),
+            (13, false, stub_ability(AbilityId::SPELL_STEAL)),
+            (14, false, stub_ability(AbilityId::CURIOSITY)),
+        ];
+        let souvenir_subs = vec![(
+            60,
+            false,
+            stub_ability(AbilityId::WHOOPEE_CUSHION),
+            AbilityId::EMPTY_SOUVENIR,
+        )];
+        let (shud, smap) = layout_hero_abilities_with_context(
+            HeroId::RUBICK,
+            rubick_expected,
+            raw_souvenir,
+            &souvenir_subs,
+            false,
+            false,
+            &[],
+            &[],
+        );
+        assert_eq!(shud[3].id, AbilityId::WHOOPEE_CUSHION);
+        assert!(smap.contains(&(60, 3)));
+    }
+
+    #[test]
+    fn morphling_copied_hidden_parent_keeps_slot_while_sub_ability_is_active() {
+        let morph_expected = bota_core::hero_def(HeroId::MORPHLING).unwrap().abilities;
+        let morph_raw = vec![
+            (10, true, stub_ability(AbilityId::WAVEFORM)),
+            (11, true, stub_ability(AbilityId::ADAPTIVE_STRIKE)),
+            (12, true, stub_ability(AbilityId::ATTRIBUTE_SHIFT_AGI)),
+            (13, true, stub_ability(AbilityId::ATTRIBUTE_SHIFT_STR)),
+            (14, true, stub_ability(AbilityId::MORPH)),
+            (15, true, stub_ability(AbilityId::EBB_AND_FLOW)),
+            (20, true, stub_ability(AbilityId::ONSLAUGHT)),
+            (21, false, stub_ability(AbilityId::TRAMPLE)),
+            (22, false, stub_ability(AbilityId::UPROAR)),
+        ];
+        let morph_subs = vec![
+            (
+                16,
+                false,
+                stub_ability(AbilityId::MORPH_REPLICATE),
+                AbilityId::MORPH,
+            ),
+            (
+                25,
+                false,
+                stub_ability(AbilityId::ONSLAUGHT_RELEASE),
+                AbilityId::ONSLAUGHT,
+            ),
+        ];
+        let (mhud, mmap) = layout_hero_abilities_with_context(
+            HeroId::MORPHLING,
+            morph_expected,
+            morph_raw,
+            &morph_subs,
+            false,
+            false,
+            &[20, 21, 22],
+            &[],
+        );
+        assert_eq!(mhud[0].id, AbilityId::ONSLAUGHT_RELEASE);
+        assert!(mmap.contains(&(25, 0)));
+    }
+
+    #[test]
+    fn kez_hidden_sai_counterparts_are_kept_for_stance_slot_binding() {
+        assert!(should_keep_hero_ability_in_raw_visible(
+            HeroId::KEZ,
+            AbilityId::TALON_TOSS,
+            2,
+            true,
+            false,
+            false,
+            false,
+        ));
+        assert!(should_keep_hero_ability_in_raw_visible(
+            HeroId::KEZ,
+            AbilityId::GRAPPLING_CLAW,
+            2,
+            true,
+            true,
+            false,
+            false,
+        ));
+    }
+
+    #[test]
+    fn hero_bar_trim_preserves_hidden_parent_of_contextual_sub_ability() {
+        let expected = bota_core::hero_def(HeroId::MONKEY_KING).unwrap().abilities;
+        // Simulate 9 visible entries where WUKONGS_COMMAND is the last s2_hidden entry (because
+        // TRANSFIGURATION is active) while an earlier slot is also s2_hidden.
+        let raw = vec![
+            (10, false, stub_ability(AbilityId::BOUNDLESS_STRIKE)),
+            (11, false, stub_ability(AbilityId::TREE_DANCE)),
+            (12, false, stub_ability(AbilityId::PRIMAL_SPRING)),
+            (13, false, stub_ability(AbilityId::JINGU_MASTERY)),
+            (14, true, stub_ability(AbilityId::MISCHIEF)),
+            (15, true, stub_ability(AbilityId::WUKONGS_COMMAND)),
+            (16, false, stub_ability(AbilityId::SHADOW_STRIKE)),
+            (17, false, stub_ability(AbilityId::SCREAM_OF_PAIN)),
+            (18, false, stub_ability(AbilityId::QOP_BLINK)),
+        ];
+        let subs = vec![(
+            25,
+            false,
+            stub_ability(AbilityId::TRANSFIGURATION),
+            AbilityId::WUKONGS_COMMAND,
+        )];
+        let (hud, map) = layout_hero_abilities(HeroId::MONKEY_KING, expected, raw, &subs, false);
+        let slot = hud
+            .iter()
+            .position(|a| a.id == AbilityId::TRANSFIGURATION)
+            .expect("TRANSFIGURATION must replace preserved WUKONGS_COMMAND slot");
+        assert!(map.contains(&(25, slot as u8)));
     }
 }
