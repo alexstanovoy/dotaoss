@@ -638,7 +638,7 @@ impl World {
             self.on_targeted_by_spell_storm_surge(commit);
             self.on_ability_cast_legion_commander(entity, ability);
             self.on_targeted_by_spell_cold_blooded(commit);
-            self.on_ability_cast_windrunner(entity);
+            self.on_ability_cast_windrunner(entity, ability);
             self.on_ability_cast_overload(entity, ability);
             self.extend_arcane_curse_on_cast(entity);
             self.on_spell_cast_equilibrium(entity, ability);

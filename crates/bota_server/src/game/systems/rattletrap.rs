@@ -726,7 +726,8 @@ impl World {
         self.entities
             .iter()
             .filter(|&enemy| {
-                self.valid_area_enemy(side, enemy, true)
+                self.valid_area_enemy(side, enemy, false)
+                    && !self.blocks_instant_effect(enemy, false)
                     && !shocked.contains(&enemy)
                     && !self.wears_effect(enemy, Ef::POWER_COG_PUSH)
                     && (cog.destination.is_some()
@@ -739,6 +740,9 @@ impl World {
     }
 
     fn shock_with_cog(&mut self, ring: &CogRing, enemy: Entity, origin: Vec2) {
+        if self.blocks_instant_effect(enemy, false) {
+            return;
+        }
         let drained = self
             .drain_mana(enemy, Fixed::from_int(ring.mana_burn))
             .to_int();
@@ -751,11 +755,10 @@ impl World {
             Dk::Magical,
             ring.damage_amp_bp,
         );
-        if self.blocks_instant_effect(enemy, false)
-            || self
-                .stats
-                .get(enemy)
-                .is_some_and(|stats| stats.forced_move_immune)
+        if self
+            .stats
+            .get(enemy)
+            .is_some_and(|stats| stats.forced_move_immune)
             || self.wears_effect(enemy, Ef::POWER_COG_PUSH)
         {
             return;

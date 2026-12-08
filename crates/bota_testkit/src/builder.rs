@@ -736,12 +736,15 @@ impl ScenarioBuilder {
             flush(&mut server, 0);
 
             if delays.iter().all(|d| d.base == 0 && d.jitter == 0) {
-                let placements: Vec<(usize, Vec2)> = seats
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, spec)| spec.pos.map(|pos| (i, pos)))
-                    .collect();
-                server.teleport_seats_simultaneously(&placements);
+                for team in [Team::Radiant, Team::Dire] {
+                    let placements: Vec<(usize, Vec2)> = seats
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, spec)| spec.team == team)
+                        .filter_map(|(i, spec)| spec.pos.map(|pos| (i, pos)))
+                        .collect();
+                    server.teleport_seats_simultaneously(&placements);
+                }
             } else {
                 for (i, spec) in seats.iter().enumerate() {
                     if let Some(pos) = spec.pos {

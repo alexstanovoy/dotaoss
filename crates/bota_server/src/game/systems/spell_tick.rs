@@ -395,10 +395,12 @@ impl World {
             Some(pull.slow_ticks),
         );
         self.ensure_stats(pull.target);
-        self.perform_instant_attack(super::strike::InstantAttackSpec::with_procs(
-            owner,
-            pull.target,
-        ));
+        if !self.disarmed(owner) {
+            self.perform_instant_attack(super::strike::InstantAttackSpec::with_procs(
+                owner,
+                pull.target,
+            ));
+        }
     }
 
     fn tick_ground_push(

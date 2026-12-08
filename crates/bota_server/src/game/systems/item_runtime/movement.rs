@@ -170,8 +170,16 @@ impl World {
         let Some(enemy) = self.item_enemies(user, on) else {
             return false;
         };
+        let enemy_ok = if matches!(kind, ForceKind::Pike { .. }) {
+            // Hurricane Pike can target debuff-immune (BKB) enemies in Dota 7.42a: the caster
+            // still pushes back and gains the unlimited-range buff while the BKB enemy stays put.
+            (self.unrestricted_cast_target() || self.can_see_of(user, on))
+                && !self.is_spell_blocked(on, false)
+        } else {
+            self.can_target_enemy_with_item(user, on)
+        };
         if self.stats.get(on).is_none_or(|s| s.invulnerable)
-            || (enemy && !self.can_target_enemy_with_item(user, on))
+            || (enemy && !enemy_ok)
             || (!enemy && on != user && self.blocks_ally_targeting(on))
         {
             return false;
@@ -245,10 +253,11 @@ impl World {
                 let Some((from, to)) = self.pos(user).zip(self.pos(on)) else {
                     return false;
                 };
+                let enemy_leg = (!self.blocks_instant_effect(on, false)).then_some(on);
                 self.push_item_pair(
                     user,
                     item,
-                    [Some(on), Some(user)],
+                    [enemy_leg, Some(user)],
                     (from, to),
                     enemy_length,
                     enemy_push_ticks,

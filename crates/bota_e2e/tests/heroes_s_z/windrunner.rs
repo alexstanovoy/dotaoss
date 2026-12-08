@@ -460,3 +460,27 @@ fn windranger_l25_powershot_execute_threshold_reduces_per_unit_pierced() {
         "piercing >=3 creeps decays threshold so Axe survives"
     );
 }
+
+#[test]
+fn windrunner_tailwind_grants_on_powershot_release_not_channel_start() {
+    let (mut s, [wr, _axe]) = TestServer::arena([
+        Seat::rad(Hero::WINDRUNNER)
+            .level(18)
+            .learn(Ab::POWERSHOT, 4)
+            .disarmed(),
+        Seat::dire(Hero::AXE).east(600).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(wr).cast_on(Ab::POWERSHOT, arena_east(600));
+    // Mid-channel (0.3s): Tailwind has not triggered yet -> base 285 MS.
+    s.advance(secs(0.3));
+    s.observe(wr).move_speed.assert_eq(Fixed::from_int(285));
+    // After full 1.0s channel completes and arrow fires: Tailwind +35% MS -> 384.75 MS.
+    s.advance(secs(1.1));
+    s.observe(wr)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(38475, 100));
+}

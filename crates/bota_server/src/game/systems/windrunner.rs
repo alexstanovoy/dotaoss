@@ -366,6 +366,7 @@ impl World {
             return;
         };
         let channel = self.windrunner.powershot_channels.remove(idx);
+        self.grant_tailwind_stack(caster);
         let Some(mut arrow) = self.charged_powershot_arrow(channel) else {
             return;
         };
@@ -610,8 +611,11 @@ impl World {
     }
 
     /// Hook from `cast.rs::pay_for_ability` for Tailwind innate.
-    pub(crate) fn on_ability_cast_windrunner(&mut self, caster: Entity) {
-        self.grant_tailwind_stack(caster);
+    /// Powershot grants Tailwind when the arrow fires (`powershot_fires`), not at channel start.
+    pub(crate) fn on_ability_cast_windrunner(&mut self, caster: Entity, ability: Ab) {
+        if ability != Ab::POWERSHOT {
+            self.grant_tailwind_stack(caster);
+        }
     }
 
     /// Hook from `strike.rs` when an attack lands: Scepter Tailwind grants a stack on attack.

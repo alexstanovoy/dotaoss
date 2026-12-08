@@ -543,3 +543,26 @@ fn ice_blast_does_not_shatter_illusions() {
         .any();
     assert!(!shattered && s.try_actor_view(ill).is_some());
 }
+
+#[test]
+fn ancient_apparition_ice_vortex_pulses_at_1s_intervals() {
+    let (mut s, [aa, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ANCIENT_APPARITION)
+            .level(18)
+            .learn(Ab::ICE_VORTEX, 4)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(240).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    let hp_before = s.observe(axe).hp;
+    s.hero(aa).cast_on(Ab::ICE_VORTEX, arena_east(240));
+    // At 0.6s after cast: Ice Vortex debuff is active, no 1.0s damage pulse yet.
+    s.advance(secs(0.6));
+    (hp_before.clone() - s.observe(axe).hp).assert_eq(0);
+    // At 2.5s after cast: exactly 2 pulses (not 5 pulses from 0.5s ticking).
+    s.advance(secs(1.9));
+    (hp_before - s.observe(axe).hp).assert_eq(94);
+}

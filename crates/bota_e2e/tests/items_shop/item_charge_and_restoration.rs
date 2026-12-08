@@ -609,3 +609,27 @@ fn urn_of_shadows_refuses_debuff_immune_enemy_without_spending_charge() {
         charges_before
     );
 }
+
+#[test]
+fn phylactery_does_not_proc_on_dual_point_unit_line_spells() {
+    let (mut s, [lion, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(15)
+            .learn(AbilityId::EARTH_SPIKE, 4)
+            .item(ItemId::PHYLACTERY)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(240).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(lion).cast_on(AbilityId::EARTH_SPIKE, axe);
+    s.advance(secs(0.7));
+
+    // Unit-targeted Earth Spike does not trigger Phylactery: Axe stays at full 315 MS.
+    s.observe(axe).move_speed.assert_eq(Fixed::from_int(315));
+    s.observe(axe)
+        .has_effect(EffectId::PHYLACTERY_SLOW)
+        .assert_false();
+}

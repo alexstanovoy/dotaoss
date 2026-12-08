@@ -552,6 +552,12 @@ impl World {
         let Some(enemy) = self.item_enemies(caster, on) else {
             return;
         };
+        if enemy
+            && bota_core::ability_def(ability)
+                .is_some_and(|def| def.block == bota_core::BlockTiming::Never)
+        {
+            return;
+        }
         let best = self
             .proc_items(caster)
             .filter_map(|def| def.spell_cast_proc.map(|spec| (def.id, spec)))

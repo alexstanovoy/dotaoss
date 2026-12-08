@@ -1174,3 +1174,69 @@ fn linkens_sphere_transfer_duration_scales_with_octarine_cdr() {
         .unwrap();
     assert!(total <= secs(12.0), "got {total:?}");
 }
+
+#[test]
+fn blade_mail_ethereal_reflects_physical_spell_damage() {
+    let (mut s, [bb, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(15)
+            .learn(AbilityId::QUILL_SPRAY, 4)
+            .disarmed(),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .level(15)
+            .item("item_ghost")
+            .item("item_blade_mail")
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(axe).use_item("item_ghost");
+    s.hero(axe).use_item("item_blade_mail");
+    s.advance(secs(0.15));
+    let bb_hp0 = s.observe(bb).hp;
+    let axe_hp0 = s.observe(axe).hp;
+    s.hero(bb).cast(AbilityId::QUILL_SPRAY);
+    s.advance(secs(0.25));
+
+    // Ethereal Axe takes 0 Physical damage from Quill Spray while Blade Mail reflects 85% pre-reduction.
+    s.observe(axe).ethereal.assert_true();
+    (axe_hp0 - s.observe(axe).hp).assert_eq(0);
+    (bb_hp0 - s.observe(bb).hp).assert_eq(47);
+}
+
+#[test]
+fn hurricane_pike_on_bkb_enemy_pushes_caster_only() {
+    let (mut s, [drow, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .level(15)
+            .item(ItemId::HURRICANE_PIKE)
+            .disarmed(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(15)
+            .item("item_black_king_bar")
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(axe).use_item("item_black_king_bar");
+    s.advance(secs(0.15));
+    s.hero(drow).use_item_on(ItemId::HURRICANE_PIKE, axe);
+    s.advance(secs(0.5));
+
+    // Caster pushed west by 425u and gains unlimited-range buff; BKB Axe stays unmoved at east(250).
+    s.observe(drow)
+        .pos
+        .assert_near(arena_east(-425), Fixed::from_int(30));
+    s.observe(axe)
+        .pos
+        .assert_near(arena_east(250), Fixed::from_int(10));
+    s.observe(drow)
+        .has_effect(EffectId::HURRICANE_PIKE_RANGE)
+        .assert_true();
+}

@@ -684,7 +684,20 @@ impl HitCx<'_> {
             self.settle_health_cost(blow, &stat, at, side);
             return;
         }
-        if !self.can_hit(blow, &stat) || self.target_avoids(blow) {
+        if !self.can_hit(blow, &stat) {
+            if stat.ethereal
+                && blow.kind == DamageKind::Physical
+                && !blow.reflected
+                && !blow.removal
+                && stat.damage_return_pct > 0
+                && self.can_hit_inner(blow, &stat, true)
+            {
+                self.amplify_hit::<AMPLIFIED>(&mut blow);
+                self.reflect_ethereal_physical::<AMPLIFIED>(blow, &stat);
+            }
+            return;
+        }
+        if self.target_avoids(blow) {
             return;
         }
         if stat.hit_count.is_some() && blow.striker.is_none() {
@@ -820,6 +833,10 @@ impl HitCx<'_> {
     }
 
     fn can_hit(&mut self, blow: Hit, stat: &Stats) -> bool {
+        self.can_hit_inner(blow, stat, false)
+    }
+
+    fn can_hit_inner(&mut self, blow: Hit, stat: &Stats, ignore_ethereal: bool) -> bool {
         let Self {
             health,
             modifiers,
@@ -886,10 +903,60 @@ impl HitCx<'_> {
                 && blow.effect != HitEffect::FlingShare
                 && !blow.pierces_immunity
                 && stat.spell_immune)
-            && !self.damage_passes_by(blow, stat)
+            && !self.damage_passes_by(blow, stat, ignore_ethereal)
     }
 
-    fn damage_passes_by(&mut self, blow: Hit, stat: &Stats) -> bool {
+    fn reflect_ethereal_physical<const AMPLIFIED: bool>(&mut self, blow: Hit, stat: &Stats) {
+        let victim = blow.target;
+        let Some(attacker) = blow.source else {
+            return;
+        };
+        if attacker == victim
+            || self.illusion.contains(victim)
+            || self
+                .kind
+                .get(attacker)
+                .is_some_and(|&k| bota_core::kind_def(k).structure)
+            || !self
+                .team
+                .get(victim)
+                .zip(self.team.get(attacker))
+                .is_some_and(|(a, b)| a != b)
+            || self.stats.get(attacker).is_some_and(|s| s.spell_immune)
+        {
+            return;
+        }
+        let outgoing = dealt::<AMPLIFIED>(blow, self.modifiers.get(victim));
+        if outgoing == Damage::ZERO {
+            return;
+        }
+        let amount = outgoing.percent(stat.damage_return_pct).health();
+        if amount == Fixed::ZERO {
+            return;
+        }
+        let inflictor = self.modifiers.get(victim).and_then(|on_it| {
+            on_it.active().find_map(|h| match h.kind {
+                ModifierKind::ItemBuff { item, .. }
+                    if self
+                        .modifiers
+                        .stat_buff(h)
+                        .is_some_and(|(b, l)| b.get(bota_core::Stat::DamageReturnPct, l) > 0) =>
+                {
+                    Some(Inflictor::Item(item))
+                }
+                _ => None,
+            })
+        });
+        self.hits.push_back(Hit::reflected_fixed(
+            Some(victim),
+            attacker,
+            amount,
+            blow.kind,
+            inflictor,
+        ));
+    }
+
+    fn damage_passes_by(&mut self, blow: Hit, stat: &Stats, ignore_ethereal: bool) -> bool {
         let Self {
             modifiers,
             owner,
@@ -942,7 +1009,8 @@ impl HitCx<'_> {
                 )
             })
         });
-        ((stat.ethereal || physical_immune) && blow.kind == DamageKind::Physical)
+        (((!ignore_ethereal && stat.ethereal) || physical_immune)
+            && blow.kind == DamageKind::Physical)
             || cold_embrace_phys
             || winters_curse_immune
             || blocked_pure_spell

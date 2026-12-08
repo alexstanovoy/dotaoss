@@ -547,3 +547,26 @@ fn enigma_eidolon_l4_stats_and_splits_while_enigma_dead() {
         !s.is_alive(enigma) && s.summons_of(enigma).len() == 4
     });
 }
+
+#[test]
+fn enigma_black_hole_deals_damage_at_1s_intervals() {
+    let (mut s, [enigma, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA)
+            .level(18)
+            .learn(Ab::BLACK_HOLE, 3)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(220).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    let hp_before = s.observe(axe).hp;
+    s.hero(enigma).cast_on(Ab::BLACK_HOLE, arena_east(220));
+    // 0.3s cast point + 0.5s channel (< 1.0s first damage pulse): 0 damage yet.
+    s.advance(secs(0.8));
+    (hp_before.clone() - s.observe(axe).hp).assert_eq(0);
+    // At 1.5s (0.3s cast point + 1.2s channel): exactly 1 pulse of 180 Pure damage minus regen.
+    s.advance(secs(0.7));
+    (hp_before - s.observe(axe).hp).assert_eq(179);
+}

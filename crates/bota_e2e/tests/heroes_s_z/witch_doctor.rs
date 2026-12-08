@@ -612,3 +612,27 @@ fn witch_doctor_maledict_ignores_status_resistance() {
         .expect("timed Maledict");
     assert!(total >= secs(11.8), "total={total:?}");
 }
+
+#[test]
+fn witch_doctor_death_ward_initial_shot_cadence() {
+    let (mut s, [wd, cm]) = TestServer::arena([
+        Seat::rad(Hero::WITCH_DOCTOR)
+            .level(18)
+            .learn(Ab::DEATH_WARD, 1)
+            .disarmed(),
+        Seat::dire(Hero::CRYSTAL_MAIDEN)
+            .east(350)
+            .level(15)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    let hp_before = s.observe(cm).hp;
+    s.hero(wd).cast_on(Ab::DEATH_WARD, arena_east(175));
+    // 0.35s cast point + 0.22s initial interval + 0.175s projectile flight -> first hit at ~0.73s;
+    // by 1.5s, exactly 4 shots of 60 Pure damage = 240 damage minus regen (~237 HP lost).
+    s.advance(secs(1.5));
+    (hp_before - s.observe(cm).hp).assert_eq(237);
+}

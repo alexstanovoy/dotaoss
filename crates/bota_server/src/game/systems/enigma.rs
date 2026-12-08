@@ -488,9 +488,8 @@ impl World {
         let pull_speed = self
             .lv_int(caster, &ENIGMA_BLACK_HOLE_V.pull_speed, lvl)
             .max(0);
-        let tick_interval = self
-            .lv_ticks(caster, &ENIGMA_BLACK_HOLE_V.tick_rate, lvl)
-            .clamp(1, u32::from(u16::MAX)) as u16;
+        // Black Hole deals Pure damage once per 1.0s interval in Dota 7.42a (pull runs every tick).
+        let tick_interval = rules::TICKS_PER_SECOND as u16;
         let dps = self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.damage, lvl);
         let vision_radius = self
             .widened_of(

@@ -1656,8 +1656,9 @@ impl TestServer {
         self.order_raw(seat, unit, Order::Cheat { cheat }, false);
     }
 
-    /// Places all arena seats in the same tick so proximity/solo passives (e.g. Axe's
-    /// One Man Army) never observe a transient solo tick during multi-hero setup.
+    /// Places all seats of a team in the same tick (then stops them on the next tick, matching
+    /// `Actor::at`), so allied proximity/solo passives (e.g. Axe's One Man Army) never observe
+    /// a transient solo tick during multi-hero setup while preserving 1v1 tick timing.
     pub(crate) fn teleport_seats_simultaneously(&mut self, placements: &[(usize, Vec2)]) {
         if placements.is_empty() {
             return;
@@ -1673,17 +1674,7 @@ impl TestServer {
                     queue: false,
                 })
                 .expect("bota_testkit: ClientSession::issue failed");
-            let stop = self.sessions[seat]
-                .issue(IssuedOrder {
-                    unit: None,
-                    order: Order::Move {
-                        target: Target::None,
-                    },
-                    queue: false,
-                })
-                .expect("bota_testkit: ClientSession::issue failed");
             per_seat[seat].push(tp);
-            per_seat[seat].push(stop);
         }
         let slices: Vec<&[OutgoingOrder]> = per_seat.iter().map(Vec::as_slice).collect();
         let rejected = self.step_orders_raw(&slices);
@@ -1693,6 +1684,21 @@ impl TestServer {
                 "bota_testkit: simultaneous setup teleport for seat {seat} rejected: {reasons:?}"
             );
         }
+        let mut stop_per_seat: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seat_count()];
+        for &(seat, _) in placements {
+            let stop = self.sessions[seat]
+                .issue(IssuedOrder {
+                    unit: None,
+                    order: Order::Move {
+                        target: Target::None,
+                    },
+                    queue: false,
+                })
+                .expect("bota_testkit: ClientSession::issue failed");
+            stop_per_seat[seat].push(stop);
+        }
+        let stop_slices: Vec<&[OutgoingOrder]> = stop_per_seat.iter().map(Vec::as_slice).collect();
+        let _ = self.step_orders_raw(&stop_slices);
     }
 
     pub(crate) fn ingest_streams(

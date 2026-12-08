@@ -905,7 +905,7 @@ impl World {
                     .int(),
                 range: rules::DEATH_WARD_ATTACK_RANGE[lvl],
                 interval_third_ms,
-                accumulated_third_ms: interval_third_ms,
+                accumulated_third_ms: 0,
                 bounce_radius: if bounce > 0 {
                     self.widened_units_of(caster, bounce)
                 } else {

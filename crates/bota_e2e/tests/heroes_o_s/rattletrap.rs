@@ -412,3 +412,31 @@ fn hookshot_stun_radius_and_rocket_flare_vision_widen_with_aoe_bonuses() {
         sees_branch,
     );
 }
+
+#[test]
+fn rattletrap_power_cogs_does_not_shock_bkb_target() {
+    let (mut s, [clock, axe]) = TestServer::arena([
+        Seat::rad(HeroId::RATTLETRAP)
+            .level(18)
+            .learn(Ab::POWER_COGS, 4)
+            .disarmed(),
+        Seat::dire(HeroId::AXE)
+            .east(220)
+            .level(15)
+            .item("item_black_king_bar")
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    s.hero(axe).use_item("item_black_king_bar");
+    s.advance(secs(0.15));
+    let hp_before = s.observe(axe).hp;
+    let mana_before = s.observe(axe).mana.value();
+    s.hero(clock).cast(Ab::POWER_COGS);
+    s.advance(secs(1.0));
+
+    (hp_before - s.observe(axe).hp).assert_eq(0);
+    s.observe(axe).mana.assert_ge(mana_before);
+}

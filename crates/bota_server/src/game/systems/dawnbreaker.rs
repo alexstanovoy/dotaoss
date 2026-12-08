@@ -575,13 +575,12 @@ impl World {
     ) -> Option<Vec2> {
         let max_offset =
             rules::units(self.lv_int(caster, &SOLAR_GUARDIAN_V.max_offset_distance, level));
-        // Find nearest living allied hero (excluding caster).
+        // Find nearest living allied hero (including Dawnbreaker herself in Dota 7.42a).
         let nearest_ally = self
             .entities
             .iter()
             .filter(|&e| {
-                e != caster
-                    && self.alive(e)
+                self.alive(e)
                     && self.team.get(e) == Some(&side)
                     && self.is_hero(e)
                     && !self.wears_illusion(e)

@@ -478,3 +478,26 @@ fn dawnbreaker_starbreaker_smash_stun_does_not_pierce_debuff_immunity() {
     );
     assert!(!stunned);
 }
+
+#[test]
+fn dawnbreaker_solar_guardian_casts_around_self_without_ally() {
+    let (mut s, [db, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(18)
+            .learn(Ab::SOLAR_GUARDIAN, 3)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(220).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    let hp_before = s.observe(axe).hp;
+    let mana_before = s.observe(db).mana.value();
+    s.hero(db).cast_on(Ab::SOLAR_GUARDIAN, arena_east(100));
+    s.advance(secs(1.0));
+
+    // Solo Dawnbreaker casts Solar Guardian around herself (costs 250 mana, pulses damage onto Axe).
+    s.observe(db).mana.assert_le(mana_before - 200);
+    (hp_before - s.observe(axe).hp).assert_eq(91);
+}

@@ -1120,3 +1120,47 @@ fn kez_grappling_claw_tree_lands_at_tree_position() {
     assert!(s.view(kez).pos.distance_squared(tree) <= Fixed::from_int(10).squared_raw());
     assert!(s.view_of(kez).felled_trees.contains(&(tree_idx as u32)));
 }
+
+#[test]
+fn kez_kazurai_katana_active_blocked_by_disarm() {
+    let (mut s, [kez, axe]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(18)
+            .learn(Ab::KAZURAI_KATANA, 4)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(180).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    let hp_before = s.observe(axe).hp;
+    let mana_before = s.observe(kez).mana.value();
+    s.hero(kez).cast_on(Ab::KAZURAI_KATANA, axe);
+    s.advance(secs(0.5));
+
+    (hp_before - s.observe(axe).hp).assert_eq(0);
+    s.observe(kez).mana.assert_eq(mana_before);
+}
+
+#[test]
+fn kez_grappling_claw_disarmed_pulls_and_slows_without_landing_attack() {
+    let (mut s, [kez, axe]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(18)
+            .learn(Ab::GRAPPLING_CLAW, 4)
+            .disarmed(),
+        Seat::dire(HeroId::AXE).east(450).level(15).disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(secs(0.2));
+    let hp_before = s.observe(axe).hp;
+    s.hero(kez).cast_on(Ab::GRAPPLING_CLAW, axe);
+    s.advance(secs(0.6));
+
+    // Disarmed Kez still pulls in and applies Grappling Claw slow, but skips the landing attack.
+    s.observe(axe).move_speed.assert_eq(Fixed::from_int(100));
+    (hp_before - s.observe(axe).hp).assert_eq(0);
+}

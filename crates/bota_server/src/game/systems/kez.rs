@@ -557,6 +557,10 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
+        // Kazurai Katana active has DOTA_ABILITY_BEHAVIOR_ATTACK and cannot be cast while disarmed.
+        if self.disarmed(caster) {
+            return false;
+        }
         let Some(uc) = self.validate_unit_cast(caster, Ab::KAZURAI_KATANA, target, None, false)
         else {
             return false;
