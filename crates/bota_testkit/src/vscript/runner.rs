@@ -38,6 +38,40 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
         if h.max_abilities {
             spec = spec.max_abilities();
         }
+        let hero_def = bota_core::HEROES
+            .iter()
+            .find(|hd| hd.id == hero_id)
+            .ok_or_else(|| format!("missing HeroDef for '{}'", h.hero_key))?;
+        for ab in &h.abilities {
+            let ab_id = resolve_ability_key(&ab.ability_key)
+                .ok_or_else(|| format!("unknown ability key '{}'", ab.ability_key))?;
+            if !hero_def.abilities.contains(&ab_id) {
+                return Err(format!(
+                    "ability '{}' not on starting bar of '{}'",
+                    ab.ability_key, h.hero_key
+                ));
+            }
+            let ab_def = bota_core::ability_def(ab_id)
+                .ok_or_else(|| format!("missing AbilityDef for '{}'", ab.ability_key))?;
+            let starts_at_one = ab_def.innate
+                || bota_core::is_hero_innate(ab_id)
+                || ab_def.granted_at.is_some_and(|from| h.level >= from);
+            let cur_level = u8::from(starts_at_one);
+            let ranks = ab.level.saturating_sub(cur_level);
+            if ranks > 0 {
+                if ab_def.hidden
+                    || ab_def.granted_at.is_some()
+                    || ab_def.behavior.has(bota_core::Behavior::NOT_LEARNABLE)
+                    || ab.level > ab_def.max_level
+                {
+                    return Err(format!(
+                        "ability '{}' is not learnable to level {}",
+                        ab.ability_key, ab.level
+                    ));
+                }
+                spec = spec.learn(ab_id, ranks);
+            }
+        }
         for tal in &h.talents {
             spec = spec.talent(tal.as_str());
         }
@@ -121,42 +155,6 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
     let mut actors: BTreeMap<String, ActorRef> = BTreeMap::new();
     for (h, &seat) in scenario.setup.heroes.iter().zip(&handles) {
         actors.insert(h.id.clone(), ActorRef::Seat(seat));
-        for ab in &h.abilities {
-            let ab_id = resolve_ability_key(&ab.ability_key)
-                .ok_or_else(|| format!("unknown ability key '{}'", ab.ability_key))?;
-            let Some(cur_level) = server.try_view(seat).and_then(|u| u.ability_level(ab_id)) else {
-                return Err(format!(
-                    "ability '{}' not present on starting bar of '{}'",
-                    ab.ability_key, h.hero_key
-                ));
-            };
-            if ab.level > cur_level {
-                server.hero(seat).learn(ab_id, ab.level - cur_level);
-            }
-        }
-        if !h.abilities.is_empty() {
-            let max_mana = server.try_view(seat).map_or(0, |u| u.max_mana);
-            if max_mana == 0 {
-                let max_hp = server.try_view(seat).map_or(1, |u| u.max_hp);
-                let target_hp = h
-                    .hp_pct
-                    .map_or(max_hp, |pct| (max_hp * i32::from(pct) / 100).max(1));
-                server.hero(seat).set_vitals(Some(target_hp), None);
-            } else if let (Some(hp_pct), Some(mp_pct)) = (h.hp_pct, h.mana_pct) {
-                server.hero(seat).set_pools(hp_pct, mp_pct);
-            } else if let Some(hp_pct) = h.hp_pct {
-                server.hero(seat).set_pools(hp_pct, 100);
-            } else if let Some(mp_pct) = h.mana_pct {
-                server.hero(seat).set_pools(100, mp_pct);
-            } else {
-                server.hero(seat).set_pools(100, 100);
-            }
-            if h.hp.is_some() || (h.mana.is_some() && max_mana > 0) {
-                server
-                    .hero(seat)
-                    .set_vitals(h.hp, if max_mana > 0 { h.mana } else { None });
-            }
-        }
         if let Some(rel_gold) = h.reliable_gold {
             server.hero(seat).reliable_gold(rel_gold);
         }
@@ -707,6 +705,10 @@ fn apply_ir_cheat(
     Ok(())
 }
 
+#[allow(
+    clippy::float_arithmetic,
+    reason = "exact Q16.16 Fixed -> f64 conversion for IR comparison"
+)]
 fn capture_bota_actor(
     server: &TestServer,
     viewer: crate::SeatHandle,
@@ -728,9 +730,11 @@ fn capture_bota_actor(
             mana: f64::from(u.mana),
             max_mana: f64::from(u.max_mana),
             pos: Pos2::from_vec2(u.pos),
-            armor: f64::from(u.armor.to_f32()),
-            magic_resist: f64::from(u.magic_resist.to_f32()),
-            move_speed: f64::from(u.move_speed.to_f32()),
+            armor: f64::from(u.armor.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS),
+            magic_resist: f64::from(u.magic_resist.raw)
+                / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS),
+            move_speed: f64::from(u.move_speed.raw)
+                / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS),
             attack_damage_min: u.attack_damage_min,
             attack_damage_max: u.attack_damage_max,
             statuses: active_statuses(u),

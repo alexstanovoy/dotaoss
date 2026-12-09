@@ -4,6 +4,7 @@
 pub mod catalog;
 pub mod compiler;
 pub mod fuzzer;
+mod fuzzer_expanded;
 pub mod ir;
 pub(crate) mod recorder;
 pub mod runner;
@@ -20,4 +21,4 @@ pub use ir::{
 };
 pub use recorder::export_dir;
 pub use runner::run_in_bota;
-pub use rust_emit::emit_bota_testkit_rust;
+pub use rust_emit::{emit_bota_testkit_rust, hero_const_expr};

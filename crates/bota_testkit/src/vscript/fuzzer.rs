@@ -19,7 +19,7 @@ const FUZZ_ARENA_X: i32 = 11_500;
 const FUZZ_ARENA_Y: i32 = 2_500;
 const FUZZ_ARENA_ANCHOR: Pos2 = Pos2::new(FUZZ_ARENA_X as f64, FUZZ_ARENA_Y as f64);
 
-fn fuzz_offset(dx: i32, dy: i32) -> Pos2 {
+pub(super) fn fuzz_offset(dx: i32, dy: i32) -> Pos2 {
     Pos2::new(f64::from(FUZZ_ARENA_X + dx), f64::from(FUZZ_ARENA_Y + dy))
 }
 
@@ -110,16 +110,16 @@ pub const OFFENSIVE_ITEMS: &[(&str, ItemAim)] = &[
     ("item_disperser", ItemAim::Enemy),
     ("item_harpoon", ItemAim::Enemy),
     ("item_shivas_guard", ItemAim::NoTarget),
-    ("item_veil_of_discord", ItemAim::Point),
+    ("item_veil_of_discord", ItemAim::NoTarget),
     ("item_spirit_vessel", ItemAim::Enemy),
     ("item_phylactery", ItemAim::Enemy),
     ("item_devastator", ItemAim::Enemy),
     ("item_skypiercer", ItemAim::Enemy),
-    ("item_bloodslinger", ItemAim::Enemy),
+    ("item_bloodslinger", ItemAim::Point),
     ("item_spellslinger", ItemAim::Enemy),
-    ("item_starforge", ItemAim::NoTarget),
+    ("item_starforge", ItemAim::Point),
     ("item_red_ledger", ItemAim::Enemy),
-    ("item_balmhook", ItemAim::Enemy),
+    ("item_balmhook", ItemAim::Point),
     ("item_meteor_hammer", ItemAim::Point),
 ];
 
@@ -506,21 +506,7 @@ fn pick_melee_hero(rng: &mut FuzzRng) -> &'static HeroDef {
     }
 }
 
-fn is_dispelling_item(item: &str) -> bool {
-    matches!(
-        item,
-        "item_black_king_bar"
-            | "item_lotus_orb"
-            | "item_manta"
-            | "item_disperser"
-            | "item_guardian_greaves"
-            | "item_satanic"
-            | "item_cyclone"
-            | "item_wind_waker"
-    )
-}
-
-fn self_item_order(item: &str, self_actor: &str) -> OrderIr {
+pub(super) fn self_item_order(item: &str, self_actor: &str) -> OrderIr {
     match item {
         "item_lotus_orb"
         | "item_glimmer_cape"
@@ -540,7 +526,12 @@ fn self_item_order(item: &str, self_actor: &str) -> OrderIr {
     }
 }
 
-fn offensive_item_order(item_key: &str, aim: ItemAim, target: &str, pos: Pos2) -> OrderIr {
+pub(super) fn offensive_item_order(
+    item_key: &str,
+    aim: ItemAim,
+    target: &str,
+    pos: Pos2,
+) -> OrderIr {
     match aim {
         ItemAim::NoTarget => OrderIr::UseItemNoTarget {
             item_key: item_key.to_string(),
@@ -556,7 +547,12 @@ fn offensive_item_order(item_key: &str, aim: ItemAim, target: &str, pos: Pos2) -
     }
 }
 
-fn ability_cast_order(ability_key: &str, aim: ItemAim, target: &str, pos: Pos2) -> OrderIr {
+pub(super) fn ability_cast_order(
+    ability_key: &str,
+    aim: ItemAim,
+    target: &str,
+    pos: Pos2,
+) -> OrderIr {
     match aim {
         ItemAim::NoTarget => OrderIr::CastNoTarget {
             ability_key: ability_key.to_string(),
@@ -572,7 +568,7 @@ fn ability_cast_order(ability_key: &str, aim: ItemAim, target: &str, pos: Pos2) 
     }
 }
 
-fn make_hero(
+pub(super) fn make_hero(
     id: &str,
     team: TeamIr,
     hero_key: &str,
@@ -616,22 +612,26 @@ pub fn generate_calibrated_scenario(
             .wrapping_add(attempt.wrapping_mul(0xBF58_476D_1CE4_E5B9));
         let mut rng = FuzzRng::new(cfg.seed.wrapping_add(salt));
 
-        let archetype = rng.range_usize(14);
+        let archetype = rng.range_usize(23);
         let mut scenario = match archetype {
-            0..=1 => build_spell_duel(index, &mut rng, &abilities, &def_items, cfg),
-            2 if !off_items.is_empty() => {
+            0 => build_spell_duel(index, &mut rng, &abilities, &def_items, cfg),
+            1 if !off_items.is_empty() => {
                 build_item_duel(index, &mut rng, &off_items, &def_items, cfg)
             }
-            3 if !def_items.is_empty() => build_dispel_or_defense(index, &mut rng, &def_items, cfg),
-            4..=5 => build_bkb_and_immunity_interaction(index, &mut rng, &off_items, cfg),
-            6 => build_damage_and_barrier_pipeline(index, &mut rng, cfg),
-            7 => build_forced_movement_and_controls(index, &mut rng, cfg),
-            8 => build_break_and_passive_heroes(index, &mut rng, cfg),
-            9 => build_auras_and_multi_hero(index, &mut rng, &aura_items, cfg),
-            10 => build_chained_and_complex_heroes(index, &mut rng, &abilities, &off_items, cfg),
-            11 => build_status_resist_and_new_items(index, &mut rng, cfg),
-            12 => build_nonlethal_and_stacked_barriers(index, &mut rng, cfg),
-            _ => build_stat_and_control_check(index, &mut rng, &def_items, cfg),
+            2 if !def_items.is_empty() => build_dispel_or_defense(index, &mut rng, &def_items, cfg),
+            3 => build_bkb_and_immunity_interaction(index, &mut rng, &off_items, cfg),
+            4 => build_damage_and_barrier_pipeline(index, &mut rng, cfg),
+            5 => build_forced_movement_and_controls(index, &mut rng, cfg),
+            6 => build_break_and_passive_heroes(index, &mut rng, cfg),
+            7 => build_auras_and_multi_hero(index, &mut rng, &aura_items, cfg),
+            8 => build_chained_and_complex_heroes(index, &mut rng, &abilities, &off_items, cfg),
+            9 => build_status_resist_and_new_items(index, &mut rng, cfg),
+            10 => build_nonlethal_and_stacked_barriers(index, &mut rng, cfg),
+            11 => build_stat_and_control_check(index, &mut rng, &def_items, cfg),
+            12..=14 => super::fuzzer_expanded::build_teamfight_skirmish(index, &mut rng, cfg),
+            15..=16 => super::fuzzer_expanded::build_causal_combat_chain(index, &mut rng, cfg),
+            17..=19 => super::fuzzer_expanded::build_attack_combat(index, &mut rng, cfg),
+            _ => super::fuzzer_expanded::build_mixed_units_and_saves(index, &mut rng, cfg),
         };
 
         // Explicitly synchronize day/night across bota and live Dota (default daytime, 10% night).
@@ -667,7 +667,7 @@ fn build_spell_duel(
     cfg: &FuzzConfig,
 ) -> ScenarioIr {
     let cand = *rng.pick(abilities);
-    let mut target_hero = rng.pick(&HEROES);
+    let target_hero = rng.pick(&HEROES);
     let level = (18 + rng.range_usize(8)) as u8;
     let ab_level = cand
         .max_level
@@ -705,10 +705,6 @@ fn build_spell_duel(
         ) {
             reactive_item = Some(item);
         }
-    }
-
-    if reactive_item.is_some_and(is_dispelling_item) && target_hero.unit.attack_range >= dist {
-        target_hero = pick_melee_hero(rng);
     }
 
     let anchor = FUZZ_ARENA_ANCHOR;
@@ -870,7 +866,7 @@ fn build_item_duel(
     cfg: &FuzzConfig,
 ) -> ScenarioIr {
     let h1 = rng.pick(&HEROES);
-    let mut h2 = rng.pick(&HEROES);
+    let h2 = rng.pick(&HEROES);
     let &(item_key, aim) = rng.pick(off_items);
     let anchor = FUZZ_ARENA_ANCHOR;
     let target_pos = fuzz_offset_x(260);
@@ -900,10 +896,6 @@ fn build_item_duel(
             pre_item = Some(di);
         }
     }
-    if pre_item.is_some_and(is_dispelling_item) && h2.unit.attack_range >= 260 {
-        h2 = pick_melee_hero(rng);
-    }
-
     let mut sc = ScenarioIr::new(format!(
         "fuzz_{index:04}_item_{}_{}",
         short_hero(h1.key),
@@ -962,9 +954,7 @@ fn build_dispel_or_defense(
     cfg: &FuzzConfig,
 ) -> ScenarioIr {
     let anchor = FUZZ_ARENA_ANCHOR;
-    // Place well beyond max hero attack range so self-cleansing `disarmed` never triggers
-    // post-dispel idle auto-attacks against `rad_0`.
-    let target_pos = fuzz_offset_x(800);
+    let target_pos = fuzz_offset_x(280);
 
     let debuff = *rng.pick(&[
         ControlKindIr::Root,
@@ -996,7 +986,7 @@ fn build_dispel_or_defense(
                 TeamIr::Dire,
                 dispeller_key,
                 18,
-                fuzz_offset(960, 0),
+                fuzz_offset(440, 0),
                 180.0,
             );
             ally.abilities.push(LearnedAbilityIr {
@@ -1479,9 +1469,8 @@ fn build_damage_and_barrier_pipeline(
         if amp_item == "item_veil_of_discord" {
             sc.steps.push(StepIr::Order {
                 actor: "rad_0".to_string(),
-                order: OrderIr::UseItemPoint {
+                order: OrderIr::UseItemNoTarget {
                     item_key: amp_item.to_string(),
-                    pos: target_pos,
                 },
                 expect_rejected: None,
             });
@@ -2007,7 +1996,7 @@ fn build_chained_and_complex_heroes(
     // Pick an offensive setup item (Veil / Ethereal / Orchid / Nullifier / Bloodthorn / Shiva)
     // followed by the hero's ability, then optional Cyclone + Purge!
     let setup_pool: &[(&str, ItemAim)] = &[
-        ("item_veil_of_discord", ItemAim::Point),
+        ("item_veil_of_discord", ItemAim::NoTarget),
         ("item_ethereal_blade", ItemAim::Enemy),
         ("item_orchid", ItemAim::Enemy),
         ("item_nullifier", ItemAim::Enemy),
@@ -2133,12 +2122,12 @@ fn build_status_resist_and_new_items(
         let pool: &[(&str, ItemAim)] = &[
             ("item_crellas_crozier", ItemAim::NoTarget),
             ("item_consecrated_wraps", ItemAim::NoTarget),
-            ("item_starforge", ItemAim::NoTarget),
-            ("item_bloodslinger", ItemAim::Enemy),
+            ("item_starforge", ItemAim::Point),
+            ("item_bloodslinger", ItemAim::Point),
             ("item_spellslinger", ItemAim::Enemy),
             ("item_skypiercer", ItemAim::Enemy),
             ("item_red_ledger", ItemAim::Enemy),
-            ("item_balmhook", ItemAim::Enemy),
+            ("item_balmhook", ItemAim::Point),
             ("item_berserkers_sabatons", ItemAim::NoTarget),
             ("item_phylactery", ItemAim::Enemy),
             ("item_devastator", ItemAim::Enemy),
@@ -2605,6 +2594,26 @@ fn build_stat_and_control_check(
 /// observed `bota` property vectors.
 pub fn attach_calibrated_assertions(scenario: &mut ScenarioIr, probe: &BotaRunResult) {
     let mut aid = 0u32;
+    // Track any status flag observed active on each actor across the scenario so post-dispel and
+    // post-expiry checkpoints assert its transition back to `false` without spamming trivial
+    // `false` checks for untouched flags across 6-10 hero teamfights.
+    let mut ever_active: std::collections::BTreeMap<String, Vec<StatusFlagKind>> =
+        std::collections::BTreeMap::new();
+    for cap in &probe.captures {
+        for actor_props in &cap.actors {
+            let entry = ever_active.entry(actor_props.actor.clone()).or_default();
+            for &flag in &actor_props.statuses {
+                if !entry.contains(&flag) {
+                    entry.push(flag);
+                }
+            }
+        }
+    }
+    let check_disarm_false = scenario.name.contains("_attack_")
+        || scenario.name.contains("_real_disarm_")
+        || scenario.name.contains("_evasion_")
+        || scenario.name.contains("_reflect_");
+
     let mut cap_iter = probe.captures.iter();
     for step in &mut scenario.steps {
         if let StepIr::Checkpoint(cp) = step
@@ -2612,13 +2621,23 @@ pub fn attach_calibrated_assertions(scenario: &mut ScenarioIr, probe: &BotaRunRe
         {
             cp.assertions.clear();
             for actor_props in &cap.actors {
-                push_actor_assertions(cp, actor_props, &mut aid);
+                let seen_flags = ever_active
+                    .get(&actor_props.actor)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                push_actor_assertions(cp, actor_props, seen_flags, check_disarm_false, &mut aid);
             }
         }
     }
 }
 
-fn push_actor_assertions(cp: &mut CheckpointIr, p: &ActorProps, aid: &mut u32) {
+fn push_actor_assertions(
+    cp: &mut CheckpointIr,
+    p: &ActorProps,
+    seen_flags: &[StatusFlagKind],
+    check_disarm_false: bool,
+    aid: &mut u32,
+) {
     let mut push = |kind: AssertionKind| {
         let id = format!("f_{}", *aid);
         *aid += 1;
@@ -2644,30 +2663,21 @@ fn push_actor_assertions(cp: &mut CheckpointIr, p: &ActorProps, aid: &mut u32) {
     push(AssertionKind::MoveSpeedEq {
         expected: p.move_speed,
     });
-    if cp.label == "after_move" {
+    if matches!(
+        cp.label.as_str(),
+        "after_move" | "after_engage" | "after_save"
+    ) {
         push(AssertionKind::PosNear {
             x: p.pos.x,
             y: p.pos.y,
             tol: 45.0,
         });
     }
-    for &flag in &[
-        StatusFlagKind::Stunned,
-        StatusFlagKind::Silenced,
-        StatusFlagKind::Rooted,
-        StatusFlagKind::Muted,
-        StatusFlagKind::Hexed,
-        StatusFlagKind::Disarmed,
-        StatusFlagKind::DebuffImmune,
-        StatusFlagKind::Ethereal,
-        StatusFlagKind::Invulnerable,
-        StatusFlagKind::Invisible,
-        StatusFlagKind::Broken,
-        StatusFlagKind::Taunted,
-        StatusFlagKind::Phased,
-    ] {
+    for &flag in &StatusFlagKind::ALL {
         let expected = p.statuses.contains(&flag);
-        if expected || cp.label != "before" {
+        let track_false =
+            seen_flags.contains(&flag) || (check_disarm_false && flag == StatusFlagKind::Disarmed);
+        if expected || (track_false && cp.label != "before") {
             push(AssertionKind::StatusFlag { flag, expected });
         }
     }
@@ -2692,6 +2702,6 @@ pub fn shrink_scenario(
     shrunk
 }
 
-fn short_hero(key: &str) -> &str {
+pub(super) fn short_hero(key: &str) -> &str {
     key.strip_prefix("npc_dota_hero_").unwrap_or(key)
 }

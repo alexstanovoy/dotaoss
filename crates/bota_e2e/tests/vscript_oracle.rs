@@ -274,8 +274,17 @@ fn emit_bota_testkit_rust_produces_idiomatic_black_box_test() {
     assert!(rust.contains("#[test]"));
     assert!(rust.contains("fn sven_storm_bolt_and_bkb_vs_pudge()"));
     assert!(rust.contains("ScenarioBuilder::new()"));
+    assert!(rust.contains("HeroId::SVEN"));
+    assert!(rust.contains("HeroId::PUDGE"));
+    assert!(rust.contains(".passive()"));
     assert!(rust.contains("s.observe("));
     assert!(rust.contains("Dota 7.42a (build 6997)"));
+    assert!(!rust.contains("Fixed { raw:"));
+    assert!(!rust.contains(".disarmed()"));
+    assert!(!rust.contains("fn hero_key"));
+    assert!(!rust.contains("fn ability_key"));
+    assert!(!rust.contains("fn item_key"));
+    assert!(!rust.contains("#![allow(unused_imports"));
     assert!(!rust.contains("bota_server"));
     assert!(!rust.contains(".world()"));
     assert!(!rust.contains("assert_eq!"));
@@ -383,4 +392,159 @@ fn fuzzer_generates_deterministic_calibrated_scenarios_and_shrinks() {
         compile_to_vscript(&sc, &VscriptOptions::default()).expect("compile fuzz scenario");
     }
     let _ = Vec2::ZERO;
+}
+
+#[test]
+fn expanded_fuzzer_covers_multi_hero_chains_real_attacks_and_mixed_units_without_disarmed_crutch() {
+    let cfg = FuzzConfig {
+        seed: 742,
+        ..FuzzConfig::default()
+    };
+    let mut saw_multi_hero = false;
+    let mut saw_big_skirmish = false;
+    let mut saw_causal_chain = false;
+    let mut saw_real_attack = false;
+    let mut saw_mixed_or_save = false;
+
+    for idx in 0..64 {
+        let (sc, res) = generate_calibrated_scenario(idx, &cfg).expect("generate fuzz scenario");
+        assert!(res.passed, "fuzz idx {idx} ({}) failed in bota", sc.name);
+        assert!(sc.assertion_count() > 0);
+        for h in &sc.setup.heroes {
+            assert!(
+                h.no_auto_attack && !h.disarmed,
+                "fuzz hero {} in {} must use no_auto_attack instead of disarmed crutch",
+                h.id,
+                sc.name
+            );
+        }
+        if sc.setup.heroes.len() >= 4 {
+            saw_multi_hero = true;
+        }
+        if sc.setup.heroes.len() >= 6 {
+            saw_big_skirmish = true;
+        }
+        if sc.name.contains("_causal_")
+            || sc.name.contains("_soulbind_")
+            || sc.name.contains("_bounce_")
+            || sc.name.contains("_refresher_")
+        {
+            saw_causal_chain = true;
+        }
+        if sc.name.contains("_attack_")
+            || sc.name.contains("_evasion_")
+            || sc.name.contains("_reflect_")
+            || sc.name.contains("_real_disarm_")
+        {
+            saw_real_attack = true;
+        }
+        if sc.name.contains("_mixed_")
+            || sc.name.contains("_trees_")
+            || sc.name.contains("_invis_")
+            || sc.name.contains("_lethal_")
+        {
+            saw_mixed_or_save = true;
+        }
+
+        let lua = compile_to_vscript(&sc, &VscriptOptions::default()).expect("compile fuzz lua");
+        assert!(lua.contains("ORACLE_CASE_RESULT"));
+        assert!(
+            lua.contains("dota_player_units_auto_attack_mode"),
+            "passive VScript scenarios must suppress auto-attack via convars + SetIdleAcquire(false)"
+        );
+        assert!(
+            !lua.contains(r#"AddNewModifier(foe, nil, "modifier_disarmed", {duration = 600.0})"#),
+            "fuzz scenario {} must not emit fake 600s modifier_disarmed",
+            sc.name
+        );
+
+        let ev = OracleEvidence {
+            dota_build: "7.42a (build 6997)".into(),
+            seed: Some(cfg.seed),
+            summary: String::new(),
+            diffs: Vec::new(),
+        };
+        let rust = emit_bota_testkit_rust(&sc, &ev);
+        assert!(
+            !rust.contains("Fixed { raw:"),
+            "emitted raw Fixed in {}",
+            sc.name
+        );
+        assert!(
+            !rust.contains(".disarmed()"),
+            "emitted .disarmed() in {}",
+            sc.name
+        );
+        assert!(
+            !rust.contains(" ms(") && !rust.contains("(ms("),
+            "emitted legacy ms() in {}",
+            sc.name
+        );
+        assert!(
+            !rust.contains(" secs(") && !rust.contains("(secs("),
+            "emitted legacy secs() in {}",
+            sc.name
+        );
+    }
+
+    assert!(saw_multi_hero, "expected >=4-hero skirmish scenarios");
+    assert!(
+        saw_big_skirmish,
+        "expected >=6-hero (3v3/4v4/5v5) skirmish scenarios"
+    );
+    assert!(
+        saw_causal_chain,
+        "expected multi-step causal combat chain scenarios"
+    );
+    assert!(
+        saw_real_attack,
+        "expected real auto-attack/evasion/reflection/disarm scenarios"
+    );
+    assert!(
+        saw_mixed_or_save,
+        "expected mixed-unit/trees/invis/lethal-save scenarios"
+    );
+}
+
+#[test]
+fn rust_emit_hero_const_expr_maps_every_registered_hero() {
+    use bota_testkit::vscript::hero_const_expr;
+    assert_eq!(
+        hero_const_expr("npc_dota_hero_nevermore"),
+        "HeroId::SHADOW_FIEND"
+    );
+    assert_eq!(
+        hero_const_expr("npc_dota_hero_queenofpain"),
+        "HeroId::QUEEN_OF_PAIN"
+    );
+    assert_eq!(
+        hero_const_expr("npc_dota_hero_necrolyte"),
+        "HeroId::NECROPHOS"
+    );
+    assert_eq!(
+        hero_const_expr("npc_dota_hero_skeleton_king"),
+        "HeroId::WRAITH_KING"
+    );
+    assert_eq!(hero_const_expr("npc_dota_hero_zuus"), "HeroId::ZEUS");
+    assert_eq!(
+        hero_const_expr("npc_dota_hero_vengefulspirit"),
+        "HeroId::VENGEFUL_SPIRIT"
+    );
+    assert_eq!(hero_const_expr("npc_dota_hero_sven"), "HeroId::SVEN");
+    assert!(bota_core::HEROES.len() >= 127);
+    for h in bota_core::HEROES {
+        let expr = hero_const_expr(h.key);
+        assert!(
+            expr.starts_with("HeroId::"),
+            "bad hero expr for {}: {expr}",
+            h.key
+        );
+        let sym = expr.strip_prefix("HeroId::").expect("prefix");
+        assert!(
+            sym.bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'),
+            "non-ident hero symbol for {}: {expr}",
+            h.key
+        );
+    }
 }

@@ -2,19 +2,34 @@
 //! any [`ScenarioIr`] and Dota 7.42a [`OracleEvidence`].
 
 use core::fmt::Write as _;
+use std::collections::BTreeSet;
 
 use bota_core::rules;
 
+use super::catalog::{deg_to_forward_xy, resolve_neutral_key};
 use super::ir::{
-    AssertionIr, AssertionKind, CheatOpIr, ControlKindIr, DamageKindIr, DotaBugRef, HeroSetupIr,
-    ModifierSetupIr, OracleEvidence, OrderIr, Pos2, ScenarioIr, StatusFlagKind, StepIr, TeamIr,
-    WaitEventIr,
+    AssertionIr, AssertionKind, CheatOpIr, ControlKindIr, CreepTierIr, DamageKindIr, DotaBugRef,
+    HeroSetupIr, LaneCreepKindIr, ModifierSetupIr, OracleEvidence, OrderIr, Pos2, ScenarioIr,
+    SpawnUnitKindIr, StatusFlagKind, StepIr, TeamIr, UnitSetupIr, WaitEventIr,
 };
 
+#[derive(Default)]
+struct EmitUsage {
+    proto_imports: BTreeSet<&'static str>,
+    core_imports: BTreeSet<&'static str>,
+    testkit_imports: BTreeSet<&'static str>,
+    used_actors: BTreeSet<String>,
+    hp_snapshots: BTreeSet<(String, String)>,
+    uses_start_mark: bool,
+    used_damage_windows: BTreeSet<String>,
+    hero_ids: BTreeSet<String>,
+}
+
 /// Generates a clean, standalone Rust `#[test]` written strictly through `bota_testkit`'s public
-/// black-box causal API (zero `bota_server` imports, zero raw tick calls).
+/// black-box causal API (zero `bota_server` imports, zero raw tick calls, zero helper boilerplate).
 #[must_use]
 pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) -> String {
+    let usage = scan_usage(scenario);
     let mut out = String::with_capacity(4096);
     let fn_name = sanitize_ident(&scenario.name);
 
@@ -37,55 +52,33 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
         );
     }
     let _ = writeln!(out);
-    let _ = writeln!(out, "#![allow(unused_imports, unused_variables)]");
-    let _ = writeln!(
-        out,
-        "use bota_core::{{EFFECTS, ABILITIES, hero_by_key, item_by_key}};"
-    );
-    let _ = writeln!(
-        out,
-        "use bota_proto::{{AbilityId, ControlKind, DamageKind, EffectId, Fixed, HeroId, ItemId, StatusFlags, Vec2}};"
-    );
-    let _ = writeln!(
-        out,
-        "use bota_testkit::{{DurationExt, ScenarioBuilder, Seat, fixed}};"
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(out, "#[allow(dead_code)]");
-    let _ = writeln!(out, "fn hero_key(key: &str) -> HeroId {{");
-    let _ = writeln!(
-        out,
-        "    hero_by_key(key).unwrap_or_else(|| panic!(\"unknown hero key: {{key}}\"))"
-    );
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "#[allow(dead_code)]");
-    let _ = writeln!(out, "fn ability_key(key: &str) -> AbilityId {{");
-    let _ = writeln!(
-        out,
-        "    ABILITIES.iter().find(|d| d.key == key).map(|d| d.id).unwrap_or_else(|| panic!(\"unknown ability key: {{key}}\"))"
-    );
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "#[allow(dead_code)]");
-    let _ = writeln!(out, "fn item_key(key: &str) -> ItemId {{");
-    let _ = writeln!(
-        out,
-        "    item_by_key(key).unwrap_or_else(|| panic!(\"unknown item key: {{key}}\"))"
-    );
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "#[allow(dead_code)]");
-    let _ = writeln!(out, "fn effect_key(key: &str) -> EffectId {{");
-    let _ = writeln!(
-        out,
-        "    EFFECTS.iter().find(|d| !d.retired && d.key == key).map(|d| d.id).unwrap_or_else(|| panic!(\"unknown effect key: {{key}}\"))"
-    );
-    let _ = writeln!(out, "}}");
+
+    if !usage.core_imports.is_empty() {
+        emit_use_line(&mut out, "bota_core", &usage.core_imports);
+    }
+    if !usage.proto_imports.is_empty() {
+        emit_use_line(&mut out, "bota_proto", &usage.proto_imports);
+    }
+    if !usage.testkit_imports.is_empty() {
+        emit_use_line(&mut out, "bota_testkit", &usage.testkit_imports);
+    }
     let _ = writeln!(out);
     let _ = writeln!(out, "#[test]");
     let _ = writeln!(out, "fn {fn_name}() {{");
 
+    let hero_bindings: Vec<String> = scenario
+        .setup
+        .heroes
+        .iter()
+        .map(|h| {
+            let var = sanitize_ident(&h.id);
+            if usage.used_actors.contains(&h.id) {
+                var
+            } else {
+                format!("_{var}")
+            }
+        })
+        .collect();
     let hero_vars: Vec<String> = scenario
         .setup
         .heroes
@@ -93,7 +86,13 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
         .map(|h| sanitize_ident(&h.id))
         .collect();
 
-    let _ = writeln!(out, "    let builder = ScenarioBuilder::new()");
+    let needs_mut = scenario_needs_mut(scenario);
+    let srv_binding = if needs_mut { "mut s" } else { "s" };
+    let _ = writeln!(
+        out,
+        "    let ({srv_binding}, [{}]) = ScenarioBuilder::new()",
+        hero_bindings.join(", ")
+    );
     let _ = writeln!(out, "        .seed({})", scenario.setup.seed);
     let _ = writeln!(out, "        .all_vision({})", scenario.setup.all_vision);
     if scenario.setup.disable_creeps {
@@ -112,8 +111,8 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
             bug.id, bug.reason
         );
     }
-    let _ = writeln!(out, "        .neutral_items(true);");
-    let _ = writeln!(out, "    let (mut s, [{}]) = builder", hero_vars.join(", "));
+    let _ = writeln!(out, "        .neutral_items(true)");
+    let _ = writeln!(out, "        .immortal_structures(true)");
     let _ = writeln!(out, "        .seats([");
     for h in &scenario.setup.heroes {
         emit_seat_spec(&mut out, h);
@@ -122,6 +121,9 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
     let _ = writeln!(out, "        .build();");
 
     for (h, var) in scenario.setup.heroes.iter().zip(&hero_vars) {
+        if let Some(rel_gold) = h.reliable_gold {
+            let _ = writeln!(out, "    s.hero({var}).reliable_gold({rel_gold});");
+        }
         for m in &h.modifiers {
             match *m {
                 ModifierSetupIr::Control {
@@ -150,12 +152,19 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
         }
     }
 
-    let viewer = hero_vars.first().map_or("s0", String::as_str);
+    let viewer = hero_vars.first().map_or("rad_0", String::as_str);
+    for unit in &scenario.setup.units {
+        emit_rust_unit_spawn(&mut out, viewer, unit, &usage.used_actors);
+    }
     for tree in &scenario.setup.trees {
         let _ = writeln!(out, "    s.plant_tree({viewer}, {});", rust_vec2(tree.pos));
     }
-    let _ = writeln!(out, "    s.clear_events();");
-    let _ = writeln!(out, "    let _start_mark = s.checkpoint();");
+    if needs_mut {
+        let _ = writeln!(out, "    s.clear_events();");
+    }
+    if usage.uses_start_mark {
+        let _ = writeln!(out, "    let start_mark = s.checkpoint();");
+    }
 
     for step in &scenario.steps {
         match step {
@@ -172,20 +181,37 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
                 order,
                 expect_rejected,
             } => {
-                emit_rust_order(&mut out, &sanitize_ident(actor), order, *expect_rejected);
+                let method = if usage.hero_ids.contains(actor) {
+                    "hero"
+                } else {
+                    "unit"
+                };
+                emit_rust_order(
+                    &mut out,
+                    method,
+                    &sanitize_ident(actor),
+                    order,
+                    *expect_rejected,
+                );
             }
             StepIr::Cheat { op } => {
-                emit_rust_cheat(&mut out, viewer, op);
+                emit_rust_cheat(&mut out, viewer, op, &usage);
             }
             StepIr::Checkpoint(cp) => {
-                let _ = writeln!(out, "    // Checkpoint: {}", cp.label);
+                if !cp.assertions.is_empty()
+                    || usage
+                        .hp_snapshots
+                        .iter()
+                        .any(|(label, _)| label == &cp.label)
+                {
+                    let _ = writeln!(out, "    // Checkpoint: {}", cp.label);
+                }
                 let cp_var = sanitize_ident(&cp.label);
-                for (h, var) in scenario.setup.heroes.iter().zip(&hero_vars) {
-                    let _ = writeln!(
-                        out,
-                        "    let _hp_{cp_var}_{var} = s.observe({var}).hp; // {}",
-                        h.id
-                    );
+                for (label, actor_id) in &usage.hp_snapshots {
+                    if label == &cp.label {
+                        let var = sanitize_ident(actor_id);
+                        let _ = writeln!(out, "    let hp_{cp_var}_{var} = s.observe({var}).hp;");
+                    }
                 }
                 for assertion in &cp.assertions {
                     emit_rust_assertion(&mut out, assertion);
@@ -198,6 +224,344 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
     out
 }
 
+fn emit_use_line(out: &mut String, crate_name: &str, items: &BTreeSet<&'static str>) {
+    if items.len() == 1 {
+        let only = items.iter().next().expect("non-empty set");
+        let _ = writeln!(out, "use {crate_name}::{only};");
+    } else {
+        let joined: Vec<&str> = items.iter().copied().collect();
+        let _ = writeln!(out, "use {crate_name}::{{{}}};", joined.join(", "));
+    }
+}
+
+fn scenario_needs_mut(scenario: &ScenarioIr) -> bool {
+    !scenario.setup.units.is_empty()
+        || !scenario.setup.trees.is_empty()
+        || scenario
+            .setup
+            .heroes
+            .iter()
+            .any(|h| !h.modifiers.is_empty() || h.reliable_gold.is_some())
+        || scenario
+            .steps
+            .iter()
+            .any(|s| !matches!(s, StepIr::Checkpoint(_)))
+}
+
+fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
+    let mut u = EmitUsage::default();
+    u.proto_imports.insert("HeroId");
+    u.proto_imports.insert("Vec2");
+    u.testkit_imports.insert("ScenarioBuilder");
+    u.testkit_imports.insert("Seat");
+
+    let first_hero = scenario.setup.heroes.first().map(|h| h.id.clone());
+    for h in &scenario.setup.heroes {
+        u.hero_ids.insert(h.id.clone());
+        if h.abilities
+            .iter()
+            .any(|ab| ability_learn_ranks(&ab.ability_key, ab.level, h.level) > 0)
+        {
+            u.testkit_imports.insert("ability");
+        }
+        if h.reliable_gold.is_some() {
+            u.used_actors.insert(h.id.clone());
+        }
+        for m in &h.modifiers {
+            u.used_actors.insert(h.id.clone());
+            match m {
+                ModifierSetupIr::Control { .. } => {
+                    u.proto_imports.insert("ControlKind");
+                    u.testkit_imports.insert("DurationExt");
+                }
+                ModifierSetupIr::SpellImmunity { .. } => {
+                    u.testkit_imports.insert("DurationExt");
+                }
+                ModifierSetupIr::Invulnerable | ModifierSetupIr::RawModifier { .. } => {}
+            }
+        }
+    }
+
+    let mark_viewer = |u: &mut EmitUsage| {
+        if let Some(v) = &first_hero {
+            u.used_actors.insert(v.clone());
+        }
+    };
+
+    for unit in &scenario.setup.units {
+        mark_viewer(&mut u);
+        scan_unit_spawn(&mut u, unit);
+    }
+    if !scenario.setup.trees.is_empty() {
+        mark_viewer(&mut u);
+    }
+
+    for step in &scenario.steps {
+        match step {
+            StepIr::AdvanceTicks { .. } => {
+                u.testkit_imports.insert("DurationExt");
+            }
+            StepIr::WaitUntil { event, .. } => {
+                u.testkit_imports.insert("DurationExt");
+                match event {
+                    WaitEventIr::Damage { victim, .. } => {
+                        mark_viewer(&mut u);
+                        u.used_actors.insert(victim.clone());
+                    }
+                    WaitEventIr::Status { actor, .. } => {
+                        u.proto_imports.insert("StatusFlags");
+                        u.used_actors.insert(actor.clone());
+                    }
+                    WaitEventIr::Effect { actor, .. } => {
+                        u.testkit_imports.insert("effect");
+                        u.used_actors.insert(actor.clone());
+                    }
+                    WaitEventIr::Death { actor } => {
+                        u.used_actors.insert(actor.clone());
+                    }
+                    WaitEventIr::CastComplete { actor, .. } => {
+                        u.testkit_imports.insert("ability");
+                        u.used_actors.insert(actor.clone());
+                    }
+                    WaitEventIr::ItemUsed { actor, .. } => {
+                        u.used_actors.insert(actor.clone());
+                    }
+                    WaitEventIr::Arrived { actor, .. } => {
+                        u.testkit_imports.insert("fixed");
+                        u.used_actors.insert(actor.clone());
+                    }
+                }
+            }
+            StepIr::Order { actor, order, .. } => {
+                u.used_actors.insert(actor.clone());
+                match order {
+                    OrderIr::AttackUnit { target } | OrderIr::UseItemTarget { target, .. } => {
+                        u.used_actors.insert(target.clone());
+                    }
+                    OrderIr::CastTarget { target, .. } | OrderIr::CastVectorUnit { target, .. } => {
+                        u.testkit_imports.insert("ability");
+                        u.used_actors.insert(target.clone());
+                    }
+                    OrderIr::CastNoTarget { .. }
+                    | OrderIr::CastPoint { .. }
+                    | OrderIr::CastVector { .. }
+                    | OrderIr::ToggleAbility { .. }
+                    | OrderIr::LearnAbility { .. } => {
+                        u.testkit_imports.insert("ability");
+                    }
+                    OrderIr::SwapItems { .. } => {
+                        u.proto_imports.insert("ItemSlot");
+                    }
+                    _ => {}
+                }
+            }
+            StepIr::Cheat { op } => match op {
+                CheatOpIr::SetVitals { actor, .. }
+                | CheatOpIr::SetPools { actor, .. }
+                | CheatOpIr::SetFacing { actor, .. }
+                | CheatOpIr::Teleport { actor, .. }
+                | CheatOpIr::Dispel { actor, .. }
+                | CheatOpIr::ResetCooldowns { actor, .. }
+                | CheatOpIr::GrantItem { actor, .. }
+                | CheatOpIr::GrantUpgrade { actor, .. }
+                | CheatOpIr::MaxAbilities { actor }
+                | CheatOpIr::Suicide { actor }
+                | CheatOpIr::Respawn { actor }
+                | CheatOpIr::Invulnerable { actor, .. } => {
+                    u.used_actors.insert(actor.clone());
+                }
+                CheatOpIr::LevelUp { actor, .. } => {
+                    u.proto_imports.insert("Cheat");
+                    u.used_actors.insert(actor.clone());
+                }
+                CheatOpIr::LearnAbilityCheat { actor, .. } => {
+                    u.testkit_imports.insert("ability");
+                    u.used_actors.insert(actor.clone());
+                }
+                CheatOpIr::Hit {
+                    attacker, target, ..
+                } => {
+                    u.proto_imports.insert("DamageKind");
+                    u.used_actors.insert(target.clone());
+                    if let Some(a) = attacker {
+                        u.used_actors.insert(a.clone());
+                    }
+                }
+                CheatOpIr::ApplyControl { caster, target, .. } => {
+                    u.proto_imports.insert("ControlKind");
+                    u.testkit_imports.insert("DurationExt");
+                    u.used_actors.insert(target.clone());
+                    if let Some(c) = caster {
+                        u.used_actors.insert(c.clone());
+                    }
+                }
+                CheatOpIr::ApplySpellImmunity { caster, target, .. } => {
+                    u.testkit_imports.insert("DurationExt");
+                    u.used_actors.insert(target.clone());
+                    if let Some(c) = caster {
+                        u.used_actors.insert(c.clone());
+                    }
+                }
+                CheatOpIr::DestroyUnit { actor } => {
+                    mark_viewer(&mut u);
+                    u.used_actors.insert(actor.clone());
+                }
+                CheatOpIr::PlantTree { .. } => mark_viewer(&mut u),
+                CheatOpIr::SpawnUnit { unit } => {
+                    mark_viewer(&mut u);
+                    scan_unit_spawn(&mut u, unit);
+                }
+                CheatOpIr::TimeOfDay { .. } | CheatOpIr::MarkDamageWindow { .. } => {}
+            },
+            StepIr::Checkpoint(cp) => {
+                for a in &cp.assertions {
+                    u.used_actors.insert(a.actor.clone());
+                    match &a.kind {
+                        AssertionKind::HpDeltaEq {
+                            from_checkpoint, ..
+                        }
+                        | AssertionKind::HpDeltaRange {
+                            from_checkpoint, ..
+                        } => {
+                            u.hp_snapshots
+                                .insert((from_checkpoint.clone(), a.actor.clone()));
+                        }
+                        AssertionKind::PosNear { .. }
+                        | AssertionKind::ArmorEq { .. }
+                        | AssertionKind::ArmorNear { .. }
+                        | AssertionKind::MoveSpeedEq { .. }
+                        | AssertionKind::MoveSpeedNear { .. } => {
+                            u.testkit_imports.insert("fixed");
+                        }
+                        AssertionKind::HasEffect { .. } => {
+                            u.testkit_imports.insert("effect");
+                        }
+                        AssertionKind::AbilityCooldownEq { .. }
+                        | AssertionKind::AbilityCooldownNear { .. } => {
+                            u.testkit_imports.insert("ability");
+                            u.testkit_imports.insert("DurationExt");
+                        }
+                        AssertionKind::AbilityChargesEq { .. }
+                        | AssertionKind::AbilityLevelEq { .. } => {
+                            u.testkit_imports.insert("ability");
+                        }
+                        AssertionKind::ItemCooldownEq { .. }
+                        | AssertionKind::ItemCooldownNear { .. } => {
+                            u.testkit_imports.insert("DurationExt");
+                        }
+                        AssertionKind::DamageTakenEq {
+                            window,
+                            damage_kind,
+                            inflictor,
+                            ..
+                        }
+                        | AssertionKind::DamageTakenRange {
+                            window,
+                            damage_kind,
+                            inflictor,
+                            ..
+                        } => {
+                            if let Some(w) = window {
+                                u.used_damage_windows.insert(w.clone());
+                            } else {
+                                u.uses_start_mark = true;
+                            }
+                            if damage_kind.is_some() {
+                                u.proto_imports.insert("DamageKind");
+                            }
+                            if let Some(ik) = inflictor.as_deref()
+                                && ik != "__attack__"
+                                && !ik.starts_with("item_")
+                            {
+                                u.testkit_imports.insert("ability");
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    u
+}
+
+fn scan_unit_spawn(u: &mut EmitUsage, unit: &UnitSetupIr) {
+    match &unit.unit {
+        SpawnUnitKindIr::LaneCreep { .. } => {
+            u.proto_imports.insert("CreepTier");
+            u.proto_imports.insert("DemoUnit");
+            u.proto_imports.insert("Team");
+            u.proto_imports.insert("UnitKind");
+        }
+        SpawnUnitKindIr::Neutral { .. } => {
+            u.core_imports.insert("NeutralKind");
+        }
+        SpawnUnitKindIr::TargetDummy => {}
+    }
+    if unit.hp.is_some() || unit.mana.is_some() {
+        u.used_actors.insert(unit.id.clone());
+    }
+}
+
+fn emit_rust_unit_spawn(
+    out: &mut String,
+    viewer: &str,
+    u: &UnitSetupIr,
+    used_actors: &BTreeSet<String>,
+) {
+    let var = sanitize_ident(&u.id);
+    let binding = if used_actors.contains(&u.id) {
+        var.clone()
+    } else {
+        format!("_{var}")
+    };
+    let pos = rust_vec2(u.pos);
+    match &u.unit {
+        SpawnUnitKindIr::LaneCreep { creep, tier } => {
+            let team = match u.team {
+                TeamIr::Radiant => "Team::Radiant",
+                TeamIr::Dire => "Team::Dire",
+                TeamIr::Neutral => "Team::Neutral",
+            };
+            let kind = match creep {
+                LaneCreepKindIr::Melee => "UnitKind::CreepMelee",
+                LaneCreepKindIr::Ranged => "UnitKind::CreepRanged",
+                LaneCreepKindIr::Siege => "UnitKind::CreepSiege",
+                LaneCreepKindIr::Flagbearer => "UnitKind::CreepFlagbearer",
+            };
+            let tier = match tier {
+                CreepTierIr::Normal => "CreepTier::Normal",
+                CreepTierIr::Super => "CreepTier::Super",
+                CreepTierIr::Mega => "CreepTier::Mega",
+            };
+            let _ = writeln!(
+                out,
+                "    let {binding} = s.spawn_unit({viewer}, {team}, DemoUnit::LaneCreep {{ kind: {kind}, tier: {tier} }}, {pos});"
+            );
+        }
+        SpawnUnitKindIr::Neutral { unit_key } => {
+            if let Some(kind) = resolve_neutral_key(unit_key) {
+                let _ = writeln!(
+                    out,
+                    "    let {binding} = s.spawn_demo_neutral_at({viewer}, NeutralKind::{kind:?}, {pos});"
+                );
+            }
+        }
+        SpawnUnitKindIr::TargetDummy => {
+            let _ = writeln!(
+                out,
+                "    let {binding} = s.spawn_demo_dummy_at({viewer}, {pos});"
+            );
+        }
+    }
+    if let Some(hp) = u.hp {
+        let _ = writeln!(out, "    s.set_unit_hp({var}, {hp});");
+    }
+    if let Some(mana) = u.mana {
+        let _ = writeln!(out, "    s.set_mana({var}, {mana});");
+    }
+}
+
 fn emit_seat_spec(out: &mut String, h: &HeroSetupIr) {
     let ctor = match h.team {
         TeamIr::Radiant => "Seat::rad",
@@ -205,8 +569,8 @@ fn emit_seat_spec(out: &mut String, h: &HeroSetupIr) {
     };
     let _ = write!(
         out,
-        "            {ctor}(hero_key({:?})).at({})",
-        h.hero_key,
+        "            {ctor}({}).at({})",
+        hero_const_expr(&h.hero_key),
         rust_vec2(h.pos)
     );
     if h.level > 1 {
@@ -216,23 +580,35 @@ fn emit_seat_spec(out: &mut String, h: &HeroSetupIr) {
         let _ = write!(out, ".max_abilities()");
     }
     for ab in &h.abilities {
-        let _ = write!(
-            out,
-            ".learn(ability_key({:?}), {})",
-            ab.ability_key, ab.level
-        );
+        let ranks = ability_learn_ranks(&ab.ability_key, ab.level, h.level);
+        if ranks > 0 {
+            let _ = write!(out, ".learn(ability({:?}), {ranks})", ab.ability_key);
+        }
     }
     for tal in &h.talents {
         let _ = write!(out, ".talent({tal:?})");
     }
     for it in &h.items {
-        let _ = write!(out, ".item(item_key({it:?}))");
+        let _ = write!(out, ".item({it:?})");
     }
     if h.shard {
         let _ = write!(out, ".shard()");
     }
     if h.scepter {
         let _ = write!(out, ".scepter()");
+    }
+    if let Some(g) = h.gold {
+        let _ = write!(out, ".gold({g})");
+    }
+    if let Some(deg) = h.facing_deg {
+        let _ = write!(out, ".facing({})", rust_vec2(facing_target(h.pos, deg)));
+    }
+    if let (Some(hp_pct), Some(mp_pct)) = (h.hp_pct, h.mana_pct) {
+        let _ = write!(out, ".pools({hp_pct}, {mp_pct})");
+    } else if let Some(hp_pct) = h.hp_pct {
+        let _ = write!(out, ".pools({hp_pct}, 100)");
+    } else if let Some(mp_pct) = h.mana_pct {
+        let _ = write!(out, ".pools(100, {mp_pct})");
     }
     if let Some(hp) = h.hp {
         let _ = write!(out, ".hp({hp})");
@@ -256,48 +632,65 @@ fn emit_seat_spec(out: &mut String, h: &HeroSetupIr) {
     let _ = writeln!(out, ",");
 }
 
-fn emit_rust_order(out: &mut String, actor: &str, order: &OrderIr, expect_rejected: Option<bool>) {
-    let suffix = match expect_rejected {
-        Some(true) => ".expect_any_rejected();",
-        Some(false) => ".expect_accepted();",
-        None => ";",
+fn emit_rust_order(
+    out: &mut String,
+    actor_method: &str,
+    actor: &str,
+    order: &OrderIr,
+    expect_rejected: Option<bool>,
+) {
+    let (prefix, suffix) = match expect_rejected {
+        Some(true) => ("", ".expect_any_rejected();"),
+        Some(false) => ("", ";"),
+        None => ("let _ = ", ";"),
     };
-    let use_try = expect_rejected.is_some();
+    // `expect_rejected: None` mirrors `runner.rs` & Dota `ExecuteOrderFromTable` (a hero stunned,
+    // taunted, silenced, or dead mid-teamfight may ignore an order without aborting the test).
+    // `Some(false)` uses the clean asserting form (`.cast(...)` / `.use_item(...)` / `.move_to(...)`).
+    let use_try = !matches!(expect_rejected, Some(false));
     match order {
         OrderIr::MoveTo { pos } => {
             if use_try {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).try_move_to({}){suffix}",
+                    "    {prefix}s.{actor_method}({actor}).try_move_to({}){suffix}",
                     rust_vec2(*pos)
                 );
             } else {
-                let _ = writeln!(out, "    s.hero({actor}).move_to({});", rust_vec2(*pos));
+                let _ = writeln!(
+                    out,
+                    "    s.{actor_method}({actor}).move_to({});",
+                    rust_vec2(*pos)
+                );
             }
         }
         OrderIr::AttackUnit { target } => {
             let t = sanitize_ident(target);
-            let _ = writeln!(out, "    s.hero({actor}).attack({t});");
+            let _ = writeln!(out, "    s.{actor_method}({actor}).attack({t});");
         }
         OrderIr::AttackMove { pos } => {
-            let _ = writeln!(out, "    s.hero({actor}).attack({});", rust_vec2(*pos));
+            let _ = writeln!(
+                out,
+                "    s.{actor_method}({actor}).attack({});",
+                rust_vec2(*pos)
+            );
         }
         OrderIr::Stop => {
-            let _ = writeln!(out, "    s.hero({actor}).stop();");
+            let _ = writeln!(out, "    s.{actor_method}({actor}).stop();");
         }
         OrderIr::Hold => {
-            let _ = writeln!(out, "    s.hero({actor}).hold();");
+            let _ = writeln!(out, "    s.{actor_method}({actor}).hold();");
         }
         OrderIr::CastNoTarget { ability_key } | OrderIr::ToggleAbility { ability_key } => {
             if use_try {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).try_cast(ability_key({ability_key:?})){suffix}"
+                    "    {prefix}s.{actor_method}({actor}).try_cast(ability({ability_key:?})){suffix}"
                 );
             } else {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).cast(ability_key({ability_key:?}));"
+                    "    s.{actor_method}({actor}).cast(ability({ability_key:?}));"
                 );
             }
         }
@@ -309,12 +702,12 @@ fn emit_rust_order(out: &mut String, actor: &str, order: &OrderIr, expect_reject
             if use_try {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).try_cast_on(ability_key({ability_key:?}), {t}){suffix}"
+                    "    {prefix}s.{actor_method}({actor}).try_cast_on(ability({ability_key:?}), {t}){suffix}"
                 );
             } else {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).cast_on(ability_key({ability_key:?}), {t});"
+                    "    s.{actor_method}({actor}).cast_on(ability({ability_key:?}), {t});"
                 );
             }
         }
@@ -322,13 +715,13 @@ fn emit_rust_order(out: &mut String, actor: &str, order: &OrderIr, expect_reject
             if use_try {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).try_cast_on(ability_key({ability_key:?}), {}){suffix}",
+                    "    {prefix}s.{actor_method}({actor}).try_cast_on(ability({ability_key:?}), {}){suffix}",
                     rust_vec2(*pos)
                 );
             } else {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).cast_on(ability_key({ability_key:?}), {});",
+                    "    s.{actor_method}({actor}).cast_on(ability({ability_key:?}), {});",
                     rust_vec2(*pos)
                 );
             }
@@ -340,7 +733,7 @@ fn emit_rust_order(out: &mut String, actor: &str, order: &OrderIr, expect_reject
         } => {
             let _ = writeln!(
                 out,
-                "    s.hero({actor}).cast_vector(ability_key({ability_key:?}), {}, {});",
+                "    s.{actor_method}({actor}).cast_vector(ability({ability_key:?}), {}, {});",
                 rust_vec2(*start),
                 rust_vec2(*end)
             );
@@ -353,7 +746,7 @@ fn emit_rust_order(out: &mut String, actor: &str, order: &OrderIr, expect_reject
             let t = sanitize_ident(target);
             let _ = writeln!(
                 out,
-                "    s.hero({actor}).cast_vector(ability_key({ability_key:?}), {t}, {});",
+                "    s.{actor_method}({actor}).cast_vector(ability({ability_key:?}), {t}, {});",
                 rust_vec2(*end)
             );
         }
@@ -361,10 +754,10 @@ fn emit_rust_order(out: &mut String, actor: &str, order: &OrderIr, expect_reject
             if use_try {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).try_use_item(item_key({item_key:?})){suffix}"
+                    "    {prefix}s.{actor_method}({actor}).try_use_item({item_key:?}){suffix}"
                 );
             } else {
-                let _ = writeln!(out, "    s.hero({actor}).use_item(item_key({item_key:?}));");
+                let _ = writeln!(out, "    s.{actor_method}({actor}).use_item({item_key:?});");
             }
         }
         OrderIr::UseItemTarget { item_key, target } => {
@@ -372,12 +765,12 @@ fn emit_rust_order(out: &mut String, actor: &str, order: &OrderIr, expect_reject
             if use_try {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).try_use_item_on(item_key({item_key:?}), {t}){suffix}"
+                    "    {prefix}s.{actor_method}({actor}).try_use_item_on({item_key:?}, {t}){suffix}"
                 );
             } else {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).use_item_on(item_key({item_key:?}), {t});"
+                    "    s.{actor_method}({actor}).use_item_on({item_key:?}, {t});"
                 );
             }
         }
@@ -385,13 +778,13 @@ fn emit_rust_order(out: &mut String, actor: &str, order: &OrderIr, expect_reject
             if use_try {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).try_use_item_on(item_key({item_key:?}), {}){suffix}",
+                    "    {prefix}s.{actor_method}({actor}).try_use_item_on({item_key:?}, {}){suffix}",
                     rust_vec2(*pos)
                 );
             } else {
                 let _ = writeln!(
                     out,
-                    "    s.hero({actor}).use_item_on(item_key({item_key:?}), {});",
+                    "    s.{actor_method}({actor}).use_item_on({item_key:?}, {});",
                     rust_vec2(*pos)
                 );
             }
@@ -399,39 +792,47 @@ fn emit_rust_order(out: &mut String, actor: &str, order: &OrderIr, expect_reject
         OrderIr::LearnAbility { ability_key } => {
             let _ = writeln!(
                 out,
-                "    s.hero({actor}).learn_ability_order(ability_key({ability_key:?}));"
+                "    s.{actor_method}({actor}).learn_ability_order(ability({ability_key:?}));"
             );
         }
         OrderIr::LearnTalent { talent_key } => {
-            let _ = writeln!(out, "    s.hero({actor}).talent({talent_key:?});");
+            let _ = writeln!(out, "    s.{actor_method}({actor}).talent({talent_key:?});");
         }
         OrderIr::BuyItem { item_key } => {
-            let _ = writeln!(out, "    s.hero({actor}).buy(item_key({item_key:?}));");
+            let _ = writeln!(out, "    s.{actor_method}({actor}).buy({item_key:?});");
         }
         OrderIr::SellItem { item_key } => {
-            let _ = writeln!(out, "    s.hero({actor}).sell(item_key({item_key:?}));");
+            let _ = writeln!(out, "    s.{actor_method}({actor}).sell({item_key:?});");
         }
         OrderIr::DropItem { item_key, pos } => {
             let _ = writeln!(
                 out,
-                "    s.hero({actor}).drop_item(item_key({item_key:?}), {});",
+                "    s.{actor_method}({actor}).drop_item({item_key:?}, {});",
                 rust_vec2(*pos)
             );
         }
         OrderIr::SwapItems { from_slot, to_slot } => {
             let _ = writeln!(
                 out,
-                "    s.hero({actor}).move_item(bota_proto::ItemSlot({from_slot}), bota_proto::ItemSlot({to_slot}));"
+                "    s.{actor_method}({actor}).move_item(ItemSlot({from_slot}), ItemSlot({to_slot}));"
             );
         }
     }
 }
 
-fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr) {
+fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitUsage) {
+    let method_of = |id: &str| {
+        if usage.hero_ids.contains(id) {
+            "hero"
+        } else {
+            "unit"
+        }
+    };
     match op {
         CheatOpIr::SetVitals { actor, hp, mana } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).set_vitals({hp:?}, {mana:?});");
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).set_vitals({hp:?}, {mana:?});");
         }
         CheatOpIr::SetPools {
             actor,
@@ -439,15 +840,18 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr) {
             mana_pct,
         } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).set_pools({hp_pct}, {mana_pct});");
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).set_pools({hp_pct}, {mana_pct});");
         }
         CheatOpIr::SetFacing { actor, toward } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).face_toward({});", rust_vec2(*toward));
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).face_toward({});", rust_vec2(*toward));
         }
         CheatOpIr::Teleport { actor, pos } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).at({});", rust_vec2(*pos));
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).at({});", rust_vec2(*pos));
         }
         CheatOpIr::Dispel {
             actor,
@@ -455,7 +859,8 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr) {
             buffs,
         } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).dispel({strong}, {buffs});");
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).dispel({strong}, {buffs});");
         }
         CheatOpIr::Hit {
             attacker,
@@ -479,7 +884,8 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr) {
             restore_vitals,
         } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).refresh_hero(true, {restore_vitals});");
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).refresh_hero(true, {restore_vitals});");
         }
         CheatOpIr::ApplyControl {
             caster,
@@ -488,10 +894,12 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr) {
             duration_secs,
         } => {
             let t = sanitize_ident(target);
-            let c = caster.as_deref().map_or_else(|| t.clone(), sanitize_ident);
+            let c_id = caster.as_deref().unwrap_or(target);
+            let c = sanitize_ident(c_id);
+            let m = method_of(c_id);
             let _ = writeln!(
                 out,
-                "    s.hero({c}).control({t}, ControlKind::{}, {});",
+                "    s.{m}({c}).control({t}, ControlKind::{}, {});",
                 control_variant(*control),
                 rust_secs(*duration_secs)
             );
@@ -502,51 +910,58 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr) {
             duration_secs,
         } => {
             let t = sanitize_ident(target);
-            let c = caster.as_deref().map_or_else(|| t.clone(), sanitize_ident);
+            let c_id = caster.as_deref().unwrap_or(target);
+            let c = sanitize_ident(c_id);
+            let m = method_of(c_id);
             let _ = writeln!(
                 out,
-                "    s.hero({c}).spell_immune_on({t}, {});",
+                "    s.{m}({c}).spell_immune_on({t}, {});",
                 rust_secs(*duration_secs)
             );
         }
         CheatOpIr::GrantItem { actor, item_key } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).item(item_key({item_key:?}));");
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).item({item_key:?});");
         }
         CheatOpIr::GrantUpgrade { actor, scepter } => {
             let a = sanitize_ident(actor);
-            let method = if *scepter { "scepter" } else { "shard" };
-            let _ = writeln!(out, "    s.hero({a}).{method}();");
+            let m = method_of(actor);
+            let upgrade = if *scepter { "scepter" } else { "shard" };
+            let _ = writeln!(out, "    s.{m}({a}).{upgrade}();");
         }
         CheatOpIr::LevelUp { actor, levels } => {
             let a = sanitize_ident(actor);
+            let m = method_of(actor);
             let _ = writeln!(
                 out,
-                "    s.hero({a}).cheat(bota_proto::Cheat::Levels {{ count: {levels} }});"
+                "    s.{m}({a}).cheat(Cheat::Levels {{ count: {levels} }});"
             );
         }
         CheatOpIr::LearnAbilityCheat { actor, ability_key } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(
-                out,
-                "    s.hero({a}).learn(ability_key({ability_key:?}), 1);"
-            );
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).learn(ability({ability_key:?}), 1);");
         }
         CheatOpIr::MaxAbilities { actor } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).max_abilities();");
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).max_abilities();");
         }
         CheatOpIr::Suicide { actor } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).suicide();");
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).suicide();");
         }
         CheatOpIr::Respawn { actor } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).respawn();");
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).respawn();");
         }
         CheatOpIr::Invulnerable { actor, on } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({a}).invulnerable({on});");
+            let m = method_of(actor);
+            let _ = writeln!(out, "    s.{m}({a}).invulnerable({on});");
         }
         CheatOpIr::PlantTree { pos, .. } => {
             let _ = writeln!(out, "    s.plant_tree({viewer}, {});", rust_vec2(*pos));
@@ -559,10 +974,14 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr) {
             let _ = writeln!(out, "    s.time_of_day({night});");
         }
         CheatOpIr::MarkDamageWindow { label } => {
-            let w = sanitize_ident(label);
-            let _ = writeln!(out, "    let mark_{w} = s.checkpoint();");
+            if usage.used_damage_windows.contains(label) {
+                let w = sanitize_ident(label);
+                let _ = writeln!(out, "    let mark_{w} = s.checkpoint();");
+            }
         }
-        CheatOpIr::SpawnUnit { .. } => {}
+        CheatOpIr::SpawnUnit { unit } => {
+            emit_rust_unit_spawn(out, viewer, unit, &usage.used_actors);
+        }
     }
 }
 
@@ -603,7 +1022,7 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             };
             let _ = writeln!(
                 out,
-                "    s.{method}({a}, effect_key({effect_key:?}), {});",
+                "    s.{method}({a}, effect({effect_key:?}), {});",
                 rust_ms(timeout_ms)
             );
         }
@@ -615,7 +1034,7 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             let a = sanitize_ident(actor);
             let _ = writeln!(
                 out,
-                "    s.wait_until({}, \"cast {ability_key}\", |srv| srv.observe({a}).ability(ability_key({ability_key:?})).cooldown.value() > 0.ms());",
+                "    s.wait_until({}, \"cast {ability_key}\", |srv| srv.observe({a}).ability(ability({ability_key:?})).cooldown.value() > 0.ms());",
                 rust_ms(timeout_ms)
             );
         }
@@ -623,7 +1042,7 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             let a = sanitize_ident(actor);
             let _ = writeln!(
                 out,
-                "    s.wait_until({}, \"item {item_key}\", |srv| !srv.observe({a}).item(item_key({item_key:?})).has.value() || srv.observe({a}).item(item_key({item_key:?})).cooldown.value() > 0.ms());",
+                "    s.wait_until({}, \"item {item_key}\", |srv| !srv.observe({a}).item({item_key:?}).has.value() || srv.observe({a}).item({item_key:?}).cooldown.value() > 0.ms());",
                 rust_ms(timeout_ms)
             );
         }
@@ -673,7 +1092,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             let fc = sanitize_ident(from_checkpoint);
             let _ = writeln!(
                 out,
-                "    (s.observe({var}).hp - _hp_{fc}_{var}.clone()){bug}.assert_eq({expected});"
+                "    (s.observe({var}).hp - hp_{fc}_{var}.clone()){bug}.assert_eq({expected});"
             );
         }
         AssertionKind::HpDeltaRange {
@@ -684,7 +1103,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             let fc = sanitize_ident(from_checkpoint);
             let _ = writeln!(
                 out,
-                "    (s.observe({var}).hp - _hp_{fc}_{var}.clone()){bug}.assert_in({min}..={max});"
+                "    (s.observe({var}).hp - hp_{fc}_{var}.clone()){bug}.assert_in({min}..={max});"
             );
         }
         AssertionKind::ManaEq { expected } => {
@@ -738,7 +1157,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             };
             let _ = writeln!(
                 out,
-                "    s.observe({var}).has_effect(effect_key({effect_key:?})){bug}.{method}();"
+                "    s.observe({var}).has_effect(effect({effect_key:?})){bug}.{method}();"
             );
         }
         AssertionKind::AbilityCooldownEq {
@@ -747,7 +1166,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).ability(ability_key({ability_key:?})).cooldown{bug}.assert_eq({});",
+                "    s.observe({var}).ability(ability({ability_key:?})).cooldown{bug}.assert_eq({});",
                 rust_secs(*expected)
             );
         }
@@ -758,7 +1177,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).ability(ability_key({ability_key:?})).cooldown{bug}.assert_near({}, {});",
+                "    s.observe({var}).ability(ability({ability_key:?})).cooldown{bug}.assert_near({}, {});",
                 rust_secs(*expected),
                 rust_secs(*tol)
             );
@@ -769,7 +1188,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).ability(ability_key({ability_key:?})).charges{bug}.assert_eq({expected});"
+                "    s.observe({var}).ability(ability({ability_key:?})).charges{bug}.assert_eq({expected});"
             );
         }
         AssertionKind::AbilityLevelEq {
@@ -778,13 +1197,13 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).ability(ability_key({ability_key:?})).level{bug}.assert_eq({expected});"
+                "    s.observe({var}).ability(ability({ability_key:?})).level{bug}.assert_eq({expected});"
             );
         }
         AssertionKind::ItemCooldownEq { item_key, expected } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).item(item_key({item_key:?})).cooldown{bug}.assert_eq({});",
+                "    s.observe({var}).item({item_key:?}).cooldown{bug}.assert_eq({});",
                 rust_secs(*expected)
             );
         }
@@ -795,7 +1214,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).item(item_key({item_key:?})).cooldown{bug}.assert_near({}, {});",
+                "    s.observe({var}).item({item_key:?}).cooldown{bug}.assert_near({}, {});",
                 rust_secs(*expected),
                 rust_secs(*tol)
             );
@@ -803,7 +1222,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         AssertionKind::ItemChargesEq { item_key, expected } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).item(item_key({item_key:?})).charges{bug}.assert_eq({expected});"
+                "    s.observe({var}).item({item_key:?}).charges{bug}.assert_eq({expected});"
             );
         }
         AssertionKind::HasItem { item_key, expected } => {
@@ -814,7 +1233,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             };
             let _ = writeln!(
                 out,
-                "    s.observe({var}).item(item_key({item_key:?})).has{bug}.{method}();"
+                "    s.observe({var}).item({item_key:?}).has{bug}.{method}();"
             );
         }
         AssertionKind::ArmorEq { expected } => {
@@ -892,18 +1311,36 @@ fn rust_damage_chain(
 ) -> String {
     let base = match window {
         Some(w) => format!("s.observe_damage_since(mark_{}, {var})", sanitize_ident(w)),
-        None => format!("s.observe_damage_since(_start_mark, {var})"),
+        None => format!("s.observe_damage_since(start_mark, {var})"),
     };
     let kind_chain = damage_kind.map_or_else(String::new, |dk| {
         format!(".kind(DamageKind::{})", damage_variant(dk))
     });
     let infl_chain = match inflictor {
         Some("__attack__") => ".by_attack()".to_string(),
-        Some(k) if k.starts_with("item_") => format!(".by_item(item_key({k:?}))"),
-        Some(k) => format!(".by_ability(ability_key({k:?}))"),
+        Some(k) if k.starts_with("item_") => format!(".by_item({k:?})"),
+        Some(k) => format!(".by_ability(ability({k:?}))"),
         None => String::new(),
     };
     format!("{base}{kind_chain}{infl_chain}")
+}
+
+/// Maps a canonical Dota hero key (`"npc_dota_hero_..."`) to its typed `HeroId::*` constant.
+#[must_use]
+pub fn hero_const_expr(hero_key: &str) -> String {
+    let symbol = match hero_key {
+        "npc_dota_hero_nevermore" => "SHADOW_FIEND",
+        "npc_dota_hero_queenofpain" => "QUEEN_OF_PAIN",
+        "npc_dota_hero_necrolyte" => "NECROPHOS",
+        "npc_dota_hero_skeleton_king" => "WRAITH_KING",
+        "npc_dota_hero_zuus" => "ZEUS",
+        "npc_dota_hero_vengefulspirit" => "VENGEFUL_SPIRIT",
+        other => {
+            let suffix = other.strip_prefix("npc_dota_hero_").unwrap_or(other);
+            return format!("HeroId::{}", suffix.to_ascii_uppercase());
+        }
+    };
+    format!("HeroId::{symbol}")
 }
 
 #[allow(
@@ -1016,4 +1453,23 @@ fn rust_secs(secs: f64) -> String {
     let formatted = format!("{secs:.3}");
     let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
     format!("{trimmed}.s()")
+}
+
+#[allow(
+    clippy::float_arithmetic,
+    reason = "converting facing degrees into a target point for Seat::facing"
+)]
+fn facing_target(origin: Pos2, deg: f64) -> Pos2 {
+    let (fx, fy) = deg_to_forward_xy(deg);
+    Pos2::new(origin.x + fx * 200.0, origin.y + fy * 200.0)
+}
+
+fn ability_learn_ranks(ability_key: &str, target_level: u8, hero_level: u8) -> u8 {
+    let Some(def) = bota_core::ABILITIES.iter().find(|d| d.key == ability_key) else {
+        return target_level;
+    };
+    let starts_at_one = def.innate
+        || bota_core::is_hero_innate(def.id)
+        || def.granted_at.is_some_and(|from| hero_level >= from);
+    target_level.saturating_sub(u8::from(starts_at_one))
 }

@@ -27,7 +27,9 @@ use core::fmt;
 use std::time::Duration;
 
 use bota_core::{Talent, hero_def, hero_talent_keys};
-use bota_proto::{AbilityId, EntityId, HeroId, Inflictor, ItemId, TalentSlot, Target, Vec2};
+use bota_proto::{
+    AbilityId, EffectId, EntityId, HeroId, Inflictor, ItemId, TalentSlot, Target, Vec2,
+};
 
 pub use actor::{ActionResult, ActorCmd, OrderReceipt, SeatHandle, TryOrder, UnitHandle};
 pub use bota_proto::fixed;
@@ -67,6 +69,28 @@ pub const DEFAULT_WAIT: Duration = Duration::from_secs(10);
 pub fn item(key: &str) -> ItemId {
     bota_core::item_by_key(key)
         .unwrap_or_else(|| panic!("bota_testkit: unknown catalogued item key '{key}'"))
+}
+
+/// Resolves a catalogued Dota ability key (`"sven_storm_bolt"`) into its wire [`AbilityId`].
+#[track_caller]
+#[must_use]
+pub fn ability(key: &str) -> AbilityId {
+    bota_core::ABILITIES
+        .iter()
+        .find(|def| def.key == key)
+        .map(|def| def.id)
+        .unwrap_or_else(|| panic!("bota_testkit: unknown catalogued ability key '{key}'"))
+}
+
+/// Resolves a catalogued Dota modifier/effect key (`"modifier_stunned"`) into its wire [`EffectId`].
+#[track_caller]
+#[must_use]
+pub fn effect(key: &str) -> EffectId {
+    bota_core::EFFECTS
+        .iter()
+        .find(|def| !def.retired && def.key == key)
+        .map(|def| def.id)
+        .unwrap_or_else(|| panic!("bota_testkit: unknown catalogued effect key '{key}'"))
 }
 
 /// Postfix constructors turning numeric values into [`Duration`]: `166.ms()`, `2.s()`, `1.5.s()`.

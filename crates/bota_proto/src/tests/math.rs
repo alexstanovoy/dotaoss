@@ -342,10 +342,7 @@ fn fixed_macro_evaluates_at_compile_time_for_const_and_match_patterns() {
     assert_eq!(fixed!(-32768.00000762939453125), Fixed::MIN);
 
     // Usable via named const in match patterns and directly in match guards.
-    let hit = match (Fixed { raw: 11_501_568 }) {
-        CONST_FIXED_POS => true,
-        _ => false,
-    };
+    let hit = matches!(Fixed { raw: 11_501_568 }, CONST_FIXED_POS);
     assert!(hit);
 }
 
