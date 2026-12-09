@@ -50,7 +50,7 @@ fn pangolier_swashbuckle_lands_at_anchor_and_slashes_perpendicular_to_dash() {
         pango()
             .level(12)
             .skills(&[(Ab::SWASHBUCKLE, 4), (Ab::LUCKY_SHOT, 4)]),
-        Seat::dire(HeroId::PUDGE).offset(220, 380).disarmed(),
+        Seat::dire(HeroId::PUDGE).offset(220, 380).no_auto_attack(),
     ]);
     let (anchor, foe_pos, hp0) = (arena_east(220), s.view(foe).pos, s.view(foe).hp);
     s.hero(pango)
@@ -68,7 +68,10 @@ fn pangolier_lucky_shot_procs_on_attacks_and_ability_damage_and_respects_break_a
         pango()
             .level(10)
             .skills(&[(Ab::SHIELD_CRASH, 1), (Ab::LUCKY_SHOT, 4)]),
-        pudge(150).level(15).item("item_black_king_bar").disarmed(),
+        pudge(150)
+            .level(15)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
     ])
     .immortal_heroes(true)
     .build();
@@ -125,9 +128,10 @@ fn pangolier_shield_crash_hop_damage_barrier_and_scepter_slashes() {
         if scepter {
             spec = spec.scepter();
         }
-        let (mut s, [pango, foe]) = TestServer::arena([spec, pudge(250).level(15).disarmed()])
-            .facing_each_other()
-            .build();
+        let (mut s, [pango, foe]) =
+            TestServer::arena([spec, pudge(250).level(15).no_auto_attack()])
+                .facing_each_other()
+                .build();
         let (start, hp0) = (s.view(pango).pos, s.view(foe).hp);
         s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
         s.wait_effect(pango, Ef::SHIELD_CRASH_BUFF);
@@ -149,7 +153,7 @@ fn pangolier_rolling_thunder_dispel_stun_rollup_pause_mr_and_stop() {
             .east(250)
             .level(15)
             .learn(Ab::VOID, 4)
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .facing_each_other()
     .build();
@@ -198,9 +202,10 @@ fn pangolier_rolling_thunder_damage_scales_with_attack_damage() {
         if rapier {
             spec = spec.item(ItemId::RAPIER);
         }
-        let (mut s, [pango, foe]) = TestServer::arena([spec, pudge(120).level(15).disarmed()])
-            .facing_each_other()
-            .build();
+        let (mut s, [pango, foe]) =
+            TestServer::arena([spec, pudge(120).level(15).no_auto_attack()])
+                .facing_each_other()
+                .build();
         s.hero(pango)
             .cast(Ab::GYROSHELL)
             .until_hit_on(foe)

@@ -155,6 +155,13 @@ impl TestServer {
         (server, seats)
     }
 
+    /// Suppresses or re-enables idle/hold auto-attack acquisition for `seat`'s hero without
+    /// applying fake `StatusFlags::DISARMED`. Explicit `attack()` orders, taunts, and duels still
+    /// attack normally.
+    pub fn set_seat_no_auto_attack(&mut self, seat: SeatHandle, disabled: bool) {
+        self.local.set_seat_no_auto_attack(seat.index(), disabled);
+    }
+
     pub(crate) fn seat_count(&self) -> usize {
         self.seats.len()
     }

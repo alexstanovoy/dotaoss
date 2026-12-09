@@ -74,7 +74,10 @@ fn ogre_magi_base_stats_dumb_luck_innate_and_ad_ready() {
 fn ogre_magi_fireblast_unrefined_scepter_bkb_and_linkens() {
     let (mut s, [ogre, foe]) = arena([
         ogre().level(15).learn(Ab::FIREBLAST, 4),
-        pudge(350).level(15).item("item_black_king_bar").disarmed(),
+        pudge(350)
+            .level(15)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
     ]);
 
     // L4 Fireblast deals 250 Magical damage and stuns.
@@ -188,7 +191,7 @@ fn ogre_magi_multicast_spells_break_reset_and_determinism() {
                 .max_abilities()
                 .talent("special_bonus_unique_ogre_magi_multicast_chance")
                 .item(ItemId::HEART),
-            pudge(350).level(25).disarmed(),
+            pudge(350).level(25).no_auto_attack(),
         ])
         .immortal_heroes(true)
         .seed(42)
@@ -235,7 +238,7 @@ fn ogre_magi_multicast_spells_break_reset_and_determinism() {
 #[test]
 fn ogre_magi_order_learn_multicast_scepter_cast_speed_and_item_multicast_single_target() {
     let (mut s, [ogre, foe]) =
-        TestServer::arena([ogre().level(6), pudge(350).level(25).disarmed()])
+        TestServer::arena([ogre().level(6), pudge(350).level(25).no_auto_attack()])
             .immortal_heroes(true)
             .facing_each_other()
             .build();

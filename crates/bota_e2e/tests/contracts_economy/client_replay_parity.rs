@@ -967,7 +967,7 @@ fn replay_planted_trees_preserve_live_sighting_order() {
 #[test]
 fn replay_disguised_illusion_matches_live_attack_action_phase() {
     let (mut s, [axe, drow]) = replay_arena([
-        Seat::rad(HeroId::AXE).at(OPEN_MID).disarmed(),
+        Seat::rad(HeroId::AXE).at(OPEN_MID).no_auto_attack(),
         Seat::dire(HeroId::DROW_RANGER)
             .at(offset(OPEN_MID, 350, 0))
             .items([ItemId::MANTA, item("item_mask_of_madness")]),
@@ -1000,7 +1000,7 @@ fn replay_disguised_illusion_matches_live_attack_action_phase() {
 #[test]
 fn replay_events_preserve_dead_caster_source_and_inflictor_on_lingering_dot() {
     let (mut s, [axe, veno]) = replay_arena([
-        Seat::rad(HeroId::AXE).disarmed(),
+        Seat::rad(HeroId::AXE).no_auto_attack(),
         Seat::dire(HeroId::VENOMANCER)
             .east(300)
             .learn(Ab::VENOMOUS_GALE, 1),

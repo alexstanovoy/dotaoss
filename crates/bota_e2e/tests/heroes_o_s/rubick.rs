@@ -746,15 +746,15 @@ fn spell_steal_draft_layout_queued_click_and_monkey_king_no_extras() {
                     (Ab::FADE_BOLT, 4),
                     (Ab::SPELL_STEAL, 3),
                 ])
-                .disarmed(),
+                .no_auto_attack(),
             foe_seat(HeroId::LION, 500, 0)
                 .level(18)
                 .learn(Ab::EARTH_SPIKE, 3)
-                .disarmed(),
+                .no_auto_attack(),
             foe_seat(HeroId::MONKEY_KING, 500, 200)
                 .level(18)
                 .learn(Ab::WUKONGS_COMMAND, 3)
-                .disarmed(),
+                .no_auto_attack(),
         ],
     );
 
@@ -827,7 +827,7 @@ fn rubick_curiosity_grants_permanent_stack_on_same_tick_kill() {
         Seat::rad(HeroId::RUBICK)
             .level(6)
             .learn(Ab::FADE_BOLT, 4)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::SLARDAR)
             .east(350)
             .learn(Ab::GUARDIAN_SPRINT, 1)
@@ -964,7 +964,7 @@ fn rubick_stolen_spell_amp_talent_amplifies_stolen_lucent_beam() {
                 .east(400)
                 .level(18)
                 .learn(Ab::LUCENT_BEAM, 4)
-                .disarmed(),
+                .no_auto_attack(),
         ]);
         if with_talent {
             s.hero(rubick).talent(TalentSlot(6));
@@ -989,8 +989,8 @@ fn rubick_telekinesis_sets_stunned_and_phased() {
         Seat::rad(HeroId::RUBICK)
             .level(18)
             .learn(Ab::TELEKINESIS, 4)
-            .disarmed(),
-        Seat::dire(HeroId::AXE).east(260).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(260).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

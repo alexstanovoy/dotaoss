@@ -651,7 +651,7 @@ fn ember_spirit_shard_remnant_does_not_burn_while_traveling() {
 #[test]
 fn ember_spirit_immolation_does_not_truncate_per_pulse_dps() {
     let (mut s, [ember, _]) = TestServer::arena([
-        Seat::rad(HeroId::EMBER_SPIRIT).level(2).disarmed(),
+        Seat::rad(HeroId::EMBER_SPIRIT).level(2).no_auto_attack(),
         Seat::dire(HeroId::AXE).east(1500),
     ])
     .build();

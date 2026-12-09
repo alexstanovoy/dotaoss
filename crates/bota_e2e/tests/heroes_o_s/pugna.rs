@@ -55,11 +55,11 @@ fn nether_blast_delay_bkb_structures_talents_and_edda_fifth_rank() {
         Seat::rad(HeroId::PUGNA)
             .level(7)
             .learn(Ab::NETHER_BLAST, 4)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::PUDGE)
             .east(350)
             .item("item_black_king_bar")
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .immortal_structures(false)
     .build();
@@ -498,12 +498,12 @@ fn pugna_decrepify_on_debuff_immune_ally_does_not_disarm_them() {
         Seat::rad(HeroId::PUGNA)
             .level(18)
             .max_abilities()
-            .disarmed(),
+            .no_auto_attack(),
         Seat::rad(HeroId::AXE)
             .east(150)
             .level(18)
             .item("item_black_king_bar"),
-        Seat::dire(HeroId::SVEN).east(2000).disarmed(),
+        Seat::dire(HeroId::SVEN).east(2000).no_auto_attack(),
     ]);
     s.hero(axe)
         .hold()

@@ -449,8 +449,8 @@ fn batrider_flaming_lasso_sets_stunned_and_phased() {
         Seat::rad(HeroId::BATRIDER)
             .level(18)
             .learn(Ab::FLAMING_LASSO, 3)
-            .disarmed(),
-        Seat::dire(HeroId::AXE).east(140).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(140).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

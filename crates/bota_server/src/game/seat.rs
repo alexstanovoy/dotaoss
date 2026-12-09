@@ -224,6 +224,11 @@ pub struct Seat {
     /// Whether `upgrades.scepter_blessing` was gifted by Alchemist (worth 4200g, not 5800g).
     #[state_hash(ext = 0xDD)]
     pub scepter_gifted: bool,
+    /// Server-local option: disables idle/hold auto-attack acquisition for this seat's hero
+    /// without applying `ModifierKind::Disarmed`. Explicit `Order::Attack`, taunts, and duels
+    /// still attack. Zero bytes in `StateHash` when `false`.
+    #[state_hash(ext = 0xDE)]
+    pub no_auto_attack: bool,
 }
 
 /// Damage within twenty seconds can credit a creep or tower finish to its sole
@@ -292,6 +297,7 @@ impl Seat {
             bkb_uses: 0,
             abandoned: false,
             scepter_gifted: false,
+            no_auto_attack: false,
             xp: 0,
             level: 1,
             respawn_left: 0,

@@ -203,7 +203,7 @@ fn shackles_channel_self_heal_and_scepter_ether_shock() {
 #[test]
 fn shackles_full_channel_beats_and_l20_duration_talent() {
     let (mut s, [ss, _]) = arena([
-        ss().level(15).learn(Ab::SHACKLES, 4).disarmed(),
+        ss().level(15).learn(Ab::SHACKLES, 4).no_auto_attack(),
         pudge(1500),
     ]);
     let creep = s.spawn_demo_neutral_at(ss, NeutralKind::CentaurKhan, home_dx(200));

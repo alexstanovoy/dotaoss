@@ -126,7 +126,7 @@ fn pudge_talented(apart: i32, talent: Option<&str>) -> (TestServer, SeatHandle, 
     if let Some(t) = talent {
         spec = spec.talent(t);
     }
-    let (s, [p, f]) = pudge_spec_duel(spec, sf(apart).level(20).disarmed());
+    let (s, [p, f]) = pudge_spec_duel(spec, sf(apart).level(20).no_auto_attack());
     (s, p, f)
 }
 
@@ -183,7 +183,8 @@ fn meat_hook_travels_full_range_across_aims_and_returns_with_chain() {
 
 #[test]
 fn meat_hook_cost_cooldown_pure_damage_and_drags_to_throw_origin() {
-    let (mut s, [p, foe]) = pudge_spec_duel(pudge().learn(Ab::MEAT_HOOK, 1), sf(600).disarmed());
+    let (mut s, [p, foe]) =
+        pudge_spec_duel(pudge().learn(Ab::MEAT_HOOK, 1), sf(600).no_auto_attack());
     let (home, mana_before, foe_hp_before) = (s.view(p).pos, s.view(p).mana, s.view(foe).hp);
     let m = s.checkpoint();
     let _ = s.hero(p).cast_on(Ab::MEAT_HOOK, home_dx(600));
@@ -311,7 +312,7 @@ fn meat_hook_execution_leaves_camp_mates_asleep_while_damage_wakes_them() {
                 .level(10)
                 .learn(Ab::MEAT_HOOK, 1)
                 .item(ItemId::DAGON)
-                .disarmed(),
+                .no_auto_attack(),
             sf(3000),
         );
         let (_, victim_pos) = s.spawn_camp_neutral(p, NeutralKind::Kobold);
@@ -449,7 +450,8 @@ fn meat_hook_followthrough_disables_until_expiry() {
 
 #[test]
 fn meat_hook_latch_immediately_lifts_followthrough() {
-    let (mut s, [p, foe]) = pudge_spec_duel(pudge().learn(Ab::MEAT_HOOK, 1), sf(250).disarmed());
+    let (mut s, [p, foe]) =
+        pudge_spec_duel(pudge().learn(Ab::MEAT_HOOK, 1), sf(250).no_auto_attack());
     let home = s.view(p).pos;
     let m = s.checkpoint();
     let _ = s.hero(p).cast_on(Ab::MEAT_HOOK, home_dx(250));
@@ -621,7 +623,7 @@ fn meat_hook_aether_lens_range_and_shard_distance_bonus_damage() {
         let spec = pudge().learn(Ab::MEAT_HOOK, 1);
         let (mut sh, [p, f]) = pudge_spec_duel(
             if shard { spec.shard() } else { spec },
-            sf(apart).disarmed(),
+            sf(apart).no_auto_attack(),
         );
         sh.hero(f).root_self(10.s());
         let dist = (sh.view(f).pos.x - sh.view(p).pos.x).to_int();
@@ -639,7 +641,7 @@ fn meat_hook_aether_lens_range_and_shard_distance_bonus_damage() {
 
 #[test]
 fn rot_burns_slows_lingers_half_second_and_never_kills_owner() {
-    let (mut s, [p, foe]) = arena([pudge().learn(Ab::ROT, 1), sf(150).disarmed()]);
+    let (mut s, [p, foe]) = arena([pudge().learn(Ab::ROT, 1), sf(150).no_auto_attack()]);
     let ms0 = s.view(foe).move_speed;
     let log = s.measure(p, |s| {
         s.hero(p).cast(Ab::ROT).until_effect(p, Ef::ROT);
@@ -687,7 +689,7 @@ fn rot_cloud_stick_invis_and_rapid_toggle_anti_abuse() {
         pudge()
             .level(7)
             .skills(&[(Ab::ROT, 4), (Ab::MEAT_SHIELD, 1)]),
-        sf(150).item(ItemId::MAGIC_STICK).disarmed(),
+        sf(150).item(ItemId::MAGIC_STICK).no_auto_attack(),
     );
 
     // 1. Toggling Rot tracks cloud, burns once, gives 0 Stick charges; Meat Shield gives 1 charge.
@@ -750,7 +752,7 @@ fn rot_scepter_widens_radius_boosts_dps_and_reduces_restoration() {
         let spec = pudge().learn(Ab::ROT, 1);
         let (mut s, [p, foe]) = arena([
             if scepter { spec.scepter() } else { spec },
-            sf(rules::ROT_RADIUS + 100).disarmed(),
+            sf(rules::ROT_RADIUS + 100).no_auto_attack(),
         ]);
         let hp0 = s.view(foe).hp;
         s.hero(p).cast(Ab::ROT).until_effect(p, Ef::ROT);
@@ -769,7 +771,7 @@ fn rot_scepter_widens_radius_boosts_dps_and_reduces_restoration() {
         let spec = pudge().learn(Ab::ROT, 1);
         let (mut s, [p, foe]) = arena([
             if scepter { spec.scepter() } else { spec },
-            sf(150).disarmed(),
+            sf(150).no_auto_attack(),
         ]);
         dmg_by(&mut s, p, foe, Ab::ROT, |s| {
             s.hero(p).cast(Ab::ROT).until_effect(p, Ef::ROT);
@@ -809,14 +811,14 @@ fn flesh_heap_stacking_filters_immediate_hp_break_and_death_persistence() {
         pudge(),
         Seat::rad(HeroId::SHADOW_FIEND)
             .at(home_at(0, 200))
-            .disarmed(),
-        sf(200).item(ItemId::MANTA).disarmed(),
-        sf(700).disarmed(),
+            .no_auto_attack(),
+        sf(200).item(ItemId::MANTA).no_auto_attack(),
+        sf(700).no_auto_attack(),
         Seat::dire(HeroId::VIPER)
             .at(home_dx(3000))
             .level(6)
             .learn(Ab::VIPER_STRIKE, 1)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     let (str0, max_hp0, mr0) = {
         let v = s.view(p);
@@ -878,7 +880,7 @@ fn flesh_heap_stacking_filters_immediate_hp_break_and_death_persistence() {
 fn dismember_bites_six_times_pulls_heals_pre_mitigation_and_aether_lens() {
     let (mut s, [p, foe]) = pudge_spec_duel(
         pudge().level(6).learn(Ab::DISMEMBER, 1).pools(30, 100),
-        sf(190).level(15).disarmed(),
+        sf(190).level(15).no_auto_attack(),
     );
     let bite = bota_core::dismember_bite_damage(
         Dec::of("80"),
@@ -924,7 +926,7 @@ fn dismember_bites_six_times_pulls_heals_pre_mitigation_and_aether_lens() {
             } else {
                 spec
             },
-            sf(300).disarmed(),
+            sf(300).no_auto_attack(),
         ]);
         let stood = sl.view(pl).pos;
         let _ = sl.hero(pl).cast_on(Ab::DISMEMBER, fl);
@@ -956,12 +958,12 @@ fn dismember_ends_when_creep_is_fortified_by_glyph() {
 fn dismember_ends_when_target_is_strong_dispelled() {
     let (mut s, [p, victim, abaddon]) = arena([
         pudge().level(6).learn(Ab::DISMEMBER, 1),
-        sf(150).disarmed(),
+        sf(150).no_auto_attack(),
         Seat::dire(HeroId::ABADDON)
             .at(home_dx(300))
             .level(3)
             .learn(Ab::APHOTIC_SHIELD, 1)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.hero(p).cast_on(Ab::DISMEMBER, victim).until_cast();
     s.wait_status(victim, StatusFlags::STUNNED);
@@ -974,10 +976,12 @@ fn dismember_ends_when_target_is_strong_dispelled() {
 
 #[test]
 fn dismember_reveals_invisible_target_with_true_sight() {
-    let (mut s, [p, foe]) =
-        TestServer::arena([pudge().level(6).learn(Ab::DISMEMBER, 1), sf(150).disarmed()])
-            .with_fog()
-            .build();
+    let (mut s, [p, foe]) = TestServer::arena([
+        pudge().level(6).learn(Ab::DISMEMBER, 1),
+        sf(150).no_auto_attack(),
+    ])
+    .with_fog()
+    .build();
     s.grant_rune(foe, RuneKind::Invisibility);
     s.hero(p).cast_on(Ab::DISMEMBER, foe).until_cast();
     s.advance(2.3.s());
@@ -990,7 +994,7 @@ fn dismember_refuses_tower_and_rot_ignores_tower() {
         pudge()
             .level(7)
             .skills(&[(Ab::ROT, 4), (Ab::DISMEMBER, 1)])
-            .disarmed(),
+            .no_auto_attack(),
         sf(3000),
     ]);
     let (tower_id, tower_pos, tower_hp0) = {
@@ -1018,7 +1022,7 @@ fn courier_is_spell_immune_to_hook_and_rot_but_held_by_dismember() {
         pudge()
             .level(6)
             .skills(&[(Ab::MEAT_HOOK, 1), (Ab::ROT, 1), (Ab::DISMEMBER, 1)])
-            .disarmed(),
+            .no_auto_attack(),
         sf(3000),
     );
     let courier = s.courier(foe).expect("enemy courier");
@@ -1389,8 +1393,8 @@ fn pudge_dismember_sets_phased_while_pulling() {
         Seat::rad(HeroId::PUDGE)
             .level(18)
             .learn(Ab::DISMEMBER, 3)
-            .disarmed(),
-        Seat::dire(HeroId::AXE).east(200).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(200).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

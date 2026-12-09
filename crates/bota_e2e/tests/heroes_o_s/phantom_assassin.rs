@@ -64,9 +64,9 @@ fn phantom_assassin_stifling_dagger_slow_evasion_bkb_linkens_and_talents() {
             .learn(Ab::WINDRUN, 4)
             .item(ItemId::LOTUS_ORB)
             .item("item_black_king_bar")
-            .disarmed(),
-        Seat::dire(HeroId::PUDGE).offset(350, 100).disarmed(),
-        Seat::dire(HeroId::SVEN).offset(350, -100).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE).offset(350, 100).no_auto_attack(),
+        Seat::dire(HeroId::SVEN).offset(350, -100).no_auto_attack(),
     ]);
     s.hero(pa).root_self(30.s());
 
@@ -143,9 +143,9 @@ fn phantom_assassin_phantom_strike_charges_ally_no_buff_lotus_and_dead_recharge(
             .talent("special_bonus_unique_phantom_assassin_4")
             .talent("special_bonus_unique_phantom_assassin_strike_aspd")
             .talent("special_bonus_unique_phantom_assassin_6")
-            .disarmed(),
+            .no_auto_attack(),
         Seat::rad(HeroId::SVEN).offset(0, 400),
-        pudge(1050).item(ItemId::LOTUS_ORB).disarmed(),
+        pudge(1050).item(ItemId::LOTUS_ORB).no_auto_attack(),
     ]);
     let base_as = s.view(pa).attack_speed;
     s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
@@ -256,7 +256,7 @@ fn phantom_assassin_fan_of_knives_scepter_only_bkb_break_and_coup_de_grace() {
         pudge(150)
             .level(20)
             .items(["item_black_king_bar", "item_mekansm"])
-            .disarmed(),
+            .no_auto_attack(),
     ]);
 
     // Fan of Knives is granted by Scepter ONLY.

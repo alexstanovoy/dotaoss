@@ -60,7 +60,7 @@ fn phoenix_spawn_stats_slots_and_dying_light_innate() {
 fn phoenix_icarus_dive_arc_stop_preserves_cooldown_burns_and_bkb_blocks_slow() {
     let (mut s, [phoenix, foe]) = arena([
         phx().level(7).learn(Ab::ICARUS_DIVE, 4),
-        pudge(400).item("item_black_king_bar").disarmed(),
+        pudge(400).item("item_black_king_bar").no_auto_attack(),
     ]);
     let (start, hp0, foe_hp0) = (s.view(phoenix).pos, s.view(phoenix).hp, s.view(foe).hp);
     s.hero(phoenix)
@@ -91,7 +91,7 @@ fn phoenix_icarus_dive_arc_stop_preserves_cooldown_burns_and_bkb_blocks_slow() {
 fn phoenix_fire_spirits_five_charges_launch_attack_slow_and_cooldown() {
     let (mut s, [phoenix, foe]) = arena([
         phx().level(7).learn(Ab::FIRE_SPIRITS, 4),
-        pudge(600).disarmed(),
+        pudge(600).no_auto_attack(),
     ]);
     let hp0 = s.view(phoenix).hp;
     s.hero(phoenix).cast(Ab::FIRE_SPIRITS).until_cast();
@@ -120,8 +120,11 @@ fn phoenix_fire_spirits_five_charges_launch_attack_slow_and_cooldown() {
 fn phoenix_sun_ray_ramping_damage_heal_toggle_move_and_stop() {
     let (mut s, [phoenix, ally, foe]) = arena([
         phx().level(7).learn(Ab::SUN_RAY, 4),
-        Seat::rad(HeroId::AXE).east(300).pools(40, 100).disarmed(),
-        pudge(500).disarmed(),
+        Seat::rad(HeroId::AXE)
+            .east(300)
+            .pools(40, 100)
+            .no_auto_attack(),
+        pudge(500).no_auto_attack(),
     ]);
     let (start_pos, ally_hp0, foe_hp0, self_hp0) = (
         s.view(phoenix).pos,
@@ -151,7 +154,10 @@ fn phoenix_sun_ray_ramping_damage_heal_toggle_move_and_stop() {
 fn phoenix_supernova_rebirth_bkb_piercing_stun_and_dying_light() {
     let (mut s, [phoenix, foe]) = arena([
         phx().level(18).max_abilities(),
-        pudge(200).level(18).item("item_black_king_bar").disarmed(),
+        pudge(200)
+            .level(18)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
     ]);
     s.hero(phoenix)
         .cast_on(Ab::ICARUS_DIVE, arena_east(400))
@@ -342,7 +348,7 @@ fn phoenix_scepter_supernova_ally_cast_range_is_450() {
 fn phoenix_sun_ray_sets_disarmed_phased_and_zero_ms() {
     let (mut s, [phx, _foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX).level(18).learn(Ab::SUN_RAY, 4),
-        Seat::dire(HeroId::AXE).east(500).disarmed(),
+        Seat::dire(HeroId::AXE).east(500).no_auto_attack(),
     ])
     .passive()
     .build();
@@ -360,7 +366,7 @@ fn phoenix_sun_ray_sets_disarmed_phased_and_zero_ms() {
 fn phoenix_supernova_status_flags_not_debuff_immune_or_ethereal() {
     let (mut s, [phx, _foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX).level(18).learn(Ab::SUPERNOVA, 3),
-        Seat::dire(HeroId::AXE).east(500).disarmed(),
+        Seat::dire(HeroId::AXE).east(500).no_auto_attack(),
     ])
     .passive()
     .build();

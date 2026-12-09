@@ -300,6 +300,8 @@ pub struct HeroSetupIr {
     pub held: bool,
     #[serde(default)]
     pub disarmed: bool,
+    #[serde(default)]
+    pub no_auto_attack: bool,
 }
 
 impl HeroSetupIr {
@@ -335,6 +337,7 @@ impl HeroSetupIr {
             gold: None,
             held: false,
             disarmed: false,
+            no_auto_attack: false,
         }
     }
 }

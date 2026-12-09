@@ -12,6 +12,7 @@ fn jak_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, 
         Seat::rad(HeroId::JAKIRO).level(lvl).skills(skills),
         Seat::dire(foe).east(dx).passive(),
     ])
+    .facing_each_other()
     .build()
 }
 

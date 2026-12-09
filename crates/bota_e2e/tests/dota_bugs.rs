@@ -31,7 +31,7 @@ fn dota_bug_lich_frost_shield_heals_ice_spire_pip() {
             .level(6)
             .learn(Ab::FROST_SHIELD, 1)
             .shard()
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::DROW_RANGER).east(540),
     ])
     .expect_dota_bug(
@@ -189,7 +189,7 @@ fn dota_bug_vile_phial_scales_heal_reduction_by_illusion_potency() {
         Seat::dire(HeroId::AXE)
             .east(150)
             .items(["item_mekansm", "item_heart"])
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .seed(7)
     .expect_dota_bug(
@@ -555,8 +555,7 @@ fn dota_bug_nullifier_reduces_allied_hero_forced_movement() {
         Seat::dire(HeroId::AXE)
             .east(450)
             .item("item_nullifier")
-            .disarmed()
-            .held(),
+            .passive(),
     ])
     .expect_dota_bug(
         "dota-742a-nullifier-allied-forced-move",
@@ -598,7 +597,7 @@ fn dota_bug_manta_grimstroke_illusion_applies_ink_trail() {
         Seat::rad(HeroId::GRIMSTROKE)
             .level(20)
             .item(ItemId::MANTA),
-        Seat::dire(HeroId::SVEN).east(150).held().disarmed(),
+        Seat::dire(HeroId::SVEN).east(150).passive(),
     ])
     .expect_dota_bug(
         "dota-742a-grimstroke-manta-ink-trail",
@@ -691,12 +690,13 @@ fn dota_bug_primal_beast_colossal_disabled_by_break() {
         Seat::rad(HeroId::VIPER)
             .level(18)
             .learn(Ab::VIPER_STRIKE, 3)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::PRIMAL_BEAST)
             .east(220)
             .level(15)
-            .disarmed(),
+            .no_auto_attack(),
     ])
+    .facing_each_other()
     .passive()
     .expect_dota_bug(
         "dota-742a-primal-beast-colossal-not-breakable",
@@ -729,12 +729,12 @@ fn dota_bug_void_spirit_resonant_pulse_absorbs_physical_spells() {
         Seat::rad(HeroId::VOID_SPIRIT)
             .level(18)
             .learn(Ab::RESONANT_PULSE, 4)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::BRISTLEBACK)
             .east(150)
             .level(18)
             .learn(Ab::QUILL_SPRAY, 4)
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .passive()
     .expect_dota_bug(

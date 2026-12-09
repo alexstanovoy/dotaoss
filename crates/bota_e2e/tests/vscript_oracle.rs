@@ -23,8 +23,8 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
     );
     sven.level = 7;
     sven.facing_deg = Some(0.0);
+    sven.no_auto_attack = true;
     sven.held = true;
-    sven.disarmed = true;
     sven.abilities.push(LearnedAbilityIr {
         ability_key: "sven_storm_bolt".into(),
         level: 4,
@@ -39,8 +39,8 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
     );
     pudge.level = 1;
     pudge.facing_deg = Some(180.0);
+    pudge.no_auto_attack = true;
     pudge.held = true;
-    pudge.disarmed = true;
 
     sc.setup.heroes = vec![sven, pudge];
     sc.steps = vec![
@@ -292,13 +292,8 @@ fn unified_observe_non_macro_assertions_and_deltas_work() {
                 .level(7)
                 .learn(storm_bolt, 4)
                 .item("item_black_king_bar")
-                .held()
-                .disarmed(),
-            Seat::dire(HeroId::PUDGE)
-                .at(ARENA_EAST)
-                .level(1)
-                .held()
-                .disarmed(),
+                .passive(),
+            Seat::dire(HeroId::PUDGE).at(ARENA_EAST).level(1).passive(),
         ])
         .build();
 
@@ -312,6 +307,8 @@ fn unified_observe_non_macro_assertions_and_deltas_work() {
     s.observe(pudge)
         .pos
         .assert_near(ARENA_EAST, Fixed::from_int(16));
+    s.observe(sven).disarmed.assert_false();
+    s.observe(pudge).disarmed.assert_false();
     s.observe(pudge).stunned.assert_false();
 
     let mark = s.checkpoint();

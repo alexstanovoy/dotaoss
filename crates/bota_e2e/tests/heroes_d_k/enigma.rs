@@ -18,6 +18,7 @@ fn enigma_duel(
         Seat::rad(HeroId::ENIGMA).level(lvl).skills(skills),
         Seat::dire(foe).east(dx),
     ])
+    .facing_each_other()
     .passive()
     .build()
 }
@@ -553,8 +554,8 @@ fn enigma_black_hole_deals_damage_at_1s_intervals() {
         Seat::rad(HeroId::ENIGMA)
             .level(18)
             .learn(Ab::BLACK_HOLE, 3)
-            .disarmed(),
-        Seat::dire(HeroId::AXE).east(220).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(220).level(15).no_auto_attack(),
     ])
     .passive()
     .build();
@@ -576,8 +577,8 @@ fn enigma_black_hole_sets_stunned_silenced_phased() {
         Seat::rad(HeroId::ENIGMA)
             .level(18)
             .learn(Ab::BLACK_HOLE, 3)
-            .disarmed(),
-        Seat::dire(HeroId::AXE).east(220).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(220).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

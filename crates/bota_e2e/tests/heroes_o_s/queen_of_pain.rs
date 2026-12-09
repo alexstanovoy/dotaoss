@@ -290,7 +290,7 @@ fn sonic_wave_debuff_amp_extends_ticks_to_fifteen() {
     let timeless = "item_enhancement_timeless".resolve_item();
     let (mut s, [qop, foe]) = TestServer::arena([
         qop().level(18).learn(Ab::SONIC_WAVE, 3),
-        pudge(300).level(25).disarmed(),
+        pudge(300).level(25).no_auto_attack(),
     ])
     .neutral_items(true)
     .seed(1)
@@ -390,9 +390,10 @@ fn qop_shadow_strike_stepped_exponential_slow_decay() {
         Seat::rad(HeroId::QUEEN_OF_PAIN)
             .level(18)
             .learn(Ab::SHADOW_STRIKE, 4)
-            .disarmed(),
-        Seat::dire(HeroId::AXE).east(260).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(260).level(15).no_auto_attack(),
     ])
+    .facing_each_other()
     .passive()
     .build();
 

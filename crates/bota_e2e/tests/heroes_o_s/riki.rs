@@ -25,7 +25,7 @@ fn riki_base_stats_innate_backstab_angle_potency_illusion_break_and_talent() {
         Seat::dire(HeroId::SHADOW_FIEND)
             .at(home_dx(200))
             .level(15)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.hero(foe).face_toward(home_dx(320)).root_self(30.s());
 
@@ -160,11 +160,14 @@ fn blink_strike_root_bkb_ally_cloak_talents_landing_and_item_procs() {
             .level(25)
             .skills(&[(Ab::BLINK_STRIKE, 4), (Ab::CLOAK_AND_DAGGER, 3)])
             .items([ItemId::DIFFUSAL_BLADE, ItemId::DESOLATOR]),
-        pudge(500).level(20).item("item_black_king_bar").disarmed(),
+        pudge(500)
+            .level(20)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
         Seat::rad(HeroId::SVEN)
             .at(home_at(200, 250))
             .level(10)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.hero(foe).face_toward(home_dx(620)).root_self(20.s());
 
@@ -237,11 +240,11 @@ fn tricks_of_the_trade_phase_smoke_scepter_pocket_and_on_hit_procs() {
                 ItemId::SKULL_BASHER,
             ])
             .pools(40, 100),
-        pudge(150).level(25).disarmed(),
+        pudge(150).level(25).no_auto_attack(),
         Seat::rad(HeroId::SVEN)
             .at(home_dx(300))
             .level(10)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     let (riki_hp0, foe_pos, foe_hp0, foe_mp0, foe_arm0) = {
         let fv = s.view(foe);
@@ -394,7 +397,7 @@ fn cloak_and_dagger_assist_bonus_xp() {
         Seat::dire(HeroId::SHADOW_FIEND)
             .at(home_dx(120))
             .level(1)
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .with_spectator()
     .build();
@@ -416,7 +419,7 @@ fn smoke_screen_and_blink_strike_cast_at_eldwurms_edda_fifth_rank() {
     for ab in [Ab::SMOKE_SCREEN, Ab::BLINK_STRIKE] {
         let (mut s, [riki, foe]) = arena([
             riki().level(7).learn(ab, 4).item(ItemId::ELDWURMS_EDDA),
-            pudge(250).level(15).disarmed(),
+            pudge(250).level(15).no_auto_attack(),
         ]);
         s.hero(riki).consume_edda(ab);
         s.advance(50.ms());
@@ -462,7 +465,7 @@ fn riki_scepter_tricks_of_the_trade_ground_cast_gets_ally_bonus() {
             .level(6)
             .learn(Ab::TRICKS_OF_THE_TRADE, 1)
             .scepter(),
-        Seat::dire(HeroId::SVEN).east(150).disarmed(),
+        Seat::dire(HeroId::SVEN).east(150).no_auto_attack(),
     ]);
     s.hero(sven).root_self(10.s());
     let phase_ticks = Cell::new(0u32);
@@ -496,7 +499,10 @@ fn riki_l15_tricks_base_attack_damage_talent_scales_off_bonus_damage() {
                 .level(15)
                 .learn(Ab::TRICKS_OF_THE_TRADE, 4)
                 .items([ItemId::RAPIER; 2]),
-            Seat::dire(HeroId::SVEN).east(350).level(25).disarmed(),
+            Seat::dire(HeroId::SVEN)
+                .east(350)
+                .level(25)
+                .no_auto_attack(),
         ]);
         if with_talent {
             s.hero(riki).talent(TalentSlot(3));

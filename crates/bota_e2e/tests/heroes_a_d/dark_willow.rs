@@ -421,7 +421,7 @@ fn dark_willow_terrorize_sets_silenced_muted_disarmed() {
         Seat::rad(HeroId::DARK_WILLOW)
             .level(18)
             .learn(Ab::TERRORIZE, 3)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::AXE).east(240).level(15),
     ])
     .passive()

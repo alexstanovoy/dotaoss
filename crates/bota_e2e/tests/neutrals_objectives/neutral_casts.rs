@@ -1719,7 +1719,7 @@ fn dominated_high_priest_autocast_heal_heals_wounded_owner() {
 #[test]
 fn prowler_shaman_wild_above_90pct_vs_controlled_petrify() {
     let (mut s, [axe, _]) = TestServer::arena([
-        Seat::rad(HeroId::AXE).disarmed(),
+        Seat::rad(HeroId::AXE).no_auto_attack(),
         Seat::dire(HeroId::LINA).east(1200),
     ])
     .all_vision(true)

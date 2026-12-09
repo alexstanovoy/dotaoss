@@ -505,7 +505,7 @@ fn abaddon_withering_mist_tracks_target_current_health_for_healing() {
 fn abaddon_rank_one_curse_grants_twenty_two_and_a_half_attack_speed() {
     let (mut s, [a, axe]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON).learn(Ab::CURSE_OF_AVERNUS, 1),
-        Seat::dire(HeroId::AXE).east(150).disarmed(),
+        Seat::dire(HeroId::AXE).east(150).no_auto_attack(),
     ])
     .build();
     let base_as = u32::try_from(s.view(a).attack_speed).unwrap();

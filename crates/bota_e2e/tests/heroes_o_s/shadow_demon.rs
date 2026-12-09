@@ -19,7 +19,7 @@ fn pudge_at(dx: i32) -> Seat {
 
 #[test]
 fn shadow_demon_l1_stats_and_menace_innate_scaling_and_break() {
-    let (mut s, [sd, foe]) = arena([sd_home(), pudge_at(400).level(15).disarmed()]);
+    let (mut s, [sd, foe]) = arena([sd_home(), pudge_at(400).level(15).no_auto_attack()]);
     let v = s.view(sd);
     assert_eq!(
         (
@@ -551,7 +551,7 @@ fn shadow_demon_demonic_purge_end_damage_hits_disrupted_target() {
         Seat::rad(HeroId::SHADOW_DEMON)
             .level(6)
             .skills(&[(Ab::DISRUPTION, 1), (Ab::DEMONIC_PURGE, 1)])
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::AXE).east(300),
     ]);
     let mark = s.checkpoint();

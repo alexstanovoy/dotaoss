@@ -1184,13 +1184,13 @@ fn blade_mail_ethereal_reflects_physical_spell_damage() {
         Seat::rad(HeroId::BRISTLEBACK)
             .level(15)
             .learn(AbilityId::QUILL_SPRAY, 4)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::AXE)
             .east(200)
             .level(15)
             .item("item_ghost")
             .item("item_blade_mail")
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .passive()
     .build();
@@ -1219,12 +1219,12 @@ fn hurricane_pike_on_bkb_enemy_pushes_caster_only() {
             .at(origin)
             .level(15)
             .item(ItemId::HURRICANE_PIKE)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::AXE)
             .at(axe_start)
             .level(15)
             .item("item_black_king_bar")
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .passive()
     .build();
@@ -1255,8 +1255,8 @@ fn cyclone_status_flags_stunned_not_muted() {
         Seat::rad(HeroId::AXE)
             .level(15)
             .item("item_cyclone")
-            .disarmed(),
-        Seat::dire(HeroId::SVEN).east(600).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(600).no_auto_attack(),
     ])
     .passive()
     .build();
@@ -1277,7 +1277,7 @@ fn wind_waker_status_flags_stunned_not_silenced_muted_disarmed() {
         Seat::rad(HeroId::DRAGON_KNIGHT)
             .level(15)
             .item("item_wind_waker"),
-        Seat::dire(HeroId::SVEN).east(600).disarmed(),
+        Seat::dire(HeroId::SVEN).east(600).no_auto_attack(),
     ])
     .passive()
     .build();

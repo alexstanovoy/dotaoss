@@ -174,6 +174,7 @@ fn medusa_gorgon_grasp_rings_root_dot_bkb_and_talents() {
     s.hero(foe).move_direction(arena_east(1000));
     s.advance(0.3.s());
     assert_eq!(s.view(foe).facing, facing_rooted);
+    s.hero(foe).hold();
 
     // 7.42 BKB: real BKB reduces Magical burst to 71 and suppresses root while active.
     s.wait_effect_end(foe, Ef::GORGON_GRASP_ROOT);

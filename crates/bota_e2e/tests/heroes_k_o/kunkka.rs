@@ -84,7 +84,7 @@ fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
 fn tidebringer_cleaves_adds_bonus_damage_l10_slow_and_respects_break() {
     let (mut s, [kunkka, foe]) = arena_facing([
         rad(HeroId::KUNKKA, 15, &[(Ab::TIDEBRINGER, 4)]).talent(TalentSlot(0)),
-        Seat::dire(HeroId::PUDGE).east(120).disarmed(),
+        Seat::dire(HeroId::PUDGE).east(120).no_auto_attack(),
     ]);
     s.hero(kunkka).toggle_auto(Ab::TIDEBRINGER);
     let behind = s.spawn_demo_melee_creep(kunkka, Team::Dire, arena_east(350));
@@ -116,7 +116,7 @@ fn tidebringer_cleaves_adds_bonus_damage_l10_slow_and_respects_break() {
 fn manual_tidebringer_with_autocast_off_hits_after_its_attack_windup() {
     let (mut s, [kunkka, foe]) = arena_facing([
         rad(HeroId::KUNKKA, 7, &[(Ab::TIDEBRINGER, 4)]),
-        Seat::dire(HeroId::PUDGE).east(120).disarmed(),
+        Seat::dire(HeroId::PUDGE).east(120).no_auto_attack(),
     ]);
     assert!(!s.view(kunkka).ability_on(Ab::TIDEBRINGER));
 
@@ -166,7 +166,7 @@ fn manual_tidebringer_waits_for_the_existing_attack_cooldown() {
 fn evading_manual_tidebringer_does_not_spend_its_cooldown_or_cleave() {
     let (mut s, [kunkka, wr]) = arena_facing([
         rad(HeroId::KUNKKA, 7, &[(Ab::TIDEBRINGER, 4)]),
-        dire(HeroId::WINDRUNNER, 120, 7, &[(Ab::WINDRUN, 4)]).disarmed(),
+        dire(HeroId::WINDRUNNER, 120, 7, &[(Ab::WINDRUN, 4)]).no_auto_attack(),
     ]);
     s.hero(wr).cast(Ab::WINDRUN).until_completed();
     let behind = s.spawn_demo_melee_creep(kunkka, Team::Dire, arena_east(350));
@@ -429,7 +429,7 @@ fn admirals_rum_ignores_allies_lane_creeps_and_hp_removal() {
 #[test]
 fn admirals_rum_stays_ready_when_attacked_below_threshold_during_ghostship_rum() {
     let (mut s, [kunkka, axe]) = TestServer::arena([
-        rad(HeroId::KUNKKA, 6, &[(Ab::GHOSTSHIP, 1)]).disarmed(),
+        rad(HeroId::KUNKKA, 6, &[(Ab::GHOSTSHIP, 1)]).no_auto_attack(),
         Seat::dire(HeroId::AXE).east(110),
     ])
     .build();

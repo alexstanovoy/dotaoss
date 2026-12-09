@@ -271,8 +271,8 @@ fn snapfire_scatterblast_talent_pushes_only_point_blank_targets_to_the_boundary(
             .max_abilities()
             .talent(TalentSlot(4))
             .passive(),
-        axe_at(300).disarmed(),
-        sven_at(510).disarmed(),
+        axe_at(300).no_auto_attack(),
+        sven_at(510).no_auto_attack(),
     ]);
     s.hero(snap).root_self(10.s());
     let (origin, far0) = (s.view(snap).pos, s.view(sven).pos);

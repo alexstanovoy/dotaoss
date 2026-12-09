@@ -148,7 +148,10 @@ fn razor_plasma_field_ring_width_and_round_trip() {
 fn razor_eye_of_the_storm_includes_victim_hull_reach() {
     // Eye of the Storm includes victim hull radius (500 + 24 = 524u).
     let (mut s, [razor, edge, far]) = arena([
-        razor().level(18).learn(Ab::EYE_OF_THE_STORM, 3).disarmed(),
+        razor()
+            .level(18)
+            .learn(Ab::EYE_OF_THE_STORM, 3)
+            .no_auto_attack(),
         pudge(515).level(15),
         pudge(535).level(15),
     ]);
@@ -166,12 +169,15 @@ fn razor_static_link_drain_linger_break_immunity_talents_and_move_attack() {
             .learn(Ab::STATIC_LINK, 4)
             .talent("special_bonus_unique_razor")
             .talent("special_bonus_unique_razor_static_link_aspd"),
-        pudge(350).level(20).item("item_black_king_bar").disarmed(),
+        pudge(350)
+            .level(20)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
         Seat::dire(HeroId::ABADDON)
             .at(home_dx(450))
             .level(3)
             .learn(Ab::APHOTIC_SHIELD, 1)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.hero(foe).root_self(25.s());
 
@@ -232,7 +238,7 @@ fn razor_storm_surge_spell_target_attack_proc_break_l20_and_shard_in_storm() {
         razor()
             .level(20)
             .skills(&[(Ab::STORM_SURGE, 4), (Ab::EYE_OF_THE_STORM, 3)])
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::SVEN)
             .at(home_dx(350))
             .level(10)

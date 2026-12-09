@@ -115,7 +115,7 @@ fn battery_assault_periodic_damage_and_bkb_and_hookshot_pierces_bkb() {
 fn power_cogs_spawns_eight_cogs_shocks_outside_and_owner_kick_or_sink() {
     let (mut s, [cw, foe]) = arena([
         cw().level(7).learn(Ab::POWER_COGS, 4),
-        pudge(260).level(15).disarmed(),
+        pudge(260).level(15).no_auto_attack(),
     ]);
     let (hp0, mp0, pos0) = (s.view(foe).hp, s.view(foe).mana, s.view(foe).pos);
     s.hero(cw).cast(Ab::POWER_COGS).until_cast();
@@ -364,8 +364,8 @@ fn hookshot_stun_radius_and_rocket_flare_vision_widen_with_aoe_bonuses() {
             .level(18)
             .skills(&[(Ab::HOOKSHOT, 3), (Ab::ROCKET_FLARE, 4)])
             .item("item_gungir"),
-        Seat::dire(HeroId::AXE).east(600).disarmed(),
-        Seat::dire(HeroId::SVEN).offset(600, 220).disarmed(),
+        Seat::dire(HeroId::AXE).east(600).no_auto_attack(),
+        Seat::dire(HeroId::SVEN).offset(600, 220).no_auto_attack(),
     ])
     .with_fog()
     .build();
@@ -417,12 +417,12 @@ fn rattletrap_power_cogs_does_not_shock_bkb_target() {
         Seat::rad(HeroId::RATTLETRAP)
             .level(18)
             .learn(Ab::POWER_COGS, 4)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::AXE)
             .east(220)
             .level(15)
             .item("item_black_king_bar")
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .passive()
     .build();

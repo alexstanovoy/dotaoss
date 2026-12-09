@@ -383,9 +383,9 @@ fn soulbind_waits_for_second_target_clamps_and_rebinds_on_death() {
             .level(18)
             .learn(Ab::SOULBIND, 3)
             .passive(),
-        Seat::dire(HeroId::PUDGE).east(300).disarmed(),
-        Seat::dire(HeroId::LION).east(1500).disarmed(),
-        Seat::dire(HeroId::LION).east(1800).disarmed(),
+        Seat::dire(HeroId::PUDGE).east(300).no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1500).no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1800).no_auto_attack(),
     ])
     .build();
 

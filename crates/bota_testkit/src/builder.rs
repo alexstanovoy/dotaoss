@@ -225,6 +225,7 @@ enum SetupOp {
     Pools(u8, u8),
     Vitals(Option<i32>, Option<i32>),
     Neutral(u8, ItemId, Option<ItemId>, bool),
+    NoAutoAttack,
     Disarmed,
     Held,
 }
@@ -299,13 +300,16 @@ impl SeatSpec {
         vitals(hp: i32, mana: i32) => SetupOp::Vitals(Some(hp), Some(mana)),
         hp(hp: i32) => SetupOp::Vitals(Some(hp), None),
         mana(mana: i32) => SetupOp::Vitals(None, Some(mana)),
+        no_auto_attack() => SetupOp::NoAutoAttack,
         disarmed() => SetupOp::Disarmed,
         held() => SetupOp::Held,
     );
 
+    /// Suppresses idle/hold auto-attack acquisition and stops the hero without applying fake
+    /// `StatusFlags::DISARMED`. Explicit `attack()` orders, taunts, and duels still attack.
     #[must_use]
     pub fn passive(self) -> Self {
-        self.disarmed().held()
+        self.no_auto_attack().held()
     }
 
     #[must_use]
@@ -384,6 +388,11 @@ impl SeatSpec {
     pub(crate) fn is_held(&self) -> bool {
         self.setup.iter().any(|op| matches!(op, SetupOp::Held))
     }
+    pub(crate) fn is_no_auto_attack(&self) -> bool {
+        self.setup
+            .iter()
+            .any(|op| matches!(op, SetupOp::NoAutoAttack))
+    }
     pub(crate) fn is_disarmed(&self) -> bool {
         self.setup.iter().any(|op| matches!(op, SetupOp::Disarmed))
     }
@@ -429,6 +438,7 @@ pub struct ScenarioBuilder {
     time_of_day: Option<bool>,
     facing_each_other: bool,
     passive_all: bool,
+    no_auto_attack_all: bool,
     expected_dota_bug: Option<DotaBugRef>,
 }
 
@@ -499,6 +509,7 @@ impl ScenarioBuilder {
             time_of_day: None,
             facing_each_other: false,
             passive_all: false,
+            no_auto_attack_all: false,
             expected_dota_bug: None,
         }
     }
@@ -545,6 +556,7 @@ impl ScenarioBuilder {
             day => time_of_day = Some(false),
             facing_each_other => facing_each_other = true,
             passive => passive_all = true,
+            no_auto_attack => no_auto_attack_all = true,
         ],
     );
 
@@ -601,6 +613,7 @@ impl ScenarioBuilder {
                 (self.time_of_day.is_some(), "day/night"),
                 (self.facing_each_other, "facing_each_other"),
                 (self.passive_all, "passive"),
+                (self.no_auto_attack_all, "no_auto_attack"),
                 (seats.iter().any(|s| s.pos.is_some()), "SeatSpec::at"),
                 (
                     seats.iter().any(|s| !s.setup.is_empty()),
@@ -696,6 +709,11 @@ impl ScenarioBuilder {
             self.recorded,
             self.spectator,
         );
+        for (i, spec) in seats.iter().enumerate() {
+            if spec.is_no_auto_attack() || self.passive_all || self.no_auto_attack_all {
+                server.set_seat_no_auto_attack(handles[i], true);
+            }
+        }
 
         let pending_recorder = crate::vscript::export_dir().map(|dir| {
             crate::vscript::recorder::ScenarioRecorder::new(
@@ -771,6 +789,7 @@ impl ScenarioBuilder {
                         SetupOp::Pools(hp, mp) => cmd.set_pools(hp, mp),
                         SetupOp::Vitals(hp, mp) => cmd.set_vitals(hp, mp),
                         SetupOp::Neutral(t, a, e, c) => cmd.equip_neutral(t, a, e, c),
+                        SetupOp::NoAutoAttack => cmd,
                         SetupOp::Disarmed => cmd.control(h, ControlKind::Disarm, 600.s()),
                         SetupOp::Held => cmd.hold(),
                     };
@@ -799,10 +818,7 @@ impl ScenarioBuilder {
             }
             if self.passive_all {
                 for &h in &handles {
-                    server
-                        .hero(h)
-                        .control(h, ControlKind::Disarm, 600.s())
-                        .hold();
+                    server.hero(h).hold();
                     flush(&mut server, h.index());
                 }
             }
@@ -854,6 +870,7 @@ impl ScenarioBuilder {
                 &has_scepter,
                 &attr_bonus,
                 self.passive_all,
+                self.no_auto_attack_all,
             );
             if let Some(bug) = self.expected_dota_bug {
                 rec.set_expected_dota_bug(bug);
@@ -905,6 +922,7 @@ impl<const N: usize> SeatedBuilder<N> {
         day(),
         facing_each_other(),
         passive(),
+        no_auto_attack(),
     );
 
     #[must_use]

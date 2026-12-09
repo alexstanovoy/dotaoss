@@ -92,7 +92,7 @@ fn illusory_orb_vector_bend_alt_cast_straight_root_lock_and_ethereal_jaunt() {
             .level(10)
             .learn(Ab::ILLUSORY_ORB, 4)
             .talent("special_bonus_unique_puck_orb_damage"),
-        pudge(350).disarmed(),
+        pudge(350).no_auto_attack(),
     ]);
     let aim = arena_east(800);
     let m = s.checkpoint();
@@ -171,7 +171,7 @@ fn waning_rift_blink_damage_silence_bkb_and_talents() {
 fn phase_shift_banish_cancel_and_shard_instant_and_attack_bonus() {
     let (mut s, [puck, foe, far]) = arena([
         puck().level(7).learn(Ab::PHASE_SHIFT, 4).shard(),
-        pudge(400).disarmed(),
+        pudge(400).no_auto_attack(),
         Seat::dire(HeroId::SVEN).east(800),
     ]);
 

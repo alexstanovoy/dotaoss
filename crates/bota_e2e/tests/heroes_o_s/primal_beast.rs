@@ -28,7 +28,7 @@ fn colossal_innate_grants_slow_resist_and_respects_break() {
             .east(300)
             .level(7)
             .learn(Ab::VENOMOUS_GALE, 4)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.wait_effect(pb, Ef::COLOSSAL);
     let base_ms = s.view(pb).move_speed;
@@ -45,7 +45,7 @@ fn onslaught_windup_release_rush_and_trample_combo() {
     let (mut s, [pb, foe]) = arena([
         pb().level(15)
             .skills(&[(Ab::ONSLAUGHT, 4), (Ab::TRAMPLE, 4)]),
-        pudge(450).level(15).disarmed(),
+        pudge(450).level(15).no_auto_attack(),
     ]);
     let (start_x, hp0) = (s.view(pb).pos.x, s.view(foe).hp);
     s.hero(pb)
@@ -87,7 +87,10 @@ fn onslaught_knocks_ally_back_without_damage_or_stun() {
 fn onslaught_does_not_displace_bkb_enemy() {
     let (mut s, [pb, foe]) = arena([
         pb().level(15).learn(Ab::ONSLAUGHT, 4),
-        pudge(450).level(15).item("item_black_king_bar").disarmed(),
+        pudge(450)
+            .level(15)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
     ]);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     let foe_pos0 = s.view(foe).pos;
@@ -108,7 +111,10 @@ fn trample_hits_bkb_mr_talent_ignores_blink_jump_and_respects_break() {
             .talent("special_bonus_unique_primal_beast_trample_magic_resist")
             .talent("special_bonus_unique_primal_beast_colossal_trample")
             .item(ItemId::BLINK_DAGGER),
-        pudge(120).level(15).item("item_black_king_bar").disarmed(),
+        pudge(120)
+            .level(15)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
     ]);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
 
@@ -157,7 +163,7 @@ fn uproar_stacks_roar_buffs_l20_dispel_scepter_bkb_and_damage_sources() {
             .talent("special_bonus_unique_primal_beast_uproar_armor")
             .talent("special_bonus_unique_primal_beast_roar_dispells")
             .scepter()
-            .disarmed(),
+            .no_auto_attack(),
         Seat::rad(HeroId::ORACLE)
             .east(-200)
             .level(7)
@@ -167,7 +173,7 @@ fn uproar_stacks_roar_buffs_l20_dispel_scepter_bkb_and_damage_sources() {
             .level(15)
             .learn(Ab::VOID, 4)
             .item("item_black_king_bar")
-            .disarmed(),
+            .no_auto_attack(),
     ]);
 
     // Allied hero spell damage + enemy hits build 3 Uproar stacks.
@@ -207,7 +213,7 @@ fn rock_throw_shard_min_range_damage_stun_and_pulverize_bkb_lotus_reset() {
             .level(15)
             .item("item_black_king_bar")
             .item(ItemId::LOTUS_ORB)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
 
     // Shard Rock Throw rejects < 550u min range, lands at 700u with Physical damage + stun.
@@ -342,7 +348,7 @@ fn primal_beast_l25_colossal_trample_talent_misimplemented() {
             Seat::dire(HeroId::SVEN)
                 .east(120)
                 .item(ItemId::DIFFUSAL_BLADE)
-                .disarmed(),
+                .no_auto_attack(),
         ]);
         s.hero(sven).root_self(10.s());
         let mark = s.checkpoint();
@@ -378,7 +384,7 @@ fn primal_beast_l25_colossal_trample_talent_misimplemented() {
 fn primal_beast_rock_throw_grants_no_uproar_stacks() {
     let (mut s, [pb, sven]) = arena([
         pb().level(6).learn(Ab::UPROAR, 1).shard(),
-        Seat::dire(HeroId::SVEN).east(650).disarmed(),
+        Seat::dire(HeroId::SVEN).east(650).no_auto_attack(),
     ]);
     s.hero(sven).root_self(10.s());
     assert_eq!(s.view(pb).effect_stacks(Ef::UPROAR_STACKS).unwrap_or(0), 0);
@@ -470,7 +476,7 @@ fn primal_beast_onslaught_sets_disarmed_and_phased() {
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(18)
             .learn(Ab::ONSLAUGHT, 4),
-        Seat::dire(HeroId::AXE).east(600).level(15).disarmed(),
+        Seat::dire(HeroId::AXE).east(600).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

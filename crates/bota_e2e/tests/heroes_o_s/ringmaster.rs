@@ -109,12 +109,12 @@ fn escape_act_untargetability_mr_leash_scepter_explosion_and_reset_release() {
             .skills(&[(Ab::ESCAPE_ACT, 4), (Ab::IMPALEMENT_ARTS, 4)])
             .scepter()
             .talent("special_bonus_unique_ringmaster_the_box_strong_dispel_and_flying")
-            .disarmed(),
+            .no_auto_attack(),
         pudge(200).level(15).learn(Ab::DISMEMBER, 1),
         Seat::rad(HeroId::PUDGE)
             .at(home_dx(150))
             .level(15)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.hero(rm)
         .try_cast_on(Ab::ESCAPE_ACT, foe)
@@ -409,7 +409,7 @@ fn ringmaster_wheel_mesmerize_sets_phased_not_taunted() {
             .at(origin)
             .level(18)
             .learn(Ab::WHEEL_OF_WONDER, 3)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::AXE).at(axe_pos).level(15),
     ])
     .passive()

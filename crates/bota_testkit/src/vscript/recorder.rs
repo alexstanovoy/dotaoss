@@ -196,6 +196,7 @@ impl ScenarioRecorder {
         has_scepter: &[bool],
         attr_bonus: &[u8],
         passive_all: bool,
+        no_auto_attack_all: bool,
     ) {
         self.base_tick = current_tick;
         self.last_tick = current_tick;
@@ -231,7 +232,8 @@ impl ScenarioRecorder {
             h.scepter = has_scepter.get(i).copied().unwrap_or(false);
             h.attribute_bonus = attr_bonus.get(i).copied().unwrap_or(0);
             h.held = spec.is_held() || passive_all;
-            h.disarmed = spec.is_disarmed() || passive_all;
+            h.no_auto_attack = spec.is_no_auto_attack() || passive_all || no_auto_attack_all;
+            h.disarmed = spec.is_disarmed();
             h.talents = spec
                 .talent_slots()
                 .into_iter()

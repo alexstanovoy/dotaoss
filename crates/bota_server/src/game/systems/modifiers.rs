@@ -1210,14 +1210,19 @@ impl World {
         self.wears_state(entity, ModifierKind::fears)
     }
 
+    /// Whether this entity's seat explicitly suppresses idle/hold auto-attack acquisition
+    /// (created dummy hero or test-harness `no_auto_attack`).
+    pub fn seat_auto_attack_disabled(&self, entity: Entity) -> bool {
+        self.seats
+            .iter()
+            .any(|seat| (seat.created || seat.no_auto_attack) && seat.unit == Some(entity))
+    }
+
     /// Whether an entity wears what keeps it from taking anybody on of its
     /// own accord ([`ModifierKind::disables_auto_attack`]).
     pub fn auto_attack_disabled(&self, entity: Entity) -> bool {
         self.demo_shared.contains(entity)
-            || self
-                .seats
-                .iter()
-                .any(|seat| seat.created && seat.unit == Some(entity))
+            || self.seat_auto_attack_disabled(entity)
             || self
                 .modifiers
                 .get(entity)

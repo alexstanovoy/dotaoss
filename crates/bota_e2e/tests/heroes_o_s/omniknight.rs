@@ -66,7 +66,10 @@ fn omniknight_l1_stats_match_742_replays() {
 fn purification_friendly_only_bkb_pure_damage_shard_recast_and_talents() {
     let (mut s, [omni, foe]) = arena([
         omni().level(25).learn(Ab::PURIFICATION, 4).shard(),
-        pudge(180).level(10).item("item_black_king_bar").disarmed(),
+        pudge(180)
+            .level(10)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
     ]);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     s.hero(omni)
@@ -183,7 +186,7 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
             .talent("special_bonus_unique_omniknight_3")
             .talent("special_bonus_unique_omniknight_4")
             .pools(50, 100),
-        pudge(150).level(15).disarmed(),
+        pudge(150).level(15).no_auto_attack(),
     ]);
 
     let mark = s.checkpoint();
@@ -340,7 +343,7 @@ fn hammer_of_purity_misses_on_evasion() {
             .east(150)
             .level(7)
             .learn(Ab::WINDRUN, 4)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.hero(wr).cast(Ab::WINDRUN).until_cast();
     assert_no_dmg_by(&mut s, omni, wr, Ab::HAMMER_OF_PURITY, |s| {
@@ -358,7 +361,7 @@ fn hammer_of_purity_scales_only_white_damage() {
         if rapier {
             spec = spec.item(ItemId::RAPIER);
         }
-        let (mut s, [o, f]) = arena([spec, pudge(150).level(15).disarmed()]);
+        let (mut s, [o, f]) = arena([spec, pudge(150).level(15).no_auto_attack()]);
         s.hero(o)
             .cast_on(Ab::HAMMER_OF_PURITY, f)
             .capture_hit()
@@ -412,7 +415,7 @@ fn hammer_of_purity_universal_hero_ability_draft() {
 fn hammer_of_purity_healing_includes_the_physical_attack_against_a_hero() {
     let (mut s, [omni, axe]) = arena([
         omni().learn(Ab::HAMMER_OF_PURITY, 1).pools(20, 100),
-        Seat::dire(HeroId::AXE).east(180).disarmed(),
+        Seat::dire(HeroId::AXE).east(180).no_auto_attack(),
     ]);
     let ov = s.view(omni);
     assert_eq!((ov.attack_damage_min, ov.attack_damage_max), (53, 63));

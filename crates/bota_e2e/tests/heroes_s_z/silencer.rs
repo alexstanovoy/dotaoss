@@ -373,7 +373,7 @@ fn scepter_curse_expires_with_global_silence_and_overlap_only_ticks_once_in_eith
 #[test]
 fn last_word_triggers_when_dismember_finishes() {
     let (mut s, [sil, foe]) = arena_facing([
-        me().level(7).learn(Ab::LAST_WORD, 1).disarmed(),
+        me().level(7).learn(Ab::LAST_WORD, 1).no_auto_attack(),
         pudge_at(120).level(6).learn(Ab::DISMEMBER, 1),
     ]);
     s.hero(sil)

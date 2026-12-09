@@ -501,8 +501,8 @@ fn legion_commander_duel_status_flags_caster_and_target() {
         Seat::rad(HeroId::LEGION_COMMANDER)
             .level(18)
             .learn(Ab::DUEL, 3)
-            .disarmed(),
-        Seat::dire(HeroId::AXE).east(180).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(180).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

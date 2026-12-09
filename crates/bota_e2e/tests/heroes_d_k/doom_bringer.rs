@@ -84,12 +84,12 @@ fn devour_consumes_neutral_steals_ability_respects_alt_cast_and_pays_bonus_gold(
 #[test]
 fn devour_shard_widens_and_amplifies_only_the_stolen_spell() {
     let measure = |with_shard: bool| -> (i32, i32) {
-        // Foe at 260u: inside War Stomp (250 + 24 hull = 274u) and Scorched Earth (600u).
+        // Foe at 240u: inside War Stomp (250u radius) and Scorched Earth (600u).
         let (mut s, [doom, foe]) = doom_duel(
             7,
             &[(Ab::DEVOUR, 4), (Ab::SCORCHED_EARTH, 4), (Ab::DOOM, 1)],
             HeroId::PUDGE,
-            260,
+            240,
         );
         if with_shard {
             s.hero(doom).shard();
@@ -396,12 +396,12 @@ fn a_doomed_hero_may_be_denied_strictly_below_a_quarter_of_its_health_while_doom
         Seat::rad(HeroId::DOOM_BRINGER)
             .level(18)
             .learn(Ab::DOOM, 1)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::PUDGE)
             .level(18)
             .east(300)
             .pools(24, 100)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::SVEN).east(380),
     ])
     .build();

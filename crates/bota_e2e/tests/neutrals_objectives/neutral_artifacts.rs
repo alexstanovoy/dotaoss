@@ -1869,7 +1869,7 @@ fn psychic_headband_breaks_slark_pounce_leash() {
         Seat::rad(HeroId::LINA)
             .east(-200)
             .neutral(2, "item_psychic_headband", None),
-        Seat::rad(HeroId::AXE).disarmed(),
+        Seat::rad(HeroId::AXE).no_auto_attack(),
         Seat::dire(HeroId::SLARK)
             .east(220)
             .learn(AbilityId::POUNCE, 1)
@@ -2304,7 +2304,7 @@ fn vile_phial_toxic_tincture_scales_heal_reduction_by_illusion_potency() {
         Seat::dire(HeroId::AXE)
             .east(150)
             .items(["item_mekansm", "item_heart"])
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .seed(7)
     .build();

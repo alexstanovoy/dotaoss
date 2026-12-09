@@ -482,8 +482,8 @@ fn dawnbreaker_solar_guardian_casts_around_self_without_ally() {
         Seat::rad(HeroId::DAWNBREAKER)
             .level(18)
             .learn(Ab::SOLAR_GUARDIAN, 3)
-            .disarmed(),
-        Seat::dire(HeroId::AXE).east(220).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(220).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

@@ -720,7 +720,7 @@ fn hoodwink_sharpshooter_sets_disarmed_phased_not_rooted() {
         Seat::rad(HeroId::HOODWINK)
             .level(18)
             .learn(Ab::HOODWINK_SHARPSHOOTER, 3),
-        Seat::dire(HeroId::AXE).east(500).disarmed(),
+        Seat::dire(HeroId::AXE).east(500).no_auto_attack(),
     ])
     .passive()
     .build();

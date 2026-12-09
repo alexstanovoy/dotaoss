@@ -494,6 +494,16 @@ impl LocalMatch {
         self.seats.len()
     }
 
+    /// Enables or disables idle/hold auto-attack suppression for `seat`'s hero without
+    /// applying `ModifierKind::Disarmed`. Explicit attack orders, taunts, and duels still attack.
+    pub fn set_seat_no_auto_attack(&mut self, seat: usize, disabled: bool) {
+        if let Some(slot) = self.seats.get(seat).copied()
+            && let Some(held) = self.world.seats.iter_mut().find(|s| s.slot == slot)
+        {
+            held.no_auto_attack = disabled;
+        }
+    }
+
     /// The tick the world stands on.
     pub fn tick(&self) -> u32 {
         self.world.tick
@@ -965,6 +975,117 @@ mod tests {
                 ReplayRecord::Msg(ServerMsg::Snapshot { view }) if view.tick == game.tick()
             ),
             "the facts of a tick come right before its snapshot"
+        );
+    }
+
+    #[test]
+    fn seat_no_auto_attack_suppresses_idle_and_hold_without_disarm_and_allows_explicit_attack() {
+        use bota_proto::{Cheat, HeroId, Pick, StatusFlags, Target, Vec2};
+
+        let picks = vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::SVEN,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::SNIPER,
+            },
+        ];
+        let cfg = MatchConfig {
+            map: bota_core::DOTA_ID,
+            cheats: true,
+            picks,
+            ..crate::game::tests::support::config_on(bota_core::DOTA_ID)
+        };
+        let (mut game, _) = LocalMatch::new(&cfg, &[]).expect("local match");
+        let default_hash = game.world().hash();
+        let (fresh, _) = LocalMatch::new(&cfg, &[]).expect("fresh match");
+        assert_eq!(default_hash, fresh.world().hash());
+
+        game.set_seat_no_auto_attack(0, true);
+        game.set_seat_no_auto_attack(1, true);
+        assert_ne!(
+            game.world().hash(),
+            default_hash,
+            "no_auto_attack=true enters world state hash"
+        );
+
+        let p0 = Vec2::from_ints(8000, 5000);
+        let p1 = Vec2::from_ints(8150, 5000);
+        let tp = |seq: u32, seen: u32, at: Vec2| OutgoingOrder {
+            seq,
+            unit: None,
+            order: Order::Cheat {
+                cheat: Cheat::Teleport { at },
+            },
+            seen,
+            queue: false,
+        };
+        let seen = game.tick();
+        game.step(&[&[tp(1, seen, p0)], &[tp(1, seen, p1)]])
+            .expect("teleport");
+        let hold = |seq: u32, seen: u32| OutgoingOrder {
+            seq,
+            unit: None,
+            order: Order::Attack {
+                target: Target::None,
+            },
+            seen,
+            queue: false,
+        };
+        let seen = game.tick();
+        game.step(&[&[hold(2, seen)], &[hold(2, seen)]])
+            .expect("hold");
+
+        let h0 = game.hero_of(0).expect("sven");
+        let h1 = game.hero_of(1).expect("sniper");
+        let hp0 = game.world().health.get(h0).expect("hp0").hp;
+        let hp1 = game.world().health.get(h1).expect("hp1").hp;
+
+        // 60 ticks (2s) adjacent on Hold: zero auto-attacks and NOT disarmed.
+        for _ in 0..60 {
+            game.step(&[&[], &[]]).expect("idle step");
+        }
+        assert_eq!(game.world().health.get(h0).expect("hp0").hp, hp0);
+        assert_eq!(game.world().health.get(h1).expect("hp1").hp, hp1);
+        let full = game.world().view_full();
+        for u in full.units.iter().filter(|u| u.hero.is_some()) {
+            assert_eq!(
+                u.statuses.bits & StatusFlags::DISARMED,
+                0,
+                "no_auto_attack must not set StatusFlags::DISARMED"
+            );
+        }
+
+        // Explicit attack order still attacks and deals damage.
+        let sniper_handle = game.handle_of(0, h1).expect("sniper handle");
+        let seen = game.tick();
+        let atk = OutgoingOrder {
+            seq: 3,
+            unit: None,
+            order: Order::Attack {
+                target: Target::Unit(sniper_handle),
+            },
+            seen,
+            queue: false,
+        };
+        game.step(&[&[atk], &[]]).expect("explicit attack");
+        let mut dealt = false;
+        for _ in 0..45 {
+            game.step(&[&[], &[]]).expect("attack step");
+            if game.world().health.get(h1).expect("hp1").hp < hp1 {
+                dealt = true;
+                break;
+            }
+        }
+        assert!(dealt, "explicit Order::Attack must still land damage");
+        assert_eq!(
+            game.world().health.get(h0).expect("hp0").hp,
+            hp0,
+            "passive Sniper must not auto-retaliate"
         );
     }
 

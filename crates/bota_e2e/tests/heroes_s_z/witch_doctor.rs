@@ -619,11 +619,11 @@ fn witch_doctor_death_ward_initial_shot_cadence() {
         Seat::rad(Hero::WITCH_DOCTOR)
             .level(18)
             .learn(Ab::DEATH_WARD, 1)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(Hero::CRYSTAL_MAIDEN)
             .east(350)
             .level(15)
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .passive()
     .build();

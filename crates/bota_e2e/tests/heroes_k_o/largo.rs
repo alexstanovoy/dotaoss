@@ -238,7 +238,7 @@ fn amphibian_rhapsody_stance_songs_groovin_scepter_and_reset() {
             .scepter()
             .talent(TalentSlot(4)),
         Seat::rad(HeroId::PUDGE).east(120),
-        Seat::dire(HeroId::PUDGE).east(250).disarmed(),
+        Seat::dire(HeroId::PUDGE).east(250).no_auto_attack(),
     ])
     .build();
 

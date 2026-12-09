@@ -207,7 +207,7 @@ fn reactive_armor_stacks_on_hits_and_evaded_misses() {
         ts().level(10)
             .learn(Ab::REACTIVE_ARMOR, 4)
             .item(ItemId::BUTTERFLY)
-            .disarmed(),
+            .no_auto_attack(),
         pudge(150).level(18),
     ]);
     s.hero(ts)

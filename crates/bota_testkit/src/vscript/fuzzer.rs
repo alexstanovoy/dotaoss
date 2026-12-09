@@ -583,8 +583,9 @@ fn make_hero(
     let mut h = HeroSetupIr::new(id, team, hero_key, pos);
     h.level = level;
     h.facing_deg = Some(facing_deg);
+    h.no_auto_attack = true;
     h.held = true;
-    h.disarmed = true;
+    h.disarmed = false;
     h
 }
 
@@ -2656,6 +2657,7 @@ fn push_actor_assertions(cp: &mut CheckpointIr, p: &ActorProps, aid: &mut u32) {
         StatusFlagKind::Rooted,
         StatusFlagKind::Muted,
         StatusFlagKind::Hexed,
+        StatusFlagKind::Disarmed,
         StatusFlagKind::DebuffImmune,
         StatusFlagKind::Ethereal,
         StatusFlagKind::Invulnerable,

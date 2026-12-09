@@ -82,6 +82,9 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
         if let Some(mana) = h.mana {
             spec = spec.mana(mana);
         }
+        if h.no_auto_attack {
+            spec = spec.no_auto_attack();
+        }
         if h.disarmed {
             spec = spec.disarmed();
         }

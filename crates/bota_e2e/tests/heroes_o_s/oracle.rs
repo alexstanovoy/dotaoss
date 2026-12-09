@@ -81,7 +81,7 @@ fn fortunes_end_channels_roots_dispels_enemy_buffs_and_allied_debuffs() {
             .level(10)
             .learn(Ab::VOID, 4)
             .item(ItemId::PHASE_BOOTS)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.hero(foe).use_item(ItemId::PHASE_BOOTS).until_cast();
     s.hero(foe).cast_on(Ab::VOID, oracle).until_cast();
@@ -119,7 +119,7 @@ fn fortunes_end_linkens_and_l25r_constant_purge() {
         Seat::dire(HeroId::PUDGE)
             .east(400)
             .items([ItemId::LINKENS_SPHERE, ItemId::PHASE_BOOTS])
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.hero(oracle).cast_on(Ab::FORTUNES_END, foe).until_cast();
     s.wait_until(4.5.s(), "Linken's spends spell block", |s| {
@@ -163,7 +163,10 @@ fn purifying_flames_non_lethal_on_ally_heals_and_l15l_enemy_amp() {
             .level(15)
             .learn(Ab::PURIFYING_FLAMES, 4),
         Seat::rad(HeroId::SVEN).east(200).pools(10, 100),
-        Seat::dire(HeroId::PUDGE).east(400).level(15).disarmed(),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .level(15)
+            .no_auto_attack(),
     ]);
     let low_hp = s.view(ally).hp;
     s.hero(oracle)
@@ -203,7 +206,7 @@ fn rain_of_destiny_shard_heals_allies_damages_enemies_and_shifts_heal_amp() {
             .level(10)
             .item("item_mekansm")
             .pools(60, 100)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     let (oracle_hp0, foe_hp0) = (s.view(oracle).hp, s.view(foe).hp);
     s.hero(oracle)
@@ -391,7 +394,7 @@ fn false_promise_delayed_allied_purifying_flames_non_lethal() {
         Seat::dire(HeroId::PUDGE)
             .east(400)
             .item("item_nullifier")
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     let hp_low = s.view(ally).hp;
     s.hero(oracle).cast_on(Ab::FALSE_PROMISE, ally).until_cast();
@@ -415,7 +418,7 @@ fn false_promise_ice_blast_blocks_banked_healing() {
             .east(400)
             .level(6)
             .learn(Ab::ICE_BLAST, 1)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     let hp_before = s.view(oracle).hp;
     s.hero(oracle)
@@ -447,7 +450,7 @@ fn reapers_scythe_during_borrowed_time_banks_promise_healing_and_keeps_aeon_read
             .east(400)
             .level(6)
             .learn(Ab::REAPERS_SCYTHE, 1)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.hero(oracle)
         .cast_on(Ab::FALSE_PROMISE, abaddon)
@@ -472,7 +475,7 @@ fn fortunes_end_dispels_cyclone_in_aoe_and_rejects_direct_target() {
         Seat::dire(HeroId::PUDGE)
             .east(150)
             .item(ItemId::CYCLONE)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
     s.hero(foe).use_item_on(ItemId::CYCLONE, foe).until_cast();
     s.expect_status(foe, StatusFlags::INVULNERABLE);

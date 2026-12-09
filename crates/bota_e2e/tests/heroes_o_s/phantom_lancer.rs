@@ -50,7 +50,7 @@ fn illusory_armaments_snapshots_attack_damage_for_three_or_five_seconds() {
         if talent {
             spec = spec.talent("special_bonus_unique_phantom_lancer_illusory_armaments_duration");
         }
-        let (mut s, [pl, foe]) = arena([spec, pudge(450).level(15).disarmed()]);
+        let (mut s, [pl, foe]) = arena([spec, pudge(450).level(15).no_auto_attack()]);
         s.hero(pl).cast_on(Ab::SPIRIT_LANCE, foe).until_hit();
         let ill = s.require_unit(pl, |u| {
             u.is_illusion && u.hero == Some(HeroId::PHANTOM_LANCER)
@@ -172,7 +172,7 @@ fn doppelganger_dispels_banishes_spawns_two_illusions_extends_ungathered_and_cle
             .east(350)
             .level(10)
             .learn(Ab::VOID, 4)
-            .disarmed(),
+            .no_auto_attack(),
     ]);
 
     s.hero(pl).cast_on(Ab::SPIRIT_LANCE, foe).until_hit();
@@ -311,7 +311,7 @@ fn juxtapose_procs_respect_illusion_cap() {
         pl().level(18)
             .learn(Ab::JUXTAPOSE, 1)
             .items(["item_moon_shard"; 2]),
-        pudge(150).level(25).disarmed(),
+        pudge(150).level(25).no_auto_attack(),
     ])
     .immortal_heroes(true)
     .build();
@@ -330,7 +330,7 @@ fn juxtapose_shard_invis_decoy_and_breaks_on_spell_or_attack() {
     let (mut s, [pl, foe]) = arena([
         pl().level(6)
             .skills(&[(Ab::SPIRIT_LANCE, 1), (Ab::JUXTAPOSE, 1)]),
-        pudge(150).disarmed(),
+        pudge(150).no_auto_attack(),
     ]);
     s.hero(pl).try_cast(Ab::JUXTAPOSE).expect_any_rejected();
 
@@ -365,7 +365,7 @@ fn spirit_lance_l20_illusion_copies_scale_by_each_illusions_outgoing_share() {
         pl().level(20)
             .skills(&[(Ab::SPIRIT_LANCE, 4), (Ab::DOPPELGANGER, 4)])
             .talent("special_bonus_unique_phantom_lancer_illusion_lances"),
-        pudge(500).level(15).disarmed(),
+        pudge(500).level(15).no_auto_attack(),
     ]);
     s.hero(pl)
         .cast_on(Ab::DOPPELGANGER, ARENA_WEST)

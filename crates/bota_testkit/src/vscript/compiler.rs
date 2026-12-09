@@ -640,6 +640,16 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
 
     // Arena setup (vision, time of day, heroes, units, trees).
     let _ = writeln!(out, "  local setup_ok, setup_err = pcall(function()");
+    if scenario.setup.heroes.iter().any(|h| h.no_auto_attack) {
+        let _ = writeln!(
+            out,
+            "    Convars:SetInt(\"dota_player_units_auto_attack_mode\", 0)"
+        );
+        let _ = writeln!(
+            out,
+            "    Convars:SetInt(\"dota_player_units_auto_attack_after_spell\", 0)"
+        );
+    }
     if scenario.setup.all_vision {
         let dur_secs = (scenario.total_ticks() / 30).max(1) + 30;
         let r = options.vision_radius;
@@ -1016,6 +1026,9 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, comments: bool) {
         out,
         "      if u.CalculateStatBonus then u:CalculateStatBonus(true) end"
     );
+    if h.held {
+        let _ = writeln!(out, "      u:Hold()");
+    }
     if let Some(deg) = h.facing_deg {
         let (fx, fy) = deg_to_forward_xy(deg);
         let _ = writeln!(out, "      u:SetForwardVector(Vector({fx:.5}, {fy:.5}, 0))");
@@ -1046,9 +1059,6 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, comments: bool) {
             out,
             "      u:SetMana(math.max(0, math.min({mp}, u:GetMaxMana())))"
         );
-    }
-    if h.held && h.facing_deg.is_none() {
-        let _ = writeln!(out, "      u:Hold()");
     }
     let _ = writeln!(out, "    end");
 }

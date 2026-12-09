@@ -313,6 +313,11 @@ impl World {
                     self.target.remove(entity);
                     continue;
                 }
+                // A seat with auto-attack suppressed stays quiet on Hold as well.
+                Some(UnitOrder::Hold) if self.seat_auto_attack_disabled(entity) => {
+                    self.target.remove(entity);
+                    continue;
+                }
                 _ => {}
             }
             match self.chosen_target(entity, demoted, &candidates) {

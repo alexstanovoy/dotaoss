@@ -430,7 +430,7 @@ fn ancient_apparition_ice_blast_credits_ally_who_crosses_shatter_threshold() {
         Seat::rad(HeroId::ANCIENT_APPARITION)
             .level(18)
             .max_abilities()
-            .disarmed()
+            .no_auto_attack()
             .refresh(),
         Seat::rad(HeroId::LINA)
             .offset(75, 150)
@@ -546,8 +546,8 @@ fn ancient_apparition_ice_vortex_pulses_at_1s_intervals() {
         Seat::rad(HeroId::ANCIENT_APPARITION)
             .level(18)
             .learn(Ab::ICE_VORTEX, 4)
-            .disarmed(),
-        Seat::dire(HeroId::AXE).east(240).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(240).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

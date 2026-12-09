@@ -860,7 +860,9 @@ fn veil_of_discord_applies_spell_weakness_to_cycloned_enemies() {
 #[allow(clippy::float_arithmetic)]
 fn crimson_guard_active_does_not_apply_ranged_hero_penalty_to_towers() {
     let (mut s, [axe, sven]) = TestServer::arena([
-        Seat::rad(HeroId::AXE).item("item_crimson_guard").disarmed(),
+        Seat::rad(HeroId::AXE)
+            .item("item_crimson_guard")
+            .no_auto_attack(),
         Seat::dire(HeroId::SVEN).item("item_relic"),
     ])
     .immortal_structures(false)
@@ -908,7 +910,7 @@ fn item_nullifier_allied_forced_movement_reduction_misses_hero_abilities() {
             Seat::dire(HeroId::AXE)
                 .east(450)
                 .item("item_nullifier")
-                .disarmed(),
+                .no_auto_attack(),
         ])
         .build();
         s.hero(axe).root_self(10.s());
@@ -1135,6 +1137,7 @@ fn bloodstone_bloodpact_loses_spell_lifesteal_when_moved_to_backpack() {
                 .pools(40, 100),
             Seat::dire(HeroId::AXE).east(250).level(19).max_abilities(),
         ])
+        .facing_each_other()
         .passive()
         .build();
         s.hero(lina)

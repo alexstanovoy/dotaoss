@@ -20,6 +20,7 @@ fn sf_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [
             .facing(arena_east(dx.max(450))),
         Seat::dire(foe).east(dx),
     ])
+    .facing_each_other()
     .passive()
     .build()
 }

@@ -467,8 +467,8 @@ fn windrunner_tailwind_grants_on_powershot_release_not_channel_start() {
         Seat::rad(Hero::WINDRUNNER)
             .level(18)
             .learn(Ab::POWERSHOT, 4)
-            .disarmed(),
-        Seat::dire(Hero::AXE).east(600).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(Hero::AXE).east(600).level(15).no_auto_attack(),
     ])
     .passive()
     .build();
@@ -491,8 +491,8 @@ fn windrunner_windrun_does_not_set_phased() {
         Seat::rad(Hero::WINDRUNNER)
             .level(15)
             .learn(Ab::WINDRUN, 4)
-            .disarmed(),
-        Seat::dire(Hero::AXE).east(500).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(Hero::AXE).east(500).no_auto_attack(),
     ])
     .passive()
     .build();

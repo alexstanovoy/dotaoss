@@ -17,7 +17,7 @@ fn lich_p(lvl: u8, skills: &[(Ab, u8)], dx: i32) -> (TestServer, [SeatHandle; 2]
 
 fn spawn_ice_spire(ab: Ab) -> (TestServer, SeatHandle, SeatHandle, UnitHandle) {
     let (mut s, [lich, drow]) = TestServer::arena([
-        rad(HeroId::LICH, 6, &[(ab, 1)]).shard().disarmed(),
+        rad(HeroId::LICH, 6, &[(ab, 1)]).shard().no_auto_attack(),
         Seat::dire(HeroId::DROW_RANGER).east(540),
     ])
     .build();
@@ -147,7 +147,7 @@ fn frost_blast_primary_and_aoe_damage_slow_and_l10_l15_talents() {
 #[test]
 fn frost_shield_attack_reduction_pulses_and_l10_l20_l25_talents() {
     let (mut s, [lich, foe]) = arena_facing([
-        rad(HeroId::LICH, 25, &[(Ab::FROST_SHIELD, 4)]).disarmed(),
+        rad(HeroId::LICH, 25, &[(Ab::FROST_SHIELD, 4)]).no_auto_attack(),
         Seat::dire(HeroId::PUDGE).east(120).item("item_relic"),
     ]);
     let unshielded = hit_dmg(&mut s, lich, foe, lich);

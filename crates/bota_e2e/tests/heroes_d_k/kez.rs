@@ -1126,7 +1126,7 @@ fn kez_kazurai_katana_active_blocked_by_disarm() {
             .level(18)
             .learn(Ab::KAZURAI_KATANA, 4)
             .disarmed(),
-        Seat::dire(HeroId::AXE).east(180).level(15).disarmed(),
+        Seat::dire(HeroId::AXE).east(180).level(15).no_auto_attack(),
     ])
     .passive()
     .build();
@@ -1148,7 +1148,7 @@ fn kez_grappling_claw_disarmed_pulls_and_slows_without_landing_attack() {
             .level(18)
             .learn(Ab::GRAPPLING_CLAW, 4)
             .disarmed(),
-        Seat::dire(HeroId::AXE).east(450).level(15).disarmed(),
+        Seat::dire(HeroId::AXE).east(450).level(15).no_auto_attack(),
     ])
     .passive()
     .build();
@@ -1167,7 +1167,7 @@ fn kez_grappling_claw_disarmed_pulls_and_slows_without_landing_attack() {
 fn kez_raptor_dance_sets_silenced_muted_disarmed_not_debuff_immune() {
     let (mut s, [kez, _axe]) = TestServer::arena([
         Seat::rad(HeroId::KEZ).level(20).learn(Ab::RAPTOR_DANCE, 3),
-        Seat::dire(HeroId::AXE).east(220).level(15).disarmed(),
+        Seat::dire(HeroId::AXE).east(220).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

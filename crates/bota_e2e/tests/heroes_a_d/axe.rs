@@ -573,9 +573,12 @@ fn axe_culling_blade_kill_on_spirit_bear_resets_cooldown_and_grants_buff() {
 #[test]
 fn axe_one_man_army_inactive_when_spawned_near_ally() {
     let (mut s, [axe, _ally, _foe]) = TestServer::arena([
-        Seat::rad(HeroId::AXE).level(15).disarmed(),
-        Seat::rad(HeroId::SVEN).east(260).level(15).disarmed(),
-        Seat::dire(HeroId::PUDGE).east(800).level(15).disarmed(),
+        Seat::rad(HeroId::AXE).level(15).no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(260).level(15).no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(800)
+            .level(15)
+            .no_auto_attack(),
     ])
     .passive()
     .build();

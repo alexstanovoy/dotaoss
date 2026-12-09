@@ -158,7 +158,7 @@ fn open_wounds_decaying_slow_allied_lifesteal_and_scaling_cast_range() {
 fn feast_max_hp_damage_lifesteal_permanent_hp_on_kill_and_break() {
     let (mut s, [ls, foe]) = arena_facing([
         rad(HeroId::LIFE_STEALER, 10, &[(Ab::FEAST, 4)]).item(ItemId::DAGON_5),
-        dire(HeroId::PUDGE, 140, 20, &[]).disarmed(),
+        dire(HeroId::PUDGE, 140, 20, &[]).no_auto_attack(),
     ]);
     s.hero(ls).set_pools(40, 100);
 
@@ -791,7 +791,7 @@ fn feast_adds_its_max_hp_damage_to_an_ordinary_swing() {
             spec = spec.learn(Ab::FEAST, ranks);
         }
         let (mut s, [ls, foe]) =
-            TestServer::arena([spec, Seat::dire(HeroId::PUDGE).east(140).disarmed()])
+            TestServer::arena([spec, Seat::dire(HeroId::PUDGE).east(140).no_auto_attack()])
                 .seed(11)
                 .facing_each_other()
                 .build();
@@ -923,8 +923,8 @@ fn lifestealer_scepter_infest_does_not_disarm_enemy_hero() {
 #[test]
 fn lifestealer_ghoul_frenzy_grants_no_passive_move_speed() {
     let (mut s, [ls, _foe]) = TestServer::arena([
-        Seat::rad(HeroId::LIFE_STEALER).level(20).disarmed(),
-        Seat::dire(HeroId::AXE).east(400).level(15).disarmed(),
+        Seat::rad(HeroId::LIFE_STEALER).level(20).no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(400).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

@@ -72,7 +72,7 @@ fn burrowstrike_scepter_delayed_stinger_trail_without_sand_storm() {
         sk().level(3)
             .skills(&[(Ab::BURROWSTRIKE, 1), (Ab::SCORPION_STRIKE, 1)])
             .scepter()
-            .disarmed(),
+            .no_auto_attack(),
         pudge(1500),
     ]);
     let from = s.view(sk).pos;
@@ -141,7 +141,7 @@ fn sand_storm_damages_fades_invis_l25_slow_phase_break_and_ends_on_leave() {
 fn scorpion_strike_applies_slow_and_caustic_finale() {
     let (mut s, [sk, foe]) = arena([
         sk().level(10).learn(Ab::SCORPION_STRIKE, 4),
-        pudge(150).level(15).disarmed(),
+        pudge(150).level(15).no_auto_attack(),
     ]);
     let (foe_pos, hp0) = (s.view(foe).pos, s.view(foe).hp);
     s.hero(sk)
@@ -157,7 +157,7 @@ fn scorpion_strike_applies_slow_and_caustic_finale() {
 fn caustic_finale_explodes_on_creep_death() {
     let (mut s, [sk, foe]) = arena([
         sk().level(10).item(ItemId::DAGON),
-        pudge(300).level(15).disarmed(),
+        pudge(300).level(15).no_auto_attack(),
     ]);
     let creep = s.spawn_demo_neutral_at(sk, NeutralKind::Kobold, home_dx(120));
     s.hero(sk).stun(creep, 10.s());
@@ -292,7 +292,7 @@ fn sand_king_sand_storm_disjoints_incoming_projectile() {
     let (mut s, [sk, lich]) = arena([
         Seat::rad(HeroId::SAND_KING)
             .learn(Ab::SAND_STORM, 1)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(HeroId::LICH).east(550),
     ]);
     let (hp0, sk_id) = (s.view(sk).hp, s.view(sk).id);

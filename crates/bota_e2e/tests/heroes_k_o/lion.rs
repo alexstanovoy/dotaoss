@@ -104,6 +104,7 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
             .level(7)
             .learn(Ab::APHOTIC_SHIELD, 4),
     ])
+    .facing_each_other()
     .passive()
     .build();
     assert_eq!(s.view(foe).move_speed, Fixed::from_int(325));

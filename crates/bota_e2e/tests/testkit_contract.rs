@@ -888,7 +888,7 @@ fn v2_arena_dsl_fountain_duel_and_decoupled_ui_app() {
     assert!(s.view(sven).has_item("item_boots"));
     assert!(s.view(sven).has_item("item_branches"));
     s.expect_no_effect(sven, EffectId::FOUNTAIN);
-    s.expect_status(axe, StatusFlags::DISARMED);
+    s.expect_no_status(axe, StatusFlags::DISARMED);
     assert!(s.can_see(sven, axe));
 
     // ui_app() and match_start_msg() work without `.with_replay_parity()`.
@@ -1050,4 +1050,52 @@ fn duration_ext_postfix_constructors_are_exact_and_non_negative() {
 #[should_panic(expected = "finite non-negative duration")]
 fn duration_ext_rejects_negative_float_seconds() {
     let _ = (-0.5).s();
+}
+
+#[test]
+fn passive_suppresses_auto_attack_without_disarm_and_permits_explicit_attack() {
+    let (mut s, [sven, sniper]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).passive(),
+        Seat::dire(HeroId::SNIPER).east(150).passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    let sven_hp = s.view(sven).hp;
+    let sniper_hp = s.view(sniper).hp;
+    s.advance(2.s());
+
+    assert_eq!(
+        s.view(sven).hp,
+        sven_hp,
+        "passive Sniper must not auto-attack Sven"
+    );
+    assert_eq!(
+        s.view(sniper).hp,
+        sniper_hp,
+        "passive Sven must not auto-attack Sniper"
+    );
+    s.observe(sven).disarmed.assert_false();
+    s.observe(sniper).disarmed.assert_false();
+
+    // Dispelling a passive hero must not re-enable idle auto-attack.
+    s.dispel(sniper, true, false);
+    s.advance(2.s());
+    assert_eq!(
+        s.view(sven).hp,
+        sven_hp,
+        "dispel must not break no_auto_attack"
+    );
+
+    // Explicit attack order still lands damage normally.
+    let res = s.hero(sven).attack(sniper).until_hit_on(sniper);
+    assert!(
+        res.damage_on(sniper) > 0,
+        "explicit attack must still deal damage"
+    );
+    assert_eq!(
+        s.view(sven).hp,
+        sven_hp,
+        "passive victim must not auto-retaliate"
+    );
 }

@@ -437,8 +437,8 @@ fn troll_switch_stance_bonus_armor_applies_in_ranged_and_persists_under_break() 
             .level(1)
             .item("item_hyperstone")
             .item("item_boots_of_elves")
-            .disarmed(),
-        Seat::dire(Hero::AXE).east(260).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(Hero::AXE).east(260).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

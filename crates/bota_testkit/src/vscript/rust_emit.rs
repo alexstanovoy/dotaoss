@@ -240,11 +240,18 @@ fn emit_seat_spec(out: &mut String, h: &HeroSetupIr) {
     if let Some(mana) = h.mana {
         let _ = write!(out, ".mana({mana})");
     }
-    if h.disarmed {
-        let _ = write!(out, ".disarmed()");
-    }
-    if h.held {
-        let _ = write!(out, ".held()");
+    if h.no_auto_attack && h.held && !h.disarmed {
+        let _ = write!(out, ".passive()");
+    } else {
+        if h.no_auto_attack {
+            let _ = write!(out, ".no_auto_attack()");
+        }
+        if h.disarmed {
+            let _ = write!(out, ".disarmed()");
+        }
+        if h.held {
+            let _ = write!(out, ".held()");
+        }
     }
     let _ = writeln!(out, ",");
 }

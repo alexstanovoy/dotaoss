@@ -501,12 +501,12 @@ fn tiny_grow_armor_persists_under_break_oracle() {
         Seat::rad(Hero::TINY)
             .level(18)
             .learn(Ab::TINY_GROW, 3)
-            .disarmed(),
+            .no_auto_attack(),
         Seat::dire(Hero::VIPER)
             .east(260)
             .level(18)
             .learn(Ab::VIPER_STRIKE, 3)
-            .disarmed(),
+            .no_auto_attack(),
     ])
     .passive()
     .build();

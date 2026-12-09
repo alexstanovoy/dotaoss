@@ -617,8 +617,8 @@ fn phylactery_does_not_proc_on_dual_point_unit_line_spells() {
             .level(15)
             .learn(AbilityId::EARTH_SPIKE, 4)
             .item(ItemId::PHYLACTERY)
-            .disarmed(),
-        Seat::dire(HeroId::AXE).east(240).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(240).level(15).no_auto_attack(),
     ])
     .passive()
     .build();

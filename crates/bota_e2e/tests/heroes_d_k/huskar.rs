@@ -332,7 +332,7 @@ fn huskar_inner_fire_knocks_nearby_enemies_to_four_hundred_units() {
             .level(18)
             .max_abilities()
             .passive(),
-        Seat::dire(HeroId::AXE).east(200).disarmed(),
+        Seat::dire(HeroId::AXE).east(200).no_auto_attack(),
     ])
     .build();
     s.hero(huskar).root_self(10.s());
@@ -463,8 +463,11 @@ fn huskar_berserkers_blood_nonlinear_scaling_at_75_and_50_hp() {
         Seat::rad(HeroId::HUSKAR)
             .level(20)
             .learn(Ab::BERSERKERS_BLOOD, 4)
-            .disarmed(),
-        Seat::dire(HeroId::LION).east(300).level(15).disarmed(),
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(15)
+            .no_auto_attack(),
     ])
     .passive()
     .build();
