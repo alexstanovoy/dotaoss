@@ -501,8 +501,7 @@ pub(super) fn derive_unit_activity(
     })
 }
 
-/// Enriches `EventKind::AbilityCast` events emitted from the combat log with caster facing,
-/// ability level fallback, and visibility-scoped `SceneAudience` matching `bota_server`.
+/// Normalizes versioned or variant Source 2 NPC keys to registry `UnitTemplateId` entries.
 fn resolve_npc_template_key(name: &str) -> Option<UnitTemplateId> {
     if let Some(id) = UnitTemplateId::of_key(name) {
         return Some(id);
@@ -542,16 +541,89 @@ fn resolve_npc_template_key(name: &str) -> Option<UnitTemplateId> {
         Some("npc_dota_beastmaster_boar")
     } else if name.contains("beastmaster_hawk") {
         Some("npc_dota_beastmaster_hawk")
+    } else if name.contains("techies") && name.contains("mine") {
+        Some("npc_dota_techies_land_mine")
     } else {
         None
     };
     normalized.and_then(UnitTemplateId::of_key)
 }
 
+fn parabolic_arc_height(peak_units: i32, total_ticks: u32, left_ticks: u32) -> Fixed {
+    if peak_units <= 0 {
+        return Fixed::ZERO;
+    }
+    let total = i128::from(total_ticks.max(1));
+    let left = i128::from(left_ticks).clamp(1, total);
+    let done = (total - left).max(1);
+    let peak = i128::from(peak_units) * i128::from(Fixed::ONE.raw);
+    let raw = (4 * peak * done * left / (total * total)).clamp(1, peak) as i32;
+    Fixed { raw }
+}
+
+#[allow(
+    clippy::float_arithmetic,
+    reason = "computing remaining duration from Source 2 float modifier timestamps"
+)]
+fn forced_arc_candidate(
+    effects: &[EffectView],
+    mod_flags: UnitModifierFlags,
+    now_secs: f32,
+) -> Option<ForcedView> {
+    let effect_arc = effects.iter().find_map(|held| {
+        let (ability, peak, default_ticks) = match held.id {
+            EffectId::POUNCE => (AbilityId::POUNCE, bota_core::POUNCE_FORCED_HEIGHT, 15),
+            EffectId::ENCHANT_TOTEM_LEAP => (
+                AbilityId::ENCHANT_TOTEM,
+                rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
+                24,
+            ),
+            EffectId::MARCI_DISPOSE_MOTION => {
+                (AbilityId::MARCI_DISPOSE, bota_core::MARCI_FORCED_HEIGHT, 15)
+            }
+            EffectId::TUSK_WALRUS_KICK_AIR => (AbilityId::WALRUS_KICK, 0, 15),
+            _ => return None,
+        };
+        let total = held.ticks_total.unwrap_or(default_ticks).max(1);
+        let left = held.ticks_left.unwrap_or(1).clamp(1, total);
+        Some(ForcedView {
+            ability,
+            phase: ForcedPhase::Airborne,
+            height: parabolic_arc_height(peak, total, left),
+            inflictor: Some(Inflictor::Ability(ability)),
+        })
+    });
+    if effect_arc.is_some() {
+        return effect_arc;
+    }
+    let (ability, creation_time, duration) = mod_flags.forced_airborne?;
+    let peak = match ability {
+        AbilityId::TREE_DANCE | AbilityId::PRIMAL_SPRING => bota_core::MONKEY_KING_LEAP_HEIGHT,
+        AbilityId::FLAMEBREAK => bota_core::FLAMEBREAK_KNOCKBACK_HEIGHT,
+        AbilityId::CONCUSSIVE_GRENADE => rules::CONCUSSIVE_GRENADE_KNOCKBACK_HEIGHT,
+        _ => 0,
+    };
+    let dur_secs = if duration.is_finite() && duration > 0.0 {
+        duration
+    } else {
+        0.5
+    };
+    let rem_secs = (creation_time + dur_secs - now_secs).max(0.0);
+    let total = secs_to_ticks(dur_secs).max(1);
+    let left = secs_to_ticks(rem_secs).clamp(1, total);
+    Some(ForcedView {
+        ability,
+        phase: ForcedPhase::Airborne,
+        height: parabolic_arc_height(peak, total, left),
+        inflictor: Some(Inflictor::Ability(ability)),
+    })
+}
+
 /// Derives `UnitView::forced` for cyclones, Force Staff pushes, and airborne/knockback
 /// displacements, strictly bounded by `bota_core::forced_movement_bounds`.
 pub(super) fn derive_forced_view(
     status_bits: u32,
+    now_secs: f32,
     effects: &[EffectView],
     mod_flags: UnitModifierFlags,
     push_inflictor: Option<Inflictor>,
@@ -581,20 +653,8 @@ pub(super) fn derive_forced_view(
             height: Fixed::ZERO,
             inflictor: push_inflictor.or(Some(Inflictor::Item(ItemId::FORCE_STAFF))),
         })
-    } else if let Some(held) = effects.iter().find(|e| e.id == EffectId::POUNCE) {
-        let total = i128::from(held.ticks_total.unwrap_or(15).max(1));
-        let left = i128::from(held.ticks_left.unwrap_or(1)).clamp(1, total);
-        let done = (total - left).max(1);
-        let peak = i128::from(bota_core::POUNCE_FORCED_HEIGHT) * i128::from(Fixed::ONE.raw);
-        let raw = (4 * peak * done * left / (total * total)).clamp(1, peak) as i32;
-        Some(ForcedView {
-            ability: AbilityId::POUNCE,
-            phase: ForcedPhase::Airborne,
-            height: Fixed { raw },
-            inflictor: Some(Inflictor::Ability(AbilityId::POUNCE)),
-        })
     } else {
-        None
+        forced_arc_candidate(effects, mod_flags, now_secs)
     };
 
     let forced = candidate?;
@@ -629,9 +689,14 @@ pub(super) fn populate_control_hosts(units: &mut [UnitView]) {
     }
 }
 
+/// Enriches `EventKind::AbilityCast` events emitted from the combat log with caster facing,
+/// ability level fallback, recovered order target point, and visibility-scoped `SceneAudience`.
+/// When a dead hero's Scepter Vengeance Illusion casts an ability, remaps `caster` to the live
+/// illusion body; when a hero casts on the exact tick it dies, preserves own-team `SceneAudience`.
 pub(super) fn enrich_ability_cast_events(
     view: &WorldView,
     recent_cast_points: &RecentCastPointTracker,
+    hero_entity_slot: &FxHashMap<EntityId, (bota_proto::SlotId, Team)>,
     events: &mut [EventKind],
 ) {
     for ev in events.iter_mut() {
@@ -647,7 +712,50 @@ pub(super) fn enrich_ability_cast_events(
         else {
             continue;
         };
-        let Some(unit) = view.unit(*caster) else {
+        let unit = if let Some(live) = view.unit(*caster) {
+            Some(live)
+        } else if let Some(&(slot, team)) = hero_entity_slot.get(caster) {
+            // Live Vengeance Illusion or casting clone acting while the primary hero body is absent.
+            let proxy = view
+                .units
+                .iter()
+                .find(|u| {
+                    u.owner == Some(slot)
+                        && u.team == team
+                        && u.effects.iter().any(|e| e.id == EffectId::VENGEANCE_HYBRID)
+                })
+                .or_else(|| {
+                    view.units.iter().find(|u| {
+                        u.owner == Some(slot)
+                            && u.team == team
+                            && u.kind == UnitKind::Hero
+                            && u.is_illusion
+                            && u.abilities.iter().any(|ab| ab.id == *ability)
+                    })
+                });
+            if let Some(ill) = proxy {
+                *caster = ill.id;
+                Some(ill)
+            } else {
+                if audience.is_none() {
+                    let own = SeenBy {
+                        radiant: team == Team::Radiant,
+                        dire: team == Team::Dire,
+                    };
+                    *audience = Some(SceneAudience {
+                        event: own,
+                        source: own,
+                        target: own,
+                        point: own,
+                        level: own,
+                    });
+                }
+                None
+            }
+        } else {
+            None
+        };
+        let Some(unit) = unit else {
             continue;
         };
         if point.is_none() {

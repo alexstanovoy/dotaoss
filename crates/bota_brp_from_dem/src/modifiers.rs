@@ -254,6 +254,8 @@ enum ModFlagTag {
     VengeanceIllusion,
     SummonKill,
     ForcedPush,
+    ForcedAirborne(AbilityId),
+    MeatHookCaught,
     SlowOnly,
     DotOnly,
     SlowAndDot,
@@ -269,6 +271,17 @@ impl CachedModClass {
             | "modifier_forcestaff_active"
             | "modifier_item_hurricane_pike_active"
             | "modifier_item_force_boots_active" => ModFlagTag::ForcedPush,
+            "modifier_monkey_king_bounce_leap" => ModFlagTag::ForcedAirborne(AbilityId::TREE_DANCE),
+            "modifier_monkey_king_bounce_spring" => {
+                ModFlagTag::ForcedAirborne(AbilityId::PRIMAL_SPRING)
+            }
+            "modifier_batrider_flamebreak_knockback" => {
+                ModFlagTag::ForcedAirborne(AbilityId::FLAMEBREAK)
+            }
+            "modifier_sniper_concussive_grenade_knockback" => {
+                ModFlagTag::ForcedAirborne(AbilityId::CONCUSSIVE_GRENADE)
+            }
+            "modifier_pudge_meat_hook" => ModFlagTag::MeatHookCaught,
             "modifier_item_enchanters_bauble" => ModFlagTag::Bauble,
             "modifier_arc_warden_tempest_double"
             | "modifier_dazzle_nothl_projection_soul_clone" => ModFlagTag::CloneModifier,
@@ -923,6 +936,16 @@ impl ModifierTracker {
                     flags.forced_pushed = true;
                     if flags.forced_push_ability.is_none() {
                         flags.forced_push_ability = m.ability_handle;
+                    }
+                }
+                ModFlagTag::ForcedAirborne(ability) => {
+                    if flags.forced_airborne.is_none() {
+                        flags.forced_airborne = Some((ability, m.creation_time, m.duration));
+                    }
+                }
+                ModFlagTag::MeatHookCaught => {
+                    if flags.meat_hook_caster.is_none() {
+                        flags.meat_hook_caster = m.caster_handle;
                     }
                 }
                 ModFlagTag::SlowOnly => flags.has_slow = true,
@@ -1580,6 +1603,8 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         | EffectId::MARS_SPEAR_IMPALE
         | EffectId::MARS_SPEAR_STUN
         | EffectId::MEEPO_PETRIFY
+        | EffectId::DOPPELGANGER_PHASE
+        | EffectId::TIME_WALK
         | EffectId::NYX_IMPALE
         | EffectId::PULVERIZE_TARGET
         | EffectId::SHADOW_DEMON_DISRUPTION
@@ -1656,9 +1681,10 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         | EffectId::LEECH_SEED
         | EffectId::NYX_BURROW
         | EffectId::HOODWINK_SHARPSHOOTER_WINDUP
-        | EffectId::BLAST_OFF_LEAP => F::ROOTED | F::DISARMED,
+        | EffectId::BLAST_OFF_LEAP
+        | EffectId::ROLLING_BOULDER_CASTER => F::ROOTED | F::DISARMED,
         EffectId::WUKONGS_COMMAND_SOLDIER => F::ROOTED | F::DISARMED | F::SILENCED | F::MUTED,
-        EffectId::STARBREAKER_CASTER => F::DISARMED | F::SILENCED,
+        EffectId::STARBREAKER_CASTER | EffectId::CRYSTAL_CLONE_STATUE => F::DISARMED | F::SILENCED,
         EffectId::DISARMED
         | EffectId::FOUNTAIN_INVULNERABLE
         | EffectId::TREE_DANCE_PERCH
@@ -1686,7 +1712,12 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         | EffectId::GHOST_FORM
         | EffectId::NECROPHOS_GHOST_SHROUD
         | EffectId::PUGNA_DECREPIFY
-        | EffectId::PUGNA_DECREPIFY_ALLY => F::DISARMED,
+        | EffectId::PUGNA_DECREPIFY_ALLY
+        | EffectId::TRAMPLE
+        | EffectId::MULTISHOT_CHANNEL
+        | EffectId::SLEIGHT_OF_FIST_CASTER
+        | EffectId::RINGMASTER_UNICYCLE
+        | EffectId::ARMAGEDDON_CHARGE => F::DISARMED,
         EffectId::MUTED => F::MUTED,
         EffectId::LION_VOODOO | EffectId::FOWL_PLAY_CHICKEN | EffectId::POISON_TOUCH_HEX => {
             HEX_BITS
@@ -1854,6 +1885,10 @@ pub(crate) struct UnitModifierFlags {
     pub forced_pushed: bool,
     /// Optional Source 2 item/ability handle behind the active push modifier.
     pub forced_push_ability: Option<u32>,
+    /// Active forced-airborne movement `(ability, creation_time, duration)` from a Source 2 modifier.
+    pub forced_airborne: Option<(AbilityId, f32, f32)>,
+    /// Source 2 handle of the caster dragging this unit via `modifier_pudge_meat_hook`.
+    pub meat_hook_caster: Option<u32>,
 }
 
 /// Maps well-known Source 2 ground-zone thinker modifiers to `(AbilityId, ZoneRadius)`.

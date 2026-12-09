@@ -64,7 +64,7 @@ mod combat_state;
 mod projection;
 mod source_events;
 use combat_state::{
-    AggroTracker, LifecycleAndJumpTracker, MeleeAttackTracker, RecapTracker,
+    AggroTracker, LifecycleAndJumpTracker, MeatHookTetherTracker, MeleeAttackTracker, RecapTracker,
     RecentCastPointTracker, clamp_event_batch,
 };
 use projection::{
@@ -852,6 +852,7 @@ fn classify_class_name(class: &str) -> ClassKind {
         | "CDOTA_BaseNPC_NeutralItemStash"
         | "CDOTA_Unit_LoopingSound"
         | "CDOTA_Unit_Side_Gunner"
+        | "CDOTA_Unit_Poogie"
         | "CDOTA_NPC_BaseBlocker" => ClassKind::Ignore,
         "CDOTA_BaseNPC_Additive" => ClassKind::Additive,
         "CODTA_Unit_Warlock_Imp" => ClassKind::Summon,
@@ -915,6 +916,7 @@ fn summoned_kind(class: &str, npc: Option<&str>) -> UnitKind {
                 | "CDOTA_Unit_ZeusCloud"
                 | "CDOTA_BaseNPC_Tinker_Turret"
                 | "CDOTA_Unit_Clinkz_Skeleton_Army"
+                | "CDOTA_BaseNPC_Clinkz_Skeleton_Army"
                 | "CDOTA_Unit_IngisFatuus"
                 | "CDOTA_Unit_IgnisFatuus"
         )
@@ -926,6 +928,7 @@ fn summoned_kind(class: &str, npc: Option<&str>) -> UnitKind {
                 | "npc_dota_gyrocopter_homing_missile"
                 | "npc_dota_weaver_swarm"
                 | "npc_dota_grimstroke_ink_creature"
+                | "npc_dota_clinkz_skeleton_archer"
         )
     {
         UnitKind::WardCombat
@@ -954,6 +957,7 @@ fn is_known_summon_class(class: &str) -> bool {
             | "CDOTA_NPC_Techies_Minefield_Sign"
             | "CDOTA_Unit_Undying_Zombie"
             | "CDOTA_Unit_Clinkz_Skeleton_Army"
+            | "CDOTA_BaseNPC_Clinkz_Skeleton_Army"
             | "CDOTA_Unit_TemplarAssassin_PsionicTrap"
             | "CDOTA_Unit_Undying_Tombstone"
             | "CDOTA_BaseNPC_Tinker_Turret"
@@ -998,7 +1002,17 @@ fn is_known_summon_class(class: &str) -> bool {
 /// Returns whether a `CDOTA_BaseNPC_Additive` entity is a real combat unit (e.g. Clockwerk's
 /// `npc_dota_rattletrap_cog`) rather than a decorative `npc_dota_base_additive` prop.
 fn is_combat_additive(npc_name: Option<&str>) -> bool {
-    npc_name.is_some_and(|n| !n.is_empty() && n != "npc_dota_base_additive")
+    npc_name.is_some_and(|n| {
+        !n.is_empty()
+            && !matches!(
+                n,
+                "npc_dota_base_additive"
+                    | "npc_dota_slark_visual"
+                    | "npc_dota_invisible_vision_source"
+                    | "npc_dota_troll_warlord_axe"
+                    | "npc_dota_beastmaster_axe"
+            )
+    })
 }
 
 /// Non-damageable / zero-HP / `EF_NODRAW`-carrying tactical combat entities that must still be
@@ -1536,6 +1550,8 @@ struct TickBuildOutput {
     side_facts: Option<SideFacts>,
     tower_targets: FxHashMap<EntityId, EntityId>,
     last_attack_times: FxHashMap<EntityId, f32>,
+    meat_hook_caught: Vec<(EntityId, EntityId)>,
+    team_vision_sources: [Vec<PointSight>; 2],
 }
 
 struct SnapshotClock {
@@ -1788,6 +1804,7 @@ struct Converter {
     lifecycle_jumps: LifecycleAndJumpTracker,
     recaps: RecapTracker,
     recent_cast_points: RecentCastPointTracker,
+    hook_tethers: MeatHookTetherTracker,
     // Live terrain + forest `SightBlock` for honest FoW on runes, loot, and projectiles.
     sight_block: SightBlock,
     prev_sight_felled: Vec<u32>,
@@ -1908,6 +1925,7 @@ impl Converter {
             lifecycle_jumps: LifecycleAndJumpTracker::default(),
             recaps: RecapTracker::default(),
             recent_cast_points: RecentCastPointTracker::default(),
+            hook_tethers: MeatHookTetherTracker::default(),
             sight_block: dota_map_data().initial_sight_block.clone(),
             prev_sight_felled: Vec::new(),
             prev_sight_planted: Vec::new(),
@@ -2800,6 +2818,8 @@ impl Converter {
             side_facts,
             tower_targets,
             last_attack_times,
+            meat_hook_caught,
+            team_vision_sources,
         } = self.build_tick_state(
             SnapshotClock {
                 bota_tick,
@@ -2849,9 +2869,43 @@ impl Converter {
                 &self.died_structures_this_tick,
                 &mut events,
             );
-            enrich_ability_cast_events(&view, &self.recent_cast_points, &mut events);
+            let hero_entity_slot: FxHashMap<EntityId, (SlotId, Team)> = self
+                .active_seats
+                .iter()
+                .filter_map(|seat| {
+                    let &eid = self.hero_entity_id.get(&seat.slot)?;
+                    Some((eid, (seat.slot, seat.team)))
+                })
+                .collect();
+            enrich_ability_cast_events(
+                &view,
+                &self.recent_cast_points,
+                &hero_entity_slot,
+                &mut events,
+            );
             combat_log_buf.clear();
         }
+        let hook_map = bota_core::map_of(bota_core::DOTA_ID);
+        let hook_map_data = dota_map_data();
+        let mut tethers = std::mem::take(&mut view.tethers);
+        self.hook_tethers.step(
+            bota_tick,
+            dt_ticks,
+            &view,
+            &events,
+            &meat_hook_caught,
+            &|pos| {
+                point_seen_by_geom(
+                    pos,
+                    hook_map_data.ground_tier(pos),
+                    hook_map.boss_zones,
+                    &team_vision_sources,
+                    &self.sight_block,
+                )
+            },
+            &mut tethers,
+        );
+        view.tethers = tethers;
         self.project_source_events(
             server_tick,
             now_secs,
@@ -4192,6 +4246,7 @@ impl Converter {
         let mut side_images: Vec<(EntityId, EntityId)> = Vec::new();
         let mut tower_targets: FxHashMap<EntityId, EntityId> = FxHashMap::default();
         let mut last_attack_times: FxHashMap<EntityId, f32> = FxHashMap::default();
+        let mut meat_hook_caught: Vec<(EntityId, EntityId)> = Vec::new();
         let mut astral_spirits = Vec::new();
         let owner_body = |entity: &Entity, layout: &UnitClassLayout| {
             [layout.owner_npc.as_ref(), layout.owner_entity.as_ref()]
@@ -5401,8 +5456,16 @@ impl Converter {
             {
                 tower_targets.insert(eid, target_eid);
             }
+            if let Some(caster_raw) = mod_flags.meat_hook_caster
+                && let Some(&caster_eid) = visible_handle_set
+                    .get(&caster_raw)
+                    .or_else(|| handle_to_eid.get(&caster_raw))
+            {
+                meat_hook_caught.push((eid, caster_eid));
+            }
             let push_inflictor = mod_flags.forced_push_ability.and_then(resolve_inflictor);
-            let forced = derive_forced_view(status_bits, &effects, mod_flags, push_inflictor);
+            let forced =
+                derive_forced_view(status_bits, now_secs, &effects, mod_flags, push_inflictor);
             let action_phase = self.action_phases.derive(
                 idx,
                 bota_tick,
@@ -6158,6 +6221,8 @@ impl Converter {
             side_facts,
             tower_targets,
             last_attack_times,
+            meat_hook_caught,
+            team_vision_sources,
         }
     }
 

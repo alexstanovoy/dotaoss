@@ -6,12 +6,14 @@ use std::cmp::Reverse;
 use std::collections::{BTreeSet, VecDeque};
 
 use bota_core::rules;
+use bota_proto::game_limits::MAX_TETHERS;
 use bota_proto::limits::MAX_EVENTS_PER_BATCH;
 use bota_proto::{
-    AbilityId, AggroView, Angle, DamageKind, DeathRecap, EntityId, EventKind, HeroId, Inflictor,
-    ItemId, MAX_RECAP_ENTRIES, MAX_RECAP_ROWS, Order, RECAP_WINDOW_TICKS, RecapAttacker,
+    AbilityId, AggroView, Angle, DamageKind, DeathRecap, EntityId, EventKind, Fixed, HeroId,
+    Inflictor, ItemId, MAX_RECAP_ENTRIES, MAX_RECAP_ROWS, Order, RECAP_WINDOW_TICKS, RecapAttacker,
     RecapEntry, RecapKiller, RecapRow, RelocationCause, SceneAudience, SeenBy, SlotId, SlotOrder,
-    SwingView, Target, Team, UnitActionPhase, UnitKind, UnitView, Vec2, WorldView,
+    SwingView, Target, Team, TetherHead, TetherSpan, TetherView, UnitActionPhase, UnitKind,
+    UnitView, Vec2, WorldView,
 };
 use dotadem::CombatLogEntry;
 use dotadem::combat_log::CombatLogNames;
@@ -934,4 +936,270 @@ pub(super) fn clamp_event_batch(events: &mut Vec<EventKind>) {
         pos += 1;
         kept
     });
+}
+
+const HOOK_TETHER_IDX_BASE: u32 = 300_000;
+const MAX_ACTIVE_HOOKS: usize = 16;
+const MAX_HOOK_LIFETIME_TICKS: u32 = 120;
+
+#[derive(Clone, Copy)]
+struct ActiveMeatHook {
+    id: EntityId,
+    owner: EntityId,
+    from: Vec2,
+    aim: Vec2,
+    head: Vec2,
+    returning: bool,
+    caught: Option<EntityId>,
+    was_caught: bool,
+    start_tick: u32,
+}
+
+/// Tracks active Pudge Meat Hook trajectories from `AbilityCast` events and
+/// `modifier_pudge_meat_hook` catches, projecting per-viewer [`TetherView`] entries
+/// matching `bota_server::World::project_tether`.
+#[derive(Default)]
+pub(super) struct MeatHookTetherTracker {
+    next_seq: u32,
+    hooks: Vec<ActiveMeatHook>,
+}
+
+#[allow(
+    clippy::float_arithmetic,
+    reason = "converting brads facing / target vector into bounded world-unit aim point"
+)]
+fn hook_aim_endpoint(from: Vec2, target: Option<Vec2>, facing: Angle, range: i32) -> Vec2 {
+    let from_x = f64::from(from.x.raw) / f64::from(Fixed::ONE.raw);
+    let from_y = f64::from(from.y.raw) / f64::from(Fixed::ONE.raw);
+    let (ux, uy) = if let Some(pt) = target {
+        let dx = f64::from(pt.x.raw - from.x.raw);
+        let dy = f64::from(pt.y.raw - from.y.raw);
+        let dist = dx.hypot(dy);
+        if dist > 1.0 {
+            (dx / dist, dy / dist)
+        } else {
+            let rad = f64::from(facing.brads) * std::f64::consts::TAU / 65536.0;
+            (rad.cos(), rad.sin())
+        }
+    } else {
+        let rad = f64::from(facing.brads) * std::f64::consts::TAU / 65536.0;
+        (rad.cos(), rad.sin())
+    };
+    let reach = f64::from(range.max(100));
+    let ax = (from_x + ux * reach).clamp(0.0, 18432.0);
+    let ay = (from_y + uy * reach).clamp(0.0, 18432.0);
+    Vec2 {
+        x: Fixed {
+            raw: (ax * f64::from(Fixed::ONE.raw)).round() as i32,
+        },
+        y: Fixed {
+            raw: (ay * f64::from(Fixed::ONE.raw)).round() as i32,
+        },
+    }
+}
+
+impl MeatHookTetherTracker {
+    fn alloc_id(&mut self) -> EntityId {
+        let idx = HOOK_TETHER_IDX_BASE.saturating_add(self.next_seq);
+        self.next_seq = self.next_seq.wrapping_add(1);
+        EntityId { idx, generation: 1 }
+    }
+
+    /// Updates active Meat Hook trajectories from this tick's casts and catch modifiers,
+    /// appending per-viewer `TetherView` rows onto `out_tethers`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn step(
+        &mut self,
+        tick: u32,
+        dt_ticks: u32,
+        view: &WorldView,
+        events: &[EventKind],
+        meat_hook_caught: &[(EntityId, EntityId)],
+        point_seen: &dyn Fn(Vec2) -> SeenBy,
+        out_tethers: &mut Vec<TetherView>,
+    ) {
+        self.ingest_casts(tick, view, events);
+        self.ingest_catches(tick, view, meat_hook_caught);
+        self.advance_hooks(tick, dt_ticks, view, meat_hook_caught);
+        self.project_tethers(view, point_seen, out_tethers);
+    }
+
+    fn ingest_casts(&mut self, tick: u32, view: &WorldView, events: &[EventKind]) {
+        for ev in events {
+            let EventKind::AbilityCast {
+                caster,
+                ability: AbilityId::MEAT_HOOK,
+                point,
+                facing,
+                ..
+            } = *ev
+            else {
+                continue;
+            };
+            let Some(owner) = view.unit(caster) else {
+                continue;
+            };
+            let range = owner
+                .abilities
+                .iter()
+                .find(|a| a.id == AbilityId::MEAT_HOOK)
+                .and_then(|a| a.range)
+                .filter(|&r| r > 0)
+                .map_or(rules::HOOK_RANGE, i32::from);
+            let aim = hook_aim_endpoint(owner.pos, point, facing.unwrap_or(owner.facing), range);
+            self.hooks.retain(|h| h.owner != caster);
+            if self.hooks.len() >= MAX_ACTIVE_HOOKS {
+                self.hooks.remove(0);
+            }
+            let id = self.alloc_id();
+            self.hooks.push(ActiveMeatHook {
+                id,
+                owner: caster,
+                from: owner.pos,
+                aim,
+                head: owner.pos,
+                returning: false,
+                caught: None,
+                was_caught: false,
+                start_tick: tick,
+            });
+        }
+    }
+
+    fn ingest_catches(
+        &mut self,
+        tick: u32,
+        view: &WorldView,
+        meat_hook_caught: &[(EntityId, EntityId)],
+    ) {
+        for &(caught_eid, owner_eid) in meat_hook_caught {
+            if let Some(existing) = self.hooks.iter_mut().find(|h| h.owner == owner_eid) {
+                existing.returning = true;
+                existing.caught = Some(caught_eid);
+                existing.was_caught = true;
+                continue;
+            }
+            let (Some(owner), Some(victim)) = (view.unit(owner_eid), view.unit(caught_eid)) else {
+                continue;
+            };
+            if self.hooks.len() >= MAX_ACTIVE_HOOKS {
+                self.hooks.remove(0);
+            }
+            let id = self.alloc_id();
+            self.hooks.push(ActiveMeatHook {
+                id,
+                owner: owner_eid,
+                from: owner.pos,
+                aim: victim.pos,
+                head: victim.pos,
+                returning: true,
+                caught: Some(caught_eid),
+                was_caught: true,
+                start_tick: tick,
+            });
+        }
+    }
+
+    fn advance_hooks(
+        &mut self,
+        tick: u32,
+        dt_ticks: u32,
+        view: &WorldView,
+        meat_hook_caught: &[(EntityId, EntityId)],
+    ) {
+        let step_raw =
+            (i64::from(rules::HOOK_SPEED) * i64::from(Fixed::ONE.raw) * i64::from(dt_ticks.max(1))
+                / i64::from(rules::TICKS_PER_SECOND))
+            .clamp(1, i64::from(i32::MAX)) as i32;
+        let step = Fixed { raw: step_raw };
+
+        self.hooks.retain_mut(|hook| {
+            if tick.saturating_sub(hook.start_tick) > MAX_HOOK_LIFETIME_TICKS {
+                return false;
+            }
+            let Some(owner) = view.unit(hook.owner) else {
+                return false;
+            };
+            if let Some(&(caught_eid, _)) = meat_hook_caught.iter().find(|&&(_, o)| o == hook.owner)
+            {
+                let Some(victim) = view.unit(caught_eid) else {
+                    return false;
+                };
+                hook.returning = true;
+                hook.caught = Some(caught_eid);
+                hook.was_caught = true;
+                hook.head = victim.pos;
+                return true;
+            }
+            if hook.was_caught {
+                return false;
+            }
+            if !hook.returning {
+                hook.head = bota_core::move_towards(hook.head, hook.aim, step);
+                if hook.head == hook.aim {
+                    hook.returning = true;
+                }
+                true
+            } else {
+                hook.head = bota_core::move_towards(hook.head, owner.pos, step);
+                hook.head != owner.pos
+            }
+        });
+    }
+
+    fn project_tethers(
+        &self,
+        view: &WorldView,
+        point_seen: &dyn Fn(Vec2) -> SeenBy,
+        out_tethers: &mut Vec<TetherView>,
+    ) {
+        let speed = Fixed::from_int(rules::HOOK_SPEED);
+        for hook in &self.hooks {
+            let Some(owner) = view.unit(hook.owner) else {
+                continue;
+            };
+            let cast_direction = bota_core::facing_towards(hook.from, hook.aim);
+            let owner_seen = owner.seen_by.unwrap_or(SeenBy {
+                radiant: true,
+                dire: true,
+            });
+            let head_seen = point_seen(hook.head);
+            for viewer in [Team::Radiant, Team::Dire] {
+                let own = owner.team == viewer;
+                let sees_source = own || owner_seen.by(viewer);
+                let sees_head = own || head_seen.by(viewer);
+                if !sees_source && !sees_head {
+                    continue;
+                }
+                let caught_visible = hook.caught.filter(|&cid| {
+                    view.unit(cid).is_some_and(|u| {
+                        u.team == viewer || u.seen_by.is_some_and(|s| s.by(viewer))
+                    })
+                });
+                let head = sees_head.then_some(TetherHead {
+                    cast_direction,
+                    speed,
+                    returning: hook.returning,
+                    caught: caught_visible,
+                    origin: (own || (sees_source && owner.pos == hook.from)).then_some(hook.from),
+                });
+                let spans = vec![TetherSpan {
+                    start: owner.pos,
+                    end: hook.head,
+                    reaches_source: sees_source,
+                    reaches_head: sees_head,
+                }];
+                out_tethers.push(TetherView {
+                    id: hook.id,
+                    inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
+                    viewer,
+                    source: sees_source.then_some(hook.owner),
+                    head,
+                    spans,
+                });
+            }
+        }
+        out_tethers.sort_unstable_by_key(|t| t.id);
+        out_tethers.truncate(MAX_TETHERS);
+    }
 }
