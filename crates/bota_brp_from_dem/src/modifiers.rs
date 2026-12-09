@@ -253,6 +253,7 @@ enum ModFlagTag {
     MkHiddenSoldier,
     VengeanceIllusion,
     SummonKill,
+    ForcedPush,
     SlowOnly,
     DotOnly,
     SlowAndDot,
@@ -264,6 +265,10 @@ impl CachedModClass {
             "modifier_illusion" => ModFlagTag::Illusion,
             "modifier_vengefulspirit_hybrid_special" => ModFlagTag::VengeanceIllusion,
             "modifier_kill" => ModFlagTag::SummonKill,
+            "modifier_item_forcestaff_active"
+            | "modifier_forcestaff_active"
+            | "modifier_item_hurricane_pike_active"
+            | "modifier_item_force_boots_active" => ModFlagTag::ForcedPush,
             "modifier_item_enchanters_bauble" => ModFlagTag::Bauble,
             "modifier_arc_warden_tempest_double"
             | "modifier_dazzle_nothl_projection_soul_clone" => ModFlagTag::CloneModifier,
@@ -912,6 +917,12 @@ impl ModifierTracker {
                 ModFlagTag::SummonKill => {
                     if flags.summon_ability_handle.is_none() {
                         flags.summon_ability_handle = m.ability_handle;
+                    }
+                }
+                ModFlagTag::ForcedPush => {
+                    flags.forced_pushed = true;
+                    if flags.forced_push_ability.is_none() {
+                        flags.forced_push_ability = m.ability_handle;
                     }
                 }
                 ModFlagTag::SlowOnly => flags.has_slow = true,
@@ -1839,6 +1850,10 @@ pub(crate) struct UnitModifierFlags {
     pub is_vengeance_illusion: bool,
     /// Source 2 ability handle carried by `modifier_kill` on a timed summon or ward.
     pub summon_ability_handle: Option<u32>,
+    /// Active Force Staff / Hurricane Pike / Force Boots horizontal push modifier.
+    pub forced_pushed: bool,
+    /// Optional Source 2 item/ability handle behind the active push modifier.
+    pub forced_push_ability: Option<u32>,
 }
 
 /// Maps well-known Source 2 ground-zone thinker modifiers to `(AbilityId, ZoneRadius)`.

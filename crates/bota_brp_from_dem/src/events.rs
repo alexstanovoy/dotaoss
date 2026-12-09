@@ -725,7 +725,7 @@ fn project_combat_log_entry_inner(
     critical: bool,
     out: &mut Vec<EventKind>,
 ) {
-    if out.len() >= MAX_EVENTS_PER_BATCH {
+    if out.len() >= MAX_EVENTS_PER_BATCH * 4 {
         return;
     }
     let Some(kind) = entry.kind else {

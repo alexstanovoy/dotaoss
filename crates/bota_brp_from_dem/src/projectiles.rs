@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 
 use bota_proto::limits::MAX_PROJECTILES;
 use bota_proto::{
-    EntityId, Inflictor, ProjectileModel, ProjectileView, SeenBy, Team, UnitView, Vec2,
+    AbilityId, EntityId, EventKind, Fixed, FlightEnd, Inflictor, ProjectileModel, ProjectileView,
+    SceneAudience, SeenBy, Team, TetherHead, TetherSpan, TetherView, UnitView, Vec2,
 };
 use dotadem::Handle;
 use dotadem::message::dota::{
@@ -52,12 +53,20 @@ struct ActiveProjectile {
 ///
 /// Tracking and linear projectiles use independent handle namespaces in Source 2 and are
 /// stored in separate maps so a `DestroyLinearProjectile` never collides with a tracking handle.
+#[derive(Clone, Debug)]
+struct EndedProjectile {
+    proj: ActiveProjectile,
+    reason: FlightEnd,
+}
+
 #[derive(Default)]
 pub(crate) struct ProjectileTracker {
     next_id: u32,
     tracking_by_handle: BTreeMap<i32, ActiveProjectile>,
     linear_by_handle: BTreeMap<i32, ActiveProjectile>,
     unhandled: Vec<ActiveProjectile>,
+    pending_launched: Vec<ActiveProjectile>,
+    pending_ended: Vec<EndedProjectile>,
 }
 
 impl ProjectileTracker {
@@ -165,6 +174,7 @@ impl ProjectileTracker {
             inflictor,
             disjointable: p.dodgeable.unwrap_or(false),
         };
+        self.record_launched(&proj);
         if let Some(handle) = p.handle.filter(|&h| h != 0) {
             self.tracking_by_handle.insert(handle, proj);
         } else {
@@ -235,6 +245,7 @@ impl ProjectileTracker {
             inflictor,
             disjointable: p.dodgeable.unwrap_or(false),
         };
+        self.record_launched(&proj);
         if let Some(handle) = p.handle.filter(|&h| h != 0) {
             self.tracking_by_handle.insert(handle, proj);
         } else {
@@ -242,8 +253,22 @@ impl ProjectileTracker {
         }
     }
 
+    fn record_launched(&mut self, proj: &ActiveProjectile) {
+        if self.pending_launched.len() < MAX_ACTIVE_TRACKED {
+            self.pending_launched.push(proj.clone());
+        }
+    }
+
+    fn record_ended(&mut self, proj: ActiveProjectile, reason: FlightEnd) {
+        if self.pending_ended.len() < MAX_ACTIVE_TRACKED {
+            self.pending_ended.push(EndedProjectile { proj, reason });
+        }
+    }
+
     pub(crate) fn on_destroy_tracking(&mut self, handle: i32) {
-        self.tracking_by_handle.remove(&handle);
+        if let Some(proj) = self.tracking_by_handle.remove(&handle) {
+            self.record_ended(proj, FlightEnd::Impact);
+        }
     }
 
     pub(crate) fn on_dodge(&mut self, entindex: i32, attacks_only: bool) {
@@ -251,11 +276,26 @@ impl ProjectileTracker {
             return;
         }
         let idx = entindex as u32;
-        let should_keep = |p: &ActiveProjectile| {
-            !(p.disjointable && p.target_ent_idx == Some(idx) && (!attacks_only || p.is_attack))
-        };
-        self.tracking_by_handle.retain(|_, p| should_keep(p));
-        self.unhandled.retain(should_keep);
+        let mut dodged = Vec::new();
+        self.tracking_by_handle.retain(|_, p| {
+            let drop_it =
+                p.disjointable && p.target_ent_idx == Some(idx) && (!attacks_only || p.is_attack);
+            if drop_it {
+                dodged.push(p.clone());
+            }
+            !drop_it
+        });
+        self.unhandled.retain(|p| {
+            let drop_it =
+                p.disjointable && p.target_ent_idx == Some(idx) && (!attacks_only || p.is_attack);
+            if drop_it {
+                dodged.push(p.clone());
+            }
+            !drop_it
+        });
+        for proj in dodged {
+            self.record_ended(proj, FlightEnd::Disjointed);
+        }
     }
 
     pub(crate) fn on_linear(
@@ -270,8 +310,15 @@ impl ProjectileTracker {
                 self.insert_linear(c, now_secs, unit_pos_team, recent_cast_of_source);
             }
             LinearProjectile::Destroy(d) => {
-                if let Some(h) = d.handle {
-                    self.linear_by_handle.remove(&h);
+                if let Some(h) = d.handle
+                    && let Some(proj) = self.linear_by_handle.remove(&h)
+                {
+                    let reason = if proj.remaining_dist > 1.0 {
+                        FlightEnd::Impact
+                    } else {
+                        FlightEnd::Expired
+                    };
+                    self.record_ended(proj, reason);
                 }
             }
             LinearProjectile::UpdateCpData(_) => {}
@@ -338,6 +385,7 @@ impl ProjectileTracker {
             inflictor,
             disjointable: false,
         };
+        self.record_launched(&proj);
         if let Some(handle) = c.handle.filter(|&h| h != 0) {
             self.linear_by_handle.insert(handle, proj);
         } else {
@@ -356,9 +404,9 @@ impl ProjectileTracker {
         loot_by_src_idx: &FxHashMap<u32, EntityId>,
         point_seen: &dyn Fn(Vec2) -> SeenBy,
     ) -> Vec<ProjectileView> {
-        let advance = |p: &mut ActiveProjectile| -> bool {
+        let advance = |p: &mut ActiveProjectile| -> Option<FlightEnd> {
             if now_secs > p.expire_secs {
-                return false;
+                return Some(FlightEnd::Expired);
             }
             if p.linear {
                 let (nx, ny, moved) = step_linear_pos(p.x, p.y, p.vx, p.vy, dt_secs);
@@ -371,7 +419,7 @@ impl ProjectileTracker {
                 {
                     p.remaining_dist -= moved;
                 }
-                p.remaining_dist > 0.0
+                (p.remaining_dist <= 0.0).then_some(FlightEnd::Expired)
             } else {
                 if let Some(t_idx) = p.target_ent_idx
                     && let Some(&(_, tpos, _)) = units_by_src_idx.get(&t_idx)
@@ -379,18 +427,43 @@ impl ProjectileTracker {
                     p.target_pos = Some(tpos);
                 }
                 let Some((tx, ty)) = p.target_pos else {
-                    return false;
+                    return Some(FlightEnd::Expired);
                 };
                 let (nx, ny, arrived) = step_tracking_pos(p.x, p.y, tx, ty, p.speed, dt_secs);
                 p.x = nx;
                 p.y = ny;
-                !arrived
+                arrived.then_some(FlightEnd::Impact)
             }
         };
 
-        self.tracking_by_handle.retain(|_, p| advance(p));
-        self.linear_by_handle.retain(|_, p| advance(p));
-        self.unhandled.retain_mut(|p| advance(p));
+        let mut ended_now = Vec::new();
+        self.tracking_by_handle.retain(|_, p| {
+            if let Some(reason) = advance(p) {
+                ended_now.push((p.clone(), reason));
+                false
+            } else {
+                true
+            }
+        });
+        self.linear_by_handle.retain(|_, p| {
+            if let Some(reason) = advance(p) {
+                ended_now.push((p.clone(), reason));
+                false
+            } else {
+                true
+            }
+        });
+        self.unhandled.retain_mut(|p| {
+            if let Some(reason) = advance(p) {
+                ended_now.push((p.clone(), reason));
+                false
+            } else {
+                true
+            }
+        });
+        for (proj, reason) in ended_now {
+            self.record_ended(proj, reason);
+        }
 
         let mut out = Vec::with_capacity(self.active_len().min(MAX_PROJECTILES));
         for p in self
@@ -470,6 +543,162 @@ impl ProjectileTracker {
         out.dedup_by_key(|p| p.id);
         out.truncate(MAX_PROJECTILES);
         out
+    }
+
+    /// Drains pending `ProjectileLaunched` and `ProjectileEnded` lifecycle events with
+    /// visibility-scoped [`SceneAudience`], and builds active Meat Hook [`TetherView`] entries.
+    pub(crate) fn drain_events_and_tethers(
+        &mut self,
+        units_by_src_idx: &FxHashMap<u32, (EntityId, (f64, f64), usize)>,
+        units: &[UnitView],
+        loot_by_src_idx: &FxHashMap<u32, EntityId>,
+        point_seen: &dyn Fn(Vec2) -> SeenBy,
+        events: &mut Vec<EventKind>,
+    ) -> Vec<TetherView> {
+        let resolve_unit = |idx: Option<u32>| -> Option<(EntityId, SeenBy, Team)> {
+            let &(eid, _, u_idx) = units_by_src_idx.get(&idx?)?;
+            let u = &units[u_idx];
+            Some((
+                eid,
+                u.seen_by.unwrap_or(SeenBy {
+                    radiant: true,
+                    dire: true,
+                }),
+                u.team,
+            ))
+        };
+        let resolve_target = |idx: Option<u32>, is_attack: bool| -> Option<(EntityId, SeenBy)> {
+            if let Some((eid, seen, _)) = resolve_unit(idx) {
+                return Some((eid, seen));
+            }
+            if is_attack && let Some(&lid) = idx.and_then(|i| loot_by_src_idx.get(&i)) {
+                return Some((
+                    lid,
+                    SeenBy {
+                        radiant: true,
+                        dire: true,
+                    },
+                ));
+            }
+            None
+        };
+
+        for p in self.pending_launched.drain(..) {
+            let from = source2_to_projectile_vec2(p.x, p.y);
+            let src = resolve_unit(p.source_ent_idx);
+            let tgt = resolve_target(p.target_ent_idx, p.is_attack);
+            let team = src.map_or(p.team, |(_, _, t)| t);
+            let pos_seen = point_seen(from);
+            let ev_seen = SeenBy {
+                radiant: team == Team::Radiant || pos_seen.radiant,
+                dire: team == Team::Dire || pos_seen.dire,
+            };
+            let facing = if p.linear {
+                dir_to_angle(p.vx, p.vy)
+            } else if let Some((tx, ty)) = p.target_pos {
+                #[allow(clippy::float_arithmetic, reason = "projectile heading delta")]
+                let (dx, dy) = (tx - p.x, ty - p.y);
+                dir_to_angle(dx, dy)
+            } else {
+                bota_proto::Angle { brads: 0 }
+            };
+            let speed_int = p.speed.clamp(0.0, 20_000.0) as i32;
+            events.push(EventKind::ProjectileLaunched {
+                missile: p.id,
+                team,
+                source: src.map(|(eid, _, _)| Box::new(eid)),
+                target: tgt.map(|(eid, _)| Box::new(eid)),
+                inflictor: p.inflictor,
+                from,
+                facing,
+                speed: Fixed::from_int(speed_int),
+                audience: Some(SceneAudience {
+                    event: ev_seen,
+                    source: src.map_or(SeenBy::default(), |(_, s, _)| s),
+                    target: tgt.map_or(SeenBy::default(), |(_, s)| s),
+                    point: SeenBy::default(),
+                    level: SeenBy::default(),
+                }),
+            });
+        }
+
+        for EndedProjectile { proj: p, reason } in self.pending_ended.drain(..) {
+            let at = source2_to_projectile_vec2(p.x, p.y);
+            let src = resolve_unit(p.source_ent_idx);
+            let tgt = resolve_target(p.target_ent_idx, p.is_attack);
+            let team = src.map_or(p.team, |(_, _, t)| t);
+            let pos_seen = point_seen(at);
+            let ev_seen = SeenBy {
+                radiant: team == Team::Radiant || pos_seen.radiant,
+                dire: team == Team::Dire || pos_seen.dire,
+            };
+            events.push(EventKind::ProjectileEnded {
+                missile: p.id,
+                team,
+                at,
+                target: tgt.map(|(eid, _)| eid),
+                reason,
+                audience: Some(SceneAudience {
+                    event: ev_seen,
+                    source: SeenBy::default(),
+                    target: tgt.map_or(SeenBy::default(), |(_, s)| s),
+                    point: SeenBy::default(),
+                    level: SeenBy::default(),
+                }),
+            });
+        }
+
+        // Build Meat Hook tethers for each active linear Meat Hook projectile.
+        let mut tethers = Vec::new();
+        for p in self.linear_by_handle.values().chain(self.unhandled.iter()) {
+            if !p.linear || p.inflictor != Some(Inflictor::Ability(AbilityId::MEAT_HOOK)) {
+                continue;
+            }
+            let Some(&(owner_eid, _, owner_u_idx)) =
+                p.source_ent_idx.and_then(|i| units_by_src_idx.get(&i))
+            else {
+                continue;
+            };
+            let owner = &units[owner_u_idx];
+            let head_pos = source2_to_projectile_vec2(p.x, p.y);
+            let cast_direction = dir_to_angle(p.vx, p.vy);
+            let speed = Fixed::from_int(p.speed.clamp(0.0, 20_000.0) as i32);
+            let head_seen = point_seen(head_pos);
+            let owner_seen = owner.seen_by.unwrap_or(SeenBy {
+                radiant: true,
+                dire: true,
+            });
+            for viewer in [Team::Radiant, Team::Dire] {
+                let own = owner.team == viewer;
+                let sees_source = own || owner_seen.by(viewer);
+                let sees_head = own || head_seen.by(viewer);
+                if !sees_source && !sees_head {
+                    continue;
+                }
+                let head = sees_head.then_some(TetherHead {
+                    cast_direction,
+                    speed,
+                    returning: false,
+                    caught: None,
+                    origin: own.then_some(owner.pos),
+                });
+                let spans = vec![TetherSpan {
+                    start: owner.pos,
+                    end: head_pos,
+                    reaches_source: sees_source,
+                    reaches_head: sees_head,
+                }];
+                tethers.push(TetherView {
+                    id: p.id,
+                    inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
+                    viewer,
+                    source: sees_source.then_some(owner_eid),
+                    head,
+                    spans,
+                });
+            }
+        }
+        tethers
     }
 }
 

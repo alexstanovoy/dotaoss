@@ -60,12 +60,17 @@ use crate::stats::{ConvertStats, VisibilityStats};
 use crate::upgrade_choice::{OrbSample, ScepterChoiceWatch};
 use crate::{ConvertError, ConvertOptions};
 
+mod combat_state;
 mod projection;
 mod source_events;
+use combat_state::{
+    AggroTracker, LifecycleAndJumpTracker, MeleeAttackTracker, RecapTracker,
+    RecentCastPointTracker, clamp_event_batch,
+};
 use projection::{
     ActionPhaseTracker, GatheringTracker, ShrineReadinessTracker, compute_deny_eligibility,
-    compute_objective_ready, derive_unit_activity, enrich_ability_cast_events, resolve_summoned_by,
-    resolve_unit_template,
+    compute_objective_ready, derive_forced_view, derive_unit_activity, enrich_ability_cast_events,
+    populate_control_hosts, resolve_summoned_by, resolve_unit_template,
 };
 use source_events::SourceEvents;
 
@@ -509,6 +514,7 @@ struct UnitClassLayout {
     network_activity: Option<FieldPath>,
     last_attack_time: Option<FieldPath>,
     replicating_hero: Option<FieldPath>,
+    tower_attack_target: Option<FieldPath>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -712,6 +718,7 @@ impl UnitClassLayout {
             network_activity,
             last_attack_time,
             replicating_hero,
+            tower_attack_target,
         ] = if needs_unit {
             paths(
                 entities,
@@ -728,10 +735,11 @@ impl UnitClassLayout {
                     "m_NetworkActivity",
                     "m_flLastAttackTime",
                     "m_hReplicatingOtherHeroModel",
+                    "m_hTowerAttackTarget",
                 ],
             )
         } else {
-            [None; 11]
+            [None; 12]
         };
 
         let abilities = if matches!(
@@ -818,6 +826,7 @@ impl UnitClassLayout {
             network_activity,
             last_attack_time,
             replicating_hero,
+            tower_attack_target,
         }
     }
 }
@@ -1520,6 +1529,15 @@ struct TeleportSample {
 /// Cached identity, kind, and position of a structure entity for combat-log resolution.
 type StructureEntry = (EntityId, UnitKind, Vec2);
 
+struct TickBuildOutput {
+    view: WorldView,
+    events: Vec<EventKind>,
+    leaves: Vec<SlotId>,
+    side_facts: Option<SideFacts>,
+    tower_targets: FxHashMap<EntityId, EntityId>,
+    last_attack_times: FxHashMap<EntityId, f32>,
+}
+
 struct SnapshotClock {
     bota_tick: u32,
     now_secs: f32,
@@ -1765,6 +1783,11 @@ struct Converter {
     shrine_readiness: ShrineReadinessTracker,
     gathering: GatheringTracker,
     action_phases: ActionPhaseTracker,
+    aggro: AggroTracker,
+    melee_attacks: MeleeAttackTracker,
+    lifecycle_jumps: LifecycleAndJumpTracker,
+    recaps: RecapTracker,
+    recent_cast_points: RecentCastPointTracker,
     // Live terrain + forest `SightBlock` for honest FoW on runes, loot, and projectiles.
     sight_block: SightBlock,
     prev_sight_felled: Vec<u32>,
@@ -1880,6 +1903,11 @@ impl Converter {
             shrine_readiness: ShrineReadinessTracker::default(),
             gathering: GatheringTracker::default(),
             action_phases: ActionPhaseTracker::default(),
+            aggro: AggroTracker::default(),
+            melee_attacks: MeleeAttackTracker::default(),
+            lifecycle_jumps: LifecycleAndJumpTracker::default(),
+            recaps: RecapTracker::default(),
+            recent_cast_points: RecentCastPointTracker::default(),
             sight_block: dota_map_data().initial_sight_block.clone(),
             prev_sight_felled: Vec::new(),
             prev_sight_planted: Vec::new(),
@@ -2765,7 +2793,14 @@ impl Converter {
         let dt_ticks = self
             .last_emitted_tick
             .map_or(1, |prev| bota_tick.saturating_sub(prev).max(1));
-        let (mut view, mut events, new_leaves, side_facts) = self.build_tick_state(
+        let TickBuildOutput {
+            mut view,
+            mut events,
+            leaves: new_leaves,
+            side_facts,
+            tower_targets,
+            last_attack_times,
+        } = self.build_tick_state(
             SnapshotClock {
                 bota_tick,
                 now_secs,
@@ -2779,6 +2814,9 @@ impl Converter {
         );
         view.skipped_ticks = self.step_scans(effective_tick, gr_ent, &view, &mut events);
         let tick_orders = self.orders.drain_tick();
+        self.recent_cast_points
+            .observe_orders(bota_tick, &view, &tick_orders);
+        self.aggro.observe_orders(bota_tick, &view, &tick_orders);
 
         // Drain combat log entries for this tick.
         if !combat_log_buf.is_empty() || !self.pause_economy.is_empty() {
@@ -2788,13 +2826,30 @@ impl Converter {
             for entry in combat_log_buf.entries().flatten() {
                 decoded_entries.push(entry);
             }
+            let hero_by_key: FxHashMap<String, (SlotId, HeroId)> = self
+                .active_seats
+                .iter()
+                .filter_map(|seat| {
+                    let key = bota_core::hero_def(seat.hero)?.key;
+                    Some((key.to_owned(), (seat.slot, seat.hero)))
+                })
+                .collect();
+            let hero_levels: FxHashMap<SlotId, u8> =
+                view.players.iter().map(|p| (p.slot, p.level)).collect();
+            self.recaps.observe_combat_entries(
+                bota_tick,
+                &decoded_entries,
+                &names,
+                &hero_by_key,
+                &hero_levels,
+            );
             self.project_combat_entries(
                 &decoded_entries,
                 &names,
                 &self.died_structures_this_tick,
                 &mut events,
             );
-            enrich_ability_cast_events(&view, &mut events);
+            enrich_ability_cast_events(&view, &self.recent_cast_points, &mut events);
             combat_log_buf.clear();
         }
         self.project_source_events(
@@ -2805,6 +2860,13 @@ impl Converter {
             &mut view,
             &mut events,
         );
+        self.aggro.observe_events(bota_tick, &events);
+        self.melee_attacks
+            .detect(&view, &last_attack_times, &self.aggro, &mut events);
+        self.aggro.observe_events(bota_tick, &events);
+        view.aggro = self.aggro.project(bota_tick, &view, &tower_targets);
+        self.recaps.attach_to_players(bota_tick, &mut view);
+        self.lifecycle_jumps.step(&view, dt_secs, &mut events);
         for ev in &events {
             match *ev {
                 EventKind::ShrineActivated { unit, .. } => {
@@ -2867,7 +2929,7 @@ impl Converter {
             staged.append(&mut events);
             events = staged;
         }
-        events.truncate(MAX_EVENTS_PER_BATCH);
+        clamp_event_batch(&mut events);
 
         // Update high-level event stats & Roshan lair death tracking.
         for ev in &events {
@@ -3609,7 +3671,7 @@ impl Converter {
         entities: &Entities,
         tables: &StringTables,
         gr_ent: &Entity,
-    ) -> (WorldView, Vec<EventKind>, Vec<SlotId>, Option<SideFacts>) {
+    ) -> TickBuildOutput {
         let SnapshotClock {
             bota_tick,
             now_secs,
@@ -4128,6 +4190,8 @@ impl Converter {
         let mut stat_modifiers = Vec::new();
         let mut tether_links = Vec::new();
         let mut side_images: Vec<(EntityId, EntityId)> = Vec::new();
+        let mut tower_targets: FxHashMap<EntityId, EntityId> = FxHashMap::default();
+        let mut last_attack_times: FxHashMap<EntityId, f32> = FxHashMap::default();
         let mut astral_spirits = Vec::new();
         let owner_body = |entity: &Entity, layout: &UnitClassLayout| {
             [layout.owner_npc.as_ref(), layout.owner_entity.as_ref()]
@@ -5322,6 +5386,23 @@ impl Converter {
             }
             let network_activity = read_i32(ent, layout.network_activity.as_ref());
             let last_attack_time = read_f32(ent, layout.last_attack_time.as_ref());
+            if let Some(lat) = last_attack_time
+                && lat > 0.0
+            {
+                last_attack_times.insert(eid, lat);
+            }
+            if unit_kind == UnitKind::Tower
+                && let Some(target_handle) = layout
+                    .tower_attack_target
+                    .as_ref()
+                    .and_then(|p| ent.handle_at(p))
+                    .filter(|h| h.is_valid())
+                && let Some(&target_eid) = visible_handle_set.get(&target_handle.raw())
+            {
+                tower_targets.insert(eid, target_eid);
+            }
+            let push_inflictor = mod_flags.forced_push_ability.and_then(resolve_inflictor);
+            let forced = derive_forced_view(status_bits, &effects, mod_flags, push_inflictor);
             let action_phase = self.action_phases.derive(
                 idx,
                 bota_tick,
@@ -5427,7 +5508,7 @@ impl Converter {
                 cast_rates,
                 gathering: None,
                 lit_for,
-                forced: None,
+                forced,
                 channel,
                 creep_tier,
                 action_phase,
@@ -5497,6 +5578,7 @@ impl Converter {
         }
         self.gathering
             .step_and_project(&mut units, &pools, dt_ticks);
+        populate_control_hosts(&mut units);
         self.combat_units.retire(bota_tick);
         self.died_structures_this_tick = self
             .prev_alive_structures
@@ -5687,6 +5769,13 @@ impl Converter {
             &units,
             &loot_by_src_idx,
             &|pos| point_seen(pos, &self.sight_block),
+        );
+        let tethers = self.projectiles.drain_events_and_tethers(
+            &units_by_src_idx,
+            &units,
+            &loot_by_src_idx,
+            &|pos| point_seen(pos, &self.sight_block),
+            &mut events,
         );
         self.stats.projectiles_emitted += projectiles.len() as u64;
         self.stats.runes_emitted += runes.len() as u64;
@@ -6044,7 +6133,7 @@ impl Converter {
             runes,
             pools,
             lairs,
-            tethers: Vec::new(),
+            tethers,
             cheats: None,
             predicted_power_rune,
             relocate_warnings,
@@ -6062,7 +6151,14 @@ impl Converter {
             enemy_bars: Vec::new(),
         });
         self.name_idx_paths = name_idx_paths;
-        (view, events, new_leaves, side_facts)
+        TickBuildOutput {
+            view,
+            events,
+            leaves: new_leaves,
+            side_facts,
+            tower_targets,
+            last_attack_times,
+        }
     }
 
     fn resolve_unit_owner(

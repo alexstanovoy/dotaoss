@@ -5,14 +5,16 @@
 use bota_core::{UnitIdentity, rules};
 use bota_proto::{
     AbilityId, ActionPhaseView, ActivityView, CastView, ChannelView, DenyEligibility, EffectId,
-    EffectView, EntityId, EventKind, Fixed, GatheringView, HeroId, Inflictor, ItemId, NeutralId,
-    ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team, UnitActionPhase, UnitKind,
-    UnitTemplateId, UnitView, Vec2, WorldView,
+    EffectView, EntityId, EventKind, Fixed, ForcedPhase, ForcedView, GatheringView, HeroId,
+    Inflictor, ItemId, NeutralId, ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team,
+    UnitActionPhase, UnitKind, UnitTemplateId, UnitView, Vec2, WorldView,
 };
 use rustc_hash::FxHashMap;
 
+use crate::convert::combat_state::RecentCastPointTracker;
 use crate::fields::secs_to_ticks;
 use crate::map_data::classify_structure;
+use crate::modifiers::UnitModifierFlags;
 
 /// Source 2 `GameActivity_t` constants used for attack & cast animation phase detection.
 const ACT_DOTA_ATTACK: i32 = 1503;
@@ -263,16 +265,10 @@ pub(super) fn resolve_unit_template(
     team: Team,
     pos: Vec2,
 ) -> Option<UnitTemplateId> {
-    if let Some(name) = npc_name {
-        if let Some(id) = UnitTemplateId::of_key(name) {
-            return Some(id);
-        }
-        if name.starts_with("dota_") {
-            let prefixed = format!("npc_{name}");
-            if let Some(id) = UnitTemplateId::of_key(&prefixed) {
-                return Some(id);
-            }
-        }
+    if let Some(name) = npc_name
+        && let Some(id) = resolve_npc_template_key(name)
+    {
+        return Some(id);
     }
     if let Some(hid) = hero
         && let Some(def) = bota_core::hero_def(hid)
@@ -507,11 +503,142 @@ pub(super) fn derive_unit_activity(
 
 /// Enriches `EventKind::AbilityCast` events emitted from the combat log with caster facing,
 /// ability level fallback, and visibility-scoped `SceneAudience` matching `bota_server`.
-pub(super) fn enrich_ability_cast_events(view: &WorldView, events: &mut [EventKind]) {
+fn resolve_npc_template_key(name: &str) -> Option<UnitTemplateId> {
+    if let Some(id) = UnitTemplateId::of_key(name) {
+        return Some(id);
+    }
+    if name.starts_with("dota_") {
+        let prefixed = format!("npc_{name}");
+        if let Some(id) = UnitTemplateId::of_key(&prefixed) {
+            return Some(id);
+        }
+    }
+    // Strip trailing level suffixes (`_1`..`_4` or trailing digits, e.g. `npc_dota_venomancer_plague_ward_3`).
+    let stripped = name
+        .trim_end_matches(|c: char| c.is_ascii_digit())
+        .trim_end_matches('_');
+    if !stripped.is_empty() && stripped != name {
+        if let Some(id) = UnitTemplateId::of_key(stripped) {
+            return Some(id);
+        }
+        let with_one = format!("{stripped}1");
+        if let Some(id) = UnitTemplateId::of_key(&with_one) {
+            return Some(id);
+        }
+        let with_u_one = format!("{stripped}_1");
+        if let Some(id) = UnitTemplateId::of_key(&with_u_one) {
+            return Some(id);
+        }
+    }
+    let normalized = if name.contains("eidolon") {
+        Some("npc_dota_eidolon")
+    } else if name.contains("undying_zombie") {
+        Some("npc_dota_unit_undying_zombie")
+    } else if name.contains("treant") && name.contains("furion") {
+        Some("npc_dota_furion_treant")
+    } else if name.contains("plague_ward") {
+        Some("npc_dota_venomancer_plague_ward")
+    } else if name.contains("beastmaster_boar") {
+        Some("npc_dota_beastmaster_boar")
+    } else if name.contains("beastmaster_hawk") {
+        Some("npc_dota_beastmaster_hawk")
+    } else {
+        None
+    };
+    normalized.and_then(UnitTemplateId::of_key)
+}
+
+/// Derives `UnitView::forced` for cyclones, Force Staff pushes, and airborne/knockback
+/// displacements, strictly bounded by `bota_core::forced_movement_bounds`.
+pub(super) fn derive_forced_view(
+    status_bits: u32,
+    effects: &[EffectView],
+    mod_flags: UnitModifierFlags,
+    push_inflictor: Option<Inflictor>,
+) -> Option<ForcedView> {
+    let has_cyclone = effects.iter().any(|e| bota_core::lifts_as_cyclone(e.id));
+    let candidate = if let Some(held) = effects.iter().find(|e| bota_core::lifts_as_cyclone(e.id)) {
+        let total = held.ticks_total.unwrap_or(1).max(1);
+        let left = held.ticks_left.unwrap_or(1).clamp(1, total);
+        let elapsed = total.saturating_sub(left).max(1);
+        let ramp = (total / 4).clamp(1, 9);
+        let progress = elapsed.min(left).min(ramp);
+        let raw = (i64::from(bota_core::CYCLONE_FORCED_HEIGHT)
+            * i64::from(Fixed::ONE.raw)
+            * i64::from(progress)
+            / i64::from(ramp))
+        .clamp(0, i64::from(i32::MAX)) as i32;
+        Some(ForcedView {
+            ability: AbilityId(0),
+            phase: ForcedPhase::Airborne,
+            height: Fixed { raw },
+            inflictor: held.inflictor,
+        })
+    } else if mod_flags.forced_pushed {
+        Some(ForcedView {
+            ability: AbilityId(0),
+            phase: ForcedPhase::Pushed,
+            height: Fixed::ZERO,
+            inflictor: push_inflictor.or(Some(Inflictor::Item(ItemId::FORCE_STAFF))),
+        })
+    } else if let Some(held) = effects.iter().find(|e| e.id == EffectId::POUNCE) {
+        let total = i128::from(held.ticks_total.unwrap_or(15).max(1));
+        let left = i128::from(held.ticks_left.unwrap_or(1)).clamp(1, total);
+        let done = (total - left).max(1);
+        let peak = i128::from(bota_core::POUNCE_FORCED_HEIGHT) * i128::from(Fixed::ONE.raw);
+        let raw = (4 * peak * done * left / (total * total)).clamp(1, peak) as i32;
+        Some(ForcedView {
+            ability: AbilityId::POUNCE,
+            phase: ForcedPhase::Airborne,
+            height: Fixed { raw },
+            inflictor: Some(Inflictor::Ability(AbilityId::POUNCE)),
+        })
+    } else {
+        None
+    };
+
+    let forced = candidate?;
+    let bounds = bota_core::forced_movement_bounds(forced.ability, forced.phase, has_cyclone)?;
+    if forced.height < Fixed::ZERO
+        || forced.height > Fixed::from_int(bounds.max_height)
+        || (bounds.needs_stun && status_bits & StatusFlags::STUNNED == 0)
+    {
+        return None;
+    }
+    Some(forced)
+}
+
+/// Links each infested host unit (`EffectId::INFEST_EFFECT`) back to its rider's
+/// `UnitView::control_host` field (matching `bota_server::World::control_host_of`).
+pub(super) fn populate_control_hosts(units: &mut [UnitView]) {
+    let mut rider_hosts: Vec<(EntityId, EntityId)> = Vec::new();
+    for host in units.iter() {
+        for effect in &host.effects {
+            if effect.id == EffectId::INFEST_EFFECT
+                && let Some(rider) = effect.caster
+                && rider != host.id
+            {
+                rider_hosts.push((rider, host.id));
+            }
+        }
+    }
+    for (rider, host_id) in rider_hosts {
+        if let Some(unit) = units.iter_mut().find(|u| u.id == rider) {
+            unit.control_host = Some(host_id);
+        }
+    }
+}
+
+pub(super) fn enrich_ability_cast_events(
+    view: &WorldView,
+    recent_cast_points: &RecentCastPointTracker,
+    events: &mut [EventKind],
+) {
     for ev in events.iter_mut() {
         let EventKind::AbilityCast {
             caster,
             ability,
+            point,
             facing,
             level,
             audience,
@@ -523,6 +650,9 @@ pub(super) fn enrich_ability_cast_events(view: &WorldView, events: &mut [EventKi
         let Some(unit) = view.unit(*caster) else {
             continue;
         };
+        if point.is_none() {
+            *point = recent_cast_points.lookup(view.tick, *caster, *ability);
+        }
         if facing.is_none() {
             *facing = Some(unit.facing);
         }
