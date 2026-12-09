@@ -251,6 +251,8 @@ enum ModFlagTag {
     BanishNodrawExempt,
     Ethereal,
     MkHiddenSoldier,
+    VengeanceIllusion,
+    SummonKill,
     SlowOnly,
     DotOnly,
     SlowAndDot,
@@ -260,6 +262,8 @@ impl CachedModClass {
     fn from_name(name: &str) -> Self {
         let flag_tag = match name {
             "modifier_illusion" => ModFlagTag::Illusion,
+            "modifier_vengefulspirit_hybrid_special" => ModFlagTag::VengeanceIllusion,
+            "modifier_kill" => ModFlagTag::SummonKill,
             "modifier_item_enchanters_bauble" => ModFlagTag::Bauble,
             "modifier_arc_warden_tempest_double"
             | "modifier_dazzle_nothl_projection_soul_clone" => ModFlagTag::CloneModifier,
@@ -904,6 +908,12 @@ impl ModifierTracker {
                 ModFlagTag::BanishNodrawExempt => flags.banish_nodraw_exempt = true,
                 ModFlagTag::Ethereal => flags.is_ethereal = true,
                 ModFlagTag::MkHiddenSoldier => flags.mk_hidden_soldier = true,
+                ModFlagTag::VengeanceIllusion => flags.is_vengeance_illusion = true,
+                ModFlagTag::SummonKill => {
+                    if flags.summon_ability_handle.is_none() {
+                        flags.summon_ability_handle = m.ability_handle;
+                    }
+                }
                 ModFlagTag::SlowOnly => flags.has_slow = true,
                 ModFlagTag::DotOnly => flags.has_dot = true,
                 ModFlagTag::SlowAndDot => {
@@ -1825,6 +1835,10 @@ pub(crate) struct UnitModifierFlags {
     pub is_ethereal: bool,
     /// Pre-allocated dormant Monkey King Wukong's Command soldier (`modifier_monkey_king_fur_army_soldier_hidden`).
     pub mk_hidden_soldier: bool,
+    /// Vengeful Spirit Scepter illusion (`modifier_vengefulspirit_hybrid_special`), which may cast.
+    pub is_vengeance_illusion: bool,
+    /// Source 2 ability handle carried by `modifier_kill` on a timed summon or ward.
+    pub summon_ability_handle: Option<u32>,
 }
 
 /// Maps well-known Source 2 ground-zone thinker modifiers to `(AbilityId, ZoneRadius)`.

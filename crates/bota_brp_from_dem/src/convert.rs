@@ -10,8 +10,8 @@ use std::time::Instant;
 use bota_core::{PointSight, SightBlock, UnitIdentity, rules};
 use bota_proto::limits::{
     HERO_ITEM_SLOTS, MAX_EVENTS_PER_BATCH, MAX_LOTUS_POOLS, MAX_NEUTRAL_ARTIFACTS,
-    MAX_NEUTRAL_ENCHANTMENTS, MAX_PLANTED_TREES, MAX_SNAPSHOT_LOOT, MAX_SNAPSHOT_RUNES,
-    MAX_VIEW_UNITS, STASH_SLOTS,
+    MAX_NEUTRAL_ENCHANTMENTS, MAX_PLANTED_TREES, MAX_SIDE_IMAGES, MAX_SNAPSHOT_LOOT,
+    MAX_SNAPSHOT_RUNES, MAX_VIEW_UNITS, STASH_SLOTS,
 };
 use bota_proto::{
     AbilityId, AbilitySlot, AbortReason, Attribute, Attributes, BackpackView, BuybackView,
@@ -19,8 +19,8 @@ use bota_proto::{
     ItemId, ItemSlot, Kit, LairView, LootView, MAX_SCAN_RADARS, MatchLeave, MatchStats,
     NeutralCraftingView, NeutralEnchantmentView, NeutralId, ObjectiveKind, Order, PauseView, Pick,
     PlantedTreeView, PlayerView, PoolView, RadarView, ReplayRecord, RuneKind, RuneView, SeenBy,
-    ServerMsg, SkippedTick, SlotId, SlotOrder, SlotStats, StatusFlags, StockView, TalentSlot,
-    Talents, Team, TeleportView, TreeKind, UnitKind, UnitView, Vec2, WorldView,
+    ServerMsg, SideFacts, SkippedTick, SlotId, SlotOrder, SlotStats, StatusFlags, StockView,
+    TalentSlot, Talents, Team, TeleportView, TreeKind, UnitKind, UnitView, Vec2, WorldView,
 };
 use bota_proto::{
     Audience, Body, Heard, Line, NeutralEquipmentView, Ping, PingAt, PingKind, Speaker,
@@ -29,7 +29,7 @@ use bota_proto::{
 use bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
 use bota_replay::writer::{ReplayBuffers, ReplayWriteStats, ReplayWriter};
 use dotadem::combat_log::{CombatLogBuffer, CombatLogNames};
-use dotadem::message::dota::{LocationPing, PingSource};
+use dotadem::message::dota::{ChatEventType, LocationPing, PingSource};
 use dotadem::{
     Classes, CombatLogEntry, DemoMessage, DemoReader, Entities, Entity, FieldPath, FrameKind,
     Handle, Limits, Message, Serializers, StringTables, TickClock,
@@ -60,7 +60,13 @@ use crate::stats::{ConvertStats, VisibilityStats};
 use crate::upgrade_choice::{OrbSample, ScepterChoiceWatch};
 use crate::{ConvertError, ConvertOptions};
 
+mod projection;
 mod source_events;
+use projection::{
+    ActionPhaseTracker, GatheringTracker, ShrineReadinessTracker, compute_deny_eligibility,
+    compute_objective_ready, derive_unit_activity, enrich_ability_cast_events, resolve_summoned_by,
+    resolve_unit_template,
+};
 use source_events::SourceEvents;
 
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
@@ -500,6 +506,9 @@ struct UnitClassLayout {
     items: Vec<Option<FieldPath>>,
     rune_type: Option<FieldPath>,
     phys_item_handle: Option<FieldPath>,
+    network_activity: Option<FieldPath>,
+    last_attack_time: Option<FieldPath>,
+    replicating_hero: Option<FieldPath>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -700,6 +709,9 @@ impl UnitClassLayout {
             respawn_penalty,
             reincarnating,
             total_ability_points,
+            network_activity,
+            last_attack_time,
+            replicating_hero,
         ] = if needs_unit {
             paths(
                 entities,
@@ -713,10 +725,13 @@ impl UnitClassLayout {
                     "m_flRespawnTimePenalty",
                     "m_bReincarnating",
                     "m_iTotalAbilityPoints",
+                    "m_NetworkActivity",
+                    "m_flLastAttackTime",
+                    "m_hReplicatingOtherHeroModel",
                 ],
             )
         } else {
-            [None; 8]
+            [None; 11]
         };
 
         let abilities = if matches!(
@@ -800,6 +815,9 @@ impl UnitClassLayout {
             items,
             rune_type,
             phys_item_handle,
+            network_activity,
+            last_attack_time,
+            replicating_hero,
         }
     }
 }
@@ -1413,6 +1431,7 @@ struct SeatInfo {
 struct BufferedTick {
     tick: u32,
     orders: Vec<SlotOrder>,
+    side_facts: Option<SideFacts>,
     view: WorldView,
     events: Vec<EventKind>,
     heard: Vec<Heard>,
@@ -1739,8 +1758,13 @@ struct Converter {
     // Track pause state (`Some(tick)` while paused) so `ServerMsg::PauseChanged` is emitted on
     // both pause entry and pause exit (matching `bota_server`'s pause protocol).
     paused_at_tick: Option<u32>,
+    pending_pause_by: Option<SlotId>,
+    active_pause_by: Option<SlotId>,
     pause_economy: Vec<CombatLogEntry<'static>>,
     pause_boundary_events: Vec<EventKind>,
+    shrine_readiness: ShrineReadinessTracker,
+    gathering: GatheringTracker,
+    action_phases: ActionPhaseTracker,
     // Live terrain + forest `SightBlock` for honest FoW on runes, loot, and projectiles.
     sight_block: SightBlock,
     prev_sight_felled: Vec<u32>,
@@ -1849,8 +1873,13 @@ impl Converter {
             prev_capturable_team: FxHashMap::default(),
             mega_creeps_emitted: [false; 2],
             paused_at_tick: None,
+            pending_pause_by: None,
+            active_pause_by: None,
             pause_economy: Vec::new(),
             pause_boundary_events: Vec::new(),
+            shrine_readiness: ShrineReadinessTracker::default(),
+            gathering: GatheringTracker::default(),
+            action_phases: ActionPhaseTracker::default(),
             sight_block: dota_map_data().initial_sight_block.clone(),
             prev_sight_felled: Vec::new(),
             prev_sight_planted: Vec::new(),
@@ -2065,6 +2094,12 @@ impl Converter {
                 }
             }
             Message::ChatEvent(chat) => {
+                if chat.event_type == Some(ChatEventType::PAUSED)
+                    && let Some(pid) = chat.playerid_1
+                    && let Some(&slot) = self.player_id_to_slot.get(&pid)
+                {
+                    self.pending_pause_by = Some(slot);
+                }
                 self.source_events.chat(chat);
                 if self.rune_pickups.len() < MAX_EVENTS_PER_BATCH
                     && let Some(pickup) = RunePickup::from_chat(chat)
@@ -2667,10 +2702,12 @@ impl Converter {
                     );
                 }
                 let tick = self.last_emitted_tick.unwrap_or(raw_bota_tick);
+                let pauser = self.pending_pause_by.take();
+                self.active_pause_by = pauser;
                 self.emit_pause_changed(
                     tick,
                     PauseView {
-                        paused_by: None,
+                        paused_by: pauser,
                         resume_countdown_ticks: 0,
                         unpause_locked_ticks: 0,
                     },
@@ -2685,15 +2722,21 @@ impl Converter {
         }
         let resumed_from_pause = self.paused_at_tick.take();
         if let Some(pause_tick) = resumed_from_pause {
+            let pauser = self
+                .active_pause_by
+                .take()
+                .or_else(|| self.pending_pause_by.take());
             self.emit_pause_changed(
                 pause_tick,
                 PauseView {
-                    paused_by: None,
+                    paused_by: pauser,
                     resume_countdown_ticks: bota_proto::PAUSE_RESUME_TICKS,
                     unpause_locked_ticks: 0,
                 },
                 writer,
             );
+        } else {
+            self.pending_pause_by = None;
         }
         let Some(bota_tick) = advancing_record_tick(
             raw_bota_tick,
@@ -2719,13 +2762,17 @@ impl Converter {
         // immediately before `Snapshot { view }` (matching `bota_server` pre-action causality).
         let mut bottled_before =
             (!self.rune_pickups.is_empty()).then(|| self.prev_bottled_rune.clone());
-        let (mut view, mut events, new_leaves) = self.build_tick_state(
+        let dt_ticks = self
+            .last_emitted_tick
+            .map_or(1, |prev| bota_tick.saturating_sub(prev).max(1));
+        let (mut view, mut events, new_leaves, side_facts) = self.build_tick_state(
             SnapshotClock {
                 bota_tick,
                 now_secs,
                 dt_secs,
                 horn_time,
             },
+            dt_ticks,
             entities,
             tables,
             gr_ent,
@@ -2747,6 +2794,7 @@ impl Converter {
                 &self.died_structures_this_tick,
                 &mut events,
             );
+            enrich_ability_cast_events(&view, &mut events);
             combat_log_buf.clear();
         }
         self.project_source_events(
@@ -2757,6 +2805,25 @@ impl Converter {
             &mut view,
             &mut events,
         );
+        for ev in &events {
+            match *ev {
+                EventKind::ShrineActivated { unit, .. } => {
+                    self.shrine_readiness.mark_consumed(unit);
+                    self.gathering.reset(unit);
+                    if let Some(u) = view.units.iter_mut().find(|u| u.id == unit) {
+                        u.objective_ready = Some(bota_proto::ObjectiveReadiness {
+                            radiant: false,
+                            dire: false,
+                        });
+                        u.gathering = None;
+                    }
+                }
+                EventKind::LotusPlucked { pool, .. } => {
+                    self.gathering.reset(pool);
+                }
+                _ => {}
+            }
+        }
         let pickups = self.rune_pickups.drain(..).filter_map(|pickup| {
             let slot = self.player_id_to_slot.get(&pickup.player_id)?;
             let unit = view.player(*slot)?.unit?;
@@ -2827,6 +2894,7 @@ impl Converter {
         let tick = BufferedTick {
             tick: bota_tick,
             orders: tick_orders,
+            side_facts,
             heard: self.project_pings(entities, &view),
             view,
             events,
@@ -3197,6 +3265,7 @@ impl Converter {
         let BufferedTick {
             tick,
             orders,
+            side_facts,
             view,
             events,
             heard,
@@ -3211,6 +3280,11 @@ impl Converter {
             self.stats.order_batches_emitted += 1;
             self.stats.orders_emitted += orders.len() as u64;
             writer.record(&ReplayRecord::Orders { tick, orders });
+        }
+        if let Some(facts) = side_facts
+            && !facts.is_empty()
+        {
+            writer.record(&ReplayRecord::SideFacts(facts));
         }
         self.stats.snapshots_emitted += 1;
         writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot { view }));
@@ -3531,10 +3605,11 @@ impl Converter {
     fn build_tick_state(
         &mut self,
         clock: SnapshotClock,
+        dt_ticks: u32,
         entities: &Entities,
         tables: &StringTables,
         gr_ent: &Entity,
-    ) -> (WorldView, Vec<EventKind>, Vec<SlotId>) {
+    ) -> (WorldView, Vec<EventKind>, Vec<SlotId>, Option<SideFacts>) {
         let SnapshotClock {
             bota_tick,
             now_secs,
@@ -4052,6 +4127,7 @@ impl Converter {
         // Build `UnitView` for every live standing unit.
         let mut stat_modifiers = Vec::new();
         let mut tether_links = Vec::new();
+        let mut side_images: Vec<(EntityId, EntityId)> = Vec::new();
         let mut astral_spirits = Vec::new();
         let owner_body = |entity: &Entity, layout: &UnitClassLayout| {
             [layout.owner_npc.as_ref(), layout.owner_entity.as_ref()]
@@ -4361,7 +4437,10 @@ impl Converter {
             let mut items = Vec::new();
             let mut town_portal = None;
             let mut cast = None;
+            let mut cast_elapsed = None;
             let mut channel = None;
+            let mut active_item = None;
+            let mut item_channel_elapsed = None;
             let mut hero_neutral_snap: Option<NeutralEquipmentView> = None;
             let mut hero_learned_talents: Option<Talents> = None;
 
@@ -4446,12 +4525,15 @@ impl Converter {
                 }
                 town_portal = kit_snap.town_portal;
                 cast = kit_snap.active_cast;
+                cast_elapsed = kit_snap.active_cast_elapsed;
                 if let Some(c) = cast
                     && let Some(ab) = c.ability
                 {
                     self.orders.note_linear_cast(eid, ab);
                 }
                 channel = kit_snap.active_channel;
+                active_item = kit_snap.active_item;
+                item_channel_elapsed = kit_snap.active_item_channel_elapsed;
                 hero_neutral_snap = kit_snap.neutral;
                 if let Some(ns) = kit_snap.neutral {
                     seat_current_neutral.insert(slot, ns);
@@ -4504,7 +4586,10 @@ impl Converter {
                 items = kit_snap.items;
                 town_portal = kit_snap.town_portal;
                 cast = kit_snap.active_cast;
+                cast_elapsed = kit_snap.active_cast_elapsed;
                 channel = kit_snap.active_channel;
+                active_item = kit_snap.active_item;
+                item_channel_elapsed = kit_snap.active_item_channel_elapsed;
                 hero_neutral_snap = kit_snap.neutral;
                 hero_learned_talents = Some(kit_snap.talents.learned);
 
@@ -5212,10 +5297,82 @@ impl Converter {
             );
             units_by_src_idx.insert(idx, (eid, (sx, sy), u_vec_idx));
             let is_illusion = bota_core::disclosure::shown_illusion(&effects);
+            if is_illusion_body {
+                let replicated = layout
+                    .replicating_hero
+                    .as_ref()
+                    .and_then(|p| ent.handle_at(p))
+                    .filter(|h| h.is_valid())
+                    .and_then(|h| entities.by_handle(h))
+                    .and_then(|real_ent| self.peek_entity_id(real_ent.index()))
+                    .or_else(|| {
+                        hero_opt.and_then(|hid| {
+                            self.active_seats
+                                .iter()
+                                .find(|s| s.hero == hid)
+                                .and_then(|s| self.hero_entity_id.get(&s.slot).copied())
+                        })
+                    });
+                if let Some(real_id) = replicated
+                    && real_id != eid
+                    && side_images.len() < MAX_SIDE_IMAGES
+                {
+                    side_images.push((eid, real_id));
+                }
+            }
+            let network_activity = read_i32(ent, layout.network_activity.as_ref());
+            let last_attack_time = read_f32(ent, layout.last_attack_time.as_ref());
+            let action_phase = self.action_phases.derive(
+                idx,
+                bota_tick,
+                now_secs,
+                cast,
+                cast_elapsed,
+                channel,
+                item_channel_elapsed,
+                network_activity,
+                last_attack_time,
+                attack_point,
+                attack_time,
+            );
+            let hasted =
+                mod_flags.haste_rune || move_speed >= Fixed::from_int(rules::MAX_MOVE_SPEED);
+            let flies = flying_courier || state64 & unit_state::FLYING != 0;
+            let activity = derive_unit_activity(
+                unit_kind,
+                hero_opt,
+                neutral_opt,
+                team,
+                pos,
+                move_speed,
+                hasted,
+                flies,
+                action_phase,
+                attack_speed,
+            );
+            let deny = compute_deny_eligibility(
+                unit_kind,
+                team,
+                hp,
+                max_hp,
+                status_bits,
+                &effects,
+                state64 & (unit_state::UNTARGETABLE | unit_state::ATTACK_IMMUNE) != 0,
+            );
+            let template =
+                resolve_unit_template(npc_name, unit_kind, hero_opt, neutral_opt, team, pos);
+            let summon_inflictor = mod_flags.summon_ability_handle.and_then(resolve_inflictor);
+            let summoned_by = resolve_summoned_by(
+                unit_kind,
+                &layout.class_name,
+                npc_name,
+                is_illusion_body,
+                summon_inflictor,
+            );
             units.push(UnitView {
-                activity: Default::default(),
+                activity,
                 objective_ready: None,
-                deny: None,
+                deny,
                 barriers,
                 id: eid,
                 kind: unit_kind,
@@ -5273,17 +5430,17 @@ impl Converter {
                 forced: None,
                 channel,
                 creep_tier,
-                action_phase: None,
+                action_phase,
                 attack_speed_fraction,
                 ability_layout_epoch,
-                active_item: None,
+                active_item,
                 controllable_by,
                 is_illusion,
                 model_team_override: None,
                 neutral: hero_neutral_snap,
                 control_host: None,
-                template: None,
-                summoned_by: None,
+                template,
+                summoned_by,
             });
         }
 
@@ -5320,6 +5477,26 @@ impl Converter {
             }
         }
 
+        self.action_phases.retain_live(&units_by_src_idx);
+        let shrine_ids: Vec<EntityId> = units
+            .iter()
+            .filter(|u| u.kind == UnitKind::Shrine)
+            .map(|u| u.id)
+            .collect();
+        self.shrine_readiness
+            .sync_clock(bota_tick, schedule, &shrine_ids);
+        let live_twin_gates = units
+            .iter()
+            .filter(|u| u.kind == UnitKind::TwinGate && u.team == Team::Neutral)
+            .count();
+        for unit in &mut units {
+            let shrine_ready =
+                unit.kind == UnitKind::Shrine && self.shrine_readiness.is_ready(unit.id);
+            unit.objective_ready =
+                compute_objective_ready(unit, bota_tick, schedule, shrine_ready, live_twin_gates);
+        }
+        self.gathering
+            .step_and_project(&mut units, &pools, dt_ticks);
         self.combat_units.retire(bota_tick);
         self.died_structures_this_tick = self
             .prev_alive_structures
@@ -5620,6 +5797,7 @@ impl Converter {
 
             let (
                 gold,
+                unreliable_gold,
                 xp,
                 last_hits,
                 denies,
@@ -5628,7 +5806,7 @@ impl Converter {
                 bb_cd_time,
                 hero_damage,
                 structure_damage,
-            ) = td_ent.map_or((0, 0, 0, 0, 0, 0, 0.0, 0, 0), |td| {
+            ) = td_ent.map_or((0, 0, 0, 0, 0, 0, 0, 0.0, 0, 0), |td| {
                 let rel = read_i32(td, td_paths.reliable_gold[ts].as_ref()).unwrap_or(0);
                 let unrel = read_i32(td, td_paths.unreliable_gold[ts].as_ref()).unwrap_or(0);
                 let total_gold = read_i32(td, td_paths.total_earned_gold[ts].as_ref()).unwrap_or(0);
@@ -5652,6 +5830,7 @@ impl Converter {
                     .map_or(0, |v| v.max(0.0) as i32);
                 (
                     rel.saturating_add(unrel).max(0),
+                    unrel.max(0),
                     xp,
                     lh,
                     dn,
@@ -5760,8 +5939,10 @@ impl Converter {
                 reliable_gold: td_ent
                     .and_then(|td| read_i32(td, td_paths.reliable_gold[ts].as_ref())),
                 abandoned: self.abandoned_slots.contains(&seat.slot),
-                death_cost: None,
-                death_time: None,
+                death_cost: Some(
+                    (current_net_worth / rules::DEATH_GOLD_LOSS_SHARE).min(unreliable_gold),
+                ),
+                death_time: Some(bota_core::respawn_wait(level, respawn_penalty, false)),
             });
 
             slot_stats.push(SlotStats {
@@ -5873,8 +6054,15 @@ impl Converter {
             time_of_day_override,
         };
 
+        side_images.sort_unstable();
+        side_images.dedup_by_key(|(illusion, _)| *illusion);
+        let side_facts = (!side_images.is_empty()).then_some(SideFacts {
+            tick: bota_tick,
+            images: side_images,
+            enemy_bars: Vec::new(),
+        });
         self.name_idx_paths = name_idx_paths;
-        (view, events, new_leaves)
+        (view, events, new_leaves, side_facts)
     }
 
     fn resolve_unit_owner(
@@ -8724,6 +8912,7 @@ mod tests {
         BufferedTick {
             tick,
             orders: Vec::new(),
+            side_facts: None,
             view: WorldView::default(),
             events: Vec::new(),
             heard: Vec::new(),

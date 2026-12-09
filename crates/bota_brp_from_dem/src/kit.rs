@@ -14,8 +14,8 @@ use bota_proto::limits::{
 };
 use bota_proto::{
     AbilityId, AbilityView, Attribute, Attributes, BackpackView, CastView, ChannelView,
-    Disassembly, DispenserView, EffectId, Fixed, HeroId, HeroUpgrades, ItemId, ItemView, RuneKind,
-    SlotId, StoredRune, TalentSlot, TalentView, Talents, UnitKind,
+    Disassembly, DispenserView, EffectId, Fixed, HeroId, HeroUpgrades, ItemId, ItemSlot, ItemView,
+    RuneKind, SlotId, StoredRune, TalentSlot, TalentView, Talents, UnitKind,
 };
 use bota_proto::{NeutralEnchantmentView, NeutralEquipmentView};
 use dotadem::{Entities, Entity, FieldPath, Handle, StringTables};
@@ -53,6 +53,12 @@ pub(crate) struct ItemPaths {
     pub enable_time: Option<FieldPath>,
     pub mute_duration: Option<FieldPath>,
     pub player_owner: Option<FieldPath>,
+    pub initial_charges: Option<FieldPath>,
+    pub valueless_charges: Option<FieldPath>,
+    pub purchased_price: Option<FieldPath>,
+    pub in_phase: Option<FieldPath>,
+    pub cast_start: Option<FieldPath>,
+    pub channel_start: Option<FieldPath>,
 }
 
 impl ItemPaths {
@@ -79,6 +85,12 @@ impl ItemPaths {
             enable_time,
             mute_duration,
             player_owner,
+            initial_charges,
+            valueless_charges,
+            purchased_price,
+            in_phase,
+            cast_start,
+            channel_start,
         ] = paths(
             entities,
             class_id,
@@ -104,6 +116,12 @@ impl ItemPaths {
                 "m_flEnableTime",
                 "m_flAbilityMuteDuration",
                 "m_iPlayerOwnerID",
+                "m_iInitialCharges",
+                "m_iValuelessCharges",
+                "m_nPurchasedPrice",
+                "m_bInAbilityPhase",
+                "m_flCastStartTime",
+                "m_flChannelStartTime",
             ],
         );
         Self {
@@ -128,6 +146,12 @@ impl ItemPaths {
             enable_time,
             mute_duration,
             player_owner,
+            initial_charges,
+            valueless_charges,
+            purchased_price,
+            in_phase,
+            cast_start,
+            channel_start,
         }
     }
 }
@@ -152,6 +176,7 @@ pub(crate) struct AbilityPaths {
     pub cast_start: Option<FieldPath>,
     pub override_cast_point: Option<FieldPath>,
     pub channel_start: Option<FieldPath>,
+    pub activated: Option<FieldPath>,
 }
 
 impl AbilityPaths {
@@ -174,6 +199,7 @@ impl AbilityPaths {
             cast_start,
             override_cast_point,
             channel_start,
+            activated,
         ] = paths(
             entities,
             class_id,
@@ -195,6 +221,7 @@ impl AbilityPaths {
                 "m_flCastStartTime",
                 "m_flOverrideCastPoint",
                 "m_flChannelStartTime",
+                "m_bActivated",
             ],
         );
         Self {
@@ -215,6 +242,7 @@ impl AbilityPaths {
             cast_start,
             override_cast_point,
             channel_start,
+            activated,
         }
     }
 }
@@ -251,7 +279,10 @@ pub(crate) struct HeroKitSnapshot {
     pub talents: TalentView,
     pub backpack: Option<BackpackView>,
     pub active_cast: Option<CastView>,
+    pub active_cast_elapsed: Option<u32>,
     pub active_channel: Option<ChannelView>,
+    pub active_item: Option<ItemSlot>,
+    pub active_item_channel_elapsed: Option<u32>,
     pub ability_entity_to_slot: Vec<(u32, u8)>,
     pub item_entity_to_slot: Vec<(u32, u8, ItemId)>,
     pub items_mapped: u64,
@@ -493,8 +524,19 @@ fn read_item_view_in(
         None
     };
 
+    let sell_price = compute_item_sell_price(
+        item_entity,
+        item_paths,
+        def,
+        dispenser,
+        rune.is_some(),
+        raw_charges,
+        now_secs,
+    );
+    let alternate_action = bota_core::item_alternate_action(def, def.aim);
+
     Some(ItemView {
-        alternate_action: None,
+        alternate_action,
         id,
         charges,
         cooldown_left,
@@ -511,7 +553,71 @@ fn read_item_view_in(
         rune,
         expires_in,
         level,
-        sell_price: None,
+        sell_price,
+    })
+}
+
+#[allow(
+    clippy::float_arithmetic,
+    reason = "comparing Source 2 item purchase timestamp against current game time for refund grace"
+)]
+fn compute_item_sell_price(
+    item_entity: &Entity,
+    item_paths: &ItemPaths,
+    def: &bota_core::ItemDef,
+    dispenser: Option<DispenserView>,
+    has_rune: bool,
+    raw_charges: i32,
+    now_secs: f32,
+) -> Option<i32> {
+    if has_rune {
+        return None;
+    }
+    if !read_bool(item_entity, item_paths.sellable.as_ref()).unwrap_or(true)
+        || read_bool(item_entity, item_paths.force_unsellable.as_ref()).unwrap_or(false)
+    {
+        return None;
+    }
+    let valueless = read_i32(item_entity, item_paths.valueless_charges.as_ref())
+        .unwrap_or(0)
+        .max(0);
+    if valueless > 0 && raw_charges <= valueless {
+        return None;
+    }
+    let fresh_secs = rules::SELL_REFUND_TICKS as f32 / rules::TICKS_PER_SECOND as f32;
+    let fresh = read_f32(item_entity, item_paths.purchase_time.as_ref())
+        .is_some_and(|pt| pt > 0.0 && now_secs >= pt && (now_secs - pt) <= fresh_secs);
+    if !bota_core::sellable_now(def.limits, fresh) {
+        return None;
+    }
+    let purchased_price = read_i32(item_entity, item_paths.purchased_price.as_ref())
+        .unwrap_or(0)
+        .max(0);
+    let cost = if let Some(disp) = dispenser {
+        let sentry_cost = bota_core::item_def(ItemId::SENTRY_WARD).map_or(50, |d| d.cost);
+        i32::from(disp.sentries).saturating_mul(sentry_cost)
+    } else if def.stack_limit > 0 && raw_charges > 0 {
+        let paid_charges = raw_charges.saturating_sub(valueless);
+        let initial_charges = read_i32(item_entity, item_paths.initial_charges.as_ref())
+            .filter(|&c| c > 0)
+            .unwrap_or_else(|| i32::from(def.charges).max(1));
+        if purchased_price > 0 && paid_charges <= initial_charges {
+            purchased_price
+        } else {
+            def.cost.saturating_mul(paid_charges) / initial_charges.max(1)
+        }
+    } else if purchased_price > 0 {
+        purchased_price
+    } else {
+        def.cost
+    };
+    if cost <= 0 {
+        return None;
+    }
+    Some(if fresh {
+        cost
+    } else {
+        cost.saturating_mul(rules::SELL_PCT) / 100
     })
 }
 
@@ -915,7 +1021,11 @@ pub(crate) fn read_hero_kit(
     let mut replicated_entities: Vec<u32> = Vec::new();
     let mut stolen_entities: Vec<u32> = Vec::new();
     let mut active_cast: Option<CastView> = None;
+    let mut active_cast_elapsed: Option<u32> = None;
     let mut active_channel: Option<ChannelView> = None;
+    let mut active_item: Option<ItemSlot> = None;
+    let mut active_item_channel_elapsed: Option<u32> = None;
+    let mut ability_autocast: FxHashMap<AbilityId, bool> = FxHashMap::default();
     let mut abilities_mapped = 0u64;
     let mut abilities_unmapped = 0u64;
     let entity_names = tables.by_name("EntityNames");
@@ -1027,9 +1137,18 @@ pub(crate) fn read_hero_kit(
         if ab_id == AbilityId::GRAVEKEEPERS_CLOAK && mod_flags.upgrades.shard && mana_cost == 0 {
             mana_cost = 125;
         }
+        let autocast_on = read_bool(ab_ent, ab_paths.autocast_state.as_ref()).unwrap_or(false);
+        ability_autocast.insert(ab_id, autocast_on);
         let on = read_bool(ab_ent, ab_paths.toggle_state.as_ref()).unwrap_or(false)
-            || read_bool(ab_ent, ab_paths.autocast_state.as_ref()).unwrap_or(false)
+            || autocast_on
             || read_bool(ab_ent, ab_paths.altcast_state.as_ref()).unwrap_or(false);
+        let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
+        let enabled = Some(
+            level > 0
+                && !passive
+                && (!mod_flags.is_illusion || mod_flags.is_vengeance_illusion)
+                && s2_activated,
+        );
         let charges = read_u32(ab_ent, ab_paths.charges.as_ref())
             .unwrap_or(0)
             .min(u32::from(u8::MAX)) as u8;
@@ -1047,7 +1166,8 @@ pub(crate) fn read_hero_kit(
         // Check active cast point and channel strictly within ClientSession bounds.
         if active_cast.is_none() && read_bool(ab_ent, ab_paths.in_phase.as_ref()).unwrap_or(false) {
             let max_view_ticks = bota_core::ability_cast_view_ticks(ab_id).max(1);
-            let goes_off_in = read_f32(ab_ent, ab_paths.cast_start.as_ref())
+            let cast_start = read_f32(ab_ent, ab_paths.cast_start.as_ref());
+            let goes_off_in = cast_start
                 .and_then(|start| {
                     let pt = read_f32(ab_ent, ab_paths.override_cast_point.as_ref())
                         .filter(|&v| v > 0.0)
@@ -1065,6 +1185,16 @@ pub(crate) fn read_hero_kit(
                 ability: Some(ab_id),
                 goes_off_in,
             });
+            active_cast_elapsed = cast_start
+                .filter(|&s| s > 0.0)
+                .map(|start| {
+                    #[allow(
+                        clippy::float_arithmetic,
+                        reason = "computing elapsed cast point ticks from Source 2 timestamps"
+                    )]
+                    secs_to_ticks((now_secs - start).max(0.0))
+                })
+                .or(Some(1));
         }
 
         if active_channel.is_none()
@@ -1089,7 +1219,7 @@ pub(crate) fn read_hero_kit(
 
         let view = AbilityView {
             alternate_action: None,
-            enabled: None,
+            enabled,
             visible: true,
             id: ab_id,
             level: Some(level),
@@ -1156,6 +1286,24 @@ pub(crate) fn read_hero_kit(
         &replicated_entities,
         &stolen_entities,
     );
+    let hero_upgrades = bota_proto::HeroUpgrades {
+        scepter_blessing: mod_flags.scepter_active,
+        ..mod_flags.upgrades
+    };
+    for ab in &mut abilities {
+        if let Some(def) = bota_core::ability_def(ab.id) {
+            let auto_cast = ability_autocast.get(&ab.id).copied().unwrap_or(false);
+            let eff_def = bota_core::effective_targeting(def, hero_upgrades, auto_cast, |key| {
+                talent_keys.is_some_and(|keys| {
+                    keys.iter()
+                        .enumerate()
+                        .any(|(i, &k)| k == key && learned_talents.has(TalentSlot(i as u8)))
+                })
+            });
+            ab.alternate_action =
+                bota_core::ability_alternate_action(&eff_def, ab.passive, hero_upgrades);
+        }
+    }
 
     // Read item slots 0..18:
     //   0..6   -> active inventory (6)
@@ -1207,6 +1355,72 @@ pub(crate) fn read_hero_kit(
             && slot_idx < HERO_ITEM_SLOTS
         {
             view.aim = Some(bota_proto::Aim::Unit);
+            view.alternate_action = bota_core::item_def(view.id)
+                .and_then(|def| bota_core::item_alternate_action(def, view.aim));
+        }
+        // Detect active item cast point / channel on usable slots (inventory, TP, neutral).
+        let is_usable_slot = slot_idx < INVENTORY_SLOTS
+            || slot_idx == rules::TOWN_PORTAL_SLOT
+            || slot_idx == bota_proto::NEUTRAL_SLOT;
+        if is_usable_slot && bota_core::valid_item_slot(slot_idx) {
+            if active_item.is_none()
+                && read_bool(item_ent, item_paths.in_phase.as_ref()).unwrap_or(false)
+            {
+                active_item = Some(ItemSlot(slot_idx as u8));
+                if active_cast.is_none() {
+                    let max_item_ms = bota_core::ITEMS.iter().map(|d| d.point).max().unwrap_or(0);
+                    let max_item_ticks = (u64::from(max_item_ms)
+                        * u64::from(rules::TICKS_PER_SECOND))
+                    .div_ceil(1000)
+                    .max(1) as u32;
+                    let cast_start = read_f32(item_ent, item_paths.cast_start.as_ref());
+                    #[allow(
+                        clippy::float_arithmetic,
+                        reason = "converting item cast point milliseconds to Source 2 seconds"
+                    )]
+                    let item_pt =
+                        bota_core::item_def(view.id).map_or(0.0, |d| d.point as f32 / 1000.0);
+                    let goes_off_in = cast_start
+                        .filter(|&st| st > 0.0 && item_pt > 0.0)
+                        .and_then(|st| {
+                            #[allow(
+                                clippy::float_arithmetic,
+                                reason = "computing remaining item cast point ticks from Source 2 timestamps"
+                            )]
+                            let left = deadline_to_ticks_left(st + item_pt, now_secs);
+                            (left > 0).then_some(left)
+                        })
+                        .unwrap_or(1)
+                        .clamp(1, max_item_ticks);
+                    active_cast = Some(CastView {
+                        ability: None,
+                        goes_off_in,
+                    });
+                    active_cast_elapsed = cast_start
+                        .filter(|&st| st > 0.0)
+                        .map(|st| {
+                            #[allow(
+                                clippy::float_arithmetic,
+                                reason = "computing elapsed item cast point ticks from Source 2 timestamps"
+                            )]
+                            secs_to_ticks((now_secs - st).max(0.0))
+                        })
+                        .or(Some(1));
+                }
+            }
+            if active_item_channel_elapsed.is_none()
+                && let Some(ch_start) = read_f32(item_ent, item_paths.channel_start.as_ref())
+                && ch_start > 0.0
+                && now_secs >= ch_start
+            {
+                #[allow(
+                    clippy::float_arithmetic,
+                    reason = "computing elapsed item channel ticks from Source 2 timestamps"
+                )]
+                let elapsed = secs_to_ticks(now_secs - ch_start);
+                active_item = Some(ItemSlot(slot_idx as u8));
+                active_item_channel_elapsed = Some(elapsed);
+            }
         }
         items_mapped += 1;
         if slot_idx <= 16 {
@@ -1331,7 +1545,10 @@ pub(crate) fn read_hero_kit(
         talents,
         backpack,
         active_cast,
+        active_cast_elapsed,
         active_channel,
+        active_item,
+        active_item_channel_elapsed,
         ability_entity_to_slot,
         item_entity_to_slot,
         items_mapped,
@@ -1426,14 +1643,18 @@ pub(crate) fn read_courier_kit(
         let aim = ab_def.map_or(bota_proto::Aim::Own, |d| d.aim);
         let passive = ab_def.is_some_and(|d| d.passive);
         let on = read_bool(ab_ent, ab_paths.toggle_state.as_ref()).unwrap_or(false);
+        let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
+        let alternate_action = ab_def.and_then(|def| {
+            bota_core::ability_alternate_action(def, passive, HeroUpgrades::default())
+        });
 
         by_canonical.insert(
             ab_id,
             (
                 ab_ent.index(),
                 AbilityView {
-                    alternate_action: None,
-                    enabled: None,
+                    alternate_action,
+                    enabled: Some(level > 0 && !passive && s2_activated),
                     visible: true,
                     id: ab_id,
                     level: Some(level),
@@ -1621,11 +1842,15 @@ pub(crate) fn read_controllable_unit_kit(
         let charge_restore_left =
             read_f32(ab_ent, ab_paths.charge_restore.as_ref()).map_or(0, secs_to_ticks);
 
+        let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
+        let alternate_action = ab_def.and_then(|def| {
+            bota_core::ability_alternate_action(def, passive, HeroUpgrades::default())
+        });
         let slot_idx = abilities.len() as u8;
         ability_entity_to_slot.push((ab_ent.index(), slot_idx));
         abilities.push(AbilityView {
-            alternate_action: None,
-            enabled: None,
+            alternate_action,
+            enabled: Some(level > 0 && !passive && s2_activated),
             visible: true,
             id: ab_id,
             level: Some(level),
@@ -4007,7 +4232,7 @@ fn layout_rubick_hud(
 const fn empty_ability_view() -> AbilityView {
     AbilityView {
         alternate_action: None,
-        enabled: None,
+        enabled: Some(false),
         visible: true,
         id: AbilityId::EMPTY,
         level: Some(0),

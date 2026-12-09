@@ -1,0 +1,555 @@
+//! Derived per-tick unit projection helpers matching `bota_server::game::project`:
+//! deny eligibility, objective readiness, standing-zone gathering, unit templates,
+//! summon attribution, action phases, derived animation activity, and spatial cast events.
+
+use bota_core::{UnitIdentity, rules};
+use bota_proto::{
+    AbilityId, ActionPhaseView, ActivityView, CastView, ChannelView, DenyEligibility, EffectId,
+    EffectView, EntityId, EventKind, Fixed, GatheringView, HeroId, Inflictor, ItemId, NeutralId,
+    ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team, UnitActionPhase, UnitKind,
+    UnitTemplateId, UnitView, Vec2, WorldView,
+};
+use rustc_hash::FxHashMap;
+
+use crate::fields::secs_to_ticks;
+use crate::map_data::classify_structure;
+
+/// Source 2 `GameActivity_t` constants used for attack & cast animation phase detection.
+const ACT_DOTA_ATTACK: i32 = 1503;
+const ACT_DOTA_ATTACK2: i32 = 1504;
+const ACT_DOTA_CAST_ABILITY_1: i32 = 1510;
+const ACT_DOTA_CAST_ABILITY_6: i32 = 1515;
+
+/// Computes `UnitView::deny` matching `bota_server::World::project_deny_eligibility`.
+pub(super) fn compute_deny_eligibility(
+    kind: UnitKind,
+    team: Team,
+    hp: i32,
+    max_hp: i32,
+    status_bits: u32,
+    effects: &[EffectView],
+    untargetable: bool,
+) -> Option<DenyEligibility> {
+    if !matches!(team, Team::Radiant | Team::Dire) || hp <= 0 || max_hp <= 0 {
+        return None;
+    }
+    let blocked = StatusFlags::INVULNERABLE
+        | StatusFlags::OUT_OF_GAME
+        | StatusFlags::UNTARGETABLE
+        | StatusFlags::ETHEREAL;
+    if untargetable || (status_bits & blocked != 0) {
+        return None;
+    }
+    let hp_fixed = Fixed::from_int(hp);
+    let max_hp_fixed = Fixed::from_int(max_hp);
+    let deniable = if kind == UnitKind::Hero {
+        hero_deny_pct(status_bits, effects).is_some_and(|pct| {
+            i64::from(hp_fixed.raw) * 100 < i64::from(max_hp_fixed.raw) * i64::from(pct)
+        })
+    } else {
+        bota_core::deniable(kind, hp_fixed, max_hp_fixed)
+    };
+    deniable.then_some(DenyEligibility::AnyAlly)
+}
+
+fn hero_deny_pct(status_bits: u32, effects: &[EffectView]) -> Option<i32> {
+    let debuff_immune = status_bits & StatusFlags::DEBUFF_IMMUNE != 0;
+    effects
+        .iter()
+        .filter_map(|effect| match effect.id {
+            EffectId::DOOM => Some(25),
+            EffectId::QOP_SHADOW_STRIKE if !debuff_immune => Some(rules::SHADOW_STRIKE_DENY_HP_PCT),
+            EffectId::VENOMANCER_VENOMOUS_GALE if !debuff_immune => Some(25),
+            _ => None,
+        })
+        .max()
+}
+
+/// Tracks Shrine of Wisdom charge readiness across the 7:00 cadence and activations.
+#[derive(Default)]
+pub(super) struct ShrineReadinessTracker {
+    prev_activations: u32,
+    ready: FxHashMap<EntityId, bool>,
+}
+
+impl ShrineReadinessTracker {
+    /// Advances clock-driven Shrine activations for all live shrines on the current tick.
+    pub(super) fn sync_clock(
+        &mut self,
+        bota_tick: u32,
+        schedule: rules::Schedule,
+        shrine_ids: &[EntityId],
+    ) {
+        let activations = bota_core::shrine_activations(bota_tick, schedule);
+        let activated_now = activations > self.prev_activations;
+        if activated_now {
+            self.prev_activations = activations;
+        }
+        for &id in shrine_ids {
+            let entry = self.ready.entry(id).or_insert(activations > 0);
+            if activated_now {
+                *entry = true;
+            }
+        }
+    }
+
+    pub(super) fn is_ready(&self, shrine: EntityId) -> bool {
+        self.ready.get(&shrine).copied().unwrap_or(false)
+    }
+
+    pub(super) fn mark_consumed(&mut self, shrine: EntityId) {
+        self.ready.insert(shrine, false);
+    }
+}
+
+/// Computes `UnitView::objective_ready` for Shrines, Outposts, Watchers, and Twin Gates.
+pub(super) fn compute_objective_ready(
+    unit: &UnitView,
+    bota_tick: u32,
+    schedule: rules::Schedule,
+    shrine_ready: bool,
+    live_twin_gates: usize,
+) -> Option<ObjectiveReadiness> {
+    let objectives_open = bota_tick >= schedule.horn + bota_core::OBJECTIVES_OPEN_AFTER_HORN;
+    match unit.kind {
+        UnitKind::Shrine => Some(ObjectiveReadiness {
+            radiant: shrine_ready,
+            dire: shrine_ready,
+        }),
+        UnitKind::Outpost => {
+            let guarded = unit.effects.iter().any(|e| e.id == EffectId::CAPTURE_GUARD);
+            let open = objectives_open && !guarded;
+            Some(ObjectiveReadiness {
+                radiant: open && unit.team != Team::Radiant,
+                dire: open && unit.team != Team::Dire,
+            })
+        }
+        UnitKind::Watcher => {
+            let lamp_off = unit.effects.iter().any(|e| e.id == EffectId::LAMP_OFF);
+            let open = objectives_open && !lamp_off;
+            Some(ObjectiveReadiness {
+                radiant: open && unit.lit_for != Some(Team::Radiant),
+                dire: open && unit.lit_for != Some(Team::Dire),
+            })
+        }
+        UnitKind::TwinGate => {
+            if matches!(unit.team, Team::Radiant | Team::Dire) {
+                Some(ObjectiveReadiness {
+                    radiant: unit.team == Team::Radiant,
+                    dire: unit.team == Team::Dire,
+                })
+            } else {
+                let ready = live_twin_gates >= 2;
+                Some(ObjectiveReadiness {
+                    radiant: ready,
+                    dire: ready,
+                })
+            }
+        }
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct ZoneState {
+    side: Option<Team>,
+    progress: u32,
+    ticks: u32,
+}
+
+/// Tracks standing-zone countdowns for Shrines of Wisdom and Lotus Pools matching `bota_server`.
+#[derive(Default)]
+pub(super) struct GatheringTracker {
+    zones: FxHashMap<EntityId, ZoneState>,
+}
+
+impl GatheringTracker {
+    pub(super) fn reset(&mut self, unit: EntityId) {
+        self.zones.remove(&unit);
+    }
+
+    /// Advances standing-zone progress by `dt_ticks` and writes `UnitView::gathering` on
+    /// active Shrines and non-empty Lotus Pools.
+    pub(super) fn step_and_project(
+        &mut self,
+        units: &mut [UnitView],
+        pools: &[bota_proto::PoolView],
+        dt_ticks: u32,
+    ) {
+        let step = dt_ticks.clamp(1, 30);
+        let heroes: Vec<(Team, Vec2)> = units
+            .iter()
+            .filter(|u| {
+                u.kind == UnitKind::Hero
+                    && !u.is_illusion
+                    && u.hp > 0
+                    && (u.statuses.bits & StatusFlags::OUT_OF_GAME == 0)
+                    && matches!(u.team, Team::Radiant | Team::Dire)
+            })
+            .map(|u| (u.team, u.pos))
+            .collect();
+
+        for unit in units.iter_mut() {
+            let zone_spec = match unit.kind {
+                UnitKind::Shrine => unit
+                    .objective_ready
+                    .is_some_and(|r| r.radiant || r.dire)
+                    .then_some((bota_core::SHRINE_RADIUS, bota_core::SHRINE_COUNTDOWN_TICKS)),
+                UnitKind::LotusPool => pools
+                    .iter()
+                    .find(|p| p.id == unit.id && p.lotuses > 0)
+                    .map(|_| (bota_core::POOL_RADIUS, bota_core::FIRST_PLUCK_TICKS)),
+                _ => None,
+            };
+            let Some((radius, total_ticks)) = zone_spec else {
+                self.zones.remove(&unit.id);
+                unit.gathering = None;
+                continue;
+            };
+
+            let mut present = [false; 2];
+            for &(team, pos) in &heroes {
+                if pos.within(unit.pos, Fixed::from_int(radius)) {
+                    present[usize::from(team == Team::Dire)] = true;
+                }
+            }
+            let alone = match present {
+                [true, false] => Some(Team::Radiant),
+                [false, true] => Some(Team::Dire),
+                _ => None,
+            };
+            let contested = present == [true, true];
+            let state = self.zones.entry(unit.id).or_insert(ZoneState {
+                side: None,
+                progress: 0,
+                ticks: total_ticks,
+            });
+            state.ticks = total_ticks;
+            match alone {
+                Some(side) if state.side.is_none() || state.side == Some(side) => {
+                    state.side = Some(side);
+                    state.progress = state.progress.saturating_add(step).min(total_ticks);
+                }
+                _ => {
+                    let rate = if contested { 2 } else { 1 };
+                    state.progress = state.progress.saturating_sub(step.saturating_mul(rate));
+                    if state.progress == 0 {
+                        state.side = alone;
+                        if let Some(side) = alone {
+                            state.progress = step.min(total_ticks);
+                            state.side = Some(side);
+                        }
+                    }
+                }
+            }
+            unit.gathering = state
+                .side
+                .filter(|_| state.progress > 0)
+                .map(|side| GatheringView {
+                    side,
+                    progress: state.progress,
+                    ticks: state.ticks,
+                });
+        }
+    }
+}
+
+/// Resolves a unit's `UnitTemplateId` from Source 2 NPC name and `bota_core` catalogues.
+pub(super) fn resolve_unit_template(
+    npc_name: Option<&str>,
+    kind: UnitKind,
+    hero: Option<HeroId>,
+    neutral: Option<NeutralId>,
+    team: Team,
+    pos: Vec2,
+) -> Option<UnitTemplateId> {
+    if let Some(name) = npc_name {
+        if let Some(id) = UnitTemplateId::of_key(name) {
+            return Some(id);
+        }
+        if name.starts_with("dota_") {
+            let prefixed = format!("npc_{name}");
+            if let Some(id) = UnitTemplateId::of_key(&prefixed) {
+                return Some(id);
+            }
+        }
+    }
+    if let Some(hid) = hero
+        && let Some(def) = bota_core::hero_def(hid)
+        && let Some(id) = UnitTemplateId::of_key(def.key)
+    {
+        return Some(id);
+    }
+    if matches!(kind, UnitKind::Tower | UnitKind::Barracks) {
+        let (lane, tier, ranged) = classify_structure(team, kind, pos);
+        let key = match kind {
+            UnitKind::Tower => bota_core::tower_key(team, lane.unwrap_or(0), tier.unwrap_or(1)),
+            UnitKind::Barracks => {
+                bota_core::barracks_key(team, lane.unwrap_or(0), ranged.unwrap_or(false))
+            }
+            _ => None,
+        };
+        if let Some(id) = key.and_then(UnitTemplateId::of_key) {
+            return Some(id);
+        }
+    }
+    let map = bota_core::map_of(bota_core::DOTA_ID);
+    let identity = UnitIdentity {
+        kind,
+        hero,
+        neutral,
+        team,
+        pos,
+    };
+    bota_core::unit_definition(map, identity)
+        .and_then(|def| bota_core::template_key(def, team))
+        .and_then(UnitTemplateId::of_key)
+}
+
+/// Resolves `UnitView::summoned_by` for non-illusion summons and wards.
+///
+/// Matches `bota_server::World::tell_unit_spawned`: illusions never populate `summoned_by`
+/// so enemy views cannot infer illusion identity from summon metadata.
+pub(super) fn resolve_summoned_by(
+    kind: UnitKind,
+    class_name: &str,
+    npc_name: Option<&str>,
+    is_illusion: bool,
+    modifier_inflictor: Option<Inflictor>,
+) -> Option<Inflictor> {
+    if is_illusion {
+        return None;
+    }
+    if let Some(inf) = modifier_inflictor {
+        return Some(inf);
+    }
+    match kind {
+        UnitKind::Ward => return Some(Inflictor::Item(ItemId::OBSERVER_WARD)),
+        UnitKind::WardSentry => return Some(Inflictor::Item(ItemId::SENTRY_WARD)),
+        _ => {}
+    }
+    let npc = npc_name.unwrap_or_default();
+    if class_name == "CDOTA_Unit_SpiritBear" || npc.starts_with("npc_dota_lone_druid_bear") {
+        return Some(Inflictor::Ability(AbilityId::SPIRIT_BEAR));
+    }
+    if class_name == "CDOTA_Unit_VisageFamiliar" || npc.starts_with("npc_dota_visage_familiar") {
+        return Some(Inflictor::Ability(AbilityId::SUMMON_FAMILIARS));
+    }
+    if class_name == "CDOTA_BaseNPC_Warlock_Golem" || npc.starts_with("npc_dota_warlock_golem") {
+        return Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING));
+    }
+    if class_name == "CDOTA_BaseNPC_Venomancer_PlagueWard"
+        || npc.starts_with("npc_dota_venomancer_plague_ward")
+    {
+        return Some(Inflictor::Ability(AbilityId::PLAGUE_WARD));
+    }
+    if class_name == "CDOTA_BaseNPC_ShadowShaman_SerpentWard"
+        || npc.starts_with("npc_dota_shadow_shaman_ward")
+    {
+        return Some(Inflictor::Ability(AbilityId::MASS_SERPENT_WARD));
+    }
+    if class_name == "CDOTA_BaseNPC_Invoker_Forged_Spirit"
+        || npc == "npc_dota_invoker_forged_spirit"
+    {
+        return Some(Inflictor::Ability(AbilityId::FORGE_SPIRIT));
+    }
+    if class_name == "CDOTA_Unit_Undying_Tombstone" || npc.starts_with("npc_dota_unit_tombstone") {
+        return Some(Inflictor::Ability(AbilityId::TOMBSTONE));
+    }
+    None
+}
+
+#[derive(Clone, Copy, Default)]
+struct UnitPhaseMemory {
+    windup_start_tick: Option<u32>,
+    cast_backswing_start_tick: Option<u32>,
+}
+
+/// Tracks per-entity attack windup & cast backswing onset ticks for `UnitView::action_phase`.
+#[derive(Default)]
+pub(super) struct ActionPhaseTracker {
+    by_entity: FxHashMap<u32, UnitPhaseMemory>,
+}
+
+impl ActionPhaseTracker {
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::float_arithmetic,
+        reason = "deriving action phase from Source 2 network activity and attack/cast timing"
+    )]
+    pub(super) fn derive(
+        &mut self,
+        ent_idx: u32,
+        bota_tick: u32,
+        now_secs: f32,
+        cast: Option<CastView>,
+        cast_elapsed: Option<u32>,
+        channel: Option<ChannelView>,
+        item_channel_elapsed: Option<u32>,
+        network_activity: Option<i32>,
+        last_attack_time: Option<f32>,
+        attack_point_ms: u32,
+        attack_time_ms: u32,
+    ) -> Option<ActionPhaseView> {
+        let mem = self.by_entity.entry(ent_idx).or_default();
+        if let Some(ch) = channel {
+            mem.windup_start_tick = None;
+            mem.cast_backswing_start_tick = None;
+            return Some(ActionPhaseView {
+                phase: UnitActionPhase::Channel,
+                elapsed: ch.elapsed,
+            });
+        }
+        if let Some(elapsed) = item_channel_elapsed {
+            mem.windup_start_tick = None;
+            mem.cast_backswing_start_tick = None;
+            return Some(ActionPhaseView {
+                phase: UnitActionPhase::Channel,
+                elapsed,
+            });
+        }
+        if cast.is_some() {
+            mem.windup_start_tick = None;
+            mem.cast_backswing_start_tick = None;
+            return Some(ActionPhaseView {
+                phase: UnitActionPhase::CastPoint,
+                elapsed: cast_elapsed.unwrap_or(1),
+            });
+        }
+        let act = network_activity.unwrap_or(0);
+        if matches!(act, ACT_DOTA_ATTACK | ACT_DOTA_ATTACK2) {
+            mem.cast_backswing_start_tick = None;
+            let point_secs = (attack_point_ms as f32).max(1.0) / 1000.0;
+            let total_secs = (attack_time_ms as f32).max(attack_point_ms as f32 + 50.0) / 1000.0;
+            let backswing_secs = (total_secs - point_secs).clamp(0.05, 1.5);
+            if let Some(lat) = last_attack_time
+                && lat > 0.0
+                && now_secs >= lat
+                && (now_secs - lat) < backswing_secs
+            {
+                mem.windup_start_tick = None;
+                return Some(ActionPhaseView {
+                    phase: UnitActionPhase::AttackBackswing,
+                    elapsed: secs_to_ticks(now_secs - lat),
+                });
+            }
+            let start = *mem.windup_start_tick.get_or_insert(bota_tick);
+            let max_windup = (attack_point_ms.saturating_mul(rules::TICKS_PER_SECOND))
+                .div_ceil(1000)
+                .max(1);
+            let elapsed = bota_tick.saturating_sub(start).min(max_windup);
+            return Some(ActionPhaseView {
+                phase: UnitActionPhase::AttackWindup,
+                elapsed,
+            });
+        }
+        mem.windup_start_tick = None;
+        if (ACT_DOTA_CAST_ABILITY_1..=ACT_DOTA_CAST_ABILITY_6).contains(&act) {
+            let start = *mem.cast_backswing_start_tick.get_or_insert(bota_tick);
+            return Some(ActionPhaseView {
+                phase: UnitActionPhase::CastBackswing,
+                elapsed: bota_tick.saturating_sub(start).min(60),
+            });
+        }
+        mem.cast_backswing_start_tick = None;
+        None
+    }
+
+    pub(super) fn retain_live(
+        &mut self,
+        live: &rustc_hash::FxHashMap<u32, (EntityId, (f64, f64), usize)>,
+    ) {
+        self.by_entity.retain(|idx, _| live.contains_key(idx));
+    }
+}
+
+/// Derives `UnitView::activity` matching `bota_server::World::project_activity`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn derive_unit_activity(
+    kind: UnitKind,
+    hero: Option<HeroId>,
+    neutral: Option<NeutralId>,
+    team: Team,
+    pos: Vec2,
+    move_speed: Fixed,
+    hasted: bool,
+    flies: bool,
+    action_phase: Option<ActionPhaseView>,
+    attack_speed: i32,
+) -> ActivityView {
+    let map = bota_core::map_of(bota_core::DOTA_ID);
+    let base_move_speed = bota_core::unit_definition(
+        map,
+        UnitIdentity {
+            kind,
+            hero,
+            neutral,
+            team,
+            pos,
+        },
+    )
+    .map_or(0, |def| def.move_speed);
+    let min_as = Fixed::from_int(rules::MIN_ATTACK_SPEED);
+    let max_as = Fixed::from_int(rules::MAX_ATTACK_SPEED);
+
+    bota_core::derive_activity(bota_core::ActivityFacts {
+        move_speed,
+        base_move_speed,
+        hasted,
+        flies,
+        move_speed_modifiers: bota_core::move_speed_activity_modifiers(hero, kind),
+        action_phase: action_phase.map(|p| p.phase),
+        attack_speed: Fixed::from_int(attack_speed).clamp(min_as, max_as),
+        cast_speed_pct: 0,
+        cast_time_reduction_pct: 0,
+    })
+}
+
+/// Enriches `EventKind::AbilityCast` events emitted from the combat log with caster facing,
+/// ability level fallback, and visibility-scoped `SceneAudience` matching `bota_server`.
+pub(super) fn enrich_ability_cast_events(view: &WorldView, events: &mut [EventKind]) {
+    for ev in events.iter_mut() {
+        let EventKind::AbilityCast {
+            caster,
+            ability,
+            facing,
+            level,
+            audience,
+            ..
+        } = ev
+        else {
+            continue;
+        };
+        let Some(unit) = view.unit(*caster) else {
+            continue;
+        };
+        if facing.is_none() {
+            *facing = Some(unit.facing);
+        }
+        if level.is_none() {
+            *level = unit
+                .abilities
+                .iter()
+                .find(|ab| ab.id == *ability)
+                .and_then(|ab| ab.level)
+                .filter(|&lvl| lvl > 0);
+        }
+        if audience.is_none() {
+            let own = SeenBy {
+                radiant: unit.team == Team::Radiant,
+                dire: unit.team == Team::Dire,
+            };
+            let visible = unit.seen_by.unwrap_or(SeenBy {
+                radiant: true,
+                dire: true,
+            });
+            *audience = Some(SceneAudience {
+                event: visible,
+                source: visible,
+                target: own,
+                point: own,
+                level: own,
+            });
+        }
+    }
+}

@@ -941,13 +941,26 @@ fn project_combat_log_entry_inner(
             if let Some((_, caster, _)) = attacker_hero
                 && let Some(Inflictor::Ability(ability)) = inflictor
             {
+                let point = entry
+                    .location_x
+                    .zip(entry.location_y)
+                    .filter(|&(x, y)| x.is_finite() && y.is_finite() && (x != 0.0 || y != 0.0))
+                    .map(|(x, y)| source2_to_vec2(f64::from(x), f64::from(y)));
+                let target = target_hero
+                    .map(|(_, eid, _)| eid)
+                    .filter(|&eid| eid != caster || entry.target_is_self == Some(true))
+                    .map(Box::new);
+                let level = entry
+                    .ability_level
+                    .and_then(|v| u8::try_from(v).ok())
+                    .filter(|&lvl| lvl > 0);
                 out.push(EventKind::AbilityCast {
                     caster,
                     ability,
-                    point: None,
-                    target: None,
+                    point,
+                    target,
                     facing: None,
-                    level: None,
+                    level,
                     audience: None,
                 });
             }
